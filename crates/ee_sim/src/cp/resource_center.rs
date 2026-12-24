@@ -11,9 +11,7 @@ use ee_base::random::float_to_long;
 use ee_data::known;
 
 use super::file::{SaveFile, OK};
-use super::place_host::{
-    distance_squared, distance_to, shuffle, sort_by_key, PlaceHost, Rect, RectFilter, Tile, CP_NO_TILE,
-};
+use super::place_host::{distance_squared, distance_to, shuffle, sort_by_key, PlaceHost, Rect, RectFilter, Tile};
 use super::placement::{can_build_at, has_tower_near, tower_class};
 
 /// `kAreaEffectMoraleFromBuildings` (the house's area effect kind)
@@ -355,12 +353,12 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
         _ if is_production(class) => {
             if main.is_some() {
                 if h.center_units(c).is_empty() {
-                    center = h.layout().town();
+                    center = h.layout().town_or_far();
                 } else {
                     get_center(h, c, &mut center);
                 }
                 let continent = h.tile_continent(center);
-                if center[0] != CP_NO_TILE && center[1] != CP_NO_TILE {
+                if super::placement::named_tile(center).is_some() {
                     let mut ring = range + 5;
                     while ring > 1 && !found {
                         let tiles = h.square_ring_tiles(center, ring);

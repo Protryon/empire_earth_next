@@ -9,9 +9,9 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 19 | 37 | 32 | 30 |
-| `gamecpp` | 7 | 1 | 7 | 4 |
-| The first seven directories below | 3 | 8 | 10 | 25 |
+| All of ee_game | 15 | 38 | 32 | 23 |
+| `gamecpp` | 5 | 0 | 5 | 1 |
+| The first seven directories below | 3 | 8 | 8 | 8 |
 
 Until 2026-12-23 the script called a type it did not know a lock (a table of functions, the allocator, a struct of
 atomics). The old way it called eight more of them locks.
@@ -108,7 +108,7 @@ deadlock, only cost time.
 | (gone) `FORMS`, `STATE` | `ui_runtime/world_form.rs`, `world_stack.rs` | UI | done: thread locals of the UI thread. The ids of the open forms are published in the screens' mailbox, and what another thread wants of a form is a `UiSignal` |
 | (gone) `LIVE`, `HOT_KEYS` | `input/hotkeyobj.rs` | UI | done: one registry in a thread local |
 | (gone) `EDITORS` | `editor/editor_form_ffi.rs` | UI | done: a thread local. What the renderer and the fixture need of the open editor is `EditorView`, published at the end of each UI pass; its selection and the angle of the next unit are in the World's `EditorInput` |
-| `MANAGER`, `UI` | `ui_runtime/ui_objects.rs` | UI; all post to it | copy. One lock for the two later: the signals' queue belongs to the session's `WorldCell` |
+| (gone) `MANAGER`, `UI` | `ui_runtime/ui_objects.rs` | UI; all post to it | done: a run makes each once, so they are set once and read without a lock (`OnePerRun`). The end of the UI closes its queue, which drops what nobody handled |
 | `MAILBOX` | `iced_ui/mailbox.rs` | UI and G | stays: it is the message box between the two |
 | (gone) `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | UI; P and Lo make actions | done: see "An action is a value" |
 | `ACTIONS` | `commands/runtime.rs` | UI; all post | stays: a message queue. Later a field of the session |
@@ -204,19 +204,19 @@ These stay, because more than one thread uses the value:
 | the mods' handlers | `mods/presentation.rs`, `mods/running.rs` | a script runs on the UI, the graphics or the physics thread |
 | `Driver`'s eight | `sim_driver/driver.rs` | EE-SIM only: the driver is watched from the UI and the physics thread |
 
-### Thread locals (45)
+### Thread locals (45 at the first count, 23 now)
 
 | Static | File | Way out |
 |---|---|---|
-| `MENUS`, `SETTINGS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | one value for the state of the UI's screens, made by the UI thread and handed down with the World |
+| `MENUS`, `SETTINGS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | stay: no other thread can reach them, so nothing waits (base-globals.md says why they are not one value) |
 | `ARCHIVES` | `menu/file_archive.rs` | an archive is a value of the load that reads it |
 | the 7 of `geometry.rs`, `EDITOR_PATHS`, `PICKER_PATH`, `CAMPAIGN_FILES`, `EDITOR_FILES` | `ui_host` | return values and arguments |
-| `GRABS`, `AIRPORT_SHIFT`, `RALLY_SHIFT` | `input` | the same value, or fields of the HUD |
-| `TECHS` | `editor/editor_seplx.rs` | a field of the editor |
-| `PENDING_INPUTS`, `NESTED_WRITES` | `gamecpp` | arguments of the network callback |
-| `CONTENT`, `TEXT_DIRECTORY` | `gamecpp/db_text.rs` | fields of the database's load |
+| (gone) `GRABS`, `AIRPORT_SHIFT`, `RALLY_SHIFT` | `input` | done: the grab scrolls are in the session's `UiRegistration` |
+| (gone) `TECHS` | `editor/editor_seplx.rs` | done: a field of the World's `EditorInput` |
+| `PENDING_INPUTS` | `gamecpp/net.rs` | stays: the inputs of the edit this thread is in, whose callers can be inside each other |
+| (gone) `CONTENT`, `TEXT_DIRECTORY` | `gamecpp/db_text.rs` | done: the start of the game owns the compiler of the tables (`DbText`) |
 | `CLOCK` | `sim_driver/sed_run.rs` | a field of the scripted editor |
-| `RUNTIME` | `iced_ui/runtime.rs` | a field of `GraphicsWorker` |
+| (gone) `RUNTIME` | `iced_ui/runtime.rs` | done: `GraphicsWorker::screens`. The worker is made on its own thread, since the screens may not change threads |
 | `DEPTH`, `IN_RENDER_DRAW_PASS`, `COUNTS`, `GATED_EDITS`, `SIMULATING`, `THREAD` | `app`, `sim_world.rs`, `mods`, `sgvw.rs` | stay: what this thread is doing now |
 | `TEST_WORLD` | `hud` | stays: tests (two more in `sim_world.rs` are under `cfg(test)`) |
 
@@ -404,7 +404,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | (gone) `CURRENT` | `iced_ui/lobby_screens/banner.rs` | - | - | done: the old lobby's downloaded banner. Nothing could set one any more, so the skin's own is drawn |
 | `MAILBOX` | `iced_ui/mailbox.rs` | UI, G, F | nothing | stays: it is the message box between UI and G |
 | (gone) `SPRITE` | `iced_ui/minimap_flare.rs` | - | - | done: a field of the screens' mailbox |
-| `RUNTIME` | `iced_ui/runtime.rs` | G (thread local) | - | stays |
+| (gone) `RUNTIME` | `iced_ui/runtime.rs` | G (thread local) | - | `GraphicsWorker::screens` |
 | `THEME`, `ONCE` | `iced_ui/theme.rs` | any | - | stay: set once |
 | (gone) `SENDER` | `rts/graphics.rs` | all | - | done: `THREAD` is set once and has the queue's end for sending |
 | (gone) `RECORDS` | `rts/graphics.rs` | - | - | done: the graphics thread owns its `GraphicsWorker`. The others post messages and share only its signals (pause, events). The frame lock mode is a field of the worker, no atomic |
@@ -501,3 +501,38 @@ The first counts, on `d4fec742cd`: 143, 59, 25, 46 for all of ee_game, and 37, 2
 3. Done: `rts/graphics.rs` `RECORDS`, the mouse's two, `TILE_SIZE`.
 4. The UI-only ones: `ui_host/scratch`, `ui15a_direct.rs`, the scroll velocity.
 5. In `gamecpp`: the record locks. The actions' table is gone.
+
+## The change of host
+
+When the host is gone, the first human player left becomes the host (`migrate` in `commands/game_actions.rs`), and the
+others connect to it.
+
+**The desync (repaired).** Before a player becomes the host, its UI thread plays the ticks it still has the messages for
+(`Physics::run_owed_ticks`). It could start in the middle of a tick of the physics thread. The random numbers of that tick
+then went to other receivers than on the other machines: the count was the same, so the checksums stayed equal, but a
+unit got another idle animation, which ended at another tick, and the games went apart later (109 ticks later in the
+provoked game). The UI thread now holds the gate until the last owed tick is played, and the physics thread waits.
+
+**The waits.** All are the original's numbers:
+
+| Wait | Where | What the player sees |
+|---|---|---|
+| 80 s | `ee_net` `client.rs`, `SILENCE_LOST` (75 s, looked at every 10 s) | a host that goes without a word (its window closed, its machine off): the game stands still, and every 10 s a chat line counts down. After Exit game the host says so and there is no such wait |
+| 7 s | `reconnect` in `game_actions_ffi.rs` | the others' game is frozen before they connect once to the new host; "The host is gone", "Attempting to connect to the new host" |
+| 20 s | `ee_net` `server.rs`, `wait_for_reconnects` | the new host waits this long at most for the others, then goes on without those who are missing; they are observers in its game |
+
+The others connect once, about 8 s after the loss. If the new host is not open by then, they don't try again. Seen in
+two provoked games in which the new host opened 28 and 32 s after the loss: it waited its 20 s and played on alone. The
+other player's game stood still until the 80 s of silence were over. Then that player became a host too; there its game
+could not go on, because on the one test machine the first new host already had the port. On a machine of its own it
+should play on alone, which was not tried. Neither player is told that the other still plays.
+
+Nothing is changed here: whether the others should try again until the 20 s are over is a question for the owner.
+
+**One desync is still possible (found by reading, not seen).** The old host sends each communications tick to the players
+one after the other. If its machine goes off in between, or the last tick is lost on the way to one player, that player
+has one tick less than the other. The request to the new host names the last tick the player has (`turns`), but the new
+host does not look at it: it answers with its own next tick, and the player goes on from there (`client.rs`,
+`MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE`). The tick that only one of them played stays missing, with its orders, and the
+games are apart. The original does the same. A cure needs each player to keep its last few ticks, and the new host to
+send the missing ones or to be sent them: a new message between the players.

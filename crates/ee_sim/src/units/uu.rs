@@ -302,10 +302,10 @@ impl UuView {
         self.rts().unit_id as u32
     }
     pub fn tile_x(&self) -> i32 {
-        self.rts().tile_x as i32
+        self.rts().tile_or_far()[0]
     }
     pub fn tile_y(&self) -> i32 {
-        self.rts().tile_y as i32
+        self.rts().tile_or_far()[1]
     }
     pub fn is_valid(&self) -> bool {
         self.rts().is_valid
@@ -1375,7 +1375,7 @@ pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<
 /// Gather goals resolve targets by saved ID and sample height at their
 /// tile centres. An installed grid can extend beyond the playable mesh.
 pub(crate) fn installed_harvest_target(world: &crate::World, id: u32, target: UnitView<'_>) -> bool {
-    let (x, y) = target.tile_xy();
+    let (x, y) = target.tile_or_far();
     world.unit_store.object_of(id) == Some(target.key())
         && target.class_in(world).is_some()
         && target.tile_in(world).is_some()

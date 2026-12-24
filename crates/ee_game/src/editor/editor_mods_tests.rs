@@ -139,3 +139,16 @@ fn every_role_has_its_place_and_its_value() {
     assert_eq!(shown("editor.player_list"), Some(ControlValue::Whole(0)));
     assert_eq!(shown("editor.mini_map"), None);
 }
+
+#[test]
+fn only_the_mod_that_holds_the_map_has_it_made_and_only_once() {
+    let (first, second) = (Requests::default(), Requests::default());
+    let make = |of| EditorRequest::CreateMap { of };
+    first.hold_map(Some(3));
+    assert!(!first.add(make(2)) && !second.add(make(3)));
+    assert!(first.add(EditorRequest::Refill) && first.add(make(3)) && !first.add(make(3)));
+    // the next editor begins without them
+    assert_eq!(second.take(), []);
+    assert_eq!(first.take(), [EditorRequest::Refill, make(3)]);
+    assert_eq!(first.take(), []);
+}

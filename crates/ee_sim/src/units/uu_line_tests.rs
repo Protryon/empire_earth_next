@@ -140,7 +140,7 @@ fn high_fire_skips_range_records_but_not_shot_records() {
     let id = ClassId::new(4);
     let mut class = UnitClass::new();
     class.fields.shoots_high = true;
-    m.edit(a).rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    m.edit(a).rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     m.world.unit_classes_mut().insert(id, class);
     m.edit(a).unit.unit_class = Some(id);
     assert!(!line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Range, Mock::tile_top_above, sim_world).0);
@@ -161,7 +161,7 @@ fn a_blocking_wall_is_the_blocker() {
     class.fields.is_melee = true;
     m.world.unit_classes_mut().insert(id, class);
     m.edit(a).unit.unit_class = Some(id);
-    m.edit(b).rts.tile_x = 6;
+    m.edit(b).rts.tile_xy.get_or_insert_default()[0] = 6;
     let (blocked, blocker, _, _) =
         line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Shot, Mock::tile_top_above, sim_world);
     assert!(blocked);

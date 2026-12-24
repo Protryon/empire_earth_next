@@ -427,16 +427,6 @@ pub fn improve_can_upgrade_class(class: &EeUnitsUnitClassFields, improvement: EE
     can_upgrade(&improve_class(class, None), improvement)
 }
 
-/// `SetRange` ([`set_range`]).
-pub fn upgrade_set_range(
-    upgrade: &mut EeUnitsUnitClassUpgradeFields,
-    own: &EeUnitsUnitClassFields,
-    projectile: Option<&EeUnitsUnitClassFields>,
-    value: f32,
-) {
-    set_range(upgrade, own, projectile, value);
-}
-
 /// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
 /// improvement's NUL-terminated language string bytes (flight time or power by the class's flight time;
 /// `None` if the resource string is missing).

@@ -48,7 +48,7 @@ pub use crate::world::unit_fields::{
 pub use crate::units::atc::EeUnitsAtc;
 pub use crate::units::goals::EeUnitsGoalQueue;
 pub use crate::units::group_obj::EeUnitsPlayerGroups;
-pub use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_RTS_UNIT, EE_OBJECT_UNIT};
+pub use crate::units::kinds::ObjectKind;
 pub use crate::units::patrol_group::EeUnitsPatrolGroup;
 pub use crate::units::player::EeUnitsPlayerRefs;
 pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEventList, EeUnitsPlayerEvents};
@@ -242,6 +242,8 @@ pub struct EeClientFields {
     pub was_booted: bool,
     /// how far the host has let this machine's physics go
     pub current_physics_tick: u32,
+    /// Whether the host of a multiplayer game accepted this client. None: it has not answered yet.
+    pub accepted: Option<bool>,
 }
 
 /// `EEEnvironmentManager`'s numeric prefix, in the class's order (ee/EEEnvironmentManager.h; the

@@ -92,15 +92,6 @@ pub fn set_max_velocity(u: &mut EeUnitsUnitClassUpgradeFields, c: &EeUnitsUnitCl
     u.inverse_turret_max_angular_velocity = 1.0f32 / u.turret_max_angular_velocity;
 }
 
-/// `SetMaxVelocity` ([`set_max_velocity`]).
-pub fn upgrade_set_max_velocity(
-    upgrade: &mut EeUnitsUnitClassUpgradeFields,
-    class: &EeUnitsUnitClassFields,
-    value: f32,
-) {
-    set_max_velocity(upgrade, class, value);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

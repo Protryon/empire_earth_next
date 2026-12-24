@@ -383,6 +383,9 @@ impl UcHost for Mock {
         assert_eq!(unit, Some(UnitHandle::fixture(1)));
         [1., 2., -1.]
     }
+    fn on_map(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
+        self.tile_coords(unit, sim_world)[0] != -10000
+    }
     fn tile_coords(&mut self, _unit: Option<UnitHandle>, _sim_world: &crate::World) -> [i32; 2] {
         self.coords
     }
@@ -744,8 +747,8 @@ fn frame_and_contact_edits_keep_equal_signed_zeros() {
 #[test]
 fn tick_snapshot_filters_only_living_disabled_or_stationary_foundations() {
     let mut u = crate::world::Unit::new(true);
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.rts.tile_x = -10000;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    u.rts.tile_xy = None;
     u.unit.hit_points = 10;
     u.physical_model.frame = 4;
     u.complex.is_foundation = true;
@@ -766,15 +769,15 @@ fn tick_snapshot_filters_only_living_disabled_or_stationary_foundations() {
 #[test]
 fn animal_and_priest_tick_retains_frame_and_health_before_physics() {
     let mut u = crate::world::Unit::new(true);
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.rts.tile_x = 9;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    u.rts.tile_xy.get_or_insert_default()[0] = 9;
     u.physical_model.frame = 6;
     u.unit.hit_points = 80;
     u.complex.last_hit_points = 90;
     let start = UnitTick::read_and_remember(&mut u);
     u.physical_model.frame = 7;
     u.unit.hit_points = 75;
-    u.rts.tile_x = -10000;
+    u.rts.tile_xy = None;
     assert_eq!(start.frame, 6);
     assert!(start.on_map);
     assert_eq!(u.complex.last_hit_points, 80);
@@ -793,7 +796,7 @@ fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     w.unit_classes_mut().insert(passive, crate::world::UnitClass::new());
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit.unit_class = Some(passive);
-    u.rts.tile_x = 0;
+    u.rts.tile_xy.get_or_insert_default()[0] = 0;
     u.physical_model.frame = 6;
     u.unit.hit_points = 80;
     let (id, handle) = w.units_mut().insert(u, true);
@@ -808,7 +811,7 @@ fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     );
     let u = w.units_mut().get_mut(id).unwrap();
     assert_eq!(u.complex.last_hit_points, 80);
-    u.rts.tile_x = -10000;
+    u.rts.tile_xy = None;
     u.unit.hit_points = 70;
     assert_eq!(
         UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::RememberHealth),
@@ -952,7 +955,7 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
         world.unit_classes_mut().insert(class, wall);
         let (id, part) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.unit_class = Some(class);
         u.complex.next_part = Some(id);
         (world.units_mut().insert(u, false).1, part)
@@ -984,8 +987,7 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
         w.goals_mut().enable_fixture_orders();
         let u = w.units_mut().get_by_handle_mut(unit).unwrap();
         u.complex.current_physics_action = 2;
-        u.rts.tile_x = 9;
-        u.rts.tile_y = 4;
+        u.rts.tile_xy = Some([9, 4]);
         u.complex.height = 8.;
     });
     let crate::units::uc_create::CentreMove::Assign(goal) =
@@ -1029,7 +1031,7 @@ fn health_restoration_reads_the_units_current_upgrade() {
     class.fields.ammunition = 17;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let mut record = Box::new(crate::world::Unit::new(true));
-    record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     record.unit.hit_points = 3;
     let (id, unit) = world.units_mut().insert(record, false);
     assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(Some(class)).is_none());

@@ -38,7 +38,7 @@ impl RecordUpdate for BeginRepair {
 
     fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         let record = super::rec::unit_in(world, unit)?;
-        if record.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !record.rts.object_kind.is_complex() {
             return None;
         }
         let phase = if record.complex.command.is_none() && record.unit.unit_class.is_some() {

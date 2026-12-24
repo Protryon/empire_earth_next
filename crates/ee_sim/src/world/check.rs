@@ -42,13 +42,13 @@ const NONE: u32 = 0xffff_ffff;
 
 fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     f.word(u.id());
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     f.word(x as u32);
     f.word(y as u32);
     f.flag(u.valid());
     f.flag(u.queued_for_delete());
     f.flag(u.node_freed());
-    f.word(u32::from(u.kind()));
+    f.word(u.kind() as u32);
     let tile = u.tile_in(world);
     f.flag(tile.is_some());
     f.word(tile.map_or(0, |t| t.terrain_type().raw() as u32));

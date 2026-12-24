@@ -504,7 +504,7 @@ mod tests {
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(Unit::new(true));
         unit.complex.cloaked = 123;
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(id);
         let (id, unit) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);

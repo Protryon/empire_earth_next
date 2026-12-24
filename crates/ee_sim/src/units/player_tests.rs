@@ -749,7 +749,7 @@ fn granting_technology_rechecks_construction_after_enabling_the_original_class()
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.unit_class = Some(class_id);
     unit.unit.complex_unit = Some(key);
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.is_built = false;
     let source = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let mut grant = UnitGrant::Begin;
@@ -785,7 +785,7 @@ fn installed_grants_wait_for_admission_and_respect_empty_publication() {
     unit.rts.player = Some(slot);
     unit.unit.unit_class = Some(class_id);
     unit.unit.complex_unit = Some(key);
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.is_built = true;
     let source = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let research = |w: &crate::World| {

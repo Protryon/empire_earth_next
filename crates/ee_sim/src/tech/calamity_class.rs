@@ -964,10 +964,9 @@ pub enum Phase {
 /// The calamity's members a class's `Reset(calamity)` reads and sets, in and out, and the target unit's view.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityReset {
-    /// In: the calamity has a target unit; its tile (x -10000 off the map) and hit points.
+    /// In: the calamity has a target unit; its tile (`None` off the map) and hit points.
     pub has_target: bool,
-    pub target_tile_x: i32,
-    pub target_tile_y: i32,
+    pub target_tile: Option<[i32; 2]>,
     pub target_hit_points: i32,
     /// In and out: the calamity's placeholders and remembered tile.
     pub bool1: bool,
@@ -994,9 +993,9 @@ pub fn reset(class_enum: Calamity, r: &mut EeCalamityReset) {
         Calamity::kCalamityLeprosy | Calamity::kCalamityMorale => r.bool1 = false,
         Calamity::kCalamityTimeWarp => {
             if r.has_target {
-                if r.target_tile_x != -10000 && r.target_hit_points > 0 {
-                    r.tile_x = r.target_tile_x;
-                    r.tile_y = r.target_tile_y;
+                if let Some([x, y]) = r.target_tile.filter(|_| r.target_hit_points > 0) {
+                    r.tile_x = x;
+                    r.tile_y = y;
                     r.bool1 = false;
                     r.bool2 = false;
                 } else {

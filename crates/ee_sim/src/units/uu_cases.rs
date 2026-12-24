@@ -166,7 +166,8 @@ pub(super) fn unit_position_in(w: &crate::World, u: &crate::world::Unit) -> [f32
         })
     } else {
         let h = u.rts.tile.and_then(|pos| w.map()?.tile_at_pos(pos)).map_or(0.0, |tile| tile.height());
-        [u.rts.tile_x as f32 + 0.5, u.rts.tile_y as f32 + 0.5, h]
+        let [x, y] = u.rts.tile_or_far().map(|v| v as f32 + 0.5);
+        [x, y, h]
     }
 }
 
@@ -676,7 +677,7 @@ mod tests {
         player.rts.save_vis_map = true;
         w.set_player(id, player);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.player = Some(id);
         unit.complex.sight = 3.0;
         let (uid, handle) = w.units_mut().insert(unit, true);
@@ -937,7 +938,7 @@ mod tests {
             let (res_id, res_handle) = w.units_mut().insert(res, true);
 
             let mut u = Box::new(Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.rts.player = Some(pid);
             u.rts.unit_id = 0x0100_0007;
             u.complex.sight = sight;
@@ -1012,7 +1013,7 @@ mod tests {
         let mut world = World::new();
         let mut unit = || {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             world.units_mut().insert(unit, true)
         };
         let ((_, first), (gone, stale), (_, last)) = (unit(), unit(), unit());

@@ -163,7 +163,7 @@ pub(super) fn swim(world: &mut World, unit: UnitRef) -> bool {
     let state = &row.complex;
     let undisturbed = row.unit.hit_points > 0
         && row.unit.resource_amount == class.fields.resource_amount
-        && row.rts.tile_x != super::update::OFF_MAP
+        && row.rts.tile_xy.is_some()
         && !row.rts.is_queued_for_delete
         && !state.is_disabled
         && state.num_attackers == 0

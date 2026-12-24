@@ -68,9 +68,9 @@ pub struct EeUnitsPlayerUnit {
     /// the complex unit's `is_built` and `previous_part == NULL`
     pub built: bool,
     pub first_part: bool,
-    /// the unit's `hit_points`, `tile_x`, `resource_amount`
+    /// the unit's `hit_points`, whether it has a tile, its `resource_amount`
     pub hit_points: i32,
-    pub tile_x: i32,
+    pub on_map: bool,
     pub resource_amount: i32,
     /// the complex unit's container (`container`, not followed: a unit being loaded holds its saved id there),
     /// `current_research`, `GetBuildQueueSize()`
@@ -125,7 +125,7 @@ impl EeUnitsPlayerUnit {
     }
 
     pub(super) fn starts_active(&self) -> bool {
-        (!self.inactive || self.hit_points <= 0) && self.first_part && self.tile_x != OFF_MAP
+        (!self.inactive || self.hit_points <= 0) && self.first_part && self.on_map
     }
 }
 
@@ -275,8 +275,6 @@ pub(super) const POWER_SLAVERY: i32 = 0x27;
 /// `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`
 const TYPE_CITIZEN: i64 = ee_data::known::unit::CITIZEN as i64;
 const TYPE_FEMALE_CITIZEN: i64 = ee_data::known::unit::FEMALE_CITIZEN as i64;
-/// a tile x off the map
-const OFF_MAP: i32 = -10000;
 
 /// Resolve just one link of the player's unit list in the caller's arena.
 /// Do not retain a cursor across host calls that can remove the next unit.
@@ -358,8 +356,8 @@ impl UnitQuery {
             Self::WorldId(id) => super::uu_cases::world_unit_in(world, id),
             Self::WorldComplex(id) => {
                 let handle = super::uu_cases::world_unit_in(world, id)?;
-                let kind = units.get_by_handle(handle)?.rts.object_kind.value;
-                (super::kinds::object_kinds_of(kind) & super::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0).then_some(handle)
+                let kind = units.get_by_handle(handle)?.rts.object_kind;
+                kind.is_complex().then_some(handle)
             }
             Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
             Self::Previous(handle) => units.key_of(units.get_by_handle(handle)?.rts.previous?),
@@ -534,10 +532,9 @@ struct CameraPlacement {
 
 impl CameraPlacement {
     fn place(self, w: &mut crate::World) {
-        let (x, y) = w.map_by_handle(self.map).expect("editor map").terrain.closest_tile_to_point(self.point);
+        let tile = w.map_by_handle(self.map).expect("editor map").terrain.closest_tile_to_point(self.point);
         let fields = &mut w.units_mut().get_by_handle_mut(self.unit).expect("editor camera").rts;
-        fields.tile_x = x;
-        fields.tile_y = y;
+        fields.tile_xy = Some(tile.into());
         update_tile_in(w, self.unit, self.map);
     }
 }
@@ -553,18 +550,13 @@ pub fn place_editor_camera(
 }
 
 pub(super) fn update_tile_in(w: &mut crate::World, unit: UnitHandle, map: Option<MapHandle>) -> bool {
-    const OFF_MAP: i32 = -10000;
-    let u = w.units().get_by_handle(unit).expect("live unit");
-    let (x, y) = (u.rts.tile_x, u.rts.tile_y);
-    let off_map = x == OFF_MAP || y == OFF_MAP;
-    let found =
-        !off_map && w.map_by_handle(map).and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).is_some();
+    let map = w.map_by_handle(map);
+    let at = w.units().get_by_handle(unit).expect("live unit").rts.tile_xy;
+    // A unit beside the map is off it.
+    let found = at.filter(|&[x, y]| map.and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).is_some());
     let fields = &mut w.units_mut().get_by_handle_mut(unit).expect("live unit").rts;
-    fields.tile = found.then(|| crate::ids::TilePos::new(x as u16, y as u16));
-    if !off_map && !found {
-        fields.tile_x = OFF_MAP;
-        fields.tile_y = OFF_MAP;
-    }
+    fields.tile = found.map(|[x, y]| crate::ids::TilePos::new(x as u16, y as u16));
+    fields.tile_xy = found;
     fields.tile_node.is_some()
 }
 

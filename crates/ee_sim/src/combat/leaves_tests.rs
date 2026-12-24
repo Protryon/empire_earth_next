@@ -159,7 +159,7 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     world.unit_classes_mut().insert(target_id, target);
     let make = |id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(id);
         unit.unit.hit_points = 10;
         unit
@@ -270,7 +270,7 @@ fn moving(speed: f32, next: [f32; 3], second: bool) -> (crate::World, Option<Uni
     let mut w = crate::World::new();
     let mut insert = |speed, x| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.physical_model.location = GeTransformation::IDENTITY;
         unit.physical_model.location.m[0][3] = x;
         let mut stats = crate::world::UnitClassUpgrade::new(None);
@@ -431,11 +431,10 @@ fn firing_position_of_melee_contact_wall_spot_and_new_target() {
 fn firing_ring_reads_origin_and_fallback_refreshes_position_without_losing_tile_height() {
     let mut world = crate::World::new();
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     actor.physical_model.location.m[0][3] = 4.;
     actor.physical_model.location.m[2][3] = 8.;
-    actor.rts.tile_x = 12;
-    actor.rts.tile_y = 7;
+    actor.rts.tile_xy = Some([12, 7]);
     let (key, unit) = world.units_mut().insert(actor, false);
     assert_eq!(firing_ring_in(&world, Some(unit), None), ([4., 0., 8.], 0));
     let source = FiringPoint::Model(Some(unit));
@@ -496,9 +495,8 @@ fn sight_resolves_cloak_and_visibility_against_the_published_viewer() {
     let class = ClassId::new(1);
     w.unit_classes_mut().insert(class, UnitClass::new());
     let mut target = Box::new(Unit::new(true));
-    target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    target.rts.tile_x = 10;
-    target.rts.tile_y = 5;
+    target.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    target.rts.tile_xy = Some([10, 5]);
     target.rts.player = Some(owner);
     target.unit.unit_class = Some(class);
     let (id, unit) = w.units_mut().insert(target, false);
@@ -531,7 +529,7 @@ fn sight_resolves_cloak_and_visibility_against_the_published_viewer() {
 fn drop_inputs_read_health_and_model_from_the_issuing_world() {
     let mut w = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.physical_model.location = GeTransformation::IDENTITY;
     unit.physical_model.location.m[1][3] = 18.;
     unit.physical_model.scale = 3.;
@@ -671,7 +669,7 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
     arena.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let goal = arena.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     let mut source = Box::new(crate::world::Unit::new(true));
-    source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    source.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     source.unit.unit_class = Some(class);
     source.complex.active_goal = Some(goal);
     let (_, unit) = arena.units_mut().insert(source, false);
@@ -725,8 +723,8 @@ fn the_hit_distance_measures_to_the_drop_point_or_a_melee_targets_position() {
     w.captures.clear();
     let unit = translation(&w.location(UNIT));
     let aim = HitAim::Ranged(fixture_plan(&mut w, TARGET, sim_world));
-    let d = hit_distance_squared(&mut w, -10000., -10000., (unit, aim), sim_world);
-    let input = EeCombatHitDistanceIn { from: [unit.x, unit.y, unit.z], to: [p.x, p.y, p.z], x: -10000.0, y: -10000.0 };
+    let d = hit_distance_squared(&mut w, None, (unit, aim), sim_world);
+    let input = EeCombatHitDistanceIn { from: [unit.x, unit.y, unit.z], to: [p.x, p.y, p.z], center: None };
     assert_eq!(d, screen_hit_distance(&input));
     let tags: Vec<u32> = w.captures.iter().map(|c| c.0).collect();
     assert_eq!(tags, [u32::from_le_bytes(*b"CBDP"), u32::from_le_bytes(*b"CBHD")]);
@@ -744,8 +742,8 @@ fn the_hit_distance_measures_to_the_drop_point_or_a_melee_targets_position() {
     m[1][3] = 4.;
     m[2][3] = 100.;
     let positions = hit_positions(&arena, attacker, target);
-    assert_eq!(hit_distance_squared(&mut w, -10000.0, -10000.0, positions, sim_world), 25.0);
-    assert_eq!(hit_distance_squared(&mut w, 3.0, 0.0, positions, sim_world), 16.0);
+    assert_eq!(hit_distance_squared(&mut w, None, positions, sim_world), 25.0);
+    assert_eq!(hit_distance_squared(&mut w, Some([3.0, 0.0]), positions, sim_world), 16.0);
     assert!(w.captures.iter().all(|c| c.0 == u32::from_le_bytes(*b"CBHD")));
 }
 

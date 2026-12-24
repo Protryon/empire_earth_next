@@ -473,7 +473,7 @@ mod terrain_tests {
         assert_eq!(b.inspect(|w| src.unit_handles_in(w)), None);
         let occupant = a.update(|world| {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             let (_, handle) = world.units_mut().insert(unit, true);
             world.map_mut().unwrap().tile_mut(0, 0).unwrap().add_unit_raw(handle);
             handle

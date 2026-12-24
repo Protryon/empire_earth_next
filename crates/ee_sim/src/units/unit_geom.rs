@@ -29,7 +29,7 @@ pub fn position(u: &UnitView) -> [f32; 3] {
     if u.is_complex() {
         return u.location();
     }
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     tile_position(x, y, u.tile().map_or(0.0, |t| t.height()))
 }
 
@@ -46,7 +46,7 @@ pub(crate) fn target_xy(world: &crate::World, target: Option<&crate::world::Unit
     let Some(unit) = target else { return [0.0; 2] };
     match unit.unit.complex_unit.and_then(|id| world.units().get(id)) {
         Some(complex) => physical_xy(Some(complex)),
-        None => [unit.rts.tile_x as f32, unit.rts.tile_y as f32],
+        None => unit.rts.tile_or_far().map(|v| v as f32),
     }
 }
 
@@ -59,7 +59,7 @@ pub fn distance_squared_to_unit(world: &crate::World, complex: &UnitView, other:
             [m[0], m[1]]
         }
         None => {
-            let (x, y) = other.tile_xy();
+            let (x, y) = other.tile_or_far();
             [x as i32 as f32, y as i32 as f32]
         }
     };
@@ -184,7 +184,7 @@ mod tests {
         let mut w = crate::World::new();
         let (id, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.physical_model.location.m[0][3] = 7.25;
         let (part, _) = w.units_mut().insert(unit, false);
         w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(part);
@@ -199,7 +199,7 @@ mod tests {
     fn pair_lookup_checks_both_handles_and_allows_self() {
         let mut w = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (_, handle) = w.units_mut().insert(unit, false);
         let missing = UnitHandle::from_u64(u64::MAX).unwrap();
         assert_eq!(complex_distance_in(&w, handle, handle), Some(0.0));
@@ -211,14 +211,13 @@ mod tests {
     fn distance_uses_the_supplied_world_for_links_and_the_tile_corner_otherwise() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.physical_model.location.m[0][3] = 1.0;
         unit.physical_model.location.m[1][3] = 2.0;
         let (id, _) = world.units_mut().insert(unit, false);
         let mut part = Box::new(crate::world::Unit::new(false));
-        part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
-        part.rts.tile_x = 4;
-        part.rts.tile_y = 6;
+        part.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+        part.rts.tile_xy = Some([4, 6]);
         let (part_id, _) = world.units_mut().insert(part, false);
         let measure = |w: &crate::World| {
             let first = UnitView::from_world_id(w, id).unwrap();
@@ -265,7 +264,7 @@ mod tests {
             let handles = owner.update(|w| {
                 w.skip_handles(target_tile.0 as u32);
                 let mut complex = Box::new(crate::world::Unit::new(true));
-                complex.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                complex.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                 complex.physical_model.location.m[0][3] = origin[0];
                 complex.physical_model.location.m[1][3] = origin[1];
                 complex.physical_model.location.m[2][3] = origin[2];
@@ -273,13 +272,12 @@ mod tests {
                 w.units_mut().get_mut(cid).unwrap().unit.complex_unit = Some(cid);
 
                 let mut simple = Box::new(crate::world::Unit::new(false));
-                simple.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
-                simple.rts.tile_x = target_tile.0;
-                simple.rts.tile_y = target_tile.1;
+                simple.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+                simple.rts.tile_xy = Some([target_tile.0, target_tile.1]);
                 let (_, shandle) = w.units_mut().insert(simple, false);
 
                 let mut peer = Box::new(crate::world::Unit::new(true));
-                peer.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                peer.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                 peer.physical_model.location.m[0][3] = second_complex[0];
                 peer.physical_model.location.m[1][3] = second_complex[1];
                 peer.physical_model.location.m[2][3] = second_complex[2];

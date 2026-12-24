@@ -447,7 +447,7 @@ impl EeUnitsPatrolGroup {
     ) -> Option<UnitHandle> {
         let index = unit.filter(|_| !self.points.is_empty()).map(|unit| {
             point_index(&self.points, unit, || {
-                let tile = units.get_by_handle(unit).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+                let tile = units.get_by_handle(unit).map_or([0, 0], |u| u.rts.tile_or_far());
                 self.closest(units, tile)
             })
         });
@@ -511,7 +511,7 @@ fn remove_point(world: &mut crate::World, group: PatrolGroupId, unit: UnitHandle
 const UNIT_TYPE_PATH_POINT: u16 = ee_data::known::unit::PATHPOINT as u16;
 
 fn tile_of(world: &crate::World, handle: UnitHandle) -> (i64, i64) {
-    world.units().get_by_handle(handle).map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)))
+    world.units().get_by_handle(handle).map_or((0, 0), |u| u.rts.tile_or_far().map(i64::from).into())
 }
 
 /// Creation may have changed the route. Resolve the insertion position
@@ -767,7 +767,7 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
                     PatrolAppend::Tile { group, at } => (Some(group), at),
                     PatrolAppend::Target { unit, target } => {
                         let group = world.command_member(unit).and_then(|u| u.patrol_group_id());
-                        let (x, y) = world.command_member(target).map_or((0, 0), |u| u.tile_xy());
+                        let (x, y) = world.command_member(target).map_or((0, 0), |u| u.tile_or_far());
                         (group, [x as f32 as i32, y as f32 as i32])
                     }
                 };

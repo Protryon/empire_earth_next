@@ -45,7 +45,7 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("ee_game/src/rts/frame.rs", "find_texture_in_path(", 1, "the pointer's original, after the pack missed"),
     ("ee_game/src/iced_ui/theme.rs", "Data/Textures/", 1, "theme::texture: the original after the pack's file (resolve_texture_path)"),
     ("ee_game/src/iced_ui/theme.rs", "png_to_texture(", 1, "theme::texture's decode of the resolved file"),
-    ("ee_game/src/iced_ui/lobby_screens/skin.rs", "png_to_texture(", 1, "the WON lobby's own skin pictures (not textures\\)"),
+    ("ee_game/src/iced_ui/lobby_screens/skin/assets.rs", "png_to_texture(", 1, "the WON lobby's own skin pictures (not textures\\)"),
     ("ee_game/src/iced_ui/scenario_intro.rs", "png_to_texture(", 1, "a scenario's map backdrop (Scenarios\\, not textures\\)"),
 ];
 

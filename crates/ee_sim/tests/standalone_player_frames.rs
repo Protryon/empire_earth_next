@@ -67,7 +67,7 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
         [1, 2].map(|seat| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.player = Some(player(seat));
-            unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.unit_class = Some(class);
             let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
@@ -296,7 +296,7 @@ fn direct_playback_binds_and_releases_cinematic_damage_protection() {
     let store = session();
     let (manager, id, unit) = store.update(|world| {
         let mut target = Box::new(Unit::new(true));
-        target.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        target.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
         target.unit.hit_points = 100;
         let (id, unit) = world.units_mut().insert(target, false);
         (world.scenario_mut().new_manager(), id, unit)

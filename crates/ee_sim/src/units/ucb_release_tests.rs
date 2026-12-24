@@ -626,8 +626,7 @@ fn rally_tile_follows_target_health_and_retains_the_issued_goal_id() {
     use crate::unit_ids::EEUnitGoalKind;
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.tile_x = 9;
-    unit.rts.tile_y = 3;
+    unit.rts.tile_xy = Some([9, 3]);
     unit.unit.hit_points = 1;
     unit.physical_model.location.m[0][3] = 4.;
     let (id, target) = world.units_mut().insert(unit, false);

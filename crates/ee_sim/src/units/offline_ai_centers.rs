@@ -5,7 +5,7 @@ use super::{put_bytes, Reader};
 use crate::{
     cp::lists::{CpCenter, EE_CP_LISTS_NONE},
     ids::{SavedUnitId, UnitId},
-    units::{ffi::UnitLookup, kinds::EE_OBJECT_COMPLEX_UNIT},
+    units::ffi::UnitLookup,
     world::unit::UnitsById,
     World,
 };
@@ -82,8 +82,7 @@ impl Centers {
                 if !unit.rts.is_valid
                     || UnitLookup::Live.resolve_in(world, id) != unit.key()
                     || world.units().id_by_saved(saved) != Some(key)
-                    || (id == center.main
-                        && (!unit.is_complex_alloc() || unit.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT))
+                    || (id == center.main && (!unit.is_complex_alloc() || !unit.rts.object_kind.is_complex()))
                 {
                     return Err("invalid AI center unit");
                 }

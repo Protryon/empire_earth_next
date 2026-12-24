@@ -627,15 +627,16 @@ const TRANSPORT_CATEGORIES: [EEUnitCategory; 5] = [
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]
 fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUnit {
-    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return EeUnitsAgUnit::default() };
+    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else {
+        // (no unit: all zeros, its tile too)
+        return EeUnitsAgUnit { tile: Some((0, 0)), ..Default::default() };
+    };
     let class = u.class_in(world);
-    let (x, y) = u.tile_xy();
     let mut o = EeUnitsAgUnit {
         class_obj: class.map(|c| c.handle()),
         complex: u.complex_key_in(world),
         player: u.player_in(world).map(|p| p.key()),
-        tile_x: x as i32,
-        tile_y: y as i32,
+        tile: u.rts_fields().tile_xy.map(Into::into),
         hit_points: u.hit_points() as i32,
         resource_amount: u.resource_amount() as i32,
         resource_type: u.resource_type(),

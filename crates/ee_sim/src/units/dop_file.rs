@@ -204,9 +204,8 @@ impl RecordUpdate<DoppelgangerId> for ObserveUnit {
         let source = rec::unit_in(world, unit);
         let class = source.and_then(|u| u.unit.unit_class).and_then(|id| world.class(id));
         // A linked foundation uses its own player and the source's class.
-        let foundation = rec::unit_in(world, complex).filter(|u| {
-            u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.is_foundation
-        });
+        let foundation =
+            rec::unit_in(world, complex).filter(|u| u.rts.object_kind.is_complex() && u.complex.is_foundation);
         let model = match foundation {
             Some(u) => crate::units::uu_body::foundation_graphic(world, u.rts.player, class),
             None => source.and_then(|u| crate::units::uu_body::linked_graphic(world, u, class)),
@@ -215,7 +214,7 @@ impl RecordUpdate<DoppelgangerId> for ObserveUnit {
             Appearance::Complex(complex)
         } else {
             let (scale, half) = class.map(|c| (c.fields.scale, c.fields.tile_size as f32 * 0.5)).unwrap_or_default();
-            let tile = source.map(|u| [u.rts.tile_x, u.rts.tile_y]).unwrap_or_default();
+            let tile = source.map(|u| u.rts.tile_or_far()).unwrap_or_default();
             let map = rec::MapSource::Order.select(world).expect("terrain map");
             let position = tile_center(tile, half, |x, y| map.terrain.mesh_z(x, y));
             Appearance::Simple { scale, position }

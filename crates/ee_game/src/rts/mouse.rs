@@ -6,8 +6,9 @@
 //! pointer thread are gone (docs/progress/renderer-simplification-plan.md R4). The position, bounds, pointer and
 //! overlay numbers, the shift mode and the freeze are [`MouseSignals`], shared with the renderer.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_render::view::cursor::MouseSignals;
 use ee_render::view::mouse::SmallestMove;
 
@@ -23,32 +24,83 @@ pub struct EeRtsMouseFields {
     smallest: Mutex<SmallestMove>,
 }
 
-/// The live mouse's cursor state (its owner's, `ge_direct::live_mouse`): None before the mouse is made and after it
-/// is deleted.
-#[cfg(not(test))]
-pub fn signals() -> Option<Arc<MouseSignals>> {
-    super::ge_direct::mouse_signals()
-}
+/// The game's mouse as the [`WorldCell`](crate::sim_world::WorldCell) has it: made once, with the game's objects.
+/// Without one (before that, in EE-SIM and in the tests) nothing is moved or shown, and the pointer is at the origin.
+#[derive(Default)]
+pub(crate) struct GameMouse(OnceLock<EeRtsMouseFields>);
 
-// the test builds make no mouse
-#[cfg(test)]
-pub fn signals() -> Option<Arc<MouseSignals>> {
-    None
-}
+impl GameMouse {
+    #[cfg(not(test))]
+    pub(crate) fn create(&self) {
+        self.0.get_or_init(|| initial_fields(ee_base::plat_winit::primary_display_size().unwrap_or_default()));
+    }
 
-/// Whether the game's mouse is made.
-pub fn present() -> bool {
-    signals().is_some()
-}
+    pub(crate) fn present(&self) -> bool {
+        self.0.get().is_some()
+    }
 
-/// `f` on the live mouse's cursor state (None: no mouse).
-pub fn with<T>(f: impl FnOnce(&MouseSignals) -> T) -> Option<T> {
-    signals().as_deref().map(f)
-}
+    /// `f` on the cursor state (None: no mouse).
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&MouseSignals) -> T) -> Option<T> {
+        self.0.get().map(|mouse| f(&mouse.signals))
+    }
 
-/// `gMouse->mPosition` (the origin without a mouse).
-pub fn position() -> ee_base::math::types::Ge2DPoint {
-    with(MouseSignals::position).unwrap_or_default()
+    pub(crate) fn position(&self) -> Ge2DPoint {
+        self.with(MouseSignals::position).unwrap_or_default()
+    }
+
+    /// The pointer at `position`, or at the edge of its bounds.
+    pub(crate) fn set_position(&self, position: Ge2DPoint) {
+        self.with(|m| m.set_position(position));
+    }
+
+    /// The pointer kept in `bounds`.
+    pub(crate) fn set_bounds(&self, [left, top, right, bottom]: [f32; 4]) {
+        self.with(|m| m.set_bounds(GeRectangle { left, top, right, bottom }, true));
+    }
+
+    /// The bounds of the whole game window. The pointer stays where it is until it is moved.
+    pub(crate) fn set_window_bounds(&self) {
+        self.with(|m| {
+            let (width, height) = crate::gamecpp::published_window_size().expect("the game window");
+            let bounds = GeRectangle { left: 0.0, top: 0.0, right: width as f32, bottom: height as f32 };
+            m.set_bounds(bounds, false);
+        });
+    }
+
+    pub(crate) fn set_pointer(&self, shape: PointerShape) {
+        self.with(|m| m.set_pointer(shape as i32));
+    }
+
+    /// The pointer shown, the normal one without a mouse.
+    pub(crate) fn pointer(&self) -> PointerShape {
+        let slot = self.with(MouseSignals::pointer).unwrap_or_default();
+        u32::try_from(slot).ok().and_then(PointerShape::from_slot).unwrap_or_default()
+    }
+
+    /// `gISMouse->Refresh()` and `gMouse->Update()`: the device's motion, buttons and wheel read, and the pointer moved.
+    #[cfg(not(test))]
+    pub(crate) fn refresh_and_update(&self) {
+        self.update(|device| device.refresh());
+    }
+
+    /// `gISMouse->RefreshXY()` and `gMouse->Update()`: only the device's motion read, for the frame drawn next.
+    #[cfg(not(test))]
+    pub(crate) fn follow(&self) {
+        self.update(|device| device.refresh_xy());
+    }
+
+    #[cfg(not(test))]
+    fn update(&self, read: impl FnOnce(ee_base::input::system::SystemMouse)) {
+        let read = || {
+            if let Some(device) = ee_base::input::system::mouse() {
+                read(device);
+            }
+        };
+        match self.0.get() {
+            Some(mouse) => update_live(mouse, read),
+            None => read(),
+        }
+    }
 }
 
 /// The pointer to the system's place `at` in a window of `client` pixels that shows a frame of `frame` pixels. A place
@@ -130,17 +182,6 @@ impl PointerShape {
     }
 }
 
-/// Shows `shape` (without a mouse nothing).
-pub(crate) fn set_pointer(shape: PointerShape) {
-    with(|m| m.set_pointer(shape as i32));
-}
-
-/// The pointer shown, the normal one without a mouse.
-pub(crate) fn pointer() -> PointerShape {
-    let slot = with(MouseSignals::pointer).unwrap_or_default();
-    u32::try_from(slot).ok().and_then(PointerShape::from_slot).unwrap_or_default()
-}
-
 /// The pointer picture of slot `index` (0..24), drawn by the renderer's pointer pass.
 pub fn pointer_file(index: u32) -> Option<&'static str> {
     PointerShape::PICTURES.get(index as usize).map(|&(_, file)| file)
@@ -202,7 +243,7 @@ pub fn update<I: MouseInput>(
 
 /// `gMouse->Update()` on the live mouse.
 #[cfg(not(test))]
-pub(crate) fn update_live(mouse: &EeRtsMouseFields, read: impl FnOnce()) {
+fn update_live(mouse: &EeRtsMouseFields, read: impl FnOnce()) {
     update(mouse, read, &mut Input, &mut |text| ee_base::error::debug_out_str(text))
 }
 
@@ -229,7 +270,6 @@ impl MouseInput for Input {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
     fn record() -> EeRtsMouseFields {
         let signals = MouseSignals::default();
@@ -238,6 +278,16 @@ mod tests {
         signals.set_frozen(true);
         signals.set_shift_mode(true);
         EeRtsMouseFields { desktop_height: 0, desktop_width: 0, signals: Arc::new(signals), smallest: Mutex::default() }
+    }
+
+    #[test]
+    fn without_a_mouse_nothing_moves() {
+        let mouse = GameMouse::default();
+        mouse.set_position(Ge2DPoint { x: 3.0, y: 4.0 });
+        mouse.set_window_bounds();
+        mouse.set_pointer(PointerShape::Attack);
+        assert!(!mouse.present() && mouse.pointer() == PointerShape::Normal);
+        assert_eq!((mouse.position().x, mouse.position().y), (0.0, 0.0));
     }
 
     #[test]
