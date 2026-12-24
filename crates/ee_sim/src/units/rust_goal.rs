@@ -2467,7 +2467,7 @@ impl GatherHost for OpHost<'_> {
     ) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            super::uu_gather_tree::game::ee_units_gather_next_tree(self.owner, Some(unit), resource, sim_world)
+            super::uu_gather_tree::game::next_tree_to_gather(self.owner, Some(unit), resource, sim_world)
         }
         #[cfg(test)]
         {

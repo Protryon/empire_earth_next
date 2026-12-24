@@ -1587,7 +1587,7 @@ fn the_first_search_for_a_dock_collects_the_shore_tiles() {
 fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break() {
     use ee_sim::{
         ids::ClassId,
-        units::{cls_carrier_host::ee_units_cr_circle_side, kinds::EE_OBJECT_COMPLEX_UNIT},
+        units::{cls_carrier_host::airplane_circle_side, kinds::EE_OBJECT_COMPLEX_UNIT},
         world::{Map, Unit, UnitClass, UnitClassUpgrade},
     };
     let mut world = World::new();
@@ -1633,7 +1633,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
             plane.physical_model.location.m[0][3] = x as f32 + 0.5;
             plane.complex.current_physics_order = 99;
         });
-        store.update(|sim_world| ee_units_cr_circle_side(&store, Some(handle), sim_world));
+        store.update(|sim_world| airplane_circle_side(&store, Some(handle), sim_world));
         let order = store.inspect(|world| world.units().get(key).unwrap().complex.current_physics_order);
         if let Some(chosen) = side {
             assert_eq!(order, chosen);

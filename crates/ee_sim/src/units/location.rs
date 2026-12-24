@@ -4,7 +4,7 @@
 //!
 //! The original's members are the record's fields (`location`, `mYaw`, `mIsForcedMove`, `mShouldFace`,
 //! `mIsAutoWaypoint`, `mUseGroupMovement`, `mGroupPathState`). Its callers read and write them through C++ accessors
-//! over [`ee_units_location_goal_get`] / [`ee_units_location_goal_set`] (no host call: the record is copied out and
+//! over [`location_goal_get`] / [`ee_units_location_goal_set`] (no host call: the record is copied out and
 //! back). The bodies: the copy, the out-of-synch dump and checksum, the debug texts, the goal location, the start, the
 //! save and load by version, the facing triggers and `FaceYaw` (the transformation's arithmetic over ee_ge, the
 //! C++'s `Apply`, `UMArcTan2` and `SetOrientationYPR` forward there). The rest is the base goal's (`GetDestination`
@@ -565,7 +565,7 @@ pub fn body(
 
 /// The goal's record into `out` (zeros for a goal that has none).
 #[cfg(test)]
-pub fn ee_units_location_goal_get(goal: GoalId, out: &mut EeUnitsLocationGoal, sim_world: &crate::World) {
+pub fn location_goal_get(goal: GoalId, out: &mut EeUnitsLocationGoal, sim_world: &crate::World) {
     *out = get(goal, sim_world);
 }
 

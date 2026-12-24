@@ -168,7 +168,7 @@ fn dry_goal_tags_follow_wire_order_and_match_the_live_goal_kinds() {
 #[test]
 fn missing_required_target_does_not_allocate_a_goal() {
     use crate::units::goal_obj;
-    let before = goal_obj::ee_units_goal_counter();
+    let before = goal_obj::goal_counter();
     assert_eq!(
         crate::world::game_hooks::with_world_mut(|sim_world| new_goal(
             &EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: true },
@@ -176,7 +176,7 @@ fn missing_required_target_does_not_allocate_a_goal() {
         )),
         None
     );
-    assert_eq!(goal_obj::ee_units_goal_counter(), before);
+    assert_eq!(goal_obj::goal_counter(), before);
     let goal =
         crate::world::game_hooks::with_world_mut(|sim_world| new_goal(&EeGoalSpec::Explore { b1c: true }, sim_world))
             .expect("exploration goal");
@@ -184,7 +184,7 @@ fn missing_required_target_does_not_allocate_a_goal() {
         crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::goal_base(Some(goal), sim_world)).unwrap();
     assert_eq!(fields.kind, EEUnitGoalKind::kGoalExplore);
     assert!(fields.b1c);
-    assert_eq!(goal_obj::ee_units_goal_counter(), before.wrapping_add(1));
+    assert_eq!(goal_obj::goal_counter(), before.wrapping_add(1));
     crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::dealloc(Some(goal), sim_world));
 }
 

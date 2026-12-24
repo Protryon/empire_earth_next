@@ -370,7 +370,7 @@ impl FlightHost for ClsGame<'_> {
         snap: bool,
         sim_world: &mut crate::World,
     ) {
-        crate::units::cls_move_host::ee_units_mv_add_waypoint_at_in(
+        crate::units::cls_move_host::class_add_waypoint_at(
             self.owner,
             unit,
             point.x,
@@ -390,7 +390,7 @@ impl FlightHost for ClsGame<'_> {
         sim_world: &mut crate::World,
     ) {
         // PathToward's one call
-        crate::units::cls_move_host::ee_units_mv_path_toward_in(
+        crate::units::cls_move_host::class_path_toward(
             self.owner,
             unit,
             from.x,
@@ -459,7 +459,7 @@ pub(super) fn naval_transport_arrived(world: &crate::World, unit: Option<UnitHan
 }
 
 /// `EEUnitClass::GetNextFlightState`.
-pub fn ee_units_cls_next_flight_state(
+pub fn class_next_flight_state(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     sim_world: &crate::World,
@@ -665,7 +665,7 @@ pub(super) fn finish_condition(
 }
 
 /// `EEUnitClass::BaseEvaluateCondition` (the common answer of the class `class`).
-pub fn ee_units_cls_base_condition(
+pub fn class_base_condition(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,

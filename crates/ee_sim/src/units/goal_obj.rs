@@ -1496,7 +1496,7 @@ pub fn dealloc(goal: impl Into<Option<GoalId>>, sim_world: &mut crate::World) {
 }
 
 #[cfg(test)]
-pub(super) fn ee_units_goal_counter() -> u32 {
+pub(super) fn goal_counter() -> u32 {
     crate::world::game_hooks::with_world(World::goal_counter)
 }
 
@@ -2022,7 +2022,7 @@ mod tests {
         assert_eq!(s.creation_time, 0, "no physics clock installed");
         assert_eq!(s.id, f.id.wrapping_add(1));
         assert!(!s.b1c && s.kind == EEUnitGoalKind::kGoalLocation);
-        assert_eq!(ee_units_goal_counter(), s.id);
+        assert_eq!(goal_counter(), s.id);
         assert_eq!(with_goals_mut(Goals::counter_back), f.id);
         with_goals_mut(|goals| goals.set_counter(s.id));
         crate::world::game_hooks::with_world_mut(|sim_world| dealloc(first, sim_world));

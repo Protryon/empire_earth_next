@@ -3406,7 +3406,7 @@ impl PhysicsStep {
 
 /// The kind's `Step0(unit)` alone (EE-SIM's missile sweep).
 #[cfg(not(test))]
-pub fn ee_units_pm_step0(
+pub fn missile_step0(
     owner: &dyn crate::world::game_hooks::GameWorld,
     kind: Kind,
     unit: crate::ids::UnitId,

@@ -217,7 +217,7 @@ pub mod game {
     ) -> bool {
         let result = evaluation.resolve(&mut host(scene, None), sim_world);
         if let Some(seed) = seed {
-            cap::ee_scenario_cap_condition(scene, id, result, seed, sim_world);
+            cap::capture_condition(scene, id, result, seed, sim_world);
         }
         result
     }
@@ -303,7 +303,7 @@ pub mod game {
                 Continue(resume) => Phase::Resume(id, before, scan, resume, inputs),
                 Break(result) => {
                     if let Some(before) = before {
-                        cap::ee_scenario_cap_object_end(scene, id, include_dead, result, &before, sim_world);
+                        cap::capture_object_end(scene, id, include_dead, result, &before, sim_world);
                     }
                     if finish.is_none() {
                         return Some(result);
@@ -361,7 +361,7 @@ pub mod game {
         };
         if let Some(seed) = seed {
             let position = if found { *location } else { [0., 0.] };
-            cap::ee_scenario_cap_placement(scene, search.object, unit_type, random, found, position, seed, sim_world);
+            cap::capture_placement(scene, search.object, unit_type, random, found, position, seed, sim_world);
         }
         found
     }
@@ -378,7 +378,7 @@ pub mod game {
     }
 
     /// `EEChangeUnit` (with the SMCU record: the unit read again by id after, as a kill may free it).
-    pub(crate) fn ee_scenario_en_change_unit(
+    pub(crate) fn change_unit(
         scene: v::ScenarioContext<'_>,
         target: crate::scenario::unit_change::UnitIdentity,
         change: crate::scenario::effect_types::AttributeChange,
@@ -424,7 +424,7 @@ pub mod game {
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
             let after = u32::try_from(id).ok().map(crate::world::unit::UnitKey::PlayerBucket);
-            cap::ee_scenario_cap_unit_change(
+            cap::capture_unit_change(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
                 &args,
@@ -584,7 +584,7 @@ pub mod game {
         };
         run();
         if let Some(s) = seed {
-            cap::ee_scenario_cap_player_attribute(
+            cap::capture_player_attribute(
                 scene,
                 player,
                 attribute,
@@ -608,7 +608,7 @@ pub mod game {
         let seed = scene.capturing().then(|| scene.seed(sim_world));
         with_run(effect.id, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic, sim_world));
         if let Some(s) = seed {
-            cap::ee_scenario_cap_effect(scene, effect.id, cinematic, s, crate::save_versions::CURRENT, sim_world)
+            cap::capture_effect(scene, effect.id, cinematic, s, crate::save_versions::CURRENT, sim_world)
         }
     }
 
@@ -634,14 +634,14 @@ pub mod game {
         let expanded = crate::scenario::tokens::expand_tokens(&mut host(scene, Some(run.effect)), kept, sim_world);
         let result = std::ffi::CString::new(expanded).unwrap_or_default();
         if capture {
-            cap::ee_scenario_cap_tokens(scene, kept, result.as_bytes(), s, sim_world);
+            cap::capture_tokens(scene, kept, result.as_bytes(), s, sim_world);
         }
         run.text.assign_bytes(result.as_bytes());
     }
 
     // ------------------------------------------------------------------------- the media strings, messages
     /// `EESMMediaStrings::Load` / `Save` (the seven strings).
-    pub fn ee_scenario_en_media_io(
+    pub fn media_strings_io(
         m: &mut crate::scenario::elements::EESMMediaStrings,
         file: &mut ee_base::fs::GameFile,
         save: bool,
@@ -703,7 +703,7 @@ pub mod game {
         seed: u32,
         sim_world: &mut crate::World,
     ) {
-        cap::ee_scenario_cap_unit_change(
+        cap::capture_unit_change(
             scene,
             crate::scenario::sm_capture::ChangeTarget::Class { player_id, upgrade },
             args,

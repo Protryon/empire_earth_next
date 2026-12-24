@@ -406,7 +406,7 @@ impl LogEntry {
 /// `ty` (its `EEMRecord::mRecord` bytes, or empty for a message that is not a record) at game time `time`;
 /// The physics frame supplies the player selected by the message's originating
 /// slot. Resolve its group at the point of logging (after a selection executes).
-pub fn ee_units_order_log(
+pub fn order_log(
     world: &crate::World,
     player: PlayerView<'_>,
     ty: u8,

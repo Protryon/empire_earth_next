@@ -1994,7 +1994,7 @@ impl LifeUpdate {
         match self {
             Self::ResetCollections => reset_collections(cx),
             Self::ResetMapState => reset_map_state(cx),
-            Self::ResetRecord(input) => crate::units::unit_bulk::ee_units_complex_reset(cx, &input),
+            Self::ResetRecord(input) => crate::units::unit_bulk::complex_reset(cx, &input),
             Self::ResetAppearance { .. } => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
             Self::LoadParts(mut parts) => {
@@ -2057,7 +2057,7 @@ pub(crate) mod game {
     use crate::units::cu_body::game::Game;
 
     /// `EEComplexUnit::StepAside(player, class, x, y, force)` on `unit`.
-    pub fn ee_units_cu_step_aside(
+    pub fn complex_step_aside(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
         actors: (Option<PlayerHandle>, Option<UnitClassHandle>),
