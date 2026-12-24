@@ -49,13 +49,25 @@ pub struct GridHeader {
 }
 
 impl GridHeader {
-    /// Whether a file with this many bytes left can hold the map. The tiles fill half of a grid that is as wide as
-    /// both sides together, and each has its height, a word for every two players and the number of its images.
+    /// A grid that is no wider than this takes little memory, whatever the file says.
+    const SMALL: u64 = 1024;
+
+    /// The least number of tiles: the diamond's rows hold a few more.
+    fn tiles(self) -> u64 {
+        2 * u64::from(self.width.unsigned_abs()) * u64::from(self.height.unsigned_abs())
+    }
+
+    /// Whether a file with this many bytes left can hold the map. A tile has had its height, a word for every two
+    /// players and the number of its images in every version that can be loaded; those up to 0.46 have two words more.
+    /// A long narrow map has few tiles in a large grid, which is therefore compared with the file as well.
     fn fits(self, bytes: usize) -> bool {
-        let Self { width, height, players } = self;
-        let size = u128::from(width.unsigned_abs()) + u128::from(height.unsigned_abs());
-        let tile = 8 + 4 * u128::from(players.div_ceil(2));
-        width > 0 && height > 0 && size * size / 2 * tile <= bytes as u128
+        let tile = 8 + 4 * u128::from(self.players.div_ceil(2));
+        let size = u64::from(self.width.unsigned_abs()) + u64::from(self.height.unsigned_abs());
+        let bytes = bytes as u128;
+        self.width > 0
+            && self.height > 0
+            && u128::from(self.tiles()) * tile <= bytes
+            && (size <= Self::SMALL || u128::from(size).pow(2) <= bytes)
     }
 }
 
@@ -443,13 +455,33 @@ mod tests {
     #[test]
     fn a_map_must_fit_into_its_file() {
         let grid = |width, height, players| GridHeader { width, height, players };
-        // four rows of a 2 x 2 map, each tile with room for four players
+        // each tile with room for four players
         assert!(grid(2, 2, 4).fits(8 * 16));
         assert!(!grid(2, 2, 4).fits(8 * 16 - 1));
-        for bad in
-            [grid(i32::MAX, i32::MAX, 4), grid(i32::MAX, 1, 4), grid(2, 2, u32::MAX), grid(0, 4, 4), grid(-2, 4, 4)]
-        {
+        for bad in [
+            grid(i32::MAX, i32::MAX, 4),
+            grid(i32::MAX, 1, 4),
+            grid(1, 1 << 20, 4),
+            grid(2, 2, u32::MAX),
+            grid(0, 4, 4),
+            grid(-2, 4, 4),
+        ] {
             assert!(!bad.fits(1 << 30), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_intact_map_of_any_shape_fits() {
+        for (width, height) in
+            [(1, 1), (1, 2), (2, 1), (1, 600), (600, 1), (3, 2), (42, 42), (150, 50), (20, 200), (220, 220)]
+        {
+            let size = width + height;
+            let rows = diamond_rows(size, height).into_iter();
+            let tiles: i32 =
+                rows.map(|(left, right)| (0..size).filter(|&x| x >= left && x < right + 1).count() as i32).sum();
+            let grid = GridHeader { width, height, players: 0 };
+            assert!(grid.tiles() <= tiles as u64, "{width} x {height}: {tiles}");
+            assert!(grid.fits(tiles as usize * 8), "{width} x {height}");
         }
     }
 
