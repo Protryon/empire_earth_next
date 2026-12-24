@@ -1,12 +1,13 @@
 //! The units' render object's own bodies (was EEROUnits.cpp): the media's load and release (the bar rhombi, the line
 //! batch, then ee_gfx ro_units.rs' textures and models), the frame's draws over the render lists' view (the models
 //! and rings, then the labels), and the opacity host. Each C++ call or member is
-//! a case of EEROUnits.cpp's `EERoUnitsOp`; the passes themselves are ee_gfx's (units_lists.rs, ro_units.rs).
+//! a case of EEROUnits.cpp's `EERoUnitsOp`; the passes themselves are ee_gfx's (ro_units.rs).
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
 use ee_base::math::types::Ge3DPoint;
 use ee_render::gfx::fill::OpacityHost;
+use ee_render::gfx::render_lists::FrameLists;
 use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 use ee_render::renderer::system::System;
 use ee_render::renderer::RecordTarget;
@@ -92,13 +93,7 @@ fn ru_units_effects(g: &mut System) {
 
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings, in the
 /// graphics system the caller holds (`g`).
-pub fn render_units_draw(
-    g: &mut System,
-    lists: &mut super::ro_lists::FrameLists,
-    frame: &Snapshot,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    labels: bool,
-) {
+pub fn render_units_draw(g: &mut System, lists: &FrameLists, frame: &Snapshot, labels: bool) {
     let camera = &g.renderer().media().camera.clone();
     let (grid_phase, camera_yaw) = {
         let scene = g.renderer().game_scene();
@@ -117,34 +112,22 @@ pub fn render_units_draw(
         camera_yaw,
         window_width: super::gfxops_direct::window_size(false),
         window_height: super::gfxops_direct::window_size(true),
-        units: &[],
-        objects: &[],
-        units0: &[],
-        units1: &[],
-        selected_units: &[],
-        objects0: &[],
-        objects1: &[],
-        selected_objects: &[],
-        selected_unit: None,
-        ghosts: &[],
-        debug_unit: None,
-        debug_text: &[],
+        lists,
         draw_effects: &ru_units_effects,
         models: scene_models,
     };
-    super::gfxops_direct::draw_unit_lists(g, &lists.view(Some(session.graphics.active())), scene, labels);
+    if labels {
+        g.drawn(|l| ro_units::draw_labels(l, &scene));
+    } else {
+        ro_units::draw_scene(g, &scene);
+    }
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3, in the graphics system the
 /// caller holds (`g`).
-pub fn render_units_frame_done(
-    g: &mut System,
-    lists: &mut super::ro_lists::FrameLists,
-    frame: &Snapshot,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-) {
+pub fn render_units_frame_done(g: &mut System, lists: &FrameLists, frame: &Snapshot) {
     if !frame.in_cinematic {
-        render_units_draw(g, lists, frame, session, true);
+        render_units_draw(g, lists, frame, true);
     }
     super::effect_queues_draw_in(g, super::EffectQueue::Labels);
     // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
@@ -155,16 +138,4 @@ pub fn render_units_frame_done(
 pub fn render_units_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
     let detail = super::global_objects::with_settings(|p| p.model_detail);
     ro_units::load_media(l, detail);
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_lists_view_reads_the_rust_pools() {
-        // an unfilled frame has none of its pools' entries used
-        let mut lists = super::super::ro_lists::FrameLists::default();
-        let f = lists.view(None);
-        let lens = (f.units.len(), f.objects.len(), f.ghosts.len(), f.lines.len());
-        assert_eq!(lens, (0, 0, 0, 0));
-    }
 }

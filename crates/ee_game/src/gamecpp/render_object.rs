@@ -19,12 +19,10 @@ use ee_base::math::um;
 use ee_render::gfx::capture;
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::fill::{
-    fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, EeGfxFillUnit, FillHost,
-};
+use ee_render::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
 use ee_render::gfx::game_scene::{GameScene, SceneEnvironment};
 use ee_render::gfx::raster::EeGfxTextureLoad;
-use ee_render::gfx::render_lists::{ListGhost, ListLine, ListUnit, UnitSlot};
+use ee_render::gfx::render_lists::{FrameLists, Layer, ListLine, RenderGhost, RenderObject, RenderUnit, UnitSlot};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks};
 use ee_render::gfx::walk::DrawnHost;
 use ee_render::gfx::walk::{MAX_OBJECTS, MAX_UNITS};
@@ -35,13 +33,12 @@ use ee_render::renderer::textures::TextureStage;
 
 use super::map::terrain_in;
 use super::records::{dop, read_unit_in, UnitKey};
-use super::ro_lists::{FrameLists, Layer};
 use super::{set_position, P};
 use crate::mods::presentation;
 use crate::mods::textures::{ModTextures, UnitTextures};
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
-use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::tech_consts::EEAreaEffectKind;
 
 /// `gMouse->mPosition`.
@@ -60,12 +57,15 @@ fn player_color(player: P, sim_world: &ee_sim::World) -> [f32; 3] {
     super::pcolor(player, sim_world)
 }
 
-/// The class's scaffolding model of a player (its upgrade of the scaffolding class), none for a class without one.
-fn scaffolding_model(class: UnitClassHandle, player: P, sim_world: &ee_sim::World) -> Option<GraphicObjectHandle> {
+/// The class's scaffolding as a player has it (its upgrade of the scaffolding class), none for a class without one.
+fn scaffolding_graphic(
+    class: UnitClassHandle,
+    player: Option<PlayerHandle>,
+    sim_world: &ee_sim::World,
+) -> Option<Gobj> {
     let scaffolding = sim_world.unit_classes().by_handle(class)?.links.scaffolding_class?;
-    let owner = PlayerHandle::from_raw(player);
-    let upgrade = ee_sim::units::player_upgrades::at(sim_world, owner, usize::from(scaffolding.raw()));
-    sim_world.upgrade(upgrade)?.links.model
+    let upgrade = ee_sim::units::player_upgrades::at(sim_world, player, usize::from(scaffolding.raw()));
+    Gobj::of(sim_world.graphics(), sim_world.upgrade(upgrade)?.links.model)
 }
 
 /// `gMusicFollowsBattle` (a reference into the preferences).
@@ -491,7 +491,7 @@ impl<'a> GameFill<'a> {
             lists.select_unit(slot);
         }
         if self.pointed_at {
-            lists.selected_unit = Some(slot);
+            lists.point_at(slot);
         }
         if let Some(name) = self.label {
             lists.set_label(slot, name);
@@ -519,8 +519,8 @@ impl FillHost for GameFill<'_> {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         terrain_in(self.world).mesh_z(x, y)
     }
-    fn model_frames(&mut self, object: Option<GraphicObjectHandle>, index: usize) -> u32 {
-        super::gfxops_direct::gobj_frame_count(&self.world.shared, object, index)
+    fn model_frames(&mut self, object: &Gobj, index: usize) -> u32 {
+        super::gfxops_direct::gobj_frame_count(&self.world.shared, Some(object.handle()), index)
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
         terrain_in(self.world).is_water_tile(x as u32, y as u32)
@@ -572,9 +572,9 @@ impl FillHost for GameFill<'_> {
         let g = p.objects.selected_group;
         self.world.groups().get(g).is_some_and(|gr| gr.units.contains(&complex))
     }
-    fn parts(&mut self, ru: &mut ListUnit, unit: UnitId) {
+    fn parts(&mut self, ru: &mut RenderUnit, unit: UnitId) {
         let cx = &self.complex_rec(unit).complex;
-        let Some(object) = Gobj::of(self.world.graphics(), ru.head.source) else { return };
+        let Some(object) = ru.graphic.clone() else { return };
         // the unit's parts are the simulation's: the drawn part is the one at the same place in the graphic
         let models = object.row().models();
         object.with_parts(|parts| {
@@ -630,11 +630,9 @@ impl FillHost for GameFill<'_> {
                 .then(|| snapshot.strength_in(self.world))
         })
     }
-    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<GraphicObjectHandle> {
-        let scaffolding = self.world.unit_classes().by_handle(class)?.links.scaffolding_class?;
-        let p = self.world.player(ee_sim::ids::PlayerId::from_index(player as usize)?)?;
-        let upgrade = *p.objects.upgrades.get(usize::from(scaffolding.raw()))?;
-        self.world.upgrade(upgrade)?.links.model
+    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<Gobj> {
+        let player = self.world.player(ee_sim::ids::PlayerId::from_index(player as usize)?)?;
+        scaffolding_graphic(class, Some(player.handle()), self.world)
     }
     fn unit(&mut self, world: &ee_sim::World, id: i32) -> Option<UnitId> {
         world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(u32::try_from(id).ok()?))
@@ -704,7 +702,7 @@ fn fill_live(
     sim_world: &ee_sim::World,
 ) {
     enum Filled {
-        Tree { object: EeGfxFillObject, selected: bool, transformation: GeTransformation },
+        Tree { object: RenderObject, selected: bool, transformation: GeTransformation },
         Unit { slot: UnitSlot, fighting: f32, circle_draw: Option<(GeTransformation, P)>, is_foundation: bool },
     }
     let unit = candidate.unit;
@@ -731,7 +729,8 @@ fn fill_live(
             let view = ee_sim::world::UnitView::from_world_id(sim_world, candidate.id)?;
             if candidate.tree {
                 let mut transformation = GeTransformation::default();
-                let mut object = EeGfxFillObject { object: source, opacity: seen.opacity, ..Default::default() };
+                let mut object =
+                    RenderObject { graphic: Some(graphic.clone()), opacity: seen.opacity, ..Default::default() };
                 let selected = fill_object_fields(
                     sim_world,
                     view,
@@ -744,16 +743,17 @@ fn fill_live(
             }
             let cls = view.class_in(sim_world).expect("a unit's class");
             let mut host = GameFill::new(sim_world);
-            let mut list_u = ListUnit::default();
-            list_u.head.source = source;
-            list_u.head.opacity = seen.opacity;
-            list_u.inner_collision_sphere = cls.inner_collision_sphere();
-            list_u.class_scale = cls.unit_class().fields.scale;
-            list_u.air = cls.domains().has(Domains::AIR);
+            let mut list_u = RenderUnit {
+                graphic: Some(graphic.clone()),
+                opacity: seen.opacity,
+                inner_collision_sphere: cls.inner_collision_sphere(),
+                class_scale: cls.unit_class().fields.scale,
+                air: cls.domains().has(Domains::AIR),
+                ..Default::default()
+            };
             let r = fill_unit_fields(sim_world, view, &mut list_u, &frame, &mut host);
             // (its class and its hit points are the unit's own: what the original looked up again after the fill)
-            list_u.head.second_full_opacity =
-                list_u.head.unit_class_index == RO_TYPE_ROBOTIC_FARM && record.unit.hit_points == 1;
+            list_u.second_full_opacity = list_u.unit_class_index == RO_TYPE_ROBOTIC_FARM && record.unit.hit_points == 1;
             let slot = lists.add_unit(list_u);
             host.file(lists, slot);
             // A normal complex unit is its own physical model. Keep the
@@ -802,12 +802,12 @@ fn fill_live(
                     sim_world.upgrade(stats as u64).expect("unit stats").fields.range,
                 );
             }
-            let head = lists.unit(slot).head;
-            let own = graphic.texture(head.animation as usize);
-            let player = usize::try_from(head.player_id).ok().and_then(PlayerId::from_index);
-            let class = head.unit_class_index as i32;
+            let filled = lists.unit(slot);
+            let own = graphic.texture(filled.animation as usize);
+            let player = usize::try_from(filled.player_id).ok().and_then(PlayerId::from_index);
+            let class = filled.unit_class_index as i32;
             let drawn = info.unit_textures.drawn(sim_world, player, class, &graphic, own);
-            let (opacity, transformation) = (head.opacity, head.transformation);
+            let (opacity, transformation) = (filled.opacity, filled.transformation);
             super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
             lists.insert_unit_model(layer, own, drawn, slot);
             if complex.is_some() && !is_foundation {
@@ -863,9 +863,9 @@ fn fill_doppelganger_object(
     let frame = image.frame();
     let frames = super::gfxops_direct::gobj_frame_count(&owner.shared(), image.model, index as usize);
     let sways = frame.wrapping_add(1) < frames;
-    let object = EeGfxFillObject {
+    let object = RenderObject {
         location: [place.0, place.1, z],
-        object: image.model,
+        graphic: Some(graphic.clone()),
         model_scale: capture::object_scale(id) * scale,
         shadow_scale: if shadowed { class.shadow } else { 0.0 },
         health: hit_points as f32 / maximum as f32,
@@ -928,7 +928,7 @@ fn fill_doppelganger_unit(
     }
     let water = terrain_in(sim_world).is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
     let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z(sim_world, [t.x(), t.y(), t.z()]) };
-    let mut entry = remembered_unit(image, &class, t, scale, ground, sim_world);
+    let mut entry = remembered_unit(image, &class, &graphic, t, scale, ground, sim_world);
     if let Some(remembered) = image.object.complex_fields() {
         let angles = &remembered.parts;
         graphic.with_parts(|parts| {
@@ -940,7 +940,7 @@ fn fill_doppelganger_unit(
             entry.turret_models = parts.turrets.iter().map(|part| part.model).collect();
         });
     }
-    let transformation = entry.head.transformation;
+    let transformation = entry.transformation;
     super::picker::add_unit(owner, unit, &transformation, 1.0, sim_world);
     let own = graphic.texture(image.animation() as usize);
     let drawn = info.unit_textures.drawn(sim_world, seat_of(image.owner, sim_world), class.kind as i32, &graphic, own);
@@ -954,11 +954,12 @@ fn fill_doppelganger_unit(
 fn remembered_unit(
     image: &dop::Image,
     class: &dop::ImageClass,
+    graphic: &Gobj,
     mut t: GeTransformation,
     scale: f32,
     ground_z: f32,
     sim_world: &ee_sim::World,
-) -> ListUnit {
+) -> RenderUnit {
     let object = &image.object;
     let (hit_points, frame) = (object.hit_points(), image.frame());
     if !object.is_built() && hit_points != 1 {
@@ -967,11 +968,13 @@ fn remembered_unit(
     }
     let foundation = object.complex_fields().is_some_and(|c| c.is_foundation);
     let scaffolded = !object.is_built() && hit_points > 1;
-    let head = EeGfxFillUnit {
+    RenderUnit {
         transformation: t,
         player_color: player_color(image.owner, sim_world),
-        source: image.model,
-        source2: if scaffolded { scaffolding_model(class.handle, image.owner, sim_world) } else { None },
+        graphic: Some(graphic.clone()),
+        scaffolding: scaffolded
+            .then(|| scaffolding_graphic(class.handle, PlayerHandle::from_raw(image.owner), sim_world))
+            .flatten(),
         scale,
         shadow_scale: if foundation { 0.0 } else { class.shadow },
         ground_z,
@@ -985,14 +988,10 @@ fn remembered_unit(
         player_id: seat_of(image.owner, sim_world).map_or(-1, |seat| seat.index() as i32),
         is_fogged: true,
         second_full_opacity: class.kind == RO_TYPE_ROBOTIC_FARM && hit_points == 1,
-        ..ListUnit::default().head
-    };
-    ListUnit {
-        head,
         inner_collision_sphere: class.collision,
         class_scale: class.scale,
         air: class.air,
-        ..ListUnit::default()
+        ..Default::default()
     }
 }
 
@@ -1004,7 +1003,6 @@ fn fill_ghost_records(
     textures: &UnitTextures<'_>,
     sim_world: &ee_sim::World,
 ) {
-    let mut record = ListGhost::default();
     let mut cursor = None;
     while let Some(obj) = {
         let world = sim_world;
@@ -1012,50 +1010,47 @@ fn fill_ghost_records(
     } {
         let g = &obj.fields;
         let class = obj.class.handle;
-        let upgrade = obj.upgrade;
-        let source = sim_world.upgrade(upgrade).expect("ghost stats").links.model;
-        record.unit.head.source = source;
-        let player_color = super::pcolor(g.player, sim_world);
+        let stats = sim_world.upgrade(obj.upgrade).expect("ghost stats");
+        let graphic = Gobj::of(owner.shared().graphics.active(), stats.links.model);
+        let uc = &sim_world.unit_classes().by_handle(class).expect("ghost class").fields;
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;
-        let unit_type = sim_world.unit_classes().by_handle(class).expect("ghost class").fields.unit_type as i32 as i64;
-        if unit_type == RO_TYPE_SPACE_TURRET {
+        if i64::from(uc.unit_type) == RO_TYPE_SPACE_TURRET {
             t.m[2][3] += SPACE_TURRET_HEIGHT;
-        } else if unit_type == RO_TYPE_ORBITAL_STATION {
+        } else if i64::from(uc.unit_type) == RO_TYPE_ORBITAL_STATION {
             t.m[2][3] += SPACE_STATION_HEIGHT;
         }
-        let frame = (g.frame as i64) as u32;
-        record.unit.head.fraction = 0.0;
-        record.unit.head.current_frame = frame;
-        record.unit.head.next_frame = frame;
-        record.unit.head.animation = (g.animation as i64) as i32;
-        record.unit.head.texture = Gobj::of(owner.shared().graphics.active(), source).and_then(|graphic| {
-            let own = graphic.texture(record.unit.head.animation as usize);
-            textures.drawn(sim_world, seat_of(g.player, sim_world), unit_type as i32, &graphic, own)
+        let player = PlayerHandle::opt_raw(g.player);
+        let texture = graphic.as_ref().and_then(|graphic| {
+            let own = graphic.texture(g.animation as usize);
+            textures.drawn(sim_world, seat_of(g.player, sim_world), uc.unit_type as i32, graphic, own)
         });
-        record.unit.head.source2 = None;
-        record.unit.head.is_fogged = false;
-        record.unit.head.scale = sim_world.upgrade(upgrade).expect("ghost stats").fields.scale;
-        record.unit.head.can_place = (g.can_place as i64) != 0;
-        let uc = &sim_world.unit_classes().by_handle(class).expect("ghost class").fields;
-        record.unit.head.grid_size = (uc.tile_size as i64) as i32;
-        record.unit.head.player_color = player_color;
-        record.unit.head.category = uc.category;
-        record.unit.head.is_tinted = false;
-        record.unit.head.has_sub_model_offset = false;
-        record.unit.head.transformation = t;
-        record.unit.inner_collision_sphere = uc.inner_collision_sphere;
-        record.unit.class_scale = uc.scale;
-        record.unit.air = uc.domains.has(Domains::AIR);
-        record.land_building = uc.is_land_building_class;
-        (record.tile_x, record.tile_y) = (g.tile_x, g.tile_y);
-        for (x, row) in g.footprint.iter().enumerate() {
-            for (y, &cell) in row.iter().enumerate() {
-                record.cells[x][y] = cell as u8;
-                record.heights[x][y] = g.heights[x * 12 + y];
-            }
-        }
-        lists.ghosts.push(record.clone());
+        let unit = RenderUnit {
+            transformation: t,
+            player_color: player_color(player, sim_world),
+            graphic,
+            texture,
+            scale: stats.fields.scale,
+            opacity: 1.0,
+            inner_collision_sphere: uc.inner_collision_sphere,
+            class_scale: uc.scale,
+            air: uc.domains.has(Domains::AIR),
+            category: uc.category,
+            animation: g.animation as i32,
+            grid_size: uc.tile_size,
+            current_frame: g.frame as u32,
+            next_frame: g.frame as u32,
+            can_place: g.can_place,
+            ..Default::default()
+        };
+        lists.ghosts.push(RenderGhost {
+            unit,
+            heights: std::array::from_fn(|x| std::array::from_fn(|y| g.heights[x * 12 + y])),
+            cells: g.footprint.map(|row| row.map(u8::from)),
+            tile_x: g.tile_x,
+            tile_y: g.tile_y,
+            land_building: uc.is_land_building_class,
+        });
     }
 }
 
@@ -1215,8 +1210,6 @@ pub(crate) fn fill_render_lists(
     };
     let lists = &mut own.lists;
     lists.clear();
-    lists.lines.clear();
-    lists.label_unit = None;
     let free_camera = camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let (rectangle, scope) = if !free_camera {
@@ -1303,6 +1296,7 @@ pub(crate) fn fill_render_lists(
         }
     }
     fill_ghost_records(lists, owner, session, &info.unit_textures, sim_world);
+    lists.finish();
     camera.set_lists_current(true);
     let music_due = {
         let last = g.renderer().game_scene().clocks.music_last;
@@ -1386,15 +1380,16 @@ mod tests {
     #[test]
     fn a_fill_that_has_the_pools_can_select_and_point_at_its_unit() {
         let world = ee_sim::World::new();
-        let slot = UnitSlot(7);
         let mut host = GameFill::new(&world);
         let mut lists = FrameLists::default();
+        lists.add_unit(RenderUnit::default());
+        let slot = lists.add_unit(RenderUnit::default());
         host.select();
         host.point_at();
         host.file(&mut lists, slot);
-        let f = lists.view(None);
-        assert!(f.selected_units.contains(&slot));
-        assert_eq!(f.selected_unit, Some(slot));
+        let filled = lists.unit(slot);
+        assert!(lists.selected_units().all(|u| std::ptr::eq(u, filled)) && lists.selected_units().count() == 1);
+        assert!(lists.pointed_at().is_some_and(|u| std::ptr::eq(u, filled)));
     }
 
     /// Its entry was one that another unit had left, and it took that unit's owner for its own.
@@ -1403,19 +1398,26 @@ mod tests {
         use ee_sim::ids::{ClassId, PlayerId};
         use ee_sim::world::{Player, UnitClass, UnitClassUpgrade};
         let mut world = ee_sim::World::new();
+        let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
+        let graphics: [_; 3] = std::array::from_fn(|_| {
+            let mut row = ee_sim::geom::graphic_store::GraphicDefinition::default();
+            row.fields.media_index = 1;
+            table.push(row)
+        });
+        world.install_graphics(table);
         let (building, scaffolding) = (ClassId::new(3), ClassId::new(1));
         world.unit_classes_mut().insert(scaffolding, UnitClass::new());
         let mut class = UnitClass::new();
         class.links.scaffolding_class = Some(scaffolding);
         let class = world.unit_classes_mut().insert(building, class);
-        let [first, second] = [47, 48].map(|model| {
+        let [first, second] = [1, 2].map(|player_id| {
             let mut upgrade = UnitClassUpgrade::new(Some(scaffolding));
-            upgrade.links.model = GraphicObjectHandle::from_raw(model);
+            upgrade.links.model = graphics[player_id];
             let upgrade = world.register_upgrade(upgrade);
             let mut player = Box::new(Player::new());
-            player.rts.player_id = model as u32 - 46;
+            player.rts.player_id = player_id as u32;
             player.objects.upgrades = vec![None, Some(upgrade)];
-            let id = PlayerId::new(model as u8 - 46).unwrap();
+            let id = PlayerId::from_index(player_id).unwrap();
             world.set_player(id, player);
             world.player_handle(id) as P
         });
@@ -1438,15 +1440,18 @@ mod tests {
             category: ee_sim::unit_ids::EEUnitCategory::default(),
             kind: 3,
         };
-        let entry = |image| remembered_unit(&image, &class, GeTransformation::IDENTITY, 1.0, 0.0, &world).head;
-        for (owner, id, model) in [(first, 1, 47), (second, 2, 48)] {
-            let head = entry(image(owner, 40));
-            assert_eq!((head.player_id, head.source2), (id, GraphicObjectHandle::from_raw(model)));
-            assert_eq!(head.transformation.m[2][2], 0.4);
+        let graphic = Gobj::of(world.graphics(), graphics[0]).unwrap();
+        let entry = |image| remembered_unit(&image, &class, &graphic, GeTransformation::IDENTITY, 1.0, 0.0, &world);
+        for (owner, id) in [(first, 1), (second, 2)] {
+            let unit = entry(image(owner, 40));
+            assert_eq!((unit.player_id, unit.graphic.as_ref()), (id, Some(&graphic)));
+            assert_eq!(unit.scaffolding.map(|g| g.handle()), graphics[id as usize]);
+            assert_eq!(unit.transformation.m[2][2], 0.4);
             // a foundation without work on it, and a finished building
             for hit_points in [1, 100 | i32::MIN] {
-                let head = entry(image(owner, hit_points));
-                assert_eq!((head.source2, head.transformation.m[2][2]), (None, 1.0));
+                let unit = entry(image(owner, hit_points));
+                assert!(unit.scaffolding.is_none());
+                assert_eq!(unit.transformation.m[2][2], 1.0);
             }
         }
     }

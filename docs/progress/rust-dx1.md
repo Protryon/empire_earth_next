@@ -421,16 +421,22 @@ pictures, and each commit says what a mod could do or no longer do after it.
      drawn before them had left, and which that was is not known. They now say it: the material's colour, as the
      other effects of their pass.
    - What is drawn after a volcano in its pass keeps the pass's depth range. The volcano left its own there.
-6. The units, objects and shadows (`ro_units`, `units_lists`, `units`, `models`, `shadows`): each becomes a value with its
-   whole state. First the units, then bars, rings, ghosts and labels, then, as a commit of its own because it changes
-   pictures, the half-transparent parts after the opaque ones.
-7. The sky, clouds and stars (`ro_terrain`, `terrain`) the same way, into the sky pass.
-8. The replay, the shared `SceneState` and the raster files go: nothing sets a state from now on any more.
-9. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
-10. The fill writes the units' values directly. Done before it: the recorder of the fill (`EE_RENDER_CAPTURE`, RFIL,
-    `tools/rfil.py`) is gone. It compared the fill with the C++ one, which no longer exists, and nothing called it. The
-    lists it read are `gfx/render_lists.rs`.
-11. What reckons without drawing (camera, scene, picking, minimap, the graphics' media) moves out of `gfx/`.
+6. Done. A draw of a unit, an object, a ghost, a ring or a shadow is one value, `PosedModel`: the model with its whole
+   pose and states (`renderer/posed_models.rs`). The bars are rectangles with their own colours. Two faults ended with
+   it: a foundation, a ghost or a remembered building showed the turret's turn or the gate's slide of the last building
+   of its model, and the scene lost its fog from the outline of a building being placed until the end of the frame.
+7. The sky, clouds and stars were the renderer's already.
+8. Done. Each pass of the 3D scene starts from its own states (`renderer/scene_pass.rs`). The shared `SceneState`, the
+   model operations of the draw list and what gave a model back after a draw are gone.
+9. Done. An effect is what all have (`EffectBase`) and its kind's own state (`EffectState`, one variant for each family
+   of kinds). The save format is the same.
+10. Done. The fill makes a value for each unit and object of the frame (`RenderUnit`, `RenderObject`, `RenderGhost` in
+    `gfx/render_lists.rs`) and the drawing takes it as it is, without the World or the table of graphics. The pools,
+    whose entries kept what an earlier frame had left, are gone: a remembered building stood in the scaffolding of
+    another player. The recorder of the fill (`EE_RENDER_CAPTURE`, RFIL, `tools/rfil.py`) went before: it compared the
+    fill with the C++ one, which no longer exists.
+11. Left: what reckons without drawing (camera, scene, picking, minimap, the graphics' media) moves out of `gfx/`. Files
+    move, nothing else.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

@@ -10,15 +10,14 @@ use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
-use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitId};
+use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitId};
 use ee_sim::world::unit::Unit;
 use ee_sim::world::UnitView;
 
+use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::fill::{
-    fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, EeGfxFillUnit, FillHost,
-};
-use crate::gfx::render_lists::ListUnit;
+use crate::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
+use crate::gfx::render_lists::{RenderObject, RenderUnit};
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 
@@ -152,6 +151,8 @@ struct KFrame {
 struct Golden {
     model_frames: Vec<u64>,
     object_model0: Vec<usize>,
+    /// the graphic objects, in the driver's numbers
+    graphics: Vec<Gobj>,
     classes: Vec<KClass>,
     stats: Vec<KStats>,
     players: Vec<KPlayer>,
@@ -167,6 +168,7 @@ fn parse() -> Golden {
     let mut g = Golden {
         model_frames: vec![],
         object_model0: vec![],
+        graphics: vec![],
         classes: vec![],
         stats: vec![],
         players: vec![],
@@ -277,6 +279,7 @@ fn parse() -> Golden {
     if let Some(f) = cur {
         g.frames.push(f);
     }
+    g.graphics = graphics(g.object_model0.len());
     g
 }
 
@@ -519,6 +522,29 @@ struct Host<'a> {
     out: Out,
 }
 
+/// `count` rows of a graphic table.
+fn graphics(count: usize) -> Vec<Gobj> {
+    let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
+    let handles = (0..count).map(|_| {
+        let mut row = ee_sim::geom::graphic_store::GraphicDefinition::default();
+        row.fields.media_index = 1;
+        table.push(row)
+    });
+    let handles: Vec<_> = handles.collect();
+    let graphic = |&handle| Gobj::of(&table, handle);
+    handles.iter().map(|handle| graphic(handle).unwrap()).collect()
+}
+
+impl Golden {
+    /// The graphic object of a number of the driver's (-1: none).
+    fn graphic(&self, number: i64) -> Option<Gobj> {
+        usize::try_from(number).ok().map(|number| self.graphics[number].clone())
+    }
+    fn number(&self, graphic: &Gobj) -> usize {
+        self.graphics.iter().position(|g| g == graphic).expect("a graphic of the driver's")
+    }
+}
+
 impl Host<'_> {
     fn unit_by_id(&self, id: ee_sim::ids::UnitId) -> &KUnit {
         let i = self.w.unit_ids.iter().position(|&u| u == id).expect("a fake unit");
@@ -534,9 +560,9 @@ impl FillHost for Host<'_> {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         map_z(x, y)
     }
-    fn model_frames(&mut self, object: Option<GraphicObjectHandle>, index: usize) -> u32 {
+    fn model_frames(&mut self, object: &Gobj, index: usize) -> u32 {
         assert_eq!(index, 0);
-        self.g.model_frames[self.g.object_model0[object.unwrap().raw() - 1]] as u32
+        self.g.model_frames[self.g.object_model0[self.g.number(object)]] as u32
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
         ((x + 2 * y) % 7 + 7) % 7 == 0
@@ -570,7 +596,7 @@ impl FillHost for Host<'_> {
         let id = self.unit_by_id(unit).id;
         self.f.group.contains(&id)
     }
-    fn parts(&mut self, _out: &mut ListUnit, unit: ee_sim::ids::UnitId) {
+    fn parts(&mut self, _out: &mut RenderUnit, unit: ee_sim::ids::UnitId) {
         self.out.parts = Some(unit);
     }
     fn stats_name(&mut self, unit: ee_sim::ids::UnitId) -> Vec<u8> {
@@ -592,7 +618,7 @@ impl FillHost for Host<'_> {
         let effects = &self.unit_by_id(unit).complex.as_ref().unwrap().effects;
         effects.iter().find(|(k, _)| *k == 2 || *k == 5 || *k == 6).map(|&(_, s)| s)
     }
-    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<GraphicObjectHandle> {
+    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<Gobj> {
         let s = self.class_of(class).scaffolding;
         if s < 0 {
             return None;
@@ -600,7 +626,7 @@ impl FillHost for Host<'_> {
         // the upgrade table by type: the last class of the type wins (as the driver filled it)
         let kind = self.g.classes[s as usize].kind;
         let last = self.g.classes.iter().rposition(|c| c.kind == kind).unwrap();
-        GraphicObjectHandle::from_raw(self.g.stats[player as usize * 24 + last].model as usize + 1)
+        self.g.graphic(self.g.stats[player as usize * 24 + last].model as i64)
     }
     fn unit(&mut self, _world: &ee_sim::World, id: i32) -> Option<ee_sim::ids::UnitId> {
         u32::try_from(id).ok().and_then(|id| self.w.by_id.get(&id)).map(|&i| self.w.unit_ids[i])
@@ -612,29 +638,23 @@ impl FillHost for Host<'_> {
 
 // ---- the dumps
 
-/// A U line's render unit: its head and the C++ members the host keeps.
+/// A U line's render unit, and what of it the host keeps.
 #[derive(Clone)]
 struct Entry {
-    head: EeGfxFillUnit,
-    bars: Vec<f32>,
+    unit: RenderUnit,
     turrets: Vec<f32>,
-    name: String,
     /// the unit that the slot is of, and the one it was filled from
     unit_id: i64,
     source_unit: i64,
 }
 
-fn zero_head() -> EeGfxFillUnit {
-    let mut h = EeGfxFillUnit::default();
-    h.transformation.m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-    h.player_color = [1.0; 3];
-    h.tint_color = [1.0; 3];
-    h.power = Some(0.0);
-    h
+/// The render unit of a slot that was never filled.
+fn new_slot() -> RenderUnit {
+    RenderUnit { power: Some(0.0), health_bars: vec![0.0], ..RenderUnit::default() }
 }
 
-fn parse_entry(t: &[String]) -> Entry {
-    let mut h = zero_head();
+fn parse_entry(g: &Golden, t: &[String]) -> Entry {
+    let mut h = new_slot();
     for i in 0..16 {
         h.transformation.m[i / 4][i % 4] = hex(&t[2 + i]);
     }
@@ -648,10 +668,10 @@ fn parse_entry(t: &[String]) -> Entry {
         i += 1 + count;
     }
     let name = t[i].trim_matches('\'').to_string();
-    let source: i64 = num(&t[i + 2], "o");
-    let source2: i64 = num(&t[i + 3], "o");
-    h.source = GraphicObjectHandle::from_raw((source + 1) as usize);
-    h.source2 = GraphicObjectHandle::from_raw((source2 + 1) as usize);
+    h.name = name.into_bytes();
+    h.health_bars = vectors[0].iter().map(|s| hex(s)).collect();
+    h.graphic = g.graphic(num(&t[i + 2], "o"));
+    h.scaffolding = g.graphic(num(&t[i + 3], "o"));
     let f: Vec<f32> = t[i + 4..i + 14].iter().map(|s| hex(s)).collect();
     (h.scale, h.selection_size, h.shadow_scale, h.ground_z) = (f[0], f[1], f[2], f[4]);
     (h.opacity, h.fraction, h.sub_model_offset_scale, h.fog_scale) = (f[5], f[7], f[8], f[9]);
@@ -674,19 +694,17 @@ fn parse_entry(t: &[String]) -> Entry {
     h.has_sub_model_offset = b[3] == b'1';
     h.second_full_opacity = b[4] == b'1';
     Entry {
-        head: h,
-        bars: vectors[0].iter().map(|s| hex(s)).collect(),
+        unit: h,
         turrets: vectors[1].iter().map(|s| hex(s)).collect(),
-        name,
         unit_id: n[10] as u32 as i64,
         source_unit: num(&t[1], "u"),
     }
 }
 
-fn head_words(h: &EeGfxFillUnit) -> Vec<String> {
+fn words(h: &RenderUnit) -> Vec<String> {
     let mut v: Vec<String> = h.transformation.m.iter().flatten().map(|f| format!("{:08x}", f.to_bits())).collect();
     v.extend(h.player_color.iter().chain(h.tint_color.iter()).map(|f| format!("{:08x}", f.to_bits())));
-    v.push(format!("source {:?} source2 {:?}", h.source, h.source2));
+    v.push(format!("graphic {:?} scaffolding {:?}", h.graphic, h.scaffolding));
     for f in [
         h.scale,
         h.selection_size,
@@ -769,32 +787,23 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
         let sw = &w.sim_world;
         {
             for (i, line) in f.entries.iter().enumerate() {
-                let want = parse_entry(line);
+                let want = parse_entry(&g, line);
                 let filled = !f.skip && want.source_unit >= 0 && want.unit_id == want.source_unit;
                 if filled {
                     let ki = w.by_id[&(want.source_unit as u32)];
                     let unit = UnitView::from_world_id(sw, w.unit_ids[ki]).unwrap();
-                    let mut head = pool[i].as_ref().map_or_else(zero_head, |e| e.head);
-                    head.source = want.head.source;
-                    head.opacity = want.head.opacity;
+                    let mut out = pool[i].as_ref().map_or_else(new_slot, |e| e.unit.clone());
+                    out.graphic = want.unit.graphic.clone();
+                    out.opacity = want.unit.opacity;
                     // set after the fill (FillRenderLists' robotic farm pass)
-                    head.second_full_opacity = want.head.second_full_opacity;
-                    let bars = pool[i].as_ref().map_or(vec![0.0], |e| {
-                        let mut b = e.bars.clone();
-                        b.resize(1, 0.0);
-                        b
-                    });
+                    out.second_full_opacity = want.unit.second_full_opacity;
+                    out.health_bars.resize(1, 0.0);
                     let mut host = Host { g: &g, f, w: &w, out: Out::default() };
-                    let mut list_unit = ListUnit { head, health_bars: bars, ..ListUnit::default() };
-                    fill_unit_fields(sw, unit, &mut list_unit, &frame, &mut host);
-                    let head = list_unit.head;
-                    assert_eq!(head_words(&head), head_words(&want.head), "frame {k} unit entry {i}: {line:?}");
-                    assert_eq!(
-                        list_unit.health_bars.iter().map(|b| b.to_bits()).collect::<Vec<_>>(),
-                        want.bars.iter().map(|b| b.to_bits()).collect::<Vec<_>>(),
-                        "frame {k} unit {i}'s bars"
-                    );
-                    assert_eq!(list_unit.name.as_slice(), want.name.as_bytes(), "frame {k} unit {i}'s name");
+                    fill_unit_fields(sw, unit, &mut out, &frame, &mut host);
+                    assert_eq!(words(&out), words(&want.unit), "frame {k} unit entry {i}: {line:?}");
+                    let bars = |unit: &RenderUnit| unit.health_bars.iter().map(|b| b.to_bits()).collect::<Vec<_>>();
+                    assert_eq!(bars(&out), bars(&want.unit), "frame {k} unit {i}'s bars");
+                    assert_eq!(out.name, want.unit.name, "frame {k} unit {i}'s name");
                     assert_eq!(host.out.selected, f.selected_units.contains(&i), "frame {k} unit {i} selected");
                     assert_eq!(host.out.pointed, f.selected_unit == i as i64, "frame {k} unit {i} pointed at");
                     assert_eq!(host.out.label.is_some(), f.debug_unit == i as i64, "frame {k} unit {i} labelled");
@@ -815,9 +824,9 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                 if !f.skip && source >= 0 && !fogged {
                     let ki = w.by_id[&(source as u32)];
                     let unit = UnitView::from_world_id(sw, w.unit_ids[ki]).unwrap();
-                    let mut out = EeGfxFillObject {
+                    let mut out = RenderObject {
                         location: [0.0; 3],
-                        object: GraphicObjectHandle::from_raw(num::<usize>(&line[5], "o") + 1),
+                        graphic: g.graphic(num(&line[5], "o")),
                         model_scale: 0.0,
                         selection_size: 0.0,
                         shadow_scale: 0.0,
@@ -839,7 +848,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         out.location[0].to_bits(),
                         out.location[1].to_bits(),
                         out.location[2].to_bits(),
-                        out.object.unwrap().raw() - 1,
+                        g.number(out.graphic.as_ref().unwrap()),
                         out.model_scale.to_bits(),
                         out.selection_size.to_bits(),
                         out.shadow_scale.to_bits(),

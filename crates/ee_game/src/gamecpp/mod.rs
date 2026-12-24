@@ -125,7 +125,6 @@ pub mod world_stats;
 pub mod fx_world;
 pub mod map_more;
 pub(crate) mod pictures;
-pub mod ro_lists;
 pub mod ro_misc;
 pub(crate) mod texture_layers;
 //

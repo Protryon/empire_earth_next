@@ -161,7 +161,6 @@ mod sim_effects_tests;
 pub mod tags;
 pub mod terrain;
 pub mod units;
-pub mod units_lists;
 pub mod view;
 pub mod volcano;
 pub mod walk;

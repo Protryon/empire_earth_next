@@ -84,14 +84,12 @@ pub(crate) fn pass(
             owner.command(|sim_world| render_object::frame_clocks_and_camera(g, owner, &owner.camera, sim_world));
             owner.command(|sim_world| render_object::fill_render_lists(g, fill, owner, session, sim_world));
         }
-        (GroundShadows, RenderScene) => {
-            ro_views::ground_shadows_render_scene(g, &mut fill.lists, frame, session.graphics.active());
-        }
+        (GroundShadows, RenderScene) => ro_views::ground_shadows_render_scene(g, &fill.lists, frame),
         (Units, FrameStarting) => {
             owner.command(|sim_world| render_object::fill_render_lists(g, fill, owner, session, sim_world))
         }
-        (Units, RenderScene) => ro_units::render_units_draw(g, &mut fill.lists, frame, session, false),
-        (Units, FrameDone) => ro_units::render_units_frame_done(g, &mut fill.lists, frame, session),
+        (Units, RenderScene) => ro_units::render_units_draw(g, &fill.lists, frame, false),
+        (Units, FrameDone) => ro_units::render_units_frame_done(g, &fill.lists, frame),
         (Water, FrameStarting) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
             // water clock.
