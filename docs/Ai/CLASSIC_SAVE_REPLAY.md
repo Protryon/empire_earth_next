@@ -1,4 +1,6 @@
-# Saving a late Classic game without changing bow damage
+# Preserving combat and movement across Classic saves
+
+## Bow damage after an attack improvement
 
 A save made at 121 minutes on seed 804 changed a single hit
 more than 16 game minutes later. Classic had already bought
@@ -175,3 +177,64 @@ for repeat in range(2):
     assert statuses == [0] * len(jobs)
 PY
 ```
+
+## Citizen movement without a purchased level
+
+The siege tests uncovered another ordering problem, this time on
+Continental seed 1846 in seat two. The old simulator and a new
+build at `e7db05a8d4` agreed on the uninterrupted battle. All three
+late saves disagreed with it on the first communication tick after
+loading. The random stream and AI decisions still matched at that
+check.
+
+At game time 12,130,286 ms all 767 units agreed on position and
+unit checksum at load. Nine positions changed relative to the
+uninterrupted run on the first 57 ms physics step. Matching the
+2,100 upgrade records by player and class exposed these differences
+in both of player two's citizen classes (32 and 480).
+
+| Field | During play | Rebuilt on load |
+|---|---:|---:|
+| Maximum velocity | 0.65000004 | 0.65 |
+| Acceleration | 1.5600002 | 1.5600001 |
+
+All 16 improvement levels were one. The earlier fix stored direct
+stats only after an improvement purchase. That missed speed changes
+from other bonuses. The save now includes a class if its maximum
+velocity differs from its base class **or** it has a purchased
+level. Loading the existing stats record restores the exact speed
+and recalculates the acceleration and turning coefficients using
+the same setter as gameplay. No file layout or version changed.
+Previous saves still load. Missing bits in an older save cannot
+be recovered by this change.
+
+| Requested time in ms | Actual save in ms | Previous bytes | New bytes | Matching checks after reload |
+|---:|---:|---:|---:|---:|
+| 12,130,000 | 12,130,286 | 458,498 | 459,088 | 6,891 |
+| 16,650,000 | 16,650,671 | 494,614 | 495,176 | 1,604 |
+| 17,200,000 | 17,200,572 | 461,368 | 461,926 | 952 |
+
+All three runs reached the 300-minute limit. They cover overlapping
+parts of one battle. The uninterrupted run matched all 21,096
+checks of the original simulation and all 187,522 original log
+lines after removing the six extra `next.save` entries.
+
+To reproduce, keep the original `9f9899cd14` AI tree and harness
+with the [group order pilot](CLASSIC_SIEGE_RETURNS.md). Apply
+`roll-member-orders.patch` to the private `lib/groups.lua`
+overlay. Use `copper_roll.py` on `main.lua` with `00` to log the
+Copper transition without adding draws. No siege purchase or
+withdrawal overlay is active. With the private overlay as `arm`
+and the executable under test as `exe`, run
+
+```bash
+EE_AI_EXP=deposits,spending python3 -I tools/classic_ai/local_duel.py "$job/original" \
+    --seed 1846 --exe "$exe" --seconds 18000 --random-civ \
+    --candidate "$arm" --candidate-seat 2 \
+    --verify-save-at-ms 12130000 16650000 17200000
+```
+
+The [regression test](../../crates/ee_sim/src/units/world_save_tests.rs)
+exercises both the adjacent speeds and a class that should be omitted.
+It checks acceleration, angular acceleration and inverse speed after
+the deferred rules are applied.
