@@ -1105,6 +1105,55 @@ mod tests {
         sessions().live.remove(&client);
     }
 
+    /// The game is started from inside an edit of the World, and the end of a scenario's message, which needs the World
+    /// too, can be before the start in the physics thread's queue.
+    #[test]
+    fn a_game_starts_while_the_physics_thread_waits_for_the_world() {
+        use crate::physics::{EePhysicsObject, Physics};
+        use ee_sim::netmsg::session::SessHost as _;
+        const DIALOG: u32 = 0x508;
+        const START: u32 = 0x404;
+        const TIME: std::time::Duration = std::time::Duration::from_secs(20);
+        let owner: &'static WorldCell = Box::leak(Box::new(WorldCell::isolated()));
+        let worker = Arc::new(EePhysicsObject {
+            owner,
+            shared: owner.shared(),
+            rts: Default::default(),
+            members: Default::default(),
+        });
+        owner.install_physics(&worker);
+        let (read, messages) = std::sync::mpsc::channel();
+        let physics = worker.clone();
+        let publish = |thread: &Arc<_>| assert!(worker.rts.thread.set(Arc::clone(thread)).is_ok());
+        ee_base::ts::MessageThread::spawn_with("simulation", 0, publish, move || {
+            let _ready = crate::sim_world::ready_on_this_thread();
+            let thread = physics.rts.thread.get().unwrap().clone();
+            let next = || {
+                thread.wait_posted(TIME);
+                thread.receive().expect("a message")
+            };
+            let dialog = next();
+            Physics::from_worker(physics.clone()).handle_message(dialog.message, dialog.first);
+            read.send([dialog.message, next().message]).unwrap();
+        })
+        .unwrap();
+        let session = sessions().insert(new_comms(), Role::Client(client_record()), &owner.shared(), Some(owner));
+        let (said, started) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ready = crate::sim_world::ready_on_this_thread();
+            owner.command(|sim_world| {
+                owner.physics().worker().rts.thread.get().unwrap().post(DIALOG, 1, 0, true);
+                Frame::new(session, false).start_physics(sim_world);
+                assert!(owner.physics().worker().rts.timer_on(), "whoever stops the game now waits for its start");
+            });
+            said.send(()).unwrap();
+        });
+        started.recv_timeout(TIME).expect("the start still waits for the physics thread, with the World in hand");
+        assert_eq!(messages.recv_timeout(TIME), Ok([DIALOG, START]));
+        sessions().live.remove(&session);
+        owner.detach_physics(&worker);
+    }
+
     #[test]
     fn start_draw_releases_session_table_and_ignores_retired_transports() {
         let owner = Arc::new(crate::sim_world::WorldCell::isolated());

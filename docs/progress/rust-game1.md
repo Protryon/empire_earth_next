@@ -46,6 +46,7 @@ The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (no
 | 9 | **Fixed.** `ActionBorrow::take` (`game_actions_cpp_host.rs`), perhaps the World | another thread to give an action back | only if two threads ran one action; no such case found. It is refused at once now |
 | 10 | A scripted editor step (EE-SIM), the World: `drain_editor_queue` | the editor's loader | its jobs run `owner.command`. Test driver only |
 | 11 | **Fixed.** UI thread, the lobby's options to write: `start_scenario_editor` | the old session's network threads to end (`comms_delete`) | they take the options for a player's ping, slot or connection, and only a wait for the World gives up when a session closes. The old server ends before the options are locked now |
+| 12 | **Fixed.** The network thread that starts the game (`server.rs` `start_physics`), the World | the physics thread to read the start | the physics thread reads its messages in their order, and the end of a scenario's message (`WorkerMessage::Dialog`) needs the World. Such a message can outlast its game, as its voice does. Nobody waits for a start now: `timer_on` is true from the moment it is posted, and only whoever stops the timer waits |
 
 One cure fits most of these: the wait takes a `ReleasedWorld` (branch `rust-load-hang`), so that a wait inside an edit
 does not compile. For 1 there should be no wait at all: the graphics thread can finish and drop the request itself.
