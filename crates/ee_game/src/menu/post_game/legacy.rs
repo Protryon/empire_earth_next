@@ -18,7 +18,7 @@ pub(super) trait LegacyHost: PostGameHost {
 
 /// The numbers of calls that are methods now: the recording's, and those `ui_host`'s replays name.
 pub(crate) mod numbers {
-    /// (page) `gGamePreferences.mSettings.mLastOpenPostGameStatsPage = page`.
+    /// (page) `gGamePreferences.settings.last_open_post_game_stats_page = page`.
     pub const EE_SCREENS_GAME_PGS_SET_PAGE: u32 = 0x2d0;
     /// The end-game screenshots' setting.
     pub const EE_SCREENS_GAME_PGS_SCREENSHOTS: u32 = 0x2f7;

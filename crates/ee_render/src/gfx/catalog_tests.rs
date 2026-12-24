@@ -34,7 +34,7 @@ fn load<'a>(row: &Row, path: Option<&FsPath>, cache: &'a ModelCache) -> Live<'a>
         definition.names[3 + 2 * part] = name[..].into();
     }
     let loaded = LoadedGraphic::load(&definition, &load);
-    Live { cache, model: loaded.mModel, models: loaded.mModels }
+    Live { cache, model: loaded.model, models: loaded.models }
 }
 
 /// The loaded nodes and the catalog's, paired from the roots down.

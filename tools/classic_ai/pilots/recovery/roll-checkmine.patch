@@ -1,0 +1,30 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -68,4 +68,7 @@
+ function M.research(view, memory, id)
+     local rs = M.state(memory)
++    -- An age change can put a pending mining order back on the ordinary
++    -- research list. Keep that list's shuffle intact and reject a repeat here.
++    if rs.mining_request and rs.mining_request[id] then return end
+     local t = tech(view, id)
+     if is_epoch(memory, id) then
+@@ -223,4 +226,11 @@
+ }
+
++local function queued(rs, t)
++    for _, id in ipairs(rs.ids[t.epoch + 1]) do
++        if id == t.id then return true end
++    end
++    return false
++end
++
+ local function choose_mining(view, memory, rs)
+     local U_ = U()
+@@ -232,5 +242,6 @@
+         local resource = t and MINING[t.name]
+         local n = resource and #lists[resource] or 0
+-        if n >= 8 and n > workers and not t.researched and t.producible and mining_surplus(view.stock, t.cost)
++        if n >= 8 and n > workers and not t.researched and t.producible and not queued(rs, t)
++            and mining_surplus(view.stock, t.cost)
+             and U_.can_afford(view, memory, t.cost, 1, nil) then
+             for _, p in ipairs(t.producers) do

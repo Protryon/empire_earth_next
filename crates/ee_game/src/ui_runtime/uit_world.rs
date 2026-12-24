@@ -41,7 +41,7 @@ pub(crate) fn improvements_allowed(sim_world: &ee_sim::World) -> bool {
 pub(crate) fn mf_lag_status(sim_world: &ee_sim::World) -> i64 {
     sim_world.world_record.mLagStatus as i64
 }
-/// `set_lobby_defaults(&gWorld.mLobbyOptions)`.
+/// `set_lobby_defaults(&gWorld.lobby_options)`.
 pub(crate) fn ug_options_defaults(sim_world: &ee_sim::World) {
     crate::gamecpp::options::set_lobby_defaults(
         records::user_interface().owner,
@@ -49,7 +49,7 @@ pub(crate) fn ug_options_defaults(sim_world: &ee_sim::World) {
         sim_world,
     )
 }
-/// `can_buy_civilization(&gWorld.mGameOptions)`.
+/// `can_buy_civilization(&gWorld.game_options)`.
 pub(crate) fn ug_can_buy_civ(sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::options::can_buy_civilization(records::world_options_ptr(records::world_handle(&sim_world.shared)))
 }

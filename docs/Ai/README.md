@@ -49,7 +49,9 @@ to its own [result tables](results/).
 * [Pay for a mining upgrade when gold is scarce](CLASSIC_MINING_BUDGET.md).
 * [Replay the mining changes across technology names and save files](CLASSIC_MINING_REPLAY.md).
 * [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).
+* [Check earlier mining from both seats on fresh maps](CLASSIC_MINING_BOTH_SEATS.md).
 * [Combine Hand Axe and mining and trace the extra citizen deaths](CLASSIC_JOINT_RESEARCH.md).
+* [Check the added value of Hand Axe on eight fresh maps](CLASSIC_JOINT_REPEAT.md).
 * [Check Rome on the third playtest map](CLASSIC_MINING_HIGH.md).
 * [Trace repeat farm orders through the worker's last job](CLASSIC_FIELD_DISPATCH.md).
 * [Measure what happens if new builders pause after a death](CLASSIC_FARM_PAUSE.md).
@@ -83,6 +85,12 @@ to its own [result tables](results/).
 
 * [Check pursuit limits and measure actual returns from raids](CLASSIC_GUARD_AND_RETREAT.md).
 * [Keep enemies threatening nearby workers in the guard's target list](CLASSIC_GUARD_WORKERS.md).
+* [Retest the guard, repair and retreat rules on eight fresh maps](CLASSIC_FRESH_DEFENSE.md).
+* [Follow withdrawing citizens back to work and test repairs and guards together](CLASSIC_RETURN_TO_WORK.md).
+* [Check the first job a returning gatherer keeps after a raid](CLASSIC_RETURN_JOB.md).
+* [Test protection for a returning miner or a woodcutter sent back to the same tree](CLASSIC_RETURN_MINERS.md).
+* [Check live resources when paying for a mining upgrade or Hand Axe](CLASSIC_RESEARCH_PAYMENT.md).
+* [Keep a pending mining upgrade from changing the next shuffle](CLASSIC_MINING_QUEUE.md).
 
 * [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
 * [Stop pursuing civilian targets under tower cover](CLASSIC_TOWER_COVER.md).
@@ -91,6 +99,7 @@ to its own [result tables](results/).
 * [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).
 * [Recheck retreats and changes of direction on 16 new maps](CLASSIC_RETREAT_FRESH.md).
 * [Trace the workers spared a second turn under fire](CLASSIC_RETREAT_TURNS.md).
+* [Compare split retreats with keeping the crew together](CLASSIC_WITHDRAWAL_SIDES.md).
 
 ## Playtests and release checks
 

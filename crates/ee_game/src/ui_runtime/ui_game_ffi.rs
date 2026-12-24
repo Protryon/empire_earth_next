@@ -71,7 +71,7 @@ impl LoopHost for GameHost<'_, Ffi> {
         ee_base::time::current_time() as u32
     }
     fn quitting(&mut self) -> bool {
-        UI.matching(self.ui).is_none_or(|ui| ui.mIsQuitting.load(Ordering::Acquire))
+        UI.matching(self.ui).is_none_or(|ui| ui.is_quitting.load(Ordering::Acquire))
     }
     fn updating(&mut self) -> bool {
         UI.matching(self.ui).is_some_and(|ui| ui.is_updating())

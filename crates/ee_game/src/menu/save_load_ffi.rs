@@ -213,7 +213,7 @@ impl SaveLoadHost for Form {
     fn save_action(&mut self, file: &[u8], directory: &[u8]) -> PendingSave {
         use crate::commands::game_actions::ActionKind;
         PendingSave::Action(crate::gamecpp::game_actions_cpp_host::GameAction::new_with(ActionKind::SaveGame, |act| {
-            act.mFlag = true;
+            act.flag = true;
             act.data.file_name = file.to_vec();
             act.data.description = directory.to_vec();
         }))

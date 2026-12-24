@@ -2230,3 +2230,239 @@ for the test. A delayed purchase can change future
 events and tells us little about ordinary win rates.
 Check replay from a save with an outstanding request
 before adopting a change.
+
+## When does a worker get to safety?
+
+The [repeat guard trial](CLASSIC_FRESH_DEFENSE.md) on
+1654 P2 had 80 extra deaths after a withdrawal ordered
+to the same tile. The [paired upgrades](CLASSIC_JOINT_RESEARCH.md)
+on 1641 P1 had 80 extra after a change of destination.
+The [earlier trials](CLASSIC_RETREAT_TURNS.md) found
+that suppressing repeated orders by itself can make a
+bad situation worse. Count survival and return to
+work among all workers ordered out, including those
+who were never hit.
+
+Use the ordinary, repair, guard and combined games
+on 1649–1656 at the common clock. Inspect the four
+variants independently. Require a roster for every
+accepted militia withdrawal after Copper. Start a
+worker's follow-up at a militia move with no withdrawal
+of any kind in the preceding 120 seconds. Track the
+same person for two minutes. A worker may enter again
+after another quiet period. Count truncated starts
+separately. Do not equate the absence of an enemy
+kill with survival or a return to work.
+
+Record any positive deposit, enemy kill and hit in the
+two minutes. Count deaths in twelve seconds separately.
+For workers with no enemy death by twelve seconds,
+record a second withdrawal within that interval,
+distinguishing the same tile and a different tile,
+and measure subsequent kills and deposits. Split by
+party size, whether soldiers were present, recent hits
+and food income when ordered. Keep the matched map
+and roll. A later destination or a second order may
+simply identify a longer fight.
+
+Look for a specific situation, such as a crowded town
+with no escort or a heavily contested refuge, before
+testing a new response. Confirm the pattern in other
+ordinary games before drawing a general conclusion.
+
+For the same groups, trace which workers got another
+job in the following two minutes. This is a follow-up
+to a low delivery rate (311 of 4,806 ordinary selections
+in full windows). Split withdrawals from orders to
+gather, repair, build or construct a wall. Record a
+positive deposit separately from a job assignment.
+Look for further withdrawals before a delivery and
+workers who had already made a delivery in the two
+minutes leading up to the move. Check another set of
+ordinary games on 1657–1664. Use the three-policy clock
+from the Hand Axe repeat, with the same conditions as
+the initial eight maps.
+
+## Give a returning gatherer time to finish
+
+In ordinary Classic on 1649–1656, only 311 of 4,806
+two-minute withdrawal windows had a subsequent delivery
+by that worker. But 4,208 got a new work order. With
+five minutes to observe, 2,705 of 4,656 windows include
+a deposit. In 821 cases the first command after an early
+gather order and before a deposit was a stop. Many
+interrupted jobs could be justified. The comparison
+by itself does not show that a stop caused a missed
+delivery.
+
+Try a small intervention on the pinned ordinary AI.
+For 120 game seconds after a successful militia
+withdrawal from Copper onwards, leave that worker
+alone in the periodic rebalance if actively gathering.
+Keep automatic danger moves, jobs for idle or waiting
+workers, the worker demand calculation and all other
+decisions. Leave the resource list for the next pass
+when such a worker would have been taken off the end.
+Apply only outside Deathmatch. Log the exact skipped
+stop and verify that the ordinary control actually
+stopped that same worker.
+
+Start with 1649–1652 on the original seats at zero and
+five extra Copper draws. Look for more completed trips
+by that exact worker in the next two and five minutes.
+Also measure other workers' deliveries, fighting, age
+timing, citizen deaths and the value of what each side
+delivers and loses. Check whether the rule delays a
+much needed transfer instead. Finish the other 24 pairs
+only with a plausible direct effect or too few cases
+to tell. Require other maps for any adoption.
+
+## A returning miner and a repeated tree order
+
+On the [returning worker test](CLASSIC_RETURN_JOB.md), most
+first changes involved woodcutters. For two returning iron
+miners the outcome looked more promising. In one case the
+ordinary order sent the miner elsewhere and another worker
+took the same mine in the same turn. Both are selected cases.
+The starting point for both trials below stays `7284b8dc55`
+without the other pilot. Use the same eight Low Continental
+maps and rotating seats, Classic against Classic from
+Prehistoric, 150 minutes and the usual checks on timeouts.
+
+* `resumemine` narrows the 120-second grace period after a
+  militia withdrawal to a working gold or iron miner. Keep
+  transfers when the town wants no workers on that resource,
+  the mine no longer matches, or the worker is waiting. Keep
+  the rules for danger. Test the two known cases on 1650
+  P2 +10 and 1656 P1 +5 and six more pairs on 1649, 1652
+  and 1655 at +0 and +5. Run the two ordinary draws on
+  the selected maps too so the comparison can verify the
+  Copper opening and common clock. Check whether the miner makes a
+  delivery and whether the whole crew brings home more
+  metal in five minutes. Measure the loss of other resources.
+* In the ordinary logs a stop between two orders to gather
+  from the very same target is common. Often just one
+  10-second assignment interval separates those orders.
+  `repeatwood` tries a cooldown only after reallocating
+  an active cutter and sending them straight back to the
+  exact same tree. For two minutes leave that worker alone
+  on that tree at rebalance. Let the worker leave if the
+  job changes or they have to wait for a slot. This can
+  also postpone the release of others on the same list.
+  Start with 1649–1652 at +0 and +5. Count actual stops,
+  deposits by that worker, total wood and resources gained
+  or lost in the next five minutes. Check food and metal,
+  especially when an idle worker could not fill the vacancy.
+
+If the pilot changes too few decisions to judge, complete
+the four draws on all eight maps. If direct effects look
+positive, check the remaining rolls and the larger economy
+including the price of losing a worker when food is ample.
+Check any candidate on different maps before promotion.
+
+## Repeat the miner test away from the first maps
+
+The two-minute grace period for active miners after a
+militia withdrawal changed ten of 32 pairs on 1649–1656.
+The town delivered more metal in five minutes even
+though the specific worker kept on the job delivered
+less. The economic lead improved in nine of ten changed
+games, including both selected cases. This could be
+luck, especially with two first workers lost on the
+changed side.
+
+Use `resumemine` unchanged on 1697–1704. Keep
+`7284b8dc55` and ordinary research for both sides,
+Classic versus Classic from Prehistoric, Low Continental,
+random civilizations and the ordinary rotating seats.
+Take 0 and 5 draws first. Compare the exact interrupted
+job, transfers to other work, delivery by the miner
+and total metal and other deliveries over the next five
+minutes. Keep all 16 pairs. If fewer than eight pairs
+change or the crew gain persists, complete 1 and 10
+on these eight maps and check the same measures across
+all four draws. Report average, median and weakest
+results on the same cutoff, both sides' receipts,
+troop losses and citizen deaths under ample and scarce
+food. Check one-sided timeouts. A positive score
+with no repeated direct effect calls for investigation
+before repeating the trial on the new research policy.
+
+## Retreating on either side of a raid
+
+In the [two-seat mining study](CLASSIC_MINING_BOTH_SEATS.md#were-workers-moving-to-new-jobs)
+two orders less than six seconds apart turned 32 workers
+around. A position trace on 1624 P1 showed 42 of 43
+workers in the second group were now ordered toward the
+centre of the raiders. A clear drop within 24 tiles
+of the town would turn only three of those workers
+away. The raid was already near town.
+
+Test a second destination within 24 tiles of the hit.
+Keep the whole group chosen for the ordinary withdrawal.
+Use land-connected completed drops more than ten tiles
+from the hit with no active danger and no visible armed
+enemy within eight tiles. Only consider large groups
+of at least 20 exposed workers at home and more than
+four raiders. Keep any chosen shelter tower. Allow a
+drop outside the core, as the ordinary fallback can do.
+Check whether the direction from a worker to the target
+points toward or away from the mean enemy position.
+Choose the nearest acceptable alternative pointing away
+from the centre for the workers under consideration.
+
+* `twoways` considers the workers whose ordinary direction
+  is toward the attackers. Send only those for whom the
+  new goal points away. Preserve the idle list order.
+* `oneway` evaluates the original goal for the group
+  as a whole and either keeps it or moves everyone
+  to the second destination.
+
+Use earlier mining in the measured seat as on the
+original maps and ordinary Classic in the other seat.
+Keep the guided `7284b8dc55` executable, Low Continental,
+Prehistoric starts, random civilizations and 150 minutes.
+Start with 1624 P1 on all four draws. Also check 1620 P2,
+1627 P1 and 1630 P1 with zero and five extra draws.
+These are selected cases with large casualty swings.
+Compare the same workers' deaths in two and ten minutes,
+total losses over those windows and to a common cutoff,
+deliveries, workforce, army, economic lead and outcomes.
+Observe repeated turns without treating them as a proxy
+for survival. Repeat promising results away from these
+maps before deciding on default play.
+
+For diagnosis only, replay 1624 P1 +1 again with each
+rule enabled at 7,576,385 ms, the withdrawal immediately
+before the worst two-minute interval in the control.
+The full `twoways` pilot already changed a decision at
+5,014,121 ms, over forty minutes earlier. Delaying
+activation allows a comparison at the same attack.
+Keep the extra zero-draw companions for the opening
+check. Use the same game clock and verify all preceding
+simulation ticks. This time limit is specific to the
+diagnostic overlay and must never be used in play.
+Keep the result out of all map estimates.
+
+## Keep the withdrawal together on fresh maps
+
+On ten selected games the two-destination rule increased
+short-window losses among workers staying on the original
+course. The single-destination rule changed three games.
+It saved nine of the 87 affected workers in two minutes and
+eight by ten minutes. Check that mechanism on 1705–1712,
+starting with 0 and 5 extra draws on rotating seats.
+
+Use `7284b8dc55` with the live stock query and `checkmine`
+in the measured seat on both sides of the comparison.
+Use ordinary Classic as the opponent. Keep Prehistoric,
+Low Continental, random civilizations and 150 minutes.
+The `clearway` trial keeps the group intact and tests
+the mean direction as in `oneway`. Remove the unused
+split-group code. Keep the decision receipt and require
+that the worker list be identical in the first changed
+move. Measure the survival of those workers and their
+deliveries over two and ten minutes. Check whole-town
+deaths, deliveries, remaining forces and actual results.
+If few pairs change or the direct effect survives, fill
+in the remaining draws before planning a larger trial.

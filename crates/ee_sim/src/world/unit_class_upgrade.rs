@@ -82,13 +82,13 @@ impl UnitClassUpgrade {
         (base, projectile)
     }
 
-    /// Improvement levels (`mImprovement.mLevels`).
+    /// Improvement levels (`improvement.mLevels`).
     #[inline]
     pub fn levels(&self) -> &[i32; 16] {
         &self.levels
     }
 
-    /// Mutable improvement levels (`mImprovement.mLevels`).
+    /// Mutable improvement levels (`improvement.mLevels`).
     #[inline]
     pub fn levels_mut(&mut self) -> &mut [i32; 16] {
         &mut self.levels

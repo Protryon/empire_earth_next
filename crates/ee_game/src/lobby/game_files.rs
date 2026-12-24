@@ -79,7 +79,7 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
             GameMode::Scenario => {
                 // EECheckSavedGameOptions (load type 1): the scenario's human and every open player of its count
                 // that is not kept for the computer (mB36)
-                let count = header.read(|f| f.mNumPlayers).saturating_sub(1) as usize;
+                let count = header.read(|f| f.num_players).saturating_sub(1) as usize;
                 let open = (0..16.min(count)).filter(|&index| player(index).mType == 0 && !player(index).mB36);
                 FileSeats::Scenario(1 + open.count())
             }

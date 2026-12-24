@@ -26,7 +26,7 @@ fn regions(world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectRe
 }
 fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     let vp = super::rast::game_viewport();
-    ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), *point, radius)
+    ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.b5d6), *point, radius)
 }
 
 // Creation and queue construction run outside the admitted update. The manager reads the clock of its own session's

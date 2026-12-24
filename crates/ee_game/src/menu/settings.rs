@@ -304,7 +304,7 @@ pub struct EeScreensApplied {
     pub model_detail: i32,
     pub effect_detail: i32,
     pub ambient_sounds: bool,
-    /// The voices factor (`mMaxNumberOfSounds`) and the channels it leaves (`SetMaxChannels`).
+    /// The voices factor (`max_number_of_sounds`) and the channels it leaves (`SetMaxChannels`).
     pub max_number_of_sounds: f32,
     pub channels: u32,
     pub music_enabled: bool,

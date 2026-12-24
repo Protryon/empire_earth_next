@@ -6,7 +6,6 @@
 //!
 //! The helper's plain members from `mTimeOfDay` to `mUsingCarbon` are read in place ([`EePWorldHelperFields`]).
 
-#![allow(non_snake_case)]
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::missing_safety_doc, clippy::absurd_extreme_comparisons)]
 
@@ -28,19 +27,19 @@ use super::P;
 /// World snapshot fields. The save codec determines their wire order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePWorldHelperFields {
-    pub mTimeOfDay: f32,
-    pub mZoom: f32,
-    pub mGameSpeed: f32,
-    pub mPopulationLimit: u32,
-    pub mNumberOfWondersToWin: u32,
-    pub mTownIDCounter: i32,
-    pub mHerdIDCounter: u16,
-    pub mC36: i8,
-    pub mVictoryEnabled: bool,
-    pub mUnitImprovementsAllowed: bool,
-    pub mTeamsLocked: bool,
-    pub mCheatsEnabled: bool,
-    pub mUsingCarbon: bool,
+    pub time_of_day: f32,
+    pub zoom: f32,
+    pub game_speed: f32,
+    pub population_limit: u32,
+    pub number_of_wonders_to_win: u32,
+    pub town_id_counter: i32,
+    pub herd_id_counter: u16,
+    pub c36: i8,
+    pub victory_enabled: bool,
+    pub unit_improvements_allowed: bool,
+    pub teams_locked: bool,
+    pub cheats_enabled: bool,
+    pub using_carbon: bool,
 }
 
 /// The file, version and session for one load or save.
@@ -78,9 +77,9 @@ impl Default for SavedWorld {
     fn default() -> Self {
         Self {
             fields: EePWorldHelperFields {
-                mUnitImprovementsAllowed: true,
-                mTeamsLocked: true,
-                mCheatsEnabled: true,
+                unit_improvements_allowed: true,
+                teams_locked: true,
+                cheats_enabled: true,
                 ..Default::default()
             },
             teams: Default::default(),
@@ -100,19 +99,19 @@ impl SavedWorld {
             pending_replants: Vec::new(),
             tile_types: None,
             fields: EePWorldHelperFields {
-                mTimeOfDay: world.mTimeOfDay,
-                mZoom: zoom,
-                mGameSpeed: rts.mGameSpeed,
-                mPopulationLimit: rts.mPopulationLimit as u32,
-                mNumberOfWondersToWin: world.mNumberOfWondersToWin,
-                mC36: 0,
-                mVictoryEnabled: world.mVictoryEnabled,
-                mUnitImprovementsAllowed: world.mUnitImprovementsAllowed,
-                mTeamsLocked: world.mTeamsLocked,
-                mCheatsEnabled: world.mCheatsEnabled,
-                mTownIDCounter: snapshot.area_ids.town,
-                mHerdIDCounter: snapshot.area_ids.herd,
-                mUsingCarbon: world.mUsingCarbon,
+                time_of_day: world.mTimeOfDay,
+                zoom,
+                game_speed: rts.mGameSpeed,
+                population_limit: rts.mPopulationLimit as u32,
+                number_of_wonders_to_win: world.mNumberOfWondersToWin,
+                c36: 0,
+                victory_enabled: world.mVictoryEnabled,
+                unit_improvements_allowed: world.mUnitImprovementsAllowed,
+                teams_locked: world.mTeamsLocked,
+                cheats_enabled: world.mCheatsEnabled,
+                town_id_counter: snapshot.area_ids.town,
+                herd_id_counter: snapshot.area_ids.herd,
+                using_carbon: world.mUsingCarbon,
             },
         }
     }
@@ -145,39 +144,39 @@ pub(super) fn load(
 }
 
 fn save_fields(f: EePWorldHelperFields, file: &mut GameFile) {
-    let _ = file.write_u32(f.mNumberOfWondersToWin);
-    let _ = file.write_f32(f.mTimeOfDay);
-    let _ = file.write_u8(f.mC36 as u8);
-    let _ = file.write_f32(f.mZoom);
-    let _ = file.write_u32(f.mPopulationLimit);
-    let _ = file.write_f32(f.mGameSpeed);
-    let _ = file.write_bool(f.mVictoryEnabled);
-    let _ = file.write_bool(f.mUnitImprovementsAllowed);
-    let _ = file.write_bool(f.mTeamsLocked);
-    let _ = file.write_bool(f.mCheatsEnabled);
-    let _ = file.write_i32(f.mTownIDCounter);
-    let _ = file.write_u16(f.mHerdIDCounter);
-    let _ = file.write_bool(f.mUsingCarbon);
+    let _ = file.write_u32(f.number_of_wonders_to_win);
+    let _ = file.write_f32(f.time_of_day);
+    let _ = file.write_u8(f.c36 as u8);
+    let _ = file.write_f32(f.zoom);
+    let _ = file.write_u32(f.population_limit);
+    let _ = file.write_f32(f.game_speed);
+    let _ = file.write_bool(f.victory_enabled);
+    let _ = file.write_bool(f.unit_improvements_allowed);
+    let _ = file.write_bool(f.teams_locked);
+    let _ = file.write_bool(f.cheats_enabled);
+    let _ = file.write_i32(f.town_id_counter);
+    let _ = file.write_u16(f.herd_id_counter);
+    let _ = file.write_bool(f.using_carbon);
 }
 
 /// The helper's plain members as Load reads them (the Carbon flag from 0.239 on).
 fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: &mut GameFile) {
-    file.read_u32().store_in(&mut f.mNumberOfWondersToWin);
-    file.read_f32().store_in(&mut f.mTimeOfDay);
-    file.read_u8().map(|byte| byte as i8).store_in(&mut f.mC36);
-    file.read_f32().store_in(&mut f.mZoom);
-    file.read_u32().store_in(&mut f.mPopulationLimit);
-    file.read_f32().store_in(&mut f.mGameSpeed);
-    file.read_bool().store_in(&mut f.mVictoryEnabled);
-    file.read_bool().store_in(&mut f.mUnitImprovementsAllowed);
-    file.read_bool().store_in(&mut f.mTeamsLocked);
-    file.read_bool().store_in(&mut f.mCheatsEnabled);
-    file.read_i32().store_in(&mut f.mTownIDCounter);
-    file.read_u16().store_in(&mut f.mHerdIDCounter);
+    file.read_u32().store_in(&mut f.number_of_wonders_to_win);
+    file.read_f32().store_in(&mut f.time_of_day);
+    file.read_u8().map(|byte| byte as i8).store_in(&mut f.c36);
+    file.read_f32().store_in(&mut f.zoom);
+    file.read_u32().store_in(&mut f.population_limit);
+    file.read_f32().store_in(&mut f.game_speed);
+    file.read_bool().store_in(&mut f.victory_enabled);
+    file.read_bool().store_in(&mut f.unit_improvements_allowed);
+    file.read_bool().store_in(&mut f.teams_locked);
+    file.read_bool().store_in(&mut f.cheats_enabled);
+    file.read_i32().store_in(&mut f.town_id_counter);
+    file.read_u16().store_in(&mut f.herd_id_counter);
     if major <= 0 && minor < 0xef {
-        f.mUsingCarbon = false;
+        f.using_carbon = false;
     } else {
-        file.read_bool().store_in(&mut f.mUsingCarbon);
+        file.read_bool().store_in(&mut f.using_carbon);
     }
 }
 
@@ -249,21 +248,21 @@ pub(super) fn save(
 pub(super) fn restore_world(saved: SavedWorld, sim_world: &mut ee_sim::World) -> ee_sim::app::teams::Teams {
     let f = saved.fields;
     crate::gamecpp::records::edit_state_options(|o| {
-        o.mWondersForVictory = f.mNumberOfWondersToWin;
-        o.mUnitLimit = f.mPopulationLimit;
-        o.mVictory = f.mVictoryEnabled;
-        o.mCheatCodes = f.mCheatsEnabled;
+        o.mWondersForVictory = f.number_of_wonders_to_win;
+        o.mUnitLimit = f.population_limit;
+        o.mVictory = f.victory_enabled;
+        o.mCheatCodes = f.cheats_enabled;
     });
     let staged = &mut sim_world.staged_game.fields;
-    staged.mTimeOfDay = f.mTimeOfDay;
-    staged.mC4FA = f.mC36;
-    staged.mZoom = f.mZoom;
-    staged.mGameSpeed = f.mGameSpeed;
-    staged.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
-    staged.mTeamsLocked = f.mTeamsLocked;
-    staged.mTownIDCounter = f.mTownIDCounter;
-    staged.mHerdIDCounter = f.mHerdIDCounter as i16;
-    staged.mUsingCarbon = f.mUsingCarbon;
+    staged.mTimeOfDay = f.time_of_day;
+    staged.mC4FA = f.c36;
+    staged.mZoom = f.zoom;
+    staged.mGameSpeed = f.game_speed;
+    staged.mUnitImprovementsAllowed = f.unit_improvements_allowed;
+    staged.mTeamsLocked = f.teams_locked;
+    staged.mTownIDCounter = f.town_id_counter;
+    staged.mHerdIDCounter = f.herd_id_counter as i16;
+    staged.mUsingCarbon = f.using_carbon;
     std::sync::Arc::unwrap_or_clone(saved.teams)
 }
 
@@ -860,13 +859,13 @@ mod tests {
     fn world_field_bytes_preserve_the_versioned_carbon_flag() {
         let mut memory = super::super::persistent::MemFile::new(64, 1);
         let fields = EePWorldHelperFields {
-            mNumberOfWondersToWin: 2,
-            mTimeOfDay: 1.0,
-            mC36: -1,
-            mVictoryEnabled: true,
-            mTownIDCounter: -2,
-            mHerdIDCounter: 0x1234,
-            mUsingCarbon: true,
+            number_of_wonders_to_win: 2,
+            time_of_day: 1.0,
+            c36: -1,
+            victory_enabled: true,
+            town_id_counter: -2,
+            herd_id_counter: 0x1234,
+            using_carbon: true,
             ..Default::default()
         };
         save_fields(fields, memory.file());
@@ -881,7 +880,7 @@ mod tests {
             memory.with_state(|f| f.set_position(0, 0).unwrap());
             let mut loaded = EePWorldHelperFields::default();
             load_fields(&mut loaded, 0, minor, memory.file());
-            assert_eq!(loaded, EePWorldHelperFields { mUsingCarbon: minor >= 239, ..fields });
+            assert_eq!(loaded, EePWorldHelperFields { using_carbon: minor >= 239, ..fields });
         }
     }
 

@@ -278,20 +278,20 @@ pub(crate) trait FormHost {
 
     // ---- the form's record
 
-    /// `mElapsed`.
+    /// `elapsed`.
     fn elapsed(&mut self) -> u32;
     fn set_elapsed(&mut self, ticks: u32);
-    /// `mRefreshGroup`.
+    /// `refresh_group`.
     fn refresh_group_wanted(&mut self) -> bool;
     fn set_refresh_group_wanted(&mut self, wanted: bool);
     /// `gUIManager->mMainGameForm->mRefreshGroup = true` when there is a main game form.
     fn refresh_main_form(&mut self);
-    /// `mUIState`.
+    /// `ui_state`.
     fn ui_state(&mut self) -> MouseMode;
     fn set_ui_state_field(&mut self, mode: MouseMode);
     fn clock_mode(&mut self) -> ClockMode;
     fn set_clock_mode(&mut self, mode: ClockMode);
-    /// `mIsCursorLocked`.
+    /// `is_cursor_locked`.
     fn cursor_locked(&mut self) -> bool;
     fn set_cursor_locked(&mut self, locked: bool);
     /// `mInfoBlinking`.
@@ -307,7 +307,7 @@ pub(crate) trait FormHost {
     fn set_entity_group_field(&mut self, group: ControlGroup);
     fn clear_entity_group(&mut self);
     fn set_main_panel(&mut self, panel: MainPanel);
-    /// `mB5F0`.
+    /// `b5f0`.
     fn set_b5f0(&mut self, value: bool);
     fn hot_key_mode(&mut self) -> HotKeyMode;
     fn set_hot_key_mode_field(&mut self, mode: HotKeyMode);
@@ -330,7 +330,7 @@ pub(crate) trait FormHost {
     /// `gUserInterface->UpdateJITManufacturing()` when there is a `gUserInterface`.
     fn update_jit(&mut self);
 
-    // ---- the current panel group (`mGroups[mCurrentGroup]`) and the main one
+    // ---- the current panel group (`mGroups[current_group]`) and the main one
 
     fn reset_group(&mut self, world: &mut World);
     fn refresh_group(&mut self, world: &mut World);

@@ -4,7 +4,6 @@
 //! the loader (the chunks restored into the game state in tag order, the players moved into it, one chunk read out of
 //! a file).
 
-#![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison)]
 
 use crate::sim_world::ReleasedWorld;
@@ -76,15 +75,15 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveC
         (1..players).map(|i| super::player_name(super::records::player_in(sim_world, i as usize), sim_world)).collect();
     let date = super::persist_text::date_text();
     header.edit(|f| {
-        f.mName.assign_bytes(name);
-        f.mDescription.assign_bytes(b"No game description provided.");
-        f.mMajorVersion = major() as u32;
-        f.mMinorVersion = minor() as u32;
-        f.mPlayerNames.assign_bytes(&player_names_text(&names));
-        f.mDate.assign_bytes(&date);
-        f.mRows = sim_world.tech().rows().clone();
-        f.mChunkTypes.clear();
-        f.mChunkTypes.extend(list.iter().map(SaveChunk::tag));
+        f.name.assign_bytes(name);
+        f.description.assign_bytes(b"No game description provided.");
+        f.major_version = major() as u32;
+        f.minor_version = minor() as u32;
+        f.player_names.assign_bytes(&player_names_text(&names));
+        f.date.assign_bytes(&date);
+        f.rows = sim_world.tech().rows().clone();
+        f.chunk_types.clear();
+        f.chunk_types.extend(list.iter().map(SaveChunk::tag));
     });
     #[cfg(not(test))]
     if let Some(mid) = sim_world.world_record.mScenarioManager {
@@ -107,7 +106,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveC
         sim_world,
     );
     let max_players = sim_world.world_record.mMaxPlayers as u32;
-    header.edit(|f| f.mNumPlayers = max_players);
+    header.edit(|f| f.num_players = max_players);
 }
 
 /// `TrimAutoSaves("AutoSave*" + gSavedGameExtension, "data\\Saved Games\\", gAutoSaveCount)`: the autosaves past
@@ -116,7 +115,7 @@ pub fn trim_auto_saves_now() {
     let extension = super::global_objects::gSavedGameExtension.to_vec();
     let mut pattern = b"AutoSave*".to_vec();
     pattern.extend_from_slice(&extension);
-    let max = super::records::with_settings(|s| s.mNumberOfAutoSaves) as u32;
+    let max = super::records::with_settings(|s| s.number_of_auto_saves) as u32;
     trim_auto_saves(&pattern, b"data\\Saved Games\\", max);
 }
 
@@ -215,7 +214,7 @@ pub(crate) fn write_save(
     let header = super::persist_parts::Header::new(sim_world);
     let list = SaveChunks(build_chunks(owner, sim_world), sim_world);
     fill_header(name, &header, &list.0, list.1);
-    header.edit(|f| f.mChecksum = time);
+    header.edit(|f| f.checksum = time);
     let written = super::persist_parts::save_header(&header, file).and_then(|()| write_chunks(&list.0, file, list.1));
     drop(list);
     sim_world.mods.after_save(kept);
@@ -596,7 +595,7 @@ fn tell_other_content(message: P, ids: &[String]) {
 
 /// The mods the file was made with that do not run now.
 fn missing_mods(header: &super::persist_parts::Header, sim_world: &ee_sim::World) -> Vec<String> {
-    header.read(|f| f.mRows.missing_mods(sim_world.tech().rows()))
+    header.read(|f| f.rows.missing_mods(sim_world.tech().rows()))
 }
 
 /// Why a file that [`validate`] found whole did not load: the mods it misses, one of which may have brought a computer
@@ -645,7 +644,7 @@ pub(crate) fn validate(file: &mut GameFile, message: P, sim_world: &ee_sim::Worl
 
 /// The rows a file names that the loaded tables lack or have at another number: its numbers would mean other things.
 fn misplaced_rows(header: &super::persist_parts::Header, sim_world: &ee_sim::World) -> Vec<String> {
-    header.read(|f| f.mRows.misplaced(sim_world.tech().rows()).into_iter().map(str::to_string).collect())
+    header.read(|f| f.rows.misplaced(sim_world.tech().rows()).into_iter().map(str::to_string).collect())
 }
 
 /// The first ids and how many more there are.
@@ -669,7 +668,7 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
     if read.and_then(|()| super::persist_parts::load_save_header(&header, &mut memory, sim_world)).is_err() {
         return Err(SaveError::Corrupt);
     }
-    let (hmaj, hmin) = header.read(|f| (f.mMajorVersion, f.mMinorVersion));
+    let (hmaj, hmin) = header.read(|f| (f.major_version, f.minor_version));
     if hmaj > major() as u32 || hmin > minor() as u32 {
         return Err(SaveError::Incompatible);
     }
@@ -759,7 +758,7 @@ fn load_game(
         && misplaced_rows(&header, sim_world).is_empty()
     {
         // SAFETY: the header's versions
-        let (hmaj, hmin) = header.read(|f| (f.mMajorVersion, f.mMinorVersion));
+        let (hmaj, hmin) = header.read(|f| (f.major_version, f.minor_version));
         sim_world.staged_game.fields.mMajorVersion = hmaj as i32;
         sim_world.staged_game.fields.mMinorVersion = hmin;
         super::options::assign(owner, super::records::state_options_ptr(), header.options(), sim_world);
@@ -936,7 +935,7 @@ fn default_map_center(sim_world: &mut ee_sim::World) {
 fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee_sim::World) {
     // A chunk that was not loaded leaves the staged game without players and its local index unset.
     let Some(local) = chunk.local_index() else { return };
-    let max = chunk.fields.mMaxPlayers;
+    let max = chunk.fields.max_players;
     let players = &chunk.players;
     let staged = &mut sim_world.staged_game.fields;
     staged.mLocalPlayer = local;
@@ -1164,8 +1163,8 @@ mod tests {
         let round_trip = |minor| {
             let header = Header::new(&world);
             header.edit(|f| {
-                (f.mMajorVersion, f.mMinorVersion) = (0, minor);
-                f.mRows = world.tech().rows().clone();
+                (f.major_version, f.minor_version) = (0, minor);
+                f.rows = world.tech().rows().clone();
             });
             let mut memory = super::super::persistent::MemFile::new(1000, 1);
             assert_eq!(save_header(&header, memory.file()), Ok(()));
@@ -1175,7 +1174,7 @@ mod tests {
             loaded
         };
         let loaded = round_trip(minor() as u32);
-        loaded.read(|f| assert_eq!(f.mRows, *world.tech().rows()));
+        loaded.read(|f| assert_eq!(f.rows, *world.tech().rows()));
         assert!(misplaced_rows(&loaded, &world).is_empty());
         // (an older file holds no ids: it loads as it did)
         let old = round_trip(293);

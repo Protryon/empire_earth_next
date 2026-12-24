@@ -1,0 +1,102 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -39,5 +39,5 @@
+ end
+
+-local function retreat(memory, ids, x, y, time, source, notice)
++local function retreat(memory, ids, x, y, time, source, notice, part)
+     local rm = R.state(memory)
+     local gold, iron = 0, 0
+@@ -52,5 +52,11 @@
+         mi.retreat[id] = time
+     end
+-    ai.move(ids, x, y, {forced = true})
++    if part then
++        ai.move(part.keep, x, y, {forced = true})
++        print(part.notice)
++        ai.move(part.send, part.x, part.y, {forced = true})
++    else
++        ai.move(ids, x, y, {forced = true})
++    end
+     -- Keep the withdrawal reason next to the move receipt in the game log.
+     if notice then print(notice) end
+@@ -201,4 +207,45 @@
+     end
+     return hx, hy
++end
++
++-- Change only large withdrawals where the ordinary destination is on the
++-- other side of a raiding force. A single worker can be threatened even
++-- though the average worker is moving away from the attackers.
++local function second_exit(memory, citizens, raiders, x, y, hx, hy)
++    local rx, ry, n = 0, 0, #raiders
++    for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
++    local function direction(c, a, b)
++        return (a - c.x) * (c.x * n - rx) + (b - c.y) * (c.y * n - ry)
++    end
++    local sx, sy, count = 0, 0, 0
++    for _, c in ipairs(citizens) do
++        if direction(c, hx, hy) < 0 then
++            sx, sy, count = sx + c.x, sy + c.y, count + 1
++        end
++    end
++    if count == 0 then return end
++    local dx, dy = sx * n - rx * count, sy * n - ry * count
++    local best, alt
++    for _, d in ipairs(R.drops(false)) do
++        local dist = R.d2(x, y, d.x, d.y)
++        if d.built and (d.x ~= hx or d.y ~= hy)
++            and dist > MILITIA_RANGE * MILITIA_RANGE and dist <= 4 * HOME_RANGE * HOME_RANGE
++            and (not best or dist < best)
++            and (d.x * count - sx) * dx + (d.y * count - sy) * dy > 0
++            and not R.danger_at(memory, d.x, d.y) and ai.reach(x, y, d.x, d.y)
++            and #ai.seen{enemy=true, armed=true, near={d.x, d.y, 8}, limit=1} == 0 then
++            best, alt = dist, d
++        end
++    end
++    if not alt then return end
++    local send, keep = {}, {}
++    for _, c in ipairs(citizens) do
++        if direction(c, hx, hy) < 0 and direction(c, alt.x, alt.y) > 0 then
++            send[#send+1] = c.id
++        else
++            keep[#keep+1] = c.id
++        end
++    end
++    if #send > 0 then return {send=send, keep=keep, x=alt.x, y=alt.y} end
+ end
+
+@@ -434,8 +481,24 @@
+             citizens = exposed_workers(citizens, victim, raiders)
+             if fallback and #citizens >= LARGE_GROUP then hx, hy = away(citizens, raiders, x, y, hx, hy, memory) end
++        end
++        local part
++        if targeted and not remote and #citizens >= LARGE_GROUP and #raiders > DEFENDERS
++            and (fallback or hx == tx and hy == ty and (not tower or tower.x ~= hx or tower.y ~= hy)) then
++            part = second_exit(memory, citizens, raiders, x, y, hx, hy)
++        end
++        if part then
++            print(string.format("classic_lua militia.exits at=%d,%d from=%d,%d to=%d,%d sent=%d total=%d",
++                x, y, hx, hy, part.x, part.y, #part.send, #citizens))
++            if #part.keep == 0 then hx, hy, part = part.x, part.y, nil end
++        end
++        if targeted then
+             print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #citizens))
+         end
+-        print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,
+-            #soldiers, #raiders, rhp * rat > 0 and full_strength / (1000 * rhp * rat) or 0, tower ~= nil and 1 or 0))
++        local function announce(n)
++            return string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d",
++                n, #soldiers, #raiders, rhp * rat > 0 and full_strength / (1000 * rhp * rat) or 0, tower ~= nil and 1 or 0)
++        end
++        print(announce(part and #part.keep or hx ~= nil and #citizens or 0))
++        if part then part.notice = announce(#part.send) end
+         if hx ~= nil and #citizens > 0 then
+             local ids = {}
+@@ -443,5 +506,5 @@
+                 ids[#ids + 1] = c.id
+             end
+-            retreat(memory, ids, hx, hy, time, "militia")
++            retreat(memory, ids, hx, hy, time, "militia", nil, part)
+         end
+         if hx ~= nil and nearby > 0 then

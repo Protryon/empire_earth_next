@@ -1,0 +1,10 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -478,5 +478,6 @@
+         end
+         local part
+-        if targeted and not remote and #citizens >= LARGE_GROUP and #raiders > DEFENDERS
++        -- Selected replay only. Preserve every decision before the raid under study.
++        if time >= 7576385 and targeted and not remote and #citizens >= LARGE_GROUP and #raiders > DEFENDERS
+             and (fallback or hx == tx and hy == ty and (not tower or tower.x ~= hx or tower.y ~= hy)) then
+             part = second_exit(memory, citizens, raiders, x, y, hx, hy)
