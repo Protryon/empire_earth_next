@@ -624,14 +624,14 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             for resource in order {
                 // wood's name is carbon's on the carbon maps
                 let carbon = sim_world.world_record.using_carbon;
-                let name = wstr::text(if resource == ResourceType::WOOD && carbon {
+                let name = if resource == ResourceType::WOOD && carbon {
                     IDS_CARBON
                 } else {
                     RESOURCE_NAMES[resource.index()]
-                });
+                };
                 text.extend_from_slice(amounts[resource.index()].to_string().as_bytes());
                 text.push(b' ');
-                text.extend_from_slice(&name);
+                text.extend_from_slice(&wstr::text(name));
                 text.push(b' ');
             }
             wstr::add_chat_player_line(from, &text, sim_world);
