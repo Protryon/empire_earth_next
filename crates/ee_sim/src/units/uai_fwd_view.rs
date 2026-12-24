@@ -4,19 +4,20 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::unit_ids::EEUnitActionID;
 use ee_base::math::types::GeTransformation;
 
 /// `unit->StartAction(action)`
 pub(crate) fn start_action(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<crate::ids::UnitHandle>,
-    action: i64,
+    action: EEUnitActionID,
     sim_world: &mut crate::World,
 ) {
     crate::units::cu_body::start_action(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
         unit,
-        action as i32 as i64,
+        action,
         sim_world,
     );
 }

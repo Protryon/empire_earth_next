@@ -2,7 +2,7 @@
 //! The class derives from [`EeGameCivFields`] and adds nothing: its two upgrade lists (were two
 //! `std::vector<EECivUpgrade>`) are Rust-owned arrays ([`EeCivUpgradeList`]), its name a [`WideText`]. The bodies
 //! are ee_game civilization.rs's; the lists' storage is here, freed by the class's destructor
-//! ([`ee_civ_free`]).
+//! ([`civ_free`]).
 
 use crate::wide_text::WideText;
 
@@ -175,12 +175,12 @@ impl Default for EeGameCivFields {
 }
 
 /// `mList.clear()` (the C++'s clears: the builder's, the editor's).
-pub fn ee_civ_upgrades_clear(list: &mut EeCivUpgradeList) {
+pub fn civ_upgrades_clear(list: &mut EeCivUpgradeList) {
     list.clear();
 }
 
 /// `~EECivilization()`'s: the two lists' buffers freed (the name is the handle's destructor's).
-pub fn ee_civ_free(civilization: &mut EeGameCivFields) {
+pub fn civ_free(civilization: &mut EeGameCivFields) {
     civilization.purchased_upgrades.free();
     civilization.deferred_upgrades.free();
     civilization.replaced_units = Vec::new();

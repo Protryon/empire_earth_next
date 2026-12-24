@@ -170,12 +170,21 @@ fn the_condition_record_without_target_complex_class_or_players() {
 fn the_step_record_takes_command_and_ids() {
     let mut w = crate::World::new();
     let mut u = complex(Some(UnitHandle::fixture(0x120)), 61, None);
-    u.command = 15001;
+    u.command = crate::unit_ids::EEUnitActionID::kActionClosed;
     w.combat_records.put_unit(u);
     w.combat_records.put_unit(complex(Some(UnitHandle::fixture(0x220)), 62, None));
     let mut i = EeCombatStepIn { count: 4, reload_time: 3, ..Default::default() };
     fill_step(&w, &mut i, 3, Some(UnitHandle::fixture(0x120)), Some(UnitHandle::fixture(0x220)));
-    assert_eq!(i, EeCombatStepIn { kind: 3, command: 15001, unit_id: 61, target_id: 62, ..Default::default() });
+    assert_eq!(
+        i,
+        EeCombatStepIn {
+            kind: 3,
+            command: crate::unit_ids::EEUnitActionID::kActionClosed,
+            unit_id: 61,
+            target_id: 62,
+            ..Default::default()
+        }
+    );
     fill_step(&w, &mut i, 3, Some(UnitHandle::fixture(0x120)), None);
     assert_eq!(i.target_id, 0);
 }
@@ -193,7 +202,7 @@ fn no_object_no_record() {
 fn the_heal_work_record_takes_command_hit_points_and_players() {
     let mut w = crate::World::new();
     let mut u = complex(Some(UnitHandle::fixture(0x130)), 71, PlayerHandle::from_raw(0x9200));
-    u.command = 16001;
+    u.command = crate::unit_ids::EEUnitActionID::kActionHealUnit;
     w.combat_records.put_unit(u);
     let mut t = complex(Some(UnitHandle::fixture(0x230)), 72, PlayerHandle::from_raw(0x9300));
     t.hit_points = 40;
@@ -203,7 +212,7 @@ fn the_heal_work_record_takes_command_hit_points_and_players() {
     let mut i = EeCombatHealWorkIn { elapsed: 9, healing: 3, ..Default::default() };
     fill_heal_work(&w, &mut i, Some(UnitHandle::fixture(0x130)), Some(UnitHandle::fixture(0x230)));
     let want = EeCombatHealWorkIn {
-        command: 16001,
+        command: crate::unit_ids::EEUnitActionID::kActionHealUnit,
         has_target: 1,
         target_hp: 40,
         same_player: 0,
@@ -213,7 +222,10 @@ fn the_heal_work_record_takes_command_hit_points_and_players() {
     assert_eq!(i, want);
     // no target: the command alone
     fill_heal_work(&w, &mut i, Some(UnitHandle::fixture(0x130)), None);
-    assert_eq!(i, EeCombatHealWorkIn { command: 16001, ..Default::default() });
+    assert_eq!(
+        i,
+        EeCombatHealWorkIn { command: crate::unit_ids::EEUnitActionID::kActionHealUnit, ..Default::default() }
+    );
     // the same player: no enemy table read
     w.combat_records.put_unit(complex(Some(UnitHandle::fixture(0x231)), 73, PlayerHandle::from_raw(0x9200)));
     fill_heal_work(&w, &mut i, Some(UnitHandle::fixture(0x130)), Some(UnitHandle::fixture(0x231)));

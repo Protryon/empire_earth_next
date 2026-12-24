@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -61,7 +62,7 @@ pub(crate) struct Mock {
     /// random draw, a space map, the tiles the plane can get to
     pub(crate) home: BTreeMap<u64, u64>,
     pub(crate) tags: BTreeMap<(u64, i32), Ge3DPoint>,
-    pub(crate) command: i32,
+    pub(crate) command: EEUnitActionID,
     pub(crate) circle_random: ee_base::random::RandomStream,
     pub(crate) space: bool,
     pub(crate) reach: Vec<Tile>,
@@ -340,7 +341,7 @@ impl MoveHost for Mock {
         if self.motion(unit, |m| m.repeated_collision(), sim_world).unwrap_or(false) {
             self.set_blocking_unit(unit, None, sim_world);
             self.motion(unit, |m| m.stop_for_collision(), sim_world);
-            collision_action(self, unit, MV_ACTION_IDLE, sim_world);
+            collision_action(self, unit, EEUnitActionID::kActionIdle, sim_world);
         }
     }
     fn ignore_target(&mut self, _unit: Option<UnitHandle>, target: Option<UnitHandle>, _sim_world: &mut crate::World) {
@@ -437,8 +438,8 @@ impl MoveHost for Mock {
         }
         self.path.clone()
     }
-    fn start_action(&mut self, _unit: Option<UnitHandle>, action: i32, _sim_world: &mut crate::World) {
-        self.say(format!("action {action}"));
+    fn start_action(&mut self, _unit: Option<UnitHandle>, action: EEUnitActionID, _sim_world: &mut crate::World) {
+        self.say(format!("action {action:?}"));
     }
     fn action_changed(
         &mut self,
@@ -628,7 +629,12 @@ fn find_path_without_a_path_waits_then_idles() {
     let tail: Vec<_> = m.log.iter().rev().take(4).rev().cloned().collect();
     assert_eq!(
         tail,
-        ["blocking 0", "velocity 0", "action 5000", format!("changed {:#x}", UnitClassHandle::opt_u64(c)).as_str()]
+        [
+            "blocking 0",
+            "velocity 0",
+            "action kActionIdle",
+            format!("changed {:#x}", UnitClassHandle::opt_u64(c)).as_str()
+        ]
     );
 }
 
@@ -1000,7 +1006,7 @@ fn flee_runs_or_idles() {
     let c = m.class(|_| {});
     let u = m.add(5.5, 5.5, c);
     flee(&mut m, c, UnitHandle::from_u64(u), sim_world);
-    assert_eq!(m.log, ["action 5000".to_string(), format!("changed {:#x}", UnitClassHandle::opt_u64(c))]);
+    assert_eq!(m.log, ["action kActionIdle".to_string(), format!("changed {:#x}", UnitClassHandle::opt_u64(c))]);
     let e = m.add(6.5, 5.5, c);
     m.pursuer = e;
     m.log.clear();
@@ -1011,7 +1017,7 @@ fn flee_runs_or_idles() {
         [
             "turn_away 6 true".to_string(),
             "flee 13.5 5.5 false".to_string(),
-            "action 8000".to_string(),
+            "action kActionPrepareToMove".to_string(),
             format!("changed {:#x}", UnitClassHandle::opt_u64(c))
         ]
     );
@@ -1036,7 +1042,7 @@ fn flee_attacker_releases_the_attacker() {
     }
     flee_attacker(&mut m, c, UnitHandle::from_u64(u), sim_world);
     assert_eq!(m.log.last().map(String::as_str), Some("clear_last_attacker"));
-    assert!(has(&m, "action 5000"));
+    assert!(has(&m, "action kActionIdle"));
     assert_eq!(m.u(u).last_attacker, 0);
 }
 
@@ -1136,7 +1142,10 @@ fn repeated_detour_waits_for_blocker_release_before_stopping() {
     assert_eq!(cx.velocity, 4.);
     cx.collision_state = 0;
     cx.collision_resolution_count = 9.;
-    assert!(matches!(UnitStep::for_tick(&mut world, unit).failed_detour(None, Some(drain)), Ok(Some(MV_ACTION_IDLE))));
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, unit).failed_detour(None, Some(drain)),
+        Ok(Some(EEUnitActionID::kActionIdle))
+    ));
     let cx = &world.units().get(source).unwrap().complex;
     assert_eq!(cx.blocking_unit, None);
     assert_eq!(cx.velocity, 0.);

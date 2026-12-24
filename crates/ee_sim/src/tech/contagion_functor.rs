@@ -561,7 +561,12 @@ mod live {
 
         fn free(owner: &dyn GameWorld, victim: Victim, cx: UnitHandle, sim_world: &mut crate::World) {
             clear_orders(owner, cx, sim_world);
-            cu_body::start_action(&mut cu_body::game::Game::for_owner(owner), Some(cx), 5000, sim_world);
+            cu_body::start_action(
+                &mut cu_body::game::Game::for_owner(owner),
+                Some(cx),
+                crate::unit_ids::EEUnitActionID::kActionIdle,
+                sim_world,
+            );
             let class =
                 rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()), sim_world);
             if let Some(Some(class)) = class {

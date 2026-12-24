@@ -1,6 +1,7 @@
 //! Bind the pointer repair to the live unit and its owning player.
 
 use super::*;
+use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::{cu_body, goals, host_fwd, player_lists, rec};
@@ -159,7 +160,7 @@ impl PendingRepair {
     pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         let Self { unit, version, phase } = self;
         if matches!(phase, RepairPhase::StartIdle) {
-            cu_body::start_action(&mut Game::for_owner(owner), Some(unit), ACTION_IDLE, sim_world);
+            cu_body::start_action(&mut Game::for_owner(owner), Some(unit), EEUnitActionID::kActionIdle, sim_world);
         }
         if crate::save_versions::EESaveHasGhosts(version.major, version.minor) {
             use crate::units::world_save::{request_ghost, GhostRequest};
@@ -187,7 +188,12 @@ impl PendingRepair {
                     Stage::Goals(Returned::Cleared(queue))
                 }
                 Work::Idle => {
-                    cu_body::start_action(&mut Game::for_owner(owner), Some(unit), ACTION_IDLE, sim_world);
+                    cu_body::start_action(
+                        &mut Game::for_owner(owner),
+                        Some(unit),
+                        EEUnitActionID::kActionIdle,
+                        sim_world,
+                    );
                     Stage::Goals(Returned::Idled)
                 }
                 Work::Create(init) => Stage::Ghost(links::CreatedAttacker {

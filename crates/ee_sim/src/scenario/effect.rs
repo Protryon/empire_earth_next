@@ -68,7 +68,7 @@ pub struct EffectUnit {
     pub unit_type: i32,
     /// `None`: no class
     pub category: Option<EEUnitCategory>,
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub disabled: bool,
     pub commandable: bool,
     pub deletable: bool,
@@ -103,7 +103,7 @@ impl EffectUnit {
         self.complex() && self.turns
     }
     pub fn doing(&self, action: EEUnitActionID) -> bool {
-        self.command == action as u32
+        self.command == action
     }
     pub fn idle(&self) -> bool {
         self.doing(EEUnitActionID::kActionIdle)
@@ -649,7 +649,7 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
                 h.clear_queue(id as u32, 0, sim_world);
                 let flying = unit(h, id, sim_world).flies();
                 let action = if flying { EEUnitActionID::kActionCircle } else { EEUnitActionID::kActionIdle };
-                h.unit_action(id as u32, action as i32, sim_world);
+                h.unit_action(id as u32, action, sim_world);
             }
             Some(Stance::TownPatrol) => {
                 h.patrol_town(id as u32, sim_world);

@@ -8,6 +8,7 @@
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::sparse::{PointList, SparseArray};
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs, GoalUpdate};
 
@@ -18,9 +19,6 @@ use crate::world::goal::GoalKind;
 use std::sync::Arc;
 mod checkpoint;
 
-/// `kActionFindUnexploredArea`
-pub(super) const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
-const ACTION_IDLE: i64 = 5000;
 /// `kUnitFamilyShip`
 const FAMILY_SHIP: i64 = 9;
 /// a tile off the map
@@ -70,7 +68,7 @@ impl Explore {
         unit: &crate::world::UnitView,
         goal: GoalId,
     ) -> Option<(Self, Option<i32>)> {
-        if i64::from(unit.command_type()) != ACTION_FIND_UNEXPLORED_AREA {
+        if unit.command_type() != EEUnitActionID::kActionFindUnexploredArea {
             return None;
         }
         let search = match GoalOrder::read_in(world.goals(), goal).body {
@@ -369,7 +367,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn ExploreHost, sim_worl
     };
     if e.fishing {
         if !can_scout_fish(sim_world, unit, goal) {
-            host.start_action(unit, ACTION_IDLE, sim_world);
+            host.start_action(unit, EEUnitActionID::kActionIdle, sim_world);
             return;
         }
         // Search once per arrival, not once per widening ring.
@@ -378,7 +376,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn ExploreHost, sim_worl
             if let Some(resource) = fish.filter(|_| can_scout_fish(sim_world, unit, goal)) {
                 let order = super::goals::WorkerOrder::Gather { worker: unit, resource: Some(resource), storage: None };
                 if order.assign(host.world_owner(), sim_world) {
-                    host.start_action(unit, super::gather::ACTION_MOVE_TO_WAITING_AREA, sim_world);
+                    host.start_action(unit, EEUnitActionID::kActionMoveToWaitingArea, sim_world);
                     return;
                 }
             }
@@ -389,7 +387,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn ExploreHost, sim_worl
     match host.scan_rings(unit, &mut e, sim_world) {
         RingOutcome::Widen => return host.finish_search(goal, e, None, sim_world),
         RingOutcome::Found => {}
-        RingOutcome::Fallback if e.fishing => return host.start_action(unit, ACTION_IDLE, sim_world),
+        RingOutcome::Fallback if e.fishing => return host.start_action(unit, EEUnitActionID::kActionIdle, sim_world),
         RingOutcome::Fallback => {
             if let Some(point) = host.fallback(unit, &mut e, sim_world) {
                 (e.x, e.y) = point;
@@ -625,8 +623,10 @@ pub fn body(
             return ExploreRead::Location { tile, tell_group: op == GoalAction::Destination }
                 .run(args, io, host, sim_world);
         }
-        (GoalAction::StartAction, _) => return ACTION_FIND_UNEXPLORED_AREA,
-        (GoalAction::Start, Some(unit)) => host.start_action(unit, ACTION_FIND_UNEXPLORED_AREA, sim_world),
+        (GoalAction::StartAction, _) => return EEUnitActionID::kActionFindUnexploredArea as i64,
+        (GoalAction::Start, Some(unit)) => {
+            host.start_action(unit, EEUnitActionID::kActionFindUnexploredArea, sim_world)
+        }
         (GoalAction::Step, Some(unit)) => step(goal, unit, host, sim_world),
         (GoalAction::Save, _) => return i64::from(save(goal, host, sim_world)),
         (GoalAction::Load, _) => return i64::from(load(goal, host, sim_world)),
@@ -773,7 +773,7 @@ mod tests {
         draws: Vec<i32>,
         family: i64,
         lighthouse: bool,
-        command: i64,
+        command: EEUnitActionID,
         file: Vec<i64>,
         reads: Vec<i64>,
         open: bool,
@@ -798,14 +798,14 @@ mod tests {
         fn unit_valid(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> bool {
             true
         }
-        fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> i64 {
+        fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> EEUnitActionID {
             self.command
         }
         fn reset_path_attempts(&mut self, _g: GoalId, _sim_world: &mut crate::World) {
             self.log.push("attempts 0".into());
         }
-        fn start_action(&mut self, u: UnitHandle, a: i64, _sim_world: &mut crate::World) {
-            self.log.push(format!("start {u:x} {a}"));
+        fn start_action(&mut self, u: UnitHandle, a: EEUnitActionID, _sim_world: &mut crate::World) {
+            self.log.push(format!("start {u:x} {a:?}"));
         }
         fn unit_position(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> [f32; 3] {
             [0.0; 3]
@@ -935,7 +935,7 @@ mod tests {
             self.reset_path_attempts(goal, sim_world);
         }
         fn begin_search(&mut self, goal: GoalId, unit: UnitHandle, sim_world: &crate::World) -> Option<Explore> {
-            if self.unit_command(unit, sim_world) != ACTION_FIND_UNEXPLORED_AREA {
+            if self.unit_command(unit, sim_world) != EEUnitActionID::kActionFindUnexploredArea {
                 return None;
             }
             let mut search = self.search_state(goal, sim_world);
@@ -952,7 +952,7 @@ mod tests {
             group: -1,
             tile: (50, 50),
             sight: 2.0,
-            command: ACTION_FIND_UNEXPLORED_AREA,
+            command: EEUnitActionID::kActionFindUnexploredArea,
             continent: Some((60, 61)),
             open: true,
             ..Default::default()
@@ -997,7 +997,7 @@ mod tests {
         let order = world.goals().get(q.goal(0).unwrap()).unwrap();
         let GoalKind::Gather(gather) = &order.state else { panic!("expected a fishing order") };
         assert_eq!(gather.handles(), (Some(fish), None));
-        assert_eq!(h.log, [format!("start {worker:x} {}", crate::units::gather::ACTION_MOVE_TO_WAITING_AREA)]);
+        assert_eq!(h.log, [format!("start {worker:x} kActionMoveToWaitingArea")]);
     }
 
     #[test]
@@ -1015,13 +1015,13 @@ mod tests {
         h.fish = Some(None);
         h.sees_all = true;
         step(goal, worker, &mut h, &mut world);
-        assert_eq!(h.log, [format!("start {worker:x} {ACTION_IDLE}")], "no random fallback after exhausting fog");
+        assert_eq!(h.log, [format!("start {worker:x} kActionIdle")], "no random fallback after exhausting fog");
         h.log.clear();
         h.sees_all = false;
         world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(Some(GoalId::fixture(73)));
         assert!(!can_scout_fish(&world, worker, goal));
         step(goal, worker, &mut h, &mut world);
-        assert_eq!(h.log, [format!("start {worker:x} {ACTION_IDLE}")]);
+        assert_eq!(h.log, [format!("start {worker:x} kActionIdle")]);
         let unit = world.units_mut().get_mut(key).unwrap();
         assert_eq!(unit.owned_goal_queue_mut(0).unwrap().goals.pop(), Some(Some(GoalId::fixture(73))));
         world.set_player(id, Box::new(crate::world::Player::new_computer()));
@@ -1175,7 +1175,7 @@ mod tests {
         assert_eq!(w.log[..2], ["random 0 139", "random 0 139"]);
         assert_eq!(tile(other, sim_world), (7, 4 + 140 - 3));
         // not the explore action: nothing
-        w.command = 1;
+        w.command = EEUnitActionID::kActionIdle;
         w.log.clear();
         step(other, UnitHandle::fixture(0x900), &mut w, sim_world);
         assert!(w.log.is_empty());
@@ -1297,7 +1297,7 @@ mod tests {
         assert_eq!(get(copy, sim_world), Explore::default());
         w.log.clear();
         body(GoalAction::Start, goal, GoalArgs::Unit(Some(UnitHandle::fixture(0x900))), &mut io, &mut w, sim_world);
-        assert_eq!(w.log, ["start 900 11002"]);
+        assert_eq!(w.log, ["start 900 kActionFindUnexploredArea"]);
         for g in [goal, other, third, copy] {
             destroy(g, sim_world);
         }

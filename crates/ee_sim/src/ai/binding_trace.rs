@@ -34,7 +34,7 @@ fn mode(session: &super::Session) -> i32 {
 }
 
 /// Whether the binding trace is on.
-pub(crate) fn ee_ai_binding_trace_on(session: &super::Session) -> bool {
+pub(crate) fn binding_trace_on(session: &super::Session) -> bool {
     mode(session) > 0
 }
 
@@ -211,8 +211,8 @@ mod tests {
         assert!(trace(&session("")).is_none());
         assert!(trace(&super::super::Session::default()).is_none());
         assert_eq!(trace(&first).unwrap(), full);
-        assert!(ee_ai_binding_trace_on(&first));
-        assert!(!ee_ai_binding_trace_on(&second));
+        assert!(binding_trace_on(&first));
+        assert!(!binding_trace_on(&second));
     }
 
     #[test]

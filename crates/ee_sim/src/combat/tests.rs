@@ -361,7 +361,7 @@ fn a_damage_row_is_percent_times_the_scale_and_its_twins() {
 
 #[test]
 fn the_ffi_returns_the_formulas_results() {
-    assert_eq!(ffi::ee_combat_within_range(1.0, 1.0), 1);
+    assert_eq!(ffi::combat_within_range(1.0, 1.0), 1);
 }
 
 #[test]

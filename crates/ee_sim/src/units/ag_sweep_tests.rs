@@ -1,6 +1,7 @@
 //! AGPL capture checks for goal sampling, publication order, reservations and the final random draw.
 
 use super::*;
+use crate::unit_ids::EEUnitActionID;
 
 use std::sync::Arc;
 
@@ -127,14 +128,14 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
             group,
             goal: Some(None),
             queued: Some(true),
-            action: Some(ACTION_ATTACK_LOCATION as i32),
+            action: Some(EEUnitActionID::kActionAttackLocation),
             special_attack: true,
             ..GroupOrder::new(group)
         },
     );
     let fields = go::active_group_fields(&world, group);
     assert!(fields.is_queued && fields.is_special_attack && !fields.moves_together);
-    assert_eq!(fields.action, ACTION_ATTACK_LOCATION as i32);
+    assert_eq!(fields.action, EEUnitActionID::kActionAttackLocation);
     assert_eq!(pending(&world), [group]);
 }
 

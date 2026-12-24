@@ -145,8 +145,6 @@ pub(super) trait ChangeHost {
     fn built(&mut self, complex: Option<UnitHandle>, built: bool, sim_world: &mut crate::World);
 }
 
-pub(crate) const ACTION_WAIT_FOR_GARRISON_COST: i64 = 12008;
-
 /// The amount `EEChangeUnit` starts from: a draw in `[minimum, maximum]` when `maximum` is set, else `minimum`;
 /// `random` draws again, from `[0, minimum]`, or (a percent) from a range that skips `minimum..=maximum`.
 fn amount<H: ChangeHost>(

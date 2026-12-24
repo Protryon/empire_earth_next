@@ -1,6 +1,7 @@
 //! Unit creation, launch, flight effects, and target footprints.
 //! The simulation reads the launcher upgrade before applying the launch edits.
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -243,7 +244,6 @@ pub(crate) trait ShotHost: PlacementHost {
     fn footprint(&mut self, unit: Option<UnitHandle>) -> Footprint;
 }
 
-const ACTION_ADVANCE: u32 = 10003;
 #[cfg(test)]
 const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 #[cfg(test)]
@@ -274,7 +274,7 @@ fn initialize_flight_in(world: &mut crate::World, unit: Option<UnitHandle>, miss
 /// The flight's start: the flight animation, advancing
 fn advance<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>, sim_world: &mut crate::World) {
     s.h.play_animation(s.unit, ANIMATION_FLIGHT, sim_world);
-    s.h.start_unit_action(s.unit, ACTION_ADVANCE, sim_world);
+    s.h.start_unit_action(s.unit, EEUnitActionID::kActionAdvance, sim_world);
     s.h.class_action_changed(s.class, s.unit, sim_world);
 }
 
@@ -415,7 +415,7 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(
     let cargo = s.h.unload_first(unit, sim_world);
     s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo }, sim_world);
     s.h.play_animation(cargo, ANIMATION_FLIGHT, sim_world);
-    s.h.start_unit_action(cargo, ACTION_ADVANCE, sim_world);
+    s.h.start_unit_action(cargo, EEUnitActionID::kActionAdvance, sim_world);
     s.h.unit_action_changed(cargo, sim_world);
 }
 

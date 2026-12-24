@@ -215,7 +215,7 @@ pub trait GoalHost {
     }
     fn start_attack(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         let unit = unit.expect("the attacker's unit");
-        self.unit_host().start_action(unit, EEUnitActionID::kActionInitialAttackState as i64, sim_world);
+        self.unit_host().start_action(unit, EEUnitActionID::kActionInitialAttackState, sim_world);
     }
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, hp: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]

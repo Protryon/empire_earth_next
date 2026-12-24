@@ -11,6 +11,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::ids::{GoalId, PlayerHandle, TownHandle, UnitHandle};
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
@@ -19,8 +20,6 @@ use crate::units::rec::UnitRef;
 use crate::world::graphic_effects::GraphicEffectId;
 use std::ops::ControlFlow;
 
-/// `kActionClosed`
-const ACTION_CLOSED: i64 = 15001;
 /// `kUnitTypeX04TrojanHorse`, the space types that keep their planet, `kUnitTypeSp15SpaceFighter`
 const UNIT_TYPE_X04_TROJAN_HORSE: i64 = ee_data::known::unit::X04_TROJAN_HORSE as i64;
 const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
@@ -349,8 +348,9 @@ pub(super) fn is_passable_by(
     if super::uu_cases::View(world).gate_side_part(handle) {
         return false;
     }
-    let command = crate::world::UnitView::from_world_handle(world, handle).map_or(0, |u| u.command_type());
-    if i64::from(command) != ACTION_CLOSED {
+    let command = crate::world::UnitView::from_world_handle(world, handle)
+        .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type());
+    if command != EEUnitActionID::kActionClosed {
         return true;
     }
     if other.is_none() {

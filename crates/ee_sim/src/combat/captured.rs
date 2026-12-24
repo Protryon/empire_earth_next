@@ -399,7 +399,7 @@ pub fn effect_weapon_point(
 ) {
     let n = if input.chain <= 0 { 0 } else { (input.chain as usize).min(chain.len()) };
     let chain_slice = &chain[..n];
-    crate::combat::geometry::ee_combat_weapon_point(input, chain_slice, out);
+    crate::combat::geometry::combat_weapon_point(input, chain_slice, out);
     if !owner.active() {
         return;
     }

@@ -37,8 +37,8 @@ use crate::ui_host::str_direct;
 mod sys {
 
     pub(crate) use crate::gamecpp::ghost_preview::{preview_at, preview_gate_at};
-    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
-    pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
+    pub(crate) use ee_sim::units::uu_ffi::pick_wall_pieces;
+    pub(crate) use ee_sim::units::uu_fill::game::unit_can_heal;
 }
 
 /// A shim's text slice (empty for NULL/len 0).
@@ -217,7 +217,7 @@ pub(crate) fn preview_wall_rust(
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = sim_world.rts_record;
     let world_player = world.players[player as usize];
-    sys::ee_units_uu_pick_wall_pieces(owner, world.map, &long_tiles, &mut corners, sim_world);
+    sys::pick_wall_pieces(owner, world.map, &long_tiles, &mut corners, sim_world);
     ee_sim::units::ghost_make::build_wall_ghosts(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
@@ -542,7 +542,7 @@ pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::
         },
         sim_world,
     )?;
-    ee_sim::units::improve::ee_units_improvement_name(&fields, attr)
+    ee_sim::units::improve::class_improvement_name(&fields, attr)
 }
 
 pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_world: &ee_sim::World) -> String {
@@ -552,7 +552,7 @@ pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_worl
             let up = world.upgrade(u.unit.stats)?;
             let class = world.class(up.class_id()?)?;
             let table = class.links.improvements.and_then(|table| table.fields(world.data()));
-            Some(ee_sim::units::improve::ee_units_improve_gain_records(
+            Some(ee_sim::units::improve::improve_gain_records(
                 &class.fields,
                 table.as_ref(),
                 &up.fields,
@@ -746,7 +746,7 @@ pub(crate) fn cur_seen(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
 
 pub(crate) fn cur_can_heal(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
     let target = r::complex_unit(ctx.target_unit(sim_world), sim_world);
-    ctx.owner.is_some_and(|owner| sys::ee_units_lf_can_heal(owner, ctx.first_unit(sim_world), target, sim_world) != 0)
+    ctx.owner.is_some_and(|owner| sys::unit_can_heal(owner, ctx.first_unit(sim_world), target, sim_world) != 0)
 }
 
 pub(crate) fn cur_sel_can_attack(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {

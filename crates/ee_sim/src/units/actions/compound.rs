@@ -2,6 +2,7 @@
 //! and the next part is resolved again after every such call.
 use super::{ActionNote, ActionReads};
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitActionID;
 #[cfg(not(test))]
 use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
@@ -168,10 +169,10 @@ impl ActionReads<'_> {
             }
         }
     }
-    pub(super) fn next_part_action(&mut self, action: u32, sim_world: &mut crate::World) {
+    pub(super) fn next_part_action(&mut self, action: EEUnitActionID, sim_world: &mut crate::World) {
         #[cfg(test)]
         if self.host.has_next_part() {
-            self.note(ActionNote::NextPartAction, i64::from(action), 0, sim_world);
+            self.note(ActionNote::NextPartAction, action as i64, 0, sim_world);
         }
         #[cfg(not(test))]
         {
@@ -187,8 +188,8 @@ impl ActionReads<'_> {
                 )
                 .flatten();
             let Some(part) = part else { return };
-            self.note(ActionNote::NextPartAction, i64::from(action), 0, sim_world);
-            live::start_action(self.owner, Some(part), i64::from(action), sim_world);
+            self.note(ActionNote::NextPartAction, action as i64, 0, sim_world);
+            live::start_action(self.owner, Some(part), action, sim_world);
             // Starting the part can replace its link or class.
             self.host
                 .inspect_link(
@@ -206,7 +207,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            live::start_action(self.owner, unit, i64::from(super::ACTION_IDLE), sim_world);
+            live::start_action(self.owner, unit, EEUnitActionID::kActionIdle, sim_world);
             crate::units::uck_kinds::game::current_action(self.owner, unit, false, sim_world);
         }
     }
@@ -321,14 +322,14 @@ impl ActionReads<'_> {
             }
         }
     }
-    pub(super) fn gate_parts_action(&mut self, action: u32, sim_world: &mut crate::World) {
-        self.note(ActionNote::GatePartsAction, i64::from(action), 0, sim_world);
+    pub(super) fn gate_parts_action(&mut self, action: EEUnitActionID, sim_world: &mut crate::World) {
+        self.note(ActionNote::GatePartsAction, action as i64, 0, sim_world);
         #[cfg(not(test))]
         start_doors(
             sim_world,
             |second, sim_world| self.host.inspect_link(|world, unit| door(world, unit, second), sim_world),
             |part, sim_world| {
-                live::start_action(self.owner, Some(part), i64::from(action), sim_world);
+                live::start_action(self.owner, Some(part), action, sim_world);
             },
         );
     }
