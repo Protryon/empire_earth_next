@@ -19,7 +19,7 @@ use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
+use crate::gfx::mesh::MeshVertex;
 use crate::gfx::quake::{build_rows, hold_time, rows, segment_polygons, EE_GFX_QUAKE_ROW_U};
 use crate::gfx::raster::EeGfxModel;
 use crate::renderer::built_models::ModelCounts;
@@ -88,33 +88,29 @@ fn build<H: QuakeHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mu
     r.own.model = model;
     x.model_reference(model);
     x.material_ranges(model, polygons, vertices);
-    let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
-    let mut tr = vec![EeGfxMeshTriangle::default(); polygons as usize];
+    let mut v = vec![MeshVertex::default(); vertices as usize];
+    let mut tr = vec![None; polygons as usize];
     let mut point = Ge3DPoint::default();
     for (i, vertex) in v.iter_mut().take(5).enumerate() {
         point.x = i as f32 - 2.0;
         let ground = h.ground_point(&t.apply_point(point));
         point.z = ground.z;
-        vertex.set = EE_GFX_MESH_POINT | EE_GFX_MESH_COORD;
-        vertex.point = point;
-        vertex.coord = EeGfxTexCoord { u: EE_GFX_QUAKE_ROW_U[i], v: 0.0 };
+        vertex.point = Some(point);
+        vertex.coord = Some(EeGfxTexCoord { u: EE_GFX_QUAKE_ROW_U[i], v: 0.0 });
     }
     for vertex in v.iter_mut().skip(5) {
-        vertex.set |= EE_GFX_MESH_POINT;
-        vertex.point = Ge3DPoint::default();
+        vertex.point = Some(Ge3DPoint::default());
     }
     let mut rows = vec![0.0f32; segments as usize];
     build_rows(&mut rows);
     for s in 0..segments {
         let p = segment_polygons(s);
         for k in 0..8 {
-            tr[(s * 8 + k) as usize] =
-                EeGfxMeshTriangle { set: 1, v: [p[k as usize * 3], p[k as usize * 3 + 1], p[k as usize * 3 + 2]] };
+            tr[(s * 8 + k) as usize] = Some([p[k as usize * 3], p[k as usize * 3 + 1], p[k as usize * 3 + 2]]);
         }
         for (i, u) in EE_GFX_QUAKE_ROW_U.iter().enumerate() {
             let vertex = &mut v[(s * 5 + 5) as usize + i];
-            vertex.set |= EE_GFX_MESH_COORD;
-            vertex.coord = EeGfxTexCoord { u: *u, v: rows[s as usize] };
+            vertex.coord = Some(EeGfxTexCoord { u: *u, v: rows[s as usize] });
         }
     }
     x.store_mesh(model, &v, &tr);
@@ -194,7 +190,7 @@ pub fn quake<H: QuakeHost>(
                 build(r, h, x);
             }
             let (t, q) = (r.base.transformation, *r.own);
-            let mut coords = vec![EeGfxMeshVertex::default(); q.segment_count.wrapping_add(1).wrapping_mul(5) as usize];
+            let mut coords = vec![MeshVertex::default(); q.segment_count.wrapping_add(1).wrapping_mul(5) as usize];
             let mut point = Ge3DPoint::default();
             for (s, row) in rows(q.distance, q.segment_count as usize).enumerate() {
                 let vertex = s as u32 * 5 + 5;
@@ -208,8 +204,7 @@ pub fn quake<H: QuakeHost>(
                 }
                 for (i, u) in EE_GFX_QUAKE_ROW_U.iter().enumerate() {
                     let c = &mut coords[vertex as usize + i];
-                    c.set = EE_GFX_MESH_COORD;
-                    c.coord = EeGfxTexCoord { u: *u, v: row.front_v };
+                    c.coord = Some(EeGfxTexCoord { u: *u, v: row.front_v });
                 }
             }
             x.store_mesh(q.model, &coords, &[]);

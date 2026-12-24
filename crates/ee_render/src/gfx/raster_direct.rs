@@ -6,7 +6,7 @@
 
 use ee_base::math::types::Ge3DPoint;
 
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
+use crate::gfx::mesh::{MeshTriangle, MeshVertex};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::ro_media::SceneMedia;
 use crate::model_cache::ModelCache;
@@ -73,7 +73,7 @@ impl RasterTables<'_> {
     }
 
     /// A built mesh's set values into a built model (`EEEffectMesh::Store`).
-    pub(crate) fn store_mesh(&mut self, m: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
+    pub(crate) fn store_mesh(&mut self, m: EeGfxModel, vertices: &[MeshVertex], triangles: &[MeshTriangle]) {
         if let EeGfxModel::Built(id) = m {
             self.with_built(|b| b.store_mesh(id, vertices, triangles));
         }

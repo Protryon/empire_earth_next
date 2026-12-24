@@ -21,7 +21,7 @@ use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
+use crate::gfx::mesh::MeshVertex;
 use crate::gfx::raster::{EeGfxModel, EeGfxTextureLoad};
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::models::AddressMode;
@@ -74,18 +74,8 @@ fn settings(r: &mut EffectOf<'_, EeGfxEffectStorm>, g: &EeGfxGraphicFacts) {
 }
 
 /// A vertex with its point and texture coordinate.
-fn vertex(x: f32, y: f32, z: f32, u: f32, v: f32) -> EeGfxMeshVertex {
-    EeGfxMeshVertex {
-        set: EE_GFX_MESH_POINT | EE_GFX_MESH_COORD,
-        point: Ge3DPoint { x, y, z },
-        coord: EeGfxTexCoord { u, v },
-        ..Default::default()
-    }
-}
-
-/// A triangle over vertices `v`.
-fn triangle(v: [u32; 3]) -> EeGfxMeshTriangle {
-    EeGfxMeshTriangle { set: 1, v }
+fn vertex(x: f32, y: f32, z: f32, u: f32, v: f32) -> MeshVertex {
+    MeshVertex { point: Some(Ge3DPoint { x, y, z }), coord: Some(EeGfxTexCoord { u, v }), ..Default::default() }
 }
 
 /// The raindrop (`EEE3DRain::Virtual64`, 0xf7792): one triangle standing up, 0.04 wide and 0.6 long, light blue at
@@ -98,7 +88,7 @@ fn rain_model(x: &mut DrawList) -> EeGfxModel {
         vertex(RAIN_DROP_WIDTH * 0.5, 0.0, 0.0, 1.0, 1.0),
         vertex(0.0, 0.0, RAIN_DROP_LENGTH, 0.5, 0.0),
     ];
-    x.store_mesh(model, &v, &[triangle([0, 1, 2])]);
+    x.store_mesh(model, &v, &[Some([0, 1, 2])]);
     x.material_ranges(model, 1, 3);
     x.model_material_opacity(model, RAIN_OPACITY);
     x.model_color(model, RAIN_COLOR);
@@ -121,7 +111,7 @@ fn snow_model(x: &mut DrawList) -> EeGfxModel {
         vertex(w * 0.5, 0.0, 0.0, 1.0, 1.0),
         vertex(w * -0.5, 0.0, 0.0, 0.0, 1.0),
     ];
-    x.store_mesh(model, &v, &[triangle([0, 1, 2]), triangle([0, 2, 3])]);
+    x.store_mesh(model, &v, &[Some([0, 1, 2]), Some([0, 2, 3])]);
     x.material_ranges(model, 2, 4);
     x.model_material_opacity(model, SNOW_OPACITY);
     x.model_texture(model, texture);

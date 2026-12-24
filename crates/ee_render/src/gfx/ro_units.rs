@@ -22,9 +22,7 @@ use crate::gfx::effect_confirm::CommandPicture;
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::{
-    EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_OPACITY, EE_GFX_MESH_POINT,
-};
+use crate::gfx::mesh::MeshVertex;
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
 use crate::gfx::ro_media::{self, SceneMedia, AREA_RING_SEGMENTS};
@@ -98,10 +96,6 @@ pub(crate) fn command_texture_in(media: &SceneMedia, picture: CommandPicture) ->
     media.command_pictures[picture as usize]
 }
 
-fn vertex(set: u32) -> EeGfxMeshVertex {
-    EeGfxMeshVertex { set, ..EeGfxMeshVertex::default() }
-}
-
 /// The units' media loaded: the command pictures, the rings' textures, the area effects' rings and the three selection
 /// rings at `detail`.
 pub fn load_media(x: &mut DrawList, detail: i32) {
@@ -118,18 +112,18 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     let area = x.load_texture("textures\\UnitAreaEffectCircle", &load);
     x.media(|m| (m.selection_texture, m.area_ring_texture) = (selection, area));
     let r = area_effect_ring();
-    let triangles: Vec<_> = r.indices.chunks(3).map(|t| EeGfxMeshTriangle { set: 1, v: [t[0], t[1], t[2]] }).collect();
+    let triangles: Vec<_> = r.indices.chunks(3).map(|t| Some([t[0], t[1], t[2]])).collect();
     for strength in 1..=AREA_RING_SEGMENTS {
         let colored = 3 * ring_segments(strength as u32).ring as usize;
         let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a }, "area effect", 1);
         let vertices: Vec<_> = (0..0x1a)
-            .map(|i| EeGfxMeshVertex {
-                point: r.points[i],
-                coord: r.coords[i],
+            .map(|i| MeshVertex {
+                point: Some(r.points[i]),
+                coord: Some(r.coords[i]),
                 // three vertices a segment
-                color: if i < colored { RING_COLOR } else { RING_HIGHLIGHT_COLOR },
-                opacity: 1.0,
-                ..vertex(EE_GFX_MESH_POINT | EE_GFX_MESH_COORD | EE_GFX_MESH_COLOR | EE_GFX_MESH_OPACITY)
+                color: Some(if i < colored { RING_COLOR } else { RING_HIGHLIGHT_COLOR }),
+                opacity: Some(1.0),
+                normal: None,
             })
             .collect();
         x.store_mesh(ring, &vertices, &triangles);
@@ -145,16 +139,15 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
         let s = selection_model(detail, k);
         let n = s.count as usize;
         let vertices: Vec<_> = (0..n)
-            .map(|i| EeGfxMeshVertex {
-                point: s.points[i],
-                coord: s.coords[i],
-                color: colors[s.colors[i] as usize],
-                opacity: 1.0,
-                ..vertex(EE_GFX_MESH_POINT | EE_GFX_MESH_COORD | EE_GFX_MESH_COLOR | EE_GFX_MESH_OPACITY)
+            .map(|i| MeshVertex {
+                point: Some(s.points[i]),
+                coord: Some(s.coords[i]),
+                color: Some(colors[s.colors[i] as usize]),
+                opacity: Some(1.0),
+                normal: None,
             })
             .collect();
-        let triangles: Vec<_> =
-            s.indices[..n * 3].chunks(3).map(|t| EeGfxMeshTriangle { set: 1, v: [t[0], t[1], t[2]] }).collect();
+        let triangles: Vec<_> = s.indices[..n * 3].chunks(3).map(|t| Some([t[0], t[1], t[2]])).collect();
         x.store_mesh(model, &vertices, &triangles);
         x.material_ranges(model, segments * 2, segments * 2);
         x.model_normals(model);
