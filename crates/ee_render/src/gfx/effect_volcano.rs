@@ -18,6 +18,7 @@ use ee_base::random::float_to_long;
 use ee_sim::geom::bounds;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::Shown;
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_obj::{set_transformation_in, EeGfxEffectAsk};
 use crate::gfx::effect_reads::{terrain, EffectScope};
@@ -159,7 +160,7 @@ pub fn volcano<H: Effect3DHost>(
         }
         // 0x500be2: after the base's pointers (`EEE3DRust::RepairPointers`), the mesh again
         EeGfxEffect3DOp::Repair => build(r, h),
-        // 0x50068a: the mesh morphed to the growth (jittered every time 2 while rising), render queue 2
+        // 0x50068a: the mesh morphed to the growth (jittered every time 2 while rising), the terrain's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             if !store(r.own, h, x) {
@@ -212,20 +213,7 @@ pub fn volcano<H: Effect3DHost>(
                 }
                 v.mesh = Some(m);
             }
-            h.queue(2);
-            Ok(())
-        }
-        // 0x500a47: vertex colours, z written, at depth range 0..1 (left there for the draws that follow)
-        EeGfxEffect3DOp::DrawPass4 => {
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.depth_range(0.0, 1.0);
-            x.set_zbuffer(ZBufferMode::TestAndWrite);
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(ShadingSource::Vertex);
-            x.lighting(EeGfxLighting::Terrain);
-            x.model_draw(r.own.model, 1.0);
-            x.depth_range(0.0, 1.0);
-            x.set_zbuffer(ZBufferMode::TestAndWrite);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0x500c7e: rise over time 1, hold for the duration, sink over time 1; 7 when the time is out
@@ -387,6 +375,19 @@ pub(crate) fn shape_on_map(
     base.bounding_radius = radius;
     mesh.due = Some(EeGfxVolcanoShape { vertices, triangles, textured: result.is_ok() });
     result
+}
+
+/// The cone in its vertex colours, z written (0x500a47).
+pub(crate) fn draw(r: Shown<'_, EeGfxEffectVolcano>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
+    x.depth_range(0.0, 1.0);
+    x.set_zbuffer(ZBufferMode::TestAndWrite);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+    x.set_shading_source(ShadingSource::Vertex);
+    x.lighting(EeGfxLighting::Terrain);
+    x.model_draw(r.own.model, 1.0);
+    x.depth_range(0.0, 1.0);
+    x.set_zbuffer(ZBufferMode::TestAndWrite);
 }
 
 #[cfg(test)]

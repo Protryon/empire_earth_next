@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -41,23 +42,14 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.base.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         Ok(())
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::test_loaded(5)
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::for_test(6)
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -102,9 +94,6 @@ impl Effect3DHost for Host {
     fn march_unit_id(&mut self, end: LineEnd) -> Option<u32> {
         self.ids[end as usize]
     }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn call(
@@ -114,7 +103,12 @@ fn call(
     h: &mut Host,
     x: &mut LogRaster,
 ) -> OpResult {
-    x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
+    x.drawn(false, |l| effect3d(op, r, g, h, l))
+}
+
+/// The graphic object's model and texture.
+fn pictures() -> TestPictures {
+    TestPictures { model: EeGfxModel::test_loaded(5), texture: EeGfxTexture::for_test(6), ..Default::default() }
 }
 
 #[test]
@@ -146,7 +140,6 @@ fn a_particle_draws_fading_or_additive_and_restores_the_model() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
     own_mut!(r, Particle3d).particle.draw_age = 0.5;
     own_mut!(r, Particle3d).particle.brightness = 0.8;
-    let mut h = Host::default();
     let g = EeGfxGraphicFacts {
         size: 3.0,
         start_size: 1.0,
@@ -156,13 +149,13 @@ fn a_particle_draws_fading_or_additive_and_restores_the_model() {
         ..Default::default()
     };
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
-    let _ = call(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
+    drawn_effect(&mut x, &r, &g, &pictures());
     assert!(x.calls.contains(&"opacity 0.25".to_string()), "{:?}", x.calls);
     assert!(x.calls.contains(&"scale 2".to_string()), "{:?}", x.calls);
     assert_eq!(x.calls.last().unwrap(), "fog 1");
     let g = EeGfxGraphicFacts { flag1: true, ..g };
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
-    let _ = call(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
+    drawn_effect(&mut x, &r, &g, &pictures());
     assert!(x.calls.contains(&"blend 1 1".to_string()), "{:?}", x.calls);
     assert!(x.calls.contains(&"ambient 0.2 0.2 0.2".to_string()), "{:?}", x.calls);
 }
@@ -239,7 +232,7 @@ fn a_marching_line_draws_a_fading_screen_line_and_ages() {
     let mut x = LogRaster::default();
     assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x), Ok(()));
     assert_eq!(own!(r, March).draw_to.x, 2.0);
-    let _ = call(EeGfxEffect3DOp::DrawPass4, &mut r, &g, &mut h, &mut x);
+    drawn_effect(&mut x, &r, &g, &pictures());
     assert!(x.calls.iter().any(|c| c.starts_with("line ")), "{:?}", x.calls);
     assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), Ok(()));
     assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), Ok(()));

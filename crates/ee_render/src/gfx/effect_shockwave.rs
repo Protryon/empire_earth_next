@@ -12,6 +12,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_draw::{EffectPictures, Shown};
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::EeGfxEffectAged;
@@ -26,7 +27,6 @@ pub fn shockwave<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe6192 on a unit
@@ -53,41 +53,11 @@ pub fn shockwave<H: Effect2DHost>(
             r.base.bounding_radius = g.size;
             Ok(h.object_media()?)
         }
-        // `EEEffect2D::Queue`, then the draw copy and render queue 4
+        // `EEEffect2D::Queue`, then the draw copy and the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_age = r.own.age;
-            h.queue(4);
-            Ok(())
-        }
-        // 0xe6383
-        EeGfxEffect3DOp::DrawPass6 => {
-            let model = h.model();
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            let fog = x.get_fog();
-            let age = r.own.draw_age;
-            let fade = (1.0 - age) * (1.0 - age);
-            let factor = if g.flag1 { fade * fade } else { 1.0 - fade * fade };
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::White);
-            let texture = h.object_texture(0);
-            x.model_texture(model, texture);
-            let mut t = GeTransformation::default();
-            t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
-            let p: Ge3DPoint = r.base.position;
-            t.m[0][3] = p.x;
-            t.m[1][3] = p.y;
-            t.m[2][3] = p.z;
-            t.m[3] = [0.0, 0.0, 0.0, 1.0];
-            x.model_transform(model, &t);
-            x.model_scale(model, (g.size - g.start_size) * factor + g.start_size);
-            let value = x.fog_factor(&p, fog);
-            let light = if age < 0.5 { value } else { (1.0 - age) * value * 2.0 };
-            x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-            x.model_draw(model, 1.0);
-            x.set_fog(fog);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe65e2
@@ -115,6 +85,41 @@ pub fn shockwave_file<H: Effect2DHost, F: FileIo>(
     } else {
         save_aged(r, f)
     }
+}
+
+/// The shockwave: additive, facing the camera, dimming over the second half of its age.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectAged>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let model = pictures.plane();
+    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
+    let fog = x.get_fog();
+    let age = r.own.draw_age;
+    let fade = (1.0 - age) * (1.0 - age);
+    let factor = if g.flag1 { fade * fade } else { 1.0 - fade * fade };
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::One, BlendFactor::One);
+    x.set_shading_source(ShadingSource::Material);
+    x.lighting(EeGfxLighting::White);
+    let texture = pictures.texture(0);
+    x.model_texture(model, texture);
+    let mut t = GeTransformation::default();
+    t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
+    let p: Ge3DPoint = r.base.position;
+    t.m[0][3] = p.x;
+    t.m[1][3] = p.y;
+    t.m[2][3] = p.z;
+    t.m[3] = [0.0, 0.0, 0.0, 1.0];
+    x.model_transform(model, &t);
+    x.model_scale(model, (g.size - g.start_size) * factor + g.start_size);
+    let value = x.fog_factor(&p, fog);
+    let light = if age < 0.5 { value } else { (1.0 - age) * value * 2.0 };
+    x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
+    x.model_draw(model, 1.0);
+    x.set_fog(fog);
 }
 
 #[cfg(test)]

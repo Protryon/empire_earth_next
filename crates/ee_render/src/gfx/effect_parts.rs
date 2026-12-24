@@ -16,6 +16,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_draw::{EffectPictures, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
     load_plume, load_point, plume_new, plume_step, save_plume, save_point, EeGfxPlumeTick, EffectOf, OpResult, Stop,
@@ -89,7 +90,6 @@ pub fn parts<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     let kind = r.base.kind;
     match (kind, op) {
@@ -127,14 +127,15 @@ pub fn parts<H: Effect2DHost>(
             }
             Ok(())
         }
-        // 0xdfdf5 / 0xdf776: the parts' frames for the draw, render queue 4 (3 for the trail, its spin copied)
+        // 0xdfdf5 / 0xdf776: the parts' frames for the draw, the water's queue (the units' for the trail, its spin
+        // copied)
         (EE_GFX_EFFECT_KIND_EXPLOSION | EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EeGfxEffect3DOp::Queue) => {
             h.base_queue(r.base)?;
             if kind == EE_GFX_EFFECT_KIND_EXHAUST_TRAIL {
                 r.own.draw_angle = r.own.angle;
             }
             h.parts_snapshot();
-            h.queue(if kind == EE_GFX_EFFECT_KIND_EXPLOSION { 4 } else { 3 });
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe042c: queued while the unit is alive and damaged to the threshold, more parts the more damaged; else 9
@@ -148,73 +149,11 @@ pub fn parts<H: Effect2DHost>(
                 let shown = um::lrintf(count as f32 * damage);
                 let last = count as i32 - 1;
                 r.own.last_part = if shown < last { shown } else { last };
-                h.queue(4);
+                h.queue(r.base.kind.queue());
                 Ok(())
             } else {
                 Err(Stop::NothingShown)
             }
-        }
-        // 0xdfe62 / 0xe0526: each (shown) part an additive fog-lit sprite, the fire's facing the camera
-        (EE_GFX_EFFECT_KIND_EXPLOSION | EE_GFX_EFFECT_KIND_FIRE, EeGfxEffect3DOp::DrawPass6) => {
-            let fire = kind == EE_GFX_EFFECT_KIND_FIRE;
-            let mut t = if fire { GeTransformation::IDENTITY } else { x.camera() };
-            let model = h.model();
-            let count = if fire { (r.own.last_part as u32).wrapping_add(1) } else { h.part_count() };
-            x.set_alpha_ref(alpha_ref(g));
-            let fog = x.get_fog();
-            if fire {
-                t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
-            }
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::White);
-            for i in 0..count {
-                let texture = h.part_texture(i);
-                let part = h.part(i);
-                x.model_texture_at(model, texture, part.draw_frame);
-                let value = x.fog_factor(&part.position, fog);
-                x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-                t.m[0][3] = part.position.x;
-                t.m[1][3] = part.position.y;
-                t.m[2][3] = part.position.z;
-                x.model_transform(model, &t);
-                x.model_scale(model, g.size);
-                x.model_draw(model, 1.0);
-            }
-            x.set_fog(fog);
-            Ok(())
-        }
-        // 0xdf856: each part an alpha-blended sprite spun by the angle, growing to seven times the size as the first
-        // part animates
-        (EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EeGfxEffect3DOp::DrawPass5) => {
-            let model = h.model();
-            let height = g.size;
-            let first = h.part(0);
-            let frames = h.part_frames(0);
-            let growth = (first.draw_frame as f32 - frames.start as i32 as f32) / frames.count as i32 as f32 * height;
-            let scale = growth * EXHAUST_GROWTH + height;
-            let count = h.part_count();
-            x.set_alpha_ref(alpha_ref(g));
-            let mut spin = GeTransformation::IDENTITY;
-            spin.set_orientation(RotationOrder::Ypr, 0.0, 0.0, r.own.draw_angle);
-            let mut t = x.camera().compose(&spin);
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::Prelit);
-            for i in 0..count {
-                let texture = h.part_texture(i);
-                let part = h.part(i);
-                x.model_texture_at(model, texture, part.draw_frame);
-                t.m[0][3] = part.position.x;
-                t.m[1][3] = part.position.y;
-                t.m[2][3] = part.position.z;
-                x.model_transform(model, &t);
-                x.model_scale(model, scale);
-                x.model_draw(model, 1.0);
-            }
-            Ok(())
         }
         // 0xe0123 / 0xdfa66: the unfinished parts animate (the exhaust trail spinning a turn a second); 7 once all are
         // done
@@ -271,7 +210,7 @@ pub fn parts<H: Effect2DHost>(
                 Err(Stop::Ended)
             }
         }
-        (EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST, _) => blast(op, r, g, h, x),
+        (EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST, _) => blast(op, r, g, h),
         _ => Ok(()),
     }
 }
@@ -366,7 +305,6 @@ fn blast<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe6664 between two units / 0xe6a07 at a point, from the weapon point to the target: the direction, the place, the radius, a random rotation
@@ -387,7 +325,7 @@ fn blast<H: Effect2DHost>(
         }
         // 0xe6b26
         EeGfxEffect3DOp::SetUp => Ok(h.object_media()?),
-        // 0xe844d (the winter breath's): the age and position for the draw, render queue 4
+        // 0xe844d (the winter breath's): the age and position for the draw, the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -395,39 +333,7 @@ fn blast<H: Effect2DHost>(
                 s.draw_age = s.age;
                 s.draw_position = r.base.position;
             }
-            h.queue(4);
-            Ok(())
-        }
-        // 0xe6b44: a growing, fading puff, then up to two smaller turned puffs back along the direction once their
-        // delays (time 1, twice time 1) have passed; 0
-        EeGfxEffect3DOp::DrawPass6 => {
-            let s = *r.own;
-            let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-            let mut p = s.draw_position;
-            let age = s.draw_age / g.duration as f32;
-            let size = (g.size - g.start_size) * age + g.start_size;
-            let size2 = size * 0.7;
-            let size3 = size * 0.55;
-            let delay = s.draw_age - g.time1 as f32;
-            let delay2 = s.draw_age - g.time1 as f32 * 2.0;
-            let alpha = 1.0 - (g.param3 * age + (1.0 - g.param3));
-            let offset = -g.alpha;
-            let reference = alpha_ref(g);
-            x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
-            if !(delay >= 0.0) {
-                return Ok(());
-            }
-            p.x += s.velocity.x * offset;
-            p.y += s.velocity.y * offset;
-            p.z += s.velocity.z * offset;
-            x.sprite(SpriteKind::Blended, &p, white, s.rotation + 1.047_197_6, size2, alpha, 1.0, reference);
-            if !(delay2 >= 0.0) {
-                return Ok(());
-            }
-            p.x += s.velocity.x * offset;
-            p.y += s.velocity.y * offset;
-            p.z += s.velocity.z * offset;
-            x.sprite(SpriteKind::Blended, &p, white, s.rotation + 2.094_395_2, size3, alpha, 1.0, reference);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe6d9b: ages and moves along the direction, slowing to a stop at parameter 2's age, drifting with the wind
@@ -467,7 +373,6 @@ pub(crate) fn plume<H: Effect2DHost>(
     r: &mut EffectOf<'_, PlumeState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe6f35 at a point / the velocity particle along a line: a random rotation and brightness
@@ -488,32 +393,14 @@ pub(crate) fn plume<H: Effect2DHost>(
             }
             Ok(media?)
         }
-        // 0xe70b2: the age and the puff's point for the draw, render queue 4
+        // 0xe70b2: the age and the puff's point for the draw, the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             {
                 r.own.draw_age = r.own.plume.age;
                 r.own.draw_position = r.own.plume.start;
             }
-            h.queue(4);
-            Ok(())
-        }
-        // 0xe711b: a smoke sprite growing from the start size and fading with age; 0
-        EeGfxEffect3DOp::DrawPass6 => {
-            let s = *r.own;
-            let p = s.plume;
-            let size = (g.size - g.start_size) * s.draw_age + g.start_size;
-            let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-            x.sprite(
-                SpriteKind::Blended,
-                &s.draw_position,
-                white,
-                p.rotation,
-                size,
-                (1.0 - s.draw_age) * g.alpha,
-                p.brightness,
-                alpha_ref(g),
-            );
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe7243: ages and drifts the puff (`plume_step`); the effect follows a velocity particle
@@ -594,6 +481,143 @@ pub fn parts_file<H: Effect2DHost, F: FileIo>(
         _ => {}
     }
     Ok(())
+}
+
+/// Each (shown) part of the explosion or the fire, additive and lit by the fog, the fire facing the camera
+/// (0xdfe62, 0xe0526).
+fn draw_flames(
+    r: Shown<'_, EeGfxEffectSprite>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let fire = r.base.kind == EE_GFX_EFFECT_KIND_FIRE;
+    let mut t = if fire { GeTransformation::IDENTITY } else { x.camera() };
+    let model = pictures.plane();
+    let count = if fire { (r.own.last_part as u32).wrapping_add(1) } else { pictures.part_count() };
+    x.set_alpha_ref(alpha_ref(g));
+    let fog = x.get_fog();
+    if fire {
+        t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
+    }
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::One, BlendFactor::One);
+    x.set_shading_source(ShadingSource::Material);
+    x.lighting(EeGfxLighting::White);
+    for i in 0..count {
+        let texture = pictures.part_texture(i);
+        let part = pictures.part(i);
+        x.model_texture_at(model, texture, part.draw_frame);
+        let value = x.fog_factor(&part.position, fog);
+        x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+        t.m[0][3] = part.position.x;
+        t.m[1][3] = part.position.y;
+        t.m[2][3] = part.position.z;
+        x.model_transform(model, &t);
+        x.model_scale(model, g.size);
+        x.model_draw(model, 1.0);
+    }
+    x.set_fog(fog);
+}
+
+/// The exhaust trail: each part blended and turned by the angle, growing to seven times the size as the first part
+/// animates (0xdf856).
+fn draw_exhaust(
+    r: Shown<'_, EeGfxEffectSprite>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let model = pictures.plane();
+    let height = g.size;
+    let first = pictures.part(0);
+    let frames = pictures.part_frames(0);
+    let growth = (first.draw_frame as f32 - frames.start as i32 as f32) / frames.count as i32 as f32 * height;
+    let scale = growth * EXHAUST_GROWTH + height;
+    let count = pictures.part_count();
+    x.set_alpha_ref(alpha_ref(g));
+    let mut spin = GeTransformation::IDENTITY;
+    spin.set_orientation(RotationOrder::Ypr, 0.0, 0.0, r.own.draw_angle);
+    let mut t = x.camera().compose(&spin);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+    x.set_shading_source(ShadingSource::Material);
+    x.lighting(EeGfxLighting::Prelit);
+    for i in 0..count {
+        let texture = pictures.part_texture(i);
+        let part = pictures.part(i);
+        x.model_texture_at(model, texture, part.draw_frame);
+        t.m[0][3] = part.position.x;
+        t.m[1][3] = part.position.y;
+        t.m[2][3] = part.position.z;
+        x.model_transform(model, &t);
+        x.model_scale(model, scale);
+        x.model_draw(model, 1.0);
+    }
+}
+
+/// The muzzle smoke: a growing, fading puff, then up to two smaller turned puffs back along the direction once their
+/// delays (time 1, twice time 1) have passed (0xe6b44).
+fn draw_blast(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let s = *r.own;
+    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+    let mut p = s.draw_position;
+    let age = s.draw_age / g.duration as f32;
+    let size = (g.size - g.start_size) * age + g.start_size;
+    let size2 = size * 0.7;
+    let size3 = size * 0.55;
+    let delay = s.draw_age - g.time1 as f32;
+    let delay2 = s.draw_age - g.time1 as f32 * 2.0;
+    let alpha = 1.0 - (g.param3 * age + (1.0 - g.param3));
+    let offset = -g.alpha;
+    let reference = alpha_ref(g);
+    x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
+    if !(delay >= 0.0) {
+        return;
+    }
+    p.x += s.velocity.x * offset;
+    p.y += s.velocity.y * offset;
+    p.z += s.velocity.z * offset;
+    x.sprite(SpriteKind::Blended, &p, white, s.rotation + 1.047_197_6, size2, alpha, 1.0, reference);
+    if !(delay2 >= 0.0) {
+        return;
+    }
+    p.x += s.velocity.x * offset;
+    p.y += s.velocity.y * offset;
+    p.z += s.velocity.z * offset;
+    x.sprite(SpriteKind::Blended, &p, white, s.rotation + 2.094_395_2, size3, alpha, 1.0, reference);
+}
+
+/// The smoke puff: growing from the start size and fading with age (0xe711b).
+pub(crate) fn draw_plume(r: Shown<'_, PlumeState>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let s = *r.own;
+    let p = s.plume;
+    let size = (g.size - g.start_size) * s.draw_age + g.start_size;
+    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+    x.sprite(
+        SpriteKind::Blended,
+        &s.draw_position,
+        white,
+        p.rotation,
+        size,
+        (1.0 - s.draw_age) * g.alpha,
+        p.brightness,
+        alpha_ref(g),
+    );
+}
+
+/// The effect's parts, or the muzzle smoke, which has none.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectSprite>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    match r.base.kind {
+        EE_GFX_EFFECT_KIND_EXHAUST_TRAIL => draw_exhaust(r, g, pictures, x),
+        EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST => draw_blast(r, g, x),
+        _ => draw_flames(r, g, pictures, x),
+    }
 }
 
 #[cfg(test)]

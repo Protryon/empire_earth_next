@@ -16,6 +16,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::Shown;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxTexCoord;
@@ -213,17 +214,7 @@ pub fn quake<H: Effect3DHost>(
             x.store_mesh(q.model, &coords, &[]);
             x.model_normals(q.model);
             x.model_bounds(q.model);
-            h.queue(0);
-            Ok(())
-        }
-        // 0x4ed384: alpha blended, z tested only, under the terrain's light
-        EeGfxEffect3DOp::DrawPass2 => {
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::Terrain);
-            x.model_draw(r.own.model, 1.0);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0x4ed56c: grow, hold 15 s, close; 7 once closed
@@ -284,6 +275,16 @@ pub fn quake_file<H: Effect3DHost, F: FileIo>(
         f.write_bool(q.growing)?;
         f.write_bool(q.closing)
     }
+}
+
+/// The crack, blended over the ground in the terrain's light (0x4ed384).
+pub(crate) fn draw(r: Shown<'_, EeGfxEffectQuake>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+    x.set_shading_source(ShadingSource::Material);
+    x.lighting(EeGfxLighting::Terrain);
+    x.model_draw(r.own.model, 1.0);
 }
 
 #[cfg(test)]

@@ -440,6 +440,15 @@ pictures, and each commit says what a mod could do or no longer do after it.
 11. Done. What reckons without drawing is out of `gfx/`: the camera's math, sight, picking, the selection box, the pointer
     and the mini map in `view/`; the scene's clocks and environment, the walk over the tiles and the fill of the units
     in `frame/`. Files moved, nothing else.
+12. Done. An effect is drawn from what its queueing took of it (`gfx/effect_draw.rs`): its state, the facts of its graphic
+    effect and the pictures of its graphic objects (`EffectPictures`). A draw cannot ask the World or change the effect,
+    and it is not one of the effect's operations any more. Each kind says in one place in which part of the frame it is
+    drawn (`EffectKind::queue`). `EffectPictures` has no answer of its own for anything: a program that lacks one does
+    not compile. The fault under the rally flags was such a missing answer.
+    - For a mod later: a kind's draw needs only the snapshot, so a kind that is described by data can be drawn beside
+      the built-in ones. It can choose its part of the frame, but it cannot look at the World while it is drawn.
+    - Gone, because nothing reached it: the goal's time left over its icon (nothing ever set the time, in the original
+      either), the shells' second way to be drawn, and the queue drawn with the units' labels.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

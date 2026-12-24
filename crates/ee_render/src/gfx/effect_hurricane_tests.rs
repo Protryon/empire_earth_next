@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, EeGfxOrbitals};
 use crate::gfx::effect_record::{own, own_mut};
@@ -10,7 +11,7 @@ use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
@@ -41,23 +42,14 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -99,9 +91,6 @@ impl Effect3DHost for Host {
         self.calls.push(format!("spawn {} {} {}", point.x, point.y, point.z));
         self.spawn_stop.map_or(Ok(()), Err)
     }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn host() -> Host {
@@ -127,8 +116,14 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let mut x = LogRaster::default();
-    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
+    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
     (result, x)
+}
+
+fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+    let mut x = LogRaster::default();
+    drawn_effect(&mut x, r, g, pictures);
+    x
 }
 
 fn list(r: &EeGfxEffectRecord) -> &EeGfxOrbitals {
@@ -226,12 +221,11 @@ fn the_hurricane_queues_in_four_and_draws_with_clockwise_culling() {
     own_mut!(r, Hurricane).orbit.frame = 3;
     h.calls.clear();
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!(h.calls, ["queue 4"]);
+    assert_eq!(h.calls, ["queue Water"]);
     assert_eq!((own!(r, Hurricane).orbit.draw_frame, own!(r, Hurricane).orbit.draw_scale), (3, 0.5));
     assert_eq!(own!(r, Hurricane).location, Ge3DPoint { x: 5.0, y: 6.0, z: 7.0 });
     assert_eq!(list(&r).angles, [0.5, 0.5]);
-    let (result, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
-    assert_eq!(result, Ok(()));
+    let x = draw(&r, &facts(), &TestPictures::default());
     assert_eq!(
         x.calls,
         [
@@ -257,10 +251,6 @@ fn the_hurricane_queues_in_four_and_draws_with_clockwise_culling() {
     own_mut!(r, Hurricane).orbit.frame = 1;
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!((h.calls.len(), own!(r, Hurricane).orbit.draw_frame), (0, 3));
-    for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass5] {
-        let (result, x) = run(op, &mut r, &facts(), &mut h);
-        assert_eq!((result, x.calls.len()), (Ok(()), 0));
-    }
 }
 
 #[test]

@@ -12,6 +12,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_draw::{EffectPictures, Shown};
 use crate::gfx::effect_rising::{Breath, EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, Stop};
@@ -49,7 +50,6 @@ pub fn trail<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     let breath = r.base.kind == EE_GFX_EFFECT_KIND_WINTER_BREATH;
     match op {
@@ -116,7 +116,7 @@ pub fn trail<H: Effect2DHost>(
             }
             Ok(media?)
         }
-        // 0xe844d / 0xe3504: the age (the path's progress and frame) and position for the draw, render queue 4
+        // 0xe844d / 0xe3504: the age (the path's progress and frame) and position for the draw, the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -127,33 +127,7 @@ pub fn trail<H: Effect2DHost>(
                 }
                 s.draw_position = r.base.position;
             }
-            h.queue(4);
-            Ok(())
-        }
-        EeGfxEffect3DOp::DrawPass6 if breath => breath_draw(r, g, x),
-        // 0xe36a0: the additive fog-lit sprite at the drawn position
-        EeGfxEffect3DOp::DrawPass6 => {
-            let camera = x.camera();
-            let model = h.model();
-            x.set_alpha_ref(alpha_ref(g));
-            let fog = x.get_fog();
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::White);
-            let texture = h.object_texture(0);
-            let (frame, p) = (r.own.draw_frame, r.own.draw_position);
-            x.model_texture_at(model, texture, frame);
-            let value = x.fog_factor(&p, fog);
-            x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-            let mut t = camera;
-            t.m[0][3] = p.x;
-            t.m[1][3] = p.y;
-            t.m[2][3] = p.z;
-            x.model_transform(model, &t);
-            x.model_scale(model, g.size);
-            x.model_draw(model, 1.0);
-            x.set_fog(fog);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe88b5: moves along the slowing direction with the wind, rising; 7 once over
@@ -211,7 +185,7 @@ pub fn trail<H: Effect2DHost>(
 
 /// 0xe84c7: up to three turned sprites back along the direction (the later after their delays), growing with age and
 /// fading by the breath's fade; 0.
-fn breath_draw(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) -> OpResult {
+fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let s = *r.own;
     let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
     let mut p = s.draw_position;
@@ -226,20 +200,19 @@ fn breath_draw(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x
     let reference = alpha_ref(g);
     x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
     if !(delay >= 0.0) {
-        return Ok(());
+        return;
     }
     p.x += s.velocity.x * offset;
     p.y += s.velocity.y * offset;
     p.z += s.velocity.z * offset;
     x.sprite(SpriteKind::Blended, &p, white, s.rotation + 1.047_197_6, size2, alpha, 1.0, reference);
     if !(delay2 >= 0.0) {
-        return Ok(());
+        return;
     }
     p.x += s.velocity.x * offset;
     p.y += s.velocity.y * offset;
     p.z += s.velocity.z * offset;
     x.sprite(SpriteKind::Blended, &p, white, s.rotation + 2.094_395_2, size3, alpha, 1.0, reference);
-    Ok(())
 }
 
 /// `Load` (`load`) or `Save` after `EEEffect2D`'s (whose result each ignores): the breath's direction, age, rotation,
@@ -298,6 +271,50 @@ pub fn trail_file<H: Effect2DHost, F: FileIo>(
         save_point(f, &s.velocity)?;
     }
     Ok(())
+}
+
+/// The 2D projectile: additive and lit by the fog, at the drawn position (0xe36a0).
+fn draw_projectile(
+    r: Shown<'_, EeGfxEffectSprite>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let camera = x.camera();
+    let model = pictures.plane();
+    x.set_alpha_ref(alpha_ref(g));
+    let fog = x.get_fog();
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::One, BlendFactor::One);
+    x.set_shading_source(ShadingSource::Material);
+    x.lighting(EeGfxLighting::White);
+    let texture = pictures.texture(0);
+    let (frame, p) = (r.own.draw_frame, r.own.draw_position);
+    x.model_texture_at(model, texture, frame);
+    let value = x.fog_factor(&p, fog);
+    x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+    let mut t = camera;
+    t.m[0][3] = p.x;
+    t.m[1][3] = p.y;
+    t.m[2][3] = p.z;
+    x.model_transform(model, &t);
+    x.model_scale(model, g.size);
+    x.model_draw(model, 1.0);
+    x.set_fog(fog);
+}
+
+/// The winter breath or the 2D projectile.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectSprite>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    if r.base.kind == EE_GFX_EFFECT_KIND_WINTER_BREATH {
+        draw_breath(r, g, x);
+    } else {
+        draw_projectile(r, g, pictures, x);
+    }
 }
 
 #[cfg(test)]

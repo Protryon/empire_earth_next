@@ -9,6 +9,7 @@
 //! through the call's ask (`effect_obj.rs`), and a second borrow of the same effect on that thread is a bug that
 //! panics instead of aliasing it.
 
+use crate::gfx::effect_draw::EffectQueue;
 use std::cell::RefCell;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -60,7 +61,7 @@ pub struct LiveEffects {
     /// the maps' effect regions
     pub(super) regions: parking_lot::Mutex<RegionTables>,
     /// one queue per pass (the original's `gEffectQueues[5]`), each effect referenced while queued
-    pub(super) queues: parking_lot::Mutex<[RenderQueue; 5]>,
+    pub(super) queues: parking_lot::Mutex<[RenderQueue; EffectQueue::ALL.len()]>,
     /// The game's manager, and that of a game being made or loaded. Locked for one look or change.
     managers: parking_lot::Mutex<Keyed<EffectManagerHandle, Arc<EeGfxEffectManager>>>,
 }

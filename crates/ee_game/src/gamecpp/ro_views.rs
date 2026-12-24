@@ -84,7 +84,7 @@ pub fn water_render_scene(g: &mut System, s: &Snapshot, owner: &crate::sim_world
     if let Some(map) = s.map {
         draw_water(g, &owner.terrain_views.read(map));
     }
-    super::effect_queues_draw_in(g, super::EffectQueue::Water);
+    super::effect_queues_draw_in(g, ee_render::gfx::effect_draw::EffectQueue::Water);
 }
 
 /// Draws the water through the wgpu terrain pass, from the frame's terrain.
@@ -175,9 +175,9 @@ pub fn ground_shadows_render_scene(g: &mut System, lists: &FrameLists, s: &Snaps
         let scene = g.renderer().pass_state(ScenePass::Ground);
         g.drawn_in(scene, |l| ee_render::gfx::shadows::draw(l, &shadows, &units, &ground));
     }
-    // the shadows are drawn, then the effects' ground queue (queue 2)
+    // the shadows are drawn, then the effects on the ground
     g.end_block(ee_render::renderer::RecordTarget::Shadows);
-    super::effect_queues_draw_in(g, super::EffectQueue::Ground);
+    super::effect_queues_draw_in(g, ee_render::gfx::effect_draw::EffectQueue::Ground);
 }
 // ---- EEROTerrain
 
@@ -547,7 +547,7 @@ const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 /// effects, from the frame's snapshot; the sky is the wgpu sky pass's.
 pub fn terrain_render_scene(g: &mut System) {
     g.run_pass(ee_render::renderer::Pass::Terrain);
-    super::effect_queues_draw_in(g, super::EffectQueue::Terrain);
+    super::effect_queues_draw_in(g, ee_render::gfx::effect_draw::EffectQueue::Terrain);
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)

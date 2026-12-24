@@ -2,13 +2,13 @@
 //! `EEE3DEnergyWave`, deleted).
 //!
 //! - The nuclear explosion stands on the ground at its unit (its tile's centre when the unit is off the map), its
-//!   flash over the effect's duration and its rise over param 1 (ms); drawn in pass 6: the mushroom cloud (part 11)
-//!   and its stem (part 9) of the graphic, squashed and lifted as it rises, fading, their textures scrolling apart by
-//!   param 2 (the vertex arrays' v shifted for good, as the original), then the additive flash on the standing plane
+//!   flash over the effect's duration and its rise over param 1 (ms); drawn after the water: the mushroom cloud (part
+//!   11) and its stem (part 9) of the graphic, squashed and lifted as it rises, fading, their textures scrolling apart
+//!   by param 2 (the vertex arrays' v shifted for good, as the original), then the additive flash on the standing plane
 //!   at the camera's orientation in front of everything, dimming with the flash and the fog; 7 once fully risen.
 //! - The energy wave is a ground ring around its unit, growing over param 1 (ms) and starting again, for the effect's
-//!   duration; drawn in pass 6 by `AddGroundQuad` at its corners' heights (param 3, 0 over a space tile, taken by the
-//!   queue) raised by param 5, not for a cloaked enemy's unit (also taken by the queue).
+//!   duration; drawn after the water by `AddGroundQuad` at its corners' heights (param 3, 0 over a space tile, taken by
+//!   the queue) raised by param 5, not for a cloaked enemy's unit (also taken by the queue).
 //!
 //! `EEE3DRust` holds the graphic object and answers the world (`EeGfxEffect3DHost`); the draws go through the
 //! rasterizer table (`raster.rs`). The record is reached through its raw pointer field by field: the C++ reads it
@@ -23,6 +23,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::floor_unsigned;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::{EffectPictures, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
@@ -75,10 +76,9 @@ pub(crate) fn blast<H: Effect3DHost>(
     r: &mut EffectOf<'_, BlastState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     if r.base.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
-        return wave(op, r, g, h, x);
+        return wave(op, r, g, h);
     }
     match op {
         EeGfxEffect3DOp::Create(_) => {
@@ -117,10 +117,9 @@ pub(crate) fn blast<H: Effect3DHost>(
                 b.draw_scroll += opacity(b.draw_rise) * b.scroll;
                 b.scroll = 0.0;
             }
-            h.queue(4);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass6 => draw_explosion(r, g, h, x),
         EeGfxEffect3DOp::Step => {
             let elapsed = g.tick_seconds * 1000.0;
             {
@@ -147,20 +146,15 @@ fn opacity(rise: f32) -> f32 {
     1.0 - rise * rise
 }
 
-/// The explosion's pass 6.
-fn draw_explosion<H: Effect3DHost>(
-    r: &mut EffectOf<'_, BlastState>,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut DrawList,
-) -> OpResult {
+/// The explosion's draw.
+fn draw_explosion(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let camera = x.camera();
     let flash = x.standing_plane();
     let (draw_rise, draw_scroll, draw_flash, t) =
         (r.own.blast.draw_rise, r.own.blast.draw_scroll, r.own.blast.draw_flash, r.base.transformation);
     let opacity = opacity(draw_rise);
-    let cloud = h.model_at(CLOUD);
-    let stem = h.model_at(STEM);
+    let cloud = pictures.model_at(CLOUD);
+    let stem = pictures.model_at(STEM);
     let height = g.start_size;
     let flash_scale = g.size;
     let fall = 1.0 - draw_rise;
@@ -171,7 +165,7 @@ fn draw_explosion<H: Effect3DHost>(
     x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(ShadingSource::Material);
     x.lighting(EeGfxLighting::Unit);
-    let texture = h.texture_at(STEM);
+    let texture = pictures.texture(STEM);
     x.model_texture(cloud, texture);
     x.model_texture(stem, texture);
     let position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
@@ -212,14 +206,13 @@ fn draw_explosion<H: Effect3DHost>(
     f.m[2][3] = position.z;
     x.model_transform(flash, &f);
     x.model_scale(flash, flash_scale);
-    let texture = h.texture();
+    let texture = pictures.texture(0);
     x.model_texture(flash, texture);
     x.model_draw(flash, 1.0);
     x.set_fog(fog);
     x.depth_range(0.0, 1.0);
     x.set_zbuffer(ZBufferMode::TestAndWrite);
     x.set_zcompare(CompareFunction::LessEqual);
-    Ok(())
 }
 
 /// The energy wave's virtuals.
@@ -228,7 +221,6 @@ fn wave<H: Effect3DHost>(
     r: &mut EffectOf<'_, BlastState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         EeGfxEffect3DOp::Create(_) => {
@@ -265,19 +257,7 @@ fn wave<H: Effect3DHost>(
                 let height = if h.space_tile(tile_x, tile_y) { 0.0 } else { g.param3 };
                 r.own.blast.heights[i] = height;
             }
-            h.queue(4);
-            Ok(())
-        }
-        EeGfxEffect3DOp::DrawPass6 => {
-            let (hidden, t, draw_phase, heights) =
-                (r.own.blast.hidden, r.base.transformation, r.own.blast.draw_phase, r.own.blast.heights);
-            if hidden {
-                return Ok(());
-            }
-            let center = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: g.param5 + t.m[2][3] };
-            let reference = if g.has_object { g.alpha_ref } else { 0.0 };
-            let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-            x.ground_quad(&center, white, 0.0, g.size * draw_phase * 2.0, &heights, g.param4, reference);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         EeGfxEffect3DOp::Step => {
@@ -327,6 +307,28 @@ pub(crate) fn save_blast<F: FileIo>(r: &EffectOf<'_, BlastState>, f: &mut F) -> 
     } else {
         f.write_f32(r.own.blast.flash)?;
         f.write_f32(r.own.blast.rise)
+    }
+}
+
+/// The energy wave: a square on the ground, nothing while its unit is hidden.
+fn draw_wave(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let (hidden, t, draw_phase, heights) =
+        (r.own.blast.hidden, r.base.transformation, r.own.blast.draw_phase, r.own.blast.heights);
+    if hidden {
+        return;
+    }
+    let center = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: g.param5 + t.m[2][3] };
+    let reference = if g.has_object { g.alpha_ref } else { 0.0 };
+    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+    x.ground_quad(&center, white, 0.0, g.size * draw_phase * 2.0, &heights, g.param4, reference);
+}
+
+/// The nuclear explosion or the energy wave.
+pub(crate) fn draw(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    if r.base.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
+        draw_wave(r, g, x);
+    } else {
+        draw_explosion(r, g, pictures, x);
     }
 }
 

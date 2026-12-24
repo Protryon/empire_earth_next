@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::NoFile;
 use crate::gfx::effect_record::{of, own};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -10,7 +11,7 @@ use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::{EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
 use ee_base::fs::Result;
 
@@ -42,25 +43,14 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn model(&mut self) -> EeGfxModel {
-        self.calls.push("model".into());
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        self.calls.push("texture".into());
-        EeGfxTexture::for_test(0x31)
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -109,9 +99,6 @@ impl Effect3DHost for Host {
         self.calls.push("class scale".into());
         1.5
     }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -146,8 +133,14 @@ fn host() -> Host {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
     let mut x = LogRaster::default();
-    let res = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
+    let res = x.drawn(false, |l| effect3d(op, r, g, h, l));
     (res, x.calls)
+}
+
+fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> Vec<String> {
+    let mut x = LogRaster::default();
+    drawn_effect(&mut x, r, g, pictures);
+    x.calls
 }
 
 fn jets(r: &mut EeGfxEffectRecord) -> Vec<EeGfxVentPart> {
@@ -288,19 +281,17 @@ fn the_vent_queues_and_draws_its_jets() {
     h.queue_stop = None;
     h.calls.clear();
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!(h.calls, ["queue 4"]);
+    assert_eq!(h.calls, ["queue Water"]);
     let jet = jets(&mut r)[0];
     assert_eq!((jet.draw_length, jet.draw_frame, own!(r, Vent).draw_count), (jet.length, jet.frame, 1));
-    let (_, calls) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
+    let pictures = TestPictures { texture: EeGfxTexture::for_test(0x31), frames: h.frames, ..Default::default() };
+    let calls = draw(&r, &facts(), &pictures);
     assert_eq!(calls[..5], ["alpharef 0.25", "zbuffer 2", "shading 0", "blend 4 5", "lighting White"]);
     assert!(calls.contains(&format!("own texture at {}", jet.draw_frame)));
     assert_eq!(calls.last().unwrap(), "fog 0");
-    let (_, additive) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &EeGfxGraphicFacts { flag2: true, ..facts() }, &mut h);
+    let additive = draw(&r, &EeGfxGraphicFacts { flag2: true, ..facts() }, &pictures);
     assert!(additive.contains(&"blend 1 1".to_string()));
     assert!(additive.iter().any(|c| c.starts_with("fogfactor")));
-    for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass5] {
-        assert_eq!(run(op, &mut r, &facts(), &mut h), (Ok(()), vec![]));
-    }
 }
 
 #[test]

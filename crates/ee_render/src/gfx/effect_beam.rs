@@ -12,6 +12,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::{EffectPictures, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_shot::{load_line, save_line, EeGfxEffectShot};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult};
@@ -37,7 +38,6 @@ pub(crate) fn beam<H: Effect3DHost>(
     r: &mut EffectOf<'_, EeGfxEffectShot>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateAt(_) => {
@@ -65,33 +65,7 @@ pub(crate) fn beam<H: Effect3DHost>(
                 s.draw_active = s.active;
                 s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.queue(4);
-            Ok(())
-        }
-        EeGfxEffect3DOp::DrawPass6 => {
-            let (mut t, s) = (r.base.transformation, *r.own);
-            let model = h.model();
-            if !s.draw_active {
-                return Ok(());
-            }
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            let fog = x.get_fog();
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_shading_source(ShadingSource::Material);
-            x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.lighting(EeGfxLighting::White);
-            let texture = h.texture();
-            x.model_own_texture(model, texture);
-            let location = s.location;
-            let value = x.fog_factor(&location, fog);
-            t.m[0][3] = location.x;
-            t.m[1][3] = location.y;
-            t.m[2][3] = location.z;
-            x.model_transform(model, &t);
-            x.model_scale(model, s.scale);
-            x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-            x.model_draw(model, 1.0);
-            x.set_fog(fog);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         EeGfxEffect3DOp::Step => {
@@ -161,6 +135,38 @@ pub fn save_beam<F: FileIo>(r: &EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Res
     save_line(f, &s.path)?;
     save_point(f, &s.middle)?;
     f.write_bool(s.active)
+}
+
+/// The beam, additive and lit by the fog at its start.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectShot>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let (mut t, s) = (r.base.transformation, *r.own);
+    let model = pictures.model();
+    if !s.draw_active {
+        return;
+    }
+    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
+    let fog = x.get_fog();
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_shading_source(ShadingSource::Material);
+    x.set_blending(BlendFactor::One, BlendFactor::One);
+    x.lighting(EeGfxLighting::White);
+    let texture = pictures.texture(0);
+    x.model_own_texture(model, texture);
+    let location = s.location;
+    let value = x.fog_factor(&location, fog);
+    t.m[0][3] = location.x;
+    t.m[1][3] = location.y;
+    t.m[2][3] = location.z;
+    x.model_transform(model, &t);
+    x.model_scale(model, s.scale);
+    x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+    x.model_draw(model, 1.0);
+    x.set_fog(fog);
 }
 
 #[cfg(test)]

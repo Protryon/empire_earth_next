@@ -2,13 +2,14 @@
 //! Save.
 
 use super::*;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut, seen};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
 
@@ -34,23 +35,14 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         self.media.map_or(Ok(()), Err)
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         self.calls.push("start".into());
         Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 }
@@ -64,9 +56,6 @@ impl Effect3DHost for Host {
     }
     fn place_linked(&mut self, p: &Ge3DPoint) {
         self.calls.push(format!("place {} {} {}", p.x, p.y, p.z));
-    }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
     }
 }
 
@@ -86,8 +75,14 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
-    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
+    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
     (result, x)
+}
+
+fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
+    drawn_effect(&mut x, r, g, pictures);
+    x
 }
 
 fn made(h: &mut Host) -> EeGfxEffectRecord {
@@ -153,10 +148,10 @@ fn queued_on_it_draws_additively() {
     own_mut!(r, Beam).scale = 1.5;
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
     assert_eq!((own!(r, Beam).draw_active, own!(r, Beam).location.x), (false, 7.0));
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.calls.len(), 0);
+    assert_eq!(draw(&r, &facts(), &TestPictures::default()).calls.len(), 0);
     own_mut!(r, Beam).active = true;
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
-    let (_, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
+    let x = draw(&r, &facts(), &TestPictures::default());
     assert_eq!(
         x.calls,
         [
@@ -174,7 +169,7 @@ fn queued_on_it_draws_additively() {
             "fog 1"
         ]
     );
-    assert_eq!(h.calls.last().map(String::as_str), Some("queue 4"));
+    assert_eq!(h.calls.last().map(String::as_str), Some("queue Water"));
 }
 
 #[test]

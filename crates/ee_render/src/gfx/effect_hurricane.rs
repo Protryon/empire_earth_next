@@ -2,7 +2,7 @@
 //! animation 13 with the animation's sound (the disease's shape, `effect_orbit.rs`), its orbiting parts turned, a
 //! scale growing in from a tenth over the first 30% of the effect's duration and shrinking back after its unit dies
 //! (7 at a tenth), and the graphic effect's linked effect 1 placed every so often (int params 1 and 2: the mean and
-//! the spread, ms) at a random tag point of kind 6 of the graphic around the unit. Drawn in pass 6 with clockwise
+//! the spread, ms) at a random tag point of kind 6 of the graphic around the unit. Drawn after the water with clockwise
 //! culling (restored after), z writes, alpha blended and unit lit.
 //!
 //! `EEE3DRust` holds the graphic object and the sound and answers the world (`EeGfxEffect3DHost`); the draws go
@@ -17,6 +17,7 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::um::lrintf;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::{EffectPictures, Shown};
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EffectOf, EffectRandom, OpResult, Stop};
@@ -34,7 +35,6 @@ pub(crate) fn hurricane<H: Effect3DHost>(
     r: &mut EffectOf<'_, HurricaneState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         EeGfxEffect3DOp::SetUp => {
@@ -65,10 +65,9 @@ pub(crate) fn hurricane<H: Effect3DHost>(
                 r.own.location = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                 keep_angles(&mut r.own.orbit);
             }
-            h.queue(4);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
         EeGfxEffect3DOp::Step => step(r, g, h),
         _ => Ok(()),
     }
@@ -147,13 +146,13 @@ fn spawn_point<H: Effect3DHost>(h: &mut H, frame: u32, rng: &EffectRandom) -> ee
 }
 
 /// The pass-6 draw.
-fn draw<H: Effect3DHost>(
-    r: &mut EffectOf<'_, HurricaneState>,
+pub(crate) fn draw(
+    r: Shown<'_, HurricaneState>,
     g: &EeGfxGraphicFacts,
-    h: &mut H,
+    pictures: &dyn EffectPictures,
     x: &mut DrawList,
-) -> OpResult {
-    let model = h.model();
+) {
+    let model = pictures.model();
     let culling = x.get_culling();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     x.set_culling(CullMode::Cw);
@@ -169,12 +168,11 @@ fn draw<H: Effect3DHost>(
     x.model_transform(model, &t);
     x.model_frame(model, draw_frame);
     x.model_scale(model, g.size * draw_scale);
-    turn_orbitals(&mut r.own.orbit, h, x);
-    let texture = h.texture();
+    turn_orbitals(&r.own.orbit, pictures, x);
+    let texture = pictures.texture(0);
     x.model_own_texture(model, texture);
     x.model_draw(model, 1.0);
     x.set_culling(culling);
-    Ok(())
 }
 
 /// `Load` after the base's (ignored): the media and the orbitals (both results ignored), then the time, frame, spawn
