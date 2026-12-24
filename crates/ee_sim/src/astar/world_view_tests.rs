@@ -85,7 +85,7 @@ fn mover() -> Mover {
         collision_radius: 0.5,
         command_type: ACTION_IDLE,
         velocity: 0.0,
-        domains: MOVEMENT_SEA,
+        domains: Domains::SEA,
         category: 0,
         air_traffic_type: 0,
     }
@@ -135,7 +135,7 @@ fn the_step_blockers_at_sea_and_in_space() {
     assert!(sea_blocker(&m, UnitHandle::fixture(1), None, 0));
     assert!(!sea_blocker(&Mover { velocity: 1.0, ..m }, UnitHandle::fixture(1), None, 0), "a moving unit");
     assert!(!sea_blocker(&m, UnitHandle::fixture(10), None, 0), "the walker");
-    assert!(!sea_blocker(&Mover { domains: 2, ..m }, UnitHandle::fixture(1), None, 0), "not sea-going");
+    assert!(!sea_blocker(&Mover { domains: Domains::LAND, ..m }, UnitHandle::fixture(1), None, 0), "not sea-going");
     assert!(!sea_blocker(&Mover { active_group: group(3), ..m }, UnitHandle::fixture(1), group(3), 0), "its own group");
     // a naval building with air traffic blocks in any group
     let yard = Mover { active_group: group(3), category: CATEGORY_NAVAL_BUILDING, air_traffic_type: 1, ..m };
@@ -148,7 +148,7 @@ fn the_step_blockers_at_sea_and_in_space() {
         None,
         CATEGORY_SEA_ANIMAL
     ));
-    let ship = Mover { domains: MOVEMENT_SPACE, ..m };
+    let ship = Mover { domains: Domains::SPACE, ..m };
     assert!(land_blocker(&ship, UnitHandle::fixture(1), None));
     assert!(!land_blocker(&m, UnitHandle::fixture(1), None), "not space-going");
     assert!(!land_blocker(&Mover { active_group: group(3), ..ship }, UnitHandle::fixture(1), group(3)));

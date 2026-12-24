@@ -112,8 +112,7 @@ pub enum MainControl {
 }
 
 /// The game around the builder: the edited civilization's record, the current player, the sounds, the messages, the
-/// main form's buttons and the civilization file being saved (the original's file spec 0x565518). A file call
-/// answers its result code, 0 for success.
+/// main form's buttons and the player's own civilization files.
 pub trait CivGame: CivCatalog {
     /// The message that a file name is reserved, when a premade civilization's file has it (`PlatStrICmp`).
     fn reserved_name_message(&mut self, file: &[u8], sim_world: &ee_sim::World) -> Option<Vec<u8>>;
@@ -551,7 +550,7 @@ fn ask<H: CivGame>(h: &mut H, text: u32, question: CivQuestion) -> i32 {
     string.error
 }
 
-/// `CivBuilderWriteCivilization`: the edited civilization written to the file; the builder's form closed after a clean
+/// `CivBuilderWriteCivilization`: the edited civilization written to `file`; the builder's form closed after a clean
 /// write when asked (`close`).
 fn write_civilization<H: CbHost>(h: &mut H, file: &[u8], close: bool, sim_world: &mut ee_sim::World) {
     let edit = h.edited();
@@ -560,7 +559,7 @@ fn write_civilization<H: CbHost>(h: &mut H, file: &[u8], close: bool, sim_world:
     }
 }
 
-/// An edit written to the file (the keyed text, or the legacy form when an upgrade has no key), the scenario editor's
+/// An edit written to `file` (the keyed text, or the legacy form when an upgrade has no key), the scenario editor's
 /// players using that file told to reload it, an error shown. Whether it was written.
 fn write_edit<H: CivGame>(h: &mut H, file: &[u8], edit: Option<&Editable>, sim_world: &mut ee_sim::World) -> bool {
     let (name, upgrades) = edit.map(|e| (e.name(), e.copy_upgrade_ids(h, sim_world))).unwrap_or_default();

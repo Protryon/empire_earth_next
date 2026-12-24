@@ -863,9 +863,6 @@ pub(crate) fn nav_list_select(screen: ScreenId, control: u32, line: u32) -> bool
 /// only the event, including when the UI thread runs without an Iced pump.
 pub(crate) fn queue_nav_event(event: impl Into<MenuEvent>) {
     let event = event.into();
-    if event == MenuEvent::Numbered(0) {
-        return;
-    }
     #[cfg(not(test))]
     if crate::ui_runtime::ui_objects::manager().is_none() {
         return;
@@ -902,7 +899,10 @@ pub(crate) fn fixture_screen_event(form: u32, event: u32, sim_world: &mut ee_sim
         #[cfg(test)]
         let _ = action;
     } else if nav_top_screen(form).is_some() {
-        queue_nav_event(event);
+        // (a number that is no event's does nothing)
+        if let Some(event) = MenuEvent::from_number(event) {
+            queue_nav_event(event);
+        }
     } else {
         return false;
     }

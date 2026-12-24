@@ -1,10 +1,11 @@
 //! Pose, collision and animation state for mobile units, gates and buildings. The installed class owns the
 //! physics model and linked script. Orders and group links are validated
 //! separately against the unit roster.
+use crate::unit_ids::Domains;
 use crate::{
     ids::ActionHandle,
     unit_ids::{EEUnitActionID, EEUnitCategory},
-    units::{group::EE_MOVEMENT_LAND, hidden::EE_UNITS_HIDDEN_MOVED, pm, script},
+    units::{hidden::EE_UNITS_HIDDEN_MOVED, pm, script},
     world::{
         unit_fields::{EeUnitsComplexUnitFields as Fields, EeUnitsIgnoredTarget, EeUnitsTilePoint},
         Unit, UnitClass,
@@ -135,11 +136,9 @@ fn supports(class: &UnitClass) -> bool {
     match class.fields.mCategory {
         PROJECTILE => physics == Some(pm::Kind::Projectile),
         BUILDING | GATE => physics == Some(pm::Kind::Building),
-        SHIP | FISHER => {
-            class.fields.mDomains == crate::units::group::EE_MOVEMENT_SEA && physics == Some(pm::Kind::Naval)
-        }
+        SHIP | FISHER => class.fields.mDomains == Domains::SEA && physics == Some(pm::Kind::Naval),
         CITIZEN | TRANSPORT | LAND | PRIEST => {
-            class.fields.mDomains & EE_MOVEMENT_LAND != 0 && physics == Some(pm::Kind::Land)
+            class.fields.mDomains.has(Domains::LAND) && physics == Some(pm::Kind::Land)
         }
         _ => super::flight::supports(class),
     }

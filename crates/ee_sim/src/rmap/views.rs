@@ -69,7 +69,7 @@ pub(super) fn classes(
                 placement: super::game::EeRmapGameClass {
                     tile_size: c.fields.mTileSize,
                     is_wall: c.fields.mIsWall as u8,
-                    is_land_citizen: u8::from(kinds & crate::units::kinds::EE_CLASS_KIND_LAND_CITIZEN != 0),
+                    is_land_citizen: u8::from(kinds.is(crate::units::kinds::ClassKinds::LAND_CITIZEN)),
                 },
                 terrain_types: c.fields.mTerrainTypes,
             })

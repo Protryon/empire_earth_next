@@ -3,7 +3,9 @@
 
 use core::num::NonZeroUsize;
 
-use ee_base::fs::FileHandle;
+use crate::gamecpp::persistent::MemFile;
+use ee_base::fs::spec::TempSpec;
+use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
@@ -225,8 +227,8 @@ impl OrderHost for CommandContext<'_> {
         selected_group(world).is_some_and(|group| group_obj::contains(world, group, unit))
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
-        const FOREST: usize = 4;
-        selected_group(world).is_some_and(|group| group_obj::flags(world, group)[FOREST] != 0)
+        selected_group(world)
+            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::units::gather_spot::TILE_FOREST] != 0)
     }
     fn group_center(&mut self, world: &World) -> [f32; 2] {
         let mut bounds = [0.0; 4];
@@ -285,10 +287,7 @@ impl OrderHost for CommandContext<'_> {
         complex_view(unit, world).is_some_and(|unit| unit.complex_fields().mIsDisabled)
     }
     fn is_protected(&mut self, unit: UnitHandle, world: &World) -> bool {
-        complex_view(unit, world).is_some_and(|unit| {
-            let fields = unit.complex_fields();
-            fields.mIsDisabled && matches!(fields.mDisabledReason, 0x1a | 0x1c)
-        })
+        complex_view(unit, world).is_some_and(|unit| unit.complex_fields().is_in_a_spell())
     }
     fn is_built(&mut self, unit: UnitHandle, world: &World) -> bool {
         complex_view(unit, world).is_some_and(|unit| unit.is_built())
@@ -350,8 +349,8 @@ impl OrderHost for CommandContext<'_> {
     fn family(&mut self, unit: UnitHandle, world: &World) -> i64 {
         class_view(unit, world).map_or(0, |class| i64::from(class.family() as u32))
     }
-    fn animal_id(&mut self, unit: UnitHandle, world: &World) -> i32 {
-        of_class(unit, world, |class| class.fields.mAnimalID)
+    fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool {
+        of_class(unit, world, |class| class.fields.is_animal())
     }
     fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool {
         of_class(unit, world, |class| class.fields.mAirTrafficType != 0)
@@ -694,8 +693,8 @@ impl SessionHost for CommandContext<'_> {
         global_objects::set_network_name(NetworkName::Player, player);
         global_objects::set_network_name(NetworkName::Host, game);
     }
-    fn remember_player(&mut self, name: &[u8], as_sierra_id: bool) {
-        global_objects::set_network_name(if as_sierra_id { NetworkName::Sierra } else { NetworkName::Player }, name);
+    fn remember_player(&mut self, name: &[u8]) {
+        global_objects::set_network_name(NetworkName::Player, name);
     }
     fn reset_options(&mut self, world: &mut World) {
         self.action_owner().lobby_lock.write_lock();
@@ -799,14 +798,8 @@ impl SessionHost for CommandContext<'_> {
 }
 
 /// `file` in the scenario editor's folder.
-fn scenario_file(file: &[u8]) -> FileHandle {
-    let spec = crate::gamecpp::file_spec_new();
-    crate::gamecpp::set_volume_startup(spec);
-    crate::ui_host::fs_direct::set_directory_startup(spec, b"data\\Scenarios\\");
-    if !spec.is_null() {
-        spec.with(|spec| spec.spec_mut().file.assign_bytes(file));
-    }
-    spec
+fn scenario_file(file: &[u8]) -> TempSpec {
+    TempSpec::startup_file(b"data\\Scenarios\\", file)
 }
 
 impl EditorHost for CommandContext<'_> {
@@ -841,26 +834,23 @@ impl EditorHost for CommandContext<'_> {
         msg_direct::ui_show_load_save_error();
     }
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>) {
-        let spec = scenario_file(file);
-        let failed = persist_save::reload_file(spec, world, self.action_owner()) != 0;
+        let mut spec = scenario_file(file);
+        let failed = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner()) != 0;
         crate::gamecpp::gfx_resume_pause(true);
         if failed {
             msg_direct::ui_show_load_save_error();
         }
-        crate::gamecpp::file_spec_delete(spec);
     }
-    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<FileHandle> {
-        let saved = crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_handle();
-        persist_save::write_save(self.action_owner(), file, current_time() as u32, saved, world);
-        (!saved.is_null()).then_some(saved)
+    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<MemFile> {
+        let mut saved = MemFile::new(0x400, 1000);
+        persist_save::write_save(self.action_owner(), file, current_time() as u32, saved.file(), world);
+        Some(saved)
     }
-    fn write_quick_save(&mut self, saved: FileHandle, file: &[u8]) {
-        let spec = scenario_file(file);
-        game_actions_host::write_memory_file(saved, spec);
-        crate::gamecpp::file_spec_delete(spec);
+    fn write_quick_save(&mut self, saved: &mut MemFile, file: &[u8]) {
+        game_actions_host::write_memory_file(saved, &mut scenario_file(file));
     }
-    fn delete_file(&mut self, file: FileHandle) {
-        file.free();
+    fn delete_file(&mut self, file: MemFile) {
+        drop(file);
     }
 
     fn held_unit(&mut self, id: u32, world: &World) -> Option<UnitHandle> {

@@ -17,12 +17,10 @@ use ee_data::dump::dump_table;
 use ee_data::spec::find_table;
 use ee_data::text::Failure;
 
-use ee_base::fs::path_obj::new_memory_file;
-use ee_base::fs::FileHandle;
+use ee_base::fs::spec::MemoryFile;
+use ee_base::fs::GameFile;
 
-/// `kErrorOK`, `kErrorFailed`.
-const DX_OK: i64 = 0;
-const DX_FAILED: i32 = 9;
+use super::persistent::PF_FAILED;
 
 thread_local! {
     /// Only the folder belongs to the compiler. Resolve the current game
@@ -37,60 +35,15 @@ fn c_text(bytes: &[u8]) -> CString {
     CString::new(ee_base::ustring::until_nul(bytes)).unwrap_or_default()
 }
 
-/// `kFileAccessRead`.
-const DX_READ: u32 = 1;
-
-/// `file->Open(kFileAccessRead)`.
-pub(crate) fn file_open_read(file: FileHandle) -> ee_base::fs::Result<()> {
-    file.open(DX_READ)
-}
-
-/// `file->Close()`.
-pub(crate) fn file_close(file: FileHandle) -> ee_base::fs::Result<()> {
-    file.close()
-}
-
-/// `Read(out)` as the status the host tables pass on and the count: `None` where the original left the count
-/// untouched (a memory file that is not open), 0 for any other failure.
-pub(crate) fn read_status(file: &mut ee_base::fs::spec::FsFileMut<'_>, out: &mut [u8]) -> (i32, Option<u32>) {
-    use ee_base::fs::ResultCode;
-    let read = file.read(out);
-    let count = match &read {
-        Ok(n) => Some(*n as u32),
-        Err(ee_base::fs::Error::NotOpen) if matches!(file, ee_base::fs::spec::FsFileMut::Mem(_)) => None,
-        Err(_) => Some(0),
-    };
-    (read.code(), count)
-}
-
-/// Read at most the supplied buffer's length.
-pub(crate) fn file_read(file: FileHandle, buf: &mut [u8], read: &mut u32) -> i64 {
-    let (status, got) = file.with(|f| read_status(&mut f.as_file_mut(), buf));
-    if let Some(n) = got {
-        *read = n;
-    }
-    status as i64
-}
-
-/// `FSDeleteFile(file)` of a file a path found (a memory file too).
-pub(crate) fn file_delete(file: FileHandle) {
-    file.free();
-}
-
-/// A whole file's bytes; None when it cannot be read.
-fn read_whole_file(spec: FileHandle) -> Option<Vec<u8>> {
-    file_open_read(spec).ok()?;
-    let length = spec.length();
-    let mut ok = length.is_ok();
-    let length = length.unwrap_or(0);
-    let mut data = Vec::new();
-    if ok {
-        data.resize(length as usize, 0u8);
-        let mut read: u32 = 0;
-        ok = length == 0 || (file_read(spec, &mut data, &mut read) == DX_OK && read == length);
-    }
-    let _ = file_close(spec);
-    ok.then_some(data)
+/// A whole file's bytes; None when it cannot be read. The file is closed either way.
+pub(crate) fn read_whole_file(file: &mut GameFile) -> Option<Vec<u8>> {
+    file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read).ok()?;
+    let data = file.as_file().length().ok().and_then(|length| {
+        let mut data = vec![0; length as usize];
+        (length == 0 || file.read_text(&mut data) == Ok(length as usize)).then_some(data)
+    });
+    let _ = file.as_file_mut().close();
+    data
 }
 
 /// `show_message(title, text, MESSAGE_ERROR)` and `ESVerify(<EEDataTextFile.cpp>, line, text)`: a db table
@@ -125,10 +78,7 @@ pub(crate) fn read_own_table(directory: &[u8], table: &str) -> Option<Vec<u8>> {
 /// A file through the current path.
 pub(crate) fn read_data_file(name: &[u8]) -> Option<Vec<u8>> {
     let found = super::startup::with_data_path(|path| path.find_owned(name))?.ok()?;
-    let spec = found.into_handle();
-    let data = read_whole_file(spec);
-    file_delete(spec);
-    data
+    read_whole_file(GameFile::of_temp(&mut found.into_spec()))
 }
 
 /// Runs `f` with the thread's compiler content (created on first use).
@@ -177,7 +127,7 @@ fn dump_content(table: &[u8], data: &[u8]) {
 /// A db table that cannot be served: the message box and the verification failure; NULL and kErrorFailed.
 fn failed(message: &[u8], sim_world: &mut ee_sim::World) -> Result<Vec<u8>, i32> {
     stop(c"Empire Earth: db text table", &c_text(message), DX_LINE, sim_world);
-    Err(DX_FAILED)
+    Err(PF_FAILED as i32)
 }
 
 /// The folder and the lowercase stem of a db file name ("db\dbWorld.dat" -> "db\", "dbworld").
@@ -230,16 +180,10 @@ pub(crate) const DB_EFFECTS_FILE: &CStr = c"db\\dbeffects.dat";
 /// `kDbAmbientSoundsFile`
 pub(crate) const DB_AMBIENT_SOUNDS_FILE: &CStr = c"db\\dbambientsounds.dat";
 
-/// `EEDbFindFile(gDataPath, name, file)`: the table served into `file`; the error.
-pub(crate) fn find_in_data_path(name: &CStr, file: &mut FileHandle, sim_world: &mut ee_sim::World) -> i64 {
-    *file = FileHandle::NULL;
-    let data = match compile_table(name.to_bytes(), sim_world) {
-        Ok(data) => data,
-        Err(status) => return i64::from(status),
-    };
-    let mem = ee_base::fs::MemoryBuffer::over(data.into_boxed_slice(), 1000, true);
-    *file = new_memory_file(mem);
-    DX_OK
+/// `EEDbFindFile(gDataPath, name, file)`: the table compiled, as a file in memory; else the error.
+pub(crate) fn find_in_data_path(name: &CStr, sim_world: &mut ee_sim::World) -> Result<MemoryFile, i32> {
+    let data = compile_table(name.to_bytes(), sim_world)?;
+    Ok(MemoryFile::new(ee_base::fs::MemoryBuffer::over(data.into_boxed_slice(), 1000, true)))
 }
 
 /// The eras of the epochs, by their ids: the tech tree has been compiled on this thread.
@@ -267,7 +211,7 @@ pub(super) fn capture_ai_names(session: &ee_sim::ai::Session) {
     });
 }
 
-/// Compile a table into owned bytes. Only legacy file consumers need a memory-file handle.
+/// Compile a table into owned bytes.
 pub(crate) fn compile_table(name: &[u8], sim_world: &mut ee_sim::World) -> Result<Vec<u8>, i32> {
     let (directory, stem) = split_name(name);
     let Some(extension) = text_extension(&stem) else {

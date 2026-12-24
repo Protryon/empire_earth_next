@@ -80,14 +80,7 @@ fn send(kind: M, values: &[V]) {
 
 /// `mTarget->mComplexUnit->IsProtected()`.
 pub(crate) fn cur_t_protected(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
-    r::with_unit(
-        r::complex_unit(ctx.target_unit(sim_world), sim_world),
-        |rec| {
-            let c = &rec.complex;
-            c.mIsDisabled && (c.mDisabledReason == 0x1a || c.mDisabledReason == 0x1c)
-        },
-        sim_world,
-    )
+    r::with_unit(r::complex_unit(ctx.target_unit(sim_world), sim_world), |rec| rec.complex.is_in_a_spell(), sim_world)
 }
 pub(crate) fn cur_t_has_complex(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
     r::complex_unit(ctx.target_unit(sim_world), sim_world).is_some()
@@ -1344,7 +1337,7 @@ fn gate_ghost(
     ee_sim::units::ghost_make::create_gate(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
-        ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
+        gate.unit_class,
         r::player_in(sim_world, gate.player as usize),
         sim_world,
     )

@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_host::ClsGame;
@@ -543,7 +544,8 @@ impl MoveHost for ClsGame<'_> {
             self.owner,
             |world, u| {
                 let at = u.map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
-                let domains = u.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mDomains);
+                let domains =
+                    u.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(Domains::NONE, |c| c.fields.mDomains);
                 let limit = u.map_or(50, |u| {
                     mv::detour_limit(domains, u.complex.mCollisionState, u.waypoints.as_deref().map_or(0, |p| p.len()))
                 });

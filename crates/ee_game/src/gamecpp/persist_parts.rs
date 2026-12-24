@@ -12,8 +12,9 @@
 use ee_base::fs::ResultCode as _;
 use std::ffi::CStr;
 
+use crate::cp_engine::EECPEngineKind;
 use ee_base::error::checksum::ErrorChecksum;
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
 use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
@@ -35,9 +36,6 @@ pub struct EePPlayerHelperFields {
     pub mLoaded: bool,
 }
 
-/// `kEECPEngineClassic`, `kEECPEngineNext` (cp_engine.rs).
-const PP_ENGINE_CLASSIC: u8 = crate::cp_engine::EECPEngineKind::kEECPEngineClassic as u8;
-const PP_ENGINE_NEXT: u8 = crate::cp_engine::EECPEngineKind::kEECPEngineNext as u8;
 /// The bytes a saved script state may hold (64 MB).
 const PP_STATE_LIMIT: u32 = 64 << 20;
 /// port: a computer's own difficulty in a save when it has none (the game's)
@@ -91,7 +89,7 @@ impl PlayerChunk {
 
 /// A length-prefixed byte block (a uint32 length, then the bytes; `limit` the most it may hold, `zero_fails` when 0 is
 /// an error): the result and the bytes.
-fn read_block(file: Pf, limit: u32, zero_fails: bool, fill: u8) -> (i64, Vec<u8>) {
+fn read_block(file: &mut Pf<'_>, limit: u32, zero_fails: bool, fill: u8) -> (i64, Vec<u8>) {
     let mut len: u32 = 0;
     let mut r = file.read_ulong(&mut len);
     if r != PF_OK {
@@ -122,10 +120,10 @@ pub(super) fn load_players(
     chunk: &mut PlayerChunk,
     major: u32,
     minor: u32,
-    file: FileHandle,
+    file: &mut GameFile,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let file = Pf(file);
+    let file = &mut Pf(file);
     let mut count = 0;
     let mut r = PF_OK;
     let f = &mut chunk.fields;
@@ -198,13 +196,12 @@ impl PlayerChunk {
 /// next engine's state (0.252) and the per-unit Lua state (0.280).
 fn load_player(
     destination: super::persistent::LoadDestination<'_>,
-    file: Pf,
+    file: &mut Pf<'_>,
     major: u32,
     minor: u32,
     sim_world: &mut ee_sim::World,
 ) -> Result<StagedPlayer, i64> {
     let owner = destination.owner;
-    let archive = ee_sim::units::player_save::SaveFile { file: file.0, major, minor, source: destination.source };
     let mut kind: i32 = 0;
     let mut r = file.read_long(&mut kind);
     if r != PF_OK {
@@ -220,6 +217,7 @@ fn load_player(
         }
         _ => return Err(PF_FAILED),
     };
+    let archive = ee_sim::units::player_save::SaveFile { file: file.0, major, minor, source: destination.source };
     r = super::player_archive::load_player(owner, player, archive, sim_world) as i64;
     if r != PF_OK {
         return Err(r);
@@ -231,9 +229,9 @@ fn load_player(
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
     if major > 0 || minor >= 251 {
-        let mut engine = PP_ENGINE_CLASSIC;
+        let mut engine = EECPEngineKind::kEECPEngineClassic as u8;
         r = file.read_u8(&mut engine);
-        if r == PF_OK && engine == PP_ENGINE_NEXT {
+        if r == PF_OK && engine == EECPEngineKind::kEECPEngineNext as u8 {
             let mut ai: Vec<u8> = b"boom".to_vec();
             if major > 0 || minor >= 253 {
                 let (rr, bytes) = read_block(file, 64, true, 0);
@@ -295,7 +293,7 @@ fn load_player(
     Ok(StagedPlayer { player, script })
 }
 
-fn write_block(file: Pf, bytes: &[u8]) -> i64 {
+fn write_block(file: &mut Pf<'_>, bytes: &[u8]) -> i64 {
     let Ok(length) = u32::try_from(bytes.len()) else { return PF_FAILED };
     let status = file.write_ulong(length);
     if status != PF_OK || bytes.is_empty() {
@@ -316,10 +314,10 @@ pub(super) fn save_players(
     chunk: &PlayerChunk,
     major: u32,
     minor: u32,
-    file: FileHandle,
+    file: &mut GameFile,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let file = Pf(file);
+    let file = &mut Pf(file);
     let count = chunk.players.len() as u32;
     let f = &chunk.fields;
     if f.mIsForLoading || count == 0 {
@@ -364,7 +362,7 @@ pub(super) fn save_players(
             return PF_FAILED as i32;
         };
         // Keep the 0.251 discriminator for readers that also support classic saves.
-        r = file.write_u8(PP_ENGINE_NEXT);
+        r = file.write_u8(EECPEngineKind::kEECPEngineNext as u8);
         if r == PF_OK {
             // port: the next engine's AI id (Load: from 0.253)
             let mut ai = ee_sim::ai::next_game::engine_ai_in(owner, cp, sim_world);
@@ -505,12 +503,12 @@ impl Header {
 }
 
 /// One of the save's narrow texts.
-fn load_narrow(text: &mut ByteText, file: Pf) -> i64 {
-    text.load(&mut { file.0 }).code() as i64
+fn load_narrow(text: &mut ByteText, file: &mut Pf<'_>) -> i64 {
+    text.load(file.0).code() as i64
 }
 
-fn save_narrow(text: &[u8], file: Pf) -> i64 {
-    save_wide_text(&mut { file.0 }, text).code() as i64
+fn save_narrow(text: &[u8], file: &mut Pf<'_>) -> i64 {
+    save_wide_text(file.0, text).code() as i64
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
@@ -521,10 +519,9 @@ pub(crate) fn load_save_header(
     sim_world: &ee_sim::World,
 ) -> i64 {
     use ee_base::fs::TextDecoding;
-    let file = Pf(memory.handle());
     // The name and description precede the version and have always been auto-detected.
     memory.with_state(|s| s.set_text_decoding(TextDecoding::Auto));
-    let result = load_header(header, file);
+    let result = load_header(header, &mut Pf(memory.file()));
     if result != PF_OK {
         return result;
     }
@@ -533,7 +530,7 @@ pub(crate) fn load_save_header(
     }
     // The save version governs all chunks, including preview scans. Their
     // individual version numbers describe the payload layouts only.
-    let result = load_body(header, file, sim_world);
+    let result = load_body(header, &mut Pf(memory.file()), sim_world);
     if result != PF_OK {
         memory.with_state(|s| s.set_text_decoding(TextDecoding::Auto));
     }
@@ -541,11 +538,11 @@ pub(crate) fn load_save_header(
 }
 
 /// LoadHeader: the name, description and version; fails for saves older than 0.197.
-fn load_header(header: &Header, file: Pf) -> i64 {
+fn load_header(header: &Header, file: &mut Pf<'_>) -> i64 {
     header.edit(|f| load_header_fields(f, file))
 }
 
-fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
+fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: &mut Pf<'_>) -> i64 {
     let mut r = load_narrow(&mut f.mName, file);
     if r != PF_OK {
         return r;
@@ -567,7 +564,7 @@ fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
 
 /// `mMediaStrings.Load` / `Save` (ee_scenario entry.rs): the header's seven strings through a scenario media
 /// record (copied in, and back after a load).
-fn media_io(header: &Header, file: Pf, save: bool) -> i64 {
+fn media_io(header: &Header, file: &mut Pf<'_>, save: bool) -> i64 {
     #[cfg(not(test))]
     {
         let mut media = ee_sim::scenario::elements::EESMMediaStrings::new();
@@ -594,7 +591,7 @@ fn media_io(header: &Header, file: Pf, save: bool) -> i64 {
 }
 
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
-fn load_body(header: &Header, file: Pf, sim_world: &ee_sim::World) -> i64 {
+fn load_body(header: &Header, file: &mut Pf<'_>, sim_world: &ee_sim::World) -> i64 {
     let mut r = header.edit(|f| {
         let mut r = load_narrow(&mut f.mPlayerNames, file);
         if r == PF_OK {
@@ -640,13 +637,13 @@ fn load_body(header: &Header, file: Pf, sim_world: &ee_sim::World) -> i64 {
     r
 }
 
-fn load_rows(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
+fn load_rows(f: &mut EeGameSaveHeaderFields, file: &mut Pf<'_>) -> i64 {
     f.mRows = Default::default();
     if !ee_sim::save_versions::EESaveHasRows(f.mMajorVersion, f.mMinorVersion) {
         return PF_OK;
     }
     let mut text = Vec::new();
-    let r = load_wide_text(&mut { file.0 }, &mut text).code() as i64;
+    let r = load_wide_text(file.0, &mut text).code() as i64;
     if r != PF_OK {
         return r;
     }
@@ -657,24 +654,24 @@ fn load_rows(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
 }
 
 /// `EEPSaveGameHeader::LoadFromFile`: a save file opened, copied into memory and its header read from there.
-pub(crate) fn load_header_file(header: &Header, file: FileHandle, sim_world: &ee_sim::World) -> i32 {
+pub(crate) fn load_header_file(header: &Header, file: &mut GameFile, sim_world: &ee_sim::World) -> i32 {
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let mut r = Pf(file).open(1);
-    if r != PF_OK {
-        return r as i32;
+    let r = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read).code();
+    if r != 0 {
+        return r;
     }
-    r = memory.load(file);
+    let mut r = memory.load(file);
     if r == PF_OK {
-        Pf(file).close();
+        let _ = file.as_file_mut().close();
         r = load_save_header(header, &mut memory, sim_world);
-        Pf(memory.handle()).close();
+        Pf(memory.file()).close();
     }
     r as i32
 }
 
 /// `EEPSaveGameHeader::Save`: the name and version part, then the body; the first write error.
-pub(super) fn save_header(header: &Header, file: FileHandle) -> i32 {
-    let file = Pf(file);
+pub(super) fn save_header(header: &Header, file: &mut GameFile) -> i32 {
+    let file = &mut Pf(file);
     // the header part
     let mut r = header.read(|f| {
         let mut r = save_narrow(&f.mName, file);
@@ -745,7 +742,7 @@ pub(super) fn save_header(header: &Header, file: FileHandle) -> i32 {
 pub(super) fn pmh_load(
     major: u32,
     minor: u32,
-    file: Pf,
+    file: &mut Pf<'_>,
     destination: super::persistent::LoadDestination<'_>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
@@ -771,7 +768,7 @@ pub(super) fn pmh_save(
     worker: Option<&physics::Physics>,
     major: u32,
     minor: u32,
-    file: Pf,
+    file: &mut Pf<'_>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     if major <= 0 && minor <= 12 {
@@ -812,7 +809,7 @@ pub fn pch_load(
     helper: &mut CalamityHelper,
     major: u32,
     minor: u32,
-    file: Pf,
+    file: &mut Pf<'_>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let mut list = Vec::new();
@@ -863,7 +860,7 @@ fn live(helper: CalamityHelperHandle, sim_world: &mut ee_sim::World) -> &mut Cal
 
 /// `EEPCalamityHelper::Save`: the calamity manager's active calamities (with their current target ids) and the world's
 /// contagions.
-pub fn pch_save(major: u32, minor: u32, file: Pf, sim_world: &ee_sim::World) -> i32 {
+pub fn pch_save(major: u32, minor: u32, file: &mut Pf<'_>, sim_world: &ee_sim::World) -> i32 {
     let owner = calamity_owner(sim_world).filter(|_| sim_world.calamity_classes.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
     if owner.is_none() {
@@ -887,7 +884,7 @@ pub fn pch_save(major: u32, minor: u32, file: Pf, sim_world: &ee_sim::World) -> 
 /// The file writer obtains the current ID from the retained unit. A
 /// pending disaster unit can gain an ID after binding. Updating the cast's
 /// cached ID here would change the simulation checksum just by saving.
-fn save_active_calamities(list: &[CastHandle], file: Pf, sim_world: &ee_sim::World) {
+fn save_active_calamities(list: &[CastHandle], file: &mut Pf<'_>, sim_world: &ee_sim::World) {
     file.write_long(list.len() as i32);
     for &calamity in list {
         let found = sim_world
@@ -915,7 +912,7 @@ pub(crate) fn calamity_owner(
 }
 
 /// `EEPChecksum::Load`: the verbose flag and the described checksum entries; the first read error.
-pub(super) fn load_checksum(set: &mut ErrorChecksum, file: Pf) -> i32 {
+pub(super) fn load_checksum(set: &mut ErrorChecksum, file: &mut Pf<'_>) -> i32 {
     set.clear();
     let mut verbose = false;
     let mut r = file.read_bool(&mut verbose);
@@ -947,7 +944,7 @@ pub(super) fn load_checksum(set: &mut ErrorChecksum, file: Pf) -> i32 {
 }
 
 /// `EEPChecksum::Save`: the verbose flag and the described checksum entries; the first write error.
-pub(super) fn save_checksum(set: &ErrorChecksum, file: Pf) -> i32 {
+pub(super) fn save_checksum(set: &ErrorChecksum, file: &mut Pf<'_>) -> i32 {
     let count = set.entries.len();
     let mut r = file.write_bool(set.verbose);
     if r != PF_OK {
@@ -1075,7 +1072,7 @@ mod tests {
             f.mDate.assign_bytes(b"Sun\n");
         });
         let mut memory = super::super::persistent::MemFile::new(64, 1);
-        assert_eq!(save_header(&header, memory.handle()), PF_OK as i32);
+        assert_eq!(save_header(&header, memory.file()), PF_OK as i32);
         let want = [
             &b"\x08\0\0\0Ch\xe9teau\0"[..],
             b"\x01\0\0\0\0",
@@ -1153,8 +1150,8 @@ mod tests {
         // The roster assigns an ID after the pending storm is bound.
         world.update(caller, |world| world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037);
         let checksum = world.update(caller, |world| world.active_casts.sync_checksum());
-        let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
-        let file = Pf(memory.handle());
+        let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+        let file = &mut Pf(memory.file());
         let handles = world.update(caller, |world| world.active_casts.active_handles());
         assert_eq!(handles, [handle]);
         world.command(|sim_world| save_active_calamities(&handles, file, sim_world));
@@ -1210,8 +1207,8 @@ mod tests {
             let class = crate::gamecpp::calamity_objects::install_test_class(fields, sim_world);
             let mut plague = ee_sim::world::heads::CalamityHead::empty();
             plague.links.mClass = class.handle;
-            let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
-            let file = Pf(memory.handle());
+            let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+            let file = &mut Pf(memory.file());
             assert_eq!(file.write_long(1), 0);
             assert_eq!(crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(&mut plague, file.0, false, sim_world), 0);
             // One helper referencing slot zero, one saved unit ID, helper ID
@@ -1295,7 +1292,7 @@ mod tests {
 
     #[test]
     fn the_engines_and_limits() {
-        assert_eq!((PP_ENGINE_CLASSIC, PP_ENGINE_NEXT), (0, 1));
+        assert_eq!((EECPEngineKind::kEECPEngineClassic as u8, EECPEngineKind::kEECPEngineNext as u8), (0, 1));
         assert_eq!(PP_STATE_LIMIT, 64 * 1024 * 1024);
     }
 }

@@ -11,6 +11,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::ids::{GoalId, PlayerHandle, TownHandle, UnitHandle};
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;
+use crate::unit_ids::Domains;
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, LinkedUnit, Query};
@@ -30,9 +31,6 @@ const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
 const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
-/// `kMovementAir`, `kMovementSpace`
-const MOVEMENT_AIR: i64 = 1;
-const MOVEMENT_SPACE: i64 = 8;
 /// the sight's off-map tile
 const OFF_MAP: i64 = -10000;
 /// the walk and swim animations
@@ -377,11 +375,11 @@ pub(crate) enum Continent {
 }
 impl Continent {
     fn read(world: &crate::World, unit: Option<UnitHandle>, tile: (i64, i64)) -> Self {
-        let domains = Query::Class(ClassField::Domains).get(world, unit);
-        if domains & MOVEMENT_AIR != 0 {
+        let domains = Domains::from_bits(Query::Class(ClassField::Domains).get(world, unit) as u8);
+        if domains.has(Domains::AIR) {
             return Self::Flight(tile);
         }
-        if domains & MOVEMENT_SPACE != 0
+        if domains.has(Domains::SPACE)
             || Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_SPACE_TURRET
             || !super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map())
         {
@@ -437,11 +435,13 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) -> bool {
     let s = &mut S { h, unit };
-    if s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) & MOVEMENT_AIR != 0 {
+    if Domains::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) as u8).has(Domains::AIR)
+    {
         return !s.h.can_get_to(s.unit, (x, y), sim_world);
     }
     s.h.is_space_map(s.unit, sim_world)
-        && s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) & MOVEMENT_SPACE == 0
+        && !Domains::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) as u8)
+            .has(Domains::SPACE)
         && s.h.read_record(s.unit, Query::Class(ClassField::UnitType), sim_world) != UNIT_TYPE_SPACE_TURRET
         && s.h.other_planet(s.unit, PlanetDestination::Tile([x, y]), sim_world)
 }
@@ -761,7 +761,8 @@ impl super::cu_records::RecordQuery for NearestTown {
 
 /// A changed tile only affects waypoint height for fliers and the SP15.
 pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
-    field(ClassField::Domains) & MOVEMENT_AIR != 0 || field(ClassField::UnitType) == UNIT_TYPE_SP15_SPACE_FIGHTER
+    Domains::from_bits(field(ClassField::Domains) as u8).has(Domains::AIR)
+        || field(ClassField::UnitType) == UNIT_TYPE_SP15_SPACE_FIGHTER
 }
 
 /// The old tile and collision decision precede even the fast position write

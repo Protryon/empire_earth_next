@@ -11,19 +11,16 @@ use ee_sim::tech::contagion_store::*;
 
 use super::calamity_hosts::*;
 use super::persistent::Pf;
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 use ee_data::value_codecs::{point_3d_load, point_3d_save, rect_load, rect_save};
 
 use ee_base::fs::ResultCode as _;
-
-/// `kErrorOK` (lle_enums.h).
-const ERROR_OK: i32 = 0;
 
 /// The I/O context of one calamity's Load or Save.
 struct CalamityIoCtx<'a> {
     sim_world: &'a ee_sim::World,
     calamity: &'a mut CalamityHead,
-    file: Pf,
+    file: Pf<'a>,
     loading: bool,
 }
 
@@ -63,7 +60,7 @@ impl CalamityFile for CalamityIoCtx<'_> {
 
     fn rectangle(&mut self) -> i32 {
         let mut r = self.calamity.links.mRectangle;
-        let mut file = self.file.0;
+        let mut file = &mut *self.file.0;
         if self.loading {
             let code = rect_load(&mut file).map(|v| r = v).code();
             self.calamity.links.mRectangle = r;
@@ -85,7 +82,7 @@ impl CalamityFile for CalamityIoCtx<'_> {
         code
     }
     fn effect_generation(&mut self) -> i32 {
-        effect_generations(self.calamity, self.file, self.loading)
+        effect_generations(self.calamity, &mut self.file, self.loading)
     }
     fn class(&mut self) -> i32 {
         ee_gamecpp_calamity_io_class(self.sim_world, self.calamity, self.file.0, self.loading)
@@ -109,11 +106,11 @@ impl CalamityFile for CalamityIoCtx<'_> {
 }
 
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
-fn point_io(p: &mut ee_base::math::types::Ge3DPoint, mut file: FileHandle, loading: bool) -> i32 {
+fn point_io(p: &mut ee_base::math::types::Ge3DPoint, file: &mut GameFile, loading: bool) -> i32 {
     if loading {
-        point_3d_load(&mut file).map(|v| *p = v).code()
+        point_3d_load(file).map(|v| *p = v).code()
     } else {
-        point_3d_save(p, &mut file).code()
+        point_3d_save(p, file).code()
     }
 }
 
@@ -124,7 +121,7 @@ fn unit_id_or_none(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
 
 /// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then
 /// each `long`; a load appends to the six the construction made; the last read's result, the first write error.
-fn effect_generations(c: &mut CalamityHead, f: Pf, loading: bool) -> i32 {
+fn effect_generations(c: &mut CalamityHead, f: &mut Pf<'_>, loading: bool) -> i32 {
     if loading {
         let mut size: u32 = 0;
         let mut result = f.read_ulong(&mut size) as i32;
@@ -138,7 +135,7 @@ fn effect_generations(c: &mut CalamityHead, f: Pf, loading: bool) -> i32 {
     let values = &c.tail.mEffectGeneration;
     let mut result = f.write_ulong(values.len() as u32) as i32;
     for &v in values {
-        if result != ERROR_OK {
+        if i64::from(result) != super::persistent::PF_OK {
             break;
         }
         result = f.write_long(v) as i32;
@@ -150,7 +147,7 @@ fn effect_generations(c: &mut CalamityHead, f: Pf, loading: bool) -> i32 {
 /// id; target and caster as ids, -1 if none); the first error.
 pub fn ee_gamecpp_calamity_io(
     calamity: &mut CalamityHead,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     loading: bool,
     sim_world: &ee_sim::World,
 ) -> i32 {
@@ -211,14 +208,11 @@ impl ContagionIo for GameContagion {
             sim_world,
         ))
     }
-    fn calamity_dump(&mut self, calamity: Option<CastHandle>, file: FileHandle, sim_world: &mut ee_sim::World) {
-        super::calamity_objects::calamity_dump(calamity.expect(HELPED), file, sim_world);
+    fn calamity_dump(&mut self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> String {
+        super::calamity_objects::calamity_dump(calamity.expect(HELPED), sim_world)
     }
-    fn text(&mut self, file: FileHandle, text: &str, sim_world: &mut ee_sim::World) {
-        super::write_dump_text(file, text, sim_world);
-    }
-    fn number(&mut self, file: FileHandle, number: ContagionNumber<'_>) -> i32 {
-        let f = Pf(file);
+    fn number(&mut self, file: &mut GameFile, number: ContagionNumber<'_>) -> i32 {
+        let f = &mut Pf(file);
         (match number {
             ContagionNumber::ReadUlong(v) => f.read_ulong(v),
             ContagionNumber::ReadLong(v) => f.read_long(v),

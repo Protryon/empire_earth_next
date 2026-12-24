@@ -2,13 +2,14 @@
 //! (EEGatherFindSpot, EEGatherTileFarther, EEGatherAccessible).
 
 use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::msvc_sort::sort_by;
 
 /// `kAITile*` (ee/EEAIKindIDs.h)
 const TILE_LAND: usize = 1;
 const TILE_WATER: usize = 2;
 const TILE_CLIFF: usize = 3;
-const TILE_FOREST: usize = 4;
+pub const TILE_FOREST: usize = 4;
 const TILE_SHALLOWS: usize = 7;
 const TILE_SHALLOWS_SHORE: usize = 8;
 const TILE_SHALLOWS_NEAR_SHORE: usize = 9;
@@ -16,13 +17,11 @@ const TILE_SHORE: usize = 10;
 const TILE_NEAR_SHORE: usize = 11;
 const TILE_GATE: usize = 0xe;
 const TILE_SPACE: usize = 0xf;
-/// `kMovementAir`
-const MOVEMENT_AIR: u8 = 1;
 
 /// The class's numbers `GetTerrainFlags` reads.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TerrainClass {
-    pub domains: u8,
+    pub domains: Domains,
     pub water_kind: i64,
     pub can_cross_forest: bool,
     pub unit_type: u32,
@@ -39,7 +38,7 @@ pub fn terrain_flags(
     gates: &mut dyn FnMut(u32) -> bool,
 ) -> [bool; 17] {
     let mut f = [false; 17];
-    if c.domains & MOVEMENT_AIR == 0 {
+    if !c.domains.has(Domains::AIR) {
         let water = can(0xa);
         f[TILE_LAND] = can(0);
         f[TILE_SHALLOWS_SHORE] = water;
@@ -329,7 +328,7 @@ mod game {
                 {
                     return None;
                 }
-                Some(host_fwd::class_of_kind_in(world, class.map(|c| c.handle()), kinds::EE_CLASS_KIND_BASIC_CITIZEN))
+                Some(host_fwd::class_of_kind_in(world, class.map(|c| c.handle()), kinds::ClassKinds::BASIC_CITIZEN))
             },
             sim_world,
         );

@@ -314,6 +314,26 @@ fn with_new_line(text: &[u8]) -> Vec<u8> {
     v
 }
 
+/// A message box that a wait of the driver runs into.
+#[derive(Default)]
+pub struct StandingMessage(Option<(Instant, String)>);
+
+impl StandingMessage {
+    /// A scenario's own messages are closed by the game in the tick after they open. One that stays this long is there
+    /// for a player.
+    const STANDS: Duration = Duration::from_secs(1);
+
+    /// The message `now`, once the same one has stood long enough.
+    pub fn seen(&mut self, message: Option<String>, now: Instant) -> Option<&str> {
+        let since = match (&self.0, &message) {
+            (Some((since, before)), Some(text)) if before == text => *since,
+            _ => now,
+        };
+        self.0 = message.map(|text| (since, text));
+        self.0.as_ref().filter(|(since, _)| now - *since >= Self::STANDS).map(|(_, text)| text.as_str())
+    }
+}
+
 impl Driver {
     fn opt(&self) -> MutexGuard<'_, Options> {
         lock(&self.options)
@@ -884,11 +904,16 @@ impl Driver {
 
     fn wait_for(&self, what: &str, seconds: f64, mut test: impl FnMut() -> bool) {
         let end = Instant::now() + Duration::from_secs_f64(seconds);
+        let mut standing = StandingMessage::default();
         loop {
             // (read before the test: a pass during it ends the wait below at once)
             let passes = *lock(&self.passes);
             if test() {
                 return;
+            }
+            // Nobody answers a message here, so the wait could only time out.
+            if let Some(text) = standing.seen(self.game.message(), Instant::now()) {
+                self.fail(&format!("a message came up while waiting for {what}: {text}"));
             }
             if Instant::now() > end {
                 let top = self.game.top_form();

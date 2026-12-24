@@ -80,7 +80,7 @@ pub fn save_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>, s
     for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);
-        let result = chunk.write_persistent(&persistent, file.handle(), sim_world);
+        let result = chunk.write_persistent(&persistent, file.file(), sim_world);
         out.push(format!("  chunk {}", chunk_text(i64::from(persistent.tag()), result, &file.contents())));
         persistent.release(sim_world);
     }
@@ -94,38 +94,33 @@ pub fn file_digest(
     out: &mut Vec<String>,
     sim_world: &mut ee_sim::World,
 ) {
-    let spec = x::scenario_spec(name);
-    if crate::gamecpp::db_text::file_open_read(spec).is_err() {
+    let mut spec = x::scenario_spec(name);
+    if spec.0.open(ee_base::lle_enums::FileAccess::Read).is_err() {
         out.push("  missing".into());
-        gc::file_spec_delete(spec);
         return;
     }
     let mut file = gc::persistent::MemFile::new(1000, 1);
-    let memory = file.handle();
     let header = gc::persist_parts::Header::new(sim_world);
-    let result = file.load(spec);
-    let _ = spec.close();
-    let done = |out: &mut Vec<String>, line: &str| {
-        out.push(line.into());
-        gc::file_spec_delete(spec);
-    };
+    let result = file.load(ee_base::fs::GameFile::of_temp(&mut spec));
+    drop(spec);
     if result != 0 || gc::persist_parts::load_save_header(&header, &mut file, sim_world) != 0 {
-        done(out, "  unreadable");
+        out.push("  unreadable".into());
         return;
     }
     let length = file.contents().len() as u32;
+    let position = |file: &mut gc::persistent::MemFile| file.file().position().unwrap_or(0);
     for persistent in gc::persist_save::build_chunks(owner, sim_world) {
-        let start = x::mem_position(memory);
+        let start = position(&mut file);
         let mut chunk = gc::persist_save::Chunk::new();
-        let read = if (start as u32) < length { chunk.load_from_file(memory) } else { 9 };
-        let end = x::mem_position(memory);
+        let read = if (start as u32) < length { chunk.load_from_file(file.file()) } else { 9 };
+        let end = position(&mut file);
         let contents = file.contents();
         let data = contents.get(start as usize..end as usize).unwrap_or_default();
         out.push(format!("  chunk {}", chunk_text(i64::from(persistent.tag()), read, data)));
         persistent.release(sim_world);
     }
-    let end = x::mem_position(memory);
-    done(out, &format!("  rest {}", length.wrapping_sub(end as u32)));
+    let end = position(&mut file);
+    out.push(format!("  rest {}", length.wrapping_sub(end as u32)));
 }
 
 /// Preserve the position of a deleted unit in the script's selection line.
@@ -578,38 +573,36 @@ pub fn scenario_text_step(
     }
     if op == "export" {
         // sm export: ExportText's result and the file's lines
-        let spec = x::text_spec(9);
-        let result = if x::spec_fopen(spec, "w").is_ok() {
-            x::transfer_text(owner, spec, ee_sim::scenario::text_file::Action::Export, sim_world)
+        let mut spec = x::text_spec(9);
+        let result = if spec.0.as_file_mut().fopen(c"w").is_ok() {
+            x::transfer_text(owner, &mut spec.0, ee_sim::scenario::text_file::Action::Export, sim_world)
         } else {
             -1
         };
-        let _ = spec.close();
+        let _ = spec.0.close();
         out.push(format!("  export {result}"));
-        if x::spec_fopen(spec, "r").is_ok() {
-            append_export_lines(out, &x::spec_text(spec));
-            let _ = spec.close();
+        if spec.0.as_file_mut().fopen(c"r").is_ok() {
+            append_export_lines(out, &spec.0.read_stream());
+            let _ = spec.0.close();
         }
-        gc::file_spec_delete(spec);
         return;
     }
     // sm import FILE KIND VALIDATE: ImportTriggerText over file FILE; its result, the errors, the texts
     let index = super::options::c_atol(&w[2]) as u32;
-    let spec = x::text_spec(index as i64);
-    if x::spec_fopen(spec, "w").is_ok() {
-        x::spec_puts(spec, &text_file_content(index as u64));
-        let _ = spec.close();
+    let mut spec = x::text_spec(index as i64);
+    if spec.0.as_file_mut().fopen(c"w").is_ok() {
+        spec.0.write_stream(ee_base::ustring::until_nul(&text_file_content(index as u64)));
+        let _ = spec.0.close();
     }
     h(owner, O::SmClearImportErrors, m, &[], sim_world);
     let mut result = -1;
-    if x::spec_fopen(spec, "r").is_ok() {
+    if spec.0.as_file_mut().fopen(c"r").is_ok() {
         let kind = super::options::c_atol(&w[3]) as u32;
         let validate = super::options::c_atol(&w[4]) != 0;
         let action = ee_sim::scenario::text_file::Action::Import { kind, validate };
-        result = x::transfer_text(owner, spec, action, sim_world);
+        result = x::transfer_text(owner, &mut spec.0, action, sim_world);
     }
-    let _ = spec.close();
-    gc::file_spec_delete(spec);
+    let _ = spec.0.close();
     out.push(format!("  import {} {} {} result {result}", w[2], w[3], w[4]));
     for k in 0..h(owner, O::SmImportErrorCount, m, &[], sim_world) {
         out.push(format!("  error {}", ht(owner, O::SmImportError, m, k, sim_world)));

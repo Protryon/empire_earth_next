@@ -6,7 +6,9 @@
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
 use crate::ui_runtime::world_form::FormKey;
-use ee_sim::ids::{ButtonHandle, ClassId, PlayerHandle, PlayerKey, TechNodeId, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{
+    ButtonHandle, ClassId, PlayerHandle, PlayerKey, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey,
+};
 
 /// `form->GetMouseLocation()` for the other direct modules.
 pub(crate) fn sh_form_mouse(form: Option<FormKey>) -> (f32, f32) {
@@ -96,13 +98,10 @@ fn node_data(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ee_sim::tech
 }
 
 /// Resolve the class in the same session and generation as the form's node.
-fn form_node_class(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<usize> {
-    let node = rec.o.mNode?;
-    (|w: &ee_sim::World| {
-        let index = w.tech().node_data(node)?.fields.mUnitClass;
-        let id = ee_sim::ids::ClassId::new(u16::try_from(index).ok()?);
-        Some(w.class(id)?.as_handle().raw())
-    })(sim_world)
+fn form_node_class(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
+    let index = sim_world.tech().node_data(rec.o.mNode?)?.fields.mUnitClass;
+    let id = ClassId::new(u16::try_from(index).ok()?);
+    Some(sim_world.class(id)?.as_handle())
 }
 
 pub(crate) fn mg_unit_complex(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<UnitHandle> {
@@ -622,9 +621,9 @@ pub(crate) fn mf_wall_set_technology(rec: &FormCallHead, technology: i32) {
 pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
     form_gate(call_form(rec)).set(|g| g.technology = Some(technology))
 }
-/// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
+/// The gate to build is the form's node's class (none without a node or a class).
 pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead, sim_world: &ee_sim::World) {
-    let class = form_node_class(rec, sim_world).unwrap_or(0);
+    let class = form_node_class(rec, sim_world);
     form_gate(call_form(rec)).set(|g| g.unit_class = class)
 }
 #[cfg(not(test))]
@@ -676,13 +675,13 @@ pub(crate) fn sc_mg_clear_gate_ghosts(form: Option<FormKey>, sim_world: &mut ee_
     placement::ee_screens_gate_clear_ghosts(&hud.gate, hud.owner, sim_world)
 }
 
-/// Retain the dispatching HUD through the clear, including the first ghost count.
+/// The ghosts cleared, unless the dispatching form has no HUD any more.
 #[cfg(not(test))]
 pub(crate) fn sc_mg_clear_ghosts(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let Some(state) = crate::ui_runtime::world_form::find(form) else { return };
-    let Some(hud) = state.hud.as_ref() else { return };
-    let _ghosts = hud.owner.ghost_section.lock();
-    crate::gamecpp::world::clear_ghosts(hud.owner, sim_world);
+    if state.hud.is_some() {
+        ee_sim::app::ghosts::clear_in(sim_world);
+    }
 }
 
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).

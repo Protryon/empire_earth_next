@@ -98,7 +98,7 @@ fn placement_reads_the_current_class_and_only_reorients_tile_creations() {
     let orientation = GeOrientation { yaw: 1.5, pitch: 0.25, roll: -0.5 };
     settle_complex(&mut world, Some(class), Some(unit), Some(orientation));
     assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 9);
-    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mDomains = MOVEMENT_AIR as u8;
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mDomains = Domains::AIR;
     settle_complex(&mut world, Some(class), Some(unit), None);
     let placed = &world.units().get(id).unwrap().complex;
     assert_eq!(placed.mPlanetID, 1);
@@ -108,7 +108,11 @@ fn placement_reads_the_current_class_and_only_reorients_tile_creations() {
 #[test]
 fn base_create_unit_faces_pi_and_lists_the_shot() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().complex(1).allocating(UnitHandle::from_raw(80)).unit_type(UNIT_TYPE_AIRPORT).domains(1);
+    let mut h = Mock::default()
+        .complex(1)
+        .allocating(UnitHandle::from_raw(80))
+        .unit_type(UNIT_TYPE_AIRPORT)
+        .domains(crate::unit_ids::Domains::AIR);
     let player = PlayerHandle::fixture(50);
     h.placed_for = Some(player);
     let made = base_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), 3, 4, 2, false, None, sim_world);

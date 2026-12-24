@@ -677,7 +677,7 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
     for (index, unit_type, domains, selectable) in [(1, 99, 0x81, true), (2, 12, 1, false), (3, 17, 4, true)] {
         let mut c = crate::world::UnitClass::new();
         c.fields.mUnitType = unit_type;
-        c.fields.mDomains = domains;
+        c.fields.mDomains = Domains::from_bits(domains);
         c.fields.mIsScenarioSelectable = selectable;
         table.insert(crate::ids::ClassId::new(index), c);
     }
@@ -686,7 +686,10 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
     }
     assert_eq!(
         ScenarioUnitCatalog::snapshot(table).favorites(),
-        [ScenarioUnitType { unit_type: 17, domains: 4 }, ScenarioUnitType { unit_type: 99, domains: 0x81 },]
+        [
+            ScenarioUnitType { unit_type: 17, domains: Domains::SEA },
+            ScenarioUnitType { unit_type: 99, domains: Domains::from_bits(0x81) },
+        ]
     );
 }
 

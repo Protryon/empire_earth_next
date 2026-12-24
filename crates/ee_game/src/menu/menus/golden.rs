@@ -13,6 +13,7 @@
 //! carried from case to case; `golden_campaign.txt`).
 
 use super::*;
+use crate::hud::main_game::MainGameEvent;
 use crate::lobby::lobby_form::LobbyEvent;
 use crate::menu::custom_campaign::Command;
 use crate::menu::settings_form::SettingsEvent;
@@ -58,12 +59,11 @@ fn event_name(event: impl Into<MenuEvent>) -> &'static str {
         MenuEvent::CustomCampaign(Command::Closed) => "class EEUIECCCEFormClose",
         MenuEvent::Settings(SettingsEvent::OpenInMenu) => "class EEUIEGSEOutOfGameOpen",
         MenuEvent::Lobby(LobbyEvent::ActivateSingle) => "class EEUIELEActivateSinglePlayer",
-        MenuEvent::Numbered(number) => match number {
-            PC_MOUSE_OVER => "class EEUIEPCEMouseOver",
-            0x0b02 => "class EEUIEMGDumpLoadedMedia(0,1)",
-            0x0b03 => "class EEUIEMGDumpLoadedMedia(1,1)",
-            _ => panic!("no name for {number:#x}"),
-        },
+        MenuEvent::Game(MainGameEvent::DumpMedia { replace: false, leaks: true }) => {
+            "class EEUIEMGDumpLoadedMedia(0,1)"
+        }
+        MenuEvent::Game(MainGameEvent::DumpMedia { replace: true, leaks: true }) => "class EEUIEMGDumpLoadedMedia(1,1)",
+        MenuEvent::Numbered(PC_MOUSE_OVER) => "class EEUIEPCEMouseOver",
         event => panic!("no name for {event:?}"),
     }
 }

@@ -7,7 +7,7 @@ use ee_sim::app::teams::Teams;
 /// LoadTeams: the team count and that many teams (`EETeam::Load`: its player count, the players, then the victory
 /// condition's old wonder list); the first read error (a failed count resizes nothing; the teams after a failure
 /// stay empty, a failed team keeps the players read so far, the rest 0).
-pub(super) fn load(teams: &mut Teams, major: u32, minor: u32, file: Pf) -> i64 {
+pub(super) fn load(teams: &mut Teams, major: u32, minor: u32, file: &mut Pf<'_>) -> i64 {
     let mut count: u32 = 0;
     let mut r = file.read_ulong(&mut count);
     if r != PF_OK {
@@ -24,7 +24,7 @@ pub(super) fn load(teams: &mut Teams, major: u32, minor: u32, file: Pf) -> i64 {
     r
 }
 
-fn load_team(players: &mut Vec<u32>, major: u32, minor: u32, file: Pf) -> i64 {
+fn load_team(players: &mut Vec<u32>, major: u32, minor: u32, file: &mut Pf<'_>) -> i64 {
     let mut n: u32 = 0;
     let r = file.read_ulong(&mut n);
     if r != PF_OK {
@@ -41,7 +41,7 @@ fn load_team(players: &mut Vec<u32>, major: u32, minor: u32, file: Pf) -> i64 {
 }
 
 /// SaveTeams: the team count and each team (`EETeam::Save`: its count and players); the first write error.
-pub(super) fn save(saved: &Teams, file: Pf) -> i64 {
+pub(super) fn save(saved: &Teams, file: &mut Pf<'_>) -> i64 {
     let mut r = file.write_ulong(saved.len() as u32);
     for players in saved {
         if r != PF_OK {
@@ -66,10 +66,10 @@ mod tests {
     fn team_membership_preserves_order_and_empty_teams() {
         let mut file = MemFile::new(64, 1);
         let saved = vec![vec![1, 2], vec![], vec![4, 3]];
-        assert_eq!(save(&saved, Pf(file.handle())), PF_OK);
+        assert_eq!(save(&saved, &mut Pf(file.file())), PF_OK);
         file.with_state(|f| f.set_position(0, 0).unwrap());
         let mut loaded = Teams::new();
-        assert_eq!(load(&mut loaded, 0, 286, Pf(file.handle())), PF_OK);
+        assert_eq!(load(&mut loaded, 0, 286, &mut Pf(file.file())), PF_OK);
         assert_eq!(saved, loaded);
     }
 
@@ -77,11 +77,11 @@ mod tests {
     fn truncated_team_leaves_unread_members_zero_and_later_teams_empty() {
         let mut file = MemFile::new(64, 1);
         for word in [2, 3, 7] {
-            assert_eq!(Pf(file.handle()).write_ulong(word), PF_OK);
+            assert_eq!(Pf(file.file()).write_ulong(word), PF_OK);
         }
         file.with_state(|f| f.set_position(0, 0).unwrap());
         let mut loaded = Teams::new();
-        assert_ne!(load(&mut loaded, 0, 286, Pf(file.handle())), PF_OK);
+        assert_ne!(load(&mut loaded, 0, 286, &mut Pf(file.file())), PF_OK);
         assert_eq!(loaded, [vec![7, 0, 0], vec![]]);
     }
 }

@@ -336,7 +336,8 @@ fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
 #[test]
 fn an_air_unit_is_on_another_continent_when_it_cannot_get_there() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 0, MOVEMENT_AIR);
+    let mut h =
+        Mock::default().answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 0, i64::from(Domains::AIR.bits()));
     assert!(is_on_other_continent(&mut h, UnitHandle::from_u64(U), 1, 2, sim_world));
     let mut h = Mock::default().answer(Trace::IsSpaceMap, 0, 0, 1).answer(Trace::ContinentNonSpace, 0, 0, 3).answer(
         Trace::TileContinentNonSpace,
@@ -411,17 +412,17 @@ fn waypoint_height_requires_a_new_tile_a_route_and_a_flying_unit() {
         let mut h = Mock::default()
             .sequence(Trace::UnitTile, 0, 0, &[1, tile])
             .answer(Trace::WaypointCount, 0, 0, points)
-            .answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 0, domains)
+            .answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 0, i64::from(Domains::bits(domains)))
             .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0, ty);
         move_to_location(&mut h, U, 3.5, 0.0, true, sim_world);
         assert_eq!(h.count(Trace::NextWaypointPoint), h.count(Trace::SetHeightAtPoint));
         h.count(Trace::SetHeightAtPoint)
     };
-    assert_eq!(moved(1, 1, MOVEMENT_AIR, 0), 0);
-    assert_eq!(moved(2, 0, MOVEMENT_AIR, 0), 0);
-    assert_eq!(moved(2, 1, 0, 0), 0);
-    assert_eq!(moved(2, 1, MOVEMENT_AIR, 0), 1);
-    assert_eq!(moved(2, 1, 0, UNIT_TYPE_SP15_SPACE_FIGHTER), 1);
+    assert_eq!(moved(1, 1, Domains::AIR, 0), 0);
+    assert_eq!(moved(2, 0, Domains::AIR, 0), 0);
+    assert_eq!(moved(2, 1, Domains::NONE, 0), 0);
+    assert_eq!(moved(2, 1, Domains::AIR, 0), 1);
+    assert_eq!(moved(2, 1, Domains::NONE, UNIT_TYPE_SP15_SPACE_FIGHTER), 1);
 }
 
 #[test]
@@ -1200,9 +1201,9 @@ fn continent_checks_defer_flight_with_the_targets_current_tile() {
     target.rts.mTileX = 5;
     target.rts.mTileY = 7;
     let (_, other) = w.units_mut().insert(target, true);
-    w.class_mut(class).unwrap().fields.mDomains = MOVEMENT_AIR as u8;
+    w.class_mut(class).unwrap().fields.mDomains = Domains::AIR;
     assert_eq!(Continent::target(&w, Some(actor), Some(other)), Continent::Flight((5, 7)));
-    w.class_mut(class).unwrap().fields.mDomains = 0;
+    w.class_mut(class).unwrap().fields.mDomains = Domains::NONE;
     assert_eq!(Continent::target(&w, Some(actor), Some(other)), Continent::Different(false));
     assert!(different_planet(&w, Some(actor), Some(other)));
 }
@@ -1269,7 +1270,7 @@ fn installed_space_targets_follow_surface_regions_and_the_docks_assigned_planet(
         w.units_mut().get_mut(key).unwrap().complex.mPlanetID = planet;
         assert_eq!(Continent::target(&w, Some(actor), Some(target)), Continent::Different(planet != 5));
     }
-    w.class_mut(ClassId::new(1)).unwrap().fields.mDomains = MOVEMENT_SPACE as u8;
+    w.class_mut(ClassId::new(1)).unwrap().fields.mDomains = Domains::SPACE;
     assert_eq!(Continent::target(&w, Some(actor), Some(target)), Continent::Different(false));
 }
 

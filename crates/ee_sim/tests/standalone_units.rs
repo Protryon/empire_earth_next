@@ -2,6 +2,7 @@
 //! properties and stable identities cross the checkpoint boundary.
 use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::UnitHandle;
+use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
     units::{
@@ -1117,10 +1118,7 @@ fn growth_links_rebind_stale_parent_lists_and_charge_each_slot() {
 fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holders() {
     use ee_sim::{
         unit_ids::EEUnitCategory,
-        units::{
-            atc::{Item, Slot},
-            group::EE_MOVEMENT_AIR,
-        },
+        units::atc::{Item, Slot},
     };
     const BASE: ClassId = ClassId::new(5);
     const PLANE: ClassId = ClassId::new(6);
@@ -1133,7 +1131,7 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
         plane.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane as u32;
         plane.fields.mIsComplex = 1;
         plane.fields.mUnitType = 92;
-        plane.fields.mDomains = EE_MOVEMENT_AIR;
+        plane.fields.mDomains = Domains::AIR;
         plane.fields.mAirTrafficType = 1;
         plane.fields.mWeight = 2;
         w.unit_classes_mut().insert(PLANE, plane);

@@ -13,6 +13,7 @@
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -2344,10 +2345,8 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
         Test::Citizen => class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN)),
         Test::Building => class.is_some_and(|k| is_building(&k)) && c.is_built(),
         Test::Gate => {
-            use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
-            class.is_some_and(|k| {
-                k.category() < 256 && EE_UNIT_CLASS_KINDS[k.category() as usize] & EE_CLASS_KIND_GATE != 0
-            })
+            use crate::units::kinds::{class_kinds_of, ClassKinds};
+            class.is_some_and(|k| class_kinds_of(k.category() as u32).is(ClassKinds::GATE))
         }
     }
 }
@@ -3185,7 +3184,7 @@ fn installed_land_class(world: &crate::World, owner: &crate::world::Player, clas
     class.id().index() == c.mUnitType as usize
         && c.mIsComplex == 1
         && c.mTileSize == 1
-        && c.mDomains == crate::units::group::EE_MOVEMENT_LAND
+        && c.mDomains == Domains::LAND
         && [
             Category::kUnitCategoryLand,
             Category::kUnitCategoryLandCitizen,
@@ -3634,12 +3633,12 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if !(f.mAttack > 0) && !f.mHasCalamityPowers && !f.mIsMedic && f.mConversionRate == 0.0 {
                 continue;
             }
-            let domains: u8 = f.mDomains;
-            let d = if domains & 1 != 0 {
+            let domains: Domains = f.mDomains;
+            let d = if domains.has(Domains::AIR) {
                 2
-            } else if domains & 4 != 0 {
+            } else if domains.has(Domains::SEA) {
                 1
-            } else if domains & 8 != 0 {
+            } else if domains.has(Domains::SPACE) {
                 3
             } else {
                 0

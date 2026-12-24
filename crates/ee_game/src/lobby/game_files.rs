@@ -69,9 +69,9 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
     use crate::gamecpp::{global_objects as gobj, persist_parts, records, wstr};
     let (folder, _) = folder(mode)?;
     let directory = format!("{folder}\\");
-    let file = crate::ui_host::ui15a_direct::find_save_game_file(name.as_bytes(), directory.as_bytes()).ok()?;
+    let mut file = crate::ui_host::data_file::DataFile::find(&[directory.as_bytes(), name.as_bytes()].concat()).ok()?;
     let header = persist_parts::Header::new(sim_world);
-    let loaded = persist_parts::load_header_file(&header, file, sim_world) == 0;
+    let loaded = persist_parts::load_header_file(&header, file.file(), sim_world) == 0;
     let seats = loaded.then(|| {
         let options = header.options();
         let player = |index: usize| records::options_player(gobj::opt_slot(options, index as u32));
@@ -95,7 +95,6 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
             ),
         }
     });
-    file.free();
     seats
 }
 

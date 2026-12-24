@@ -5,7 +5,7 @@ use super::{FileIn, FileOut, Item, Node, PathManager, PathRecord, RunningState, 
 use crate::app::capture_record::{fnv, Fnv, FNV_BASIS};
 use crate::astar::{path_search::PathSearch, pm_host};
 use crate::ids::UnitId;
-use crate::units::group::{EE_MOVEMENT_LAND, EE_MOVEMENT_SEA};
+use crate::unit_ids::Domains;
 use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
 use crate::World;
 use ee_base::fs::{Error, Result};
@@ -145,8 +145,8 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     // depend on the region grid, water state and epoch for blocker costs.
     // Submerged, air and mixed-domain walkers require different checks.
     let machine = match row.mDomains {
-        EE_MOVEMENT_LAND => 1,
-        EE_MOVEMENT_SEA
+        Domains::LAND => 1,
+        Domains::SEA
             if row.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryNaval as u32
                 && crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), 1) =>
         {
@@ -156,7 +156,7 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
             }
             let owner = world.player(unit.rts.mPlayer?)?;
             let epoch = owner.objects.mTechnologies.map_or(0, |tree| world.tech().tree_fields(tree).mCurrentEpoch);
-            hash.u8(row.mDomains);
+            hash.u8(row.mDomains.bits());
             hash.i32(regions.size());
             hash.u32(regions.count().try_into().ok()?);
             hash.i32(unit.complex.mWaterState);

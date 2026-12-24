@@ -30,7 +30,8 @@ fn creation_and_sound_match_each_category() {
     let mut table = crate::world::UnitClassTable::new();
     let handle = table.alloc_pending();
     let class = table.by_handle_mut(handle).unwrap();
-    for (category, &kinds) in EE_UNIT_CLASS_KINDS.iter().enumerate() {
+    for category in 0..256 {
+        let kinds = class_kinds_of(category as u32);
         class.fields.mCategory = category as _;
         assert_eq!(creation_for_class(class), (handle, creation(kinds)));
         assert_eq!(
@@ -73,7 +74,8 @@ fn creation_matches_all_categories() {
         Initializer::Projectile,
         Initializer::Transport,
     ];
-    for (cat, &kinds) in crate::units::kinds::EE_UNIT_CLASS_KINDS.iter().enumerate() {
+    for cat in 0..256 {
+        let kinds = class_kinds_of(cat as u32);
         let expected = [
             0, 0, 8, 10, 12, 9, 0, 4, 9, 13, 0, 13, 11, 0, 0, 9, 14, 5, 14, 8, 11, 6, 0, 9, 8, 3, 4, 0, 1, 2, 8, 4, 6,
             7, 10,
@@ -88,7 +90,8 @@ fn creation_matches_all_categories() {
 #[test]
 fn tile_membership_and_priest_media_follow_all_class_categories() {
     use TilePlacement::*;
-    for (category, &kinds) in crate::units::kinds::EE_UNIT_CLASS_KINDS.iter().enumerate() {
+    for category in 0..256 {
+        let kinds = class_kinds_of(category as u32);
         let added = [Base, Footprint, OwnTile, Ambient, Resource, Submerged];
         let removed = [Base, Footprint, OwnTile, Ambient];
         assert_eq!(

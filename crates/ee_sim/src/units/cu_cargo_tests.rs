@@ -344,7 +344,7 @@ fn aircraft_unload_assigns_the_queried_planet_before_activation() {
     let mut h = Mock::default()
         .answer(Trace::Linked(LinkedUnit::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
-        .answer(Trace::Peer(Query::Class(ClassField::Domains)), 9, MOVEMENT_AIR)
+        .answer(Trace::Peer(Query::Class(ClassField::Domains)), 9, i64::from(Domains::AIR.bits()))
         .answer(Trace::LandContinent, 9, 0x1_0007);
     unload_cargo_at(&mut h, UnitHandle::from_raw(1), 0, &identity(), sim_world);
     let trace = h
@@ -1062,7 +1062,7 @@ fn aircraft_lift_uses_the_class_after_first_placement_and_retains_the_passenger(
     };
     let class = crate::ids::ClassId::new(1);
     let mut aircraft = crate::world::UnitClass::new();
-    aircraft.fields.mDomains = MOVEMENT_AIR as u8;
+    aircraft.fields.mDomains = Domains::AIR;
     aircraft.fields.mCruiseAltitude = 23.5;
     world.unit_classes_mut().insert(class, aircraft);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);

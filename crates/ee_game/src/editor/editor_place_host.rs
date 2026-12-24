@@ -73,12 +73,6 @@ fn create_at(
 }
 
 impl PlacementHost for Host<'_> {
-    fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
-        let Some(preview) = &self.placement else { return R::default() };
-        let _placement = preview.world.ghost_section.clone().lock_arc();
-        work(self)
-    }
-
     fn post(&mut self) {
         crate::commands::runtime::post(GameAction::whole(self.action));
     }
@@ -92,9 +86,7 @@ impl PlacementHost for Host<'_> {
     }
 
     fn clear_ghosts(&mut self, world: &mut World) {
-        if let Some(placement) = &self.placement {
-            crate::gamecpp::world::clear_ghosts(placement.world, world);
-        }
+        ee_sim::app::ghosts::clear_in(world);
     }
 
     fn show_ghost(&mut self, unit: SavedUnitId, yaw: f32, world: &mut World) {

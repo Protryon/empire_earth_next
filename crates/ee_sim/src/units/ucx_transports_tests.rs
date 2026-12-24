@@ -79,7 +79,7 @@ fn a_cargo_that_cannot_move_leaves_by_a_tile_around() {
 fn a_moving_cargo_takes_a_free_placement_or_the_location() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    let boarding = Boarding::Moving { domains: 4, size: 1, position: [9., 8., 7.] };
+    let boarding = Boarding::Moving { domains: Domains::SEA, size: 1, position: [9., 8., 7.] };
     h.placement = true;
     let mut out = [0.0f32; 3];
     assert!(boarding_location(
@@ -97,7 +97,7 @@ fn a_moving_cargo_takes_a_free_placement_or_the_location() {
     // the mock's placement leaves z at -1
     assert_eq!(out[2], -1.0);
     let mut h = Mock::default();
-    let boarding = Boarding::Moving { domains: 0, size: 0, position: [0.; 3] };
+    let boarding = Boarding::Moving { domains: Domains::NONE, size: 0, position: [0.; 3] };
     let mut out = [0.0f32; 3];
     assert!(!boarding_location(
         &mut h,

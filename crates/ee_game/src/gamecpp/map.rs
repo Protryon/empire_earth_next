@@ -19,8 +19,8 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use super::db_media;
-use super::fwrite_bytes;
-use ee_base::fs::FileHandle;
+use ee_base::fs::spec::FileSpec;
+use ee_base::fs::GameFile;
 
 use super::global_objects::{edit_map, edit_tile, with_map, with_tile};
 pub(crate) fn rts(m: impl HandleKey<MapHandle>, sim_world: &ee_sim::World) -> EeUnitsRtsMapFields {
@@ -402,7 +402,7 @@ pub fn map_load_tile(
     m: MapHandle,
     major: u32,
     minor: u32,
-    file: FileHandle,
+    file: &mut GameFile,
     x: i32,
     y: i32,
     sim_world: &mut ee_sim::World,
@@ -412,9 +412,8 @@ pub fn map_load_tile(
     edit_map(m, |map| map.fields.mNextTile = next.wrapping_add(1), sim_world);
     if major == 0 && minor <= 0x2e {
         // the terrain (0 when the read fails), then the model, read past
-        let mut f = file;
-        let terrain = ee_base::fs::FsFile::read_u32(&mut f).unwrap_or(0) as i32;
-        let _ = ee_base::fs::FsFile::read_u32(&mut f);
+        let terrain = ee_base::fs::FsFile::read_u32(file).unwrap_or(0) as i32;
+        let _ = ee_base::fs::FsFile::read_u32(file);
         let t = db_media::terrain_get(terrain);
         if t.is_some() {
             let set = db_media::terrain_texture_set_id(t);
@@ -431,21 +430,21 @@ pub fn map_load_tile(
 pub fn map_dump(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     m: MapHandle,
-    file: FileHandle,
+    file: &mut FileSpec,
     sim_world: &mut ee_sim::World,
 ) {
-    fwrite_bytes(
-        file,
-        b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n", sim_world
+    file.write_stream(
+        b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n",
     );
     let size = rts(m, sim_world).mSize;
     for y in 0..size {
         for x in 0..size {
             let Some(tile) = super::map::map_tile(m, x as i64, y as i64, sim_world) else { continue };
             let title = format!("Tile X({}), Y({})\n", x, y);
-            fwrite_bytes(file, title.as_bytes(), sim_world);
-            super::tile::tile_dump(owner, tile, file, rts(m, sim_world).mU19561C as u32, sim_world);
-            fwrite_bytes(file, b"\n", sim_world);
+            file.write_stream(title.as_bytes());
+            let players = rts(m, sim_world).mU19561C as u32;
+            file.write_stream(super::tile::tile_dump(owner, tile, players, sim_world).as_bytes());
+            file.write_stream(b"\n");
         }
     }
 }
@@ -507,7 +506,7 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
 pub(super) fn map_save_tile(
     owner: &crate::sim_world::WorldCell,
     m: MapHandle,
-    file: FileHandle,
+    file: &mut GameFile,
     x: i32,
     y: i32,
     sim_world: &ee_sim::World,

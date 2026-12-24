@@ -37,20 +37,11 @@ impl LanTab {
     }
 }
 
-/// A browser page opened over a joined game's staging room.
+/// A page opened over a joined game's staging room: a tab of the LAN page, or the Internet page's lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StagingBrowser {
     Lan(LanTab),
-    Internet(InternetTab),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InternetTab {
-    QuickPlay,
-    Lobby,
-    News,
-    Options,
-    Help,
+    Internet,
 }
 
 /// A toggleable preference of the lobby's Options tab.

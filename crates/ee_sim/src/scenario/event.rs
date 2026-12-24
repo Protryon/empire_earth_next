@@ -1810,7 +1810,7 @@ trait EventFile {
 
 impl EventFile for ee_base::fs::GameFile {
     fn open_read(&mut self) {
-        let _ = self.as_file_mut().open(1);
+        let _ = self.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
     }
     fn length_or(&self, fallback: u32) -> u32 {
         self.as_file().length().unwrap_or(fallback)

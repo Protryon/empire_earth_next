@@ -20,7 +20,7 @@ fn a_zero_row_takes_the_constructors_defaults() {
     assert_eq!(f.mAnimalID, 1000);
     assert!(f.mB2D1);
     // category 0 (ambient), type 0: no kind, no domain; resource 0 is not wood
-    assert_eq!((f.mKindFlags, f.mDomains, f.mIsTree), (0, 0, false));
+    assert_eq!((f.mKindFlags, f.mDomains, f.mIsTree), (0, Domains::NONE, false));
     assert!(!f.mIsMedic && !f.mIsFlare && !f.mIsBoobyTrap && !f.mIsParatrooperBomber);
 }
 
@@ -64,7 +64,7 @@ fn the_rows_numbers_convert_as_the_original() {
     assert_eq!(f.mL208, -2);
     // an unsigned long from an int32: sign-extended
     assert_eq!(f.mFamily, u32::MAX);
-    assert_eq!(f.mDomains, MOVEMENT_LAND);
+    assert_eq!(f.mDomains, Domains::LAND);
     // wood, stone, gold, iron, hunt, forage, farm
     assert_eq!(f.mGatherTimes, [4, 0, 0, 0, 0, 6, 7]);
 }
@@ -90,7 +90,7 @@ fn towers_buildings_and_transports() {
     r.can_enter_sea_transports = 1;
     let f = fill(&r, &input());
     assert!(f.mIsTower);
-    assert_eq!(f.mDomains, MOVEMENT_LAND);
+    assert_eq!(f.mDomains, Domains::LAND);
     // the sea flag also sets the space one
     assert!(f.mCanEnterSpaceTransports);
     assert_eq!(
@@ -100,13 +100,13 @@ fn towers_buildings_and_transports() {
     r.unit_type = (UNIT_TYPE_AMB_STARFISH3) as i32;
     let f = fill(&r, &input());
     assert!(!f.mIsTower);
-    assert_eq!(f.mDomains, 0);
+    assert_eq!(f.mDomains, Domains::NONE);
     // a naval building with air traffic is military
     r.category = CATEGORY_NAVAL_BUILDING as i32;
     r.air_traffic_type = 2;
     r.can_enter_sea_transports = 0;
     let f = fill(&r, &input());
-    assert_eq!((f.mKindFlags, f.mDomains, f.mAirTrafficType), (UNIT_KIND_MILITARY, MOVEMENT_SEA, 2));
+    assert_eq!((f.mKindFlags, f.mDomains, f.mAirTrafficType), (UNIT_KIND_MILITARY, Domains::SEA, 2));
     r.air_traffic_type = 0;
     assert_eq!(fill(&r, &input()).mKindFlags, UNIT_KIND_BUILDING);
     // the prophet is military, other priests are priests

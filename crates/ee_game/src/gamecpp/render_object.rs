@@ -8,6 +8,7 @@
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
+use ee_sim::unit_ids::Domains;
 use std::collections::BTreeSet;
 use std::ffi::CStr;
 use std::sync::atomic::Ordering;
@@ -852,7 +853,7 @@ fn fill_live(
             let list_u = &mut lists.units[pool_index as usize];
             list_u.inner_collision_sphere = cls.inner_collision_sphere();
             list_u.class_scale = cls.unit_class().fields.mScale;
-            list_u.air = cls.domains() & 1 != 0;
+            list_u.air = cls.domains().has(Domains::AIR);
             let r = fill_unit_fields(sim_world, view, list_u, &frame, &mut host);
             host.file(lists, UnitSlot(pool_index));
             // A normal complex unit is its own physical model. Keep the
@@ -1106,7 +1107,6 @@ fn fill_ghost_records(
     sim_world: &ee_sim::World,
 ) {
     let mut record = ListGhost::default();
-    let _guard = owner.ghost_section.lock();
     let mut cursor = None;
     while let Some(obj) = {
         let world = sim_world;
@@ -1155,7 +1155,7 @@ fn fill_ghost_records(
         record.unit.head.transformation = t;
         record.unit.inner_collision_sphere = uc.mInnerCollisionSphere;
         record.unit.class_scale = uc.mScale;
-        record.unit.air = (uc.mDomains & 1) != 0;
+        record.unit.air = uc.mDomains.has(Domains::AIR);
         record.land_building = uc.mIsLandBuildingClass;
         (record.tile_x, record.tile_y) = (g.mTileX, g.mTileY);
         for (x, row) in g.mFootprint.iter().enumerate() {

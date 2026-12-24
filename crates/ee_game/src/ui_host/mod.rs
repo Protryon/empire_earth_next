@@ -2,6 +2,7 @@
 
 #[cfg(not(test))]
 pub(crate) mod cpp_direct;
+pub(crate) mod data_file;
 #[cfg(not(test))]
 pub(crate) mod fs_direct;
 pub(crate) mod game_calls;

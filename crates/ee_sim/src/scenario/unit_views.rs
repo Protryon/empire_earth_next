@@ -101,9 +101,7 @@ impl<'a> SavedUnit<'a> {
         }
         let Some(unit) = world.units().get_by_handle(handle) else { return (None, None) };
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
-            crate::units::kinds::EE_UNIT_CLASS_KINDS
-                .get(c.fields.mCategory as usize)
-                .is_some_and(|bits| *bits & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0)
+            crate::units::kinds::class_kinds_of(c.fields.mCategory).is(crate::units::kinds::ClassKinds::TRANSPORT)
         });
         let transport = world.units().key_of_opt(unit.unit.mComplexUnit);
         (class.map(crate::world::UnitClass::as_handle), transport)

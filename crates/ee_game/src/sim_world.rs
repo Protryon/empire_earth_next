@@ -244,9 +244,6 @@ pub struct WorldCell {
     dialog: Mutex<Option<(usize, ee_sim::scenario::round::DialogId)>>,
     /// The renderer's camera. The World shares its followed units and modes, and copies its view.
     pub(crate) camera: std::sync::Arc<ee_render::camera::GameCamera>,
-    /// Held around a walk or a rebuild of the placement ghosts (`mGhostUnitsLock`), whose
-    /// media callbacks run between two borrows of the world.
-    pub(crate) ghost_section: std::sync::Arc<ee_base::ts::ReentrantMutex>,
     /// The UI's queue, for the simulation's outputs and the game's threads.
     pub(crate) ui: crate::ui_runtime::ui_posts::UiRegistration,
     /// The media loader's queue. The simulation, the UI and the loader itself use it.
@@ -388,7 +385,6 @@ impl WorldCell {
             music: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
-            ghost_section: Default::default(),
             ui: Default::default(),
             preload: Default::default(),
             farms: Default::default(),
@@ -432,7 +428,6 @@ impl WorldCell {
             music: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
-            ghost_section: Default::default(),
             ui: Default::default(),
             preload: Default::default(),
             farms: Default::default(),
