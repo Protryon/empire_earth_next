@@ -247,7 +247,7 @@ impl SessHost for session_objs::Frame {
     }
     fn slot_info(&mut self, player: u8, send_to: u8) {
         let address = if send_to == SS_SLOT_SERVER as u8 {
-            sd::local_address()
+            self.owner().map(sd::local_address).unwrap_or_default()
         } else if send_to != SS_SLOT_NONE as u8 {
             sd::client_address(self.comms, send_to).unwrap_or_default()
         } else {

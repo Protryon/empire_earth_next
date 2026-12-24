@@ -425,15 +425,15 @@ fn client_drop(c: SessionId) {
 }
 
 /// The network plug-in of the session about to be made.
-fn network_session() -> Arc<ee_net::net::protocol::Plugin> {
-    ee_net::net::protocol::current().expect("the network engine runs").begin_session()
+fn network_session(cell: &WorldCell) -> Arc<ee_net::net::protocol::Plugin> {
+    cell.network().expect("the network engine runs").begin_session()
 }
 
 /// Allocate the server before installing its network callbacks. `network`: how others join (None: a single player
 /// game, which opens no socket).
 pub fn server_new(network: Option<NetworkGame>, ct: u32, pt: u32, world_cell: &'static crate::sim_world::WorldCell) {
     // an Internet game's relay, chosen at its launch (or the LAN's sockets back after one)
-    let plugin = network_session();
+    let plugin = network_session(world_cell);
     let comms = Arc::new(Comms::new(ct));
     let owner = world_cell;
     let (id, recording) = create_session(
@@ -480,7 +480,7 @@ pub fn server_new(network: Option<NetworkGame>, ct: u32, pt: u32, world_cell: &'
 /// # Safety
 /// Must be called on the main thread when the network subsystem is initialized.
 pub fn client_new(world_cell: &'static crate::sim_world::WorldCell) {
-    let plugin = network_session();
+    let plugin = network_session(world_cell);
     let comms = Arc::new(Comms::new(0));
     let owner = world_cell;
     let (id, recording) = create_session(owner, comms.clone(), Role::Client(client_record()));

@@ -265,7 +265,11 @@ pub(super) fn initialize_services(
             return false;
         }
         fp::round_to_nearest();
-        shutdown.register(ee_net::net::protocol::shutdown);
+        shutdown.register(|| {
+            if let Some(network) = cell.network() {
+                network.stop();
+            }
+        });
         super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone(), cell);
         crate::iced_ui::start_lobby_service(&net_handle, cell.build_identity());
         fp::round_to_nearest();

@@ -102,7 +102,7 @@ change.
 | `tokio_host.rs` `CONNS`, `SERVERS` | connect, publish, accept, close | UI, the engine's threads | gone: a `Connection` and a published server are owned by the session's client or server |
 | `ffi_comms.rs` `COMMS` | a session's start and end | UI, physics, the engine's threads | gone: `Arc<Comms>`, shared by the session and its server or client |
 | `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
-| `protocol.rs` `PROTOCOL` (new) | the engine's start and shutdown | UI, launch, LLM calls | stays: the shutdown list, the lobby's launch and the LLM calls reach it without a session |
+| `protocol.rs` `PROTOCOL` (new) | the engine's start and shutdown | UI, launch, LLM calls | gone (24 December): the game's `WorldCell` owns the protocol (`WorldCell::network`), written once by the network's start; an LLM call gets the runtime from it |
 | `relay_host.rs` `INSTALLED` | the lobby's launch, the session's start | launch, UI | gone: the launch gets the held clients (`HeldPeers`) from `install` and hands them to the session it makes |
 | `relay_host.rs` and `tokio_host.rs` `LAST_ERROR` | a failed socket call | its own | gone: a `Host`'s calls answer their error |
 
@@ -171,7 +171,7 @@ Read from the code, outside tests. Nothing was changed; "later" names what is wo
 | `Tune.tuning` | what the tuning remembers | the send thread | belongs: a tick takes it out and puts it back; it was a lock and eleven atomics |
 | `ThreadSlot` | a thread that comes and goes | all | belongs |
 | `handles::Slot` | the live server or client | all | belongs |
-| `Protocol.session`, static `PROTOCOL` | the plug-in; the engine | start, the lobby's launch, LLM calls | belongs; `PROTOCOL` stays the one global |
+| `Protocol.session` | the plug-in | start, the lobby's launch | belongs |
 | Relay `Shared`, `TokioHost.sockets`, `Watcher.socket` | sockets and their queues | tokio tasks, the client's and server's threads | belongs |
 | Discovery `list`, ping `entries` | the LAN's games and pings | tokio tasks, UI | belongs |
 | TCP `clients`, `cipher`, `random` (3) | addresses, keys | the server's threads, UI | belongs |
@@ -185,7 +185,7 @@ Counted outside the tests, 2026-12-24 (two files' test modules are in the first 
 | `unwrap`, `expect` | 40 | tests; outside them 9 (below) |
 | `panic!`, `assert!`, `unreachable!` | 54 | tests; outside them 1 |
 | Indexing | 103 | `plugin.rs` 30, `msgmgr.rs` 17, `server.rs` 16 |
-| Process globals | 4 | `PROTOCOL`, and three `OnceLock`s |
+| Process globals | 2 | `OnceLock`s: the LLM calls' HTTP client and `native.rs`'s first clock reading |
 | Locks | 30 | the table above |
 | Atomics (fields) | 12, before 56 | below |
 | `as` between integers | 134 | `server.rs` 51, `tune.rs` 19, `client.rs` 15 |
