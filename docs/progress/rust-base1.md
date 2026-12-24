@@ -171,8 +171,7 @@ Read from the code, outside tests. Nothing was changed; "later" names what is wo
 | `Protocol.session`, static `PROTOCOL` | the plug-in; the engine | start, the lobby's launch, LLM calls | belongs; `PROTOCOL` stays the one global |
 | Relay `Shared`, `TokioHost.sockets`, `Watcher.socket` | sockets and their queues | tokio tasks, the client's and server's threads | belongs |
 | Discovery `list`, ping `entries` | the LAN's games and pings | tokio tasks, UI | belongs |
-| TCP `clients`, `detected`, `cipher`, `random` (4) | addresses, found games, keys | the server's threads, the search thread, UI | belongs |
-| TCP `search_lock`, `searcher` (2) | one search at a time | the search thread, whoever starts or stops it | belongs |
+| TCP `clients`, `cipher`, `random` (3) | addresses, keys | the server's threads, UI | belongs |
 
 ### What is left in ee_net and ee_net_tcp
 
@@ -220,15 +219,33 @@ Open, found while the large selections were fixed:
 
 Proposed order:
 
-1. The engine's own search for games on the LAN, if the owner agrees: the lobby's discovery replaced it. No screen starts it.
-   Still, each hosted game broadcasts its question when it is published and waits a second for an answer that only a game
-   started with the command line's `hostgame` gives. The one thing lost would be that `hostgame` refuses a name that
-   another `hostgame` on the LAN uses.
+1. Done: the engine's own search for games on the LAN (below).
 2. In `ee_net_tcp`: the packets' layouts by name in place of offsets; no lock held while a name is resolved.
 3. Once the messages are values (`rust-game1-gfxqueue`), in the server and the client: `Option<Slot>`, `Option` for a
    message's number and the last tick, `Option<Duration>` for a wait, the events as fields in place of numbers.
 4. `pause_lock` and `Tune.slots`; the step that only checks a thread's name.
 5. The atomics that only one thread writes and reads: plain fields of what that thread owns.
+
+### The engine's search for games on the LAN is gone
+
+The lobby's discovery replaced it. The original's search was only ever stopped, at each connect and at the end of each
+client; nothing started it. Gone with it: the thread, three locks (`detected`, `search_lock`, `searcher`), the join of a
+game that the search had found (join mode 1), the socket layer's broadcast and its receive over a stretch of time.
+
+What a player can notice:
+
+- **`hostgame` no longer refuses a name that another uses.** Every hosted game asked the LAN for games of its name before
+  it opened, and only a game started with the command line's `hostgame` answered. Two such games may now have one name;
+  players join by address. The message "game name already exists on subnet" still comes when the game's port is taken.
+- A hosted game opens a second sooner, which is how long that question waited.
+
+A search from an older version of the game gets no answer now. (The kinds 0x15 and 0x16 name no message of the engine, so
+those datagrams are dropped like any other stranger's.)
+
+The recorded sessions lost the calls that are gone: in `golden_client.txt` 82 calls (58 `detected`, 24 `search`) and the
+40 stops within other calls, in `golden_server.txt` 31 calls, in `golden_game_actions.txt` the eight joins of mode 1 and
+the flag "announce" of two server starts. Tests: `ee_net_tcp` 44 to 36 (eight of the search; the one of an unanswered query stays, for older
+versions), `ee_net` 112 to 111 (the socket layer's timed receive).
 
 ## ee_data
 

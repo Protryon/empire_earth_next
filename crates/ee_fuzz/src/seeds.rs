@@ -96,20 +96,12 @@ fn wire(packets: &[(u8, &[u8])]) -> Vec<u8> {
 
 pub fn tcp_datagrams() -> Vec<Vec<u8>> {
     // key 0 leaves the bytes as they are
-    let mut query = vec![0u8; 0x43];
-    query[1] = 0x15;
-    query[2..6].copy_from_slice(b"game");
-    let mut announcement = vec![0u8; 0x88];
-    announcement[1] = 0x16;
-    announcement[2..6].copy_from_slice(b"game");
-    announcement[0x43..0x4b].copy_from_slice(b"10.0.0.7");
     let connect = [0, 0x22, 0xff, 1, 5, 6, 7];
     let reconnect = [0, 0x37, 0xff, 1];
     let tick = [0, 0x26, 0xff, 1, 1, 0, 0, 0];
     vec![
-        wire(&[(1, &query), (2, &announcement)]),
         wire(&[(1, &connect), (1, &tick), (2, &reconnect), (3, &tick)]),
-        wire(&[(1, &announcement), (1, &[]), (2, &[9]), (0, &connect)]),
+        wire(&[(1, &[]), (2, &[9]), (0, &connect)]),
         wire(&[(1, &[77; 0x200]), (1, &[3; 0x201])]),
     ]
 }
