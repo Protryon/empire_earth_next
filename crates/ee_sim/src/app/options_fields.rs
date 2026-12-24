@@ -71,6 +71,24 @@ pub enum PlayerKind {
 }
 
 impl EeAppOptionsPlayerFields {
+    /// A slot anyone may take, with nothing chosen.
+    pub const fn open() -> Self {
+        Self {
+            kind: PlayerKind::Open as u32,
+            loaded_type: PlayerKind::Open as i32,
+            ping: 0.0,
+            slot: 0,
+            color: 0,
+            team: 0,
+            starting_citizens: 0,
+            is_local: false,
+            is_ready: false,
+            b36: true,
+            engine: 0,
+            computer_difficulty: None,
+        }
+    }
+
     pub fn kind(&self) -> PlayerKind {
         PlayerKind::from_number(self.kind)
     }

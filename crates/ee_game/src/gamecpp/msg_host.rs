@@ -59,7 +59,7 @@ impl MsgHost for Network<'_> {
         super::session_objs::with_current_server(|t| t.num_load_responses)
     }
     fn humans(&mut self) -> u8 {
-        super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
+        super::net::global().human_players()
     }
     fn sender(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
         super::world::player_by_slot(crate::lle::nemsg::originating_slot(self.message), sim_world)
@@ -88,12 +88,11 @@ impl MsgHost for Network<'_> {
     fn world_command(&mut self, command: WorldCommand, sim_world: &mut ee_sim::World) {
         msg_world_act(self.message, command, sim_world);
     }
-    fn option(&mut self, option: LobbyOption, value: i64) {
+    fn option(&mut self, option: LobbyOption, value: i64, sim_world: &mut ee_sim::World) {
         if option == LobbyOption::MapType {
-            let map_type = super::records::lobby_options_ptr(self.shared) + super::global_objects::OPT_MAP_TYPE;
-            super::wstr::assign(map_type, super::mrecord::string(self.message));
+            sim_world.lobby_options.map_type.assign_bytes(super::mrecord::string(self.message));
         } else {
-            super::records::edit_lobby_options(self.shared, |o| option.set(o, value));
+            option.set(&mut sim_world.lobby_options.fields, value);
         }
     }
 }

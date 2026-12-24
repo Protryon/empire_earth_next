@@ -72,7 +72,7 @@ fn long(v: i64) -> V<'static> {
 fn point(x: f32, y: f32) -> V<'static> {
     V { floats: [x, y, 0.0], is_float: true, ..V::integer(0) }
 }
-/// `gCommunications->ProcessLocalUserInput(EENewMRecord(kind, {values}), kSlotNone)`.
+/// `gCommunications->ProcessLocalUserInput(EENewMRecord(kind, {values}))`.
 fn send(kind: M, values: &[V]) {
     es_direct::send_local(new_record(kind as u8, values));
 }
@@ -463,7 +463,7 @@ pub(crate) fn mf_caster_first(rec: &mut FormCallHead, sim_world: &ee_sim::World)
 }
 /// `gCommunications->GetIsGamePaused()`.
 pub(crate) fn mf_comms_paused() -> bool {
-    comms().get(EeNetCommsField::IsGamePaused) != 0
+    comms().is_paused()
 }
 /// `(long)the local player's total population`.
 pub(crate) fn mf_population(sim_world: &ee_sim::World) -> i64 {
@@ -957,8 +957,6 @@ pub(crate) fn sound_unload_media(sound: ee_sim::ids::SoundObjectHandle) {
 
 // ---- the session (`gCommunications`' members: each a call on its Rust object)
 
-use ee_net::net::ffi_comms::EeNetCommsField;
-
 fn comms() -> crate::gamecpp::net::Net {
     crate::gamecpp::net::global()
 }
@@ -969,17 +967,17 @@ pub(crate) fn server_unpause() {
     }
 }
 pub(crate) fn server_set_humans(humans: u32) {
-    comms().set(EeNetCommsField::NumHumanPlayers, humans as u8 as u32)
+    comms().set_human_players(humans as u8)
 }
 pub(crate) fn server_set_multiplayer(multiplayer: bool) {
-    comms().set(EeNetCommsField::IsMultiplayerSession, multiplayer as u32)
+    comms().set_multiplayer(multiplayer)
 }
 pub(crate) fn client_start_threads() {
     if let Some(c) = comms().client {
         c.start_threads().ok();
     }
 }
-/// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`.
+/// `gCommunications->ProcessLocalUserInput(message)`.
 pub(crate) fn ib_send(message: crate::lle::nemsg::NetMessage) {
     es_direct::send_local(message);
 }
@@ -1391,7 +1389,7 @@ pub(crate) fn cur_t_tile_height(ctx: &CursorRead, sim_world: &ee_sim::World) -> 
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.
 pub(crate) fn ui_humans() -> i64 {
     if crate::gamecpp::net::present() {
-        comms().get(EeNetCommsField::NumHumanPlayers) as u8 as i64
+        comms().human_players().into()
     } else {
         0
     }

@@ -283,7 +283,7 @@ impl LobbyHost for FakeLobbyHost {
         }
     }
 
-    fn put_player(&mut self, _source: LobbySource, _index: u32, _player: &LobbyPlayer, _sim_world: &ee_sim::World) {
+    fn put_player(&mut self, _source: LobbySource, _index: u32, _player: &LobbyPlayer, _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
 

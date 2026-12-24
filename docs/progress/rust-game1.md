@@ -41,7 +41,7 @@ The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (no
 | 4 | **Fixed.** UI thread, the World: `pause_graphics` (`ui_calls.rs`, `startup.rs`), `resume_graphics` (`server.rs`, `ui_objects_ffi.rs`), `load_main_screen` (`message.rs`), the queue barrier in `clear_game` and `EE_SCREENS_UG_OP_RELEASE_SCENE` | the graphics thread to answer a message | it handles its queue in order, and 0x504 (release the scene, posted by the loader) and the screenshot took the World: with one of them queued ahead, the answer never came. Both go behind the later messages now while another thread has the World, and the screenshot's asker waits for the screenshot, not for the queue |
 | 5 | **Fixed.** Quit (`startup.rs` `stop_workers`), the World | the loader, the graphics thread and the music thread to end | the loader runs `owner.command`; the graphics thread as in 4; the music thread reads the epoch with `owner.inspect` when it starts a song |
 | 6 | UI thread, the World: `stop_physics`, `clear_game` | the physics thread to stop its timer | in `sim-no-locks.md`; the branch `rust-load-hang` fixes the UI's part |
-| 7 | **Fixed.** UI thread, the store: `ee_preload_wait_for_queue` | the loader's queue | in `sim-no-locks.md` |
+| 7 | **Fixed.** UI thread, the store: `wait_for_queue` | the loader's queue | in `sim-no-locks.md` |
 | 8 | **Fixed.** `persist_save.rs` `unmute`, the World | one rendered frame | in `sim-no-locks.md` |
 | 9 | **Fixed.** `ActionBorrow::take` (`game_actions_cpp_host.rs`), perhaps the World | another thread to give an action back | only if two threads ran one action; no such case found. It is refused at once now |
 | 10 | A scripted editor step (EE-SIM), the World: `drain_editor_queue` | the editor's loader | its jobs run `owner.command`. Test driver only |
@@ -113,8 +113,8 @@ deadlock, only cost time.
 | (gone) `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | UI; P and Lo make actions | done: see "An action is a value" |
 | `ACTIONS` | `commands/runtime.rs` | UI; all post | stays: a message queue. Later a field of the session |
 | (gone) `RECORDS` | `gamecpp/mrecord.rs`, `lle/netrecord.rs` | UI, P, N | done: see "A message is a value" |
-| `SESSIONS` | `gamecpp/session_objs.rs` | UI; N, P | next: the network threads get their session as an argument |
-| `SETTINGS`, `OPTIONS`, (gone) `TEXTS` | `gamecpp/global_objects.rs` | UI; P, N, G | records with a check (a second use on one thread stops the game instead of hanging). The settings' texts are fields of the settings (`SettingsTexts`); what is left of the texts found by a number is the wide texts. The options go to the World and the session |
+| `SESSIONS` | `gamecpp/session_objs.rs` | UI; N, P | stays: held to copy a handle or a few numbers, with nothing under it. Sessions as values would touch about 120 calls and leave as many locks as before |
+| `SETTINGS`, (gone) `OPTIONS`, `TEXTS` | `gamecpp/global_objects.rs` | UI; P, N, G | a record with a check (a second use on one thread stops the game instead of hanging). The settings' texts and the last game's options are fields of it. A text is a value now: the function that makes a message returns it, and one that fails returns why. No text is found by a number any more |
 | (gone) `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | done: the renderer's `LiveEffects` keeps them, one table a session, found by a typed handle that the World has. Its lock is held to copy one `Arc` |
 | (gone) `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | done: a field of `GraphicsWorker`, switched by the message `AMBIENT_SOUNDS`; the sounds' records are in `DATABASE` |
 | (gone) `MANAGER` | `gamecpp/music_io.rs` | UI; G and M | done: the signals are `WorldCell::music`, set once; the thread is a value of the shutdown that ends it |
@@ -166,7 +166,7 @@ one thread alone uses it and a value of that thread can have it. Read again on 2
 | Static | File | Threads | Stays or goes, and why |
 |---|---|---|---|
 | the 22 of `fixture/` | `fixture/` | UI, G, F | stay: the test driver's orders to the game's threads, 0 without `EE_TEST_UI` |
-| `NEXT` (four), `LAST` | `hud/main_form_fields.rs`, `ui_runtime/world_form.rs`, `ui_runtime/ui_objects.rs`, `gamecpp/global_objects.rs`, `preload_media.rs` | any | stay: a number never given twice, so an old key can't name a new thing. The one in `global_objects.rs` goes with the wide texts' numbers |
+| `NEXT` (three), `LAST` | `hud/main_form_fields.rs`, `ui_runtime/world_form.rs`, `ui_runtime/ui_objects.rs`, `preload_media.rs` | any | stay: a number never given twice, so an old key can't name a new thing. (gone) The one in `global_objects.rs`: it numbered the texts |
 | (gone) `NEXT` | `gamecpp/slots.rs` | P | went with `MANAGERS` |
 | `THREADS` | `ui_host/sgvw.rs` | any | stays: the same, for the trace's threads |
 | (gone) `SAVED_MAIN_FORM` | `editor/es_direct.rs` | UI | done: `ScenarioIntro::game_form`, beside the flag that is set with it |
@@ -178,6 +178,31 @@ one thread alone uses it and a value of that thread can have it. Read again on 2
 | `REDRAW` | `rts/graphics.rs` | main, G | stays: the window asks for a frame that shows its present size |
 | `REPORTED` | `rts/units.rs` | P | stays: one log line, once |
 | `LOCK_READY` | `sim_world.rs` | all | stays as long as `GATE`, which it speaks for |
+
+### Locks inside values
+
+The counts above are of statics only. A lock can also be a field of a value, and one in a value that a single thread has
+guards nothing. These went:
+
+| Lock | File | Now |
+|---|---|---|
+| a saved game's header | `gamecpp/persist_parts.rs` | plain fields. Whoever reads or writes a file has the header to itself |
+| the scenario editor's civilization | `ui_runtime/world_form.rs` | an `Arc` without a lock: its points are set before the editor is registered, and nothing changes it after that |
+| the wall and gate tools' `Placement` | `input/mouse_modes.rs` | an `Rc<Cell>`: only the UI thread has one |
+| the physics thread's object and its four events | `rts/physics.rs` | five locks. The events are plain fields, there from the start; the thread is set once |
+
+These stay, because more than one thread uses the value:
+
+| Lock | File | Why |
+|---|---|---|
+| `Editable.choices` | `civilization/civ_edit.rs` | the edited civilization lies in the screens' mailbox, and the end of a game drops it there from whichever thread ends it |
+| `SewActionRef`, `PaintRef` | `editor` | a posted action owns its record, and the queue takes actions from any thread |
+| the terrains' `textures` | `gamecpp/db_media.rs` | the loader changes them on a published terrain |
+| `TerrainViews`, `AlertChannels`, `VoicePool`, `PreloadQueue`, `FarmRoute`, `RunGraphics`, `CheatCodes`, `minimap::Published` | `gamecpp`, `rts`, `preload*.rs` | fields of the session's `WorldCell`, which every thread has. Each is held for one copy or one change of a table |
+| the physics timer, its server messages, the save requests | `rts/physics.rs`, `physics.rs` | the network and the UI thread put in, the physics thread takes out |
+| the mouse's smallest move | `rts/mouse.rs` | the UI and the graphics thread both move the pointer |
+| the mods' handlers | `mods/presentation.rs`, `mods/running.rs` | a script runs on the UI, the graphics or the physics thread |
+| `Driver`'s eight | `sim_driver/driver.rs` | EE-SIM only: the driver is watched from the UI and the physics thread |
 
 ### Thread locals (45)
 
@@ -211,8 +236,8 @@ every writer sets fields without asking for another record. So it is a matter of
   the program ends, so it belongs neither to the editor nor to a World.
 - What is left is written by the start of the program, the settings screen, the lobby and the editor. The graphics and the
   physics thread read single fields many times a frame; one copy for each frame and tick would do.
-- `OPTIONS` finds a record by a number that was an address. It goes when the options are a value of the World and of the
-  session; the last game's options are then a field of the settings.
+- Done: `OPTIONS` found a record by a number that was an address. The options are a value of the World and of the session,
+  and the last game's options are a field of the settings.
 
 ## Does the pointer still follow the mouse? Forms against the old game (23 December)
 
@@ -432,7 +457,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | (gone) `CLASSES`, `FUNCTORS`, `CALAMITIES`, `ENVIRONMENTS` | same | - | done: `World::calamity_class_records` and `World::environments`, plain rows behind the keys of their own kind (`Keyed`). The session's lock for the owners of the classes' media is gone too: whoever takes a class out of the World releases its samples |
 | (gone) `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | - | done: an action is a value of the queue. Two threads cannot reach the same one, so hang 9 cannot be written any more |
 | (gone) `CAPTURES` | `gamecpp/render_to.rs` | - | done: the request is carried by its message (hang 1) |
-| `SESSIONS` | `gamecpp` | UI, P, network | stays for now. (gone) `mrecord::RECORDS`, `netrecord::RECORDS`: a message is a value |
+| `SESSIONS` | `gamecpp` | UI, P, network | stays (see above). (gone) `mrecord::RECORDS`, `netrecord::RECORDS`: a message is a value |
 | `MANAGER` | `gamecpp/music_io.rs` | UI, P, music | commands by a channel; the epoch sent with the song (hang 5) |
 | (gone) `STATE` | `preload.rs` | - | done: nobody asked the loader to hold its messages back, and its quit ends its loop. The posts to it are in the session's `PreloadQueue` |
 | (gone) `MEDIA_LOCK` | `preload_media.rs` | - | done: each sample, song and terrain has a lock of its own, for its use count alone. No load, unload or attachment runs under a lock (`ee_data::media`) |
