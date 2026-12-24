@@ -10,7 +10,6 @@ use crate::gfx::effect_host::{EffectHost, RandomHost};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::world::effect_store::smoke;
 use ee_sim::world::effect_store::smoke::Emission;
 pub use ee_sim::world::effect_store::smoke::{
     Smoke as EeGfxEffectSmoke, SmokeSetUp as EeGfxSmokeSetUp, SmokeTick as EeGfxSmokeTick,
@@ -26,8 +25,8 @@ pub struct EeGfxSmokeUnit {
     pub has_unit: bool,
     /// the unit's physical model's position
     pub position: Ge3DPoint,
-    /// the damage smoke's: its command's `kind` (0 without one); the others': `GetCommandType()`
-    pub command: i32,
+    /// it is dying: that is its command
+    pub dead: bool,
     /// the damage smoke's: the unit's hit points and its stats' maximum, its tag points of kind 0
     pub hit_points: i32,
     pub max_hit_points: i32,
@@ -81,7 +80,7 @@ pub fn smoke<H: SmokeGeneratorHost>(
                 tick_time: g.tick_time,
                 has_unit: u.has_unit,
                 unit_position: u.position,
-                unit_command: u.command,
+                unit_dead: u.dead,
                 hit_points: u.hit_points,
                 max_hit_points: u.max_hit_points,
                 duration: g.duration,
@@ -133,9 +132,6 @@ pub fn save_smoke<F: FileIo>(r: &EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) -> R
     }
     times
 }
-
-/// `kActionDead`.
-pub const EE_GFX_EFFECT_ACTION_DEAD: i32 = smoke::DEAD;
 
 /// The world a smoke generator's tick and set-up call into (in order: each puff is created before the next one's
 /// draws, as the original).
@@ -265,12 +261,11 @@ mod tests {
     #[test]
     fn a_smoke_on_a_dead_unit_ends() {
         let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
-        let mut h =
-            Host { unit: EeGfxSmokeUnit { has_unit: true, command: 3, ..Default::default() }, ..Default::default() };
+        let mut h = Host { unit: EeGfxSmokeUnit { has_unit: true, ..Default::default() }, ..Default::default() };
         let g = EeGfxGraphicFacts { tick_seconds: 0.125, duration: 10, ..Default::default() };
         assert_eq!(call(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
         assert_eq!(own!(r, Smoke).time, 125.0);
-        h.unit.command = crate::gfx::effect_smoke::EE_GFX_EFFECT_ACTION_DEAD;
+        h.unit.dead = true;
         assert_eq!(call(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     }
 

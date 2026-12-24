@@ -20,7 +20,6 @@ use crate::gfx::effect_parts::{load_plume, plume_new, plume_step, save_plume, Ee
 use crate::gfx::effect_record::{of, own, own_mut, seen};
 use crate::gfx::effect_smoke::{
     load_smoke, save_smoke, smoke_set_up, smoke_step, EeGfxEffectSmoke, EeGfxSmokeSetUp, EeGfxSmokeTick, SmokeHost,
-    EE_GFX_EFFECT_ACTION_DEAD,
 };
 use ee_base::fs::FsWrite;
 use ee_base::math::um;
@@ -716,12 +715,8 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     assert_eq!((h.placed.len(), own!(r, Smoke).since_emit), (2, 0.0));
     // on a unit: the unit's position, its death ends it
     let mut u = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
-    let tu = EeGfxSmokeTick {
-        has_unit: true,
-        unit_position: Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 },
-        unit_command: EE_GFX_EFFECT_ACTION_DEAD,
-        ..t
-    };
+    let tu =
+        EeGfxSmokeTick { has_unit: true, unit_position: Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 }, unit_dead: true, ..t };
     assert_eq!(smoke_step(&rng, of!(u, Smoke), &tu, &mut h), Err(Stop::Ended));
     // the destruction smoke draws and counts down but places nothing
     let mut d = EeGfxEffectRecord::new(GraphicKind::DESTRUCTION_SMOKE);
@@ -765,10 +760,7 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     assert_eq!(own!(s, Smoke).since_emit, 0.0);
     // healed past param 2's share, or dead: it ends
     assert_eq!(smoke_step(&rng, of!(s, Smoke), &EeGfxSmokeTick { hit_points: 60, ..ts }, &mut h), Err(Stop::Ended));
-    assert_eq!(
-        smoke_step(&rng, of!(s, Smoke), &EeGfxSmokeTick { unit_command: EE_GFX_EFFECT_ACTION_DEAD, ..ts }, &mut h),
-        Err(Stop::Ended)
-    );
+    assert_eq!(smoke_step(&rng, of!(s, Smoke), &EeGfxSmokeTick { unit_dead: true, ..ts }, &mut h), Err(Stop::Ended));
     // time2 below time1: the unsigned difference. The interval rounds to 2^31 + 256, past the `long` range,
     // where the UCRT's lrintf answers 0 (ee_ge um.rs): it puffs at the unit at once
     let mut w = EeGfxEffectRecord::new(GraphicKind::DAMAGE_SMOKE);

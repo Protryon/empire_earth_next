@@ -784,7 +784,7 @@ impl Ask<'_> {
             let list = graphic.as_ref().and_then(|g| g.tag_points(anim, TagKind::SMOKE));
             facts.has_unit = true;
             facts.position = position(&location);
-            facts.command = command as i32;
+            facts.dead = command == EEUnitActionID::kActionDead;
             facts.hit_points = hp as i32;
             facts.max_hit_points = max as i32;
             facts.has_tag_points = list.is_some();
@@ -793,7 +793,7 @@ impl Ask<'_> {
             let (location, command) = self.view_complex(|c| (physical(&c).location, c.command_type()), sim_world);
             facts.has_unit = true;
             facts.position = position(&location);
-            facts.command = command as i32;
+            facts.dead = command == EEUnitActionID::kActionDead;
         }
         facts
     }

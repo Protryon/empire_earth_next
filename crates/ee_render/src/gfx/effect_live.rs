@@ -32,7 +32,7 @@ use crate::gfx::effect_shockwave::ShockwaveHost;
 use crate::gfx::effect_smoke::{EeGfxSmokeUnit, SmokeGeneratorHost, SmokeHost};
 use crate::gfx::effect_sprite::{EeGfx2DPoint, RippleHost, SpriteHost};
 use crate::gfx::effect_state::{EffectRandom, OpResult, SaveVersion, Stop};
-use crate::gfx::effect_storm::{EeGfxEffectStorm, RainHost, StormHost};
+use crate::gfx::effect_storm::{EeGfxEffectStorm, RainHost, StormHost, Thunder};
 use crate::gfx::effect_tracer::{EeGfxTracerEnds, TracerHost};
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints, EeGfxVentUnit, VentHost};
 use crate::gfx::effect_volcano::{EeGfxVolcanoMesh, VolcanoHost};
@@ -662,8 +662,8 @@ impl EnergyWallHost for LiveHost<'_> {
 }
 
 impl WeatherHost for LiveHost<'_> {
-    fn rain_sounds(&mut self, r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, rumble: i32) {
-        effect_sound::rain(self.call, r, start, rumble, self.world)
+    fn rain_sounds(&mut self, r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, thunder: Option<Thunder>) {
+        effect_sound::rain(self.call, r, start, thunder, self.world)
     }
 }
 

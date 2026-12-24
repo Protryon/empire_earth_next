@@ -321,10 +321,10 @@ fn labels_are_a_blank_led_command_name_or_the_debug_label() {
     let plain = b"Name";
     let debug = b"Debug";
     let mut a = unit();
-    a.command_type = 1;
+    a.command = ee_sim::unit_ids::EEUnitActionID::kActionTakeoff;
     a.name = named.to_vec();
     let mut b = unit();
-    b.command_type = 1;
+    b.command = ee_sim::unit_ids::EEUnitActionID::kActionTakeoff;
     b.name = plain.to_vec();
     let mut d = unit();
     d.player_color = [0.25, 0.0, 0.0];

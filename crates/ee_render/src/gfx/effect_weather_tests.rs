@@ -5,7 +5,7 @@ use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::gfx::effect_storm::{with_storm, EeGfxStormDrop, StormHost};
+use crate::gfx::effect_storm::{with_storm, EeGfxStormDrop, StormHost, Thunder};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use std::sync::Arc;
@@ -55,8 +55,8 @@ impl RainHost for Host {
 }
 
 impl WeatherHost for Host {
-    fn rain_sounds(&mut self, _r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, rumble: i32) {
-        self.calls.push(format!("sounds {start} {rumble}"));
+    fn rain_sounds(&mut self, _r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, thunder: Option<Thunder>) {
+        self.calls.push(format!("sounds {start} {thunder:?}"));
     }
 }
 

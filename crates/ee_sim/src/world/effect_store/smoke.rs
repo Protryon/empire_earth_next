@@ -7,8 +7,6 @@ use crate::world::graphic_effects::GraphicKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
-pub const DEAD: i32 = 0x1773;
-
 /// `EEE3DSmokeGenerator`'s state (and the destruction smoke's radius, kind 0x1e).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Smoke {
@@ -30,8 +28,8 @@ pub struct SmokeTick {
     pub has_unit: bool,
     /// the unit's position (its physical model's location)
     pub unit_position: Ge3DPoint,
-    /// the unit's command type (`GetCommandType()`; the damage smoke's: its command's `kind`, 0 without one)
-    pub unit_command: i32,
+    /// the unit is dying: that is its command
+    pub unit_dead: bool,
     /// the unit's hit points and its stats' maximum (the damage smoke)
     pub hit_points: i32,
     pub max_hit_points: i32,
@@ -93,11 +91,8 @@ impl Smoke {
         let delta = t.tick_seconds * 1000.0;
         self.time += delta;
         self.since_emit += delta;
-        let (center, expired) = if t.has_unit {
-            (t.unit_position, t.unit_command == DEAD)
-        } else {
-            (origin, self.time > t.duration as f32)
-        };
+        let (center, expired) =
+            if t.has_unit { (t.unit_position, t.unit_dead) } else { (origin, self.time > t.duration as f32) };
         let mut step = SmokeStep { expired, emission: Emission::None, interval: None };
         let interval = t.shortest_interval as f32;
         if self.since_emit >= interval {
@@ -119,7 +114,7 @@ impl Smoke {
         let health = t.hit_points as f32 / t.max_hit_points as f32;
         self.since_emit += t.tick_time;
         let mut step = SmokeStep { expired: true, emission: Emission::None, interval: None };
-        if t.unit_command != DEAD && health < t.health_limit {
+        if !t.unit_dead && health < t.health_limit {
             step.expired = false;
             // Mixed signed/unsigned subtraction in the original wraps at 32 bits.
             let span = (t.longest_interval as u32).wrapping_sub(t.shortest_interval) as f32;

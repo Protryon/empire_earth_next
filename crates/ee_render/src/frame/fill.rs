@@ -328,7 +328,7 @@ pub fn fill_unit_fields<H: FillHost>(
                 0.0,
             );
         }
-        out.command_type = c.command_type() as i32;
+        out.command = c.command_type();
         out.animation = cf.animation as i32;
         if unit.hit_points() > 0 {
             if let Some(strength) = host.morale(ch) {
@@ -391,7 +391,7 @@ pub fn fill_unit_fields<H: FillHost>(
         out.current_frame = 0;
         out.next_frame = 0;
         out.fraction = 0.0;
-        out.command_type = 0;
+        out.command = EEUnitActionID::kActionInvalid;
         out.animation = 0;
     }
     let m = out.transformation.m;

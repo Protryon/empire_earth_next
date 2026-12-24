@@ -13,7 +13,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::geom::viewport::GeViewport;
-use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 
 use crate::frame::render_lists::{FrameLists, Layer, RenderGhost, RenderObject, RenderUnit};
 use crate::gfx::draw_list::DrawList;
@@ -592,7 +592,7 @@ pub fn draw_labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
     let clip = label_clip(vp.view_rectangle, s.window_width, s.window_height, s.free_camera, s.panel_active);
     let mut label_color = WHITE;
     for (u, owner) in s.lists.labelled() {
-        let (label, point) = if u.command_type != 0 {
+        let (label, point) = if u.command != EEUnitActionID::kActionInvalid {
             let name = &u.name[..];
             if name.first() != Some(&b' ') {
                 continue;

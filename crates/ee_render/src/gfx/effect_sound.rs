@@ -9,7 +9,7 @@ use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_obj::{EeGfxEffectAsk, SoundNode};
 use crate::gfx::effect_reads::{physical, EffectScope};
 use crate::gfx::effect_state::EffectOf;
-use crate::gfx::effect_storm::EeGfxEffectStorm;
+use crate::gfx::effect_storm::{EeGfxEffectStorm, Thunder};
 use crate::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 
 /// The effect's sound slot replaced by a node (referenced), then the slot's reference dropped (`EESetEffectSound`,
@@ -77,14 +77,14 @@ pub(super) fn part(ask: &EeGfxEffectAsk, at: Ge3DPoint, frame: u32, changed: boo
     play(ask, &at, object, frame, changed, world);
 }
 
-/// The rain's sounds (EEE3DRain::StartSounds): the loop at the start or after a load, the thunder `rumble`
-/// (1 or 2: the record's `storm.sounds[rumble]`), then both levels from the camera's distance. A sound without its media
+/// The rain's sounds (EEE3DRain::StartSounds): the loop at the start or after a load, the thunder,
+/// then both levels from the camera's distance. A sound without its media
 /// leaves the old one alone; one that does not play clears it.
 pub(super) fn rain(
     ask: &EeGfxEffectAsk,
     r: &EffectOf<'_, EeGfxEffectStorm>,
     start: bool,
-    rumble: i32,
+    thunder: Option<Thunder>,
     world: &ee_sim::World,
 ) {
     let game = ask.effect.game();
@@ -94,8 +94,8 @@ pub(super) fn rain(
             keep_sound(ask, node);
         }
     }
-    if rumble != 0 {
-        if let Ok(node) = game.play_sound(ids[rumble as usize]) {
+    if let Some(thunder) = thunder {
+        if let Ok(node) = game.play_sound(ids[thunder as usize]) {
             let mut slot = ask.head().rumble;
             set_sound(game, &mut slot, node);
             ask.edit_head(|head| head.rumble = slot);

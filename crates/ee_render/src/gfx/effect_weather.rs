@@ -8,7 +8,7 @@
 
 use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, RandomHost};
-use crate::gfx::effect_storm::{self, with_storm, EeGfxEffectStorm, EeGfxStormDraws, RainHost};
+use crate::gfx::effect_storm::{self, with_storm, EeGfxEffectStorm, EeGfxStormDraws, RainHost, Thunder};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -40,7 +40,7 @@ pub const EE_GFX_RAIN_FADE_SHARE: f32 = 0.4;
 
 /// What the storms ask.
 pub trait WeatherHost: EffectHost + RandomHost + RainHost {
-    fn rain_sounds(&mut self, r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, rumble: i32);
+    fn rain_sounds(&mut self, r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, thunder: Option<Thunder>);
 }
 
 /// Whether `kind` is a weather storm's.
@@ -206,8 +206,8 @@ pub fn weather<H: WeatherHost>(
             let rng = h.effect_random();
             if r.base.kind == GraphicKind::RAIN {
                 let start = r.own.elapsed == 0.0 || r.own.restored;
-                let rumble = effect_storm::rain_rumble(&rng, r, g.tick_time);
-                h.rain_sounds(r, start, rumble);
+                let thunder = effect_storm::rain_rumble(&rng, r, g.tick_time);
+                h.rain_sounds(r, start, thunder);
             }
             with_storm(r, |r, l| effect_storm::storm_step(&rng, r, l, g.tick_time, g.world_speed, h))
         }

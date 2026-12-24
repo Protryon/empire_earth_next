@@ -353,7 +353,7 @@ fn the_unit_reads_its_physical_model() {
     let s = a.smoke_unit(GraphicKind::DAMAGE_SMOKE, sim_world);
     assert!(s.has_unit && !s.has_tag_points);
     assert_eq!(s.position, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
-    assert_eq!(s.command, 6003);
+    assert!(s.dead);
 }
 
 #[test]

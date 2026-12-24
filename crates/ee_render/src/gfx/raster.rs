@@ -24,11 +24,6 @@ use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::{AnimatedTextureId, MaterialTexture, TextureStage};
 use ee_sim::geom::model_handle::ModelHandle;
 
-/// The effect quads of `sprite`: `AddGlowSprite` (the camera batch), `AddGroundSprite`, `AddBlendedSprite`.
-pub const EE_GFX_SPRITE_GLOW: u32 = 0;
-pub const EE_GFX_SPRITE_GROUND: u32 = 1;
-pub const EE_GFX_SPRITE_BLENDED: u32 = 2;
-
 /// A model to draw: none, a loaded one (a node of the model cache: the units' and effects' models, R4.5b step 6) or
 /// one built in Rust (the procedural models: R4.5b step 3, `renderer::built_models`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
