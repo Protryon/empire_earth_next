@@ -90,7 +90,7 @@ fn frame_words(frame: &Frame, mut emit: impl FnMut(u32)) {
             }
             Event::SeatOut(id) => {
                 emit(3);
-                emit(*id);
+                emit(id.raw().into());
             }
             Event::LocalPlayerOut => emit(4),
             Event::Preload(post) => {
