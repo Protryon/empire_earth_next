@@ -61,8 +61,8 @@ unit test and no headless game fills a render unit, so all of them passed. It ne
 - Before two locks become one, look for a call from inside the first to the second: through a host or callback trait too.
 - A lock that lends its data to a closure belongs in a `Record` (`gamecpp/record.rs`): a thread that comes back to it
   panics with the record's name instead of waiting.
-- Better still, lock once and hand the value down. The frame's lists do so now (`WorldCell::frame_lists`): the compiler
-  refuses the second access.
+- Better still, lock once and hand the value down. The frame's lists did so first, and need no lock since
+  (`FillState::lists`): the compiler refuses the second access.
 - A slice that touches drawing needs a windowed game (`posix_game.py --exercise random-game`) before it is sent.
 
 ### A wait that did not wait
@@ -350,7 +350,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | (gone) `TABLE`, `MUSIC` | `preload_media.rs` | - | done: the sounds and the songs are published with the database, and a reader holds no lock. The shuffles belong to the music thread, their only user |
 | (gone) `OUTPUT_NAMES`, `INFO` | `editor/es_direct.rs` | - | done: the names of the sound devices are a value; nothing read the online lobby's counters |
 | (gone) `TABLES`, `MEDIA_STEP` | `gamecpp/db_media.rs` | - | - | done: the terrain tables are published with the database, and a reader holds no lock; buttons count no uses any more |
-| (gone) `FRAME` | `gamecpp/ro_lists.rs` | - | done: `WorldCell::frame_lists`, taken once for a fill or a drawing pass, after the World and never before it |
+| (gone) `FRAME` | `gamecpp/ro_lists.rs` | - | done: the graphics thread's own (`FillState::lists`). Each frame empties and fills them before it draws, so the end of a scene has nothing to do there |
 | `SNAPSHOT`, `RU_UNIT_PANEL_ACTIVE` | `gamecpp/ro_views.rs`, `ro_units.rs` | G | done: a field of the graphics thread's `GraphicsWorker`, handed to each pass. The frame's camera is part of the renderer's `SceneState`, so the raster table asks no callback for it |
 | (gone) `LINKS` | `gamecpp/weather.rs` | - | done: a storm in the World owns its visual |
 | `MANAGERS`, `GAME_VIEWPORT`, `CURRENT`, `DISPLAY` | `gamecpp` render objects, `rast.rs` | G, few by UI | owned by the render objects; the viewport published |

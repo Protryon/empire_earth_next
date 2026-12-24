@@ -75,9 +75,8 @@ const OBJECT_POOL: usize = 0x600;
 /// records, the 3D lines, the labelled unit and its owner's name, the rectangle's picked unit ids, the maps by [`Layer`]
 /// (the units' `mUnits0..2`, the objects' `mShadows0..2`) and the selections.
 ///
-/// The session's cell owns it (`WorldCell::frame_lists`). The graphics thread fills it with the World in hand and draws
-/// from it without. The end of a scene empties it. Whoever changes it locks it once and passes it on, and asks for no
-/// World while it has it.
+/// The graphics thread owns it (`FillState::lists`): it fills it with the World in hand and draws from it without. It
+/// holds handles only, and each fill empties it first.
 pub struct FrameLists {
     pub units: Vec<ListUnit>,
     pub objects: Vec<EeGfxFillObject>,
@@ -99,7 +98,7 @@ pub struct FrameLists {
 impl Default for FrameLists {
     fn default() -> Self {
         Self {
-            units: (0..UNIT_POOL).map(|_| ListUnit::default()).collect(),
+            units: (0..UNIT_POOL).map(|_| ListUnit { health_bars: vec![0.0], ..Default::default() }).collect(),
             objects: vec![EeGfxFillObject::default(); OBJECT_POOL],
             unit_count: 0,
             object_count: 0,

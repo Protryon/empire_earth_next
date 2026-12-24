@@ -201,7 +201,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
 /// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
 pub fn ground_shadows_render_scene(
     g: &mut System,
-    owner: &crate::sim_world::WorldCell,
+    lists: &mut super::ro_lists::FrameLists,
     s: &Snapshot,
     graphics: &ee_sim::geom::graphic_store::GraphicTable,
     quad: ee_render::gfx::raster::EeGfxModel,
@@ -210,7 +210,7 @@ pub fn ground_shadows_render_scene(
     let mut units = Vec::new();
     let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
     if draw {
-        gs_lists(&owner.frame_lists.lock().view(Some(graphics)), &mut shadows, &mut units);
+        gs_lists(&lists.view(Some(graphics)), &mut shadows, &mut units);
     }
     let scene = EeGfxShadowScene {
         shadows: &shadows,
@@ -529,16 +529,16 @@ pub(crate) fn te_terrain_ripple(g: &mut System, ripple: (ee_render::renderer::te
 
 /// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.
 #[cfg(not(test))]
-pub fn te_place_terrain(g: &mut System, owner: &crate::sim_world::WorldCell) {
+pub fn te_place_terrain(g: &mut System, lists: &super::ro_lists::FrameLists) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
     let fog = super::render_object::scene_fog(g.renderer());
-    let lines = owner.frame_lists.lock().lines.clone();
     let r = g.renderer();
     {
         // (the lines' texture at the frame it shows: the area-effect texture's one)
-        let resolved: Vec<_> = lines
+        let resolved: Vec<_> = lists
+            .lines
             .iter()
             .map(|line| {
                 let tex = line
