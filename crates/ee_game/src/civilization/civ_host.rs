@@ -143,7 +143,7 @@ impl<C: Cpp> CivGame for Host<C> {
     fn civilization_name(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8> {
         self.read(|io, out| io.cbh_civ_name(civ, out, sim_world))
     }
-    fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World) {
+    fn request_upgrades(&mut self, player: PlayerId, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World) {
         if self.io.cbh_multiplayer() {
             self.io.civ_request_send(player, shim(name), upgrades);
         } else {
@@ -167,7 +167,7 @@ impl<C: Cpp> CivGame for Host<C> {
     fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<CivSource> {
         self.io.cbh_current_player(sim_world).map(CivSource::Player)
     }
-    fn player_id(&mut self, sim_world: &ee_sim::World) -> u8 {
+    fn player_id(&mut self, sim_world: &ee_sim::World) -> PlayerId {
         self.io.cbh_player_id(sim_world)
     }
     fn civilization_chosen(&mut self, sim_world: &ee_sim::World) -> bool {
@@ -236,8 +236,8 @@ impl<C: Cpp> CivGame for Host<C> {
         let c = &mut self.io;
         let players = c.cbh_num_players(sim_world);
         let players: Vec<PlayerId> = (1..players)
-            .filter(|&player| c.cbh_player_civ_file_is(player, shim(file), sim_world))
             .filter_map(|player| PlayerId::from_index(player as usize))
+            .filter(|&player| c.cbh_player_civ_file_is(player, shim(file), sim_world))
             .collect();
         if !players.is_empty() {
             c.cbh_reset_players(&players);
@@ -275,8 +275,8 @@ mod tests {
             let mut fake = Fake::default();
             fake.answer("cbh_multiplayer", &[multiplayer]);
             let mut h = host(fake);
-            h.request_upgrades(2, b"Rome", &[7, 5], sim_world);
-            assert_eq!(h.io.calls(), format!("cbh_multiplayer()\n{request}(2, \"Rome\", [7, 5])"));
+            h.request_upgrades(PlayerId::new(2).unwrap(), b"Rome", &[7, 5], sim_world);
+            assert_eq!(h.io.calls(), format!("cbh_multiplayer()\n{request}(PlayerId(2), \"Rome\", [7, 5])"));
         }
     }
 
@@ -289,8 +289,8 @@ mod tests {
         h.reload_players(b"a.civ\0junk", sim_world);
         assert_eq!(
             h.io.calls(),
-            "cbh_num_players()\ncbh_player_civ_file_is(1, \"a.civ\")\n\
-             cbh_player_civ_file_is(2, \"a.civ\")\ncbh_player_civ_file_is(3, \"a.civ\")\n\
+            "cbh_num_players()\ncbh_player_civ_file_is(PlayerId(1), \"a.civ\")\n\
+             cbh_player_civ_file_is(PlayerId(2), \"a.civ\")\ncbh_player_civ_file_is(PlayerId(3), \"a.civ\")\n\
              cbh_reset_players([PlayerId(1), PlayerId(3)])"
         );
         // nobody plays it: no action
@@ -298,7 +298,7 @@ mod tests {
         fake.answer("cbh_num_players", &[2]);
         let mut h = host(fake);
         h.reload_players(b"a.civ", sim_world);
-        assert!(h.io.calls().ends_with("cbh_player_civ_file_is(1, \"a.civ\")"));
+        assert!(h.io.calls().ends_with("cbh_player_civ_file_is(PlayerId(1), \"a.civ\")"));
     }
 
     #[test]

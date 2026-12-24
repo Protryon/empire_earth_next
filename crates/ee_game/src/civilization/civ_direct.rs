@@ -5,6 +5,7 @@
 
 use ee_audio::sound::managerobj::{current as sound_manager, CategoryId, SampleId};
 
+use ee_sim::ids::PlayerId;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::WorldView;
 
@@ -45,9 +46,10 @@ pub(crate) fn cbh_current_player(sim_world: &ee_sim::World) -> Option<ee_sim::id
     WorldView::from_world(sim_world)?.current_player().map(|p| p.key())
 }
 
-/// `(unsigned char)gWorld.current_player`.
-pub(crate) fn cbh_player_id(sim_world: &ee_sim::World) -> u8 {
-    ee_sim::world::WorldView::from_world(sim_world).map_or(0, |w| w.current_player_index() as u8)
+/// The current player's number: Gaia's without a session.
+pub(crate) fn cbh_player_id(sim_world: &ee_sim::World) -> PlayerId {
+    let index = WorldView::from_world(sim_world).map(|view| view.current_player_index() as usize);
+    index.and_then(PlayerId::from_index).unwrap_or(PlayerId::GAIA)
 }
 
 /// `gWorld.num_players`.
