@@ -235,8 +235,6 @@ pub struct WorldCell {
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
     pub(crate) terrain_views: crate::gamecpp::rast::TerrainViews,
-    /// What the graphics thread draws of the simulation. Taken after the World, never before it.
-    pub(crate) frame_lists: parking_lot::Mutex<crate::gamecpp::ro_lists::FrameLists>,
     /// The units of the last filled frame, for the pointer. Taken with the World in hand.
     pub(crate) picker: parking_lot::Mutex<crate::gamecpp::picker::UnitPicker>,
     // Map only the current UI queue entry to the session's logical dialog.
@@ -400,7 +398,6 @@ impl WorldCell {
             #[cfg(not(test))]
             alerts: Default::default(),
             terrain_views: Default::default(),
-            frame_lists: Default::default(),
             picker: Default::default(),
             session: OnceLock::new(),
             #[cfg(not(test))]
@@ -441,7 +438,6 @@ impl WorldCell {
             order_capture: Default::default(),
             lobby_lock: ee_base::ts::ReadWriteLock::new(),
             terrain_views: Default::default(),
-            frame_lists: Default::default(),
             picker: Default::default(),
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),

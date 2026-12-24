@@ -116,12 +116,14 @@ const RO_CLIFF_TEXTURES: [&CStr; 13] = [
 pub(crate) struct FillState {
     pub(crate) ambient: super::ambient_io::AmbientSounds,
     pub(crate) textures: ModTextures,
+    pub(crate) lists: FrameLists,
 }
 
 impl FillState {
     /// With the ambient sounds of the database's `records`.
     pub(crate) fn new(records: &[Option<crate::app::ambient::EeAppAmbientRecord>]) -> Self {
-        Self { ambient: super::ambient_io::AmbientSounds::new(records), textures: ModTextures::default() }
+        let ambient = super::ambient_io::AmbientSounds::new(records);
+        Self { ambient, textures: ModTextures::default(), lists: FrameLists::default() }
     }
 }
 
@@ -219,8 +221,8 @@ fn model_in_view(
 
 // ---------------------------------------------------------------------------------------------- the scene
 
-/// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
-/// queues, the render units' bars, once per scene, and the shared bitmap.
+/// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags and the effect
+/// queues, once per scene.
 pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render::camera::GameCamera) {
     if scene_initialised(owner) {
         return;
@@ -233,9 +235,6 @@ pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render:
     camera.set_scene_current(false);
     camera.set_following(false);
     camera.set_lists_current(false);
-    for u in owner.frame_lists.lock().units.iter_mut() {
-        u.health_bars.resize(1, 0.0);
-    }
     owner.graphics().media().scene_started.store(true, Ordering::Relaxed);
 }
 
@@ -243,15 +242,14 @@ pub(super) fn scene_initialised(owner: &crate::sim_world::WorldCell) -> bool {
     owner.graphics().media().scene_started.load(Ordering::Relaxed)
 }
 
-/// EEReleaseScene: the effect queues' references dropped, the render pools and lists emptied, the shared bitmap
-/// released and the unit picker reset (only after EEInitialiseScene).
+/// EEReleaseScene: the effect queues' references dropped and the unit picker reset (only after EEInitialiseScene). The
+/// next frame empties its lists itself.
 pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     if !scene_initialised(owner) {
         return;
     }
     super::world_read_lock(true);
     owner.graphics().media().effects.clear_queues(None, sim_world);
-    unload_lists(&mut owner.frame_lists.lock());
     super::world_read_lock(false);
     super::picker::reset(owner);
     owner.graphics().media().scene_started.store(false, Ordering::Relaxed);
@@ -1338,8 +1336,8 @@ pub(crate) fn fill_render_lists(
         unit_textures: UnitTextures::of_frame(&mut own.textures, g.renderer().texture_library(), sim_world),
         scene: FillScene::of(g.renderer().game_scene()),
     };
-    let mut lists = owner.frame_lists.lock();
-    unload_lists(&mut lists);
+    let lists = &mut own.lists;
+    unload_lists(lists);
     lists.lines.clear();
     lists.label_unit = None;
     let free_camera = camera.free();
@@ -1388,14 +1386,14 @@ pub(crate) fn fill_render_lists(
             for first in super::map::tile_units(tile, sim_world) {
                 let mut part = Part::Outer(first);
                 while let Some(candidate) =
-                    drawn_unit(&lists, owner, part, tile, &mut drawn, player, info.scene.camera_yaw, sim_world)
+                    drawn_unit(lists, owner, part, tile, &mut drawn, player, info.scene.camera_yaw, sim_world)
                 {
                     part = Part::After(candidate.id);
                     if candidate.visible {
                         if !candidate.tree && candidate.complex.is_some() {
                             count += 1.0;
                         }
-                        fill_live(&mut lists, owner, camera, &candidate, &mut info, sim_world);
+                        fill_live(lists, owner, camera, &candidate, &mut info, sim_world);
                     }
                 }
             }
@@ -1414,15 +1412,15 @@ pub(crate) fn fill_render_lists(
                     }
                     if !tree {
                         let layer = Layer::drawn(obstacle);
-                        fill_doppelganger_unit(&mut lists, owner, &image, layer, x, y, &info, sim_world);
+                        fill_doppelganger_unit(lists, owner, &image, layer, x, y, &info, sim_world);
                     } else {
-                        fill_doppelganger_object(&mut lists, owner, &image, x, y, &mut info, sim_world);
+                        fill_doppelganger_object(lists, owner, &image, x, y, &mut info, sim_world);
                     }
                 }
             }
         }
     }
-    fill_ghost_records(&mut lists, owner, session, &info.unit_textures, sim_world);
+    fill_ghost_records(lists, owner, session, &info.unit_textures, sim_world);
     // port (R5a.3): what EEROUnits::DrawUnitModel read from the live unit after the lock was released, read here
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
     // slot had, as before
@@ -1433,7 +1431,6 @@ pub(crate) fn fill_render_lists(
                 .is_none_or(|live| super::records::with_unit_in(live, |u| u.unit.mHitPoints == 1, sim_world))
         };
     }
-    drop(lists);
     camera.set_lists_current(true);
     let music_due = {
         let last = g.renderer().game_scene().clocks.music_last;
