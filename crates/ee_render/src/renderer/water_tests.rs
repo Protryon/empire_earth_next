@@ -2,6 +2,7 @@
 //! corners' words, the colour) and its pixels on the fallback adapter.
 
 use super::capture;
+use super::commands::FrameCommands;
 use super::sky_tests::{clear_depth, pixel};
 use super::targets::FrameTargets;
 use super::terrain::*;
@@ -140,6 +141,7 @@ fn the_water_pass_blends_its_lit_fogged_colour_over_the_terrain() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
+        commands: &FrameCommands::immediate(),
     };
     let view = PointRect { x: 0, y: 0, w: 2, h: 2 };
     let mut t = TerrainDraw {

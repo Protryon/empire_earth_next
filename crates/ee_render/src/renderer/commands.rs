@@ -1,0 +1,246 @@
+//! The frame's commands: one command encoder and, in it, as few render passes as the order of the draws allows. This
+//! is the only place that begins a render pass on the frame's targets.
+//!
+//! A tile-based GPU (Apple's, most integrated ones) loads a pass's targets into tile memory and stores them again at
+//! its end. So the world's draws, whoever makes them, all go into one open pass ([`FrameTargets::draw`]), and what is
+//! drawn over the finished world goes into one without the depth buffer ([`FrameTargets::draw_over`]). The commands
+//! are submitted when something outside needs the frame: the interface (iced submits its own), a read-back, the present,
+//! the frame's end.
+//!
+//! The rules that make one pass out of many:
+//! - A queue write (`write_buffer`, `write_texture`) happens before the whole submit it precedes, not at its place
+//!   between the draws. No region that a draw of this submit reads may be written again before the submit:
+//!   [`super::upload::UploadBuffer`] appends, and starts over only after a submit ([`FrameCommands::submits`]).
+//! - The colour stays from frame to frame: the interface's bars and the letterbox are only drawn again when they change.
+//!   A pass loads it, but for a frame that begins with a clear of all of it.
+//! - The depth lives inside a pass: it begins far away (1) everywhere and is dropped at the end. The null 3D device
+//!   (`EE_GX_NULL3D`) keeps it instead ([`FrameCommands::keep_depth`]): it draws in-world 2D in frames that clear
+//!   nothing, over an earlier frame's depth.
+
+use std::cell::{Cell, RefCell};
+
+use super::targets::FrameTargets;
+
+/// Render passes begun and queue submits made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GpuCounts {
+    pub passes: u64,
+    pub submits: u64,
+}
+
+/// What a render pass draws into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Attachments {
+    /// the colour, and the depth of a frame that has one
+    World,
+    /// the colour alone
+    Color,
+}
+
+/// The pass being recorded.
+struct OpenPass {
+    attachments: Attachments,
+    pass: wgpu::RenderPass<'static>,
+    /// the depth is 1 everywhere: the pass began so, and nothing was drawn since
+    depth_is_far: bool,
+}
+
+#[derive(Default)]
+struct Recording {
+    /// (dropped before the encoder: a pass ends when it is dropped)
+    open: Option<OpenPass>,
+    encoder: Option<wgpu::CommandEncoder>,
+    /// commands recorded elsewhere, submitted before the encoder's
+    before: Vec<wgpu::CommandBuffer>,
+    /// the whole frame cleared to a colour, with no pass begun since
+    clear: Option<wgpu::Color>,
+}
+
+/// The frame's commands.
+pub struct FrameCommands {
+    recording: RefCell<Recording>,
+    keep_depth: Cell<bool>,
+    submits: Cell<u64>,
+    counts: Cell<GpuCounts>,
+    /// every draw a pass and a submit of its own, the depth kept: a test reads the targets after each
+    immediate: bool,
+}
+
+impl Default for FrameCommands {
+    /// The depth is kept until someone says otherwise.
+    fn default() -> FrameCommands {
+        FrameCommands {
+            recording: RefCell::default(),
+            keep_depth: Cell::new(true),
+            submits: Cell::default(),
+            counts: Cell::default(),
+            immediate: false,
+        }
+    }
+}
+
+impl FrameCommands {
+    #[cfg(test)]
+    pub(crate) fn immediate() -> FrameCommands {
+        FrameCommands { immediate: true, ..FrameCommands::default() }
+    }
+
+    /// Whether the passes begun from here on keep the depth for the next (the module's rules).
+    pub(crate) fn keep_depth(&self, keep: bool) {
+        self.keep_depth.set(keep);
+    }
+
+    /// The submits so far: what was written before the last one may be written again.
+    pub(crate) fn submits(&self) -> u64 {
+        self.submits.get()
+    }
+
+    fn count(&self, passes: u64, submits: u64) {
+        let counts = self.counts.get();
+        self.counts.set(GpuCounts { passes: counts.passes + passes, submits: counts.submits + submits });
+    }
+
+    /// The render passes and submits since the last call.
+    pub fn take_counts(&self) -> GpuCounts {
+        self.counts.take()
+    }
+
+    /// Commands with one render pass on a target of their own, submitted before the frame's.
+    pub(crate) fn before(&self, queue: &wgpu::Queue, encoder: wgpu::CommandEncoder) {
+        self.count(1, 0);
+        self.recording.borrow_mut().before.push(encoder.finish());
+        if self.immediate {
+            self.submit(queue);
+        }
+    }
+
+    /// One render pass that `record` begins on a target of its own (the window's image), after all the frame's.
+    pub(crate) fn encode(&self, device: &wgpu::Device, record: impl FnOnce(&mut wgpu::CommandEncoder)) {
+        let mut recording = self.recording.borrow_mut();
+        recording.open = None;
+        record(recording.encoder.get_or_insert_with(|| encoder(device)));
+        self.count(1, 0);
+    }
+
+    /// Ends the open pass and submits what was recorded.
+    pub(crate) fn submit(&self, queue: &wgpu::Queue) {
+        let mut recording = self.recording.borrow_mut();
+        recording.open = None;
+        let own = recording.encoder.take().map(wgpu::CommandEncoder::finish);
+        if own.is_none() && recording.before.is_empty() {
+            return;
+        }
+        queue.submit(recording.before.drain(..).chain(own));
+        self.submits.set(self.submits.get() + 1);
+        self.count(0, 1);
+    }
+}
+
+fn encoder(device: &wgpu::Device) -> wgpu::CommandEncoder {
+    device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") })
+}
+
+impl FrameTargets<'_> {
+    /// Records `draw` into the world's pass: the frame's colour and its depth (when it has one: a pipeline's
+    /// depth state must say the same). The viewport and the scissor are the whole target; `draw` sets everything else.
+    pub fn draw(&self, draw: impl FnOnce(&mut wgpu::RenderPass<'static>)) {
+        self.record(Attachments::World, |open| {
+            open.depth_is_far = false;
+            draw(&mut open.pass);
+        });
+    }
+
+    /// Records `draw` into a pass over the frame's colour alone: what goes over the finished frame.
+    pub fn draw_over(&self, draw: impl FnOnce(&mut wgpu::RenderPass<'static>)) {
+        self.record(Attachments::Color, |open| draw(&mut open.pass));
+    }
+
+    fn record(&self, attachments: Attachments, draw: impl FnOnce(&mut OpenPass)) {
+        let commands = self.commands;
+        {
+            let mut recording = commands.recording.borrow_mut();
+            if recording.open.as_ref().is_none_or(|open| open.attachments != attachments) {
+                recording.open = None; // (ends the last pass: the encoder is locked while one is open)
+                self.begin(&mut recording, attachments);
+            }
+            let open = recording.open.as_mut().expect("begun");
+            let (width, height) = self.physical;
+            open.pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+            open.pass.set_scissor_rect(0, 0, width, height);
+            draw(open);
+        }
+        if commands.immediate {
+            commands.submit(self.queue);
+        }
+    }
+
+    fn begin(&self, recording: &mut Recording, attachments: Attachments) {
+        let keep_depth = self.commands.keep_depth.get();
+        let load = recording.clear.take().map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear);
+        let depth = self.depth.filter(|_| attachments == Attachments::World);
+        let depth_ops = if keep_depth {
+            wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
+        } else {
+            wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }
+        };
+        let pass = recording
+            .encoder
+            .get_or_insert_with(|| encoder(self.device))
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(if attachments == Attachments::World { "world" } else { "over the frame" }),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: self.color,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: depth.map(|view| wgpu::RenderPassDepthStencilAttachment {
+                    view,
+                    depth_ops: Some(depth_ops),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            })
+            .forget_lifetime();
+        recording.open = Some(OpenPass { attachments, pass, depth_is_far: !keep_depth });
+        self.commands.count(1, 0);
+    }
+
+    /// The whole frame cleared to `color` by the next pass's beginning; false when a pass is open (the clear is then
+    /// the caller's to draw).
+    pub(crate) fn clear_frame(&self, color: wgpu::Color) -> bool {
+        let mut recording = self.commands.recording.borrow_mut();
+        let free = recording.open.is_none();
+        if free {
+            recording.clear = Some(color);
+        }
+        free
+    }
+
+    /// Whether the next world draw finds the depth 1 everywhere, with no clear.
+    pub(crate) fn depth_is_far(&self) -> bool {
+        match &self.commands.recording.borrow().open {
+            Some(open) if open.attachments == Attachments::World => open.depth_is_far,
+            _ => !self.commands.keep_depth.get(),
+        }
+    }
+
+    /// A clear of the frame that nothing was drawn over made now, by a pass of its own.
+    pub(crate) fn settle(&self) {
+        let cleared = self.commands.recording.borrow().clear.is_some();
+        if cleared {
+            self.draw_over(|_| {});
+        }
+    }
+
+    /// Submits the frame so far: the targets are ready for what reads or draws into them next.
+    pub fn submit(&self) {
+        self.settle();
+        self.commands.submit(self.queue);
+    }
+}
+
+#[cfg(test)]
+#[path = "commands_tests.rs"]
+mod tests;

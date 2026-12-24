@@ -5,7 +5,8 @@
 //!   graphics [`system`] owns it with the [`display`] (the device and the frame) and the presenter ([`present`]).
 //! - [`frame::FrameDesc`] is what one frame draws, built on the CPU and tested with no device: typed lists, one per
 //!   pass, no render states.
-//! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device.
+//! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device; [`commands`] owns the
+//!   frame's encoder and render pass, which every pass below records into.
 //! - Each pass has its own pipelines and WGSL and the few states it needs ([`quad::QuadPass`] is the template):
 //!   [`sky`], [`terrain`] / [`terrain_pass`] (including [`water`]), [`models`] / [`model_pass`] (including
 //!   [`shadows`]), [`effects`] / [`effect_pass`], [`world2d`] / [`world2d_pass`], [`minimap`], and [`pointer`].
@@ -16,6 +17,7 @@
 
 pub mod built_models;
 pub mod capture;
+pub mod commands;
 pub mod display;
 pub mod effect_pass;
 pub mod effects;
@@ -56,6 +58,7 @@ pub mod terrain_water;
 pub mod texture_files;
 pub mod texture_pack_log;
 pub mod textures;
+pub mod upload;
 pub mod vertex_color;
 pub mod water;
 pub mod world2d;
@@ -446,31 +449,28 @@ impl Renderer {
         }
         let draws = frame.effects.take_draws();
         let ops = draws.draw_order();
-        let mut calls = 0u64;
-        let mut i = 0;
-        while i < ops.len() {
-            match &ops[i] {
-                effects::EffectOp::Quads(_) => {
-                    let mut batch_indices = Vec::new();
-                    while let Some(effects::EffectOp::Quads(idx)) = ops.get(i) {
-                        batch_indices.push(*idx);
-                        i += 1;
-                    }
-                    calls += self.effects.draw_batches(&draws, &batch_indices, &self.media.textures, targets);
-                }
-                effects::EffectOp::Models(range) => {
-                    calls += self.models.draw_range(
-                        &draws.models,
-                        range.clone(),
-                        draws.sampler,
-                        &mut self.meshes,
-                        &self.media.textures,
-                        targets,
-                    );
-                    i += 1;
-                }
+        let (mut quads, mut ranges) = (Vec::new(), Vec::new());
+        for op in &ops {
+            match op {
+                effects::EffectOp::Quads(index) => quads.push(*index),
+                effects::EffectOp::Models(range) => ranges.push(range.clone()),
             }
         }
+        let textures = &self.media.textures;
+        let models = self.models.prepare(&draws.models, &ranges, draws.sampler, &mut self.meshes, textures, targets);
+        let batches = self.effects.prepare(&draws, &quads, textures, targets);
+        if models.is_none() && batches.is_none() {
+            return 0;
+        }
+        let mut calls = 0u64;
+        targets.draw(|pass| {
+            for op in &ops {
+                calls += match op {
+                    effects::EffectOp::Quads(index) => batches.as_ref().map_or(0, |b| b.draw(pass, *index)),
+                    effects::EffectOp::Models(range) => models.as_ref().map_or(0, |m| m.draw(pass, range)),
+                };
+            }
+        });
         calls
     }
 
@@ -498,11 +498,10 @@ impl Renderer {
 
     /// The pointer sprite drawn last over the frame (also uploads any pending minimap update while we have the device).
     fn draw_pointer(&mut self, targets: &FrameTargets<'_>) -> u64 {
-        let Some(frame) = self.frame.as_mut() else { return 0 };
-        if let Some(desc) = frame.minimap.take() {
-            self.minimap.upload(&desc, targets.device, targets.queue);
+        if let Some(desc) = self.frame.as_mut().and_then(|frame| frame.minimap.take()) {
+            self.upload_minimap(&desc, targets);
         }
-        let Some(pointer) = frame.pointer.take() else { return 0 };
+        let Some(pointer) = self.frame.as_mut().and_then(|frame| frame.pointer.take()) else { return 0 };
         self.pointer.draw(&pointer, &self.media.textures, targets)
     }
 
@@ -513,9 +512,9 @@ impl Renderer {
         }
     }
 
-    /// Uploads a [`minimap::MinimapDesc`] immediately on `device`/`queue` (returns `true` if uploaded).
-    pub fn upload_minimap(&mut self, desc: &minimap::MinimapDesc, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
-        self.minimap.upload(desc, device, queue)
+    /// Uploads a [`minimap::MinimapDesc`] for the next submit (returns `true` if uploaded).
+    pub fn upload_minimap(&mut self, desc: &minimap::MinimapDesc, targets: &FrameTargets<'_>) -> bool {
+        self.minimap.upload(desc, targets.device, targets.queue, targets.commands)
     }
 
     /// Clean read/texture-view seam for the persistent GPU minimap texture (R3.8; ready for `hud.rs`'s
@@ -652,6 +651,11 @@ impl Renderer {
         let draws = self.quads.draw(frame, targets);
         self.current.draws += draws;
         draws
+    }
+
+    /// The frame's render passes and queue submits, for the stats line.
+    pub fn count_gpu(&mut self, counts: commands::GpuCounts) {
+        self.current.gpu = counts;
     }
 
     /// The frame ends: its counts added to the totals; a stats line when one is due.

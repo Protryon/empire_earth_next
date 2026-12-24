@@ -1,6 +1,7 @@
 //! The renderer's skeleton: the switch, the plan, the frame description and the ids with no device; the quad pass
 //! and the read-back on the fallback adapter (skipped where there is none).
 
+use super::commands::{FrameCommands, GpuCounts};
 use super::frame::{Rect, Rgba};
 use super::ids::Table;
 use super::test_gpu;
@@ -24,10 +25,12 @@ fn the_renderer_writes_a_stats_line_when_due() {
         for pass in Pass::ALL {
             assert!(!r.run_pass(pass, None), "without targets {pass:?} does not draw");
         }
+        r.count_gpu(GpuCounts { passes: 3, submits: 2 });
         let line = r.end_frame();
         assert_eq!(line.is_some(), frame == 1);
         if let Some(line) = line {
             assert!(line.starts_with("renderer: 2 frames, 0 passes, 0 draws, 0 instances"), "{line}");
+            assert!(line.contains("0 dynamic_rebuilds, 6 render_passes, 4 submits; passes [sky"), "{line}");
         }
     }
     assert_eq!(r.totals(), FrameStats::default());
@@ -113,6 +116,7 @@ fn the_quad_pass_draws_into_the_frame_targets_over_what_is_there() {
         depth: Some(&depth_view),
         physical: (16, 8),
         logical: (16, 8),
+        commands: &FrameCommands::immediate(),
     };
     let mut r = Renderer::new();
     let frame = r.begin_frame((16, 8));

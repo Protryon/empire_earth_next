@@ -1,5 +1,6 @@
 //! The renderer's counters (`EE_RENDER_STATS=<n>`: a line every n frames).
 
+use super::commands::GpuCounts;
 use super::plan::Pass;
 
 /// One frame's counts, or a sum of frames'.
@@ -17,6 +18,9 @@ pub struct FrameStats {
     pub dynamic_draws: u64,
     /// dynamic/procedural `ModelStore` entries built or rebuilt via `sync_dynamic_model`
     pub dynamic_rebuilds: u64,
+    /// the GPU's render passes and queue submits, the present's with them and without the interface's (iced makes its
+    /// own: one submit a screen layer)
+    pub gpu: GpuCounts,
 }
 
 impl FrameStats {
@@ -28,13 +32,16 @@ impl FrameStats {
         self.static_draws += other.static_draws;
         self.dynamic_draws += other.dynamic_draws;
         self.dynamic_rebuilds += other.dynamic_rebuilds;
+        self.gpu.passes += other.gpu.passes;
+        self.gpu.submits += other.gpu.submits;
     }
 
     /// The log line of a sum of frames.
     pub fn line(&self, ported: &[Pass]) -> String {
         let names: Vec<&str> = ported.iter().map(|p| p.name()).collect();
         format!(
-            "renderer: {} frames, {} passes, {} draws, {} instances, {} static, {} dynamic, {} dynamic_rebuilds; passes [{}]",
+            "renderer: {} frames, {} passes, {} draws, {} instances, {} static, {} dynamic, {} dynamic_rebuilds, \
+             {} render_passes, {} submits; passes [{}]",
             self.frames,
             self.new_passes,
             self.draws,
@@ -42,6 +49,8 @@ impl FrameStats {
             self.static_draws,
             self.dynamic_draws,
             self.dynamic_rebuilds,
+            self.gpu.passes,
+            self.gpu.submits,
             names.join(", ")
         )
     }

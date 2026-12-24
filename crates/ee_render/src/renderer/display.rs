@@ -11,6 +11,7 @@ use ee_base::math::types::GeRectangle;
 use ee_base::plat_winit::GameWindow;
 use wgpu::TextureFormat;
 
+use crate::renderer::commands::{FrameCommands, GpuCounts};
 use crate::renderer::gpu::{poll_until, Gpu, GpuConfig, GPU_WAIT_MS};
 use crate::renderer::log::{install_wgpu_log, log_line};
 use crate::renderer::modes;
@@ -105,6 +106,19 @@ impl Frame {
     fn texels(&self) -> (u32, u32) {
         (self.color.width(), self.color.height())
     }
+
+    fn targets<'a>(&'a self, gpu: &'a Gpu, commands: &'a FrameCommands) -> FrameTargets<'a> {
+        FrameTargets {
+            device: &gpu.device,
+            queue: &gpu.queue,
+            color: &self.color_view,
+            color_format: COLOR_FORMAT,
+            depth: self.depth.as_ref(),
+            physical: self.texels(),
+            logical: self.size,
+            commands,
+        }
+    }
 }
 
 /// What a clear writes.
@@ -117,7 +131,8 @@ enum Clear {
 /// The clears' pipelines: a triangle over the target, cut to the area by the scissor. The colour is the blend
 /// constant and the depth the viewport's (its near and far both).
 struct ClearPass {
-    color: wgpu::RenderPipeline,
+    /// in the pass of a frame without a depth buffer, and with one
+    color: [wgpu::RenderPipeline; 2],
     depth: wgpu::RenderPipeline,
 }
 
@@ -140,12 +155,8 @@ impl ClearPass {
             dst_factor: wgpu::BlendFactor::Zero,
             operation: wgpu::BlendOperation::Add,
         };
-        let color_target = [Some(wgpu::ColorTargetState {
-            format: COLOR_FORMAT,
-            blend: Some(wgpu::BlendState { color: constant, alpha: constant }),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
-        let pipeline = |depth: bool| {
+        // what a clear writes: the colour, the depth
+        let pipeline = |color: bool, depth: Option<bool>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("clear"),
                 layout: Some(&layout),
@@ -156,68 +167,63 @@ impl ClearPass {
                     buffers: &[],
                 },
                 primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: depth.then_some(wgpu::DepthStencilState {
+                depth_stencil: depth.map(|depth_write_enabled| wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    depth_write_enabled: true,
+                    depth_write_enabled,
                     depth_compare: wgpu::CompareFunction::Always,
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                fragment: (!depth).then_some(wgpu::FragmentState {
+                fragment: Some(wgpu::FragmentState {
                     module: &module,
                     entry_point: Some("fragment_main"),
                     compilation_options: Default::default(),
-                    targets: &color_target,
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: COLOR_FORMAT,
+                        blend: color.then_some(wgpu::BlendState { color: constant, alpha: constant }),
+                        write_mask: if color { wgpu::ColorWrites::ALL } else { wgpu::ColorWrites::empty() },
+                    })],
                 }),
                 multiview: None,
                 cache: None,
             })
         };
-        ClearPass { color: pipeline(false), depth: pipeline(true) }
+        ClearPass { color: [pipeline(true, None), pipeline(true, Some(false))], depth: pipeline(false, Some(true)) }
     }
 
-    fn draw(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame, area: Area, clear: Clear) {
-        let limit = frame.viewport.within(Area::whole(frame.size));
-        let texels = frame.texels();
-        let Some([x, y, width, height]) = area.within(limit).texels(frame.size, texels) else { return };
-        let load = wgpu::LoadOp::Load;
-        let store = wgpu::StoreOp::Store;
-        let color = [Some(wgpu::RenderPassColorAttachment {
-            view: &frame.color_view,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations { load, store },
-        })];
-        let (color_attachments, depth, z) = match (clear, &frame.depth) {
-            (Clear::Color(_), _) => (&color[..], None, 0.0),
-            (Clear::Depth(z), Some(view)) => (&[][..], Some(view), z),
-            (Clear::Depth(_), None) => return,
-        };
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("clear"),
-                color_attachments,
-                depth_stencil_attachment: depth.map(|view| wgpu::RenderPassDepthStencilAttachment {
-                    view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            if let Clear::Color([r, g, b]) = clear {
-                pass.set_pipeline(&self.color);
-                pass.set_blend_constant(wgpu::Color { r: r.into(), g: g.into(), b: b.into(), a: 1.0 });
-            } else {
-                pass.set_pipeline(&self.depth);
+    /// Clears `area` inside `view`, the scene's view rectangle: by the pass's own beginning where that does it.
+    fn draw(&self, targets: &FrameTargets<'_>, view: Area, area: Area, clear: Clear) {
+        let limit = view.within(Area::whole(targets.logical));
+        let (width, height) = targets.physical;
+        let Some(texels) = area.within(limit).texels(targets.logical, targets.physical) else { return };
+        let done = match clear {
+            Clear::Color([r, g, b]) => {
+                let color = wgpu::Color { r: r.into(), g: g.into(), b: b.into(), a: 1.0 };
+                texels == [0, 0, width, height] && targets.clear_frame(color)
             }
-            pass.set_viewport(0.0, 0.0, texels.0 as f32, texels.1 as f32, z, z);
+            Clear::Depth(z) => targets.depth.is_none() || (z == 1.0 && targets.depth_is_far()),
+        };
+        if done {
+            return;
+        }
+        targets.draw(|pass| {
+            let z = match clear {
+                Clear::Color([r, g, b]) => {
+                    pass.set_pipeline(&self.color[usize::from(targets.depth.is_some())]);
+                    pass.set_blend_constant(wgpu::Color { r: r.into(), g: g.into(), b: b.into(), a: 1.0 });
+                    0.0
+                }
+                Clear::Depth(z) => {
+                    pass.set_pipeline(&self.depth);
+                    z
+                }
+            };
+            pass.set_viewport(0.0, 0.0, width as f32, height as f32, z, z);
+            let [x, y, width, height] = texels;
             pass.set_scissor_rect(x, y, width, height);
             pass.draw(0..3, 0..1);
-        }
-        queue.submit(Some(encoder.finish()));
+        });
     }
 }
 
@@ -254,6 +260,7 @@ pub(crate) struct Display {
     pub(crate) window: Option<GameWindow>,
     frame: Option<Frame>,
     clears: Option<ClearPass>,
+    commands: FrameCommands,
     /// brings a scaled frame down to the game's pixels for a read-back
     copy: Option<CopyPass>,
     /// None until the first scene
@@ -271,6 +278,7 @@ impl Display {
             window: None,
             frame: None,
             clears: None,
+            commands: FrameCommands::default(),
             copy: None,
             key_scenes: None,
             draws_world: true,
@@ -333,6 +341,7 @@ impl Display {
         } else {
             1.0
         };
+        self.submit(); // (into the frame before)
         self.frame = Some(Frame::new(&gpu.device, size, scale, depth));
         settings.edit_screen(|s| s.frame = Some(size));
         true
@@ -340,6 +349,7 @@ impl Display {
 
     /// The frame, the window and the screen's description gone. The GPU stays.
     pub(crate) fn close(&mut self) {
+        self.submit();
         self.frame = None;
         self.window = None;
         self.settings.close_screen();
@@ -351,6 +361,7 @@ impl Display {
         if let Some(key_scenes) = key_scenes {
             self.draws_world = key_scenes.draws(ee_base::plat_core::time::milliseconds64());
         }
+        self.commands.keep_depth(key_scenes.is_some());
         self.frame.is_some()
     }
 
@@ -373,26 +384,30 @@ impl Display {
     fn clear(&mut self, rectangle: &GeRectangle, clear: Clear) {
         let (Some(gpu), Some(frame), true) = (&self.gpu, &self.frame, self.draws_world) else { return };
         let clears = self.clears.get_or_insert_with(|| ClearPass::new(&gpu.device));
-        clears.draw(&gpu.device, &gpu.queue, frame, Area::rounded(rectangle), clear);
+        clears.draw(&frame.targets(gpu, &self.commands), frame.viewport, Area::rounded(rectangle), clear);
+    }
+
+    /// The commands recorded so far submitted.
+    pub(crate) fn submit(&self) {
+        if let Some((_, targets)) = self.targets() {
+            targets.submit();
+        }
+    }
+
+    /// The render passes and submits since the last call.
+    pub(crate) fn take_counts(&self) -> GpuCounts {
+        self.commands.take_counts()
     }
 
     /// The device and the frame's targets; None without a frame.
     pub(crate) fn targets(&self) -> Option<(&Gpu, FrameTargets<'_>)> {
         let (gpu, frame) = (self.gpu.as_ref()?, self.frame.as_ref()?);
-        let targets = FrameTargets {
-            device: &gpu.device,
-            queue: &gpu.queue,
-            color: &frame.color_view,
-            color_format: COLOR_FORMAT,
-            depth: frame.depth.as_ref(),
-            physical: frame.texels(),
-            logical: frame.size,
-        };
-        Some((gpu, targets))
+        Some((gpu, frame.targets(gpu, &self.commands)))
     }
 
     /// The frame read back at the game's size; None without one or when the read-back fails (logged).
     pub(crate) fn read(&mut self) -> Option<FrameImage> {
+        self.submit();
         let (gpu, frame) = (self.gpu.as_ref()?, self.frame.as_ref()?);
         read(gpu, frame, &mut self.copy)
     }
@@ -511,7 +526,11 @@ mod tests {
         let gpu = test.gpu();
         let clears = ClearPass::new(&gpu.device);
         let mut frame = Frame::new(&gpu.device, (8, 8), 1.0, false);
-        let clear = |frame: &Frame, area, color| clears.draw(&gpu.device, &gpu.queue, frame, area, Clear::Color(color));
+        let clear = |frame: &Frame, area, color| {
+            let commands = FrameCommands::immediate();
+            clears.draw(&frame.targets(&gpu, &commands), frame.viewport, area, Clear::Color(color));
+            frame.targets(&gpu, &commands).submit();
+        };
         let shade = |r: u8, g: u8, b: u8| [r, g, b].map(|c| f32::from(c) / 255.0);
         clear(&frame, Area::whole((8, 8)), shade(0x10, 0x20, 0x31));
         frame.viewport = Area { left: 2, top: 0, right: 8, bottom: 8 };
@@ -544,7 +563,9 @@ mod tests {
         assert_eq!((frame.size, frame.texels()), ((8, 6), (16, 12)));
         let clears = ClearPass::new(&gpu.device);
         let green = Clear::Color([0.0, 1.0, 0.0]);
-        clears.draw(&gpu.device, &gpu.queue, &frame, Area { left: 0, top: 0, right: 4, bottom: 6 }, green);
+        let commands = FrameCommands::immediate();
+        let left = Area { left: 0, top: 0, right: 4, bottom: 6 };
+        clears.draw(&frame.targets(&gpu, &commands), frame.viewport, left, green);
         let image = read(&gpu, &frame, &mut None).expect("a read-back");
         assert_eq!((image.width, image.height), (8, 6));
         for y in 0..6 {
@@ -561,7 +582,8 @@ mod tests {
         let gpu = test.gpu();
         let clears = ClearPass::new(&gpu.device);
         let frame = Frame::new(&gpu.device, (4, 1), 1.0, true);
-        let depth = |area, z| clears.draw(&gpu.device, &gpu.queue, &frame, area, Clear::Depth(z));
+        let commands = FrameCommands::immediate();
+        let depth = |area, z| clears.draw(&frame.targets(&gpu, &commands), frame.viewport, area, Clear::Depth(z));
         depth(Area::whole((4, 1)), 1.0);
         depth(Area { left: 2, top: 0, right: 4, bottom: 1 }, 0.0);
         let module = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
