@@ -1,0 +1,13 @@
+study,base,policy,method,maps,pairs,mean,median_map,median_pair,above,below,positive,negative,low,high
+borders,boundary,home,normal,8,32,319.9062,-453.125,0.0,3,4,14,14,-2448.9286,3066.9286
+borders,boundary,home,victims,8,32,-3.5312,-690.625,0.0,3,4,14,14,-2588.2143,2550.8571
+borders,boundary,home,flow_half,8,32,-130.2344,-756.5,0.0,3,4,13,15,-2100.3214,1679.2321
+borders,boundary,home,flow_free,8,32,-580.375,-288.625,-64.5,2,5,12,16,-1751.7143,291.5357
+borders,boundary,home,stock_half,8,32,-7.9688,-721.8125,0.0,3,4,13,15,-2140.5,1815.2679
+borders,boundary,home,stock_free,8,32,-335.8438,-320.25,-219.5,2,5,12,16,-1832.0714,563.6071
+borders,boundary,nearhand,normal,8,32,5990.8125,5760.75,1365.0,7,0,17,5,5071.0357,6846.6429
+borders,boundary,nearhand,victims,8,32,5258.0,5035.75,435.5,6,1,16,6,4387.1071,6066.6071
+borders,boundary,nearhand,flow_half,8,32,4454.9062,4828.5,1220.5,6,1,17,5,3797.9107,5229.9643
+borders,boundary,nearhand,flow_free,8,32,2919.0,3510.875,824.0,6,1,17,5,2520.3571,3707.6071
+borders,boundary,nearhand,stock_half,8,32,4537.8281,4805.8125,1482.25,6,1,17,5,3864.625,5336.1964
+borders,boundary,nearhand,stock_free,8,32,3084.8438,3850.875,1008.0,6,1,17,5,2651.25,3920.0714

@@ -211,3 +211,63 @@ soldiers left, and wins and losses including verified
 extensions. Diagnose large swings before deciding. Keep
 a direct economic improvement distinct from losses
 incurred using the larger economy.
+
+## Frozen repair check
+
+Skipping an uncovered land repair only during food
+surplus (`fed`) improved the resource lead on both
+1633–1640 and 1649–1656. The latter repeat improved
+the workforce and army, but the military exchange fell.
+Freeze the tested [food check](CLASSIC_FOOD_REPAIRS.md)
+before viewing any of the following maps. Keep its
+existing 60-step income and eight-plot condition.
+
+Use seeds 1665–1680 with `7284b8dc55`, its data and
+scripts and the verified profile-guided binary.
+Classic versus Classic, Low Continental from Prehistoric,
+random civilizations. One candidate seat at a time,
+all four Copper offsets (0, 1, 5 and 10) and both seats
+for every map. Compare `fed` to `home` with an ordinary
+opponent. Confirm the two zero-offset controls agree.
+Score at the common sample per seat through minute 150,
+then extend all unilateral caps. Preserve one map as the
+unit for estimates and omissions.
+
+First measure exposure of the helper the policy stopped
+sending. Track whether that worker survives, whether the
+building is lost, and worker deaths and food received in
+the first ten minutes. Then compare deaths to the common
+sample, workforce, army, completed buildings, deposits
+after replacement charges on both sides, the military
+exchange, age timing and final outcomes. Show each seat,
+all offsets, the worst offset per seat, the conventional
+and reduced food valuations, medians and omitted maps.
+Changing jobs can bring down both repairs and casualties
+by losing the town. Require support in the short window
+and in the larger economy and inspect any new defeats
+before promotion.
+
+## Frozen guard check
+
+Retain the [worker exception to the pursuit limit](CLASSIC_GUARD_WORKERS.md)
+on the same new maps as the repair confirmation,
+1665–1680, with the same setup. Use the identical
+ordinary control for each seat and offset. Keep
+repairs and research ordinary. This is a separate
+comparison with its own cutoff. The effects of both
+rules together need a separate trial.
+
+Against ordinary play, on 1649–1656 the exception
+increased the remaining army by 383 and the workforce
+by 185 over 32 draws. The military exchange was lower
+by 3,650 despite that larger army. The lead improved
+for five of eight map averages. Keep army, strength,
+military exchange and worker losses visible individually.
+Inspect deaths within town distance 12, between 13 and
+24 and beyond 24, deaths with and without surplus food,
+the first ten minutes and the remainder of the game.
+Report median map, median draw, worst draws, omitted
+maps, deliveries after replacement costs for both sides
+and verified results for every unilateral timeout.
+Do not promote based solely on fighting more or keeping
+more soldiers alive.

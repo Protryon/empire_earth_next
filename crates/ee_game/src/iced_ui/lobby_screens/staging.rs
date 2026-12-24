@@ -46,6 +46,9 @@ pub(in super::super) fn dispatch_lobby_staging_action(action: ws::Action) {
     if matches!(action, ws::Action::LeaveGame) {
         super::lobby_launch::give_up();
     }
+    if matches!(action, ws::Action::Logout) {
+        return super::live::request_log_out();
+    }
     if let ws::Action::Browse(page) = action {
         return crate::lobby::shell::browse(page);
     }

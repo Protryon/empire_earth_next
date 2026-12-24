@@ -276,6 +276,8 @@ def fixture(arch, d):
     problems = []
     try:
         g.wait(lambda s: s["form"] == fixture_driver.MAIN, "the main menu", 30)
+        if g.state().get("window") != (800, 600):   # the clicks on the HUD are scaled by it
+            problems.append(f"window size {g.state().get('window')}")
         pixels = fixture_driver.frame(g, "main-menu")
         if pixels[18:26] != (64).to_bytes(4, "little") + (-48).to_bytes(4, "little", signed=True):
             problems.append("frame size")

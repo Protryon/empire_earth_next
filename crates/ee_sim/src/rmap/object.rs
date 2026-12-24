@@ -19,6 +19,8 @@ use ee_base::plat_core::utf8;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
 
+use crate::game_ids::EEResourceType::{kResourceFood, kResourceIron};
+use crate::game_ids::EETerrainType::{kTerrainCliff, kTerrainDeepWater, kTerrainShallowWater};
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::rmap::game::{
     grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
@@ -36,6 +38,7 @@ use crate::rmap::rmv::{
     ScriptTables,
 };
 use crate::rmap::views;
+use crate::rmap_ids::EERMMapCharacteristic::{kRMMapMarsMap, kRMMapPlanetsMap};
 use crate::units::rec::MapSource;
 use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
@@ -48,17 +51,8 @@ fn resolve_space_terrain(world: &mut crate::World, terrains: &[(Vec<u8>, i32)]) 
     world.rmap_space_terrain
 }
 
-/// `kTerrainCliff`, `kTerrainDeepWater`, `kTerrainShallowWater`, the wall's mid-build
-/// animation.
-const TERRAIN_CLIFF: i32 = 9;
-const TERRAIN_DEEP_WATER: i32 = 2;
-const TERRAIN_SHALLOW_WATER: i32 = 1;
+/// The wall's mid-build animation.
 const ANIMATION_WALL_BUILDING: i32 = 0xb;
-/// `kRMMapPlanetsMap`, `kRMMapMarsMap`.
-const MAP_PLANETS: u32 = 4;
-const MAP_MARS: u32 = 0x10;
-/// `kResourceFood`; the last resource type is 6.
-const RESOURCE_FOOD: i32 = 2;
 
 /// `EERMForest`.
 #[derive(Clone, Debug, Default)]
@@ -512,7 +506,7 @@ impl GameHost for PassHost<'_> {
             return -1;
         }
         let resource = u.resource_type;
-        if (RESOURCE_FOOD..7).contains(&resource) && u.resource_amount > 0 {
+        if (kResourceFood as i32..=kResourceIron as i32).contains(&resource) && u.resource_amount > 0 {
             return resource;
         }
         -1
@@ -666,7 +660,7 @@ impl WallLine {
     ) -> Option<(Tile, i32, ClassProfile)> {
         if self.next == 0 {
             self.tiles.retain(|&[x, y]| {
-                installed.tile(x.into(), y.into()).is_some_and(|tile| tile.terrain_type() != TERRAIN_CLIFF)
+                installed.tile(x.into(), y.into()).is_some_and(|tile| tile.terrain_type() != kTerrainCliff as i32)
                     && !crate::terrain::ground::is_edge_tile(&installed.rts, x, y)
             });
             self.corners = crate::units::uu::pick_wall_pieces_in(world, installed.key(), &self.tiles);
@@ -682,7 +676,7 @@ impl WallLine {
                 {
                     self.existing.extend(u.complex);
                 }
-            } else if terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_SHALLOW_WATER {
+            } else if terrain != kTerrainDeepWater as i32 && terrain != kTerrainShallowWater as i32 {
                 let profile = crate::units::rec::ClassRef::at(class as usize)
                     .and_then(|key| ClassProfile::in_world(world, key))
                     .unwrap_or_default();
@@ -1131,13 +1125,13 @@ impl RandomMap {
     }
 
     pub fn begin_terrain(&mut self) -> bool {
-        if self.sc.map_characteristics as u32 & MAP_PLANETS == MAP_PLANETS {
+        if self.sc.map_characteristics as u32 & kRMMapPlanetsMap as u32 != 0 {
             let last = self.terrain_regions[self.terrain_regions.len() - 1].to as i32;
             self.sc.num_terrain_bands = (last.wrapping_add(1) as u32 as u32) / 100;
             self.sc.terrain_band_offset =
                 self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as u32;
         }
-        self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS
+        self.sc.map_characteristics as u32 & kRMMapMarsMap as u32 != 0
     }
 
     pub fn shape_water(&mut self, world: World, sim_world: &crate::World) {
@@ -1463,7 +1457,7 @@ mod tests {
             let (i, _) = map.take_next_tile(0.0).unwrap();
             map.set_grid_slot(x, 1, Some(i));
         }
-        map.tile_mut(3, 1).unwrap().set_terrain_type(TERRAIN_CLIFF);
+        map.tile_mut(3, 1).unwrap().set_terrain_type(kTerrainCliff as i32);
         let handle = world.install_map(map);
         let mut line = WallLine { tiles: vec![[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]], ..Default::default() };
         let class = crate::ids::ClassId::new(1);
@@ -1474,6 +1468,38 @@ mod tests {
         world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(crate::ids::UnitHandle::fixture(913));
         assert!(line.next_piece(&world, world.map().unwrap(), None, 1).is_none());
         assert!(line.existing.is_empty());
+    }
+
+    /// `EERandomMap::PlaceWall` skips deep and shallow water, whatever their numbers, and builds on every dry terrain.
+    #[test]
+    fn walls_stand_on_dry_land_only() {
+        use crate::game_ids::EETerrainType::{kTerrainSnow, kTerrainSpace};
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.terrain.create_flat_mesh(4, 4);
+        map.rts.mSize = 8;
+        map.rts.mL195608 = 1;
+        map.rts.mL19560C = 16;
+        map.rts.mL195610 = 15;
+        map.reserve_tiles(6);
+        map.reset_grid(64);
+        // the types 2 and 3 are plain land types of the terrain table
+        let row =
+            [kTerrainShallowWater as i32, 2, kTerrainDeepWater as i32, 3, kTerrainSnow as i32, kTerrainSpace as i32];
+        for (x, terrain) in (1..).zip(row) {
+            let (i, _) = map.take_next_tile(0.0).unwrap();
+            map.set_grid_slot(x, 3, Some(i));
+            map.tile_mut(x as i64, 3).unwrap().set_terrain_type(terrain);
+        }
+        let handle = world.install_map(map);
+        world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
+        let mut line = WallLine { tiles: (1..7).map(|x| [x, 3]).collect(), ..Default::default() };
+        let mut built = Vec::new();
+        while let Some((tile, ..)) = line.next_piece(&world, world.map_by_handle(handle).unwrap(), None, 1) {
+            built.push(tile);
+        }
+        assert_eq!(line.tiles.len(), 6);
+        assert_eq!(built, [[2, 3], [4, 3], [5, 3], [6, 3]]);
     }
 
     #[test]

@@ -367,7 +367,7 @@ impl<'w> EffectViews<'w> {
         WorldView::from_world(self.world)?.current_player()
     }
     fn unit(&self, handle: UnitHandle) -> UnitView<'w> {
-        UnitView::from_world_handle(self.world, handle.raw_u64()).expect("a live unit")
+        UnitView::from_world_handle(self.world, handle).expect("a live unit")
     }
     fn endpoint(&self, handle: Option<UnitHandle>, fixed: Ge3DPoint) -> Ge3DPoint {
         handle.map_or(fixed, |handle| unit_position_in(self.world, &self.unit(handle)))

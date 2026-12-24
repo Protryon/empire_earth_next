@@ -24,7 +24,7 @@ use ee_net::net::protocol;
 use ee_net::net::relay_host::{self, virtual_address, RelayHost};
 use ee_net::runtime::NetRuntime;
 use ee_net_tcp::host::{Host, ANY};
-use ee_net_tcp::plugin::{Connection, ProtocolError, Publication, Server, Status, Tcp};
+use ee_net_tcp::plugin::{Connection, ProtocolError, Server, Status, Tcp};
 use url::Url;
 
 const OK: Status = Ok(());
@@ -116,18 +116,9 @@ fn a_host_and_two_clients_play_over_the_relay() {
     let data_ev = event_new(true);
     let client_evs = [(); 2].map(|()| event_new(true));
 
-    // The host publishes as the game does, with the duplicate check on (no broadcast on the relay: it finds nothing).
+    // The host publishes as the game does.
     let host = relay.plugin(&rt, &game, HOST_PEER);
-    let server = host
-        .publish(&Publication {
-            name: b"EEService",
-            address: b"TestHost",
-            data_event: &data_ev,
-            allow_duplicates: false,
-            announce: false,
-            adapter: 0,
-        })
-        .expect("a published server");
+    let server = host.publish(&data_ev, 0).expect("a published server");
     assert_eq!(host.get_local_address(0), b"10.88.0.1");
 
     // Two clients connect their datagram game sockets to whatever address the lobby showed.
@@ -136,7 +127,7 @@ fn a_host_and_two_clients_play_over_the_relay() {
         .iter()
         .zip(&client_evs)
         .map(|(tcp, event)| {
-            let connection = tcp.connect(b"203.0.113.7", b"", b"", event, 0).expect("a connection");
+            let connection = tcp.connect(b"203.0.113.7", event, 0).expect("a connection");
             assert_eq!(connection.address, SocketAddrV4::new(virtual_address(HOST_PEER), 33334));
             connection
         })

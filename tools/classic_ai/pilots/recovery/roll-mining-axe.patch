@@ -1,0 +1,53 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -166,5 +166,7 @@
+         end
+         local mining = M.state(memory).mining_request
+-        if mining and mining[id] and not mining_surplus(view, t.cost) then return false end
++        if (M.state(memory).axe_request == id or mining and mining[id]) and not mining_surplus(view, t.cost) then
++            return false
++        end
+     end
+     local U_ = U()
+@@ -250,4 +252,26 @@
+ end
+
++local function choose_axe(view, memory, rs)
++    local workers = #R.state(memory).lists.wood
++    if workers < 16 then return end
++    local U_ = U()
++    local by_id = U_.tree(view).byId
++    for k, id in ipairs(rs.candidates) do
++        local t = by_id[id]
++        if t and t.name == "hand_axe_tech_from_town_center" and not t.researched and t.producible
++            and mining_surplus(view, t.cost) and U_.can_afford(view, memory, t.cost, 1, nil) then
++            for _, p in ipairs(t.producers) do
++                if U_.count(p) > 0 then
++                    table.remove(rs.candidates, k)
++                    M.research(view, memory, id)
++                    rs.axe_request = id
++                    print(string.format("classic_lua axe.request id=%d workers=%d", id, workers))
++                    return
++                end
++            end
++        end
++    end
++end
++
+ -- ChooseResearch: a producible citizen upgrade, else a random wanted tech whose producer stands; started when its
+ -- cost is below the stock
+@@ -405,4 +429,5 @@
+         for k = 1, #list do
+             if try_research(view, memory, list[k]) then
++                if rs.axe_request == list[k] then rs.axe_request = nil end
+                 if rs.mining_request then rs.mining_request[list[k]] = nil end
+                 table.remove(list, k)
+@@ -418,4 +443,8 @@
+         rs.next_mining = view.time + (selected and 300000 or 30000)
+     end
++    if view.era == ERA.copper and not rs.axe_request and view.time >= (rs.next_axe or 0) and U().hire_for_jobs(memory) then
++        rs.next_axe = view.time + 30000
++        choose_axe(view, memory, rs)
++    end
+     if view.time > rs.next_time then
+         choose_research(view, memory)

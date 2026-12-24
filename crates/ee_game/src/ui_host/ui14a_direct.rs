@@ -456,12 +456,11 @@ pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::Wor
 /// `(mFirst = the selected group's first unit) != NULL`.
 pub(crate) fn mf_first_from_group(rec: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {
     let first = crate::ui_runtime::uit_world::selected_first_unit(sim_world);
-    rec.o.mFirst = first.and_then(|unit| r::arena_unit_id(unit.raw_u64(), sim_world));
+    rec.o.mFirst = r::arena_unit_id(first, sim_world);
     first.is_some()
 }
 pub(crate) fn mf_caster_first(rec: &mut FormCallHead, sim_world: &ee_sim::World) {
-    let first = crate::ui_runtime::uit_world::selected_first_unit(sim_world);
-    rec.o.mCaster = first.and_then(|unit| r::arena_unit_id(unit.raw_u64(), sim_world))
+    rec.o.mCaster = r::arena_unit_id(crate::ui_runtime::uit_world::selected_first_unit(sim_world), sim_world)
 }
 /// `gCommunications->GetIsGamePaused()`.
 pub(crate) fn mf_comms_paused() -> bool {
@@ -1267,7 +1266,7 @@ pub(crate) fn update_selection(
         }
         Gesture::SameType => {
             if let Some(unit) = tk_direct::su_pick(owner, sim_world) {
-                if crate::hud::hud_views::own_live(unit.raw(), sim_world) {
+                if crate::hud::hud_views::own_live(unit, sim_world) {
                     dispatch_action(
                         form,
                         |o| &mut o.mLasso,

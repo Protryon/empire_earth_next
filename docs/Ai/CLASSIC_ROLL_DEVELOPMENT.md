@@ -1925,13 +1925,14 @@ maps before changing defaults.
 ## Does mining complement an early Hand Axe?
 
 The [Hand Axe pilot](CLASSIC_HAND_AXE.md) increased wood
-per assigned minute. On the larger development set
+per assigned minute. On the [larger development set](CLASSIC_HAND_AXE_FULL.md)
 the other player gained more deliveries. Test the two
 upgrades together on 1641–1648 with the same setup as
 above. Use a four-way comparison of ordinary research,
 early mining alone, an early axe alone and both. Keep
-both affordability checks and give mining first choice
-if they are due together. Use 1641–1644 with 0 and 5
+both affordability checks. New requests fall in different
+epochs, with the axe in Copper and mining from Bronze.
+Keep the usual order for pending research. Use 1641–1644 with 0 and 5
 first. Continue to the complete panel if both requests
 occur on a common map. Measure the number and timing of
 payments, the first full collection window, shortages
@@ -1939,3 +1940,422 @@ and credited metals, spending on military units, raids,
 enemy workers killed, deliveries on both sides, citizen
 losses by food supply and age timing. Require a gain
 over mining alone to advance the combination.
+
+## Separating a second death from a failed replacement
+
+The wider farm pause can interrupt field work even when
+the AI never sends another citizen to die there. In the
+`twice` comparison we allowed a second death in two
+minutes within squared distance 32 to confirm the loss.
+That included crews already on the way.
+
+For `retry`, require an accepted order **after** the first
+death and before its two-minute warning expires. If that
+builder dies to a killer within two minutes of dispatch
+and the plot is still unfinished, pause new assignments
+near the second plot for two minutes. A pair of builders
+sent before the first death does not qualify. Keep all
+other conditions from `fallow`.
+
+Run the two budgets of 1323416794 in P2 on build
+`7284b8dc55` with profiling, at draws 0, 1, 5 and 10.
+If it prevents repeat dispatch losses on both budgets,
+check how often this narrower policy intervenes on all
+eight [other towns](#selecting-other-towns-for-the-farm-pause).
+Compare subsequent dispatches, deaths, food and the
+workforce. Count defeats and time to defeat separately.
+An order affected after the scoring cutoff cannot improve
+that score. Any decision to adopt this needs a second map
+with evidence of the same problem.
+
+## Can the farm pause rescue the town?
+
+All four High comparisons with early mining were still
+playing at minute 150. The wider pause saved builders and
+improved the average and median lead on this map. Extend
+both arms (`mining` and `fallowm`) and both ordinary
+research arms (`home` and `fallow`) to a five-hour game
+limit in P2 at all four offsets. Use the guided build to
+reproduce the earlier High games first. Check the Low
+ordinary comparison (`home` and `fallow`) at the same
+longer limit. Require identical checksums and decisions
+up to the original cap. Compare outcome, paired survival
+time and the last available epoch. Keep the shorter
+results separate and do not count longer games as new
+replications.
+
+## Find an independent case of repeated dispatches
+
+Screen 1323416799–1323416814 with the fixed High settings
+and P2 from the [third playtest rematch](CLASSIC_MINING_HIGH.md).
+Use ordinary play first, with zero and five extra draws.
+Keep every opening, including games with no losses.
+Select at most four maps with at least two strictly linked
+repeat losses across the two draws. Rank by repeats, then
+all linked deaths and then ascending seed, as in the
+[Low search](CLASSIC_PLOT_RISK.md). Add draws one and ten
+only for selected maps. Compare one warning (`fallow`) and
+a failed replacement (`retry`) on all four draws. Report
+the original draws and the two added draws separately.
+This search measures frequency in one setup and tests
+the mechanism under pressure. It does not estimate a
+general win rate.
+
+## Does food explain which exposed repairs to skip?
+
+The first eight maps with current guards showed a larger
+average and median lead when an established economy
+skipped a repair under uncovered fire. The town ended up
+with fewer workers. Compare the same decision in both food
+states (`either`). This isolates whether the benefit actually
+requires the food condition. Retain the exemptions for
+ships, docks and nearby support.
+
+On 1633–1640, take the first four maps and draws 0 and 5
+first. Complete the remaining 24 games if the combined
+rule changes a repair. For the earlier split rules, score
+each against the ordinary policy. For a direct comparison
+of policies, match the clock across all four games on
+all draws of a map. Count how often each split exactly
+reproduces the combined rule. Compare worker and building
+survival, deposits, troop exchange, worker recovery and
+two-sided food discounts. Check the sign when dropping
+one map and publish the median map alongside the mean.
+Do not promote on the basis of one screen.
+
+## Fresh test of the food check and first retreat move
+
+On 1633–1640 the means and median map moved in the
+same direction for `fed` and `slip`. With `fed`, deaths
+during the first ten minutes after the skipped repair
+fell on five maps and increased on one. The apparent
+decrease in deaths with scarce food reverses if 1638
+is dropped. With `slip`, the median affected draw
+had a worse lead even though average lead was better.
+These are two reasons to test on new maps.
+
+Use 1649–1656, on the same revision and settings as
+[the eight preceding comparisons](#test-pursuit-and-the-first-raid-step-with-current-guards).
+Freeze `fed` and `slip` before this test. Run both
+against the same unmodified control for each offset.
+Compare both original screens with this set separately.
+For the repair rule count deaths and food receipts after
+the first skipped order, whether that same worker or
+building is lost, army, remaining jobs and workforce.
+For the retreat compare exchanges after retreat and
+actual arrivals, keeping the ordinary damage and mining
+targets. For both, inspect cutoff age, workers and troops
+on both sides, average and median map leads and omitted
+maps. Require support in fresh play before a mirrored
+confirmation.
+
+## Is extra food still worth a metal delivery?
+
+[The first repricing](CLASSIC_CITIZEN_VALUES.md) changes
+only replacement food for citizens killed by the opponent.
+That leaves a unit of food delivered during a surplus as
+valuable as a unit of iron. Check this second assumption
+before attributing any reversals to acceptable citizen deaths.
+
+Use the same 400 matched observations plus all 128 from
+the two repair and two pursuit / withdrawal screens. At
+each delivery or unit loss require abundant food for the
+same player in **both** versions at the last sample strictly
+before the event. Retain Copper or later, eight staffed fields
+and fifteen citizen prices in five minutes, using that
+town's actual price. Also try requiring five prices in
+stock in both versions. Score each player independently.
+Keep full value outside those windows, including all of
+Prehistoric and Stone. Leave held food out of income.
+
+In those windows halve, then remove, the food component
+of deliveries **and** of list-price replacement costs for
+all lost units. Keep wood, gold, iron and stone as before.
+Reconcile each original score and both sides' losses and
+deliveries first. Report the receipt and loss corrections
+separately. Compare signs of mean and median map lead,
+leave-one-map-out ranges, raw deaths, production and
+military margins. A change of sign under one hypothetical
+price is grounds for further testing only. Time without a
+worker, travel, training queues and survival still matter.
+
+## Keep a threat to a worker in the guard's target list
+
+The [pursuit limit](CLASSIC_GUARD_AND_RETREAT.md) improved
+the value of the military exchange but lost workers and
+soldiers. Near the boundary it can also prevent a guard
+from fighting someone within shooting distance of a worker.
+For `nearhand` keep the same limit, except when there is
+a land citizen within the visible armed target's weapon
+range rounded down plus three tiles. Keep the ordinary
+selection order for those enemies, whether a fight is
+already under way or just starting. No change to outposts
+or the first two epochs.
+
+First run 1633–1636 at zero and five draws in the
+original setup. If at least one command changes relative
+to the original pursuit limit, finish all four draws on
+1633–1640. Keep all draws, including those with no change.
+Compare against that limit and ordinary Classic. Check
+worker deaths in the ten minutes from the first change
+and through the common sample, losses by food and town
+distance, army left, military trade, metals and balance
+at full and reduced food values. Require a workforce or
+survival gain over the strict limit while retaining a
+military benefit over ordinary play before trying fresh
+maps. Keep raw outcomes and leave-one-map-out results.
+
+## Repeat Hand Axe with mining on fresh maps
+
+On 1641–1648, ordinary play lost to the combination in
+average and median resource lead on the common clock.
+The same was true for mining alone. The median draw
+against mining alone tied. At minute 150 outright
+defeats and victories had both increased. Gross spending
+on soldiers was lower with both upgrades than with just
+mining, while spending on ages was higher. A shorter
+game can mask wider differences at the end.
+
+Take a fresh eight-map comparison on 1657–1664, one
+rotating seat, Low Continental from Prehistoric on
+`7284b8dc55` with the guided build. Keep `home`, `mining`
+and `dual` as tested on 1641–1648. Leave the other side
+on the ordinary policy. Do not include the single-axe
+trial. Use draws 0, 1, 5 and 10 across all three arms
+on each map. Extend all unilateral time caps and retain
+positions at the original cutoff. Check the same
+military and worker measures, delivery lead, income
+by resource, upgrade funding, spending and age timing.
+Compare the first full gathering windows and how often
+low wood persists in towns with at least sixteen cutters.
+
+The main comparison is both upgrades against mining
+alone. Keep the development maps separate. For a further
+mirrored test require a positive average and typical
+map advantage over mining and an actual rise in wood
+receipts. Check whether the result relies on one map,
+whether gold and iron income suffers, and whether
+military collapse or extra defeats recur. The original
+mirrored mining check proceeds independently.
+
+## Retest guards who can still protect a nearby worker
+
+On 1633–1640 the worker exception to the pursuit limit
+left 234 more workers than the strict limit. The military
+exchange improved by 22,695 across 32 draws against ordinary
+play. Check whether both still hold up on fresh maps. Use
+the 1649–1656 controls from the repair repeat. Add just
+`nearhand` with ordinary repair and raid rules. Compare
+it to `home` at all four draws, same Low Continental setup
+and same rotating seat. Use the common clock for these
+two policies. Extend any cap facing a decided game.
+
+Keep the original requirements for military and worker
+survival against ordinary play. Report income and deaths
+in the first ten minutes from intervention and later,
+losses by distance and food, army remaining, military
+exchange, lead, median map and paired draw, sensitivity
+to one map and outcome. Require evidence on fresh maps
+before a larger comparison with seats swapped.
+
+## Can high food income alone support a surplus?
+
+On the eight maps in the [paired upgrade study](CLASSIC_JOINT_RESEARCH.md)
+there were 114 extra deaths outside the farm-based surplus
+window. Fifty-one of the difference came with fewer than
+eight plots staffed but still enough food coming in for
+three citizens per minute. Drop the farm count in an
+independent sensitivity check on the same 528 historical
+pairs used in the [surplus comparison](CLASSIC_FOOD_SURPLUS.md).
+Keep the Copper minimum, the prior five minutes of food
+receipts (including boats), the actual price threshold
+of 15 citizens in both versions of that player's game,
+the optional reserve of five and the same matched clocks.
+
+Use zero and half food value for both deliveries and
+losses, on each side independently. Keep the fixed-price
+and citizen-only columns unchanged for cross-checking.
+Report mean, median map, median draw, one-map omissions
+and any change in sign. Look for policies that failed
+the eight-plot test but retain workers and strength when
+the plot count is removed from the price condition.
+Only a different score is expected. Do not infer that
+the same policy would work if farm staffing itself were
+changed. Keep the new development games separate.
+
+## Do the guard and repair changes work together?
+
+The [fresh repair and retreat comparison](#fresh-test-of-the-food-check-and-first-retreat-move)
+and [guard check](#retest-guards-who-can-still-protect-a-nearby-worker)
+are on the same 1649–1656 maps. Both the guard and the
+repair rules separately increased the average lead,
+workers and remaining army against ordinary play there.
+They can affect each other's decisions. Allowing a chase
+may remove the soldier who otherwise covers a repair.
+
+Keep the two policies intact. Use a candidate with
+both modules (`mendguard`) in the same Low Continental
+setup and rotating seat. Start with 1649–1652 at zero
+and five extra draws and check whether orders can
+differ from each single policy. If both can matter,
+complete the 32 draws. Use one common sample for all
+four policies on each map. Measure the incremental
+effect over each separate policy, plus overall changes
+against ordinary play, losses by type, resource lead
+and results with unilateral caps followed through.
+A combined policy needs a gain over the two components
+and a credible reason to carry them both before a
+mirrored test. These maps remain development evidence.
+
+## Check the mining balance after another purchase
+
+Freeze the [mirrored mining test](CLASSIC_ROLL_PROTOCOL.md#frozen-mining-check)
+as planned. Separately run a build of `7284b8dc55` with
+one new read-only Lua operation. It reads the calling
+player's current resources. For special mining and Hand
+Axe requests only, use this balance at dispatch. Keep
+the original opening snapshot and budget at selection.
+
+Play 1643 P2 at zero extra draws (mining), 1645 P1
+at one extra draw (mining and both upgrades) and 1641 P1
+at zero extra draws (both policies). The first two
+maps exercise the missed reserve and the last one is
+a negative control. In each case first require the
+unchanged research script under the new executable
+to reproduce the frozen game through minute 150 or
+the earlier result. Check the first changed command,
+the eventual payment time and margin, later upgrades
+and any failures to pay. Use actual orders and balances
+for the test. A delayed purchase can change future
+events and tells us little about ordinary win rates.
+Check replay from a save with an outstanding request
+before adopting a change.
+
+## When does a worker get to safety?
+
+The [repeat guard trial](CLASSIC_FRESH_DEFENSE.md) on
+1654 P2 had 80 extra deaths after a withdrawal ordered
+to the same tile. The [paired upgrades](CLASSIC_JOINT_RESEARCH.md)
+on 1641 P1 had 80 extra after a change of destination.
+The [earlier trials](CLASSIC_RETREAT_TURNS.md) found
+that suppressing repeated orders by itself can make a
+bad situation worse. Count survival and return to
+work among all workers ordered out, including those
+who were never hit.
+
+Use the ordinary, repair, guard and combined games
+on 1649–1656 at the common clock. Inspect the four
+variants independently. Require a roster for every
+accepted militia withdrawal after Copper. Start a
+worker's follow-up at a militia move with no withdrawal
+of any kind in the preceding 120 seconds. Track the
+same person for two minutes. A worker may enter again
+after another quiet period. Count truncated starts
+separately. Do not equate the absence of an enemy
+kill with survival or a return to work.
+
+Record any positive deposit, enemy kill and hit in the
+two minutes. Count deaths in twelve seconds separately.
+For workers with no enemy death by twelve seconds,
+record a second withdrawal within that interval,
+distinguishing the same tile and a different tile,
+and measure subsequent kills and deposits. Split by
+party size, whether soldiers were present, recent hits
+and food income when ordered. Keep the matched map
+and roll. A later destination or a second order may
+simply identify a longer fight.
+
+Look for a specific situation, such as a crowded town
+with no escort or a heavily contested refuge, before
+testing a new response. Confirm the pattern in other
+ordinary games before drawing a general conclusion.
+
+For the same groups, trace which workers got another
+job in the following two minutes. This is a follow-up
+to a low delivery rate (311 of 4,806 ordinary selections
+in full windows). Split withdrawals from orders to
+gather, repair, build or construct a wall. Record a
+positive deposit separately from a job assignment.
+Look for further withdrawals before a delivery and
+workers who had already made a delivery in the two
+minutes leading up to the move. Check another set of
+ordinary games on 1657–1664. Use the three-policy clock
+from the Hand Axe repeat, with the same conditions as
+the initial eight maps.
+
+## Give a returning gatherer time to finish
+
+In ordinary Classic on 1649–1656, only 311 of 4,806
+two-minute withdrawal windows had a subsequent delivery
+by that worker. But 4,208 got a new work order. With
+five minutes to observe, 2,705 of 4,656 windows include
+a deposit. In 821 cases the first command after an early
+gather order and before a deposit was a stop. Many
+interrupted jobs could be justified. The comparison
+by itself does not show that a stop caused a missed
+delivery.
+
+Try a small intervention on the pinned ordinary AI.
+For 120 game seconds after a successful militia
+withdrawal from Copper onwards, leave that worker
+alone in the periodic rebalance if actively gathering.
+Keep automatic danger moves, jobs for idle or waiting
+workers, the worker demand calculation and all other
+decisions. Leave the resource list for the next pass
+when such a worker would have been taken off the end.
+Apply only outside Deathmatch. Log the exact skipped
+stop and verify that the ordinary control actually
+stopped that same worker.
+
+Start with 1649–1652 on the original seats at zero and
+five extra Copper draws. Look for more completed trips
+by that exact worker in the next two and five minutes.
+Also measure other workers' deliveries, fighting, age
+timing, citizen deaths and the value of what each side
+delivers and loses. Check whether the rule delays a
+much needed transfer instead. Finish the other 24 pairs
+only with a plausible direct effect or too few cases
+to tell. Require other maps for any adoption.
+
+## A returning miner and a repeated tree order
+
+On the [returning worker test](CLASSIC_RETURN_JOB.md), most
+first changes involved woodcutters. For two returning iron
+miners the outcome looked more promising. In one case the
+ordinary order sent the miner elsewhere and another worker
+took the same mine in the same turn. Both are selected cases.
+The starting point for both trials below stays `7284b8dc55`
+without the other pilot. Use the same eight Low Continental
+maps and rotating seats, Classic against Classic from
+Prehistoric, 150 minutes and the usual checks on timeouts.
+
+* `resumemine` narrows the 120-second grace period after a
+  militia withdrawal to a working gold or iron miner. Keep
+  transfers when the town wants no workers on that resource,
+  the mine no longer matches, or the worker is waiting. Keep
+  the rules for danger. Test the two known cases on 1650
+  P2 +10 and 1656 P1 +5 and six more pairs on 1649, 1652
+  and 1655 at +0 and +5. Run the two ordinary draws on
+  the selected maps too so the comparison can verify the
+  Copper opening and common clock. Check whether the miner makes a
+  delivery and whether the whole crew brings home more
+  metal in five minutes. Measure the loss of other resources.
+* In the ordinary logs a stop between two orders to gather
+  from the very same target is common. Often just one
+  10-second assignment interval separates those orders.
+  `repeatwood` tries a cooldown only after reallocating
+  an active cutter and sending them straight back to the
+  exact same tree. For two minutes leave that worker alone
+  on that tree at rebalance. Let the worker leave if the
+  job changes or they have to wait for a slot. This can
+  also postpone the release of others on the same list.
+  Start with 1649–1652 at +0 and +5. Count actual stops,
+  deposits by that worker, total wood and resources gained
+  or lost in the next five minutes. Check food and metal,
+  especially when an idle worker could not fill the vacancy.
+
+If the pilot changes too few decisions to judge, complete
+the four draws on all eight maps. If direct effects look
+positive, check the remaining rolls and the larger economy
+including the price of losing a worker when food is ample.
+Check any candidate on different maps before promotion.

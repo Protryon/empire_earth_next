@@ -85,9 +85,7 @@ impl MapCheck {
                 let [x, y] = Self::tile(source.map(position).unwrap_or_default());
                 MapSource::Order.select(world).is_none_or(|map| !map.terrain.is_valid_tile(x, y))
             }
-            Self::Space => {
-                super::cu_records::Query::InSpace.get(world, source.map_or(0, crate::world::Unit::as_handle)) != 0
-            }
+            Self::Space => super::cu_records::Query::InSpace.get(world, source.and_then(crate::world::Unit::key)) != 0,
             Self::Stray => source.is_some_and(|u| {
                 let point = Ge3DPoint::new(u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, u.complex.mHeight);
                 let distance = world

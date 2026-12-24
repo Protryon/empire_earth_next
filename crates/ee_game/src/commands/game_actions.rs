@@ -1489,7 +1489,7 @@ impl<H: SessionHost> Ga<'_, H> {
             Join::Host => {
                 self.h.close_session();
                 if self.h.valid_name(SessionName::Game, &game) {
-                    self.h.start_server(&game);
+                    self.h.start_server();
                     if self.h.is_published() {
                         self.h.remember_host(&player, &game);
                     } else {

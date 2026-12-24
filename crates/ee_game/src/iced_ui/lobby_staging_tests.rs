@@ -825,9 +825,10 @@ fn client_view_interaction_and_probes() {
     ui.click("Ready").expect("Ready button");
     ui.click("Send").expect("Send chat button");
     ui.click("Leave Game").expect("Leave Game button");
+    ui.click("Logout").expect("Logout button");
 
     let msgs: Vec<Message> = ui.into_messages().collect();
-    assert_eq!(msgs, vec![Message::ToggleReady, Message::SendChat, Message::LeaveGame]);
+    assert_eq!(msgs, vec![Message::ToggleReady, Message::SendChat, Message::LeaveGame, Message::Logout]);
 
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
     let keys: Vec<&str> = ee_iced::probe::probe(client.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer)

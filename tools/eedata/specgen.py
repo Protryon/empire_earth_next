@@ -67,10 +67,27 @@ def _body(text, name):
     return text[i:j - 1]
 
 
-def _rust_member(field):
+# Record members, and so the columns of the text, whose names do not follow _rust_member's rule.
+RUST_MEMBERS = {
+    ('EeCalamityData', 'graphic_effect_id1'): 'mGraphicEffectID1',
+    ('EeCalamityData', 'graphic_effect_id2'): 'mGraphicEffectID2',
+    ('EeCalamityData', 'graphic_effect_id3'): 'mGraphicEffectID3',
+    ('EeCalamityData', 'graphic_effect_id4'): 'mGraphicEffectID4',
+    ('DbUnitBehavior', 'can_pursue_past_initial_contact_los'): 'mCanPursuePastInitialContactLOS',
+    ('DbGraphicEffect', 'name_string_id'): 'mNameStringId',
+    ('DbMusic', 'reverb_high_freq_rt_ratio'): 'mReverbHighFreqRTRatio',
+    ('DbUnitClass', 'ai_script_name'): 'mAIScriptName',
+    ('DbUnitClass', 'ai_kind'): 'mAIKind',
+    ('EeTechTreeRecord', 'required_sol'): 'mRequiredSOL',
+}
+
+
+def _rust_member(struct, field):
     """A Rust record field's name -> the record member name the text and the C++ use: mCamelCase, an `id` word as
-    `ID` (form_id -> mFormID, id -> mID). A field already named as the C++ member (mCamelCase, or a _gap/_pad
-    name) keeps its name."""
+    `ID` (form_id -> mFormID, id -> mID), or as RUST_MEMBERS says. A field already named as the C++ member
+    (mCamelCase, or a _gap/_pad name) keeps its name."""
+    if (struct, field) in RUST_MEMBERS:
+        return RUST_MEMBERS[struct, field]
     if re.fullmatch(r'm[A-Z0-9]\w*', field) or field.startswith('_'):
         return field
     return 'm' + ''.join('ID' if w == 'id' else w[:1].upper() + w[1:] for w in field.split('_'))
@@ -107,13 +124,13 @@ def _rust_fields(name):
             t = 'bool' if scalar == 'u8' else scalar
             if t not in RUST_TYPES:
                 raise SystemExit(f'{name}.{n}: unknown Rust type {scalar}')
-            out.append((RUST_TYPES[t], _rust_member(n), 1, ' '.join(doc)))
+            out.append((RUST_TYPES[t], _rust_member(rname, n), 1, ' '.join(doc)))
         else:
             t = 'char' if elem in ('u8', 'c_char', 'i8') else 'bool' if elem == 'DbFlag' else elem
             if t not in RUST_TYPES:
                 raise SystemExit(f'{name}.{n}: unknown Rust type {elem}')
             cnt = consts.get(cnt.strip(), cnt).replace('_', '')
-            out.append((RUST_TYPES[t], _rust_member(n), _eval_size(cnt), ' '.join(doc)))
+            out.append((RUST_TYPES[t], _rust_member(rname, n), _eval_size(cnt), ' '.join(doc)))
         doc = []
     return out
 

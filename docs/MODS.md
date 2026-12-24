@@ -1,14 +1,14 @@
 # Mods
 
 Mods use [OpenEE64](https://github.com/Empire-Unearthed/OpenEE64)'s format, with Setrilo's permission (2026-12-22): a
-mod folder and its Lua mean the same in both games. The code is ours (`crates/ee_mods`). Why, and the stages ahead:
+mod folder and its Lua mean the same in both games. The code is ours (`crates/ee_mods`). Why, and how it was planned:
 [OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md).
 
-**State: stage 6.** The game loads mods that change tables, epochs and texts, bring models, pictures and sounds,
-declare upgrade lines, civilizations and their traits, run handlers for the simulation's events, change what the
-screen shows and add to the scenario editor; the player chooses them on a page of the settings. A mod's own screens are
-still to come ([MODS_MISSING_PLAN.md](MODS_MISSING_PLAN.md)): a mod that uses them does not run, and the game says so at
-its start.
+**State (API 1.4).** The game loads mods that change tables, rules, epochs and texts, bring models, pictures, sounds,
+random maps and computer players, declare upgrade lines, civilizations and their traits, run handlers for the
+simulation's events, change what the screen shows, open screens of their own and add to the scenario editor; the player
+chooses them on a page of the settings. What OpenEE64 has beyond that is in
+[MODS_MISSING_PLAN.md](MODS_MISSING_PLAN.md): a mod that uses it does not run, and the game says so at its start.
 
 ## Playing with mods
 

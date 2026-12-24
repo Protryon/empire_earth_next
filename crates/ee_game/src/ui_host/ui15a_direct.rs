@@ -665,7 +665,7 @@ fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>, sim_world:
         }
         let target = units.get(ctx.target?)?;
         let class = world.class(target.unit.mUnitClass?)?;
-        let view = ee_sim::world::UnitView::from_world_handle(world, attacker.as_handle())?;
+        let view = ee_sim::world::UnitView::from_world_handle(world, attacker.key())?;
         Some(ee_sim::units::ag_host::can_attack_class_in(world, view, class))
     })(sim_world)
     .unwrap_or(false)

@@ -69,6 +69,18 @@ fn the_rows_numbers_convert_as_the_original() {
     assert_eq!(f.mGatherTimes, [4, 0, 0, 0, 0, 6, 7]);
 }
 
+/// A mod's table may name a line of units that the game has no name for: the class keeps its number.
+#[test]
+fn an_unknown_line_of_units_keeps_its_number() {
+    let mut r = row();
+    r.ai_kind = 4000;
+    r.counter_kind_1 = -3;
+    r.counter_kind_3 = i32::MAX;
+    let f = fill(&r, &input());
+    assert_eq!(f.mAIKind.number(), 4000);
+    assert_eq!([f.mCounterKind1, f.mCounterKind2, f.mCounterKind3].map(AiKind::number), [-3, 0, i32::MAX]);
+}
+
 #[test]
 fn the_terrain_table_copies_land_into_snow() {
     let mut r = row();

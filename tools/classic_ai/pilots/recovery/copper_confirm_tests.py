@@ -2,7 +2,9 @@
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_confirm as confirm
@@ -27,6 +29,18 @@ def games():
 
 
 class Confirm(unittest.TestCase):
+    def test_held_out_defenses_use_only_the_tested_script_and_receipt(self):
+        for name, module, notice in (("nearhand", "lib/groups.lua", None), ("fed", "civ.lua", "repair.supply")):
+            run = SimpleNamespace(seat=2, seconds=9000)
+            with self.subTest(name=name), patch.object(confirm.panel.audit, "load", return_value=run) as load, \
+                    patch.object(confirm.panel, "score", return_value=([], [1])) as score:
+                with self.assertRaisesRegex(ValueError, "clock difference"):
+                    list(confirm.compare(Path("test"), 1665, 2, name))
+                self.assertEqual([(c.args[2], c.args[3], c.args[4]) for c in load.call_args_list],
+                                 [(arm, scripts, offset) for arm, scripts in (("home", ()), (name, (module,)))
+                                  for offset in confirm.OFFSETS])
+                score.assert_called_once_with([run]*8, "home", observation=notice)
+
     def test_sensitivity_pairs_the_combined_metal_and_the_extended_result(self):
         rows = list(games())
         for row in rows:
