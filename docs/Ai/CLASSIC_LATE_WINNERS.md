@@ -1,5 +1,8 @@
 # What the long games say about earlier mining
 
+The [worker follow-up](CLASSIC_CUTTER_REPAIRS.md) uses these same
+games to check who survives when a dangerous work order is refused.
+
 **Earlier mining gained 14 wins in 128 paired games.** At the shorter
 cutoff the two policies had identical results. Extending the remaining
 games shows why the [original economic gain](CLASSIC_MINING_LIVE.md)
