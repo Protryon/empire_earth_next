@@ -266,6 +266,11 @@ impl SystemMouse {
         self.with(|ms, device, _| ms.suspend(Some(device)));
     }
 
+    /// Whether the mouse is suspended (the window lost the focus): its events are dropped until it resumes.
+    pub fn is_suspended(self) -> bool {
+        with_mouse(Mouse::is_suspended).unwrap_or(false)
+    }
+
     /// `SetUseBufferedMovement`: false keeps the motion at zero.
     pub fn set_use_buffered_movement(self, used: bool) {
         self.with(|ms, _, _| ms.set_use_buffered_movement(used));
