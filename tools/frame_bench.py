@@ -26,6 +26,7 @@ interface's own, made by iced, without). On a tile-based GPU every pass loads an
 import argparse
 import collections
 import csv
+import functools
 import json
 import os
 import pathlib
@@ -100,10 +101,17 @@ def summary(text):
     return out
 
 
+@functools.lru_cache(1)
+def symbols(exe):
+    """(once: the debug library loads a .pdb a single time in a process)"""
+    import sim_profile
+    return sim_profile.Pdb(exe.with_suffix(".pdb").resolve(strict=True), sim_profile.image_size(exe))
+
+
 def profile(process, exe, seconds, path):
     """samples the drawing thread's stacks for `seconds` -> path: collapsed stacks ("a;b;c count"); the inclusive shares"""
     import sim_profile
-    pdb = sim_profile.Pdb(exe.with_suffix(".pdb").resolve(strict=True), sim_profile.image_size(exe))
+    pdb = symbols(exe)
     sampler = sim_profile.Sampler(process, 500)
     thread = threading.Thread(target=sampler.run, daemon=True)
     thread.start()
