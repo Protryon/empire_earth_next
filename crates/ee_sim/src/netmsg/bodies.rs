@@ -671,7 +671,7 @@ pub use membership::{AcceptedSelection, SavedRecall};
 
 /// Decode only the command payload. The caller chooses the player and selection,
 /// and decides whether any execution results belong in the original record.
-pub(crate) fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
+pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
     Some(match message_type {
         t::ADD_PATROL_POINT => {
             let (x, y) = m.point(1);

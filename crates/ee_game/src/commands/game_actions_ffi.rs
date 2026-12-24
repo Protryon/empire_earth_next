@@ -41,11 +41,24 @@ use crate::sim_world::{ReleasedWorld, WorldScope};
 pub(crate) struct CommandContext<'a> {
     owner: Option<&'static crate::sim_world::WorldCell>,
     queued_session: Option<&'a SharedWorld>,
+    given: Option<&'a mut GivenOrder>,
+}
+
+/// A test's order without a picture and a network: it names what is under the pointer, and the messages stay with it.
+#[derive(Debug, Default)]
+pub(crate) struct GivenOrder {
+    pub(crate) under_pointer: Option<UnitHandle>,
+    pub(crate) tile: [i32; 2],
+    pub(crate) messages: Vec<NetMessage>,
 }
 
 impl<'a> CommandContext<'a> {
     pub(crate) fn new(scope: &'a crate::sim_world::WorldScope<'_>) -> Self {
-        Self { owner: scope.owner, queued_session: None }
+        Self { owner: scope.owner, queued_session: None, given: None }
+    }
+
+    pub(crate) fn with_given(owner: &'static crate::sim_world::WorldCell, given: &'a mut GivenOrder) -> Self {
+        Self { owner: Some(owner), queued_session: None, given: Some(given) }
     }
 }
 
@@ -139,7 +152,11 @@ impl SelectHost for CommandContext<'_> {
             world,
         ))
     }
-    fn post(&mut self, action: GameAction) {
+    fn post(&mut self, mut action: GameAction) {
+        if let Some(given) = &mut self.given {
+            given.messages.extend(action.mMessage.take());
+            return;
+        }
         crate::commands::runtime::post(action);
     }
     fn mouse(&mut self) -> [f32; 2] {
@@ -147,6 +164,11 @@ impl SelectHost for CommandContext<'_> {
         [position.x, position.y]
     }
     fn pick(&mut self, at: [f32; 2], prefer_resources: bool, world: &mut World) -> Option<UnitHandle> {
+        if let Some(given) = &self.given {
+            let unit = given.under_pointer?;
+            self.reference(unit, world);
+            return Some(unit);
+        }
         crate::gamecpp::picker::pick_default_at(self.owner?, at, prefer_resources.into(), true, world)
     }
     fn reference(&mut self, unit: UnitHandle, world: &mut World) {
@@ -162,6 +184,10 @@ impl SelectHost for CommandContext<'_> {
 
 impl OrderHost for CommandContext<'_> {
     fn send(&mut self, message: NetMessage) {
+        if let Some(given) = &mut self.given {
+            given.messages.push(message);
+            return;
+        }
         net::global().local_input(message, NESlot::kSlotNone as u8).ok();
     }
     fn reset_saved_group(&mut self, world: &mut World) {
@@ -380,6 +406,11 @@ impl OrderHost for CommandContext<'_> {
     }
 
     fn point_tile(&mut self, [x, y]: [f32; 2], water: bool, world: &World) -> PointedTile {
+        if let Some(GivenOrder { tile: at @ [x, y], .. }) = self.given.as_deref() {
+            let map = WorldView::from_world(world).and_then(|world| world.map());
+            let tile = map.and_then(|map| map.tile((*x).into(), (*y).into())).and_then(|tile| tile.as_tile().key());
+            return PointedTile { hit: tile.is_some(), tile, at: *at };
+        }
         let pick = crate::gamecpp::utilities::point_tile_xy(Ge2DPoint { x, y }, water, world);
         let tile = pick.tile.and_then(|tile| tile.key());
         PointedTile { hit: pick.hit, tile, at: pick.position }
@@ -988,7 +1019,9 @@ impl Preparation {
     pub(crate) fn run(&self, owner: &'static crate::sim_world::WorldCell, world: &mut ReleasedWorld<'_>) {
         match self {
             Self::OwedTicks => owner.physics().run_owed_ticks(world),
-            Self::QuickLoad(load) => load.run(&mut CommandContext { owner: Some(owner), queued_session: None }, world),
+            Self::QuickLoad(load) => {
+                load.run(&mut CommandContext { owner: Some(owner), queued_session: None, given: None }, world)
+            }
             Self::PauseGraphics => crate::gamecpp::startup::pause_graphics(),
         }
     }

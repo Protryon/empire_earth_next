@@ -23,6 +23,70 @@ mod sys {
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
 }
 
+/// Seat a test's players, the first in slot 0, as the start of a game does.
+#[cfg(not(test))]
+pub fn seat_players(
+    owner: &crate::sim_world::WorldCell,
+    players: impl IntoIterator<Item = Box<ee_sim::world::Player>>,
+    sim_world: &mut ee_sim::World,
+) {
+    use crate::rts::world::ffi::{set_num_players_direct, set_player_direct};
+    use ee_sim::units::player_body::TreeBinding;
+    let mut count = 0;
+    for (slot, player) in players.into_iter().enumerate() {
+        let player = sim_world.register_unplaced_player(player);
+        set_player_direct(owner, 0, slot, Some(player), TreeBinding::Keep, sim_world);
+        count += 1;
+    }
+    set_num_players_direct(owner, 0, count, sim_world);
+}
+
+/// Where a test's right click goes.
+#[cfg(not(test))]
+#[derive(Clone, Copy, Debug)]
+pub enum OrderAt {
+    /// The map, with this unit under the pointer.
+    Map(Option<UnitHandle>),
+    MiniMap,
+}
+
+/// The order in the message a right click at a map point gives the simulation, read as the simulation reads it.
+/// Everything between the click and the message is the game's own.
+#[cfg(not(test))]
+pub fn right_click(
+    owner: &'static crate::sim_world::WorldCell,
+    to: OrderAt,
+    point: Ge2DPoint,
+    modifiers: u32,
+    sim_world: &mut ee_sim::World,
+) -> Option<ee_sim::netmsg::bodies::Order> {
+    use crate::commands::game_actions::{ActionKind, Click, Ga};
+    use crate::commands::game_actions_ffi::{CommandContext, GivenOrder};
+    use ee_sim::netmsg::bodies::{decode_order, Record};
+    let mut given = GivenOrder { tile: [point.x as i32, point.y as i32], ..Default::default() };
+    if let OrderAt::Map(unit) = to {
+        given.under_pointer = unit;
+    }
+    let mut host = CommandContext::with_given(owner, &mut given);
+    match to {
+        OrderAt::Map(_) => {
+            let mut action = gc::game_actions_cpp_host::GameAction::new(ActionKind::MouseClick);
+            let click = Click { at: [point.x, point.y], moves: true, modifiers, ..Default::default() };
+            Ga::new(&mut action, &mut host).click_execute(click, sim_world);
+        }
+        OrderAt::MiniMap => {
+            let order = crate::commands::queue::MinimapAction::Order { point, modifiers };
+            Ga::hud_minimap(&mut host, order, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0], sim_world);
+        }
+    }
+    assert!(given.messages.len() <= 1, "one click, one order");
+    let message = given.messages.pop()?;
+    let kind = crate::lle::nemsg::message_type(&message);
+    let mut fields = gc::mrecord::fixed_fields(&message);
+    let order = decode_order(&Record::new(kind, &mut fields), kind);
+    Some(order.expect("a right click gives an order to units"))
+}
+
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
 pub fn fixture_direct(

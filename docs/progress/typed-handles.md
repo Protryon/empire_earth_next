@@ -628,6 +628,13 @@ The key types have `fixture(n)` as well. The recorder in `cu_recorder.rs` and th
 
 Watch for mocks that returned 0 by default from a function that always creates a goal. The typed function cannot return "none", so the test has to supply a key. Two tests needed that. One more read a clone's key from the old return value.
 
+`crates/ee_game/tests/click_orders.rs` goes from a right click to the order in the message the simulation gets, with the game's own host. That host is left out of the crate's unit tests, so only an integration test reaches it. The unit under the pointer is given, because nothing is drawn: what the pointer is over (`gfx/pick.rs`) is not tested here.
+
+Its first runs failed on what the test expected, not on the game:
+
+- A citizen's click on an own barracks is a walk. Only a building whose class takes a resource is a drop-off.
+- A resource out of sight is gathered only if the player remembers it: its tile must hold that player's image of it. That the tile was once explored is not enough.
+
 ## What remains
 
 - The integer forms that tests still use: `UnitHandleKey` and `UnitAddress` for `u64`, `From<u64>` for `UnitKey` and `UnitRef`, `HandleKey` and `AreaKey` for `u64`, and `Unit::as_handle`. They go with the integer that `Units::insert` returns.
