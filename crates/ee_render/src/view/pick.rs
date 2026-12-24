@@ -12,7 +12,7 @@ use ee_base::math::um::lrintf;
 use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::geom::viewport::GeViewport;
-use ee_sim::ids::FamilyId;
+use ee_sim::ids::{ClassId, FamilyId};
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// `kU441C28`: the depth tolerance, in clipping ranges.
@@ -29,9 +29,6 @@ pub const VIEW_LOD_FRACTION: f32 = 0.25;
 pub const PICK_SCALE: f32 = 1.2;
 /// `kTreePickScale`: a tree's (priority 2) scale in both tests.
 pub const TREE_PICK_SCALE: f32 = 0.9;
-
-/// The unit type the picker tests (`EEUnitClassIDs.h`).
-pub const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 
 /// A screen point's ray: its world points on the near and far clipping planes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -233,7 +230,7 @@ pub struct EeGfxPickAdd {
     pub count: u32,
     pub capacity: u32,
     pub pixel_size: f32,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub category: EEUnitCategory,
     pub projectile: bool,
     /// the class has the role `player_missile`
@@ -246,7 +243,7 @@ pub struct EeGfxPickAdd {
 pub fn admits(a: &EeGfxPickAdd) -> bool {
     !(!(a.count < a.capacity)
         || !(a.pixel_size >= MIN_PICK_PIXEL_SIZE)
-        || a.unit_type == TYPE_PATH_POINT
+        || a.unit_type == known::unit::PATHPOINT
         || (!a.free_camera
             && (a.category == EEUnitCategory::kUnitCategoryAmbient || (a.projectile && !a.player_missile))))
 }

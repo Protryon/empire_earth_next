@@ -193,6 +193,7 @@ mod tests {
                 goal_kind: None,
                 // of the class that a staged unit gets
                 category: Some(crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient),
+                unit_type: Some(crate::ids::ClassId::default()),
                 ..Default::default()
             };
             crate::units::store::stage(&mut world, row);

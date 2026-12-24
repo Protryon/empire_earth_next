@@ -426,7 +426,7 @@ fn prepare_health_improvement(world: &mut World, buyer: PlayerId) {
 
     let class = ClassId::new(1);
     let kind = world.class_mut(class).unwrap();
-    kind.fields.unit_type = 1;
+    kind.fields.unit_type = ClassId::new(1);
     kind.fields.technology = Some(TechnologyId::new(120));
     kind.fields.hit_points = 50;
     kind.links.improvements = UpgradeDataHandle::from_raw(1);
@@ -769,7 +769,7 @@ fn register_citizen(store: &WorldStore) -> UnitHandle {
         let class = ClassId::new(17);
         let mut row = UnitClass::new();
         row.fields.category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen;
-        row.fields.unit_type = 17;
+        row.fields.unit_type = ClassId::new(17);
         world.unit_classes_mut().insert(class, row);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.player = Some(player_id);

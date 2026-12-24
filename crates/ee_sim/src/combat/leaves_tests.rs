@@ -4,6 +4,7 @@ use crate::combat::query_views::{Field, FixtureReads, ReadKey};
 use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
 use crate::combat::world::Obstruction;
+use ee_data::known;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +145,7 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     let source_id = crate::ids::ClassId::new(1);
     let target_id = crate::ids::ClassId::new(2);
     let mut source = crate::world::UnitClass::new();
-    source.fields.unit_type = TYPE_ROMAN_LEGIONNAIRE;
+    source.fields.unit_type = known::unit::X04_ROMAN_LEGIONNAIRE;
     source.fields.is_melee = true;
     source.fields.heal_range = 5.;
     source.fields.inner_collision_sphere = 2.;
@@ -321,29 +322,29 @@ fn lead_position_falls_back_for_one_waypoint_or_no_forward_root() {
     }
 }
 
-fn class(category: EEUnitCategory, unit_type: u32) -> EeCombatTargetableIn {
+fn class(category: EEUnitCategory, unit_type: ClassId) -> EeCombatTargetableIn {
     EeCombatTargetableIn { category, unit_type, anti_air_damage: 1.0, can_be_attacked: 1, ..Default::default() }
 }
 
 #[test]
 fn targetable_excludes_shots_storms_and_markers() {
-    assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, 0x10)));
+    assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, ClassId::new(0x10))));
     for category in [
         EEUnitCategory::kUnitCategoryProjectile,
         EEUnitCategory::kUnitCategoryBomb,
         EEUnitCategory::kUnitCategoryMissile,
         EEUnitCategory::kUnitCategoryTorpedo,
     ] {
-        assert!(!targetable(&class(category, 0x10)));
+        assert!(!targetable(&class(category, ClassId::new(0x10))));
     }
     for t in [0xb6, 0x104, 0x148, 0x16e, 0x1dc, 0x1dd, 0x294] {
-        assert!(!targetable(&class(EEUnitCategory::kUnitCategoryResource, t)));
+        assert!(!targetable(&class(EEUnitCategory::kUnitCategoryResource, ClassId::new(t))));
     }
     for t in [0x1db, 0x1de, 0x293, 0x295] {
-        assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, t)));
+        assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, ClassId::new(t))));
     }
     // an attacker without anti-air ammunition: the shot categories still out
-    let mut i = class(EEUnitCategory::kUnitCategoryProjectile, 0x10);
+    let mut i = class(EEUnitCategory::kUnitCategoryProjectile, ClassId::new(0x10));
     i.attacker = 1;
     i.ammo_type = 3;
     assert!(!targetable(&i));
@@ -361,7 +362,7 @@ fn targetable_excludes_shots_storms_and_markers() {
 
 #[test]
 fn can_target_class_keeps_balloons_for_buildings_and_computers() {
-    let mut i = class(EEUnitCategory::kUnitCategoryResource, TYPE_BALLOON_HOT_AIR);
+    let mut i = class(EEUnitCategory::kUnitCategoryResource, known::unit::A_BALLOON09_HOT_AIR_BALLOON);
     assert!(can_target_class(&i));
     i.attacker = 1;
     assert!(!can_target_class(&i));
@@ -369,13 +370,13 @@ fn can_target_class_keeps_balloons_for_buildings_and_computers() {
     assert!(can_target_class(&i));
     i.computer = 0;
     i.land_building = 1;
-    i.unit_type = TYPE_BALLOON_OBSERVATION;
+    i.unit_type = known::unit::A_BALLOON10_OBSERVATION_BALLOON;
     assert!(can_target_class(&i));
     i.land_building = 0;
     assert!(!can_target_class(&i));
-    i.unit_type = 0x10;
+    i.unit_type = ClassId::new(0x10);
     assert!(can_target_class(&i));
-    assert!(!can_target_class(&class(EEUnitCategory::kUnitCategoryProjectile, 0x10)));
+    assert!(!can_target_class(&class(EEUnitCategory::kUnitCategoryProjectile, ClassId::new(0x10))));
 }
 
 #[test]
@@ -422,7 +423,7 @@ fn firing_position_of_melee_contact_wall_spot_and_new_target() {
     assert_eq!(w.log, [Capture, Wall]);
     // the Roman legionnaire's special attack is no melee: it goes on to the range test
     w.log.clear();
-    w.set(Field::UnitType, UNIT, TYPE_ROMAN_LEGIONNAIRE).set(Field::SpecialAttack, UNIT, 1);
+    w.set(Field::UnitType, UNIT, known::unit::X04_ROMAN_LEGIONNAIRE.raw().into()).set(Field::SpecialAttack, UNIT, 1);
     firing_position(&mut w, UNIT, TARGET, &mut out, sim_world);
     assert!(matches!(w.log[..2], [Capture, Ring(_)]));
 }

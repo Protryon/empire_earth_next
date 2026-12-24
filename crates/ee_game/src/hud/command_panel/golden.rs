@@ -119,7 +119,7 @@ fn replays_the_cpp_golden() {
                         None => EeScreensButtonUnit::default(),
                         Some((ty, power, f)) => EeScreensButtonUnit {
                             present: true,
-                            unit_type: *ty,
+                            unit_type: ee_sim::ids::ClassId::new(u16::try_from(*ty).unwrap()),
                             power: *power,
                             in_set: by_type(*ty, 0),
                             cloaked: f[1],

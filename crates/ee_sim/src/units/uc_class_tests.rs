@@ -118,7 +118,7 @@ fn each_class_flag_comes_from_its_own_unit_set_and_clears_on_refresh() {
         load_record_in(&mut world, &bytes);
     }
     for active in 0..=sets.len() {
-        world.unit_classes_mut().get_mut(id).unwrap().fields.unit_type = active as u32 + 1;
+        world.unit_classes_mut().get_mut(id).unwrap().fields.unit_type = ClassId::new(active as u16 + 1);
         apply_unit_sets(world.unit_classes_mut(), handle).unwrap();
         let k = &world.class(id).unwrap().fields;
         let actual = [

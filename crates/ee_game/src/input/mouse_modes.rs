@@ -313,7 +313,7 @@ pub struct EeScreensBuildGateFields {
     pub tile_y: i32,
     /// None until one is started.
     pub technology: Option<ee_sim::ids::TechnologyId>,
-    pub wall_type: i32,
+    pub wall_type: Option<ee_sim::ids::ClassId>,
     pub direction: i32,
     pub player: Option<PlayerId>,
     pub editor: bool,
@@ -382,7 +382,7 @@ impl EeScreensBuildGateFields {
             tile_x: -99,
             tile_y: -99,
             technology: None,
-            wall_type: 0,
+            wall_type: None,
             direction: 2,
             player: None,
             editor,

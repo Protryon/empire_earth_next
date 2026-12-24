@@ -17,11 +17,9 @@ use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::unit_queries::UnitQueries;
+use ee_data::known;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
-const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
-#[cfg(not(test))]
-const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
 /// the temple's swirl and smoke effects (`kGraphicEffectPriestTowerSwirlEffect`, `...SmokeGenerator`)
 const PRIEST_TOWER_EFFECTS: [u32; 2] = [0xd9, 0xda];
 /// the step notes' kinds (`kUnitStep*`, ee/EEUnitStore.h)
@@ -552,7 +550,7 @@ impl ConversionStep {
             && other
                 .unit()
                 .and_then(|u| world.class(u.unit.unit_class?))
-                .is_some_and(|c| c.fields.unit_type as i64 == UNIT_TYPE_TOWN_CENTER);
+                .is_some_and(|c| c.fields.unit_type == known::unit::B_TOWN_CENTER);
         let adaptation = eligible
             && priest
                 .rts
@@ -1222,9 +1220,9 @@ pub mod game {
                     i.resistance = u.stats().map_or(0., |stats| stats.upgrade().fields.conversion_resistance);
                     i.target_hit_points = u.hit_points() as i32;
                     if let Some(c) = &tc {
-                        let ty = c.unit_type() as i64;
-                        i.target_town_center = i32::from(ty == UNIT_TYPE_TOWN_CENTER);
-                        i.target_settlement = i32::from(ty == UNIT_TYPE_SETTLEMENT);
+                        let ty = c.unit_type();
+                        i.target_town_center = i32::from(ty == known::unit::B_TOWN_CENTER);
+                        i.target_settlement = i32::from(ty == known::unit::B_SETTLEMENT);
                         i.attackable = i32::from(!c.unit_class().fields.is_flare);
                         i.target_cyber = i32::from(c.unit_class().fields.is_cyber);
                         let cat = c.category();

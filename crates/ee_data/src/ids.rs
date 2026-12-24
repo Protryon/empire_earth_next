@@ -3,8 +3,9 @@
 //! They are the numbers of the data, not keys that a table issues ([`crate::keys`]), so the tables, Lua, the messages
 //! and the saves write them as they are. None converts by itself from or to a plain number.
 
-/// A unit type: the row of dbobjects, and the place of its class in the simulation's class table.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+/// A unit type: the row of dbobjects, and the place of its class in the simulation's class table. The default, 0, is
+/// what a record holds before its class is read into it.
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub struct ClassId(u16);
 
 impl ClassId {
@@ -96,7 +97,7 @@ impl FamilyId {
 }
 
 /// A calamity or spell: its row in dbcalamity, and the place of its class among the loaded calamity classes.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub struct CalamityId(u16);
 
 impl CalamityId {
@@ -110,9 +111,14 @@ impl CalamityId {
         self.0
     }
 
-    /// Reads a technology's number, where 0 and those below it name no calamity. No table has a row past `u16`.
-    pub fn of_technology(number: i32) -> Option<Self> {
+    /// Reads a number of a record, where 0 and those below it name no calamity. No table has a row past `u16`.
+    pub fn from_record(number: i32) -> Option<Self> {
         u16::try_from(number).ok().filter(|&row| row > 0).map(Self)
+    }
+
+    /// The number as a record holds it: 0 for none.
+    pub fn to_record(calamity: Option<Self>) -> u16 {
+        calamity.map_or(0, Self::raw)
     }
 }
 
@@ -141,9 +147,9 @@ mod tests {
     #[test]
     fn a_technology_without_a_calamity_names_none() {
         for number in [i32::MIN, -1, 0, 65_536, i32::MAX] {
-            assert_eq!(CalamityId::of_technology(number), None, "{number}");
+            assert_eq!(CalamityId::from_record(number), None, "{number}");
         }
-        assert_eq!(CalamityId::of_technology(28).map(CalamityId::raw), Some(28));
+        assert_eq!(CalamityId::from_record(28).map(CalamityId::raw), Some(28));
     }
 
     #[test]

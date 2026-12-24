@@ -7,8 +7,8 @@ use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::{MapHandle, PlayerHandle, StatsHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 use crate::unit_ids::EEUnitCategory;
@@ -108,7 +108,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     });
     let mut class = UnitClass::new();
     class.fields.category = category;
-    class.fields.unit_type = 0x2e7;
+    class.fields.unit_type = ClassId::new(0x2e7);
     class.fields.family = FamilyId::new(9);
     class.fields.range = 4.5;
     class.fields.unload_range = 2.0;
@@ -377,7 +377,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         let c = s.class().unwrap();
         assert_eq!(
             (c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()),
-            (EEUnitCategory::kUnitCategoryLandCitizen, 0x2e7, FamilyId::new(9), 4.5, 2.0)
+            (EEUnitCategory::kUnitCategoryLandCitizen, ClassId::new(0x2e7), FamilyId::new(9), 4.5, 2.0)
         );
         assert_eq!(
             (s.build_queue_len(), s.build_queue_technology(1), s.build_queue_technology(2)),

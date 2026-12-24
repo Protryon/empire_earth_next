@@ -1,0 +1,37 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3270,6 +3270,22 @@
+     if best == nil then
+         return false
+     end
++    -- A town's normal request can arrive in the middle of a home
++    -- defense. Do not transfer the fighting guard to a quiet outpost.
++    local cap = view.claim_range or 0
++    if view.era >= ERA.copper and not memory.t.deathmatch and not tw.ally and cap > 0
++        and view.town_x >= 0 and best.task == "defend" and best.state == "fighting"
++        and d2(best.cx or best.x, best.cy or best.y, view.town_x, view.town_y) <= cap^2
++        and d2(tw.cx, tw.cy, view.town_x, view.town_y) > cap^2
++        and #ai.seen{enemy = true, category = "soldier", armed = true,
++            near = {view.town_x, view.town_y, cap}, limit = 1} > 0
++        and #ai.seen{enemy = true, category = "soldier", armed = true,
++            near = {tw.cx, tw.cy, GUARD_RADIUS}, limit = 1} == 0 then
++        print(string.format("classic_lua aid.engaged id=%d town=%d n=%d here=%d,%d there=%d,%d home=%d,%d cap=%d",
++            best.id, pk.town, #best.units, best.cx or best.x, best.cy or best.y, tw.cx, tw.cy,
++            view.town_x, view.town_y, cap))
++        return false, true
++    end
+     best.mission = 3
+     best.pkg = pk.town
+     pk.groups[#pk.groups + 1] = best.id
+@@ -3282,8 +3298,9 @@
+ local function assign_subgroups(view, memory, pk, counter_only)
+     local tw = defense_site(view, memory, town_by_id(pk.town))
+     if tw == nil then return false end
+-    if not counter_only and send_best(view, memory, pk, tw) then
+-        return true
++    if not counter_only then
++        local sent, engaged = send_best(view, memory, pk, tw)
++        if sent or engaged then return sent end
+     end
+     return counter_attack(view, memory, pk)
+ end

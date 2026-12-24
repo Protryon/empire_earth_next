@@ -364,7 +364,7 @@ fn call(
     // Historic replays read the class bound as their first lasso operation.
     let selection_type = if (kind, a[0]) == (ActionKind::Lasso, "L") {
         let count = host.ask(CLASS_COUNT, 0, &[]);
-        lasso_type(n(6) as u32, count as usize)
+        ClassId::from_record(n(6) as i32).and_then(|class| lasso_type(class, count as usize))
     } else {
         None
     };

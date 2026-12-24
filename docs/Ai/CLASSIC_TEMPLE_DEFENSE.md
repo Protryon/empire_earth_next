@@ -202,3 +202,88 @@ priest_scores holdnew
 lua "$p/temple_defense_tests.lua" "$work/scripts"
 python3 -I "$p/priest_orders_tests.py"
 ```
+
+## Priest Towers on the way into town
+
+A Priest Tower has zero ordinary attack and can still convert a
+raider. Would avoiding its range help more than changing orders
+for mobile Priests? Replay the same battle from each side with
+passive observers. Match the former ID, replacement ID, class and
+transfer time. Use the receiving player's observation of its own
+towers. Check the distance against the actual tower range in
+hundredths of a tile.
+
+On four selected maps the two logs agree on [59 transfers](results/classic_priest_tower_range.csv).
+Of those, 54 were within the nearest observed Priest Tower's range.
+That includes 30 of the 33 transfers from a named raid or push.
+A nearby tower establishes exposure. A Priest could have made the
+conversion. Never infer the caster just from the distance.
+
+| Map | Transfers | Within tower range | Raid or push members | Members in range |
+|---|---:|---:|---:|---:|
+| 1713 | 1 | 0 | 0 | 0 |
+| 1719 | 32 | 28 | 18 | 15 |
+| 1722 | 2 | 2 | 0 | 0 |
+| 1724 | 24 | 24 | 15 | 15 |
+
+### Where should the next raid go?
+
+Compare four responses on the ordinary random stream in the
+[three games with exposure](results/classic_priest_reactions.csv).
+None changes an order on 1722. All use the zero attack check
+in `ward`, which counts a remembered Priest Tower as a defense
+when picking a route or a resource to raid.
+
+* `veer` also redirects a land raid approaching a destination
+  covered by a Priest Tower. It sends the party home when no
+  alternative looks safe.
+* `rideby` adds a check against redirecting to a destination
+  the party has already reached.
+* `spire` adds a check on the fallback choice of an enemy town.
+  An opportunity to raid an uncovered resource can still qualify it.
+
+| Response and map | Troops converted away | Listed cost lost | Own citizens killed | Enemy citizens killed | Military exchange | Delivery lead |
+|---|---:|---:|---:|---:|---:|---:|
+| ward 1719 | 32 → 16 | −530 | −3 | +39 | −8,580 | −2,606 |
+| ward 1724 | 24 → 18 | −910 | +5 | +13 | −2,570 | −4,514 |
+| veer 1719 | 26 → 26 | +60 | +1 | +21 | −515 | +13,981 |
+| veer 1724 | 24 → 15 | −780 | +11 | −5 | −420 | −5,296 |
+| rideby 1719 | 32 → 15 | −1,165 | −6 | −53 | +2,705 | −15,567 |
+| rideby 1724 | 24 → 15 | −780 | +11 | −5 | −420 | −5,296 |
+| spire 1719 | 32 → 31 | +550 | −8 | −4 | +560 | −6,522 |
+| spire 1724 | 24 → 13 | −1,220 | +18 | +32 | −800 | −3,278 |
+
+Each row ends at its own common sample. The cost column measures
+only the listed cost of troops lost through conversion. Keep
+the [ownership changes](results/classic_priest_reactions_changes.csv)
+separate from military deaths. The [redirects](results/classic_priest_reactions_routes.csv)
+record whether a party continued raiding or went home.
+
+On 1719, `veer` won at 141:38, shortening that comparison. The
+[control also won](results/classic_priest_reactions_finish.csv),
+at 172:56, after matching 10,544 checks and 95,606 events in
+the continuation. Other pairs remained unresolved at minute 150.
+Avoiding conversions sometimes worked at the cost of enemy
+pressure. Keep the target-selection changes experimental. Look for
+another exposed resource or a way for siege to remove the tower
+before repeatedly sending the party home.
+
+### Replay the observations
+
+Use the [response pilot scripts](CLASSIC_ROLL_DEVELOPMENT.md#reproduce-the-response-pilots)
+from `d0bfe824d1`. Supply the four control games (`home`), the
+`minister` observer in the tested seat, and `shrine` in the
+**opposite** seat. Use the ordinary draw. Run the four responses
+from the tested seat on 1719, 1722 and 1724 only. All observations
+must replay the unobserved control before scoring.
+
+```bash
+python3 -I "$p/copper_observers.py" "$bank" "$out/shrine" shrine 1713 1719 1722 1724
+for variant in ward veer rideby spire; do
+    python3 -I "$p/copper_priests.py" "$bank" "$out/$variant" 1719 1722 1724 --trial "$variant"
+done
+```
+
+The combined game, transfer and route tables prepend the
+`comparison` column and concatenate rows in that order. The tower
+range table is `shrine/records.csv`.

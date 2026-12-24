@@ -8,6 +8,16 @@ from copper_frontier_tests import line
 
 
 class Guard(unittest.TestCase):
+    def test_engaged_guard_stays_inside_claim(self):
+        order = line("aid.engaged id=12 town=14 n=18 here=50,75 there=70,70 home=50,50 cap=25")
+        def check(entry):
+            return list(compare.notes([entry], 1, "aid.engaged", 90, "brace"))
+        self.assertEqual(check(order)[0]["town"], "14")
+        for wrong in (order.replace("here=50", "here=51"), order.replace("70,70", "69,50"),
+                      order.replace("home=50", "home=-1"), order.replace("n=18", "n=0")):
+            with self.assertRaises(ValueError):
+                check(wrong)
+
     def test_only_this_group_can_reject_a_distant_target(self):
         order = line("aid.farms id=12 units=7 x=70 y=72 enemies=5")
         chase = line("aid.range id=12 target=45 at=85,72 x=70 y=72", 110)

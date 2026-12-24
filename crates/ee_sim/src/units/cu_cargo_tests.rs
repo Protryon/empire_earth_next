@@ -1,6 +1,7 @@
 use super::*;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitGoalKind;
+use ee_data::known;
 
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;
@@ -292,7 +293,7 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { placed: true, ..Default::default() }
         .answer(Trace::Read(Query::CargoCount), 0, 2)
-        .sequence(Trace::Read(Query::Class(ClassField::UnitType)), 0, &[UNIT_TYPE_TELEPORTER, 0])
+        .sequence(Trace::Read(Query::Class(ClassField::UnitType)), 0, &[known::unit::B_TELEPORTER.raw().into(), 0])
         .answer(Trace::Linked(LinkedUnit::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::ReadFloat(FloatField::Range), 0, i64::from(2.5f32.to_bits()));
@@ -679,7 +680,7 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     let key = ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
     class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress;
-    class.fields.unit_type = UNIT_TYPE_FORTRESS as u32;
+    class.fields.unit_type = known::unit::B_FORTRESS;
     class.fields.unload_range = 3.;
     world.unit_classes_mut().insert(key, class);
     let mut unit = Box::new(crate::world::Unit::new(true));

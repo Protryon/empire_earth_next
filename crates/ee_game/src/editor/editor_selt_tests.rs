@@ -18,7 +18,7 @@ enum Step {
     WriteUnlock,
     Player(PlayerId),
     TerrainMesh(TerrainIndex, bool),
-    Ghost(PlayerHandle, i32, bool),
+    Ghost(PlayerHandle, ClassId, bool),
     ReloadTech(PlayerHandle, bool),
     FlushPlacements,
     AddPending(PlayerHandle),
@@ -71,7 +71,7 @@ impl LoadHost for Loader {
     fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool) {
         self.log.push(TerrainMesh(terrain, load));
     }
-    fn make_ghost(&mut self, player: PlayerHandle, unit_type: i32, turned: bool) {
+    fn make_ghost(&mut self, player: PlayerHandle, unit_type: ClassId, turned: bool) {
         self.log.push(Ghost(player, unit_type, turned));
     }
     fn reload_tech(&mut self, player: PlayerHandle, full: bool) {
@@ -201,17 +201,20 @@ fn a_terrain_loads_and_unloads_its_meshes() {
 
 #[test]
 fn a_ghost_is_made_while_its_name_is_shown() {
-    let mut class = PlacementClass { unit_type: 12, ..Default::default() };
+    let mut class = PlacementClass { unit_type: ClassId::new(12), ..Default::default() };
     let mut h = Loader { player: Some(handle(10)), classes: vec![(ClassId::new(4), class)], ..Default::default() };
     run_job(&mut h, LoadJob::Ghost { class: ClassId::new(4), player: player(1) });
     assert!(matches!(h.log.remove(3), Progress(text) if text.ends_with(b"(1)")));
-    assert_eq!(h.log, [ReadLock, Player(player(1)), ReadUnlock, Ghost(handle(10), 12, true), Progress(Vec::new())]);
+    assert_eq!(
+        h.log,
+        [ReadLock, Player(player(1)), ReadUnlock, Ghost(handle(10), ClassId::new(12), true), Progress(Vec::new())]
+    );
     // a land building is not turned
     class.land_building = true;
     h.classes = vec![(ClassId::new(4), class)];
     h.log.clear();
     run_job(&mut h, LoadJob::Ghost { class: ClassId::new(4), player: player(1) });
-    assert!(h.log.contains(&Ghost(handle(10), 12, false)));
+    assert!(h.log.contains(&Ghost(handle(10), ClassId::new(12), false)));
     // a missing class: nothing after the unlock
     h.log.clear();
     run_job(&mut h, LoadJob::Ghost { class: ClassId::new(9), player: player(1) });

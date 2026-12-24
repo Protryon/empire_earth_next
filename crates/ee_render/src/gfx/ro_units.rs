@@ -57,8 +57,7 @@ const MIN_ALPHA_REF: f32 = 0.03;
 const Z_WRITE_OPACITY: f32 = 0.6;
 /// The map objects face the camera turned by this (pi / 4).
 const OBJECT_TURN: f32 = 0.7853982;
-/// `kUnitTypeWaypoint`.
-const UNIT_TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
+/// `known::unit::WAYPOINT`.
 /// `kMipFilterNone`; `kAddressingWrap`.
 /// A line batch's size (`sLines`, `new GELine[0x40]`) and the most edges a placement has.
 const LINE_BATCH: usize = 0x40;
@@ -350,7 +349,7 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &RenderUnit, mut st
                 pose.texture_frames(m, if m.frame.is_none() { textures.frame_count(m.texture) } else { 0 });
             }
             graphic.read(|loaded| loaded.set_color(pose, animation, u.player_color));
-            if u.unit_class_index == UNIT_TYPE_WAYPOINT {
+            if u.unit_class_index == ee_data::known::unit::WAYPOINT {
                 pose.color(model, 0, u.tint_color);
             }
             let parts = [

@@ -145,7 +145,7 @@ impl WorldHost for World {
     fn ghost_fields(&self, u: UnitHandle, complex: bool, _sim_world: &crate::World) -> EeUnitsWorldGhost {
         EeUnitsWorldGhost {
             id: self.unit_id(u),
-            unit_type: 7,
+            unit_type: Some(ClassId::new(7)),
             player: 2,
             hit_points: 50,
             tile_x: 3,
@@ -242,7 +242,7 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
     assert_eq!(pending[4], Pending::PlayerUnitOrder(vec![vec![], vec![2, 0x82, 5]]));
     let found = l.ghost_find(41).expect("ghost 41");
     assert!(!found.is_complex && !found.is_built);
-    assert_eq!((found.unit_type, found.hit_points, found.resource_amount), (7, 50, 125));
+    assert_eq!((found.unit_type, found.hit_points, found.resource_amount), (Some(ClassId::new(7)), 50, 125));
     let found = l.ghost_find(40).expect("ghost 40");
     assert!(found.is_complex && found.is_built && found.placement[3][3] == 1.5);
     assert!(l.ghost_find(42).is_none());
