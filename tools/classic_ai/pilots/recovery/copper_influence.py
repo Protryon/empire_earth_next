@@ -32,7 +32,9 @@ SCREENS = {
 METRICS = ("deposit_net_advantage", "land_combat_deaths", "deposited", "deposited_iron",
            "deposited_gold", "military_exchange", "workers", "army", "strength", "lost_buildings",
            "enemy_land_combat_deaths", "enemy_army", "enemy_workers")
-SMALLER = {"land_combat_deaths", "lost_buildings", "enemy_army", "enemy_workers"}
+SMALLER = {"land_combat_deaths", "lost_buildings", "enemy_army", "enemy_workers",
+           "enemy_metal", "loss", "completed_non_barriers", "completed_farm", "military_to_tower",
+           "dog_lost_45"}
 
 
 @dataclass(frozen=True)

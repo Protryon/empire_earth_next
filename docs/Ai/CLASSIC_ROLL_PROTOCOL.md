@@ -74,6 +74,16 @@ outliers in the record. The [influence audit](CLASSIC_ROLL_INFLUENCE.md)
 uses [this tool](../../tools/classic_ai/pilots/recovery/copper_influence.py)
 for both single-seat and mirrored tables with multiple draws.
 
+The [confirmation tool](../../tools/classic_ai/pilots/recovery/copper_confirm.py)
+writes `influence.csv` alongside `spread.csv` when joining
+verified mirrored games. Both use the same matched cutoffs,
+seats and verified extensions. For the conditional median,
+use the first changed command before the common cutoff even
+when reporting the eventual winner. For metals, add gold
+and iron in each game before taking differences or choosing
+the lowest roll. For a loss count the highest roll is the
+worst one.
+
 Pair by map, seat and offset. Compute candidate minus baseline, then
 average the offsets within a map. If a map uses both seats, average the
 seats too. Give maps equal weight. Resample whole maps with replacement
