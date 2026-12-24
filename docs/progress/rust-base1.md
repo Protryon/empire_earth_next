@@ -206,6 +206,18 @@ release build ends at any panic, so a poisoned lock is only ever seen by a test.
 Found on the way: an order too large for a tick stopped every order after it, and a click on a unit card with more than
 about 130 units selected, or a long text pasted into the chat, made one. All three are fixed.
 
+Open, found while the large selections were fixed:
+
+- **A part of a selection can go missing on a joining player's machine.** A selection of more than 63 units in a box, or
+  more than 120 on the unit cards, goes out in several messages. A client sends about ten orders a second and sends a lost
+  packet of orders only once. If a part is lost, the others make a smaller selection than the player sees; if it is the
+  last one, the orders after it are not carried out, since they name a selection that never came. A box always had this
+  gap. From reading, not seen in a game.
+- **The selection sound can play once for each part.** It is queued for each message that adds units. Later, if easy.
+- **The client's queue of guaranteed messages stops at one that does not fit into its answer to a tick**, as the server's
+  queue did. Only lobby settings, player names and the start of loading go that way, and none was seen to be that long.
+  To be fixed as the server's was, once the messages are values.
+
 Proposed order:
 
 1. The engine's own search for games on the LAN, if the owner agrees: the lobby's discovery replaced it. No screen starts it.
