@@ -99,9 +99,9 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 
 ## The values each thread has of its own
 
-`thread_local!` stands in 43 places (24 December). Thirteen are of tests alone: the three in `ee_sim`, the one in
-`fs/spec.rs`, both in `ee_net`, `golden_objects.rs`, `golden.rs`, `hotkeyobj_tests.rs`, `effect_reads_tests.rs`,
-`raster.rs`, `picker.rs` and `hud_views.rs`. So the simulation has none. The others:
+`thread_local!` stands in 41 places (24 December). Eleven are of tests alone: the three in `ee_sim`, the one in
+`fs/spec.rs`, both in `ee_net`, `golden_objects.rs`, `golden.rs`, `hotkeyobj_tests.rs`, `picker.rs` and `hud_views.rs`.
+So the simulation has none. The others:
 
 | Value | Where | Who reads it | Verdict |
 |---|---|---|---|
