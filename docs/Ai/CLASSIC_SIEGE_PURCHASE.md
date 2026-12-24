@@ -187,3 +187,6 @@ Rerun just those games through minute 300 and score with
 checks both players' orders and the point where game checksums
 begin to differ. Print the loss table for a single self-play game
 with `playtest_walls.py LOG OUT --self-play`.
+
+[The combat follow-up](CLASSIC_COUNTERFIRE.md) holds this purchase fixed
+and compares the same raiders under tower fire.
