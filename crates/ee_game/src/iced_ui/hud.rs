@@ -1096,6 +1096,13 @@ impl MinimapSnapshot {
         }
     }
 
+    /// Whether the interface draws `next` by the very calls it draws this one by: both sample the same texture, whose
+    /// texels the renderer replaces and into which it draws the camera's outline (several times a second in a match).
+    fn same_drawing(&self, next: &Self) -> bool {
+        let (Some((old, _)), Some((new, _))) = (self.source.gpu_view(), next.source.gpu_view()) else { return false };
+        old == new && !self.show_camera_lines && !next.show_camera_lines && self.flare == next.flare
+    }
+
     /// Builds a minimap snapshot from RGBA8 pixels (used by CPU/golden tests).
     pub fn from_gpu_readback(
         width: u32,
@@ -2088,8 +2095,10 @@ impl HudScreen {
 
     /// Installs a GPU-composited minimap snapshot from Renderer R3.8.
     pub fn set_gpu_minimap(&mut self, revision: u64, snapshot: MinimapSnapshot) {
+        if !self.gpu_minimap.as_ref().is_some_and(|(_, shown)| shown.same_drawing(&snapshot)) {
+            self.changes += 1;
+        }
         self.gpu_minimap = Some((revision, snapshot));
-        self.changes += 1;
     }
 
     /// Clears the Renderer R3.8 GPU minimap override, falling back to `snapshot.minimap` (`classic`).
@@ -2099,8 +2108,8 @@ impl HudScreen {
         }
     }
 
-    /// The number of the state [`HudScreen::view`] draws, another one after each change of it: a new snapshot, a new
-    /// minimap, the help of the button under the pointer shown, changed or hidden. `None` while a button blinks: its
+    /// The number of the state [`HudScreen::view`] draws, another one after each change of it: a new snapshot, a minimap
+    /// drawn otherwise ([`MinimapSnapshot::same_drawing`]), the help of the button under the pointer shown, changed or hidden. `None` while a button blinks: its
     /// face changes with the clock. (The render scale also counts for the view: it is the frame's, which the overlay
     /// compares itself.)
     pub fn revision(&self) -> Option<u64> {
