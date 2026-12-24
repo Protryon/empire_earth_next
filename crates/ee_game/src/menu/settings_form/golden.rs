@@ -493,6 +493,7 @@ fn replays_the_cpp_golden() {
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with("case ")).collect();
     assert_eq!(starts.len(), 2000);
     let state = RefCell::new(SettingsForm::new());
+    let mut differ = Vec::new();
     let mut d = Driver::default();
     let mut seen = [0usize; 19];
     for (n, &a) in starts.iter().enumerate() {
@@ -573,12 +574,13 @@ fn replays_the_cpp_golden() {
         // the original also told its texture manager the MIP filter; the setting itself is in the dumps
         let kept = lines[a..b].iter().filter(|x| !x.trim_start().starts_with("mipfilter "));
         let want: Vec<String> = kept.map(|x| x.to_string()).collect();
-        for (i, (got, want)) in d.out.iter().zip(&want).enumerate() {
-            assert_eq!(got, want, "case {n} line {i}");
+        if d.out != want {
+            let i = d.out.iter().zip(&want).take_while(|(got, want)| got == want).count();
+            differ.push(format!("case {n} line {i}\n   now {:?}\n  then {:?}", d.out.get(i), want.get(i)));
         }
-        assert_eq!(d.out.len(), want.len(), "case {n}: {:?}", &d.out[want.len().min(d.out.len())..]);
         seen[kind] += 1;
     }
+    assert!(differ.is_empty(), "{} cases differ\n{}", differ.len(), differ.join("\n"));
     assert!(seen.iter().all(|&s| s > 50), "{seen:?}");
 }
 
