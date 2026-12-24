@@ -11,11 +11,14 @@
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
 use super::database;
+use super::persistent::PF_OK;
 use crate::civilization::civ_manager_obj::CivFile;
 use crate::sim_world::ReleasedWorld;
 use ee_audio::sound::categories::INTERFACE;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
+use ee_base::string_ids;
+use ee_sim::game_ids::EESoundID;
 use ee_sim::ids::GraphicObjectHandle;
 use std::ffi::CStr;
 
@@ -28,8 +31,6 @@ use ee_data::tables::{
 };
 use ee_render::renderer::settings::VideoMode;
 
-/// `keseOK`.
-const KESE_OK: i64 = 0;
 /// The start-up's game view (in 1600 x 1200 layout units; .rdata 0x442090..0x4420a8) and the water ripple.
 const START_VIEW: GeRectangle = GeRectangle { bottom: 1085.0, left: 0.0, right: 1600.0, top: 35.0 };
 const START_WATER_RIPPLE: [f32; 3] = [3.1415927, 0.025, 0.05];
@@ -37,15 +38,9 @@ const START_WATER_RIPPLE: [f32; 3] = [3.1415927, 0.025, 0.05];
 const GAME_VIEW_SCALE_X: f32 = 0.000625;
 const GAME_VIEW_SCALE_Y: f32 = 0.00083333335;
 /// The font families' resource names (`IDS_ARIAL`, `IDS_TIMES_NEW_ROMAN`, `IDS_COURIER_NEW`, `IDS_TAHOMA`): the
-/// index is the family in [`FONTS`]. Empire Earth.cpp static_asserts them.
-const FONT_FAMILY_NAMES: [i64; 4] = [IDS_ARIAL, IDS_TIMES_NEW_ROMAN, IDS_COURIER_NEW, IDS_TAHOMA];
-const IDS_ARIAL: i64 = 1;
-const IDS_TIMES_NEW_ROMAN: i64 = 2;
-const IDS_COURIER_NEW: i64 = 3;
-const IDS_TAHOMA: i64 = 4;
-/// `IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND`, `IDS_ERROR_CANT_RUN_16EA`.
-const IDS_REQUIRES_SOUND: i64 = 5865;
-const IDS_CANT_RUN: i64 = 5866;
+/// index is the family in [`FONTS`].
+const FONT_FAMILY_NAMES: [u32; 4] =
+    [string_ids::IDS_ARIAL, string_ids::IDS_TIMES_NEW_ROMAN, string_ids::IDS_COURIER_NEW, string_ids::IDS_TAHOMA];
 
 /// The game's fonts in creation order (Empire Earth.cpp's `kFonts`, index for index): the family, bold, the size
 /// and the original's assert line.
@@ -274,8 +269,8 @@ pub(super) fn initialize_services(
             super::window_os_op(0);
             let message = super::OwnedPtr::new(super::str_new(), super::str_free);
             let title = super::OwnedPtr::new(super::str_new(), super::str_free);
-            super::wstr::resource(message.0, IDS_REQUIRES_SOUND as i32 as i64);
-            super::wstr::resource(title.0, IDS_CANT_RUN as i32 as i64);
+            super::wstr::resource(message.0, string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
+            super::wstr::resource(title.0, string_ids::IDS_ERROR_CANT_RUN_16EA);
             super::app_direct_ops::message_show_error(title.0, message.0, sim_world);
             return false;
         }
@@ -756,7 +751,7 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
             }
         };
         let r = super::app_direct_ops::create_game_window(0.0, 0.0, ww, wh, 1, sim_world);
-        if r == KESE_OK {
+        if r == PF_OK {
             super::window_os_op(2);
         }
         r
@@ -764,7 +759,7 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
         let (dw, dh) = ee_render::renderer::modes::desktop_size(&ee_render::renderer::modes::display_info());
         super::app_direct_ops::create_game_window(0.0, 0.0, dw, dh, 0, sim_world)
     };
-    verify(r == KESE_OK, 3523);
+    verify(r == PF_OK, 3523);
     // typed text always arrives (WM_CHAR did): the window's text input is on from the start
     super::window_os_op(3);
     attach_window(&graphics);
@@ -847,10 +842,10 @@ fn load_table(
 ) {
     let mut file = FileHandle::NULL;
     let r = super::db_text::find_in_data_path(super::db_text::DB_TABLE_FILES[k], &mut file, sim_world);
-    verify(r == KESE_OK, line);
+    verify(r == PF_OK, line);
     verify(!file.is_null(), line + 1);
     let r = i64::from(load(file, sim_world));
-    verify(r == KESE_OK, line + 3);
+    verify(r == PF_OK, line + 3);
     super::file_spec_delete(file);
 }
 
@@ -996,7 +991,7 @@ fn load_area_effect(cell: &crate::sim_world::WorldCell, file: FileHandle, sim_wo
     let _ = super::db_text::file_open_read(file);
     let mut count = 0;
     let mut result = Pf(file).read_ulong(&mut count);
-    if result == KESE_OK {
+    if result == PF_OK {
         for _ in 0..count {
             let mut bytes = [0; std::mem::size_of::<EeAreaEffectData>()];
             result = Pf(file).read_chars(&mut bytes).0;
@@ -1151,10 +1146,10 @@ fn load_database(
     k += 3;
     let (mut events, mut effects) = (FileHandle::NULL, FileHandle::NULL);
     let r = super::db_text::find_in_data_path(super::db_text::DB_EVENTS_FILE, &mut events, sim_world);
-    verify(r == KESE_OK, 0x3e2);
+    verify(r == PF_OK, 0x3e2);
     verify(!events.is_null(), 0x3e3);
     let r = super::db_text::find_in_data_path(super::db_text::DB_EFFECTS_FILE, &mut effects, sim_world);
-    verify(r == KESE_OK, 0x3e5);
+    verify(r == PF_OK, 0x3e5);
     verify(!effects.is_null(), 0x3e6);
     let (table, status) =
         events.with(|events| effects.with(|effects| ee_sim::scenario::event::EvTable::read_files(events, effects)));
@@ -1172,7 +1167,7 @@ fn load_database(
     load_table(k, |file, _| super::db_media::terrain_load(file, &cell.graphics().media().textures), 1030, sim_world);
     k += 1;
     let r = i64::from(super::db_media::colors_load());
-    verify(r == KESE_OK, 0x40e);
+    verify(r == PF_OK, 0x40e);
     for (load, line) in TABLES_3 {
         load_table(k, |file, _| load(file), line, sim_world);
         k += 1;
@@ -1212,8 +1207,8 @@ fn load_database(
         ensure_directory(directory);
     }
     let user = super::OwnedPtr::new(super::str_new(), super::str_free);
-    let r = super::wstr::resource(user.0, IDS_CIVILIZATIONS as i32 as i64);
-    verify(r == KESE_OK, 0x4a8);
+    let r = super::wstr::resource(user.0, string_ids::IDS_CIVILIZATIONS);
+    verify(r == PF_OK, 0x4a8);
     {
         let mut tail = b"Users\\default\\".to_vec();
         tail.extend_from_slice(&super::wstr::bytes(user.0));
@@ -1223,11 +1218,11 @@ fn load_database(
     ensure_directory(directory);
     let mut file = FileHandle::NULL;
     let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file, sim_world);
-    verify(r == KESE_OK, 0x4b3);
+    verify(r == PF_OK, 0x4b3);
     verify(!file.is_null(), 0x4b4);
     super::ambient_io::load_records(file);
     super::file_spec_delete(file);
-    if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32) {
+    if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(EESoundID::kSoundHotKeyAlarm as u32) {
         crate::preload_media::sound_use(alarm, true);
     }
     sort_effect_media(shared, database::data().media.iter().copied());
@@ -1238,10 +1233,6 @@ fn load_database(
     let environment = shared.environment.clone();
     shutdown.register(move || cell.command(|sim_world| delete_database(cell, &environment, sim_world)));
 }
-
-/// `IDS_CIVILIZATIONS`, `kSoundHotKeyAlarm` (Empire Earth.cpp static_asserts them).
-const IDS_CIVILIZATIONS: i64 = 29783;
-const SOUND_HOT_KEY_ALARM: i64 = 0x3c2;
 
 /// EEInitGamePools: the memory pools of the tile unit lists, sounds, doppelgangers and particles.
 pub fn allocate_pools() {

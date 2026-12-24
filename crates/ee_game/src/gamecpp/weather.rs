@@ -8,6 +8,7 @@ use std::sync::Arc;
 use ee_sim::app::storm::archive::{load_storms, save_storms, StormRecord};
 use ee_sim::app::storm::{self as st, StormSchedule, StormState};
 use ee_sim::app::storm::{PendingStorm, StormKind, StormVisual};
+use ee_sim::game_ids::EEGraphicEffectID;
 use ee_sim::ids::EnvironmentHandle;
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormRect};
@@ -22,9 +23,14 @@ use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::effect_storm::ArchivedStorm;
 use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
-/// `kGraphicEffectRain`, `kGraphicEffectSnow`.
-const EFFECT_RAIN: i64 = 0x54;
-const EFFECT_SNOW: i64 = 0xac;
+/// The effect that shows a storm.
+fn storm_effect(rain: bool) -> EEGraphicEffectID {
+    if rain {
+        EEGraphicEffectID::kGraphicEffectRain
+    } else {
+        EEGraphicEffectID::kGraphicEffectSnow
+    }
+}
 
 /// A storm's effect, referenced while the storm has it.
 struct StormEffect(EffectLink);
@@ -102,7 +108,7 @@ fn fallback(handle: u32, state: &StormState) -> ArchivedStorm {
     ArchivedStorm {
         handle,
         rain,
-        graphic_id: if rain { EFFECT_RAIN } else { EFFECT_SNOW } as i32,
+        graphic_id: storm_effect(rain) as i32,
         tiles: state.tiles.clone(),
         center: state.center,
         radius: radius(state.area.bounds()),
@@ -160,7 +166,7 @@ pub fn ee_gamecpp_capture_storm_sweep(
         let pending = PendingStorm::prepare(world, kind, sim_world);
         let visited = pending.footprint();
         let handle = visited.handle as usize;
-        let graphic = env.graphic_effects().id(if st::is_rain(kind as i32) { EFFECT_RAIN } else { EFFECT_SNOW } as u32);
+        let graphic = env.graphic_effects().id(storm_effect(st::is_rain(kind as i32)) as u32);
         // Preserve the original effect creation point before requesting the path.
         let effect = visual(super::fx_world::create_storm(visited, graphic, sim_world), Some(true));
         let state = StormState { visual: effect, ..pending.begin(sim_world) };

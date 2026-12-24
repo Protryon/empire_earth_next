@@ -47,6 +47,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ee_sim::ids::{GoalId, UnitHandle};
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily};
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
@@ -66,12 +67,6 @@ const EE_FIXTURE_TYPES: [u64; 6] = [0x51, 0x57, 0x57, 0x73, 0x9f, 0x4d];
 /// dbbuttons.csv row 18 "patrol" (EEUIFMGStatusButton::Command 0x12), row 6 "attack_ground"
 const EE_FIXTURE_BUTTON_PATROL: i64 = 18;
 const EE_FIXTURE_BUTTON_ATTACK_GROUND: i64 = 6;
-// ee/EEUnitClassIDs.h
-const EE_FIXTURE_CATEGORY_AIRPLANE: u64 = 3;
-const EE_FIXTURE_CATEGORY_LAND_CITIZEN: u64 = 6;
-const EE_FIXTURE_CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
-const EE_FIXTURE_CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
-const EE_FIXTURE_FAMILY_ANIMAL: u64 = 0x11;
 const EE_FIXTURE_TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
 const EE_FIXTURE_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 const EE_FIXTURE_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
@@ -170,8 +165,8 @@ fn own_complex(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
     unit_by_id(id, world).filter(|u| u.complex_key() == Some(u.key()))
 }
 
-fn category(u: &UnitView) -> u64 {
-    u.class().map_or(u64::MAX, |c| c.category())
+fn category(u: &UnitView) -> Option<EEUnitCategory> {
+    u.class().and_then(|c| EEUnitCategory::from_id(c.category() as u32))
 }
 
 fn unit_type(u: &UnitView) -> u64 {
@@ -179,7 +174,7 @@ fn unit_type(u: &UnitView) -> u64 {
 }
 
 fn is_citizen(u: &UnitView) -> bool {
-    matches!(category(u), EE_FIXTURE_CATEGORY_LAND_CITIZEN | EE_FIXTURE_CATEGORY_NAVAL_CITIZEN)
+    matches!(category(u), Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen))
 }
 
 fn is_living(u: &UnitView) -> bool {
@@ -187,7 +182,7 @@ fn is_living(u: &UnitView) -> bool {
 }
 
 fn is_transport_in_container(u: &UnitView) -> bool {
-    matches!(category(u), EE_FIXTURE_CATEGORY_AIRPLANE | EE_FIXTURE_CATEGORY_PLANET_SPACESHIP)
+    matches!(category(u), Some(EEUnitCategory::kUnitCategoryAirplane | EEUnitCategory::kUnitCategoryPlanetSpaceship))
         && u.container_key().is_some()
 }
 
@@ -800,7 +795,7 @@ fn scout_target(
         if !u.valid()
             || x == EE_FIXTURE_OFF_MAP
             || u.resource_amount() <= 0
-            || u.class().map_or(0, |c| c.family()) == EE_FIXTURE_FAMILY_ANIMAL
+            || u.class().map_or(0, |c| c.family()) == EEUnitFamily::kUnitFamilyAnimal as u64
             || !can_gather(worker.0, &u, (x, y), true, sim_world)
             || Call::new(Op::CanGetTo).h(worker.0.raw_u64()).i(&[x, y]).go(fixture_owner, sim_world) == 0
         {
@@ -885,7 +880,7 @@ fn choose(
             if owner.map(|p| p.handle()) == Some(player.handle())
                 || owner.map_or(0, |p| p.id()) != 0
                 || u.resource_amount() <= 0
-                || u.class().map_or(0, |c| c.family()) == EE_FIXTURE_FAMILY_ANIMAL
+                || u.class().map_or(0, |c| c.family()) == EEUnitFamily::kUnitFamilyAnimal as u64
                 || !seen_by(scope, &u, &player, sim_world)
                 || !{
                     let (x, y) = u.tile_xy();

@@ -13,11 +13,8 @@ use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::math::types::Ge3DPoint;
 use ee_data::value_codecs::{point_3d_load, point_3d_save};
 use ee_render::gfx::manager_obj::EeGfxEffectManager;
+use ee_sim::game_ids::EEPersistentTag;
 
-use super::persist_save::{
-    PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_CHECKSUM, PS_TAG_EFFECTS, PS_TAG_ENVIRONMENT, PS_TAG_MAP,
-    PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_SEED, PS_TAG_WORLD,
-};
 use super::persist_world::SavedWorld;
 use super::P;
 use ee_base::fs::ResultCode as _;
@@ -236,23 +233,23 @@ enum ChunkKind {
     Calamities,
 }
 
-const KINDS: &[(i64, ChunkKind)] = &[
-    (PS_TAG_CHECKSUM, ChunkKind::Checksum),
-    (PS_TAG_SEED, ChunkKind::Seed),
-    (PS_TAG_MAP, ChunkKind::Object(ObjectKind::Map)),
-    (PS_TAG_CAMERA, ChunkKind::Camera),
-    (PS_TAG_PLAYERS, ChunkKind::Players),
-    (PS_TAG_SCENARIO, ChunkKind::Object(ObjectKind::Scenario)),
-    (PS_TAG_WORLD, ChunkKind::World),
-    (PS_TAG_MULTIPLAYER, ChunkKind::Multiplayer),
-    (PS_TAG_EFFECTS, ChunkKind::Object(ObjectKind::Effects)),
-    (PS_TAG_CALAMITIES, ChunkKind::Calamities),
-    (PS_TAG_ENVIRONMENT, ChunkKind::Object(ObjectKind::Environment)),
+const KINDS: &[(EEPersistentTag, ChunkKind)] = &[
+    (EEPersistentTag::kPersistentChecksum, ChunkKind::Checksum),
+    (EEPersistentTag::kPersistentSeed, ChunkKind::Seed),
+    (EEPersistentTag::kPersistentMap, ChunkKind::Object(ObjectKind::Map)),
+    (EEPersistentTag::kPersistentCamera, ChunkKind::Camera),
+    (EEPersistentTag::kPersistentPlayers, ChunkKind::Players),
+    (EEPersistentTag::kPersistentScenario, ChunkKind::Object(ObjectKind::Scenario)),
+    (EEPersistentTag::kPersistentWorld, ChunkKind::World),
+    (EEPersistentTag::kPersistentMultiplayer, ChunkKind::Multiplayer),
+    (EEPersistentTag::kPersistentEffects, ChunkKind::Object(ObjectKind::Effects)),
+    (EEPersistentTag::kPersistentCalamities, ChunkKind::Calamities),
+    (EEPersistentTag::kPersistentEnvironment, ChunkKind::Object(ObjectKind::Environment)),
 ];
 
 impl ChunkKind {
     fn of_tag(tag: i32) -> Option<Self> {
-        KINDS.iter().find(|(known, _)| *known == i64::from(tag)).map(|&(_, kind)| kind)
+        KINDS.iter().find(|&&(known, _)| known as i32 == tag).map(|&(_, kind)| kind)
     }
 
     fn wire_tag(self) -> i32 {
@@ -551,7 +548,7 @@ mod tests {
         };
         let mut tags = std::collections::BTreeSet::new();
         for &(tag, kind) in KINDS {
-            assert!(tags.insert(tag));
+            assert!(tags.insert(tag as i32));
             assert_eq!(ChunkKind::of_tag(tag as i32), Some(kind));
             let chunk = match kind {
                 ChunkKind::Object(object) => {
@@ -565,7 +562,7 @@ mod tests {
                 }
                 _ => kind.create(destination, world),
             };
-            assert_eq!((chunk.kind(), i64::from(chunk.tag())), (kind, tag));
+            assert_eq!((chunk.kind(), chunk.tag()), (kind, tag as i32));
             chunk.release(world);
         }
         assert_eq!(tags.into_iter().collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12]);
@@ -573,9 +570,9 @@ mod tests {
     }
 
     /// A chunk of `tag` whose payload is `words`, back at its start.
-    fn stored(tag: i64, words: &[u32]) -> ee_base::fs::Chunk {
+    fn stored(tag: i32, words: &[u32]) -> ee_base::fs::Chunk {
         let mut chunk = ee_base::fs::Chunk::new();
-        chunk.tag = tag as i32;
+        chunk.tag = tag;
         let payload = chunk.begin_save_mut().unwrap();
         for word in words {
             assert_eq!(payload.write(&word.to_le_bytes()), Ok(4));
@@ -596,7 +593,7 @@ mod tests {
         };
         let before = Arc::strong_count(&session.environment);
         // Zero storms, then a missing manager state.
-        let mut chunk = stored(PS_TAG_ENVIRONMENT, &[0]);
+        let mut chunk = stored(EEPersistentTag::kPersistentEnvironment as i32, &[0]);
         let loaded = load_chunk(&mut chunk, destination, sim_world);
         assert_eq!(loaded.err(), Some(ee_base::fs::Error::EndOfFile));
         assert_eq!(Arc::strong_count(&session.environment), before);
@@ -613,7 +610,8 @@ mod tests {
             owner: crate::sim_world::cell(),
             session: &ee_sim::World::new().shared,
         };
-        let loaded = load_chunk(&mut stored(PS_TAG_SEED, &[0x1234_5678]), destination, sim_world);
+        let loaded =
+            load_chunk(&mut stored(EEPersistentTag::kPersistentSeed as i32, &[0x1234_5678]), destination, sim_world);
         assert!(matches!(loaded, Ok(SaveChunk::Seed(0x1234_5678))));
     }
 
@@ -631,7 +629,7 @@ mod tests {
                 },
                 sim_world,
             );
-            assert_eq!(i64::from(item.tag()), PS_TAG_ENVIRONMENT);
+            assert_eq!(item.tag(), EEPersistentTag::kPersistentEnvironment as i32);
             let SaveChunk::Object(object) = &item else { unreachable!() };
             let SavedObject::Environment(manager) = object.object else { unreachable!() };
             let owner = super::super::weather::owner(manager, sim_world).unwrap();
@@ -671,7 +669,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut chunk = ee_base::fs::Chunk::new();
         assert_eq!(save_chunk(&mut chunk, 3, 4, &SaveChunk::Seed(0x1234_5678), sim_world), 0);
-        assert_eq!((chunk.major, chunk.minor, chunk.tag), (3, 4, PS_TAG_SEED as i32));
+        assert_eq!((chunk.major, chunk.minor, chunk.tag), (3, 4, EEPersistentTag::kPersistentSeed as i32));
         assert_eq!(chunk.chunk_size, 4);
         assert_eq!(chunk.payload().unwrap().contents(), &[0x78, 0x56, 0x34, 0x12]);
     }

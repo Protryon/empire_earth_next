@@ -6,8 +6,6 @@ use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
 
 use crate::gamecpp::wstr;
 
-/// `IDS_HAS_STARTED_CONSTRUCTING_WONDER` (ee/EEStringIDs.h).
-const IDS_HAS_STARTED_CONSTRUCTING_WONDER: i64 = 30478;
 #[derive(Default)]
 pub(super) struct UnitScript(Option<FoundFile>);
 impl ScriptFile for UnitScript {
@@ -42,7 +40,7 @@ pub(crate) fn wonder_started_chat(player: &[u8], name_id: i32) {
     use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
     let fmt = wstr::WStr::new();
     let name = wstr::WStr::new();
-    wstr::resource(fmt.0, IDS_HAS_STARTED_CONSTRUCTING_WONDER);
+    wstr::resource(fmt.0, ee_base::string_ids::IDS_HAS_STARTED_CONSTRUCTING_WONDER);
     wstr::resource(name.0, i64::from(name_id));
     let out = c_format(&wstr::bytes(fmt.0), &[Arg::Text(player), Arg::Text(&wstr::bytes(name.0))]);
     wstr::add_chat_text(&out);

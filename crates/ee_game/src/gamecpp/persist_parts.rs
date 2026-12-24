@@ -12,6 +12,7 @@
 use ee_base::fs::ResultCode as _;
 use std::ffi::CStr;
 
+use crate::cp_engine::EECPEngineKind;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
@@ -35,9 +36,6 @@ pub struct EePPlayerHelperFields {
     pub mLoaded: bool,
 }
 
-/// `kEECPEngineClassic`, `kEECPEngineNext` (cp_engine.rs).
-const PP_ENGINE_CLASSIC: u8 = crate::cp_engine::EECPEngineKind::kEECPEngineClassic as u8;
-const PP_ENGINE_NEXT: u8 = crate::cp_engine::EECPEngineKind::kEECPEngineNext as u8;
 /// The bytes a saved script state may hold (64 MB).
 const PP_STATE_LIMIT: u32 = 64 << 20;
 /// port: a computer's own difficulty in a save when it has none (the game's)
@@ -231,9 +229,9 @@ fn load_player(
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
     if major > 0 || minor >= 251 {
-        let mut engine = PP_ENGINE_CLASSIC;
+        let mut engine = EECPEngineKind::kEECPEngineClassic as u8;
         r = file.read_u8(&mut engine);
-        if r == PF_OK && engine == PP_ENGINE_NEXT {
+        if r == PF_OK && engine == EECPEngineKind::kEECPEngineNext as u8 {
             let mut ai: Vec<u8> = b"boom".to_vec();
             if major > 0 || minor >= 253 {
                 let (rr, bytes) = read_block(file, 64, true, 0);
@@ -364,7 +362,7 @@ pub(super) fn save_players(
             return PF_FAILED as i32;
         };
         // Keep the 0.251 discriminator for readers that also support classic saves.
-        r = file.write_u8(PP_ENGINE_NEXT);
+        r = file.write_u8(EECPEngineKind::kEECPEngineNext as u8);
         if r == PF_OK {
             // port: the next engine's AI id (Load: from 0.253)
             let mut ai = ee_sim::ai::next_game::engine_ai_in(owner, cp, sim_world);
@@ -1295,7 +1293,7 @@ mod tests {
 
     #[test]
     fn the_engines_and_limits() {
-        assert_eq!((PP_ENGINE_CLASSIC, PP_ENGINE_NEXT), (0, 1));
+        assert_eq!((EECPEngineKind::kEECPEngineClassic as u8, EECPEngineKind::kEECPEngineNext as u8), (0, 1));
         assert_eq!(PP_STATE_LIMIT, 64 * 1024 * 1024);
     }
 }

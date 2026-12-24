@@ -15,11 +15,10 @@ use ee_base::fs::spec::{FsFileMut, TempSpec};
 use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
 use super::global_objects as gobj;
+use super::persistent::PF_OK;
 use super::wstr;
-
 use crate::commands::game_actions::{ActionKind, Join};
-/// `kErrorOK` / `keseOK`.
-const ENTRY_OK: i64 = 0;
+
 /// The checksum's read size.
 const ENTRY_CHUNK: usize = 0x800;
 /// EEInitializeNetwork's checksum directories under the start-up directory (were Empire Earth.cpp's
@@ -351,12 +350,12 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
     // the found file's name (the file itself is not kept)
     let (opened, file_bytes) = {
         match super::startup::with_data_path(|path| path.find_owned(&full)) {
-            Some(Ok(mut found)) => (ENTRY_OK, found.spec_mut().file.bytes().to_vec()),
+            Some(Ok(mut found)) => (PF_OK, found.spec_mut().file.bytes().to_vec()),
             Some(Err(error)) => (error.code() as i64, Vec::new()),
             None => (ee_base::fs::Error::NotFound.code() as i64, Vec::new()),
         }
     };
-    if opened == ENTRY_OK {
+    if opened == PF_OK {
         owner.lobby_lock.write_lock();
         super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = 2);
@@ -452,10 +451,6 @@ mod run_sys {
 }
 use run_sys::*;
 
-/// `S_OK`, `S_FALSE`.
-const ENTRY_S_OK: i64 = 0;
-const ENTRY_S_FALSE: i64 = 1;
-
 /// A Rust panic's line (was EERust.cpp's EERustPanicLine): a panic aborts the process and a GUI exe has no stderr,
 /// so the line goes to the debugger's output (the harness logs it), stderr, and the game log when a game is running.
 fn panic_line(line: &str, log: Option<std::sync::Arc<ee_sim::world::game_log::GameLog>>) {
@@ -520,10 +515,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             #[cfg(all(windows, not(test)))]
             let apartment = ee_game_platform::Apartment::initialize();
             #[cfg(all(windows, not(test)))]
-            let com = apartment.status();
-            #[cfg(any(not(windows), test))]
-            let com = ENTRY_S_OK;
-            crate::gamecpp::gameops_direct::verify(com == ENTRY_S_OK || com == ENTRY_S_FALSE, 3600);
+            crate::gamecpp::gameops_direct::verify(apartment.is_initialized(), 3600);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
             // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was
@@ -536,7 +528,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             let loaded = world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)
             }) as i64;
-            crate::gamecpp::gameops_direct::verify(loaded == ENTRY_OK, 3637);
+            crate::gamecpp::gameops_direct::verify(loaded == PF_OK, 3637);
             if sim {
                 sim_preferences();
             }

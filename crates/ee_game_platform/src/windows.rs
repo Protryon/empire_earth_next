@@ -21,8 +21,9 @@ impl Apartment {
         let status = unsafe { CoInitialize(std::ptr::null()) };
         Self { status, _thread: std::marker::PhantomData }
     }
-    pub fn status(&self) -> i64 {
-        self.status.into()
+    /// Whether COM is ready on this thread, by this call or an earlier one.
+    pub fn is_initialized(&self) -> bool {
+        self.status >= 0
     }
 }
 
