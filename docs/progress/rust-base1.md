@@ -221,6 +221,14 @@ and 0xff). It stays a byte in the messages, in a player's saved record (`rts.slo
 The last tick received was a number with -2 before the connection and -1 for none yet. `Comms::next_tick` is the tick
 that comes next, an `Option<u32>`; a save and the fixture's telemetry write the old number.
 
+The server's and the tuning's fields were read and written by number, each as a `u32`. They are methods with their own
+types, and how far the server's game is is a `GameState` (`Open`, `Closed`, `Loading`, `Running`, `Paused`; the numbers
+stay in the fixture's telemetry and in `ee_sim`'s host trait).
+
+The recorded sessions lost what is asked less often now: the sender of a player's input is asked once
+(`golden_server.txt`, 697 questions), the seat in a connection's answer is read once (`golden_client.txt`, 83, and the
+physics tick's 54 calls and column), and the tuning asks no more for two numbers it never used (`golden_tune.txt`, 1,664).
+
 **Can a broken packet end the game?** Read for it, from the socket to the message: the cipher and the plug-in, both hosts
 of sockets, the message manager, the server, the client, the message codec, the discovery's datagrams, the lobby's
 events, files and seats, the room rules of a LAN host's own lobby, and the LLM's answers. No index, slice, division or
@@ -265,8 +273,8 @@ Proposed order:
 2. Done: in `ee_net_tcp` a datagram's key byte, kind and requests to join have names. No lock is held while a name is
    resolved (the search held one).
 3. Done inside `ee_net`: `Option` for the slot the message manager and the tuning answer, and for a message's number,
-   `Option<Duration>` for every wait. Left until `ee_game` is renamed: the slots in the calls between the two, the last tick
-   (`Comms`). The events are fields with names in place of numbers.
+   `Option<Duration>` for every wait. The seats in the calls between the two crates have a type, and `Comms` has the next
+   tick (above). The events are fields with names in place of numbers.
 4. Done: `pause_lock`, the client's `outgoing_lock` and `Tune.slots`. The step that only checked a thread's name is gone: a
    thread gets its name where it starts, so a wrong one cannot arise.
 5. Done: the atomics that only one thread uses. The tuning's are one value, the next checksum's tick is the send
