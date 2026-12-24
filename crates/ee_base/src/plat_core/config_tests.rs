@@ -117,52 +117,45 @@ fn values_are_written_as_yaml_reads_them_back() {
 
 #[test]
 fn strtoll_matches_the_c_runtime() {
-    // the C++ used strtoll; check our reading against the one the C runtime has
-    for text in [
-        &b"0"[..],
-        b"12",
-        b"-7",
-        b"+5",
-        b"010",
-        b"0x1F",
-        b"0X1f",
-        b"0x",
-        b"0xZ",
-        b"08",
-        b"09",
-        b"-0x10",
-        b" 42",
-        b"\t\n 42",
-        b"",
-        b"-",
-        b"+",
-        b"- 5",
-        b"x",
-        b"12x",
-        b"0x1g",
-        b"4294967295",
-        b"4294967296",
-        b"-2147483648",
-        b"-2147483649",
-        b"9223372036854775807",
-        b"9223372036854775808",
-        b"-9223372036854775808",
-        b"-9223372036854775809",
-        b"99999999999999999999999",
-        b"0777",
-        b"0x7fffffffffffffff",
-        b"0xffffffffffffffff",
+    // what glibc's strtoll gave for these, where it read the whole text (the C++ used it; the C runtimes differ on "0x",
+    // of which none reads the whole)
+    for (text, expected) in [
+        (&b"0"[..], Some(0)),
+        (b"12", Some(12)),
+        (b"-7", Some(-7)),
+        (b"+5", Some(5)),
+        (b"010", Some(8)),
+        (b"0x1F", Some(31)),
+        (b"0X1f", Some(31)),
+        (b"0x", None),
+        (b"0xZ", None),
+        (b"08", None),
+        (b"09", None),
+        (b"-0x10", Some(-16)),
+        (b" 42", Some(42)),
+        (b"\t\n 42", Some(42)),
+        (b"", None),
+        (b"-", None),
+        (b"+", None),
+        (b"- 5", None),
+        (b"x", None),
+        (b"12x", None),
+        (b"0x1g", None),
+        (b"4294967295", Some(4294967295)),
+        (b"4294967296", Some(4294967296)),
+        (b"-2147483648", Some(-2147483648)),
+        (b"-2147483649", Some(-2147483649)),
+        (b"9223372036854775807", Some(i64::MAX)),
+        (b"9223372036854775808", Some(i64::MAX)),
+        (b"-9223372036854775808", Some(i64::MIN)),
+        (b"-9223372036854775809", Some(i64::MIN)),
+        (b"99999999999999999999999", Some(i64::MAX)),
+        (b"0777", Some(511)),
+        (b"0x7fffffffffffffff", Some(i64::MAX)),
+        (b"0xffffffffffffffff", Some(i64::MAX)),
     ] {
-        let c_text = terminated(text);
-        let mut end: *mut std::ffi::c_char = std::ptr::null_mut();
-        // SAFETY: a NUL-terminated string; `end` receives a pointer into it.
-        let expected = unsafe { libc::strtoll(c_text.as_ptr().cast(), &mut end, 0) };
-        let used = (end as usize) - (c_text.as_ptr() as usize);
-        // what PlatConfigGetInt keeps: a whole-string conversion and its value (the C runtimes differ on "0x":
-        // glibc stops after the 0, the UCRT reports no conversion; neither is a whole-string conversion)
-        let whole_c = (used > 0 && used == text.len()).then_some(expected);
         let ours = strtoll_base0(text).filter(|&(_, bytes, _)| bytes == text.len()).map(|(value, _, _)| value);
-        assert_eq!(ours, whole_c, "{text:?}");
+        assert_eq!(ours, expected, "{text:?}");
     }
 }
 
