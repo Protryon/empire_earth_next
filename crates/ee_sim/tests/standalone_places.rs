@@ -209,3 +209,27 @@ fn an_order_with_a_place_outside_the_map_stops_no_game() {
     }
     assert!(stopped.is_empty(), "{}:\n{}", stopped.len(), stopped.join("\n"));
 }
+
+/// Players 0 to 2 are there. A new unit for one of them comes into the game, and one for another player does not.
+#[test]
+fn a_new_unit_for_a_player_who_is_not_there_stops_no_game() {
+    let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
+    let mut wrong = Vec::new();
+    for (class, category) in CLASSES {
+        for (player, there) in [(0, true), (1, true), (2, true), (3, false), (9, false), (u8::MAX, false)] {
+            let made = std::panic::catch_unwind(|| {
+                let world = world();
+                let units = world.inspect(|world| world.units().len());
+                let select = Order::new(M::kMessageSelectTheseUnits).0;
+                let unit = Order::new(M::kMessageHackANewUnit).long(1, class.into()).point(2, [32.5, 32.5]);
+                let header = TickHeader { inputs: 2, ticks: 0, speed_divisor: 1 };
+                Cursor::default().play(&world, rules, header, &mut [select, unit.byte(3, player).0]).unwrap();
+                world.inspect(|world| world.units().len()) - units
+            });
+            if made.as_ref().ok() != Some(&usize::from(there)) {
+                wrong.push(format!("{category:?} for player {player}: {made:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}

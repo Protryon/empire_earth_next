@@ -510,11 +510,14 @@ impl TickDriver for Ffi {
 
 fn tick_once<C: TickDriver>(c: &mut C, receiver: &Physics, scope: &WorldScope) {
     c.tick(receiver, scope);
-    let count = &receiver.worker().rts.ticks_run;
+    tick_done(receiver.worker());
+}
+
+/// A tick is over, on whichever thread it ran.
+pub(crate) fn tick_done(physics: &EePhysicsObject) {
+    let count = &physics.rts.ticks_run;
     count.set(count.get().wrapping_add(1));
-    if let Some(owner) = scope.owner {
-        owner.after_tick();
-    }
+    physics.owner.after_tick();
 }
 
 /// `RTSPhysics::Main`: the simulation thread. Handles its messages and, while the timer runs, ticks the game (at

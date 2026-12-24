@@ -439,6 +439,10 @@ mod live {
             file: &'f mut ee_base::fs::GameFile,
         }
         impl SaveIo for SaveFile<'_> {
+            fn remaining_bytes(&self) -> Option<usize> {
+                self.file.remaining_bytes()
+            }
+
             fn transfer(&mut self, field: Primitive<'_>) -> i32 {
                 self.file.transfer(field)
             }

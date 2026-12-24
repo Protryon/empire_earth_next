@@ -15,6 +15,7 @@ local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
 local G = require("lib.groups")
+local SIEGE = require("classic_lua.siege")
 local NAVY = require("lib.navy")
 local FERRY = require("classic_lua.ferry")
 local TAC = require("lib.tactics")   -- Age of AI's combat tactics, each off unless a variant turns it on (main.configure)
@@ -2666,6 +2667,12 @@ local function update_groups(view, memory)
             elseif g.phase == "task" and #g.units > 0 then
                 -- (EECPASGLand: a sub-group whose fight is over goes idle and is given a task again)
                 local fought = g.was_fighting and g.state ~= "fighting"
+                if fought and g.state == "moving" and g.opening and view.time < (g.advance_until or 0)
+                        and SIEGE.passed(g, g.opening, view.time) then
+                    print(string.format("classic_lua fort.continue group=%d at=%d,%d goal=%d,%d",
+                        g.id, g.opening.x, g.opening.y, g.x, g.y))
+                    fought = false
+                end
                 g.was_fighting = g.state == "fighting"
                 if g.task == "attack" and M.made_peace(view, g.enemy) then
                     assign_task(view, memory, g)
@@ -4048,6 +4055,10 @@ local function note_deaths(view, memory, events)
             local by = e.attacker ~= nil and ai.unit(e.attacker) or nil
             if by ~= nil and by.player ~= nil and by.player ~= memory.me then
                 a.damage[by.player] = (a.damage[by.player] or 0) + (e.damage or 0)
+                if u and by.armed and (TAC.SIEGE[u.type] or by.category == "building") then
+                    view.guard_hits = view.guard_hits or {}
+                    view.guard_hits[e.unit] = e.attacker
+                end
             end
         elseif e.kind == "died" then
             local h = a.hits[e.unit]
@@ -4296,8 +4307,14 @@ local function raid_step(view, memory)
             end
         end
         local alive = #g.units
+        local elapsed = view.time - (g.raid_sent or 0)
+        local fort = elapsed >= o.out_ms and elapsed < o.out_ms + 120000 and SIEGE.raid_goal(g, view.time)
         local over = g.task ~= o.task or g.state == "arrived" or alive * 3 < (g.raid_n or 0)
-            or view.time - (g.raid_sent or 0) >= o.out_ms
+            or (elapsed >= o.out_ms and not fort)
+        if not over and fort and not g.extra_fire then
+            g.extra_fire = true
+            print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, fort.id or 0, fort.x, fort.y))
+        end
         if over then
             print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
@@ -4937,7 +4954,8 @@ function M.step(view, memory)
     -- instruction budget)
     a.step_max = GROUPS_A_STEP
     a.step_used_k = GROUPS_USED_K
-    G.step(view, a, U.tree_work(view), view.era >= ERA.copper and not memory.t.deathmatch)
+    local classic_land = view.era >= ERA.copper and not memory.t.deathmatch
+    G.step(view, a, U.tree_work(view), classic_land, classic_land and not TAC.opts.siege and SIEGE)
     if tactics then
         local all = G.all(a)
         -- JUDGE's way home: a retreat (lib.groups: a forced move, then a defence there), the attack mission over (the

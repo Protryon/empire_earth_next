@@ -681,25 +681,7 @@ fn action(
         }
         return if c.current_research().is_some() { c"produce" } else { c"idle" };
     }
-    match goal() {
-        None => c"idle",
-        Some((kind, _)) => match kind {
-            Some(EEUnitGoalKind::kGoalLocation) => c"move",
-            Some(EEUnitGoalKind::kGoalAttackUnit) => c"attack",
-            Some(EEUnitGoalKind::kGoalAttackGround) => c"attack_ground",
-            Some(EEUnitGoalKind::kGoalBuildRepair) => c"build",
-            Some(EEUnitGoalKind::kGoalGather) => c"gather",
-            Some(EEUnitGoalKind::kGoalLoadTransport) => c"load",
-            Some(EEUnitGoalKind::kGoalUnloadTransport) => c"unload",
-            Some(EEUnitGoalKind::kGoalPatrol) => c"patrol",
-            Some(EEUnitGoalKind::kGoalExplore) => c"explore",
-            Some(EEUnitGoalKind::kGoalCastCalamity) => c"cast",
-            Some(EEUnitGoalKind::kGoalLoadGarrison) => c"garrison",
-            Some(EEUnitGoalKind::kGoalHealUnit) => c"heal",
-            // a goal that is gone
-            None => c"other",
-        },
-    }
+    goal_word(goal().map(|(kind, _)| kind))
 }
 
 fn centi(v: f32) -> i32 {
@@ -4171,24 +4153,3 @@ pub mod case_ops;
 // the host's tech tree operations (player/tech lane round 3; were EECPNextUnits.cpp's)
 #[path = "units_tech.rs"]
 pub(crate) mod tech_ops;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_unit_whose_goal_is_gone_is_not_idle() {
-        let mut world = crate::World::new();
-        let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 0);
-        let doing = |world: &crate::World| {
-            let unit = UnitView::from_world_id(world, id).unwrap();
-            action(&unit, false, None, || unit.goal_in(world))
-        };
-        assert_eq!(doing(&world), c"idle");
-        world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
-        assert_eq!(doing(&world), c"patrol");
-        crate::units::goal_obj::dealloc_in(&mut world, goal);
-        assert_eq!(doing(&world), c"other");
-    }
-}

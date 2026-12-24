@@ -84,7 +84,7 @@ def compare_branches(folders, output, gun, tower, wall):
         w.writerows(records)
 
 
-def copy_scripts(src, out, groups, engine, digest, raid_patch=None):
+def copy_scripts(src, out, groups, engine, digest, raid_patch=None, siege_patch=None):
     """Change only the candidate's staged orders and corresponding provenance."""
     shutil.copytree(src, out)
     target = out / engine / "trial_groups.lua"
@@ -95,25 +95,30 @@ def copy_scripts(src, out, groups, engine, digest, raid_patch=None):
     if groups:
         target.write_bytes(groups.read_bytes().replace(b"\r\n", b"\n"))
         record["hashes"][name] = digest(target)
-    if raid_patch:
-        army = target.with_name("army.lua")
-        rel = army.relative_to(out).as_posix()
+    def apply_patches(module, changes):
+        path = target.with_name(module + ".lua")
+        rel = path.relative_to(out).as_posix()
 
         def original_hash():
             # pair.prepare records sources before rewriting module names
             # for the local candidate's private namespace.
-            data = army.read_bytes()
+            data = path.read_bytes()
             if engine == "classic_alt":
                 data = data.replace(b"classic_alt.", b"classic_lua.")
             return hashlib.sha256(data).hexdigest()
 
-        if not army.is_file() or original_hash() != record["hashes"][rel]:
-            raise ValueError("missing or stale private army module")
-        for diff in raid_patch:
-            subprocess.run(["patch", "--batch", "--no-backup-if-mismatch", "--forward", "-F0", str(army)],
+        if not path.is_file() or original_hash() != record["hashes"].get(rel):
+            raise ValueError(f"missing or stale private {module} module")
+        for diff in changes:
+            subprocess.run(["patch", "--batch", "--no-backup-if-mismatch", "--forward", "-F0", str(path)],
                            input=diff.read_bytes(), check=True)
         record["hashes"][rel] = original_hash()
-    if groups or raid_patch:
+
+    if raid_patch:
+        apply_patches("army", raid_patch)
+    if siege_patch:
+        apply_patches("siege", siege_patch)
+    if groups or raid_patch or siege_patch:
         (out / "sources.json").write_text(json.dumps(record, indent=2)+"\n")
     return digest(target)
 
@@ -137,7 +142,7 @@ def replay(args, duel):
         raise ValueError("checkpoint changed")
     out.mkdir(parents=True)
     code = copy_scripts(base/"scripts", out/"scripts", args.groups, duel.ENGINES[seat-1], duel.copper.digest,
-                        args.raid_patch)
+                        args.raid_patch, args.siege_patch)
     original = duel.copper.read_result(base)
     result = duel.simulate(args, out, out/"scripts", load=saved)
     if result["game_ms"] < min(args.seconds*1000, original["game_ms"]) and result["outcome"] == "time-cap":
@@ -149,7 +154,7 @@ def replay(args, duel):
             with (origin/"trace").open("wb") as f:
                 subprocess.run(["zstd", "-qdc", str(base/"trace.zst")], stdout=f, check=True)
         duel.copper.check_load(origin, out, verified["at_ms"], seats=(1, 2), engines=duel.ENGINES)
-    changed = bool(args.groups or args.raid_patch)
+    changed = bool(args.groups or args.raid_patch or args.siege_patch)
     ticks = duel.copper.compare(base, out, allow_drift=changed)
     if not changed and (ticks != verified["ticks"] or any(result[k] != original[k]
                                                          for k in ("outcome", "winners", "game_ms"))):
@@ -158,6 +163,8 @@ def replay(args, duel):
                    group_code=code, comparison=ticks, end_ms=result["game_ms"])
     if args.raid_patch:
         summary["raid_code"] = duel.copper.digest(out/"scripts"/duel.ENGINES[seat-1]/"army.lua")
+    if args.siege_patch:
+        summary["siege_code"] = duel.copper.digest(out/"scripts"/duel.ENGINES[seat-1]/"siege.lua")
     duel.copper.write(out/"branch.json", summary)
     print(summary)
 
@@ -180,6 +187,7 @@ def main():
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--groups", type=Path, help="replacement for the private group script")
     parser.add_argument("--raid-patch", action="append", type=Path, help="unified diff for the private army script")
+    parser.add_argument("--siege-patch", action="append", type=Path, help="unified diff for the private siege orders")
     parser.add_argument("--harness", type=Path, default=Path(__file__).resolve().parents[2],
                         help="tools/classic_ai from the same checkout used to make the save")
     args = parser.parse_args()

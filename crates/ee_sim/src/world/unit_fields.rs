@@ -67,6 +67,9 @@ pub struct EeUnitsUnitFields {
     pub stats: Option<StatsHandle>,
 }
 
+/// How many numbers a scenario can keep in each unit.
+pub const UNIT_VARIABLES: usize = 3;
+
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), pointer members, collision tile, effect handles, points, orientations,
 /// color, patrol group, and owned arrays.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -262,6 +265,7 @@ pub struct EeUnitsComplexUnitFields {
     /// +0x0b4
     pub held_units: Vec<Option<UnitId>>,
     /// +0x0cc the script's unit variables (3 when made)
+    /// [`UNIT_VARIABLES`] of them
     pub unit_variables: Vec<i32>,
     /// +0x194 the tiles the path is bounded to
     pub bounded_path_tiles: Vec<EeUnitsTilePoint>,

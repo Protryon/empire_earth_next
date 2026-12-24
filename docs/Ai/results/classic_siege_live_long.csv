@@ -1,0 +1,2 @@
+seed,policy,result,end_ms,last_sample_ms,epoch,boats,army,strength,buildings,idle,workers,working,tail_gathered,gathered,enemy_epoch,enemy_boats,enemy_army,enemy_strength,enemy_buildings,enemy_idle,enemy_workers,enemy_working,enemy_tail_gathered,enemy_gathered,verified_ticks,verified_events
+1780,old,win,9995351,9990050,6,20,119,1568067,124,0,176,193,7533,170208,4,0,1,2214,0,0,0,0,20,61042,10544,78302

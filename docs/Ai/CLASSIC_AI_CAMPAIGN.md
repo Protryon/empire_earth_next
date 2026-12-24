@@ -41,6 +41,11 @@ The [follow-up attacks](CLASSIC_SIEGE_ORDERS.md) track each party
 and separate the decision to buy a Catapult from where to fire it.
 One spare weapon was counted repeatedly in a 32-slot attack order.
 
+The [default siege orders](CLASSIC_SIEGE_LIVE.md) pull infantry out
+of tower fire, cover the guns and use the opening. The first full
+match to use them finished 23 minutes 44 seconds earlier.
+Both versions won it. Six other matchups never used the orders.
+
 ## One request while saving for the next age
 
 After the last Town Center or Capitol fell, the town

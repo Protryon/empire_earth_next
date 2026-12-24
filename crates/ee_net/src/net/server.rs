@@ -118,6 +118,9 @@ pub(super) const PACKET_SIZE: usize = 0x200;
 /// A tick's packet: its inputs stop before their export reaches it (with 0x1c bytes of header)
 const TICK_PACKET: u32 = 0x240;
 
+/// How often a removed client is told so.
+const REMOVAL_COPIES: u32 = 3;
+
 /// The server's calls out besides the queues' (`QHost`): the engine, the protocol and its server, the messages, the
 /// message manager's calls that reach the game, and the game's `EEServer`.
 pub trait ServerHost: QHost + Send + Sync + 'static {
@@ -1082,11 +1085,6 @@ impl<H: ServerHost> Server<H> {
                     player = player.wrapping_add(1);
                     continue;
                 }
-                if was_booted {
-                    self.unregister_slot(slot);
-                    let n = self.comms.human_players();
-                    self.comms.set_human_players(n.wrapping_sub(1));
-                }
                 found = true;
                 break;
             }
@@ -1096,7 +1094,25 @@ impl<H: ServerHost> Server<H> {
         }
         let values = [player as u32, is_oos as u32, game_is_exiting as u32, was_booted as u32];
         let m = self.host.msg_new(MSG_REMOVE_PLAYER, &values);
+        if was_booted && slot != NetSlot::Host {
+            self.tell_removed(slot, &m);
+            self.unregister_slot(slot);
+            let n = self.comms.human_players();
+            self.comms.set_human_players(n.wrapping_sub(1));
+        }
         self.process_local_user_input(m, None);
+    }
+
+    /// A removed client gets no further tick, and the others hear of its removal in one. Without a word of its own it
+    /// would take the host for lost and make itself the host of a game of its own.
+    fn tell_removed(&self, slot: NetSlot, m: &H::Msg) {
+        if !self.mm().is_registered(slot) {
+            return;
+        }
+        // nothing sends a datagram to this client again if it is lost
+        for _ in 0..REMOVAL_COPIES {
+            self.host.manager().msg_send_to(slot, m).ok();
+        }
     }
 
     /// SendCommunicationsTick: the next tick to every client with the inputs queued since the last (a keep-alive

@@ -431,6 +431,10 @@ pub fn save(
 }
 
 impl ee_sim::units::save_prim::SaveIo for MapTransfer<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
+    }
+
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
         ee_sim::units::save_prim::SaveIo::transfer(self.file, field)
     }
