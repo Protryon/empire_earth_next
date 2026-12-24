@@ -683,9 +683,10 @@ pub(crate) fn capture_graph_storage(cap: &mut CaptureRun, st: &GraphStorage) {
 mod tests {
     use super::*;
 
-    fn continents(
-        view: &mut EeAStarWorldView,
-    ) -> (EeAStarFlood, Vec<(u32, Option<ContinentCategory>, Vec<TilePoint>)>) {
+    /// A continent's id, category and tiles.
+    type Made = (u32, Option<ContinentCategory>, Vec<TilePoint>);
+
+    fn continents(view: &mut EeAStarWorldView) -> (EeAStarFlood, Vec<Made>) {
         let world = crate::World::new();
         let n = view.terrain_rows.len() as i32;
         let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, 6, n);

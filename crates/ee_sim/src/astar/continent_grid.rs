@@ -259,13 +259,13 @@ mod tests {
         TilePoint { x, y }
     }
 
+    /// A test map: its size, the tiles, their terrain, the continents' categories and how many ids there are.
+    type Rows = (i32, Vec<FillTile>, Vec<Option<TerrainType>>, Vec<Option<ContinentCategory>>, i32);
+
     /// A map from rows of characters: 'L' land, 'W' deep water, 'S' shallow water, 'C' cliff, 'X' space, 'E' an edge
     /// (land terrain in a map edge continent), '.' no tile. Continents by letter runs: each distinct character gets its own id
     /// in reading order, so a test map must keep each continent's tiles under one character per continent id.
-    fn world(
-        rows: &[&str],
-        continents: &[(char, u16)],
-    ) -> (i32, Vec<FillTile>, Vec<Option<TerrainType>>, Vec<Option<ContinentCategory>>, i32) {
+    fn world(rows: &[&str], continents: &[(char, u16)]) -> Rows {
         let size = rows.len() as i32;
         let next_id = continents.iter().map(|c| c.1).max().unwrap_or(0) as i32 + 1;
         let mut fill = vec![FillTile::default(); (size * size) as usize];
