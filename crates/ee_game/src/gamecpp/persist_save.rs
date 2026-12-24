@@ -35,27 +35,32 @@ fn minor() -> i64 {
     super::global_objects::kSaveGameMinorVersion as i64
 }
 
-/// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed).
+/// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed). A game that
+/// was loaded from a file without weather has none to write.
 pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Vec<SaveChunk> {
     let mut checksum = ee_base::error::checksum::ErrorChecksum::new(false);
     super::utilities::world_checksum(&mut checksum, sim_world);
     let ui = super::records::user_interface();
     let camera = super::camera_io::CameraIoHost::new(sim_world, ui.owner, &ui.owner.camera).location();
     let fields = sim_world.world_record;
-    let weather = fields.environment_manager.expect("the weather of a game in play");
-    vec![
+    let scenario = fields.scenario_manager.expect("the scenario of a game in play");
+    let mut chunks = vec![
         SaveChunk::Checksum(checksum),
         SaveChunk::Seed(ui.seed()),
         SavedObject::Map(super::map::map_in(sim_world).expect("a saved game has a map")).borrowed(ui.owner),
         SaveChunk::Camera(camera),
-        SavedObject::Scenario(fields.scenario_manager.expect("the scenario of a game in play")).borrowed(ui.owner),
+        SavedObject::Scenario(scenario).borrowed(ui.owner),
         SavedObject::Effects(fields.effect_manager).borrowed(ui.owner),
-        SavedObject::Environment(weather).borrowed(ui.owner),
+    ];
+    let weather = fields.environment_manager;
+    chunks.extend(weather.map(|weather| SavedObject::Environment(weather).borrowed(ui.owner)));
+    chunks.extend([
         SaveChunk::Players(super::persist_parts::PlayerChunk::of_world(ui.owner, sim_world)),
         super::persistent::save_world(ui.owner, &ui.owner.camera, sim_world),
         SaveChunk::Multiplayer(owner.try_physics()),
         SaveChunk::Calamities(None),
-    ]
+    ]);
+    chunks
 }
 
 /// The most bytes of player names a save's header holds.
