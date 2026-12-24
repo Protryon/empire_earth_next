@@ -2,13 +2,14 @@
 //! Editor simulation fills the same squares without querying a viewport.
 use super::obj_fields::{GhostEdit, GhostObj};
 use crate::ids::{GhostId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 
 /// Class data copied before running media or placement operations.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Class {
     pub handle: Option<crate::ids::UnitClassHandle>,
     pub kind: i64,
-    pub category: i64,
+    pub category: EEUnitCategory,
     pub size: i64,
     pub fixed: bool,
     pub complex: bool,
@@ -148,8 +149,6 @@ impl GhostObj {
         }
     }
 }
-/// `kUnitCategoryMiningBuilding`
-const CATEGORY_MINING_BUILDING: i64 = 0x18;
 /// the unit types with their own fills and previews
 const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
 #[cfg(test)]
@@ -371,7 +370,7 @@ fn plain<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, p: Placement, volcano: bo
 pub fn fill_square<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, sim_world: &mut crate::World) {
     let p = h.read_ghosts(|r| r.placement(g), sim_world);
     match p.class.kind {
-        _ if p.class.category == CATEGORY_MINING_BUILDING => update_footprint(h, g, sim_world),
+        _ if p.class.category == EEUnitCategory::kUnitCategoryMiningBuilding => update_footprint(h, g, sim_world),
         UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD => rim(h, g, p, false, sim_world),
         UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION => {
             rim(h, g, p, true, sim_world)

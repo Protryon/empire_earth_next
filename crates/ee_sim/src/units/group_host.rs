@@ -68,8 +68,8 @@ mod live {
             let f = &c.unit_class().fields;
             u.class = Some(c.handle());
             u.unit_type = c.unit_type() as u32 as i32 as i64;
-            u.kind_flags = f.mKindFlags as i64;
-            u.category = c.category() as u32 as i32 as i64;
+            u.kind_flags = f.mKindFlags;
+            u.category = Some(c.category());
             u.land_building = c.land_building();
             u.domains = f.mDomains;
             u.melee = f.mIsMelee;
@@ -385,7 +385,7 @@ mod live {
         fn selection_candidate(&self, unit: impl UnitHandleKey) -> Option<GroupUnit> {
             if let Some(class) = crate::units::rec::unit_in(self, unit).and_then(|u| self.class(u.unit.mUnitClass?)) {
                 let f = &class.fields;
-                if !crate::units::cls_dispatch::selectable(f.mCategory as usize, f.mUnitType, f.mIsFlare) {
+                if !crate::units::cls_dispatch::selectable(f.mCategory, f.mUnitType, f.mIsFlare) {
                     return None;
                 }
             }
@@ -535,6 +535,7 @@ pub use live::*;
 mod tests {
     use super::GameGroups;
     use crate::ids::{ClassId, PlayerId, UnitHandle};
+    use crate::unit_ids::UnitKinds;
     use crate::units::group_obj;
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::world::game_hooks::GameWorld;
@@ -826,7 +827,7 @@ mod tests {
         let owner_a: &dyn GameWorld = &cell_a;
         let owner_b: &dyn GameWorld = &cell_b;
 
-        let setup = |owner: &dyn GameWorld, (unit_type, kind_flags): (u32, i32), group_movement: bool| {
+        let setup = |owner: &dyn GameWorld, (unit_type, kind_flags): (u32, UnitKinds), group_movement: bool| {
             owner.update(|w| {
                 let cid = ClassId::new(1);
                 let mut cls = UnitClass::new();
@@ -868,8 +869,8 @@ mod tests {
             })
         };
 
-        let (player_a, (id1_a, u1_a), (id2_a, u2_a), goal_a) = setup(owner_a, (10, 0x4), true);
-        let (player_b, (id1_b, u1_b), (_, u2_b), goal_b) = setup(owner_b, (20, 0x8), false);
+        let (player_a, (id1_a, u1_a), (id2_a, u2_a), goal_a) = setup(owner_a, (10, UnitKinds::PRIEST), true);
+        let (player_b, (id1_b, u1_b), (_, u2_b), goal_b) = setup(owner_b, (20, UnitKinds::RESOURCE), false);
 
         let mut host_a = GameGroups::for_owner(owner_a);
         let mut host_b = GameGroups::for_owner(owner_b);
@@ -904,8 +905,8 @@ mod tests {
         assert_eq!(owner_b.inspect(|w| group_obj::units(w, sel_b)), [u1_b, u2_b]);
         assert_eq!(owner_a.inspect(|w| group_obj::type_counts(w, sel_a)), vec![(10, 1)]);
         assert_eq!(owner_b.inspect(|w| group_obj::type_counts(w, sel_b)), vec![(20, 2)]);
-        assert_eq!(owner_a.inspect(|w| group_obj::kind_flags_of(w, sel_a)), 0x4);
-        assert_eq!(owner_b.inspect(|w| group_obj::kind_flags_of(w, sel_b)), 0x8);
+        assert_eq!(owner_a.inspect(|w| group_obj::kind_flags_of(w, sel_a)), UnitKinds::PRIEST);
+        assert_eq!(owner_b.inspect(|w| group_obj::kind_flags_of(w, sel_b)), UnitKinds::RESOURCE);
 
         let holders = || owner_a.inspect(|world| world.units().holders(id1_a).unwrap());
         let before = holders();

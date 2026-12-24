@@ -5,7 +5,7 @@
 //! handed the baton where the record's `sw` lines say.
 
 use std::cell::Cell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -14,6 +14,7 @@ use std::time::Duration;
 use crate::net::handles::{status_code, NetError};
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
+use crate::net::tests_held::{Held, Record};
 use ee_net_tcp::plugin::ProtocolError;
 
 const GOLDEN: &str = include_str!("golden_queues.txt");
@@ -34,7 +35,7 @@ fn id(tok: &str) -> usize {
 }
 
 struct Shared {
-    lines: Mutex<VecDeque<String>>,
+    record: Arc<Record>,
     baton: Mutex<usize>,
     turn: Condvar,
     threads: Mutex<HashMap<usize, JoinHandle<()>>>,
@@ -47,7 +48,7 @@ struct Replay(Arc<Shared>);
 
 impl Replay {
     fn pop(&self) -> String {
-        let line = self.0.lines.lock().unwrap().pop_front();
+        let line = self.0.record.next();
         line.unwrap_or_else(|| self.fail("the record ended".into()))
     }
     fn fail(&self, why: String) -> ! {
@@ -99,6 +100,13 @@ impl Replay {
             self.switch_to(k.parse().unwrap(), false);
         }
     }
+    /// No message lives on that the record had freed by now.
+    fn nothing_kept_too_long(&self) {
+        let kept = self.0.record.kept_too_long();
+        if !kept.is_empty() {
+            self.fail(format!("the record had freed the messages {kept:?}"));
+        }
+    }
     fn num(&self, args: String) -> i64 {
         self.op(args).parse().unwrap()
     }
@@ -107,6 +115,7 @@ impl Replay {
 impl QHost for Replay {
     type Event = usize;
     type Thread = usize;
+    type Msg = Held;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -161,26 +170,21 @@ impl QHost for Replay {
             h.join().unwrap();
         }
     }
-    fn msg_reference(&self, m: Msg) {
-        self.num(format!("12 m{m}"));
+    fn msg_export_size(&self, m: &Held) -> u32 {
+        self.num(format!("14 {m}")) as u32
     }
-    fn msg_dereference(&self, m: Msg) {
-        self.num(format!("13 m{m}"));
-    }
-    fn msg_export_size(&self, m: Msg) -> u32 {
-        self.num(format!("14 m{m}")) as u32
-    }
-    fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
-        id(&self.op(format!("16 {}", data.map_or("null".to_string(), hex))))
+    fn msg_from_bytes(&self, data: &[u8]) -> Option<Held> {
+        let answer = self.op(format!("16 {}", hex(data)));
+        (answer != "m0").then(|| self.0.record.message(&answer))
     }
 }
 
 impl LagHost for Replay {
-    fn received(&self, m: Msg) {
-        self.num(format!("17 0 m{m}"));
+    fn received(&self, m: Held) {
+        self.num(format!("17 0 {m}"));
     }
-    fn send(&self, m: Msg) -> Result<(), NetError> {
-        match self.num(format!("17 1 m{m}")) {
+    fn send(&self, m: Held) -> Result<(), NetError> {
+        match self.num(format!("17 1 {m}")) {
             0 => Ok(()),
             7 => Err(NetError::Protocol(ProtocolError::WouldBlock)),
             other => self.fail(format!("a send answered {other}")),
@@ -193,12 +197,13 @@ fn expect_ret(host: &Replay, r: i64) {
     if line != format!("ret {r}") {
         host.fail(format!("the record has `{line}`, the Rust returned {r}"));
     }
+    host.nothing_kept_too_long();
 }
 
 /// One recorded sequence made again: its calls, in order, on the main replay thread.
 fn replay(lines: Vec<String>) {
     let host = Replay(Arc::new(Shared {
-        lines: Mutex::new(lines.into()),
+        record: Record::new(lines),
         baton: Mutex::new(0),
         turn: Condvar::new(),
         threads: Mutex::new(HashMap::new()),
@@ -206,8 +211,7 @@ fn replay(lines: Vec<String>) {
     }));
     ME.with(|m| m.set(0));
     let mut lag: Option<Arc<LagLoss<Replay>>> = None;
-    loop {
-        let Some(line) = host.0.lines.lock().unwrap().pop_front() else { break };
+    while let Some(line) = host.0.record.next() {
         if let Some(k) = line.strip_prefix("sw ") {
             host.switch_to(k.parse().unwrap(), false);
             continue;
@@ -217,7 +221,7 @@ fn replay(lines: Vec<String>) {
         }
         let call = line.strip_prefix("call ").unwrap_or_else(|| panic!("`{line}` between calls"));
         let w: Vec<&str> = call.split(' ').collect();
-        let msg = |t: &str| id(t);
+        let msg = |t: &str| host.0.record.message(t);
         match w[..] {
             ["new"] => {
                 let l = Arc::new(LagLoss::new(host.clone()));
@@ -234,6 +238,8 @@ fn replay(lines: Vec<String>) {
                 expect_ret(&host, 0);
             }
             ["run"] | ["pass", _] => {}
+            // the original's NULL message, which it passed over: a caller has a message now or makes no call
+            ["ll", "process" | "send", "m0"] => expect_ret(&host, 0),
             ["ll", "process", m] => {
                 lag.as_ref().unwrap().process(msg(m));
                 expect_ret(&host, 0);
@@ -267,6 +273,7 @@ fn replay(lines: Vec<String>) {
     }
     assert!(host.0.threads.lock().unwrap().is_empty(), "a thread was never freed");
     assert!(!host.0.failed.load(Ordering::SeqCst));
+    assert_eq!(host.0.record.held(), [] as [usize; 0], "messages that nobody freed");
 }
 
 fn sequences() -> Vec<Vec<String>> {
@@ -311,6 +318,7 @@ impl Plain {
 impl QHost for Plain {
     type Event = usize;
     type Thread = usize;
+    type Msg = usize;
     fn time(&self) -> u32 {
         *self.0.clock.lock().unwrap()
     }
@@ -338,26 +346,20 @@ impl QHost for Plain {
         self.log(format!("name {name}"));
     }
     fn thread_free(&self, _t: usize) {}
-    fn msg_reference(&self, m: Msg) {
-        self.log(format!("ref {m}"));
-    }
-    fn msg_dereference(&self, m: Msg) {
-        self.log(format!("deref {m}"));
-    }
-    fn msg_export_size(&self, _m: Msg) -> u32 {
+    fn msg_export_size(&self, _m: &usize) -> u32 {
         3
     }
-    fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
-        self.log(format!("message {}", hex(data.unwrap())));
-        0
+    fn msg_from_bytes(&self, data: &[u8]) -> Option<usize> {
+        self.log(format!("message {}", hex(data)));
+        None
     }
 }
 
 impl LagHost for Plain {
-    fn received(&self, m: Msg) {
+    fn received(&self, m: usize) {
         self.log(format!("received {m}"));
     }
-    fn send(&self, m: Msg) -> Result<(), NetError> {
+    fn send(&self, m: usize) -> Result<(), NetError> {
         self.log(format!("send {m}"));
         Ok(())
     }
@@ -389,5 +391,5 @@ fn the_loss_roll_is_the_original_expression() {
     // the second draw is far larger: sent
     assert_eq!(l.send(6), Ok(()));
     let ops = host.0.ops.lock().unwrap().clone();
-    assert_eq!(ops, vec!["deref 5", "send 6"]);
+    assert_eq!(ops, ["send 6"]);
 }

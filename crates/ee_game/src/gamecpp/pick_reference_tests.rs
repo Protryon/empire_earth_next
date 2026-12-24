@@ -1,6 +1,7 @@
 //! Exercise the real action binding and picker retention with a geometric hit seam.
 use crate::commands::game_actions::*;
-use crate::commands::game_actions_host::{MessageRef, SelectHost};
+use crate::commands::game_actions_host::SelectHost;
+use crate::lle::nemsg::{make_fixed, NetMessage};
 use crate::sim_world::WorldCell;
 use ee_sim::ids::{ClassId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
@@ -18,8 +19,8 @@ impl Host {
     }
 }
 impl SelectHost for Host {
-    fn record(&mut self, _: EEMessageID, _: &[ActionValue]) -> MessageRef {
-        MessageRef::new(1).unwrap()
+    fn record(&mut self, _: EEMessageID, _: &[ActionValue]) -> NetMessage {
+        make_fixed(0x39, &[])
     }
     fn select_units(
         &mut self,
@@ -28,7 +29,7 @@ impl SelectHost for Host {
         _: Option<ClassId>,
         _: EEMessageID,
         _: &mut ee_sim::World,
-    ) -> Option<MessageRef> {
+    ) -> Option<NetMessage> {
         unreachable!()
     }
     fn post(&mut self, _: super::GameAction) {}

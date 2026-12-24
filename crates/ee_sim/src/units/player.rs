@@ -33,6 +33,9 @@
 
 use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
 use crate::tech::nodes::BoundTree;
+use crate::tech_tree_ids::EETechKind;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
 
@@ -316,7 +319,7 @@ pub trait PlayerHost {
         self.live().read(super::player_views::InSet(set, t))
     }
     #[cfg(test)]
-    fn container_category(&mut self, unit: UnitHandle) -> i32 {
+    fn container_category(&mut self, unit: UnitHandle) -> Option<EEUnitCategory> {
         panic!("no container category for {unit}");
     }
     /// Snapshot of unit `unit` for player bookkeeping.
@@ -358,6 +361,13 @@ pub fn trunc_long(v: f32) -> i32 {
     }
 }
 
+/// The player may have this technology made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Approved {
+    /// what it is; `None` for a number of the table that names no kind
+    pub(crate) kind: Option<EETechKind>,
+}
+
 /// Economic and production data copied under one tech store borrow.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Node {
@@ -366,12 +376,12 @@ pub struct Node {
     cost_resource: i32,
     required_statistic: i32,
     required_value: i32,
-    pub(crate) kind: i32,
+    pub(crate) kind: Option<EETechKind>,
     has_producer: bool,
 }
 #[cfg(test)]
 impl Node {
-    pub(crate) fn for_test(kind: i32, unit_class: i64) -> Self {
+    pub(crate) fn for_test(kind: Option<EETechKind>, unit_class: i64) -> Self {
         Self { kind, unit_class, ..Default::default() }
     }
 }
@@ -463,7 +473,7 @@ impl PlayerEdit<'_> {
         check_cost: bool,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
-    ) -> Option<i32> {
+    ) -> Option<Approved> {
         let price = check_cost.then_some((unit_class, count));
         let candidate = Production(tech).read(self.world, Some(self.player))?;
         candidate.check(self, price, wonder_mode, reason)
@@ -583,7 +593,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         check_cost: bool,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
-    ) -> Option<i32> {
+    ) -> Option<Approved> {
         let price = check_cost.then_some((unit_class, count));
         let candidate = match &self.backing {
             PlayerBacking::World(_) => self.h.live().read(Production(tech))?,
@@ -1248,10 +1258,10 @@ impl PlayerQuery for CompletedWonder {
     /// The player to give the wonder to.
     type Output = Option<PlayerHandle>;
     fn read(self, w: &crate::World, p: Option<PlayerHandle>) -> Self::Output {
-        use super::player_units::{Roster, NODE_KIND_WONDER};
+        use super::player_units::Roster;
         let tech = super::player_views::unit_info(w, self.0).technology;
         let node = PlayerNode(tech).read(w, p).and_then(|id| NodeInfo(id).read(w, p));
-        if node.is_some_and(|n| n.kind == NODE_KIND_WONDER) {
+        if node.is_some_and(|n| n.kind == Some(EETechKind::kTechKindWonder)) {
             Roster::OwnerOf(self.0).resolve_key(w)
         } else {
             None
@@ -1304,7 +1314,7 @@ impl PlayerQuery for RemovedWonder {
             .read(w, p)
             .and_then(|(tree, technology)| w.tech().tree_get(tree?, technology))
             .and_then(|node| w.tech().node_data(node))
-            .is_some_and(|data| data.fields.mKind == super::player_units::NODE_KIND_WONDER)
+            .is_some_and(|data| data.fields.kind() == Some(EETechKind::kTechKindWonder))
     }
 }
 
@@ -1321,7 +1331,7 @@ impl PlayerQuery for NodeInfo {
             cost_resource: d.mCostResource as i32,
             required_statistic: d.mRequiredStatistic as i32,
             required_value: d.mRequiredStatisticValue as i32,
-            kind: d.mKind as i32,
+            kind: d.kind(),
             has_producer: !data.unit_classes().is_empty(),
         })
     }
@@ -1363,7 +1373,7 @@ impl Candidate {
         price: Option<(i32, i32)>,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
-    ) -> Option<i32> {
+    ) -> Option<Approved> {
         if let Some(class) = self.class {
             let need = class.population.wrapping_add(self.population);
             // Preserve every cap check, including the original one-slot retry.
@@ -1392,7 +1402,7 @@ impl Candidate {
             *reason = Some(if self.info.makes_unit { Rejection::Construction } else { Rejection::Research });
             return None;
         }
-        self.info.has_producer.then_some(self.info.kind)
+        self.info.has_producer.then_some(Approved { kind: self.info.kind })
     }
 }
 

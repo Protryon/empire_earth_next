@@ -17,6 +17,7 @@ use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle};
+use ee_sim::unit_ids::UnitKinds;
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::commands::game_actions::ActionKind;
@@ -619,7 +620,7 @@ fn read_stats<R>(
 
 pub(crate) fn portrait_unit_building(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
     r::try_with_unit_class_in(unit, |class| class.fields.mCategory, sim_world)
-        .is_some_and(|category| ee_sim::units::cls_dispatch::is_building(category as usize))
+        .is_some_and(ee_sim::units::cls_dispatch::is_building)
 }
 
 pub(super) fn select_visible_type(
@@ -703,7 +704,7 @@ pub(crate) fn cur_t_place(
     *aim.0 = [p.x, p.y, p.z];
 }
 
-pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn cur_can_gather(ctx: &CursorRead, kinds: UnitKinds, sim_world: &ee_sim::World) -> bool {
     let Some(group) = ctx.group else {
         return false;
     };
@@ -712,7 +713,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
         r::UnitKey::of(target),
         |world, unit| {
             let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
-            let worker = ee_sim::units::group_obj::find_unit_with_flags(world, group, flags);
+            let worker = ee_sim::units::group_obj::first_of_kinds(world, group, kinds);
             Some(ee_sim::units::eu_body::gather_class_in(world, (worker, target), tile, (false, false)).is_some())
         },
         sim_world,
@@ -1420,13 +1421,14 @@ const DEFAULT_SCENARIO: &[u8] = b"ScenDefault";
 /// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), UString("data\\Scenarios\\"))`.
 pub(crate) fn ug_save_scenario(sim_world: &mut ee_sim::World) -> i64 {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
-    persist_save::save_game(
+    let saved = persist_save::save_game(
         owner,
         DEFAULT_SCENARIO,
         ee_base::time::current_time() as u32,
         b"data\\Scenarios\\",
         sim_world,
-    ) as i64
+    );
+    i64::from(ee_base::fs::status_code(&saved))
 }
 
 /// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true)`.
@@ -1451,7 +1453,8 @@ pub(crate) fn ug_load_scendefault(
     world: &mut crate::sim_world::ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
 ) -> i64 {
-    persist_save::reload_from_directory(DEFAULT_SCENARIO, true, b"data\\Scenarios\\", world, owner) as i64
+    let loaded = persist_save::reload_from_directory(DEFAULT_SCENARIO, true, b"data\\Scenarios\\", world, owner);
+    i64::from(ee_base::fs::status_code(&loaded))
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)

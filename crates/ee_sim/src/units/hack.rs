@@ -5,13 +5,11 @@
 //! power; the building at its corner, built; the creation sounds) are host calls.
 
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::host::ConstructionHost;
 
 /// `kNoUnitClass` as the message's `int32_t`
 const NO_UNIT_CLASS: i32 = -1;
-/// `kUnitCategoryAmbient`, `kUnitCategoryResource`
-const CATEGORY_AMBIENT: u32 = 0;
-const CATEGORY_RESOURCE: u32 = 1;
 
 /// Resolve the requested class, its actual owner and any valid footprint
 /// together. Creation and completion may reenter, so return only values.
@@ -38,11 +36,16 @@ impl Request {
     }
     pub(super) fn placement(
         self,
-        category: u32,
+        category: EEUnitCategory,
         building: bool,
         origin: impl FnOnce(i64) -> Option<[i64; 2]>,
     ) -> Option<Placement> {
-        let player = if matches!(category, CATEGORY_AMBIENT | CATEGORY_RESOURCE) { 0 } else { self.player };
+        let player = if matches!(category, EEUnitCategory::kUnitCategoryAmbient | EEUnitCategory::kUnitCategoryResource)
+        {
+            0
+        } else {
+            self.player
+        };
         if building {
             origin(player).map(|tile| Placement::Building(player, tile))
         } else {
@@ -127,9 +130,9 @@ mod tests {
 
     fn host() -> MockHost {
         let mut h = MockHost { class_count: 100, hack_class: 6, scale: 3.0, map_size: 50, ..Default::default() };
-        h.classes.insert(5, (4, false));
-        h.classes.insert(6, (7, true));
-        h.classes.insert(7, (CATEGORY_RESOURCE, false));
+        h.classes.insert(5, (EEUnitCategory::kUnitCategoryNaval, false));
+        h.classes.insert(6, (EEUnitCategory::kUnitCategoryHelicopter, true));
+        h.classes.insert(7, (EEUnitCategory::kUnitCategoryResource, false));
         h
     }
 

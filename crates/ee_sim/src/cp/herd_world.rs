@@ -10,13 +10,11 @@ mod k {
     pub(super) const TYPE_FISHING_BOAT_STONE: u32 = ee_data::known::unit::S02_FISHING_BOAT_STONE as u32;
     pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE as u32;
     pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN as u32;
-    pub(super) const CATEGORY_SUBMERGED_NAVAL: u32 = 0xa;
-    pub(super) const CATEGORY_SEA_ANIMAL: u32 = 0x1b;
     pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
     pub(super) const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 }
 use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use k::*;
 
 /// What the herd's unit filter reads of a unit.
@@ -25,7 +23,8 @@ pub(crate) struct FilterUnit {
     pub on_map: bool,
     pub domains: Domains,
     pub unit_type: u32,
-    pub category: u32,
+    /// `None`: no class
+    pub category: Option<EEUnitCategory>,
     pub player_id: u32,
     pub hit_points: i32,
 }
@@ -48,7 +47,10 @@ pub(crate) fn herd_filter(
         u.unit_type >= TYPE_FISHING_BOAT_STONE
             && (u.unit_type <= TYPE_FISHING_BOAT_BRONZE || u.unit_type == TYPE_FISHING_BOAT_MODERN)
     } else {
-        u.category != CATEGORY_SUBMERGED_NAVAL && u.category != CATEGORY_SEA_ANIMAL && u.player_id != 0
+        !matches!(
+            u.category,
+            Some(EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategorySeaAnimal)
+        ) && u.player_id != 0
     };
     kind && (continent == 0 || unit_continent() == continent) && (!moving || waypoints() > 1) && u.hit_points > 0
 }
@@ -199,7 +201,7 @@ fn units_in_rect(
             on_map: (x as u32) < cm.width && (y as u32) < cm.height,
             domains: c.map_or(Domains::NONE, |c| c.domains()),
             unit_type: c.map_or(0, |c| c.unit_type()) as u32,
-            category: c.map_or(0, |c| c.category()) as u32,
+            category: c.map(|c| c.category()),
             player_id: v.player_in(w).map_or(0, |p| p.id()),
             hit_points: v.hit_points() as i32,
         };
@@ -2177,7 +2179,14 @@ mod tests {
     }
 
     fn boat() -> FilterUnit {
-        FilterUnit { on_map: true, domains: Domains::SEA, unit_type: 0x6c, category: 1, player_id: 2, hit_points: 5 }
+        FilterUnit {
+            on_map: true,
+            domains: Domains::SEA,
+            unit_type: 0x6c,
+            category: Some(EEUnitCategory::kUnitCategoryResource),
+            player_id: 2,
+            hit_points: 5,
+        }
     }
 
     #[test]
@@ -2192,7 +2201,14 @@ mod tests {
         // not huntable: any non-gaia ship but submarines and sea animals
         assert!(herd_filter(false, false, 0, &FilterUnit { unit_type: 9, ..b }, || 0, || 0));
         assert!(!herd_filter(false, false, 0, &FilterUnit { player_id: 0, ..b }, || 0, || 0));
-        assert!(!herd_filter(false, false, 0, &FilterUnit { category: 0x1b, ..b }, || 0, || 0));
+        assert!(!herd_filter(
+            false,
+            false,
+            0,
+            &FilterUnit { category: Some(EEUnitCategory::kUnitCategorySeaAnimal), ..b },
+            || 0,
+            || 0
+        ));
     }
 
     #[test]

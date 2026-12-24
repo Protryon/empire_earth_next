@@ -3,6 +3,7 @@
 //! must own its link back to the group before the checkpoint.
 //! Neither a group arena key nor a formation registry handle crosses worlds.
 use super::{attacks::Attack, group_lists::GroupLists, group_order::GroupOrder, UnitArchive};
+use crate::unit_ids::UnitKinds;
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
     ids::{GroupId, PlayerHandle, PlayerId, SavedUnitId, UnitHandle},
@@ -55,7 +56,7 @@ struct Slot {
     saved: u8,
     time: i32,
     sort: bool,
-    flags: i32,
+    flags: UnitKinds,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -77,7 +78,7 @@ impl Selection {
                     && g.saved == NONE
                     && g.time == 0
                     && !g.sort
-                    && g.flags == 0
+                    && g.flags.is_empty()
                     && g.shape == Shape::Owned(EeFormationFields::default())
             })
     }
@@ -151,7 +152,7 @@ impl Selection {
             };
             let mut counts = Counts::new();
             let mut members = Vec::new();
-            let mut flags = 0;
+            let mut flags = UnitKinds::NONE;
             for &unit in &group.units {
                 let id = saved(unit)?;
                 if active && w.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGroup) != key {
@@ -321,7 +322,7 @@ impl Selections {
                 return Err("missing selection owner");
             }
             for group in &s.slots {
-                let mut flags = 0;
+                let mut flags = UnitKinds::NONE;
                 for member in &group.members {
                     let class = archive.rows[member].binding.class.as_ref().expect("validated class");
                     flags |= world.class(class.id).ok_or("missing selection class")?.fields.mKindFlags;
@@ -419,7 +420,7 @@ impl Selections {
                 let group = w.groups_mut().get_mut(key).unwrap();
                 group.units = members;
                 group.type_counts = counts;
-                group.kind_flags = slot.map_or(0, |g| g.flags);
+                group.kind_flags = slot.map_or(UnitKinds::NONE, |g| g.flags);
                 group.needs_sort = slot.is_some_and(|g| g.sort);
                 group.change_time = slot.map_or(0, |g| g.time);
                 group.saved_group = slot
@@ -447,7 +448,7 @@ impl Selections {
                 }
                 f.write_u8(slot.saved)?;
                 f.write_i32(slot.time)?;
-                f.write_i32(slot.flags)?;
+                f.write_i32(slot.flags.bits() as i32)?;
                 f.write_u8(u8::from(slot.sort))?;
                 match &slot.shape {
                     Shape::Missing => f.write_u8(NONE)?,
@@ -503,7 +504,7 @@ impl Selections {
                 let order = (index >= SLOTS).then(|| GroupOrder::read(f, extended, rows)).transpose()?;
                 let saved = f.read_u8()?;
                 let time = f.read_i32()?;
-                let flags = f.read_i32()?;
+                let flags = UnitKinds::from_bits(f.read_i32()? as u32);
                 let sort = flag(f)?;
                 let shape = match f.read_u8()? {
                     NONE => Shape::Missing,

@@ -3,7 +3,8 @@
 //! referenced individually in constructor order before being stored.
 
 use crate::ids::UnitClassHandle;
-use crate::units::kinds::{class_kinds_of, ClassKinds};
+use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::unit_class_fields::EeUnitsUnitClassFillIn;
 use crate::world::UnitClassTable;
 use core::mem::offset_of;
@@ -138,7 +139,8 @@ fn apply_unit_sets(classes: &mut UnitClassTable, class: UnitClassHandle) -> Opti
 struct ClassSpec {
     row: ClassRow,
     kind: i32,
-    category: usize,
+    /// `None` for a number that names no category: nothing is made of such a row
+    category: Option<EEUnitCategory>,
     related: [i32; RELATED],
 }
 
@@ -152,7 +154,7 @@ impl ClassRow {
         if self.0[offset_of!(D, mIsEnabled)] == 0 || kind < 0 {
             return None;
         }
-        let category = self.integer(offset_of!(D, mCategory)) as usize;
+        let category = EEUnitCategory::from_id(self.integer(offset_of!(D, mCategory)) as u32);
         let related = [
             offset_of!(D, mProjectileType),
             offset_of!(D, mScaffoldingType),
@@ -200,8 +202,7 @@ impl ClassRow {
 
 impl ClassSpec {
     fn model(&self) -> Option<i8> {
-        let model = *MODEL_BY_CATEGORY.get(self.category)?;
-        (class_kinds_of(self.category as u32) != ClassKinds::NONE).then_some(model)
+        Some(MODEL_BY_CATEGORY[self.category? as usize])
     }
 
     // Forward references become valid only after every pending class is published.
@@ -217,7 +218,7 @@ impl ClassSpec {
         for (i, id) in targets.into_iter().enumerate() {
             class.set_related(i, id)
         }
-        let category = class.fields.mCategory as usize;
+        let category = class.fields.mCategory;
         class.fields.mIsLandBuildingClass = crate::units::cls_dispatch::is_land_building(category);
         Some(handle)
     }
@@ -277,7 +278,9 @@ impl Pending<'_> {
         }
         let tech = world.tech();
         let mut input = self.row.fill_input(self.complex, self.animal, self.epoch, |id| {
-            tech.tree_get(self.tree, id).and_then(|node| tech.node_data(node)).is_some_and(|d| d.fields.mKind == 5)
+            tech.tree_get(self.tree, id)
+                .and_then(|node| tech.node_data(node))
+                .is_some_and(|d| d.fields.kind() == Some(EETechKind::kTechKindCalamity))
         });
         input.has_patrol_action = has_patrol_action;
         let mut fields = crate::units::unit_class_fields::fill_from_bytes(&self.row.0, &input);

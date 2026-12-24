@@ -2,7 +2,7 @@
 //! simulator receives all Lua and reply bytes from memory.
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
-use ee_sim::unit_ids::Domains;
+use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ai::{
@@ -1388,7 +1388,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             let class = ClassId::new(3);
             let mut row = UnitClass::new();
             row.fields.mUnitType = 3;
-            row.fields.mCategory = 5;
+            row.fields.mCategory = EEUnitCategory::kUnitCategoryLand;
             row.fields.mMaxVelocity = 1.;
             row.fields.mTerrainTypes[9] = true;
             row.fields.mInfluence = 7;
@@ -1601,7 +1601,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     world.set_standalone_rate(2, 1.);
     let id = ClassId::new(1);
     let mut class = UnitClass::new();
-    class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryAirplane as u32;
+    class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryAirplane;
     class.fields.mDomains = Domains::AIR;
     world.unit_classes_mut().insert(id, class);
     let mut stats = UnitClassUpgrade::new(Some(id));
@@ -1833,10 +1833,14 @@ fn citizen_fixture(
         owner.computer_mut().unwrap().fields.mLists = Some(Box::default());
         owner.rts.mSeesAll = true;
         owner.rts.mSlot = 8;
-        let category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        let (land, building, gate) = (
+            EEUnitCategory::kUnitCategoryLandCitizen,
+            EEUnitCategory::kUnitCategoryBuilding,
+            EEUnitCategory::kUnitCategoryGate,
+        );
         // The period gate (46) exists in the class table but not the player's technology tree.
         for (class, kind, tech) in
-            [(17, category, citizen), (32, 2, 1130), (33, 2, 1131), (34, 0x19, 1132), (46, 0x19, 1133)]
+            [(17, land, citizen), (32, building, 1130), (33, building, 1131), (34, gate, 1132), (46, gate, 1133)]
         {
             let mut row = UnitClass::new();
             row.fields.mCategory = kind;
@@ -2001,7 +2005,7 @@ fn add_producer(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
     let building = add_granary(store, player, built);
     store.update(|world| {
         let class = &mut world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields;
-        class.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         class.mIsLandBuildingClass = true;
         let producer = world.units_mut().get_by_handle_mut(building).unwrap();
         producer.complex.mCurrentResearch = 100000;
@@ -2237,7 +2241,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
         let (store, player, worker) = citizen_session(34, false);
         store.update(|world| {
             let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
-            class.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
+            class.mCategory = EEUnitCategory::kUnitCategoryLand;
             class.mCanPatrol = true;
             let actor = world.units_mut().get_by_handle_mut(worker).unwrap();
             actor.rts.mTile = Some(TilePos::new(16, 16));
@@ -2247,7 +2251,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
                 let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
                 let mut point = UnitClass::new();
                 point.fields.mUnitType = id.index() as u32;
-                point.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
+                point.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
                 point.fields.mTileSize = 1;
                 point.fields.mHitPoints = 1;
                 point.fields.mTerrainTypes[0] = true;
@@ -2439,7 +2443,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
         row.fields.mUnloadRange = 3.5;
         row.fields.mUnitType = if garrison { 0x29 } else { 52 };
         if !garrison {
-            row.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
+            row.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport;
             row.fields.mIsLandBuildingClass = false;
             row.fields.mDomains = Domains::LAND;
             row.fields.mMaxVelocity = 1.;
@@ -2944,7 +2948,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         placement.town = [5, 4];
         defender.computer_mut().unwrap().objects.placement = Some(Arc::new(placement));
         let mut class = UnitClass::new();
-        class.fields.mCategory = 4;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval;
         world.unit_classes_mut().insert(ClassId::new(23), class);
         let mut ship = Box::new(Unit::new(true));
         ship.rts.mUnitID = 0x0500_0001;
@@ -3385,7 +3389,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             let class = ClassId::new(1);
             let mut kind = UnitClass::new();
             kind.fields.mUnitType = 1;
-            kind.fields.mCategory = 5;
+            kind.fields.mCategory = EEUnitCategory::kUnitCategoryLand;
             kind.fields.mTechnology = 120;
             kind.fields.mHitPoints = 50;
             kind.links.mImprovements = UpgradeDataHandle::from_raw(1);
@@ -3529,26 +3533,28 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
     let slot = PlayerId::new(1).unwrap();
     let sessions = [&live, &restored].map(|store| {
         let units = store.update(|world| {
-            let units = [(1, 5), (2, 0x19)].map(|(index, category)| {
-                let class = ClassId::new(index);
-                world.unit_classes_mut().insert(class, UnitClass::new());
-                world.class_mut(class).unwrap().fields.mCategory = category;
-                let mut unit = Box::new(Unit::new(true));
-                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-                unit.rts.mPlayer = Some(slot);
-                unit.rts.mUnitID = 0x0100_0000 | index as u32;
-                unit.rts.mIsValid = true;
-                unit.rts.mTileX = 2;
-                unit.rts.mTileY = 3;
-                unit.unit.mHitPoints = 50;
-                unit.unit.mUnitClass = Some(class);
-                let (key, handle) = world.units_mut().insert(unit, false);
-                world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-                let bucket = &mut world.player_mut(slot).unwrap().buckets[index as usize];
-                bucket.first = Some(handle);
-                bucket.count = 1;
-                (key, handle)
-            });
+            let units = [(1, EEUnitCategory::kUnitCategoryLand), (2, EEUnitCategory::kUnitCategoryGate)].map(
+                |(index, category)| {
+                    let class = ClassId::new(index);
+                    world.unit_classes_mut().insert(class, UnitClass::new());
+                    world.class_mut(class).unwrap().fields.mCategory = category;
+                    let mut unit = Box::new(Unit::new(true));
+                    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                    unit.rts.mPlayer = Some(slot);
+                    unit.rts.mUnitID = 0x0100_0000 | index as u32;
+                    unit.rts.mIsValid = true;
+                    unit.rts.mTileX = 2;
+                    unit.rts.mTileY = 3;
+                    unit.unit.mHitPoints = 50;
+                    unit.unit.mUnitClass = Some(class);
+                    let (key, handle) = world.units_mut().insert(unit, false);
+                    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+                    let bucket = &mut world.player_mut(slot).unwrap().buckets[index as usize];
+                    bucket.first = Some(handle);
+                    bucket.count = 1;
+                    (key, handle)
+                },
+            );
             let [(first, head), (last, tail)] = units;
             world.units_mut().get_mut(first).unwrap().rts.mNext = Some(last);
             world.units_mut().get_mut(last).unwrap().rts.mPrevious = Some(first);
@@ -3694,7 +3700,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             let class = ClassId::new(2);
             let mut kind = UnitClass::new();
             kind.fields.mUnitType = 2;
-            kind.fields.mCategory = 2;
+            kind.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
             kind.fields.mTechnology = 120;
             world.unit_classes_mut().insert(class, kind);
             let mut unit = Box::new(Unit::new(true));
@@ -3795,7 +3801,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
             let class = ClassId::new(1);
             let mut kind = UnitClass::new();
             kind.fields.mUnitType = 1;
-            kind.fields.mCategory = 5;
+            kind.fields.mCategory = EEUnitCategory::kUnitCategoryLand;
             kind.fields.mAttack = 4;
             kind.fields.mInfluence = 11;
             world.unit_classes_mut().insert(class, kind);
@@ -4168,7 +4174,7 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
     store.update(|world| {
         world.units_mut().get_by_handle_mut(granary).unwrap().rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         let mut row = UnitClass::new();
-        row.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
+        row.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         row.fields.mUnitType = farm.index() as u32;
         row.fields.mTechnology = 1701;
         row.fields.mTileSize = 2;
@@ -4256,7 +4262,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
             let second = world.unit_classes_mut().get_mut(packed).unwrap();
             second.links.mPackedClass = Some(ClassId::new(17));
             second.links.mPhysicsModel = model;
-            second.fields.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
+            second.fields.mCategory = EEUnitCategory::kUnitCategoryLand;
             second.fields.mDomains = Domains::LAND;
             second.fields.mIsComplex = 1;
             second.fields.mMaxVelocity = 1.;

@@ -1,7 +1,7 @@
 //! Unit action changes. The handlers preserve random draws and effect ordering. A callback
 //! can restart this handler or change a linked unit, so no record borrow spans a call.
 
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 
 #[cfg(not(test))]
 type ActionHost<'a> = crate::units::unit_queries::ActionQueries<'a>;
@@ -250,9 +250,6 @@ const GOAL_LOCATION: i32 = 1;
 const GOAL_LOAD_TRANSPORT: i32 = 7;
 const GOAL_PATROL: i32 = 9;
 const GOAL_EXPLORE: i32 = 10;
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
-const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
 const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = ee_data::known::unit::SP15_SPACE_CARRIER as u32;
 
@@ -297,8 +294,8 @@ impl<'w> ActionInput<'w> {
     fn command(&self) -> u32 {
         self.live().map_or(0, |(u, _)| u.command_type())
     }
-    fn category(&self) -> u32 {
-        self.live().map_or(0, |(_, c)| c.category() as u32)
+    fn category(&self) -> Option<EEUnitCategory> {
+        self.live().map(|(_, c)| c.category())
     }
     fn domains(&self) -> Domains {
         self.live().map_or(Domains::NONE, |(_, c)| c.domains())
@@ -307,12 +304,15 @@ impl<'w> ActionInput<'w> {
         self.live().map_or(0, |(u, _)| u.unit_fields().mResourceAmount)
     }
     fn carrying(&self) -> bool {
-        self.category() == CATEGORY_LAND_CITIZEN
+        self.category() == Some(EEUnitCategory::kUnitCategoryLandCitizen)
             && self.resource_amount() > 0
             && self.live().is_none_or(|(_, c)| c.unit_class().fields.mResourceAmount == 0)
     }
     fn keep_orders(&self) -> bool {
-        if !matches!(self.category(), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN) {
+        if !matches!(
+            self.category(),
+            Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+        ) {
             return false;
         }
         let loaded = self.live().is_some_and(|(u, _)| u.complex_fields().mContainer.is_some());
@@ -378,7 +378,7 @@ impl ActionReads<'_> {
     fn domains(&mut self) -> Domains {
         self.host.domains()
     }
-    fn category(&mut self) -> u32 {
+    fn category(&mut self) -> Option<EEUnitCategory> {
         self.host.category()
     }
     fn resource_amount(&mut self, _sim_world: &mut crate::World) -> i32 {
@@ -397,8 +397,10 @@ impl ActionReads<'_> {
         self.host.unit_type()
     }
     fn keep_orders(&mut self, _sim_world: &mut crate::World) -> bool {
-        matches!(self.category(), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
-            && self.container()
+        matches!(
+            self.category(),
+            Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+        ) && self.container()
             && self.host.queued_goals()
     }
     fn fire_over_walls(&mut self, _sim_world: &mut crate::World) -> bool {
@@ -421,7 +423,7 @@ impl ActionReads<'_> {
     }
     /// a land citizen carrying resources of a class that carries none
     fn carrying(&mut self) -> bool {
-        self.category() == CATEGORY_LAND_CITIZEN
+        self.category() == Some(EEUnitCategory::kUnitCategoryLandCitizen)
             && self.host.resource_amount() > 0
             && self.host.class_resource_amount() == 0
     }
@@ -460,7 +462,7 @@ fn base(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
             if let Some(animation) = u.current(
                 |input| {
                     (!input.domains().has(Domains::AIR)
-                        && input.category() != CATEGORY_PLANET_SPACESHIP
+                        && input.category() != Some(EEUnitCategory::kUnitCategoryPlanetSpaceship)
                         && input.host.outside_attack_animation())
                     .then(|| input.host.animation())
                 },
@@ -1245,7 +1247,7 @@ mod tests {
         pub(super) death_sound: bool,
         pub(super) blood_stain: bool,
         pub(super) domains: Domains,
-        pub(super) category: u32,
+        pub(super) category: EEUnitCategory,
         pub(super) container: bool,
         pub(super) resource_amount: i32,
         pub(super) is_human: bool,
@@ -1334,8 +1336,8 @@ mod tests {
         pub(super) fn domains(&mut self) -> Domains {
             self.domains
         }
-        pub(super) fn category(&mut self) -> u32 {
-            self.category
+        pub(super) fn category(&mut self) -> Option<EEUnitCategory> {
+            Some(self.category)
         }
         pub(super) fn container(&mut self) -> bool {
             self.container
@@ -1478,7 +1480,7 @@ mod tests {
         // a swimmer swims; a citizen with queued goals in a container keeps them; a goal: no paths cancelled
         let mut m = unit(ACTION_IDLE);
         m.swimming = true;
-        m.category = CATEGORY_NAVAL_CITIZEN;
+        m.category = EEUnitCategory::kUnitCategoryNavalCitizen;
         m.container = true;
         m.queued_goals = true;
         m.goal_kind = GOAL_PATROL;
@@ -1536,7 +1538,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         // advancing: a citizen carrying resources of an empty class walks loaded
         let mut m = unit(ACTION_ADVANCE);
-        m.category = CATEGORY_LAND_CITIZEN;
+        m.category = EEUnitCategory::kUnitCategoryLandCitizen;
         m.resource_amount = 5;
         assert_eq!(
             run(ActionSequence::Base, &mut m, sim_world)[1..].to_vec(),
@@ -1558,7 +1560,7 @@ mod tests {
             vec![ActionNote::ReleaseHealEffect, ActionNote::FaceYaw, ActionNote::GoalStartTime]
         );
         let mut m = unit(ACTION_TURN_TO_UNIT_FACING);
-        m.category = CATEGORY_LAND_CITIZEN;
+        m.category = EEUnitCategory::kUnitCategoryLandCitizen;
         m.resource_amount = 5;
         m.animation = 2;
         let log = run(ActionSequence::Base, &mut m, sim_world);
@@ -1717,7 +1719,7 @@ mod tests {
         let cid = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
         class.fields.mUnitType = 77;
-        class.fields.mCategory = CATEGORY_LAND_CITIZEN;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         class.fields.mDomains = Domains::LAND;
         class.fields.mResourceAmount = 0;
         w.unit_classes_mut().insert(cid, class);

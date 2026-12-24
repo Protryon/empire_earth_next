@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::GoalAction;
 
 use super::more::EeAiUnitsTuning;
@@ -16,7 +17,6 @@ use crate::world::UnitView;
 mod k {
     pub(super) const ACTION_WAIT_FOR_SITE: u32 = 4012;
     pub(super) const CATEGORY_WATER: i32 = 2;
-    pub(super) const CATEGORY_GATE: u64 = 0x19;
     /// `kAITileCliff`, `kAITileForest`
     pub(super) const TILE_CLIFF: usize = 3;
     pub(super) const TILE_FOREST: usize = 4;
@@ -25,7 +25,7 @@ mod k {
 pub(super) const GOAL_GATHER: u8 = 6;
 
 pub(super) fn land_building(class: &ClassView<'_>) -> bool {
-    crate::units::cls_dispatch::is_land_building(class.category() as usize)
+    crate::units::cls_dispatch::is_land_building(class.category())
 }
 
 pub(super) fn can_place(
@@ -188,10 +188,7 @@ pub(super) fn tuning(
     t.population_limit = crate::units::player_econ::base_population_limit(w, me.player());
     let id = me.id() as u64;
     let settings = me.player().ai_session().switches_for(w.data().clone());
-    let cheats = settings.cheats(id, difficulty);
-    for k in 0..7 {
-        t.cheats[k] = cheats & (1 << k) != 0;
-    }
+    t.cheats = settings.cheats(id, difficulty);
     let p = settings.rule(id);
     let n = p.id.len().min(127);
     for (slot, &c) in t.id.iter_mut().zip(&p.id[..n]) {
@@ -252,7 +249,7 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: MapHandle, 
                 let (x, y) = v.tile_xy();
                 let own_wall = v.player_in(world).is_some_and(|p| p.key() == me.0)
                     && class.wall()
-                    && class.category() != k::CATEGORY_GATE
+                    && class.category() != EEUnitCategory::kUnitCategoryGate
                     && st.tiles.contains(&(x as i32, y as i32));
                 (!own_wall).then_some(())
             });

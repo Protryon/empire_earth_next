@@ -11,8 +11,7 @@
 //!
 //! The rolls are the original's f32 expressions: `Generate() * 99 + 1 < percentage`, and a lag of
 //! `Generate(min, max)` truncated toward zero (a C cast) added to the clock with 32-bit wrapping.
-//! Kept as the original did: messages still lagged when the lag is turned off without a flush, or when the
-//! simulator is freed, are never released.
+//! Messages still lagged when the lag is turned off without a flush go with the simulator.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -29,7 +28,7 @@ pub struct LagLoss<H: LagHost> {
     pub host: H,
     lock: ReentrantMutex<()>,
     /// (release time, message), sorted by time
-    list: Mutex<Vec<(u32, Msg)>>,
+    list: Mutex<Vec<(u32, H::Msg)>>,
     random: Mutex<URandom>,
     thread: ThreadSlot<H::Thread>,
     queue_changed: EventSlot<H::Event>,
@@ -78,7 +77,7 @@ impl<H: LagHost> LagLoss<H> {
         }
     }
 
-    fn with_list<R>(&self, f: impl FnOnce(&mut Vec<(u32, Msg)>) -> R) -> R {
+    fn with_list<R>(&self, f: impl FnOnce(&mut Vec<(u32, H::Msg)>) -> R) -> R {
         f(&mut self.list.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
@@ -154,17 +153,11 @@ impl<H: LagHost> LagLoss<H> {
         self.thread.free(&self.host);
     }
 
-    /// One lagged message out of the list, referenced for the callback, handed to it and given back (the
-    /// timestamped message's destructor), all under the lock.
+    /// One lagged message out of the list and handed to the callback, under the lock.
     fn deliver_front(&self) -> bool {
         let front = self.with_list(|l| if l.is_empty() { None } else { Some(l.remove(0)) });
         let Some((_, m)) = front else { return false };
-        // `process` never queues a NULL message (the original's destructor would have dereferenced it)
-        if m != 0 {
-            self.host.msg_reference(m);
-            self.host.received(m);
-            self.host.msg_dereference(m);
-        }
+        self.host.received(m);
         true
     }
 
@@ -193,7 +186,7 @@ impl<H: LagHost> LagLoss<H> {
                 Wait::Failed => running = false,
             }
             let _g = self.lock.lock();
-            let due = self.with_list(|l| l.first().map(|&(t, _)| t));
+            let due = self.with_list(|l| l.first().map(|(t, _)| *t));
             timeout = match due {
                 // a release time already past: no wait
                 Some(due) => due.saturating_sub(self.host.time()),
@@ -207,14 +200,11 @@ impl<H: LagHost> LagLoss<H> {
         self.thread_finished.set(&self.host);
     }
 
-    /// `Process`: a received message dropped by the receive loss roll (given back), queued with a random lag, or
+    /// `Process`: a received message dropped by the receive loss roll, queued with a random lag, or
     /// handed to the receive callback.
-    pub fn process(&self, m: Msg) {
-        if m == 0 {
-            return;
-        }
+    pub fn process(&self, m: H::Msg) {
         if self.receive_loss_enabled.load(SeqCst) && self.roll() < self.receive_loss_percentage() {
-            self.host.msg_dereference(m);
+            drop(m);
         } else if self.lag_enabled.load(SeqCst) {
             let (minimum, maximum) = self.lag_range();
             let time = if minimum == maximum {
@@ -231,7 +221,7 @@ impl<H: LagHost> LagLoss<H> {
             {
                 let _g = self.lock.lock();
                 self.with_list(|l| {
-                    let at = l.iter().position(|&(t, _)| time < t).unwrap_or(l.len());
+                    let at = l.iter().position(|(t, _)| time < *t).unwrap_or(l.len());
                     l.insert(at, (time, m));
                 });
             }
@@ -241,21 +231,17 @@ impl<H: LagHost> LagLoss<H> {
         }
     }
 
-    /// `Send`: a message dropped by the send loss roll (given back) or handed to the send callback, whose result
+    /// `Send`: a message dropped by the send loss roll or handed to the send callback, whose result
     /// this returns.
-    pub fn send(&self, m: Msg) -> Result<(), NetError> {
-        if m == 0 {
-            return Ok(());
-        }
+    pub fn send(&self, m: H::Msg) -> Result<(), NetError> {
         if self.send_loss_enabled.load(SeqCst) && self.roll() < self.send_loss_percentage() {
-            self.host.msg_dereference(m);
             return Ok(());
         }
         self.host.send(m)
     }
 
     /// The messages still lagged (the tests).
-    pub fn lagged(&self) -> Vec<(u32, Msg)> {
+    pub fn lagged(&self) -> Vec<(u32, H::Msg)> {
         let _g = self.lock.lock();
         self.with_list(|l| l.clone())
     }

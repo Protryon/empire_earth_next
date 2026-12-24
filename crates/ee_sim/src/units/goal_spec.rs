@@ -6,6 +6,7 @@
 //! block), the units resolved by id; [`make_in`] carries a plan out.
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 
 use crate::units::build::GOAL_BUILD_REPAIR;
@@ -304,7 +305,14 @@ pub(super) fn can_unload_in(world: &crate::World, unit: u32) -> bool {
         return false;
     };
     let carries = source.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
-        matches!(c.fields.mCategory, 0x10 | 0x11 | 0x12 | 0x21 | 0x1d) || c.fields.mIsParatrooperBomber
+        matches!(
+            c.fields.mCategory,
+            EEUnitCategory::kUnitCategoryLandTransport
+                | EEUnitCategory::kUnitCategoryHelicopterTransport
+                | EEUnitCategory::kUnitCategoryNavalTransport
+                | EEUnitCategory::kUnitCategorySpaceTransport
+                | EEUnitCategory::kUnitCategoryFortress
+        ) || c.fields.mIsParatrooperBomber
     });
     carries
         && source.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| !u.complex.mCargo.is_empty())

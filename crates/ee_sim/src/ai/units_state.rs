@@ -622,7 +622,7 @@ impl UnitsStateId {
         if !changed
             || class
                 .and_then(|k| world.class(k))
-                .is_some_and(|c| crate::units::cls_dispatch::is_building(c.fields.mCategory as usize))
+                .is_some_and(|c| crate::units::cls_dispatch::is_building(c.fields.mCategory))
         {
             return;
         }

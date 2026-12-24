@@ -5,6 +5,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 
 use crate::units::gather::GOAL_GATHER;
@@ -2434,7 +2436,7 @@ mod tests {
                 w.goals_mut().enable_fixture_orders();
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
-                cls.fields.mCategory = 1;
+                cls.fields.mCategory = EEUnitCategory::kUnitCategoryResource;
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
                 u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

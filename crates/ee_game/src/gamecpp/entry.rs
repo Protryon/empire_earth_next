@@ -15,7 +15,6 @@ use ee_base::fs::spec::{FsFileMut, TempSpec};
 use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
 use super::global_objects as gobj;
-use super::persistent::PF_OK;
 use super::wstr;
 use crate::commands::game_actions::{ActionKind, Join};
 
@@ -348,14 +347,8 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
     let mut full = b"Saved Games\\".to_vec();
     full.extend_from_slice(name_c.to_bytes());
     // the found file's name (the file itself is not kept)
-    let (opened, file_bytes) = {
-        match super::startup::with_data_path(|path| path.find_owned(&full)) {
-            Some(Ok(mut found)) => (PF_OK, found.spec_mut().file.bytes().to_vec()),
-            Some(Err(error)) => (error.code() as i64, Vec::new()),
-            None => (ee_base::fs::Error::NotFound.code() as i64, Vec::new()),
-        }
-    };
-    if opened == PF_OK {
+    let found = super::startup::with_data_path(|path| path.find_owned(&full)).and_then(Result::ok);
+    if let Some(file_bytes) = found.map(|mut found| found.spec_mut().file.bytes().to_vec()) {
         owner.lobby_lock.write_lock();
         super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = 2);
@@ -527,8 +520,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             super::preferences::init_defaults();
             let loaded = world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)
-            }) as i64;
-            crate::gamecpp::gameops_direct::verify(loaded == PF_OK, 3637);
+            });
+            crate::gamecpp::gameops_direct::verify(ee_base::fs::Error::check(loaded).is_ok(), 3637);
             if sim {
                 sim_preferences();
             }

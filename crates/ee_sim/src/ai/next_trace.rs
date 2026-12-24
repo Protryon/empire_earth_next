@@ -4,7 +4,7 @@
 //! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game`.
 
 use super::*;
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 
 const MAX_TRACED: usize = 64;
 const RESOURCE_ANY: i32 = 1;
@@ -22,7 +22,6 @@ const ACTION_IDLE: u32 = 5000;
 const ACTION_MOVE_TO_RESOURCE: u32 = 8008;
 const ACTION_MOVE_TO_STORAGE: u32 = 8009;
 const ACTION_MOVE_TO_REPAIR_SITE: u32 = 8017;
-const CAT_PROJECTILE: u64 = 9;
 
 /// Measurements accumulated between successive trace lines for a single player.
 #[derive(Clone, Copy, Debug, Default)]
@@ -110,8 +109,17 @@ fn counters<R>(world: &crate::World, id: u32, f: impl FnOnce(&mut Counters) -> R
 }
 
 /// `EECPIsBuildingCategory`
-fn building_category(c: u64) -> bool {
-    matches!(c, 0x02 | 0x15 | 0x18 | 0x19 | 0x1d | 0x1e | 0x20)
+fn building_category(c: EEUnitCategory) -> bool {
+    matches!(
+        c,
+        EEUnitCategory::kUnitCategoryBuilding
+            | EEUnitCategory::kUnitCategoryNavalBuilding
+            | EEUnitCategory::kUnitCategoryMiningBuilding
+            | EEUnitCategory::kUnitCategoryGate
+            | EEUnitCategory::kUnitCategoryFortress
+            | EEUnitCategory::kUnitCategoryBuildingPriest
+            | EEUnitCategory::kUnitCategorySpaceBuilding
+    )
 }
 
 /// `EECPTraceIncome`: a resource amount the player got (EEComputerPlayer::AddResource), for the next income line.
@@ -211,7 +219,7 @@ fn soldier_lost(
             } else {
                 'b'
             }
-        } else if kclass.category() == CAT_LAND_CITIZEN {
+        } else if kclass.category() == EEUnitCategory::kUnitCategoryLandCitizen {
             'c'
         } else if domains(&kclass).has(Domains::SEA) {
             'n'
@@ -229,7 +237,7 @@ fn soldier_lost(
             if let Some(tc) = crate::ai::next_scan::citizen_target(world, k).and_then(|t| t.class_in(world)) {
                 ktarget = if is_building(&tc) {
                     'b'
-                } else if tc.category() == CAT_LAND_CITIZEN {
+                } else if tc.category() == EEUnitCategory::kUnitCategoryLandCitizen {
                     'c'
                 } else if domains(&tc).has(Domains::SEA) {
                     'n'
@@ -272,7 +280,7 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
         let [x, y] = place.town_tile();
         (x != NO_TILE).then_some((x, y))
     });
-    if category == CAT_LAND_CITIZEN || category == CAT_NAVAL_CITIZEN {
+    if category == EEUnitCategory::kUnitCategoryLandCitizen || category == EEUnitCategory::kUnitCategoryNavalCitizen {
         let by = match killer {
             None => 2,
             Some(k) if k.player_in(world).is_some_and(|p| p.id() != 0) => 0,
@@ -299,7 +307,15 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
         });
         if objects.has_strategy() {
             let epoch = view.epoch_in(world).unwrap_or(-1);
-            let text = citizen_death(world, roster, view, &u, &c, category == CAT_NAVAL_CITIZEN, epoch);
+            let text = citizen_death(
+                world,
+                roster,
+                view,
+                &u,
+                &c,
+                category == EEUnitCategory::kUnitCategoryNavalCitizen,
+                epoch,
+            );
             return Some(DeathTrace {
                 sample: crate::ai::trace_line::TraceSample::from_player(world, time, Some(view)),
                 text,
@@ -329,7 +345,7 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
             text,
             kind: LossKind::Building,
         });
-    } else if category == CAT_PROJECTILE {
+    } else if category == EEUnitCategory::kUnitCategoryProjectile {
         return None;
     } else {
         counters(world, id, |n| n.lost[2] += 1);
@@ -424,10 +440,15 @@ impl Activity {
         for (unit, c) in living(world, player) {
             let Some(k) = unit.class_in(world) else { continue };
             let category = k.category();
-            if category == CAT_LAND_CITIZEN || category == CAT_NAVAL_CITIZEN {
+            if category == EEUnitCategory::kUnitCategoryLandCitizen
+                || category == EEUnitCategory::kUnitCategoryNavalCitizen
+            {
                 citizens += 1;
                 let goal = c.active_goal_in(world);
-                if category == CAT_LAND_CITIZEN && xy(&c).0 != NO_TILE && goal.is_none_or(|(gk, _)| gk == GOAL_GATHER) {
+                if category == EEUnitCategory::kUnitCategoryLandCitizen
+                    && xy(&c).0 != NO_TILE
+                    && goal.is_none_or(|(gk, _)| gk == GOAL_GATHER)
+                {
                     free += 1;
                 }
                 goals[match goal {

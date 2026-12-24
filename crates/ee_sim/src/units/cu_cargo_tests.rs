@@ -486,7 +486,7 @@ fn unload_message_rechecks_the_class_and_remaining_cargo() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut item = crate::world::UnitClass::new();
-    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport;
     world.unit_classes_mut().insert(class, item);
     let mut carrier = Box::new(crate::world::Unit::new(true));
     carrier.unit.mUnitClass = Some(class);
@@ -507,7 +507,7 @@ fn unload_uses_the_last_matching_passenger_and_rechecks_live_links() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut item = crate::world::UnitClass::new();
-    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport;
     let transport = world.unit_classes_mut().insert(class, item);
     let (id, passenger) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
@@ -572,7 +572,7 @@ fn a_hero_slot_tracks_only_the_current_owner_and_a_live_hero_class() {
     source.rts.mPlayer = Some(player);
     let (_, handle) = world.units_mut().insert(source, true);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAIKind = AI_KIND_HERO as u32;
+    class.fields.mAIKind = AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
     let mut change = |op: HeroSlot, index| {
         op.apply_in(&mut UnitStep::new(&mut world, handle, false), HeroClass(index));
@@ -656,7 +656,7 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     world.set_player(owner, player);
     let key = ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress as u32;
+    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress;
     class.fields.mUnitType = UNIT_TYPE_FORTRESS as u32;
     class.fields.mUnloadRange = 3.;
     world.unit_classes_mut().insert(key, class);
@@ -726,7 +726,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     let ordinary = FakeWorld::default();
     let (mut world, _, unit, node, slot) = research_queue();
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAIKind = AI_KIND_HERO as u32;
+    class.fields.mAIKind = AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
     world.tech_mut().node_data_mut(node).unwrap().fields.mUnitClass = 3;
     world.tech_mut().fields_mut(node).mIsAllowed = true;
@@ -768,7 +768,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
 fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
     let (mut world, _, unit, epoch, slot) = research_queue();
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAIKind = AI_KIND_HERO as u32;
+    class.fields.mAIKind = AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
     let data = world.tech().fields(epoch).mData.unwrap();
     world.tech_mut().data_mut(data).unwrap().fields.mUnitClass = 3;
@@ -810,7 +810,7 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
     player.saved.mPopulationCount = 12;
     world.set_player(slot, player);
     let mut fortress = crate::world::UnitClass::new();
-    fortress.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress as u32;
+    fortress.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress;
     world.unit_classes_mut().insert(ClassId::new(1), fortress);
     let mut troop = crate::world::UnitClass::new();
     troop.fields.mWeight = 3;
@@ -1088,7 +1088,7 @@ fn tile_manifest_rescans_the_next_slot_but_keeps_the_initial_transport_check() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut item = UnitClass::new();
-    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport;
     world.unit_classes_mut().insert(class, item);
     let (a, first) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);

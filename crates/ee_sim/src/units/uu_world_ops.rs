@@ -1,14 +1,13 @@
 //! Compound unit operations preserve the order of model queries, actions and trace events.
 
 use crate::ids::{PlayerHandle, SavedUnitId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 
 /// the UUTL notes' third values (the C++'s UUEvent)
 const EVENT_BUILD_TARGET: i32 = 1;
 const EVENT_RESTART: i32 = 2;
 /// `kUnitTypePathPoint`
 const TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
-/// `kUnitCategoryGate`
-const CATEGORY_GATE: i32 = 0x19;
 /// a gate's rise
 const GATE_RISE_Z: f32 = 1.2;
 /// `kUnitTypeWallSpace`
@@ -32,7 +31,7 @@ pub trait Records {
     fn tile_visibility(&mut self, unit: Option<UnitHandle>, player: Option<PlayerHandle>) -> u32;
     fn max_hit_points(&mut self, unit: Option<UnitHandle>) -> i32;
     fn paid(&mut self, unit: Option<UnitHandle>) -> bool;
-    fn category(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn category(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitCategory>;
     fn complex_built(&mut self, unit: Option<UnitHandle>) -> bool;
     fn unit_under_mouse(&mut self) -> Option<SavedUnitId>;
     fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle>;
@@ -197,7 +196,7 @@ fn scaled_rise(r: &mut (impl Records + ?Sized), wall: Option<UnitHandle>, z: f32
 pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
     h.read(
         |r| {
-            let z = if r.category(wall) == CATEGORY_GATE {
+            let z = if r.category(wall) == Some(EEUnitCategory::kUnitCategoryGate) {
                 GATE_RISE_Z
             } else {
                 let top = r.box_top(wall);

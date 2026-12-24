@@ -153,7 +153,7 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
         unit.mUnitClass.map_or(0, |id| u32::from(id.raw()) + 1),
         unit.mComplexUnit.map_or(0, |id| id.to_raw()),
         unit.mStats.map_or(0, |h| h.raw()),
-        u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
+        u.hidden_flags.get().bits()
     );
     if complex {
         let c = &u.complex;

@@ -396,9 +396,9 @@ pub struct HitClass {
     radius: f32,
     ammo: i32,
     weapon: i32,
-    category: u32,
+    category: Option<EEUnitCategory>,
     friendly_factor: f32,
-    splash_category: u32,
+    splash_category: Option<EEUnitCategory>,
     dead_food_share: f32,
     shot_effect: bool,
 }
@@ -419,9 +419,10 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
     let source = UnitView::from_world_handle(w, unit);
     let launcher =
         source.as_ref().and_then(|u| u.launcher_class_id()).and_then(|id| w.unit_classes().handle_at(id.index()));
-    let special = source
-        .as_ref()
-        .is_some_and(|u| u.class_in(w).is_some_and(|c| c.category() == 0x1f) && u.complex_fields().mIsSpecialAttack);
+    let special = source.as_ref().is_some_and(|u| {
+        u.class_in(w).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategorySpaceship)
+            && u.complex_fields().mIsSpecialAttack
+    });
     let (hit, splash) = hit_sources(
         class,
         launcher,
@@ -434,7 +435,7 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
     };
     if let Some(s) = ClassView::from_world_handle(w, splash) {
         result.friendly_factor = s.unit_class().fields.mFriendlyDamageFactor;
-        result.splash_category = s.category() as u32;
+        result.splash_category = Some(s.category());
     }
     if let Some(k) = ClassView::from_world_handle(w, hit) {
         let fields = &k.unit_class().fields;
@@ -448,7 +449,7 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
         };
         result.ammo = fields.mAmmoType;
         result.weapon = fields.mWeapon;
-        result.category = k.category() as u32;
+        result.category = Some(k.category());
     }
     result
 }
@@ -539,17 +540,24 @@ fn show_immunity(
 #[derive(Clone, Copy)]
 pub(super) struct Hunt {
     victim: Option<UnitHandle>,
-    category: u32,
+    category: Option<EEUnitCategory>,
     share: f32,
     splash: bool,
 }
 impl Hunt {
-    fn remaining(self, before: i32, hp: i32, category: u32, resource: u32, amount: i32) -> Option<i32> {
-        if self.category == EEUnitCategory::kUnitCategoryLandCitizen as u32
+    fn remaining(
+        self,
+        before: i32,
+        hp: i32,
+        category: Option<EEUnitCategory>,
+        resource: u32,
+        amount: i32,
+    ) -> Option<i32> {
+        if self.category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
             || self.victim.is_none()
             || before == 0
             || hp != 0
-            || category != EEUnitCategory::kUnitCategoryLand as u32
+            || category != Some(EEUnitCategory::kUnitCategoryLand)
             || resource != EEResourceType::kResourceFood as u32
         {
             return None;

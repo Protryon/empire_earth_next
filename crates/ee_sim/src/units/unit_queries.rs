@@ -2,6 +2,7 @@
 //! from the unit's class. Calls into goals and the random stream run separately.
 
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::world::UnitView;
 #[cfg(not(test))]
 use crate::world::{ClassView, WorldView};
@@ -64,7 +65,7 @@ impl<'w> Target<'w> {
             .unit_classes()
             .by_handle(self.dispatch)
             .and_then(|c| self.world.class(c.links.mProjectileClass?))
-            .is_some_and(|p| p.fields.mCategory == 11)
+            .is_some_and(|p| p.fields.mCategory == EEUnitCategory::kUnitCategoryBomb)
     }
 
     fn fleeing_bomber_needs_control(&self) -> bool {
@@ -245,7 +246,8 @@ impl Target<'_> {
         self.unit().and_then(|unit| super::pm_host::swim_state(self.world, unit)).unwrap_or(false)
     }
     pub(crate) fn aircraft_carrier(&self) -> bool {
-        self.inspect_class(|_, _, class| Some(class.ai_kind() == 0xf)).unwrap_or_default()
+        self.inspect_class(|_, _, class| Some(class.ai_kind() == crate::unit_ids::AiKind::AIRCRAFT_CARRIER))
+            .unwrap_or_default()
     }
     pub(super) fn can_idle_armed(&self) -> bool {
         self.inspect_dispatch(|host| !host.land_building() || host.unit_class().fields.mAttack > 0).unwrap_or(true)
@@ -369,7 +371,7 @@ mod tests {
         let mut world = World::new();
         let projectile = ClassId::new(3);
         let mut bomb = UnitClass::new();
-        bomb.fields.mCategory = 11;
+        bomb.fields.mCategory = EEUnitCategory::kUnitCategoryBomb;
         world.unit_classes_mut().insert(projectile, bomb);
         let mut bomber = UnitClass::new();
         bomber.links.mProjectileClass = Some(projectile);
