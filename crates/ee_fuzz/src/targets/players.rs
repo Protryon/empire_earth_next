@@ -31,14 +31,15 @@ fn world_with_technologies() -> WorldStore {
     store.update(|world| {
         let tech = world.tech_mut();
         let tree = tech.global_tree();
+        tech.finish_database(tree, 2);
         let epochs = [0, 1].map(|index| tech.prepare_epoch(tree, index));
-        for (epoch, id) in epochs.into_iter().zip([1, 2]) {
+        for (epoch, id) in epochs.into_iter().zip([0, 1]) {
             tech.node_data_mut(epoch).expect("a new epoch").fields.id = id;
         }
         let node = tech.prepare_node(epochs[0]);
         let data = &mut tech.node_data_mut(node).expect("a new node").fields;
         (data.id, data.makes_unit, data.unit_class) = (117, true, CLASSES[0].0.into());
-        tech.index_database_node(epochs[0], 1, node);
+        tech.index_database_node(epochs[0], 0, node);
     });
     store
 }
