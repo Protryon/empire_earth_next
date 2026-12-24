@@ -1,0 +1,24 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1062,5 +1062,5 @@
+     if not rest or not plot(f) then return false end
+     for _, area in ipairs(rest) do
+-        if sStep.time < area.until_ms and d2(f.x, f.y, area.x, area.y) <= 32 then
++        if area.confirmed and sStep.time < area.until_ms and d2(f.x, f.y, area.x, area.y) <= 32 then
+             print(string.format("classic_lua field.pause site=%d at=%d,%d source=%d until_ms=%d",
+                 f.id, f.x, f.y, area.id, area.until_ms))
+@@ -1088,7 +1088,12 @@
+     local zones = rm.plot_rest or {}
+     rm.plot_rest = zones
++    local confirmed = false
+     for k = #zones, 1, -1 do
+-        if zones[k].until_ms <= time or zones[k].id == trip.id then table.remove(zones, k) end
++        local prior = zones[k]
++        if prior.until_ms > time and d2(f.x, f.y, prior.x, prior.y) <= 32 then
++            confirmed = true
++        end
++        if prior.until_ms <= time or prior.id == trip.id then table.remove(zones, k) end
+     end
+-    zones[#zones + 1] = {id = trip.id, x = f.x, y = f.y, until_ms = time + PLOT_MS}
++    zones[#zones + 1] = {id = trip.id, x = f.x, y = f.y, until_ms = time + PLOT_MS, confirmed = confirmed}
+     print(string.format("classic_lua field.loss id=%d site=%d at=%d,%d sent=%d", id, f.id, f.x, f.y, trip.time))

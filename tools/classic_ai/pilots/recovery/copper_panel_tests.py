@@ -30,6 +30,40 @@ def replacements():
 
 
 class Panel(unittest.TestCase):
+    def test_shared_or_mirrored_folders(self):
+        first, second = Path("first"), Path("second")
+        row = dict(seed=1665, seat="2", policy="home", offset=5)
+        self.assertEqual(panel.folder_for(first, row), first/"rnghome05"/"1665")
+        self.assertEqual(panel.folder_for(first, row, second), second/"rnghome05"/"1665")
+        self.assertEqual(panel.folder_for(first, dict(row, seat=1), second), first/"rnghome05"/"1665")
+        self.assertEqual(panel.folder_for(first, row, second, tag="control"), second/"control"/"1665")
+        with self.assertRaises(ValueError):
+            panel.folder_for(first, dict(row, seat=3), second)
+
+    def test_death_callback_receipt_needs_the_requested_name_and_seat(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            folders = [root/"plain", root/"extra"]
+            message = "EE-AI 601 p2 - next.print classic_lua field.loss id=42\n"
+            for d in folders:
+                d.mkdir()
+                (d/"ticks").write_bytes(b"same tick\n")
+                (d/"game.log").write_text("EE-AI 600 p2 - next.event unit_lost\n")
+            trial = SimpleNamespace(path=folders[1], seat=2)
+            original = (folders[0]/"game.log").read_text()
+            for context in ("-", "next"):
+                (trial.path/"game.log").write_text(original + message.replace(" - ", f" {context} "))
+                panel.audit.check_replay(trial, folders[0], observation="field.loss")
+            for extra in (message.replace("p2", "p1"), message.replace("field.loss", "field.losses"),
+                          message.replace("next.print", "next.cmd"), message.replace("field.loss", "field.pause")):
+                (trial.path/"game.log").write_text(original + extra)
+                with self.assertRaises(ValueError):
+                    panel.audit.check_replay(trial, folders[0], observation="field.loss")
+            (trial.path/"game.log").write_text(original + message)
+            (trial.path/"ticks").write_bytes(b"different tick\n")
+            with self.assertRaises(ValueError):
+                panel.audit.check_replay(trial, folders[0], observation="field.loss")
+
     def test_distinct_clocks(self):
         self.assertEqual(panel.clocks(games(), "home"), (6, {"short": 6, "other": 8}))
         for data in ([], games()[1:], games()[:-1], games()+games()[:1], games()[3:]):
