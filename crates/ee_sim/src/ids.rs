@@ -452,8 +452,6 @@ define_opaque_handle! {
     ActionHandle = ScriptAction;
     /// Retained effect in a unit or manager list.
     AreaEffectHandle = AreaEffect;
-    /// A template's sound media.
-    AreaMediaHandle;
     /// A calamity cast while it is staged or active.
     CastHandle = Cast;
     /// A row of the calamity classes: the world's class record, or the row's number plus one in a session without them.
@@ -481,7 +479,7 @@ define_opaque_handle! {
     /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
     /// A row of the sound table.
-    SoundObjectHandle;
+    SoundObjectHandle = Sound;
     /// A row of the graphic table. The key of an earlier table names no new row.
     GraphicObjectHandle = Graphic;
     /// A row of the button table.

@@ -33,9 +33,7 @@ use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, Textu
 use ee_render::renderer::texture_files::TextureRequest;
 use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::textures::TextureStage;
-use ee_sim::ids::ClassId;
-
-use super::P;
+use ee_sim::ids::{ButtonHandle, ClassId, GraphicObjectHandle};
 
 /// The colour palette (the original's .tga as PNG: RUST_PLAN D9).
 const DB_PALETTE: &str = "textures\\ColorPalette.png";
@@ -542,11 +540,7 @@ fn preview_name(terrain: &EeGameTerrain, sim_world: &ee_sim::World) -> Option<St
         return stem(&texture_file(terrain, 1));
     }
     let first = terrain.members.unit_classes[0];
-    let class = crate::tech_tree::objects::class_at(i64::from(first), sim_world);
-    if class == 0 {
-        return None;
-    }
-    let class = ee_sim::ids::UnitClassHandle::from_raw(class);
+    let class = crate::tech_tree::objects::class_at(i64::from(first), sim_world)?;
     let button = crate::gamecpp::records::with_class(class, |rec| rec.links.button, sim_world)?;
     stem(&database::data().button(button.raw())?.name().to_string_lossy())
 }
@@ -604,8 +598,8 @@ pub fn cliff_unload() -> i32 {
 
 // ---- the button images
 
-pub(crate) fn button_fields(button: P) -> Option<EeDataButtonFields> {
-    database::data().button(button).map(|row| row.fields())
+pub(crate) fn button_fields(button: Option<ButtonHandle>) -> Option<EeDataButtonFields> {
+    database::data().button(button?.raw()).map(|row| row.fields())
 }
 
 fn new_button(record: &[u8]) -> EeGameButton {
@@ -656,7 +650,10 @@ pub fn animal_load(file: &mut GameFile) -> i32 {
         &mut |_, _| {},
         &mut |_, record| {
             let (fields, m) = animal_fields(&DbAnimal::from_bytes(record));
-            animals.push((fields, u64::try_from(m.media).map_or(0, crate::preload_media::media_get)));
+            animals.push((
+                fields,
+                GraphicObjectHandle::opt_raw(u32::try_from(m.media).ok().and_then(crate::preload_media::media_get)),
+            ));
         },
         false,
     );

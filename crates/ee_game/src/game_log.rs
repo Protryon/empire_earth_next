@@ -382,7 +382,7 @@ pub fn count(
 /// A unit class's value in a sample: the cost of the player's tech node of the class's technology, every resource.
 pub fn unit_value(player: PlayerHandle, technology: i32, unit_type: u32, sim_world: &ee_sim::World) -> i32 {
     let tree = crate::tech_tree::objects::player_tree(player, sim_world);
-    let node = if tree != 0 { crate::tech_tree::objects::get(tree, technology, sim_world) } else { None };
+    let node = crate::tech_tree::objects::get(tree, technology, sim_world);
     let mut value: i32 = 0;
     if let Some(node) = node.filter(|&n| crate::tech_tree::objects::has_data(n, sim_world)) {
         for r in 2..=6 {
