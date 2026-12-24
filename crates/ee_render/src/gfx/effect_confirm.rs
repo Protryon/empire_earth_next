@@ -8,20 +8,21 @@
 //! - Each step it ages by the game speed (ms); a unit's ring (not state 0) follows the unit (a tree: an id-based spot
 //!   on its tile on the ground; a unit without hit points: its model's top point); its animation 0 advances (looping
 //!   with flag 1, else 7 at its end); 7 past the duration.
-//! - Queue 2 (after `EEEffect::Queue`) with its age, frame and state; pass 4: the ring at its place facing the camera
-//!   (yaw - pi/4), swelling and fading on a half sine of its life, without fog, z tested less, alpha blended, white
-//!   lit, in its colour, with the command texture for its state (state 3's animated); fog and z state restored.
+//! - Queued with the terrain (after `EEEffect::Queue`) with its age, frame and state; drawn as the ring at its place
+//!   facing the camera (yaw - pi/4), swelling and fading on a half sine of its life, without fog, z tested less, alpha
+//!   blended, white lit, in its colour, with the command texture for its state (state 3's animated); fog and z state
+//!   restored.
 //! - Not saved: Load, Save and RepairPointers return 0 (not even the base's).
 
-use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
+use crate::gestate::CompareFunction;
 use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
@@ -197,35 +198,26 @@ fn step<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGrap
     Ok(())
 }
 
-/// `DrawPass4`.
-fn draw<H: Effect2DHost>(
-    r: &mut EffectOf<'_, EeGfxEffectConfirm>,
+/// The ring, facing the camera, in the texture of its state.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectConfirm>,
     g: &EeGfxGraphicFacts,
-    h: &mut H,
+    pictures: &dyn EffectPictures,
     x: &mut DrawList,
-) -> OpResult {
-    let model = h.model();
+) {
+    let model = pictures.plane();
     let (c, position) = (*r.own, r.base.position);
     // clamped as the original (a NaN stays NaN, as f32::clamp keeps it)
     let value = um::um_cos(1.5707964 - c.draw_age / g.duration as f32 * 3.1415927).clamp(0.0, 1.0);
     let size = (c.end_size - c.start_size) * value + c.start_size;
     if !(size > 0.0) {
-        return Ok(());
+        return;
     }
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
-    let zbuffer = x.get_zbuffer();
-    let zcompare = x.get_zcompare();
     x.set_fog(false);
-    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.look(Look { lighting: EeGfxLighting::White, ..Look::BLENDED }, g);
     x.set_zcompare(CompareFunction::Less);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::White);
     let mut t = GeTransformation::default();
-    t.m[0][3] = position.x;
-    t.m[1][3] = position.y;
-    t.m[2][3] = position.z;
+    t.place(&position);
     t.set_orientation(RotationOrder::Ypr, x.camera_yaw() - 0.7853982, 0.0, 0.0);
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
     x.model_color(model, c.color);
@@ -233,20 +225,16 @@ fn draw<H: Effect2DHost>(
     x.model_scale(model, size);
     x.model_opacity(model, value);
     if c.draw_state == 0 {
-        let texture = h.command_texture(x, 1);
+        let texture = pictures.command_texture(x, 1);
         x.model_texture(model, texture);
     } else if c.draw_state == 3 {
-        let texture = h.command_texture(x, 2);
+        let texture = pictures.command_texture(x, 2);
         x.model_texture_at(model, texture, c.draw_frame);
     } else {
-        let texture = h.command_texture(x, 0);
+        let texture = pictures.command_texture(x, 0);
         x.model_texture(model, texture);
     }
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
-    x.set_zbuffer(zbuffer);
-    x.set_zcompare(zcompare);
-    Ok(())
 }
 
 /// The command confirmation's virtuals.
@@ -255,7 +243,6 @@ pub fn confirm<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectConfirm>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateAt(_) => {
@@ -278,10 +265,9 @@ pub fn confirm<H: Effect2DHost>(
             c.draw_age = c.age;
             c.draw_frame = c.frame;
             c.draw_state = c.state;
-            h.queue(2);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass4 => draw(r, g, h, x),
         EeGfxEffect3DOp::Step => step(r, g, h),
         _ => Ok(()),
     }

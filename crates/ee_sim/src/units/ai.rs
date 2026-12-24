@@ -266,6 +266,8 @@ impl ScriptCursor {
     }
 }
 
+// A question is held in line: units ask many of them each tick, and a box would allocate for every one.
+#[allow(clippy::large_enum_variant)]
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) enum Effect {
     Check(Asked),

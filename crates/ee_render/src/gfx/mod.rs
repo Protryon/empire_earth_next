@@ -27,6 +27,7 @@ pub mod effect_common;
 pub mod effect_confirm;
 pub mod effect_ctor;
 pub mod effect_decal;
+pub mod effect_draw;
 pub mod effect_farm;
 #[cfg(test)]
 mod effect_file_mock;

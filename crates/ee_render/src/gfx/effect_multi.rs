@@ -4,7 +4,6 @@
 //! and is removed at its first step (7). Its unit is never the effect's: the original's unit constructor gave
 //! `EEEffect3D` no unit. Load and Save are the base's (its graphic effects are unsaved).
 
-use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
@@ -18,7 +17,6 @@ pub fn multi<H: Effect3DHost>(
     _r: &mut EffectOf<'_, ()>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    _x: &mut DrawList,
 ) -> OpResult {
     match op {
         EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateAt(_) | EeGfxEffect3DOp::CreateLine(_) => {

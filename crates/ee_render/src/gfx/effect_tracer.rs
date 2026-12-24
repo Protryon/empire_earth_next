@@ -1,15 +1,14 @@
 //! Tracer endpoint lookup, event delivery, queued draw data and save format.
 //! The simulation owns beam geometry and the transition for each tick.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::TracerState;
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{load_point, save_point, EffectOf};
 use crate::gfx::lighting::EeGfxLighting;
@@ -56,7 +55,6 @@ pub fn tracer<H: Effect3DHost>(
     r: &mut EffectOf<'_, TracerState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // both constructors (0xfc3c5 on a unit, 0xfc49d at a point): the C++ set the target point and the weapon tag
@@ -74,39 +72,12 @@ pub fn tracer<H: Effect3DHost>(
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        // 0xfc9d7: the draw copies, render queue 4
+        // 0xfc9d7: the draw copies, the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             let b = r.own.tracer;
             r.own.draw = TracerDraw { age: b.age, length: b.length, scroll: b.scroll, width: b.width };
-            h.queue(4);
-            Ok(())
-        }
-        // 0xfca9b: the beam model stretched, its fog and its vertices restored after
-        EeGfxEffect3DOp::DrawPass6 => {
-            let model = h.model();
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            let fog = x.get_fog();
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_shading_source(ShadingSource::Material);
-            if g.flag2 {
-                x.set_blending(BlendFactor::One, BlendFactor::One);
-            } else {
-                x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            }
-            x.lighting(EeGfxLighting::White);
-            let texture = h.texture();
-            x.model_own_texture(model, texture);
-            let (t, b) = (r.base.transformation, r.own.draw);
-            if g.flag2 {
-                x.fog_factor(&Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] }, fog);
-            }
-            let mut scale = GeTransformation::default();
-            scale.set_scale(g.size, g.size, g.size);
-            x.model_transform(model, &t.compose(&scale));
-            x.model_stretch(model, b.length, b.width, b.scroll);
-            x.model_draw(model, 1.0);
-            x.set_fog(fog);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xfd140: aimed again, then `Tracer::step`'s events
@@ -191,6 +162,23 @@ pub fn save_tracer<F: FileIo>(r: &EffectOf<'_, TracerState>, f: &mut F, id: u32)
     f.write_f32(b.width)?;
     save_point(f, &b.target_point)?;
     f.write_i32(b.weapon_tag_point)
+}
+
+/// The beam model stretched from the weapon towards the target (0xfca9b).
+pub(crate) fn draw(r: Shown<'_, TracerState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let model = pictures.model();
+    x.look(if g.flag2 { Look::ADDED } else { Look { lighting: EeGfxLighting::White, ..Look::BLENDED } }, g);
+    let texture = pictures.texture(0);
+    x.model_own_texture(model, texture);
+    let (t, b) = (r.base.transformation, r.own.draw);
+    if g.flag2 {
+        x.fog_factor(&t.position());
+    }
+    let mut scale = GeTransformation::default();
+    scale.set_scale(g.size, g.size, g.size);
+    x.model_transform(model, &t.compose(&scale));
+    x.model_stretch(model, b.length, b.width, b.scroll);
+    x.model_draw(model, 1.0);
 }
 
 #[cfg(test)]
