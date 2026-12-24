@@ -6,7 +6,6 @@ use crate::input::hot_keys::*;
 use crate::lobby::lobby_form::*;
 use crate::menu::{
     chat::*, main_game_options::*, menus::*, post_game::*, save_load::*, scenario_screens::*, settings_form::*,
-    splash::*,
 };
 use crate::ui_host::game_cpp::Fake;
 use crate::ui_runtime::world_form::FormKey;

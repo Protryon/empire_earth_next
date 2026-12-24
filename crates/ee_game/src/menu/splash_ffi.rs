@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 
 use crate::menu::menus_ffi::Form;
 use crate::menu::splash::*;
-use crate::ui_host::{game_calls, game_cpp::Ffi, game_view, texts_calls};
+use crate::ui_host::{game_cpp::Ffi, game_view, texts_calls};
 
 impl SplashHost for Form {
     fn human_count(&mut self, _: &mut ee_sim::World) -> u32 {
