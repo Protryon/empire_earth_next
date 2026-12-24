@@ -700,6 +700,11 @@ fn numbers_the_file_cannot_hold_are_an_error() {
     w.file = VecDeque::from([3, 1, i32::MAX, 1000, 1, 0, 0]);
     assert_eq!(tree_load(&mut w, t, 0, 0x118, sim_world), 1);
     assert_eq!(w.saved_copy().researched, [1000]);
+    // more epochs than the tree has
+    let mut w = game(sim_world);
+    let t = w.t();
+    w.file = VecDeque::from([4, 1, 0, 1, 0, 2, 7, 8, 9, 10]);
+    assert_ne!(tree_load(&mut w, t, 0, 0x118, sim_world), 0);
     // a current epoch that is no epoch's id
     let mut w = game(sim_world);
     let t = w.t();

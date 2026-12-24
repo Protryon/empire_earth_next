@@ -1382,7 +1382,7 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
         return result;
     }
     if num_epochs > slots {
-        h.verify_failed(926, sim_world);
+        return ee_base::fs::Error::Failed.code();
     }
     result = h.read_long(&mut num_ids, sim_world);
     if result != OK {
