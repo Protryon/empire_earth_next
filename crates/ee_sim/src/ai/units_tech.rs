@@ -1,5 +1,6 @@
 //! Technology queries for the classic Lua hosts. The player and node are already
 //! known at the binding, so look them up by typed key, without another player lookup.
+use crate::game_ids::ResourceType;
 use crate::ids::TechNodeId;
 
 /// The listed price comes from the node's default table. The actual
@@ -20,7 +21,7 @@ impl Price {
         let default = &world.tech().node_data(node).expect("a loaded tech node's data").fields.costs;
         let cost = crate::tech::pricing::PreparedCost::in_world(world, node, unit_class);
         Self {
-            paid: std::array::from_fn(|i| cost.resource(world, i as i32 + 2, 1.0)),
+            paid: ResourceType::STOCKED.map(|r| cost.resource(world, r, 1.0)),
             listed: std::array::from_fn(|i| default[i + 2]),
             scale: player.computer().expect("computer player").fields.cost_scale(),
         }

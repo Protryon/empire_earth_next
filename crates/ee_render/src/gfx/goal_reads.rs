@@ -44,8 +44,8 @@ pub(super) fn unit(group: GroupId, index: u32, world: &World) -> EeGfxGoalUnit {
     let on_tile = unit.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
     EeGfxGoalUnit {
         category: class.category,
-        unit_type: class.unit_type as u32,
-        air_traffic_type: class.air_traffic_type as i32,
+        unit_type: class.unit_type,
+        air_traffic_type: class.air_traffic_type,
         on_tile,
         held: unit.complex.container.is_some(),
         queue_count: if unit.rts.object_kind.value == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {

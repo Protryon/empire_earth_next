@@ -3,6 +3,8 @@
 #![cfg(not(test))]
 
 use super::goals::QueueEntry;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{CalamityClassHandle, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -63,11 +65,10 @@ impl ag::AgRecords for crate::World {
     fn queued_goal(&self, u: UnitHandle, q: u32) -> Option<GoalId> {
         super::goals::with_queue_in(self, u, q as usize, |q| q.goals.first().copied().flatten()).flatten()
     }
-    fn can_take(&self, storage: UnitHandle, resource_type: u32) -> bool {
-        const RESOURCE_ANY: u64 = 1;
+    fn can_take(&self, storage: UnitHandle, resource_type: ResourceType) -> bool {
         super::rec::unit_in(self, storage).is_some_and(|unit| {
-            let accepted = unit.unit.resource_type as u64;
-            accepted == RESOURCE_ANY || accepted == u64::from(resource_type)
+            let accepted = unit.unit.resource_type;
+            accepted == ResourceType::ANY || accepted == resource_type
         })
     }
     fn nearest_footprint(&self, u: UnitHandle, target: UnitHandle) -> (i32, i32) {
@@ -77,7 +78,7 @@ impl ag::AgRecords for crate::World {
     fn has_tile(&self, x: i32, y: i32) -> bool {
         super::rec::MapSource::Active(None).select(self).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
     }
-    fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)> {
+    fn tile_at(&self, p: [f32; 3]) -> Option<(f32, TerrainType)> {
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
         let map = super::rec::MapSource::Active(None).select(self)?;
         let tile = map.tile(i64::from(x), i64::from(y))?;
@@ -637,7 +638,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
         tile_y: y as i32,
         hit_points: u.hit_points() as i32,
         resource_amount: u.resource_amount() as i32,
-        resource_type: u.resource_type() as u32,
+        resource_type: u.resource_type(),
         is_valid: u8::from(u.valid()),
         tile_height: u.tile_in(world).map_or(0.0, |t| t.height()),
         ..EeUnitsAgUnit::default()

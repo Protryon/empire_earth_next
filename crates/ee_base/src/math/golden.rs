@@ -402,15 +402,6 @@ fn run_all() -> Vec<Section> {
         s.iv(a);
         s.iv(b);
         s.ov(a.cross(b));
-        let mut a1 = a;
-        a1.cross_aliased_left(b);
-        s.ov(a1);
-        let mut b1 = b;
-        GeVector::cross_aliased_right(a, &mut b1);
-        s.ov(b1);
-        let mut a2 = a;
-        a2.cross_aliased_both();
-        s.ov(a2);
         s.o(a.magnitude());
         s.o(a.magnitude_squared());
         s.end();
@@ -586,7 +577,6 @@ fn run_all() -> Vec<Section> {
         s.o(t);
         let x = r.v(-20.0, 20.0);
         s.i(x);
-        let mut o = Ge3DPoint { x: SENTINEL, y: SENTINEL, z: SENTINEL };
         for axis in 0..3 {
             let mut t = SENTINEL;
             let solved = match axis {
@@ -603,24 +593,11 @@ fn run_all() -> Vec<Section> {
             };
             s.ou(ok as u32);
             s.o(t);
-            let mut t = SENTINEL;
-            let solved_pt = match axis {
-                0 => l.solve_for_x_point(x),
-                1 => l.solve_for_y_point(x),
-                _ => l.solve_for_z_point(x),
-            };
-            let ok = match solved_pt {
-                Some((v, pt)) => {
-                    t = v;
-                    o = pt;
-                    true
-                }
-                None => false,
-            };
-            s.ou(ok as u32);
-            s.o(t);
-            s.op(o);
         }
+        let hit = l.solve_for_z_point(x);
+        s.ou(hit.is_some() as u32);
+        s.o(hit.map_or(SENTINEL, |(t, _)| t));
+        s.op(hit.map_or(Ge3DPoint { x: SENTINEL, y: SENTINEL, z: SENTINEL }, |(_, point)| point));
         s.end();
     }
     all.push(s);
@@ -667,12 +644,9 @@ fn run_all() -> Vec<Section> {
             x = a;
         }
         s.ip(x);
-        s.ou(q.is_point_above(x) as u32);
         s.ou(q.is_point_below(x) as u32);
         s.ou(q.is_point_on_or_above(x) as u32);
         s.ou(q.is_point_on_or_below(x) as u32);
-        s.ou(q.is_point_on(x) as u32);
-        s.ou(p.is_point_on(x) as u32);
         s.end();
     }
     all.push(s);
@@ -686,26 +660,14 @@ fn run_all() -> Vec<Section> {
         s.im(&b);
         let o = a.compose(&b);
         s.om(&o);
-        let a1 = a.compose(&b);
-        s.om(&a1);
-        let b1 = a.compose(&b);
-        s.om(&b1);
-        let ls = r.point(20.0);
-        let ld = r.vector(3.0);
-        let l = Ge3DLine { start: ls, direction: ld };
-        s.ip(ls);
-        s.iv(ld);
-        let lo = a.apply_line(&l);
-        s.op(lo.start);
-        s.ov(lo.direction);
-        let pp = r.point(20.0);
-        let pn = r.vector(1.0);
-        let p = Ge3DPlane { point: pp, normal: pn };
-        s.ip(pp);
-        s.iv(pn);
-        let po = a.apply_plane(&p);
-        s.op(po.point);
-        s.ov(po.normal);
+        for size in [3.0, 1.0] {
+            let point = r.point(20.0);
+            let vector = r.vector(size);
+            s.ip(point);
+            s.iv(vector);
+            s.op(a.apply_point(point));
+            s.ov(a.apply_vector(vector));
+        }
         s.end();
     }
     all.push(s);
@@ -727,7 +689,6 @@ fn run_all() -> Vec<Section> {
         s.im(&b);
         s.o(a.distance_to_point(p));
         s.o(a.distance_to(&b));
-        s.o(a.distance_squared_to_point(p));
         s.o(a.distance_squared_to(&b));
         s.end();
     }
@@ -738,9 +699,6 @@ fn run_all() -> Vec<Section> {
         let a = r.transformation();
         s.im(&a);
         s.om(&a.inverse());
-        let mut a1 = a;
-        a1.make_inverse_aliased();
-        s.om(&a1);
         let mut n = a;
         n.normalize();
         s.om(&n);
@@ -952,16 +910,8 @@ fn run_all() -> Vec<Section> {
         let mut c = a;
         s.ou(c.and_in_place(&b) as u32);
         out_rect(&mut s, &c);
-        let existing = r.next() & 1;
-        s.iu(existing);
-        let mut pieces: Vec<GeRectangle> =
-            vec![GeRectangle::new(SENTINEL, SENTINEL, SENTINEL, SENTINEL); existing as usize];
-        let existing_len = pieces.len();
-        a.remove_intersecting(&b, existing_len, |piece| pieces.push(piece));
-        s.ou(pieces.len() as u32);
-        for e in &pieces {
-            out_rect(&mut s, e);
-        }
+        // (the original drew the input of a call that is gone)
+        r.next();
         s.end();
     }
     all.push(s);

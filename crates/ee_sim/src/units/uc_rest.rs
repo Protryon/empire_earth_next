@@ -4,6 +4,7 @@
 use crate::combat::EeCombatElevationIn;
 #[cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -72,10 +73,6 @@ impl ScenarioUnitCatalog {
         entries
     }
 }
-
-const TERRAIN_DEEP_WATER: i32 = 1;
-const TERRAIN_CLIFF: i32 = 9;
-const TERRAIN_SPACE: i32 = 12;
 
 /// Geometry read alongside the owning session's combat rules and elevation constants.
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -637,8 +634,8 @@ pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32, sim_world: &crat
     h.tile_is_free([x as i32, y as i32], sim_world)
 }
 
-pub(super) fn free_terrain(terrain: i32) -> bool {
-    !matches!(terrain, TERRAIN_CLIFF | TERRAIN_DEEP_WATER | TERRAIN_SPACE)
+pub(super) fn free_terrain(terrain: TerrainType) -> bool {
+    !matches!(terrain, TerrainType::CLIFF | TerrainType::DEEP_WATER | TerrainType::SPACE)
 }
 
 pub(crate) fn tile_free_in_world(world: &crate::World, [x, y]: [i32; 2]) -> bool {
@@ -812,7 +809,7 @@ pub mod game {
                     && tile.is_some_and(|tile| {
                         crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
                             == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
-                            && tile.terrain_type() != TERRAIN_CLIFF
+                            && tile.terrain_type() != TerrainType::CLIFF
                     });
                 (continent, usable)
             });

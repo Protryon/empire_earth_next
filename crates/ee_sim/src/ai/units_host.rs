@@ -92,7 +92,7 @@ pub(super) fn facts(
             let u = UnitView::from_world_handle(w, handle)?;
             let goal = crate::units::goal_calls::WorkerTarget::read(w, g);
             if let Some(waiting) = goal.gather_waiting {
-                let r = u.resource_type() as i32 - 2;
+                let r = u.resource_type().stock_index();
                 if (0..5).contains(&r) {
                     f.gathers = r;
                 }

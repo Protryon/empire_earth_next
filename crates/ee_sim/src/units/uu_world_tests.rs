@@ -3,6 +3,8 @@
 
 #![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -16,7 +18,6 @@ use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::uu::*;
 use crate::units::uu_tiles::Tile;
-use crate::units::uu_world::k2::*;
 use crate::units::uu_world::*;
 
 struct Unit {
@@ -167,7 +168,7 @@ impl SearchTerrain for World {
     fn citizen_flags(&mut self, _player: Option<PlayerHandle>) -> i32 {
         1
     }
-    fn surface(&mut self, tile: TileHandle) -> i32 {
+    fn surface(&mut self, tile: TileHandle) -> TerrainType {
         self.surfaces += 1;
         self.tile_terrain(tile)
     }
@@ -191,7 +192,7 @@ impl SearchTerrain for World {
         self.position(obj)
     }
     fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
-        self.can_move_on_terrain(actor.class, actor.unit, 0xe)
+        self.can_move_on_terrain(actor.class, actor.unit, TerrainType::FOREST)
     }
 }
 
@@ -235,8 +236,8 @@ impl UuHost for World {
             None
         }
     }
-    fn tile_terrain(&mut self, _tile: TileHandle) -> i32 {
-        0
+    fn tile_terrain(&mut self, _tile: TileHandle) -> TerrainType {
+        TerrainType::LAND
     }
     fn tile_height(&mut self, tile: TileHandle) -> f32 {
         self.heights.get(&tile_of(tile)).copied().unwrap_or(0.0)
@@ -299,9 +300,14 @@ impl UuHost for World {
     fn passable_by(&mut self, _obj: Option<UnitHandle>, _by: Option<UnitHandle>) -> bool {
         false
     }
-    fn can_move_on_terrain(&mut self, _class: Option<UnitClassHandle>, unit: Option<UnitHandle>, terrain: i32) -> bool {
+    fn can_move_on_terrain(
+        &mut self,
+        _class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        terrain: TerrainType,
+    ) -> bool {
         // the even units move on terrain 1
-        terrain == 1 && h_of(unit.unwrap()).is_multiple_of(2)
+        terrain == TerrainType::DEEP_WATER && h_of(unit.unwrap()).is_multiple_of(2)
     }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
         0
@@ -984,14 +990,14 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
     world.set_player(player, owner);
     let (_, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.resource_type = 1;
+    unit.unit.resource_type = ResourceType::ANY;
     unit.unit.resource_amount = 9;
     let (id, carrier) = world.units_mut().insert(unit, false);
     let credit = DepositCredit { amount: 13, carried: 9, near: false, bonus: 0., series: 0 };
     // These records can change between planning and applying the credit.
     world.units_mut().get_by_handle_mut(container).unwrap().rts.player = Some(player);
-    world.units_mut().get_by_handle_mut(carrier).unwrap().unit.resource_type = 2;
-    assert_eq!(credit.credit(&mut world, Some(container), Some(carrier)), (Some(handle), 2));
+    world.units_mut().get_by_handle_mut(carrier).unwrap().unit.resource_type = ResourceType::FOOD;
+    assert_eq!(credit.credit(&mut world, Some(container), Some(carrier)), (Some(handle), ResourceType::FOOD));
     assert_eq!(world.player_by_handle(handle).unwrap().saved.resource_caps[2], 13);
     assert_eq!(world.units().get(id).unwrap().unit.resource_amount, 9);
     credit.finish(&mut world, Some(container), Some(carrier));
@@ -1013,7 +1019,7 @@ fn a_deposit_near_a_garrisoned_town_gains_its_bonus() {
     w.add(7, 6, known::unit::B_CAPITOL as u32, 1, |c| c.garrison_bonus = 0.2);
     w.units[h_of(town)].cx.garrison_count = 4;
     let miner = w.add(2, 2, 1, 1, |_| {});
-    w.units[h_of(miner)].unit.resource_type = UU_RESOURCE_GOLD as _;
+    w.units[h_of(miner)].unit.resource_type = ResourceType::GOLD as _;
     w.units[h_of(miner)].unit.resource_amount = 10;
     w.add(3, 3, 3, 0, |_| {}); // the miner's site (the mock's last resource)
     let load = UuView(w.unit(Some(miner), sim_world));

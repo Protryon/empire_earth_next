@@ -38,6 +38,8 @@
     clippy::unnecessary_cast
 )]
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -205,7 +207,7 @@ pub struct EeUnitsPmStats {
 /// A tile's values (`RTSTile`'s; zeros for no tile).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmTile {
-    pub terrain_type: i32,
+    pub terrain_type: TerrainType,
     pub height: f32,
 }
 
@@ -263,7 +265,7 @@ impl AircraftContact {
         if self.splash && tile.height < 0. {
             return SurfaceHit::Splash;
         }
-        if self.at.z < tile.height && (!self.plane || tile.terrain_type != TERRAIN_SPACE) {
+        if self.at.z < tile.height && (!self.plane || tile.terrain_type != TerrainType::SPACE) {
             return SurfaceHit::Stop { death: tile.height >= 0. && self.death, decal: tile.height >= 0. && self.decal };
         }
         SurfaceHit::Clear
@@ -457,7 +459,7 @@ impl MotionGoal {
             && goal.work_target.is_some()
         {
             goal.wood = crate::world::UnitView::from_world_handle(target.world, goal.work_target)
-                .is_some_and(|u| u.resource_type() as u32 == RESOURCE_WOOD);
+                .is_some_and(|u| u.resource_type() == ResourceType::WOOD);
         }
         let call = match goal.location_action(aim).filter(|_| link.id.is_some()) {
             Some(super::rust_goal::GoalAction::Location) => match link.stored_location() {
@@ -979,8 +981,6 @@ pub(crate) const CONTACT_WINDOW: f32 = 0.25;
 /// `kMoveDistance` (motion.rs's push past the move distance: the USST note's word)
 const MOVE_DISTANCE: f32 = 0.03;
 
-pub(crate) const RESOURCE_WOOD: u32 = 3;
-pub(crate) const TERRAIN_SPACE: i32 = 12;
 pub(crate) const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 pub(crate) const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
 pub(crate) const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;

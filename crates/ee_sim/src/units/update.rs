@@ -3,6 +3,7 @@
 //! reentrant operations can change the next decision. Missing records fall back
 //! to live unit queries. Timer arithmetic uses the original 32-bit widths.
 
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -42,7 +43,6 @@ const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as 
 const UNIT_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 const FAMILY_WALLS: u32 = 0x2c;
-const RESOURCE_FOOD: i32 = 2;
 /// the flight state 5 (`current_physics_order`), which the flight state machine enters and leaves at once
 const FLIGHT_STATE_5: u32 = 5;
 /// `kGateOpen`, `kGateClosed`, `kGateStep`
@@ -98,8 +98,8 @@ pub(super) trait TickData {
     fn gather_time_2(&self) -> i32;
     fn grazing_rate(&self) -> (i32, f32);
     fn mining_tick(&self) -> MiningTick;
-    fn mine_resource_type(&self) -> i32;
-    fn harvest(&mut self, resource: i32);
+    fn mine_resource_type(&self) -> ResourceType;
+    fn harvest(&mut self, resource: ResourceType);
     fn record_farm_food(&mut self);
     fn gate_opening(&self) -> Option<f32>;
     fn combat_timers(&mut self);
@@ -326,7 +326,7 @@ impl<T: TickData> Tick<'_, T> {
         {
             return;
         }
-        self.host.harvest(RESOURCE_FOOD);
+        self.host.harvest(ResourceType::FOOD);
         self.host.record_farm_food();
         let time = self.host.game_time();
         let (delay, scale) = self.host.grazing_rate();
@@ -719,8 +719,8 @@ mod tests {
         work_time_factor: f32,
         work_timer: i32,
         mine: bool,
-        mine_resource_type: i32,
-        after_depletion: Option<(u32, i32)>,
+        mine_resource_type: ResourceType,
+        after_depletion: Option<(u32, ResourceType)>,
         after_credit: Option<i32>,
         credited_owner: Option<u32>,
         first_part: bool,
@@ -888,9 +888,9 @@ mod tests {
                 mine: self.mine.then_some(Some(UnitHandle::fixture(101))),
             }
         }
-        fn harvest(&mut self, resource: i32) {
+        fn harvest(&mut self, resource: ResourceType) {
             self.credited_owner = Some(self.owner);
-            self.log.push((TRACE_ADD_RESOURCE, i64::from(resource), 1));
+            self.log.push((TRACE_ADD_RESOURCE, i64::from(resource.raw()), 1));
             if let Some(delay) = self.after_credit {
                 self.gather_time_2 = delay;
             }
@@ -898,7 +898,7 @@ mod tests {
         fn record_farm_food(&mut self) {
             self.log.push((TRACE_SAVED_GROUPS_RESET, 0, 0));
         }
-        fn mine_resource_type(&self) -> i32 {
+        fn mine_resource_type(&self) -> ResourceType {
             self.mine_resource_type
         }
         fn gate_opening(&self) -> Option<f32> {
@@ -1424,7 +1424,7 @@ mod tests {
         assert_eq!(
             m.log[1..].to_vec(),
             vec![
-                (TRACE_ADD_RESOURCE, i64::from(RESOURCE_FOOD), 1),
+                (TRACE_ADD_RESOURCE, i64::from(ResourceType::FOOD.raw()), 1),
                 (TRACE_SAVED_GROUPS_RESET, 0, 0),
                 (TRACE_SET_GRAZE_TIME, 11_500, 0)
             ]
@@ -1466,7 +1466,7 @@ mod tests {
         let mut m = Mock {
             command: EEUnitActionID::kActionGatherResource,
             mine: true,
-            after_depletion: Some((7, 4)),
+            after_depletion: Some((7, ResourceType::STONE)),
             after_credit: Some(73),
             ..building_mock()
         };
@@ -1493,7 +1493,7 @@ mod tests {
             m.work_timer = timer;
             m.tick_ms = tick;
             m.mine = has_mine;
-            m.mine_resource_type = 5;
+            m.mine_resource_type = ResourceType::GOLD;
             m.gather_time_2 = 4000;
             run(UpdateSequence::MiningBuilding, &mut m, sim_world);
             m.log[1..].to_vec()

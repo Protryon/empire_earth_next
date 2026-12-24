@@ -354,6 +354,7 @@ impl Description {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::ResourceType;
     use crate::unit_ids::EEUnitGoalKind;
 
     #[test]
@@ -507,7 +508,7 @@ mod tests {
         record.rts.unit_id = 0x0200_000b;
         record.rts.tile_x = 3;
         record.rts.tile_y = -1;
-        record.unit.resource_type = 1;
+        record.unit.resource_type = ResourceType::ANY;
         record.unit.resource_amount = 4;
         record.unit.hit_points = 12;
         record.complex.goal_state = Some(goal);

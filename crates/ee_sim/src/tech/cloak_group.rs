@@ -43,7 +43,7 @@ impl Event {
                 let table = EeUnitsGoalHost::default();
                 OpHost::with_owner(&table, owner).start_action(
                     member,
-                    EEUnitActionID::kActionCalamityPreCast.into(),
+                    EEUnitActionID::kActionCalamityPreCast,
                     sim_world,
                 );
             }

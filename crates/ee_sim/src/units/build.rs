@@ -5,6 +5,7 @@
 //! Determinism (RUST_PLAN 2.1): the amounts are the original's `f32` expressions, `UMCeil` and `UMFloatToLong` over
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -749,10 +750,12 @@ impl Construction for crate::World {
         if let Some((player, (resource, amount))) = player.zip(refund.credit) {
             super::player_kind::add_resource_in(self, player, resource, amount);
         }
-        let resource = refund.credit.map_or(2, |(index, _)| index + 1);
-        if resource == 7 {
+        // One resource after the other, the first without a credit yet.
+        let paid = refund.credit.map(|(paid, _)| paid);
+        let next = ResourceType::STOCKED.iter().position(|&r| Some(r) == paid).map_or(0, |i| i + 1);
+        let Some(&resource) = ResourceType::STOCKED.get(next) else {
             return refund.destination(self);
-        }
+        };
         let pricing =
             crate::tech::pricing::PreparedCost::in_world(self, refund.node, ee_data::known::unit::CITIZEN as _);
         let computer =
@@ -1035,7 +1038,7 @@ pub struct FoundationRefund {
     worker: UnitHandle,
     node: TechNodeId,
     point: [f32; 3],
-    credit: Option<(i32, i32)>,
+    credit: Option<(ResourceType, i32)>,
 }
 
 impl FoundationRefund {
@@ -1047,7 +1050,7 @@ impl FoundationRefund {
 
 pub struct RefundPrice {
     refund: FoundationRefund,
-    resource: i32,
+    resource: ResourceType,
     pricing: crate::tech::pricing::PreparedCost,
     computer: Option<crate::cp::player::CostScale>,
 }
@@ -2505,11 +2508,11 @@ pub(crate) mod tests {
         tech.fields_mut(node).data = Some(data);
         tech.data_mut(data).unwrap().fields.costs = [0, 0, 10, 20, 30, 40, 50];
         let mut next = BuildStep::Refund(FoundationRefund { outer, worker, node, credit: None, point: [0.; 3] });
-        for resource in 2..7 {
+        for resource in ResourceType::STOCKED {
             let Some(BuildAction::Price(quote)) = next.prepare_in(&mut world) else { panic!("expected price") };
             assert_eq!(quote.resource, resource);
             next = quote.finish(&world);
-            if resource == 2 {
+            if resource == ResourceType::FOOD {
                 world.units_mut().get_mut(key).unwrap().rts.player = Some(second);
                 world.tech_mut().data_mut(data).unwrap().fields.costs[3] = 25;
             }

@@ -1513,6 +1513,7 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::TerrainType;
 
     #[test]
     fn herd_draws_observe_reseeds_and_never_charge_a_replacement_session() {
@@ -2151,7 +2152,7 @@ mod tests {
         map.reset_grid(1);
         map.set_grid_slot(0, 0, Some(0));
         let tile = map.tile_mut(0, 0).unwrap();
-        tile.set_terrain_type(3);
+        tile.set_terrain_type(TerrainType::new(3));
         tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
         tile.add_unit_raw(member);
         w.install_map(map);
@@ -2166,7 +2167,7 @@ mod tests {
             stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
             Some(vec![(Some(member), false), (None, false)])
         );
-        w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(2);
+        w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::ROCK);
         assert_eq!(
             stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
             None

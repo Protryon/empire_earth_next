@@ -3,6 +3,8 @@
 //! maximum) of a picked class for one chosen owner each; otherwise each of its units is copied once for the first
 //! existing unit's player. The input list and player buckets are borrowed only up to placement.
 
+#[cfg(not(test))]
+use crate::game_ids::ResourceType;
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
@@ -199,15 +201,14 @@ fn valid_source(map: &crate::world::Map, source: super::placement::PlacementSour
 /// Trees would additionally need forest membership maintenance.
 #[cfg(not(test))]
 fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: &EeScenarioObjectFields) -> bool {
-    use crate::game_ids::EEResourceType::{kResourceFood, kResourceGold, kResourceStone};
     const RESOURCE_FAMILY: u32 = 1;
     const STONE_MINE: u32 = ee_data::known::unit::RES_STONE_MINE as u32;
     const GOLD_MINE: u32 = ee_data::known::unit::RES_GOLD_MINE as u32;
     let c = &class.fields;
     let kind = match c.unit_type {
-        STONE_MINE => kResourceStone,
-        GOLD_MINE => kResourceGold,
-        id if id == crate::unit_ids::EEUnitTypeID::kUnitTypeResForageBush as u32 => kResourceFood,
+        STONE_MINE => ResourceType::STONE,
+        GOLD_MINE => ResourceType::GOLD,
+        id if id == crate::unit_ids::EEUnitTypeID::kUnitTypeResForageBush as u32 => ResourceType::FOOD,
         _ => return false,
     };
     if f.owner != 0
@@ -218,7 +219,7 @@ fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: 
         || c.is_tree
         || c.is_wall
         || !c.blocks_tile
-        || c.resource_type != kind as i32
+        || c.resource_type != kind
         || c.resource_amount <= 0
         || !crate::astar::cm_unit::supports_blocking_buildings(world)
     {
@@ -226,7 +227,7 @@ fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: 
     }
     if f.has_attribute_check != 0
         && !(c.unit_type == STONE_MINE
-            && UnitAttribute::from_number(f.attribute) == Some(UnitAttribute::Resource(kResourceStone))
+            && UnitAttribute::from_number(f.attribute) == Some(UnitAttribute::Resource(ResourceType::STONE))
             && exact_amount(f))
     {
         return false;

@@ -1449,12 +1449,12 @@
       "screen": "lobby_dialogs",
       "form_id": null,
       "view": "Lobby Dialog — Confirm (Yes / No)",
-      "fixture_reach": "lan_game.py --lobby-only: the host presses Leave in the staging room with a client in the game: the lobby asks to dissolve it (stagingobj leave_game: lobbyops YesNo, DissolveGame), drawn by the lobby or by iced LobbyDialogs (Confirm); answered No",
+      "fixture_reach": "lan_game.py --leave-room: the joiner presses Leave Game and the host Dissolve Game in the staging room: iced LobbyDialogs (Confirm), answered with Escape, Cancel and OK",
       "milestone": null,
       "exercise": null,
       "golden": "lobby_dialog_confirm",
       "simulator_test": "lobby_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
-      "exclusion_reason": "No longer opened: leaving a lobby protocol staging room asks no question (the WON LAN room's dissolve question is deleted).",
+      "exclusion_reason": "Reached by the LAN run, not by a tour milestone: Leave Game, Dissolve Game and Logout ask in a game's room (OK / Cancel).",
       "code": [
         "lobby_dialog:Confirm"
       ]

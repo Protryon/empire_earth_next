@@ -5,6 +5,7 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::TerrainType;
 use crate::ids::{MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use crate::unit_ids::EEUnitGoalKind;
@@ -17,8 +18,6 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2, um_cos, um_sin};
 
-const TERRAIN_DEEP_WATER: i32 = 1;
-const TERRAIN_SPACE: i32 = 12;
 const CONTINENT_WATER: u8 = 2;
 const CONTINENT_SPACE: u8 = 4;
 const TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
@@ -87,7 +86,7 @@ pub(super) fn check_site(
     let Some(tile) = tile else { return false };
     let cls = UuClassView(class.fields, None);
     let continent = h.build_continent([x, y]);
-    if !cls.terrain(TERRAIN_DEEP_WATER) && !cls.terrain(TERRAIN_SPACE) {
+    if !cls.terrain(TerrainType::DEEP_WATER) && !cls.terrain(TerrainType::SPACE) {
         if unit.is_some() {
             let to = if continent != 0 { h.build_region(continent) } else { None };
             let u = h.record(unit);
@@ -98,8 +97,8 @@ pub(super) fn check_site(
             }
         } else if !skip_player_checks && player.is_some() {
             if let Some((from, category)) = h.selected_region(player) {
-                if (category != CONTINENT_WATER && !cls.terrain(TERRAIN_DEEP_WATER))
-                    || (category != CONTINENT_SPACE && !cls.terrain(TERRAIN_SPACE))
+                if (category != CONTINENT_WATER && !cls.terrain(TerrainType::DEEP_WATER))
+                    || (category != CONTINENT_SPACE && !cls.terrain(TerrainType::SPACE))
                 {
                     let flags = h.citizen_flags(player);
                     let to = h.build_region(continent);

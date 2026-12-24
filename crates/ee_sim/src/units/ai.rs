@@ -49,7 +49,7 @@ impl AIUnit {
             command: unit.command_key(),
             goal: unit.goal_id(),
             state: EeUnitsAIState {
-                command: EEUnitActionID::from(unit.command_type()),
+                command: unit.command_type(),
                 next_trigger_time: i64::from(cx.next_trigger_time),
                 goal_kind: unit.goal_in(world).and_then(|(kind, _)| kind),
             },

@@ -1,0 +1,13 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3960,6 +3960,10 @@
+             local by = e.attacker ~= nil and ai.unit(e.attacker) or nil
+             if by ~= nil and by.player ~= nil and by.player ~= memory.me then
+                 a.damage[by.player] = (a.damage[by.player] or 0) + (e.damage or 0)
++                if u and by.armed and (TAC.SIEGE[u.type] or by.category == "building") then
++                    view.guard_hits = view.guard_hits or {}
++                    view.guard_hits[e.unit] = e.attacker
++                end
+             end
+         elseif e.kind == "died" then
+             local h = a.hits[e.unit]

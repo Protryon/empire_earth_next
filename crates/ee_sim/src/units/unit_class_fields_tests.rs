@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitActionID;
 
 /// a zeroed row (every field of the generated record is an integer, float or byte array)
@@ -89,9 +90,11 @@ fn the_terrain_table_copies_land_into_snow() {
     r.can_cross_forest = 1;
     r.can_move_in_space = 2;
     let f = fill(&r, &input());
-    assert!(f.terrain_types[0] && f.terrain_types[TERRAIN_SNOW] && f.terrain_types[14] && f.can_cross_forest);
+    assert!(
+        f.terrain_types[0] && f.terrain_types[TerrainType::SNOW.index()] && f.terrain_types[14] && f.can_cross_forest
+    );
     // a byte other than 0/1 is true
-    assert!(f.terrain_types[TERRAIN_SPACE]);
+    assert!(f.terrain_types[TerrainType::SPACE.index()]);
     assert_eq!(f.terrain_types.iter().filter(|b| **b).count(), 4);
 }
 

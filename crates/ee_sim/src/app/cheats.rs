@@ -7,6 +7,7 @@
 //! C++ called them.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use crate::game_ids::ResourceType;
 use ee_base::plat_core::utf8;
 use std::collections::BTreeMap;
 #[cfg(not(test))]
@@ -83,14 +84,9 @@ const LIST: [[u32; 5]; 6] = [
     [IDS_I_HAVE_POWER, IDS_COFFEE_TRAIN, IDS_AHHHCOOL, IDS_FRIENDLY_SKIES, 0],
 ];
 
-/// The player's resources (ee/EEResourceType.h).
-const FOOD: i32 = 2;
-const WOOD: i32 = 3;
-const STONE: i32 = 4;
-const GOLD: i32 = 5;
-const IRON: i32 = 6;
 /// `all your base`' and `my name is methos`' order.
-const ALL: [i32; 5] = [STONE, GOLD, WOOD, FOOD, IRON];
+const ALL: [ResourceType; 5] =
+    [ResourceType::STONE, ResourceType::GOLD, ResourceType::WOOD, ResourceType::FOOD, ResourceType::IRON];
 
 /// A decoded action for one player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,8 +113,8 @@ pub enum CheatAction {
         win: bool,
     },
     /// `AddResource(resource, amount)`, `ClearResource(resource)`
-    AddResource(i32, i32),
-    ClearResource(i32),
+    AddResource(ResourceType, i32),
+    ClearResource(ResourceType),
 }
 
 /// Application services used by the cheat decoder.
@@ -335,19 +331,19 @@ impl CheatPlan {
             2 => vec![EndGame { win: true }],
             3 => vec![Explore],
             4 => vec![MakeVisible],
-            5 => vec![AddResource(GOLD, 1000)],
-            7 => vec![AddResource(WOOD, 1000)],
-            6 => vec![AddResource(FOOD, 1000)],
-            8 => vec![AddResource(STONE, 1000)],
-            9 => vec![AddResource(IRON, 1000)],
+            5 => vec![AddResource(ResourceType::GOLD, 1000)],
+            7 => vec![AddResource(ResourceType::WOOD, 1000)],
+            6 => vec![AddResource(ResourceType::FOOD, 1000)],
+            8 => vec![AddResource(ResourceType::STONE, 1000)],
+            9 => vec![AddResource(ResourceType::IRON, 1000)],
             0xb => resources().to_vec(),
             0xc => vec![AdvanceEpoch(parameter.wrapping_sub(1))],
             0xd => vec![ToggleInstantBuild],
-            0xe => vec![ClearResource(GOLD)],
-            0xf => vec![ClearResource(WOOD)],
-            0x10 => vec![ClearResource(FOOD)],
-            0x11 => vec![ClearResource(STONE)],
-            0x12 => vec![ClearResource(IRON)],
+            0xe => vec![ClearResource(ResourceType::GOLD)],
+            0xf => vec![ClearResource(ResourceType::WOOD)],
+            0x10 => vec![ClearResource(ResourceType::FOOD)],
+            0x11 => vec![ClearResource(ResourceType::STONE)],
+            0x12 => vec![ClearResource(ResourceType::IRON)],
             0x14 => ALL.map(ClearResource).to_vec(),
             0x15 => {
                 let mut actions = resources().to_vec();

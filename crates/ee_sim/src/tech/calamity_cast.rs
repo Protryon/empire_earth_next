@@ -2,6 +2,7 @@
 //! queries, short-circuit in the order used by the simulation.
 
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::game_ids::TerrainType;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EeCalamityOp {
@@ -121,8 +122,8 @@ pub struct EeCalamityCast {
     /// The area effects' and the leprosy's radius in tiles (unsigned), the hurricane's `area`.
     pub radius: u32,
     pub area: i32,
-    /// `kTerrainSpace` (the meteor storm's tiles).
-    pub space_terrain: i32,
+    /// `TerrainType::SPACE` (the meteor storm's tiles).
+    pub space_terrain: TerrainType,
     pub check: bool,
     pub has_caster: bool,
     pub blocked_by_immunity: bool,
@@ -285,7 +286,7 @@ pub(super) fn valid_location<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> b
                 return false;
             }
             // the tile exists (the base's test came first)
-            if ask_tile(h, EeCalamityOp::TerrainType, x, y, 0).value == 12 {
+            if ask_tile(h, EeCalamityOp::TerrainType, x, y, 0).value == TerrainType::SPACE.raw() {
                 return false;
             }
             if !ask_tile(h, EeCalamityOp::AreaOnMap, x, y, c.area).ok {
@@ -305,7 +306,7 @@ pub(super) fn valid_location<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> b
         }
         Some(Calamity::kCalamityMeteorStorm) => {
             let tile = ask_tile(h, EeCalamityOp::TerrainType, x, y, 0);
-            tile.ok && tile.value == c.space_terrain
+            tile.ok && tile.value == c.space_terrain.raw()
         }
         Some(Calamity::kCalamityVolcano) => {
             let size = ask(h, EeCalamityOp::TileSize, 0, 0, 0.0, 0.0, 0.0, 0.0).value;
@@ -397,7 +398,7 @@ mod tests {
             cost: 10,
             radius: 0,
             area: 0,
-            space_terrain: 0,
+            space_terrain: TerrainType::LAND,
             check: true,
             has_caster: true,
             blocked_by_immunity: true,
@@ -534,7 +535,11 @@ mod tests {
         h.set_tile(EeCalamityOp::EdgeTile, 5, 6, yes());
         assert!(!valid_location(&mut h, &volcano));
         // the meteor storm: space tiles only
-        let meteor = EeCalamityCast { class_enum: Some(Calamity::kCalamityMeteorStorm), space_terrain: 9, ..base };
+        let meteor = EeCalamityCast {
+            class_enum: Some(Calamity::kCalamityMeteorStorm),
+            space_terrain: TerrainType::CLIFF,
+            ..base
+        };
         let mut h = Host::default();
         h.set(EeCalamityOp::TerrainType, EeCalamityReply { ok: true, value: 9, ..Default::default() });
         assert!(valid_location(&mut h, &meteor));

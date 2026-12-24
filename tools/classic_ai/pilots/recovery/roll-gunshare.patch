@@ -1,0 +1,46 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -820,7 +820,7 @@
+
+ -- AllocateCounterUnits for one domain: the classes whose family counters the target's types (weights 3/2/1), up to
+ -- `maximum` classes, each in the choices its weight's times; ceil(n x the RPS factor) picks. -> the slots, n left
+-local function counter_slots(memory, byKind, weights, list, n, maximum, siege_limit)
++local function counter_slots(memory, byKind, weights, list, n, maximum, siege_limit, battery, reserved)
+     local b = memory.t.behavior
+     local pool = {}
+     for _, ak in ipairs(ai.keys(byKind)) do
+@@ -874,8 +874,17 @@
+                     name = choices[ai.random(1, #choices)]
+                 end
+             end
+-            slots[#slots + 1] = name
+-            n = math.max(n - 1, 0)
++            if battery and TAC.SIEGE[name] then
++                if battery > 0 then
++                    battery = battery - 1
++                else
++                    name = nil
++                end
++            end
++            if name then
++                slots[#slots + 1] = name
++                n = math.max(n - 1, 0)
++            end
+         end
+     end
+     return slots, n
+@@ -1280,8 +1289,13 @@
+             end
+             if numLand > 0 then
+                 local got
++                local limit = (b.siege_weapon_percentage_k * numLand + 999) // 1000
++                local capacity
++                if view.era >= ERA.bronze and kind == 0 and U.hire_for_jobs(memory) then
++                    capacity = limit
++                end
+                 got, numLand = counter_slots(memory, byKind, weights, list, numLand, ai.random(2, 6),
+-                    (b.siege_weapon_percentage_k * numLand + 999) // 1000)
++                    limit, capacity, held)
+                 for _, name in ipairs(got) do
+                     slots[#slots + 1] = name
+                 end

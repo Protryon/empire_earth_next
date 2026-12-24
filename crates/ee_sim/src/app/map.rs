@@ -8,10 +8,9 @@
 use ee_base::math::types::GeVector;
 use ee_base::random::URandom;
 
+use crate::game_ids::TerrainType;
 use crate::ids::TileHandle;
 
-/// `kTerrainCliff`: the terrain type `UpdateCliffs` gives a steep tile.
-pub(crate) const TERRAIN_CLIFF: i32 = 9;
 /// `kCliffNormalTolerance`.
 const CLIFF_NORMAL_TOLERANCE: f32 = 0.075;
 /// `kChecksumScale`.
@@ -38,7 +37,7 @@ pub struct EeAppMapDims {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Terrain {
     pub texture_set: i32,
-    pub terrain_type: i32,
+    pub terrain_type: TerrainType,
     pub color_type: i32,
 }
 
@@ -48,9 +47,9 @@ pub trait MapHost {
     /// `GetTile(x, y) != NULL`
     fn tile(&mut self, x: i32, y: i32) -> bool;
     /// the tile's `terrain_type` (the tile exists)
-    fn terrain_type(&mut self, x: i32, y: i32) -> i32;
+    fn terrain_type(&mut self, x: i32, y: i32) -> TerrainType;
     /// `GetTile(x, y)->SetTerrainType(t, (x, y), this)` (the tile exists)
-    fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: i32);
+    fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: TerrainType);
     /// `SetTileTerrain(x, y, set, unload)`
     fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool);
     /// `EETerrainTable::Get(id)`'s numbers (the row exists, as the C++ assumed)
@@ -232,7 +231,7 @@ pub fn compute_checksum(world: &mut crate::World) -> i32 {
     for y in start_y..end_y {
         for x in start_x..end_x {
             let Some(tile) = map.tile(i64::from(x), i64::from(y)) else { continue };
-            sum = sum.wrapping_add(tile.terrain_type());
+            sum = sum.wrapping_add(tile.terrain_type().raw());
             for player in 0..map.rts.u19561c {
                 sum = sum.wrapping_add(tile.visibility(player as usize) as i32);
             }
@@ -417,7 +416,7 @@ pub fn update_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, left: i32, right: i
                 continue;
             }
             let (x, y) = (x as i32, y as i32);
-            h.set_terrain_type(x, y, TERRAIN_CLIFF);
+            h.set_terrain_type(x, y, TerrainType::CLIFF);
             for tx in x - 1..x + 1 {
                 for ty in y - 1..y + 1 {
                     if !h.tile(tx, ty) {
@@ -448,7 +447,7 @@ pub fn update_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, left: i32, right: i
     }
     for x in u(left)..u(right) {
         for y in u(bottom)..u(top) {
-            if !h.tile(x as i32, y as i32) || h.terrain_type(x as i32, y as i32) == TERRAIN_CLIFF {
+            if !h.tile(x as i32, y as i32) || h.terrain_type(x as i32, y as i32) == TerrainType::CLIFF {
                 continue;
             }
             let mut count = 0;
@@ -469,7 +468,7 @@ pub fn update_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, left: i32, right: i
                 }
             }
             if count >= 3 {
-                h.set_terrain_type(x as i32, y as i32, TERRAIN_CLIFF);
+                h.set_terrain_type(x as i32, y as i32, TerrainType::CLIFF);
             }
         }
     }
@@ -484,7 +483,7 @@ pub fn remove_flat_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, left: u32, rig
                 continue;
             }
             let (min, max) = corners(h, x, y);
-            if !(max - min < flat) || h.terrain_type(x as i32, y as i32) != TERRAIN_CLIFF {
+            if !(max - min < flat) || h.terrain_type(x as i32, y as i32) != TerrainType::CLIFF {
                 continue;
             }
             paint_terrain(h, d, x as i32, y as i32, d.base_terrain);

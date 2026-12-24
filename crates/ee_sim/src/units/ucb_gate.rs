@@ -4,7 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use ee_base::math::um::floor;
@@ -16,7 +16,8 @@ use super::unit_queries::UnitQueries;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GateOrder {
     pub tile: [i32; 2],
-    pub player: i32,
+    /// None: the record names no player that there is.
+    pub player: Option<PlayerId>,
     pub technology: i32,
     pub direction: i32,
 }
@@ -623,13 +624,13 @@ pub mod game {
     impl GateConstruction for OwnedGate<'_> {
         fn survey(
             &mut self,
-            GateOrder { tile, direction, player: index, technology }: GateOrder,
+            GateOrder { tile, direction, player, technology }: GateOrder,
             sim_world: &crate::World,
         ) -> Option<GateSurvey> {
             crate::units::uu_cases::read_records_in(
                 self.0,
                 |reader| {
-                    let plan = tech_cases::gate_plan(reader.0, index, technology);
+                    let plan = tech_cases::gate_plan(reader.0, player, technology);
                     let walls = walls_on_site(reader, tile, direction, sim_world);
                     let &(_, kind) = walls.first()?;
                     ucn_noted::wall_gate_fit_in(reader, tile, direction, kind, &mut Vec::new(), sim_world)

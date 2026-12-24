@@ -2,6 +2,7 @@
 //! answers, and a log of the operations asked (the statements' order).
 
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
@@ -208,7 +209,7 @@ impl TriggerRecords for Mock {
                     .get(&(Trace::Position, UnitHandle::opt_u64(unit)))
                     .copied()
                     .unwrap_or(self.units[&UnitHandle::opt_u64(unit)].location);
-                state.tile = (int(Trace::Tile, 0) as i32, float(Trace::Tile, 0));
+                state.tile = (TerrainType::new(int(Trace::Tile, 0) as i32), float(Trace::Tile, 0));
             }
             Focus::Contact => {
                 state.line_of_sight = float(Trace::LineOfSight, 0);
@@ -1038,7 +1039,7 @@ fn the_waypoint_and_location_statements_are_the_hosts() {
     // the bottom of space: the position at or below -6
     m.points.insert((Trace::Position, UNIT), [1.0, 1.0, -6.0]);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerReachedBottomOfSpace, sim_world), 1);
-    m.set(Trace::Tile, UNIT, 0, 0, i64::from(TERRAIN_SPACE));
+    m.set(Trace::Tile, UNIT, 0, 0, i64::from(TerrainType::SPACE.raw()));
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerUnitHitSpace, sim_world), 1);
 }
 
@@ -1245,7 +1246,7 @@ fn installed_scripts_observe_map_bounds_ground_and_space_before_a_live_header_ta
     map.reset_grid(144);
     let (slot, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(6, 6, Some(slot));
-    map.tile_mut(6, 6).unwrap().set_terrain_type(12);
+    map.tile_mut(6, 6).unwrap().set_terrain_type(TerrainType::SPACE);
     world.install_map(map);
     let mut unit = Box::new(Unit::new(true));
     unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

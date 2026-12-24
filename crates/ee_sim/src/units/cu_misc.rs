@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
+use crate::game_ids::TerrainType;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -15,12 +16,8 @@ use std::ops::ControlFlow::{self, Break, Continue};
 
 use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Query, RecordQuery, SlotPlayer};
 
-const TERRAIN_DEEP_WATER: i32 = 1;
-const TERRAIN_SHALLOW_WATER: i32 = 10;
-const TERRAIN_SPACE: i32 = 12;
-
-pub(super) fn water_or_space(terrain: i32) -> bool {
-    matches!(terrain, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | TERRAIN_SPACE)
+pub(super) fn water_or_space(terrain: TerrainType) -> bool {
+    matches!(terrain, TerrainType::DEEP_WATER | TerrainType::SHALLOW_WATER | TerrainType::SPACE)
 }
 
 const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;

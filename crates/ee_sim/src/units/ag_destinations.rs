@@ -326,8 +326,8 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
         let allowed = |[x, y]: [i32; 2]| {
             map.tile(x.into(), y.into()).is_some_and(|t| {
                 let terrain = t.terrain_type();
-                (0..32).contains(&terrain)
-                    && (terrain as usize) < fields.terrain_types.len()
+                (0..32).contains(&terrain.raw())
+                    && terrain.index() < fields.terrain_types.len()
                     && super::cls_answers::can_move_on_terrain(
                         fields,
                         stats.as_ref().map(|s| &s.upgrade().fields),
@@ -468,6 +468,7 @@ fn nearest(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::TerrainType;
 
     #[test]
     fn deep_sea_rows_leave_a_passing_lane_only_when_the_whole_fleet_fits() {
@@ -524,19 +525,23 @@ mod tests {
         map.rts.l195610 = 12;
         map.reserve_tiles(144);
         map.reset_grid(144);
-        let terrain = if domain == Domains::SPACE { 12 } else { 1 };
+        let terrain = if domain == Domains::SPACE { TerrainType::SPACE } else { TerrainType::DEEP_WATER };
         for x in 0..12 {
             for y in 0..12 {
                 let (slot, _) = map.take_next_tile(0.0).unwrap();
                 map.set_grid_slot(x, y, Some(slot));
-                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(terrain * i32::from(x < 6));
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(if x < 6 {
+                    terrain
+                } else {
+                    TerrainType::LAND
+                });
             }
         }
         world.install_map(map);
         let id = crate::ids::ClassId::new(4);
         let mut class = crate::world::UnitClass::new();
         class.fields.domains = domain;
-        class.fields.terrain_types[if domain == Domains::LAND { 0 } else { terrain as usize }] = true;
+        class.fields.terrain_types[if domain == Domains::LAND { 0 } else { terrain.index() }] = true;
         world.unit_classes_mut().insert(id, class);
         let slots = std::array::from_fn(|_| {
             let mut u = Box::new(crate::world::Unit::new(true));
@@ -564,9 +569,9 @@ mod tests {
                     let (slot, _) = map.take_next_tile(0.).unwrap();
                     map.set_grid_slot(x, y, Some(slot));
                     map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(if domain == Domains::SEA {
-                        1
+                        TerrainType::DEEP_WATER
                     } else {
-                        12
+                        TerrainType::SPACE
                     });
                 }
             }
@@ -674,7 +679,7 @@ mod tests {
         for domain in [Domains::SEA, Domains::SPACE] {
             let (mut world, mut slots) = coast(domain);
             for [x, y] in neighbors([4, 7]) {
-                world.map_mut().unwrap().tile_mut(x.into(), y.into()).unwrap().set_terrain_type(0);
+                world.map_mut().unwrap().tile_mut(x.into(), y.into()).unwrap().set_terrain_type(TerrainType::LAND);
             }
             slots[0].position = [4.25, 7.25, 0.];
             adjust(&world, &mut slots[..1], false);
@@ -686,9 +691,9 @@ mod tests {
     fn ships_avoid_isolated_berths_and_keep_a_narrow_channel() {
         for domain in [Domains::SEA, Domains::SPACE] {
             let (mut world, mut slots) = coast(domain);
-            let terrain = if domain == Domains::SPACE { 12 } else { 1 };
+            let terrain = if domain == Domains::SPACE { TerrainType::SPACE } else { TerrainType::DEEP_WATER };
             for x in 0..6 {
-                world.map_mut().unwrap().tile_mut(x, 6).unwrap().set_terrain_type(0);
+                world.map_mut().unwrap().tile_mut(x, 6).unwrap().set_terrain_type(TerrainType::LAND);
             }
             slots[0].position = [2.5, 7.5, 0.];
             adjust(&world, &mut slots[..1], false);
@@ -727,7 +732,7 @@ mod tests {
                     }),
                 );
                 if blocked {
-                    world.map_mut().unwrap().tile_mut(3, 5).unwrap().set_terrain_type(0);
+                    world.map_mut().unwrap().tile_mut(3, 5).unwrap().set_terrain_type(TerrainType::LAND);
                 }
                 let u = world.units_mut().get_by_handle_mut(ship).unwrap();
                 u.physical_model.location = super::super::pm::rotation(-heading_x.asin(), 0., 0.);
@@ -809,7 +814,7 @@ mod tests {
     fn land_formation_projects_slots_beyond_six_tiles_of_water() {
         let (mut world, slots) = coast(Domains::LAND);
         for y in 0..12 {
-            world.map_mut().unwrap().tile_mut(6, y).unwrap().set_terrain_type(1);
+            world.map_mut().unwrap().tile_mut(6, y).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
         }
         let mut group = slots;
         group[0].position = [0.5, 5.5, 0.];
@@ -822,7 +827,7 @@ mod tests {
     fn land_slots_outside_a_sealed_pocket_stay_on_the_movers_side() {
         let (mut world, mut slots) = coast(Domains::LAND);
         for y in 0..12 {
-            world.map_mut().unwrap().tile_mut(8, y).unwrap().set_terrain_type(1);
+            world.map_mut().unwrap().tile_mut(8, y).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
         }
         adjust(&world, &mut slots, false);
         let assigned: BTreeSet<_> = slots.iter().map(tile).collect();
@@ -834,7 +839,7 @@ mod tests {
     fn land_slot_behind_a_wall_with_a_gap_keeps_its_precise_position() {
         let (mut world, mut slots) = coast(Domains::LAND);
         for y in 0..11 {
-            world.map_mut().unwrap().tile_mut(8, y).unwrap().set_terrain_type(1);
+            world.map_mut().unwrap().tile_mut(8, y).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
         }
         slots[0].position = [7.125, 5.25, 0.];
         let original = slots;

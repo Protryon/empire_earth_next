@@ -6,7 +6,8 @@ use super::global_objects as gobj;
 use crate::app::game_options::{self, EeAppOptionsFields, EeAppOptionsLimits, EeAppOptionsPlayerFields};
 use crate::app::save_io::{LoadHost, SaveHost, Text};
 use ee_base::fs::ResultCode as _;
-use ee_sim::app::options::{GameOptions, SLOTS};
+use ee_sim::app::options::GameOptions;
+use ee_sim::ids::LobbySeat;
 use ee_sim::rmap::object::GeneratorCatalog;
 use ee_sim::units::save_prim::{Primitive, SaveIo};
 use ee_sim::wide_text::WideText;
@@ -195,7 +196,7 @@ impl SaveHost for OptionsFile<'_, &GameOptions> {
     }
 }
 
-fn slots(options: &GameOptions) -> [EeAppOptionsPlayerFields; SLOTS] {
+fn slots(options: &GameOptions) -> [EeAppOptionsPlayerFields; LobbySeat::COUNT] {
     options.players.each_ref().map(|player| player.fields)
 }
 
@@ -249,7 +250,7 @@ mod tests {
     fn invalid_string_indices_fail_before_reading_options_or_file() {
         let mut file = crate::gamecpp::persistent::MemFile::new(1, 1);
         let mut options = GameOptions::default();
-        for which in [Text::Slot(SLOTS as u32), Text::Option(3)] {
+        for which in [Text::Slot(LobbySeat::COUNT as u32), Text::Option(3)] {
             let load = OptionsFile { options: &mut options, file: file.file() }.load_text(which);
             let save = OptionsFile { options: &options, file: file.file() }.save_text(which);
             assert_eq!([load, save], [ee_base::fs::Error::Failed.code(); 2]);

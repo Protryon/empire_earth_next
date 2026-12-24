@@ -4,6 +4,7 @@
 use super::{FileIn, FileOut, Item, Node, PathManager, PathRecord, RunningState, SavedSearch};
 use crate::app::capture_record::{fnv, Fnv, FNV_BASIS};
 use crate::astar::{path_search::PathSearch, pm_host};
+use crate::game_ids::TerrainType;
 use crate::ids::UnitId;
 use crate::unit_ids::Domains;
 use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
@@ -103,7 +104,7 @@ fn terrain(world: &World) -> Option<u64> {
                 continue;
             };
             hash.u8(1);
-            hash.i32(tile.terrain_type());
+            hash.i32(tile.terrain_type().raw());
             hash.u8(tile.ai_value() as u8);
             hash.u16(cm.grid_continent_id(x, y).unwrap_or_default());
         }
@@ -148,7 +149,11 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
         Domains::LAND => 1,
         Domains::SEA
             if row.category == crate::unit_ids::EEUnitCategory::kUnitCategoryNaval
-                && crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), 1) =>
+                && crate::units::cls_answers::can_move_on_terrain(
+                    row,
+                    stats.map(|s| &s.fields),
+                    TerrainType::DEEP_WATER,
+                ) =>
         {
             let regions = world.map()?.unit_regions_ref()?;
             if regions.size() <= 0 {
@@ -165,8 +170,8 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
         }
         _ => return None,
     };
-    for tile in 0..17 {
-        hash.u8(u8::from(crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), tile)));
+    for terrain in (0..TerrainType::COUNT).map(TerrainType::new) {
+        hash.u8(u8::from(crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), terrain)));
     }
     Some(Walker { key, fingerprint: hash.0, machine })
 }

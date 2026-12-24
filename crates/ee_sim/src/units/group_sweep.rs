@@ -10,7 +10,7 @@
 //! with its field carry-over between cases (each case's record holds the fields its body reads).
 
 use crate::app::capture::Divergence;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, PlayerId, SavedUnitId};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::dry::DryHost;
 
@@ -558,13 +558,19 @@ fn run_body(
     let (x, y) = (c.x, c.y);
     match c.body {
         SWEEP_ATTACK_GROUND => group::attack_ground(host, player, selection, x, y, sim_world),
-        SWEEP_PATROL => group::patrol(host, player, selection, c.target, sim_world),
-        SWEEP_GATHER => group::gather(host, player, selection, c.target as u32, c.queued, sim_world),
+        SWEEP_PATROL => group::patrol(host, player, selection, SavedUnitId::from_record(c.target), sim_world),
+        SWEEP_GATHER => group::gather(host, player, selection, SavedUnitId::new(c.target as u32), c.queued, sim_world),
         SWEEP_ADD_PATROL_POINT => group::add_patrol_point(host, player, selection, x, y, sim_world),
-        SWEEP_ATTACK_UNIT => {
-            group::attack_unit(host, player, selection, c.target as u32, c.queued, c.convert, sim_world)
-        }
-        SWEEP_HEAL_UNIT => group::heal_unit(host, player, selection, c.target as u32, sim_world),
+        SWEEP_ATTACK_UNIT => group::attack_unit(
+            host,
+            player,
+            selection,
+            SavedUnitId::new(c.target as u32),
+            c.queued,
+            c.convert,
+            sim_world,
+        ),
+        SWEEP_HEAL_UNIT => group::heal_unit(host, player, selection, SavedUnitId::new(c.target as u32), sim_world),
         SWEEP_PATH_TO => {
             let options = group::PathToOptions {
                 facing: c.facing,
@@ -580,34 +586,70 @@ fn run_body(
         SWEEP_BUILD_UNIT => {
             commands::build_unit(host, player, selection, c.technology, x as i64, y as i64, c.queued, sim_world)
         }
-        SWEEP_SMART_FARMERS => commands::smart_farmers(host, player, selection, c.target as u32, sim_world),
+        SWEEP_SMART_FARMERS => {
+            commands::smart_farmers(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
+        }
         SWEEP_CAST_CALAMITY => commands::cast_calamity(
             host,
             player,
             selection,
-            c.caster as u32,
-            c.target,
+            SavedUnitId::new(c.caster as u32),
+            SavedUnitId::from_record(c.target),
             x as i32,
             y as i32,
             c.technology,
             sim_world,
         ),
-        SWEEP_DROPOFF_RESOURCE => group::dropoff_resource(host, player, selection, c.target as u32, sim_world),
-        SWEEP_REPAIR => group::repair(host, player, selection, c.target as u32, c.queued, sim_world),
-        SWEEP_SET_AIRPORT_COMMAND => {
-            rally::set_airport_command(host, player, selection, x, y, c.command, c.target, c.queued, sim_world)
+        SWEEP_DROPOFF_RESOURCE => {
+            group::dropoff_resource(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
         }
+        SWEEP_REPAIR => group::repair(host, player, selection, SavedUnitId::new(c.target as u32), c.queued, sim_world),
+        SWEEP_SET_AIRPORT_COMMAND => rally::set_airport_command(
+            host,
+            player,
+            selection,
+            x,
+            y,
+            c.command,
+            SavedUnitId::from_record(c.target),
+            c.queued,
+            sim_world,
+        ),
         // the building owner's selection is the sweep's (the dry host's player_selection)
-        SWEEP_SET_RALLY_GOAL => {
-            rally::set_rally_goal(host, player, c.caster as u32, x, y, c.target, c.queued, sim_world)
-        }
+        SWEEP_SET_RALLY_GOAL => rally::set_rally_goal(
+            host,
+            player,
+            SavedUnitId::new(c.caster as u32),
+            x,
+            y,
+            SavedUnitId::from_record(c.target),
+            c.queued,
+            sim_world,
+        ),
         SWEEP_CLEAR_AIRPORT_COMMANDS => rally::clear_airport_commands(host, selection, sim_world),
         SWEEP_STOP_ACTIVE_GROUP => rally::stop_active_group(host, selection, sim_world),
-        SWEEP_LOAD_GARRISON => boarding::load_garrison(host, player, selection, c.target as u32, sim_world),
-        SWEEP_LOAD_TRANSPORT => boarding::load_transport(host, player, selection, c.target as u32, c.caster, sim_world),
+        SWEEP_LOAD_GARRISON => {
+            boarding::load_garrison(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
+        }
+        SWEEP_LOAD_TRANSPORT => boarding::load_transport(
+            host,
+            player,
+            selection,
+            SavedUnitId::new(c.target as u32),
+            SavedUnitId::from_record(c.caster),
+            sim_world,
+        ),
 
         SWEEP_HACK_A_NEW_UNIT => {
-            hack::hack_new_unit(host, player, c.technology, x, y, i64::from(c.target), sim_world);
+            hack::hack_new_unit(
+                host,
+                player,
+                c.technology,
+                x,
+                y,
+                usize::try_from(c.target).ok().and_then(PlayerId::from_index),
+                sim_world,
+            );
         }
         _ => {}
     }
@@ -828,7 +870,7 @@ impl GroupSweep {
             let player = Some(player);
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
             if c.body == SWEEP_RESEARCH_TECHNOLOGY {
-                host.research(player, c.target as u32, c.technology, c.queued, sim_world);
+                host.research(player, SavedUnitId::new(c.target as u32), c.technology, c.queued, sim_world);
             } else {
                 run_body(c, player, &mut host, sim_world);
             }

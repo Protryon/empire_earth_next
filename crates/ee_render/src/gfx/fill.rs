@@ -7,6 +7,7 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitCategory;
@@ -20,7 +21,6 @@ use crate::gfx::render_lists::ListUnit;
 use crate::gfx::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
 use crate::renderer::textures::AnimatedTextureId;
 
-const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
 const EE_GFX_FILL_TECH_NONE: i32 = 100000;
 const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
 const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
@@ -296,7 +296,7 @@ pub fn fill_unit_fields<H: FillHost>(
     let owner = unit.player_in(world).expect("a unit's owner");
     let (tile_x, tile_y) = unit.tile_xy();
     let category = class.category();
-    let food = unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0;
+    let food = unit.resource_type() == ResourceType::FOOD && unit.resource_amount() > 0;
     let fogged = owned_food(food, complex.is_some(), category, owner.id() as i32);
     out.head.info = Some(class.handle());
     out.head.grid_size = tile_size(class);
@@ -508,7 +508,7 @@ pub fn unit_drawn_facts(
     let owner = unit.player_in(world).expect("a unit's owner");
     let (tile_x, tile_y) = unit.tile_xy();
     let mut f = EeGfxUnitFacts {
-        food: unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0,
+        food: unit.resource_type() == ResourceType::FOOD && unit.resource_amount() > 0,
         has_complex: complex.is_some(),
         category: class.category(),
         owner_id: owner.id() as i32,

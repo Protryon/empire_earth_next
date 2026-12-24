@@ -11,6 +11,8 @@
 
 use super::place_capture;
 use crate::app::capture::Recording;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
@@ -241,8 +243,8 @@ pub(super) fn damage_steps(category: Option<EEUnitCategory>, attacker: i32) -> D
 pub(super) fn start_player(player: &mut crate::world::Player, extra: bool) {
     let bonus = if extra { player.computer().expect("computer player").fields.extra_resources as i32 } else { 0 };
     let caps = &mut player.saved.resource_caps;
-    for resource in [RESOURCE_GOLD, RESOURCE_IRON] {
-        caps[resource] = caps[resource].wrapping_add(bonus);
+    for resource in [ResourceType::GOLD, ResourceType::IRON] {
+        caps[resource.index()] = caps[resource.index()].wrapping_add(bonus);
     }
     player.computer_mut().expect("computer player").fields.is_started = true;
 }
@@ -560,11 +562,7 @@ pub(crate) mod plce {
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
 pub(crate) const FAMILY_MINES: u32 = 0x16;
 pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-pub(crate) const TERRAIN_CLIFF: i64 = 9;
 pub(crate) const TECH_NONE: i32 = 100000;
-pub(crate) const RESOURCE_FOOD: i32 = 2;
-pub(crate) const RESOURCE_GOLD: usize = 5;
-pub(crate) const RESOURCE_IRON: usize = 6;
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 pub(crate) const MAP_WATERLESS: i64 = 2;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.
@@ -733,7 +731,7 @@ pub(crate) fn stranded(
     version: (u32, u32),
     tile_x: i32,
     complex: bool,
-    terrain: Option<i64>,
+    terrain: Option<TerrainType>,
     unit_type: u32,
     domains: Domains,
     projectile: bool,
@@ -742,7 +740,7 @@ pub(crate) fn stranded(
     !crate::save_versions::EESaveHasTileTypes(version.0, version.1)
         && tile_x != -10000
         && complex
-        && terrain == Some(TERRAIN_CLIFF)
+        && terrain == Some(TerrainType::CLIFF)
         && unit_type != PL_TYPE_PATH_POINT
         && !domains.has(Domains::AIR | Domains::SEA)
         && !projectile
@@ -779,11 +777,11 @@ mod tests {
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {
         let mut player = crate::world::Player::new_computer();
         player.computer_mut().unwrap().fields.extra_resources = 5;
-        player.saved.resource_caps[RESOURCE_GOLD] = i32::MAX;
+        player.saved.resource_caps[ResourceType::GOLD.index()] = i32::MAX;
         start_player(&mut player, true);
         assert!(player.computer().unwrap().fields.is_started);
-        assert_eq!(player.saved.resource_caps[RESOURCE_GOLD], i32::MIN + 4);
-        assert_eq!(player.saved.resource_caps[RESOURCE_IRON], 5);
+        assert_eq!(player.saved.resource_caps[ResourceType::GOLD.index()], i32::MIN + 4);
+        assert_eq!(player.saved.resource_caps[ResourceType::IRON.index()], 5);
         assert_eq!(Tick::Begin.resume(&mut player, 7), Tick::Skip);
     }
 
@@ -1207,20 +1205,20 @@ mod tests {
     fn the_stranded_test_asks_the_terrain_last() {
         let mut asked = false;
         let old = (0, 282);
-        assert!(stranded(old, 3, true, Some(9), 1, Domains::NONE, false, || {
+        assert!(stranded(old, 3, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || {
             asked = true;
             false
         }));
         assert!(asked);
-        assert!(!stranded(old, -10000, true, Some(9), 1, Domains::NONE, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(9), 1, Domains::SEA, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(2), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(old, -10000, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(TerrainType::CLIFF), 1, Domains::SEA, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(TerrainType::ROCK), 1, Domains::NONE, false, || unreachable!()));
     }
 
     /// A volcano that broke out on a cliff was killed by the load of its game.
     #[test]
     fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
-        assert!(!stranded((0, 283), 3, true, Some(9), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded((0, 283), 3, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || unreachable!()));
     }
 
     #[test]

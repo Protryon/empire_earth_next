@@ -3,7 +3,6 @@ use crate::ids::{PlayerHandle, UnitHandle};
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rec;
-pub(crate) const CU_VIEW_RESOURCE_NONE: u32 = 0;
 // Only arena operations run under the exclusive borrow. Combat, capture and AI
 // callbacks may re-enter the world and must run after releasing it.
 #[derive(Clone, Copy)]

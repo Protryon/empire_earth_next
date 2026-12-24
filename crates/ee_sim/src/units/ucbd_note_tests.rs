@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::{UnitClassHandle, UnitHandle};
 
 #[test]
@@ -59,8 +60,8 @@ impl NoteWorld for Notes {
     fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
         UnitHandle::from_u64(UnitHandle::opt_u64(unit) + 1)
     }
-    fn resource(&self, _unit: Option<UnitHandle>) -> (i32, u32) {
-        (250, 2)
+    fn resource(&self, _unit: Option<UnitHandle>) -> (i32, ResourceType) {
+        (250, ResourceType::FOOD)
     }
 }
 

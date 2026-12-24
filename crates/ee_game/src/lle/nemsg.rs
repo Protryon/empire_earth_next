@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use super::netrecord::EngineMessage;
 use crate::gamecpp::mrecord::GameMessage;
-use ee_net::msgid::NEMessageID;
-use ee_net::net::ffi::MessageIo;
+use ee_net::msgid;
+use ee_net::net::message_io::MessageIo;
 use ee_sim::ids::NetSlot;
 use ee_sim::netmsg::ffi::{message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
 use ee_sim::netmsg::ne_records::{ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
@@ -327,17 +327,17 @@ pub(crate) fn message_io(recording: Arc<ee_sim::app::capture::Recording>) -> Mes
 pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind: u8, sent: &NetMessage) -> NetMessage {
     // the sent message's first member: the tick's tick, the pause's or unpause's unique ID
     let sent = value(sent, 0) as u32;
-    let mut response = if kind == NEMessageID::kNetMessageCommunicationsTick as u8 {
+    let mut response = if kind == msgid::MSG_COMMUNICATIONS_TICK {
         let comms = crate::gamecpp::session_objs::handles(server);
         let values = [comms.cts_processed(), sent, comms.average_physics_update() as u16 as u32];
-        make_fixed(NEMessageID::kNetMessageCommunicationsTickResponse as u8, &values)
+        make_fixed(msgid::MSG_COMMUNICATIONS_TICK_RESPONSE, &values)
     } else {
-        let t = if kind == NEMessageID::kNetMessageUnPauseGame as u8 {
-            NEMessageID::kNetMessageUnPauseGameResponse
+        let t = if kind == msgid::MSG_UNPAUSE_GAME {
+            msgid::MSG_UNPAUSE_GAME_RESPONSE
         } else {
-            NEMessageID::kNetMessagePauseGameResponse
+            msgid::MSG_PAUSE_GAME_RESPONSE
         };
-        make_fixed(t as u8, &[sent])
+        make_fixed(t, &[sent])
     };
     set_originating_slot(&mut response, Some(NetSlot::Host));
     response
@@ -356,7 +356,7 @@ pub fn export_msg_bytes(msg: &NetMessage) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_net::net::ffi::QueueAdapter;
+    use ee_net::net::message_io::QueueAdapter;
     use ee_net::net::qhost::QHost;
 
     fn queue() -> QueueAdapter<NetMessage> {
