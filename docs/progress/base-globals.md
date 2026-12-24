@@ -132,6 +132,9 @@ with it. Before, the texts of all tables stayed in memory for the whole run.
 `WorldReadGuard`s. All of them had the World in hand as an argument. It is lent only to a thread that holds the gate, so
 each could only count a level of nesting.
 
+What the mods' handlers ask of the scenario editor (`WAITING` in `mods/editor.rs`) belongs to the editor it is asked of.
+Its form has the list (`mods::editor::Requests`), and the other threads get it with the view of the editor.
+
 ## Waiting for the main thread
 
 `plat_winit::on_main` sends a closure to the main thread and waits for its answer. The main thread takes only `INPUT` and
