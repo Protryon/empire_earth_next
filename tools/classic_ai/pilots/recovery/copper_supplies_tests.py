@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_supplies as supplies
@@ -17,6 +18,38 @@ def deposit(t):
 
 
 class Supplies(unittest.TestCase):
+    def test_full_wood_crews_before_and_after_payment(self):
+        lines = [sample(1).replace("/17/", "/15/"), sample(2).replace("/17/", "/16/"),
+                 "EE-AI 3 p1 next next.cmd research a=3061 result=ok",
+                 sample(4).replace("/20/", "/100/"), sample(5), sample(6, 3).replace("/17/", "/13/")]
+        _, ages = supplies.measure(lines, 1, 6, crews=True)
+        fields = ("crew_samples", "crew_under_100", "crew_after", "crew_after_under_100")
+        self.assertEqual([ages[2][k] for k in fields], [3, 2, 2, 1])
+        self.assertEqual([ages[3].get(k) for k in fields], [0, 0, 0, 0])
+        _, old = supplies.measure(lines, 1, 6)
+        self.assertTrue(set(fields).isdisjoint(old[2]))
+
+    def test_spending_intervals_match_within_each_seat(self):
+        a = dict(seed="5", seat="1", policy="home", offset="0", sample_ms="60000")
+        b = dict(a, policy="mining", offset="1")
+        c = dict(a, seat="2")
+        left, right = Path("one"), Path("two")
+        self.assertEqual(supplies.panel.folder_for(left, a, right), left/"rnghome00"/"5")
+        self.assertEqual(supplies.panel.folder_for(left, c, right), right/"rnghome00"/"5")
+        with patch.object(supplies.LOG, "path_lines", return_value=[]), \
+                patch.object(supplies.matched_spending, "spending") as read:
+            read.side_effect = [([1, 31001], {}), ([1, 31001], {}), ([2, 31002], {})]
+            self.assertEqual(len(list(supplies.payments(left, [a, b, c], right))), 3)
+            read.side_effect = [([1, 31001], {}), ([2, 31002], {})]
+            with self.assertRaisesRegex(ValueError, "spending clocks"):
+                list(supplies.payments(left, [a, b]))
+            read.side_effect = None
+            read.return_value = ([1, 31001], {})
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                list(supplies.payments(left, [a, a]))
+            with self.assertRaisesRegex(ValueError, "spending clocks"):
+                list(supplies.payments(left, [a, dict(b, sample_ms="61000")]))
+
     def test_copper_exposure_and_receipt_boundary(self):
         lines = [sample(0, 1), sample(2, workers=14), sample(3), deposit(4), sample(4),
                  deposit(4), "EE-AI 5 p1 next next.cmd research a=3061 result=ok", sample(6, 3)]

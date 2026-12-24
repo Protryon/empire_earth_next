@@ -28,6 +28,17 @@ class Spending(unittest.TestCase):
         self.assertEqual([r[k] for k in ms.RESOURCES], [200, 20, 0, 0, 30])
         self.assertEqual((r["orders"], r["low_food"], r["spending_ms"], r["until_ms"]), (1, 1, 30836, 60000))
 
+    def test_breakdown_preserves_all_the_margins(self):
+        events = [*self.plans, payment(56), payment(60, player=2), payment(30836), payment(61616)]
+        _, totals = ms.spending(events, 1, 60000)
+        _, detail = ms.spending(events, 1, 60000, breakdown=True)
+        self.assertEqual(totals, {k: detail[k] for k in totals})
+        for k in ms.KINDS:
+            self.assertEqual(sum(detail[k+"_"+r] for r in ms.RESOURCES), totals[k])
+        for r in ms.RESOURCES:
+            self.assertEqual(sum(detail[k+"_"+r] for k in ms.KINDS), totals[r])
+        self.assertEqual((detail["soldiers_iron"], detail["techs_iron"]), (30, 0))
+
     def test_missing_or_corrupt_periods(self):
         for events in ([], [payment(30100)], [payment(56)], [payment(56), payment(56)],
                        [payment(56), payment(50000)], [payment(56), payment(31000).replace("boats=", "x=")]):

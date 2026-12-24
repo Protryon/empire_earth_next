@@ -15,14 +15,16 @@ TREE = Path(__file__).resolve().parents[2] / "data/db/dbtechtree.csv"
 DEATH = re.compile(r"(?:cp unit|next next)\.death unit=(\S+)")
 
 
-def prices(tree=TREE):
+def prices(tree=TREE, *, components=range(2, 7)):
+    """Return list prices in the selected resource columns (2 is food)."""
+    components = tuple(components)
     costs = {}
     with tree.open() as stream:
         for row in csv.DictReader(line for line in stream if not line.startswith("#")):
             name = row["mUnitClass"]
             if row["mMakesUnit"] != "1" or name in ("", "-1", "0"):
                 continue
-            price = sum(int(row[f"mCost{i}"]) for i in range(2, 7))
+            price = sum(int(row[f"mCost{i}"]) for i in components)
             if costs.setdefault(name, price) != price:
                 costs[name] = None
     # Citizen death events collapse variants into two labels.

@@ -6,10 +6,31 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_scores as audit
+import copper_structures as structures
 import wall_orders as walls
 
 
-def records(root, data, trial="hold", observer="watch", reference="home"):
+def first_window(lines, seat, end, start):
+    """Charge a crew death only if the accepted trip began in this window."""
+    stop = min(start + 600_000, end)
+    accepted, _, _, _ = walls.dispatch(lines, seat, end)
+    active = {k for k in accepted if start <= k[0] < stop}
+    deaths = linked = 0
+    for event in walls.casualties(lines, seat):
+        if start <= event["ms"] < stop:
+            deaths += 1
+            job, _ = walls.before_contact(event)
+            if job and job["action"] == "repair" and (job["ms"], event["worker"], job["a"]) in active:
+                linked += 1
+    window = (line for line in lines if line.startswith(f"EE-GAME {end} p{seat} sample ")
+              or (f" p{seat} cp building.lost " in line and start <= int(line.split()[1]) < stop))
+    buildings = structures.losses(window, seat, end)
+    return dict(span_ms=stop-start, early_orders=len(active), early_dead=deaths, early_linked=linked,
+                early_other=deaths-linked, early_completed=buildings["attributed"] - buildings["unfinished"],
+                early_non_barriers=buildings["completed_non_barriers"])
+
+
+def records(root, data, trial="hold", observer="watch", reference="home", *, early=False):
     seen = {}
     cases = {}
     for row in data:
@@ -45,8 +66,12 @@ def records(root, data, trial="hold", observer="watch", reference="home"):
         if ignored or len(delayed) != int(pair[trial]["holds"]):
             raise ValueError(f"unexpected repair decision on {seed}/{offset}")
         first = accepted.get(delayed[0]) if delayed else None
+        if early and (not first or delayed[0][0] != int(pair[trial]["order_ms"])):
+            raise ValueError(f"first withheld order not verified for {seed}/{offset}")
         for key, lines in ((reference, original), (trial, proposed)):
             details = walls.trip_metrics(lines, seat, end, delayed)
+            if early:
+                details.update(first_window(lines, seat, end, delayed[0][0]))
             deaths = int(pair[key]["land_combat_deaths"])
             yield dict(seed=seed, seat=seat, offset=offset, policy=key, sample_ms=end,
                        first_accepted=int(first is not None) if delayed else None,
@@ -61,9 +86,11 @@ if __name__ == "__main__":
     p.add_argument("--trial", default="hold")
     p.add_argument("--observer", default="watch")
     p.add_argument("--reference", default="home")
+    p.add_argument("--early", action="store_true", help="include the first ten minutes after a withheld repair")
     args = p.parse_args()
     with args.scores.open(newline="") as stream:
-        results = list(records(args.root, csv.DictReader(stream), args.trial, args.observer, args.reference))
+        results = list(records(args.root, csv.DictReader(stream), args.trial, args.observer, args.reference,
+                               early=args.early))
     if not results:
         p.error("no matched wall trials")
     writer = csv.DictWriter(sys.stdout, fieldnames=list(results[0]), lineterminator="\n")
