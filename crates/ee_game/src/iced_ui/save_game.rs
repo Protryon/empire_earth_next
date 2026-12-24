@@ -3,6 +3,7 @@
 //! saved-games list, and Delete / Save / Cancel [`FlatButton`]s. All state changes and commands dispatch through
 //! `menu::save_load`.
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Border, Color, Length, Rectangle, Size};
@@ -11,8 +12,6 @@ use iced_widget::{button, column, container, scrollable, text, text_input, Stack
 use super::theme::{self, DESIGN};
 use crate::menu::save_load::{FileKind, SaveLoadEvent};
 
-/// Form and control IDs (`dbuiforms.csv` / `dbuicontrols.csv`).
-pub const FORM_SAVE_GAME: u32 = 3;
 pub const CONTROL_FILE_LIST: u32 = 4;
 pub const CONTROL_SAVE_NAME: u32 = 5;
 /// The Delete, Save and Cancel buttons' controls and their control events (`dbuicontrolevents`).
@@ -67,7 +66,7 @@ pub enum Action {
     /// Set the file name on the save model.
     SetEditText { control: u32, text: String },
     /// Select a row on the save model.
-    SelectLine { screen: super::ScreenId, control: u32, line: u32 },
+    SelectLine { screen: ScreenId, control: u32, line: u32 },
     /// A button.
     Event(SaveLoadEvent),
 }
@@ -203,7 +202,7 @@ impl SaveGameDialog {
                 self.snapshot.selected = Some(idx);
                 self.snapshot.file_name = name;
                 let mut actions = vec![Action::SelectLine {
-                    screen: super::ScreenId::SaveGame,
+                    screen: ScreenId::SaveGame,
                     control: CONTROL_FILE_LIST,
                     line: idx as u32,
                 }];

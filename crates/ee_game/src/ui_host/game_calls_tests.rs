@@ -175,8 +175,8 @@ fn the_options_menu() {
     run(&mut f, EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "form_music(20, out)\nform_set_music(20, \"\")\nmanager_pop()\nmanager_swap(ScenarioPicker)\n\
-         form_set_music(20, \"menu.mp3\")\nserver_pause()\npost_pause_information(true)\n\
+        "form_music(ScenarioPicker, out)\nform_set_music(ScenarioPicker, \"\")\nmanager_pop()\nmanager_swap(ScenarioPicker)\n\
+         form_set_music(ScenarioPicker, \"menu.mp3\")\nserver_pause()\npost_pause_information(true)\n\
          intro_set_flag(InGame, false)\nintro_set_flag(LoadingFromGame, true)\nsave_main_game_form()"
     );
 }

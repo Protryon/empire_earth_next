@@ -20,13 +20,7 @@ use crate::menu::menu_event::MenuEvent;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
-use super::{
-    ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_EDITOR, FORM_CAMPAIGN_SCENARIO, FORM_CHAT_INPUT, FORM_CHAT_LOG,
-    FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN,
-    FORM_DIPLOMACY, FORM_GAME_TOOLS, FORM_IN_GAME_LOAD, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_PAUSE_MENU,
-    FORM_POST_GAME, FORM_RANDOM_MAP, FORM_SAVE_GAME, FORM_SCENARIO_INTRO, FORM_SCENARIO_LOAD, FORM_SETTINGS,
-    FORM_SINGLE_PLAYER, FORM_SPLASH, FORM_SP_LOAD,
-};
+use super::ScreenId;
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
 /// model.
@@ -39,7 +33,7 @@ pub(crate) struct NavEntry {
     /// The lobby's return action arrived while this match summary was still up.
     pub(super) resume_lobby: bool,
     pub(crate) screen: ScreenId,
-    pub(crate) under: Vec<u32>,
+    pub(crate) under: Vec<ScreenId>,
     pub(crate) model: Model,
 }
 
@@ -603,42 +597,6 @@ pub(crate) struct Nav {
     open_events: BTreeMap<ScreenId, LobbyEvent>,
 }
 
-/// The model-backed screen of toolkit form id `form`: its form is never created, and pushing it pushes the screen
-/// here.
-pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
-    match form {
-        FORM_MODAL_DIALOG => Some(ScreenId::ModalDialog),
-        FORM_MAIN_MENU => Some(ScreenId::MainMenu),
-        FORM_GAME_TOOLS => Some(ScreenId::GameTools),
-        FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
-        FORM_CAMPAIGN => Some(ScreenId::Campaign),
-        FORM_CUSTOM_CAMPAIGN => Some(ScreenId::CustomCampaign),
-        FORM_CAMPAIGN_SCENARIO => Some(ScreenId::CampaignScenario),
-        FORM_SCENARIO_INTRO => Some(ScreenId::ScenarioIntro),
-        FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
-        FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
-        FORM_SETTINGS => Some(ScreenId::Settings),
-        FORM_CHAT_LOG => Some(ScreenId::ChatLog),
-        FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
-        super::FORM_DEBUG_SOUND => Some(ScreenId::DebugSound),
-        super::FORM_MOD_FORM => Some(ScreenId::ModForm),
-        FORM_DIPLOMACY => Some(ScreenId::Diplomacy),
-        FORM_POST_GAME => Some(ScreenId::PostGame),
-        FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
-        FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
-        FORM_CIV_NAME => Some(ScreenId::CivName),
-        FORM_CIV_SAVE => Some(ScreenId::CivSave),
-        FORM_CIV_LOAD => Some(ScreenId::CivLoad),
-        FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
-        FORM_SP_LOAD => Some(ScreenId::LoadSave),
-        FORM_IN_GAME_LOAD => Some(ScreenId::InGameLoad),
-        FORM_SCENARIO_LOAD => Some(ScreenId::ScenarioPicker),
-        FORM_SAVE_GAME => Some(ScreenId::SaveGame),
-        FORM_SPLASH => Some(ScreenId::Splash),
-        _ => None,
-    }
-}
-
 /// What a control's event depends on in the game when it is pressed (the load and save screens' factory made their
 /// Load and Save events for the scenario editor's or the game's files).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -682,28 +640,38 @@ pub(crate) fn event_control(event: MenuEvent, mut event_of: impl FnMut(u32) -> O
 /// More controls than a model-backed screen's form had.
 const MAX_CONTROLS: u32 = 64;
 
-/// Whether toolkit form `form`, stacked over a model-backed screen, covers it (the toolkit's full-screen forms); the
-/// modal dialog's box and the dialog forms (`dbuiforms.csv` rows whose offsets lie inside the screen: the civilization
-/// builder's dialogs 15..17, chat 18, the debug sound screen 22, diplomacy 27, the in-game options 28, the chat log
-/// 29, the custom campaign 34, the account and server forms 36..38, the test form 2, the mods' own) do not: the
-/// screen stays drawn under them, as the toolkit kept a form under them visible.
-pub(crate) const fn covers(form: u32) -> bool {
-    !matches!(form, FORM_MODAL_DIALOG | super::FORM_MOD_FORM | 2 | 15..=18 | 22 | 27..=29 | 34 | 36..=38)
+/// Whether a screen covers the ones under it. The modal dialog's box and the screens that take a part of the window
+/// do not: the screen stays drawn under them, as the toolkit kept a form under them visible.
+pub(crate) const fn covers(screen: ScreenId) -> bool {
+    !matches!(
+        screen,
+        ScreenId::ModalDialog
+            | ScreenId::ModForm
+            | ScreenId::CivName
+            | ScreenId::CivSave
+            | ScreenId::CivLoad
+            | ScreenId::ChatInput
+            | ScreenId::DebugSound
+            | ScreenId::Diplomacy
+            | ScreenId::PauseMenu
+            | ScreenId::ChatLog
+            | ScreenId::CustomCampaign
+    )
 }
 
 impl Nav {
-    /// Forgets the screens whose forms under them are no longer the bottom of `toolkit` (the toolkit's stacked form
-    /// ids, bottom first): a form under them closed, and they closed with it.
-    pub(crate) fn prune(&mut self, toolkit: &[u32]) {
+    /// Forgets the screens whose forms under them are no longer the bottom of `toolkit` (the toolkit's stacked
+    /// forms, bottom first): a form under them closed, and they closed with it.
+    pub(crate) fn prune(&mut self, toolkit: &[ScreenId]) {
         self.entries.retain(|e| toolkit.starts_with(&e.under));
     }
 
     /// `screen` pushed over the toolkit's stack `toolkit` (and over the screens up on it).
-    pub(crate) fn push(&mut self, screen: ScreenId, toolkit: &[u32]) {
+    pub(crate) fn push(&mut self, screen: ScreenId, toolkit: &[ScreenId]) {
         self.push_entry(screen, toolkit, None);
     }
 
-    pub(super) fn push_entry(&mut self, screen: ScreenId, toolkit: &[u32], modal: Option<Box<Modal>>) {
+    pub(super) fn push_entry(&mut self, screen: ScreenId, toolkit: &[ScreenId], modal: Option<Box<Modal>>) {
         self.prune(toolkit);
         self.openings += 1;
         self.entries.push(NavEntry {
@@ -719,7 +687,7 @@ impl Nav {
 
     /// Keep the pending return on this particular summary. A dialog covering it
     /// must not release the lobby, and pruning it must not affect a future match.
-    pub(super) fn defer_lobby_return(&mut self, toolkit: &[u32]) -> bool {
+    pub(super) fn defer_lobby_return(&mut self, toolkit: &[ScreenId]) -> bool {
         let Some(summary) =
             self.entries.iter_mut().rev().find(|e| e.screen == ScreenId::PostGame && e.under == toolkit)
         else {
@@ -730,7 +698,7 @@ impl Nav {
     }
 
     /// The screens up over `toolkit`, bottom first (none while a toolkit form covers them).
-    pub(crate) fn up(&self, toolkit: &[u32]) -> Vec<ScreenId> {
+    pub(crate) fn up(&self, toolkit: &[ScreenId]) -> Vec<ScreenId> {
         self.entries.iter().filter(|e| e.under == toolkit).map(|e| e.screen).collect()
     }
 
@@ -738,7 +706,7 @@ impl Nav {
     /// lie under it): of those up and those under forms that do not cover them ([`covers`]), the last one pushed and,
     /// while that one is a dialog that does not cover the screen either (the custom campaign dialog), the ones under
     /// it down to the first that does (the campaign screen under the dialog; the main menu under the game tools is not).
-    pub(crate) fn drawn(&self, toolkit: &[u32]) -> Vec<(ScreenId, usize)> {
+    pub(crate) fn drawn(&self, toolkit: &[ScreenId]) -> Vec<(ScreenId, usize)> {
         let mut drawn = Vec::new();
         let live = self
             .entries
@@ -756,7 +724,7 @@ impl Nav {
             }
             // A full-screen entry still covers lower layers even when its dialog
             // already supplied the snapshot for this layer.
-            if e.screen.toolkit_form().is_none_or(covers) {
+            if covers(e.screen) {
                 break;
             }
         }
@@ -821,7 +789,7 @@ impl Nav {
     }
 
     /// The top screen of all, when it is a model-backed one.
-    pub(crate) fn top(&self, toolkit: &[u32]) -> Option<ScreenId> {
+    pub(crate) fn top(&self, toolkit: &[ScreenId]) -> Option<ScreenId> {
         self.up(toolkit).last().copied()
     }
 
@@ -833,11 +801,11 @@ impl Nav {
     /// A pop: the top screen of all closes when it is a model-backed one (its screen); else `None`, and the toolkit
     /// pops its own top form.
     #[cfg(test)]
-    pub(crate) fn pop(&mut self, toolkit: &[u32]) -> Option<ScreenId> {
+    pub(crate) fn pop(&mut self, toolkit: &[ScreenId]) -> Option<ScreenId> {
         self.pop_entry(toolkit).map(|e| e.screen)
     }
 
-    pub(super) fn pop_entry(&mut self, toolkit: &[u32]) -> Option<NavEntry> {
+    pub(super) fn pop_entry(&mut self, toolkit: &[ScreenId]) -> Option<NavEntry> {
         self.prune(toolkit);
         let at = self.entries.iter().rposition(|e| e.under == toolkit)?;
         Some(self.entries.remove(at))
@@ -848,7 +816,7 @@ impl Nav {
     }
 
     /// An action can only be answered by the topmost box, never a covered one.
-    pub(super) fn modal_action(&mut self, toolkit: &[u32], action: super::modal_dialog::Action) -> bool {
+    pub(super) fn modal_action(&mut self, toolkit: &[ScreenId], action: super::modal_dialog::Action) -> bool {
         self.entries
             .last_mut()
             .filter(|e| e.under == toolkit)
@@ -856,21 +824,21 @@ impl Nav {
             .is_some_and(|model| model.apply(action))
     }
 
-    /// The whole stack as form ids, bottom first: the toolkit's forms with each model-backed screen's form id at the
-    /// depth it was pushed (the fixture's `stack` line, as the toolkit's stack read when the screen was a form).
-    pub(crate) fn merged(&self, toolkit: &[u32]) -> Vec<u32> {
+    /// The whole stack, bottom first: the toolkit's forms with each model-backed screen at the depth it was pushed (the
+    /// fixture's `stack` line, as the toolkit's stack read when the screen was a form).
+    pub(crate) fn merged(&self, toolkit: &[ScreenId]) -> Vec<ScreenId> {
         self.openings(toolkit).into_iter().map(|(form, _)| form).collect()
     }
 
     /// The whole stack as [`Nav::merged`], each form with which opening of it this is: 0 for the toolkit's.
-    pub(crate) fn openings(&self, toolkit: &[u32]) -> Vec<(u32, u64)> {
+    pub(crate) fn openings(&self, toolkit: &[ScreenId]) -> Vec<(ScreenId, u64)> {
         let live: Vec<&NavEntry> = self.entries.iter().filter(|e| toolkit.starts_with(&e.under)).collect();
         let mut out = Vec::with_capacity(toolkit.len() + live.len());
         for depth in 0..=toolkit.len() {
             let here = live.iter().filter(|e| e.under.len() == depth);
-            out.extend(here.filter_map(|e| Some((e.screen.toolkit_form()?, e.opening))));
-            if let Some(&id) = toolkit.get(depth) {
-                out.push((id, 0));
+            out.extend(here.map(|e| (e.screen, e.opening)));
+            if let Some(&screen) = toolkit.get(depth) {
+                out.push((screen, 0));
             }
         }
         out

@@ -4,6 +4,7 @@
 //! buttons), and OK / Clear Tributes / Cancel buttons. All state changes and commands dispatch through
 //! `menu::diplomacy`.
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
 use ee_sim::ids::PlayerId;
@@ -16,9 +17,6 @@ use super::ui_db::{ScreenFonts, UiDb};
 use crate::computer_menu::{self, ComputerAi, ComputerChoice};
 use crate::hud::resource::Resource;
 use crate::menu::diplomacy::{opponents, Cell, Control, DiplomacyEvent, DiplomacyHost, ROWS};
-
-/// Form ID (`dbuiforms.csv`).
-pub const FORM_DIPLOMACY: u32 = 27;
 
 /// Snapshot reads can run while another dialog covers diplomacy.
 fn model(nav: &mut super::nav::Nav) -> Option<&mut super::nav::Model> {
@@ -432,7 +430,7 @@ fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
         controls.extend(Resource::ALL.map(|resource| Control::Row(row, Cell::Tribute(resource))));
     }
     let controls: Vec<u32> = controls.into_iter().map(Control::number).collect();
-    db.screen_fonts(&[(FORM_DIPLOMACY, &controls)])
+    db.screen_fonts(&[(ScreenId::Diplomacy, &controls)])
 }
 /// The local player's resource amounts (`d_players_*_label`, number labels): rows 120 to 139, under the icons.
 const LOCAL_RES_Y0: f32 = 0.15645372;
@@ -564,8 +562,8 @@ impl DiplomacyDialog {
         // Title (`d_diplomacy_title_label`, control 0: `times_new_roman24_bold`, white)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
         let fonts = &self.assets.fonts;
-        let font = |control: Control| fonts.of(FORM_DIPLOMACY, control.number());
-        let designed_height = fonts.designed_height(FORM_DIPLOMACY);
+        let font = |control: Control| fonts.of(ScreenId::Diplomacy, control.number());
+        let designed_height = fonts.designed_height(ScreenId::Diplomacy);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         let title =
             placed(tk.label(&self.snapshot.title, tr, font(Control::Title), 0.0, Align::Center, false, Color::WHITE));
@@ -812,7 +810,7 @@ impl DiplomacyDialog {
         let y0 = FIRST_ROW_Y0 + (row.row_index as f32) * ROW_STEP_Y;
         let rect = theme::scale_frac_rect([COL_NAME[0], y0, COL_NAME[1], y0 + ROW_HEIGHT], size);
         // port: the names' font at their size, a line as high as a name cell
-        let font = cell_font(tk, self.assets.fonts.of(FORM_DIPLOMACY, row.control(Cell::Name).number()), rect);
+        let font = cell_font(tk, self.assets.fonts.of(ScreenId::Diplomacy, row.control(Cell::Name).number()), rect);
         super::drop_list::drop_list_pitched(
             rect,
             size,

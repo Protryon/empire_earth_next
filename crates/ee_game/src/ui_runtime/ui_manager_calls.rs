@@ -3,14 +3,10 @@
 pub(crate) mod database;
 
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
-use crate::ui_runtime::ui_ids::EEFormID;
 use crate::ui_runtime::ui_manager::*;
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::World;
-
-/// Only gameplay loads its world input layout from the forms file.
-pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as u32;
 
 /// One synchronous manager operation owns both localized editor player names.
 pub(crate) struct ManagerCall<'a, C: Cpp> {

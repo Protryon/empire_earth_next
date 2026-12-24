@@ -67,8 +67,8 @@ fn startup_only_loads_database_forms_and_music() {
     let mut log = Log::default();
     construct(&mut log, &mut World::new());
     assert_eq!(log.asked, [Asked::Database, Asked::Forms, Asked::MusicVolume]);
-    assert!(!crate::iced_ui::creates_toolkit_form(crate::iced_ui::FORM_RANDOM_MAP));
-    assert!(!crate::iced_ui::creates_toolkit_form(crate::iced_ui::FORM_SETTINGS));
+    assert!(!crate::iced_ui::has_world_form(crate::iced_ui::ScreenId::RandomMap));
+    assert!(!crate::iced_ui::has_world_form(crate::iced_ui::ScreenId::Settings));
 }
 
 /// The original's order: its 111 recorded starts differed only in the numbers of citizens.

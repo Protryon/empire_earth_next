@@ -54,7 +54,7 @@ fn the_editor_status_panel_keeps_the_two_bars_and_the_fixed_order_of_rows() {
     use crate::hud::status_box::{BoxBar, BoxControl};
     use crate::iced_ui::hud_model::{BarWrite, BoxWrite};
     let mut model = HudModel::default();
-    let mut write = |slot, op| model.write_box(hud::FORM_MAIN_GAME, slot, op);
+    let mut write = |slot, op| model.write_box(slot, op);
     write(BoxControl::Portrait, BoxWrite::Visible(true));
     write(BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Visible(true));
     write(BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Bar(BarWrite::Range(100)));

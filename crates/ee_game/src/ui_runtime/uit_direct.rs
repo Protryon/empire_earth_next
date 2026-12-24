@@ -717,7 +717,7 @@ mod record_tests {
         let scope = crate::sim_world::WorldScope::read();
         let mut call = FormCallHead::new(&scope);
         let form = crate::ui_runtime::world_form::register_hud(
-            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::ui_runtime::world_form::FormSpec::default(),
             crate::sim_world::cell(),
             Default::default(),
         );

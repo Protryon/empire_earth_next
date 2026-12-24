@@ -4,6 +4,7 @@
 //! `civilization::civ_choice`, whose model (`CivChoiceForm`) the screen draws: the form is model-backed (no toolkit
 //! form 35).
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, KeyShortcuts, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::keyboard::key::Named;
@@ -17,8 +18,6 @@ use crate::civilization::civ_choice::CivChoiceEvent;
 use crate::civilization::civ_list::{CivilizationLine, UpgradeLine};
 use ee_base::string_ids::IDS_SPECIAL_POWERS;
 
-/// Form ID (`dbuiforms.csv`, `predefined_civ_form`).
-pub const FORM_CIV_CHOICE: u32 = 35;
 crate::menu::menu_event::screen_events! {
     /// The form's controls, by their `dbuicontrols` numbers.
     pub enum Control {
@@ -44,7 +43,7 @@ const RECT_STATS_LIST: [f32; 4] = [0.51314145, 0.081803, 0.97622025, 0.81803006]
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     use Control::{Cancel, Civilizations, Loading, Ok, Statistics, Title};
     let controls = [Cancel, Ok, Title, Civilizations, Statistics, Loading].map(Control::number);
-    db.screen_fonts(&[(FORM_CIV_CHOICE, &controls)])
+    db.screen_fonts(&[(ScreenId::CivChoice, &controls)])
 }
 const LIST_BORDER: f32 = 1.0;
 
@@ -306,8 +305,8 @@ impl CivChoiceScreen {
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let sy = size.height / DESIGN.height;
         let fonts = &self.assets.fonts;
-        let font = |control: Control| fonts.of(FORM_CIV_CHOICE, control.number());
-        let designed_height = fonts.designed_height(FORM_CIV_CHOICE);
+        let font = |control: Control| fonts.of(ScreenId::CivChoice, control.number());
+        let designed_height = fonts.designed_height(ScreenId::CivChoice);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 

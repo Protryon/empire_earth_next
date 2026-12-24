@@ -81,19 +81,16 @@ fn the_editor_shell_is_created_on_demand_outside_the_database() {
 // is constructed by the game. Only the gameplay HUD consumes a database record.
 #[test]
 fn only_the_hud_uses_a_database_layout() {
-    assert_eq!(EE_SCREENS_UMC_FORM_MAIN_GAME, crate::iced_ui::FORM_MAIN_GAME);
-    assert!(crate::iced_ui::creates_toolkit_form(EE_SCREENS_UMC_FORM_MAIN_GAME));
-    assert!(crate::iced_ui::creates_toolkit_form(crate::iced_ui::FORM_SCENARIO_EDITOR));
-    assert!(!crate::iced_ui::creates_toolkit_form(900));
-    assert!(!crate::iced_ui::creates_toolkit_control(900, 0));
+    use crate::iced_ui::{has_world_form, ScreenId};
+    assert!(has_world_form(ScreenId::Hud) && has_world_form(ScreenId::ScenarioEditor));
+    assert_eq!(ScreenId::from_form(900), None);
 }
 
 #[test]
 fn retired_test_campaign_and_demo_forms_have_no_runtime_owner() {
     let db = crate::iced_ui::ui_db::UiDb::repo();
     for id in [2, 10, 14, 39] {
-        assert!(!crate::iced_ui::creates_toolkit_form(id));
-        assert!(crate::iced_ui::nav::model_backed(id).is_none());
+        assert_eq!(crate::iced_ui::ScreenId::from_form(id), None);
         for control in db.controls_of(id) {
             assert!(db.control_events_at(id, control.form_index).next().is_none());
         }
@@ -102,23 +99,18 @@ fn retired_test_campaign_and_demo_forms_have_no_runtime_owner() {
 
 #[test]
 fn lobby_forms_are_skipped_including_the_game_return_form() {
-    for id in [21, 30, 31, 32, 36, 37, 38] {
-        assert!(!crate::iced_ui::creates_toolkit_form(id));
-        assert!(!crate::iced_ui::creates_toolkit_control(id, 0));
-    }
+    use crate::iced_ui::{has_world_form, ScreenId};
+    let live = [21, 30, 31, 32, 36, 37, 38].map(|id| ScreenId::from_form(id).filter(|&screen| has_world_form(screen)));
+    assert_eq!(live, [None; 7]);
     let db = crate::iced_ui::ui_db::UiDb::repo();
     assert!(db.controls_of(30).any(|c| c.form_index == 29));
-    assert!(db
-        .controls()
-        .iter()
-        .all(|c| c.form == 11 || !crate::iced_ui::creates_toolkit_control(c.form, c.form_index)));
 }
 
 #[test]
 fn every_retail_hud_slot_is_owned_by_the_model() {
     let db = crate::iced_ui::ui_db::UiDb::repo();
     let mut count = 0;
-    for control in db.controls_of(crate::iced_ui::FORM_MAIN_GAME) {
+    for control in db.controls_of(crate::iced_ui::ScreenId::Hud.number()) {
         assert!(crate::iced_ui::hud_model::owns_control(control.form_index), "unmapped HUD slot {control:?}");
         count += 1;
     }

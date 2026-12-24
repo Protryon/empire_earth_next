@@ -9,6 +9,7 @@
 //! its form's factory made (`menu::save_load`; form 4's Cancel opens the form the load was made for) or the one the
 //! screen's opener hung on it (the lobby's load screen on form 4's).
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{Color, Length, Size};
@@ -33,17 +34,9 @@ pub enum FilePickerKind {
 impl FilePickerKind {
     pub const fn screen(self) -> super::ScreenId {
         match self {
-            FilePickerKind::LoadGame => super::ScreenId::LoadSave,
-            FilePickerKind::InGameLoad => super::ScreenId::InGameLoad,
-            FilePickerKind::Scenario => super::ScreenId::ScenarioPicker,
-        }
-    }
-
-    pub const fn form_id(self) -> u32 {
-        match self {
-            FilePickerKind::LoadGame => super::FORM_SP_LOAD,
-            FilePickerKind::InGameLoad => super::FORM_IN_GAME_LOAD,
-            FilePickerKind::Scenario => super::FORM_SCENARIO_LOAD,
+            FilePickerKind::LoadGame => ScreenId::LoadSave,
+            FilePickerKind::InGameLoad => ScreenId::InGameLoad,
+            FilePickerKind::Scenario => ScreenId::ScenarioPicker,
         }
     }
 
@@ -224,7 +217,7 @@ pub struct FilePicker {
 /// The fonts of the three forms' text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     let kinds = [FilePickerKind::LoadGame, FilePickerKind::InGameLoad, FilePickerKind::Scenario];
-    let controls = kinds.map(|k| (k.form_id(), k.text_controls()));
+    let controls = kinds.map(|k| (k.screen(), k.text_controls()));
     db.screen_fonts(&controls.iter().map(|(form, c)| (*form, &c[..])).collect::<Vec<_>>())
 }
 
@@ -288,7 +281,7 @@ impl FilePicker {
     /// The screen laid out at `size` (`R`: the game's renderer, or a test's).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let sy800 = size.height / 600.0;
-        let form = self.kind.form_id();
+        let form = self.kind.screen();
         let [ctl_title, ctl_label, ctl_list, ctl_load, ctl_cancel, ctl_delete] = self.kind.text_controls();
         let font = |control: u32| self.assets.fonts.of(form, control);
         let designed_height = self.assets.fonts.designed_height(form);

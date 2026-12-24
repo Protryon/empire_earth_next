@@ -17,10 +17,6 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use super::ui_db::UiDb;
 
-/// Synthetic form ID shared by modal entries on the navigation stack.
-/// Distinct from `dbuiforms.csv` IDs (`0..40`) and `FORM_SCENARIO_EDITOR` (`u32::MAX`).
-pub const FORM_MODAL_DIALOG: u32 = u32::MAX - 1;
-
 /// The buttons, in the order the original added them to its form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogButton {

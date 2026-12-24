@@ -4,8 +4,8 @@ use super::*;
 
 /// The fixture's `screenevent` runs on the screen just published by the poll.
 /// World actions run immediately, just as a dialog answer would. Menu events use the navigation queue.
-pub(crate) fn fixture_screen_event(form: u32, event: u32, sim_world: &mut ee_sim::World) -> bool {
-    if let Some(action) = fixture_world_action(form, event) {
+pub(crate) fn fixture_screen_event(screen: ScreenId, event: u32, sim_world: &mut ee_sim::World) -> bool {
+    if let Some(action) = fixture_world_action(screen, event) {
         #[cfg(not(test))]
         {
             let _world = crate::gamecpp::WorldReadGuard::acquire();
@@ -13,7 +13,7 @@ pub(crate) fn fixture_screen_event(form: u32, event: u32, sim_world: &mut ee_sim
         }
         #[cfg(test)]
         let _ = action;
-    } else if nav_top_screen(form).is_some() {
+    } else if nav_top() == Some(screen) {
         // (a number that is no event's does nothing)
         if let Some(event) = MenuEvent::from_number(event) {
             queue_nav_event(event);
@@ -24,25 +24,24 @@ pub(crate) fn fixture_screen_event(form: u32, event: u32, sim_world: &mut ee_sim
     true
 }
 
-pub(super) fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> {
+pub(super) fn fixture_world_action(screen: ScreenId, event: u32) -> Option<actions::ScreenAction> {
     use crate::editor::scenario_editor::ScenarioEvent;
     use crate::hud::main_game::MainGameEvent;
     use crate::menu::main_game_options::OptionsEvent;
     use actions::{EditorAction, InGameAction, ScreenAction};
-    if let (FORM_MAIN_GAME, Some(event)) = (form, MainGameEvent::from_number(event)) {
+    if let (ScreenId::Hud, Some(event)) = (screen, MainGameEvent::from_number(event)) {
         return Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(event))));
     }
-    if let (FORM_MAIN_GAME, Some(event)) = (form, OptionsEvent::from_number(event)) {
+    if let (ScreenId::Hud, Some(event)) = (screen, OptionsEvent::from_number(event)) {
         return Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(event))));
     }
-    let event = ScenarioEvent::from_number(event).filter(|_| form == FORM_SCENARIO_EDITOR)?;
+    let event = ScenarioEvent::from_number(event).filter(|_| screen == ScreenId::ScenarioEditor)?;
     Some(ScreenAction::Editor(EditorAction::ScenarioEditor(scenario_editor::Action::ScenarioEvent(event))))
 }
 
-/// What the fixture reports of model-backed form `form` when it is the top screen of all (the lobby's: its combo
-/// boxes and check boxes), else `None`.
-pub(crate) fn fixture_lobby_view(form: u32) -> Option<LobbyFixtureView> {
-    (form == FORM_RANDOM_MAP && nav_top_form() == Some(form)).then(|| with_lobby(|m| m.fixture_view()))
+/// The combo boxes and check boxes of the game setup, while it is the top screen of all.
+pub(crate) fn fixture_lobby_view() -> Option<LobbyFixtureView> {
+    (nav_top() == Some(ScreenId::RandomMap)).then(|| with_lobby(|m| m.fixture_view()))
 }
 
 /// The fixture's combo boxes (index, selection, lines) and check boxes (index, checked) of the lobby's form.
@@ -59,22 +58,22 @@ pub(crate) enum FixtureAct {
     Number(u32),
 }
 
-/// The list boxes of model-backed form `form` when it is the top screen of all and its model keeps them (the
+/// The list boxes of the model-backed top screen of all, when its model keeps them (the
 /// campaign editor's): each control's selection, if it has one, and lines (the fixture's `list` lines).
-pub(crate) fn fixture_nav_lists(form: u32) -> Option<nav::ListView> {
-    let screen = nav_top_screen(form)?;
+pub(crate) fn fixture_nav_lists() -> Option<nav::ListView> {
+    let screen = nav_top()?;
     mailbox(|m| m.nav.model_of(screen).map(|model| model.list_view()))
 }
 
-/// The fixture's act on control `control` of model-backed form `form` (the lobby's or the settings form's), queued for
+/// The fixture's act on control `control` of the model-backed `screen` (the lobby's or the settings'), queued for
 /// the UI thread as the screen's action, or on the campaign editor's model as the toolkit's list and edit box took the
-/// fixture's `lselect` and `editnum` -> whether `form` is the top screen of all and has such a control.
-pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> bool {
+/// fixture's `lselect` and `editnum` -> whether it is the top screen of all and has such a control.
+pub(crate) fn fixture_model_act(screen: ScreenId, control: u32, act: FixtureAct) -> bool {
     use crate::lobby::setup_model::LobbyAct;
-    if nav_top_form() != Some(form) {
+    if nav_top() != Some(screen) {
         return false;
     }
-    if form == FORM_CAMPAIGN_EDITOR {
+    if screen == ScreenId::CampaignEditor {
         return match act {
             // `ChangeSelection(line, true, ..)`: the list's event fires when the selection changed
             FixtureAct::Pick(line) => {
@@ -92,8 +91,8 @@ pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> boo
             _ => false,
         };
     }
-    let action: actions::ScreenAction = match form {
-        FORM_RANDOM_MAP => {
+    let action: actions::ScreenAction = match screen {
+        ScreenId::RandomMap => {
             let act = match act {
                 FixtureAct::Pick(line) => LobbyAct::Pick(line),
                 FixtureAct::Check(checked) => LobbyAct::Check(checked),
@@ -103,7 +102,7 @@ pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> boo
             let Some(control) = crate::lobby::lobby_form::Control::from_number(control) else { return false };
             actions::SetupAction::LobbyAct { control, act }.into()
         }
-        FORM_SETTINGS => {
+        ScreenId::Settings => {
             let Some(action) = with_settings(|m| settings::Action::from_fixture(m, control, act)) else {
                 return false;
             };
@@ -121,13 +120,13 @@ pub(crate) fn fixture_nav_list_select(screen: ScreenId, control: u32, line: u32)
     has_list == Some(true) && nav_list_select(screen, control, line)
 }
 
-/// The fixture's view of the settings form's model when it is the top screen (its form id).
-pub(crate) fn fixture_settings_view(form: u32) -> Option<crate::menu::settings_model::FixtureView> {
-    (form == FORM_SETTINGS && nav_top_form() == Some(form)).then(|| with_settings(|m| m.fixture_view()))
+/// The fixture's view of the settings' model while they are the top screen.
+pub(crate) fn fixture_settings_view() -> Option<crate::menu::settings_model::FixtureView> {
+    (nav_top() == Some(ScreenId::Settings)).then(|| with_settings(|m| m.fixture_view()))
 }
 
-/// Visible fixture screens, bottom to top.
-pub(crate) fn fixture_navigation() -> Vec<u32> {
+/// The open screens, bottom to top. A live test names one by its form's number ([`ScreenId::toolkit_form`]).
+pub(crate) fn fixture_navigation() -> Vec<ScreenId> {
     mailbox(|m| m.nav.merged(&m.world_forms))
 }
 
@@ -141,7 +140,7 @@ pub(crate) fn fixture_mouseover(owner: &crate::sim_world::WorldCell) -> Option<i
 
 pub(super) fn hud_mouseover(m: &mailbox::Mailbox, point: Point) -> Option<i64> {
     if m.stack.last() != Some(&ScreenId::Hud)
-        || m.top_form != hud::FORM_MAIN_GAME
+        || m.top_form != Some(ScreenId::Hud)
         || m.hud_mouse_captured
         || m.hud_hit_rects.is_empty()
     {
@@ -253,12 +252,12 @@ pub fn probed_editor_state(probed: &[ee_iced::Probed]) -> Option<(i32, i32)> {
 /// plus `iced_editor_tab <tab> iced_trigger_sub <sub>` derived from iced's own probed widget tree on editor screens.
 pub fn fixture_lines() -> String {
     #[cfg(not(test))]
-    let live_form = nav_top_form().or_else(top_world_form).unwrap_or_default();
+    let live_form = nav_top().or_else(top_world_form);
     mailbox(|m| {
         if m.stack.is_empty() {
             return String::new();
         }
-        let mut out = format!("iced_top_form {}\n", m.top_form);
+        let mut out = format!("iced_top_form {}\n", m.top_form.map_or(0, ScreenId::number));
         out.push_str(&format!("iced_drawn {}", m.drawn_frames));
         for screen in &m.drawn {
             out.push_str(&format!(" {screen:?}"));
@@ -313,7 +312,7 @@ pub fn fixture_modal_dialog_text() -> Option<String> {
     mailbox(|m| m.nav.modal().map(|model| model.snapshot.message.clone()))
 }
 
-/// The loading screen (`FORM_SPLASH`, model-backed), read from its model as the iced screen reads it: the fixture's
+/// The loading screen ([`ScreenId::Splash`], model-backed), read from its model as the iced screen reads it: the fixture's
 /// `splash` line ([`splash::fixture_line`]).
 #[cfg(not(test))]
 pub fn fixture_splash_line() -> String {
@@ -336,30 +335,30 @@ pub(super) fn chat_input_line(model: &nav::Model) -> Option<String> {
     Some(format!("chat_input observer {} radios {shown}\n", u8::from(observer)))
 }
 
-/// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.
-pub fn fixture_click(form: u32, n: usize) -> bool {
-    click_probe(form, |probes| probes.get(n))
+/// The fixture's `iclick`: a left click at the centre of the top screen's probed widget `n`.
+pub fn fixture_click(screen: ScreenId, n: usize) -> bool {
+    click_probe(screen, |probes| probes.get(n))
 }
 
 /// The numeric `click` command on the HUD must hit a widget actually shown for this selection.
-pub(crate) fn fixture_hud_click(form: u32, slot: u32) -> bool {
+pub(crate) fn fixture_hud_click(screen: ScreenId, slot: u32) -> bool {
     let key = hud::probe_key_for_control(slot);
-    form == hud::FORM_MAIN_GAME && !key.is_empty() && click_probe(form, |probes| probes.iter().find(|p| p.key == key))
+    screen == ScreenId::Hud && !key.is_empty() && click_probe(screen, |probes| probes.iter().find(|p| p.key == key))
 }
 
 /// Read the action binding and its last rendered position in the same mailbox transaction.
 pub(crate) fn fixture_command_center(button: u32) -> Option<(f32, f32)> {
     mailbox(|m| {
-        if m.stack.last() != Some(&ScreenId::Hud) || m.top_form != hud::FORM_MAIN_GAME {
+        if m.stack.last() != Some(&ScreenId::Hud) || m.top_form != Some(ScreenId::Hud) {
             return None;
         }
         m.hud.fixture_command_center(button, &m.probed)
     })
 }
 
-pub(super) fn click_probe(form: u32, find: impl FnOnce(&[ee_iced::Probed]) -> Option<&ee_iced::Probed>) -> bool {
+pub(super) fn click_probe(screen: ScreenId, find: impl FnOnce(&[ee_iced::Probed]) -> Option<&ee_iced::Probed>) -> bool {
     mailbox(|m| {
-        if form == 0 || m.stack.is_empty() || m.top_form != form {
+        if m.stack.is_empty() || m.top_form != Some(screen) {
             return false;
         }
         let Some(centre) = find(&m.probed).map(|p| p.bounds.center()) else { return false };
@@ -371,9 +370,9 @@ pub(super) fn click_probe(form: u32, find: impl FnOnce(&[ee_iced::Probed]) -> Op
 /// The characters the fixture's `itype` clear deletes (more than any input takes).
 pub(super) const MAX_FIXTURE_CLEAR: usize = 64;
 
-/// The fixture's `itype`: a character typed into the focused input of the top screen `form` (a key press with its
-/// text), or, for `None`, the input's text deleted (End, then Backspace); false when `form` is not on top.
-pub fn fixture_type(form: u32, ch: Option<char>) -> bool {
+/// The fixture's `itype`: a character typed into the focused input of the top screen (a key press with its
+/// text), or, for `None`, the input's text deleted (End, then Backspace); false when `screen` is not it.
+pub fn fixture_type(screen: ScreenId, ch: Option<char>) -> bool {
     use iced_core::keyboard::{self, key, Key, Location, Modifiers};
     let press = |key: Key, text: Option<&str>| {
         Event::Keyboard(keyboard::Event::KeyPressed {
@@ -398,7 +397,7 @@ pub fn fixture_type(form: u32, ch: Option<char>) -> bool {
             .collect(),
     };
     mailbox(|m| {
-        if form == 0 || m.stack.is_empty() || m.top_form != form {
+        if m.stack.is_empty() || m.top_form != Some(screen) {
             return false;
         }
         m.events.extend(events.into_iter().map(|e| (e, None)));

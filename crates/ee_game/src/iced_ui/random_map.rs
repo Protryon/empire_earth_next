@@ -6,6 +6,7 @@
 //! never touching the world directly. Layout coordinates follow `dbuicontrols.csv` and `ui_manager.rs`'s
 //! `LOBBY_PLAYER_SHRINK` / engine column, designed at 1024 x 768 and scaled to the viewport.
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{BevelRect, Element, FlatButton, PanelSkin, PlacedText, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Border, Color, ContentFit, Length, Rectangle, Size};
@@ -23,9 +24,6 @@ use ee_sim::app::options_fields::PlayerKind;
 
 /// Number of player rows shown on the Random Map Setup screen (`lobby.rs`: `slot < 8`).
 pub const VISIBLE_SLOTS: usize = Seat::COUNT;
-
-/// The lobby form (`multi_single_setup_screen_lobby`).
-pub const FORM_RANDOM_MAP: u32 = 26;
 
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 const BOX_BG: Color = Color::BLACK;
@@ -649,7 +647,7 @@ fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     }));
     controls.extend(OPTION_COMBOS.iter().flat_map(|spec| [Control::Choice(spec.choice), Control::Label(spec.choice)]));
     controls.extend(OPTION_CHECKS.iter().map(|spec| Control::Flag(spec.flag)));
-    db.screen_fonts(&[(FORM_RANDOM_MAP, &controls.into_iter().map(Control::number).collect::<Vec<_>>())])
+    db.screen_fonts(&[(ScreenId::RandomMap, &controls.into_iter().map(Control::number).collect::<Vec<_>>())])
 }
 
 /// A placed text as an element (nothing when there is no text).
@@ -796,13 +794,13 @@ impl RandomMap {
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
     fn text_layout(&self, size: Size) -> TextLayout<'_> {
-        let designed_height = self.assets.fonts.designed_height(FORM_RANDOM_MAP);
+        let designed_height = self.assets.fonts.designed_height(ScreenId::RandomMap);
         TextLayout { fonts: &self.fonts, window_height: size.height, designed_height }
     }
 
     /// The font of the form's control `control` (its `dbuicontrols` record).
     fn font(&self, control: Control) -> ControlFont {
-        self.assets.fonts.of(FORM_RANDOM_MAP, control.number())
+        self.assets.fonts.of(ScreenId::RandomMap, control.number())
     }
 
     /// Game Options check box `i`'s label at `size`: beside the box as the screen draws it (`CHECK_BOX_PX` scaled by

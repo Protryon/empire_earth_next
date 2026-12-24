@@ -2,6 +2,7 @@
 //! (`EEGenericBack`), title label, scrollable message log (formatted identically to `menu::chat::open_log`, or a
 //! centered empty-state message), and Close button (`ChatLogEvent::Close`).
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
@@ -93,12 +94,6 @@ pub struct ChatLogDialog {
     fonts: FontCache,
 }
 
-/// The dialog's fonts (`dbuicontrols.csv` form 29): the title `tahoma_16_bold` and the close button
-/// `tahoma_12_bold` scaled to the control; the log `tahoma_12` at the table's size, a multi-line label with a
-/// 1 px border.
-/// The form (`dbuiforms`).
-pub const FORM_CHAT_LOG: u32 = 29;
-
 crate::menu::menu_event::screen_events! {
     /// The form's controls, by their `dbuicontrols` numbers.
     pub(crate) enum Control {
@@ -111,7 +106,7 @@ crate::menu::menu_event::screen_events! {
 
 /// The fonts of the dialog's text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    db.screen_fonts(&[(FORM_CHAT_LOG, &[Control::Title, Control::Log, Control::Close].map(Control::number))])
+    db.screen_fonts(&[(ScreenId::ChatLog, &[Control::Title, Control::Log, Control::Close].map(Control::number))])
 }
 const LOG_BORDER: f32 = 1.0;
 
@@ -183,12 +178,12 @@ impl ChatLogDialog {
         // Title label (`chat_log_text_label`, control 0: `tahoma_16_bold`)
         let tr = theme::scale_frac_rect(TITLE_RECT, size);
         let fonts = &self.assets.fonts;
-        let designed_height = fonts.designed_height(FORM_CHAT_LOG);
+        let designed_height = fonts.designed_height(ScreenId::ChatLog);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         let title = placed(tk.label(
             &self.texts.title,
             tr,
-            fonts.of(FORM_CHAT_LOG, Control::Title.number()),
+            fonts.of(ScreenId::ChatLog, Control::Title.number()),
             0.0,
             Align::Center,
             false,
@@ -200,7 +195,7 @@ impl ChatLogDialog {
         let lr = theme::scale_frac_rect(LOG_BOX_RECT, size);
         let inner = Rectangle { width: lr.width - 2.0 * LOG_BORDER, height: lr.height - 2.0 * LOG_BORDER, ..lr };
         let log_content: Element<'_, Message, R> = match self.fonts.control(
-            fonts.of(FORM_CHAT_LOG, Control::Log.number()),
+            fonts.of(ScreenId::ChatLog, Control::Log.number()),
             lr,
             LOG_BORDER,
             size.height,
@@ -250,7 +245,7 @@ impl ChatLogDialog {
             .placed_label(tk.button(
                 &self.texts.close_label,
                 cr,
-                fonts.of(FORM_CHAT_LOG, Control::Close.number()),
+                fonts.of(ScreenId::ChatLog, Control::Close.number()),
                 1.0,
                 Color::WHITE,
             ))

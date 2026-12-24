@@ -878,7 +878,7 @@ fn the_next_train_click_survives_the_first_orders_progress_bar() {
     let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
     let mut frame = |screen: &mut HudScreen, input: Vec<Event>| {
         session.push_at(input, citizen);
-        let layer = ee_iced::Layer { key: FORM_MAIN_GAME, initial_focus: None, element: screen.view(DESIGN) };
+        let layer = ee_iced::Layer { key: ScreenId::Hud, initial_focus: None, element: screen.view(DESIGN) };
         // At draw time the real pointer has moved off the panel.
         let messages =
             session.run(&mut renderer, DESIGN, Point::ORIGIN, vec![layer], &mut iced_core::clipboard::Null, |_, _| ());
@@ -1054,7 +1054,7 @@ fn hovered_improvements_replace_static_help_and_restore_it_after_the_pointer_mov
     .unwrap();
     let mut host = FakeHudHost::with_unit_selected();
     for index in [CTL_HP_BAR, CTL_UPGRADE_FIRST] {
-        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, index));
+        assert!(crate::iced_ui::hud_model::owns_control(index));
         host.visible_ctls.insert(index);
         host.help_ids.insert(index, IDS_HELP_CHAT);
         host.improvement_help.insert(index, "+ 25".into());
@@ -1198,8 +1198,8 @@ fn controls_take_their_fonts_from_their_dbuicontrols_records() {
     let font = |index: u32| db.controls.iter().find(|c| c.index == index).and_then(|c| c.font);
     assert_eq!(font(CTL_DIPLOMACY), None, "a bitmap button has no font");
     let name = font(CTL_UNIT_NAME).expect("the unit name's font");
-    assert_eq!(name, ui_db.control_font_at(FORM_MAIN_GAME, CTL_UNIT_NAME).unwrap());
-    let cmd = ui_db.control_font_at(FORM_MAIN_GAME, 78).expect("a command button's font");
+    assert_eq!(name, ui_db.control_font_at(ScreenId::Hud, CTL_UNIT_NAME).unwrap());
+    let cmd = ui_db.control_font_at(ScreenId::Hud, 78).expect("a command button's font");
     assert_eq!((cmd.px, cmd.bold, cmd.shadow, cmd.scale), (12, false, false, FontScale::Table));
     // the size `SetupFont` gives a control-scaled font: the closest size to the control's height (less its border)
     theme::load_test_fonts();
@@ -1300,7 +1300,7 @@ fn a_portrait_swaps_the_icon_and_both_bars_together_and_hides_them_on_deselectio
 #[test]
 fn portrait_halves_dispatch_and_update_help_independently() {
     let sim_world = &mut ee_sim::World::new();
-    assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_PORTRAIT));
+    assert!(crate::iced_ui::hud_model::owns_control(CTL_PORTRAIT));
     let mut snapshot = Snapshot::read(&mut FakeHudHost::with_building_selected(), sim_world);
     snapshot.portrait_progress = PortraitProgress { training: Some(0.7), improvement: Some(0.3) };
     snapshot.portrait_help = ["Cancel training".into(), "Cancel improvement".into()];
@@ -1688,7 +1688,7 @@ fn lag_indicators_take_each_players_colour_and_reuse_their_texture() {
     assert_eq!(assets.button_cache.lock().unwrap().network.len(), 2);
     for i in 245..=252 {
         assert!(is_lag_icon(i));
-        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, i));
+        assert!(crate::iced_ui::hud_model::owns_control(i));
     }
     assert!(!is_lag_icon(244));
     assert!(!is_lag_icon(253));
@@ -1698,7 +1698,7 @@ fn lag_indicators_take_each_players_colour_and_reuse_their_texture() {
 fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_removal() {
     let sim_world = &mut ee_sim::World::new();
     for slot in [0, 1, 2, 206, 207, 208, 209, 210, 225, 227, 244, 253] {
-        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, slot));
+        assert!(crate::iced_ui::hud_model::owns_control(slot));
     }
     let mut host = FakeHudHost::idle();
     let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
@@ -1741,7 +1741,7 @@ fn action_buttons_can_use_both_sprites_of_a_hidden_menu_item() {
     let screen = HudScreen::new(assets, Snapshot::default());
     let action = &screen.assets.db.controls[screen.ctl_by_index[&CTL_ACTION_FIRST]];
     for slot in [228, 229, 232, 233].into_iter().chain(236..=243) {
-        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, slot));
+        assert!(crate::iced_ui::hud_model::owns_control(slot));
         let live = LiveControl { index: CTL_ACTION_FIRST, sprite_source: Some(slot), ..Default::default() };
         let faces = screen.button_sprites(&live, action);
         assert_eq!(faces.index, slot);
@@ -1761,7 +1761,7 @@ fn blink_rates_and_face_opacity_follow_the_hud_table() {
     .unwrap();
     let mut screen = HudScreen::new(assets, Snapshot::default());
     for (index, rate) in [(3, 250), (5, 500), (109, 500), (234, 500), (235, 500)] {
-        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, index));
+        assert!(crate::iced_ui::hud_model::owns_control(index));
         assert_eq!(screen.assets.db.blink_rates.get(&index), Some(&rate));
         let mut ctl = LiveControl { index, blink_start: Some(100), ..Default::default() };
         for (offset, expected) in [(0, 0.0), (rate / 2, std::f32::consts::FRAC_1_SQRT_2), (rate, 1.0), (rate * 2, 0.0)]

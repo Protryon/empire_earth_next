@@ -143,7 +143,7 @@ impl SessHost for session_objs::Frame {
         crate::cp_engine::engine_choice_count() as u32
     }
     fn shows_game(&self) -> bool {
-        crate::iced_ui::world_form_is_current(crate::iced_ui::FORM_MAIN_GAME)
+        crate::iced_ui::world_form_is_current(crate::iced_ui::ScreenId::Hud)
     }
     fn shows_setup(&self) -> bool {
         crate::iced_ui::nav_top() == Some(crate::iced_ui::ScreenId::RandomMap)

@@ -11,7 +11,7 @@ pub(crate) fn cursor_on_map(owner: &crate::sim_world::WorldCell) -> bool {
 
 pub(super) fn map_cursor(m: &mailbox::Mailbox, point: Point) -> bool {
     m.stack.last() == Some(&ScreenId::Hud)
-        && m.top_form == hud::FORM_MAIN_GAME
+        && m.top_form == Some(ScreenId::Hud)
         && !m.hud_mouse_captured
         && (m.hud.world_capture() || !hud::is_point_in_rects(point, &m.hud_hit_rects))
 }

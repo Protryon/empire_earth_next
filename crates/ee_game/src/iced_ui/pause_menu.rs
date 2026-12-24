@@ -5,6 +5,7 @@
 //! All button presses dispatch through `menu::main_game_options::dispatch` over `OptionsHost`, so pause state,
 //! confirmation dialogs, save/load transitions, settings, and editor return behave identically to the toolkit form.
 
+use super::ScreenId;
 use ee_iced::{Element, FlatButton, FlatButtonSkin, PanelSkin, SkinnedPanel, UiRenderer};
 use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
@@ -263,13 +264,9 @@ pub struct PauseMenu {
     fonts: FontCache,
 }
 
-/// The buttons' font (`dbuicontrols.csv` form 28: `tahoma_14`, scaled to the button) and border.
-/// The form (`dbuiforms`).
-pub const FORM_PAUSE_MENU: u32 = 28;
-
 /// The fonts of the menu's buttons, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    db.screen_fonts(&[(FORM_PAUSE_MENU, &BUTTONS.map(|b| b.control))])
+    db.screen_fonts(&[(ScreenId::PauseMenu, &BUTTONS.map(|b| b.control))])
 }
 const BUTTON_BORDER: f32 = 2.0;
 
@@ -376,7 +373,7 @@ impl PauseMenu {
             focus_color: BUTTON_FOCUS_COLOR,
         };
 
-        let designed_height = self.assets.fonts.designed_height(FORM_PAUSE_MENU);
+        let designed_height = self.assets.fonts.designed_height(ScreenId::PauseMenu);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         for (n, b) in BUTTONS.iter().enumerate() {
             if !self.texts.visible[n] {
@@ -392,7 +389,7 @@ impl PauseMenu {
             let placed = tk.button(
                 &label,
                 r,
-                self.assets.fonts.of(FORM_PAUSE_MENU, b.control),
+                self.assets.fonts.of(ScreenId::PauseMenu, b.control),
                 BUTTON_BORDER,
                 btn_skin.text_color,
             );

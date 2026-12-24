@@ -1048,8 +1048,8 @@ shims! {
     @world_cell: &crate::sim_world::WorldCell; fn physics_timer(timer: PhysicsTimer) = es_direct::physics_timer;
     fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
     fn post_user_pause() = ui15a_direct::post_user_pause;
-    fn form_music(form: u32, out: EeScreensShimOut) = scr_direct::form_music;
-    fn form_set_music(form: u32, text: EeScreensShimText) = scr_direct::form_set_music;
+    fn form_music(screen: ScreenId, out: EeScreensShimOut) = scr_direct::form_music;
+    fn form_set_music(screen: ScreenId, text: EeScreensShimText) = scr_direct::form_set_music;
     @sim_world: &mut ee_sim::World; fn manager_pop() = scr_direct::manager_pop;
     @sim_world: &mut ee_sim::World; fn manager_swap(screen: ScreenId) = scr_direct::manager_swap;
     fn save_main_game_form() = crate::menu::scenario_intro::live::keep_game_form;

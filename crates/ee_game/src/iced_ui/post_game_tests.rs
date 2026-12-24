@@ -355,12 +355,12 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
     let mut stack = nav::Nav::default();
     stack.push(ScreenId::Campaign, &[]);
     stack.push(ScreenId::PostGame, &[]);
-    assert_eq!(stack.merged(&[]), [8, 25]);
+    assert_eq!(stack.merged(&[]), [ScreenId::Campaign, ScreenId::PostGame]);
     assert_eq!(stack.pop(&[]), Some(ScreenId::PostGame));
     let Some(Open(destination)) = host.actions.pop() else { unreachable!() };
     stack.push(destination, &[]);
     assert_eq!(stack.top(&[]), Some(ScreenId::CampaignScenario));
-    assert_eq!(stack.merged(&[]), [8, 33]);
+    assert_eq!(stack.merged(&[]), [ScreenId::Campaign, ScreenId::CampaignScenario]);
 
     host.campaign_loads = false;
     host.actions.clear();

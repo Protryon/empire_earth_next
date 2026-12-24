@@ -137,9 +137,9 @@ pub(super) const INDEX_FILE_LIST: u32 = 1;
 /// The fonts of the four forms' text controls, from their `dbuicontrols` records.
 pub(super) fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     db.screen_fonts(&[
-        (FORM_CIV_BUILDER, &MAIN_TEXT_CONTROLS),
-        (FORM_CIV_NAME, &NAME_TEXT_CONTROLS),
-        (FORM_CIV_SAVE, &SAVE_TEXT_CONTROLS),
-        (FORM_CIV_LOAD, &LOAD_TEXT_CONTROLS),
+        (ScreenId::CivBuilder, &MAIN_TEXT_CONTROLS),
+        (ScreenId::CivName, &NAME_TEXT_CONTROLS),
+        (ScreenId::CivSave, &SAVE_TEXT_CONTROLS),
+        (ScreenId::CivLoad, &LOAD_TEXT_CONTROLS),
     ])
 }

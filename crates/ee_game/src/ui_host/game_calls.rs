@@ -227,13 +227,13 @@ pub(crate) fn go_user_pause<C: Cpp + ?Sized>(c: &mut C) {
 pub(crate) fn go_to_scenario_load<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
     // Play Scenario: the scenario load form swapped in for the menu (keeping its music), the game paused, the
     // main game form remembered
-    const SCENARIO_LOAD: u32 = 20; // kFormScenarioLoad
+    const PICKER: crate::iced_ui::ScreenId = crate::iced_ui::ScreenId::ScenarioPicker;
     let mut music = Vec::new();
-    c.form_music(SCENARIO_LOAD, Out::of(&mut music));
-    c.form_set_music(SCENARIO_LOAD, Text::of(b""));
+    c.form_music(PICKER, Out::of(&mut music));
+    c.form_set_music(PICKER, Text::of(b""));
     c.manager_pop(sim_world);
-    c.manager_swap(crate::iced_ui::ScreenId::ScenarioPicker, sim_world);
-    c.form_set_music(SCENARIO_LOAD, Text::of(&music));
+    c.manager_swap(PICKER, sim_world);
+    c.form_set_music(PICKER, Text::of(&music));
     c.server_pause();
     c.post_pause_information(true);
     c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::InGame, false);

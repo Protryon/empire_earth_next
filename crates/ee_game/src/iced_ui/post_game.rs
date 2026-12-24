@@ -7,6 +7,7 @@
 //! over `PostGameHost`, keeping preferences (`last_open_post_game_stats_page`), campaign progression, and stats reports
 //! identical to the toolkit form.
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, UiRenderer};
 use iced_core::layout::{self, Layout};
@@ -20,8 +21,6 @@ use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::post_game::{
     EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameEvent, PostGameHost, Tab, TIMELINE_GRAPH_IDS,
 };
-
-pub const FORM_POST_GAME: u32 = 25;
 
 /// The help banner's delay (`dbuiforms.csv` post_game_summary_screen: `mHelpTextTimeDelay` 800).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(800);
@@ -624,7 +623,7 @@ fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
         }
     }
     controls.extend((0..EPOCH_COLUMNS).flat_map(|column| [Control::EpochTitle(column), Control::EpochTime(column)]));
-    db.screen_fonts(&[(FORM_POST_GAME, &controls.into_iter().map(Control::number).collect::<Vec<_>>())])
+    db.screen_fonts(&[(ScreenId::PostGame, &controls.into_iter().map(Control::number).collect::<Vec<_>>())])
 }
 
 /// Lightweight widget drawing a toolkit 1px bevel box (sunken: dark top/left + light bottom/right;
@@ -1255,13 +1254,13 @@ impl PostGameScreen {
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
     fn text_layout(&self, size: Size) -> TextLayout<'_> {
-        let designed_height = self.assets.fonts.designed_height(FORM_POST_GAME);
+        let designed_height = self.assets.fonts.designed_height(ScreenId::PostGame);
         TextLayout { fonts: &self.fonts, window_height: size.height, designed_height }
     }
 
     /// The font of the form's control `control` (its `dbuicontrols` record).
     fn font(&self, control: Control) -> ControlFont {
-        self.assets.fonts.of(FORM_POST_GAME, control.number())
+        self.assets.fonts.of(ScreenId::PostGame, control.number())
     }
 
     /// Lays out form 25 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).

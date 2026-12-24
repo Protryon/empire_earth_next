@@ -3,6 +3,7 @@
 //! radio buttons (Allies, All, Enemies, Custom; hidden for observers). All actions dispatch through
 //! `menu::chat`.
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, PanelSkin, ProbeWrap, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
 use iced_core::{Border, Color, Length, Size};
@@ -13,8 +14,6 @@ use super::toolkit_text::{Align, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::chat::{ChatEvent, ChatInputView};
 
-/// Form ID (`dbuiforms.csv`, `chat_in_game_pop_up_dialog`).
-pub const FORM_CHAT_INPUT: u32 = 18;
 pub(crate) const INPUT_ID: &str = "chat_input";
 
 crate::menu::menu_event::screen_events! {
@@ -183,7 +182,7 @@ pub struct ChatInputDialog {
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     let mut controls = vec![Control::Title.number()];
     controls.extend(Recipient::ALL.map(|r| r.control()));
-    db.screen_fonts(&[(FORM_CHAT_INPUT, &controls)])
+    db.screen_fonts(&[(ScreenId::ChatInput, &controls)])
 }
 
 /// A placed text as an element (nothing when there is no text).
@@ -261,12 +260,12 @@ impl ChatInputDialog {
         // Title label (`chat_title`, control 0: `tahoma_16_bold`, right-aligned)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
         let fonts = &self.assets.fonts;
-        let designed_height = fonts.designed_height(FORM_CHAT_INPUT);
+        let designed_height = fonts.designed_height(ScreenId::ChatInput);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         let title = placed(tk.label(
             &self.snapshot.title,
             tr,
-            fonts.of(FORM_CHAT_INPUT, Control::Title.number()),
+            fonts.of(ScreenId::ChatInput, Control::Title.number()),
             0.0,
             Align::Right,
             false,
@@ -317,7 +316,7 @@ impl ChatInputDialog {
                 let placed_label = tk.toggle(
                     &label,
                     rr,
-                    fonts.of(FORM_CHAT_INPUT, recipient.control()),
+                    fonts.of(ScreenId::ChatInput, recipient.control()),
                     0.0,
                     ToggleBox::Column(20.0),
                     Color::WHITE,
