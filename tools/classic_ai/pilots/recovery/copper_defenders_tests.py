@@ -34,6 +34,15 @@ class Defenders(unittest.TestCase):
             with self.assertRaises(ValueError):
                 purchases(invalid, "landguard")
 
+    def test_second_producer_must_have_one_other_active_land_order(self):
+        note = ALT.replace("guard.other", "guard.second")+" land=1 active=1"
+        row, = purchases([COMMAND, note], "second")
+        self.assertEqual((row["land"], row["active"]), (1, 1))
+        for bad in (note.replace("active=1", "active=0"), note.replace("land=1", "land=2"),
+                    note.replace("active=1", "active=2"), ALT):
+            with self.assertRaises(ValueError):
+                purchases([COMMAND, bad], "second")
+
     def test_interval(self):
         log = [f"EE-AI {t} p2 next next.view epoch=3 army={n}/{strength} threat=30 | f=0"
                for t, n, strength in [(100, 2, 200), (101, 0, 0), (102, 1, 10), (103, 4, 120)]]

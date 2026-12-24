@@ -1,0 +1,51 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -899,4 +899,38 @@
+
+ -- one group's step
++-- Use current sightings only. The busy flag does not reveal what a worker is gathering.
++local function staffed_mine(g, cx, cy, regular)
++    if not regular or g.role ~= "raid" or g.sea or not g.same_land or g.target == 0 then return end
++    local ids = ai.seen{enemy=true, player=g.target, category="citizen"}
++    if #ids < 3 then return end
++    local workers = {}
++    for _, id in ipairs(ids) do
++        local u = ai.unit(id)
++        if u and u.player == g.target and u.action == "busy" then workers[#workers+1] = u end
++    end
++    if #workers < 3 then return end
++    local bx, by, dist, best = nil, nil, nil, 2
++    for _, kind in ipairs({"gold", "iron"}) do
++        local mines = ai.resources{kind=kind}
++        local m = ai.get(mines, {"x", "y", "amount"})
++        for i in ipairs(mines) do
++            local x, y = m.x[i], m.y[i]
++            if x and (m.amount[i] or 0) > 0 and not near(x, y, g.x, g.y, M.ARRIVE)
++                and not near(x, y, cx, cy, M.ARRIVE) then
++                local n = 0
++                for _, u in ipairs(workers) do
++                    if near(x, y, u.x, u.y, 2) then n = n+1 end
++                end
++                local d = d2(x, y, cx, cy)
++                if n >= 3 and (n > best or (n == best and d < dist)) and not tower_near(x, y, M.TOWER_AVOID)
++                    and ai.reach(cx, cy, x, y) then
++                    bx, by, dist, best = x, y, d, n
++                end
++            end
++        end
++    end
++    return bx, by, best
++end
++
+ local function group_step(g, view, mem, full_post)
+     local recs, cx, cy, str, sx, sy = members(g)
+@@ -1057,4 +1091,9 @@
+         if g.task == "raid" then
+             nx, ny = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil)
++            local mx, my, busy = staffed_mine(g, cx, cy, full_post)
++            if mx and (nx ~= mx or ny ~= my) then
++                print(string.format("party.mine id=%d busy=%d from=%d,%d to=%d,%d", g.id, busy, nx or -1, ny or -1, mx, my))
++                nx, ny = mx, my
++            end
+         end
+         if g.task == "push" then
