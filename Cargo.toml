@@ -1,4 +1,4 @@
-# The game's Rust code: one static library, ee_rust, linked into the exe (docs/RUST_PLAN.md section 4).
+# The game's code: the crates of the programs ee-aoc and ee-sim, the lobby server and the tools (CLAUDE.md, "Crates").
 [workspace]
 members = ["crates/*"]
 # cargo-fuzz (Linux, nightly): a workspace of its own

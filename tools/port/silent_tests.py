@@ -1,9 +1,10 @@
-"""Every test runs. Run with python -I tools/port/silent_tests.py [--list] [ROOT].
+"""Every test runs, and every file is compiled. Run with python -I tools/port/silent_tests.py [--list] [ROOT].
 
 A #[test] that no test build compiles says nothing: it is neither run nor reported as ignored. That happens
 when its module, or one above it, is declared under #[cfg(not(test))]; when it is in an example or a bench without
 `test = true` in Cargo.toml; and when no module names its file. This check reads the module trees from the crates'
-targets and fails on each such test.
+targets and fails on each such test. It also fails on a .rs file that belongs to no target, with tests or without:
+nothing compiles it.
 
 Tests under another condition (an operating system, a feature) pass. --list prints them, as a test that needs
 a feature runs only where a step of the gate turns the feature on.
@@ -94,6 +95,7 @@ class Tree:
     def __init__(self, root):
         self.root, self.seen, self.files = root, set(), set()
         self.silent, self.running, self.conditions = {}, set(), {}
+        self.lost = []   # the files of no target
 
     @functools.cache
     def parsed(self, path):
@@ -108,7 +110,14 @@ class Tree:
             return
         self.seen.add((path, why is None, needs))
         self.files.add(path)
+        # `include!` stands for a table in an expression too, where `items` does not look.
+        self.files.update(file for file in self.included(path) if file.is_file())
         self.items(path, owner, 0, len(self.parsed(path)[1]), False, why, needs)
+
+    def included(self, path):
+        found = [word for word, _ in self.parsed(path)[1]]
+        return [(path.parent / found[at + 3][1:-1]).resolve() for at in range(len(found) - 3)
+                if found[at:at + 3] == ['include', '!', '('] and found[at + 3][0] == '"']
 
     def items(self, path, owner, at, end, inline, why, needs):
         source, found, closing = self.parsed(path)
@@ -141,6 +150,11 @@ class Tree:
                     continue
             line = functools.partial(lambda offset: source.count('\n', 0, offset) + 1, offset)
             if text == ';':
+                attributes, kind = [], None
+            elif [word for word, _ in found[at:at + 3]] == ['include', '!', '('] and found[at + 3][0][0] == '"':
+                silent, extra = judge(attributes, line())
+                self.file(path.parent / found[at + 3][0][1:-1], owner, silent, extra)
+                at = closing[at + 2]
                 attributes, kind = [], None
             elif text in OPEN:
                 if text == '{':
@@ -203,6 +217,8 @@ def targets(folder):
             path = folder / table.get('path', f"{place}/{table['name']}.rs")
             if path.is_file():
                 add(kind, path, table, default)
+    if (folder / 'build.rs').is_file():
+        out[(folder / 'build.rs').resolve()] = "a build script's tests never run"
     return out.items()
 
 
@@ -213,10 +229,10 @@ def survey(root):
     for folder in crates:
         for path, why in targets(folder):
             tree.file(path, path.parent, why)
-    for folder in crates:
-        for path in sorted(folder.rglob('*.rs')):
-            if path.resolve() not in tree.files and '#[test]' in path.read_text(encoding='utf-8'):
-                tree.file(path, path.parent, 'no module names this file')
+    sources = [path for folder in crates for path in sorted(folder.rglob('*.rs')) if 'target' not in path.parts]
+    tree.lost = [path.relative_to(root).as_posix() for path in sources if path.resolve() not in tree.files]
+    for path in tree.lost:
+        tree.file(root / path, (root / path).parent, 'no target has this file')
     for test in tree.running:
         tree.silent.pop(test, None)
     return tree
@@ -235,9 +251,11 @@ def main():
             print(f'  {count} in {path} need {needs}')
     for test, why in sorted(tree.silent.items()):
         print(f'{test.path}:{test.line}: {test.name} never runs: {why}', file=sys.stderr)
-    if tree.silent:
+    for path in tree.lost:
+        print(f'{path}: no target has this file', file=sys.stderr)
+    if tree.silent or tree.lost:
         return 1
-    print(f'silent tests: PASS ({len(tree.running)} tests)')
+    print(f'silent tests: PASS ({len(tree.running)} tests, {len(tree.files)} files)')
     return 0
 
 
