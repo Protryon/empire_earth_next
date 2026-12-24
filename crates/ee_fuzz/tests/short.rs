@@ -49,6 +49,7 @@ fn saved_games() {
         "save_roster",
         "save_player",
         "save_calamities",
+        "save_scenario",
     ]);
     session(&["save_terrain", "save_regions", "path_storage", "graph_storage", "civ_file"]);
     session(&["save_effects", "ai_blocks", "input_batches", "match_archive"]);

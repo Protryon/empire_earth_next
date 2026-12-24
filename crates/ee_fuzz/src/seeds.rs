@@ -144,6 +144,11 @@ pub fn save_calamities() -> Vec<Vec<u8>> {
     vec![crate::targets::players::saved_calamities()]
 }
 
+/// A scenario for every action of an effect and every kind of condition.
+pub fn save_scenario() -> Vec<Vec<u8>> {
+    crate::targets::scenarios::saved_scenarios()
+}
+
 /// A new human player's record and a computer player's.
 pub fn save_player() -> Vec<Vec<u8>> {
     [false, true].map(|computer| [&[computer.into()], &crate::targets::players::saved(computer)[..]].concat()).to_vec()
