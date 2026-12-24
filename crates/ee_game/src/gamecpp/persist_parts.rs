@@ -623,7 +623,7 @@ pub(super) fn pmh_save(
 
 // ---------------------------------------------------------------------------------------------- the calamities
 
-/// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
+/// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the first error.
 pub fn pch_load(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     helper: &mut CalamityHelper,
@@ -633,10 +633,10 @@ pub fn pch_load(
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
     let mut list = Vec::new();
-    for _ in 0..file.read_i32().unwrap_or(0) {
+    for _ in 0..file.read_i32()? {
         let mut calamity = ee_sim::world::heads::CalamityHead::empty();
         // Load fills only the record. No address escapes the file operation.
-        super::calamity_io::ee_gamecpp_calamity_io(&mut calamity, file, true, sim_world);
+        Error::check(super::calamity_io::ee_gamecpp_calamity_io(&mut calamity, file, true, sim_world))?;
         list.push(sim_world.calamity_classes.stage_restore(calamity, (major, minor)));
     }
     helper.staged = Some(list);
@@ -957,6 +957,39 @@ mod tests {
         );
         assert!(decoded.fields.has_target_unit);
         assert_eq!(decoded.fields.target_unit_id, 0x0100_0037);
+    }
+
+    /// A count that the file does not have the calamities for is an error at the first one that is missing.
+    #[test]
+    fn calamities_that_are_not_in_the_file_are_an_error() {
+        let sim_world = &mut ee_sim::World::new();
+        let owner = crate::sim_world::WorldCell::isolated();
+        for count in [1, 1 << 24] {
+            let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+            let file = memory.file();
+            assert_eq!(file.write_i32(count), Ok(()));
+            crate::gamecpp::mem_file_rewind(file);
+            let mut loaded = CalamityHelper::new(None);
+            assert!(pch_load(&owner, &mut loaded, 0, 302, file, sim_world).is_err());
+            assert!(loaded.staged.is_none());
+        }
+    }
+
+    /// Likewise the numbers of its effects, the first list in a calamity's record.
+    #[test]
+    fn effects_that_are_not_in_the_file_are_an_error() {
+        let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+        let file = memory.file();
+        // a rectangle and two places, then how many numbers there are, and two of them
+        for word in [&[0; 10][..], &[1 << 24, 7, 8]].concat() {
+            assert_eq!(file.write_u32(word), Ok(()));
+        }
+        crate::gamecpp::mem_file_rewind(file);
+        let mut calamity = ee_sim::world::heads::CalamityHead::empty();
+        let made = calamity.tail.effect_generation.len();
+        let world = ee_sim::World::new();
+        assert_ne!(crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(&mut calamity, file, true, &world), 0);
+        assert_eq!(calamity.tail.effect_generation[made..], [7, 8]);
     }
 
     #[test]
