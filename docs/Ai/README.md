@@ -79,6 +79,7 @@ to its own [result tables](results/).
 * [Test the same exposed repair with and without an established food supply](CLASSIC_FOOD_REPAIRS.md).
 * [Compare those repairs with skipping the job in every food state](CLASSIC_REPAIR_TIMING.md).
 * [Revisit earlier trials where one match could change the conclusion](CLASSIC_HISTORICAL_REVIEW.md).
+* [Check what happened to the most promising older rules](CLASSIC_STRATEGY_REVIEW.md).
 * [Compare a second producer with spending the advance reserve](CLASSIC_EMERGENCY_PRICES.md).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
 

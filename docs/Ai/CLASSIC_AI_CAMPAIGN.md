@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Rechecking earlier choices
+
+The [strategy review](CLASSIC_STRATEGY_REVIEW.md) follows the
+21 comparisons that retained a positive delivery lead after
+dropping any map and had a positive median map. It separates
+changes already in play from the experiments worth revisiting.
+The [siege exception](CLASSIC_TOWER_COVER.md#test-the-real-siege-exception)
+also exposed two mistaken assumptions in a test fixture. Use
+the real unit categories when testing a mixed group.
+
 ## One request while saving for the next age
 
 After the last Town Center or Capitol fell, the town
