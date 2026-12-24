@@ -852,8 +852,8 @@ ORDER_REQUIRED = ('gather', 'repair', 'repair-queued')
 def order_state(text):
     """The fixture's order lines (rust/crates/ee_game/src/fixture/orders.rs) -> dict(order=dict(seq, kind, phase, type, target, point,
     queued, units, ok, bad, skip, note) or None, units=[dict(seq, id, verdict, expected, found)], attacking=(seq, the
-    units seen attacking the ordered point) or None)."""
-    out = dict(order=None, units=[], attacking=None)
+    units seen firing or reloading at the ordered point, the shots seen on their way to it) or None, watch=[dict(id, at, action)])."""
+    out = dict(order=None, units=[], attacking=None, watch=[])
     for line in text.splitlines():
         p = line.split()
         try:
@@ -863,8 +863,10 @@ def order_state(text):
                                     ok=int(p[19]), bad=int(p[21]), skip=int(p[23]), note=p[25])
             elif p[:1] == ['orderunit'] and len(p) == 6:
                 out['units'].append(dict(seq=int(p[1]), id=int(p[2]), verdict=p[3], expected=p[4], found=p[5]))
-            elif p[:1] == ['orderattacking'] and len(p) == 3:
-                out['attacking'] = (int(p[1]), int(p[2]))
+            elif p[:1] == ['orderattacking'] and len(p) == 4:
+                out['attacking'] = (int(p[1]), int(p[2]), int(p[3]))
+            elif p[:1] == ['orderwatch'] and len(p) == 6:
+                out['watch'].append(dict(id=int(p[2]), at=(float(p[3]), float(p[4])), action=p[5]))
         except (IndexError, ValueError):
             pass
     return out
@@ -917,18 +919,26 @@ def order_step(g, form, name, timeout=None):
 
 
 def attack_seen(g, seq, units, timeout=120):
-    """The order's units walked into range and attacked the ordered point, all of them -> their number; raises after
+    """The order's units walked into range and fire at the ordered point: every one was seen firing or reloading there,
+    and at least as many shots as units were seen in the air on their way to it -> dict(units, shots); raises after
     `timeout` seconds."""
     end = time.monotonic() + timeout
-    n = 0
+    n, shots, seen = 0, 0, {}
     while time.monotonic() < end:
         g.check_alive()
-        at, n = order_state(g.raw())['attacking'] or (None, 0)
-        if at == seq and n >= units:
-            g.note(f'ORDER attack-ground: {n} of {units} units attack the point')
-            return n
+        state = order_state(g.raw())
+        at, n, shots = state['attacking'] or (None, 0, 0)
+        for u in state['watch']:   # what each unit does, said when it changes
+            if seen.get(u['id']) != u['action']:
+                seen[u['id']] = u['action']
+                g.note(f'ORDER attack-ground: unit {u["id"]} at {u["at"][0]:.2f},{u["at"][1]:.2f} {u["action"]}')
+        if at == seq and n >= units and shots >= units:
+            g.note(f'ORDER attack-ground: {n} of {units} units fire at the point, {shots} shots seen')
+            return dict(units=n, shots=shots)
         time.sleep(0.25)
-    raise RuntimeError(f'order attack-ground: {n} of {units} units attacked the ordered point within {timeout} s')
+    raise RuntimeError(f'order attack-ground: {n} of {units} units fired at the ordered point within {timeout} s, '
+                       f'{shots} shots seen; '
+                       f'at the end: {state["watch"]}')
 
 
 def press_key(g, key):

@@ -42,8 +42,9 @@
 //! without the focus, so the game would never see the click.
 //! Every poll writes "order seq <s> kind <k> phase <p> type <t> target <id> point <x> <y> queued <q> units <n> ok <n>
 //! bad <n> skip <n> note <word>" (phase 1 choosing, 2 the input sent, 3 judged, 9 refused) and per unit
-//! "orderunit <seq> <id> <ok|bad|skip> <expected> <found>"; for attack-ground "orderattacking <seq> <n>", the units seen
-//! attacking the point so far. A unit's goal here is its order, not a waypoint that stands before it ([`order_goal`]).
+//! "orderunit <seq> <id> <ok|bad|skip> <expected> <found>"; for attack-ground "orderattacking <seq> <n>
+//! <shots>", the units seen firing at the ordered point or reloading there so far and the shots seen on their way to it,
+//! and per unit "orderwatch <seq> <id> <x> <y> <action>", where it is and what it does. A unit's goal here is its order, not a waypoint that stands before it ([`order_goal`]).
 
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use std::collections::{BTreeMap, BTreeSet};
@@ -107,8 +108,12 @@ struct OrderState {
     route: u64,
     units: Vec<OrderUnit>,
     others: String,
-    /// the units seen attacking the ordered point (attack-ground)
+    /// the units seen firing at the ordered point, or reloading there (attack-ground)
     attacking: BTreeSet<i64>,
+    /// the shots seen on their way to the ordered point (attack-ground)
+    shots: BTreeSet<i64>,
+    /// attack-ground's units by now: "<id> <x> <y> <action>"
+    now: Vec<String>,
 }
 
 impl OrderState {
@@ -130,6 +135,8 @@ impl OrderState {
             units: Vec::new(),
             others: String::new(),
             attacking: BTreeSet::new(),
+            shots: BTreeSet::new(),
+            now: Vec::new(),
         }
     }
     fn note(&self) -> &str {
@@ -1535,23 +1542,38 @@ pub fn pick_select(
     "pick-started"
 }
 
-/// Every poll after an attack-ground order was judged: its units that attack the ordered point by now.
+/// Every poll after an attack-ground order was judged: its units that fire at the ordered point by now, and the shots
+/// on their way there. A unit's attack action lasts for one step of the simulation, so a poll finds the unit reloading
+/// (only after a shot does it wait for that); a shot in the air is a unit of its own, with a ground goal.
 pub fn watch_attack(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let mut s = order();
     if s.kind != EE_FIXTURE_ATTACK_GROUND || s.phase != 3 {
         return;
     }
     let (x, y) = (s.x, s.y);
+    let at_point = |handle, sim_world: &mut ee_sim::World| {
+        goal(fixture_owner, handle, sim_world).is_some_and(|g| g.class == 3 && g.x == x && g.y == y)
+    };
     let ids: Vec<i64> = s.units.iter().map(|row| row.id).collect();
+    s.now.clear();
     for id in ids {
-        let Some((goal_handle, command)) = own_complex(id, sim_world).map(|u| (order_goal(&u), u.command_type()))
+        let Some((goal, action, at)) =
+            own_complex(id, sim_world).map(|u| (order_goal(&u), u.command_type(), u.location()))
         else {
             continue;
         };
-        let attacks = matches!(command, Action::kActionAttackEnemyUnit | Action::kActionAttackLocation);
-        if attacks && goal(fixture_owner, goal_handle, sim_world).is_some_and(|g| g.class == 3 && g.x == x && g.y == y)
-        {
+        s.now.push(format!("{id} {:.2} {:.2} {action:?}", at[0], at[1]));
+        if matches!(action, Action::kActionAttackLocation | Action::kActionWaitForReload) && at_point(goal, sim_world) {
             s.attacking.insert(id);
+        }
+    }
+    let Some(player) = WorldView::from_world(sim_world).and_then(|world| world.current_player()) else {
+        return;
+    };
+    for id in player_unit_ids(&player, sim_world) {
+        let shot = unit_by_id(id, sim_world).filter(|u| u.launcher_class_id().is_some()).map(|u| order_goal(&u));
+        if shot.is_some_and(|goal| at_point(goal, sim_world)) {
+            s.shots.insert(id);
         }
     }
 }
@@ -1575,7 +1597,10 @@ fn snapshot_of(s: &OrderState) -> String {
         units.push_str(&format!("orderunit {} {} {} {} {}\n", s.seq, row.id, row.verdict, row.expected, row.found));
     }
     if s.kind == EE_FIXTURE_ATTACK_GROUND {
-        units.push_str(&format!("orderattacking {} {}\n", s.seq, s.attacking.len()));
+        units.push_str(&format!("orderattacking {} {} {}\n", s.seq, s.attacking.len(), s.shots.len()));
+        for unit in &s.now {
+            units.push_str(&format!("orderwatch {} {unit}\n", s.seq));
+        }
     }
     format!(
         "order seq {} kind {} phase {} type {} target {} point {:.3} {:.3} queued {} units {} ok {ok} bad {bad} skip {skipped} note {}\n{units}",
@@ -1633,7 +1658,8 @@ mod tests {
         assert!(snapshot_of(&s).contains("note no-route\n"));
         s.kind = EE_FIXTURE_ATTACK_GROUND;
         s.attacking.insert(16777217);
-        assert!(snapshot_of(&s).ends_with("orderattacking 7 1\n"));
+        s.shots.extend([16777230, 16777231]);
+        assert!(snapshot_of(&s).ends_with("orderattacking 7 1 2\n"));
     }
 
     #[test]
