@@ -1225,10 +1225,9 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let explicit = (!named || tree(&g).is_none()).then(|| class_arg(l, s, 1));
     let tile = (is_int(l, 2) && is_int(l, 3)).then(|| (int_at(l, 2), int_at(l, 3)));
     let plan = s.scan(|world, st| {
-        use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
+        use crate::units::kinds::{class_kinds_of, ClassKinds};
         let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate));
-        let class = class_at(world, unit_type)
-            .filter(|c| c.category() < 256 && EE_UNIT_CLASS_KINDS[c.category() as usize] & EE_CLASS_KIND_GATE != 0)?;
+        let class = class_at(world, unit_type).filter(|c| class_kinds_of(c.category() as u32).is(ClassKinds::GATE))?;
         let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
         let known = tree(&g).and_then(|tr| world.tech().tree_get(tr, tech as i32)).is_some();
         let (x, y) = tile?;

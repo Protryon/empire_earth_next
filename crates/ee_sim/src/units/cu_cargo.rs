@@ -1959,9 +1959,8 @@ fn identity() -> [[f32; 4]; 4] {
 }
 
 pub(super) fn transport_handle(cls: &crate::world::UnitClass) -> Option<UnitClassHandle> {
-    let category = cls.fields.mCategory;
-    let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
-    if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
+    let kinds = crate::units::kinds::class_kinds_of(cls.fields.mCategory);
+    if kinds.is(crate::units::kinds::ClassKinds::TRANSPORT) {
         Some(cls.as_handle())
     } else {
         None

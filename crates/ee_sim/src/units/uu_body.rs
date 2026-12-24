@@ -2102,9 +2102,9 @@ pub mod game {
             new: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) {
-            use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_GATE};
+            use crate::units::kinds::{class_kinds_of, ClassKinds};
             let class = self.read_site(|r| r.unit_class(unit), sim_world);
-            if class_kinds_of(class.category as u32) & EE_CLASS_KIND_GATE != 0 {
+            if class_kinds_of(class.category as u32).is(ClassKinds::GATE) {
                 let gate = crate::units::unit_queries::UnitQueries { unit, class: class.handle };
                 crate::units::ucb_gate::game::on_replaced(
                     self.owner,

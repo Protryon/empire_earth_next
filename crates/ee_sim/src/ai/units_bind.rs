@@ -2344,10 +2344,8 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
         Test::Citizen => class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN)),
         Test::Building => class.is_some_and(|k| is_building(&k)) && c.is_built(),
         Test::Gate => {
-            use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
-            class.is_some_and(|k| {
-                k.category() < 256 && EE_UNIT_CLASS_KINDS[k.category() as usize] & EE_CLASS_KIND_GATE != 0
-            })
+            use crate::units::kinds::{class_kinds_of, ClassKinds};
+            class.is_some_and(|k| class_kinds_of(k.category() as u32).is(ClassKinds::GATE))
         }
     }
 }

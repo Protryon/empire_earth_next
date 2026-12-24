@@ -1047,7 +1047,7 @@ impl UnitStep<'_> {
         let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_xy()), path);
         if let Some(class) = view.and_then(|u| u.class_in(self.world)) {
             let kinds = class_kinds_of(class.category() as u32);
-            if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
+            if kinds.is(ClassKinds::SEA_ANIMAL) {
                 let depth =
                     self.world.units().get_by_handle(self.handle).map_or(0., |u| u.physical_model.location.m[2][3]);
                 let mut depth = super::ucg_sea::SeaDepth::new(depth, class.unit_class().fields.mUnitType, path.len());
@@ -1055,14 +1055,13 @@ impl UnitStep<'_> {
                     let route = Swimming { unit: self.key?, depth, skip, path: std::mem::take(path) };
                     return Some((route, wait));
                 }
-            } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
+            } else if kinds.is(ClassKinds::NAVAL_TRANSPORT | ClassKinds::NAVAL) {
                 super::uu_place::adjust_naval_path(self.world, self.handle, path, smooth);
             } else if smooth
-                && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL)
-                    != 0
+                && kinds.is(ClassKinds::NAVAL_CITIZEN | ClassKinds::NAVAL_PRIEST | ClassKinds::SUBMERGED_NAVAL)
             {
                 let mut step = um::lrintf(class.unit_class().fields.mInnerCollisionSphere);
-                if (kinds & EE_CLASS_KIND_NAVAL_CITIZEN != 0 && step < 0) || step == 0 {
+                if (kinds.is(ClassKinds::NAVAL_CITIZEN) && step < 0) || step == 0 {
                     step = 1;
                 }
                 *path = thin_path(path, step);

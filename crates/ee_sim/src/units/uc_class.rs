@@ -3,7 +3,7 @@
 //! referenced individually in constructor order before being stored.
 
 use crate::ids::UnitClassHandle;
-use crate::units::kinds::EE_UNIT_CLASS_KINDS;
+use crate::units::kinds::{class_kinds_of, ClassKinds};
 use crate::units::unit_class_fields::EeUnitsUnitClassFillIn;
 use crate::world::UnitClassTable;
 use core::mem::offset_of;
@@ -201,7 +201,7 @@ impl ClassRow {
 impl ClassSpec {
     fn model(&self) -> Option<i8> {
         let model = *MODEL_BY_CATEGORY.get(self.category)?;
-        (EE_UNIT_CLASS_KINDS[self.category] != 0).then_some(model)
+        (class_kinds_of(self.category as u32) != ClassKinds::NONE).then_some(model)
     }
 
     // Forward references become valid only after every pending class is published.

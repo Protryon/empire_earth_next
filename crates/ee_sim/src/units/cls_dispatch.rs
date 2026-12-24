@@ -4,13 +4,13 @@ use crate::units::kinds::*;
 
 /// Ordinary clicks ignore ambient objects. Group selection may include a path point.
 pub fn pickable(category: usize, unit_type: u32, flare: bool) -> bool {
-    let kinds = EE_UNIT_CLASS_KINDS.get(category).copied().unwrap_or(0);
-    kinds & EE_CLASS_KIND_AMBIENT == 0
-        && (kinds & EE_CLASS_KIND_BUILDING == 0 || (!flare && unit_type as i32 != ee_data::known::unit::VOLCANO))
+    let kinds = class_kinds_of(category as u32);
+    !kinds.is(ClassKinds::AMBIENT)
+        && (!kinds.is(ClassKinds::BUILDING) || (!flare && unit_type as i32 != ee_data::known::unit::VOLCANO))
 }
 
 pub fn selectable(category: usize, unit_type: u32, flare: bool) -> bool {
-    if EE_UNIT_CLASS_KINDS.get(category).is_some_and(|k| k & EE_CLASS_KIND_AMBIENT != 0) {
+    if class_kinds_of(category as u32).is(ClassKinds::AMBIENT) {
         unit_type as i32 == ee_data::known::unit::PATHPOINT
     } else {
         pickable(category, unit_type, flare)
@@ -19,9 +19,9 @@ pub fn selectable(category: usize, unit_type: u32, flare: bool) -> bool {
 
 pub(crate) fn unload_message(category: u32) -> i32 {
     let kinds = class_kinds_of(category);
-    if kinds & EE_CLASS_KIND_FORTRESS != 0 {
+    if kinds.is(ClassKinds::FORTRESS) {
         0x7c39
-    } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+    } else if kinds.is(ClassKinds::TRANSPORT) {
         0x7c38
     } else {
         0
@@ -29,14 +29,12 @@ pub(crate) fn unload_message(category: u32) -> i32 {
 }
 
 pub fn is_building(category: usize) -> bool {
-    EE_UNIT_CLASS_KINDS.get(category).is_some_and(|k| k & EE_CLASS_KIND_BUILDING != 0)
+    class_kinds_of(category as u32).is(ClassKinds::BUILDING)
 }
 
 pub fn flies_over(category: usize, domains: u8) -> bool {
-    EE_UNIT_CLASS_KINDS.get(category).is_some_and(|k| {
-        k & (EE_CLASS_KIND_HELICOPTER_PRIEST | EE_CLASS_KIND_HELICOPTER) != 0
-            || (k & EE_CLASS_KIND_TRANSPORT != 0 && domains & 1 != 0)
-    })
+    let k = class_kinds_of(category as u32);
+    k.is(ClassKinds::HELICOPTER_PRIEST | ClassKinds::HELICOPTER) || (k.is(ClassKinds::TRANSPORT) && domains & 1 != 0)
 }
 
 pub fn class_flies_over(class: impl Into<Option<UnitClassHandle>>, world: &crate::World) -> bool {
@@ -60,11 +58,9 @@ pub fn class_is_land_building(class: Option<UnitClassHandle>, world: &crate::Wor
 
 /// Fortresses override the naval and space exclusions before the base building test.
 pub fn is_land_building(category: usize) -> bool {
-    EE_UNIT_CLASS_KINDS.get(category).is_some_and(|&k| {
-        k & EE_CLASS_KIND_FORTRESS != 0
-            || (k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) == 0
-                && k & EE_CLASS_KIND_BUILDING != 0)
-    })
+    let k = class_kinds_of(category as u32);
+    k.is(ClassKinds::FORTRESS)
+        || (!k.is(ClassKinds::NAVAL_BUILDING | ClassKinds::SPACE_BUILDING) && k.is(ClassKinds::BUILDING))
 }
 
 #[cfg(test)]
@@ -84,7 +80,8 @@ mod tests {
     }
     #[test]
     fn flags_match_all_dispatch_categories() {
-        for (category, &kinds) in EE_UNIT_CLASS_KINDS.iter().enumerate() {
+        for category in 0..256 {
+            let kinds = class_kinds_of(category as u32);
             assert_eq!(is_land_building(category), matches!(category, 2 | 19 | 24 | 25 | 29 | 30));
             assert_eq!(is_building(category), matches!(category, 2 | 19 | 21 | 24 | 25 | 30 | 32));
             assert_eq!(

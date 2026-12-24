@@ -435,3 +435,16 @@ December 23, on `rust-ops2-next3`. A command button names the class it makes by 
 Eleven number forms had no caller left and are gone: `records::unit_handle_opt`, `unit_handle_opt_in`, `complex_of`, `complex_of_in`, `unit_player`, `unit_player_in`, `unit_class` and `uc_at_in`, `es_direct::current_player`, and the cursor's `target_handle` and `first_handle`. The twelve numbers `EE_SCREENS_CU_DO_*` and `EE_SCREENS_SU_DO_*` are gone too: the recorded cases use letters.
 
 Still numbers: `records::player_at`, `map::local_player` and `map::world_unit` (the frame setup and the live tests' driver call them), the players of `mf_label_player_color` and `mf_wonder_print`, the gate placement's class, the tech tree and the media handles.
+
+## Nineteenth round: units and the computer player's economy
+
+December 24, on `rust-units-consts-2`.
+
+| Was | Now |
+| --- | --- |
+| What a load order asks of a unit's class, as three numbered questions | `LoadTraits`, read at once |
+| Why the statistics do not record, as a number | `Recording` |
+| The effect of an order's marker, as a number | `CommandMarker`. Its `effect()` is the one place with the effect's number |
+| A class's kinds as bits of a `u64`, in a table of 256 | `ClassKinds`, a set, from `class_kinds_of(category)` |
+
+- The kinds of goals (`EE_GOAL_KIND_*`) and their table had no reader left and are gone. So is a second copy of the research queries, which only its own test used.

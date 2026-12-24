@@ -79,26 +79,25 @@ pub(super) fn height_at<H: HeightMap + ?Sized>(
     location: Ge3DPoint,
     sim_world: &crate::World,
 ) -> f32 {
-    let category = c.mCategory as usize;
-    let kinds = if category < 256 { EE_UNIT_CLASS_KINDS[category] } else { 0 };
+    let kinds = class_kinds_of(c.mCategory);
     let cruise = c.mCruiseAltitude;
-    if kinds & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+    if kinds.is(ClassKinds::AIR_ANIMAL) {
         // the air animal's body is the landable's twin
         return ground_height(h, unit, location, sim_world);
     }
-    if kinds & (EE_CLASS_KIND_HELICOPTER_PRIEST | EE_CLASS_KIND_HELICOPTER_TRANSPORT) != 0 {
+    if kinds.is(ClassKinds::HELICOPTER_PRIEST | ClassKinds::HELICOPTER_TRANSPORT) {
         return line_height(h, unit, location, cruise, Clamp::Ceiling, sim_world);
     }
-    if kinds & EE_CLASS_KIND_SPACE_TRANSPORT != 0 {
+    if kinds.is(ClassKinds::SPACE_TRANSPORT) {
         return line_height(h, unit, location, cruise, Clamp::MinMax, sim_world);
     }
-    if kinds & EE_CLASS_KIND_HELICOPTER != 0 {
+    if kinds.is(ClassKinds::HELICOPTER) {
         return line_height(h, unit, location, cruise, Clamp::CeilingAndBase, sim_world);
     }
-    if kinds & EE_CLASS_KIND_LANDABLE != 0 {
+    if kinds.is(ClassKinds::LANDABLE) {
         return ground_height(h, unit, location, sim_world);
     }
-    if kinds & EE_CLASS_KIND_SPACESHIP != 0 {
+    if kinds.is(ClassKinds::SPACESHIP) {
         return line_height(h, unit, location, cruise, Clamp::MinMax, sim_world);
     }
     location.z

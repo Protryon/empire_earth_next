@@ -329,7 +329,7 @@ mod game {
                 {
                     return None;
                 }
-                Some(host_fwd::class_of_kind_in(world, class.map(|c| c.handle()), kinds::EE_CLASS_KIND_BASIC_CITIZEN))
+                Some(host_fwd::class_of_kind_in(world, class.map(|c| c.handle()), kinds::ClassKinds::BASIC_CITIZEN))
             },
             sim_world,
         );

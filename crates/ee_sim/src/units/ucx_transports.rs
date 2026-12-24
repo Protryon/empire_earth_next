@@ -54,12 +54,12 @@ pub(super) enum UnloadPlan {
 
 impl UnloadPlan {
     pub(super) fn read(unit: &crate::world::UnitView<'_>, class: Option<&crate::world::ClassView<'_>>) -> Self {
-        use super::kinds::{class_kinds_of, EE_CLASS_KIND_FORTRESS, EE_CLASS_KIND_TRANSPORT};
+        use super::kinds::{class_kinds_of, ClassKinds};
         let Some(class) = class else { return Self::Unsupported };
         let fields = &class.unit_class().fields;
         let kinds = class_kinds_of(fields.mCategory);
         let kind = i64::from(fields.mUnitType);
-        if kinds & EE_CLASS_KIND_FORTRESS != 0 && kind == UNIT_TYPE_TELEPORTER {
+        if kinds.is(ClassKinds::FORTRESS) && kind == UNIT_TYPE_TELEPORTER {
             let motion = unit.complex_fields();
             return if motion.mPower < i32::from(FORTRESS_UNLOAD_COST) {
                 Self::InsufficientPower
@@ -67,7 +67,7 @@ impl UnloadPlan {
                 Self::Teleport { occupied: (fields.mTransportCapacity as u32).wrapping_sub(motion.mCargoRoom as u32) }
             };
         }
-        if kinds & (EE_CLASS_KIND_TRANSPORT | EE_CLASS_KIND_FORTRESS) == 0 {
+        if !kinds.is(ClassKinds::TRANSPORT | ClassKinds::FORTRESS) {
             return Self::Unsupported;
         }
         Self::Transport { tower: matches!(kind, UNIT_TYPE_SIEGE04_TOWER | UNIT_TYPE_SIEGE06_HEAVY_TOWER) }
@@ -186,8 +186,8 @@ impl UnloadPassengers {
         unit: &crate::world::Unit,
         class: Option<&crate::world::UnitClass>,
     ) -> Option<Self> {
-        use super::kinds::{class_kinds_of, EE_CLASS_KIND_LAND_TRANSPORT};
-        if class_kinds_of(class?.fields.mCategory) & EE_CLASS_KIND_LAND_TRANSPORT == 0 {
+        use super::kinds::{class_kinds_of, ClassKinds};
+        if !class_kinds_of(class?.fields.mCategory).is(ClassKinds::LAND_TRANSPORT) {
             return None;
         }
         let transport = world.units().get(unit.unit.mComplexUnit?)?;

@@ -331,10 +331,8 @@ impl Records for View<'_> {
         unit_in(self.0, unit).is_some_and(|u| u.unit.mComplexUnit.is_some())
     }
     fn is_ambient(&mut self, unit: Option<UnitHandle>) -> bool {
-        use crate::units::kinds::{EE_CLASS_KIND_AMBIENT, EE_UNIT_CLASS_KINDS};
-        self.class(unit)
-            .and_then(|c| EE_UNIT_CLASS_KINDS.get(c.fields.mCategory as usize))
-            .is_some_and(|k| k & EE_CLASS_KIND_AMBIENT != 0)
+        use crate::units::kinds::{class_kinds_of, ClassKinds};
+        self.class(unit).is_some_and(|c| class_kinds_of(c.fields.mCategory).is(ClassKinds::AMBIENT))
     }
     fn scale(&mut self, unit: Option<UnitHandle>) -> f32 {
         self.complex_record(unit).map_or(1., |u| u.physical_model.scale)
@@ -695,11 +693,11 @@ mod tests {
 
     #[test]
     fn only_live_placed_sites_and_deletable_ambient_objects_are_changed() {
-        use crate::units::kinds::{EE_CLASS_KIND_AMBIENT, EE_UNIT_CLASS_KINDS};
+        use crate::units::kinds::{class_kinds_of, ClassKinds};
         let mut w = World::new();
         let class = ClassId::new(4);
         let mut c = UnitClass::new();
-        c.fields.mCategory = EE_UNIT_CLASS_KINDS.iter().position(|k| k & EE_CLASS_KIND_AMBIENT != 0).unwrap() as u32;
+        c.fields.mCategory = (0..).find(|&c| class_kinds_of(c).is(ClassKinds::AMBIENT)).unwrap();
         c.fields.mIsDeletable = false;
         c.fields.mUnitType = 0;
         w.unit_classes_mut().insert(class, c);
