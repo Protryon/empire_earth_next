@@ -17,7 +17,6 @@ use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::gfx::effect_batch::BatchRecorder;
-use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
@@ -30,11 +29,13 @@ use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::RasterTables;
 use crate::renderer::built_models::{EffectPlane, ModelCounts};
 use crate::renderer::models::ModelState;
+use crate::renderer::posed_models::{Pose, PosedModel};
 use crate::renderer::scene_state::{FogAttributes, SceneState, ShadingSource};
 use crate::renderer::system::System;
-use crate::renderer::textures::MaterialTexture;
+use crate::renderer::textures::{AnimatedTextures, MaterialTexture};
 use crate::renderer::world2d::BarSlot;
 use crate::renderer::Renderer;
+use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::geom::viewport::GeViewport;
 
 /// How a list answers `fog_factor` (`GetFogFactor`).
@@ -168,23 +169,14 @@ pub enum ModelOp {
     Color(EeGfxColor),
     MaterialOpacity(f32),
     Frame(u32),
-    Tween {
-        next: u32,
-        fraction: f32,
-    },
+    Tween { next: u32, fraction: f32 },
     ScrollU(f32),
     RestoreU,
     ScrollV(f32),
     RestoreV,
     ShiftV(f32),
-    Stretch {
-        length: f32,
-        width: f32,
-        scroll: f32,
-    },
+    Stretch { length: f32, width: f32, scroll: f32 },
     Unstretch,
-    /// its materials' textures framed as `texture`'s frames (`frame_textures`)
-    FrameTextures(EeGfxTexture),
 }
 
 /// Which effect batch a sprite goes to (`AddGlowSprite`: the camera batch, `AddGroundSprite`, `AddBlendedSprite`).
@@ -269,12 +261,8 @@ pub enum DrawItem {
         opacity: (f32, f32),
         alpha_test: Option<(CompareFunction, f32)>,
     },
-    /// a graphic object's colour group `part` coloured (its tag store's)
-    GroupColor {
-        object: Gobj,
-        color: EeGfxColor,
-        part: u32,
-    },
+    /// a loaded model drawn in its own pose, detail and state
+    Posed(Box<PosedModel>),
     /// a bar rhombus set (its rectangle and corner colours, each kept when none)
     BarSet {
         slot: BarSlot,
@@ -512,6 +500,19 @@ impl DrawList<'_> {
         &self.items
     }
 
+    /// The scene's states as they are now.
+    pub fn scene(&self) -> &SceneState {
+        &self.reads().state
+    }
+
+    /// The scene's states as they are now, lit by the set-ups `kinds` in turn.
+    pub fn scene_lit(&self, kinds: &[EeGfxLighting]) -> SceneState {
+        let reads = self.reads();
+        let mut state = reads.state.clone();
+        kinds.iter().for_each(|&kind| state.set_lighting(kind, &reads.lighting));
+        state
+    }
+
     fn reads(&self) -> &SceneReads {
         self.reads.as_ref().expect("a draw list read outside a draw")
     }
@@ -681,22 +682,6 @@ impl DrawList<'_> {
         self.state().set_fog_range(start, end);
         self.note(|| format!("fog range {start} {end}"));
     }
-    /// A graphic object's colour group `part` coloured (none: nothing).
-    pub fn group_color(&mut self, object: Option<Gobj>, color: EeGfxColor, part: u32) {
-        if let Some(object) = object {
-            self.push(DrawItem::GroupColor { object, color, part });
-        }
-    }
-    /// A loaded model's sub-model offset at `scale` (its geometry, read now).
-    pub fn sub_model_offset(&mut self, model: EeGfxModel, scale: f32) -> GeTransformation {
-        #[cfg(test)]
-        self.push(DrawItem::Note(format!("offset {} {scale}", crate::gfx::raster::log_id(model))));
-        match self.resources {
-            Resources::Live => self.tables(|t| t.sub_model_offset(model, scale)),
-            #[cfg(test)]
-            Resources::Log { .. } => GeTransformation::IDENTITY,
-        }
-    }
     pub fn bar_set(&mut self, slot: BarSlot, rect: Option<&GeRectangle>, colors: Option<&[EeGfxColor; 4]>) {
         self.push(DrawItem::BarSet { slot, rect: rect.copied(), colors: colors.copied() });
     }
@@ -832,9 +817,6 @@ impl DrawList<'_> {
     pub fn model_stretch(&mut self, model: EeGfxModel, length: f32, width: f32, scroll: f32) {
         self.model(model, ModelOp::Stretch { length, width, scroll });
     }
-    pub fn frame_textures(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
-        self.model(model, ModelOp::FrameTextures(texture));
-    }
     /// A built mesh refilled between its draws (the units' area rings): stored when replayed, in order with the
     /// draws, so each draw shows the mesh stored before it.
     pub fn refill_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
@@ -847,6 +829,22 @@ impl DrawList<'_> {
     pub fn model_draw(&mut self, model: EeGfxModel, detail: f32) {
         let state = Box::new(self.reads().state.model_state());
         self.push(DrawItem::Draw { model, detail, state });
+    }
+
+    /// The loaded `model` drawn with `detail` in `state`, in the pose that `pose` makes.
+    pub fn posed(
+        &mut self,
+        model: ModelHandle,
+        detail: f32,
+        state: &SceneState,
+        pose: impl FnOnce(&mut Pose<'_>, &AnimatedTextures),
+    ) {
+        let draw = self.tables(|t| {
+            let mut made = Pose::of(t.models, model);
+            pose(&mut made, &t.animated);
+            made.drawn(detail, state.model_state())
+        });
+        self.push(DrawItem::Posed(Box::new(draw)));
     }
 
     // ---- the textures
@@ -973,7 +971,6 @@ fn replay_item(system: &mut System, item: DrawItem) {
             ModelOp::ShiftV(d) => live(system, |r| r.shift_v(m, d)),
             ModelOp::Stretch { length, width, scroll } => live(system, |r| r.stretch(m, length, width, scroll)),
             ModelOp::Unstretch => live(system, |r| r.unstretch(m)),
-            ModelOp::FrameTextures(t) => live(system, |r| r.frame_textures(m, t)),
         },
         DrawItem::Draw { model, detail, state } => system.draw_model(model, detail, *state),
         DrawItem::TextureFrame(t, f) => live(system, |r| r.texture_frame(t, f)),
@@ -989,7 +986,7 @@ fn replay_item(system: &mut System, item: DrawItem) {
         DrawItem::StoreMesh { model, vertices, triangles } => {
             live(system, |r| r.store_mesh(model, &vertices, &triangles))
         }
-        DrawItem::GroupColor { object, color, part } => live(system, |r| r.group_color(object, color, part)),
+        DrawItem::Posed(draw) => system.draw_posed(*draw),
         DrawItem::BarSet { slot, rect, colors } => system.set_bar(slot, rect, colors),
         DrawItem::BarDraw(slot) => system.record_bar(slot),
         DrawItem::ScreenLines { lines, start_u, end_u } => system.draw_placement_lines(&lines, start_u, end_u),
@@ -1040,7 +1037,7 @@ impl DrawItem {
         use crate::gfx::raster::log_id;
         let line = match self {
             DrawItem::Note(line) => line.clone(),
-            DrawItem::Model(m, op) => match op {
+            DrawItem::Model(_, op) => match op {
                 ModelOp::Opacity(v) => format!("opacity {v}"),
                 ModelOp::Transform(t) => format!("transform {} {} {}", t.m[0][3], t.m[1][3], t.m[2][3]),
                 ModelOp::TransformScaled(t, [x, y, z]) => {
@@ -1061,7 +1058,6 @@ impl DrawItem {
                 ModelOp::ShiftV(d) => format!("shift v {d}"),
                 ModelOp::Stretch { length, width, scroll } => format!("stretch {length} {width} {scroll}"),
                 ModelOp::Unstretch => "unstretch".into(),
-                ModelOp::FrameTextures(t) => format!("frame textures {} {}", log_id(*m), t.log_value()),
             },
             DrawItem::Draw { detail, .. } => format!("draw {detail}"),
             DrawItem::TextureFrame(_, f) => format!("frame {f}"),
@@ -1076,9 +1072,7 @@ impl DrawItem {
                 format!("store {} {} {}", log_id(*model), vertices.len(), triangles.len())
             }
             DrawItem::Built(op) => op.to_string(),
-            DrawItem::GroupColor { object, color: c, part } => {
-                format!("group {} {} {} {} {part}", object.handle().raw(), c.red, c.green, c.blue)
-            }
+            DrawItem::Posed(draw) => format!("posed {} {}", draw.model.index(), draw.detail),
             DrawItem::BarSet { slot, rect, colors } => {
                 let which = slot.index();
                 if let Some(r) = rect {

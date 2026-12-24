@@ -436,7 +436,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 }
 
 #[test]
-fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
+fn queued_effect_and_a_held_object_keep_retired_rows_until_the_last_goes() {
     let graphics = &stage();
     let sim_world = &ee_sim::World::new();
     let (_lock, _graphic, mut loaded) = setup();
@@ -466,11 +466,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
         o.head.unit_model = GraphicObjectHandle::NONE;
         o.parts.clear();
     });
-    let command = crate::gfx::draw_list::DrawItem::GroupColor {
-        object: Gobj::of(session.graphics.active(), handle).unwrap(),
-        color: Default::default(),
-        part: 0,
-    };
+    let held = Gobj::of(session.graphics.active(), handle).unwrap();
     owner.update(|w| w.install_graphics(Default::default()));
     assert!(Gobj::of(session.graphics.active(), handle).is_none());
     assert_eq!(session.graphics.unreachable_rows().count(), 0);
@@ -488,7 +484,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     effects(graphics).reset_queues();
     assert_eq!(effects(graphics).queues.lock()[4].effects().count(), 0);
     assert_eq!(session.graphics.unreachable_rows().count(), 0);
-    drop(command);
+    drop(held);
     assert_eq!(session.graphics.unreachable_rows().count(), 1);
     e.release(&mut ee_sim::World::new());
 }

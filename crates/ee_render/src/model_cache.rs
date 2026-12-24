@@ -527,6 +527,19 @@ impl ModelCache {
         Some(f(&mut self.draws().get_mut(&root)?.draw, &path))
     }
 
+    /// The sub-model path of `part` from `root` (empty for the root itself); None for a node of another model or a stale
+    /// handle.
+    pub fn path_in(&self, root: ModelHandle, part: ModelHandle) -> Option<Vec<u32>> {
+        root_path(&self.nodes(), part).filter(|(of, _)| *of == root).map(|(_, path)| path)
+    }
+
+    /// The whole draw state of the root `h` replaced (a stale handle: nothing).
+    pub fn set_draw(&self, h: ModelHandle, draw: ModelDrawState) {
+        if let Some(node) = self.draws().get_mut(&h) {
+            node.draw = draw;
+        }
+    }
+
     /// The root's renderer entries; None for a stale handle.
     pub fn render_entries(&self, h: ModelHandle) -> Option<RenderEntries> {
         self.nodes().get(h)?;

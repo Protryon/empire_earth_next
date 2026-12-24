@@ -8,7 +8,7 @@
 //! Drawn only (the renderer's thread).
 
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
-use crate::renderer::scene_state::ShadingSource;
+use crate::renderer::scene_state::{SceneState, ShadingSource};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
@@ -447,137 +447,130 @@ fn draw_object_selection(x: &mut DrawList, l: &Lists) {
     }
 }
 
-/// `DrawObjectModel` (0x515674): one map object at its frame, scale and place, alpha tested and z written by its
-/// opacity.
-fn draw_object_model(x: &mut DrawList, t: &mut GeTransformation, o: &EeGfxRenderObject) {
-    if !(o.model_scale > 0.0) {
-        return;
-    }
-    x.set_alpha_ref(if o.alpha_ref > o.opacity { MIN_ALPHA_REF } else { o.alpha_ref });
-    x.set_zbuffer(if o.opacity > Z_WRITE_OPACITY { ZBufferMode::TestAndWrite } else { ZBufferMode::TestOnly });
-    x.model_opacity(o.model, o.opacity);
-    x.model_own_texture(o.model, o.texture);
-    x.model_frame(o.model, o.current_frame);
-    x.model_tween(o.model, o.next_frame, o.fraction);
-    x.model_scale(o.model, o.model_scale);
-    t.m[0][3] = o.location.x;
-    t.m[1][3] = o.location.y;
-    t.m[2][3] = o.location.z;
-    x.model_transform(o.model, t);
-    x.model_draw(o.model, o.object_opacity);
+/// The states of a model of `opacity`, blended over what is behind it: alpha tested against its graphic's `alpha_ref`,
+/// or nearly nothing once it is fainter than that, and writing its depth while it is solid enough.
+fn seen_through(state: &mut SceneState, alpha_ref: f32, opacity: f32) {
+    state.blending = (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+    state.alpha_ref = if alpha_ref <= opacity { alpha_ref } else { MIN_ALPHA_REF };
+    state.z_buffer = if opacity <= Z_WRITE_OPACITY { ZBufferMode::TestOnly } else { ZBufferMode::TestAndWrite };
 }
 
-/// `DrawObjectModels` (0x515a50): the map objects facing the camera, lit as fogged or not.
-fn draw_object_models(x: &mut DrawList, l: &Lists, list: &[u32], camera_yaw: f32) {
-    x.lighting(EeGfxLighting::MapObject);
-    let mut t = turned(camera_yaw - OBJECT_TURN, 0.0);
+/// The light of a unit or map object: the unit's own, or dimmed where the player no longer sees.
+fn seen_light(fogged: bool) -> EeGfxLighting {
+    if fogged {
+        EeGfxLighting::DimUnit
+    } else {
+        EeGfxLighting::RestoreUnit
+    }
+}
+
+/// `DrawObjectModels` (0x515a50) and `DrawObjectModel` (0x515674): the map objects facing the camera, each at its frame,
+/// scale and place, lit as fogged or not. `culling`: which side of their faces is left out.
+fn draw_object_models(x: &mut DrawList, l: &Lists, list: &[u32], camera_yaw: f32, culling: CullMode) {
+    let facing = turned(camera_yaw - OBJECT_TURN, 0.0);
     for &i in list {
         let o = &l.objects[i as usize];
-        x.lighting(if o.fogged { EeGfxLighting::DimUnit } else { EeGfxLighting::RestoreUnit });
-        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        draw_object_model(x, &mut t, o);
+        let EeGfxModel::Loaded(model) = o.model else { continue };
+        if !(o.model_scale > 0.0) {
+            continue;
+        }
+        let mut state = x.scene_lit(&[EeGfxLighting::MapObject, seen_light(o.fogged)]);
+        state.culling = culling;
+        seen_through(&mut state, o.alpha_ref, o.opacity);
+        x.posed(model, o.object_opacity, &state, |pose, _| {
+            pose.texture(o.texture.material());
+            pose.draw.set_opacity(&[], o.opacity);
+            pose.frames(o.current_frame, o.next_frame, o.fraction);
+            pose.place(&at(facing, o.location), o.model_scale);
+        });
     }
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
 }
 
-/// The fog band in front of a unit's centre (`DrawPlacement`'s red fog, `DrawUnitModels`' tint): the fog saved,
-/// turned on in `color` from `scale` fog depths before the centre; the saved fog to put back.
-fn fog_band(
-    x: &mut DrawList,
-    s: &EeGfxUnitsScene,
-    u: &EeGfxRenderUnit,
-    color: EeGfxColor,
-    scale: f32,
-) -> (bool, crate::gfx::raster::EeGfxFogAttributes) {
-    let fog = x.get_fog();
-    let attributes = x.get_fog_attributes();
+/// `t` with its place at `p`.
+fn at(mut t: GeTransformation, p: Ge3DPoint) -> GeTransformation {
+    (t.m[0][3], t.m[1][3], t.m[2][3]) = (p.x, p.y, p.z);
+    t
+}
+
+/// The fog band in front of a unit's centre (`DrawPlacement`'s red fog, `DrawUnitModels`' tint): `color` from `scale` fog
+/// depths before the centre.
+fn fog_band(state: &mut SceneState, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit, color: EeGfxColor, scale: f32) {
     let center = u.transformation.apply_point(u.center);
     let camera = s.viewport().camera_inverse.apply_point(center);
     let start = camera.y - FOG_DEPTH * scale;
-    let end = FOG_DEPTH + start;
-    x.set_fog(true);
-    x.set_fog_color(color);
-    x.set_fog_range(start, end);
-    (fog, attributes)
+    state.fog_on = true;
+    state.set_fog_color([color.red, color.green, color.blue]);
+    state.set_fog_range(start, FOG_DEPTH + start);
 }
 
-fn restore_fog(x: &mut DrawList, saved: (bool, crate::gfx::raster::EeGfxFogAttributes)) {
-    x.set_fog(saved.0);
-    x.set_fog_attributes(&saved.1);
-}
-
-/// `DrawUnitModel` (0x515cc7): a unit's model with its frame textures, player colour, turning parts, gate offset,
-/// frames and opacity (by the model detail), then its second graphic object's model.
-fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit) {
+/// `DrawUnitModel` (0x515cc7): a unit's model with its frame textures, player colour, turning parts, gate offset, frames
+/// and opacity (by the model detail), then its second graphic object's model, both in `state`.
+fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit, mut state: SceneState) {
     if !u.drawn || !(u.scale > 0.0) {
         return;
     }
-    x.set_alpha_ref(if u.alpha_ref <= u.opacity { u.alpha_ref } else { MIN_ALPHA_REF });
-    x.set_zbuffer(if u.opacity <= Z_WRITE_OPACITY { ZBufferMode::TestOnly } else { ZBufferMode::TestAndWrite });
-    x.group_color(u.object.clone(), u.player_color, u.animation as u32);
-    let model = u.model;
-    x.model_opacity(model, u.opacity);
-    x.model_own_texture(model, u.texture);
-    x.frame_textures(model, u.texture);
-    let parts = [
-        (u.turret_angles, u.turret_models, false),
-        (u.orbital_angles, u.orbital_models, false),
-        (u.wheel_angles, u.wheel_models, true),
-    ];
-    for (angles, models, pitch) in parts {
-        for (&angle, &part) in angles.iter().zip(models) {
-            let r = if pitch { turned(0.0, angle) } else { turned(angle, 0.0) };
-            x.model_pre_transform(EeGfxModel::loaded(part), &r);
-        }
-    }
-    let mut second = GeTransformation::IDENTITY;
-    if u.has_sub_model_offset {
-        second = x.sub_model_offset(model, u.sub_model_offset_scale);
-    }
-    x.model_frame(model, u.current_frame);
-    x.model_tween(model, u.next_frame, if s.interpolate_frames { u.fraction } else { 0.0 });
-    x.model_scale(model, u.scale);
-    x.model_transform(model, &u.transformation);
-    if u.waypoint {
-        x.model_color(model, u.tint_color);
-    }
-    let opacity = match s.model_detail {
+    seen_through(&mut state, u.alpha_ref, u.opacity);
+    let player = [u.player_color.red, u.player_color.green, u.player_color.blue];
+    let detail = match s.model_detail {
         0 => u.object_opacity,
         1 => u.object_opacity * 0.5,
         _ => 1.0,
     };
-    x.model_draw(model, opacity);
-    if u.object2.is_none() || !u.drawn2 || u.model2.is_null() {
-        return;
+    let mut second = GeTransformation::IDENTITY;
+    if let EeGfxModel::Loaded(model) = u.model {
+        x.posed(model, detail, &state, |pose, textures| {
+            let texture = u.texture.material();
+            pose.texture(texture);
+            if let Some(m) = texture {
+                pose.texture_frames(m, if m.frame.is_none() { textures.frame_count(m.texture) } else { 0 });
+            }
+            if let Some(object) = &u.object {
+                object.read(|loaded| loaded.set_color(pose, u.animation as usize, player));
+            }
+            if u.waypoint {
+                pose.color(model, 0, [u.tint_color.red, u.tint_color.green, u.tint_color.blue]);
+            }
+            let parts = [
+                (u.turret_angles, u.turret_models, false),
+                (u.orbital_angles, u.orbital_models, false),
+                (u.wheel_angles, u.wheel_models, true),
+            ];
+            for (angles, models, pitch) in parts {
+                for (&angle, part) in angles.iter().zip(models) {
+                    let turn = if pitch { turned(0.0, angle) } else { turned(angle, 0.0) };
+                    if let Some(part) = *part {
+                        pose.turn(part, &turn);
+                    }
+                }
+            }
+            if u.has_sub_model_offset {
+                second = pose.slide(u.sub_model_offset_scale);
+            }
+            pose.draw.set_opacity(&[], u.opacity);
+            pose.frames(u.current_frame, u.next_frame, if s.interpolate_frames { u.fraction } else { 0.0 });
+            pose.place(&u.transformation, u.scale);
+        });
     }
-    let model2 = u.model2;
-    x.model_texture(model2, u.texture2);
-    x.group_color(u.object2.clone(), u.player_color, 0);
-    let p = position(&u.transformation);
-    second.m[0][3] = p.x;
-    second.m[1][3] = p.y;
-    second.m[2][3] = p.z;
-    x.model_transform(model2, &second);
-    x.model_scale(model2, u.scale);
-    x.model_opacity(model2, if u.second_full_opacity { 1.0 } else { u.opacity });
-    x.model_draw(model2, u.object_opacity);
+    let (Some(object), true, EeGfxModel::Loaded(model)) = (&u.object2, u.drawn2, u.model2) else { return };
+    x.posed(model, u.object_opacity, &state, |pose, _| {
+        pose.draw.set_material_texture(&[], 0, u.texture2.material());
+        object.read(|loaded| loaded.set_color(pose, 0, player));
+        pose.draw.set_opacity(&[], if u.second_full_opacity { 1.0 } else { u.opacity });
+        pose.place(&at(second, position(&u.transformation)), u.scale);
+    });
 }
 
 /// `DrawUnitModels` (0x516299): the units' models, tinted ones in a fog band of their tint.
 fn draw_unit_models(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists, list: &[u32]) {
-    x.lighting(EeGfxLighting::Unit);
-    x.set_culling(CullMode::Cw);
     for &i in list {
         let u = &l.units[i as usize];
-        let saved = if u.tinted { Some(fog_band(x, s, u, u.tint_color, u.fog_scale)) } else { None };
-        x.lighting(if u.fogged { EeGfxLighting::DimUnit } else { EeGfxLighting::RestoreUnit });
-        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        draw_unit_model(x, s, u);
-        if let Some(saved) = saved {
-            restore_fog(x, saved);
+        let mut state = x.scene_lit(&[EeGfxLighting::Unit, seen_light(u.fogged)]);
+        state.culling = CullMode::Cw;
+        if u.tinted {
+            fog_band(&mut state, s, u, u.tint_color, u.fog_scale);
         }
+        draw_unit_model(x, s, u, state);
     }
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
 }
 
 /// `DrawPlacement` (0x514cbc): a building being placed (fogged red where it cannot be), then for land buildings its
@@ -586,15 +579,12 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
     let mut u = g.unit.clone();
     u.opacity = 1.0;
     if u.scale != 0.0 {
-        x.set_shading_source(ShadingSource::Material);
-        x.lighting(EeGfxLighting::Unit);
-        if g.can_place {
-            draw_unit_model(x, s, &u);
-        } else {
-            let saved = fog_band(x, s, &u, c(1.0, 0.0, 0.0), 0.6);
-            draw_unit_model(x, s, &u);
-            restore_fog(x, saved);
+        let mut state = x.scene_lit(&[EeGfxLighting::Unit]);
+        (state.shading, state.culling) = (ShadingSource::Material, CullMode::Cw);
+        if !g.can_place {
+            fog_band(&mut state, s, &u, c(1.0, 0.0, 0.0), 0.6);
         }
+        draw_unit_model(x, s, &u, state);
     }
     if !g.land_building {
         return;
@@ -774,15 +764,17 @@ pub fn render_scene(
     // the models, recorded into the models' pass
     (s.models)(system, true);
     drawn(system, true, &mut |d| {
-        draw_object_models(d, &l, l.objects0, s.camera_yaw);
+        let culling = d.scene().culling;
+        draw_object_models(d, &l, l.objects0, s.camera_yaw, culling);
         draw_unit_models(d, s, &l, l.units0);
         draw_unit_models(d, s, &l, l.units1);
-        draw_object_models(d, &l, l.objects1, s.camera_yaw);
+        draw_object_models(d, &l, l.objects1, s.camera_yaw, CullMode::Cw);
     });
     (s.models)(system, false);
     // the ghosts, the selection rings and the bars, then the effects
     drawn(system, true, &mut |d| {
         d.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+        d.set_zbuffer(ZBufferMode::TestAndWrite);
         for g in l.ghosts {
             draw_placement(d, s, g);
         }

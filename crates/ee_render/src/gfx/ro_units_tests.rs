@@ -1,5 +1,7 @@
 use super::*;
+use crate::gfx::draw_list::DrawItem;
 use crate::gfx::raster::LogRaster;
+use crate::renderer::posed_models::PosedModel;
 
 fn no_models(_: &mut System, _: bool) {}
 
@@ -185,72 +187,114 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
     });
 }
 
+/// The posed draws of a list that `f` records over a scene with an alpha test.
+fn posed(f: impl FnOnce(&mut DrawList)) -> Vec<PosedModel> {
+    let x = LogRaster { alpha_testing: true, ..LogRaster::default() };
+    let mut list = x.list(true);
+    f(&mut list);
+    let draws = list.items().iter().filter_map(|item| match item {
+        DrawItem::Posed(draw) => Some((**draw).clone()),
+        _ => None,
+    });
+    draws.collect()
+}
+
 #[test]
 fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let mut u = unit();
     u.object2 = Some(test_object());
     u.model2 = EeGfxModel::test_loaded(0x50);
+    u.texture2 = EeGfxTexture::for_test(0x31);
     u.drawn2 = true;
     u.second_full_opacity = true;
     u.opacity = 0.5;
-    let angles = [0.25_f32];
-    let models = [Some(ee_sim::geom::model_handle::ModelHandle::new(0x60, std::num::NonZeroU32::MIN))];
-    u.wheel_angles = &angles;
-    u.wheel_models = &models;
     let mut f = Frame::new(vec![u.clone()]);
     let mut s = f.scene();
     s.model_detail = 1;
-    let mut x = LogRaster::default();
-    x.drawn(true, |d| {
-        draw_unit_model(d, &s, &u);
-        0
-    });
-    let want = [
-        "alpharef 0.5",
-        "zbuffer 2",
-        &format!("group {} 0.5 0.25 0.125 2", u.object.as_ref().unwrap().handle().raw()),
-        "opacity 0.5",
-        "own texture",
-        "frame textures 32 48",
-        "pre 1",
-        "frame 4",
-        "draw 0.4",
-        "texture",
-        &format!("group {} 0.5 0.25 0.125 0", u.object2.as_ref().unwrap().handle().raw()),
-        "transform 10 20 1",
-        "opacity 1",
-        "draw 0.8",
-    ];
-    for w in want {
-        assert!(x.calls.iter().any(|c| c == w), "{w} in {:?}", x.calls);
-    }
-    let mut hidden = unit();
-    hidden.drawn = false;
-    let mut x = LogRaster::default();
-    x.drawn(true, |d| {
-        draw_unit_model(d, &s, &hidden);
-        0
-    });
-    assert!(x.calls.is_empty());
+    let draw = |u: &EeGfxRenderUnit| {
+        posed(|d| {
+            let state = d.scene().clone();
+            draw_unit_model(d, &s, u, state);
+        })
+    };
+    let draws = draw(&u);
+    let [first, second] = &draws[..] else { panic!("{draws:?}") };
+    assert_eq!((first.model.index(), first.detail, first.pose.opacity, first.pose.scale), (0x20, 0.4, 0.5, 1.5));
+    assert_eq!((first.pose.current_frame, first.pose.next_frame, first.pose.fraction), (4, 5, 0.25));
+    assert_eq!(first.pose.world_transform, Some(u.transformation.m));
+    // half seen through: it writes no depth, and its texels are tested against its graphic's reference
+    assert!(!first.state.depth.write);
+    assert_eq!(first.state.alpha_test.map(|t| t.1), Some(127.0));
+    assert_eq!(first.state.blend, crate::renderer::models::Blend::Alpha);
+    // the second model stands at the same place, solid
+    assert_eq!((second.model.index(), second.detail, second.pose.opacity, second.pose.scale), (0x50, 0.8, 1.0, 1.5));
+    assert_eq!((second.pose.current_frame, second.pose.world_transform), (0, Some(u.transformation.m)));
+    assert_eq!(second.pose.materials[0].texture, Some(u.texture2.material()));
+    assert_eq!(second.state, first.state);
+    // fainter than the reference: tested against nearly nothing
+    u.opacity = 0.25;
+    assert_eq!(draw(&u)[0].state.alpha_test.map(|t| t.1), Some(7.0));
+    // solid: it writes its depth
+    u.opacity = 1.0;
+    assert!(draw(&u)[0].state.depth.write);
+    u.drawn = false;
+    assert!(draw(&u).is_empty());
 }
 
 #[test]
-fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_fog_put_back() {
-    let mut u = unit();
-    u.tinted = true;
-    let mut f = Frame::new(vec![u]);
+fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_others_in_the_scenes_fog() {
+    let mut tinted = unit();
+    tinted.tinted = true;
+    let mut f = Frame::new(vec![tinted, unit()]);
     let s = f.scene();
     let l = s.lists();
-    let mut x = LogRaster { fog: false, ..LogRaster::default() };
-    x.fog_attributes.kind = 3;
-    x.drawn(true, |d| {
+    let mut scene = None;
+    let draws = posed(|d| {
+        d.set_fog(true);
+        d.set_fog_range(10.0, 20.0);
+        let before = d.scene().clone();
         draw_unit_models(d, &s, &l, l.units0);
-        0
+        assert_eq!(*d.scene(), before, "the units leave the scene's states as they are");
+        scene = Some(before);
     });
-    let fog: Vec<_> = x.calls.iter().filter(|c| c.starts_with("fog")).cloned().collect();
-    assert_eq!(fog[0], "fog 1");
-    assert_eq!(fog[1], "fog color 0 0.5 1");
-    assert_eq!(&fog[3..5], ["fog 0", "fog type 3"]);
+    let fogs: Vec<_> = draws.iter().map(|d| d.state.fog.clone().expect("fog")).collect();
+    // the band starts 0.6 fog depths before the unit's centre (20 from the camera) and is one deep
+    assert_eq!((fogs[0].start, fogs[0].end, fogs[0].color), (-280.0, 220.0, [0, 127, 255]));
+    assert_eq!(Some(fogs[1].clone()), scene.unwrap().model_state().fog);
+    assert!(draws.iter().all(|d| d.state.culling == CullMode::Cw));
+}
+
+#[test]
+fn map_objects_face_the_camera_at_their_places() {
+    let object = |x: f32, opacity: f32| EeGfxRenderObject {
+        location: Ge3DPoint { x, y: 2.0, z: 3.0 },
+        model: EeGfxModel::test_loaded(0x20),
+        texture: EeGfxTexture::for_test(0x30),
+        bar: Ge3DPoint::default(),
+        alpha_ref: 0.5,
+        object_opacity: 0.75,
+        model_scale: 2.0,
+        selection_size: 0.0,
+        health: 1.0,
+        opacity,
+        fraction: 0.5,
+        current_frame: 1,
+        next_frame: 2,
+        fogged: false,
+    };
+    let objects = [object(4.0, 1.0), object(5.0, 0.5), EeGfxRenderObject { model_scale: 0.0, ..object(6.0, 1.0) }];
+    let mut f = Frame::new(vec![]);
+    let s = EeGfxUnitsScene { objects: &objects, ..f.scene() };
+    let draws = posed(|d| draw_object_models(d, &s.lists(), &[1, 2, 0], 0.5, CullMode::None));
+    let places: Vec<_> = draws.iter().map(|d| d.pose.world_transform.unwrap().map(|row| row[3])).collect();
+    assert_eq!(places, [[5.0, 2.0, 3.0, 1.0], [4.0, 2.0, 3.0, 1.0]]);
+    let facing = turned(0.5 - OBJECT_TURN, 0.0);
+    assert_eq!(draws[0].pose.world_transform.unwrap()[0][..3], facing.m[0][..3]);
+    assert_eq!(
+        draws.iter().map(|d| (d.state.depth.write, d.pose.opacity)).collect::<Vec<_>>(),
+        [(false, 0.5), (true, 1.0)]
+    );
+    assert!(draws.iter().all(|d| d.detail == 0.75 && d.pose.scale == 2.0 && d.state.culling == CullMode::None));
 }
 
 #[test]

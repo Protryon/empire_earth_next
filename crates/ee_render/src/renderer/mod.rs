@@ -36,6 +36,7 @@ pub mod models;
 pub mod modes;
 pub mod plan;
 pub mod pointer;
+pub mod posed_models;
 pub mod present;
 pub mod quad;
 pub mod recorders;

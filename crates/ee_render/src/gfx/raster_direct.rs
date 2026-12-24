@@ -12,7 +12,6 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 
 use crate::gfx::beam::{self, EeGfxBeamVertex};
-use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
@@ -22,7 +21,8 @@ use crate::openformats::model_info::ModelInfo;
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
 use crate::renderer::model_store::{ModelDrawState, ModelStore};
 use crate::renderer::models::AddressMode;
-use crate::renderer::textures::{AnimatedTextures, MaterialTexture, TexturesHeld};
+use crate::renderer::posed_models::material_counts;
+use crate::renderer::textures::{AnimatedTextures, TexturesHeld};
 
 /// The renderer's tables a draw list's model, material and texture operations act on: the models built in Rust, the
 /// animated textures and (live) the model store a built model's draws leave entries in.
@@ -64,13 +64,6 @@ impl TestTables {
             models: &self.models,
         }
     }
-}
-
-/// `GetFrameTexture(frame)` (format 0) of a texture with `frame` in its frames: frame 0 is the texture itself, any
-/// other that fixed frame of it.
-fn frame_texture(t: EeGfxTexture, frame: u32) -> Option<MaterialTexture> {
-    let m = t.material()?;
-    Some(if frame == 0 { m } else { MaterialTexture { texture: m.texture, frame: Some(frame) } })
 }
 
 impl RasterTables<'_> {
@@ -213,20 +206,7 @@ impl RasterTables<'_> {
         // the paths of `m` and of all its sub-models below it, each with its material count
         let paths = match m {
             EeGfxModel::None => return,
-            EeGfxModel::Loaded(h) => {
-                let mut paths = Vec::new();
-                let mut queue = vec![(self.info(h), self.own_path(m))];
-                while let Some((node, path)) = queue.pop() {
-                    for (j, sub) in node.sub_models.iter().enumerate() {
-                        let mut sub_path = path.clone();
-                        sub_path.push(j as u32);
-                        // (an empty slot: the original called through it)
-                        queue.push((sub.clone().unwrap_or_else(ModelInfo::constructed), sub_path));
-                    }
-                    paths.push((path, node.materials.len()));
-                }
-                paths
-            }
+            EeGfxModel::Loaded(h) => material_counts(&self.info(h), self.own_path(m)),
             EeGfxModel::Built(_) => vec![(Vec::new(), 1)],
         };
         self.edit_draw(m, |d, _| {
@@ -374,75 +354,6 @@ impl RasterTables<'_> {
         }
     }
 
-    /// A gate side's sub-model 0 placed against its internal offset (EEROUnits::DrawUnitModel): its post-model
-    /// transformation's position minus the internal one's times `scale`; the transformation set (in the draw state). A
-    /// unit's loaded model: the identity for a built one.
-    pub(crate) fn sub_model_offset(&mut self, m: EeGfxModel, scale: f32) -> GeTransformation {
-        let EeGfxModel::Loaded(p) = m else { return GeTransformation::IDENTITY };
-        let path = self.sub_paths(p).swap_remove(0);
-        // (a model's post-model transformation is the identity until a draw sets one)
-        let mut t = self
-            .edit_draw(m, |d, _| d.post(&path))
-            .flatten()
-            .map_or(GeTransformation::IDENTITY, |m| GeTransformation { m });
-        let i = self.info(p).sub_model(0).and_then(|sub| sub.internal(0)).unwrap_or(GeTransformation::IDENTITY);
-        // (the C++'s `* -1.0f`: a negation, bit for bit)
-        t.m[0][3] = -(i.x() * scale);
-        t.m[1][3] = -(i.y() * scale);
-        t.m[2][3] = -(i.z() * scale);
-        self.edit_draw(m, |d, _| d.set_post(&path, t.m));
-        t
-    }
-
-    /// `GetFrameCount` of a texture: its animated texture's frames; a fixed frame of one has none of its own (the
-    /// original's frame textures had no frame array).
-    fn frame_count(&mut self, t: EeGfxTexture) -> u32 {
-        match t.material() {
-            Some(m) if m.frame.is_none() => self.with_animated(|a| a.frame_count(m.texture)),
-            _ => 0,
-        }
-    }
-
-    /// A unit model's frame textures (EEROUnits::DrawUnitModel 0x515cc7: past the frame count, frame 0): for each
-    /// material after the first, its frame of `texture`, then every sub-model's materials' frames (those in range), in
-    /// the draw state. (The original set the sub-models' frames again for each material after the first: the same
-    /// frames each time.) A unit's loaded model: nothing for a built one (one material).
-    pub(crate) fn frame_textures(&mut self, m: EeGfxModel, t: EeGfxTexture) {
-        let EeGfxModel::Loaded(p) = m else { return };
-        // the materials' texture indices: the model's record's (R4.5b step 4)
-        let node = self.info(p);
-        let count = node.materials.len();
-        if t.is_none() || count <= 1 {
-            return;
-        }
-        let own = self.own_path(m);
-        let frames = self.frame_count(t);
-        let mut sets = Vec::new();
-        for (i, material) in node.materials.iter().enumerate().skip(1) {
-            let index = material.texture_index;
-            // (past the frames, frame 0: none for a fixed frame's texture, which has no frames)
-            let frame =
-                if index < frames { frame_texture(t, index) } else { frame_texture(t, 0).filter(|_| frames > 0) };
-            sets.push((own.clone(), i, frame));
-        }
-        for (s, sub) in node.sub_models.iter().enumerate() {
-            let Some(sub) = sub else { continue };
-            let mut path = own.clone();
-            path.push(s as u32);
-            for (j, material) in sub.materials.iter().enumerate() {
-                let index = material.texture_index;
-                if index < frames {
-                    sets.push((path.clone(), j, frame_texture(t, index)));
-                }
-            }
-        }
-        self.edit_draw(m, |d, _| {
-            for (path, i, texture) in &sets {
-                d.set_material_texture(path, *i, *texture);
-            }
-        });
-    }
-
     /// `SetFrame(frame)`: the frame the renderer's texture shows from now (a fixed frame's texture follows no frame).
     pub(crate) fn texture_frame(&mut self, t: EeGfxTexture, frame: u32) {
         if let Some(m) = t.material().filter(|m| m.frame.is_none()) {
@@ -464,13 +375,6 @@ impl RasterTables<'_> {
                 store.remove(model);
             }
         }
-    }
-}
-
-impl RasterTables<'_> {
-    /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its models' materials.
-    pub(crate) fn group_color(&mut self, object: Gobj, c: EeGfxColor, part: u32) {
-        object.read(|loaded| loaded.set_color(self.models, part as usize, [c.red, c.green, c.blue]));
     }
 }
 

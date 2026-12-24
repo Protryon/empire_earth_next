@@ -102,17 +102,11 @@ impl EeGfxTexture {
         self.0.is_none()
     }
 
-    /// A test texture numbered `n` (its id's index; 0 none), as the tests' logs print it ([`EeGfxTexture::log_value`]).
+    /// A test texture numbered `n` (its id's index; 0 none).
     #[cfg(test)]
     pub(crate) fn for_test(n: usize) -> EeGfxTexture {
         let id = crate::renderer::ids::Id::from_raw(n as u64 + 1).filter(|_| n != 0);
         EeGfxTexture(id.map(MaterialTexture::current))
-    }
-
-    /// The number the tests' logs print for this texture (0 none).
-    #[cfg(test)]
-    pub(crate) fn log_value(self) -> usize {
-        self.0.map_or(0, |m| m.texture.index() as usize)
     }
 }
 
