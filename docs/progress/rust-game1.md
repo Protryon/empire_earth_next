@@ -9,9 +9,9 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 19 | 37 | 32 | 30 |
-| `gamecpp` | 7 | 1 | 7 | 4 |
-| The first seven directories below | 3 | 8 | 10 | 25 |
+| All of ee_game | 15 | 38 | 32 | 23 |
+| `gamecpp` | 5 | 0 | 5 | 1 |
+| The first seven directories below | 3 | 8 | 8 | 8 |
 
 Until 2026-12-23 the script called a type it did not know a lock (a table of functions, the allocator, a struct of
 atomics). The old way it called eight more of them locks.
@@ -204,7 +204,7 @@ These stay, because more than one thread uses the value:
 | the mods' handlers | `mods/presentation.rs`, `mods/running.rs` | a script runs on the UI, the graphics or the physics thread |
 | `Driver`'s eight | `sim_driver/driver.rs` | EE-SIM only: the driver is watched from the UI and the physics thread |
 
-### Thread locals (45)
+### Thread locals (45 at the first count, 23 now)
 
 | Static | File | Way out |
 |---|---|---|
@@ -213,8 +213,8 @@ These stay, because more than one thread uses the value:
 | the 7 of `geometry.rs`, `EDITOR_PATHS`, `PICKER_PATH`, `CAMPAIGN_FILES`, `EDITOR_FILES` | `ui_host` | return values and arguments |
 | (gone) `GRABS`, `AIRPORT_SHIFT`, `RALLY_SHIFT` | `input` | done: the grab scrolls are in the session's `UiRegistration` |
 | (gone) `TECHS` | `editor/editor_seplx.rs` | done: a field of the World's `EditorInput` |
-| `PENDING_INPUTS`, `NESTED_WRITES` | `gamecpp` | arguments of the network callback |
-| `CONTENT`, `TEXT_DIRECTORY` | `gamecpp/db_text.rs` | fields of the database's load |
+| `PENDING_INPUTS` | `gamecpp/net.rs` | stays: the inputs of the edit this thread is in, whose callers can be inside each other |
+| (gone) `CONTENT`, `TEXT_DIRECTORY` | `gamecpp/db_text.rs` | done: the start of the game owns the compiler of the tables (`DbText`) |
 | `CLOCK` | `sim_driver/sed_run.rs` | a field of the scripted editor |
 | (gone) `RUNTIME` | `iced_ui/runtime.rs` | done: `GraphicsWorker::screens`. The worker is made on its own thread, since the screens may not change threads |
 | `DEPTH`, `IN_RENDER_DRAW_PASS`, `COUNTS`, `GATED_EDITS`, `SIMULATING`, `THREAD` | `app`, `sim_world.rs`, `mods`, `sgvw.rs` | stay: what this thread is doing now |
