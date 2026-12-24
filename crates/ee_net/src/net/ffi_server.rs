@@ -1169,7 +1169,8 @@ mod tests {
         let messages = MessageIo {
             export: |m: &Arc<Letter>| vec![0, m.kind, 0xff, 0xff],
             export_size: |_| 4,
-            import: Box::new(move |bytes| Some(letter(bytes[1]))),
+            // (the test server makes all its own messages 0: its keep-alives are no messages here)
+            import: Box::new(move |bytes| (bytes[1] != 0).then(|| letter(bytes[1]))),
             make_fixed: |_, _| panic!("the joining player makes no message"),
             wait_id: |_| None,
             player_input: |_, _| None,
