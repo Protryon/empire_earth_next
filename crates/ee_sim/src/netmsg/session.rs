@@ -285,6 +285,8 @@ pub trait SessHost {
     fn display(&mut self, text: i64, cancel: bool, flag: bool);
     fn chat_player(&mut self, text_id: i64, player: Option<PlayerHandle>, sim_world: &crate::World);
     fn chat_text(&mut self, text_id: i64);
+    /// The silent host's countdown in the chat, `remaining` milliseconds before the connection counts as lost.
+    fn timeout_warning(&mut self, remaining: u32);
     fn close_form(&mut self);
     fn open_form(&mut self, id: i64, sim_world: &mut crate::World);
     fn push_form(&mut self, id: i64, sim_world: &mut crate::World);
@@ -1547,6 +1549,15 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_worl
     }
 }
 
+/// `EEClient::HandleConnectionTimeoutWarning`: the host was silent for another ten seconds. A game without other
+/// machines has its host in this process, and that says nothing until the game ticks, however long its player reads
+/// the introduction: no countdown there.
+pub fn connection_silent<H: SessHost + ?Sized>(s: &mut Session<H>, remaining: u32) {
+    if s.multiplayer() {
+        s.h.timeout_warning(remaining);
+    }
+}
+
 /// `EEClient::HandleConnectionLost`: in a game the server migration (if allowed); after loading the game cancelled;
 /// in the lobby back to the game list.
 pub fn connection_lost<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &mut crate::World) {
@@ -1633,6 +1644,8 @@ mod tests {
         values: [usize; 5],
         version_match: bool,
         multiplayer: bool,
+        /// The countdowns shown for a silent host.
+        warnings: Vec<u32>,
         playing: bool,
         incoming: LobbyPlayer,
         checksum: u32,
@@ -1916,6 +1929,9 @@ mod tests {
         fn display(&mut self, _: i64, _: bool, _: bool) {}
         fn chat_player(&mut self, _: i64, _: Option<PlayerHandle>, _sim_world: &crate::World) {}
         fn chat_text(&mut self, _: i64) {}
+        fn timeout_warning(&mut self, remaining: u32) {
+            self.warnings.push(remaining);
+        }
         fn close_form(&mut self) {}
         fn open_form(&mut self, _: i64, _sim_world: &mut crate::World) {}
         fn push_form(&mut self, _: i64, _sim_world: &mut crate::World) {}
@@ -1953,6 +1969,7 @@ mod tests {
             values: [0; 5],
             version_match: false,
             multiplayer: false,
+            warnings: Vec::new(),
             playing: false,
             incoming: LobbyPlayer::default(),
             checksum: 0,
@@ -2001,6 +2018,22 @@ mod tests {
         assert_eq!(refusal(CONNECTION_GAME_IN_PROGRESS_AS_SENT, false), None);
         assert_eq!(refusal(CONNECTION_GAME_EXITING, false), Some((0, Leave::Quiet)));
         assert_eq!(refusal(CONNECTION_REMOVED_BY_HOST, true), None);
+    }
+
+    /// The client's receive thread reports a silent host every ten seconds, ticking or not.
+    #[test]
+    fn only_a_host_on_another_machine_gets_the_silence_countdown() {
+        let mut h = script();
+        let silence = |h: &mut Script| {
+            for remaining in [65_000, 55_000, 45_000] {
+                connection_silent(&mut Session::new(h, false), remaining);
+            }
+        };
+        silence(&mut h);
+        assert!(h.warnings.is_empty(), "the host of a game without other machines is this process");
+        h.multiplayer = true;
+        silence(&mut h);
+        assert_eq!(h.warnings, [65_000, 55_000, 45_000]);
     }
 
     #[test]

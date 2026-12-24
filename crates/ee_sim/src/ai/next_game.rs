@@ -13,6 +13,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::ids::UnitHandle;
+use crate::unit_ids::Domains;
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
@@ -203,7 +204,6 @@ const CAT_NAVAL_CITIZEN: u64 = 0x16;
 const CAT_HERO: u64 = 0x17;
 const FAMILY_ANIMAL: u64 = 0x11;
 const FAMILY_FISH: u64 = 0x12;
-const MOVEMENT_SEA: u8 = 4;
 const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
 const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
 const TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
@@ -259,7 +259,7 @@ fn is_tower(c: &ClassView<'_>) -> bool {
     c.unit_class().fields.mIsTower
 }
 
-fn domains(c: &ClassView<'_>) -> u8 {
+fn domains(c: &ClassView<'_>) -> Domains {
     c.domains()
 }
 
@@ -853,7 +853,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
                 SEEN_BOAT
             } else if soldier_class(&u, &k) {
                 SEEN_SOLDIER
-            } else if domains(&k) & MOVEMENT_SEA != 0 && armed(&u) {
+            } else if domains(&k).has(Domains::SEA) && armed(&u) {
                 SEEN_SHIP
             } else {
                 -1
@@ -1759,7 +1759,7 @@ fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i3
             'c'
         } else if k.complex_key_in(world).is_some() && hp(k) > 0 && soldier_class(k, &kclass) {
             's'
-        } else if domains(&kclass) & MOVEMENT_SEA != 0 {
+        } else if domains(&kclass).has(Domains::SEA) {
             'n'
         } else {
             'o'
@@ -1824,10 +1824,7 @@ fn around(
             }
             if soldier_class(&u, &k)
                 || (is_building(&k) && is_tower(&k) && armed(&u))
-                || (domains(&k) & MOVEMENT_SEA != 0
-                    && armed(&u)
-                    && !is_building(&k)
-                    && k.category() != CAT_NAVAL_CITIZEN)
+                || (domains(&k).has(Domains::SEA) && armed(&u) && !is_building(&k) && k.category() != CAT_NAVAL_CITIZEN)
             {
                 foes += 1;
                 st = st.wrapping_add(strength(&u));

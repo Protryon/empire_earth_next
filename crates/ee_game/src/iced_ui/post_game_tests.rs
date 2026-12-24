@@ -688,7 +688,7 @@ fn negative_military_score_renders_signed_without_bar_or_gold_star() {
         if id == 2 {
             // One building lost, no kills or army -> military_score = -15.
             player.names.mName = ee_sim::wide_text::WideText::from_bytes(b"Computer");
-            player.stats_store.set(1, 1, 100, 0);
+            player.stats_store.set(1, 1, 100, ee_sim::units::player_stats::Recording::On);
         }
         Some(arena.register_unplaced_player(player))
     });

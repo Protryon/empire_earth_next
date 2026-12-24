@@ -42,7 +42,6 @@ enum Op {
     LoadOptions = 36,
     PostLoad = 37,
     InvalidSave = 38,
-    DeleteFile = 39,
     InputResume = 40,
     Locale = 42,
     CreateRenderObject = 43,
@@ -101,12 +100,17 @@ enum Op {
 
 /// The recorded posts to the retired pointer thread, the thread's name, which nothing set, and the lock of the queue
 /// around the messages' receipt: a signal is taken under the queue's own lock.
-const RETIRED: [i64; 3] = [44, 41, 48];
+const RETIRED: [i64; 4] = [44, 41, 48, 39];
 /// The two screens the records name by their forms' ids.
 const SPLASH: i64 = 23;
 const SUMMARY: i64 = 25;
 /// The builder's music, which the records do not have.
 const MUSIC: &[u8] = b"menu.mp3";
+
+/// The recorded number of a file, which the replays give it as its name.
+fn number(file: &DataFile) -> i64 {
+    std::str::from_utf8(file.name()).unwrap().parse().unwrap()
+}
 
 /// A host that knows the calls by the records' numbers.
 trait Record {
@@ -313,27 +317,24 @@ impl<R: Record> StartHost for R {
     fn show_load_error(&mut self) {
         self.ask(Op::LoadError, &[]);
     }
-    fn header_loads(&mut self, file: FileHandle, _: &mut World) -> bool {
-        self.ask(Op::LoadHeader, &[file.raw() as i64]) != 0
+    fn header_loads(&mut self, file: &mut DataFile, _: &mut World) -> bool {
+        self.ask(Op::LoadHeader, &[number(file)]) != 0
     }
-    fn file_is_scenario(&mut self, file: FileHandle) -> bool {
-        self.ask(Op::FileIsScenario, &[file.raw() as i64]) != 0
+    fn file_is_scenario(&mut self, file: &DataFile) -> bool {
+        self.ask(Op::FileIsScenario, &[number(file)]) != 0
     }
     fn show_invalid_save(&mut self) {
         self.ask(Op::InvalidSave, &[]);
     }
-    fn delete_file(&mut self, file: FileHandle) {
-        self.ask(Op::DeleteFile, &[file.raw() as i64]);
-    }
     fn set_default_options(&mut self, _: &mut World) {
         self.ask(Op::OptionsDefaults, &[]);
     }
-    fn set_load_options(&mut self, file: FileHandle, load_type: LoadType, _: &mut World) {
+    fn set_load_options(&mut self, file: &DataFile, load_type: LoadType, _: &mut World) {
         let load_type = match load_type {
             LoadType::Scenario => 1,
             LoadType::SavedGame => 2,
         };
-        self.ask(Op::LoadOptions, &[file.raw() as i64, load_type]);
+        self.ask(Op::LoadOptions, &[number(file), load_type]);
     }
     fn new_server(&mut self) {
         self.ask(Op::NewServer, &[]);
@@ -554,13 +555,13 @@ fn a_window_events_signal_is_handled_before_the_update() {
     assert!(at(Op::Handle) < at(Op::UpdateInterface));
 }
 
-/// An invalid header: only the message, then the file deleted.
+/// An invalid header: only the message.
 #[test]
-fn invalid_save_is_reported_and_deleted() {
+fn an_invalid_save_is_reported() {
     let mut h = Log::new(|_| 0);
-    load_saved_game(&mut h, FileHandle::from_raw(42), &mut released());
+    load_saved_game(&mut h, DataFile::named(b"42"), &mut released());
     let ops: Vec<Op> = h.ops.iter().map(|o| o.0).collect();
-    assert_eq!(ops, [Op::LoadHeader, Op::InvalidSave, Op::DeleteFile]);
+    assert_eq!(ops, [Op::LoadHeader, Op::InvalidSave]);
 }
 
 const GOLDEN: &str = include_str!("../golden_ui_game.txt");
@@ -630,7 +631,7 @@ fn golden_ui_game() {
             "T" => test_scenario(&mut h, world),
             "S" => save_and_test_scenario(&mut h, world),
             "L" => {
-                let file = FileHandle::from_raw(h.ops[0][1] as usize);
+                let file = DataFile::named(h.ops[0][1].to_string().as_bytes());
                 load_saved_game(&mut h, file, &mut released())
             }
             _ => assert_eq!(run(&mut h, crate::sim_world::cell()), 0),
@@ -907,7 +908,7 @@ impl Record for RunningGame {
 fn a_message_that_stops_the_game_lets_the_other_threads_finish() {
     // the signals that stop the game, and how often the session and the loader are waited for
     let signals = [
-        ("a saved game", UiSignal::LoadSavedGame(Default::default()), 1), // the load clears the map itself, later
+        ("a saved game", UiSignal::LoadSavedGame(DataFile::named(b"1").0), 1), // the load clears the map itself, later
         ("the editor's end", UiSignal::CloseEditor, 2),
         ("the editor", UiSignal::EnterEditor { already_open: true }, 1), // its scenario is read again, on the loader
         ("the game's end", UiSignal::CancelGame, 2),

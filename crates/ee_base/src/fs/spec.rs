@@ -141,7 +141,7 @@ pub(super) struct MemoryState {
 }
 
 /// An `FSMemoryFile`: a file spec whose contents are in memory. The same record as every other file (a
-/// [`TempSpec`] whose [`FileSpec::memory`] is set), so a file handle is always an `FileSpec`.
+/// [`TempSpec`] whose [`FileSpec::memory`] is set), so a file is always a `FileSpec`.
 #[repr(transparent)]
 #[derive(bytemuck::TransparentWrapper)]
 pub struct MemoryFile(TempSpec);
@@ -182,7 +182,7 @@ impl MemoryFile {
         &self.0 .0
     }
 
-    /// The file as a spec record, for a file handle.
+    /// The file as a spec record.
     pub fn into_spec(self) -> TempSpec {
         self.0
     }

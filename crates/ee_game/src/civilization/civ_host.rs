@@ -313,7 +313,7 @@ mod tests {
         let sim_world = &ee_sim::World::new();
         let mut fake = Fake::default();
         // the game's file does not open; the user's is read into the same name
-        fake.answer("cbh_string_at", &[21]).answer("civl_open", &[3, 4]).text("cbh_string_out", b"Name");
+        fake.answer("cbh_string_at", &[21]).answer("civl_file", &[3, 4]).text("cbh_string_out", b"Name");
         let mut h = host(fake);
         assert_eq!(h.load_civilization_file(b"x", sim_world), Err(4));
         let calls = h.io.calls();
@@ -333,7 +333,7 @@ mod tests {
     fn a_loaded_file_answers_its_name_and_upgrades() {
         let mut fake = Fake::default();
         let bytes: Vec<u8> = [0u32, 2, 9, 7].iter().flat_map(|v| v.to_le_bytes()).collect();
-        fake.out("civl_length", 0).text("civl_read", &bytes).text("cbh_string_out", b"Name");
+        fake.text("civl_file", &bytes).text("cbh_string_out", b"Name");
         let mut h = host(fake);
         let loaded = h.load_civilization_file(b"x", &ee_sim::World::new());
         assert_eq!(loaded, Ok(Civilization { name: b"Name".to_vec(), upgrades: vec![9, 7] }));

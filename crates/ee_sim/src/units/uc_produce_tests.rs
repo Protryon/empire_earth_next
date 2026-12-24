@@ -111,7 +111,7 @@ impl Production for Mock {
         _: &mut [[f32; 4]; 4],
         sim_world: &mut crate::World,
     ) {
-        if i64::from(self.class_profile(product.class, sim_world).domains) & MOVEMENT_SEA != 0 {
+        if self.class_profile(product.class, sim_world).domains.has(Domains::SEA) {
             self.aligned.push(UnitHandle::opt_u64(product.unit));
         }
         self.cloaked.push(UnitHandle::opt_u64(product.unit));
@@ -486,7 +486,7 @@ fn the_extra_population_slot_and_local_hold_both_allow_exact_fits() {
 fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
     let sim_world = &mut crate::World::new();
     let mut h = base();
-    h.classes.entry(40).or_default().domains = 4;
+    h.classes.entry(40).or_default().domains = Domains::SEA;
     assert!(produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
@@ -880,7 +880,7 @@ fn spawn_alignment_resumes_with_the_class_and_position_after_movement() {
     let mut world = crate::World::new();
     let slot = crate::ids::ClassId::new(1);
     let mut ship = crate::world::UnitClass::new();
-    ship.fields.mDomains = 4;
+    ship.fields.mDomains = Domains::SEA;
     let class = world.unit_classes_mut().insert(slot, ship);
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let product = UnitQueries { unit: Some(unit), class: Some(class) };
@@ -888,8 +888,8 @@ fn spawn_alignment_resumes_with_the_class_and_position_after_movement() {
     assert!(alignment.next_transform(&world, product, identity()).is_some());
 
     let fields = &mut world.unit_classes_mut().get_mut(slot).unwrap().fields;
-    fields.mCategory = (0..256).find(|&k| crate::units::cls_dispatch::flies_over(k, 1)).unwrap() as u32;
-    fields.mDomains = 1;
+    fields.mCategory = (0..256).find(|&k| crate::units::cls_dispatch::flies_over(k, Domains::AIR)).unwrap() as u32;
+    fields.mDomains = Domains::AIR;
     world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 18.;
     assert_eq!(alignment.next_transform(&world, product, identity()).unwrap()[0][3], 18.);
     assert!(alignment.next_transform(&world, product, identity()).is_none());

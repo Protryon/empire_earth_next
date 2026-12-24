@@ -58,7 +58,6 @@ pub fn create<H: GhostHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let [class, runway] = h.read_ghosts(|r| r.classes([kind, UNIT_TYPE_AIRPORT_RUNWAY]), sim_world);
-    let _lock = h.lock();
     h.clear(sim_world);
     let mut g = new_ghost(h, class, player, Piece::Ordinary, rotation, sim_world);
     if kind == UNIT_TYPE_AIRPORT {
@@ -102,7 +101,6 @@ pub fn create_gate<H: GhostHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let class = h.read_ghosts(|r| r.gate_class(class), sim_world);
-    let _lock = h.lock();
     h.clear(sim_world);
     for part in GATE_PARTS {
         let Some(g) = new_ghost(h, class, player, Piece::GateOrWall, rotation, sim_world) else { continue };
@@ -128,7 +126,6 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
 ) {
     assert_eq!(tiles.len(), corners.len());
     let class = h.read_ghosts(|r| r.wall_class(player, technology), sim_world);
-    let _lock = h.lock();
     h.clear(sim_world);
     for (&[x, y], &corner) in tiles.iter().zip(corners) {
         let Some(g) = new_ghost(h, class, player, Piece::GateOrWall, rotation, sim_world) else { continue };

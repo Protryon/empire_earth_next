@@ -26,6 +26,7 @@
 )]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
@@ -79,26 +80,25 @@ pub(super) fn height_at<H: HeightMap + ?Sized>(
     location: Ge3DPoint,
     sim_world: &crate::World,
 ) -> f32 {
-    let category = c.mCategory as usize;
-    let kinds = if category < 256 { EE_UNIT_CLASS_KINDS[category] } else { 0 };
+    let kinds = class_kinds_of(c.mCategory);
     let cruise = c.mCruiseAltitude;
-    if kinds & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+    if kinds.is(ClassKinds::AIR_ANIMAL) {
         // the air animal's body is the landable's twin
         return ground_height(h, unit, location, sim_world);
     }
-    if kinds & (EE_CLASS_KIND_HELICOPTER_PRIEST | EE_CLASS_KIND_HELICOPTER_TRANSPORT) != 0 {
+    if kinds.is(ClassKinds::HELICOPTER_PRIEST | ClassKinds::HELICOPTER_TRANSPORT) {
         return line_height(h, unit, location, cruise, Clamp::Ceiling, sim_world);
     }
-    if kinds & EE_CLASS_KIND_SPACE_TRANSPORT != 0 {
+    if kinds.is(ClassKinds::SPACE_TRANSPORT) {
         return line_height(h, unit, location, cruise, Clamp::MinMax, sim_world);
     }
-    if kinds & EE_CLASS_KIND_HELICOPTER != 0 {
+    if kinds.is(ClassKinds::HELICOPTER) {
         return line_height(h, unit, location, cruise, Clamp::CeilingAndBase, sim_world);
     }
-    if kinds & EE_CLASS_KIND_LANDABLE != 0 {
+    if kinds.is(ClassKinds::LANDABLE) {
         return ground_height(h, unit, location, sim_world);
     }
-    if kinds & EE_CLASS_KIND_SPACESHIP != 0 {
+    if kinds.is(ClassKinds::SPACESHIP) {
         return line_height(h, unit, location, cruise, Clamp::MinMax, sim_world);
     }
     location.z
@@ -516,7 +516,6 @@ const ACTION_BRAKE: i32 = 1014;
 const CATEGORY_BOMB: u32 = 0xb;
 const CATEGORY_NAVAL_BUILDING: u32 = 0x15;
 const CATEGORY_SPACE_BUILDING: u32 = 0x20;
-const MOVEMENT_SPACE: u8 = 8;
 // the triggers the landing kinds answer
 const TRIGGER_FLIGHT_TIME_ALARM: u32 = 1000;
 const TRIGGER_LANDING_CLEARANCE_GRANTED: u32 = 1001;
@@ -655,7 +654,7 @@ pub(super) fn landing_condition(
     };
     let flag = match event {
         TRIGGER_DYING_ANIMATION_FINISHED => {
-            class.is_some_and(|c| c.fields.mDomains & MOVEMENT_SPACE != 0)
+            class.is_some_and(|c| c.fields.mDomains.has(Domains::SPACE))
                 || plane.is_none_or(|u| u.complex.mVelocity == 0.)
         }
         TRIGGER_MOVE_PREPARATION_COMPLETE => {

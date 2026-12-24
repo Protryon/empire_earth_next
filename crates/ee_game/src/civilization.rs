@@ -134,7 +134,7 @@ pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(i64, u32)> {
 }
 
 /// `EEVCWonder::Load`: the wonder list of saves before 0.225, read and dropped; the first read error.
-pub fn wonder_load(major: u32, minor: u32, f: Pf) -> i64 {
+pub fn wonder_load(major: u32, minor: u32, f: &mut Pf<'_>) -> i64 {
     let mut r = OK;
     if major == 0 && minor < 0xe1 {
         let mut count: u32 = 0;

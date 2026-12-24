@@ -8,6 +8,7 @@
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::sparse::{PointList, SparseArray};
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::rust_goal::{GoalAction, GoalArgs, GoalUpdate};
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
@@ -241,7 +242,7 @@ pub(super) fn screened(world: &crate::World, unit: UnitHandle, (x, y): (i32, i32
     }
     let u = crate::world::UnitView::from_world_handle(world, unit);
     let class = u.as_ref().and_then(|u| u.class_in(world));
-    let airborne = class.as_ref().is_some_and(|c| c.domains() & 1 != 0)
+    let airborne = class.as_ref().is_some_and(|c| c.domains().has(Domains::AIR))
         && (!super::rec::MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map())
             || u.as_ref().zip(class.as_ref()).is_some_and(|(u, c)| {
                 crate::units::cls_answers::can_move_on_terrain(

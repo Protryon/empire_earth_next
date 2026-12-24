@@ -5,6 +5,7 @@ use crate::combat::store::EeCombatStoredUnit;
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::unit_ids::Domains;
 
 #[derive(Clone, Copy, Default)]
 struct Unit {
@@ -702,7 +703,7 @@ fn plain_reads_come_from_the_unit_store() {
         melee: true,
         goal_kind: -1,
         reload_timer: 40,
-        domains: 6,
+        domains: Domains::LAND | Domains::SEA,
         container: 1,
         land_building: 1,
         unit_type: Some(0x2dc),

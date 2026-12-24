@@ -5,6 +5,7 @@ use crate::combat::EeCombatElevationIn;
 #[cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{AreaHandle, ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -15,7 +16,7 @@ use ee_base::math::um::lrintf;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScenarioUnitType {
     pub unit_type: i32,
-    pub domains: u8,
+    pub domains: Domains,
 }
 
 #[derive(Clone, Copy)]

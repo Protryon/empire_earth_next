@@ -3,6 +3,7 @@
 use super::placement_effects::PlacementEffects;
 use super::run_state::EeScenarioRunState;
 use crate::ids::UnitHandle;
+use crate::unit_ids::Domains;
 use crate::unit_ids::{EEUnitActionID as Action, EEUnitKindFlag as Kind};
 use crate::units::group_obj;
 
@@ -47,7 +48,6 @@ impl Members<'_> {
         index: usize,
         header: Option<crate::world::view::Header>,
     ) -> Option<Option<UnitHandle>> {
-        use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
         use crate::units::{rec, uu_cases::world_unit_in};
         use crate::world::group::GroupKind;
         let member = |world: &crate::World, id| {
@@ -74,7 +74,7 @@ impl Members<'_> {
                 if service_idle_aircraft
                     && part
                         .and_then(|u| u.class_in(world))
-                        .is_some_and(|class| class.unit_class().fields.mDomains & kMovementAir as u8 != 0)
+                        .is_some_and(|class| class.unit_class().fields.mDomains.has(Domains::AIR))
                     && complex.is_some_and(|c| c.command_type() == Action::kActionIdle as u32)
                 {
                     service_aircraft(world, unit);

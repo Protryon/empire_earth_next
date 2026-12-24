@@ -10,6 +10,7 @@
 //! key order and what they return does not depend on it.
 
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
+use crate::unit_ids::Domains;
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::world::unit::{Unit, Units};
 use std::collections::BTreeMap;
@@ -50,7 +51,7 @@ pub struct EeUnitRecord {
     pub category: i64,
     pub unit_type: i64,
     /// `EEUnit::mUnitClass->mDomains`, `->IsLandBuilding()` (0: no class)
-    pub domains: u8,
+    pub domains: Domains,
     pub land_building: u8,
     /// `EEUnit::mUnitClass->mCanAttackGround` (0: no class)
     pub can_attack_ground: u8,
@@ -470,7 +471,7 @@ mod tests {
             tile_y: 4,
             category: 5,
             unit_type: 42,
-            domains: 2,
+            domains: Domains::LAND,
             can_attack_ground: 1,
             formation_slot: 8,
             resource_amount: 12,

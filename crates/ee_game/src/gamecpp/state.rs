@@ -9,7 +9,7 @@
 // the C++'s own casts and loops, kept as written
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::bool_comparison)]
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::spec::TempSpec;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids;
 use ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints;
@@ -23,6 +23,7 @@ use ee_sim::units::player_lists::has_human_ally;
 use super::global_objects as gobj;
 use super::wstr;
 use super::P;
+use crate::ui_host::data_file::DataFile;
 
 use ee_sim::world::restore::Restorable;
 
@@ -65,9 +66,9 @@ fn res_string_verify(dst: P, id_line: (u32, u32)) {
 
 /// The spec's file named as the game's options name it. False for a name that is not a plain file name (the options can
 /// come from another player's machine): the spec is left without one.
-fn set_file_name(spec: FileHandle, name: &[u8]) -> bool {
+fn set_file_name(file: &mut DataFile, name: &[u8]) -> bool {
     let plain = ee_base::fs::is_plain_file_name(name);
-    spec.with(|f| f.spec_mut().file.assign_bytes(if plain { name } else { b"" }));
+    file.set_name(if plain { name } else { b"" });
     plain
 }
 
@@ -82,11 +83,9 @@ fn campaign_load(l: &Locals, err: P, sim_world: &mut ee_sim::World) -> bool {
     super::campaign_loads(l.campaign_file.0, err, sim_world)
 }
 
-/// The campaign's archive added to the data path (`theArchive.SetArchive(file)`, `AddArchive`, `EESetDataPaths`).
-fn add_archive(archive: crate::menu::file_archive::ArchiveKey, file: FileHandle, sim_world: &mut ee_sim::World) {
-    super::archive_set(archive, file);
-    #[cfg(not(test))]
-    crate::ui_host::fs_direct::data_add_archive(archive, sim_world);
+/// The campaign's archive added to the data path.
+fn add_archive(file: &DataFile) {
+    file.add_to_data_path();
     super::startup::set_data_paths();
 }
 
@@ -225,11 +224,8 @@ pub(crate) fn set_environment(
 /// `Scenarios\<prefix><name>`, and the map type is the file name the scenario intro form found; a scenario that is
 /// also extracted on disk loses that directory, so the archive's lookup by the bare map type misses. Retried with
 /// `Scenarios\` in front.
-fn find_archived_scenario(opt: P, file: &mut FileHandle, sim_world: &mut ee_sim::World) {
-    let path = super::OwnedPtr::new(super::str_new(), super::str_free);
-    let map = wstr::bytes(opt + gobj::OPT_MAP_TYPE);
-    wstr::assign(path.0, &[b"Scenarios\\".as_slice(), &map].concat());
-    super::app_direct_ops::data_path_find_file(path.0, file, sim_world);
+fn find_archived_scenario(map: &[u8]) -> Option<DataFile> {
+    DataFile::find(&[b"Scenarios\\", map].concat()).ok()
 }
 
 /// The saved game, scenario or campaign scenario of the options loaded (`inOptions.mLoadType` 1, 2, 4).
@@ -237,57 +233,46 @@ fn create_loaded(
     owner: &'static crate::sim_world::WorldCell,
     opt: P,
     err: P,
-    file: &mut FileHandle,
     l: &Locals,
     sim_world: &mut ee_sim::World,
 ) -> Option<Launch> {
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.1);
     crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_LOADING_GAME as i32);
-    super::set_volume_startup(*file);
-    let map_type = opt + gobj::OPT_MAP_TYPE;
-    let mut named = true;
-    if crate::gamecpp::records::options(opt).mLoadType == 2 {
-        super::set_directory_startup(*file, b"data\\Saved Games\\");
-        named = set_file_name(*file, &wstr::bytes(map_type));
-    } else if crate::gamecpp::records::options(opt).mLoadType == 4 {
-        super::file_spec_delete(*file);
-        *file = FileHandle::NULL;
-        let error = super::app_direct_ops::data_path_find_file(map_type, file, sim_world);
-        if error != 0 {
+    let map_type = wstr::bytes(opt + gobj::OPT_MAP_TYPE);
+    let in_folder = |folder: &[u8]| {
+        let mut file = DataFile(TempSpec::startup_file(folder, b""));
+        set_file_name(&mut file, &map_type).then_some(file)
+    };
+    let file = match crate::gamecpp::records::options(opt).mLoadType {
+        2 => in_folder(b"data\\Saved Games\\"),
+        4 => DataFile::find(&map_type).ok().or_else(|| {
             campaign_file_name(l.campaign_file.0, opt);
-            if campaign_load(l, err, sim_world) {
-                let mut archive_file = FileHandle::NULL;
-                let error = super::app_direct_ops::data_path_find_file(l.campaign_file.0, &mut archive_file, sim_world);
-                if error == 0 {
-                    add_archive(l.archive.0, archive_file, sim_world);
-                    super::file_spec_delete(archive_file);
-                    super::file_spec_delete(*file);
-                    *file = FileHandle::NULL;
-                    super::app_direct_ops::data_path_find_file(map_type, file, sim_world);
-                    if file.is_null() {
-                        find_archived_scenario(opt, file, sim_world);
-                    }
-                } else {
-                    couldnt_open(err, l.campaign_file.0);
-                }
-            } else {
+            if !campaign_load(l, err, sim_world) {
                 couldnt_open(err, l.campaign_file.0);
+                return None;
             }
-        }
-    } else {
-        super::set_directory_startup(*file, b"data\\Scenarios\\");
-        named = set_file_name(*file, &wstr::bytes(map_type));
-    }
-    let mut launch = None;
-    if named && !file.is_null() && super::db_text::file_open_read(*file).is_ok() {
-        if super::persist_save::validate(*file, err, sim_world) {
-            launch = super::persist_save::load_state(*file, sim_world, owner);
-            if launch.is_none() && !super::persist_save::tell_missing_mods(*file, err, sim_world) {
-                res_string_verify(err, (string_ids::IDS_SAVE_GAME_ISNT_VALID, 759));
-            }
-        }
-    } else {
+            let Ok(archive) = DataFile::find(&wstr::bytes(l.campaign_file.0)) else {
+                couldnt_open(err, l.campaign_file.0);
+                return None;
+            };
+            add_archive(&archive);
+            DataFile::find(&map_type).ok().or_else(|| find_archived_scenario(&map_type))
+        }),
+        _ => in_folder(b"data\\Scenarios\\"),
+    };
+    let opened = file.and_then(|mut file| {
+        file.file().as_file_mut().open(ee_base::lle_enums::FileAccess::Read).is_ok().then_some(file)
+    });
+    let Some(mut file) = opened else {
         res_string_verify(err, (string_ids::IDS_FILE_COULDNT_BE_OPENED, 765));
+        return None;
+    };
+    if !super::persist_save::validate(file.file(), err, sim_world) {
+        return None;
+    }
+    let launch = super::persist_save::load_state(file.file(), sim_world, owner);
+    if launch.is_none() && !super::persist_save::tell_missing_mods(file.file(), err, sim_world) {
+        res_string_verify(err, (string_ids::IDS_SAVE_GAME_ISNT_VALID, 759));
     }
     let launch = launch?;
     let mine = crate::gamecpp::records::state_options_ptr();
@@ -296,10 +281,8 @@ fn create_loaded(
         {
             campaign_file_name(l.campaign_file.0, mine);
             if campaign_load(l, err, sim_world) {
-                super::file_spec_delete(*file);
-                *file = FileHandle::NULL;
-                if super::app_direct_ops::data_path_find_file(l.campaign_file.0, file, sim_world) == 0 {
-                    add_archive(l.archive.0, *file, sim_world);
+                if let Ok(archive) = DataFile::find(&wstr::bytes(l.campaign_file.0)) {
+                    add_archive(&archive);
                 } else {
                     couldnt_open(err, l.campaign_file.0);
                     return None;
@@ -693,7 +676,6 @@ pub(crate) fn set_default_scenario(owner: &crate::sim_world::WorldCell) {
 struct Locals {
     slot: super::OwnedPtr,
     other: super::OwnedPtr,
-    archive: super::OwnedPtr<crate::menu::file_archive::ArchiveKey>,
     campaign_file: super::OwnedPtr,
     map_name: super::OwnedPtr,
     computer_name: super::OwnedPtr,
@@ -724,12 +706,10 @@ pub(crate) fn create(
     let l = Locals {
         slot: super::OwnedPtr::new(super::options_player_new(), super::options_player_delete),
         other: super::OwnedPtr::new(super::options_player_new(), super::options_player_delete),
-        archive: super::OwnedPtr::new(crate::menu::file_archive::create(None), crate::menu::file_archive::delete),
         campaign_file: super::OwnedPtr::new(super::str_new(), super::str_free),
         map_name: super::OwnedPtr::new(super::str_new(), super::str_free),
         computer_name: super::OwnedPtr::new(super::str_new(), super::str_free),
     };
-    let mut file = super::file_spec_new();
     initialize(sim_world);
     if owner.try_physics().is_some() {
         ({
@@ -742,12 +722,11 @@ pub(crate) fn create(
     }
     let load_type = crate::gamecpp::records::options(opt).mLoadType;
     let result = if load_type != 0 && load_type != 3 && load_type != 5 {
-        create_loaded(owner, opt, err, &mut file, &l, sim_world)
+        create_loaded(owner, opt, err, &l, sim_world)
     } else {
         create_new(owner, opt, &l, sim_world);
         Some(Launch { start: Start::New, teams: Vec::new(), pending_replants: Vec::new() })
     };
-    super::file_spec_delete(file);
     drop(l);
     result
 }
@@ -759,10 +738,10 @@ mod tests {
 
     #[test]
     fn the_game_s_file_is_named_by_a_plain_name_only() {
-        let mut spec = ee_base::fs::spec::TempSpec::startup();
+        let mut file = DataFile(TempSpec::startup());
         let named = [&b"Island Wars.scn"[..], b"..\\Island Wars.scn", b"C:x.ees", b""].map(|name| {
-            let plain = FileHandle::lend_spec(&mut spec.0, |file| set_file_name(file, name));
-            (plain, spec.0.file.bytes().to_vec())
+            let plain = set_file_name(&mut file, name);
+            (plain, file.name().to_vec())
         });
         let none = || (false, Vec::new());
         assert_eq!(named, [(true, b"Island Wars.scn".to_vec()), none(), none(), none()]);

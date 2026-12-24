@@ -2,6 +2,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitActionHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
@@ -314,7 +315,7 @@ impl Mock {
         self.creation.pitch = true;
         self
     }
-    pub fn domains(mut self, domains: u8) -> Self {
+    pub fn domains(mut self, domains: Domains) -> Self {
         self.creation.domains = domains;
         self
     }

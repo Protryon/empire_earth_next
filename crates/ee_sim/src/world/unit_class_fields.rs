@@ -120,7 +120,7 @@ pub struct EeUnitsUnitClassFields {
     /// the row of the animals' table, or [`NO_ANIMAL`]
     pub mAnimalID: i32,
     /// the movement domains (land 2, air 1, sea 4, space 8)
-    pub mDomains: u8,
+    pub mDomains: crate::unit_ids::Domains,
     pub mB2D1: bool,
     /// per terrain type, whether the class may stand on it
     pub mTerrainTypes: [bool; 17],

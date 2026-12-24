@@ -10,8 +10,10 @@
 //! of the bodies (tools/sim_capture.py), so every word below is the C++ dry host's, in its order.
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::units::ag::CommandMarker;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
+use crate::units::host::LoadTraits;
 use crate::units::host::{
     EeGoalSpec, Formation, GoalHandle, GroupGoal, GroupRef, GroupStart, GroupTransfer, Host, LoadGoalRef, OrderWarning,
 };
@@ -659,7 +661,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         group: GroupRef,
         target: u32,
         player: Option<PlayerHandle>,
-        command: i32,
+        command: CommandMarker,
         queue: i32,
         _sim_world: &mut crate::World,
     ) {
@@ -668,7 +670,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             tag(group) as u32,
             target,
             self.game.pid(self.inputs, player),
-            command as u32,
+            command.effect(),
             queue as u32,
         ]);
     }
@@ -1139,7 +1141,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_halt(&mut self, unit: u32, _sim_world: &mut crate::World) {
         self.log(&[HALT, unit]);
     }
-    fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> u8 {
+    fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> LoadTraits {
         self.game.unit_load_traits(unit, sim_world)
     }
     fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier> {

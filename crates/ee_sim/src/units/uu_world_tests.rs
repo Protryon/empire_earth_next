@@ -672,7 +672,7 @@ fn a_footprint_for_no_unit_changes_no_tile() {
 
 #[test]
 fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() {
-    use crate::units::kinds::{EE_CLASS_KIND_AMBIENT, EE_UNIT_CLASS_KINDS};
+    use crate::units::kinds::{class_kinds_of, ClassKinds};
     assert_eq!(footprint_order([6, 6], 2).collect::<Vec<_>>(), [[6, 6], [6, 7], [7, 6], [7, 7]]);
     assert_eq!(footprint_order([6, 6], 0).collect::<Vec<_>>(), [[6, 6]]);
     let mut world = crate::World::new();
@@ -681,7 +681,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     world.install_map(map);
     let class = crate::ids::ClassId::new(4);
     let mut tree = crate::world::UnitClass::new();
-    tree.fields.mCategory = EE_UNIT_CLASS_KINDS.iter().position(|k| k & EE_CLASS_KIND_AMBIENT != 0).unwrap() as u32;
+    tree.fields.mCategory = (0..).find(|&c| class_kinds_of(c).is(ClassKinds::AMBIENT)).unwrap();
     tree.fields.mIsDeletable = true;
     tree.fields.mUnitType = 0;
     world.unit_classes_mut().insert(class, tree);

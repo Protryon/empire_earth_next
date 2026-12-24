@@ -1,4 +1,4 @@
-use super::super::rust_goal::EeUnitsGoalHost;
+use super::super::rust_goal::{EeUnitsGoalHost, GoalContext};
 use super::*;
 use crate::ids::UnitHandle;
 

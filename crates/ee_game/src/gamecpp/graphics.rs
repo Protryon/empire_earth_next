@@ -173,14 +173,14 @@ fn screenshot(
 ) -> Result<(), super::render_to::Busy> {
     let frame = |interface| super::render_to::render_frame(g, interface);
     let picture = super::render_to::render_to(owner, capture, session, frame)?;
-    let file = super::OwnedSpec::new();
+    let mut file = ee_base::fs::spec::TempSpec::startup();
     let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots);
     let extension = if jpg { "jpg" } else { "bmp" };
     let mut index: i32 = 0;
     loop {
-        super::spec_set_file(file.handle(), format!("EE{index:03}.{extension}").as_bytes());
+        file.0.file.assign_bytes(format!("EE{index:03}.{extension}").as_bytes());
         index += 1;
-        if file.handle().create() != Err(ee_base::fs::Error::AlreadyExists) {
+        if file.0.create() != Err(ee_base::fs::Error::AlreadyExists) {
             break;
         }
     }
@@ -188,7 +188,7 @@ fn screenshot(
         use ee_render::openformats::screenshot::{save_screenshot, ScreenshotFormat};
         let format = if jpg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
         // a screenshot that cannot be written is skipped, as the original's
-        let _ = file.handle().with(|file| save_screenshot(&picture, file, format));
+        let _ = save_screenshot(&picture, ee_base::fs::GameFile::of_temp(&mut file), format);
     }
     Ok(())
 }

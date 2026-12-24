@@ -712,7 +712,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let class = crate::ids::ClassId::new(4);
     let mut aircraft = crate::world::UnitClass::new();
-    aircraft.fields.mDomains = MOVEMENT_AIR as _;
+    aircraft.fields.mDomains = Domains::AIR as _;
     let class_handle = world.unit_classes_mut().insert(class, aircraft);
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
@@ -742,7 +742,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     list.push_back(EeUnitsWaypoint { location: point, ..Default::default() });
     world.units_mut().get_mut(id).unwrap().waypoints = Some(Box::new(list));
     assert_eq!(TileUpdate::flight_waypoint(&world, Some(unit)), Some((Some(class_handle), point)));
-    world.class_mut(class).unwrap().fields.mDomains = 0;
+    world.class_mut(class).unwrap().fields.mDomains = Domains::NONE;
     assert_eq!(TileUpdate::flight_waypoint(&world, Some(unit)), None);
     update.capture_result(&world, Some(unit));
 
@@ -1344,7 +1344,7 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     let owner = PlayerId::new(1).unwrap();
     let recipient = PlayerId::new(2).unwrap();
     let mut original = Box::new(Player::new());
-    original.stats_store.set(14, 3, 0, 0);
+    original.stats_store.set(14, 3, 0, crate::units::player_stats::Recording::On);
     world.set_player(owner, original);
     world.set_player(recipient, Box::new(Player::new()));
     let destination = world.player_handle(recipient);

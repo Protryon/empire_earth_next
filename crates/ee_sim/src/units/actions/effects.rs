@@ -2,6 +2,7 @@
 //! digest, and never select which operation runs.
 use super::{ActionNote, ActionReads};
 use crate::ids::UnitClassHandle;
+use crate::unit_ids::Domains;
 use crate::units::step::UnitStep;
 #[cfg(not(test))]
 use crate::units::{uca_air, ucb_release};
@@ -87,7 +88,7 @@ impl IdleTail {
             *self = Self::Goal;
             let actor = crate::units::unit_queries::UnitQueries { unit: step.handle, class }.resolve(step.world);
             let input = super::ActionInput { host: actor };
-            if input.domains() & super::MOVEMENT_SEA_OR_SPACE != 0 {
+            if input.domains().has(Domains::SEA | Domains::SPACE) {
                 note(ActionNote::UpdateWaterState, step.world);
                 step.update_water_state(false);
                 if step.world.has_outputs() {
@@ -227,7 +228,7 @@ impl ActionReads<'_> {
         #[cfg(test)]
         {
             self.drop_path_after(hold, sim_world);
-            if self.domains() & super::MOVEMENT_SEA_OR_SPACE != 0 {
+            if self.domains().has(Domains::SEA | Domains::SPACE) {
                 self.note(ActionNote::UpdateWaterState, 0, 0, sim_world);
             }
             self.note(ActionNote::UnitGoalDone, 0, 0, sim_world);
@@ -610,7 +611,7 @@ fn idle_rechecks_domains_after_delivery_without_repeating_the_hold() {
     let record = EeUnitRecord {
         id: 7,
         object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-        domains: 2,
+        domains: Domains::LAND,
         ..Default::default()
     };
     let handle = stage(&mut world, record);
@@ -623,7 +624,7 @@ fn idle_rechecks_domains_after_delivery_without_repeating_the_hold() {
     assert!(notes.is_empty());
     assert_eq!(world.take_outputs().unwrap().len(), 1);
     world.units_mut().get_mut(key).unwrap().complex.mAnimationTime = 9;
-    stage(&mut world, EeUnitRecord { domains: 4, ..record });
+    stage(&mut world, EeUnitRecord { domains: Domains::SEA, ..record });
     for _ in 0..2 {
         assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), None, |tag, _| notes.push(tag)));
     }

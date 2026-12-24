@@ -438,16 +438,16 @@ mod live {
 
         /// The saved game's file (the player save's primitives, `EESaveFilePrimitive` over the `FSFile`) and its path
         /// requests.
-        struct SaveFile {
-            file: ee_base::fs::FileHandle,
+        struct SaveFile<'f> {
+            file: &'f mut ee_base::fs::GameFile,
         }
-        impl SaveIo for SaveFile {
+        impl SaveIo for SaveFile<'_> {
             fn transfer(&mut self, field: Primitive<'_>) -> i32 {
-                crate::units::player_save::SaveCtx::of(self.file).transfer(field)
+                self.file.transfer(field)
             }
         }
 
-        impl FileOut for SaveFile {
+        impl FileOut for SaveFile<'_> {
             fn put(&mut self, item: Item) {
                 match item {
                     Item::I32(v) => self.write_long(v),
@@ -457,7 +457,7 @@ mod live {
                 };
             }
         }
-        impl FileIn for SaveFile {
+        impl FileIn for SaveFile<'_> {
             fn u32(&mut self) -> Result<u32, i32> {
                 let mut v = Default::default();
                 match self.read_ulong(&mut v) {
@@ -490,7 +490,7 @@ mod live {
             }
         }
 
-        impl SavedPaths for SaveFile {
+        impl SavedPaths for SaveFile<'_> {
             fn save_path(&mut self, path: &RequestRecord) {
                 path.write(self);
             }
@@ -504,14 +504,14 @@ mod live {
         /// `EESaveActiveGroups(file)` using the active save file.
         pub fn ee_units_groups_save_active(
             owner: &dyn crate::world::game_hooks::GameWorld,
-            file: ee_base::fs::FileHandle,
+            file: &mut ee_base::fs::GameFile,
             sim_world: &mut crate::World,
         ) {
             go::save_all(&mut GameGroups::for_owner(owner), &mut SaveFile { file }, sim_world)
         }
 
         /// Decode a complete active-group section before touching the destination.
-        pub fn read_active_groups(file: ee_base::fs::FileHandle) -> Result<Vec<Vec<go::SavedGroup>>, i32> {
+        pub fn read_active_groups(file: &mut ee_base::fs::GameFile) -> Result<Vec<Vec<go::SavedGroup>>, i32> {
             go::load_all(&mut SaveFile { file })
         }
 

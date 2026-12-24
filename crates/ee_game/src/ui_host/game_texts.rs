@@ -6,11 +6,7 @@ use crate::hud::main_game::QuickSave;
 use crate::lobby::lobby_calls::options_of;
 use crate::lobby::lobby_form::LobbySource;
 use crate::ui_host::game_calls::{new_local_server, with_lobby_options};
-use crate::ui_host::game_cpp::{
-    Cpp, EeScreensShimFileOut as OutFile, EeScreensShimLongOut as OutL, EeScreensShimOut as Out,
-    EeScreensShimText as Text,
-};
-use ee_base::fs::FileHandle;
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut as Out, EeScreensShimText as Text};
 
 /// A shim's out text.
 fn out_text(f: impl FnOnce(Out)) -> Vec<u8> {
@@ -58,15 +54,12 @@ pub(crate) fn quick_load<C: Cpp + ?Sized>(c: &mut C, save: QuickSave, not_found:
         QuickSave::Last => out_text(|o| c.last_quick_save(o)),
         QuickSave::Auto => out_text(|o| c.last_auto_save(o)),
     };
-    let mut file = c.spec_new();
-    if c.open_save_game_file(Text::of(&name), Text::of(b"Saved Games\\"), OutFile::of(&mut file)).is_ok() {
-        c.spec_set_file(file, Text::of(&name));
-        c.post_load_saved_game(file);
-    } else {
-        c.display_message(Text::of(not_found), true);
-    }
-    if !file.is_null() {
-        c.spec_delete(file);
+    match c.open_save_game_file(Text::of(&name), Text::of(b"Saved Games\\")) {
+        Ok(mut file) => {
+            file.set_name(&name);
+            c.post_load_saved_game(file);
+        }
+        Err(_) => c.display_message(Text::of(not_found), true),
     }
 }
 
@@ -103,26 +96,13 @@ pub(crate) fn load_campaign<C: Cpp + ?Sized>(c: &mut C, name: &[u8], sim_world: 
 }
 
 /// The campaign's file on the data path, a valid one's archive added to it: whether it was added.
-pub(crate) fn add_campaign_archive<C: Cpp + ?Sized>(
-    c: &mut C,
-    valid: bool,
-    name: &[u8],
-    sim_world: &mut ee_sim::World,
-) -> bool {
-    let archive = c.archive_new();
-    let mut file = FileHandle::NULL;
-    let found = c.data_find_file(Text::of(name), OutFile::of(&mut file));
-    let added = found.is_ok() && valid;
-    if added {
-        c.archive_set(archive, file);
-        c.data_add_archive(archive, sim_world);
+pub(crate) fn add_campaign_archive<C: Cpp + ?Sized>(c: &mut C, valid: bool, name: &[u8]) -> bool {
+    let Ok(file) = c.data_find_file(Text::of(name)) else { return false };
+    if valid {
+        c.data_add_archive(&file);
         c.set_data_paths();
     }
-    if !file.is_null() {
-        c.spec_delete(file);
-    }
-    c.archive_delete(archive);
-    added
+    valid
 }
 
 /// Takes a found scenario's header and its file's name.
@@ -140,15 +120,10 @@ fn campaign_scenario<C: Cpp + ?Sized>(
     let prefix = out_text(|o| c.scenario_prefix(o));
     let extension = out_text(|o| c.scenario_extension(o));
     let name = [&b"Scenarios\\"[..], &prefix, name, &extension].concat();
-    let mut file = FileHandle::NULL;
-    let loaded = c.data_find_file(Text::of(&name), OutFile::of(&mut file)).is_ok()
-        && c.header_load(&header, file, sim_world) == 0;
+    let Ok(mut file) = c.data_find_file(Text::of(&name)) else { return false };
+    let loaded = c.header_load(&header, &mut file, sim_world) == 0;
     if let (Some(keep), true) = (keep, loaded) {
-        let name = out_text(|o| c.spec_file(file, o));
-        keep(c, &header, &name, sim_world);
-    }
-    if !file.is_null() {
-        c.spec_delete(file);
+        keep(c, &header, file.name(), sim_world);
     }
     loaded
 }
@@ -173,28 +148,9 @@ pub(crate) fn prepare_campaign_intro<C: Cpp + ?Sized>(c: &mut C, name: &[u8], si
 
 /// A saved game's or a scenario's load posted: whether the file was found.
 pub(crate) fn post_load<C: Cpp + ?Sized>(c: &mut C, name: &[u8], directory: &[u8]) -> bool {
-    let mut file = FileHandle::NULL;
-    if c.open_save_game_file(Text::of(name), Text::of(directory), OutFile::of(&mut file)).is_err() {
-        return false;
-    }
+    let Ok(file) = c.open_save_game_file(Text::of(name), Text::of(directory)) else { return false };
     c.post_load_saved_game(file);
-    if !file.is_null() {
-        c.spec_delete(file);
-    }
     true
-}
-
-/// Whether the file opens in the directory below the startup one.
-pub(crate) fn file_exists<C: Cpp + ?Sized>(c: &mut C, name: &[u8], directory: &[u8]) -> bool {
-    let spec = c.spec_new();
-    c.spec_set_file(spec, Text::of(name));
-    c.spec_set_directory_startup(spec, Text::of(directory));
-    let opened = c.spec_open_read(spec).is_ok();
-    if opened {
-        c.spec_close(spec);
-    }
-    c.spec_delete(spec);
-    opened
 }
 
 /// A scenario's header into the scenario intro's form manager, the scenario the last loaded one: false when it is not
@@ -206,27 +162,20 @@ pub(crate) fn load_intro<C: Cpp + ?Sized>(
     sim_world: &mut ee_sim::World,
 ) -> bool {
     let header = c.header_new(sim_world);
-    let mut file = FileHandle::NULL;
-    let mut loaded = false;
-    if c.open_save_game_file(Text::of(name), Text::of(directory), OutFile::of(&mut file)).is_ok() {
-        c.header_set_versions(&header);
-        loaded = c.header_load(&header, file, sim_world) == 0;
-        if loaded {
-            c.intro_media_from_header(&header);
-            let name = out_text(|o| c.spec_file(file, o));
-            c.intro_set_scenario(Text::of(&name));
-            c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::Campaign, false);
-            c.load_scenario_name_from_spec(file);
-        }
-        if !file.is_null() {
-            c.spec_delete(file);
-        }
+    let Ok(mut file) = c.open_save_game_file(Text::of(name), Text::of(directory)) else { return false };
+    c.header_set_versions(&header);
+    if c.header_load(&header, &mut file, sim_world) != 0 {
+        return false;
     }
-    loaded
+    c.intro_media_from_header(&header);
+    c.intro_set_scenario(Text::of(file.name()));
+    c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::Campaign, false);
+    c.load_scenario_name_from_file(Text::of(file.name()));
+    true
 }
 
 /// The single player load: the saved game validated, the lobby options and a new local server set up for it, its
-/// loading started; an invalid file shows the reason (the file is freed on every path). Whether its loading started.
+/// loading started; an invalid file shows the reason. Whether its loading started.
 pub(crate) fn load_saved_game<C: Cpp + ?Sized>(
     c: &mut C,
     name: &[u8],
@@ -234,41 +183,35 @@ pub(crate) fn load_saved_game<C: Cpp + ?Sized>(
     sim_world: &mut ee_sim::World,
     world_cell: &'static crate::sim_world::WorldCell,
 ) -> bool {
-    let mut file = FileHandle::NULL;
-    if c.open_save_game_file(Text::of(name), Text::of(directory), OutFile::of(&mut file)).is_ok()
-        && c.spec_open_read(file).is_ok()
-    {
-        c.shim_message_reset();
-        if !c.validate_save_game(file, sim_world) {
-            c.display_shim_message();
-            c.spec_delete(file);
-            return false;
-        }
-        with_lobby_options(
-            c,
-            |c, sim_world| Cpp::lobby_options_write_lock(c, sim_world),
-            |c, sim_world| Cpp::lobby_options_write_unlock(c, sim_world),
-            |c, sim_world| {
-                c.lobby_options_set_defaults(sim_world);
-                c.lobby_options_set_load_type(2, sim_world);
-                c.lobby_options_map_type_from_spec(file, sim_world);
-            },
-            sim_world,
-        );
-        c.load_saved_game_name_from_spec(file);
-        c.spec_delete(file);
-        c.game_state_single();
-        new_local_server(c, world_cell);
-        c.set_game_state_load_type(2);
-        c.server_stop_ping();
-        c.server_set_load_state(true);
-        c.send_scenario_start_loading();
-        return true;
+    let Ok(mut file) = c.open_save_game_file(Text::of(name), Text::of(directory)) else { return false };
+    if c.data_file_open(&mut file).is_err() {
+        return false;
     }
-    if !file.is_null() {
-        c.spec_delete(file);
+    c.shim_message_reset();
+    if !c.validate_save_game(&mut file, sim_world) {
+        c.display_shim_message();
+        return false;
     }
-    false
+    with_lobby_options(
+        c,
+        |c, sim_world| Cpp::lobby_options_write_lock(c, sim_world),
+        |c, sim_world| Cpp::lobby_options_write_unlock(c, sim_world),
+        |c, sim_world| {
+            c.lobby_options_set_defaults(sim_world);
+            c.lobby_options_set_load_type(2, sim_world);
+            c.lobby_options_set_map_type(Text::of(file.name()), sim_world);
+        },
+        sim_world,
+    );
+    c.load_saved_game_name_from_file(Text::of(file.name()));
+    drop(file);
+    c.game_state_single();
+    new_local_server(c, world_cell);
+    c.set_game_state_load_type(2);
+    c.server_stop_ping();
+    c.server_set_load_state(true);
+    c.send_scenario_start_loading();
+    true
 }
 
 #[cfg(test)]

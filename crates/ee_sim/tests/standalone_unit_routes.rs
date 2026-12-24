@@ -1,5 +1,6 @@
 //! A completed path can resume without any live path manager or goal arena.
 use ee_sim::ids::UnitHandle;
+use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
     units::{
@@ -143,7 +144,7 @@ fn reject_bad_waypoint_distances_and_truncated_timer_sections() {
 fn worker_content(world: &mut World, arrival: bool) {
     use ee_sim::{
         unit_ids::EEUnitCategory,
-        units::{group::EE_MOVEMENT_LAND, pm, script},
+        units::{pm, script},
     };
     let mut script = Box::<script::Script>::default();
     let mut transition = |from: &[u8], event: &[u8], to: &[u8]| {
@@ -183,7 +184,7 @@ fn worker_content(world: &mut World, arrival: bool) {
     let installed = script.install(world, b"worker");
     let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
     class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
-    class.fields.mDomains = EE_MOVEMENT_LAND;
+    class.fields.mDomains = Domains::LAND;
     class.links.mAIScript = Some(installed);
     class.links.mPhysicsModel = Some(pm::Kind::Land);
 }
@@ -924,12 +925,12 @@ fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
 fn fishing_boat_rebinds_resource_and_goal_reacquisition_commands() {
     use ee_sim::{
         unit_ids::EEUnitCategory,
-        units::{group::EE_MOVEMENT_SEA, pm, script},
+        units::{pm, script},
     };
     fn fishing_boat(w: &mut World) {
         let class = w.class_mut(ClassId::new(18)).unwrap();
         class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen as u32;
-        class.fields.mDomains = EE_MOVEMENT_SEA;
+        class.fields.mDomains = Domains::SEA;
         class.links.mPhysicsModel = Some(pm::Kind::Naval);
     }
     for name in [b"CheckPreviousResource".as_slice(), b"ReacquireGoal", b"LookForEnemies"] {
@@ -1644,7 +1645,6 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
         units::{
             goal_calls, goal_obj,
             goals::{clear_queue_in, unit_set_goal_in, QueueEntry},
-            group::EE_MOVEMENT_LAND,
             pm,
             rust_goal::GoalAction,
             script,
@@ -1661,7 +1661,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
         let carrier = w.unit_classes_mut().get_mut(CLASS).unwrap();
         carrier.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
         carrier.fields.mUnloadRange = 3.5;
-        carrier.fields.mDomains = EE_MOVEMENT_LAND;
+        carrier.fields.mDomains = Domains::LAND;
         carrier.links.mAIScript = Some(installed);
         carrier.links.mPhysicsModel = Some(pm::Kind::Land);
     }
@@ -1761,16 +1761,13 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         world::game_hooks::WorldStore,
     };
     fn configure(w: &mut World) {
-        use ee_sim::{
-            unit_ids::EEUnitCategory,
-            units::{group::EE_MOVEMENT_LAND, pm},
-        };
+        use ee_sim::{unit_ids::EEUnitCategory, units::pm};
         w.initialize_player_groups(owner());
         let transport = w.unit_classes_mut().get_mut(ClassId::new(19)).unwrap();
         transport.fields.mWeight = 2;
         transport.fields.mIsInactive = false;
         transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
-        transport.fields.mDomains = EE_MOVEMENT_LAND;
+        transport.fields.mDomains = Domains::LAND;
         transport.links.mPhysicsModel = Some(pm::Kind::Land);
     }
     use ee_sim::units::player::{refs_of, with_ref};
@@ -1947,7 +1944,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
     use ee_sim::{
         ids::TilePos,
         unit_ids::EEUnitCategory,
-        units::{group::EE_MOVEMENT_SEA, placement::link_in, pm, script, uu_ffi::can_stand_on_in},
+        units::{placement::link_in, pm, script, uu_ffi::can_stand_on_in},
     };
     let configure = |world: &mut World| {
         world.set_standalone_rate(2, 1.);
@@ -1967,7 +1964,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         worker_content(world, true);
         let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
         class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
-        class.fields.mDomains = EE_MOVEMENT_SEA;
+        class.fields.mDomains = Domains::SEA;
         class.fields.mTerrainTypes[1] = true;
         class.links.mPhysicsModel = Some(pm::Kind::Naval);
     };

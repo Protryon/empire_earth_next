@@ -349,10 +349,10 @@ impl QueuedGoals {
                         goal.auto_waypoint
                     }
                     Body::Unload { carrier, range, .. } => {
-                        use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_AIRPLANE, EE_CLASS_KIND_TRANSPORT};
+                        use crate::units::kinds::{class_kinds_of, ClassKinds};
                         let class = archive.rows[&unit].binding.class.as_ref().ok_or("missing unload class")?;
                         if carrier != unit
-                            || class_kinds_of(class.category) & (EE_CLASS_KIND_TRANSPORT | EE_CLASS_KIND_AIRPLANE) == 0
+                            || !class_kinds_of(class.category).is(ClassKinds::TRANSPORT | ClassKinds::AIRPLANE)
                             || !range.is_finite()
                             || range < 0.
                         {

@@ -416,10 +416,11 @@ fn effect_caption_moves_and_keeps_alignment_and_value_when_hidden() {
 #[test]
 fn favorite_unit_choices_keep_class_order_and_prefer_air_for_mixed_domains() {
     let sim_world = &mut ee_sim::World::new();
+    use ee_sim::unit_ids::Domains;
     use ee_sim::units::uc_rest::ScenarioUnitType;
     let mut m = Mock {
         unit_types: [(17, 5), (13, 2), (8, 4), (9, 0x81)]
-            .map(|(unit_type, domains)| ScenarioUnitType { unit_type, domains })
+            .map(|(unit_type, domains)| ScenarioUnitType { unit_type, domains: Domains::from_bits(domains) })
             .to_vec(),
         ..Default::default()
     };

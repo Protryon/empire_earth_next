@@ -4,6 +4,7 @@
 //! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game`.
 
 use super::*;
+use crate::unit_ids::Domains;
 
 const MAX_TRACED: usize = 64;
 const RESOURCE_ANY: i32 = 1;
@@ -212,7 +213,7 @@ fn soldier_lost(
             }
         } else if kclass.category() == CAT_LAND_CITIZEN {
             'c'
-        } else if domains(&kclass) & MOVEMENT_SEA != 0 {
+        } else if domains(&kclass).has(Domains::SEA) {
             'n'
         } else {
             's'
@@ -230,7 +231,7 @@ fn soldier_lost(
                     'b'
                 } else if tc.category() == CAT_LAND_CITIZEN {
                     'c'
-                } else if domains(&tc) & MOVEMENT_SEA != 0 {
+                } else if domains(&tc).has(Domains::SEA) {
                     'n'
                 } else {
                     's'

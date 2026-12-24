@@ -1058,10 +1058,13 @@ pub(super) fn saved_action(action: u32, find: impl FnOnce(u32) -> bool) -> Optio
 
 /// A closed path flag means the tile belongs to the pending list. The original
 /// appended the tile even when a failed read left it only partially updated.
-pub(super) fn pending_path(file: &mut impl SaveIo, load: impl FnOnce() -> (i32, [i32; 2])) -> (i32, Option<[i32; 2]>) {
+pub(super) fn pending_path<F: SaveIo>(
+    file: &mut F,
+    load: impl FnOnce(&mut F) -> (i32, [i32; 2]),
+) -> (i32, Option<[i32; 2]>) {
     let mut closed = false;
     let r = file.read_bool(&mut closed);
-    let (r, tile) = if r == 0 { load() } else { (r, [0, 0]) };
+    let (r, tile) = if r == 0 { load(file) } else { (r, [0, 0]) };
     (r, (!closed).then_some(tile))
 }
 /// Reinstall even a partially read queue before detaching its successor.

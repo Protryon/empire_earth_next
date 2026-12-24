@@ -33,15 +33,10 @@ pub(crate) fn high_tech_tools(world: &crate::World, unit: UnitHandle) -> bool {
 pub(crate) fn class_of_kind_in(
     world: &crate::World,
     class: Option<UnitClassHandle>,
-    mask: u64,
+    kinds: crate::units::kinds::ClassKinds,
 ) -> Option<UnitClassHandle> {
-    let cat = class_fields_in(world, class)?.mCategory as usize;
-    if cat < crate::units::kinds::EE_UNIT_CLASS_KINDS.len() && crate::units::kinds::EE_UNIT_CLASS_KINDS[cat] & mask != 0
-    {
-        class
-    } else {
-        None
-    }
+    let category = class_fields_in(world, class)?.mCategory;
+    class.filter(|_| crate::units::kinds::class_kinds_of(category).is(kinds))
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.

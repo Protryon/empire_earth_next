@@ -7,6 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::units::kinds::ClassKinds;
 use crate::units::uc_body::*;
 #[cfg(test)]
 use crate::units::ucg_ground::UcgRust;
@@ -79,15 +80,14 @@ pub(crate) enum Projection {
 }
 
 impl Projection {
-    pub(crate) fn for_class(kinds: u64, unit_type: i64, cruise: f32) -> Option<Self> {
-        use super::kinds::*;
-        if kinds & (super::uck_dispatch::SURFACE_SHIPS | EE_CLASS_KIND_NAVAL_BUILDING) != 0 {
+    pub(crate) fn for_class(kinds: ClassKinds, unit_type: i64, cruise: f32) -> Option<Self> {
+        if kinds.is(super::uck_dispatch::SURFACE_SHIPS | ClassKinds::NAVAL_BUILDING) {
             Some(Self::Plane(0.0))
-        } else if kinds & EE_CLASS_KIND_SPACE_BUILDING != 0 {
+        } else if kinds.is(ClassKinds::SPACE_BUILDING) {
             Some(Self::Plane(cruise))
-        } else if kinds & EE_CLASS_KIND_AMBIENT != 0 {
+        } else if kinds.is(ClassKinds::AMBIENT) {
             (unit_type == UNIT_TYPE_AMB_CATTAILS_1).then_some(Self::Plane(0.0))
-        } else if kinds & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+        } else if kinds.is(ClassKinds::SUBMERGED_NAVAL) {
             Some(Self::Submerged(-cruise))
         } else {
             None
