@@ -361,7 +361,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
             (s.command_type(), s.goal(), s.active_goal()),
             (crate::unit_ids::EEUnitActionID::kActionIdle, Some((11, 0x1234)), None)
         );
-        assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
+        assert_eq!(s.complex_unit().map(|u| u.key()), Some(s.key()));
         assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
         assert_eq!(
             (s.cargo_len(), s.cargo(0).map(|u| u.id()), s.cargo_key(1), s.cargo_key(2)),

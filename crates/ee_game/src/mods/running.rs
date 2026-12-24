@@ -249,8 +249,8 @@ fn id(player: PlayerNumber) -> Option<PlayerId> {
 
 /// The player whose game this machine shows.
 fn watching(world: &World) -> Option<&ee_sim::world::Player> {
-    let player = ee_sim::world::WorldView::from_world(world)?.current_player_handle()?;
-    world.player_by_handle(ee_sim::ids::PlayerHandle::from_u64(player)?)
+    let player = ee_sim::world::WorldView::from_world(world)?.current_player_key()?;
+    world.player_by_handle(player)
 }
 
 impl Game for Seen<'_> {

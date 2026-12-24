@@ -2276,8 +2276,8 @@ impl TechHost for TreeWalk<'_> {
                 // Compare published handles, including the two null slots before publication.
                 let local = (0..slots).contains(&epoch)
                     && crate::world::WorldView::from_world(world).is_none_or(|view| {
-                        view.player(fields.player_index as usize).map(|p| p.handle())
-                            == view.current_player().map(|p| p.handle())
+                        view.player(fields.player_index as usize).map(|p| p.key())
+                            == view.current_player().map(|p| p.key())
                     });
                 EpochWalk { _suppression: suppression, slots, local }
             },

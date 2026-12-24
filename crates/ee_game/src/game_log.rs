@@ -447,7 +447,7 @@ fn sample(
                 }
                 let Some(kind) = Kind::of(&u) else { return };
                 if let Some(class) = u.class() {
-                    fields.observe(class.unit_type(), u.handle(), x.is_built());
+                    fields.observe(class.unit_type(), u.key().raw_u64(), x.is_built());
                 }
                 if kind.counted() {
                     if let Some(class) = u.class() {

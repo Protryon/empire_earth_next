@@ -203,8 +203,8 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
     let units = world.units_mut();
     units.get_mut(tree).unwrap().rts.next = None;
     units.get_mut(soldier).unwrap().rts.next = Some(cargo);
-    let visited: Vec<_> = (&mut cursor).select_in(&world).unwrap().map(|u| u.handle()).collect();
-    assert_eq!(visited, [second.raw_u64(), last.raw_u64()]);
+    let visited: Vec<_> = (&mut cursor).select_in(&world).unwrap().map(|u| u.key()).collect();
+    assert_eq!(visited, [second, last]);
     assert!(matches!(cursor, Scan::Next(None)));
 }
 
@@ -240,8 +240,8 @@ fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
     tile.add_unit_raw(soldier);
     let world = local.0.lock().unwrap();
     let handles: Vec<_> =
-        crate::world::TileView::from_tile(&tile).units_in(&world).flatten().map(|u| u.handle()).collect();
-    assert_eq!(handles, [soldier.raw_u64(), tree.raw_u64()]);
+        crate::world::TileView::from_tile(&tile).units_in(&world).flatten().map(|u| u.key()).collect();
+    assert_eq!(handles, [soldier, tree]);
 }
 
 #[test]

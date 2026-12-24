@@ -275,7 +275,7 @@ impl<'w> WorldHidden<'w> {
             me.next_part = u.next_part_id().and_then(|id| self.world.units().key_of(id));
             let local = WorldView::from_world(self.world).and_then(|w| w.current_player_in(self.world));
             me.seen_by_local = match (local, u.player_in(self.world)) {
-                (Some(l), Some(p)) => l.handle() == p.handle() || p.enemy(l.id() as usize) == 0,
+                (Some(l), Some(p)) => l.key() == p.key() || p.enemy(l.id() as usize) == 0,
                 (None, _) => true,
                 (Some(_), None) => false,
             };

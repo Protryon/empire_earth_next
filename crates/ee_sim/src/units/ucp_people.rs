@@ -505,7 +505,7 @@ impl ConversionEffects {
         let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
         let owner = source.view()?.player_in(world)?;
         let other = crate::world::UnitView::from_world_handle(world, attack.target)?.player_in(world)?;
-        (owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
+        (owner.key() != other.key() && owner.enemy(other.id() as usize) != 0)
             .then(|| (attack.target, Self::read(world, Some(priest))))
     }
 }
@@ -1215,9 +1215,7 @@ pub mod game {
                     i.building_priest = i32::from(category == Some(EEUnitCategory::kUnitCategoryBuildingPriest));
                     let (owner, victim) = (p.player_in(world), u.player_in(world));
                     i.adaptation = i32::from(owner.as_ref().is_some_and(|p| has_adaptation(world, p.player())));
-                    i.same_player = i32::from(
-                        owner.as_ref().map_or(0, |x| x.handle()) == victim.as_ref().map_or(0, |x| x.handle()),
-                    );
+                    i.same_player = i32::from(owner.as_ref().map(|x| x.key()) == victim.as_ref().map(|x| x.key()));
                     if let (Some(owner), Some(other)) = (&owner, &victim) {
                         i.enemy = i32::from(owner.enemy(other.id() as usize) != 0);
                     }

@@ -388,14 +388,14 @@ pub fn sed_direct(
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 7 {
                 0
             } else {
-                rec::player_saved(p, sim_world).resource_caps[a[0] as usize] as i64
+                rec::player_saved(PlayerHandle::from_raw(p), sim_world).resource_caps[a[0] as usize] as i64
             }
         }
         O::PlayerEnemy => {
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 17 {
                 0
             } else {
-                rec::player_saved(p, sim_world).enemies[a[0] as usize] as i32 as i64
+                rec::player_saved(PlayerHandle::from_raw(p), sim_world).enemies[a[0] as usize] as i32 as i64
             }
         }
         O::TerrainColorType => {
@@ -423,8 +423,10 @@ pub fn sed_direct_text(
             gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
         }
         O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),
-        O::PlayerName => crate::civilization::profile::Text::Name.read(p as u64, sim_world),
-        O::PlayerCivilizationFile => crate::civilization::profile::Text::File.read(p as u64, sim_world),
+        O::PlayerName => crate::civilization::profile::Text::Name.read(PlayerHandle::from_raw(p), sim_world),
+        O::PlayerCivilizationFile => {
+            crate::civilization::profile::Text::File.read(PlayerHandle::from_raw(p), sim_world)
+        }
         O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
             .and_then(|mid| {
                 sim_world.scenario().manager(mid).map(|mgr| mgr.media_strings.section_ref(a as usize).bytes_vec())

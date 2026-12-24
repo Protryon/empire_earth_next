@@ -1561,7 +1561,7 @@ pub fn players_digest(
         let mut line = format!(
             "  player {p} '{}' colour={} civ='{}' epochs={},{},{} caps={} los={} upgrades={} points={} enemies={enemies}",
             ht(owner,O::PlayerName, q, 0, sim_world),
-            colour(gc::pcolor(q, sim_world)),
+            colour(gc::pcolor(player, sim_world)),
             ht(owner,O::PlayerCivilizationFile, q, 0, sim_world),
             cur_epoch,
             start_epoch,
@@ -1578,7 +1578,7 @@ pub fn players_digest(
                 h(owner, O::OptionsPlayerB36, 0, &[p as i64 - 1], sim_world)
             );
         }
-        let c = crate::gamecpp::records::with_player(q, |p| p.objects.computer_player, sim_world);
+        let c = crate::gamecpp::records::with_player(player, |p| p.objects.computer_player, sim_world);
         if c.is_some() {
             let f = gc::records::with_player(c, |p| p.computer().expect("computer player").fields.clone(), sim_world);
             let flags: String = [

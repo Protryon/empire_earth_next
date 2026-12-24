@@ -966,7 +966,7 @@ pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::W
         let player = ee_sim::world::WorldView::from_world(world)
             .and_then(|view| view.current_player())
             .expect("live current player")
-            .handle();
+            .key();
         i64::from(ee_sim::cp::player_game::production_limit(world, player))
     }
 }

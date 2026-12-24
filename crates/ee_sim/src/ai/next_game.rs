@@ -372,7 +372,7 @@ impl<'t> G<'t> {
 }
 impl<'t> Seat<'t> {
     fn is_me(&self, p: &PlayerView<'_>) -> bool {
-        p.handle() == self.me.handle()
+        p.key() == self.me.key()
     }
     /// `EETile::IsSeenBy`
     fn seen_for_strategy(&self, tile: &crate::world::TileView<'_>) -> bool {
@@ -827,7 +827,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
     let mut army = [(0i64, 0i64, 0 as i32); 64];
     for p in 1..g.players(world).min(64) {
         let Some(o) = g.player_in(world, p) else { continue };
-        if o.handle() == me.handle() || me.enemy(o.id() as usize) == 0 || o.observer() {
+        if o.key() == me.key() || me.enemy(o.id() as usize) == 0 || o.observer() {
             continue;
         }
         for (u, c) in living(world, o) {
@@ -1051,7 +1051,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
     let range = v.claim_range;
     for p in 1..g.players(world).min(64) {
         let Some(o) = g.player_in(world, p) else { continue };
-        if o.handle() == me.handle() || me.enemy(o.id() as usize) == 0 || o.observer() {
+        if o.key() == me.key() || me.enemy(o.id() as usize) == 0 || o.observer() {
             continue;
         }
         let (mut seen, mut seen_strength) = (0 as i32, 0 as i32);
@@ -1356,7 +1356,7 @@ impl ViewInputs {
                 a.resource_type() as i32 == RESOURCE_FOOD
                     && a.resource_amount() > 0
                     && hp(a) > 0
-                    && a.player_in(world).is_some_and(|p| p.handle() == gaia.handle())
+                    && a.player_in(world).is_some_and(|p| p.key() == gaia.key())
                     && d2(x, y, town_x, town_y) <= (reach as i64) * (reach as i64)
                     && a.class_in(world).is_some_and(|c| c.family() == FAMILY_ANIMAL)
                     && attack(a).unwrap_or(0.0) == 0.0
@@ -1749,7 +1749,7 @@ fn around(
     let r2 = RANGE * RANGE;
     for p in 0..roster.num_players().min(64) {
         let Some(o) = roster.player(p as usize) else { continue };
-        let is_own = me.handle() == o.handle();
+        let is_own = me.key() == o.key();
         if !is_own && p > 0 && me.enemy(o.id() as usize) == 0 {
             continue;
         }
