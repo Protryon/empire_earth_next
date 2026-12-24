@@ -33,15 +33,16 @@ port's lessons), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met an
 | `ee_lua` | The Lua 5.5 VM | none |
 | `ee_game_platform` | Native services for the executables: faults, splash, stdio | none |
 | `ee_data` | The db tables, their text compiler, the rules documents | base |
-| `ee_mods` | Mods in OpenEE64's format: a mod's Lua over the db tables, and the changed tables as text (docs/MODS.md; `ee_game::mods` loads them) | base, data, lua |
+| `ee_mods` | Mods in OpenEE64's format: a mod's Lua over the db tables, and the changed tables as text (docs/MODS.md; `ee_game::mods` loads them) | base, data, lua, models |
 | `ee_models` | Model records shared by simulation and renderer; the glTF decoder is its `gltf` feature | base |
 | `ee_sim` | The simulation. Never render, audio, network or UI (`rust_build.py sim-deps` checks it) | base, data, models, lua |
-| `ee_render` | The wgpu renderer (`renderer/`) and the older layers it has not replaced yet (`ge`, `gfx`, `gx`, `dx7`) | base, data, models, sim |
+| `ee_render` | The wgpu renderer (`renderer/`), the older effects and draw lists it has not replaced yet (`gfx/`), the search for model and texture files (`openformats/`) | base, data, models, sim |
 | `ee_audio` | Sound manager, mixer, music | base |
 | `ee_iced` | The iced UI shell | base |
 | `ee_lobby_api`, `_rooms`, `_client`, `_pocket`, `_server`, `_bot` | The lobby protocol's types; its room rules; the client; the LAN host's in-process lobby; the Internet server (axum, PostgreSQL); a headless player for the gates | only each other |
 | `ee_net_tcp`, `ee_net` | TCP transport; the Network Engine over it | base; lobby api, client and pocket |
 | `ee_game` | The game: joins all of the above into the programs `ee-aoc` and `ee-sim` | the rest directly or through them, except the lobby server and bot |
+| `ee_fuzz` | Development only: fuzz targets for the parsers (docs/progress/fuzzing.md) | base, data, models, sim, net, game; lobby api |
 | `xtask` | The capture digests of `tools/sim_capture.py` | none |
 
 An old crate is a module named after it (`ee_units` is `ee_sim::units`; docs/progress/crate-restructure.md).
@@ -153,14 +154,16 @@ a Win32 debugger) and `tools/gates.sh` cannot run; the POSIX tooling below stand
   Each session goes to `build/playtest/<time>/`: `game.log`, and after a crash `crash.txt` (every thread's
   backtrace, the registers), a stack-only `core` and any `asan.*` report.
 - Diagnostics:
-  - `EE_GX_STATS=<n>`: draw summaries; it found the vertex-stride bug from "clip x 3e20".
+  - `EE_RENDER_STATS=<n>`: the renderer's stats line every n frames; its forerunner found the vertex-stride bug from
+    "clip x 3e20".
   - `EE_GX_RENDER_SCALE=1`: no render scale. `EE_WINDOW_EVENT_LOG=1`: window events.
   - `EE_CONFIG=<file>`: a scratch `config.yaml`. `lldb --batch -o run -k "bt"` for crashes.
   - lldb regex breakpoints are too slow on this binary; a temporary `eprintln!` is faster (remove it before
     committing).
 - Bug patterns found here, most from the C++ (PORT_LEARNINGS.md "The POSIX game with real data", "macOS: sound, full screen..."):
   - LP64 leftovers: `long` in GPU structs, pixel pointers, float bits, 0x80000000 sentinels, 32-bit sums;
-  - Windows CRT behaviour: CR LF text mode and `C:\` paths, now both in `PlatFOpen`;
+  - Windows CRT behaviour: CR LF text mode (now `ee_base::plat_sys::text_mode`) and `C:\` paths (now `native_path` in
+    `ee_base::plat_core::path`);
   - arm64 float->int saturation;
   - UB that the 32-bit original survived.
 
@@ -248,7 +251,8 @@ Before merging or pushing any code change, all of these are required:
 
 - Harness self test, no game, about 1 minute: `python -I tools/harness/selftest/selftest.py`. Run it after any
   change under `tools/harness/`. (Its last part, the state probe, needs the C++ record layouts: the run stops there with
-  `KeyError: 'no layout for class EEPhysics'`; the cases before it must all print `PASS`.)
+  `KeyError: 'no layout for class EEPhysics'`; the cases before it must all print `PASS`.) It needs Windows. The part
+  that runs everywhere, in seconds: `python3 -m unittest discover -s tools/harness/selftest`.
 - Harness slots: up to 3 live sessions run at once (`EE_HARNESS_SLOTS`), each in its own slot (its own mutex name,
   TCP and WON lobby ports, stage and evidence: tools/harness/README.md "Harness slots"). Run every harness session
   through `python -I tools/harness/slot.py run --owner <branch> -- <the session's command>`: it waits for a free slot

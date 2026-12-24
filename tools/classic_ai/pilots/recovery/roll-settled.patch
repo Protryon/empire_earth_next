@@ -1,0 +1,51 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -347,6 +347,7 @@
+                             joined.l, joined.r = math.min(joined.l, tw.l), math.max(joined.r, tw.r)
+                             joined.t, joined.b = math.min(joined.t, tw.t), math.max(joined.b, tw.b)
+                             joined.value = joined.value + tw.value
++                            joined.established = joined.established or tw.established
+                             joined.id = math.min(joined.id, tw.id)
+                             tw.dead = true
+                         end
+@@ -354,11 +355,13 @@
+                 end
+             end
+             if joined == nil then
+-                out[#out + 1] = {id = ids[k], l = x, r = x, t = y, b = y, value = 1}
++                out[#out + 1] = {id = ids[k], l = x, r = x, t = y, b = y, value = 1,
++                                 established = not cols.built or cols.built[k]}
+             else
+                 joined.l, joined.r = math.min(joined.l, x), math.max(joined.r, x)
+                 joined.t, joined.b = math.min(joined.t, y), math.max(joined.b, y)
+                 joined.value = joined.value + 1
++                joined.established = joined.established or not cols.built or cols.built[k]
+                 joined.id = math.min(joined.id, ids[k])
+             end
+         end
+@@ -380,6 +383,24 @@
+         if #ids == 0 then
+             return {}
+         end
+-        return cluster_towns(ids, ai.get(ids, {"x", "y", "type"}))
++        local list = cluster_towns(ids, ai.get(ids, {"x", "y", "type", "built"}))
++        -- An unfinished outpost can survive the loss of its last
++        -- occupied building. Do not send the home guard back to it.
++        -- Keep the old layout while rebuilding from nothing.
++        local count = 0
++        for _, tw in ipairs(list) do
++            if tw.established then count = count + 1 end
++        end
++        if count > 0 and count < #list then
++            for i = #list, 1, -1 do
++                local tw = list[i]
++                if not tw.established then
++                    print(string.format("classic_lua aid.site town=%d x=%d y=%d sites=%d others=%d",
++                        tw.id, tw.cx, tw.cy, tw.value, count))
++                    table.remove(list, i)
++                end
++            end
++        end
++        return list
+     end)
+ end
