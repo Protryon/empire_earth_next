@@ -4,16 +4,15 @@ use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
 pub(crate) struct CampaignFiles<C>(pub C);
 impl<C: Cpp> CampaignFiles<C> {
-    fn kept(&mut self) -> Vec<u8> {
-        let mut out = vec![];
-        self.0.cem_kept(EeScreensShimOut::of(&mut out));
-        out
+    /// A call's answer and the text it gives with it.
+    fn with_text<R>(&mut self, call: impl FnOnce(&mut C, EeScreensShimOut) -> R) -> (R, Vec<u8>) {
+        let mut text = vec![];
+        (call(&mut self.0, EeScreensShimOut::of(&mut text)), text)
     }
 }
 impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
     fn string(&mut self, id: u32) -> (i32, Vec<u8>) {
-        self.0.cem_kept_clear();
-        (self.0.cem_string(id) as i32, self.kept())
+        self.with_text(|c, out| c.cem_string(id, out))
     }
     fn field(&mut self, field: Field) -> Vec<u8> {
         let c = &mut self.0;
@@ -57,18 +56,15 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
     fn load(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> (bool, Vec<u8>) {
         let mut file = b"Campaigns\\".to_vec();
         file.extend_from_slice(name);
-        self.0.cem_kept_clear();
-        (self.0.cem_load(EeScreensShimText::of(&file), sim_world) != 0, self.kept())
+        self.with_text(|c, why| c.cem_load(EeScreensShimText::of(&file), why, sim_world) != 0)
     }
     fn save(&mut self, sim_world: &mut ee_sim::World) -> (bool, Vec<u8>) {
-        self.0.cem_kept_clear();
-        (self.0.cem_save(sim_world) != 0, self.kept())
+        self.with_text(|c, why| c.cem_save(why, sim_world) != 0)
     }
     fn list(&mut self, sim_world: &mut ee_sim::World) -> (bool, Vec<u8>, Vec<Vec<u8>>) {
         let mut lines = vec![];
-        self.0.cem_kept_clear();
-        let ok = self.0.cem_list(&mut lines, sim_world) != 0;
-        (ok, self.kept(), lines)
+        let (ok, why) = self.with_text(|c, why| c.cem_list(&mut lines, why, sim_world) != 0);
+        (ok, why, lines)
     }
     fn delete(&mut self, name: &[u8]) -> bool {
         self.0.cem_delete(EeScreensShimText::of(name))

@@ -1,6 +1,5 @@
-//! The game messages' `Execute` decisions (RUST_PLAN R5b.4 leaf 4): the tests and the arithmetic of
-//! `EEMessage.cpp`'s bodies over plain values. The C++ keeps the objects, the locks and the world calls; it reads the
-//! values, asks here, and applies the answer (ee/EEMessageExecute.h).
+//! The game messages' `Execute` decisions (RUST_PLAN R5b.4 leaf 4): the tests and the arithmetic of `EEMessage.cpp`'s
+//! bodies over plain values. The caller reads the values, asks here, and applies the answer.
 //!
 //! - the selection id check (`EEMessage::ExecuteSelectionMessage`, `ExecuteMessage`) and the selection toggles'
 //!   passes;
@@ -179,7 +178,7 @@ pub fn disband_refund(hit_points: i64, max_hit_points: i64, can_disband: bool) -
 }
 
 pub mod ffi {
-    //! The C ABI (ee/EEMessageExecute.h's declarations; `ee_rust.h`).
+    //! The entry points.
     use super::*;
 
     pub fn netmsg_selection_marks_local(is_server: u8, is_local: u8) -> u8 {

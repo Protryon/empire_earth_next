@@ -382,7 +382,7 @@ pub fn weapon_height(i: &EeCombatWeaponIn, chain: &[[f32; 16]]) -> f32 {
     weapon_point(i, chain).z
 }
 
-// ---- the C ABI
+// ---- the entry points
 
 /// The weapon tag point's world point (`weapon_point`) into `out` (three floats).
 ///

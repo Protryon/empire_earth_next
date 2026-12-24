@@ -361,11 +361,9 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
     let mut first_live = make_cp(11);
     let first_live_handle = first.name_player(&mut first_live);
     first.set_player(slot, first_live);
-    let first_staged_handle =
-        crate::ids::PlayerHandle::from_u64(first.register_unplaced_player(make_cp(12)).raw_u64()).unwrap();
+    let first_staged_handle = first.register_unplaced_player(make_cp(12));
 
-    let second_staged_handle =
-        crate::ids::PlayerHandle::from_u64(second.register_unplaced_player(make_cp(22)).raw_u64()).unwrap();
+    let second_staged_handle = second.register_unplaced_player(make_cp(22));
     second.stage_player(slot, second_staged_handle);
 
     // Same slot index in both worlds resolves only installed players for `Slot`/`Installed`,

@@ -5,9 +5,8 @@
 //! the spread, ms) at a random tag point of kind 6 of the graphic around the unit. Drawn after the water with clockwise
 //! culling (restored after), z writes, alpha blended and unit lit.
 //!
-//! `EEE3DRust` holds the graphic object and the sound and answers the world (`EeGfxEffect3DHost`); the draws go
-//! through the rasterizer table (`raster.rs`). The record is reached through its raw pointer field by field: the C++
-//! reads it during the host calls (the region move), so no Rust reference to it lives across one.
+//! `EEE3DRust` holds the graphic object and the sound and answers the world (`EeGfxEffect3DHost`); the draws go through
+//! the rasterizer table (`raster.rs`).
 
 use crate::gestate::CullMode;
 use crate::gfx::effect_kinds::EffectKind;

@@ -54,7 +54,7 @@ pub struct EeScreensFormCallObjects {
     pub node: Option<ee_sim::ids::TechNodeId>,
     pub unit: Option<ee_sim::ids::UnitId>,
     pub caster: Option<ee_sim::ids::UnitId>,
-    pub calamity: Option<core::num::NonZeroUsize>,
+    pub calamity: Option<ee_sim::ids::CalamityClassHandle>,
     pub first: Option<ee_sim::ids::UnitId>,
     pub tile: Option<ee_sim::ids::TileHandle>,
     pub wall: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildWallFields>>,

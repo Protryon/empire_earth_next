@@ -1,8 +1,8 @@
 //! The light glow (kind 0xd, `EEE2DLightGlow`) whole in Rust on `EEE2DRust` (R4.4, twenty-first round), the class
-//! deleted: a coloured glow sprite on each of a unit's light tag points (kind 0xd), blinking by the timing in the
-//! tag's name (`light_<red>_<green>_<blue>_<on ms>_<period ms>_<start ms>`), drawn while the unit is within two tiles
-//! of the visible terrain. The spots are a list the record owns; the C++ host answers the unit's tags, their names
-//! and points, and the visible terrain.
+//! deleted: a coloured glow sprite on each of a unit's light tag points (kind 0xd), blinking by the timing in the tag's
+//! name (`light_<red>_<green>_<blue>_<on ms>_<period ms>_<start ms>`), drawn while the unit is within two tiles of the
+//! visible terrain. The spots are a list the record owns; the host answers the unit's tags, their names and points, and
+//! the visible terrain.
 //!
 //! Not kept: the original built a shared "light glow" model (two nested quads) on its first set-up and released it
 //! at shutdown, but never drew it. A tag name's field that does not scan leaves the value at 0 (the colour's at the

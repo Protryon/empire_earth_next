@@ -13,9 +13,6 @@
 //! transformation (`SetOrientationYPR(angle, 0, 0)`) before the draw. They are owned by the record
 //! (`EeGfxEffectOrbit::orbitals`, made on first use, freed with it). `EEE3DRust` holds the graphic object and answers
 //! the world (`EeGfxEffect3DHost`); the draws go through the rasterizer table (`raster.rs`).
-//!
-//! The record is reached through its raw pointer field by field: the C++ reads it during the host calls (the region
-//! move), so no Rust reference to it lives across one.
 
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::OrbitState;

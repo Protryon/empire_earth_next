@@ -1,6 +1,6 @@
-//! "update_saved_games" (EECommandLine.cpp's EEUpdateSavedGames and EEConvertGameFile, game core round 10): every
-//! saved game and scenario loaded and saved again as "UPDATED <name>", a log written beside the exe, each original
-//! deleted once its conversion succeeded. The C++ calls are EECommandLine.cpp's EECommandLineOp cases.
+//! "update_saved_games" (EECommandLine.cpp's EEUpdateSavedGames and EEConvertGameFile, game core round 10): every saved
+//! game and scenario loaded and saved again as "UPDATED <name>", a log written beside the exe, each original deleted
+//! once its conversion succeeded.
 
 use std::ffi::CStr;
 
@@ -58,12 +58,14 @@ fn convert(
     world: &mut ReleasedWorld<'_>,
 ) -> ee_base::fs::Result<()> {
     // EELoadSavedGameFile(file, true, false, directory, 0)
-    super::persist_save::reload_from_directory(file, false, directory, world, owner)?;
+    super::persist_save::reload_from_directory(file, false, directory, world, owner)
+        .map_err(|failure| failure.error)?;
     world.command(|sim_world| {
         super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_changed();
         super::camera_host::update(owner, session, 1., sim_world);
         // SaveGame(new_file, TMGetTime(), directory)
         super::persist_save::save_game(owner, new_file, current_time() as u32, directory, sim_world)
+            .map_err(|failure| failure.error)
     })
 }
 

@@ -18,10 +18,8 @@ use super::placement::{
 };
 
 /// `kAreaEffectMoraleFromBuildings` (the house's area effect kind)
-/// cbindgen:ignore
 pub(crate) const CP_EFFECT_MORALE_FROM_BUILDINGS: i32 = 5;
 /// The save version (minor) from which a centre saves its active flag.
-/// cbindgen:ignore
 pub const CP_ACTIVE_FLAG_VERSION: u32 = 0x8d;
 
 // ---- the centre operations of a saved game's file host (beyond the primitives; `index` 0)

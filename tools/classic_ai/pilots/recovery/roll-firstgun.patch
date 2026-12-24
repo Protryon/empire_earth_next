@@ -1,0 +1,56 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -746,6 +746,45 @@
+             end
+         end
+     end
++end
++
++-- With a wall on the approach and an escort available, an idle
++-- siege factory can supply one ranged weapon. Keep normal hiring,
++-- ordinary requests and the current advance ahead of this purchase.
++local function wall_gun(view, memory, um, room)
++    if view.era < ERA.bronze or view.time % 15000 >= 1050 or view.time < (um.gun_next or 0)
++        or room < 3 or not M.hire_for_jobs(memory) or view.army_count < 16
++        or M.workers(view, memory) < RECOVERY then return end
++    if #ai.units{type = C.siege_factory, built = true, limit = 1} == 0 then return end
++    local wall
++    for _, m in ipairs(ai.memory{buildings = true}) do
++        if m.type:find("^b_wall_") or m.type:find("^b_gate_") then wall = m; break end
++    end
++    if not wall then return end
++    local guns = require("lib.tactics").SIEGE
++    local best
++    for _, class in ipairs(ai.keys(guns)) do
++        if #ai.units{type = class, limit = 1} > 0 or M.in_production(view, class) then return end
++        local t = M.class_tech(view, class)
++        if t and t.producible and not t.obsolete and (not best or t.epoch > best.epoch) then best = t end
++    end
++    if not best or M.is_requested(memory, best.makes) then return end
++    local class = best.makes
++    local cost = M.cost(class)
++    if not M.can_afford(view, memory, cost, 1, class) then return end
++    local stock = ai.stock()
++    for _, res in ipairs(RES) do
++        if (cost[res] or 0) > stock[res] then return end
++    end
++    local share, goal = M.reserve_share(view, memory)
++    if goal and share > 0 and draws_on(stock, cost, 1, goal, share) then return end
++    local live = ai.techs{id = best.id}[1]
++    if not live or not live.producible or not live.affordable then return end
++    if start_production(view, memory, {class = class}, 1, true) == 0 then return end
++    um.gun_next = view.time + 300000
++    print(string.format("classic_lua fort.battery class=%s tech=%d army=%d wall=%d at=%d,%d"
++        .. " stock=%d/%d/%d/%d/%d share=%d", class, live.id, view.army_count, wall.id, wall.x, wall.y,
++        stock.food, stock.wood, stock.stone, stock.gold, stock.iron, share))
+ end
+
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
+@@ -849,6 +888,7 @@
+         end
+     end
+     if room > 0 then relief(view, memory, um) end
++    wall_gun(view, memory, um, room)
+ end
+
+ return M

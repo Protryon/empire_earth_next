@@ -1,8 +1,7 @@
 //! The game messages' factory and the box selection's record (were EEMessage.cpp's `EEMessage::BuildEEMessage`,
 //! `EENewSelectUnits`, `EESelectUnitsIDs`): the received buffer's record by its type byte, the local player's picked
 //! units compressed into a new selection record (ee_sim netmsg units.rs), a selection's ids decoded, and the farm
-//! sorts' orders (EETileDistanceLess's and EEFarmDistanceGreater's over complex units). Each C++ call
-//! or member is a one-statement case of EEMessage.cpp's `EECore11OpC4`.
+//! sorts' orders (EETileDistanceLess's and EEFarmDistanceGreater's over complex units).
 
 use ee_sim::netmsg::ffi::{class_of_type, compress_units, decompress_units};
 use ee_sim::netmsg::records::netmsg_record_class;

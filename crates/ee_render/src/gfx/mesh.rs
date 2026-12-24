@@ -1,8 +1,8 @@
-//! The effects' built meshes as values: a vertex record (which of point, normal, texture coordinate, colour and
-//! opacity a builder set, and their values) and a triangle record, written by the Rust builders (`farm.rs`,
-//! `volcano.rs`) in the original's order and stored by the C++ into the model's vertex and polygon arrays
-//! (`EEEffect3D::StoreMesh`). Only the final state is stored: the original's setters write the arrays only, so a
-//! later write to the same slot wins in both.
+//! The effects' built meshes as values: a vertex record (which of point, normal, texture coordinate, colour and opacity
+//! a builder set, and their values) and a triangle record, written by the builders (`farm.rs`, `volcano.rs`) in the
+//! original's order and stored by the caller into the model's vertex and polygon arrays (`EEEffect3D::StoreMesh`). Only
+//! the final state is stored: the original's setters write the arrays only, so a later write to the same slot wins in
+//! both.
 //!
 //! A write past the arrays (an index the original would have stored out of bounds) is dropped and counted.
 

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 enum Event {
     Create,
     Remove(u64, Removal),
-    Place(u64),
+    Place(PlayerHandle),
 }
 #[derive(Default)]
 struct Mock {
@@ -18,7 +18,7 @@ struct Mock {
     site_reads: std::cell::Cell<usize>,
     actions: Vec<(u64, EEUnitActionID)>,
     changed: Vec<(u64, u64)>,
-    assigned: Vec<(u64, u64, Option<u64>)>,
+    assigned: Vec<(u64, u64, Option<Option<PlayerHandle>>)>,
     attack_goal: Option<GoalId>,
     target: u64,
     replacements: Vec<(Option<GoalId>, [u64; 2])>,
@@ -30,8 +30,8 @@ struct Mock {
     ends: [u64; 2],
     distances: BTreeMap<u64, f32>,
     placements: BTreeMap<u64, Placement>,
-    players: BTreeMap<i64, u64>,
-    local: u64,
+    players: BTreeMap<i64, PlayerHandle>,
+    local: Option<PlayerHandle>,
     cargo: Vec<u64>,
     emptied: Vec<u64>,
     effects: Vec<(u64, GraphicEffectId)>,
@@ -40,10 +40,10 @@ struct Mock {
     unit_classes: BTreeMap<u64, Option<UnitClassHandle>>,
     source: Purchases,
     recipient: Purchases,
-    grants: Vec<(u64, u32, usize)>,
+    grants: Vec<(Option<PlayerHandle>, u32, usize)>,
     shuffled: Vec<Vec<u32>>,
     acquired: Vec<Acquisition>,
-    restored: Vec<(u64, u32, usize)>,
+    restored: Vec<(Option<PlayerHandle>, u32, usize)>,
     announcements: Vec<(u64, Acquired)>,
     copied: Vec<(u64, u64)>,
     rebuilt: Vec<u64>,
@@ -56,9 +56,9 @@ struct Mock {
     created: Vec<Creation>,
     groups: BTreeMap<usize, Vec<u64>>,
     visited: std::cell::RefCell<Vec<usize>>,
-    stats: Vec<(u64, i32)>,
+    stats: Vec<(Option<PlayerHandle>, i32)>,
     unseen: Vec<u64>,
-    paid: Vec<(u64, u64)>,
+    paid: Vec<(PlayerHandle, Option<UnitClassHandle>)>,
     cast: Option<Cast>,
     visibility: u32,
     producers: Vec<u32>,
@@ -72,12 +72,12 @@ impl Mock {
         edit(self.placements.entry(unit).or_default());
         self
     }
-    fn player(mut self, index: i64, player: u64) -> Self {
+    fn player(mut self, index: i64, player: PlayerHandle) -> Self {
         self.players.insert(index, player);
         self
     }
-    fn local(mut self, player: u64) -> Self {
-        self.local = player;
+    fn local(mut self, player: PlayerHandle) -> Self {
+        self.local = Some(player);
         self
     }
     fn with_unit_class(mut self, unit: u64, class: Option<UnitClassHandle>) -> Self {
@@ -131,9 +131,9 @@ impl ConstructionHost for Mock {
             Acquisition::Power { .. } => 77,
             Acquisition::Upgrade(u) => u,
         };
-        self.grants.push((PlayerHandle::opt_u64(grant.player), upgrade, self.log.len()));
-        self.restored.push((PlayerHandle::opt_u64(grant.player), grant.points, self.log.len()));
-        if PlayerHandle::from_u64(self.local) == grant.player {
+        self.grants.push((grant.player, upgrade, self.log.len()));
+        self.restored.push((grant.player, grant.points, self.log.len()));
+        if self.local == grant.player {
             self.announcements.push((UnitHandle::opt_u64(grant.source), Acquired::Power(42)));
         }
     }
@@ -186,11 +186,11 @@ impl SiteData for Mock {
         unit: Option<UnitHandle>,
         index: i64,
     ) -> (Option<PlayerHandle>, Purchases, ClassSummary) {
-        let player = PlayerHandle::from_u64(self.players[&index]);
+        let player = Some(self.players[&index]);
         (player, self.purchases(player), self.unit_class(unit))
     }
     fn purchases(&self, player: Option<PlayerHandle>) -> Purchases {
-        if player == PlayerHandle::from_u64(PLAYER) {
+        if player == Some(PLAYER) {
             self.recipient.clone()
         } else {
             self.source.clone()
@@ -238,7 +238,7 @@ impl SiteEdit for Mock {
         self.notifications.remove(&unit).map(|next| (unit, next))
     }
     fn raise_stat(&mut self, player: Option<PlayerHandle>, series: i32) {
-        self.stats.push((PlayerHandle::opt_u64(player), series))
+        self.stats.push((player, series))
     }
     fn lower_death_stat(&mut self, _unit: Option<UnitHandle>) -> Option<i32> {
         None
@@ -293,11 +293,7 @@ impl UbHost for Mock {
         repair_owner: Option<Option<PlayerHandle>>,
         _sim_world: &mut crate::World,
     ) {
-        self.assigned.push((
-            UnitHandle::opt_u64(worker),
-            UnitHandle::opt_u64(farm),
-            repair_owner.map(PlayerHandle::opt_u64),
-        ));
+        self.assigned.push((UnitHandle::opt_u64(worker), UnitHandle::opt_u64(farm), repair_owner));
     }
 
     fn replace_goal_target(
@@ -448,7 +444,7 @@ impl UbHost for Mock {
 const UNIT: u64 = 10;
 const NEW_UNIT: u64 = 20;
 const CLASS: UnitClassHandle = UnitClassHandle::fixture(30);
-const PLAYER: u64 = 40;
+const PLAYER: PlayerHandle = PlayerHandle::fixture(40);
 
 #[test]
 fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
@@ -492,12 +488,12 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
     convert_unit(&mut h, UnitHandle::from_u64(UNIT), 1, true, sim_world);
     assert_eq!(h.acquired, [Acquisition::Power { power: 0x27, category: 5 }]);
     assert_eq!(h.grants[0].1, 77);
-    assert_eq!(h.restored, [(PLAYER, 12, h.grants[0].2)]);
+    assert_eq!(h.restored, [(Some(PLAYER), 12, h.grants[0].2)]);
     assert!(h.shuffled.is_empty());
     assert_eq!(h.announcements, [(UNIT, Acquired::Power(42))]);
     assert_eq!(h.created[0].class, Some(UnitClassHandle::fixture(32)));
     // the conversion's statistics: the new owner's series 5, then the building series of the old owner
-    assert_eq!(h.stats[0], (PLAYER, 5));
+    assert_eq!(h.stats[0], (Some(PLAYER), 5));
     assert_eq!(h.stats[1].1, 4);
 }
 
@@ -548,8 +544,8 @@ fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
             v.maximum = 4;
         })
         .with_health(NEW_UNIT, |v| v.maximum = 10)
-        .place(UNIT, |p| p.player = PlayerHandle::from_u64(PLAYER))
-        .place(NEW_UNIT, |p| p.player = PlayerHandle::from_u64(PLAYER));
+        .place(UNIT, |p| p.player = Some(PLAYER))
+        .place(NEW_UNIT, |p| p.player = Some(PLAYER));
     h.groups.insert(3, vec![9, UNIT]);
     let new = replace_unit(&mut h, UnitHandle::from_u64(UNIT), 1, Some(CLASS), sim_world);
     assert_eq!(new, UnitHandle::from_u64(NEW_UNIT));
@@ -593,7 +589,7 @@ fn payment_and_replant_read_the_class_on_their_own_side_of_placement() {
         .with_class(ClassSummary { handle: Some(CLASS), kind: UNIT_TYPE_FARM, ..Default::default() });
     make_building(
         &mut h,
-        PlayerHandle::from_u64(PLAYER).unwrap(),
+        PLAYER,
         UNIT_TYPE_FARM,
         1,
         2,
@@ -621,22 +617,22 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
         .with_class(ClassSummary { handle: Some(CLASS), kind: UNIT_TYPE_GRANARY, ..Default::default() });
     make_building(
         &mut h,
-        PlayerHandle::from_u64(PLAYER).unwrap(),
+        PLAYER,
         UNIT_TYPE_AIRPORT,
         3,
         4,
-        |h, player, class, _sim_world| h.paid.push((player.raw_u64(), UnitClassHandle::opt_u64(class))),
+        |h, player, class, _sim_world| h.paid.push((player, class)),
         |h, player, paid_site, _sim_world| {
             assert_eq!(paid_site, UnitHandle::from_u64(UNIT));
-            assert_eq!(h.paid, [(player.raw_u64(), CLASS.raw_u64())]);
-            h.log.push(Event::Place(player.raw_u64()))
+            assert_eq!(h.paid, [(player, Some(CLASS))]);
+            h.log.push(Event::Place(player))
         },
         sim_world,
     );
     assert_eq!(h.hits, [(UNIT, 1), (11, 1), (12, 1)]);
     assert_eq!(h.unseen, [UNIT]);
     assert_eq!((h.site_reads.get(), h.site_edits), (1, 3));
-    assert_eq!(h.paid, [(PLAYER, CLASS.raw_u64())]);
+    assert_eq!(h.paid, [(PLAYER, Some(CLASS))]);
     assert_eq!(h.log.last(), Some(&Event::Place(PLAYER)));
     assert_eq!(h.replanted, [(UNIT, h.log.len())]);
     assert!(h.created[0].foundation);
@@ -650,7 +646,7 @@ fn airport_health_notifications_resume_at_the_live_next_part() {
         .place(UNIT, |p| p.next = Some(UnitHandle::fixture(10)))
         .place(11, |p| p.next = Some(UnitHandle::fixture(12)))
         .place(13, |p| p.next = Some(UnitHandle::fixture(14)));
-    initialize_site(&mut h, UnitHandle::from_u64(UNIT), PlayerHandle::from_u64(PLAYER), true, sim_world);
+    initialize_site(&mut h, UnitHandle::from_u64(UNIT), Some(PLAYER), true, sim_world);
     assert_eq!(h.hits, [(UNIT, 1), (11, 1), (13, 1), (14, 1)]);
     assert_eq!(h.site_edits, 3);
 }
@@ -796,7 +792,7 @@ fn recompute_area_effects_skips_the_pending_list() {
     assert!(world.area_effects.fields(effect).dirty);
 }
 
-fn health_world() -> (crate::World, u64) {
+fn health_world() -> (crate::World, crate::ids::StatsHandle) {
     use crate::ids::ClassId;
     use crate::world::{unit_class_upgrade::UnitClassUpgrade, UnitClass};
     let mut world = crate::World::new();
@@ -807,7 +803,7 @@ fn health_world() -> (crate::World, u64) {
     world.unit_classes_mut().insert(class, row);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
     world.upgrade_mut(upgrade).unwrap().fields.max_hit_points = 200;
-    (world, upgrade.raw_u64())
+    (world, upgrade)
 }
 
 #[test]
@@ -918,7 +914,7 @@ fn production_revisits_accumulated_units_only_after_a_successful_search() {
         technology: 66,
         ..Default::default()
     });
-    replace_queued_technology(&mut h, PlayerHandle::from_u64(PLAYER), Some(CLASS), 84, sim_world);
+    replace_queued_technology(&mut h, Some(PLAYER), Some(CLASS), 84, sim_world);
     assert_eq!(h.replaced, [(1, [66, 84]), (1, [66, 84]), (2, [66, 84])]);
 }
 
@@ -952,9 +948,9 @@ fn the_class_graphic_follows_the_tile_size() {
     assert!(foundation_graphic(&w, None, Some(&class)).is_none());
     class.fields.unit_type = UNIT_TYPE_ROBOTIC_FARM as u32;
     let mut fallow = crate::world::UnitClass::new();
-    fallow.links.model = GraphicObjectHandle::from_raw(21);
+    fallow.links.model = Some(GraphicObjectHandle::fixture(21));
     w.unit_classes_mut().insert(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16), fallow);
-    assert_eq!(foundation_graphic(&w, None, Some(&class)), GraphicObjectHandle::from_raw(21));
+    assert_eq!(foundation_graphic(&w, None, Some(&class)), Some(GraphicObjectHandle::fixture(21)));
 }
 
 #[test]
@@ -1071,11 +1067,11 @@ fn complex_link_follows_changes_to_the_list_between_callbacks() {
             pending: None,
         };
         let unit = walk.next(world)?;
-        Some((unit, HealthWalk::linked_unit(world, unit).map_or(0, Unit::as_handle)))
+        Some((unit, HealthWalk::linked_unit(world, unit).and_then(|unit| unit.key())))
     };
-    assert_eq!(next(&w), Some((linked, complex.raw_u64())));
+    assert_eq!(next(&w), Some((linked, Some(complex))));
     w.units_mut().remove(target);
-    assert_eq!(next(&w), Some((linked, 0)));
+    assert_eq!(next(&w), Some((linked, None)));
     w.units_mut().get_mut(first).unwrap().rts.next = None;
     assert_eq!(next(&w), None);
 }
@@ -1101,12 +1097,12 @@ fn passengers_transfer_last_first_with_the_receiving_player() {
     let mut transfers = Vec::new();
     move_passengers(
         &mut host,
-        PlayerHandle::from_u64(PLAYER),
+        Some(PLAYER),
         UnitHandle::from_u64(UNIT),
         |_, passenger, player, _sim_world| transfers.push((passenger, player)),
         sim_world,
     );
-    let player = PlayerHandle::from_u64(PLAYER);
+    let player = Some(PLAYER);
     assert_eq!(transfers, [(Some(UnitHandle::fixture(75)), player), (Some(UnitHandle::fixture(47)), player)]);
 }
 
@@ -1352,7 +1348,7 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     original.stats_store.set(14, 3, 0, crate::units::player_stats::Recording::On);
     world.set_player(owner, original);
     world.set_player(recipient, Box::new(Player::new()));
-    let destination = world.player_handle(recipient);
+    let destination = world.player_key(recipient);
     let mut class = UnitClass::new();
     class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.unit_type = 42;
@@ -1363,7 +1359,7 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     unit.rts.player = Some(owner);
     unit.unit.unit_class = Some(class_id);
     let (_, handle) = world.units_mut().insert(unit, true);
-    record_conversion(&mut world, Some(handle), PlayerHandle::from_u64(destination));
+    record_conversion(&mut world, Some(handle), destination);
     let previous = &world.player(owner).unwrap().stats_store;
     let next = &world.player(recipient).unwrap().stats_store;
     assert_eq!((previous.last(14), previous.last(4)), (2, 1));
@@ -1394,7 +1390,7 @@ fn a_copy_without_a_class_override_uses_the_source_class_and_foundation_tile() {
 #[test]
 fn farm_assignment_uses_the_owner_only_for_building_and_repair() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().place(60, |p| p.player = PlayerHandle::from_u64(PLAYER)).with_health(60, |v| {
+    let mut h = Mock::default().place(60, |p| p.player = Some(PLAYER)).with_health(60, |v| {
         v.built = true;
         v.maximum = 8;
         v.current = 7;
@@ -1402,7 +1398,7 @@ fn farm_assignment_uses_the_owner_only_for_building_and_repair() {
     work_farm(&mut h, 60, UNIT as u32, sim_world);
     h.vitals.get_mut(&60).unwrap().current = 8;
     work_farm(&mut h, 60, UNIT as u32, sim_world);
-    assert_eq!(h.assigned, [(UNIT, 60, Some(PLAYER)), (UNIT, 60, None)]);
+    assert_eq!(h.assigned, [(UNIT, 60, Some(Some(PLAYER))), (UNIT, 60, None)]);
     assert_eq!(
         h.actions,
         [(UNIT, EEUnitActionID::kActionMoveToRepairSite), (UNIT, EEUnitActionID::kActionMoveToResource)]
@@ -1435,12 +1431,12 @@ fn attack_decision_follows_the_complex_link_and_rejects_a_retired_goal() {
 #[test]
 fn group_transfer_skips_foreign_owners_and_resumes_after_each_matching_slot() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().place(UNIT, |p| p.player = PlayerHandle::from_u64(PLAYER));
+    let mut h = Mock::default().place(UNIT, |p| p.player = Some(PLAYER));
     h.groups.insert(1, vec![UNIT]);
     h.groups.insert(19, vec![UNIT]);
     transfer_groups(&mut h, UnitHandle::from_u64(UNIT), Some(UnitHandle::from_u64(NEW_UNIT)), sim_world);
     assert!(h.visited.borrow().is_empty());
-    h = h.place(NEW_UNIT, |p| p.player = PlayerHandle::from_u64(PLAYER));
+    h = h.place(NEW_UNIT, |p| p.player = Some(PLAYER));
     transfer_groups(&mut h, UnitHandle::from_u64(UNIT), Some(UnitHandle::from_u64(NEW_UNIT)), sim_world);
     assert_eq!(h.site_reads.get(), 3);
     assert_eq!(*h.visited.borrow(), (0..20).collect::<Vec<_>>());

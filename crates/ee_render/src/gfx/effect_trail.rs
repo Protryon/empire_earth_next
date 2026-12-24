@@ -1,7 +1,6 @@
 //! The 2D winter breath (kind 0x16, `EEE2DWinterBreath`) and 2D projectile (0x30, `EEE2DLinearProjectile`) whole in
-//! Rust on `EEE2DRust` (R4.4, twentieth round), their classes deleted. The C++ constructors read the shooter and the
-//! target (the weapon tag point, the target's model point, the breath's mouth point and the unit's scaled location)
-//! and hand them over in the record; the rest is here.
+//! Rust. The original's constructors read the shooter and the target (the weapon tag point, the target's model point,
+//! the breath's mouth point and the unit's scaled location) and hand them over in the record; the rest is here.
 
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};

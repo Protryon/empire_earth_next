@@ -1,0 +1,84 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -898,6 +898,25 @@
+ end
+
+ -- one group's step
++-- Give a battery stuck behind its own escorts a clear firing tile.
++-- Use only explored tiles outside known enemy weapon range.
++local function gun_post(gun, target, range)
++    local x, y = target.x, target.y
++    local dx, dy = gun.x - x, gun.y - y
++    local dist = math.max(1, math.sqrt(dx*dx+dy*dy))
++    local reach = range/100 - 0.65
++    local defs = defences_near(x, y, 26, 0)
++    for _, side in ipairs({0, 1, -1, 2, -2}) do
++        local tx = x + math.floor((dx*reach - dy*side)/dist + 0.5)
++        local ty = y + math.floor((dy*reach + dx*side)/dist + 0.5)
++        local dd = d2(tx, ty, x, y)*10000
++        if dd < range*range and dd > ((target.range or 0)+50)^2 and not defended(defs, tx, ty) then
++            local tile = ai.tile(tx, ty)
++            if tile and tile.explored and ai.reach(gun.x, gun.y, tx, ty) then return tx, ty end
++        end
++    end
++end
++
+ -- Keep the escort with its guns. Take the towers first, then
+ -- make one passage on the line to the objective.
+ local siege_types = require("lib.tactics").SIEGE
+@@ -925,7 +944,7 @@
+         end
+     end
+     if reserved < 3 then return end
+-    local seen = ai.seen{enemy = true, near = {cx, cy, M.ENGAGE}}
++    local seen = ai.seen{enemy = true, near = {sx, sy, 14}}
+     local tower, td, wall, wd, blocked
+     local threat, nearby = 0, false
+     local line = g.line
+@@ -998,9 +1017,27 @@
+         g.line, g.recover_fire = nil, now + 30000
+         return
+     end
+-    local fire = {}
++    local gun = guns[1]
++    if tower and not line.px and now >= (line.check or 0) and d2(sx, sy, target.x, target.y)*10000 > range*range then
++        line.px, line.py = gun_post(gun, tower, range)
++        line.check = now + 8000
++    end
++    local forward, fire = {}, {}
+     for _, u in ipairs(guns) do
+-        if u.action ~= "attack" or u.target ~= target.id then fire[#fire+1] = u.id end
++        if tower and line.px and d2(u.x, u.y, target.x, target.y)*10000 > range*range
++                and not near(u.x, u.y, line.px, line.py, 0) then
++            if now >= (line.go_at or 0) and (u.action ~= "move" or not u.tx or not near(u.tx, u.ty, line.px, line.py, 1)) then
++                forward[#forward+1] = u.id
++            end
++        elseif u.action ~= "attack" or u.target ~= target.id then
++            fire[#fire+1] = u.id
++        end
++    end
++    if #forward > 0 then
++        line.go_at = now + 6500
++        local result = ai.move(forward, line.px, line.py, {forced = true})
++        print(string.format("classic_lua fort.deploy group=%d id=%d target=%d from=%d,%d site=%d,%d result=%s",
++            g.id, forward[1], target.id, sx, sy, line.px, line.py, result))
+     end
+     if #fire > 0 and ai.attack(fire, target.id) ~= "ok" then
+         g.line, g.recover_fire = nil, now + 10000
+@@ -1059,11 +1096,14 @@
+         move(g, g.cx, g.cy, g.x, g.y, true)
+         return true
+     end
+-    if not any then return end
++    if not any and not g.wait_gun then return end
+     for _, other in ipairs(M.all(mem)) do
+         local line = other.line
+         local t = line and towers[line.id]
+-        if other ~= g and t and line.firing and now-line.firing <= 2200 and not line.wall
++        if other.id == g.wait_gun and line and line.firing and now - g.pause_time < 5000 and not t then
++            t = ai.unit(line.id)
++        end
++        if other ~= g and t and line.firing and now-line.firing <= 2200
+                 and now-line.last <= 14000 then
+             local gun = ai.unit(line.gun)
+             local range = gun and gun.range or 0

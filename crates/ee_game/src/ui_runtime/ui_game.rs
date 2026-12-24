@@ -119,9 +119,9 @@ pub(crate) trait StartHost {
     // ---- the files
 
     fn prepare_map_save(&mut self, world: &mut World);
-    /// The edited scenario saved as ScenDefault: whether it was.
-    fn save_default_scenario(&mut self, world: &mut World) -> bool;
-    fn show_save_error(&mut self);
+    /// The edited scenario saved as ScenDefault, or what the player is told.
+    fn save_default_scenario(&mut self, world: &mut World) -> Result<(), Vec<u8>>;
+    fn show_save_error(&mut self, why: &[u8]);
     /// The world's game options name ScenDefault, a scenario.
     fn select_default_scenario(&mut self, world: &mut World);
     /// ScenDefault loaded in place of the running game: whether it was.
@@ -238,8 +238,8 @@ pub(crate) fn save_and_test_scenario(h: &mut impl StartHost, world: &mut World) 
     h.rebuild_continents(world);
     // the seats' AI applied before the save, so the scenario's computer players name the choices
     h.apply_engines(world);
-    if !h.save_default_scenario(world) {
-        h.show_save_error();
+    if let Err(why) = h.save_default_scenario(world) {
+        h.show_save_error(&why);
     }
     h.select_default_scenario(world);
     h.open_every_seat(world);

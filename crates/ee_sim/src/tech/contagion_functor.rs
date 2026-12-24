@@ -8,7 +8,7 @@
 //!   `InfectsAlliesOnly`), each kind's override or the base's default;
 //! - [`EeContagionFunctorFields::discrete_time`]: `Update`'s discrete update time;
 //!   [`EeContagionFunctorFields::apply_damage`]: `Apply`'s damage by kind (the arithmetic
-//!   is [`crate::contagion`]'s).
+//!   is [`super::contagion`]'s).
 //!
 //! The owning simulation applies unit flags, damage and orders, and issues
 //! presentation requests after releasing the affected unit's records.

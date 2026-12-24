@@ -7,7 +7,7 @@ use crate::rts::mouse::PointerShape;
 use ee_base::string_ids;
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::game_ids::EESoundID;
-use ee_sim::ids::ClassId;
+use ee_sim::ids::{CalamityId, ClassId, TechnologyId};
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::World;
 
@@ -120,10 +120,10 @@ pub trait ButtonHost {
     fn node_makes_unit(&mut self, world: &World) -> bool;
     fn node_contains(&mut self, unit_type: i64, world: &World) -> bool;
     fn node_name_id(&mut self, world: &World) -> i32;
-    fn node_calamity(&mut self, world: &World) -> u32;
+    fn node_calamity(&mut self, world: &World) -> Option<CalamityId>;
     /// The power the node's calamity costs.
     fn node_calamity_cost(&mut self, world: &World) -> i64;
-    fn calamity_cost(&mut self, calamity: u32, world: &World) -> i32;
+    fn calamity_cost(&mut self, calamity: CalamityId, world: &World) -> i32;
 
     // a class of the table
     fn class_present(&mut self, class: ClassId, world: &World) -> bool;
@@ -359,11 +359,11 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
         }
         let kind = h.node_kind(world);
         let calamity = h.node_calamity(world);
-        let is_calamity = command_panel::tech_is_calamity(kind, calamity);
-        if is_calamity {
+        let calamity = calamity.filter(|_| kind == command_panel::KIND_CALAMITY);
+        if let Some(calamity) = calamity {
             facts.calamity_cost = h.calamity_cost(calamity, world);
         }
-        command_panel::tech_test(is_calamity, facts.calamity_cost)
+        command_panel::tech_test(calamity.is_some(), facts.calamity_cost)
     };
     match test {
         ButtonTest::Fanatic | ButtonTest::Unload | ButtonTest::Power => {
@@ -517,7 +517,7 @@ pub(crate) enum CommandTarget {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Research {
-    pub(crate) technology: i32,
+    pub(crate) technology: TechnologyId,
     pub(crate) unit_id: u32,
     pub(crate) unit_type: u32,
 }

@@ -2,7 +2,7 @@
 //! impact (7, `EEE2DImpactBlood`), the muzzle flash (9, `EEE2DMuzzleFlash`), the lightning (8, `EEE2DLightning`), the
 //! plasma pulse (0xa, `EEE2DPlasmaPulse`), the pulse wave (0x2f, `EEE2DPulseWave`), the water ripple (0x22,
 //! `EEE2DWaterRipple`) and the fire trail (0xe, `EEE2DFireTrail`), their classes deleted. Their own state is the
-//! record's `sprite` (the water ripple's the aged record's, as before); the C++ host keeps the graphic object, the
+//! record's `sprite` (the water ripple's the aged record's, as before); the host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
 use crate::gfx::effect_kinds::EffectKind;

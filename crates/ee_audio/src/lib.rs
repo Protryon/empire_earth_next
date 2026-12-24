@@ -7,7 +7,6 @@
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
 /// The music engine: a DirectMusic performance on rustysynth (the port of dmusic). No C interface.
-/// cbindgen:ignore
 pub mod dmusic;
 /// The crate ee_mixer before the restructure.
 pub mod mixer;

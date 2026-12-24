@@ -1688,8 +1688,8 @@ fn apply_class(
 /// `EETechCaptureUpgrade`'s block: its size, then the record's bytes before `is_initialized`, with zeroes for the
 /// two media counts it had.
 pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
-    // Serialize EeUnitsUnitClassUpgradeFields up to is_initialized in the exact C ABI
-    // (32-bit long, little-endian, 0xE4 = 228 bytes) layout expected by golden_cpp.txt.
+    // Serialize EeUnitsUnitClassUpgradeFields up to is_initialized in the original's layout (32-bit long,
+    // little-endian, 0xE4 = 228 bytes) layout expected by golden_cpp.txt.
     let mut out = Vec::with_capacity(4 + 228);
     out.extend_from_slice(&228u32.to_le_bytes());
     for v in [

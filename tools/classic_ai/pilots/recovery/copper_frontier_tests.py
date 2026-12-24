@@ -44,6 +44,21 @@ class Frontier(unittest.TestCase):
         with self.assertRaises(ValueError):
             frontier.refill(data | dict(delay=5000), old, [110, 0, 0, 0, 0])
 
+    def test_repeated_orders_share_one_allowance_for_the_slowest_resource(self):
+        d = dict(rates="200/10/0/80/20", stock="300/30/0/100/120",
+                 goal="600/0/0/200/180", delay=3000, late="0/0/0/0/20")
+        old = [0]*5
+        paid = [100, 0, 0, 0, 20]
+        late = frontier.refill(d, old, paid, old)
+        self.assertEqual(late, [0, 0, 0, 0, 20])
+        with self.assertRaises(ValueError):
+            frontier.refill(d | dict(late="0/0/0/0/21"), paid, [100, 0, 0, 0, 21], late)
+        with self.assertRaises(ValueError):
+            frontier.refill(d | dict(late="0/0/0/0/0"), old, paid, old)
+        # When the iron rate falls, a food-only purchase can still be legal.
+        d.update(rates="200/10/0/80/0", delay=5000)
+        self.assertEqual(frontier.refill(d, paid, [200, 0, 0, 0, 20], late), late)
+
     def test_only_the_survey_for_this_strategy_can_be_used(self):
         self.assertEqual(scouts.survey_arm("homescan"), "homemap")
         self.assertEqual(scouts.survey_arm("draft"), "trail")

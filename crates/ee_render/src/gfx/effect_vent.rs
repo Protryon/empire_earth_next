@@ -10,8 +10,8 @@
 //!   fog restored.
 //! - Load: the base's result ignored, the media's; Save: the base's.
 //!
-//! The jets are a Rust list the record owns (`vent.parts`, made on first use, freed with the record). The C++ host
-//! answers the tag points (`vent_lists`, `vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
+//! The jets are a list the record owns (`vent.parts`, made on first use, freed with the record). The host answers the
+//! tag points (`vent_lists`, `vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
 
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};

@@ -26,8 +26,8 @@ enum Event {
 const UNIT: Option<UnitHandle> = Some(UnitHandle::fixture(0x100));
 const TARGET: Option<UnitHandle> = Some(UnitHandle::fixture(0x200));
 const OTHER: Option<UnitHandle> = Some(UnitHandle::fixture(0x300));
-const PLAYER: Option<PlayerHandle> = PlayerHandle::from_raw(0x9000);
-const ENEMY: Option<PlayerHandle> = PlayerHandle::from_raw(0x9100);
+const PLAYER: Option<PlayerHandle> = Some(PlayerHandle::fixture(0x9000));
+const ENEMY: Option<PlayerHandle> = Some(PlayerHandle::fixture(0x9100));
 
 /// A world of plain values: reads by (code, object), handles by (code, object), the C++'s damage part (to-hit 1,
 /// the weapon factor 1, armour `armor`, minimum 1), each tile's unit list, every operation logged; a hit takes its

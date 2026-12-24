@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;
@@ -216,7 +216,7 @@ fn the_sight_moves_or_is_added_and_removed() {
     owner.rts.save_vis_map = true;
     owner.rts.player_id = 1;
     w.set_player(player, owner);
-    let handle = w.player_handle(player);
+    let handle = w.player_key(player);
     let class = ClassId::new(1);
     let mut fields = UnitClass::new();
     fields.fields.tile_size = 1;
@@ -229,15 +229,9 @@ fn the_sight_moves_or_is_added_and_removed() {
     u.complex.sight = 3.;
     let (key, unit) = w.units_mut().insert(u, true);
     let plan = |world: &crate::World, from, to| SightChange::Move { from, to }.plan(world, Some(unit));
-    assert_eq!(
-        plan(&w, (2, 3), (4, 5)),
-        Some(SightPlan::Circle { player: PlayerHandle::from_u64(handle), path: [2.5, 3.5, 4.5, 5.5, 3.] })
-    );
+    assert_eq!(plan(&w, (2, 3), (4, 5)), Some(SightPlan::Circle { player: handle, path: [2.5, 3.5, 4.5, 5.5, 3.] }));
     w.class_mut(class).unwrap().fields.tile_size = 4;
-    assert_eq!(
-        plan(&w, (2, 3), (4, 5)),
-        Some(SightPlan::Circle { player: PlayerHandle::from_u64(handle), path: [4., 5., 6., 7., 3.] })
-    );
+    assert_eq!(plan(&w, (2, 3), (4, 5)), Some(SightPlan::Circle { player: handle, path: [4., 5., 6., 7., 3.] }));
     assert_eq!(
         plan(&w, (OFF_MAP as i32, OFF_MAP as i32), (4, 5)),
         Some(SightPlan::Footprint { at: Some((4, 5)), on: true, remove: None })
@@ -1327,13 +1321,13 @@ fn squadron_queues_use_the_current_unit_owner_at_the_start_of_each_order() {
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(slot, Box::default());
-    let player = world.player_handle(slot);
+    let player = world.player_key(slot).unwrap();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.player = Some(slot);
     let (id, handle) = world.units_mut().insert(unit, false);
     assert_eq!(SquadronQueues.resolve(&world, Some(handle)), 1..=3);
     let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
-    crate::units::player_civ::grant_for_test(&mut world, PlayerHandle::from_u64(player).unwrap(), power);
+    crate::units::player_civ::grant_for_test(&mut world, player, power);
     let queues = SquadronQueues.resolve(&world, Some(handle));
     world.units_mut().get_mut(id).unwrap().rts.player = None;
     assert_eq!(queues, 1..=4);

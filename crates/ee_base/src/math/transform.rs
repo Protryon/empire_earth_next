@@ -1,6 +1,5 @@
 //! `GETransformation` (`GETransformation.cpp`, the transformation block of `GE3DPoint.cpp`), `GEOrientation::Normalize`
-//! and `GEQuaternion` (`GEQuaternion.cpp`). The header inlines `Apply(point)` and `Apply(vector)` stay C++; they are
-//! re-stated here, in the C++'s summation order, for the Rust algorithms.
+//! and `GEQuaternion` (`GEQuaternion.cpp`). `Apply(point)` and `Apply(vector)` keep the original's summation order.
 
 use crate::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeQuaternion, GeTransformation, GeVector};
 use crate::math::um::{sqrt, um_arccos, um_arctan2, um_sin, um_sin_cos, HALF_PI, PI, TWO_PI};

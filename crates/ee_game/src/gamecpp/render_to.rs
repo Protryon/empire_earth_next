@@ -1,8 +1,7 @@
-//! EEGraphics::RenderTo (was EEGraphics.cpp): a capture of the current view, or of the whole map top-down tile by
-//! tile into a picture of the asked width, zooming out until a tile fits the window, the
-//! camera restored afterwards. The GE math is ee_base's (the very functions the C++ inlines forward to: the line's
-//! solve, the planes' intersection, the transformation's point apply and orientation, UMCos, UMRint); each C++ call
-//! or member is a case of EEGraphics.cpp's `EECore10OpA`. The doubles and floats are the C++'s, in its order.
+//! EEGraphics::RenderTo (was EEGraphics.cpp): a capture of the current view, or of the whole map top-down tile by tile
+//! into a picture of the asked width, zooming out until a tile fits the window, the camera restored afterwards. The GE
+//! math is ee_base's (the line's solve, the planes' intersection, the transformation's point apply and orientation,
+//! UMCos, UMRint). The doubles and floats are the C++'s, in its order.
 //!
 //! Only a game with a window runs this, for a screenshot; no gate reaches the whole map.
 

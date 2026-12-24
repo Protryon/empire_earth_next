@@ -60,15 +60,13 @@ pub struct EffectBase {
     pub kind: EffectKind,
     /// `mHandle` (saved)
     pub handle: u32,
-    /// `player` (the local-only test; not saved)
-    pub player: i32,
+    /// The only player who sees it, none when all do (`mIsLocalOnly` and its player; not saved)
+    pub local_to: Option<ee_sim::ids::PlayerId>,
     /// `tile_x` / `tile_y`: the effect region it is in (-1: none; saved)
     pub tile_x: i32,
     pub tile_y: i32,
     /// `mKeepsUnit` (saved)
     pub keeps_unit: bool,
-    /// `mIsLocalOnly`
-    pub local_only: bool,
     /// `mIsSaved`
     pub saved: bool,
     /// `EEEffect3D::mTransformation` (saved)
@@ -91,11 +89,10 @@ impl EffectBase {
             region_table: None,
             kind,
             handle: 0,
-            player: 0,
+            local_to: None,
             tile_x: -1,
             tile_y: -1,
             keeps_unit: false,
-            local_only: false,
             saved: true,
             transformation: identity(),
             bounding_radius: 0.0,
@@ -111,10 +108,9 @@ impl EffectBase {
         self.handle = 0;
         self.tile_x = -1;
         self.tile_y = -1;
-        self.player = 0;
+        self.local_to = None;
         self.keeps_unit = false;
         self.saved = true;
-        self.local_only = false;
     }
 
     /// Visual variation is local to a queued effect at one game time.

@@ -33,8 +33,7 @@ pub trait TileCpp {
 
 #[cfg(not(test))]
 use crate::gamecpp::global_objects::{edit_tile, with_tile};
-/// The calls [`TileCpp`] answers in Rust over [`ee_sim::world::Tile`], the C++ file through
-/// [`CppFile`].
+/// The calls [`TileCpp`] answers over [`ee_sim::world::Tile`].
 #[cfg(not(test))]
 impl TileCpp for ee_base::seam::Live {
     fn terrain_type(&mut self, tile: TileHandle, sim_world: &ee_sim::World) -> i32 {

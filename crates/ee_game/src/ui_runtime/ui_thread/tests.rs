@@ -264,6 +264,7 @@ impl<R: RecordHost> MessageHost for R {
             LobbyUpdate::Player { slot, field } => [0, slot.into(), field.map_or(WHOLE_ROW, |field| field as i64)],
             LobbyUpdate::Options => [1, 0, 0],
             LobbyUpdate::Form => [3, 0, 0],
+            LobbyUpdate::Client(..) => unreachable!("no recorded signal is a client's"),
         };
         self.ask(Op::Lobby, &args);
     }

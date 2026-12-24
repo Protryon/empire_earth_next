@@ -11,7 +11,7 @@
 //! - The fixture ([`fixture_lines`], [`fixture_click`]): the active screen's probed widgets in `ui-state.txt` and a
 //!   click on one of them.
 //!
-//! The threads meet in [`Mailbox`], one lock held only around its own reads and writes (never across a screen event
+//! The threads meet in [`Mailbox`](mailbox::Mailbox), one lock held only around its own reads and writes (never across a screen event
 //! or a frame).
 
 pub mod campaign;

@@ -1,6 +1,7 @@
-//! Replays the original keyboard's and mouse's trace (`tests/input/is_keyboard_golden.cpp`, format in its header) on
-//! the Rust keyboard and mouse: every call is made again and every dump and result line must be the golden's.
-//! `golden_keyboard.txt` holds the first 40 sequences; `EE_INPUT_KEYBOARD_GOLDEN=<file>` replays a longer run.
+//! Replays the original keyboard's and mouse's trace (`tests/input/is_keyboard_golden.cpp`, deleted; format in its
+//! header) on the Rust keyboard and mouse: every call is made again and every dump and result line must be the
+//! golden's. `golden_keyboard.txt` holds the first 40 sequences; `EE_INPUT_KEYBOARD_GOLDEN=<file>` replays a longer
+//! run.
 
 use super::devices::{KeyKind, Keyboard, Mouse};
 use super::*;

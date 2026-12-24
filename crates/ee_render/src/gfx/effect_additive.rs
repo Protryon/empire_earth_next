@@ -4,9 +4,6 @@
 //! ends (7) when the unit has no hit points. Its Save is the base's alone; its Load the base's, then the media's.
 //! `EEE3DRust` holds the graphic object and the unit's model (`unit_model_media`, unloaded by its destructor) and
 //! answers the world (`EeGfxEffect3DHost`); the draw goes through the rasterizer table (`raster.rs`).
-//!
-//! The record is reached through its raw pointer field by field: the C++ reads it during the host calls (the region
-//! move), so no Rust reference to it lives across one.
 
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::GeTransformation;

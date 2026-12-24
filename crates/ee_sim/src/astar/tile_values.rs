@@ -1,8 +1,8 @@
 //! The continent manager's tile values (`EEAIContinentManager::UpdateTileValues`, 0x4231d7), line by line: with
 //! `water`, every water and space tile gets 10 per shore or ice-shore neighbour (negated, minus 10, on a shore tile);
-//! else every land tile gets the wood weights of its 3x3 block (`GetResourceWeight`: 10 per wood unit on a tile,
-//! which the C++ reads into a grid). The C++ stores a non-zero value into its grid and, clamped to +-120, into the
-//! map tile's AI value.
+//! else every land tile gets the wood weights of its 3x3 block (`GetResourceWeight`: 10 per wood unit on a tile, which
+//! the caller reads into a grid). The caller stores a non-zero value into its grid and, clamped to +-120, into the map
+//! tile's AI value.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): integer arithmetic only, the C++'s sums in order.
 

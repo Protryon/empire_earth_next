@@ -16,7 +16,7 @@ use ee_sim::world::{Map, MapView};
 use ee_sim::app::capture_record::FNV_BASIS;
 pub use ee_sim::app::capture_record::{tag, Fnv, Payload};
 
-/// The mesh's cell (the C++ passes a `long` where the mesh takes an `unsigned long`).
+/// The mesh's cell (the original passed a `long` where the mesh takes an `unsigned long`).
 fn cell(v: i64) -> u32 {
     v as i32 as u32
 }
