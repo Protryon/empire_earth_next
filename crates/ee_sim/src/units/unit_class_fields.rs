@@ -11,6 +11,7 @@
 //! technology, the animal id) passed in [`EeUnitsUnitClassFillIn`] and the patrol action found in the class's
 //! Rust script (script.rs).
 
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;
 
@@ -60,11 +61,9 @@ const TERRAIN_SPACE: usize = 12;
 /// the command that makes a class change behaviour, and the patrol command
 const COMMAND_BEHAVIOR: u32 = 0x1d;
 const COMMAND_PATROL: u32 = 0x12;
-/// `kActionGetNextPatrolPoint`
-const ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
 
 pub(super) fn has_patrol_action(script: &crate::units::script::Script) -> bool {
-    script.actions.contains_key(&ACTION_GET_NEXT_PATROL_POINT)
+    script.actions.contains_key(&EEUnitActionID::kActionGetNextPatrolPoint)
 }
 
 /// the largest line of sight (0x447ac8)

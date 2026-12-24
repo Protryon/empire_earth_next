@@ -6,7 +6,7 @@ file's history (`git log -p -- docs/idiomatic.md`) and in [progress/](progress/R
 
 **The ownership is settled, the interfaces are not.** The simulation is an owned `World` of typed arenas, without
 process globals, locks or unsafe code. The game crate has no unsafe block and no raw pointer type left. What still reads like C
-is the shape of many functions: plain integers side by side, dispatch by number, the C++'s field and function names.
+is the shape of many functions: plain integers side by side and dispatch by number.
 
 ## The counts
 
@@ -16,7 +16,7 @@ is the shape of many functions: plain integers side by side, dispatch by number,
 | Raw pointer type matches | 26,796 | 7,001 | 140 |
 | Potentially unconstrained mutable return lifetimes | 210 | 137 | 0 |
 | Function signatures mentioning `u64` | 7,720 | 12,843 | 707 |
-| `fn ee_*` names | | 1,885 | 241 |
+| `fn ee_*` names | | 1,885 | 241, now 0 |
 | `repr(C` matches | | 442 | 150 |
 | `thread_local!` | | 101 | 47 |
 | `static mut` | | 3 | 0 |
@@ -26,16 +26,16 @@ the counts to find places, not as a grade.
 
 `python -I tools/port/unsafe_census.py` counts what is left of C's shape. Its rows with anything in them:
 
-| Crate | Functions with 3 or more plain integers | Dispatch by number | `ee_*` names | C type mentions |
-| --- | ---: | ---: | ---: | ---: |
-| `ee_sim` | 297 | 150 | 119 | 236 |
-| `ee_game` | 88 | 130 | 120 | 81 |
-| `ee_render` | 28 | 5 | 0 | 14 |
-| `ee_base` | 11 | 5 | 0 | 11 |
-| `ee_audio` | 5 | 1 | 2 | 2 |
-| `ee_net` | 3 | 11 | 0 | 2 |
-| `ee_lua` | 5 | 1 | 0 | 36 |
-| `ee_game_platform`, `ee_data`, `ee_net_tcp` | 2 | 5 | 0 | 13 |
+| Crate | Functions with 3 or more plain integers | Dispatch by number | C type mentions |
+| --- | ---: | ---: | ---: |
+| `ee_sim` | 297 | 150 | 236 |
+| `ee_game` | 88 | 130 | 81 |
+| `ee_render` | 28 | 5 | 14 |
+| `ee_base` | 11 | 5 | 11 |
+| `ee_audio` | 5 | 1 | 2 |
+| `ee_net` | 3 | 11 | 2 |
+| `ee_lua` | 5 | 1 | 36 |
+| `ee_game_platform`, `ee_data`, `ee_net_tcp` | 2 | 5 | 13 |
 
 The other crates have none. Pull requests run `--ratchet`: no count of a crate may rise.
 
@@ -78,8 +78,9 @@ Unsafe code is allowed in `ee_base`, `ee_game_platform` and `ee_lua` only.
 
 ## What is left
 
-1. **Names.** The fields have Rust's names (`population_count`) in every crate; a branch from before takes them over as
-   [PORTING.md](PORTING.md) says ("The fields' new names"). Next come the 241 `ee_*` functions.
+1. **Forwards.** The fields and functions have Rust's names in every crate; a branch from before takes them over as
+   [PORTING.md](PORTING.md) says ("The fields' new names", "The functions' new names"). 52 of the renamed functions only
+   call another one and can go: [progress/modernization-passes.md](progress/modernization-passes.md) lists them.
 2. **Plain integers side by side**, first in `ee_sim` (`units` 107 functions, `astar` 54, `rmap` 31, `ai` 26) and the
    HUD. Tile positions, sizes and player numbers have types already; a function that takes three numbers mostly wants
    one of them. What remains of numbers for objects is in [progress/typed-handles.md](progress/typed-handles.md).

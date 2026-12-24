@@ -15,6 +15,7 @@
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use ee_data::known;
 use std::collections::BTreeMap;
@@ -52,9 +53,6 @@ pub mod k2 {
     pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
     pub const UU_GOAL_BUILD_REPAIR: i32 = 4;
-    pub const UU_ACTION_GATHER_RESOURCE: i32 = 4004;
-    pub const UU_ACTION_WAIT_FOR_OPEN_POSITION: i32 = 4026;
-    pub const UU_ACTION_IDLE: i32 = 5000;
     pub const UU_RESOURCE_FOOD: u32 = 2;
     pub const UU_RESOURCE_WOOD: u32 = 3;
     pub const UU_RESOURCE_STONE: u32 = 4;
@@ -826,7 +824,12 @@ impl SiteClearance {
                 {
                     continue;
                 }
-                if !matches!(c.command, UU_ACTION_IDLE | UU_ACTION_WAIT_FOR_OPEN_POSITION | UU_ACTION_GATHER_RESOURCE) {
+                if !matches!(
+                    c.command,
+                    EEUnitActionID::kActionIdle
+                        | EEUnitActionID::kActionWaitForOpenPosition
+                        | EEUnitActionID::kActionGatherResource
+                ) {
                     continue;
                 }
             }

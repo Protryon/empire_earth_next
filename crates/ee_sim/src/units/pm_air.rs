@@ -12,6 +12,7 @@
     clippy::unnecessary_cast
 )]
 
+use crate::unit_ids::EEUnitActionID;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2, um_sin};
 
@@ -27,7 +28,7 @@ pub(crate) fn displayed_dive(c: &mut Ctx, u: EeUnitsPmUnit, v: f32, cap: f32, si
         return v;
     }
     let command = c.h.command_type(u.obj, sim_world);
-    if command != ACTION_DESCEND && command != ACTION_CONTINUE_TO_DESCEND {
+    if command != EEUnitActionID::kActionDescend && command != EEUnitActionID::kActionContinueToDescend {
         return v;
     }
     if -v > cap {
@@ -430,7 +431,7 @@ impl AirRoute {
     pub(super) fn may_dock(&self) -> bool {
         matches!(self.traffic, 2 | 4)
             && self.carrier.is_some()
-            && matches!(self.command, ACTION_TAXI | ACTION_BRAKE)
+            && matches!(self.command, EEUnitActionID::kActionTaxi | EEUnitActionID::kActionBrake)
             && self.clearance
     }
 }
@@ -545,7 +546,7 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool, sim_world: &m
     set_velocity(c, u, speed, sim_world);
     let mv = t.apply_vector(fwd(speed * step));
     l = add(l, mv);
-    if !animal && (command == ACTION_DESCEND || command == ACTION_CONTINUE_TO_DESCEND) {
+    if !animal && (command == EEUnitActionID::kActionDescend || command == EEUnitActionID::kActionContinueToDescend) {
         let ground = c.h.ground_point(Ge3DPoint::new(l.x, l.y, 0.), GroundSurface::Mesh, sim_world).z;
         if l.z < ground {
             l.z = ground;
@@ -621,15 +622,15 @@ pub(crate) fn airplane_speed_mode(
     let command = route.command;
     let near_end = animal || (!carried && waypoints <= 6) || (carried && waypoints <= 3);
     if near_end
-        && (command == ACTION_DESCEND
-            || command == ACTION_CONTINUE_TO_DESCEND
-            || command == ACTION_BRAKE
-            || command == ACTION_CONTINUE_TO_BRAKE)
+        && (command == EEUnitActionID::kActionDescend
+            || command == EEUnitActionID::kActionContinueToDescend
+            || command == EEUnitActionID::kActionBrake
+            || command == EEUnitActionID::kActionContinueToBrake)
     {
         speed_mode_with(c, u, false, distance, turn, sim_world);
         return if rd!(sim_world, c, u, velocity) > limit { MotionMode::Brake } else { MotionMode::Accelerate };
     }
-    if command == ACTION_TAXI && !carried {
+    if command == EEUnitActionID::kActionTaxi && !carried {
         return speed_mode_with(c, u, false, distance, turn, sim_world);
     }
     MotionMode::Accelerate
@@ -650,7 +651,7 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit, sim_world:
     let mut roll_rate = rate.roll;
     let mut pitch_rate = rate.pitch;
     let yaw_rate = rate.yaw;
-    let landing = c.h.command_type(u.obj, sim_world) == ACTION_FADING_OUT_IN_SPACE;
+    let landing = c.h.command_type(u.obj, sim_world) == EEUnitActionID::kActionFadingOutInSpace;
     let class = c.h.class(u.obj, sim_world);
     let mut t = c.h.aircraft_start(u.obj, false, sim_world).pose;
     let l = position(&t);

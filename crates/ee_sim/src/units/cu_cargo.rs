@@ -11,6 +11,7 @@ use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
 use crate::ids::{TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
@@ -23,7 +24,6 @@ const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 #[cfg(test)]
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
-const ACTION_IDLE: i64 = 5000;
 
 /// `ee_units_uu_find_placement`'s arguments (the point is the origin: the callers' `thePoint(0, 0, 0)`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1936,7 +1936,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(
                     && h.read_peer(unit, cargo, Query::Class(ClassField::UnitType), sim_world)
                         != UNIT_TYPE_SP15_SPACE_FIGHTER))
         {
-            h.unit_start_action(cargo, ACTION_IDLE, sim_world);
+            h.unit_start_action(cargo, EEUnitActionID::kActionIdle, sim_world);
             h.unit_action_changed(unit, cargo, sim_world);
         }
         let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category), sim_world);
@@ -2449,7 +2449,8 @@ impl TransferCallback {
             Self::Release(last) => last.finish(owner, sim_world),
             Self::Panel(panel) => panel.deliver(sim_world),
             Self::Idle(cargo) => {
-                super::cu_body::CommandChange::Start { unit: cargo, action: ACTION_IDLE as i32 }.run(owner, sim_world);
+                super::cu_body::CommandChange::Start { unit: cargo, action: EEUnitActionID::kActionIdle }
+                    .run(owner, sim_world);
                 super::uck_kinds::game::current_action(owner, cargo, false, sim_world);
             }
         }
@@ -2845,7 +2846,7 @@ pub fn order_repair<H: CuHost + ?Sized>(
 }
 fn interrupt_worker<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     h.clear_goals(unit, sim_world);
-    h.start_action(unit, ACTION_IDLE, sim_world);
+    h.start_action(unit, EEUnitActionID::kActionIdle, sim_world);
     h.action_changed(unit, sim_world);
 }
 

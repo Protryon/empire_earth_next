@@ -333,9 +333,7 @@ impl Host for EeScenarioHost<'_> {
         seed: u32,
         sim_world: &crate::World,
     ) {
-        crate::scenario::sm_capture_game::ee_scenario_cap_players(
-            self.scene, kind, single, result, players, seed, sim_world,
-        )
+        crate::scenario::sm_capture_game::capture_players(self.scene, kind, single, result, players, seed, sim_world)
     }
     fn create_unit(&mut self, player: i32, unit_type: i32, sim_world: &mut crate::World) {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, sim_world);

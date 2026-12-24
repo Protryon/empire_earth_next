@@ -662,7 +662,7 @@ impl Query {
                 .unit
                 .complex_unit
                 .and_then(|id| crate::world::UnitView::from_world_id(world, id))
-                .map_or(0, |x| i64::from(x.command_type())),
+                .map_or(crate::unit_ids::EEUnitActionID::kActionInvalid, |x| x.command_type()) as i64,
             Self::ComplexLocation(axis) => {
                 complex().map_or(0, |x| i64::from(x.physical_model.location.m[axis.min(2)][3].to_bits()))
             }

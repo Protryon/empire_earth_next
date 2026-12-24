@@ -45,7 +45,7 @@ fn outgoing<'a>(class: &MsgClass, imported: &Imported<'a>, data: &'a [u8]) -> Op
 /// Any received message by its type byte: the spans lie in the packet, and what was read exports to the same message.
 pub fn netmsg(data: &[u8]) {
     let Some(&kind) = data.get(1) else { return };
-    let id = ffi::ee_netmsg_class_of_type(kind);
+    let id = ffi::class_of_type(kind);
     if id == u32::MAX {
         return;
     }
@@ -81,7 +81,7 @@ pub fn unit_lists(data: &[u8]) {
     let n = rest.len().min(buffer.len());
     buffer[..n].copy_from_slice(&rest[..n]);
     let mut ids = [0i32; 256];
-    ffi::ee_netmsg_decompress_units(&buffer, size, &mut ids);
+    ffi::decompress_units(&buffer, size, &mut ids);
 
     let owner = u32::from(size % 16);
     let units: Vec<u32> = rest
@@ -92,8 +92,8 @@ pub fn unit_lists(data: &[u8]) {
         .map(|c| owner << 24 | u32::from_le_bytes([c[0], c[1], c[2], 0]))
         .collect();
     let mut packed = [0u8; 256];
-    let used = ffi::ee_netmsg_compress_units(&units, owner, &mut packed);
-    let count = ffi::ee_netmsg_decompress_units(&packed, used, &mut ids);
+    let used = ffi::compress_units(&units, owner, &mut packed);
+    let count = ffi::decompress_units(&packed, used, &mut ids);
     let mut want: Vec<i32> = units.iter().map(|&u| u as i32).collect();
     let mut got = ids[..count.min(ids.len())].to_vec();
     want.sort_unstable();

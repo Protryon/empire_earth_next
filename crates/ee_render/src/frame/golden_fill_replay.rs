@@ -462,7 +462,8 @@ fn build(g: &Golden, f: &KFrame) -> World {
                 u.complex.active_goal = Some(goal);
             }
             if c.command >= 0 {
-                u.complex.command = Some(ee_sim::units::script::fixture_command(&mut w.sim_world, c.command as u32));
+                let action = ee_sim::unit_ids::EEUnitActionID::from_id(c.command as u32).expect("a known action");
+                u.complex.command = Some(ee_sim::units::script::fixture_command(&mut w.sim_world, action));
             }
         }
         w.by_id.insert(k.id, w.unit_ids.len());

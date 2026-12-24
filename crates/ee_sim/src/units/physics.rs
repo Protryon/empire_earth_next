@@ -13,6 +13,7 @@
 // assignments in their order, its constants' spelling
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp, clippy::assign_op_pattern, clippy::approx_constant)]
 
+use crate::unit_ids::EEUnitActionID;
 /// `3.1415927f`, `6.2831855f`, `1.5707964f` as the C++ writes them.
 const PI: f32 = 3.141_592_7;
 const TWO_PI: f32 = 6.283_185_5;
@@ -20,8 +21,6 @@ const TWO_PI: f32 = 6.283_185_5;
 const PM_EDGE_OFFSET: f32 = 0.001;
 const PM_RATE_SCALE: f32 = 1.0;
 const PM_MAXIMUM_TILT: f32 = 0.349_065_87;
-/// `kActionFaceEnemyUnit` (ee/EEUnitAction.h).
-const ACTION_FACE_ENEMY_UNIT: u32 = 2012;
 
 /// The modes (`SpeedMode`, `PitchMode`, `YawMode`): hold, accelerate, brake.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,11 +236,11 @@ pub fn steady_turn(
     accel: f32,
     max: f32,
     order: i32,
-    command: u32,
+    command: EEUnitActionID,
 ) -> EeUnitsTurn {
     let step = tick_seconds;
     let mut max = max;
-    if max > PM_MAXIMUM_TILT && command != ACTION_FACE_ENEMY_UNIT {
+    if max > PM_MAXIMUM_TILT && command != EEUnitActionID::kActionFaceEnemyUnit {
         max = PM_MAXIMUM_TILT;
     }
     let new = if order == 0 {
@@ -527,9 +526,9 @@ mod tests {
         assert_eq!(spin_down(2.0, 0.0, 0.125, 0.0, 1.5).rate, 1.5);
         assert_eq!(spin_down(0.0, 0.25, 0.125, 2.0, 1.5), EeUnitsTurn { delta: 0.0, rate: 0.0, heading: 0.25 });
         // the steady turn: at most 20 degrees a second unless the command faces an enemy
-        assert_eq!(steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, 1, 0).rate, PM_MAXIMUM_TILT);
-        assert_eq!(steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, 1, ACTION_FACE_ENEMY_UNIT).rate, 1.0);
-        assert_eq!(steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, 0, 0).rate, -PM_MAXIMUM_TILT);
+        assert_eq!(steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, 1, EEUnitActionID::kActionInvalid).rate, PM_MAXIMUM_TILT);
+        assert_eq!(steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, 1, EEUnitActionID::kActionFaceEnemyUnit).rate, 1.0);
+        assert_eq!(steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, 0, EEUnitActionID::kActionInvalid).rate, -PM_MAXIMUM_TILT);
     }
 
     fn speed_in() -> EeUnitsSpeedIn {
