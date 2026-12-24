@@ -982,6 +982,14 @@ def choose_saved_game(host, path):
     return rows
 
 
+def choose_scenario(host, path):
+    """The staging room's Game Type: Scenario, which lists the stage's scenarios as Saved Game lists the saves."""
+    rows = sorted((p.name for p in path.parent.iterdir() if p.suffix.lower() == '.scn'), key=str.lower)
+    host.ichoose('ws_game_mode', 2, 'Game Type: Scenario')
+    host.iclick(f'lobby_file_row_{rows.index(path.name)}', f'the scenario {path.stem}')
+    host.iclick('lobby_file_load', 'Load')
+
+
 def add_computer(a, host, summary):
     """--computer: the host picks an entry of the third slot's menu (open, each computer at each difficulty, closed)."""
     entry, _, summary['computer'] = a.computer.partition('=')
@@ -1775,6 +1783,12 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         st = host.wait_net(lambda s: s['staging'] >= 2, 'the joiner still there', 30)
     if a.computer:
         add_computer(a, host, summary)
+    if a.scenario:
+        choose_scenario(host, fixture_game.STAGE / 'Data' / 'Scenarios' / a.scenario.name)
+        for g in ends:
+            st = g.wait_net(lambda s: s['file'] == 1, 'the scenario held', 120)
+        summary['scenario'] = str(a.scenario)
+        st = host.wait_net(lambda s: s['staging'] >= 2, 'the joiner still there', 30)
     before = st['ready']
     joiner.iclick('ws_ready', 'Ready')
     host.wait_net(lambda s: s['ready'] > before, 'the joiner ready', 30)
@@ -1899,6 +1913,9 @@ def exercise_lan(a, info=None):
     if a.joiner_without_mods or a.host_only_mods:
         joiner_stage = fixture_game.second_stage('joiner')
         shutil.rmtree(joiner_stage / 'Mods')
+    if a.scenario:
+        (fixture_game.STAGE / 'Data' / 'Scenarios').mkdir(exist_ok=True)
+        shutil.copy(a.scenario, fixture_game.STAGE / 'Data' / 'Scenarios' / a.scenario.name)
     if a.share_file:
         # the joiner on its own install: every player writes a multiplayer save, and it must fetch the host's
         joiner_stage = fixture_game.second_stage('joiner')
@@ -2002,6 +2019,8 @@ def main():
     ap.add_argument('--share-file', choices=('saved',),
                     help='after play the host saves the game, and a second LAN game plays the save, which the joiner '
                          'gets from the host\'s lobby')
+    ap.add_argument('--scenario', type=pathlib.Path, metavar='FILE',
+                    help='play this scenario (.scn, with two open players) instead of a random map')
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
     ap.add_argument('--mod-command', action='store_true',
                     help='a small mod for both ends, whose command each player sends once the game runs')
@@ -2076,6 +2095,8 @@ def main():
         ap.error('--share-file needs a played LAN match')
     if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):
         ap.error('--joiner-without-mods and --host-only-mods need --mods, and no --share-file')
+    if a.scenario and (a.mod_map or a.ai_players or a.computer or not a.scenario.is_file()):
+        ap.error('--scenario needs a file, and no --mod-map, --ai-players or --computer')
     if a.checksums and a.share_file:
         ap.error('--checksums compares one game: not with --share-file')
     if a.desync_check and not a.checksums:
