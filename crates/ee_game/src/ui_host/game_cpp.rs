@@ -1747,10 +1747,10 @@ shims! {
     @sim_world: &ee_sim::World; fn up_node(technology: TechnologyId) -> Option<TechNodeId> = tech_direct::up_node;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
-    fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
+    fn uh_send_place(unit_type: i32, x: f32, y: f32, player: PlayerId) = ui14a_direct::uh_send_place;
     @sim_world: &ee_sim::World; fn uh_point(x: f32, y: f32) -> Option<Ge2DPoint> = ui15a_direct::uh_point;
     @sim_world: &ee_sim::World; fn uh_tile(x: f32, y: f32) -> bool = ui14a_direct::uh_tile;
-    @sim_world: &ee_sim::World; fn uh_player_skipped(player: i32) -> bool = uit_world::uh_player_skipped;
+    @sim_world: &ee_sim::World; fn uh_player_skipped(player: PlayerId) -> bool = uit_world::uh_player_skipped;
     fn uh_send_load(unit_type: i32) = ui14a_direct::uh_send_load;
     fn uh_in_view(x: f32, y: f32) -> bool = obj_direct::uh_in_view;
     // EEUIFMainGame.cpp's cursor (cursor_calls.rs)

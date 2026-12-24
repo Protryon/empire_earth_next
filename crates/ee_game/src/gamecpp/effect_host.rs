@@ -559,12 +559,11 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
 
     fn selection(&self, world: &ee_sim::World) -> ee_render::gfx::goal_markers::MarkerSelection {
         let view = ee_sim::world::WorldView::from_world(world).expect("live marker world");
-        let index = view.current_player_index() as u32;
         let player = view.current_player().expect("live marker player");
         let group = player.selected_group_id();
         let epoch = player.tech_tree_in(world).map_or(0, |t| t.current_epoch());
         ee_render::gfx::goal_markers::MarkerSelection {
-            player: index,
+            player: view.current_player_id().expect("live marker player"),
             group,
             facts: EeGfxGoalPlayer {
                 late_epoch: world.tech().era(epoch as i32) >= Some(ee_data::era::Era::AtomicWw2),

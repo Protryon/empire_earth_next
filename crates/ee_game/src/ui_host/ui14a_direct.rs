@@ -247,8 +247,8 @@ pub(crate) fn md_in_game_view(_rec: &FormCallHead, x: f32, y: f32) -> bool {
 
 // ---- the unit hack's (EEUIFMGUnitHack.cpp)
 
-pub(crate) fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) {
-    send(M::kMessageHackANewUnit, &[V::integer(unit_type as i64), point(x, y), V::integer(flag as u8 as i64)]);
+pub(crate) fn uh_send_place(unit_type: i32, x: f32, y: f32, player: PlayerId) {
+    send(M::kMessageHackANewUnit, &[V::integer(unit_type as i64), point(x, y), V::integer(player.raw().into())]);
 }
 pub(crate) fn uh_send_load(unit_type: i32) {
     send(M::kMessageLoadUnitData, &[V::integer(unit_type as i64), V::integer(1)]);
@@ -647,28 +647,31 @@ pub(crate) fn pl_unlock_cursor() {
 pub(crate) fn pl_main_cancel(sim_world: &mut ee_sim::World) {
     main_form_ffi::set_ui_state_of(main_game_form(), Default::default(), sim_world)
 }
+fn placement_player(player: Option<PlayerId>, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+    r::player_in(sim_world, player?.index())
+}
 pub(crate) fn pl_gate_highlight(
     owner: &crate::sim_world::WorldCell,
-    player: i32,
+    player: Option<PlayerId>,
     wall_type: i32,
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_in(sim_world, player as usize),
+        placement_player(player, sim_world),
         i64::from(wall_type),
         sim_world,
     )
 }
 pub(crate) fn pl_gate_unhighlight(
     owner: &crate::sim_world::WorldCell,
-    player: i32,
+    player: Option<PlayerId>,
     wall_type: i32,
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_in(sim_world, player as usize),
+        placement_player(player, sim_world),
         i64::from(wall_type),
         sim_world,
     )
@@ -1342,7 +1345,7 @@ fn gate_ghost(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
         gate.unit_class,
-        r::player_in(sim_world, gate.player as usize),
+        placement_player(gate.player, sim_world),
         sim_world,
     )
 }

@@ -144,7 +144,7 @@ impl<'a> Host<'a> {
             return;
         };
         let gate = self.tools.gate.snapshot();
-        let player = player_in(sim_world, gate.player as u32 as usize);
+        let player = gate.player.and_then(|player| player_in(sim_world, player.index()));
         ee_sim::units::ghost_make::create_gate(
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
@@ -222,7 +222,6 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::StartBuild, [player.index() as i32, line as i32, gate, 0], |world| {
             use crate::input::placement_ffi::{ee_screens_gate_initialize, ee_screens_wall_initialize};
             let Choice { player, class, node } = self.choice(player, line, world);
-            let player_id = player.map_or(-1, |player| player.index() as i32);
             let class = class.map(UnitClass::as_handle);
             let node = node.expect("a live tech node");
             let technology = TechnologyId::new(crate::tech_tree::objects::nd(node, world).id);
@@ -230,7 +229,7 @@ impl UnitHost for Host<'_> {
                 BuildTool::Wall => {
                     let wall = &self.tools.wall;
                     wall.set(|wall| wall.technology = Some(technology));
-                    ee_screens_wall_initialize(wall, player_id);
+                    ee_screens_wall_initialize(wall, player);
                 }
                 BuildTool::Gate => {
                     let gate = &self.tools.gate;
@@ -240,7 +239,7 @@ impl UnitHost for Host<'_> {
                         gate.wall_type = wall_type;
                         gate.unit_class = class;
                     });
-                    ee_screens_gate_initialize(self.owner, gate, player_id, world);
+                    ee_screens_gate_initialize(self.owner, gate, player, world);
                 }
             }
         });
@@ -297,7 +296,7 @@ impl UnitHost for Host<'_> {
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
         traced(sim_world, EditorOp::GateHighlights, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
-            let player = player_in(world, gate.player as u32 as usize);
+            let player = gate.player.and_then(|player| player_in(world, player.index()));
             ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
         });
     }

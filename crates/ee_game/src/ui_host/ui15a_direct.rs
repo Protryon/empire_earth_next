@@ -204,7 +204,7 @@ pub(crate) fn preview_wall_rust(
     session: &ee_sim::world::game_hooks::SharedWorld,
     tiles: &[[i32; 2]],
     technology: TechnologyId,
-    player: i32,
+    player: Option<PlayerId>,
     sim_world: &mut ee_sim::World,
 ) {
     let mut t: Vec<[i32; 2]> = tiles.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
@@ -213,7 +213,7 @@ pub(crate) fn preview_wall_rust(
     let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = sim_world.rts_record;
-    let world_player = world.players[player as usize];
+    let world_player = player.and_then(|player| world.players[player.index()]);
     sys::ee_units_uu_pick_wall_pieces(owner, world.map, &long_tiles, &mut corners, sim_world);
     ee_sim::units::ghost_make::build_wall_ghosts(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
@@ -230,7 +230,7 @@ pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_w
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let wall = rec.o.wall.as_ref().expect("active wall placement").snapshot();
     let Some(technology) = wall.technology else { return };
-    preview_wall_rust(owner, session, tiles, technology, wall.player as i32, sim_world);
+    preview_wall_rust(owner, session, tiles, technology, wall.player, sim_world);
 }
 
 pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
@@ -238,7 +238,7 @@ pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_w
     let form = rec.o.form;
     let Some(wall) = crate::hud::main_form_fields::wall(form).map(|p| p.snapshot()) else { return };
     let Some(technology) = wall.technology else { return };
-    preview_wall_rust(owner, session, tiles, technology, wall.player as i32, sim_world);
+    preview_wall_rust(owner, session, tiles, technology, wall.player, sim_world);
 }
 
 /// The header's media strings, for the introduction.

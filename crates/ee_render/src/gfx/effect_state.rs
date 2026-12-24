@@ -169,15 +169,13 @@ pub struct EeGfxEffectRecord {
     pub kind: EffectKind,
     /// `mHandle` (saved)
     pub handle: u32,
-    /// `player` (the local-only test; not saved)
-    pub player: i32,
+    /// The only player who sees it, none when all do (`mIsLocalOnly` and its player; not saved)
+    pub local_to: Option<ee_sim::ids::PlayerId>,
     /// `tile_x` / `tile_y`: the effect region it is in (-1: none; saved)
     pub tile_x: i32,
     pub tile_y: i32,
     /// `mKeepsUnit` (saved)
     pub keeps_unit: bool,
-    /// `mIsLocalOnly`
-    pub local_only: bool,
     /// `mIsSaved`
     pub saved: bool,
     /// `EEEffect3D::mTransformation` (saved)
@@ -264,11 +262,10 @@ impl EeGfxEffectRecord {
             region_table: None,
             kind,
             handle: 0,
-            player: 0,
+            local_to: None,
             tile_x: -1,
             tile_y: -1,
             keeps_unit: false,
-            local_only: false,
             saved: true,
             transformation: identity(),
             bounding_radius: 0.0,
@@ -310,10 +307,9 @@ impl EeGfxEffectRecord {
         self.handle = 0;
         self.tile_x = -1;
         self.tile_y = -1;
-        self.player = 0;
+        self.local_to = None;
         self.keeps_unit = false;
         self.saved = true;
-        self.local_only = false;
     }
 
     /// `EEEffect3D::InitTransformation`.
@@ -1286,15 +1282,14 @@ mod tests {
     #[test]
     fn new_records_hold_init_s_values() {
         let r = EeGfxEffectRecord::new(EffectKind(9));
-        assert_eq!((r.kind, r.handle, r.player, r.tile_x, r.tile_y), (EffectKind(9), 0, 0, -1, -1));
-        assert!(!r.keeps_unit && !r.local_only && r.saved);
+        assert_eq!((r.kind, r.handle, r.local_to, r.tile_x, r.tile_y), (EffectKind(9), 0, None, -1, -1));
+        assert!(!r.keeps_unit && r.saved);
         assert_eq!(r.transformation, identity());
         let mut s = sample();
-        s.player = 4;
-        s.local_only = true;
+        s.local_to = ee_sim::ids::PlayerId::new(4);
         s.saved = false;
         s.init();
-        assert_eq!((s.handle, s.player, s.tile_x, s.keeps_unit, s.local_only, s.saved), (0, 0, -1, false, false, true));
+        assert_eq!((s.handle, s.local_to, s.tile_x, s.keeps_unit, s.saved), (0, None, -1, false, true));
         assert_eq!(s.kind, EffectKind(0x2b));
         s.init_transformation();
         s.clear_2d();

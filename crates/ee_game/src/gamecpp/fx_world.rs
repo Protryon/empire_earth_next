@@ -13,7 +13,7 @@ use ee_render::gfx::effect_obj::{EeGfxEffectTick, EeGfxEffectWorld};
 use ee_render::gfx::effect_reads::GraphicEffectId;
 use ee_render::gfx::effect_state::SaveVersion;
 use ee_render::gfx::manager_obj::{EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
-use ee_sim::ids::{GraphicObjectHandle, UnitHandle};
+use ee_sim::ids::{GraphicObjectHandle, PlayerId, UnitHandle};
 use ee_sim::world::effect_store::EffectEntry;
 
 use super::effect_host;
@@ -43,7 +43,7 @@ fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>, world: &ee_sim::Wo
 pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
     let (w, viewer) = {
         let fields = world.world_record;
-        (fields.wind_direction, fields.current_player)
+        (fields.wind_direction, usize::try_from(fields.current_player).ok().and_then(PlayerId::from_index))
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     let world_speed = world.rts_record.game_speed;
@@ -52,7 +52,12 @@ pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::World) -> Ee
 
 /// The admitted timing and any projectile deadlines remain frozen even
 /// when a presentation callback changes speed or advances another frame.
-fn effect_frame(timing: EeGfxEffectTick, viewer: i32, wind: Ge3DPoint, world_speed: f32) -> EeGfxEffectTick {
+fn effect_frame(
+    timing: EeGfxEffectTick,
+    viewer: Option<PlayerId>,
+    wind: Ge3DPoint,
+    world_speed: f32,
+) -> EeGfxEffectTick {
     EeGfxEffectTick { viewer, world_speed, wind, ..timing }
 }
 fn screen(preferences: bool) -> u32 {
@@ -243,7 +248,7 @@ fn weather_args(tiles: &[[i32; 2]], graphic: Option<GraphicEffectId>) -> EeGfxEf
 }
 
 /// EEEffect::SetLocalTo on the live effect with `handle`: shown only to `player`, not saved.
-pub fn set_local(handle: u32, player: i32, sim_world: &ee_sim::World) {
+pub fn set_local(handle: u32, player: PlayerId, sim_world: &ee_sim::World) {
     if let Some(manager) = current(sim_world) {
         manager.set_local(handle, player);
     }
@@ -274,17 +279,18 @@ mod tests {
             ..Default::default()
         });
         let wind = Ge3DPoint::new(1., 2., 3.);
-        let frame = effect_frame(admitted, 2, wind, 1.25);
-        let created = effect_frame(world.effect_tick(), 3, Ge3DPoint::default(), 1.);
+        let [two, three] = [2, 3].map(PlayerId::new);
+        let frame = effect_frame(admitted, two, wind, 1.25);
+        let created = effect_frame(world.effect_tick(), three, Ge3DPoint::default(), 1.);
         assert_eq!((created.speed, created.world_speed), (2., 1.));
         assert_eq!((frame.game_time, frame.game_time_bits, frame.game_clock), (-1, u32::MAX, 50.25));
         assert_eq!(
             (frame.tick_seconds, frame.viewer, frame.wind, frame.speed, frame.world_speed),
-            (0.125, 2, wind, 1.5, 1.25)
+            (0.125, two, wind, 1.5, 1.25)
         );
         assert_eq!(
             (created.game_time, created.game_clock, created.tick_seconds, created.viewer),
-            (201, 201.5, 0.25, 3)
+            (201, 201.5, 0.25, three)
         );
     }
 

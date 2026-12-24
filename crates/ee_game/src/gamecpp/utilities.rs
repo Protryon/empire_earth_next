@@ -221,8 +221,8 @@ pub fn make_click_effect(
     );
     let local = crate::gamecpp::map::local(sim_world);
     let id = super::records::player_rts(local, sim_world).player_id;
-    if let Some(handle) = made {
-        super::fx_world::set_local(handle, id as i32, sim_world);
+    if let Some((handle, player)) = made.zip(PlayerId::from_index(id as usize)) {
+        super::fx_world::set_local(handle, player, sim_world);
     }
 }
 

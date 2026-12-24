@@ -199,7 +199,7 @@ impl OrderHost for CommandContext<'_> {
         on: Option<UnitHandle>,
         [x, y, z]: [f32; 3],
         effect: EEGraphicEffectID,
-        player: u32,
+        player: PlayerId,
         world: &mut World,
     ) {
         use crate::gamecpp::fx_world;
@@ -209,19 +209,19 @@ impl OrderHost for CommandContext<'_> {
         });
         // no effect was made: 0 is none's handle
         if let Some(effects) = fx_world::current(world) {
-            effects.set_local(made.unwrap_or(0), player as i32);
+            effects.set_local(made.unwrap_or(0), player);
         }
     }
 
     fn player(&mut self, world: &World) -> Option<PlayerHandle> {
         Some(current_player(world)?.key())
     }
-    fn player_id(&mut self, world: &World) -> u32 {
-        current_player(world).map_or(0, |player| player.id())
+    fn player_id(&mut self, world: &World) -> Option<PlayerId> {
+        current_player(world)?.player_id()
     }
-    fn is_enemy(&mut self, player: u32, world: &World) -> bool {
+    fn is_enemy(&mut self, player: PlayerId, world: &World) -> bool {
         let enemies = current_player(world).map(|current| current.player().saved.enemies);
-        enemies.is_some_and(|enemies| enemies.get(player as usize).is_some_and(|&enemy| enemy != 0))
+        enemies.is_some_and(|enemies| enemies.get(player.index()).is_some_and(|&enemy| enemy != 0))
     }
 
     fn group_size(&mut self, world: &World) -> usize {
@@ -275,8 +275,8 @@ impl OrderHost for CommandContext<'_> {
     fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle> {
         PlayerHandle::from_u64(unit_view(unit, world)?.player()?.handle())
     }
-    fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
-        unit_view(unit, world).and_then(|unit| unit.player()).map_or(0, |player| player.id())
+    fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> PlayerId {
+        unit_view(unit, world).and_then(|unit| unit.player()?.player_id()).unwrap_or(PlayerId::GAIA)
     }
     fn complex_unit(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
         unit_view(unit, world)?.complex_key()

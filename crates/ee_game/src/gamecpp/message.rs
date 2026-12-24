@@ -34,7 +34,7 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::app::options_fields::SlotField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerKey};
+use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId, PlayerKey};
 use ee_sim::netmsg::bodies::*;
 
 use ee_sim::units::{group_host as gh, group_obj, selection};
@@ -153,7 +153,6 @@ fn civ_upgrades_purchased(
     m: &NetMessage,
     sim_world: &mut ee_sim::World,
 ) {
-    use ee_sim::ids::PlayerId;
     use ee_sim::tech::{civ_file::Civilization, civ_session::GrantRules};
     let Some(slot) = PlayerId::new(get_byte(m, 1)) else { return };
     let rules = GrantRules {
@@ -823,8 +822,8 @@ pub(crate) fn group_marker(
     } else {
         fx_world::create(Some(effect), EffectSite::Unit { unit, keeps_unit: false, goal_index: queue }, sim_world)
     };
-    if let Some(handle) = made {
-        fx_world::set_local(handle, marker.player_id as i32, sim_world);
+    if let Some((handle, player)) = made.zip(PlayerId::from_index(marker.player_id as usize)) {
+        fx_world::set_local(handle, player, sim_world);
     }
 }
 

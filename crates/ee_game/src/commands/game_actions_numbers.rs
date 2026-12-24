@@ -236,20 +236,20 @@ impl<T: Numbered> OrderHost for T {
         on: Option<UnitHandle>,
         at: [f32; 3],
         effect: EEGraphicEffectID,
-        player: u32,
+        player: PlayerId,
         _: &mut World,
     ) {
-        self.call(EFFECT, UnitHandle::opt_raw(on), &[effect as i64, player.into()], &at);
+        self.call(EFFECT, UnitHandle::opt_raw(on), &[effect as i64, player.raw().into()], &at);
     }
 
     fn player(&mut self, _: &World) -> Option<PlayerHandle> {
         PlayerHandle::from_raw(self.ask(PLAYER, 0, &[P_HANDLE]) as usize)
     }
-    fn player_id(&mut self, _: &World) -> u32 {
-        self.ask(PLAYER, 0, &[P_ID]) as u32
+    fn player_id(&mut self, _: &World) -> Option<PlayerId> {
+        PlayerId::from_index(self.ask(PLAYER, 0, &[P_ID]) as usize)
     }
-    fn is_enemy(&mut self, player: u32, _: &World) -> bool {
-        self.ask(PLAYER, 0, &[P_ENEMY, player.into()]) != 0
+    fn is_enemy(&mut self, player: PlayerId, _: &World) -> bool {
+        self.ask(PLAYER, 0, &[P_ENEMY, player.raw().into()]) != 0
     }
 
     fn group_size(&mut self, _: &World) -> usize {
@@ -297,8 +297,8 @@ impl<T: Numbered> OrderHost for T {
     fn unit_player(&mut self, unit: UnitHandle, _: &World) -> Option<PlayerHandle> {
         PlayerHandle::from_raw(self.of_unit(unit, U_PLAYER) as usize)
     }
-    fn unit_player_id(&mut self, unit: UnitHandle, _: &World) -> u32 {
-        self.of_unit(unit, U_PLAYER_ID) as u32
+    fn unit_player_id(&mut self, unit: UnitHandle, _: &World) -> PlayerId {
+        PlayerId::from_index(self.of_unit(unit, U_PLAYER_ID) as usize).expect("a player's number")
     }
     fn complex_unit(&mut self, unit: UnitHandle, _: &World) -> Option<UnitHandle> {
         self.found_unit(UNIT, unit.raw(), &[U_COMPLEX])

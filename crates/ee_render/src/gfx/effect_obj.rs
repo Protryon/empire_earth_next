@@ -733,7 +733,8 @@ impl EeGfxEffectRecord {
         sim_world: &ee_sim::World,
     ) -> OpResult {
         let w = ask.effect.world();
-        if self.local_only && self.player != ask.tick.unwrap_or_else(|| (w.tick)(token, sim_world)).viewer {
+        let viewer = || ask.tick.unwrap_or_else(|| (w.tick)(token, sim_world)).viewer;
+        if self.local_to.is_some_and(|player| Some(player) != viewer()) {
             return Err(Stop::Unseen);
         }
         if !in_view {
@@ -2264,7 +2265,7 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
             };
             for id in effects {
                 let e = live.at(id);
-                if e.try_with(|fx| fx.record.local_only && fx.record.player != frame.viewer).unwrap_or(true) {
+                if e.try_with(|fx| fx.record.local_to.is_some() && fx.record.local_to != frame.viewer).unwrap_or(true) {
                     continue;
                 }
                 let _ =

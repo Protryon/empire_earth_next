@@ -623,6 +623,24 @@ grep -rnE "(slot|send_to|origin)[a-z_]*: (u8|i64|i32)" crates/ee_game/src crates
 | A ping's answer from no machine (the network always names one) | Its quality went to the first empty seat | Is left out |
 | A client whose network object is gone | Counted as machine 0 | Is no machine |
 
+### Players by number in the effects, the commands and the unit placer
+
+A player's number is a `PlayerId`, and "no player" is `None`. `PlayerView::player_id` and `WorldView::current_player_id` give it, and `PlayerId::GAIA` names player 0.
+
+- An effect's record says for whom it is drawn with one field, `local_to: Option<PlayerId>`. It was a number and a flag. The flags over units and the goals' markers are kept by `PlayerId`.
+- The queued actions, the mouse's wall and gate and the unit placer take a `PlayerId`.
+
+Lines that hold a player as a number went from 150 to 126 in `ee_game` and from 22 to 7 in `ee_render`:
+
+```
+grep -rnE '\b(player|owner|local_player|viewer|enemy|player_(id|index|number))s?: *&?(Option<)?(u8|i8|u16|i16|u32|i32|u64|i64|usize)\b' crates/ee_game/src --include=*.rs
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A wall, a gate or a click's mark when the world has no current player | Sent or drawn for player 0 | Nothing is sent or drawn |
+| A line of the unit placer's player list past its end | The search never ended | No player, and nothing is placed |
+
 ### Technologies, improvements and calamities in the HUD and the commands
 
 The command buttons, the queue, the portrait, the improvement buttons, the mouse's wall and gate and the queued actions name what they mean by type:

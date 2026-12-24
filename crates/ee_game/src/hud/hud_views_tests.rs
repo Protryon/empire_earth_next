@@ -218,7 +218,7 @@ fn hud_reads_over_the_views() {
     assert_eq!(selection_read.player, Some(me_id));
     assert_eq!(selection_read.group, Some(group));
     assert_eq!(ee_sim::world::game_hooks::with_world(|world| selection_read.first_unit(world)), Some(citizen_h));
-    assert_eq!(ee_sim::world::game_hooks::with_world(local_player_id), 1);
+    assert_eq!(ee_sim::world::game_hooks::with_world(local_player_id), ee_sim::ids::PlayerId::new(1));
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_group(u32::MAX, sim_world)), None);
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| computer_player(PlayerId::new(1).unwrap(), sim_world)),

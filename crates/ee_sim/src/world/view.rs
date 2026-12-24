@@ -1226,6 +1226,10 @@ impl<'t> PlayerView<'t> {
     pub fn id(&self) -> u32 {
         self.player().rts.player_id as u32
     }
+    /// [`PlayerView::id`] by type.
+    pub fn player_id(&self) -> Option<crate::ids::PlayerId> {
+        crate::ids::PlayerId::from_index(self.id() as usize)
+    }
     /// `slot` (the lobby slot, 0xff none)
     pub fn slot(&self) -> u8 {
         self.player().rts.slot
@@ -1382,6 +1386,10 @@ impl<'t> WorldView<'t> {
     /// `current_player` (the local player's index)
     pub fn current_player_index(&self) -> i64 {
         self.records.fields().current_player as i64
+    }
+    /// [`WorldView::current_player_index`] by type; none before a game has its local player.
+    pub fn current_player_id(&self) -> Option<crate::ids::PlayerId> {
+        crate::ids::PlayerId::from_index(usize::try_from(self.current_player_index()).ok()?)
     }
     /// Read an installed slot by index, even when a different player is published there.
     pub fn player_in(&self, world: &'t crate::World, index: usize) -> Option<PlayerView<'t>> {

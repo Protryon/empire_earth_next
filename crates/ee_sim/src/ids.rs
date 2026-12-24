@@ -67,6 +67,8 @@ pub struct PlayerId(u8);
 impl PlayerId {
     /// Total number of fixed player slots in a world (`EE_WORLD_PLAYER_SLOTS`).
     pub const MAX_SLOTS: usize = 17;
+    /// Nature, player 0.
+    pub const GAIA: Self = Self(0);
 
     /// Creates a `PlayerId` if `slot < MAX_SLOTS`, otherwise `None`.
     pub const fn new(slot: u8) -> Option<Self> {

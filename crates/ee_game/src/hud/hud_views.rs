@@ -164,8 +164,8 @@ pub(crate) fn cursor_selection<'t>(
     Some(crate::hud::hud_direct::EeScreensCursorRead { owner, player, group, first, target: None })
 }
 
-pub(crate) fn local_player_id(world: &ee_sim::World) -> i32 {
-    current(world).map_or(0, |player| player.id() as i32)
+pub(crate) fn local_player_id(world: &ee_sim::World) -> Option<PlayerId> {
+    current(world)?.player_id()
 }
 
 pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> Option<GroupId> {

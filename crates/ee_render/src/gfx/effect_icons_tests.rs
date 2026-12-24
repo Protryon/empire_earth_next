@@ -25,7 +25,7 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn owner() -> Host {
     let mut h = Host {
-        unit: EeGfxIconUnit { has_unit: true, has_player: true, player: 3, x: 10.0, y: 20.0, ..Default::default() },
+        unit: EeGfxIconUnit { has_unit: true, player: PlayerId::new(3), x: 10.0, y: 20.0, ..Default::default() },
         ..Default::default()
     };
     h.location.m[0][3] = 10.0;
@@ -132,7 +132,7 @@ fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
     assert!(!r.marching.visible);
     // without a player nothing shows
     let mut h = owner();
-    h.unit.has_player = false;
+    h.unit.player = None;
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
     // SAFETY: as above
     {
