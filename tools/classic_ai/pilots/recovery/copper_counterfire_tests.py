@@ -15,6 +15,47 @@ def order(ms, verb, ids="feed", who=1, result="ok"):
 
 
 class Combat(unittest.TestCase):
+    def test_longer_games_require_the_right_seat_and_the_right_kind_of_timeout(self):
+        b, c = (Path("a"), Path("b")), (Path("late1"), Path("late2"))
+        a = dict(seed=2, seat=2, offset=0, policy="home", sample_ms=8, result="win")
+        d = dict(a, policy="test", result="cap")
+        with patch.object(cf.winners, "checked_finish", return_value={"final_result": "loss"}) as follow:
+            self.assertEqual(list(cf.finishes([a, d], b, c))[0]["policy"], "test")
+            run, path = follow.call_args.args
+            self.assertEqual((run.path, path), (Path("b/rngtest00/2"), c[1]))
+            self.assertEqual(list(cf.finishes([dict(a, result="cap"), d], b, c)), [])
+            self.assertEqual(len(list(cf.finishes([dict(a, result="cap"), d], b, c, all_caps=True))), 2)
+            with self.assertRaisesRegex(ValueError, "unmatched"):
+                list(cf.finishes([a, dict(d, seat=1)], b, c))
+
+    def test_first_control_member_is_followed_only_after_the_order_and_until_the_shared_stop(self):
+        def hit(ms, seat=1, src=5, target=7):
+            return f"EE-AI {ms} p{seat} combat hit source={src} victim={target} owner={3-seat} x=1 y=2 hp=9"
+        stream = [order(1, "attack").replace("a=5", "a=7"), order(1, "move", result="busy"), hit(1), hit(2, src=15),
+                  hit(5), hit(7, 2, 7, 5), hit(8, target=9), "EE-AI 9 p1 cp unit.death id=5", hit(10)]
+        row = cf.first_move(stream, 1, order(1, "move").partition("next.cmd ")[2], 1, 10)
+        self.assertEqual((row["member"], row["selected"], row["lead_attack"], row["lead_move"]), ("5", 2, 1, 0))
+        self.assertEqual((row["first_hit"], row["received"], row["dealt"], row["died"]), (4, 9, 18, 1))
+        self.assertEqual((row["lead_overwrite"], row["lead_target"], row["to_target"]), (0, "7", 9))
+        stream.insert(1, order(1, "move"))
+        self.assertEqual(cf.first_move(stream, 1, order(1, "move").partition("next.cmd ")[2],
+                                       1, 10)["lead_overwrite"], 1)
+        self.assertIsNone(cf.first_move(stream, 1, "train n=1", 1, 10)["member"])
+
+    def test_maps_share_the_same_seats_and_draws_and_have_equal_weight(self):
+        games = [dict(seed=n, seat=s, offset=i, policy=policy, sample_ms=600, jobs=delta if policy=="b" else 0)
+                 for s in (2, 1) for i in (1, 0)
+                 for n, delta in enumerate((1, 2, 60)) for policy in ("a", "b")]
+        def effect(rows):
+            return next(cf.map_effects(rows, "a", "b", ("jobs",)))
+        r = effect(games)
+        self.assertEqual((r["average"], r["median_map"], r["min_without_one"], r["max_without_one"]),
+                         (21, 2, 1.5, 31))
+        for rows in (games[:-1], games[:-2], games + games[:1], [r for r in games if r["seat"] == 1],
+                     games[:-1] + [dict(games[-1], sample_ms=590)]):
+            with self.assertRaises(ValueError):
+                effect(rows)
+
     def test_metal_counts_deliveries_in_the_last_ten_minutes(self):
         prior = dict(ms=1200111, gathered=120)
         series = {seat:{40:prior, 60:dict(ms=1800222)} for seat in (1, 2)}
@@ -33,6 +74,31 @@ class Combat(unittest.TestCase):
     def test_siege_must_still_match_the_opening(self):
         with self.assertRaisesRegex(ValueError, "general group"):
             list(cf.compare(None, 1, 1, 0, "siege", "livegun", ("siege.lua",), {}, False, from_start=True))
+        with self.assertRaisesRegex(ValueError, "general group"):
+            list(cf.compare(None, 1, 1, 5, "groups", "safeplant", ("lib/groups.lua",), {}, False, from_start=True))
+
+    def test_combined_treatment_and_replacement_have_different_controls(self):
+        original, changed = cf.policies("livegun", "both", ("lib/groups.lua", "siege.lua"), 0, True, False)
+        self.assertEqual(original, ("units.lua",))
+        self.assertEqual(set(changed), set(cf.BASELINES["bothorders"]))
+        original, changed = cf.policies("bothorders", "rescue", ("siege.lua",), 1, False, True)
+        self.assertEqual(original, changed)
+        for base, names, start in (("livegun", ("siege.lua",), False),
+                                   ("bothorders", ("lib/groups.lua",), False),
+                                   ("safeplant", ("siege.lua", "army.lua"), False),
+                                   ("safeplant", ("siege.lua",), True)):
+            with self.assertRaisesRegex(ValueError, "existing siege module"):
+                cf.policies(base, "rescue", names, 0, start, True)
+        self.assertIsNone(cf.first_move([], 1, None, None, 12000)["member"])
+
+    def test_group_reference_preserves_exact_private_module(self):
+        anchor = {"trial_groups.lua": "baseline"}
+        cf.check_reference(("lib/groups.lua",), anchor, dict(anchor, **{"units.lua": "changed"}))
+        with self.assertRaisesRegex(ValueError, "reference module changed"):
+            cf.check_reference(("lib/groups.lua",), anchor, {"trial_groups.lua": "changed"})
+        for modules in (("lib/groups.lua",), ("siege.lua", "siege.lua")):
+            with self.assertRaisesRegex(ValueError, "separate treatment"):
+                list(cf.compare(None, 1, 1, 0, "both", "keepaim", modules, {}, False))
 
     def test_move_must_follow_matching_accepted_attack_within_tick(self):
         lines = [order(1, "move"), order(1, "attack"), order(1, "move", "ef00"),
