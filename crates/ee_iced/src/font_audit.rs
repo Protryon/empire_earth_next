@@ -112,11 +112,6 @@ impl<R> FontAuditRenderer<R> {
         Self { inner, requested: Vec::new(), draw_calls: 0, drawn: Vec::new() }
     }
 
-    /// The texts drawn with `fill_text` (the placed glyphs), in draw order.
-    pub fn drawn_texts(&self) -> &[String] {
-        &self.drawn
-    }
-
     pub fn requested_fonts(&self) -> &[Font] {
         &self.requested
     }
