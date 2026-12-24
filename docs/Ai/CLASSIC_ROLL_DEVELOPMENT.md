@@ -2359,3 +2359,31 @@ the four draws on all eight maps. If direct effects look
 positive, check the remaining rolls and the larger economy
 including the price of losing a worker when food is ample.
 Check any candidate on different maps before promotion.
+
+## Repeat the miner test away from the first maps
+
+The two-minute grace period for active miners after a
+militia withdrawal changed ten of 32 pairs on 1649–1656.
+The town delivered more metal in five minutes even
+though the specific worker kept on the job delivered
+less. The economic lead improved in nine of ten changed
+games, including both selected cases. This could be
+luck, especially with two first workers lost on the
+changed side.
+
+Use `resumemine` unchanged on 1697–1704. Keep
+`7284b8dc55` and ordinary research for both sides,
+Classic versus Classic from Prehistoric, Low Continental,
+random civilizations and the ordinary rotating seats.
+Take 0 and 5 draws first. Compare the exact interrupted
+job, transfers to other work, delivery by the miner
+and total metal and other deliveries over the next five
+minutes. Keep all 16 pairs. If fewer than eight pairs
+change or the crew gain persists, complete 1 and 10
+on these eight maps and check the same measures across
+all four draws. Report average, median and weakest
+results on the same cutoff, both sides' receipts,
+troop losses and citizen deaths under ample and scarce
+food. Check one-sided timeouts. A positive score
+with no repeated direct effect calls for investigation
+before repeating the trial on the new research policy.

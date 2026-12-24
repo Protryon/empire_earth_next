@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[Keeping a returning miner on the job](CLASSIC_RETURN_MINERS.md)
+gained 4,647 on average but changed only ten of 32
+games. The protected miners delivered less in five
+minutes even as the whole crew delivered more metal.
+Repeat on new maps. A different rule cut repeated
+wood orders 63% but lost 5,266 on average.
+
 [Earlier mining from both seats](CLASSIC_MINING_BOTH_SEATS.md)
 increased metal receipts by 14.2% across 16 fresh maps.
 The delivery lead after losses rose 3,886 per game and
