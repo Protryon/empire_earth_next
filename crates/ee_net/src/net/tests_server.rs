@@ -417,9 +417,7 @@ fn replay(lines: Vec<String>) {
                 SvGet::LastCtMessageId,
                 SvGet::ProcessingSendToAllAndWait,
                 SvGet::IsOos,
-                SvGet::NextChecksumCt,
                 SvGet::ReconnectCount,
-                SvGet::LowestReconnectCt,
                 SvGet::WaitForReconnectsTime,
                 SvGet::GameWasPublished,
             ];

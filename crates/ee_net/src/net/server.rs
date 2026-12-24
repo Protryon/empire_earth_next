@@ -9,9 +9,9 @@
 //! reach the server are its methods.
 //!
 //! The original's critical sections are re-entrant locks held where it held them (the tick across its whole send;
-//! the send-to-all-and-wait queue across the tick and the main thread's answer; pause and unpause; the incoming
-//! inputs); the queues are reached only under them and never across a call out. Every other field is an atomic: the
-//! original shared them between its threads without a lock. The C++ class keeps the type callers hold, its virtual
+//! the send-to-all-and-wait queue across the tick and the main thread's answer; the incoming inputs); the queues are
+//! reached only under them and never across a call out. What several threads share is an atomic; what only one thread
+//! uses is its own. The C++ class keeps the type callers hold, its virtual
 //! members (the game's `EEServer` overrides them), the base class's fields and the published name, all reached
 //! through the host.
 
@@ -55,6 +55,8 @@ pub const STATE_PAUSED: u8 = 4;
 
 /// The ticks from one checksum of the game's state to the next.
 const CHECKSUM_INTERVAL: u32 = 1;
+/// The first tick that asks for one
+const FIRST_CHECKSUM: u32 = 40;
 
 // message types (rust/net/msgid.h)
 pub const MSG_ADD_PLAYER_RESPONSE: u8 = 0x21;
@@ -86,8 +88,6 @@ const TICK_RESPONSE_INPUTS: u32 = 3;
 /// the checksum response's tick and checksum
 const CHECKSUM_RESPONSE_TICK: u32 = 0;
 const CHECKSUM_RESPONSE_CHECKSUM: u32 = 1;
-/// the reconnection request's tick
-const RECONNECTION_REQUEST_CT: u32 = 0;
 
 /// A received packet's buffer (`unsigned char theBuffer[0x200]`): a client sends no larger one
 pub(super) const PACKET_SIZE: usize = 0x200;
@@ -254,10 +254,7 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
     }
     fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32) {
         let s = self.s();
-        s.s2aw_number.store(number, SeqCst);
-        s.s2aw_type.store(kind, SeqCst);
-        s.s2aw_timeout.store(timeout, SeqCst);
-        s.s2aw_retries.store(retries, SeqCst);
+        *s.awaited.lock().unwrap_or_else(|e| e.into_inner()) = Awaited { number, kind, timeout, retries };
         s.host.event_set(s.ev(EV_WAIT_FOR_RESPONSE));
     }
     fn time(&self) -> u32 {
@@ -457,6 +454,16 @@ struct S2aw<M> {
     retries: u32,
 }
 
+/// The send-to-all-and-wait whose answers the main thread waits for: its message's number and type, how long it waits
+/// before it sends it again, and how often
+#[derive(Clone, Copy, Default)]
+struct Awaited {
+    number: u32,
+    kind: u8,
+    timeout: u32,
+    retries: u32,
+}
+
 struct PlayerInputs<M> {
     queued: VecDeque<M>,
     restored: Vec<M>,
@@ -493,7 +500,8 @@ pub struct Server<H: ServerHost> {
     inputs: Mutex<PlayerInputs<H::Msg>>,
     s2aw_lock: ReentrantMutex<()>,
     s2aw: Mutex<Vec<S2aw<H::Msg>>>,
-    pause_lock: ReentrantMutex<()>,
+    /// Set by a tick before it signals the main thread.
+    awaited: Mutex<Awaited>,
     sct_lock: Arc<ReentrantMutex<()>>,
     send_to_slot: Mutex<BTreeMap<u8, u8>>,
     main_thread: ThreadSlot<H::Thread>,
@@ -503,30 +511,21 @@ pub struct Server<H: ServerHost> {
     cost_factor: f32,
     game_state: AtomicU8,
     current_physics_tick: AtomicU32,
-    next_checksum_ct: AtomicU32,
-    restart_ct: AtomicU32,
-    application_start_time: AtomicU32,
     current_ct: AtomicU32,
     send_interval: AtomicU32,
     default_send_interval: u32,
     last_ct_message_id: AtomicU32,
     last_ping_time: AtomicU32,
-    s2aw_number: AtomicU32,
-    s2aw_timeout: AtomicU32,
-    s2aw_retries: AtomicU32,
     max_pts_per_second: u32,
     min_pts_per_second: u32,
     wait_for_reconnects_time: AtomicU32,
     max_send_interval: u32,
     send_interval_increment: u32,
     reconnect_count: AtomicU32,
-    lowest_reconnect_ct: AtomicU32,
-    s2aw_type: AtomicU8,
     pts_per_ct: AtomicU8,
     pts_per_second: AtomicU8,
     max_players: u8,
     number_of_players: AtomicU8,
-    temp_oos_pts: AtomicU8,
     game_was_published: AtomicBool,
     ping: AtomicBool,
     processing_s2aw: AtomicBool,
@@ -550,7 +549,7 @@ impl<H: ServerHost> Server<H> {
             inputs: Mutex::default(),
             s2aw_lock: ReentrantMutex::new(()),
             s2aw: Mutex::new(Vec::new()),
-            pause_lock: ReentrantMutex::new(()),
+            awaited: Mutex::default(),
             sct_lock: Arc::default(),
             send_to_slot: Mutex::new(BTreeMap::new()),
             main_thread: ThreadSlot::new(),
@@ -559,25 +558,17 @@ impl<H: ServerHost> Server<H> {
             cost_factor: a.cost_factor,
             game_state: AtomicU8::new(STATE_OPEN),
             current_physics_tick: AtomicU32::new(a.current_physics_tick),
-            next_checksum_ct: AtomicU32::new(40),
-            restart_ct: AtomicU32::new(0),
-            application_start_time: AtomicU32::new(0),
             current_ct: AtomicU32::new(a.current_communications_tick),
             send_interval: AtomicU32::new(WAIT_INFINITE),
             default_send_interval: a.default_send_interval,
             last_ct_message_id: AtomicU32::new(0xffff_ffff),
             last_ping_time: AtomicU32::new(0),
-            s2aw_number: AtomicU32::new(0),
-            s2aw_timeout: AtomicU32::new(3000),
-            s2aw_retries: AtomicU32::new(40),
             max_pts_per_second: a.max_pts_per_second,
             min_pts_per_second: a.min_pts_per_second,
             wait_for_reconnects_time: AtomicU32::new(0),
             max_send_interval: a.max_send_interval,
             send_interval_increment: a.send_interval_increment,
             reconnect_count: AtomicU32::new(0),
-            lowest_reconnect_ct: AtomicU32::new(0xffff_ffff),
-            s2aw_type: AtomicU8::new(0),
             pts_per_ct: AtomicU8::new(a.pts_per_ct),
             // (1000 / interval * PTs, in unsigned long, kept as a byte; an interval of 0 crashed the original)
             pts_per_second: AtomicU8::new(
@@ -585,7 +576,6 @@ impl<H: ServerHost> Server<H> {
             ),
             max_players: a.max_players,
             number_of_players: AtomicU8::new(0),
-            temp_oos_pts: AtomicU8::new(0),
             game_was_published: AtomicBool::new(false),
             ping: AtomicBool::new(false),
             processing_s2aw: AtomicBool::new(false),
@@ -597,7 +587,6 @@ impl<H: ServerHost> Server<H> {
         let mm = MsgMgr::new(Back { srv: me.clone() });
         let _ = s.mm.set(mm);
         s.mm().register_slot(SLOT_SERVER);
-        s.application_start_time.store(s.host.real_time(), SeqCst);
         let tune = Tune::new(Back { srv: me }, a.send_interval_decrement);
         let _ = s.tune.set(tune);
         s.new_event(EV_INPUT_AVAILABLE);
@@ -689,6 +678,9 @@ impl<H: ServerHost> Server<H> {
     fn with_s2aw<R>(&self, f: impl FnOnce(&mut Vec<S2aw<H::Msg>>) -> R) -> R {
         f(&mut self.s2aw.lock().unwrap_or_else(|e| e.into_inner()))
     }
+    fn awaited(&self) -> Awaited {
+        *self.awaited.lock().unwrap_or_else(|e| e.into_inner())
+    }
     fn checks(&self) -> std::sync::MutexGuard<'_, Checks> {
         self.checks.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -714,16 +706,12 @@ impl<H: ServerHost> Server<H> {
             SvGet::NumberOfPlayers => self.number_of_players.load(SeqCst) as u32,
             SvGet::ProcessingSendToAllAndWait => self.processing_s2aw.load(SeqCst) as u32,
             SvGet::PTsPerCt => self.pts_per_ct.load(SeqCst) as u32,
-            SvGet::RestartCt => self.restart_ct.load(SeqCst),
             SvGet::SendInterval => self.send_interval.load(SeqCst),
             SvGet::IsOos => self.is_oos.load(SeqCst) as u32,
             SvGet::PTsPerSecond => self.pts_per_second.load(SeqCst) as u32,
-            SvGet::NextChecksumCt => self.next_checksum_ct.load(SeqCst),
             SvGet::ReconnectCount => self.reconnect_count.load(SeqCst),
-            SvGet::LowestReconnectCt => self.lowest_reconnect_ct.load(SeqCst),
             SvGet::WaitForReconnectsTime => self.wait_for_reconnects_time.load(SeqCst),
             SvGet::Ping => self.ping.load(SeqCst) as u32,
-            SvGet::TempOutOfSynchPTs => self.temp_oos_pts.load(SeqCst) as u32,
         }
     }
     pub fn set_field(&self, f: SvSet, v: u32) {
@@ -731,9 +719,6 @@ impl<H: ServerHost> Server<H> {
             SvSet::CurrentCommunicationsTick => self.current_ct.store(v, SeqCst),
             SvSet::CurrentPhysicsTick => self.current_physics_tick.store(v, SeqCst),
             SvSet::GameState => self.game_state.store(v as u8, SeqCst),
-            SvSet::LastCtMessageId => self.last_ct_message_id.store(v, SeqCst),
-            SvSet::RestartCt => self.restart_ct.store(v, SeqCst),
-            SvSet::TempOutOfSynchPTs => self.temp_oos_pts.store(v as u8, SeqCst),
             SvSet::Ping => self.ping.store(v != 0, SeqCst),
         }
     }
@@ -881,7 +866,6 @@ impl<H: ServerHost> Server<H> {
 
     /// PauseGame and UnpauseGame: the request queued to every client, its answers awaited
     pub fn pause_game(&self, pause: bool) {
-        let _l = self.pause_lock.lock();
         let message_type = if pause { MSG_PAUSE_GAME } else { MSG_UNPAUSE_GAME };
         let m = self.new_server_message(message_type, &[self.current_ct.load(SeqCst)]);
         self.send_to_all_and_wait(m, 3000, 40);
@@ -1019,11 +1003,6 @@ impl<H: ServerHost> Server<H> {
                     && (takes_from_all || !self.mm().is_registered(connection))
                 {
                     self.mm().register_slot(self.msg_slot(&m));
-                    if self.host.msg_get(&m, RECONNECTION_REQUEST_CT) < self.lowest_reconnect_ct.load(SeqCst) {
-                        let ct = self.host.msg_get(&m, RECONNECTION_REQUEST_CT);
-                        self.lowest_reconnect_ct.store(ct, SeqCst);
-                        self.restart_ct.store(ct, SeqCst);
-                    }
                     let slot = self.msg_slot(&m);
                     // the error, the new send-to slot, the tick
                     let values = [0, self.msg_slot(&m) as u32, self.current_ct.load(SeqCst)];
@@ -1353,7 +1332,7 @@ impl<H: ServerHost> Server<H> {
                         self.signal(EV_CHANGE_SEND_INTERVAL);
                     }
                     timeout = saved_send_interval;
-                    deadline = self.host.real_time().wrapping_add(self.s2aw_timeout.load(SeqCst));
+                    deadline = self.host.real_time().wrapping_add(self.awaited().timeout);
                     retries = 0;
                     wait_state = 1;
                 }
@@ -1383,10 +1362,10 @@ impl<H: ServerHost> Server<H> {
             if timed_out {
                 match wait_state {
                     1 => {
-                        let number = self.s2aw_number.load(SeqCst);
+                        let number = self.awaited().number;
                         if self.mm().outstanding(number) == 0 {
                             let _l = self.s2aw_lock.lock();
-                            match self.s2aw_type.load(SeqCst) {
+                            match self.awaited().kind {
                                 MSG_PAUSE_GAME if self.game_state.load(SeqCst) != STATE_PAUSED => {
                                     self.signal(EV_PAUSE_GAME);
                                 }
@@ -1402,14 +1381,14 @@ impl<H: ServerHost> Server<H> {
                             wait_state = 0;
                         } else if self.host.real_time() > deadline {
                             retries = retries.wrapping_add(1);
-                            if retries >= self.s2aw_retries.load(SeqCst) {
-                                self.boot_all_laggers(self.s2aw_number.load(SeqCst));
+                            if retries >= self.awaited().retries {
+                                self.boot_all_laggers(number);
                                 self.send_interval.store(self.default_send_interval, SeqCst);
                                 self.signal(EV_CHANGE_SEND_INTERVAL);
                                 timeout = WAIT_INFINITE;
                             } else {
-                                self.mm().resend(self.s2aw_number.load(SeqCst));
-                                deadline = self.host.real_time().wrapping_add(self.s2aw_timeout.load(SeqCst));
+                                self.mm().resend(number);
+                                deadline = self.host.real_time().wrapping_add(self.awaited().timeout);
                             }
                         }
                     }
@@ -1426,7 +1405,7 @@ impl<H: ServerHost> Server<H> {
     }
 
     /// The send thread ("CommSend"): a tick every send interval (50 ms early, the lateness carried to the next),
-    /// with a checksum from tick 40 on; a forced tick at once; a new interval from the change event
+    /// with a checksum from [`FIRST_CHECKSUM`] on; a forced tick at once; a new interval from the change event
     pub fn send_thread(&self) {
         let wait = |interval: u32| -> i32 {
             // (long arithmetic: 32 bits, as on Windows)
@@ -1444,6 +1423,7 @@ impl<H: ServerHost> Server<H> {
         let mut send_interval = self.send_interval.load(SeqCst);
         let mut timeout: i32 = wait(send_interval);
         let mut last_time = self.host.time();
+        let mut next_checksum = FIRST_CHECKSUM;
         self.signal(EV_SEND_STARTED);
         let events = [self.ev(EV_CHANGE_SEND_INTERVAL), self.ev(EV_SEND_EXIT), self.ev(EV_SEND_FORCE_CT)];
         loop {
@@ -1478,9 +1458,9 @@ impl<H: ServerHost> Server<H> {
                         last_time = now;
                         continue;
                     }
-                    if self.current_ct.load(SeqCst) >= self.next_checksum_ct.load(SeqCst) {
+                    if self.current_ct.load(SeqCst) >= next_checksum {
                         self.send_communications_tick(true, true);
-                        self.next_checksum_ct.fetch_add(CHECKSUM_INTERVAL, SeqCst);
+                        next_checksum = next_checksum.wrapping_add(CHECKSUM_INTERVAL);
                     } else {
                         self.send_communications_tick(false, true);
                     }

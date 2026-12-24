@@ -5,10 +5,9 @@
 //! simulator (`lagloss`) is this object's own, its callbacks its methods. (The original's file transfer connection is
 //! gone, see `msgmgr`, and so is its recorder of the messages, which nothing in the game started.)
 //!
-//! The original's two critical sections are re-entrant locks held where it held them (the incoming queue across
-//! the main thread's whole hand-over, the outgoing queue across a tick's reply); the queues are reached only under
-//! them and never across a call out. Every other field is an atomic: the original shared them between its threads
-//! without a lock. The C++ class keeps the type callers hold, its virtual members (the game's `EEClient` overrides
+//! The original's critical section around the incoming queue is a re-entrant lock held where it held it (across the main
+//! thread's whole hand-over). The queues themselves are never locked across a call out. What several threads share is
+//! an atomic, or behind a lock of its own. The C++ class keeps the type callers hold, its virtual members (the game's `EEClient` overrides
 //! them) and the base class's fields, all reached through the host.
 
 use std::collections::VecDeque;
@@ -251,6 +250,36 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// How many inputs a client sends in a second
+const INPUTS_A_SECOND: u32 = 10;
+
+/// The inputs of the present second. Any thread of the game may send one.
+#[derive(Default)]
+struct Throttle {
+    since: u32,
+    inputs: u32,
+}
+
+impl Throttle {
+    /// Whether the second is over: `time` begins the next one.
+    fn new_second(&mut self, time: u32) -> bool {
+        let over = time.wrapping_sub(self.since) > 1000;
+        if over {
+            *self = Self { since: time, inputs: 0 };
+        }
+        over
+    }
+    fn is_full(&self) -> bool {
+        self.inputs >= INPUTS_A_SECOND
+    }
+    /// Whether there was room for one more.
+    fn count(&mut self) -> bool {
+        let room = !self.is_full();
+        self.inputs += u32::from(room);
+        room
+    }
+}
+
 pub struct Client<H: ClientHost> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
@@ -258,7 +287,7 @@ pub struct Client<H: ClientHost> {
     lag: OnceLock<LagLoss<ClientQ<H>>>,
     incoming_lock: ReentrantMutex<()>,
     incoming: Mutex<VecDeque<H::Msg>>,
-    outgoing_lock: ReentrantMutex<()>,
+    /// The guaranteed inputs. Anyone appends; only the main thread takes them, from the front.
     outgoing: Mutex<VecDeque<H::Msg>>,
     last_tick_response: Mutex<Option<H::Msg>>,
     /// Held only to read or replace it.
@@ -269,8 +298,7 @@ pub struct Client<H: ClientHost> {
     events: [H::Event; EVENTS],
     current_physics_tick: AtomicU32,
     current_communications_tick: AtomicU32,
-    last_user_input_time: AtomicU32,
-    user_inputs_this_second: AtomicU32,
+    throttle: Mutex<Throttle>,
     last_s2aw_tick: AtomicU32,
     max_num_connection_trys: AtomicU32,
     num_connection_trys: AtomicU32,
@@ -288,7 +316,6 @@ impl<H: ClientHost> Client<H> {
             lag: OnceLock::new(),
             incoming_lock: ReentrantMutex::new(()),
             incoming: Mutex::new(VecDeque::new()),
-            outgoing_lock: ReentrantMutex::new(()),
             outgoing: Mutex::new(VecDeque::new()),
             last_tick_response: Mutex::new(None),
             connection: Mutex::new(None),
@@ -298,8 +325,7 @@ impl<H: ClientHost> Client<H> {
             events,
             current_physics_tick: AtomicU32::new(0),
             current_communications_tick: AtomicU32::new(0),
-            last_user_input_time: AtomicU32::new(0),
-            user_inputs_this_second: AtomicU32::new(0),
+            throttle: Mutex::default(),
             last_s2aw_tick: AtomicU32::new(0),
             max_num_connection_trys: AtomicU32::new(1),
             num_connection_trys: AtomicU32::new(0),
@@ -630,17 +656,13 @@ impl<H: ClientHost> Client<H> {
     /// anyway) or the message is not available to send. A dropped input answers [`NetError::Dropped`].
     pub fn process_user_input(&self, mut m: H::Msg, player: u8, guaranteed: bool) -> Result<(), NetError> {
         let mut result = Err(NetError::Dropped);
-        let mut accepted = true;
         let time = self.host.time();
-        if time.wrapping_sub(self.last_user_input_time.load(SeqCst)) > 1000 {
-            self.user_inputs_this_second.store(0, SeqCst);
-            self.last_user_input_time.store(time, SeqCst);
-        } else if self.user_inputs_this_second.load(SeqCst) < 10
+        let mut accepted = lock(&self.throttle).new_second(time);
+        if !accepted
+            && !lock(&self.throttle).is_full()
             && self.host.msg_flag(&m, MsgFlag::CountsTowardsPlayerInputThrottle)
         {
-            self.user_inputs_this_second.fetch_add(1, SeqCst);
-        } else {
-            accepted = false;
+            accepted = lock(&self.throttle).count();
         }
         if accepted {
             self.host.msg_set_slot(&mut m, false, player);
@@ -659,7 +681,6 @@ impl<H: ClientHost> Client<H> {
                 if !guaranteed {
                     result = self.send_a_message(m);
                 } else {
-                    let _g = self.outgoing_lock.lock();
                     self.with_outgoing(|q| q.push_back(m));
                     result = Ok(());
                 }
@@ -685,8 +706,26 @@ impl<H: ClientHost> Client<H> {
         self.host.msg_new(MSG_COMMUNICATIONS_TICK_RESPONSE, &[processed, tick, average])
     }
 
-    /// `ProcessCommunicationsTickMessage`: a new tick handled and answered with the queued inputs, as many as the server
-    /// can read in one packet (the others wait for the next tick; the answer kept);
+    /// The queued inputs go into a tick's answer, as many as the server can read in one packet. One that is too large for
+    /// any answer would keep back every input after it for good: it is left out.
+    fn add_waiting_inputs(&self, response: &mut H::Msg) {
+        let empty = self.host.msg_export_size(response);
+        let mut size = empty;
+        while let Some(input) = self.with_outgoing(|q| q.front().cloned()) {
+            let input_size = self.host.msg_export_size(&input);
+            let fits = |size: u32| size.saturating_add(input_size) <= server::PACKET_SIZE as u32;
+            if !fits(empty) {
+                self.host.refuse_user_input(&input);
+            } else if fits(size) && self.host.msg_add_input(response, &input) {
+                size += input_size;
+            } else {
+                break;
+            }
+            self.with_outgoing(|q| q.pop_front());
+        }
+    }
+
+    /// `ProcessCommunicationsTickMessage`: a new tick handled and answered with the queued inputs (the answer kept);
     /// an old tick answered again (the kept answer when it was that tick's); nothing before the connection's reply.
     fn process_communications_tick_message(&self, m: &H::Msg) {
         let tick = self.host.msg_get(m, TICK_CT) as u32;
@@ -704,30 +743,8 @@ impl<H: ClientHost> Client<H> {
                 self.comms.set(BaseField::LastTickReceived, tick);
                 self.host.handle_message(m);
                 response = self.new_tick_response(tick);
-                let mut refused = Vec::new();
-                {
-                    let _g = self.outgoing_lock.lock();
-                    if !self.host.is_playback_recording_session() {
-                        let empty = self.host.msg_export_size(&response);
-                        let mut size = empty;
-                        while let Some(input) = self.with_outgoing(|q| q.front().cloned()) {
-                            let input_size = self.host.msg_export_size(&input);
-                            let fits = |size: u32| size.saturating_add(input_size) <= server::PACKET_SIZE as u32;
-                            if !fits(empty) {
-                                // too large for any answer: it would keep back every input after it for good
-                                refused.extend(self.with_outgoing(|q| q.pop_front()));
-                                continue;
-                            }
-                            if !fits(size) || !self.host.msg_add_input(&mut response, &input) {
-                                break;
-                            }
-                            size += input_size;
-                            self.with_outgoing(|q| q.pop_front());
-                        }
-                    }
-                }
-                for input in refused {
-                    self.host.refuse_user_input(&input);
+                if !self.host.is_playback_recording_session() {
+                    self.add_waiting_inputs(&mut response);
                 }
                 self.host.msg_set_slot(&mut response, true, self.my_send_to_slot.load(SeqCst));
                 let before = lock(&self.last_tick_response).replace(response.clone());

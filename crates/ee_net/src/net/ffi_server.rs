@@ -22,41 +22,32 @@ pub enum EeNetSvMsgFlag {
 }
 
 /// The fields the accessors read (`sv_get`)
-#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetSvGet {
-    CurrentCommunicationsTick = 0,
-    CurrentPhysicsTick = 1,
-    GameState = 2,
-    GameWasPublished = 3,
-    LastCtMessageId = 4,
-    MaxPlayers = 5,
-    NumberOfPlayers = 6,
-    ProcessingSendToAllAndWait = 7,
-    PTsPerCt = 8,
-    RestartCt = 9,
-    SendInterval = 10,
-    IsOos = 11,
-    PTsPerSecond = 12,
-    NextChecksumCt = 13,
-    ReconnectCount = 14,
-    LowestReconnectCt = 15,
-    WaitForReconnectsTime = 16,
-    Ping = 17,
-    TempOutOfSynchPTs = 18,
+    CurrentCommunicationsTick,
+    CurrentPhysicsTick,
+    GameState,
+    GameWasPublished,
+    LastCtMessageId,
+    MaxPlayers,
+    NumberOfPlayers,
+    ProcessingSendToAllAndWait,
+    PTsPerCt,
+    SendInterval,
+    IsOos,
+    PTsPerSecond,
+    ReconnectCount,
+    WaitForReconnectsTime,
+    Ping,
 }
 
 /// The fields the accessors write (`sv_set`)
-#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetSvSet {
-    CurrentCommunicationsTick = 0,
-    CurrentPhysicsTick = 1,
-    GameState = 2,
-    LastCtMessageId = 3,
-    RestartCt = 4,
-    TempOutOfSynchPTs = 5,
-    Ping = 6,
+    CurrentCommunicationsTick,
+    CurrentPhysicsTick,
+    GameState,
+    Ping,
 }
 
 /// The events the inline members set (`sv_set_event`)
