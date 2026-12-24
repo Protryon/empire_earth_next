@@ -64,6 +64,7 @@ to its own [result tables](results/).
 * [See what happened when a second building could train defenders](CLASSIC_TOWN_RETESTS.md).
 * [Recheck half-income training and attacks on workers near towers](CLASSIC_DEFENSE_RETESTS.md).
 * [Compare citizen losses with food production, jobs and actual recovery](CLASSIC_FOOD_LOSSES.md).
+* [Revisit earlier trials where one match could change the conclusion](CLASSIC_HISTORICAL_REVIEW.md).
 * [Compare a second producer with spending the advance reserve](CLASSIC_EMERGENCY_PRICES.md).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
 

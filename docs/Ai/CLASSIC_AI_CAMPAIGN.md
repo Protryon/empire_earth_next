@@ -2,12 +2,16 @@
 
 ## Retesting close decisions
 
+The [historical review](CLASSIC_HISTORICAL_REVIEW.md)
+identified three trials with a negative average lead
+and a positive median map. Retest the limit on pursuits
+with the improved guard post.
+
 The [food and casualty comparison](CLASSIC_FOOD_LOSSES.md)
-separates deaths before the farm economy is established
-from those during strong food production. In one set,
-70 losses of workforce over ten minutes came with enough
-food for replacements and no new orders. In every case
-the last report met the job target. Keep these checks alongside
+found 70 episodes where the workforce shrank over ten
+minutes despite enough stored food to replace the losses.
+In all 70, Classic ordered no new citizens and met its job
+target at the last report. Keep these checks alongside
 worker deaths, metal income, military trade and army left.
 The repeat of the Horseman preference was worse on all
 but one of the 14 draws replacing a Simple Bowman.
