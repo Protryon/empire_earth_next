@@ -398,6 +398,8 @@ what is drawn already and writes the depth, so what comes later behind it stays 
   when it is researched, a few at their first drawing, and a second match may reuse freed ids. So the same scene can
   show the building or the ground behind such a texel. It is the original's rule, and only the picture is concerned.
 - The remedy, for the new renderer: draw the half-transparent parts after the opaque ones, by depth.
+- Models that are seen through as a whole (a cheat, a cloaked unit) are drawn after the others, from far to near, since
+  "Blend what is seen through from far to near". That doesn't help a half-transparent texel of a solid model.
 
 ## Next: the old style inside `gfx/`
 
@@ -500,8 +502,8 @@ The second and third group, against the first, paced, on the same base:
   where runs of one program differ too (above). `buildings` 6 of 6, `remembered` 4 of 4.
 - `remembered` with a mod that changes a player's textures: three pictures differ on purpose. A remembered building keeps
   the mod's texture now.
-- An order from far to near for what is seen through is ready on the branch `rust-dx1-seen-through`. It changes a picture
-  on purpose and waits for the owner's decision.
+- `seen-through`: only `seen-through-mid` differs (9694 pixels, at most 50 levels), on purpose: what is far is blended
+  first. The owner has seen the pair of pictures and said yes.
 - The scaffolding of a remembered building shows in no picture; it rests on its unit test.
 
 The set `effects` did not notice that the turning parts of effects had lost their models (PORT_LEARNINGS.md, "A square
