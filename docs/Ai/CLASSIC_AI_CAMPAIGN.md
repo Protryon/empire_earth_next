@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+The [three ways to pause farm work](CLASSIC_FARM_RETURNS.md)
+all reduced repeat losses on the third playtest map.
+Waiting for a replacement builder to die saved 147 citizens
+across four High starts but cost 76 on Low. On eight
+other maps the same policy changed just three games.
+Keep the ordinary assignment rule.
+
 [Profile-guided builds](CLASSIC_GUIDED_BUILDS.md) reproduced
 16 games on two simulator revisions. They ran 24% and 27%
 more simulated time per hour on this host.
