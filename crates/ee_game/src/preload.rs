@@ -155,10 +155,8 @@ fn load_game(
             crate::gamecpp::player_id(player, sim_world)
         });
         let values = [slot.into(), id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
-        let response = crate::gamecpp::mrecord::new_record(
-            ee_sim::message_ids::GameMessageKind::StartLoadingResponse,
-            &values,
-        );
+        let response =
+            crate::gamecpp::mrecord::new_record(ee_sim::message_ids::GameMessageKind::StartLoadingResponse, &values);
         net.local_input(response, None).ok();
         if net.is_client() {
             crate::gamecpp::session_objs::with_current_client(|t| t.has_loaded = true);

@@ -13,6 +13,7 @@ use crate::net::message_io::{MessageIo, QueueAdapter};
 use crate::net::native;
 use crate::net::protocol::Plugin;
 use crate::net::qhost::{Message, QHost, ThreadBody, Wait, WaitAny};
+use ee_base::engine_message::EngineMessageKind as Kind;
 use ee_base::net_slot::NetSlot;
 
 /// What the game serves the lock-step client: its messages' members and flags, and the game's `EEClient`

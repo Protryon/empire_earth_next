@@ -13,6 +13,7 @@ use crate::net::native;
 use crate::net::protocol::Plugin;
 use crate::net::qhost::*;
 use crate::net::server::{GameState, ManagerHost, MsgFlag, Server, ServerArgs, ServerHost, SvEvent};
+use ee_base::engine_message::EngineMessageKind as Kind;
 use ee_base::net_slot::NetSlot;
 
 /// What the game serves the lock-step server and its message manager: its messages' members, flags and responses,

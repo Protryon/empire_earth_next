@@ -134,7 +134,7 @@ fn raw_bytes<'a>(t: &EeScreensShimText<'a>) -> &'a [u8] {
 /// `new EEMRecord(kind, {player, points, upgrades, name})`: a civilization's upgrades
 /// requested or purchased.
 pub(crate) fn civ_upgrades_message(
-    kind: u8,
+    kind: ee_sim::message_ids::GameMessageKind,
     player: PlayerId,
     points: i32,
     upgrades: &[u32],

@@ -18,7 +18,6 @@ use super::server_direct as sd;
 use super::wstr;
 use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
-use ee_net::msgid;
 
 /// The network engine's handles of the session's communications object (the frame's).
 fn n(f: &session_objs::Frame) -> net::Net {
@@ -217,9 +216,9 @@ impl SessHost for session_objs::Frame {
         let options = super::mrecord::new_full_options(&sim_world.lobby_options);
         net::global().local_input(options, Some(to)).ok();
     }
-    fn new_record(&mut self, message_type: u8, values: &[i64]) -> NetMessage {
+    fn new_record(&mut self, kind: ee_sim::message_ids::GameMessageKind, values: &[i64]) -> NetMessage {
         let fields: Vec<_> = values.iter().copied().map(super::mrecord::EeGamecppMrValue::integer).collect();
-        super::mrecord::new_record(message_type, &fields)
+        super::mrecord::new_record(kind, &fields)
     }
     fn ping_stat(&mut self, seat: LobbySeat, quality: f32, sim_world: &ee_sim::World) {
         session_objs::send_ping_stat(self.comms, seat, quality, sim_world);
@@ -234,14 +233,14 @@ impl SessHost for session_objs::Frame {
         net::global().local_input(message, None).ok();
     }
     fn physics_tick(&mut self, values: [u32; 5]) -> NetMessage {
-        nemsg::make_fixed(msgid::MSG_PHYSICS_TICK, &values)
+        nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::PhysicsTick, &values)
     }
     fn check_response(&mut self, id: u32) {
-        let response = nemsg::make_fixed(msgid::MSG_PLAYER_CONNECTION_CHECK_RESPONSE, &[id]);
+        let response = nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::PlayerConnectionCheckResponse, &[id]);
         n(self).local_input(response, None).ok();
     }
 
-    fn message_type(&mut self, m: &NetMessage) -> u8 {
+    fn message_type(&mut self, m: &NetMessage) -> ee_sim::message_ids::MessageKind {
         nemsg::message_type(m)
     }
     fn origin(&mut self, m: &NetMessage) -> Option<NetSlot> {

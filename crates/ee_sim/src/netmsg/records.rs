@@ -199,7 +199,7 @@ pub fn info(kind: Kind) -> &'static GameMessageType {
         Kind::PlayerInformation => const { &rec(classes::PLAYER_INFORMATION, PAUSED, "Player Information") },
         Kind::PackUnpack => const { &rec(classes::PACK_UNPACK, PLAYING, "Pack Unpack") },
         Kind::GoFanatic => const { &rec(classes::GO_FANATIC, PLAYING, "Go Fanatic") },
-        Kind::JitManufacturing => const { &rec(classes::J_I_T_MANUFACTURING, PLAYING, "JIT Manufacturing") },
+        Kind::JitManufacturing => const { &rec(classes::JIT_MANUFACTURING, PLAYING, "JIT Manufacturing") },
         Kind::ExchangeResources => const { &rec(classes::EXCHANGE_RESOURCES, PLAYING, "Exchange Resources") },
         Kind::ComputerAi => const { &rec(classes::COMPUTER_AI, PLAYING, "Computer AI") },
         Kind::ModCommand => const { &rec(classes::MOD_COMMAND, PLAYING, "Mod Command") },

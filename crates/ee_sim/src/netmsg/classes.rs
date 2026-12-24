@@ -322,7 +322,7 @@ pub const INCREMENT_RALLY_TIMER: &MsgClass = &MsgClass {
     import_fields: 2,
 };
 
-pub const J_I_T_MANUFACTURING: &MsgClass =
+pub const JIT_MANUFACTURING: &MsgClass =
     &MsgClass { name: "EEMJITManufacturing", fields: &[Field::new("mFastSelectionID", U8)], import_fields: 1 };
 
 pub const KILL_UNIT: &MsgClass = &MsgClass {

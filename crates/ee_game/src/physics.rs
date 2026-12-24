@@ -310,7 +310,7 @@ fn rts_handle_message(p: &EePhysicsObject, message: u32) {
 /// `new EEMRecord(kind, {values})` (a Rust record: gamecpp mrecord.rs), its members integers.
 fn int_record(kind: ee_sim::message_ids::GameMessageKind, values: &[i64]) -> NetMessage {
     let values: Vec<_> = values.iter().map(|&v| crate::gamecpp::mrecord::EeGamecppMrValue::integer(v)).collect();
-    crate::gamecpp::mrecord::new_record(kind as u8, &values)
+    crate::gamecpp::mrecord::new_record(kind, &values)
 }
 
 // ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs)
@@ -1240,7 +1240,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                 if gc::net::global().is_client() {
                     // new NEMRecord(MSG_WORLD_DATABASE_CHECKSUM_RESPONSE, {tick, checksum})
                     let mut response = nemsg::make_fixed(
-                        ee_net::msgid::MSG_WORLD_DATABASE_CHECKSUM_RESPONSE,
+                        ee_sim::message_ids::EngineMessageKind::WorldDatabaseChecksumResponse,
                         &[tick as u32, checksum as u32],
                     );
                     nemsg::set_originating_slot(&mut response, slot);
@@ -1279,7 +1279,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
             crate::gamecpp::msg_capture::capture_executed_message(&shared.recording, &input);
             if shared.recording.active() {
-                sys::check_store(frame.owner, u64::from(nemsg::message_type(&input)), None, sim_world);
+                sys::check_store(frame.owner, u64::from(nemsg::message_type(&input).byte()), None, sim_world);
             }
             if let Some(hook) = frame.owner.message_hook() {
                 hook(frame.owner, &input, 0, sim_world);

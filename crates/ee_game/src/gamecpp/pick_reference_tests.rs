@@ -21,7 +21,7 @@ impl Host {
 }
 impl SelectHost for Host {
     fn record(&mut self, _: GameMessageKind, _: &[ActionValue]) -> NetMessage {
-        make_fixed(0x39, &[])
+        make_fixed(ee_sim::message_ids::EngineMessageKind::ClientRequestPause, &[])
     }
     fn select_units(
         &mut self,

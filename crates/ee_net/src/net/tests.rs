@@ -69,7 +69,7 @@ impl Host for Replay {
         self.msg(6, m) as u32
     }
     fn new_response(&self, kind: Kind, m: &Held) -> Held {
-        self.record.message(&self.op(7, kind.to_string(), m.to_string(), "0".into(), "0".into()))
+        self.record.message(&self.op(7, kind.byte().to_string(), m.to_string(), "0".into(), "0".into()))
     }
     fn next_tick(&self) -> Option<u32> {
         // the record has the last tick: -2 before the first

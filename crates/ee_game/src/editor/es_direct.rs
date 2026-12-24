@@ -747,12 +747,12 @@ pub fn send_local(message: NetMessage) -> i64 {
 
 /// `ProcessLocalUserInput(new EEMRecord(kind, {values}))`.
 fn send_record(kind: M, values: &[V]) {
-    send_local(new_record(kind as u8, values));
+    send_local(new_record(kind, values));
 }
 
 /// `ProcessGuaranteedLocalUserInput(new EEMRecord(kind, {values}))`.
 fn send_guaranteed(kind: M, values: &[V]) {
-    guaranteed_local(new_record(kind as u8, values));
+    guaranteed_local(new_record(kind, values));
 }
 
 /// `TMGetTime()`.
@@ -886,14 +886,15 @@ pub fn gv_client_playback() -> bool {
 
 /// `gCommunications->ProcessLocalUserInput(new NEMRecord(MSG_CLIENT_REQUEST_PAUSE))`.
 pub fn rc_go_request_pause() {
-    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_REQUEST_PAUSE, &[]);
+    let message = crate::lle::nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::ClientRequestPause, &[]);
     net::global().local_input(message, None).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(MSG_CLIENT_DISCONNECTION_NOTIFICATION, {false}))`.
 pub fn rc_le_disconnect() {
     let values = [0u32];
-    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_DISCONNECTION_NOTIFICATION, &values);
+    let message =
+        crate::lle::nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::ClientDisconnectionNotification, &values);
     guaranteed_local(message);
 }
 

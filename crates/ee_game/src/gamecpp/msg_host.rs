@@ -98,7 +98,7 @@ impl MsgHost for Network<'_> {
 }
 
 pub(super) struct Frame<'a> {
-    pub kind: u8,
+    pub kind: ee_sim::message_ids::GameMessageKind,
     pub slot: u8,
     pub fast: u8,
     pub fields: &'a mut [u8],
@@ -116,7 +116,7 @@ impl Network<'_> {
             let current = self.current(sim_world);
             self.inspect(|v| v.player_id(Some(sender)) == v.player_id(current), sim_world)
         };
-        let mut sequence = FastSelection::new(framing, frame.kind, frame.fast, server, local);
+        let mut sequence = FastSelection::new(framing, frame.kind.into(), frame.fast, server, local);
         let mut frame = Some(frame);
         while let Some(step) = sequence.next_step() {
             match step {
@@ -164,7 +164,7 @@ impl Network<'_> {
         match ee_sim::netmsg::bodies::claim(sim_world, slot, &Record::new(kind, fields)) {
             Claim::Holds => {}
             Claim::Late => return,
-            Claim::Fails => return self.shared.log.refused(slot, kind),
+            Claim::Fails => return self.shared.log.refused(slot, kind.into()),
         }
         let owner = self.owner;
         match execute(owner, self, kind, slot, fields, list, sim_world) {
@@ -259,14 +259,14 @@ mod tests {
             .try_iter()
             .filter_map(|record| if let LogRecord::Line(line) = record { Some(line) } else { None })
             .collect();
-        assert_eq!(lines, [format!("EE-GAME 0 p0 refused type={kind:#04x} slot=3\n")]);
+        assert_eq!(lines, [format!("EE-GAME 0 p0 refused type={:#04x} slot=3\n", kind.byte())]);
     }
 
     #[test]
     fn a_place_that_nobody_took_has_no_player_and_no_group() {
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let shared = owner.shared();
-        let message = crate::gamecpp::mrecord::new_record(0xb0, &[]);
+        let message = crate::gamecpp::mrecord::new_record(ee_sim::message_ids::GameMessageKind::ModCommand, &[]);
         let mut host = Network { owner, shared: &shared, message: &message };
         let mut world = ee_sim::World::new();
         let mut player = Box::new(ee_sim::world::Player::new());

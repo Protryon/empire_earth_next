@@ -261,8 +261,8 @@ impl SelectionHost for Selection<'_> {
     }
 }
 
-fn is(message: &NetMessage, id: GameMessageKind) -> bool {
-    nemsg::message_type(message) == id as u8
+fn is(message: &NetMessage, kind: GameMessageKind) -> bool {
+    nemsg::message_type(message) == kind.into()
 }
 
 /// The click a selection message stands for; none for any other message.

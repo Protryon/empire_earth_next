@@ -381,7 +381,7 @@ pub(crate) mod session {
         }
     }
 
-    /// A connection request (`kMessageConnectionRequest`) from `name`.
+    /// A connection request from `name`.
     fn request(name: &str) -> crate::lle::nemsg::NetMessage {
         crate::gamecpp::server_direct::connection_request(false, name.as_bytes())
     }

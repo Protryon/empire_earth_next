@@ -3,13 +3,9 @@ use ee_sim::message_ids::GameMessageKind;
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
 
-use ee_sim::netmsg::classes::CLASSES;
-use ee_sim::netmsg::ffi::{fixed_size, Incoming, Member, Outgoing, Source};
-use ee_sim::netmsg::records::{
-    netmsg_record_class, record_field, record_member, record_rules, EeNetMsgRecordField, NumericValue,
-    EE_NETMSG_RECORD_FIELD_BLOB, EE_NETMSG_RECORD_FIELD_LIST, EE_NETMSG_RECORD_FIELD_NONE,
-    EE_NETMSG_RECORD_FIELD_STRING,
-};
+use ee_sim::netmsg::ffi::{Incoming, Member, Outgoing, Source};
+use ee_sim::netmsg::records::{info, record_member, FieldKind, NumericValue, RecordField};
+use ee_sim::netmsg::schema::MsgClass;
 
 use crate::commands::game_actions::ActionValue;
 
@@ -56,6 +52,7 @@ fn verify(ok: bool, line: i64) {
 
 #[derive(Clone)]
 pub(crate) struct GameMessage {
+    pub(crate) kind: GameMessageKind,
     pub(crate) header: MessageHeader,
     fast_selection_id: u8,
     can_send_when_out: bool,
@@ -65,9 +62,10 @@ pub(crate) struct GameMessage {
 }
 
 impl GameMessage {
-    fn new(kind: u8, can_send_when_out: bool) -> Self {
+    fn new(kind: GameMessageKind, can_send_when_out: bool) -> Self {
         Self {
-            header: MessageHeader::new(kind),
+            kind,
+            header: MessageHeader::new(),
             fast_selection_id: 0,
             can_send_when_out,
             record: [0; MR_RECORD_BYTES],
@@ -98,8 +96,7 @@ pub(crate) struct TapeFields<'a> {
 
 pub(crate) fn tape_fields(m: &NetMessage) -> TapeFields<'_> {
     let r = m.game();
-    let class = &CLASSES[netmsg_record_class(r.header.message_type) as usize];
-    let has_text = class.fields.iter().any(|f| f.kind == ee_sim::netmsg::schema::Kind::WStr);
+    let has_text = info(r.kind).class.fields.iter().any(|f| f.kind == ee_sim::netmsg::schema::Kind::WStr);
     TapeFields {
         slot: r.header.originating_slot,
         fast: r.fast_selection_id,
@@ -130,28 +127,26 @@ pub fn list_assign_slice(m: &mut NetMessage, bytes: &[u8]) {
 }
 
 /// Import from the actual received bytes. Allocate only after all spans check out.
-pub(super) fn new_record_from(data: &[u8]) -> Option<NetMessage> {
-    let &kind = data.get(1)?;
-    let class = netmsg_record_class(kind);
-    if class == u32::MAX {
-        return None;
-    }
-    let imported = ee_sim::netmsg::ffi::try_import(class, data).ok()?;
+pub(crate) fn new_record_from(kind: GameMessageKind, data: &[u8]) -> Option<NetMessage> {
+    let imported = ee_sim::netmsg::ffi::try_import(info(kind).class, data).ok()?;
     let mut r = GameMessage::new(kind, false);
-    r.header.import(imported.header);
-    for (i, member) in imported.members.iter().enumerate() {
-        // member 0 is the fast selection id, then the record's members
-        let f = record_field(class, i as u32);
+    r.header = MessageHeader::import(imported.header);
+    // the fast selection id, then the record's members
+    let (first, members) = imported.members.split_first()?;
+    if let Incoming::Fixed(wire) = first {
+        r.fast_selection_id = wire[0];
+    }
+    for (index, member) in (1..).zip(members) {
+        let field = record_member(kind, index)?;
         match *member {
-            Incoming::Fixed(wire) if i == 0 => r.fast_selection_id = wire[0],
             Incoming::Fixed(wire) => {
-                r.record[f.offset as usize..][..wire.len()].copy_from_slice(wire);
+                r.record[field.offset..][..wire.len()].copy_from_slice(wire);
             }
             Incoming::Str { offset, len } => {
                 r.assign_text(&data[offset + 4..][..len]);
             }
             Incoming::Records { offset, count } => {
-                let bytes = data.bytes(offset, count * f.size as usize, "list").expect("received list");
+                let bytes = data.bytes(offset, count * field.size, "list").expect("received list");
                 r.list = bytes.to_vec();
             }
             Incoming::Blob { bytes, .. } => r.list = bytes.to_vec(),
@@ -162,26 +157,25 @@ pub(super) fn new_record_from(data: &[u8]) -> Option<NetMessage> {
 }
 
 /// The members to export.
-pub(crate) fn with_outgoing<R>(m: &NetMessage, run: impl FnOnce(u32, &Outgoing<'_>) -> R) -> R {
+pub(crate) fn with_outgoing<R>(m: &NetMessage, run: impl FnOnce(&MsgClass, &Outgoing<'_>) -> R) -> R {
     let r = m.game();
-    let class = netmsg_record_class(r.header.message_type);
-    let header = r.header.wire();
+    let class = info(r.kind).class;
+    let header = r.header.wire(r.kind.into());
     let fast = std::slice::from_ref(&r.fast_selection_id);
     let rec = &r.record;
-    let field_count = CLASSES[class as usize].fields.len();
+    let field_count = class.fields.len();
     let mut members = Vec::with_capacity(field_count);
     members.push(Member::Fixed(fast));
-    for n in 1..field_count as u32 {
-        let f = record_field(class, n);
-        members.push(match f.kind {
-            EE_NETMSG_RECORD_FIELD_STRING => Member::Str(&r.string),
-            EE_NETMSG_RECORD_FIELD_LIST => {
+    for field in (1..field_count as u32).filter_map(|index| record_member(r.kind, index)) {
+        members.push(match field.kind {
+            FieldKind::Text => Member::Str(&r.string),
+            FieldKind::List => {
                 let list = &r.list;
-                let whole = list.len() / f.size as usize * f.size as usize;
-                Member::Records { size: f.size, bytes: &list[..whole] }
+                let whole = list.len() / field.size * field.size;
+                Member::Records { size: field.size as u32, bytes: &list[..whole] }
             }
-            EE_NETMSG_RECORD_FIELD_BLOB => Member::Blob(&r.list),
-            _ => Member::Fixed(&rec[f.offset as usize..][..f.size as usize]),
+            FieldKind::Blob => Member::Blob(&r.list),
+            _ => Member::Fixed(&rec[field.offset..][..field.size]),
         });
     }
     run(class, &Outgoing { header, members })
@@ -198,7 +192,7 @@ pub fn execute(
     sim_world: &mut ee_sim::World,
 ) {
     let r = m.game();
-    let (kind, slot, fast) = (r.header.message_type, r.header.originating_slot, r.fast_selection_id);
+    let (kind, slot, fast) = (r.kind, r.header.originating_slot, r.fast_selection_id);
     execute_body(m, |fields, list| {
         let frame = super::msg_host::Frame { kind, slot, fast, fields, list };
         super::msg_host::Network { owner, shared, message: m }.execute(frame, framing, sim_world);
@@ -215,26 +209,21 @@ fn execute_body(m: &NetMessage, run: impl FnOnce(&mut [u8; MR_RECORD_BYTES], &[u
 
 /// EEMessage::ExportSize: the class's fixed size, else the codec's size of the members.
 pub fn export_size(m: &NetMessage) -> u32 {
-    let class = netmsg_record_class(message_type(m));
-    let fixed = fixed_size(class);
-    if fixed != 0 {
-        fixed
-    } else {
-        with_outgoing(m, ee_sim::netmsg::ffi::export_size)
+    match info(m.game().kind).class.fixed_size() {
+        Some(size) => size as u32,
+        None => with_outgoing(m, ee_sim::netmsg::ffi::export_size),
     }
 }
 
 /// Validate the declared member and its complete range before accessing the packed payload.
-fn field_range(kind: u8, index: u32, width: usize) -> Option<std::ops::Range<usize>> {
-    let field = record_member(kind, index);
-    let start = field.offset as usize;
-    let end = start.checked_add(width)?;
-    (field.kind != EE_NETMSG_RECORD_FIELD_NONE && field.size as usize == width && end <= MR_RECORD_BYTES)
-        .then_some(start..end)
+fn field_range(kind: GameMessageKind, index: u32, width: usize) -> Option<std::ops::Range<usize>> {
+    let field = record_member(kind, index).filter(|field| field.size == width)?;
+    let end = field.offset.checked_add(width)?;
+    (end <= MR_RECORD_BYTES).then_some(field.offset..end)
 }
 
 pub(crate) fn field<const N: usize>(m: &NetMessage, index: u32) -> [u8; N] {
-    let Some(range) = field_range(message_type(m), index, N) else {
+    let Some(range) = field_range(m.game().kind, index, N) else {
         verify(false, 143);
         return [0; N];
     };
@@ -242,7 +231,7 @@ pub(crate) fn field<const N: usize>(m: &NetMessage, index: u32) -> [u8; N] {
 }
 
 pub(crate) fn set_field(m: &mut NetMessage, index: u32, bytes: &[u8]) {
-    let Some(range) = field_range(message_type(m), index, bytes.len()) else {
+    let Some(range) = field_range(m.game().kind, index, bytes.len()) else {
         verify(false, 143);
         return;
     };
@@ -275,33 +264,31 @@ impl EeGamecppMrValue<'_> {
 }
 
 /// `new EEMRecord(kind, {values})` from Rust: the bare record (`EEMRecord(kind)`), then its members in wire order.
-pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> NetMessage {
-    let when_out =
-        ee_sim::netmsg::records::record_flags(kind) & ee_sim::netmsg::records::EE_NETMSG_RECORD_WHEN_OUT != 0;
-    let mut r = GameMessage::new(kind, when_out);
-    verify(netmsg_record_class(kind) != u32::MAX, 98);
+pub fn new_record(kind: GameMessageKind, values: &[EeGamecppMrValue]) -> NetMessage {
+    let mut r = GameMessage::new(kind, info(kind).sending.when_out);
     for (i, v) in values.iter().enumerate() {
-        let index = i as u32 + 1;
-        let f: EeNetMsgRecordField = record_member(kind, index);
-        verify(f.kind != EE_NETMSG_RECORD_FIELD_NONE, 143);
-        match f.kind {
-            EE_NETMSG_RECORD_FIELD_STRING => {
+        let Some(field) = record_member(kind, i as u32 + 1) else {
+            verify(false, 143);
+            continue;
+        };
+        match field.kind {
+            FieldKind::Text => {
                 if let Some(text) = v.string {
                     r.assign_text(text);
                 } else {
                     verify(false, 111);
                 }
             }
-            EE_NETMSG_RECORD_FIELD_LIST => {
+            FieldKind::List => {
                 if let Some(ids) = v.list {
                     r.list.clear();
-                    ids.append(f.size as usize, &mut r.list);
+                    ids.append(field.size, &mut r.list);
                 } else {
                     verify(false, 115);
                 }
             }
             _ => {
-                v.numeric().write(f, &mut r.record);
+                v.numeric().write(field, &mut r.record);
             }
         }
     }
@@ -394,47 +381,52 @@ pub fn ga_value(v: &ActionValue) -> EeGamecppMrValue<'static> {
 }
 
 /// Game action messages carry at most seven fields, in wire order.
-pub(crate) fn action_record(kind: u32, values: &[ActionValue]) -> NetMessage {
+pub(crate) fn action_record(kind: GameMessageKind, values: &[ActionValue]) -> NetMessage {
     let fields: Vec<_> = values.iter().take(7).map(ga_value).collect();
-    new_record(kind as u8, &fields)
+    new_record(kind, &fields)
 }
 
 /// GetSendToAllAndWaitMessageID: the type's wait member, if it has one.
 pub fn wait_id(m: &NetMessage) -> Option<u32> {
-    let rules = record_rules(message_type(m));
-    (rules.wait_field != 0).then(|| word(m, rules.wait_field as u32))
+    info(m.game().kind).wait_field.map(|field| word(m, field))
 }
 
 /// SetSendToAllAndWaitMessageID: the type's wait member, if it has one.
 pub fn set_wait_id(m: &mut NetMessage, id: u32) {
-    let rules = record_rules(message_type(m));
-    if rules.wait_field != 0 {
-        set_field(m, rules.wait_field as u32, &id.to_le_bytes());
+    if let Some(field) = info(m.game().kind).wait_field {
+        set_field(m, field, &id.to_le_bytes());
     }
 }
 
 /// IsResponse: the type's rule (the response's type, this message's and the response's members equal as int32).
 pub fn is_response(m: &NetMessage, other: &NetMessage) -> bool {
-    let rules = record_rules(message_type(m));
-    rules.response_type != 0
-        && message_type(other) == rules.response_type
-        && word(m, rules.response_mine as u32) == word(other, rules.response_theirs as u32)
+    info(m.game().kind).response.is_some_and(|response| {
+        message_type(other) == response.kind.into() && word(m, response.mine) == word(other, response.theirs)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use ee_sim::ids::NetSlot;
-    use ee_sim::netmsg::records::{
-        EE_NETMSG_RECORD_FIELD_BOOL, EE_NETMSG_RECORD_FIELD_FLOAT, EE_NETMSG_RECORD_FIELD_INTEGER,
-    };
+    use ee_sim::message_ids::EngineMessageKind as Engine;
+
+    /// The types that come from the network.
+    fn received() -> impl Iterator<Item = GameMessageKind> {
+        GameMessageKind::ALL.into_iter().filter(|kind| kind.is_received())
+    }
+
+    fn import(data: &[u8]) -> Option<NetMessage> {
+        crate::lle::nemsg::convert_memory(data, None)
+    }
+
     fn value_forms(v: &EeGamecppMrValue) -> (i64, f32, bool) {
         v.numeric().forms()
     }
 
-    fn member_bytes(kind: u8, size: usize, v: &EeGamecppMrValue) -> Option<Vec<u8>> {
+    fn member_bytes(kind: FieldKind, size: usize, v: &EeGamecppMrValue) -> Option<Vec<u8>> {
         let mut data = vec![0; size];
-        v.numeric().write(EeNetMsgRecordField { kind, offset: 0, size: size as u32 }, &mut data).then_some(data)
+        v.numeric().write(RecordField { kind, offset: 0, size }, &mut data).then_some(data)
     }
 
     fn value(integer: i64, floats: [f32; 3], is_float: bool) -> EeGamecppMrValue<'static> {
@@ -463,17 +455,17 @@ mod tests {
     #[test]
     fn a_tick_sent_again_after_its_orders_ran_has_the_same_bytes() {
         use crate::lle::{nemsg, netrecord};
-        for &(kind, _) in &ee_sim::netmsg::classes::TYPES {
-            let mut tick = netrecord::new_filled(0x26, &[], &[]);
+        for kind in received() {
+            let mut tick = netrecord::new_filled(Engine::CommunicationsTick, &[], &[]);
             let mut order = new_record(kind, &[]);
             assert!(netrecord::add_player_input(&mut tick, &order));
             let first = nemsg::export_msg_bytes(&tick);
             execute_body(&order, |fields, _| fields.fill(0x3f));
-            assert_eq!(nemsg::export_msg_bytes(&tick), first, "{kind:#x}");
+            assert_eq!(nemsg::export_msg_bytes(&tick), first, "{kind:?}");
             // nor does the tick see what the physics' queue writes into the order it holds
             nemsg::set_originating_slot(&mut order, NetSlot::from_wire(5));
             set_fast_id(&mut order, 6);
-            assert_eq!(nemsg::export_msg_bytes(&tick), first, "{kind:#x}");
+            assert_eq!(nemsg::export_msg_bytes(&tick), first, "{kind:?}");
         }
     }
 
@@ -485,7 +477,7 @@ mod tests {
         text.fill(0);
         let wire = nemsg::export_msg_bytes(&m);
         drop(m);
-        let copy = new_record_from(&wire).expect("a message");
+        let copy = import(&wire).expect("a message");
         assert_eq!(nemsg::export_msg_bytes(&copy), wire);
         assert_eq!(string(&copy), b"Ren\xc3\xa9");
     }
@@ -493,7 +485,7 @@ mod tests {
     #[test]
     fn engine_tick_owns_game_input_across_concurrent_exports() {
         use crate::lle::{nemsg, netrecord};
-        let mut tick = netrecord::new_filled(0x26, &[], &[]);
+        let mut tick = netrecord::new_filled(Engine::CommunicationsTick, &[], &[]);
         let child = new_record(GameMessageKind::SelectUnits, &[]);
         assert!(nemsg::is_game(&child) && !nemsg::is_game(&tick));
         assert!(netrecord::add_player_input(&mut tick, &child));
@@ -516,18 +508,17 @@ mod tests {
     #[test]
     fn every_game_factory_layout_preserves_exported_bytes_and_slots() {
         use crate::lle::nemsg;
-        for &(kind, class) in &ee_sim::netmsg::classes::TYPES {
+        for kind in received() {
             let mut m = new_record(kind, &[]);
             let r = m.game_mut();
             r.fast_selection_id = 7;
             r.header.for_specific_slot = 3;
             r.header.originating_slot = 4;
             r.assign_text("René".as_bytes());
-            for i in 1..CLASSES[class as usize].fields.len() as u32 {
-                let f = record_field(class, i);
-                match f.kind {
-                    EE_NETMSG_RECORD_FIELD_LIST => r.list = vec![42; f.size as usize * 2],
-                    EE_NETMSG_RECORD_FIELD_BLOB => {
+            for field in (1..).map_while(|index| record_member(kind, index)) {
+                match field.kind {
+                    FieldKind::List => r.list = vec![42; field.size * 2],
+                    FieldKind::Blob => {
                         r.record[0] = 3;
                         r.list = vec![1, 2, 3];
                     }
@@ -535,15 +526,15 @@ mod tests {
                 }
             }
             let wire = nemsg::export_msg_bytes(&m);
-            assert_eq!(&wire[..5], &[0, kind, 3, 4, 7], "{kind:#x}");
-            assert_eq!(wire.len(), export_size(&m) as usize, "{kind:#x}");
-            let imported = new_record_from(&wire).unwrap_or_else(|| panic!("{kind:#x}"));
-            assert_eq!(nemsg::export_msg_bytes(&imported), wire, "{kind:#x}");
+            assert_eq!(&wire[..5], &[0, kind.byte(), 3, 4, 7], "{kind:?}");
+            assert_eq!(wire.len(), export_size(&m) as usize, "{kind:?}");
+            let imported = import(&wire).unwrap_or_else(|| panic!("{kind:?}"));
+            assert_eq!(nemsg::export_msg_bytes(&imported), wire, "{kind:?}");
             let tape = tape_fields(&imported);
             assert_eq!((tape.fast, tape.slot), (7, 4));
             assert_eq!(*tape.fields, fixed_fields(&imported));
             assert_eq!(tape.list, list(&imported));
-            assert_eq!(tape.text.unwrap_or_default(), string(&imported), "{kind:#x}");
+            assert_eq!(tape.text.unwrap_or_default(), string(&imported), "{kind:?}");
         }
     }
 
@@ -558,9 +549,9 @@ mod tests {
         let mut wire = nemsg::export_msg_bytes(&m);
         assert_eq!(wire.len(), export_size(&m) as usize);
         for n in 0..wire.len() {
-            assert!(new_record_from(&wire[..n]).is_none());
+            assert!(import(&wire[..n]).is_none());
         }
-        let copy = new_record_from(&wire).expect("a message");
+        let copy = import(&wire).expect("a message");
         wire.fill(0);
         assert_eq!(list(&copy), [2, 3, 5, 7]);
     }
@@ -570,7 +561,7 @@ mod tests {
     #[test]
     fn every_message_has_the_bytes_it_had() {
         use crate::lle::{nemsg, netrecord};
-        use ee_sim::netmsg::ne_records as ne;
+        use ee_sim::netmsg::engine;
         let (mut count, mut digest) = (0, 0xcbf2_9ce4_8422_2325_u64);
         let mut add = |bytes: Vec<u8>| {
             count += 1;
@@ -578,13 +569,12 @@ mod tests {
                 digest = (digest ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
             }
         };
-        let order = |kind: u8| {
-            let fields = (1..).map(|i| (i, record_member(kind, i).kind));
-            let values: Vec<_> = fields
-                .take_while(|&(_, field)| field != EE_NETMSG_RECORD_FIELD_NONE)
+        let order = |kind: GameMessageKind| {
+            let values: Vec<_> = (1..)
+                .map_while(|i| Some((i, record_member(kind, i)?.kind)))
                 .map(|(i, field)| match field {
-                    EE_NETMSG_RECORD_FIELD_STRING => EeGamecppMrValue::string("René".as_bytes()),
-                    EE_NETMSG_RECORD_FIELD_LIST => EeGamecppMrValue::ids(Ids::Units(&[1, 0x0203, 0x0004_0506])),
+                    FieldKind::Text => EeGamecppMrValue::string("René".as_bytes()),
+                    FieldKind::List => EeGamecppMrValue::ids(Ids::Units(&[1, 0x0203, 0x0004_0506])),
                     _ => EeGamecppMrValue::integer(0x7182_9304 + i64::from(i) * 0x0101_0101),
                 })
                 .collect();
@@ -593,18 +583,14 @@ mod tests {
             nemsg::set_for_specific_slot(&mut m, Some(NetSlot::Client(3)));
             m
         };
-        for &(kind, _) in &ee_sim::netmsg::classes::TYPES {
+        for kind in received() {
             add(nemsg::export_msg_bytes(&order(kind)));
         }
-        for kind in 0x20..=0x3a {
-            let layout = ne::type_info(kind);
-            if layout.class_id == u32::MAX {
-                continue;
-            }
+        for kind in Engine::ALL {
             let of = |text: bool| {
-                (0..layout.fields).filter(move |&i| match ne::field(kind, i).kind {
-                    ne::EE_NETMSG_NE_FIELD_STRING => text,
-                    ne::EE_NETMSG_NE_FIELD_INTEGER | ne::EE_NETMSG_NE_FIELD_BOOL => !text,
+                (0..engine::member_count(kind)).filter(move |&i| match engine::field(kind, i).unwrap().kind {
+                    FieldKind::Text => text,
+                    FieldKind::Integer | FieldKind::Bool => !text,
                     _ => false,
                 })
             };
@@ -612,11 +598,14 @@ mod tests {
             let numbers: Vec<_> = numbers.map(|i| 0x7182_9304 + i64::from(i) * 0x0101_0101).collect();
             let strings: Vec<_> = of(true).map(|i| &b"abcdefgh"[..=i as usize % 8]).collect();
             let mut m = netrecord::new_filled(kind, &numbers, &strings);
-            if [0x26, 0x27].contains(&kind) {
-                for &(input, _) in &ee_sim::netmsg::classes::TYPES[..40] {
+            if [Engine::CommunicationsTick, Engine::CommunicationsTickResponse].contains(&kind) {
+                for input in received().take(40) {
                     assert!(netrecord::add_player_input(&mut m, &order(input)));
                 }
-                assert!(netrecord::add_player_input(&mut m, &netrecord::new_filled(0x22, &[1, 42], &[b"one", b"two"])));
+                assert!(netrecord::add_player_input(
+                    &mut m,
+                    &netrecord::new_filled(Engine::ClientConnectionRequest, &[1, 42], &[b"one", b"two"])
+                ));
             }
             nemsg::set_originating_slot(&mut m, Some(NetSlot::Client(2)));
             add(nemsg::export_msg_bytes(&m));
@@ -628,16 +617,16 @@ mod tests {
     fn the_longest_mod_command_fits_a_packet() {
         use crate::lle::nemsg;
         use ee_data::mod_commands::{LONGEST_MESSAGE, LONGEST_PAYLOAD};
-        let mut m = new_record(0xb0, &[]);
+        let mut m = new_record(GameMessageKind::ModCommand, &[]);
         list_assign_slice(&mut m, &[7; LONGEST_PAYLOAD]);
         let wire = nemsg::export_msg_bytes(&m);
         assert_eq!((wire.len(), export_size(&m) as usize), (LONGEST_MESSAGE, LONGEST_MESSAGE));
-        assert!(new_record_from(&wire[..LONGEST_MESSAGE - 1]).is_none());
+        assert!(import(&wire[..LONGEST_MESSAGE - 1]).is_none());
         // a count that promises more than came
         let mut lying = wire.clone();
         lying[5..9].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(new_record_from(&lying).is_none());
-        let copy = new_record_from(&wire).expect("a message");
+        assert!(import(&lying).is_none());
+        let copy = import(&wire).expect("a message");
         assert_eq!(list(&copy), [7; LONGEST_PAYLOAD]);
     }
 
@@ -671,12 +660,12 @@ mod tests {
     #[test]
     fn the_members_take_their_low_bytes() {
         let v = value(0x1234_5678, [0.0; 3], false);
-        assert_eq!(member_bytes(EE_NETMSG_RECORD_FIELD_INTEGER, 2, &v), Some(vec![0x78, 0x56]));
-        assert_eq!(member_bytes(EE_NETMSG_RECORD_FIELD_BOOL, 1, &v), Some(vec![1]));
-        assert_eq!(member_bytes(EE_NETMSG_RECORD_FIELD_STRING, 0, &v), None);
+        assert_eq!(member_bytes(FieldKind::Integer, 2, &v), Some(vec![0x78, 0x56]));
+        assert_eq!(member_bytes(FieldKind::Bool, 1, &v), Some(vec![1]));
+        assert_eq!(member_bytes(FieldKind::Text, 0, &v), None);
         let p = value(0, [1.0, 2.0, 3.0], true);
-        assert_eq!(member_bytes(5, 12, &p).map(|b| b.len()), Some(12));
-        assert_eq!(member_bytes(EE_NETMSG_RECORD_FIELD_FLOAT, 4, &p), Some(1.0f32.to_le_bytes().to_vec()));
+        assert_eq!(member_bytes(FieldKind::Vector, 12, &p).map(|b| b.len()), Some(12));
+        assert_eq!(member_bytes(FieldKind::Float, 4, &p), Some(1.0f32.to_le_bytes().to_vec()));
     }
 
     #[test]

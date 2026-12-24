@@ -76,7 +76,7 @@ fn point(x: f32, y: f32) -> V<'static> {
 }
 /// `gCommunications->ProcessLocalUserInput(EENewMRecord(kind, {values}))`.
 fn send(kind: M, values: &[V]) {
-    es_direct::send_local(new_record(kind as u8, values));
+    es_direct::send_local(new_record(kind, values));
 }
 
 // ---- the cursor's reads (EEUIFMainGame.cpp's; cursor_calls.rs)
@@ -324,10 +324,7 @@ pub(crate) fn sbt_first_type(rec: &FormCallHead, sim_world: &ee_sim::World) -> i
 pub(crate) fn sbt_send_unload(rec: &FormCallHead, sim_world: &ee_sim::World) {
     let first = unit_of(rec.o.first, sim_world);
     let u = r::with_unit(first, |rec| rec.rts, sim_world);
-    send(
-        M::UnloadTransport,
-        &[id_of(first, sim_world), V::integer(u.tile_x as i64), V::integer(u.tile_y as i64)],
-    );
+    send(M::UnloadTransport, &[id_of(first, sim_world), V::integer(u.tile_x as i64), V::integer(u.tile_y as i64)]);
 }
 pub(crate) fn send_research(unit: u32, technology: TechnologyId, shift: bool) {
     let values = [V::integer(unit as i64), V::integer(technology.raw().into()), V::integer(shift as i64)];
