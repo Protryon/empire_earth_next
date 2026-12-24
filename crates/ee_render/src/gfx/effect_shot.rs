@@ -1,9 +1,7 @@
-//! The shots whole in Rust: the pulse cannon ball (kind 0x43), the tracers (0x21) and the shells (0x26)
-//! (`EEE3DPulseCannonBall`, `EEE3DTracers`, `EEE3DShells`, deleted): a model flying along a line from the shooter's
-//! weapon point (the C++ constructor's: `EECombatEffectWeaponPoint`) to its end, facing along it, at the effect's
-//! duration value over the path's length per millisecond. The ball pulses its scale every tenth of the way and grows as
-//! an explosion with its glow model past the end (7 at 1.5); a tracer places its impact effect and reports the hit at
-//! the end (7); a shell draws as a tracer. All on `EEE3DRust` like `effect_rising.rs`.
+//! The shots: the pulse cannon ball (kind 0x43), the tracers (0x21) and the shells (0x26). A model flies along a line
+//! from the shooter's weapon point to its end, facing along it, at the effect's duration value over the path's length
+//! per millisecond. The ball pulses its scale every tenth of the way and grows as an explosion with its glow model past
+//! the end, up to 1.5. A tracer places its impact effect and reports the hit at the end; a shell draws as a tracer.
 
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::EffectHost;

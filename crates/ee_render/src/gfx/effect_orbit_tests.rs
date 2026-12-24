@@ -169,7 +169,7 @@ fn the_projectile_flies_from_one_point_to_the_other() {
     );
     assert_eq!(list(&r).angles[0], turned.angle);
     assert_eq!(h.calls, ["move", "queue Units"]);
-    // past the end: 7 at 1, unmoved
+    // past the end: ends at 1, unmoved
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
     assert_eq!((own!(r, Orbit).shot.position, r.base.transformation.m[0][3]), (1.0, 5.0));

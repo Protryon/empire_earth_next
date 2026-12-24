@@ -1,6 +1,6 @@
-//! The capture's lighting set-ups (`EERenderObject.cpp`: `SetSceneFog` ... `DimUnitLighting`) as the
-//! changes they make, in their order ([`LightingOp`]), to the scene's draw state and to its one light. The values (the environment's colours and intensities,
-//! the light fade, the sun's direction, the view's rear distance) are the C++'s, passed in for each call.
+//! The scene's lighting set-ups as the changes they make, in their order ([`LightingOp`]), to the scene's draw state
+//! and to its one light. The values (the environment's colours and intensities, the light fade, the sun's direction,
+//! the view's rear distance) are passed in for each call.
 //!
 //! Drawn only (the renderer's thread; EE-SIM never lights).
 
@@ -9,11 +9,11 @@ use ee_base::math::types::GeVector;
 use crate::gfx::effects::EeGfxColor;
 use crate::renderer::Renderer;
 
-/// The ambient scale of the map objects' second light set (0x441358).
+/// The ambient scale of the map objects' second light set.
 const MAP_OBJECT_AMBIENT: f32 = 0.6;
-/// Its sun's z scale (0x44135c).
+/// Its sun's z scale.
 const MAP_OBJECT_SUN_Z: f32 = 10.0;
-/// The fog band per zoom lock and its base (0x441364, 0x441368).
+/// The fog band per zoom lock and its base.
 const FOG_BAND: f32 = 4.0;
 const FOG_BASE: f32 = 4.0;
 

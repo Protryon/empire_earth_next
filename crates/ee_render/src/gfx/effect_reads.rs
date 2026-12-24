@@ -1,8 +1,6 @@
-//! The effects' answers that read the graphic objects, the tag points and the units' physical models (the Graphics
-//! and LLE cluster, round 1): what `EEEffectHost.cpp`'s `Ask` answered by reading `EEGraphicObject` (its models,
-//! textures, frames, orbitals, turret parts and tag points: tags.rs), `EEGraphicEffect`'s record and the complex
-//! units' `mPhysicalModel` (location, scale, frame) and turret angles. The game's host
-//! (effect_live.rs) answers from here; the tests' hosts answer their own.
+//! What the effects read of the graphic objects (models, textures, frames, orbiting parts, turrets, tag points), of the
+//! graphic effects' rows and of the units' physical models (location, scale, frame, turret angles). The game's host
+//! (`effect_live.rs`) answers from here; the tests' hosts answer their own.
 //!
 //! A graphic object is read as its record ([`Gobj`]), the units through `ee_sim::world`'s views.
 
@@ -610,7 +608,7 @@ impl Ask<'_> {
             EeGfxBeamUnit { complex: true, animation: animation(&u) as i32, frame: physical(&u).frame as i32 as i32 }
         })
     }
-    /// `EEE3DBlastWave`'s and `EEE3DShield`'s `FollowUnit` (0xe904a): to the unit's first tag point of kind 0x12 in its
+    /// `EEE3DBlastWave`'s and `EEE3DShield`'s `FollowUnit`: to the unit's first tag point of kind 0x12 in its
     /// scaled location (the orientation kept), else to its location; the record's transformation, then the host's
     /// `move_to`
     pub fn follow(
@@ -630,7 +628,7 @@ impl Ask<'_> {
         r.transformation = location;
         move_to(r, position(&location));
     }
-    /// `EEE3DCitizenBeam::Aim` (0xe9606): the unit's first weapon tag point at its frame in its scaled location
+    /// `EEE3DCitizenBeam::Aim`: the unit's first weapon tag point at its frame in its scaled location
     pub fn beam_start(&self, sim_world: &ee_sim::World) -> Ge3DPoint {
         let graphic = self.graphic_of(self.unit.handle, sim_world);
         let (p, a) = self.view_complex(|c| (physical(&c), animation(&c)), sim_world);
@@ -672,7 +670,7 @@ impl Ask<'_> {
             _ => 0,
         }
     }
-    /// Vent `tag`'s and its aim's offsets at frame 0 (`EEE3DDamageVentPart::Aim`, 0xeb4e9)
+    /// Vent `tag`'s and its aim's offsets at frame 0 (`EEE3DDamageVentPart::Aim`)
     pub fn vent_offsets(&self, tag: i32, sim_world: &ee_sim::World) -> (Ge3DPoint, Ge3DPoint) {
         let (from, to) = self.vent_lists(sim_world);
         let (from, to) = (from.expect("the vents"), to.expect("the aims"));
@@ -701,7 +699,7 @@ impl Ask<'_> {
         EeGfxVentPoints { from: p_from, to: p_to, translation }
     }
 
-    /// `EEE3DTracerBeam::Aim`'s ends (0xfc5a4): from the shooter's weapon tag point (on its turret part when the tag
+    /// `EEE3DTracerBeam::Aim`'s ends: from the shooter's weapon tag point (on its turret part when the tag
     /// point's model is one), or its tag point of kind 6 (int param 1 is 1), or its stats' default point, to the
     /// target point on the target's location (scaled by the target's scale when the weapon tag point was used) or
     /// the fixed point
@@ -768,7 +766,7 @@ impl Ask<'_> {
         (EeGfxTracerEnds { start, end, has_target: target.handle.is_some() }, impact_at)
     }
 
-    /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`, 0xf9a1b); the damage smoke's (kind 0x2c) whole unit
+    /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`); the damage smoke's (kind 0x2c) whole unit
     pub fn smoke_unit(&self, kind: GraphicKind, sim_world: &ee_sim::World) -> EeGfxSmokeUnit {
         let mut facts = EeGfxSmokeUnit::default();
         if kind == GraphicKind::DAMAGE_SMOKE {
@@ -809,7 +807,7 @@ impl Ask<'_> {
         list.at(i as usize, p.frame, &location, None)
     }
 
-    /// The emitter's unit for its step (0xf6417): its death and hit points; followed (the graphic effect's flag 1),
+    /// The emitter's unit for its step: its death and hit points; followed (the graphic effect's flag 1),
     /// the tag point at its frame in its scaled location (turned by its turret part), else its position
     pub fn emitter_unit(&self, tag_point_idx: u32, sim_world: &ee_sim::World) -> EeGfxEmitterUnit {
         let mut facts = EeGfxEmitterUnit::default();
@@ -861,8 +859,7 @@ impl Ask<'_> {
 
     // ---- the 2D kinds' reads
 
-    /// A random one of the unit's tag points of `kind` (the unit itself without any; `EEE2DShockwave::SetUp`,
-    /// 0xe6259): the effects' random draw only when there are points
+    /// A random one of the unit's tag points of `kind` (the unit itself without any): the effects' random draw only when there are points
     pub fn spawn_point(&self, kind: TagKind, sim_world: &ee_sim::World) -> Ge3DPoint {
         let (c, p, a) = self.view_complex(|c| (Some(c.key()), physical(&c), animation(&c)), sim_world);
         let graphic = self.graphic_of(c, sim_world);
@@ -961,7 +958,7 @@ impl Ask<'_> {
         let place = if complex.is_none() { Ge3DPoint { z: terrain_z(place.x, place.y), ..place } } else { place };
         (list, place, complex)
     }
-    /// `EEE2DLightGlow::SetUp` (0xe2067): the light tags' count and the unit's place
+    /// `EEE2DLightGlow::SetUp`: the light tags' count and the unit's place
     pub fn glow_set_up(&self, terrain_z: &dyn Fn(f32, f32) -> f32, sim_world: &ee_sim::World) -> EeGfxGlowSetUp {
         let (list, position, _) = self.glow_tags(terrain_z, sim_world);
         EeGfxGlowSetUp { count: count(list.as_ref()) as u32, position }
@@ -971,7 +968,7 @@ impl Ask<'_> {
         let (list, _, _) = self.glow_tags(terrain_z, sim_world);
         list.expect("the light tags").name(i as usize)
     }
-    /// `PlaceGlows`' unit (0xe266f): hidden for another player's cloaked unit or an unfinished land building; its
+    /// `PlaceGlows`' unit: hidden for another player's cloaked unit or an unfinished land building; its
     /// light tags, its frame and its scaled location for `glow_point`
     pub fn glow_place(
         &self,

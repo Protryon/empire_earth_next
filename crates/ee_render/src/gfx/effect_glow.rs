@@ -1,12 +1,9 @@
-//! The light glow (kind 0xd, `EEE2DLightGlow`) whole in Rust (R4.4, twenty-first round), the class
-//! deleted: a coloured glow sprite on each of a unit's light tag points (kind 0xd), blinking by the timing in the tag's
-//! name (`light_<red>_<green>_<blue>_<on ms>_<period ms>_<start ms>`), drawn while the unit is within two tiles of the
-//! visible terrain. The spots are a list the record owns; the host answers the unit's tags, their names and points, and
-//! the visible terrain.
+//! The light glow (kind 0xd): a coloured glow sprite on each of a unit's light tag points (kind 0xd), blinking by the
+//! timing in the tag's name (`light_<red>_<green>_<blue>_<on ms>_<period ms>_<start ms>`), drawn while the unit is
+//! within two tiles of the visible terrain. The spots are a list the record owns; the host answers the unit's tags,
+//! their names and points, and the visible terrain.
 //!
-//! Not kept: the original built a shared "light glow" model (two nested quads) on its first set-up and released it
-//! at shutdown, but never drew it. A tag name's field that does not scan leaves the value at 0 (the colour's at the
-//! previous spot's: the original read an uninitialised local or the spot array's garbage).
+//! A tag name's field that does not scan leaves the value at 0, a colour's at the previous spot's.
 
 use crate::gfx::effect_draw::{EffectQueue, Shown};
 use crate::gfx::effect_host::EffectHost;
@@ -180,7 +177,7 @@ pub fn scan_long(s: &[u8]) -> Option<i32> {
     any.then_some(if negative { value.wrapping_neg() } else { value })
 }
 
-/// One spot from a light tag's name (`SetUp` 0xe2067: the fields after the first `_`, each up to the next `_`, the
+/// One spot from a light tag's name (`SetUp`: the fields after the first `_`, each up to the next `_`, the
 /// start after the fifth to the end; missing fields: a colour of 1 (over 255 like the others, as the original's),
 /// 500 ms on, a period of the on time, no delay). `rgb` is the colour scan's carried value (the original's locals).
 pub fn spot_from_name(name: &[u8], rgb: &mut [f32; 3]) -> EeGfxGlowSpot {
@@ -234,9 +231,9 @@ pub fn glow<H: GlowHost>(
     h: &mut H,
 ) -> OpResult {
     match op {
-        // 0xe1a7a: age 0, shown, no spots (the record's)
+        // age 0, shown, no spots (the record's)
         EffectOp::Start(EffectStart::OnUnit(_)) => Ok(()),
-        // 0xe2067 (also `RepairPointers`' after the base's): the media, a spot per light tag (one white default spot
+        // also after a load: the media, a spot per light tag (one white default spot
         // without any) at the unit; the radius
         EffectOp::SetUp => {
             let media = h.load_media();
@@ -258,7 +255,7 @@ pub fn glow<H: GlowHost>(
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        // 0xe1f89: 9 while hidden; else the fade-in and the spots for the draw, the water's queue
+        // not queued while hidden; else the fade-in and the spots for the draw, the water's queue
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             if r.own.hidden {
@@ -278,7 +275,7 @@ pub fn glow<H: GlowHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xe25dc: 7 once the unit has no hit points; the glows placed while it is within two tiles of the visible
+        // ends once the unit has no hit points; the glows placed while it is within two tiles of the visible
         // terrain, hidden otherwise
         EffectOp::Step => {
             let a = h.glow_area();
@@ -302,7 +299,7 @@ pub fn glow<H: GlowHost>(
     }
 }
 
-/// `PlaceGlows` (0xe266f; its result unused): the effect at the unit, aged by the tick, each spot lit by its timing
+/// `PlaceGlows` (its result unused): the effect at the unit, aged by the tick, each spot lit by its timing
 /// on its tag point (the unit's position without tags).
 fn place<H: GlowHost>(r: &mut EffectOf<'_, EeGfxEffectGlow>, g: &EeGfxGraphicFacts, h: &mut H) {
     let p = h.glow_place();

@@ -321,7 +321,7 @@ fn update_drops<H: RainHost>(
     }
 }
 
-/// `Step` (after the rain's sounds): the drops, the storm's age; 7 once its duration has passed unless sustained
+/// `Step` (after the rain's sounds): the drops, the storm's age; ends once its duration has passed unless sustained
 /// (the snow also waits for its last flake).
 pub fn storm_step<H: RainHost>(
     rng: &EffectRandom,

@@ -1,10 +1,10 @@
-//! The damage vent (kind 0x35) whole in Rust (`EEE3DDamageVent`, deleted): jets of smoke or fire from a damaged
+//! The damage vent (kind 0x35): jets of smoke or fire from a damaged
 //! unit's vent tag points (kind 5, aimed at the same index of kind 0x38), more of them the lower its hit points.
 //! - Every 2 s the number of jets is matched to the damage below param 2 (one per vent at most; a new jet on a free
 //!   vent from a random one, its speed random in param 3..4).
 //! - Each step the jets grow or shrink towards the damage scale times their speed (by param 5 a second), animate
 //!   through the graphic's animation 0, follow the unit (re-aimed each step under flag 1) and, with a linked effect 1,
-//!   place it near their vent every param 6..7 ms (spread by param 8). 7 once the unit is dead, healed or gone.
+//!   place it near their vent every param 6..7 ms (spread by param 8). Ends once the unit is dead, healed or gone.
 //! - The water's queue with the jets' draw copies; drawn as each jet's model scaled by its length at its frame,
 //!   additive under flag 2 (fog factor read at the effect, which turns the fog off) else alpha blended, white lit; the
 //!   fog restored.

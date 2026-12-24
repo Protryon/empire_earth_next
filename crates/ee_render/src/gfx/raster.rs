@@ -150,7 +150,7 @@ impl LabelFont {
     }
 }
 
-/// A unit's label (`EEROUnits::DrawLabels`, 0x516692): transparent, centred, the UTF-8 `text` in the labels' `font` and `color` at
+/// A unit's label (`EEROUnits::DrawLabels`): transparent, centred, the UTF-8 `text` in the labels' `font` and `color` at
 /// (`x`, `y`), the clip targets `view` and `strip` and the bottom edge `label_targets` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxLabel<'a> {

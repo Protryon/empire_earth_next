@@ -172,7 +172,7 @@ impl PosedPart<'_> {
         self.pose.edit_vertices(self.path, None, uvs);
     }
 
-    /// A tracer beam's stretch (EEE3DTracerBeam::DrawPass6, 0xfca9b): the vertices as beam.rs stretches them, the
+    /// A tracer beam's stretch (EEE3DTracerBeam::DrawPass6): the vertices as beam.rs stretches them, the
     /// sub-models moved along with them.
     pub fn stretch(&mut self, length: f32, width: f32, scroll: f32) {
         let (EeGfxModel::Loaded(h), Some((points, uvs))) = (self.model, self.vertices()) else { return };

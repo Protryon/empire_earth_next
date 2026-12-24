@@ -1,13 +1,11 @@
-//! The goal markers (`EEGraphicalGoalManager.cpp`, the class pair `EEGraphicalGoal` / `EEGraphicalGoalManager`): the
-//! "go here" lines and icons of the current player's selected units' queued goals, as a whole Rust object. The markers
-//! by player, then by type (a `BTreeMap` of `BTreeMap`s of vectors, walked in key order as the original's
-//! `std::map`s), `Rebuild`'s walk over the selection, its queues and goals (which marker types a unit's kind shows for
-//! which queue, the icons' spacing, the ground points), `AddGoal`, `TrimGoals`, `Update` and the destructor.
+//! The goal markers: the "go here" lines and icons of the current player's selected units' queued goals. The markers
+//! are kept by player, then by type, walked in key order. Rebuilding them walks the selection, its queues and goals:
+//! which marker types a unit's kind shows for which queue, the icons' spacing, the ground points.
 //!
-//! `goal_reads.rs` reads the player's and the selected units' facts, the goals' locations and targets from the World; the
-//! markers' effects are made, moved and destroyed through the game's effect manager.
-//! Every marker effect is local only and unsaved, so this is the player's view, not the simulation's state; it runs
-//! in the simulation tick (`EEEffectManager::Update`). Selected buildings with a common rally point share its flag.
+//! `goal_reads.rs` reads the player's and the selected units' facts, the goals' locations and targets from the World;
+//! the markers' effects are made, moved and destroyed through the game's effect manager. Every marker effect is local
+//! only and unsaved, so this is the player's view, not the simulation's state; it runs in the simulation tick. Selected
+//! buildings with a common rally point share its flag.
 
 use crate::gfx::effect_reads::EffectScope;
 use crate::gfx::{effect_world, goal_reads};
@@ -17,9 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::{PlayerId, UnitId};
 
-/// `kGoalSpacing` (0x441294): the icons' spacing across the queues.
+/// `kGoalSpacing`: the icons' spacing across the queues.
 const EE_GFX_MARKER_GOAL_SPACING: f32 = 0.4;
-/// `kGoalHeight` (0x441298): the markers' height above the ground.
+/// `kGoalHeight`: the markers' height above the ground.
 const EE_GFX_MARKER_GOAL_HEIGHT: f32 = 0.02;
 /// What a marker shows, in the order in which a goal's markers are made.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]

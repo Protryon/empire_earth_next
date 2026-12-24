@@ -335,7 +335,7 @@ fn release_model(graphics: &crate::renderer::system::Graphics, m: EeGfxModel, sy
 }
 
 impl EffectRef<'_> {
-    /// The original base constructor's part (`EEEffect` 0x10258e: `Init`, both pointers referenced, the kind, the
+    /// The original base constructor's part (`EEEffect`: `Init`, both pointers referenced, the kind, the
     /// keeps-unit flag, its graphics asked for), then the kind's class.
     pub fn attach(
         self,
@@ -428,7 +428,7 @@ fn destroy_removed(e: EffectRef<'_>, system: Option<&mut System>, sim_world: &mu
 
 /// The destructor: the leaves' parts (the marching line's regions, the sounds, the storms',
 /// the farm's and the earthquake's models, the kept graphic objects, the tracer beam's target, the marching line's
-/// ends), the 2D parts and plane model (`EEEffect2D` 0x1042cf), then the base's.
+/// ends), the 2D parts and plane model (`EEEffect2D`), then the base's.
 fn destroy(e: EffectRef<'_>, fx: &mut Effect, mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
     let units: &EffectOwner = fx.units;
     let k = fx.record.base.kind;
@@ -494,8 +494,8 @@ fn leave_region(e: EffectRef<'_>, fx: &mut Effect) {
     }
 }
 
-/// The base's release (`EEEffect`'s destructor 0x102600 and `ReleaseResources` 0x102e61): the graphic effect unloaded
-/// and released, the map region left, the unit released (not a failed load's saved id).
+/// What every effect gives back at its end: the graphic effect unloaded and released, the map region left, the unit
+/// released (not a failed load's saved id).
 fn release_base(e: EffectRef<'_>, fx: &mut Effect, sim_world: &mut ee_sim::World) {
     if fx.head.graphic_effect.is_some() {
         fx.head.graphic_effect = None;
@@ -529,7 +529,7 @@ impl EffectRef<'_> {
     }
 }
 
-/// The 3D kinds' tile test (`EEEffect3D` 0x105429: the current player sees the tile at (x, y)); the farm's
+/// The 3D kinds' tile test (`EEEffect3D`: the current player sees the tile at (x, y)); the farm's
 /// (`EEE3DFarm::IsTileVisible`: any tile of its field seen, else the current player's doppelganger of it there) and
 /// the energy wall's (`EEE3DEnergyWall::IsTileVisible`: else a doppelganger, which marks the wall seen).
 fn tile_visible(

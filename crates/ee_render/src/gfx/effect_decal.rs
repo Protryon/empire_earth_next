@@ -30,7 +30,7 @@ pub fn decal<H: EffectHost>(
     h: &mut H,
 ) -> OpResult {
     match op {
-        // 0xdeb58: the media, the effect at its transformation's position, the effect's size as its radius
+        // the media, the effect at its transformation's position, the effect's size as its radius
         EffectOp::SetUp => {
             let media = h.load_media();
             {
@@ -41,7 +41,7 @@ pub fn decal<H: EffectHost>(
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        // 0xdeab2: the age and size for the draw (flag 2: growing over the first tenth of life), the ground's queue
+        // the age and size for the draw (flag 2: growing over the first tenth of life), the ground's queue
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -52,7 +52,7 @@ pub fn decal<H: EffectHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xdee2b: aged by the tick over the duration; 7 once over
+        // aged by the tick over the duration; ends once over
         EffectOp::Step => ambient_step(r, g.tick_seconds, g.duration),
         EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
@@ -66,7 +66,7 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
     h: &mut H,
 ) -> OpResult {
     match op {
-        // 0xe4b47: the size as the radius, age 0, a random turn (int param 1 of 0) and brightness, the media
+        // the size as the radius, age 0, a random turn (int param 1 of 0) and brightness, the media
         EffectOp::SetUp => {
             let s =
                 EeGfxParticleSetUp { fixed_turn: g.int_param1 != 0, brightness: g.param2, brightness_spread: g.param3 };
@@ -76,7 +76,7 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
             }
             Ok(h.load_media()?)
         }
-        // 0xe4833: moved by the game time since the last move (`Update`), then the water's queue; 7 once it dies
+        // moved by the game time since the last move (`Update`), then the water's queue; ends once it dies
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             let tick = h.particle_tick(r.base.display_position(r.base.position));
@@ -85,7 +85,7 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xe520d: 7 once its duration is over; else at the position the move left
+        // ends once its duration is over; else at the position the move left
         EffectOp::Step => {
             let now = h.particle_tick(r.base.position).now;
             if let Some(at) = particle_step(r, now)? {
@@ -133,7 +133,7 @@ pub(crate) fn particle_file<H: EffectHost + ParticleHost, F: FileIo>(
     result
 }
 
-/// The decal: flat on the ground, fading over the last fifth of its life, nothing while hidden (0xdebba).
+/// The decal: flat on the ground, fading over the last fifth of its life, nothing while hidden.
 pub(crate) fn draw_decal(r: Shown<'_, EeGfxEffectAmbient>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let &EeGfxGraphicFacts { param1: brightness, alpha: opacity, .. } = g;
     let a = *r.own;
@@ -147,8 +147,7 @@ pub(crate) fn draw_decal(r: Shown<'_, EeGfxEffectAmbient>, g: &EeGfxGraphicFacts
     x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, opacity * fade, brightness, g.alpha_reference());
 }
 
-/// The particle: in the effect's colour, from the start size to the size, fading with age, glowing with flag 1
-/// (0xe5078).
+/// The particle: in the effect's colour, from the start size to the size, fading with age, glowing with flag 1.
 pub(crate) fn draw_particle(r: Shown<'_, ParticleState>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let &EeGfxGraphicFacts { param1: opacity, param5: red, param6: green, param7: blue, flag1: glows, .. } = g;
     let p = r.own.display();
@@ -281,7 +280,7 @@ pub fn ambient_new<G: ParticleGround>(
     }
 }
 
-/// `EEE2DBattlefieldAmbient::Step`: the age by the tick over the duration; 7 past 1.
+/// `EEE2DBattlefieldAmbient::Step`: the age by the tick over the duration; ends past 1.
 pub fn ambient_step(r: &mut EffectOf<'_, EeGfxEffectAmbient>, tick_seconds: f32, duration: u32) -> OpResult {
     if lifetime::expired(&mut r.own.age, tick_seconds * 1000.0, duration) {
         Err(Stop::Ended)

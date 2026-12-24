@@ -1,8 +1,7 @@
-//! The units' render object's fixed models (`EEROUnits::LoadMedia`, `src/Empire Earth/Graphics Thread/EEROUnits.cpp`):
-//! the area-effect ring's 26 vertices and 10 triangles (a hexagon's six spokes turned by -2 pi / 14 from the centre,
-//! the texture over the unit square) and the three selection rings (a strip of `segments` quads, the segment count and
-//! the colour pattern by the model detail). The caller keeps the models: it creates them, stores these values with the
-//! vertex and polygon arrays' setters, sets the materials and textures and computes the normals and bounds.
+//! The fixed models of the units' marks: the area-effect ring's 26 vertices and 10 triangles (a hexagon's six spokes
+//! turned by -2 pi / 14 from the centre, the texture over the unit square) and the three selection rings (a strip of
+//! `segments` quads, the segment count and the colour pattern by the model detail). `ro_units.rs` makes the models from
+//! these values.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
 
@@ -10,9 +9,9 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::effects::EeGfxTexCoord;
 
-/// The ring's step (0x441be4, -2 pi / 14).
+/// The ring's step (-2 pi / 14).
 pub(crate) const RING_STEP: f32 = -0.44879895;
-/// The selection rings' widths by size (0x4be748).
+/// The selection rings' widths by size.
 pub(crate) const SELECTION_WIDTHS: [f32; 3] = [0.08, 0.05, 0.025];
 /// The most vertices (and triangles) a selection ring has: ten segments (model detail 2 and above).
 pub const EE_GFX_SELECTION_MAX_VERTICES: usize = 20;
@@ -28,7 +27,7 @@ pub struct EeGfxRingModel {
 }
 
 /// One selection ring: `count` vertices (twice the segments) and as many triangles; `colors` names each vertex's
-/// colour (0: the light one, 0x5294a0; 1: the middle one, 0x529490; 2: `gSelectionRingDark`).
+/// colour (0: the light one, 1: the middle one, 2: the dark one).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxSelectionModel {
     pub count: u32,

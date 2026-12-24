@@ -1,13 +1,10 @@
-//! The volcano (kind 0x20) whole in Rust on `EEE3DRust` (`EEE3DVolcano`, 0xfe553..0x101c34, deleted): a mesh over the
-//! 6 x 6 area around its point that rises from the terrain into a cone over the effect's time 1 (jittered near the
-//! centre every time 2 while it rises), holds for the duration and sinks again. Its mesh is a Rust list the record
-//! owns (`volcano.mesh`, freed with the record). The host's `volcano_build` shapes it over the terrain and places the
-//! effect (`BuildModel`); the queue stores it in the model. The queue's morph reads and writes the model's vertices through the
-//! draw list (`vertex_count`, `vertex_point`, `set_vertex_point`, `model_bounds`, `model_normals`); its jitter
-//! uses a local sample keyed by the effect and tick.
+//! The volcano (kind 0x20): a mesh over the 6 x 6 area around its point that rises from the terrain into a cone over
+//! the effect's time 1 (jittered near the centre every time 2 while it rises), holds for the duration and sinks again.
+//! The record owns the mesh (`volcano.mesh`; `volcano.rs` shapes it over the terrain); the queue stores it in the model
+//! and moves the model's vertices as it rises. The jitter is the display's own, by the effect and the tick.
 //!
-//! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
-//! operations in its order.
+//! Step and save are simulation state (the growth and timers are saved): the f32 operations keep their order (RUST_PLAN
+//! 2.1).
 
 use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, MeshHost};
@@ -96,7 +93,7 @@ pub trait VolcanoHost: EffectHost + MeshHost {
     ) -> OpResult;
 }
 
-/// `BuildModel` (0xfe79d): the mesh's lists sized for the area (as `resize`, keeping what they held), then the host's.
+/// `BuildModel`: the mesh's lists sized for the area (as `resize`, keeping what they held), then the host's.
 fn build<H: VolcanoHost>(r: &mut EffectOf<'_, EeGfxEffectVolcano>, h: &mut H) -> OpResult {
     let n = sizes(r.own.area.right - r.own.area.left).vertices.max(0) as usize;
     let mut m = r.own.mesh.take().unwrap_or_default();
@@ -143,7 +140,7 @@ pub fn volcano<H: VolcanoHost>(
     x: &mut DrawList,
 ) -> OpResult {
     match op {
-        // 0xfe596: the 6 x 6 area around the point, its centre one tile up in y
+        // the 6 x 6 area around the point, its centre one tile up in y
         EffectOp::Start(EffectStart::At(p)) => {
             let v = &mut *r.own;
             v.area.left = p.x - 3.0;
@@ -159,14 +156,14 @@ pub fn volcano<H: VolcanoHost>(
             v.time_left = 0;
             Ok(())
         }
-        // 0x500a25: the media, then the mesh
+        // the media, then the mesh
         EffectOp::SetUp => {
             h.load_media()?;
             build(r, h)
         }
-        // 0x500be2: after the base's pointers (`EEE3DRust::RepairPointers`), the mesh again
+        // after the base's pointers (`EEE3DRust::RepairPointers`), the mesh again
         EffectOp::Repair => build(r, h),
-        // 0x50068a: the mesh morphed to the growth (jittered every time 2 while rising), the terrain's queue
+        // the mesh morphed to the growth (jittered every time 2 while rising), the terrain's queue
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             if !store(r.own, h, x) {
@@ -222,7 +219,7 @@ pub fn volcano<H: VolcanoHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0x500c7e: rise over time 1, hold for the duration, sink over time 1; 7 when the time is out
+        // rise over time 1, hold for the duration, sink over time 1; ends when the time is out
         EffectOp::Step => {
             let &EeGfxGraphicFacts { time1: growth_time, .. } = g;
             let v = &mut *r.own;
@@ -277,7 +274,7 @@ pub(crate) fn save_area<F: FileIo>(f: &mut F, a: &EeGfxVolcanoArea) -> Result<()
     f.write_f32(a.bottom)
 }
 
-/// `Load` (0x500b46) and `Save` (0x500bf7) after `EEEffect3D`'s, whose result both ignore: the area, centre, growth,
+/// `Load` and `Save` after `EEEffect3D`'s, whose result both ignore: the area, centre, growth,
 /// time left, rise timer and grown flag; the first error. The load loads the media (its result ignored) and marks
 /// the mesh for reshaping.
 pub fn volcano_file<H: VolcanoHost, F: FileIo>(
@@ -337,7 +334,7 @@ impl VolcanoTerrain for MapTerrain<'_> {
     }
 }
 
-/// The volcano's mesh (EEE3DVolcano::BuildModel, 0xfe79d): each tile of its area split 3x3, following the terrain,
+/// The volcano's mesh (EEE3DVolcano::BuildModel): each tile of its area split 3x3, following the terrain,
 /// coloured by terrain and lighting and blended into textures\Volcano.png near the centre, and the cone heights from the
 /// image's alpha (ee_gfx volcano.rs); the effect placed at its centre, the bounding radius to the cone's top.
 pub(crate) fn shape_on_map(
@@ -384,7 +381,7 @@ pub(crate) fn shape_on_map(
     result
 }
 
-/// The cone in its vertex colours, z written (0x500a47).
+/// The cone in its vertex colours, z written.
 pub(crate) fn draw(r: Shown<'_, EeGfxEffectVolcano>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     x.depth_range(0.0, 1.0);
     x.look(Look { shading: ShadingSource::Vertex, lighting: EeGfxLighting::Terrain, ..Look::SOLID }, g);

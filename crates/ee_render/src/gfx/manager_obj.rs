@@ -252,7 +252,7 @@ impl crate::gfx::effect_damage::DamagedHost for DamageChildren<'_> {
     }
 }
 
-/// `Step`: the damage controller's (one child per damage tag point, more as the health drops; 7 when it ends), the
+/// `Step`: the damage controller's (one child per damage tag point, more as the health drops; `Ended` at its end), the
 /// others' by their class.
 fn step(
     token: EffectScope<'_>,

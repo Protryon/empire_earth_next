@@ -1,9 +1,7 @@
-//! The teleport (kind 0x3f) and the time warp (kind 0x44) whole in Rust (`EEE3DTeleport`, `EEE3DTimeWarp`, deleted): a
-//! model on a unit that rises or sinks over the effect's duration, launching the effect's two linked line effects from
-//! the far end of its span when it is made, and drawn with the terrain fully transparent with z writes (a depth-only
-//! mask). `effect_live.rs` answers for the graphic object and the world; the draw goes through the rasterizer table
-//! (`raster.rs`). Their age is the aged record's, their step `effect_aged::timed_step`, their Load and Save
-//! `load_aged`/`save_aged`.
+//! The teleport (kind 0x3f) and the time warp (kind 0x44): a model on a unit that rises or sinks over the effect's
+//! duration, launching the effect's two linked line effects from the far end of its span when it is made. It is drawn
+//! with the terrain fully transparent with z writes, so that it hides what is behind it. Its state is its age
+//! (`effect_aged.rs`).
 
 use crate::gfx::effect_aged::{load_aged, save_aged, timed_step, EeGfxEffectAged, EeGfxTimedTick};
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};

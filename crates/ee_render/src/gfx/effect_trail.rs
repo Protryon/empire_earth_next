@@ -1,6 +1,6 @@
-//! The 2D winter breath (kind 0x16, `EEE2DWinterBreath`) and 2D projectile (0x30, `EEE2DLinearProjectile`) whole in
-//! Rust. The original's constructors read the shooter and the target (the weapon tag point, the target's model point,
-//! the breath's mouth point and the unit's scaled location) and hand them over in the record; the rest is here.
+//! The 2D winter breath (kind 0x16) and the 2D projectile (0x30). What they read of the shooter and the target when
+//! they are made (the weapon tag point, the target's model point, the breath's mouth point and the unit's scaled
+//! location) comes with the record.
 
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, FramesHost, RandomHost, WindHost};
@@ -37,7 +37,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
 ) -> OpResult {
     let breath = r.base.kind == GraphicKind::WINTER_BREATH;
     match op {
-        // 0xe819b: the
+        // the
         // timings (none without the tag list; shorter and faster on the move), the facing (0, 1, -1) through the
         // location, the place, the radius, a random rotation
         EffectOp::Start(EffectStart::Breath(Breath { at: p, location: t, tagged, moving })) if breath => {
@@ -70,7 +70,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
             s.rotation = rotation;
             Ok(())
         }
-        // 0xe2f58 / 0xe31dd: the line from the weapon point to the target, at its start
+        // the line from the weapon point to the target, at its start
         EffectOp::Start(EffectStart::Between { from: start, to: end }) if !breath => {
             {
                 let s = &mut *r.own;
@@ -83,7 +83,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
             }
             Ok(())
         }
-        // 0xe6b62 (the muzzle blast's) / 0xe34c5: the media; the projectile at its first frame, its speed the duration
+        // the media; the projectile at its first frame, its speed the duration
         // over the path's length
         EffectOp::SetUp => {
             let media = h.load_media();
@@ -100,7 +100,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
             }
             Ok(media?)
         }
-        // 0xe844d / 0xe3504: the age (the path's progress and frame) and position for the draw, the water's queue
+        // the age (the path's progress and frame) and position for the draw, the water's queue
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -114,7 +114,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xe88b5: moves along the slowing direction with the wind, rising; 7 once over
+        // moves along the slowing direction with the wind, rising; ends once over
         EffectOp::Step if breath => {
             let wind = h.wind();
             let elapsed = g.tick_time;
@@ -138,7 +138,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
             h.set_position(r.base, p);
             Ok(())
         }
-        // 0xe3840: along the path, looping the animation; 7 at its end
+        // along the path, looping the animation; ends at its end
         EffectOp::Step => {
             let (frame, time) = (r.own.frame, r.own.time);
             let frames = h.frames(0);
@@ -167,7 +167,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
     }
 }
 
-/// 0xe84c7: up to three turned sprites back along the direction (the later after their delays), growing with age and
+/// up to three turned sprites back along the direction (the later after their delays), growing with age and
 /// fading by the breath's fade; 0.
 fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let &EeGfxGraphicFacts { time1: puff_delay, alpha: puff_distance, .. } = g;
@@ -201,8 +201,8 @@ fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut D
 }
 
 /// `Load` (`load`) or `Save` after `EEEffect2D`'s (whose result each ignores): the breath's direction, age, rotation,
-/// drawn place and age, timings and rotation again (0xe85f1 / 0xe8725); the projectile's progress, speed, path, time,
-/// frame and path again (0xe3561 / 0xe3780).
+/// drawn place and age, timings and rotation again; the projectile's progress, speed, path, time,
+/// frame and path again.
 pub fn trail_file<H: EffectHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
@@ -258,7 +258,7 @@ pub fn trail_file<H: EffectHost, F: FileIo>(
     Ok(())
 }
 
-/// The 2D projectile: additive and lit by the fog, at the drawn position (0xe36a0).
+/// The 2D projectile: additive and lit by the fog, at the drawn position.
 fn draw_projectile(
     r: Shown<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,

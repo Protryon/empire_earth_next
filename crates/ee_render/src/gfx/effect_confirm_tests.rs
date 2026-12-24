@@ -205,7 +205,7 @@ fn the_ring_ages_follows_its_unit_and_animates() {
     assert_eq!(h.calls, ["frames 0", "unit", "move"]);
     assert_eq!((own!(r, Confirm).age, own!(r, Confirm).frame, own!(r, Confirm).time), (100.0, 4, 20.0));
     assert_eq!(r.base.position, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
-    // past the last frame: 7 without flag 1, back to the start with it
+    // past the last frame: ends without flag 1, back to the start with it
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     assert_eq!(own!(r, Confirm).frame, 4);
     assert_eq!(run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h), Ok(()));

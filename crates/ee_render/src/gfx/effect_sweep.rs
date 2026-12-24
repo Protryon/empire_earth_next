@@ -1,5 +1,4 @@
-//! TEST ONLY (EE-SIM --effect-sweep; tools/sim_capture.py --profile effects): the effects' sweep (R4.4, fourteenth
-//! round; in Rust since the graphics + LLE cluster's second round). No gate game makes most effect kinds, so when the
+//! TEST ONLY (EE-SIM --effect-sweep; tools/sim_capture.py --profile effects): the effects' sweep. No gate game makes most effect kinds, so when the
 //! game ends this makes each kind of [`SWEEP`] in the game's world, through each entry point that makes it, from the
 //! first two graphic effects of the kind (0x43 and 0x44 have none in the data: they borrow the first blast wave's and
 //! teleport's, their kind set for the creation only), on the newest unit on the map of the first player with one (A)

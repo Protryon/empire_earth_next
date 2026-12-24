@@ -1,12 +1,8 @@
-//! The hurricane (kind 0x24) whole in Rust (`EEE3DHurricane`, deleted): the graphic's model on a unit playing its
-//! animation 13 with the animation's sound (the disease's shape, `effect_orbit.rs`), its orbiting parts turned, a
-//! scale growing in from a tenth over the first 30% of the effect's duration and shrinking back after its unit dies
-//! (7 at a tenth), and the graphic effect's linked effect 1 placed every so often (int params 1 and 2: the mean and
-//! the spread, ms) at a random tag point of kind 6 of the graphic around the unit. Drawn after the water with clockwise
-//! culling (restored after), z writes, alpha blended and unit lit.
-//!
-//! `EEE3DRust` holds the graphic object and the sound and answers the world (`effect_live.rs`); the draws go through
-//! the rasterizer table (`raster.rs`).
+//! The hurricane (kind 0x24): the graphic's model on a unit playing its animation 13 with the animation's sound (as the
+//! disease, `effect_orbit.rs`), its orbiting parts turned, a scale growing in from a tenth over the first 30% of the
+//! effect's duration and shrinking back after its unit dies (it ends at a tenth), and the graphic effect's linked
+//! effect 1 placed every so often (int params 1 and 2: the mean and the spread, ms) at a random tag point of kind 6 of
+//! the graphic around the unit. Drawn after the water with clockwise culling, z writes, alpha blended and unit lit.
 
 use crate::gestate::CullMode;
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
@@ -77,7 +73,7 @@ pub(crate) fn hurricane<H: HurricaneHost>(
     }
 }
 
-/// The step: 7 once its unit is dead and it has shrunk to a tenth, else 0 or the linked effect's placement result.
+/// The step: ends once its unit is dead and it has shrunk to a tenth, else what comes of the linked effect's placement.
 fn step<H: HurricaneHost>(r: &mut EffectOf<'_, HurricaneState>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     let (old, mut time) = (r.own.orbit.frame, r.own.orbit.time);
     let mut frame = old;

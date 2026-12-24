@@ -122,7 +122,7 @@ fn it_rises_holds_and_sinks() {
     for _ in 0..20 {
         results.push(run(EffectOp::Step, &mut r, &mut h, &mut x));
     }
-    // risen after 4 ticks (1000 ms), then time left 3000 - 250 a tick; sinking below 1000; 7 below 0
+    // risen after 4 ticks (1000 ms), then time left 3000 - 250 a tick; sinking below 1000; ends below 0
     assert_eq!(results.iter().position(|&v| v == Err(Stop::Ended)), Some(16));
     assert_eq!((own!(r, Volcano).time_left, own!(r, Volcano).growth), (-1000, -1.0));
     let mut s = made();

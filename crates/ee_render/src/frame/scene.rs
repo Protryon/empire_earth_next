@@ -13,14 +13,14 @@ use ee_base::math::um;
 
 use crate::gfx::effects::EeGfxColor;
 
-/// The grid's texture scroll per millisecond times 1000 (0x441348).
+/// The grid's texture scroll per millisecond times 1000.
 const GRID_SPEED: f32 = 0.8;
-/// The water's phase per millisecond, in turns (0x4413c4).
+/// The water's phase per millisecond, in turns.
 const WATER_SPEED: f32 = 5.0e-05;
 const TWO_PI: f32 = 6.2831855;
 /// A fade or letterbox "at once" (0 frames).
 const AT_ONCE: f32 = 3.4028235e+38;
-/// The game view's band in the 1600 x 1200 layout (0x441334.., 0x441360) and its letterboxed top and bottom.
+/// The game view's band in the 1600 x 1200 layout and its letterboxed top and bottom.
 const VIEW_LEFT: f32 = 0.0;
 const VIEW_RIGHT: f32 = 1600.0;
 const VIEW_TOP: f32 = 35.0;
@@ -28,14 +28,14 @@ const VIEW_BOTTOM: f32 = 1085.0;
 const VIEW_HEIGHT: f32 = 1200.0;
 const LETTERBOX_ASPECT: f32 = 0.42553192;
 const VIEW_SCALE_Y: f32 = 1.0 / 1200.0;
-/// The moon lights the night between these times of day (0x4413b8, 0x4413b4).
+/// The moon lights the night between these times of day.
 const MOON_FROM: f32 = 0.5625;
 const MOON_TO: f32 = 0.9375;
-/// A fill light's share of the prelit colour (0x4413b0).
+/// A fill light's share of the prelit colour.
 const FILL_SHARE: f32 = 0.333333;
 
-/// The light fade's and the letterbox's state (the C++'s statics `sLightFade` 0x4be368, `sLightFadeStart`,
-/// `sL529070`, `sF529074`, `sF529078`, `sLetterboxDirection` 0x4be370, `sLetterboxStart`, `sF52907C`, `sF529080`,
+/// The light fade's and the letterbox's state (the C++'s statics `sLightFade`, `sLightFadeStart`,
+/// `sL529070`, `sF529074`, `sF529078`, `sLetterboxDirection`, `sLetterboxStart`, `sF52907C`, `sF529080`,
 /// `sB529088`); the zoom itself is the C++'s `gF4BE374`, which the scenario manager reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxSceneFade {
@@ -226,7 +226,7 @@ pub struct EeGfxDaylightTables {
     pub moon: GeVector,
 }
 
-/// `EEInitialiseScene` (0x50ae74)'s key frames: the light colours (`gU4E9348`), the light's intensity (`gU4E92EC`),
+/// `EEInitialiseScene`'s key frames: the light colours (`gU4E9348`), the light's intensity (`gU4E92EC`),
 /// the terrain's ambient intensity (`gU4E92A8`), the units' (`gU4E9264`) and the three fill lights (`gU4E9240`,
 /// normalised as `GEVector::Normalize`). The ambient colour and the sun's and moon's directions are the caller's.
 pub fn initial_tables() -> EeGfxDaylightTables {

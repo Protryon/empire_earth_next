@@ -135,7 +135,7 @@ fn retained_unit<'w>(ask: &EeGfxEffectAsk, world: &'w ee_sim::World) -> Option<&
     world.units().get(ask.head().unit.id()?)
 }
 
-/// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place, 0xed784).
+/// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place).
 pub(crate) fn wall_gate_posts(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)> {
     gate_posts(unit_of(ask, world)?, world)
 }
@@ -153,7 +153,7 @@ fn gate_posts(unit: &Unit, world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoin
     Some((left, right))
 }
 
-/// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
+/// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile.
 pub(crate) fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, world: &ee_sim::World) -> Option<f32> {
     let units = world.units();
     let owner_of = |unit: &Unit| unit.rts.player.and_then(|id| world.player(id)).map(|p| p.raw_id());
@@ -277,7 +277,7 @@ pub(crate) fn confirm_goal(
 
 // ---- a damaged unit
 
-/// The damage controller's facts for its step (EEEDamagedEffect::Step, 0x10225c): its graphic effect's, then its
+/// The damage controller's facts for its step (EEEDamagedEffect::Step): its graphic effect's, then its
 /// unit's (the outer part on the map): the damage tag points of linked effect 1's kind, its health, hidden when cloaked
 /// to the current player's enemy.
 pub(crate) fn damaged_tick(

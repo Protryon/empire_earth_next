@@ -1,9 +1,7 @@
-//! The earthquake's crack (kind 0x1a) whole in Rust on `EEE3DRust` (`EEE3DEarthquake`, 0xec6e4..0xed606, deleted): a
-//! strip model from one ground point towards another (`quake.rs`'s triangles and texture rows), its front growing at
-//! the speed that covers the length in the effect's duration, held 15 s, then closing. The queue makes, fills and
-//! reshapes the model through its draw list (`create_model`, `store_mesh`, `set_vertex_point`); the record keeps its
-//! handle (`quake.model`, released with the effect). The constructor's two points arrive in the record's
-//! `shot.path.start` and `shot.location` (`EEE3DRust`'s two-point constructor).
+//! The earthquake's crack (kind 0x1a): a strip model from one ground point towards another (`quake.rs` has its
+//! triangles and texture rows), its front growing at the speed that covers the length in the effect's duration, held 15
+//! s, then closing. The queue makes, fills and reshapes the model through its draw list; the record keeps the model,
+//! which goes with the effect.
 //!
 //! Growth and timers are saved, so the effect step checks for space even when the crack is off screen.
 
@@ -78,7 +76,7 @@ fn ceil(value: f32) -> i32 {
     }
 }
 
-/// `BuildModel` (0x4ec8bc): five ground-hugging vertices across per row, eight triangles a segment, the first row on
+/// `BuildModel`: five ground-hugging vertices across per row, eight triangles a segment, the first row on
 /// the ground and the others at the origin until the queue moves them; textured with the graphic's first texture.
 fn build<H: QuakeHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mut DrawList) {
     let (t, segments) = (r.base.transformation, r.own.segment_count);
@@ -146,7 +144,7 @@ pub fn quake<H: QuakeHost>(
     x: &mut DrawList,
 ) -> OpResult {
     match op {
-        // 0x4ec727: from the start towards the end, one segment per unit of length, at the duration's speed
+        // from the start towards the end, one segment per unit of length, at the duration's speed
         EffectOp::Start(EffectStart::Between { from, to }) => {
             let mut direction = GeVector { x: to.x - from.x, y: to.y - from.y, z: 0.0 };
             let q = &mut *r.own;
@@ -172,15 +170,15 @@ pub fn quake<H: QuakeHost>(
             r.base.bounding_radius = length;
             Ok(())
         }
-        // 0x4ed365: the graphic
+        // the graphic
         EffectOp::SetUp => Ok(h.load_media()?),
-        // 0x4ed4d4: after the base's pointers, the speed (the original computed it in Load)
+        // after the base's pointers, the speed (the original computed it in Load)
         EffectOp::Repair => {
             let q = &mut *r.own;
             q.speed = q.length / g.duration as f32;
             Ok(())
         }
-        // 0x4ecf53: the model on first use, its rows reshaped over the ground up to the front
+        // the model on first use, its rows reshaped over the ground up to the front
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             if r.own.model.is_none() {
@@ -213,7 +211,7 @@ pub fn quake<H: QuakeHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0x4ed56c: grow, hold 15 s, close; 7 once closed
+        // grow, hold 15 s, close; ends once closed
         EffectOp::Step => {
             let q = &mut *r.own;
             if q.growing {
@@ -245,7 +243,7 @@ pub fn quake<H: QuakeHost>(
     }
 }
 
-/// `Load` (0x4ed424: the graphic reloaded, the crack's state; the speed waits for `Repair`) or `Save` (0x4ed4e9)
+/// `Load` (the graphic reloaded, the crack's state; the speed waits for `Repair`) or `Save`
 /// after the base's, whose result both ignore.
 pub fn quake_file<H: QuakeHost, F: FileIo>(
     load: bool,
@@ -273,7 +271,7 @@ pub fn quake_file<H: QuakeHost, F: FileIo>(
     }
 }
 
-/// The crack, blended over the ground in the terrain's light (0x4ed384).
+/// The crack, blended over the ground in the terrain's light.
 pub(crate) fn draw(r: Shown<'_, EeGfxEffectQuake>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     x.look(Look { lighting: EeGfxLighting::Terrain, ..Look::BLENDED }, g);
     x.model_draw(r.own.model, 1.0);

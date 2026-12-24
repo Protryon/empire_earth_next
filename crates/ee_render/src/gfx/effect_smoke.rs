@@ -53,7 +53,7 @@ pub fn smoke<H: SmokeGeneratorHost>(
     h: &mut H,
 ) -> OpResult {
     match op {
-        // 0x4f98b4: at a fixed point
+        // at a fixed point
         EffectOp::Start(EffectStart::At(p)) => {
             {
                 let mut t = identity();
@@ -65,7 +65,7 @@ pub fn smoke<H: SmokeGeneratorHost>(
             h.move_to_transformation(r.base);
             Ok(())
         }
-        // 0x4ebc56: the destruction smoke's lines; the others set up nothing
+        // the destruction smoke's lines; the others set up nothing
         EffectOp::SetUp => {
             if r.base.kind != GraphicKind::DESTRUCTION_SMOKE {
                 return Ok(());
@@ -73,7 +73,7 @@ pub fn smoke<H: SmokeGeneratorHost>(
             let s = EeGfxSmokeSetUp { radius_unit: g.param1, speed: g.param2, lines_per_unit: g.int_param1 };
             smoke_set_up(&h.effect_random(), &*r, &s, h)
         }
-        // 0x4f9a1b: the puffs (the damage smoke's 0xea75c at its unit's tag points)
+        // the puffs (the damage smoke's at its unit's tag points)
         EffectOp::Step => {
             let u = h.smoke_unit(r.base.kind);
             let t = EeGfxSmokeTick {
@@ -94,7 +94,7 @@ pub fn smoke<H: SmokeGeneratorHost>(
             };
             smoke_step(&h.effect_random(), r, &t, h)
         }
-        // nothing to draw (ICF-folded into 0x1020dc)
+        // nothing to draw
         EffectOp::Queue => Err(Stop::Unseen),
         EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
@@ -148,7 +148,7 @@ pub trait SmokeHost {
     fn line(&mut self, start: Ge3DPoint, direction: Ge3DPoint);
 }
 
-/// `EEE3DSmokeGenerator::Step` (and the damage smoke's): 7 when it ends.
+/// `EEE3DSmokeGenerator::Step` (and the damage smoke's): `Ended` at its end.
 pub fn smoke_step<H: SmokeHost>(
     rng: &EffectRandom,
     r: &mut EffectOf<'_, EeGfxEffectSmoke>,
