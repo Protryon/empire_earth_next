@@ -1,0 +1,16 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2574,6 +2574,13 @@
+             elseif g.phase == "task" and #g.units > 0 then
+                 -- (EECPASGLand: a sub-group whose fight is over goes idle and is given a task again)
+                 local fought = g.was_fighting and g.state ~= "fighting"
++                if fought and g.state == "moving" and g.opening and view.time < (g.advance_until or 0)
++                        and g.opening.gx == g.x and g.opening.gy == g.y
++                        and g.opening.task == g.task and view.time-g.opening.at < 180000 then
++                    print(string.format("classic_lua fort.continue group=%d at=%d,%d goal=%d,%d",
++                        g.id, g.opening.x, g.opening.y, g.x, g.y))
++                    fought = false
++                end
+                 g.was_fighting = g.state == "fighting"
+                 if fought and not g.sea and g.mission ~= 3 then
+                     assign_task(view, memory, g)

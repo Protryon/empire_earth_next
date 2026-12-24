@@ -19,11 +19,12 @@ ARMS.update(gunview=ARMS["firstgun"], fundview=ARMS["fundgun"])
 ARMS["sparegun"] = ARMS["fundgun"]
 ARMS["guardgate"] = ARMS["fundgun"]
 ARMS["fundgate"] = ARMS["fundgun"]
+ARMS["readygun"] = ARMS["fundgun"]
 ARMS["twingun"] = ARMS["fundgun"]
 ARMS["lineview"] = ARMS["fundgun"]
 FIRE = ("fort.fire", "fort.hold")
 BATTERY = ("fort.volley", "fort.passage")
-ESCORT = (*BATTERY, "fort.rescue", "fort.wait", "fort.extend", "fort.follow")
+ESCORT = (*BATTERY, "fort.rescue", "fort.wait", "fort.extend", "fort.follow", "fort.continue", "fort.adjust")
 FOLLOW = {"mend": ("outerpost", "fort.mend"), "wing": ("outerpost", "fort.wing"),
           "shell": ("fundview", FIRE), "shoot": ("gunview", FIRE),
           "covergun": ("gunview", BATTERY), "bringgun": ("fundview", BATTERY),
@@ -32,6 +33,7 @@ FOLLOW = {"mend": ("outerpost", "fort.mend"), "wing": ("outerpost", "fort.wing")
           "gunmix": ("fundview", "fort.mix"), "batterycap": ("fundview", "fort.mix"),
           "prepgap": ("fundview", ESCORT), "charge": ("fundview", ESCORT),
           "watchgap": ("fundview", ESCORT),
+          "staygoal": ("fundview", ESCORT), "readyfire": ("readygun", ESCORT),
           "gatewatch": ("fundgate", ESCORT),
           "gap": ("fundview", FIRE), "opengap": ("gunview", FIRE)}
 ARMS.update({trial: ARMS[base] for trial, (base, _) in FOLLOW.items()})
@@ -236,6 +238,43 @@ def inspect(lines, seat, end, objects, names):
     return result, sites, orders, samples
 
 
+def check_purchase(row, orders):
+    """Only an accepted single-gun purchase can change orders in this comparison."""
+    first = orders[0] if orders else None
+    if any(o["label"] != "fort.battery" or int(o["army"]) < 32 for o in orders):
+        raise ValueError("unexpected purchase or insufficient army")
+    if row["policy"] == "home" and first:
+        raise ValueError("control used the trial purchase")
+    if not first:
+        if row.get("order_ms") is not None:
+            raise ValueError("different command without a purchase")
+        return
+    ms = first["ms"]
+    changed = row["changed"]
+    d = play.KV(changed)
+    if (row["order_ms"] != ms or not changed.startswith("train ")
+            or d["a"] != first["tech"] or d["first"] != first["factory"]
+            or any(row[k] is not None and row[k] < ms for k in ("tick_ms", "opponent_ms"))):
+        raise ValueError("first change was not the purchase")
+
+
+def battery_score(lines, row):
+    """Validate the whole game's first change. Score results only up to the shared clock."""
+    seat, end = row["seat"], row["sample_ms"]
+    names = play.pressure.priority.units()
+    objects = play.weapons.table(play.pressure.priority.exchange.TREE.with_name("dbobjects.csv"))
+    totals, _, orders, _ = inspect(lines, seat, end, objects, names)
+    check_purchase(row, orders)
+    salvos = [v for v in play.volleys(lines, before=end) if v["seat"] == seat]
+    return dict(guns_paid=totals["batteries"], guns_trained=totals["guns"], guns_dead=totals["guns_lost"],
+                reserve_orders=sum(o["ms"] < end and int(o["pending"]) > 0 for o in orders),
+                shot_fort=int(any(v["hits"] for v in salvos)),
+                shot_tower=int(any(v["hits"] and v["type"].startswith("b_guard_tower_") for v in salvos)),
+                gun_hits=sum(v["hits"] for v in salvos), gun_hitpoints=sum(v["damage"] for v in salvos),
+                gun_damage_received=sum(v["received"] for v in salvos),
+                passages=sum(v["passage_ms"] is not None for v in salvos))
+
+
 def tower_records(lines, seat, end):
     """Join orders to the real tower ID. A missing final reading is never proof of completion."""
     posts, deaths = {}, {}
@@ -348,6 +387,14 @@ def responses(lines, seat, label):
                 length = sx*sx+sy*sy
                 if not (0 < dx*sx+dy*sy <= length and (dx*sy-dy*sx)**2 <= 9*length):
                     raise ValueError("wall outside the assault corridor")
+        if tag == "fort.continue":
+            if int(d["group"]) < 1 or min(*xy(d["at"]), *xy(d["goal"])) < 0:
+                raise ValueError("invalid assault objective")
+        if tag == "fort.adjust":
+            if (min(int(d[k]) for k in ("gun", "tower", "hp", "dist")) < 1
+                    or d["gun"] == d["tower"] or min(xy(d["at"])) < 0
+                    or int(d["range"]) <= int(d["reply"])):
+                raise ValueError("invalid siege retreat")
         if tag == "fort.fire":
             x, y = xy(d["at"])
             a, b = xy(d["site"])
@@ -460,6 +507,8 @@ def score(root, seeds, arm=None, offsets=(0,), reverse=None, combined=False):
                 data = audit.position(g, clock)
                 lines = list(audit.LOG.path_lines((watch if g.arm == "home" else g).path/"game.log"))
                 result, gates, orders, samples = inspect(lines, g.seat, data["sample_ms"], objects, names)
+                if g.arm in ("readyfire", "readygun") and any(int(r["army"]) < 32 for r in orders):
+                    raise ValueError("premature purchase before the escort was ready")
                 result.update(fort_losses(lines, g.seat, data["sample_ms"]))
                 actions = list(responses(lines, g.seat, change)) if change else []
                 if (g.arm in ("home", "fortwatch") and orders) or (g is base and actions):

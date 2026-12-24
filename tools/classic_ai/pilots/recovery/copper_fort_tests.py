@@ -18,6 +18,9 @@ class Gates(unittest.TestCase):
         self.assertEqual(fort.policies("gatewatch", False, True), ("home", fort.ESCORT))
         self.assertEqual(fort.policies("fundgate", True, False), ("fortwatch", None))
         self.assertEqual(fort.policies("watchgap", True, True), ("fortwatch", fort.ESCORT))
+        self.assertEqual(fort.policies("staygoal", False, False), ("fundview", fort.ESCORT))
+        self.assertEqual(fort.policies("readyfire", True, False), ("readygun", fort.ESCORT))
+        self.assertEqual(fort.policies("readyfire", False, True), ("home", fort.ESCORT))
         with self.assertRaises(ValueError):
             fort.policies("fundview", True, True)
 
@@ -62,6 +65,17 @@ class Gates(unittest.TestCase):
                     "fort.follow group=10 battery=10", "fort.wait group=3 battery=3"):
             with self.assertRaises(ValueError):
                 check(row)
+
+    def test_repositioning_guns_and_supporting_the_original_assault(self):
+        step = "fort.adjust gun=10 tower=5 range=700 reply=600 at=12,9 dist=612 hp=80"
+        keep = "fort.continue group=3 at=8,16 goal=18,4"
+        def orders(*rows):
+            return list(fort.responses([message(80, row) for row in rows], 3, fort.ESCORT))
+        self.assertEqual([r["label"] for r in orders(step, keep)], ["fort.adjust", "fort.continue"])
+        for row in (keep.replace("=3", "=0"), step.replace("=5 ", "=10 "), step.replace("700", "600"),
+                    step.replace("80", "0")):
+            with self.assertRaises(ValueError):
+                orders(row)
 
     def test_wing_requires_payment_and_elapsed_pressure(self):
         hit = "fort.wing post=42 at=7,5 hp=700/1000 worker=17 from=1,5 site=13,5 when=1000"
@@ -144,6 +158,18 @@ class Gates(unittest.TestCase):
 
 
 class Guns(unittest.TestCase):
+    def test_purchase_is_the_first_changed_command(self):
+        order = dict(label="fort.battery", ms=1500, army="32", tech="4028", factory="55")
+        row = dict(policy="livegun", order_ms=1500, tick_ms=1501, opponent_ms=None,
+                   changed="train n=1 a=4028 b=1 first=55 result=ok")
+        fort.check_purchase(row, [order])
+        fort.check_purchase(dict(row, order_ms=None), [])
+        for game, purchases in ((row, []), (row, [dict(order, army="31")]), (row, [dict(order, factory="56")]),
+                                (dict(row, policy="home"), [order]), (dict(row, tick_ms=1200), [order]),
+                                (dict(row, opponent_ms=1300), [order]), (dict(row, order_ms=1499), [order])):
+            with self.assertRaises(ValueError):
+                fort.check_purchase(game, purchases)
+
     def test_spacing_is_disjoint_and_preserves_the_outer_escort(self):
         line = ("fort.line id=10 group=7 task=raid guards=1/2/5 members=7 towers=0 walls=2 road=1"
                 " far=0 armed=2 nearest=90")
