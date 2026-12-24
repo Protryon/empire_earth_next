@@ -11,6 +11,7 @@
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gamecpp::persist_parts::Header;
 use crate::lobby::setup::{Choice, Command, Flag};
 use crate::lobby::setup_model::Fire;
 use crate::menu::menu_event::screen_events;
@@ -430,17 +431,35 @@ pub struct LobbyPlayer {
 }
 
 /// The lobby's state (see the module).
-#[derive(Debug)]
 pub struct LobbyForm {
     /// The menu each type box was filled with; `None`: none yet.
     pub menus: [Option<TypeMenu>; 16],
     pub colours: [u32; 16],
     pub cancel_load_type: u32,
+    /// The header of the save chosen for the lobby, for its options and its slots.
+    save: Option<Header>,
+    /// The random map's copy of the game options, made on first use.
+    pub(crate) random_map: Option<usize>,
 }
 
 impl LobbyForm {
     pub const fn new() -> Self {
-        LobbyForm { menus: [None; 16], colours: [0; 16], cancel_load_type: 0 }
+        LobbyForm { menus: [None; 16], colours: [0; 16], cancel_load_type: 0, save: None, random_map: None }
+    }
+
+    /// Takes the chosen save's header, for the caller to drop the one before.
+    pub(crate) fn keep_save(&mut self, header: Header) -> Option<Header> {
+        self.save.replace(header)
+    }
+
+    /// The options in the chosen save.
+    pub(crate) fn saved_options(&self) -> Option<usize> {
+        self.save.as_ref().map(Header::options)
+    }
+
+    /// The number of players in the chosen save; 0 without one.
+    pub(crate) fn saved_players(&self) -> u32 {
+        self.save.as_ref().map_or(0, |header| header.read(|f| f.mNumPlayers))
     }
 }
 
@@ -2340,6 +2359,20 @@ mod golden;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lobby_keeps_its_last_save() {
+        let mut lobby = LobbyForm::new();
+        assert_eq!((lobby.saved_options(), lobby.saved_players()), (None, 0));
+        let world = &ee_sim::World::new();
+        for (kept, players) in [(false, 5), (true, 3)] {
+            let header = Header::new(world);
+            let options = header.options();
+            header.edit(|f| f.mNumPlayers = players);
+            assert_eq!(lobby.keep_save(header).is_some(), kept);
+            assert_eq!((lobby.saved_options(), lobby.saved_players()), (Some(options), players));
+        }
+    }
 
     #[test]
     fn the_events_keep_their_numbers() {

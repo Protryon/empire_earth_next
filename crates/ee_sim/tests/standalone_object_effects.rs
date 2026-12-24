@@ -44,7 +44,7 @@ impl Session {
         unit.complex.mUnitVariables = vec![1, 2, 3];
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-        player.buckets[5].first = ee_sim::ids::UnitHandle::from_u64(handle);
+        player.buckets[5].first = Some(handle);
         player.buckets[5].count = 1;
         world.set_player(slot, player);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.saved_physics() });
@@ -319,8 +319,8 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
         let p = world.player_mut(slot).unwrap();
         p.rts.mUnitCount = 2;
         p.objects.mFirstUnit = Some(first);
-        p.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(handle);
-        p.buckets[6].first = ee_sim::ids::UnitHandle::from_u64(handle);
+        p.objects.mLastUnit = Some(handle);
+        p.buckets[6].first = Some(handle);
         p.buckets[6].count = 1;
         let f = &mut world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mFields;
         f.mIsSelectOnMap = false;
@@ -689,7 +689,7 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
         bucket.count = 1;
-        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
+        bucket.first = Some(handle);
         let store = world.scenario_mut();
         let object = store.new_element(Objects);
         let area = store.new_element(Areas);
@@ -2598,7 +2598,7 @@ fn graphic_pairs_recheck_the_selection_after_each_delivery() {
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
-        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
+        bucket.first = Some(handle);
         bucket.count = 1;
         let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
         object.mUnits.items = vec![s.saved, other];

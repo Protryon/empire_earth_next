@@ -14,53 +14,15 @@ use iced_widget::{container, Space, Stack};
 use super::theme::{self, ControlSkins, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
+use crate::menu::settings::{
+    graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM, EFFECT_RADIOS, MODEL_RADIOS,
+};
 use crate::menu::settings_form::SettingsHost;
+use crate::menu::settings_ids::{SettingsId as Id, SettingsTab};
 use crate::menu::settings_model::SettingsAct;
 use mods_page::ModsPage;
 
 pub(crate) mod mods_page;
-
-// Control indices on form 5 (dbuicontrols and the port's settings controls).
-const CTL_VIDEO_TAB: u32 = 1;
-const CTL_AUDIO_TAB: u32 = 2;
-const CTL_INTERFACE_TAB: u32 = 3;
-const CTL_OK: u32 = 18;
-const CTL_CANCEL: u32 = 19;
-const CTL_RESTORE_DEFAULTS: u32 = 60;
-const CTL_TEST_SOUND: u32 = 65;
-pub const CTL_SHOW_BLOOD: u32 = 13;
-pub const CTL_MUSIC_VOLUME: u32 = 25;
-pub const CTL_REVERB_ON: u32 = 27;
-pub const CTL_REVERB_OFF: u32 = 28;
-pub const CTL_MUSIC_OFF: u32 = 29;
-pub const CTL_SOUND_VOLUME: u32 = 35;
-pub const CTL_MAX_SOUNDS: u32 = 39;
-pub const CTL_SIDE_SCROLL: u32 = 49;
-pub const CTL_RIGHT_HANDED: u32 = 53;
-pub const CTL_LEFT_HANDED: u32 = 54;
-pub const CTL_MOUSE_SENSITIVITY: u32 = 56;
-pub const CTL_GRAB_SCROLL: u32 = 62;
-pub const CTL_AMBIENT_SOUNDS: u32 = 66;
-pub const CTL_MODEL_RADIOS: [u32; 3] = [75, 76, 77]; // High, Medium, Low
-pub const CTL_EFFECT_RADIOS: [u32; 3] = [79, 80, 81]; // High, Medium, Low
-pub const CTL_SHADOWS: u32 = 86;
-pub const CTL_CLOUDS: u32 = 87;
-pub const CTL_AUTOSAVE_MINUTES: u32 = 91;
-pub const CTL_AUTOSAVE_COUNT: u32 = 94;
-pub const CTL_BATTLEFIELD_AMBIENTS: u32 = crate::menu::settings::BATTLEFIELD_AMBIENTS;
-pub const CTL_TEXTURE_RESOLUTION: u32 = 111;
-pub const CTL_WINDOW_MODE: u32 = 112;
-pub const CTL_UI_SCALE: u32 = 113;
-pub const CTL_RENDER_RESOLUTION: u32 = 114;
-pub const CTL_FRAME_RATE: u32 = 115;
-pub const CTL_TEXTURE_FILTERING: u32 = 116;
-pub const CTL_BRIGHTNESS: u32 = 117;
-pub const CTL_ZOOM_OUT: u32 = 118;
-pub const CTL_MASTER_VOLUME: u32 = 120;
-pub const CTL_OUTPUT_DEVICE: u32 = 121;
-pub const CTL_MUTE_IN_BACKGROUND: u32 = 122;
-pub const CTL_QUALITY: u32 = 123;
 
 /// Active settings tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -164,12 +126,12 @@ pub enum Message {
 /// including the OK button's event installed when Settings opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Action {
-    pub control: u32,
+    pub control: Id,
     pub act: SettingsAct,
 }
 
 impl Action {
-    pub fn new(control: u32, act: SettingsAct) -> Self {
+    pub fn new(control: Id, act: SettingsAct) -> Self {
         Self { control, act }
     }
 
@@ -193,16 +155,16 @@ impl Action {
             (_, FixtureAct::Click) if row.triggers.contains_key(&Trigger::ButtonUp) => SettingsAct::Click,
             _ => return None,
         };
-        Some(Self::new(control, act))
+        Some(Self::new(Id::from_number(control)?, act))
     }
 
     /// Keep the existing menu click feedback for the buttons, music quality and graphics controls.
     pub(super) fn plays_click_sound(self) -> bool {
         match self.act {
             SettingsAct::Click => true,
-            SettingsAct::Radio => !matches!(self.control, CTL_RIGHT_HANDED | CTL_LEFT_HANDED),
-            SettingsAct::Check(_) => matches!(self.control, CTL_SHADOWS | CTL_CLOUDS | CTL_BATTLEFIELD_AMBIENTS),
-            SettingsAct::Pick(_) => self.control == CTL_QUALITY,
+            SettingsAct::Radio => !matches!(self.control, Id::RightHanded | Id::LeftHanded),
+            SettingsAct::Check(_) => matches!(self.control, Id::Shadows | Id::Clouds | Id::BattlefieldAmbients),
+            SettingsAct::Pick(_) => self.control == Id::Quality,
             SettingsAct::Range(_) => false,
         }
     }
@@ -229,7 +191,8 @@ pub struct InitialState {
     pub clouds: bool,
     pub battlefield_ambients: bool,
     /// Hidden graphics flags needed to compute `graphics_quality` identically to the toolkit.
-    pub hidden_checks: [bool; 6], // [82, 83, 84, 85, 88, 105]
+    /// The trilinear filter, unit lighting, full textures, vsync, weather effects and anti-aliasing.
+    pub hidden_checks: [bool; 6],
     // Audio
     pub music_volume: i32,
     pub music_quality: MusicQuality,
@@ -400,13 +363,8 @@ fn read_range(host: &mut impl SettingsHost, first: u32, last: u32, sim_world: &m
     (first..=last).map(|id| read_str(host, id, sim_world)).collect()
 }
 
-fn combo_sel(host: &mut impl SettingsHost, ctl: u32, max_len: usize) -> usize {
-    let (rc, sel) = host.combo_selection(ctl);
-    if rc == 0 && (sel as usize) < max_len {
-        sel as usize
-    } else {
-        0
-    }
+fn combo_sel(host: &mut impl SettingsHost, ctl: Id, max_len: usize) -> usize {
+    host.combo_selection(ctl).map(|line| line as usize).filter(|&line| line < max_len).unwrap_or(0)
 }
 
 impl Texts {
@@ -416,23 +374,23 @@ impl Texts {
         output_devices
             .extend(host.output_devices(sim_world).iter().map(|name| String::from_utf8_lossy(name).into_owned()));
 
-        let model_detail = if host.radio(CTL_MODEL_RADIOS[2]) {
+        let model_detail = if host.radio(MODEL_RADIOS[2]) {
             DetailLevel::Low
-        } else if host.radio(CTL_MODEL_RADIOS[1]) {
+        } else if host.radio(MODEL_RADIOS[1]) {
             DetailLevel::Medium
         } else {
             DetailLevel::High
         };
-        let effect_detail = if host.radio(CTL_EFFECT_RADIOS[2]) {
+        let effect_detail = if host.radio(EFFECT_RADIOS[2]) {
             DetailLevel::Low
-        } else if host.radio(CTL_EFFECT_RADIOS[1]) {
+        } else if host.radio(EFFECT_RADIOS[1]) {
             DetailLevel::Medium
         } else {
             DetailLevel::High
         };
-        let music_quality = if host.radio(CTL_MUSIC_OFF) {
+        let music_quality = if host.radio(Id::MusicOff) {
             MusicQuality::Off
-        } else if host.radio(CTL_REVERB_OFF) {
+        } else if host.radio(Id::ReverbOff) {
             MusicQuality::Low
         } else {
             MusicQuality::High
@@ -451,43 +409,43 @@ impl Texts {
         let initial = InitialState {
             in_game,
             show_blood_visible: host.show_blood_allowed(sim_world),
-            window_mode: combo_sel(host, CTL_WINDOW_MODE, window_modes.len()),
-            ui_scale: combo_sel(host, CTL_UI_SCALE, ui_scales.len()),
-            render_resolution: combo_sel(host, CTL_RENDER_RESOLUTION, render_resolutions.len()),
-            texture_resolution: combo_sel(host, CTL_TEXTURE_RESOLUTION, texture_resolutions.len()),
-            frame_rate: combo_sel(host, CTL_FRAME_RATE, frame_rates.len()),
-            texture_filtering: combo_sel(host, CTL_TEXTURE_FILTERING, texture_filterings.len()),
-            brightness: combo_sel(host, CTL_BRIGHTNESS, brightnesses.len()),
-            show_blood: host.checkbox(CTL_SHOW_BLOOD),
-            quality: combo_sel(host, CTL_QUALITY, qualities.len()),
+            window_mode: combo_sel(host, Id::WindowMode, window_modes.len()),
+            ui_scale: combo_sel(host, Id::UiScale, ui_scales.len()),
+            render_resolution: combo_sel(host, Id::RenderResolution, render_resolutions.len()),
+            texture_resolution: combo_sel(host, Id::TextureResolution, texture_resolutions.len()),
+            frame_rate: combo_sel(host, Id::FrameRate, frame_rates.len()),
+            texture_filtering: combo_sel(host, Id::TextureFiltering, texture_filterings.len()),
+            brightness: combo_sel(host, Id::Brightness, brightnesses.len()),
+            show_blood: host.checkbox(Id::ShowBlood),
+            quality: combo_sel(host, Id::Quality, qualities.len()),
             model_detail,
             effect_detail,
-            shadows: host.checkbox(CTL_SHADOWS),
-            clouds: host.checkbox(CTL_CLOUDS),
-            battlefield_ambients: host.checkbox(CTL_BATTLEFIELD_AMBIENTS),
+            shadows: host.checkbox(Id::Shadows),
+            clouds: host.checkbox(Id::Clouds),
+            battlefield_ambients: host.checkbox(Id::BattlefieldAmbients),
             hidden_checks: [
-                host.checkbox(82),
-                host.checkbox(83),
-                host.checkbox(84),
-                host.checkbox(85),
-                host.checkbox(88),
-                host.checkbox(105),
+                host.checkbox(Id::TrilinearFilter),
+                host.checkbox(Id::UnitLighting),
+                host.checkbox(Id::FullTextures),
+                host.checkbox(Id::WaitForVsync),
+                host.checkbox(Id::WeatherEffects),
+                host.checkbox(Id::AntiAliasing),
             ],
-            music_volume: host.range(CTL_MUSIC_VOLUME).clamp(0, 100),
+            music_volume: host.range(Id::MusicVolume).clamp(0, 100),
             music_quality,
-            sound_volume: host.range(CTL_SOUND_VOLUME).clamp(0, 100),
-            master_volume: host.range(CTL_MASTER_VOLUME).clamp(0, 100),
-            max_sounds: host.range(CTL_MAX_SOUNDS).clamp(0, 200),
-            ambient_sounds: host.checkbox(CTL_AMBIENT_SOUNDS),
-            mute_in_background: host.checkbox(CTL_MUTE_IN_BACKGROUND),
-            output_device: combo_sel(host, CTL_OUTPUT_DEVICE, output_devices.len()),
-            side_scroll: host.range(CTL_SIDE_SCROLL).clamp(150, 600),
-            grab_scroll: host.range(CTL_GRAB_SCROLL).clamp(4, 100),
-            zoom_out: combo_sel(host, CTL_ZOOM_OUT, zoom_outs.len()),
-            mouse_sensitivity: host.range(CTL_MOUSE_SENSITIVITY).clamp(1, 100),
-            right_handed: !host.radio(CTL_LEFT_HANDED),
-            autosave_minutes: host.range(CTL_AUTOSAVE_MINUTES).clamp(0, 20),
-            autosave_count: host.range(CTL_AUTOSAVE_COUNT).clamp(1, 100),
+            sound_volume: host.range(Id::SoundVolume).clamp(0, 100),
+            master_volume: host.range(Id::MasterVolume).clamp(0, 100),
+            max_sounds: host.range(Id::MaxSounds).clamp(0, 200),
+            ambient_sounds: host.checkbox(Id::AmbientSounds),
+            mute_in_background: host.checkbox(Id::MuteInBackground),
+            output_device: combo_sel(host, Id::OutputDevice, output_devices.len()),
+            side_scroll: host.range(Id::SideScroll).clamp(150, 600),
+            grab_scroll: host.range(Id::GrabScroll).clamp(4, 100),
+            zoom_out: combo_sel(host, Id::ZoomOut, zoom_outs.len()),
+            mouse_sensitivity: host.range(Id::MouseSensitivity).clamp(1, 100),
+            right_handed: !host.radio(Id::LeftHanded),
+            autosave_minutes: host.range(Id::AutosaveMinutes).clamp(0, 20),
+            autosave_count: host.range(Id::AutosaveCount).clamp(1, 100),
         };
 
         Texts {
@@ -597,8 +555,8 @@ pub(crate) fn defaults_restored(host: &mut impl SettingsHost, in_game: bool, sim
 
 fn queue_restored(m: &mut super::mailbox::Mailbox, mut texts: Texts) {
     texts.tab = match m.settings.groups.iter().find_map(|(&group, &enabled)| enabled.then_some(group)) {
-        Some(2) => Tab::Audio,
-        Some(3) => Tab::Interface,
+        Some(SettingsTab::Audio) => Tab::Audio,
+        Some(SettingsTab::Interface) => Tab::Interface,
         _ => Tab::Video,
     };
     texts.mods = None;
@@ -655,7 +613,7 @@ pub struct SettingsScreen {
     fonts: FontCache,
 }
 
-// Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `ui_runtime::ui_manager::PORT_CONTROLS`),
+// Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `ui_runtime::ui_manager::ADDED_CONTROLS`),
 // converted with inclusive `ee_base::plat_ui::layout::Layout::calculate` (`0..=1023`, `0..=767`, exclusive right/bottom = +1).
 /// The form (`dbuiforms`).
 pub const FORM_SETTINGS: u32 = 5;
@@ -782,9 +740,9 @@ impl SettingsScreen {
                 self.tab = tab;
                 self.help = None;
                 let control = match tab {
-                    Tab::Video => CTL_VIDEO_TAB,
-                    Tab::Audio => CTL_AUDIO_TAB,
-                    Tab::Interface => CTL_INTERFACE_TAB,
+                    Tab::Video => Id::VideoTab,
+                    Tab::Audio => Id::AudioTab,
+                    Tab::Interface => Id::InterfaceTab,
                     Tab::Mods => return None,
                 };
                 Action::new(control, Click)
@@ -807,13 +765,13 @@ impl SettingsScreen {
                     return None;
                 }
                 self.saved_language = self.language;
-                Action::new(CTL_OK, Click)
+                Action::new(Id::Ok, Click)
             }
             Message::Cancel => {
                 self.language = self.saved_language;
                 self.save_failed = false;
                 self.mods.cancel();
-                Action::new(CTL_CANCEL, Click)
+                Action::new(Id::Cancel, Click)
             }
             Message::Mods(message) => {
                 self.mods.update(message);
@@ -823,7 +781,7 @@ impl SettingsScreen {
                 self.mods.reset();
                 return None;
             }
-            Message::RestoreDefaults => Action::new(CTL_RESTORE_DEFAULTS, Click),
+            Message::RestoreDefaults => Action::new(Id::RestoreDefaults, Click),
             Message::Hover(h) => {
                 self.help = h.filter(|s| !s.is_empty());
                 return None;
@@ -831,35 +789,35 @@ impl SettingsScreen {
             // Video
             Message::WindowMode(i) => {
                 self.state.window_mode = i;
-                Action::new(CTL_WINDOW_MODE, Pick(i as u32))
+                Action::new(Id::WindowMode, Pick(i as u32))
             }
             Message::UiScale(i) => {
                 self.state.ui_scale = i;
-                Action::new(CTL_UI_SCALE, Pick(i as u32))
+                Action::new(Id::UiScale, Pick(i as u32))
             }
             Message::RenderResolution(i) => {
                 self.state.render_resolution = i;
-                Action::new(CTL_RENDER_RESOLUTION, Pick(i as u32))
+                Action::new(Id::RenderResolution, Pick(i as u32))
             }
             Message::TextureResolution(i) => {
                 self.state.texture_resolution = i;
-                Action::new(CTL_TEXTURE_RESOLUTION, Pick(i as u32))
+                Action::new(Id::TextureResolution, Pick(i as u32))
             }
             Message::FrameRate(i) => {
                 self.state.frame_rate = i;
-                Action::new(CTL_FRAME_RATE, Pick(i as u32))
+                Action::new(Id::FrameRate, Pick(i as u32))
             }
             Message::TextureFiltering(i) => {
                 self.state.texture_filtering = i;
-                Action::new(CTL_TEXTURE_FILTERING, Pick(i as u32))
+                Action::new(Id::TextureFiltering, Pick(i as u32))
             }
             Message::Brightness(i) => {
                 self.state.brightness = i;
-                Action::new(CTL_BRIGHTNESS, Pick(i as u32))
+                Action::new(Id::Brightness, Pick(i as u32))
             }
             Message::ShowBlood(on) => {
                 self.state.show_blood = on;
-                Action::new(CTL_SHOW_BLOOD, Check(on))
+                Action::new(Id::ShowBlood, Check(on))
             }
             Message::QualityPreset(q) => {
                 self.state.quality = q;
@@ -872,114 +830,114 @@ impl SettingsScreen {
                     self.state.model_detail = DetailLevel::from_i32(p.model);
                     self.state.effect_detail = DetailLevel::from_i32(p.effect);
                 }
-                Action::new(CTL_QUALITY, Pick(q as u32))
+                Action::new(Id::Quality, Pick(q as u32))
             }
             Message::ModelDetail(level) => {
                 if self.state.model_detail != level {
                     self.state.model_detail = level;
                     self.recompute_quality();
                 }
-                Action::new(CTL_MODEL_RADIOS[level.radio_index()], Radio)
+                Action::new(MODEL_RADIOS[level.radio_index()], Radio)
             }
             Message::EffectDetail(level) => {
                 if self.state.effect_detail != level {
                     self.state.effect_detail = level;
                     self.recompute_quality();
                 }
-                Action::new(CTL_EFFECT_RADIOS[level.radio_index()], Radio)
+                Action::new(EFFECT_RADIOS[level.radio_index()], Radio)
             }
             Message::Shadows(on) => {
                 self.state.shadows = on;
                 self.recompute_quality();
-                Action::new(CTL_SHADOWS, Check(on))
+                Action::new(Id::Shadows, Check(on))
             }
             Message::Clouds(on) => {
                 self.state.clouds = on;
                 self.recompute_quality();
-                Action::new(CTL_CLOUDS, Check(on))
+                Action::new(Id::Clouds, Check(on))
             }
             Message::BattlefieldAmbients(on) => {
                 self.state.battlefield_ambients = on;
                 self.recompute_quality();
-                Action::new(CTL_BATTLEFIELD_AMBIENTS, Check(on))
+                Action::new(Id::BattlefieldAmbients, Check(on))
             }
             // Audio
             Message::MusicVolume(v) => {
                 let v = v.clamp(0, 100);
                 self.state.music_volume = v;
-                Action::new(CTL_MUSIC_VOLUME, Range(v))
+                Action::new(Id::MusicVolume, Range(v))
             }
             Message::MusicQuality(q) => {
                 self.state.music_quality = q;
                 let ctl = match q {
-                    MusicQuality::High => CTL_REVERB_ON,
-                    MusicQuality::Low => CTL_REVERB_OFF,
-                    MusicQuality::Off => CTL_MUSIC_OFF,
+                    MusicQuality::High => Id::ReverbOn,
+                    MusicQuality::Low => Id::ReverbOff,
+                    MusicQuality::Off => Id::MusicOff,
                 };
                 Action::new(ctl, Radio)
             }
             Message::SoundVolume(v) => {
                 let v = v.clamp(0, 100);
                 self.state.sound_volume = v;
-                Action::new(CTL_SOUND_VOLUME, Range(v))
+                Action::new(Id::SoundVolume, Range(v))
             }
-            Message::TestSound => Action::new(CTL_TEST_SOUND, Click),
+            Message::TestSound => Action::new(Id::TestSound, Click),
             Message::MasterVolume(v) => {
                 let v = v.clamp(0, 100);
                 self.state.master_volume = v;
-                Action::new(CTL_MASTER_VOLUME, Range(v))
+                Action::new(Id::MasterVolume, Range(v))
             }
             Message::MaxSounds(v) => {
                 let v = v.clamp(0, 200);
                 self.state.max_sounds = v;
-                Action::new(CTL_MAX_SOUNDS, Range(v))
+                Action::new(Id::MaxSounds, Range(v))
             }
             Message::AmbientSounds(on) => {
                 self.state.ambient_sounds = on;
-                Action::new(CTL_AMBIENT_SOUNDS, Check(on))
+                Action::new(Id::AmbientSounds, Check(on))
             }
             Message::MuteInBackground(on) => {
                 self.state.mute_in_background = on;
-                Action::new(CTL_MUTE_IN_BACKGROUND, Check(on))
+                Action::new(Id::MuteInBackground, Check(on))
             }
             Message::OutputDevice(i) => {
                 self.state.output_device = i;
-                Action::new(CTL_OUTPUT_DEVICE, Pick(i as u32))
+                Action::new(Id::OutputDevice, Pick(i as u32))
             }
             // Interface
             Message::SideScroll(v) => {
                 let v = v.clamp(150, 600);
                 self.state.side_scroll = v;
-                Action::new(CTL_SIDE_SCROLL, Range(v))
+                Action::new(Id::SideScroll, Range(v))
             }
             Message::GrabScroll(v) => {
                 let v = v.clamp(4, 100);
                 self.state.grab_scroll = v;
-                Action::new(CTL_GRAB_SCROLL, Range(v))
+                Action::new(Id::GrabScroll, Range(v))
             }
             Message::ZoomOut(i) => {
                 self.state.zoom_out = i;
-                Action::new(CTL_ZOOM_OUT, Pick(i as u32))
+                Action::new(Id::ZoomOut, Pick(i as u32))
             }
             Message::MouseSensitivity(v) => {
                 let v = v.clamp(1, 100);
                 self.state.mouse_sensitivity = v;
-                Action::new(CTL_MOUSE_SENSITIVITY, Range(v))
+                Action::new(Id::MouseSensitivity, Range(v))
             }
             Message::RightHanded(right) => {
                 self.state.right_handed = right;
-                let ctl = if right { CTL_RIGHT_HANDED } else { CTL_LEFT_HANDED };
+                let ctl = if right { Id::RightHanded } else { Id::LeftHanded };
                 Action::new(ctl, Radio)
             }
             Message::AutosaveMinutes(v) => {
                 let v = v.clamp(0, 20);
                 self.state.autosave_minutes = v;
-                Action::new(CTL_AUTOSAVE_MINUTES, Range(v))
+                Action::new(Id::AutosaveMinutes, Range(v))
             }
             Message::AutosaveCount(v) => {
                 let v = v.clamp(1, 100);
                 self.state.autosave_count = v;
-                Action::new(CTL_AUTOSAVE_COUNT, Range(v))
+                Action::new(Id::AutosaveCount, Range(v))
             }
         })
     }

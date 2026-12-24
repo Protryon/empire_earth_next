@@ -2,7 +2,6 @@
 //! supplies class definitions and the AI script.
 use super::{climate::Climate, opponent::Opponent, physics::WORKER, Driver};
 use ee_sim::ids::PlayerHandle;
-use ee_sim::ids::UnitHandle;
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
     ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, Step, UnitArchive,
@@ -91,23 +90,16 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         actor.rts.mTileNode = Some(key);
         actor.tile_node = Some(Default::default());
         let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().key().unwrap();
-        placement::link_in(world, UnitHandle::from_u64(handle).unwrap(), ee_sim::world::unit::Before::Unit(after));
+        placement::link_in(world, handle, ee_sim::world::unit::Before::Unit(after));
         // Transfer the initial arena hold to the starting tile. The
         // roster and active queues acquire their own holds on registration.
-        world
-            .map_mut()
-            .unwrap()
-            .tile_mut(i64::from(x), i64::from(y))
-            .unwrap()
-            .add_unit_raw(UnitHandle::from_u64(handle).unwrap());
+        world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(handle);
         (world.player_handle(owner), handle)
     });
     let refs = player::refs_of(driver.store.as_ref(), PlayerHandle::from_u64(player)).unwrap();
     let owner = driver.store.as_ref();
-    player::with_ref(&refs, |p| {
-        owner.update(|sim_world| p.add_unit(owner, ee_sim::ids::UnitHandle::from_u64(worker).unwrap(), true, sim_world))
-    });
-    worker
+    player::with_ref(&refs, |p| owner.update(|sim_world| p.add_unit(owner, worker, true, sim_world)));
+    worker.raw_u64()
 }
 
 /// Issue an independent location goal once. The worker script has to

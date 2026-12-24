@@ -254,23 +254,27 @@ impl SettingsHost for Driver {
     fn show_blood_allowed(&mut self, _world: &mut ee_sim::World) -> bool {
         self.replay(EE_SCREENS_GAME_NOT_KOREAN, 0, 0) != 0
     }
-    fn group(&mut self, _: Option<u32>, group: u32, enable: bool) {
-        self.line(format!("group 5 {group} {}", if enable { "on" } else { "off" }));
+    fn group(&mut self, group: SettingsTab, enable: bool) {
+        self.line(format!("group 5 {} {}", group as u32, if enable { "on" } else { "off" }));
     }
-    fn background(&mut self, _: Option<u32>, id: u32, visible: bool) {
-        self.line(format!("background 5 {id} {}", visible as u8));
+    fn video_background(&mut self, visible: bool) {
+        self.line(format!("background 5 140 {}", visible as u8));
     }
-    fn checkbox(&mut self, control: u32) -> bool {
+    fn checkbox(&mut self, control: SettingsId) -> bool {
+        let control = control.number();
         self.checks[&control]
     }
-    fn set_checkbox(&mut self, control: u32, checked: bool) {
+    fn set_checkbox(&mut self, control: SettingsId, checked: bool) {
+        let control = control.number();
         self.checks.insert(control, checked);
         self.line(format!("set {control} {}", checked as u8));
     }
-    fn radio(&mut self, control: u32) -> bool {
+    fn radio(&mut self, control: SettingsId) -> bool {
+        let control = control.number();
         self.radios[&control]
     }
-    fn check_radio(&mut self, control: u32) {
+    fn check_radio(&mut self, control: SettingsId) {
+        let control = control.number();
         self.line(format!("check {control}"));
         for g in GROUPS {
             if g.contains(&control) {
@@ -281,78 +285,101 @@ impl SettingsHost for Driver {
         }
         self.radios.insert(control, true);
     }
-    fn range(&mut self, control: u32) -> i32 {
+    fn range(&mut self, control: SettingsId) -> i32 {
+        let control = control.number();
         self.sliders[&control]
     }
-    fn set_range(&mut self, control: u32, value: i32) {
+    fn set_range(&mut self, control: SettingsId, value: i32) {
+        let control = control.number();
         self.sliders.insert(control, value);
         self.line(format!("range {control} {value}"));
     }
     fn entity_range(&mut self) -> i32 {
         self.sliders[&self.entity]
     }
-    fn combo_selection(&mut self, control: u32) -> (i32, u32) {
-        let s = self.combos[&control].0;
-        (if s != u32::MAX { 0 } else { 9 }, s)
+    fn combo_selection(&mut self, control: SettingsId) -> Option<u32> {
+        let line = self.combos[&control.number()].0;
+        (line != u32::MAX).then_some(line)
     }
-    fn list_selection(&mut self, control: u32) -> (i32, u32) {
-        let l = &self.lists[&control];
-        (if !l.data.is_empty() && l.has { 0 } else { 13 }, l.selection)
+    fn list_selection(&mut self, control: SettingsId) -> Option<u32> {
+        let list = &self.lists[&control.number()];
+        (!list.data.is_empty() && list.has).then_some(list.selection)
     }
-    fn combo_select(&mut self, control: u32, line: u32) {
+    // The original's boxes left another number than the first line when none was selected.
+    fn combo_line(&mut self, control: SettingsId) -> u32 {
+        self.combos[&control.number()].0
+    }
+    fn list_line(&mut self, control: SettingsId) -> u32 {
+        self.lists[&control.number()].selection
+    }
+    fn combo_select(&mut self, control: SettingsId, line: u32) {
+        let control = control.number();
         self.combos.get_mut(&control).unwrap().0 = line;
         self.line(format!("sel {control} {}", line as i32));
     }
-    fn list_select(&mut self, control: u32, line: u32) {
+    fn list_select(&mut self, control: SettingsId, line: u32) {
+        let control = control.number();
         let l = self.lists.get_mut(&control).unwrap();
         l.selection = line;
         l.has = true;
         self.line(format!("listselect {control} {line} 0 1"));
     }
-    fn combo_clear(&mut self, control: u32) {
+    fn combo_clear(&mut self, control: SettingsId) {
+        let control = control.number();
         self.combos.get_mut(&control).unwrap().1.clear();
         self.line(format!("clear {control}"));
     }
-    fn list_clear(&mut self, control: u32) {
+    fn list_clear(&mut self, control: SettingsId) {
+        let control = control.number();
         self.lists.get_mut(&control).unwrap().data.clear();
         self.line(format!("listclear {control}"));
     }
-    fn combo_append(&mut self, control: u32, t: &[u8]) {
+    fn combo_append(&mut self, control: SettingsId, t: &[u8]) {
+        let control = control.number();
         self.combos.get_mut(&control).unwrap().1.push(text(t));
         self.line(format!("append {control} '{}'", text(t)));
     }
-    fn combo_insert(&mut self, control: u32, line: u32, t: &[u8]) {
+    fn combo_insert(&mut self, control: SettingsId, line: u32, t: &[u8]) {
+        let control = control.number();
         let d = &mut self.combos.get_mut(&control).unwrap().1;
         let at = (line as usize).min(d.len());
         d.insert(at, text(t));
         self.line(format!("insert {control} {line} '{}'", text(t)));
     }
-    fn list_append(&mut self, control: u32, t: &[u8]) {
+    fn list_append(&mut self, control: SettingsId, t: &[u8]) {
+        let control = control.number();
         self.lists.get_mut(&control).unwrap().data.push(text(t));
         self.line(format!("listappend {control} '{}'", text(t)));
     }
-    fn combo_data(&mut self, control: u32, line: u32) -> Vec<u8> {
+    fn combo_data(&mut self, control: SettingsId, line: u32) -> Vec<u8> {
+        let control = control.number();
         self.combos[&control].1.get(line as usize).cloned().unwrap_or_default().into_bytes()
     }
-    fn list_data(&mut self, control: u32, line: u32) -> Vec<u8> {
+    fn list_data(&mut self, control: SettingsId, line: u32) -> Vec<u8> {
+        let control = control.number();
         self.lists[&control].data.get(line as usize).cloned().unwrap_or_default().into_bytes()
     }
-    fn release_mouse(&mut self, control: u32) {
+    fn release_mouse(&mut self, control: SettingsId) {
+        let control = control.number();
         self.line(format!("release {control}"));
     }
-    fn show(&mut self, control: u32, shown: bool) {
+    fn show(&mut self, control: SettingsId, shown: bool) {
+        let control = control.number();
         self.line(format!("mode {control} {}", u32::from(shown)));
+        // the original also hid the place 20, which has no control
+        if control == SettingsId::BestPerformanceLabel2.number() {
+            self.line("mode 20 0".into());
+        }
     }
-    fn label_number(&mut self, control: u32, value: i32) {
+    fn label_number(&mut self, control: SettingsId, value: i32) {
+        let control = control.number();
         self.line(format!("label {control} '{value}' 1"));
     }
-    fn entity_id(&mut self) -> Option<u32> {
-        (self.entity != 0).then_some(1000 + self.entity as u32)
+    fn entity_id(&mut self) -> Option<SettingsId> {
+        SettingsId::from_number(self.entity)
     }
-    fn control_id(&mut self, control: u32) -> u32 {
-        1000 + control as u32
-    }
-    fn trigger(&mut self, control: u32, trigger: Trigger, event: SettingsEvent) {
+    fn trigger(&mut self, control: SettingsId, trigger: Trigger, event: SettingsEvent) {
+        let control = control.number();
         let trigger = trigger.number();
         let name = match event {
             SettingsEvent::QualityPicked => "class EEUIEGSEPortQuality",
@@ -362,7 +389,8 @@ impl SettingsHost for Driver {
         };
         self.line(format!("trigger {control} {trigger} {name}"));
     }
-    fn slider_label(&mut self, slider: u32, label: u32, off: Option<u32>, sim_world: &mut ee_sim::World) {
+    fn slider_label(&mut self, slider: SettingsId, label: SettingsId, off: Option<u32>, sim_world: &mut ee_sim::World) {
+        let (slider, label) = (slider.number(), label.number());
         self.line(format!("trigger {slider} 1000 slider {label} 3f800000 0"));
         let mut strings = Vec::new();
         if let Some(id) = off {
@@ -465,6 +493,7 @@ fn replays_the_cpp_golden() {
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with("case ")).collect();
     assert_eq!(starts.len(), 2000);
     let state = RefCell::new(SettingsForm::new());
+    let mut differ = Vec::new();
     let mut d = Driver::default();
     let mut seen = [0usize; 19];
     for (n, &a) in starts.iter().enumerate() {
@@ -545,12 +574,13 @@ fn replays_the_cpp_golden() {
         // the original also told its texture manager the MIP filter; the setting itself is in the dumps
         let kept = lines[a..b].iter().filter(|x| !x.trim_start().starts_with("mipfilter "));
         let want: Vec<String> = kept.map(|x| x.to_string()).collect();
-        for (i, (got, want)) in d.out.iter().zip(&want).enumerate() {
-            assert_eq!(got, want, "case {n} line {i}");
+        if d.out != want {
+            let i = d.out.iter().zip(&want).take_while(|(got, want)| got == want).count();
+            differ.push(format!("case {n} line {i}\n   now {:?}\n  then {:?}", d.out.get(i), want.get(i)));
         }
-        assert_eq!(d.out.len(), want.len(), "case {n}: {:?}", &d.out[want.len().min(d.out.len())..]);
         seen[kind] += 1;
     }
+    assert!(differ.is_empty(), "{} cases differ\n{}", differ.len(), differ.join("\n"));
     assert!(seen.iter().all(|&s| s > 50), "{seen:?}");
 }
 

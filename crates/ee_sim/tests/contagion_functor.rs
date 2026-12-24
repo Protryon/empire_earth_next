@@ -30,7 +30,7 @@ fn setup() -> (WorldStore, UnitHandle) {
     victim.complex.mNegativeMorale = 0;
     let (key, handle) = world.units_mut().insert(victim, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-    (WorldStore::new(world), UnitHandle::from_u64(handle).expect("just inserted"))
+    (WorldStore::new(world), handle)
 }
 
 #[test]

@@ -92,7 +92,7 @@ fn is_friends_unit(world: &World, slot: u8, id: u32) -> Claim {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::{PlayerId, UnitHandle};
+    use crate::ids::PlayerId;
     use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
     use crate::units::game_over::Migration;
     use crate::world::Unit;
@@ -123,7 +123,7 @@ mod tests {
             (unit.rts.mUnitID, unit.rts.mPlayer) = (number, Some(id(owner)));
             let (_, handle) = world.units_mut().insert(unit, false);
             let bucket = &mut world.player_mut(id((number >> 24) as u8)).unwrap().buckets[(number & 127) as usize];
-            (bucket.first, bucket.count) = (UnitHandle::from_u64(handle), 1);
+            (bucket.first, bucket.count) = (Some(handle), 1);
         }
         world
     }

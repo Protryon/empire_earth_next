@@ -511,8 +511,8 @@ mod tests {
         let mut world = World::new();
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 4;
-        let (first, h) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
-        let (second, h2) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (first, h) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (second, h2) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         for (slot, id, handle) in [(2, first, h), (3, second, h2)] {
             let unit = world.units_mut().get_mut(id).unwrap();
             unit.rts.mUnitID = slot as u32 + 40;
@@ -569,7 +569,7 @@ mod tests {
     #[test]
     fn resolved_cast_keeps_placement_fields_and_target_state() {
         let mut world = World::new();
-        let (id, h) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (id, h) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let t = world.units_mut().get_mut(id).unwrap();
         t.rts.mUnitID = 43;
         t.unit.mComplexUnit = Some(id);

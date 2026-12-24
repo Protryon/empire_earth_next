@@ -162,7 +162,7 @@ mod tests {
             )
         };
         let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), None], ..Default::default() };
-        let (id, caster) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (id, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let complex = world.units_mut().get_mut(id).unwrap();
         complex.unit.mStats = stats;
         complex.unit.mComplexUnit = Some(id);
@@ -171,7 +171,7 @@ mod tests {
         let mut part = Box::new(Unit::new(false));
         part.unit.mStats = stats;
         part.unit.mComplexUnit = Some(id);
-        let (_, target) = world.units_mut().insert_unit(part, false);
+        let (_, target) = world.units_mut().insert(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let mut links = CalamityHead::empty().links;
         links.mTargetUnit = Some(target);

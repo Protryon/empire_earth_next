@@ -59,7 +59,7 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
         actor.rts.mUnitID = id;
         actor.unit.mUnitClass = Some(if id == A { first_class } else { CLASS });
         actor.unit.mHitPoints = 100;
-        let (key, handle) = world.units_mut().insert_unit(actor, false);
+        let (key, handle) = world.units_mut().insert(actor, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         (key, handle)
     });

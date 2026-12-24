@@ -65,7 +65,7 @@ fn simulator(s: &CampaignScenarioScreen) -> Simulator<'_, Message, Theme, Cpu> {
 #[test]
 fn selection_fires_once_before_confirmation() {
     let mut model = super::super::nav::Model::default();
-    let list = CTL_SCENARIO_LIST;
+    let list = Control::Scenarios.number();
     model.list_append(list, b"First");
     model.list_append(list, b"Second");
     model.set_selection_event(list, CampaignEvent::SelectScenario);
@@ -79,7 +79,7 @@ fn selection_fires_once_before_confirmation() {
 #[test]
 fn difficulty_uses_the_combo_trigger_only_for_valid_choices() {
     let mut model = super::super::nav::Model::default();
-    let combo = CTL_DIFFICULTY_COMBO;
+    let combo = Control::Difficulty.number();
     model.combo_append(combo, b"Easy");
     model.combo_append(combo, b"Medium");
     model.set_selection_event(combo, CampaignEvent::Difficulty);
@@ -110,12 +110,12 @@ fn snapshot_read_populates_scenarios_and_difficulty() {
     let sim_world = &mut ee_sim::World::new();
     let mut host = FakeScenarioHost { description: "Hold the channel.".into(), difficulty: 2 };
     let mut model = crate::iced_ui::nav::Model::default();
-    model.list_append(CTL_SCENARIO_LIST, b"Mission 1");
-    model.list_append(CTL_SCENARIO_LIST, b"Mission 2");
+    model.list_append(Control::Scenarios.number(), b"Mission 1");
+    model.list_append(Control::Scenarios.number(), b"Mission 2");
     let mut snap = Snapshot::read(&mut host, sim_world);
     snap.read_model(&model);
     assert_eq!(snap.selected_scenario, Some(0));
-    model.list_select(CTL_SCENARIO_LIST, 1, false);
+    model.list_select(Control::Scenarios.number(), 1, false);
     snap.read_model(&model);
     assert_eq!(snap.title, "S7056");
     assert_eq!(snap.select_label, "S7090");

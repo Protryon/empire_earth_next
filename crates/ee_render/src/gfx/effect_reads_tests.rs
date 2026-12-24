@@ -220,7 +220,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         (id0, h0, id1, h1, stats)
     });
     let unit_ids = vec![id0, id1];
-    let unit_handles = vec![UnitHandle::from_u64(h0), UnitHandle::from_u64(h1)];
+    let unit_handles = vec![Some(h0), Some(h1)];
     GRAPHIC.with(|g| g.set(graphic));
     let kept = graphic;
     World {
@@ -545,7 +545,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
         entry: EffectEntry::BetweenUnits,
         graphic_effect: w.effect.id(),
         unit: w.unit_handles[0],
-        to_unit: UnitHandle::from_u64(target),
+        to_unit: Some(target),
         ..Default::default()
     };
     let fields = EeDataGraphicEffectFields { mKind: EE_GFX_EFFECT_KIND_TRACER_BEAM.0 as _, ..Default::default() };

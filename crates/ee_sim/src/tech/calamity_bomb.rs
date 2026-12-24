@@ -199,7 +199,7 @@ mod tests {
         let mut gate = UnitClass::new();
         gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
         world.unit_classes_mut().insert(id, gate);
-        let pieces = [(); 5].map(|_| world.units_mut().insert_unit(Box::new(Unit::new(true)), false).0);
+        let pieces = [(); 5].map(|_| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
         for (a, b) in pieces.into_iter().zip(pieces.into_iter().skip(1)) {
             world.units_mut().get_mut(a).unwrap().complex.mNextPart = Some(b);
             world.units_mut().get_mut(b).unwrap().complex.mPreviousPart = Some(a);
@@ -209,7 +209,7 @@ mod tests {
         let mut part = Box::new(Unit::new(false));
         part.unit.mUnitClass = Some(id);
         part.unit.mComplexUnit = Some(head);
-        let (_, target) = world.units_mut().insert_unit(part, false);
+        let (_, target) = world.units_mut().insert(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         assert!(!owner.inspect(|w| dead(w, Some(target))));
         owner.update(|sim_world| disable(owner, target.raw_u64(), sim_world));
@@ -257,7 +257,7 @@ mod tests {
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mUnitClass = Some(class);
             unit.unit.mHitPoints = 10;
-            let (id, handle) = world.units_mut().insert_unit(unit, false);
+            let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             (id, handle)
         });
@@ -265,7 +265,7 @@ mod tests {
         part.unit.mComplexUnit = Some(original);
         part.unit.mUnitClass = Some(class);
         part.rts.mPlayer = Some(seat);
-        let (part, target) = world.units_mut().insert_unit(part, false);
+        let (part, target) = world.units_mut().insert(part, false);
 
         // The fixture changes the target link at the action dispatch boundary.
         // The original is already enabled so no airport callback precedes it.
@@ -353,7 +353,7 @@ mod tests {
         let mut world = crate::World::new();
         // The part no longer has a complex link. Cleanup must still release
         // the effect, without producing an enable or wonder callback.
-        let (_, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (_, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let recording = world.shared.recording.clone();
         let owner = Session { store: WorldStore::new(world), accesses: Default::default(), events: Default::default() };
         (&owner as &dyn crate::world::game_hooks::GameWorld)
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn only_disabled_time_warp_and_bomb_targets_are_protected() {
         let owner: &dyn GameWorld = &TestOwner::default();
-        let (id, target) = owner.update(|w| w.units_mut().insert_unit(Box::new(Unit::new(true)), false));
+        let (id, target) = owner.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
         for (disabled, reason, expected) in
             [(false, 0x1a, false), (true, 0x1a, true), (true, 0x1c, true), (true, 15, false)]
         {

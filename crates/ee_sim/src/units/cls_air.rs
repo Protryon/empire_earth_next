@@ -785,7 +785,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert(target, false);
         world.goals_mut().get_mut(goal).unwrap().state =
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-                target: UnitHandle::from_u64(handle),
+                target: Some(handle),
                 ..Default::default()
             });
         assert_eq!(flight_target(&world, &flyer), Some([1.5, 0.5, 3.5]));
@@ -1072,7 +1072,7 @@ mod tests {
         world.install_map(map);
         let check = |world: &mut crate::World, runway, expected| {
             let point = Ge3DPoint { x: 0.25, y: 0.5, z: 6. };
-            let (goal, keep) = FlightGoal { unit: UnitHandle::from_u64(unit), point, runway }.prepare_in(world);
+            let (goal, keep) = FlightGoal { unit: Some(unit), point, runway }.prepare_in(world);
             assert_eq!(keep, runway);
             let crate::world::GoalKind::Location(location) = &world.goals().get(goal).unwrap().state else {
                 panic!("expected a location")
@@ -1112,9 +1112,9 @@ mod tests {
         assert!(world.units().get_by_handle(unit).unwrap().waypoints.as_ref().unwrap().is_empty());
         assert_eq!(landing.cruise, 5.5);
         assert!(landing.navy_yard);
-        assert!(!RunwayStart::read(&world, UnitHandle::from_u64(unit), Some(class), false).navy_yard);
+        assert!(!RunwayStart::read(&world, Some(unit), Some(class), false).navy_yard);
         world.units_mut().remove(base);
-        assert!(!RunwayStart::read(&world, UnitHandle::from_u64(unit), Some(class), true).navy_yard);
+        assert!(!RunwayStart::read(&world, Some(unit), Some(class), true).navy_yard);
     }
 
     #[test]

@@ -12,24 +12,18 @@ use iced_widget::{container, image, text, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
+use crate::menu::splash::Control;
 
 /// Form ID (`dbuiforms.csv`, `splash_screen`).
 pub const FORM_SPLASH: u32 = 23;
-/// Toolkit control IDs (`dbuicontrols.csv`).
-pub const CTL_REGISTERED_TO: u32 = 0;
-pub const CTL_COPYRIGHT: u32 = 1;
-pub const CTL_LOAD_STATUS: u32 = 2;
-pub const CTL_LOAD_LABEL: u32 = 3;
-pub const CTL_PLAYER_NAME_BASE: u32 = 4;
-pub const CTL_PLAYER_BAR_BASE: u32 = 20;
 pub const MAX_PLAYERS: usize = 16;
 /// The status bars' range (`dbuicontrols` `mEndRange`: 0..100 for the load bar and every player's).
 pub const BAR_RANGE: i32 = 100;
 
 /// Whether control `control` is shown before its open shows it (`dbuicontrols` `mIsVisible`: the load bar and its
 /// label; the registration lines, the names, the players' bars and the boot buttons hidden).
-pub fn shown_by_default(control: u32) -> bool {
-    matches!(control, CTL_LOAD_STATUS | CTL_LOAD_LABEL)
+pub fn shown_by_default(control: Control) -> bool {
+    matches!(control, Control::LoadStatus | Control::LoadLabel)
 }
 
 /// Fractional rectangles from `dbuiback.csv` and `dbuicontrols.csv`.
@@ -65,30 +59,30 @@ const LOAD_BAR_EMPTY: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.6);
 
 /// Read-only host surface for building a [`Snapshot`] of form 23 on the UI thread (testable with a mock host).
 pub trait SplashUiHost {
-    fn label_text(&mut self, control: u32) -> String;
-    fn is_visible(&mut self, control: u32) -> bool;
-    fn status_bar(&mut self, control: u32) -> (i32, i32);
+    fn label_text(&mut self, control: Control) -> String;
+    fn is_visible(&mut self, control: Control) -> bool;
+    fn status_bar(&mut self, control: Control) -> (i32, i32);
     /// A status bar's colour (`SetStatusBarColor`: the player's colour, white for an observer).
-    fn bar_color(&mut self, control: u32) -> [u8; 3];
+    fn bar_color(&mut self, control: Control) -> [u8; 3];
 }
 
 /// All the visible rows and the load bar come from the same screen model under one mailbox lock.
 impl SplashUiHost for super::nav::Model {
-    fn label_text(&mut self, control: u32) -> String {
-        String::from_utf8_lossy(&self.label(control)).into_owned()
+    fn label_text(&mut self, control: Control) -> String {
+        String::from_utf8_lossy(&self.label(control.number())).into_owned()
     }
 
-    fn is_visible(&mut self, control: u32) -> bool {
-        self.shown(control).unwrap_or_else(|| shown_by_default(control))
+    fn is_visible(&mut self, control: Control) -> bool {
+        self.shown(control.number()).unwrap_or_else(|| shown_by_default(control))
     }
 
-    fn status_bar(&mut self, control: u32) -> (i32, i32) {
+    fn status_bar(&mut self, control: Control) -> (i32, i32) {
         // UIStatusBar::SetCurrentRangeValue clamps the reported value as well as the fill.
-        (self.bar(control).value.clamp(0, BAR_RANGE), BAR_RANGE)
+        (self.bar(control.number()).value.clamp(0, BAR_RANGE), BAR_RANGE)
     }
 
-    fn bar_color(&mut self, control: u32) -> [u8; 3] {
-        self.bar(control).colour.unwrap_or_default()
+    fn bar_color(&mut self, control: Control) -> [u8; 3] {
+        self.bar(control.number()).colour.unwrap_or_default()
     }
 }
 
@@ -136,15 +130,15 @@ impl Snapshot {
     /// Reads loading bar, status label, registration lines, and visible multiplayer rows from `host`.
     pub fn read(host: &mut impl SplashUiHost) -> Snapshot {
         let registered_to =
-            if host.is_visible(CTL_REGISTERED_TO) { host.label_text(CTL_REGISTERED_TO) } else { String::new() };
-        let copyright = if host.is_visible(CTL_COPYRIGHT) { host.label_text(CTL_COPYRIGHT) } else { String::new() };
-        let (load_current, load_max) = host.status_bar(CTL_LOAD_STATUS);
-        let load_label = host.label_text(CTL_LOAD_LABEL);
+            if host.is_visible(Control::RegisteredTo) { host.label_text(Control::RegisteredTo) } else { String::new() };
+        let copyright =
+            if host.is_visible(Control::Copyright) { host.label_text(Control::Copyright) } else { String::new() };
+        let (load_current, load_max) = host.status_bar(Control::LoadStatus);
+        let load_label = host.label_text(Control::LoadLabel);
 
         let mut players = Vec::new();
-        for i in 0..MAX_PLAYERS {
-            let name_ctl = CTL_PLAYER_NAME_BASE + i as u32;
-            let bar_ctl = CTL_PLAYER_BAR_BASE + i as u32;
+        for row in 0..MAX_PLAYERS as u32 {
+            let (name_ctl, bar_ctl) = (Control::PlayerName(row), Control::PlayerBar(row));
             if host.is_visible(name_ctl) {
                 let name = host.label_text(name_ctl);
                 let (current, max) = host.status_bar(bar_ctl);
@@ -190,8 +184,10 @@ pub struct Assets {
 
 /// The fonts of the load label and the players' names, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    let labels: Vec<u32> =
-        std::iter::once(CTL_LOAD_LABEL).chain((0..MAX_PLAYERS as u32).map(|i| CTL_PLAYER_NAME_BASE + i)).collect();
+    let labels: Vec<u32> = std::iter::once(Control::LoadLabel)
+        .chain((0..MAX_PLAYERS as u32).map(Control::PlayerName))
+        .map(Control::number)
+        .collect();
     db.screen_fonts(&[(FORM_SPLASH, &labels)])
 }
 
@@ -321,7 +317,7 @@ impl SplashScreen {
         let label = tk.label(
             &self.snapshot.load_label,
             lr,
-            fonts.of(FORM_SPLASH, CTL_LOAD_LABEL),
+            fonts.of(FORM_SPLASH, Control::LoadLabel.number()),
             0.0,
             Align::Center,
             false,
@@ -359,7 +355,7 @@ impl SplashScreen {
                 let name = tk.label(
                     &player.name,
                     nr,
-                    fonts.of(FORM_SPLASH, CTL_PLAYER_NAME_BASE + i as u32),
+                    fonts.of(FORM_SPLASH, Control::PlayerName(i as u32).number()),
                     0.0,
                     Align::Left,
                     false,

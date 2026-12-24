@@ -414,10 +414,7 @@ mod tests {
             unit.unit.mComplexUnit = Some(original);
             let (part, handle) = world.units_mut().insert(unit, false);
             let change = AttributeChange { attribute: 1, percent: false, amount: 8, mode: 2 };
-            assert_eq!(
-                ChangePhase::Start(change).apply(world, UnitHandle::from_u64(handle)),
-                Some(FollowUp::RandomResource)
-            );
+            assert_eq!(ChangePhase::Start(change).apply(world, Some(handle)), Some(FollowUp::RandomResource));
             (part, handle, original)
         });
         let replacement = owner.update(|world| {
@@ -429,16 +426,16 @@ mod tests {
             replacement
         });
         owner.update(|world| {
-            assert_eq!(ChangePhase::ResourceChosen(4).apply(world, UnitHandle::from_u64(handle)), None);
+            assert_eq!(ChangePhase::ResourceChosen(4).apply(world, Some(handle)), None);
             assert_eq!(world.units().get(part).unwrap().unit.mResourceType, 4);
             let before = world.units().get(original).unwrap().physical_model.scale;
             let scale = AttributeChange { attribute: 13, percent: false, amount: 3, mode: 2 };
-            assert_eq!(ChangePhase::Start(scale).apply(world, UnitHandle::from_u64(handle)), None);
+            assert_eq!(ChangePhase::Start(scale).apply(world, Some(handle)), None);
             assert_eq!(world.units().get(original).unwrap().physical_model.scale, before);
             assert_eq!(world.units().get(replacement).unwrap().physical_model.scale, 3.);
             let built = AttributeChange { attribute: 16, ..scale };
             assert_eq!(
-                ChangePhase::Start(built).apply(world, UnitHandle::from_u64(handle)),
+                ChangePhase::Start(built).apply(world, Some(handle)),
                 Some(FollowUp::Built { complex: Some(world.units().key_of(replacement).unwrap()), built: true })
             );
         });
@@ -461,13 +458,12 @@ mod tests {
                 crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             (part, handle, first, second)
         });
-        let step = |phase: ChangePhase| {
-            owner.update(|sim_world| owner.scene().edit_unit(UnitHandle::from_u64(handle), phase, sim_world))
-        };
+        let step =
+            |phase: ChangePhase| owner.update(|sim_world| owner.scene().edit_unit(Some(handle), phase, sim_world));
         assert_eq!(step(ChangePhase::GarrisonAdded(4)), None);
-        assert_eq!(step(ChangePhase::GarrisonAdded(3)), Some(FollowUp::QueueLoad(UnitHandle::from_u64(first))));
+        assert_eq!(step(ChangePhase::GarrisonAdded(3)), Some(FollowUp::QueueLoad(Some(first))));
         owner.update(|world| world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(second.0));
-        assert_eq!(step(ChangePhase::LoadQueued), Some(FollowUp::WaitForCost(UnitHandle::from_u64(second.1))));
+        assert_eq!(step(ChangePhase::LoadQueued), Some(FollowUp::WaitForCost(Some(second.1))));
         let expected = owner.update(|world| {
             let class = crate::ids::ClassId::new(2);
             world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
@@ -483,7 +479,7 @@ mod tests {
         let pause = AttributeChange { attribute: 11, percent: false, amount: 1, mode: 0 };
         assert_eq!(
             step(ChangePhase::Start(pause)),
-            Some(FollowUp::Pause(Animation { complex: UnitHandle::from_u64(second.1), animation: 5, frame: 6 }, true))
+            Some(FollowUp::Pause(Animation { complex: Some(second.1), animation: 5, frame: 6 }, true))
         );
     }
 

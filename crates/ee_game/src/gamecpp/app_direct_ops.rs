@@ -23,10 +23,6 @@ mod stubs {
     }
     pub(crate) fn message_show_error(_: P, _: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn window_resize(_: u32, _: u32, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn display_logical_size(_: &mut i32, _: &mut i32) -> i32 {
-        0
-    }
-    pub(crate) fn game_size_from_preferences(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn data_archive_present(_sim_world: &mut ee_sim::World) -> bool {
         false
     }
@@ -84,7 +80,6 @@ mod imp {
         pub(crate) use crate::ui_runtime::ui_objects_ffi::ee_screens_ui_destroy;
 
         pub(crate) use ee_base::plat_core::message::show_message;
-        pub(crate) use ee_base::plat_winit::primary_display_logical_size;
     }
 
     /// `gGameWindow`, which these calls need made.
@@ -97,7 +92,6 @@ mod imp {
         StPlayerIsLocalName(Option<PlayerHandle>),
         MessageShowError(P, P),
         WindowResize(u32, u32),
-        GameSizeFromPreferences,
         DataAddArchive(crate::menu::file_archive::ArchiveKey),
         DataArchivePresent,
 
@@ -141,15 +135,6 @@ mod imp {
             }
             AppCmd::WindowResize(w, h) => {
                 made_game_window().get().resize(w, h);
-                0
-            }
-            AppCmd::GameSizeFromPreferences => {
-                use ee_render::renderer::modes;
-                let display = modes::display_info();
-                gobj::with_settings_mut(|s| {
-                    (s.mGameWindowWidth, s.mGameWindowHeight) =
-                        modes::game_size(&display, s.mUIScale as u32, !s.mFullScreen);
-                });
                 0
             }
             AppCmd::DataAddArchive(archive) => {
@@ -234,14 +219,6 @@ mod imp {
     }
     pub(crate) fn window_resize(w: u32, h: u32, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WindowResize(w, h), sim_world);
-    }
-    pub(crate) fn display_logical_size(w: &mut i32, h: &mut i32) -> i32 {
-        let Some(size) = sys::primary_display_logical_size() else { return 0 };
-        (*w, *h) = size;
-        1
-    }
-    pub(crate) fn game_size_from_preferences(sim_world: &mut ee_sim::World) {
-        exec(AppCmd::GameSizeFromPreferences, sim_world);
     }
     pub(crate) fn data_add_archive(archive: crate::menu::file_archive::ArchiveKey, sim_world: &mut ee_sim::World) {
         exec(AppCmd::DataAddArchive(archive), sim_world);

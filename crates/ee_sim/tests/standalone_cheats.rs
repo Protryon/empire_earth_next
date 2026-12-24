@@ -30,7 +30,7 @@ fn repairs_follow_the_players_chain_and_skip_dead_units() {
         let (dead, _) = add(0, 1, Some(last));
         let (first, handle) = add(1, 1, Some(dead));
         let mut player = Box::new(Player::new());
-        player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+        player.objects.mFirstUnit = Some(handle);
         w.set_player(PlayerId::new(1).unwrap(), player);
         (first, dead, last)
     });

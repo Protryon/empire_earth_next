@@ -218,7 +218,7 @@ fn goal_completion_decides_on_the_live_group_before_callbacks() {
     unit.complex.mActiveGroup = Some(group);
     unit.complex.mIsDetachedFromAI = true;
     unit.complex.mCitizenBuildQueue.push(None);
-    let (id, unit) = world.units_mut().insert_unit(unit, false);
+    let (id, unit) = world.units_mut().insert(unit, false);
     world.player_by_handle_mut(player).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
     assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Computer(player));
     assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
@@ -235,7 +235,7 @@ fn goal_completion_decides_on_the_live_group_before_callbacks() {
 #[test]
 fn a_zero_camouflage_delay_is_distinct_from_disabling_the_power() {
     let mut w = crate::World::new();
-    let (id, unit) = w.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(true)), false);
+    let (id, unit) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
     let c = &mut w.units_mut().get_mut(id).unwrap().complex;
     c.mIsCloakable = true;
     c.mIsCloaked = true;
@@ -252,7 +252,7 @@ fn a_zero_camouflage_delay_is_distinct_from_disabling_the_power() {
 #[test]
 fn delay_visits_repeated_wonders_and_wraps_time() {
     let mut world = crate::World::new();
-    let (id, wonder) = world.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(true)), false);
+    let (id, wonder) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
     let mut p = Box::new(crate::world::Player::new());
     p.lists = Some(Box::default());
     p.lists.as_mut().unwrap().wonders.extend([wonder, wonder]);
@@ -267,7 +267,7 @@ fn alliance_resets_both_wonder_lists() {
     let [a, b, c] = [(); 3].map(|_| {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.complex.mCloaked = 77;
-        let (_, handle) = world.units_mut().insert_unit(u, false);
+        let (_, handle) = world.units_mut().insert(u, false);
         let mut pl = Box::new(crate::world::Player::new());
         pl.lists.get_or_insert_with(Default::default).wonders.push(handle);
         world.register_unplaced_player(pl)
@@ -574,7 +574,7 @@ fn a_leak_report_walks_only_pooled_units_the_last_first() {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mUnitClass = Some(class);
         unit.rts.mUnitID = id;
-        world.units_mut().insert_unit(unit, id != 2);
+        world.units_mut().insert(unit, id != 2);
     }
     let leaks = leaked_units(&world);
     assert_eq!(leaks.iter().map(|leak| leak.id).collect::<Vec<_>>(), [3, 1]);
@@ -592,7 +592,7 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
         world.stage_player(slot, handle);
         slot
     });
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     for slot in [first, first, second] {
         world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(slot);
         add_to_repatrol(&mut world, unit);
@@ -647,10 +647,10 @@ fn cloak_chain_uses_live_part_links_and_clears_both_flags() {
     use crate::world::unit::{Unit, Units};
 
     let mut units = Units::new();
-    let (child, part) = units.insert_unit(Box::new(Unit::new(true)), false);
+    let (child, part) = units.insert(Box::new(Unit::new(true)), false);
     let mut first = Unit::new(true);
     first.complex.mNextPart = Some(child);
-    let (_, root) = units.insert_unit(Box::new(first), false);
+    let (_, root) = units.insert(Box::new(first), false);
     let [root, part] = [root, part].map(|unit| unit);
     set_cloakable_chain(&mut units, root, true);
     set_cloaked_chain(&mut units, root, true);
@@ -678,7 +678,7 @@ fn finish_load_rebuilds_the_foundations_of_old_saves_only() {
         unit.unit.mHitPoints = 1;
         unit.complex.mIsBuilt = false;
         unit.complex.mIsFoundation = false;
-        world.units_mut().insert_unit(unit, false)
+        world.units_mut().insert(unit, false)
     };
     let (key, first) = foundation();
     let (last, _) = foundation();
@@ -769,7 +769,7 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(id);
-    let (id, unit) = world.units_mut().insert_unit(unit, false);
+    let (id, unit) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     assert_eq!(death_series(&world, unit), 14);
     world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;

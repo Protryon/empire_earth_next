@@ -679,7 +679,7 @@ mod tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.rts.mPlayer = Some(id);
         unit.complex.mSight = 3.0;
-        let (uid, handle) = w.units_mut().insert_unit(unit, true);
+        let (uid, handle) = w.units_mut().insert(unit, true);
         assert_eq!(View(&w).sight_source(Some(handle)), Some((PlayerHandle::from_u64(w.player_handle(id)), 3.)));
         w.enable_sight(false, sim_world);
         assert_eq!(View(&w).sight_source(Some(handle)), None);
@@ -703,8 +703,8 @@ mod tests {
         c.fields.mIsDeletable = false;
         c.fields.mUnitType = 0;
         w.unit_classes_mut().insert(class, c);
-        let (source, a) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (site, b) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (source, a) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (site, b) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let u = w.units_mut().get_mut(source).unwrap();
         u.unit.mUnitClass = Some(class);
         u.unit.mComplexUnit = Some(site);
@@ -719,7 +719,7 @@ mod tests {
         assert_eq!(pending.next(&mut w, PlayerHandle::fixture(999)), None);
         assert!(!View(&w).paid(Some(b)));
         w.units_mut().remove(site);
-        let (_, replacement) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (_, replacement) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         UnitStep::new(&mut w, a, false).pay_placed_site();
         assert!(!View(&w).paid(Some(replacement)));
         assert!(!UnitStep::new(&mut w, a, false).prepare_ambient_removal());
@@ -732,8 +732,8 @@ mod tests {
     #[test]
     fn gate_spots_and_attack_distances_resolve_the_same_live_parts() {
         let mut w = World::new();
-        let (a, carrier) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (b, tail) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (a, carrier) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (b, tail) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let u = w.units_mut().get_mut(a).unwrap();
         u.complex.mNextPart = Some(b);
         u.unit.mComplexUnit = Some(a);
@@ -774,11 +774,11 @@ mod tests {
     fn attachment_result_cannot_write_into_a_reused_unit_address() {
         use crate::units::uc_body::UnitEdit;
         let mut world = World::new();
-        let (first, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (first, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         Attachment::capture(&world, Some(unit)).commit(&mut world, UnitEdit::Cloaked(14));
         let target = Attachment::capture(&world, Some(unit));
         let retired = world.units_mut().remove(first).unwrap();
-        let (second, address) = world.units_mut().insert_unit(retired.unit, true);
+        let (second, address) = world.units_mut().insert(retired.unit, true);
         assert_eq!(address, unit);
         assert_ne!(first, second);
         target.commit(&mut world, UnitEdit::Cloaked(31));
@@ -797,8 +797,8 @@ mod tests {
         c.fields.mIsTower = false;
         w.unit_classes_mut().insert(class, c);
         let stats = w.register_upgrade(UnitClassUpgrade::new(Some(class)));
-        let (first, a) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (second, b) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (first, a) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (second, b) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let u = w.units_mut().get_mut(first).unwrap();
         u.unit.mUnitClass = Some(class);
         u.unit.mComplexUnit = Some(second);
@@ -868,7 +868,7 @@ mod tests {
     fn search_follows_tile_node_links_in_both_directions() {
         use crate::world::unit::{Before, RtsUnitLink};
         let mut w = World::new();
-        let (id, unit) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), RtsUnitLink::default());
         let u = w.units_mut().get_mut(id).unwrap();
         u.rts.mTileNode = Some(id);
@@ -957,7 +957,7 @@ mod tests {
         assert_eq!(
             (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| read_records_in(
                 &owner_a,
-                |r| r.sight_source(UnitHandle::from_u64(u_a)).map(|(_, radius)| radius),
+                |r| r.sight_source(Some(u_a)).map(|(_, radius)| radius),
                 sim_world
             )),
             Some(5.)
@@ -965,7 +965,7 @@ mod tests {
         assert_eq!(
             (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| read_records_in(
                 &owner_b,
-                |r| r.sight_source(UnitHandle::from_u64(u_b)),
+                |r| r.sight_source(Some(u_b)),
                 sim_world
             )),
             None
@@ -981,7 +981,7 @@ mod tests {
         assert_eq!(
             (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| read_records_in(
                 &owner_a,
-                |r| r.sight_source(UnitHandle::from_u64(u_a)),
+                |r| r.sight_source(Some(u_a)),
                 sim_world
             )),
             None
@@ -1000,8 +1000,8 @@ mod tests {
                 )
             })
         };
-        assert_eq!(site(&owner_a, UnitHandle::from_u64(u_a)), (UnitHandle::from_u64(res_a), 111, Some(uid_a)));
-        assert_eq!(site(&owner_b, UnitHandle::from_u64(u_b)), (UnitHandle::from_u64(res_b), 222, Some(uid_b)));
+        assert_eq!(site(&owner_a, Some(u_a)), (Some(res_a), 111, Some(uid_a)));
+        assert_eq!(site(&owner_b, Some(u_b)), (Some(res_b), 222, Some(uid_b)));
     }
 
     #[test]
@@ -1010,7 +1010,7 @@ mod tests {
         let mut unit = || {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            world.units_mut().insert_unit(unit, true)
+            world.units_mut().insert(unit, true)
         };
         let ((_, first), (gone, stale), (_, last)) = (unit(), unit(), unit());
         let mut map = Box::new(crate::world::map::Map::new(1.0));

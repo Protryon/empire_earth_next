@@ -263,7 +263,7 @@ fn complex_ghost_scale_survives_a_round_trip_without_shifting_legacy_or_simple_r
         assert!(loaded.ghost_find(41).unwrap().model_scale.is_none());
         let mut animal = Box::new(crate::world::Unit::new(true));
         animal.physical_model.scale = 1.;
-        let (id, handle) = loaded.destination.units_mut().insert_unit(animal, false);
+        let (id, handle) = loaded.destination.units_mut().insert(animal, false);
         ghost.apply(&mut loaded.destination, handle);
         let scale = loaded.destination.units().get(id).unwrap().physical_model.scale;
         assert_eq!(scale, if feature == SaveFeature::GhostScale { 1.228_499_3 } else { 1. });
@@ -415,7 +415,7 @@ fn loaded(ids: &[u32]) -> crate::World {
         u.rts.mIsValid = true;
         u.tile_node = Some(Default::default());
         u.rts.mPrevious = previous;
-        let (key, h) = w.units_mut().insert_unit(u, false);
+        let (key, h) = w.units_mut().insert(u, false);
         w.unit_ids.register(id, h);
         if let Some(k) = previous {
             w.units_mut().get_mut(k).unwrap().rts.mNext = Some(key)
@@ -622,7 +622,7 @@ fn ghost_keeps_its_last_tile_for_sight_without_occupying_it() {
         let u = Box::new(crate::world::Unit::new(is_complex));
         let (_, handle) = world.units_mut().insert(u, false);
         let record = EeUnitsWorldGhost { id, is_complex, tile_x, tile_y, ..Default::default() };
-        record.apply(&mut world, UnitHandle::from_u64(handle).unwrap());
+        record.apply(&mut world, handle);
         let u = world.units().get_by_handle(handle).unwrap();
         assert_eq!(u.rts.mTile, expected, "ghost {id}");
         assert!(!u.rts.mIsValid);
@@ -636,7 +636,7 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     let mut u = Box::new(crate::world::unit::Unit::new(true));
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     u.unit.mResourceAmount = 128;
-    let (_, h) = world.units_mut().insert_unit(u, false);
+    let (_, h) = world.units_mut().insert(u, false);
     let mut g =
         EeUnitsWorldGhost { id: 42, is_complex: true, is_built: true, resource_type: u32::MAX, ..Default::default() };
     g.placement[1][3] = 42.0;
@@ -664,7 +664,7 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = 42;
         unit.rts.mObjectKind.mValue = kind;
-        world.units_mut().insert_unit(unit, false).1
+        world.units_mut().insert(unit, false).1
     };
     let ghost = add(EE_OBJECT_COMPLEX_UNIT);
     let simple = add(EE_OBJECT_UNIT);
@@ -737,7 +737,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     let [first, second] = [11, 12].map(|id| {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = id;
-        world.units_mut().insert_unit(unit, false).1
+        world.units_mut().insert(unit, false).1
     });
     let mut map = Map::new(1.0);
     map.rts.mSize = 2;
@@ -861,7 +861,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     let mut tree = Box::new(crate::world::Unit::new(false));
     tree.rts.mTileX = 2;
     tree.rts.mTileY = 2;
-    let (id, tree) = world.units_mut().insert_unit(tree, false);
+    let (id, tree) = world.units_mut().insert(tree, false);
     world.restore_gameplay_seed(1);
     assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), Some(forest));
     for time in [87, 88] {

@@ -383,8 +383,10 @@ pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> 
     UnitView::from_world_handle(world, handle.raw_u64()).map_or(0, |u| u.complex_fields().mProductionTime as i32)
 }
 
-pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> i32 {
-    UnitView::from_world_handle(world, handle.raw_u64()).map_or(0, |u| u.current_research() as i32)
+/// The technology the unit researches.
+pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> Option<i32> {
+    let technology = UnitView::from_world_handle(world, handle.raw_u64())?.current_research() as i32;
+    (technology != ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32).then_some(technology)
 }
 
 /// The selected group's size; `None` without a group.
@@ -611,7 +613,7 @@ pub(crate) fn diplomacy_player(
             game_result: saved.mGameResult,
             observer: p.observer(),
             human,
-            slot: p.slot(),
+            has_slot: p.slot() != u8::MAX,
             resources: Resource::ALL.map(|r| caps[r as usize]),
             enemies,
             send_chat: saved.mSendChatMessage,

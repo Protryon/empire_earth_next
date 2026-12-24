@@ -153,7 +153,7 @@ fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit.mUnitClass = Some(class_id);
     u.complex.mIsDeletable = true;
-    let (id, unit) = world.units_mut().insert_unit(u, false);
+    let (id, unit) = world.units_mut().insert(u, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let victim = Victim::read(&world, unit.raw_u64()).unwrap();
     let mut functor = ContagionFunctor::default();
@@ -186,7 +186,7 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit.mStats = Some(world.register_upgrade(stats));
     u.complex.mIsDeletable = true;
-    let (id, unit) = world.units_mut().insert_unit(u, false);
+    let (id, unit) = world.units_mut().insert(u, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let victim = Victim::read(&world, unit.raw_u64()).unwrap();
     let fields = EeContagionFunctorFields { mKind: FunctorKind::Fire, mBurn: 25, ..Default::default() };
@@ -229,7 +229,7 @@ fn area_tick_uses_live_attack_and_drops_damage_if_the_victim_is_removed_during_d
     stats.fields.mAttack = 1.5;
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit.mStats = Some(world.register_upgrade(stats));
-    let (id, unit) = world.units_mut().insert_unit(u, false);
+    let (id, unit) = world.units_mut().insert(u, false);
     let fields =
         EeContagionFunctorFields { mKind: FunctorKind::AreaEffect, mUpdates: 2, mDamage: 3, ..Default::default() };
     let area = ContagionFunctor { fields, effects: [None, None, GraphicEffectId::from_handle(83)] };
@@ -244,14 +244,14 @@ fn area_tick_uses_live_attack_and_drops_damage_if_the_victim_is_removed_during_d
         }]
     );
     world.units_mut().remove(id);
-    world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     assert_eq!(victim.finish_in(UnitStep::retained(&mut world, victim.key), after), None);
 }
 
 #[test]
 fn plague_rechecks_the_flag_after_damage_even_when_no_discrete_update_fired() {
     let mut world = World::new();
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let u = world.units_mut().get_mut(id).unwrap();
     u.unit.mComplexUnit = Some(id);
     u.complex.mIsDeletable = true;
@@ -267,7 +267,7 @@ fn plague_rechecks_the_flag_after_damage_even_when_no_discrete_update_fired() {
 #[test]
 fn silent_plague_finishes_in_place_but_visible_hits_wait_for_delivery() {
     let mut world = World::new();
-    let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let row = world.units_mut().get_mut(key).unwrap();
     row.unit.mComplexUnit = Some(key);
     row.complex.mIsDeletable = true;

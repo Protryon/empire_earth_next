@@ -82,7 +82,7 @@ mod tests {
             (unit.rts.mTileX, unit.rts.mTileY) = (13, y);
             unit.complex.mFacing = 3;
             unit.complex.mNextPart = next;
-            let (id, unit) = world.units_mut().insert_unit(unit, false);
+            let (id, unit) = world.units_mut().insert(unit, false);
             next = Some(id);
             unit
         });

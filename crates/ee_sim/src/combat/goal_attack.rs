@@ -641,7 +641,7 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: Option<GoalId>, live: bool, sim_worl
                 #[cfg(test)]
                 let unit = {
                     let unit = Box::new(crate::world::Unit::new(true));
-                    UnitHandle::from_u64(sim_world.units_mut().insert(unit, false).1).expect("a new unit")
+                    sim_world.units_mut().insert(unit, false).1
                 };
                 created = Some((init, attack, unit));
             }

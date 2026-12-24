@@ -74,7 +74,7 @@ fn world() -> World {
             u.unit.mHitPoints = 50;
             let (key, handle) = world.units_mut().insert(u, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-            world.unit_ids.register(u32::from(n), crate::ids::UnitHandle::from_u64(handle));
+            world.unit_ids.register(u32::from(n), Some(handle));
             handle
         });
         let parent = world.units().id_of_handle(handles[2]);
@@ -84,7 +84,7 @@ fn world() -> World {
         target.unit.mComplexUnit = parent;
         handles
     }))
-    .map(UnitHandle::from_u64);
+    .map(Some);
     w
 }
 
@@ -354,17 +354,12 @@ fn suits_an_enemy_target() {
         put(
             w.session(),
             goal,
-            EeCombatAttackGoal {
-                attacker: UnitHandle::from_u64(attacker),
-                target: UnitHandle::from_u64(target),
-                ..Default::default()
-            },
+            EeCombatAttackGoal { attacker: Some(attacker), target: Some(target), ..Default::default() },
             sim_world,
         )
     });
-    let suits = |sim_world: &crate::World| {
-        read_goal(w.session(), goal, |record| record.suits(UnitHandle::from_u64(attacker)), sim_world)
-    };
+    let suits =
+        |sim_world: &crate::World| read_goal(w.session(), goal, |record| record.suits(Some(attacker)), sim_world);
     assert!(w.session().inspect(|world| suits(world)), "enemy is identified by saved player ID");
     w.session().update(|world| world.units_mut().get_by_handle_mut(attacker).unwrap().rts.mPlayer = Some(two));
     assert!(!w.session().inspect(|world| suits(world)), "same player");

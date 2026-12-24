@@ -250,7 +250,7 @@ fn each_wheel_updates() {
     w.set_physics_rate(2, 1.);
     w.publish_clock();
     let mut h = Mock::default();
-    update_wheels(&mut h, crate::ids::UnitHandle::from_u64(handle), sim_world);
+    update_wheels(&mut h, Some(handle), sim_world);
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];
     edit.apply_in(&mut w, target).unwrap();

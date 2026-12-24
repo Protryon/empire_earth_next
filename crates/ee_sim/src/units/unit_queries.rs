@@ -444,7 +444,7 @@ mod tests {
         let target = query.resolve(&world);
         assert_eq!(target.dispatch().unwrap().class.as_handle(), action);
         assert_eq!(target.view().unwrap().class_in(&world).unwrap().handle(), current);
-        assert_eq!(target.unit().unwrap().as_handle(), unit);
+        assert_eq!(target.unit().unwrap().key(), Some(unit));
         assert!(target.stats().is_none());
         let retained = world.units_mut().remove(id).unwrap();
         let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -519,7 +519,7 @@ mod tests {
         assert_eq!(
             (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::HitPoints.live_in(
                 &owner_a,
-                crate::ids::UnitHandle::from_u64(unit_a),
+                Some(unit_a),
                 sim_world
             )),
             60
@@ -527,7 +527,7 @@ mod tests {
         assert_eq!(
             (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::HitPoints.live_in(
                 &owner_b,
-                crate::ids::UnitHandle::from_u64(unit_b),
+                Some(unit_b),
                 sim_world
             )),
             80
@@ -535,7 +535,7 @@ mod tests {
         assert_eq!(
             (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::HitPoints.live_in(
                 &owner_b,
-                crate::ids::UnitHandle::from_u64(unit_a),
+                Some(unit_a),
                 sim_world
             )),
             0
@@ -543,7 +543,7 @@ mod tests {
         assert_eq!(
             (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| FloatField::Growth.live_in(
                 &owner_a,
-                crate::ids::UnitHandle::from_u64(unit_a),
+                Some(unit_a),
                 sim_world
             )),
             1.5
@@ -551,7 +551,7 @@ mod tests {
         assert_eq!(
             (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| FloatField::Growth.live_in(
                 &owner_b,
-                crate::ids::UnitHandle::from_u64(unit_b),
+                Some(unit_b),
                 sim_world
             )),
             3.25
@@ -595,7 +595,7 @@ mod tests {
                 &owner_a,
                 |t| {
                     assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 7);
-                    assert!(UnitMembership { unit: UnitHandle::from_u64(unit_a), index: 0 }.resolve(t.world));
+                    assert!(UnitMembership { unit: Some(unit_a), index: 0 }.resolve(t.world));
                 },
                 sim_world,
             )
@@ -605,8 +605,8 @@ mod tests {
                 &owner_b,
                 |t| {
                     assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 9);
-                    assert!(!UnitMembership { unit: UnitHandle::from_u64(unit_b), index: 0 }.resolve(t.world));
-                    assert!(!UnitMembership { unit: UnitHandle::from_u64(unit_a), index: 0 }.resolve(t.world));
+                    assert!(!UnitMembership { unit: Some(unit_b), index: 0 }.resolve(t.world));
+                    assert!(!UnitMembership { unit: Some(unit_a), index: 0 }.resolve(t.world));
                 },
                 sim_world,
             )
@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(
             (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::InUnitSet(0).live_in(
                 &owner_a,
-                crate::ids::UnitHandle::from_u64(unit_a),
+                Some(unit_a),
                 sim_world
             )),
             1
@@ -622,7 +622,7 @@ mod tests {
         assert_eq!(
             (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::InUnitSet(0).live_in(
                 &owner_b,
-                crate::ids::UnitHandle::from_u64(unit_b),
+                Some(unit_b),
                 sim_world
             )),
             0

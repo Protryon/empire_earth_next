@@ -115,7 +115,7 @@ fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
     let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target: crate::ids::UnitHandle::from_u64(target),
+            target: Some(target),
             ..Default::default()
         });
     let mut bomb = Box::new(Unit::new(true));
@@ -195,14 +195,14 @@ fn missing_launcher_does_not_hide_a_live_units_transform() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.physical_model.location.m[0][3] = 18.5;
     let (id, handle) = world.units_mut().insert(unit, true);
-    let before = LaunchSnapshot::read(&world, crate::ids::UnitHandle::from_u64(handle));
-    let (transform, input) = projectile_input(&world, crate::ids::UnitHandle::from_u64(handle), [0.; 3]);
+    let before = LaunchSnapshot::read(&world, Some(handle));
+    let (transform, input) = projectile_input(&world, Some(handle), [0.; 3]);
     assert_eq!(transform, before.transform);
     assert!(input.is_none());
     assert_eq!(before.launcher.speed, None);
     assert_eq!(position(&before.transform)[0], 18.5);
     world.units_mut().remove(id).unwrap();
-    let after = LaunchSnapshot::read(&world, crate::ids::UnitHandle::from_u64(handle));
+    let after = LaunchSnapshot::read(&world, Some(handle));
     assert_eq!(after.transform, GeTransformation::IDENTITY);
 }
 
@@ -253,7 +253,7 @@ fn projectile_uses_its_owners_high_arc_even_without_an_upgrade() {
     shot.complex.mLauncherClass = Some(class_id);
     shot.physical_model.location.m[2][3] = 7.;
     let (_, handle) = world.units_mut().insert(shot, true);
-    let (_, input) = projectile_input(&world, crate::ids::UnitHandle::from_u64(handle), [2., 3., 4.]);
+    let (_, input) = projectile_input(&world, Some(handle), [2., 3., 4.]);
     let input = input.unwrap();
     assert_eq!((input.high, input.speed, input.from_z, input.to_z), (1, 0., 7., 4.));
 }
@@ -268,18 +268,14 @@ fn dispatch_uses_the_supplied_class_even_when_the_unit_has_no_launcher() {
         let mut class = UnitClass::new();
         class.fields.mCategory = category;
         let dispatch = world.unit_classes_mut().insert(crate::ids::ClassId::new(category as u16), class);
-        Launch::read(&world, Some(dispatch), crate::ids::UnitHandle::from_u64(unit), [1.; 3])
+        Launch::read(&world, Some(dispatch), Some(unit), [1.; 3])
     };
     assert!(matches!(plan(EEUnitCategory::kUnitCategoryBomb), Some(Launch::Bomb(_))));
     assert!(matches!(plan(EEUnitCategory::kUnitCategoryMissile), Some(Launch::Missile(_))));
     assert!(matches!(plan(EEUnitCategory::kUnitCategoryTorpedo), Some(Launch::Missile(_))));
     let mut h = Mock::default();
-    assert!(!plan(EEUnitCategory::kUnitCategoryProjectile).unwrap().apply(
-        &mut h,
-        crate::ids::UnitHandle::from_u64(unit),
-        sim_world
-    ));
-    assert!(h.edited(crate::ids::UnitHandle::from_u64(unit), UnitEdit::Velocity(0.)));
+    assert!(!plan(EEUnitCategory::kUnitCategoryProjectile).unwrap().apply(&mut h, Some(unit), sim_world));
+    assert!(h.edited(Some(unit), UnitEdit::Velocity(0.)));
     assert!(plan(EEUnitCategory::kUnitCategoryResource).is_none());
 }
 
@@ -299,9 +295,9 @@ fn flight_contact_speed_and_hold_use_the_current_model_and_class() {
     row.unit.mStats = Some(world.register_upgrade(stats));
     row.physical_model.location.m[1][3] = 3.25;
     let (key, unit) = world.units_mut().insert(row, false);
-    assert!(initialize_flight_in(&mut world, crate::ids::UnitHandle::from_u64(unit), false));
+    assert!(initialize_flight_in(&mut world, Some(unit), false));
     assert_eq!(world.units().get(key).unwrap().complex.mVelocity, 1.25);
-    assert!(!initialize_flight_in(&mut world, crate::ids::UnitHandle::from_u64(unit), true));
+    assert!(!initialize_flight_in(&mut world, Some(unit), true));
     let fields = &world.units().get(key).unwrap().complex;
     assert_eq!((fields.mInitialContactLocation.y, fields.mVelocity), (3.25, 0.0));
 }

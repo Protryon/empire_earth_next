@@ -567,7 +567,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let (id, _) = world.units_mut().insert(caster, false);
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(22), id);
     let (_, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    world.unit_ids.register(22, crate::ids::UnitHandle::from_u64(replacement));
+    world.unit_ids.register(22, Some(replacement));
     world.calamity_classes.replace_classes(vec![Some(crate::tech::calamity_class::ClassSnapshot {
         handle: crate::ids::CalamityClassHandle::from_u64(5),
         cost: 12,
@@ -589,10 +589,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
         scope: CastScope::Group,
     };
     assert!(!request.read(&world, Some(owner)));
-    assert_eq!(
-        SplitTarget { technology: 0, target: 22 }.read(&world, Some(owner)),
-        (Some(epoch), crate::ids::UnitHandle::from_u64(replacement))
-    );
+    assert_eq!(SplitTarget { technology: 0, target: 22 }.read(&world, Some(owner)), (Some(epoch), Some(replacement)));
 }
 
 #[cfg(test)]

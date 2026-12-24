@@ -166,47 +166,63 @@ fn move_h(h: &mut impl RecordHost, first: i32, last: i32, left_delta: f32, right
         EE_SCREENS_UM_OP_MOVE,
         0,
         0,
-        vec![EE_SCREENS_UM_FORM_LOBBY as u32, first as u32, last as u32, left_delta.to_bits(), right_delta.to_bits()],
+        vec![FORM_LOBBY, first as u32, last as u32, left_delta.to_bits(), right_delta.to_bits()],
     );
 }
 
+/// `kTextureResolutionControlID`: the first id of the settings' added controls.
+const FIRST_ADDED_ID: i32 = 90001;
+
+/// Where the toolkit's form had the [`ADDED_CONTROLS`]: group, left, right, top, lines (-1 for a one-line control, a
+/// combo box's rectangle includes its open list) and the help string.
+type AddedPlace = (u32, f32, f32, f32, f32, u32);
+const ADDED_PLACES: [AddedPlace; ADDED_CONTROLS.len()] = [
+    (1, 0.2473, 0.4614, 0.325, 3.0, 33103),
+    (1, 0.2473, 0.4614, 0.160, 2.0, 33150),
+    (1, 0.2473, 0.4614, 0.215, 8.0, 33151),
+    (1, 0.2473, 0.4614, 0.270, 4.0, 33152),
+    (1, 0.5400, 0.7540, 0.160, 4.0, 33153),
+    (1, 0.5400, 0.7540, 0.215, 3.0, 33154),
+    (1, 0.5400, 0.7540, 0.270, 7.0, 33155),
+    (3, 0.2473, 0.4614, 0.340, 9.0, 33156),
+    (2, 0.2473, 0.4614, 0.560, -1.0, 33157),
+    (2, 0.2473, 0.4614, 0.587, -1.0, 33157),
+    (2, 0.5400, 0.7540, 0.587, 6.0, 33158),
+    (2, 0.5400, 0.7540, 0.535, -1.0, 33159),
+    (1, 0.3130, 0.5270, 0.490, 6.0, 33166),
+];
+
+// the lobby form's engine column: its first control id, its form indexes and its strings
+const FORM_LOBBY: u32 = 26;
+const ENGINE_ID: i32 = 90100;
+const ENGINE_HEADER: i32 = 274;
+const ENGINE_COMBO: i32 = 275;
+const ENGINE_LABEL: i32 = 291;
+const ENGINE_CLASSIC: i32 = 33170;
+const ENGINE_RANDOM: i32 = 33171;
+const ENGINE_HEADER_STRING: i32 = 33173;
+const ENGINE_HELP: u32 = 33175;
+
 pub(super) fn add_port_controls(h: &mut impl RecordHost) {
-    // the settings' texture resolution combo box, in the video tab's right column below the weather effects check
-    // box: a copy of the video card combo box (151) with the strings 33100..33102
-    add_like(
-        h,
-        EeScreensManagerControl {
-            template_id: TEXTURE_RESOLUTION_TEMPLATE,
-            id: EE_SCREENS_UM_TEXTURE_RESOLUTION_ID,
-            form_index: EE_SCREENS_UM_TEXTURE_RESOLUTION_INDEX,
-            group: 1,
-            left: 0.2473,
-            right: 0.4614,
-            top: 0.325,
-            bottom: 0.325 + 0.025 + 3.0 * 0.022,
-            string_begin: EE_SCREENS_UM_TEXTURE_RESOLUTION_STRING,
-            string_end: EE_SCREENS_UM_TEXTURE_RESOLUTION_STRING + 2,
-            help: EE_SCREENS_UM_TEXTURE_RESOLUTION_HELP as u32,
-        },
-    );
-    // the modern display settings, the zoom-out, the master volume, the output device, the background mute
-    for (i, &(template_id, form_index, group, left, right, top, lines, begin, end, help)) in
-        PORT_CONTROLS.iter().enumerate()
+    // the settings': the texture resolution box in the video tab's right column below the weather effects check box,
+    // then the modern display settings, the zoom-out, the master volume, the output device, the background mute
+    for ((id, control), &(group, left, right, top, lines, help)) in
+        (FIRST_ADDED_ID..).zip(ADDED_CONTROLS).zip(&ADDED_PLACES)
     {
         let bottom = if lines >= 0.0 { top + 0.025 + lines * 0.022 } else { top + 0.0245 };
         add_like(
             h,
             EeScreensManagerControl {
-                template_id,
-                id: EE_SCREENS_UM_TEXTURE_RESOLUTION_ID + 1 + i as i32,
-                form_index,
+                template_id: control.template as i32,
+                id,
+                form_index: control.form_index as i32,
                 group,
                 left,
                 right,
                 top,
                 bottom,
-                string_begin: begin,
-                string_end: end,
+                string_begin: control.strings[0],
+                string_end: control.strings[1],
                 help,
             },
         );
@@ -225,16 +241,16 @@ pub(super) fn add_port_controls(h: &mut impl RecordHost) {
         h,
         EeScreensManagerControl {
             template_id: 2507,
-            id: EE_SCREENS_UM_ENGINE_ID,
-            form_index: EE_SCREENS_UM_ENGINE_HEADER,
+            id: ENGINE_ID,
+            form_index: ENGINE_HEADER,
             group: 0,
             left,
             right,
             top: 0.058_670_145,
             bottom: 0.102_998_696,
-            string_begin: EE_SCREENS_UM_ENGINE_HEADER_STRING,
+            string_begin: ENGINE_HEADER_STRING,
             string_end: 0,
-            help: EE_SCREENS_UM_ENGINE_HELP as u32,
+            help: ENGINE_HELP,
         },
     );
     for slot in 0..16i32 {
@@ -243,32 +259,32 @@ pub(super) fn add_port_controls(h: &mut impl RecordHost) {
             h,
             EeScreensManagerControl {
                 template_id: 2629,
-                id: EE_SCREENS_UM_ENGINE_ID + 1 + slot,
-                form_index: EE_SCREENS_UM_ENGINE_COMBO + slot,
+                id: ENGINE_ID + 1 + slot,
+                form_index: ENGINE_COMBO + slot,
                 group: 1,
                 left,
                 right,
                 top,
                 bottom: top + 0.025 + lines as f32 * ENGINE_LIST_LINE,
-                string_begin: EE_SCREENS_UM_ENGINE_CLASSIC,
-                string_end: EE_SCREENS_UM_ENGINE_RANDOM,
-                help: EE_SCREENS_UM_ENGINE_HELP as u32,
+                string_begin: ENGINE_CLASSIC,
+                string_end: ENGINE_RANDOM,
+                help: ENGINE_HELP,
             },
         );
         add_like(
             h,
             EeScreensManagerControl {
                 template_id: 2645,
-                id: EE_SCREENS_UM_ENGINE_ID + 17 + slot,
-                form_index: EE_SCREENS_UM_ENGINE_LABEL + slot,
+                id: ENGINE_ID + 17 + slot,
+                form_index: ENGINE_LABEL + slot,
                 group: 1,
                 left,
                 right,
                 top,
                 bottom: top + ENGINE_ROW_HEIGHT,
-                string_begin: EE_SCREENS_UM_ENGINE_CLASSIC,
+                string_begin: ENGINE_CLASSIC,
                 string_end: 0,
-                help: EE_SCREENS_UM_ENGINE_HELP as u32,
+                help: ENGINE_HELP,
             },
         );
     }

@@ -1044,8 +1044,8 @@ mod clearance {
             let (index, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, 3, Some(index));
         }
-        map.tile_mut(3, 3).unwrap().add_unit_raw(crate::ids::UnitHandle::from_u64(occupant).unwrap());
-        map.tile_mut(2, 3).unwrap().add_unit_raw(crate::ids::UnitHandle::from_u64(building).unwrap());
+        map.tile_mut(3, 3).unwrap().add_unit_raw(occupant);
+        map.tile_mut(2, 3).unwrap().add_unit_raw(building);
         for x in 4..=5 {
             for y in 3..=4 {
                 map.terrain.set_z(x, y, 2.);
@@ -1056,7 +1056,7 @@ mod clearance {
         let step = &mut crate::units::step::UnitStep::new(&mut world, building, false);
         let mut pass = BuildingClearance::default();
         let movement = pass.advance(step).unwrap();
-        assert_eq!(movement.unit.raw_u64(), occupant);
+        assert_eq!(movement.unit, occupant);
         assert!(movement.idle);
         let matrix = movement.matrix.unwrap();
         assert_eq!([matrix[0][3], matrix[1][3], matrix[2][3]], [4.5, 3.5, 2.]);

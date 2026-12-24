@@ -227,11 +227,11 @@ fn marker_rule(formation: i32, count: usize) -> impl Fn(u32, usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
+
     use crate::units::location::EeUnitsLocationGoal;
     use crate::world::{outputs::Output, Group};
 
-    fn fixture() -> (World, crate::ids::GroupId, UnitId, u64, crate::ids::GoalId) {
+    fn fixture() -> (World, crate::ids::GroupId, UnitId, crate::ids::UnitHandle, crate::ids::GoalId) {
         let mut world = World::new();
         let goal = world.goals_mut().alloc(Kind::kGoalLocation as u8, false, 5);
         world.goals_mut().set_kind_state(
@@ -245,11 +245,7 @@ mod tests {
         unit.owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
         let (id, handle) = world.units_mut().insert(unit, false);
         let formation = crate::formations::units::formation_new_in(&mut world, 0);
-        let group = world.groups_mut().alloc(Group {
-            formation,
-            units: vec![UnitHandle::from_u64(handle).unwrap()],
-            ..Default::default()
-        });
+        let group = world.groups_mut().alloc(Group { formation, units: vec![handle], ..Default::default() });
         (world, group, id, handle, goal)
     }
 
@@ -298,16 +294,11 @@ mod tests {
     #[test]
     fn delayed_target_cannot_follow_a_reused_unit_slot() {
         let (mut world, group, id, handle, _) = fixture();
-        let markers = MarkerOrder {
-            group,
-            target: UnitHandle::from_u64(handle),
-            player_id: 7,
-            command: CommandMarker::Target,
-            queue: 1,
-        }
-        .collect(&world, None);
+        let markers =
+            MarkerOrder { group, target: Some(handle), player_id: 7, command: CommandMarker::Target, queue: 1 }
+                .collect(&world, None);
         let MarkerPlacement::TargetUnit(target) = markers[0].placement else { panic!("target marker") };
-        assert_eq!(world.units().key_of(target), UnitHandle::from_u64(handle));
+        assert_eq!(world.units().key_of(target), Some(handle));
         world.units_mut().remove(id);
         world.units_mut().insert(Box::new(Unit::new(true)), false);
         assert!(world.units().key_of(target).is_none());
@@ -316,7 +307,7 @@ mod tests {
     #[test]
     fn unload_markers_keep_formation_filter_and_limit() {
         let (mut world, group, id, handle, _) = fixture();
-        world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(handle).unwrap(); 12];
+        world.groups_mut().get_mut(group).unwrap().units = vec![handle; 12];
         assert_eq!(
             MarkerOrder { group, target: None, player_id: 3, command: CommandMarker::Unload, queue: 1 }
                 .collect(&world, None),

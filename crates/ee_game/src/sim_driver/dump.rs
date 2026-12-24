@@ -686,7 +686,7 @@ mod tests {
         let mut u = Box::new(ee_sim::world::Unit::new(false));
         u.rts.mUnitID = u32::MAX;
         let head = world.units_mut().insert(u, false).1;
-        p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(head);
+        p.objects.mFirstUnit = Some(head);
         let first = world.register_unplaced_player(p);
         world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), first);
         let last = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
@@ -713,7 +713,7 @@ mod tests {
         let mut units = Units::new();
         let mut target = Box::new(Unit::new(true));
         target.rts.mUnitID = u32::MAX;
-        let (_, handle) = units.insert_unit(target, false);
+        let (_, handle) = units.insert(target, false);
         let [gone, other] = [1, 2].map(|n| ee_sim::ids::UnitHandle::from_raw(handle.raw() + n).unwrap());
         let mut source = Unit::new(true);
         let mut line = String::new();

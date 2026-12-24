@@ -296,8 +296,8 @@ impl<T: Numbered> StatusBoxHost for T {
             }
         }
     }
-    fn set_help(&mut self, bar: BoxBar, string: i64) {
-        self.ab(OP_STRING_ID, number(BoxControl::Bar(bar)), string);
+    fn set_help(&mut self, bar: BoxBar, string: u32) {
+        self.ab(OP_STRING_ID, number(BoxControl::Bar(bar)), string.into());
     }
 
     fn set_bar_face(&mut self, bar: BoxBar, face: BarFace) {

@@ -3,6 +3,7 @@
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gamecpp::persist_parts::Header;
 use crate::lobby::setup::Command;
 use std::cell::RefCell;
 
@@ -25,6 +26,29 @@ thread_local! {
 fn with_form<R>(f: impl FnOnce(&RefCell<LobbyForm>) -> R) -> R {
     crate::ui_runtime::ui_objects::check_ui_thread("the lobby form's state");
     LOBBY.with(f)
+}
+
+/// Keeps `header` as the lobby's save, for its options and its slots.
+pub(crate) fn keep_save(header: Header) {
+    let replaced = with_form(|s| s.borrow_mut().keep_save(header));
+    drop(replaced);
+}
+
+pub(crate) fn saved_options() -> Option<usize> {
+    with_form(|s| s.borrow().saved_options())
+}
+
+pub(crate) fn saved_players() -> u32 {
+    with_form(|s| s.borrow().saved_players())
+}
+
+/// The random map's copy of the game options.
+pub(crate) fn random_map_options() -> Option<usize> {
+    with_form(|s| s.borrow().random_map)
+}
+
+pub(crate) fn keep_random_map_options(options: usize) {
+    with_form(|s| s.borrow_mut().random_map = Some(options));
 }
 
 /// The form's events' runs at most a call (a fired event may fire another).

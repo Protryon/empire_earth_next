@@ -246,7 +246,7 @@ mod tests {
                 let mut unit = Box::new(ee_sim::world::Unit::new(false));
                 (unit.rts.mUnitID, unit.rts.mPlayer) = (THEIRS, ee_sim::ids::PlayerId::new(index));
                 let (_, handle) = world.units_mut().insert(unit, false);
-                (player.buckets[1].first, player.buckets[1].count) = (ee_sim::ids::UnitHandle::from_u64(handle), 1);
+                (player.buckets[1].first, player.buckets[1].count) = (Some(handle), 1);
             }
             world.set_player(ee_sim::ids::PlayerId::new(index).unwrap(), player);
         }

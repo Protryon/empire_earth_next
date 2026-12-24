@@ -418,7 +418,7 @@ mod tests {
         victim.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         victim.unit.mUnitClass = Some(ClassId::new(0));
         victim.complex.mLastAttacker = Some(attacker);
-        let (id, unit) = w.units_mut().insert_unit(victim, false);
+        let (id, unit) = w.units_mut().insert(victim, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         w.shared.log.open.store(true, Ordering::SeqCst);
         w.shared.log.unit_lost(&w, Some(handle), unit);

@@ -707,12 +707,12 @@ mod tests {
         unit.rts.mTileY = 1;
         let (_, handle) = w.units_mut().insert(unit, false);
 
-        assert_eq!(area_bounds(&w, UnitHandle::from_u64(handle).unwrap()), None);
+        assert_eq!(area_bounds(&w, handle), None);
         w.set_standalone_rate(2, 1.);
         assert_eq!(w.continent_of(handle), 1);
         assert_eq!(w.continent_at(1, 1), 8);
         assert_eq!(View(&w).path_area([1, 1]), 1);
-        assert_eq!(area_bounds(&w, UnitHandle::from_u64(handle).unwrap()), Some([0, 2, 1, 3]));
+        assert_eq!(area_bounds(&w, handle), Some([0, 2, 1, 3]));
         let u = UnitView::from_world_handle(&w, handle).unwrap();
         let Fallback::OnMap(Some(choice)) = Explore::default().fallback_in(&w, &u) else {
             panic!("expected a reachable continent");
@@ -738,7 +738,7 @@ mod tests {
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        for (radius, claim) in [(5, None), (0, UnitHandle::from_u64(handle))] {
+        for (radius, claim) in [(5, None), (0, Some(handle))] {
             host.world_owner().update(|world| world.goals_mut().get_mut(goal).unwrap().path_attempts = 3);
             let search = Explore { x: 20, y: 11, radius, ..Default::default() };
             host.finish_search(goal, search.clone(), claim, &mut session.0.lock().unwrap());
@@ -980,7 +980,7 @@ mod tests {
         unit.unit.mUnitClass = Some(class);
         unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(goal)], ..Default::default() }));
         let (key, worker) = world.units_mut().insert(unit, false);
-        (world, id, key, UnitHandle::from_u64(worker).unwrap(), goal)
+        (world, id, key, worker, goal)
     }
 
     #[test]
@@ -991,13 +991,13 @@ mod tests {
         fish.rts.mIsValid = true;
         let (_, fish) = world.units_mut().insert(fish, false);
         let mut h = human();
-        h.fish = Some(UnitHandle::from_u64(fish));
+        h.fish = Some(Some(fish));
         step(goal, worker, &mut h, &mut world);
         let q = world.units().get(key).unwrap().owned_goal_queue(0).unwrap();
         assert_eq!(q.len(), 1);
         let order = world.goals().get(q.goal(0).unwrap()).unwrap();
         let GoalKind::Gather(gather) = &order.state else { panic!("expected a fishing order") };
-        assert_eq!(gather.handles(), (UnitHandle::from_u64(fish), None));
+        assert_eq!(gather.handles(), (Some(fish), None));
         assert_eq!(h.log, [format!("start {worker:x} {}", crate::units::gather::ACTION_MOVE_TO_WAITING_AREA)]);
     }
 

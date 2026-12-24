@@ -547,7 +547,7 @@ mod tests {
     fn tail_respects_the_bucket_length_and_stale_links() {
         let mut world = crate::World::new();
         let [(a, head), (b, middle), (c, end)] =
-            [(); 3].map(|_| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false));
+            [(); 3].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false));
         world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
         world.units_mut().get_mut(b).unwrap().rts.mNext = Some(c);
         let bucket = |count| EeRtsUnitBucket { count, first: Some(head) };
@@ -574,7 +574,7 @@ mod tests {
             let mut unit = Box::new(crate::world::Unit::new(false));
             unit.unit.mUnitClass = Some(class);
             unit.rts.mPrevious = last;
-            let (id, handle) = world.units_mut().insert_unit(unit, false);
+            let (id, handle) = world.units_mut().insert(unit, false);
             if let Some(previous) = last {
                 world.units_mut().get_mut(previous).unwrap().rts.mNext = Some(id);
             }
@@ -730,7 +730,7 @@ mod tests {
                     } else {
                         assert!(matches!(plan, UnitPlan::Class(_)));
                     }
-                    world.units_mut().insert_unit(u, false).1
+                    world.units_mut().insert(u, false).1
                 }
             };
             self.log.push(LoadUnit);

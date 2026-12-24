@@ -78,9 +78,6 @@ impl CampaignModelHost for Fake {
     fn check(&mut self, _: bool, _: &[u8]) -> bool {
         unreachable!()
     }
-    fn reset_end(&mut self) {
-        unreachable!()
-    }
 }
 
 fn names(v: &[&str]) -> Vec<Vec<u8>> {
@@ -141,6 +138,7 @@ fn replays_the_golden() {
     struct Replay<'a> {
         lines: std::iter::Peekable<std::slice::Iter<'a, Vec<&'a str>>>,
         hex: &'a dyn Fn(&str) -> Vec<u8>,
+        resets: u32,
     }
     impl Replay<'_> {
         fn expect_call(&mut self, op: u32, a: u32, text: &[u8]) -> u32 {
@@ -188,6 +186,7 @@ fn replays_the_golden() {
         }
         fn reset_begin(&mut self) {
             self.expect_call(7, 0, b"");
+            self.resets += 1;
         }
         fn files(&mut self, dir: Directory) -> Vec<Vec<u8>> {
             self.expect_call(8, dir as u32, b"");
@@ -202,12 +201,9 @@ fn replays_the_golden() {
         fn check(&mut self, quiet: bool, name: &[u8]) -> bool {
             self.expect_call(10, quiet as u32, name) != 0
         }
-        fn reset_end(&mut self) {
-            self.expect_call(11, 0, b"");
-        }
     }
     let rows: Vec<Vec<&str>> = golden.lines().map(|l| l.split(' ').collect()).collect();
-    let mut replay = Replay { lines: rows.iter().peekable(), hex: &hex };
+    let mut replay = Replay { lines: rows.iter().peekable(), hex: &hex, resets: 0 };
     let mut model = CampaignModel::default();
     let mut ops = 0;
     while let Some(l) = replay.lines.next() {
@@ -264,6 +260,10 @@ fn replays_the_golden() {
             }
             .to_string()
         };
+        // (the original gave its two search paths back at the end of a reset, the last thing the operation did)
+        for _ in 0..std::mem::take(&mut replay.resets) {
+            replay.expect_call(11, 0, b"");
+        }
         let r = replay.lines.next().expect("the answer");
         assert_eq!(r[0], "R", "{r:?}");
         assert_eq!(answer, r[1], "op {ops}: {l:?}");

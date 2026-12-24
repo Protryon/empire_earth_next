@@ -1116,7 +1116,7 @@ fn live_group_finishes_requests_even_without_a_path_manager() {
     let (group, request, path) = arena.update(|world| {
         let mut member = Box::new(crate::world::Unit::new(true));
         member.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (_, unit) = world.units_mut().insert_unit(member, true);
+        let (_, unit) = world.units_mut().insert(member, true);
         let group = detached(world, &[unit]);
         let cluster = Cluster { units: vec![unit], flags: [2; 17], ..Default::default() };
         let request = ClusterRequest::prepare(world, world, group, &cluster);
@@ -1240,7 +1240,7 @@ fn restore_roster(w: &World) -> (crate::world::view_tests::FakeWorld, PlayerHand
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.rts.mUnitID = id;
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            let (slot, handle) = world.units_mut().insert_unit(unit, true);
+            let (slot, handle) = world.units_mut().insert(unit, true);
             world.units_mut().get_mut(slot).unwrap().unit.mComplexUnit = Some(slot);
             player.buckets[id as usize].first = Some(handle);
             player.buckets[id as usize].count = 1;
@@ -2595,7 +2595,7 @@ fn the_camouflage_power_times_the_idle_units_of_its_set() {
 fn member_addition_retains_the_unit_in_the_groups_world() {
     use crate::world::{group::Group, unit::Unit};
     let mut world = crate::World::new();
-    let (id, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let count = world.units().holders(id).unwrap();
     let group = world.groups_mut().alloc(Group { kind: GroupKind::Selected, ..Default::default() });
     let member = GroupUnit { unit_type: 17, kind_flags: UnitKinds::PRIEST, ..Default::default() };
@@ -2622,7 +2622,7 @@ fn unlinking_active_members_stops_at_the_last_group_reference() {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mActiveGroup = Some(link);
-        world.units_mut().insert_unit(unit, true)
+        world.units_mut().insert(unit, true)
     };
     let (first_id, first) = add_link(group);
     let (second_id, second) = add_link(other);
@@ -2667,8 +2667,8 @@ fn live_validation_resumes_at_removed_member() {
     let mut live = Box::new(Unit::new(true));
     live.rts.mIsValid = true;
     live.unit.mHitPoints = 40;
-    let (_, a) = world.units_mut().insert_unit(live, true);
-    let (_, b) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (_, a) = world.units_mut().insert(live, true);
+    let (_, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let id = world.groups_mut().alloc(Group {
         kind: GroupKind::Active,
         units: [a, b, a].map(|unit| unit).to_vec(),
@@ -2870,7 +2870,7 @@ fn copied_selection_rechecks_each_source_and_only_retains_new_live_members() {
     unit.rts.mIsValid = true;
     unit.rts.mTileX = 3;
     unit.rts.mTileY = 4;
-    let (key, handle) = world.units_mut().insert_unit(unit, true);
+    let (key, handle) = world.units_mut().insert(unit, true);
     let before = world.units().holders(key).unwrap();
     world.groups_mut().get_mut(source).unwrap().units.extend([handle, handle]);
     let source_at = |index| MemberSource::Copy { source, index };
@@ -2965,7 +2965,7 @@ fn validation_refreshes_a_saved_button_once_after_rechecking_the_shifted_member(
     unit.rts.mPlayer = Some(slot);
     unit.rts.mIsValid = true;
     unit.unit.mHitPoints = 10;
-    let (id, member) = world.units_mut().insert_unit(unit, true);
+    let (id, member) = world.units_mut().insert(unit, true);
     world.groups_mut().get_mut(group).unwrap().units = [member, member].map(|unit| unit).to_vec();
     assert!(GroupValidation::single(group).advance(&mut world).is_none());
     world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
@@ -2983,8 +2983,8 @@ fn repair_requeues_before_releasing_selection_and_copies_the_live_active_group()
     use crate::world::{group::Group, unit::Unit};
 
     let mut world = crate::World::new();
-    let (old_id, old) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
-    let (kept_id, kept) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+    let (old_id, old) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    let (kept_id, kept) = world.units_mut().insert(Box::new(Unit::new(false)), false);
     world.units_mut().add_holder(kept_id).unwrap();
     let mut group = |units| world.groups_mut().alloc(Group { kind: GroupKind::Selected, units, ..Default::default() });
     let selected = group(vec![kept, old]);
@@ -3055,7 +3055,7 @@ fn copying_freezes_the_source_count_before_target_release() {
 fn fill_after_release_links_even_an_ineligible_member_without_appending() {
     let mut world = crate::World::new();
     let active = unowned(&mut world, GroupKind::Active, 0);
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let holders = world.units().holders(id);
     assert!(matches!(MemberSource::JoinAfterRelease(unit).publish_in(&mut world, active), AddedMember::Done));

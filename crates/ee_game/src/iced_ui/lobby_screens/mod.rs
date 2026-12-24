@@ -14,6 +14,7 @@ pub(crate) mod fonts;
 pub(crate) mod lan_backend;
 pub mod lan_launch;
 pub(crate) mod lan_protocol;
+mod launch_state;
 pub(super) mod layout;
 pub(crate) mod problem;
 pub(crate) mod protocol;

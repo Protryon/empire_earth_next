@@ -3101,7 +3101,7 @@ mod tests {
         unit.unit.mUnitClass = Some(class_id);
         let (key, handle) = world.units_mut().insert(unit, false);
         let mut staged = Box::new(Player::new());
-        staged.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
+        staged.buckets[7].first = Some(handle);
         staged.buckets[7].count = 1;
         let source = world.register_unplaced_player(staged);
         let mut header = crate::world::view_tests::FakeWorld::default();
@@ -3326,9 +3326,7 @@ mod tests {
         assert!(AcceptedCommand::decode(3, t::PAY_TRIBUTE, &mut bytes).is_none());
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let group = world
-            .groups_mut()
-            .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
+        let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
         install_selection(&mut world, Some(group));
         command.apply_in(&mut world);
         assert!(world.units().get(id).unwrap().complex.mIsLocked);
@@ -3358,7 +3356,7 @@ mod tests {
             let (b, second) = world.units_mut().insert(empty, false);
             let (_, third) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let group = world.groups_mut().alloc(crate::world::Group {
-                units: [first, second, third].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
+                units: [first, second, third].map(|unit| unit).to_vec(),
                 ..Default::default()
             });
             install_selection(world, Some(group));
@@ -3403,10 +3401,9 @@ mod tests {
             first.unit.mUnitClass = Some(class_id);
             let (a, first) = world.units_mut().insert(first, false);
             let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            let group = world.groups_mut().alloc(crate::world::Group {
-                units: [first, second].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
-                ..Default::default()
-            });
+            let group = world
+                .groups_mut()
+                .alloc(crate::world::Group { units: [first, second].map(|unit| unit).to_vec(), ..Default::default() });
             install_selection(world, Some(group));
             (a, b)
         });
@@ -3524,9 +3521,7 @@ mod tests {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.unit.mUnitClass = Some(id);
             let (_, handle) = world.units_mut().insert(unit, false);
-            world
-                .groups_mut()
-                .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(handle).unwrap()], ..Default::default() })
+            world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() })
         });
         h.answers.push((Question::Group, group.to_raw() as i64));
         let kind = t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE;
@@ -3687,10 +3682,9 @@ mod tests {
         let mut world = crate::World::new();
         let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let id = world.groups_mut().alloc(crate::world::Group {
-            units: [first, second].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
-            ..Default::default()
-        });
+        let id = world
+            .groups_mut()
+            .alloc(crate::world::Group { units: [first, second].map(|unit| unit).to_vec(), ..Default::default() });
         SelectionEdit::Gate { locked: true }.apply_in(&mut world, Some(id));
         assert!(world.units().get(a).unwrap().complex.mIsLocked);
         assert!(world.units().get(b).unwrap().complex.mIsLocked);
@@ -3734,8 +3728,8 @@ mod tests {
         let mut unit = Box::new(crate::world::unit::Unit::new(true));
         unit.rts.mPlayer = Some(player_id);
         let (_, handle) = world.units_mut().insert(unit, false);
-        assert_eq!(View(&world).owner(UnitHandle::from_u64(handle)), world.player_key(player_id));
-        assert_eq!(View(&crate::World::new()).owner(UnitHandle::from_u64(handle)), None);
+        assert_eq!(View(&world).owner(Some(handle)), world.player_key(player_id));
+        assert_eq!(View(&crate::World::new()).owner(Some(handle)), None);
     }
 
     #[test]

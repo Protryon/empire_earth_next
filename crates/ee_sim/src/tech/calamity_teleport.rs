@@ -258,11 +258,11 @@ mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.physical_model.location.m[0][3] = 7.25;
             unit.physical_model.location.m[1][3] = 8.75;
-            let (head, _) = world.units_mut().insert_unit(unit, false);
+            let (head, _) = world.units_mut().insert(unit, false);
             let mut part = Box::new(Unit::new(false));
             part.unit.mComplexUnit = Some(head);
             part.unit.mHitPoints = 0;
-            let (part, caster) = world.units_mut().insert_unit(part, false);
+            let (part, caster) = world.units_mut().insert(part, false);
             (head, part, caster)
         });
         let class = ClassSnapshot { effects: [89, 90, 0, 0].map(GraphicEffectId::from_handle), ..Default::default() };
@@ -294,7 +294,7 @@ mod tests {
         let mut airport = crate::world::UnitClass::new();
         airport.fields.mAirTrafficType = 1;
         world.unit_classes_mut().insert(id, airport);
-        let (key, caster) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (key, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mComplexUnit = Some(key);
@@ -328,7 +328,7 @@ mod tests {
         let mut airport = crate::world::UnitClass::new();
         airport.fields.mAirTrafficType = 1;
         world.unit_classes_mut().insert(class, airport);
-        let (key, original) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (key, original) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(class);
@@ -336,14 +336,14 @@ mod tests {
         let mut part = Box::new(Unit::new(false));
         part.unit.mHitPoints = 1;
         part.unit.mComplexUnit = Some(key);
-        let (part, caster) = world.units_mut().insert_unit(part, false);
+        let (part, caster) = world.units_mut().insert(part, false);
         let hold = Hold::prepare(&mut world, Some(caster), None);
         assert!(matches!(hold, Hold::Airport(_, (_, 1))));
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let resume = hold.deliver(owner, sim_world);
         assert_eq!(resume, Some(key));
         owner.update(|world| {
-            let (other, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+            let (other, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(other);
             world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 42.;
             assert!(matches!(Hold::prepare(world,Some(caster),resume),Hold::OffMap(handle) if handle==original));
@@ -384,7 +384,7 @@ mod tests {
                             world.units_mut().remove(self.key);
                             let mut replacement = Box::new(Unit::new(true));
                             replacement.unit.mHitPoints = 90;
-                            world.units_mut().insert_unit(replacement, true);
+                            world.units_mut().insert(replacement, true);
                         }
                     }
                 };
@@ -395,7 +395,7 @@ mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.unit.mHitPoints = 40;
             unit.complex.mIsDisabled = true;
-            let (key, handle) = world.units_mut().insert_unit(unit, true);
+            let (key, handle) = world.units_mut().insert(unit, true);
             let session = Session { store: WorldStore::new(world), key, recycle };
             let mut arrival = Arrival {
                 key,
