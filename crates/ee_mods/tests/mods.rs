@@ -126,6 +126,24 @@ fn things_are_made_changed_and_linked() {
     assert!(made.is_new && made.text == "Test Tank");
 }
 
+/// The computer players' lines of units are the table's numbers: a mod may give a unit one that the game has no name
+/// for (`ee_sim::unit_ids::AiKind`).
+#[test]
+fn a_units_line_for_the_computer_players_may_be_a_new_number() {
+    use core::mem::offset_of;
+    use ee_data::tables::{DbUnitClass, EE_DATA_OBJECT_RECORD};
+    let loaded = run_one(
+        "new_line",
+        r#"unit "Test Tank" { based_on = "s08 Imperial Battleship", mAIKind = 4000, mCounterKind2 = 4001 }"#,
+    );
+    let source = loaded.source(&game_data());
+    let objects = Content::new(Box::new(move |name| source(name))).compile(table("dbobjects")).ok().expect("compiles");
+    let tank = &objects[objects.len() - EE_DATA_OBJECT_RECORD..];
+    let number = |at: usize| i32::from_le_bytes(tank[at..at + 4].try_into().unwrap());
+    assert_eq!(number(offset_of!(DbUnitClass, mAIKind)), 4000);
+    assert_eq!(number(offset_of!(DbUnitClass, mCounterKind2)), 4001);
+}
+
 /// The epochs of the merged epochs.yaml, in order.
 fn epochs(loaded: &Loaded) -> Vec<String> {
     let doc = text(loaded, "epochs");

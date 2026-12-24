@@ -49129,3 +49129,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **What the middle did besides:** it stopped the scrolling at the window's edge. A suspended mouse does that now, and
   it also holds no button any more, so a drag ends when the focus goes.
 - `tools/harness/focus_click.py` checks it with real X11 events. Not tried: Windows and macOS.
+
+## A number written as the wrong name in a test (2026-12-24)
+
+- **Seen:** the units' category became an enum in 774 hunks. Two tests that said `(7, 6.)` then said "airplane", and 7
+  is the helicopter: they failed. A third had a 5 (land) written as the airplane and still passed, because it only
+  compares a record with itself.
+- **Fix:** the right names. A script then read the whole diff: in each hunk, the numbers of the new names must be the
+  old numbers (constants looked up in the old tree), in the same order. It cleared 761 hunks and left 13 to read.
+- **A test that passes does not show that its numbers were converted rightly.** Run such a comparison after every
+  change of numbers to names.
