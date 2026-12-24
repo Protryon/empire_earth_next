@@ -31,6 +31,8 @@ What changed beside the statics:
 - **The plug-in's function table** (32 `Option<fn>`s, their names, integer codes, out parameters) is the trait
   `MixerPlugin`: `Result<(), MixerRefusal>`, `ChannelState`, returned values. The entries nobody used (the processor's load,
   the DirectSound interface, the timer delay, mixing ahead, the window's messages) are gone.
+- **Errors are types.** The mixer answers `MixerRefusal`, not a number of the original's. The numbers are made in the tests
+  only (`sound/codes.rs`), where the recordings have them. The settings' volume calls answer nothing: nobody read it.
 - **No poisoning.** `parking_lot` locks: a panic on one thread no longer stops the next one that plays a sound.
 - **The lock order** is a manager's menu music, its state, then leaves (the sound path, a node, the mixer's channels). No
   lock of the engine is held across a call into a mixer, a conductor or a manager.
@@ -395,13 +397,18 @@ Beside the statics:
 - **The floating-point precision switch is gone.** Only the x87 has one. `fp::round_to_nearest` stays. The goldens lost
   those calls: 497 in `ee_net`, 259 in `ee_audio`, 48 in the UI thread's loop.
 - The encryptions of the CD key's codes went; only their own tests used them.
+- **More that nothing called** (`rust-base1-unused`): matrix and rectangle functions of `math`, a second keyboard host for
+  the hot keys, a file spec's memory form, the archive's extraction to the terminal with its text mode, and the window's
+  size on its display. `golden_math.txt` and `golden_hotkey.txt` lost what recorded them. Their tests wrote the new
+  records, and a script checked that each line holds nothing the old line did not.
 
 Left:
 
-- `fs::effect_file::EffectFile` has integer statuses and out parameters, with its users in about 50 files of
-  `ee_render::gfx`.
-- `ArchiveFile::create_walk` and `extract_all`, `FileSpec::set_length` and `delete_directory` are used only by the
-  goldens `golden_archive.rs` and `golden_spec.rs`, which compile only on Windows.
+- A few short functions that only the recorded sessions call, because a recording needs them to get to its next step:
+  `MsgMgr::set_current_number`, `Tune::boot_the_slowest_client_cpu`, `SoundManagerId::get_and_reference`, and
+  `GraphSeries::remove_point` and `Graph::remove_series`. The file system's (`ArchiveFile::create_walk` and
+  `extract_all_to`, `FileSpec::set_length` and `delete_directory`) are used by the goldens `golden_archive.rs` and
+  `golden_spec.rs`, which compile only on Windows.
 
 ## The UI thread's signals
 
