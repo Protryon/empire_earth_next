@@ -71,6 +71,8 @@ pub struct UiRegistration {
     input_requested: AtomicBool,
     /// The HUD is in its cinematic mode: the world is drawn behind the panels too.
     cinematic: AtomicBool,
+    /// The grab scrolls of the main game form and of the scenario editor.
+    pub(crate) grabs: crate::input::camera::CameraGrabs,
     /// What blinks on the HUD, saved with the game.
     pub(crate) blinking: Blinking,
     /// The volumes from before the game window was minimised.

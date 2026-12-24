@@ -244,7 +244,7 @@ fn golden_camera() {
         cases.last_mut().unwrap().push(line);
     }
     assert_eq!(cases.len(), 2000);
-    let grabs = RefCell::new(CameraGrabs::default());
+    let grabs = CameraGrabs::default();
     let mut w = World { buttons: [(18, 19); 9], ..Default::default() };
     // the forms' mouse move events (names of the driver's; "null" none)
     let rest = start[1..].join(" ");
@@ -277,7 +277,7 @@ fn golden_camera() {
             }
             "newgrab" => {
                 let g = form(what);
-                reset_grab(&grabs, g);
+                grabs.reset(VIEWS[g]);
                 let move_name = what[FORMS[g].len() + 1..].strip_prefix(GRAB_NAMES[g]).unwrap().trim_start();
                 w.moves[g] = move_name.to_string();
             }
