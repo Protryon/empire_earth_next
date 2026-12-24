@@ -228,7 +228,8 @@ mod tests {
                     Message { slot: SLOT, target: 0xff, kind: *kind, fast: number, fields, list }
                 })
                 .collect();
-            let header = ee_sim::netmsg::batch::TickHeader { inputs: messages.len() as u8, ticks: 1, speed_divisor: 1 };
+            let header =
+                ee_sim::netmsg::batch::TickHeader { inputs: messages.len() as u32, ticks: 1, speed_divisor: 1 };
             let rules = Rules { ticks_per_second: 20, cheats_enabled: false, victory: None };
             cursor.play(&store, rules, header, &mut messages).unwrap();
         }

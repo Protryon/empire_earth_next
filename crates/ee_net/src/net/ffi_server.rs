@@ -988,10 +988,10 @@ mod tests {
 
     impl Hosted {
         fn new() -> Self {
-            Self::with_sizes(Box::new(Arc::new(QueueLog::default())))
+            Self::with(Box::new(Arc::new(QueueLog::default())), io())
         }
 
-        fn with_sizes(queue: Box<dyn QueueServices>) -> Self {
+        fn with(queue: Box<dyn QueueServices>, messages: MessageIo) -> Self {
             let runtime = crate::runtime::NetRuntime::new().unwrap();
             let port = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
             let received = Arc::new(Received::default());
@@ -1003,7 +1003,7 @@ mod tests {
                 }),
                 // (a number of its own: the same bytes can come alone as well)
                 player_input: |m, _| Some(m >> 16 | 1 << 40),
-                ..io()
+                ..messages
             };
             let network = Some(NetworkGame { announce: false, adapter: 0 });
             let services = Box::new(received.clone());
@@ -1136,7 +1136,7 @@ mod tests {
     /// The same for an order that another machine sent, as a packet of its own or inside its answer to a tick.
     #[test]
     fn a_players_order_too_large_for_a_tick_is_refused() {
-        let hosted = Hosted::with_sizes(Box::new(Sizes));
+        let hosted = Hosted::with(Box::new(Sizes), MessageIo { make_fixed: |kind, _| Msg::from(kind), ..io() });
         hosted.received.takes.store(true, SeqCst);
         let send = hosted.client();
         send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
