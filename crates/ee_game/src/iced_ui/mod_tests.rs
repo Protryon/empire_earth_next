@@ -113,6 +113,20 @@ fn a_screen_change_replaces_the_screen_and_preloads_only_the_new_pictures() {
     assert_eq!(pictures(&rt), single.preload_images());
 }
 
+#[test]
+fn a_closed_screen_gives_its_background_up_and_the_hud_keeps_its_pictures() {
+    let (mut rt, ..) = runtime_with_menus();
+    rt.hud_assets = Some(hud::Assets::synthetic());
+    rt.open(OpenedTexts::MainMenu(main_menu::Texts::default())).expect("opens");
+    rt.arrange(&[ScreenId::MainMenu]);
+    assert!(rt.main_menu_assets.is_some(), "an open screen keeps its background");
+    rt.open(OpenedTexts::Hud(Box::default())).expect("opens");
+    rt.arrange(&[ScreenId::Hud]);
+    assert!(rt.main_menu_assets.is_none(), "the main menu closed");
+    rt.arrange(&[]);
+    assert!(rt.hud_assets.is_some(), "the HUD's pictures are small and read slowly");
+}
+
 /// The pictures waiting for the next frame's upload.
 fn pictures(rt: &Runtime) -> Vec<iced_core::image::Handle> {
     rt.overlay.pending_preloads().iter().map(|(_, h)| h.clone()).collect()

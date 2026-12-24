@@ -538,16 +538,41 @@ pub const PACK_SCALE: u32 = 4;
 /// scale ([`Rgba::scale`]): its logical size is the original's, and every cut ([`Rgba::cut`]) is in logical pixels
 /// (docs/DATA_FORMATS.md "Texture packs").
 pub fn texture_from_root(root: &Path, name: &str, texture_resolution: i32) -> Result<Rgba, String> {
-    let (path, from_4x) = resolve_texture_path(root, name, texture_resolution);
-    let rgba = texture_from_file(&path)?;
-    if !from_4x {
-        return Ok(rgba);
+    TextureSource::find(root, name, texture_resolution).read()
+}
+
+/// Where a picture is read from, and how: found on the caller's thread, read on any.
+struct TextureSource {
+    path: PathBuf,
+    from_4x: bool,
+    texture_resolution: i32,
+}
+
+impl TextureSource {
+    fn find(root: &Path, name: &str, texture_resolution: i32) -> Self {
+        let (path, from_4x) = resolve_texture_path(root, name, texture_resolution);
+        Self { path, from_4x, texture_resolution }
     }
-    let rgba = rgba.with_scale(PACK_SCALE);
-    if texture_resolution == 2 {
-        Ok(rgba.downsample_2x())
-    } else {
-        Ok(rgba)
+
+    /// The game's own choice: an active mod's file, else the settings' texture pack or the original.
+    fn active(name: &str) -> Self {
+        #[cfg(not(test))]
+        let resolution = crate::gamecpp::records::with_settings(|s| s.mTextureResolution);
+        #[cfg(test)]
+        let resolution = 0;
+        match crate::mods::active().picture_file(name) {
+            Some(path) => Self { path, from_4x: false, texture_resolution: resolution },
+            None => Self::find(Path::new("."), name, resolution),
+        }
+    }
+
+    fn read(&self) -> Result<Rgba, String> {
+        let rgba = texture_from_file(&self.path)?;
+        if !self.from_4x {
+            return Ok(rgba);
+        }
+        let rgba = rgba.with_scale(PACK_SCALE);
+        Ok(if self.texture_resolution == 2 { rgba.downsample_2x() } else { rgba })
     }
 }
 
@@ -561,9 +586,9 @@ fn texture_from_file(path: &Path) -> Result<Rgba, String> {
         ee_base::png::png_to_texture(&[&bytes])
             .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?
     };
-    let frame = png.frames.first().ok_or_else(|| format!("{}: no frame", path.display()))?;
+    let frame = png.frames.into_iter().next().ok_or_else(|| format!("{}: no frame", path.display()))?;
     Ok(match frame.channels {
-        4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), scale: 1 },
+        4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels, scale: 1 },
         _ => Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
     })
 }
@@ -571,25 +596,32 @@ fn texture_from_file(path: &Path) -> Result<Rgba, String> {
 /// Loads `Data/Textures/<name>.png` (or `Data/Textures-4x/<name>.png` when the game's
 /// `mTextureResolution` setting is 2 or 4 and the 4x file exists, falling back cleanly).
 pub fn texture(name: &str) -> Result<Rgba, String> {
-    #[cfg(not(test))]
-    let resolution = crate::gamecpp::records::with_settings(|s| s.mTextureResolution);
-    #[cfg(test)]
-    let resolution = 0;
-    if let Some(file) = crate::mods::active().picture_file(name) {
-        return texture_from_file(&file);
-    }
-    texture_from_root(Path::new("."), name, resolution)
+    TextureSource::active(name).read()
 }
 
 /// Loads a `columns` x `rows` tiled background (`<prefix>_<row>_<col>.png`, 1-based).
 pub fn tiled_background(prefix: &str, columns: usize, rows: usize) -> Result<iced_core::image::Handle, String> {
-    let mut tiles = Vec::with_capacity(columns * rows);
-    for row in 1..=rows {
-        for column in 1..=columns {
-            tiles.push(texture(&format!("{prefix}_{row}_{column}"))?);
-        }
-    }
-    Ok(Rgba::tiles(&tiles, columns).handle())
+    Ok(tiled_texture(prefix, columns, rows)?.into_handle())
+}
+
+/// [`tiled_background`]'s picture. The tiles are read at once, each on its own thread: a screen gives its background up
+/// when it closes (`Runtime::arrange`), and reads it again when it opens.
+pub fn tiled_texture(prefix: &str, columns: usize, rows: usize) -> Result<Rgba, String> {
+    let sources: Vec<TextureSource> = (1..=rows)
+        .flat_map(|row| (1..=columns).map(move |column| (row, column)))
+        .map(|(row, column)| TextureSource::active(&format!("{prefix}_{row}_{column}")))
+        .collect();
+    let tiles: Vec<Rgba> = std::thread::scope(|scope| {
+        let readers: Vec<_> = sources.iter().map(|source| scope.spawn(|| source.read())).collect();
+        readers
+            .into_iter()
+            .zip(&sources)
+            .map(|(reader, source)| {
+                reader.join().unwrap_or_else(|_| Err(format!("{}: the reader failed", source.path.display())))
+            })
+            .collect::<Result<_, _>>()
+    })?;
+    Ok(Rgba::tiles(&tiles, columns))
 }
 
 /// Builds the gold menu [`ButtonSkin`] from a loaded `eegenericbutton_gold` texture (cut in logical pixels: any pack).

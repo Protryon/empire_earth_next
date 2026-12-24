@@ -126,16 +126,10 @@ impl Assets {
 
     pub fn load(db: &UiDb) -> Result<Assets, String> {
         // `dbuiback.csv` row 153: `camped.sst` is 4x3 tiles of 256x256 with active artwork in `0..800 x 0..600`.
-        let mut tiles = Vec::with_capacity(12);
-        for row in 1..=3 {
-            for col in 1..=4 {
-                tiles.push(theme::texture(&format!("camped_{row}_{col}"))?);
-            }
-        }
-        let stitched = ee_iced::Rgba::tiles(&tiles, 4);
+        let stitched = theme::tiled_texture("camped", 4, 3)?;
         let cw = 800.min(stitched.logical_width());
         let ch = 600.min(stitched.logical_height());
-        let background = stitched.cut(0..cw, 0..ch).handle();
+        let background = stitched.cut(0..cw, 0..ch).into_handle();
         let panel = theme::load_panel_skin()?;
         Ok(Assets { background, panel, fonts: fonts(db)? })
     }
