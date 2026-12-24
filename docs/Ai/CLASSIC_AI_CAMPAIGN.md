@@ -2,6 +2,16 @@
 
 ## Earlier gold and iron research in Classic
 
+**Shipped in `d0bfe824d1`.** The [new default](CLASSIC_MINING_LIVE.md)
+gained 10.1% in metal across a second set of 16 maps.
+The lead after unit losses rose 4,409 per game and
+2,987 on the median map. Renaissance arrivals rose from
+32 to 45. Both policies ended with 30 wins, 25 losses
+and 73 unfinished. The additional military losses
+under towers included soldiers that killed more workers
+and buildings. Check the value of those attacks before
+calling for a retreat.
+
 From Bronze, Classic can request mining upgrades even when
 low gold has stopped ordinary research. This applies to
 personalities using job-based hiring outside Deathmatch,
@@ -23,12 +33,6 @@ and crew size. Use the accepted research order for the
 actual payment time.
 
 ## Retesting close decisions
-
-[Rebuilding the technology list](CLASSIC_MINING_QUEUE.md)
-can queue a pending mining upgrade twice. Removing it
-before shuffling changed a later choice and brought one
-win forward 26.6 minutes. Checking requests instead
-kept all eight games identical. Verify the wider panel.
 
 [A second withdrawal destination](CLASSIC_WITHDRAWAL_SIDES.md)
 hurt workers left in the original group. Moving the
@@ -52,8 +56,8 @@ increased metal receipts by 14.2% across 16 fresh maps.
 The delivery lead after losses rose 3,886 per game and
 3,341 on the median map. Renaissance arrivals rose from
 44 to 58. After extending the six disputed results the
-win counts tied. Check the live wood balance on fresh
-maps and investigate the cost of attacks on towers.
+win counts tied. The [follow-up](CLASSIC_MINING_LIVE.md)
+verified 312 special payments and traced losses to towers.
 
 [Giving returning workers two minutes](CLASSIC_RETURN_JOB.md)
 raised immediate deposits but cost 116 resources from the
@@ -76,7 +80,8 @@ Across four draws it lost 1,642 on average and 1,750
 on the median map. Mining alone gained 9,195 in mean
 lead over ordinary play and 10,626 on the median map.
 It reached Bronze at much the same time and improved
-both gold and iron delivery. Check it from both seats.
+both gold and iron delivery. The two-seat trial above
+confirmed that result.
 
 [The research budget check](CLASSIC_RESEARCH_PAYMENT.md)
 found three turns where an earlier order spent the wood
