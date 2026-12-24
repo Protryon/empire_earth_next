@@ -1478,7 +1478,7 @@ pub fn dump_player(world: &crate::World, player: PlayerHandle) -> Vec<String> {
 pub(super) fn replace_player_units(
     owner: &dyn GameWorld,
     player: PlayerHandle,
-    swaps: &[(u64, u64)],
+    swaps: &[(UnitHandle, UnitHandle)],
     sim_world: &mut crate::World,
 ) {
     let units = sim_world.units();

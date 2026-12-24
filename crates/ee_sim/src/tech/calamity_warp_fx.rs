@@ -5,6 +5,7 @@ use super::{
     calamity_class::ClassSnapshot,
     calamity_record::{EeCalamityLinks, OrderObservation},
 };
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
     ids::{UnitHandle, UnitId},
     units::{
@@ -37,7 +38,7 @@ impl Pose {
         placement: Option<Ge3DPoint>,
     ) -> Self {
         let at = placement.unwrap_or_else(|| {
-            let [x, y, z] = unit_geom::position_of_in(world, unit.as_handle());
+            let [x, y, z] = unit_geom::position_of_in(world, unit.key());
             Ge3DPoint::new(x, y, z)
         });
         let height = EffectHeight::read(world, unit.key(), Some(unit));
@@ -63,8 +64,8 @@ impl Target {
 
     /// The intermediate flash retains no handle. A child spawned by effect
     /// setup must be allowed to reserve its handle before the parent.
-    fn flash(&self, owner: &dyn GameWorld, graphic_effect: u64, sim_world: &mut crate::World) {
-        if graphic_effect != 0 {
+    fn flash(&self, owner: &dyn GameWorld, graphic_effect: Option<GraphicEffectId>, sim_world: &mut crate::World) {
+        if graphic_effect.is_some() {
             let at = Ge3DPoint { z: self.height * 0.5 + self.at.z, ..self.at };
             MediaRequest::effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } })
                 .submit(owner, sim_world);
@@ -86,7 +87,7 @@ enum Effect {
 }
 
 impl Visual {
-    fn advance(self, world: &mut crate::World, graphic_effect: u64) -> Option<Effect> {
+    fn advance(self, world: &mut crate::World, graphic_effect: Option<GraphicEffectId>) -> Option<Effect> {
         match self {
             Self::Launch { caster, target } => {
                 rec::unit_in(world, caster)?;
@@ -112,15 +113,18 @@ impl Visual {
                 };
                 // An absent graphic preserves the previous handle. A rejected
                 // request replaces it with zero. Tint still applies either way.
-                if graphic_effect == 0 {
-                    return None;
-                }
+                graphic_effect?;
                 Some(Effect::Complete(world.create_effect(EffectRequest { graphic_effect, place }).handle.0))
             }
         }
     }
 
-    fn run(mut self, owner: &dyn GameWorld, graphic_effect: u64, sim_world: &mut crate::World) -> Option<u32> {
+    fn run(
+        mut self,
+        owner: &dyn GameWorld,
+        graphic_effect: Option<GraphicEffectId>,
+        sim_world: &mut crate::World,
+    ) -> Option<u32> {
         loop {
             match owner.update_in(sim_world, |world| self.advance(world, graphic_effect))? {
                 Effect::Resolve(caster, pose) => {
@@ -145,9 +149,7 @@ pub(super) fn launch(
     sim_world: &mut crate::World,
 ) -> Option<u32> {
     let graphic_effect = class.effects[0];
-    if graphic_effect == 0 {
-        return None;
-    }
+    graphic_effect?;
     Visual::Launch { caster: links.mCasterUnit, target: links.mTargetUnit }.run(owner, graphic_effect, sim_world)
 }
 
@@ -182,9 +184,7 @@ pub(super) fn tint(
 }
 
 pub(super) fn departure_pose(world: &crate::World, target: UnitKey, class: &ClassSnapshot) -> Option<Pose> {
-    if class.effects[3] == 0 {
-        return None;
-    }
+    class.effects[3]?;
     let (id, unit) = target.resolve(world)?;
     Some(Pose::read(world, id, unit, None))
 }
@@ -200,7 +200,7 @@ pub(super) fn arrival(
     sim_world: &mut crate::World,
 ) -> Option<u32> {
     let target = pose.resolve();
-    let visual = if class.effects[3] == 0 {
+    let visual = if class.effects[3].is_none() {
         Visual::Reserve { caster: None, target, tint: false }
     } else {
         target.flash(owner, class.effects[3], sim_world);
@@ -275,11 +275,12 @@ mod tests {
     fn effects_use_the_complex_pose_and_recheck_height_after_the_flash() {
         let mut world = crate::World::new();
         let graphic = |kind| {
-            world
-                .shared
-                .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
-                as u64
+            Some(
+                world
+                    .shared
+                    .graphic_effects
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
+            )
         };
         let class =
             ClassSnapshot { effects: [graphic(0x14), graphic(2), graphic(2), graphic(2)], ..Default::default() };
@@ -295,11 +296,11 @@ mod tests {
         head.physical_model.location.m[0][3] = 8.;
         head.physical_model.location.m[1][3] = 3.;
         head.physical_model.location.m[2][3] = 4.;
-        let (id, complex) = world.units_mut().insert_unit(head, false);
+        let (id, complex) = world.units_mut().insert(head, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(id);
-        let (_, target) = world.units_mut().insert_unit(part, false);
+        let (_, target) = world.units_mut().insert(part, false);
         let scene = Scene { id, store: WorldStore::new(world), outputs: Default::default() };
         let mut links = CalamityHead::empty().links;
         links.mTargetUnit = Some(target);

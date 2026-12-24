@@ -8,12 +8,14 @@ use super::{
 };
 #[cfg(not(test))]
 use super::{calamity_damage, calamity_record::OrderMedia};
+#[cfg(not(test))]
+use crate::game_ids::EECalamityEnum as Calamity;
 use ee_base::math::{types::Ge3DPoint, um::lrintf};
 
 fn launch_point(class: &ClassSnapshot, fields: &mut EeCalamityFields, mut target: Ge3DPoint) -> Option<Ge3DPoint> {
     fields.mHeight = class.start_size;
     target.z += fields.mHeight;
-    (class.effects[0] != 0).then_some(target)
+    class.effects[0].is_some().then_some(target)
 }
 
 pub(super) fn start(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) -> bool {
@@ -32,7 +34,7 @@ pub(super) fn start(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) -
 }
 
 fn ready(class: &ClassSnapshot, age: f32) -> bool {
-    class.effects[0] == 0 || age >= class.storm_delay as f32
+    class.effects[0].is_none() || age >= class.storm_delay as f32
 }
 
 #[derive(Debug, PartialEq)]
@@ -104,11 +106,10 @@ pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut 
 /// Keep the link visible through death, deselection and final release.
 #[cfg(not(test))]
 pub(super) fn stop(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
-    use super::calamity_update::kind;
     let handle = step.handle;
     match step.class.kind {
-        kind::HURRICANE => OrderMedia::StopSounds { handle },
-        kind::VOLCANO => OrderMedia::StopPrimary { handle },
+        Some(Calamity::kCalamityHurricane) => OrderMedia::StopSounds { handle },
+        Some(Calamity::kCalamityVolcano) => OrderMedia::StopPrimary { handle },
         _ => unreachable!("unexpected disaster unit"),
     }
     .emit(step.owner, sim_world);
@@ -124,6 +125,7 @@ pub(super) fn stop(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::graphic_effects::GraphicEffectId;
 
     #[test]
     fn height_is_saved_even_without_the_delayed_launch() {
@@ -133,7 +135,7 @@ mod tests {
         assert_eq!(launch_point(&class, &mut fields, at), None);
         assert_eq!(fields.mHeight, 2.);
         assert!(ready(&class, 0.));
-        class.effects[0] = 91;
+        class.effects[0] = GraphicEffectId::from_handle(91);
         assert_eq!(launch_point(&class, &mut fields, at), Some(Ge3DPoint::new(1., 2., 5.)));
         assert!(!ready(&class, 89.));
         assert!(ready(&class, 90.));
@@ -146,8 +148,8 @@ mod tests {
         let mut storm = Box::new(Unit::new(true));
         storm.complex.mIsDeletable = true;
         storm.physical_model.location.m[0][3] = 5.5;
-        let (key, _) = world.units_mut().insert_unit(storm, false);
-        let (part, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (key, _) = world.units_mut().insert(storm, false);
+        let (part, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let class = ClassSnapshot { damage: 4, storm_tick_time: 30, ..Default::default() };
         let owner = TestOwner::default();
         let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
@@ -161,7 +163,7 @@ mod tests {
         assert_eq!(sample(&mut world, &mut step, 25.), Some(Strike { damage: 4, remainder: 5 }));
         assert_eq!(step.fields.mIntPlaceHolder1, 35);
         world.units_mut().remove(key);
-        world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        world.units_mut().insert(Box::new(Unit::new(true)), false);
         assert_eq!(sample(&mut world, &mut step, 30.), None);
         assert_eq!(step.fields.mIntPlaceHolder1, 35);
     }

@@ -141,7 +141,8 @@ query_reads! {
         HitPoints hit_points(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.hit_points);
         UnitType unit_type(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.unit_type.unwrap_or(u32::MAX));
         Category category(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.category);
-        ClassFlags class_flags(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.class_flags as u32);
+        Wall is_wall(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.wall);
+        Melee is_melee(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.melee);
         Built built(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.built!=0);
         Command command_type(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.command);
         Domains domains(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.domains as u32);
@@ -281,10 +282,10 @@ mod tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, handle) = world.units_mut().insert(unit, false);
         assert_eq!(
-            super::class_value(&world, UnitHandle::from_u64(handle), true, |_, c| c.unit_class().fields.mMaxVelocity),
+            super::class_value(&world, Some(handle), true, |_, c| c.unit_class().fields.mMaxVelocity),
             Some(4.25)
         );
-        assert!(super::class_value(&crate::World::new(), UnitHandle::from_u64(handle), true, |_, _| ()).is_none());
+        assert!(super::class_value(&crate::World::new(), Some(handle), true, |_, _| ()).is_none());
     }
 
     #[test]

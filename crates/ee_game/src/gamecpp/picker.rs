@@ -10,7 +10,6 @@ use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPic
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::{ClassId, UnitHandle, UnitHandleKey};
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use std::sync::{Arc, Weak};
 
 /// The unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`): the units the last fill drew, for the pointer
@@ -122,7 +121,7 @@ pub fn add_unit(
             }
             let simple_graphic = if admitted && model.is_none() {
                 let graphic = ee_sim::units::uc_anim::UnitGraphic::read(world, u);
-                Some((GraphicObjectHandle::from_raw(graphic.model() as usize), graphic.scale()))
+                Some((graphic.model(), graphic.scale()))
             } else {
                 None
             };
@@ -146,7 +145,7 @@ pub fn add_unit(
     } else {
         entry.frame = 0;
         let (object, scale) = simple_graphic.expect("admitted pick without a physical model");
-        entry.model = sim_world.graphics().model(object.raw() as u64, 0);
+        entry.model = sim_world.graphics().model(object, 0);
         entry.volumes = None;
         entry.field = None;
         let scale = scale.expect("live unit stats for picker scale");
@@ -406,7 +405,7 @@ mod tests {
         let mut units = Units::new();
         let (id, handle) = units.insert(Box::new(Unit::new(false)), false);
         let hit = Candidate { ally: true, id, land_building: false };
-        assert_eq!(hit.carrier(&units), UnitHandle::from_u64(handle));
+        assert_eq!(hit.carrier(&units), Some(handle));
         units.remove(id).unwrap();
         let (next, _) = units.insert(Box::new(Unit::new(false)), false);
         assert_ne!(id, next);

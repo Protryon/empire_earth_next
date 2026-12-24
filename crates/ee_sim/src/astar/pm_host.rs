@@ -580,7 +580,7 @@ impl PathUnits for PathServices<'_> {
         points: Option<&mut Vec<EePathPoint>>,
         sim_world: &crate::World,
     ) -> PathPosition {
-        crate::units::unit_queries::UnitQueries { unit: unit.raw_u64(), class: None }.inspect_link_for(
+        crate::units::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
             self.owner,
             |world, row| PathPosition::read(world.map().map_or(0, |m| m.size() as i32), row, points),
             sim_world,
@@ -767,7 +767,7 @@ mod tests {
             ship.unit.mUnitClass = Some(id);
             ship.complex.mGoalState = Some(goal);
             ship.complex.mActiveGroup = Some(world.groups_mut().alloc(Default::default()));
-            let (_, handle) = world.units_mut().insert_unit(ship, true);
+            let (_, handle) = world.units_mut().insert(ship, true);
             assert_eq!(path_budget(&world, Some(handle), [(6, 4), (6, 6)]), 96);
             assert_eq!(path_budget(&world, Some(handle), [(6, 2), (6, 6)]), 1500);
             assert_eq!(path_budget(&world, Some(handle), [(5, 4), (5, 6)]), 750);

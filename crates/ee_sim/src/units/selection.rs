@@ -701,12 +701,16 @@ pub struct UpgradeCursor {
     end: Option<usize>,
 }
 impl UpgradeCursor {
-    pub(crate) fn advance(&mut self, count: usize, slots: &[u64]) -> Option<crate::ids::StatsHandle> {
+    pub(crate) fn advance(
+        &mut self,
+        count: usize,
+        slots: &[Option<crate::ids::StatsHandle>],
+    ) -> Option<crate::ids::StatsHandle> {
         let end = *self.end.get_or_insert(count);
         while self.next < end {
             let index = self.next;
             self.next += 1;
-            if let Some(handle) = slots.get(index).and_then(|&h| crate::ids::StatsHandle::from_u64(h)) {
+            if let Some(handle) = slots.get(index).copied().flatten() {
                 return Some(handle);
             }
         }
@@ -879,7 +883,7 @@ fn installing_a_view_publishes_the_same_unit_it_retains() {
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let count = world.units().holders(id).unwrap();
     UnitStep::for_tick(&mut world, handle).install_view(player);
-    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit, UnitHandle::from_u64(handle));
+    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit, Some(handle));
     assert_eq!(world.units().holders(id), Some(count + 1));
     UnitStep::for_tick(&mut world, 0).install_view(player);
     assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit, None);
@@ -888,7 +892,7 @@ fn installing_a_view_publishes_the_same_unit_it_retains() {
 
 #[test]
 fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effects() {
-    use crate::ids::{ClassId, PlayerId, TileNodeHandle};
+    use crate::ids::{ClassId, PlayerId, UnitId};
     use crate::world::{game_hooks::GameSession, group::GroupKind, view_tests::FakeWorld, WorldView};
 
     let mut world = crate::World::new();
@@ -905,7 +909,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
         unit.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.rts.mUnitID = id;
         unit.rts.mPlayer = Some(slot);
-        unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         unit.unit.mUnitClass = Some(class);
         unit.unit.mStats = stats;
         unit.unit.mHitPoints = 7;
@@ -918,9 +922,9 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
     let mut pl = Box::new(crate::world::Player::new());
     let player = world.name_player(&mut pl);
-    pl.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(handle);
+    pl.objects.mFirstUnit = Some(handle);
     let selected = go::new_in(&mut world, GroupKind::Selected, player, 0);
-    world.groups_mut().get_mut(selected).unwrap().units.push(UnitHandle::from_u64(handle).unwrap());
+    world.groups_mut().get_mut(selected).unwrap().units.push(handle);
     pl.objects.mSelectedGroup = Some(selected);
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
@@ -945,7 +949,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (21, 5));
     unit.complex.mFlightTime = 6;
     assert!(
-        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == UnitHandle::from_u64(handle))
+        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == Some(handle))
     );
     assert_eq!(world.units().get(first).unwrap().complex.mFlightTime, 12);
     let unit = world.units_mut().get_mut(second).unwrap();
@@ -953,7 +957,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     // No second panel. The area-effect callback changed the next member's health.
     unit.unit.mHitPoints = 3;
     assert!(
-        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == UnitHandle::from_u64(other))
+        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == Some(other))
     );
     let unit = world.units().get(second).unwrap();
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (9, 10));
@@ -968,17 +972,17 @@ fn view_replacement_preserves_the_group_and_releases_before_installing() {
     let (id, next) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let mut pl = Box::new(crate::world::Player::new());
     pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
-    pl.objects.mViewedUnit = crate::ids::UnitHandle::from_u64(old);
+    pl.objects.mViewedUnit = Some(old);
     let player = world.register_unplaced_player(pl);
-    let mut change = ViewReplacement::new(player, UnitHandle::from_u64(next));
-    assert_eq!(change.advance(&mut world).unwrap_err().unit, UnitHandle::from_u64(old));
-    assert_eq!(world.viewed_unit(player), UnitHandle::from_u64(old));
+    let mut change = ViewReplacement::new(player, Some(next));
+    assert_eq!(change.advance(&mut world).unwrap_err().unit, Some(old));
+    assert_eq!(world.viewed_unit(player), Some(old));
     assert_eq!(world.units().holders(id), Some(1));
     // Destruction can replace the active group. The caller still needs the
     // original group for the remainder of its selection command.
     world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(12, 1));
     assert_eq!(change.advance(&mut world).unwrap().unwrap().index(), 7);
-    assert_eq!(world.viewed_unit(player), UnitHandle::from_u64(next));
+    assert_eq!(world.viewed_unit(player), Some(next));
     assert_eq!(world.units().holders(id), Some(2));
     // A retained old view needs no destructor or second edit.
     assert_eq!(ViewReplacement::new(player, None).advance(&mut world).unwrap().unwrap().index(), 12);

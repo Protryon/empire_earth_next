@@ -152,7 +152,7 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     source.links.mProjectileClass = Some(target_id);
     world.unit_classes_mut().insert(source_id, source);
     let mut target = crate::world::UnitClass::new();
-    target.fields.mCategory = CATEGORY_PROJECTILE as u32;
+    target.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile as u32;
     target.fields.mIsWall = true;
     target.fields.mIsLandBuildingClass = true;
     target.fields.mInnerCollisionSphere = 8.;
@@ -170,39 +170,28 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     let (actor_key, unit) = world.units_mut().insert(actor, false);
     let (key, target) = world.units_mut().insert(make(target_id), false);
     assert_eq!(
-        ReachKind::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target), ReachUse::Check),
+        ReachKind::read(&world, Some(unit), Some(target), ReachUse::Check),
         ReachKind::Ballistic { radius: 3., reach: 5. }
     );
     let firing = ReachKind::Ballistic { radius: 2., reach: 5. };
-    assert_eq!(
-        ReachKind::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target), ReachUse::FiringPosition),
-        firing
-    );
-    assert!(through_walls(&world, UnitHandle::from_u64(unit)));
-    let input = range_input(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target));
+    assert_eq!(ReachKind::read(&world, Some(unit), Some(target), ReachUse::FiringPosition), firing);
+    assert!(through_walls(&world, Some(unit)));
+    let input = range_input(&world, Some(unit), Some(target));
     assert_eq!((input.building, input.inner_sphere), (1, 8.));
-    let contact =
-        contact_input(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target), 3., input.inner_sphere);
+    let contact = contact_input(&world, Some(unit), Some(target), 3., input.inner_sphere);
     assert_eq!((contact.radius, contact.other_radius), (2., 1.));
     world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-    assert_eq!(
-        ReachKind::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target), ReachUse::Check),
-        ReachKind::Unavailable
-    );
-    assert_eq!(
-        ReachKind::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target), ReachUse::FiringPosition),
-        firing
-    );
+    assert_eq!(ReachKind::read(&world, Some(unit), Some(target), ReachUse::Check), ReachKind::Unavailable);
+    assert_eq!(ReachKind::read(&world, Some(unit), Some(target), ReachUse::FiringPosition), firing);
     let ReachSample::Ballistic { radius, reach, positions } =
-        ReachSample::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target), ReachUse::FiringPosition)
+        ReachSample::read(&world, Some(unit), Some(target), ReachUse::FiringPosition)
     else {
         panic!("expected ballistic")
     };
     assert_eq!((radius, reach), (2., 5.));
     assert!(matches!(positions.1, HitAim::Melee(_)));
     world.class_mut(source_id).unwrap().links.mProjectileClass = None;
-    let ReachSample::Direct(direct) =
-        ReachSample::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target), ReachUse::FiringPosition)
+    let ReachSample::Direct(direct) = ReachSample::read(&world, Some(unit), Some(target), ReachUse::FiringPosition)
     else {
         panic!("expected direct")
     };
@@ -210,7 +199,7 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     assert!(matches!(direct.positions.1, HitAim::Melee(_)));
     world.units_mut().get_mut(actor_key).unwrap().complex.mIsSpecialAttack = false;
     let ReachSample::Contact(input, positions) =
-        ReachSample::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target), ReachUse::FiringPosition)
+        ReachSample::read(&world, Some(unit), Some(target), ReachUse::FiringPosition)
     else {
         panic!("expected contact")
     };
@@ -265,7 +254,7 @@ fn contact_range_reads_the_hit_distance_only_when_negative_and_walls_count_as_on
     assert!(in_contact_range(&mut w, UNIT, TARGET, 8.3, sim_world));
     assert!(!in_contact_range(&mut w, UNIT, TARGET, 8.4, sim_world));
     // a wall: (0.071 + 2) * 1.42 = 2.941; 2.941^2 / 4 = 2.162
-    w.set(Field::ClassFlags, TARGET, EE_COMBAT_CLASS_WALL);
+    w.set(Field::Wall, TARGET, 1);
     assert!(in_contact_range(&mut w, UNIT, TARGET, 2.1, sim_world));
     assert!(!in_contact_range(&mut w, UNIT, TARGET, 2.2, sim_world));
     // negative: the hit distance
@@ -296,7 +285,7 @@ fn moving(speed: f32, next: [f32; 3], second: bool) -> (crate::World, Option<Uni
     if second {
         path.add([10., 8., 0.], next);
     }
-    (w, UnitHandle::from_u64(attacker), UnitHandle::from_u64(target))
+    (w, Some(attacker), Some(target))
 }
 
 fn install_lead_tile(w: &mut crate::World, y: usize) {
@@ -412,7 +401,7 @@ fn firing_position_of_melee_contact_wall_spot_and_new_target() {
     const COMPLEX: Option<UnitHandle> = UnitHandle::from_raw(0x30);
     let mut w = World::default();
     w.links.insert((Link::Complex, TARGET), COMPLEX);
-    w.set(Field::ClassFlags, UNIT, EE_COMBAT_CLASS_MELEE);
+    w.set(Field::Melee, UNIT, 1);
     w.real(Field::InnerSphere, UNIT, 1.0).real(Field::InnerSphere, TARGET, 1.0);
     w.real(Field::HitDistanceSquared, TARGET, 100.0);
     // out of contact, no wall spot: the point back as the host left it, then a new target near the old one
@@ -443,9 +432,9 @@ fn firing_ring_reads_origin_and_fallback_refreshes_position_without_losing_tile_
     actor.rts.mTileX = 12;
     actor.rts.mTileY = 7;
     let (key, unit) = world.units_mut().insert(actor, false);
-    assert_eq!(firing_ring_in(&world, UnitHandle::from_u64(unit), None), ([4., 0., 8.], 0));
-    let source = FiringPoint::Model(UnitHandle::from_u64(unit));
-    let tile = FiringPoint::Tile(UnitHandle::from_u64(unit));
+    assert_eq!(firing_ring_in(&world, Some(unit), None), ([4., 0., 8.], 0));
+    let source = FiringPoint::Model(Some(unit));
+    let tile = FiringPoint::Tile(Some(unit));
     world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 9.;
     let out = source.resolve(&world, [0; 3]);
     assert_eq!(out.map(f32::from_bits), [9., 0., 8.]);
@@ -508,27 +497,27 @@ fn sight_resolves_cloak_and_visibility_against_the_published_viewer() {
     target.rts.mPlayer = Some(owner);
     target.unit.mUnitClass = Some(class);
     let (id, unit) = w.units_mut().insert(target, false);
-    assert_eq!(sight_in(&w, UnitHandle::from_u64(unit), Some(Some(player)), true), Sight::Visible(true));
+    assert_eq!(sight_in(&w, Some(unit), Some(Some(player)), true), Sight::Visible(true));
     install_lead_tile(&mut w, 5);
-    assert_eq!(sight_in(&w, UnitHandle::from_u64(unit), None, false), Sight::Visible(false));
+    assert_eq!(sight_in(&w, Some(unit), None, false), Sight::Visible(false));
     let tile = w.map_mut().unwrap().tile_mut(10, 5).unwrap();
     tile.resize_visibility(1);
     tile.set_visibility_word(0, 2 << 16);
-    assert_eq!(sight_in(&w, UnitHandle::from_u64(unit), None, false), Sight::Visible(true));
+    assert_eq!(sight_in(&w, Some(unit), None, false), Sight::Visible(true));
     let u = w.units_mut().get_mut(id).unwrap();
     u.unit.mComplexUnit = Some(id);
     u.complex.mIsCloakable = true;
     u.complex.mIsCloaked = true;
     w.player_mut(viewer).unwrap().saved.mEnemies[3] = 1;
-    assert_eq!(sight_in(&w, UnitHandle::from_u64(unit), None, true), Sight::Visible(false));
+    assert_eq!(sight_in(&w, Some(unit), None, true), Sight::Visible(false));
     w.player_mut(viewer).unwrap().saved.mEnemies[3] = 0;
-    assert_eq!(sight_in(&w, UnitHandle::from_u64(unit), Some(Some(player)), false), Sight::Visible(true));
+    assert_eq!(sight_in(&w, Some(unit), Some(Some(player)), false), Sight::Visible(true));
     w.unit_classes_mut().get_mut(class).unwrap().fields.mTileSize = 2;
-    assert_eq!(sight_in(&w, UnitHandle::from_u64(unit), None, true), Sight::Footprint(player));
+    assert_eq!(sight_in(&w, Some(unit), None, true), Sight::Footprint(player));
     let fields = &mut w.unit_classes_mut().get_mut(class).unwrap().fields;
     fields.mTileSize = 1;
-    fields.mCategory = CATEGORY_GATE;
-    assert_eq!(sight_in(&w, UnitHandle::from_u64(unit), None, true), Sight::Footprint(player));
+    fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
+    assert_eq!(sight_in(&w, Some(unit), None, true), Sight::Footprint(player));
     assert!(footprint_seen(&w, player, [[0, 0], [10, 5]], true));
     assert!(!footprint_seen(&w, player, [[0, 0], [10, 4]], false));
 }
@@ -547,14 +536,11 @@ fn drop_inputs_read_health_and_model_from_the_issuing_world() {
     stats.fields.mMaxHitPoints = 42;
     unit.unit.mStats = Some(w.register_upgrade(stats));
     let (_, target) = w.units_mut().insert(unit, false);
-    let input = drop_input_in(&w, UnitHandle::from_u64(target), UnitHandle::from_u64(target), Some([1., 2., 3.]));
-    assert_eq!((input.kind, input.scale, input.built), (DROP_KIND_MODEL, 3., 1));
+    let input = drop_input_in(&w, Some(target), Some(target), Some([1., 2., 3.]));
+    assert_eq!((input.kind, input.scale, input.built), (DropKind::Model, 3., 1));
     assert_eq!((input.hit_points, input.max_hit_points), (27, 42));
     assert_eq!(input.transformation[1][3], 18.);
-    assert_eq!(
-        drop_input_in(&w, UnitHandle::from_u64(target), UnitHandle::from_u64(target), None).kind,
-        DROP_KIND_NONE
-    );
+    assert_eq!(drop_input_in(&w, Some(target), Some(target), None).kind, DropKind::None);
 }
 
 const DROP_COMPLEX: Option<UnitHandle> = UnitHandle::from_raw(0x40);
@@ -565,7 +551,7 @@ fn fixture_plan(w: &mut World, target: Option<UnitHandle>, sim_world: &mut crate
     let input = if let Some(offset) = w.model.filter(|_| complex.is_some()) {
         w.log.push(Model);
         EeCombatDropIn {
-            kind: DROP_KIND_MODEL,
+            kind: DropKind::Model,
             offset,
             scale: w.model_scale(sim_world, complex),
             built: i32::from(w.built(complex)),
@@ -577,14 +563,14 @@ fn fixture_plan(w: &mut World, target: Option<UnitHandle>, sim_world: &mut crate
     } else if let Some(tile_height) = w.height {
         w.log.push(Height);
         EeCombatDropIn {
-            kind: DROP_KIND_TILE,
+            kind: DropKind::Tile,
             tile_x: w.tile_x(target),
             tile_y: w.tile_y(target),
             tile_height,
             ..Default::default()
         }
     } else {
-        EeCombatDropIn { kind: DROP_KIND_NONE, ..Default::default() }
+        EeCombatDropIn { kind: DropKind::None, ..Default::default() }
     };
     DropPlan::Target { target, id: w.unit_id(target) as i32, input }
 }
@@ -624,7 +610,7 @@ fn the_drop_location_is_the_models_drop_point_through_its_location() {
     let mut w = dropping();
     let (target, p) = find_drop_location(&mut w, TARGET, sim_world);
     let expected = drop_point(&EeCombatDropIn {
-        kind: DROP_KIND_MODEL,
+        kind: DropKind::Model,
         offset: [1.0, 2.0, 4.0],
         scale: 2.0,
         built: 1,
@@ -636,7 +622,7 @@ fn the_drop_location_is_the_models_drop_point_through_its_location() {
     assert_eq!(target, TARGET);
     assert_eq!((p.x, p.y, p.z), (expected.x, expected.y, expected.z));
     let (input, out, id) = drop_record(&w);
-    assert_eq!((input.kind, input.scale, input.built, input.hit_points), (DROP_KIND_MODEL, 2.0, 1, 50));
+    assert_eq!((input.kind, input.scale, input.built, input.hit_points), (DropKind::Model, 2.0, 1, 50));
     assert_eq!((out, id), ([p.x, p.y, p.z], 77));
     // an unbuilt unit's point is lowered by its health
     let mut w = dropping();
@@ -656,7 +642,7 @@ fn the_drop_location_falls_back_to_the_tile_then_to_none() {
     w.set(Field::TileX, TARGET, 4).set(Field::TileY, TARGET, 6);
     let (target, p) = find_drop_location(&mut w, TARGET, sim_world);
     assert_eq!((target, p.x, p.y, p.z), (TARGET, 4.5, 6.5, 3.5));
-    assert_eq!(drop_record(&w).0.kind, DROP_KIND_TILE);
+    assert_eq!(drop_record(&w).0.kind, DropKind::Tile);
     // no complex unit: the model is never asked
     let mut w = dropping();
     w.links.clear();
@@ -669,7 +655,7 @@ fn the_drop_location_falls_back_to_the_tile_then_to_none() {
     let (target, p) = find_drop_location(&mut w, TARGET, sim_world);
     assert_eq!((target, p.x, p.y, p.z), (None, 0.0, 0.0, 0.0));
     let (input, out, id) = drop_record(&w);
-    assert_eq!((input.kind, out, id), (DROP_KIND_NONE, [0.0; 3], -1));
+    assert_eq!((input.kind, out, id), (DropKind::None, [0.0; 3], -1));
 }
 
 #[test]
@@ -690,16 +676,14 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
     arena.goals_mut().set_kind_state(
         goal,
         crate::world::goal::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target: UnitHandle::from_u64(target),
+            target: Some(target),
             ..Default::default()
         }),
     );
-    assert!(
-        matches!(DropPlan::read(&arena,UnitHandle::from_u64(unit),None),DropPlan::Target {target:t,id:83,..} if t==UnitHandle::from_u64(target))
-    );
+    assert!(matches!(DropPlan::read(&arena,Some(unit),None),DropPlan::Target {target:t,id:83,..} if t==Some(target)));
     let mut host = World::default();
     let mut stored = |world: &crate::World, host: &mut World| {
-        DropPlan::stored_missile(&mut Stored::with_world(host, world), UnitHandle::from_u64(unit), sim_world)
+        DropPlan::stored_missile(&mut Stored::with_world(host, world), Some(unit), sim_world)
     };
     assert_eq!(stored(&arena, &mut host), None);
     assert!(host.log.is_empty());
@@ -710,7 +694,7 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
     assert_eq!(host.log, [Capture]);
     assert_eq!(host.captures[0].0, u32::from_le_bytes(*b"CBDP"));
     arena.goals_mut().get_mut(goal).unwrap().kind = 1;
-    let plan = DropPlan::read(&arena, UnitHandle::from_u64(unit), None);
+    let plan = DropPlan::read(&arena, Some(unit), None);
     assert!(matches!(plan,DropPlan::Goal(g) if g==Some(goal)));
     let mut w = dropping();
     w.goal = [5., 6., 7.];
@@ -720,11 +704,10 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
     let (input, out, id) = drop_record(&w);
     assert_eq!((input, out, id), (EeCombatDropIn::default(), [5.0, 6.0, 7.0], -1));
     assert!(
-        matches!(DropPlan::read(&arena,UnitHandle::from_u64(unit),UnitHandle::from_u64(target)),DropPlan::Target {target:t,id:83,..} if t==UnitHandle::from_u64(target))
+        matches!(DropPlan::read(&arena,Some(unit),Some(target)),DropPlan::Target {target:t,id:83,..} if t==Some(target))
     );
-    let expected =
-        DropPlan::read(&arena, UnitHandle::from_u64(unit), UnitHandle::from_u64(target)).resolve(&mut w, sim_world);
-    assert_eq!(DropPlan::explicit_in(&arena, UnitHandle::from_u64(target).unwrap()), expected);
+    let expected = DropPlan::read(&arena, Some(unit), Some(target)).resolve(&mut w, sim_world);
+    assert_eq!(DropPlan::explicit_in(&arena, target), expected);
 }
 
 #[test]

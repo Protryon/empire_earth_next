@@ -52,8 +52,7 @@ impl Edit {
                 {
                     use crate::units::{audio, cu_records::RecordQuery, unit_queries::DispatchClass};
                     let world = &mut *step.world;
-                    let sound = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as u64;
-                    if sound != 0 {
+                    if let Some(sound) = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) {
                         let params =
                             crate::units::uck_dispatch::SoundClass(DispatchClass::Given(action.host.class), sound)
                                 .resolve(world, step.handle);
@@ -70,8 +69,7 @@ impl Edit {
                 {
                     use crate::units::{audio, cu_records::RecordQuery, unit_queries::DispatchClass};
                     let world = &mut *step.world;
-                    let cue = audio::UnitCue::Death.resolve(world, step.handle);
-                    if cue.handle != 0 {
+                    if let Some(cue) = audio::UnitCue::Death.resolve(world, step.handle) {
                         action.note(ActionNote::DeathSound, 0, 0, world);
                         let params =
                             crate::units::uck_dispatch::SoundClass(DispatchClass::Given(action.host.class), cue.handle)
@@ -90,11 +88,7 @@ impl Edit {
                     use crate::world::effects::{EffectPlace, EffectRequest};
                     let unit = step.handle;
                     let w = &mut *step.world;
-                    let Some(effect) = w
-                        .unit_classes()
-                        .by_handle(action.host.class)
-                        .map(|c| c.links.mDeathEffect)
-                        .filter(|effect| !effect.is_null())
+                    let Some(effect) = w.unit_classes().by_handle(action.host.class).and_then(|c| c.links.mDeathEffect)
                     else {
                         return;
                     };
@@ -102,7 +96,7 @@ impl Edit {
                     action.note(ActionNote::DeathEffect, 0, 0, w);
                     if crate::world::UnitView::from_world_handle(w, unit).is_some_and(|u| u.is_complex()) {
                         w.emit_effect(EffectRequest {
-                            graphic_effect: effect.raw() as u64,
+                            graphic_effect: Some(effect),
                             place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                         });
                     }

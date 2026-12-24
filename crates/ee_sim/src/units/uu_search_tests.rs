@@ -446,7 +446,7 @@ fn search_target_records_cbst() {
         &mut |i, r, calls, sim_world| {
             assert!(std::ptr::eq(r.unwrap(), &regions));
             assert_eq!((i.left, i.bottom, i.region_size, i.range, i.table[0]), (1, 4, 16, 4.0, 7));
-            calls.trace(UnitHandle::from_raw(7), EE_COMBAT_SEARCH_TRACE_BEST, 33, sim_world);
+            calls.trace(UnitHandle::from_raw(7), CandidateOutcome::Best, 33, sim_world);
             EeCombatSearchOut { best: UnitHandle::from_raw(7), score: 33, done: 1 }
         },
         sim_world,
@@ -459,7 +459,7 @@ fn search_target_records_cbst() {
     assert_eq!((w[1], w[2], f32::from_bits(w[3] as u32)), (5, 6, 0.5));
     assert_eq!(&w[4..8], &[1, 2, 3, 4]);
     assert_eq!((w[8], w[9], w[10]), (1, 9, 1));
-    assert_eq!(&w[11..14], &[70, EE_COMBAT_SEARCH_TRACE_BEST, 33]);
+    assert_eq!(&w[11..14], &[70, CandidateOutcome::Best as i32, 33]);
     assert_eq!(&w[14..], &[70, 33, 1]);
 }
 
@@ -474,7 +474,7 @@ fn no_record_and_no_trace_without_the_capture() {
         2,
         1.0,
         &mut |_i, _r, calls, sim_world| {
-            calls.trace(UnitHandle::from_raw(7), 0, 0, sim_world);
+            calls.trace(UnitHandle::from_raw(7), CandidateOutcome::Rejected, 0, sim_world);
             EeCombatSearchOut::default()
         },
         sim_world,
@@ -527,15 +527,14 @@ fn screening_skips_distance_outside_the_area_and_defers_melee_queries() {
     let (key, handle) = world.units_mut().insert(unit, false);
     let mut area = EeCombatFindTargetIn { left: 1, top: 1, right: 2, bottom: 2 };
     // No old target is installed. An out-of-area candidate must not look it up.
-    assert!(NEAR_OLD.prepare(&world, UnitHandle::from_u64(handle), &area).is_none());
+    assert!(NEAR_OLD.prepare(&world, Some(handle), &area).is_none());
     area.right = 3;
-    let (entry, check) = MELEE.prepare(&world, UnitHandle::from_u64(handle), &area).unwrap();
+    let (entry, check) = MELEE.prepare(&world, Some(handle), &area).unwrap();
     assert_eq!(entry.id, 91);
     let ScreenCheck::Melee { unit, hp, range } = check else { panic!("expected melee") };
     assert_eq!((unit, hp, range), (UnitHandle::from_u64(UNIT), 14, 2.0));
     world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-    let (_, ScreenCheck::NearOld(check)) = NEAR_OLD.prepare(&world, UnitHandle::from_u64(handle), &area).unwrap()
-    else {
+    let (_, ScreenCheck::NearOld(check)) = NEAR_OLD.prepare(&world, Some(handle), &area).unwrap() else {
         panic!("expected near-old measurement")
     };
     assert!(!check.finish(None));
@@ -621,7 +620,7 @@ fn nested_search_keeps_each_trace_with_its_source() {
             2,
             1.,
             &mut |_, _, calls, sim_world| {
-                calls.trace(UnitHandle::from_raw(7), 1, 2, sim_world);
+                calls.trace(UnitHandle::from_raw(7), CandidateOutcome::AlreadyScored, 2, sim_world);
                 let nested = recorded_as("search-pursuer", |other| {
                     let mut inner = Mock { capture: Some(other.clone()), ..Default::default() };
                     pursuer_of(&mut inner, UnitHandle::from_u64(UNIT), sim_world);

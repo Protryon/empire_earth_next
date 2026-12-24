@@ -6,6 +6,7 @@ pub mod climate;
 mod physics;
 use ee_base::random::RandomStream;
 use ee_sim::app::{active::StepList, active_ffi::active_set_list_in, capture::Writer};
+use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, PlayerId};
 use ee_sim::units::physics_tick::CivNotice;
 use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
@@ -295,12 +296,10 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         let mut seat = Box::new(if computer { Player::new_computer() } else { Player::new() });
         use ee_sim::world::group::{Group, GroupKind};
         let player = world.name_player(&mut seat);
-        let mut group = |kind| {
-            world.groups_mut().alloc(Group { player: Some(player), kind, ..Default::default() }).to_raw() as usize
-        };
-        seat.objects.mActiveGroup = ee_sim::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
-        seat.objects.mSelectedGroup = ee_sim::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
-        seat.objects.mGroups = std::array::from_fn(|_| ee_sim::ids::GroupId::from_raw(group(GroupKind::Saved) as u64));
+        let mut group = |kind| world.groups_mut().alloc(Group { player: Some(player), kind, ..Default::default() });
+        seat.objects.mActiveGroup = Some(group(GroupKind::Selected));
+        seat.objects.mSelectedGroup = Some(group(GroupKind::Selected));
+        seat.objects.mGroups = std::array::from_fn(|_| Some(group(GroupKind::Saved)));
         seat.group_lists = Some(Default::default());
         seat.lists = Some(Box::default());
         seat.rts.mPlayerID = 1;
@@ -798,8 +797,12 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     assert_eq!(sampled.game_clock, before.mGameClock);
     set_fixture_clock(&store, |clock| *clock = before);
 
-    let sight =
-        ClassSnapshot { handle: CalamityClassHandle::from_u64(1), kind: 25, lifetime: 500., ..Default::default() };
+    let sight = ClassSnapshot {
+        handle: CalamityClassHandle::from_u64(1),
+        kind: Some(Calamity::kCalamityLineOfSight),
+        lifetime: 500.,
+        ..Default::default()
+    };
     store.update(|world| world.calamity_classes.replace_classes(vec![Some(sight)]));
     let activate = |age| {
         let mut head = Box::new(CalamityHead::empty());
@@ -839,7 +842,11 @@ fn replay_retires_a_restored_conscription_before_the_log_phase() {
 
     for connected in [false, true] {
         let mut driver = Driver::new(123);
-        let class = ClassSnapshot { handle: CalamityClassHandle::from_u64(1), kind: 20, ..Default::default() };
+        let class = ClassSnapshot {
+            handle: CalamityClassHandle::from_u64(1),
+            kind: Some(Calamity::kCalamityConscription),
+            ..Default::default()
+        };
         driver.store.update(|world| world.calamity_classes.replace_classes(vec![Some(class)]));
         let mut record = Box::new(CalamityHead::empty());
         record.links.mClass = class.handle;
@@ -996,7 +1003,7 @@ struct Turn {
 /// The phases of three ticks, and all they can change: both units, the random draws and the outputs. With `changes`,
 /// both units must end different from how they began.
 fn play(recorded: bool, changes: bool, turn: &Turn) -> (usize, String) {
-    use ee_sim::ids::{ActionHandle, SavedUnitId};
+    use ee_sim::ids::SavedUnitId;
     use ee_sim::units::{player_tick::UnitUpdates, script};
     let action = turn.action;
     let driver = Driver::new(123);
@@ -1009,8 +1016,8 @@ fn play(recorded: bool, changes: bool, turn: &Turn) -> (usize, String) {
         (turn.class)(&mut kind);
         let mut commands = Box::<script::Script>::default();
         commands.actions.insert(action as i32, Box::new(script::Action::new(action as u32)));
-        kind.links.mAIScript = commands.install(world, b"turn");
-        let command = ActionHandle::from_u64(script::class_action(world, &kind, action as i32));
+        kind.links.mAIScript = Some(commands.install(world, b"turn"));
+        let command = script::class_action(world, &kind, action as i32);
         world.unit_classes_mut().insert(class, kind);
         active_set_list_in(world, StepList::Update, &AMBIENT);
         for id in AMBIENT {

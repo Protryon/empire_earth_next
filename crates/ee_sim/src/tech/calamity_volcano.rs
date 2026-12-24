@@ -1,6 +1,7 @@
 //! Volcano placement, footprint clearance and the shared storm/volcano retirement.
 use super::calamity_class::ClassSnapshot;
 use crate::ids::UnitHandle;
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
     terrain::TerrainField,
     units::rec,
@@ -113,7 +114,7 @@ impl Move {
 
 /// Both effects are attempted even on failed placement. The lava glow
 /// precedes the smoke generator and neither retains a handle.
-pub(super) fn erupt(world: &mut crate::World, unit: Option<UnitHandle>, effects: [u64; 4]) -> i32 {
+pub(super) fn erupt(world: &mut crate::World, unit: Option<UnitHandle>, effects: [Option<GraphicEffectId>; 4]) -> i32 {
     let request = |graphic_effect| EffectRequest {
         graphic_effect,
         place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
@@ -150,13 +151,17 @@ mod tests {
         map.terrain.set_z(29, 36, 4.);
         world.install_map(map);
         world.set_standalone_rate(2, 1.);
-        let class = ClassSnapshot { start_size: 2., effects: [91, 0, 0, 0], ..Default::default() };
+        let class = ClassSnapshot {
+            start_size: 2.,
+            effects: [91, 0, 0, 0].map(GraphicEffectId::from_handle),
+            ..Default::default()
+        };
         assert_eq!(launch(&mut world, &class, Ge3DPoint::new(33., 34., 1.)), 6.);
         assert_eq!(
             world.take_outputs().unwrap(),
             [crate::world::outputs::Output::Effect {
                 request: EffectRequest {
-                    graphic_effect: 91,
+                    graphic_effect: class.effects[0],
                     place: EffectPlace::Placed { at: Ge3DPoint::new(32.5, 32.5, 1.) }
                 },
                 reserved: None,
@@ -204,13 +209,14 @@ mod tests {
     fn glow_precedes_smoke_and_missing_units_still_get_glow() {
         use crate::world::outputs::Output;
         let mut world = crate::World::new();
-        let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let record = world.units_mut().get_mut(key).unwrap();
         record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         record.unit.mComplexUnit = Some(key);
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0x2b, ..Default::default() };
-        let smoke = world.shared.graphic_effects.fixture(fields, 0) as u64;
-        let effects = [0, smoke, 97, 0];
+        let smoke = world.shared.graphic_effects.fixture(fields, None);
+        let glow = GraphicEffectId::from_handle(97);
+        let effects = [None, Some(smoke), glow, None];
         let request = |unit, graphic_effect| Output::Effect {
             request: EffectRequest {
                 graphic_effect,
@@ -224,9 +230,12 @@ mod tests {
             reserved: None,
         };
         erupt(&mut world, Some(unit), effects);
-        assert_eq!(world.take_outputs().unwrap(), [request(unit.raw_u64(), 97), request(unit.raw_u64(), smoke)]);
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [request(unit.raw_u64(), glow), request(unit.raw_u64(), Some(smoke))]
+        );
         erupt(&mut world, None, effects);
-        assert_eq!(world.take_outputs().unwrap(), [request(0, 97)]);
+        assert_eq!(world.take_outputs().unwrap(), [request(0, glow)]);
     }
 
     #[test]
@@ -235,7 +244,7 @@ mod tests {
         let table = world.shared.graphic_effects.clone();
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0x2b, mDetailLevel: 1, ..Default::default() };
         let smoke = EffectRequest {
-            graphic_effect: table.fixture(fields, 0) as u64,
+            graphic_effect: Some(table.fixture(fields, None)),
             place: EffectPlace::Unit { unit: None, keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         assert_eq!(emit_smoke(&mut world, smoke), 0);

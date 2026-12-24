@@ -18,7 +18,7 @@ use ee_sim::{
         pm,
         request::{take_completed, EePathAsgFlags},
     },
-    units::{map_save::diamond_rows, script, tick_driver::offline::TerrainArchive, world_save},
+    units::{map_save::diamond_rows, obj_fields::ImageLink, script, tick_driver::offline::TerrainArchive, world_save},
     world::{game_hooks::WorldStore, Map},
     World,
 };
@@ -99,10 +99,10 @@ fn sees_outside_alerts(setup: &world_save::NativeSetup) -> bool {
         .flat_map(|(state, _)| &state.events)
         .filter(|event| event.active)
         .filter_map(|event| map.tile(event.x.into(), event.y.into()))
-        .map(|tile| tile.as_handle())
+        .map(|tile| tile.key())
         .collect();
     (0..map.grid_len()).filter_map(|i| map.tile_by_grid_index(i)).any(|tile| {
-        !alerts.contains(&tile.as_handle()) && (1..setup.pending().seats.count).any(|seat| tile.visibility(seat) > 1)
+        !alerts.contains(&tile.key()) && (1..setup.pending().seats.count).any(|seat| tile.visibility(seat) > 1)
     })
 }
 
@@ -214,9 +214,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert!(record.scale.is_finite());
                     assert_eq!(record.fields.mFormationSlot, 1);
                     if record.action != 0 && record.action != u32::MAX {
-                        assert_ne!(
-                            script::class_action(source, class, record.action as i32),
-                            0,
+                        assert!(
+                            script::class_action(source, class, record.action as i32).is_some(),
                             "unresolved action {} on {}",
                             record.action,
                             class.name_str()
@@ -351,7 +350,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert_eq!(unit.physical_model.frame, cx.frame);
                     let class = source.class(base.class).unwrap();
                     let expected = match cx.action {
-                        0 if script::class_action(source, class, 0) != 0 => Some(script::action_id(b"Idle") as u32),
+                        0 if script::class_action(source, class, 0).is_some() => {
+                            Some(script::action_id(b"Idle") as u32)
+                        }
                         0 | u32::MAX => None,
                         action => Some(action),
                     };
@@ -376,8 +377,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             assert_eq!(player.saved.mCivilizationLocked, state.saved.mCivilizationLocked);
             assert_eq!(player.saved.mCivUpgradesPurchased, state.saved.mCivUpgradesPurchased);
             assert_eq!(player.fields.mQueued, state.queued);
-            assert_ne!(player.objects.mSelectedGroup.map_or(0, ee_sim::ids::GroupId::to_raw), 0);
-            assert_ne!(player.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw), 0);
+            assert!(player.objects.mSelectedGroup.is_some());
+            assert!(player.objects.mActiveGroup.is_some());
             let tree = setup.research(id).unwrap();
             let research = state.research.as_ref().unwrap();
             assert_eq!(tree.mPlayerIndex, i32::from(id.raw()));
@@ -494,11 +495,11 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let off_map = &player.lists.as_deref().unwrap().off_map;
             let mut entries = off_map.iter();
             for saved in &state.off_map {
-                let raw = u32::try_from(saved.mUnit.raw()).unwrap();
+                let ImageLink::Saved(raw) = saved.mUnit else { continue };
                 if raw != u32::MAX {
                     let unit = linked.unit(ee_sim::ids::SavedUnitId::new(raw)).unwrap();
                     let entry = entries.next().unwrap();
-                    assert_eq!(entry.mUnit.raw() as u64, unit.as_handle());
+                    assert_eq!(entry.mUnit.live(), unit.key());
                     assert_eq!(
                         (entry.mTime, entry.mReason, entry.mLocation),
                         (saved.mTime, saved.mReason, saved.mLocation)

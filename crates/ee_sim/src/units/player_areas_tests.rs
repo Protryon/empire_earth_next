@@ -497,7 +497,7 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
     };
     let town = world.towns().get(handle).unwrap();
     assert_eq!(town.town.mTownID, i32::MIN);
-    assert_eq!(town.town.mPlayer.raw(), 77);
+    assert_eq!(town.town.mPlayer, PlayerHandle::from_raw(77));
     assert_eq!(town.town.mReach, 0x100);
     assert!(town.town.mPatrolGroup.is_none());
     assert_eq!(town.area.area.area_type, 5);
@@ -510,7 +510,7 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
     unit.unit.mUnitClass = Some(class_id);
-    let (_, handle) = world.units_mut().insert_unit(unit, false);
+    let (_, handle) = world.units_mut().insert(unit, false);
     assert_eq!(
         reserve(&mut world, Herd, PlayerHandle::fixture(77), handle),
         Some(Reservation::Herd { animal: 32, id: 0 })

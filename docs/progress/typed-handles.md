@@ -25,7 +25,6 @@ The search only sees parameters and fields with that exact name. The compiler is
 
 - `ee_game/src/sim_driver/dump.rs` and `path_trace.rs`: the state dump and the path trace print the packed key.
 - `ee_game/src/test_fixture.rs` and `fixture/orders.rs`: the fixture's numbered calls carry every argument as an integer.
-- `ee_sim/src/units/goal_spec.rs`, `new_goal`: returns the packed key as a `usize`. Another lane was changing that signature, so it was left alone. Its test unpacks the result.
 
 Saves never held the packed key. They write each goal's kind and fields.
 
@@ -74,7 +73,7 @@ The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4
 - An active group is `Option<GroupId>`, not the number of its handle.
 - At a border to code that still uses `u64`, convert in the call: `UnitHandle::from_u64(x)` on the way in, `.raw_u64()` or `UnitHandle::opt_u64(x)` on the way out. Do not give the other side a second version of its function.
 - `UnitHandle` sorts as the `u64` did, and `None` before every handle, as 0 did (`unit_handles_sort_as_their_numbers` in `ids.rs`). A sort or a `BTreeMap` keyed on a unit may change its type.
-- Tests take a handle from `units_mut().insert_unit(..)`, or an unissued one from `UnitHandle::fixture(n)`.
+- Tests take a handle from `units_mut().insert(..)`, or an unissued one from `UnitHandle::fixture(n)`.
 
 To delete at the end:
 
@@ -136,7 +135,7 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - An action on a goal takes a `GoalArgs`. It was two `u64`, and each action read its own meaning into them: a unit, a pair, an event, a save's version, a place in a list. Each form has a name now, and an action that needs a unit and gets none does nothing.
 - `Cast::new` takes the caster and the target one by one.
 - A gatherer's `storage_search` answers `Option<Option<UnitHandle>>`: `None` is "no search was made" and leaves the storage, `Some(None)` is "searched and found nothing" and clears it.
-- `Units::insert` still gives a `u64`. `Units::insert_unit` gives the `UnitHandle`.
+- `Units::insert` gives the `UnitHandle`; the form that gave a `u64` is gone.
 - Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after, 556 with the slice below, `rust-paths1`'s files and the typed `world/`; 147 with the typed player lists, `rust-paths1` and `rust-handles2`.
 
 ### Patrols, the player's bookkeeping, hits, images and models
@@ -502,6 +501,35 @@ Found on the way: `farm_drop_sites` never ended for a farm that is gone, or whos
 | A footprint linked for a missing unit | Test | `uu_world_tests.rs` `a_footprint_for_no_unit_changes_no_tile`: no handle. The callers look the unit up first, so a handle of a unit that is gone does not get here |
 | A saved tile list with an empty entry | Ruled out | A tile holds a `Vec<UnitHandle>` |
 
+## The last numbers in `ee_sim`
+
+What was still passed as an integer in the simulation's production code: units off the map, a herd's player, the class upgrades, groups and the hot-key group a selection remembers, sounds, graphic objects and effects, buttons, upgrade tables, scripts, tiles, unit sets and the scenario manager. None is `None`.
+
+Conversions in `crates/ee_sim/src`, without tests, fixtures and `ids.rs`:
+
+| What | Before (landing-b25) | After |
+|---|---:|---:|
+| `Handle::` or `Id::` with `from_u64`, `from_raw`, `opt_u64`, `opt_raw` or `raw_u64` | 275 | 38 |
+| `.raw_u64()` and `.as_handle()` | 232 | 66 |
+
+Most of the 66 are `Player::handle`'s and a class's own typed accessors. The 38 are where a record is read from a table, a script or a saved game, and a few single ones that the list at the end names.
+
+The kinds of link:
+
+- `ImageLink` (`units/obj_fields.rs`) is `None`, a saved number, or a live handle. A loaded image uses it until its links are repaired.
+- `HotKeyLink` (`world/group.rs`) is `None`, a group, or a slot of a saved game.
+- `GraphicEffectId` is a row of the effect table, counted from one.
+- A slot's player is `SlotPlayer` (`units/cu_records.rs`), a typed read beside the integer queries.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A placement for a player who is gone | Panicked ("live player") | Does nothing |
+| The hot-key alarm | Asked for its sound twice | Asks once |
+| A cue without a sound | Told "silent" from "no cue" | Both are no cue |
+| The free unit's set | Asked by the set's handle | Asked by its index. A missing set still contains nothing |
+
+The goals' debug text and the goal operations that nothing sent are deleted, with the tests that only called them.
+
 ## The game crate: players, units and classes
 
 `gamecpp/records.rs`, the picker, the camera, the effects' host, the ghosts of a save, the editor and the simulation driver name players, units and classes by handle. None is `None`.
@@ -512,17 +540,7 @@ Found on the way: `farm_drop_sites` never ended for a farm that is gone, or whos
 | Conversions between numbers and player, unit and class handles (`from_raw`, `from_u64`, `opt_raw`, `opt_u64`) | 298 | 183 |
 | Uses of `P` in `gamecpp/` | 521 | 407 |
 
-A few files had open work in other lanes and still take numbers. For them these forms stay beside the typed ones. Delete a form with its last caller:
-
-| Number form | Typed form | Last callers |
-|---|---|---|
-| `records::player_at` | `player_in` | `render_object.rs`, `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `records::unit_player(_in)` | `owner_of` | `ui14a_direct.rs`, `ui15a_direct.rs` |
-| `map::local_player`, `es_direct::current_player`, `objects::world_player` | `map::local`, `records::current_player_in`, `objects::published_player` | `render_object.rs`, `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_tech.rs` |
-| `records::unit_handle_opt(_in)` | `units().key_of_opt(..)` | `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `records::complex_of(_in)`, `unit_class`, `uc_at_in` | `complex_unit`, `class_of`, `with_class_at_in` | `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `map::world_unit` | `map::unit_by_id` | `render_object.rs`, `fixture/orders.rs` |
-| `CursorRead::target_handle`, `first_handle` | `target_unit`, `first_unit` | `ui14a_direct.rs`, `ui15a_direct.rs` |
+The number forms that were kept for other lanes (`player_at`, `map::local_player`, `unit_player`, `complex_of` and their like) are gone with their last callers.
 
 ### The world's players and maps
 
@@ -534,7 +552,15 @@ A few files had open work in other lanes and still take numbers. For them these 
 - A tile looked up on the map is an `Option<TileHandle>`: `map_tile`, the picks (`closest_tile`, `pick_tile`, `location_at`, and `LinePicks` in `terrain/raise.rs`) and the tile under the mouse. Its load, save and dump (`rts/tile.rs`) take a `TileHandle`.
 - The world's virtuals (`WorldCpp`, `PlayerLifecycle` in `rts/world.rs`) are plain traits. `seam!` can only log and answer numbers.
 
-What remains there: the editor gate tool's `unit_class`, and the driver's operations, which carry every argument as a number.
+### The driver, the live tests' fixture and the render lists
+
+- `sim_driver/sim_ops.rs` is gone. It took each read as an operation number, a pointer-sized integer and four numbers, a form left from the C++ host. `dump.rs`, `finite.rs` and `sim_host.rs` read the `World` by handle.
+- A dump walks the units with `placed_units` and lists a goal queue with `queued_goals`, which keeps the empty entries. Test: `a_dump_lists_the_empty_entries_of_a_goal_queue`.
+- `test_fixture.rs` lost its numbered copies of the same reads, and the tests that called them with a null unit.
+- In `render_object.rs` a candidate's `unit` is a `UnitHandle` and its `complex` an `Option`. The set of units already drawn holds handles. It is only asked for membership, so its order does not matter.
+- `UnitHandleKey` has no form for `usize` any more.
+
+What remains there: the editor gate tool's `unit_class`, and the `player` of the render lists.
 
 ## Traps
 
@@ -565,9 +591,10 @@ Watch for mocks that returned 0 by default from a function that always creates a
 
 ## What remains
 
-- Convert `new_goal` in `goal_spec.rs` once its other signature change has landed.
-- `goal_queues_buf` in `world/unit.rs` still holds the addresses of a unit's queues. These are queue handles, not goals.
-- Unit and player handles, as above. Class handles still pass through integers at the edges: the callers in `ee_game` and `ee_render`, and the recorder.
+- The integer forms that tests still use: `UnitHandleKey` and `UnitAddress` for `u64`, `From<u64>` for `UnitKey` and `UnitRef`, `HandleKey` and `AreaKey` for `u64`, and `Unit::as_handle`. They go with the integer that `Units::insert` returns.
+- `mEffectManager`, a slot of the game crate.
+- The media tables of `ee_data`, which hold a graphic object as a `usize`.
+- Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.
 
 ## Validation
 
@@ -627,4 +654,3 @@ What remains:
 - `preload_media.rs`: the graphic object and graphic effect handles. The render lists keep the same handle as `u64` (`EeGfxListUnit::head.source`), so both have to change together.
 - `preload.rs`: the player, with `player_class_media` and `records::player_at`.
 - `commands/queue.rs`'s `Action`.
-- The simulation still stores sounds as `usize` (`mSounds1`, the calamity class's `mSound`, `Audio`). The game crate converts where it reads them.

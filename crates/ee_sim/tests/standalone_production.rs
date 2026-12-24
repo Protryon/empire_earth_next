@@ -67,7 +67,7 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     unit.complex.mAIState = 290008;
     unit.complex.mIsAnimationPaused = true;
     unit.complex.mCurrentResearch = 100000;
-    let (key, handle) = source.units_mut().insert_unit(unit, false);
+    let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     source.units_mut().register_saved_id(id, key);
     let owner = source.player_mut(slot).unwrap();
@@ -196,8 +196,8 @@ fn training_ground(world: &mut World) {
         upgrade.fields.mTerrainMask = 1;
         let handle = world.register_upgrade(upgrade);
         let owner = world.player_mut(slot).unwrap();
-        owner.objects.upgrades.resize(53, 0);
-        owner.objects.upgrades[id as usize] = handle.raw_u64();
+        owner.objects.upgrades.resize(53, None);
+        owner.objects.upgrades[id as usize] = Some(handle);
     }
     let tree = world.player(slot).unwrap().objects.mTechnologies.unwrap();
     let node = world.tech().tree_get(tree, 1130).unwrap();
@@ -240,10 +240,7 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
 }
 
 fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
-    use ee_sim::{
-        ids::StatsHandle,
-        units::player::{refs_of, with_ref},
-    };
+    use ee_sim::units::player::{refs_of, with_ref};
     let slot = PlayerId::new(1).unwrap();
     let id = SavedUnitId::from_parts(slot, 7);
     let (mut source, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
@@ -260,12 +257,12 @@ fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
     unit.rts.mTileX = 7;
     unit.rts.mTileY = 6;
     unit.unit.mUnitClass = Some(ClassId::new(52));
-    unit.unit.mStats = StatsHandle::from_u64(owner.objects.upgrades[52]);
+    unit.unit.mStats = owner.objects.upgrades[52];
     unit.unit.mHitPoints = 100;
     unit.complex.mIsBuilt = true;
     unit.complex.mIsCommandable = true;
     unit.complex.mCurrentResearch = 100000;
-    let (key, handle) = source.units_mut().insert_unit(unit, false);
+    let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     source.set_standalone_rate(10, 1.);
     let store = Rc::new(WorldStore::new(source));

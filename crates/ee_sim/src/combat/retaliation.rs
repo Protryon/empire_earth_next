@@ -4,12 +4,10 @@
 use super::leaves::{sight_in, Sight};
 use super::store::{player_of_in, stats_of_in, unit_of_in};
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use crate::units::step::FinalRelease;
 use crate::world::UnitView;
 use crate::World;
-
-const NAVAL_CITIZEN: u32 = 0x16;
-const ATTACK_UNIT: i32 = 2;
 
 pub(super) struct Behavior {
     targets_enemies: bool,
@@ -71,7 +69,10 @@ impl Retaliation {
         if player_of_in(world, caller.player)?.id == 0 {
             return None;
         }
-        if matches!(caller.category, super::world::W_CATEGORY_LAND_CITIZEN | NAVAL_CITIZEN) {
+        if matches!(
+            EEUnitCategory::from_id(caller.category),
+            Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+        ) {
             let other = unit_of_in(world, self.target)?;
             if player_of_in(world, other.player)?.id == 0 {
                 return None;
@@ -87,8 +88,8 @@ fn eligible_in(world: &World, helper: Option<UnitHandle>, player: Option<PlayerH
     let Some(unit) = unit_of_in(world, helper) else { return false };
     if unit.hit_points <= 0
         || unit.player != player
-        || unit.category == super::world::W_CATEGORY_LAND_CITIZEN
-        || u32::from(unit.class_flags) & super::reads::EE_COMBAT_CLASS_PROJECTILE != 0
+        || unit.category == EEUnitCategory::kUnitCategoryLandCitizen as u32
+        || unit.projectile
     {
         return false;
     }
@@ -106,7 +107,7 @@ fn available_in(world: &World, helper: Option<UnitHandle>) -> bool {
     if unit.goal_kind == -1 {
         return true;
     }
-    if unit.goal_kind != ATTACK_UNIT {
+    if unit.goal_kind != EEUnitGoalKind::kGoalAttackUnit as i32 {
         return false;
     }
     let Some(goal) = world.units().get_by_handle(helper).and_then(|u| u.complex.mGoalState) else { return false };
@@ -237,7 +238,7 @@ pub(crate) fn attacked(
             }
             Next::Done(attacker_id) => {
                 if let Some(sample) = sample {
-                    sample.commit(cg_query::EE_COMBAT_XA_ATTACKED, attacker_id);
+                    sample.commit(cg_query::ActionRecord::Attacked, attacker_id);
                 }
                 break;
             }
@@ -284,7 +285,7 @@ mod tests {
         });
         let target = w.units().id_of_handle(handles[1]);
         w.units_mut().get_by_handle_mut(handles[0]).unwrap().complex.mLastAttacker = target;
-        (w, handles.map(UnitHandle::from_u64))
+        (w, handles.map(Some))
     }
 
     #[test]
@@ -352,7 +353,8 @@ mod tests {
         let second = PlayerId::new(2).unwrap();
         w.player_mut(second).unwrap().rts.mPlayerID = 0;
         assert_eq!(response.recruit_for(&w), w.player_key(PlayerId::new(1).unwrap()));
-        w.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.mCategory = NAVAL_CITIZEN;
+        w.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.mCategory =
+            EEUnitCategory::kUnitCategoryNavalCitizen as u32;
         assert_eq!(response.recruit_for(&w), None);
         w.units_mut().get_by_handle_mut(unit).unwrap().rts.mPlayer = Some(second);
         w.player_mut(second).unwrap().rts.mPlayerID = 2;

@@ -50,6 +50,8 @@ impl CivChoiceEvent {
         })
     }
 
+    /// Its number, for the recorded cases.
+    #[cfg(test)]
     pub(crate) fn number(self) -> u32 {
         match self {
             Self::Open => 0x2301,

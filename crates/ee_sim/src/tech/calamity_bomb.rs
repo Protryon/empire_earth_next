@@ -13,13 +13,10 @@ use crate::units::{
     cu_misc, uck_kinds,
 };
 use crate::world::game_hooks::GameWorld;
-
-const LOGIC_BOMB: i32 = 0x1c;
+use ee_data::known::calamity;
 
 pub(super) fn protected(world: &crate::World, target: Option<UnitHandle>) -> bool {
-    UnitKey::ComplexOf(target)
-        .resolve(world)
-        .is_some_and(|(_, unit)| unit.complex.mIsDisabled && matches!(unit.complex.mDisabledReason, 0x1a | 0x1c))
+    UnitKey::ComplexOf(target).resolve(world).is_some_and(|(_, unit)| unit.complex.is_in_a_spell())
 }
 
 pub(super) fn dead(world: &crate::World, target: Option<UnitHandle>) -> bool {
@@ -53,7 +50,7 @@ impl Disable {
                     return None;
                 }
                 let head = Head { key, unit: complex.key()? };
-                if let Some(change) = UnitStep::retained(world, key).disable(LOGIC_BOMB) {
+                if let Some(change) = UnitStep::retained(world, key).disable(calamity::LOGIC_BOMB) {
                     return Some(Callback::Disabled(head, change));
                 }
                 (head, wonders::Pending::disabled(world, head.unit))
@@ -90,7 +87,7 @@ impl Callback {
         Some(match self {
             Callback::Disabled(head, change) => {
                 #[cfg(not(test))]
-                cu_misc::finish_disabled(&mut Game::for_owner(owner), change, LOGIC_BOMB, sim_world);
+                cu_misc::finish_disabled(&mut Game::for_owner(owner), change, calamity::LOGIC_BOMB, sim_world);
                 #[cfg(test)]
                 let _ = change;
                 Disable::Remove(head)
@@ -177,7 +174,9 @@ pub(super) fn restore(
 mod tests {
     use super::super::calamity_orders::EffectEnd;
     use super::*;
+    use crate::game_ids::EECalamityEnum as Calamity;
     use crate::ids::CalamityClassHandle;
+    use crate::tech_tree_ids::EETechKind;
     use crate::world::{game_hooks::TestOwner, Unit, UnitClass};
 
     fn disable(owner: &dyn GameWorld, target: u64, sim_world: &mut crate::World) {
@@ -200,7 +199,7 @@ mod tests {
         let mut gate = UnitClass::new();
         gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
         world.unit_classes_mut().insert(id, gate);
-        let pieces = [(); 5].map(|_| world.units_mut().insert_unit(Box::new(Unit::new(true)), false).0);
+        let pieces = [(); 5].map(|_| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
         for (a, b) in pieces.into_iter().zip(pieces.into_iter().skip(1)) {
             world.units_mut().get_mut(a).unwrap().complex.mNextPart = Some(b);
             world.units_mut().get_mut(b).unwrap().complex.mPreviousPart = Some(a);
@@ -210,7 +209,7 @@ mod tests {
         let mut part = Box::new(Unit::new(false));
         part.unit.mUnitClass = Some(id);
         part.unit.mComplexUnit = Some(head);
-        let (_, target) = world.units_mut().insert_unit(part, false);
+        let (_, target) = world.units_mut().insert(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         assert!(!owner.inspect(|w| dead(w, Some(target))));
         owner.update(|sim_world| disable(owner, target.raw_u64(), sim_world));
@@ -237,7 +236,7 @@ mod tests {
         let data = world.tech_mut().new_data();
         let fields = &mut world.tech_mut().data_mut(data).unwrap().fields;
         fields.mID = 0;
-        fields.mKind = 4;
+        fields.mKind = EETechKind::kTechKindWonder as i32;
         world.tech_mut().fields_mut(epoch).mData = Some(data);
         world.tech_mut().tree_fields_mut(tree).epochs_mut().push(epoch);
         let seat = crate::ids::PlayerId::new(1).unwrap();
@@ -258,7 +257,7 @@ mod tests {
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mUnitClass = Some(class);
             unit.unit.mHitPoints = 10;
-            let (id, handle) = world.units_mut().insert_unit(unit, false);
+            let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             (id, handle)
         });
@@ -266,7 +265,7 @@ mod tests {
         part.unit.mComplexUnit = Some(original);
         part.unit.mUnitClass = Some(class);
         part.rts.mPlayer = Some(seat);
-        let (part, target) = world.units_mut().insert_unit(part, false);
+        let (part, target) = world.units_mut().insert(part, false);
 
         // The fixture changes the target link at the action dispatch boundary.
         // The original is already enabled so no airport callback precedes it.
@@ -354,7 +353,7 @@ mod tests {
         let mut world = crate::World::new();
         // The part no longer has a complex link. Cleanup must still release
         // the effect, without producing an enable or wonder callback.
-        let (_, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (_, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let recording = world.shared.recording.clone();
         let owner = Session { store: WorldStore::new(world), accesses: Default::default(), events: Default::default() };
         (&owner as &dyn crate::world::game_hooks::GameWorld)
@@ -364,12 +363,9 @@ mod tests {
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| restore(&owner, target, EffectEnd::Visual(73).retire(None), &recording, sim_world));
         let cast = owner.store.update(|world| {
-            use crate::{
-                tech::{calamity_class::ClassSnapshot, calamity_update::kind},
-                world::heads::CalamityHead,
-            };
+            use crate::{tech::calamity_class::ClassSnapshot, world::heads::CalamityHead};
             let class = ClassSnapshot {
-                kind: kind::LOGIC_BOMB,
+                kind: Some(Calamity::kCalamityLogicBomb),
                 handle: Some(CalamityClassHandle::fixture(4)),
                 ..Default::default()
             };
@@ -400,7 +396,7 @@ mod tests {
     #[test]
     fn only_disabled_time_warp_and_bomb_targets_are_protected() {
         let owner: &dyn GameWorld = &TestOwner::default();
-        let (id, target) = owner.update(|w| w.units_mut().insert_unit(Box::new(Unit::new(true)), false));
+        let (id, target) = owner.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
         for (disabled, reason, expected) in
             [(false, 0x1a, false), (true, 0x1a, true), (true, 0x1c, true), (true, 15, false)]
         {

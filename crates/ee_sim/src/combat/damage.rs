@@ -7,22 +7,20 @@
 use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 use crate::combat::world::WorldHost;
-use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn, DAMAGE_DIRECT, DAMAGE_SPLASH, DAMAGE_TRAMPLE};
+use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn};
+use crate::game_ids::{EEDamageForm, EEResourceType};
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use ee_base::math::um::lrintf;
 #[cfg(not(test))]
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
 const TYPE_VOLCANO_PROJECTILE: u32 = ee_data::known::unit::VOLCANO_PROJECTILE as u32;
-const CATEGORY_LAND: u32 = 5;
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const RESOURCE_FOOD: u32 = 2;
 
 /// One hit's damage arguments (`ComputeDamage`'s after the units).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatDamageCall {
-    /// `DAMAGE_DIRECT`, `DAMAGE_SPLASH` or `DAMAGE_TRAMPLE`
-    pub form: i32,
+    pub form: EEDamageForm,
     pub attack: f32,
     /// the attack's ammunition kind (the to-hit table's column) and weapon (the armour's index)
     pub ammo: i32,
@@ -58,7 +56,7 @@ impl DamageSample {
         pair: [Option<UnitHandle>; 2],
         call: &EeCombatDamageCall,
     ) -> Self {
-        use super::store::{player_of_in, stats_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
+        use super::store::{player_of_in, stats_of_in, unit_of_in, StoredComplex};
         let [unit, target] = pair;
         let source = unit_of_in(world, unit).unwrap_or_default();
         let victim = unit_of_in(world, target).unwrap_or_default();
@@ -89,7 +87,7 @@ impl DamageSample {
             ..Default::default()
         };
         let mut factor = None;
-        if call.form != DAMAGE_DIRECT || call.attack > 0. {
+        if call.form != EEDamageForm::kDamageDirect || call.attack > 0. {
             let mut column = 0;
             if let Some((input, weapon)) = world
                 .units()
@@ -103,14 +101,14 @@ impl DamageSample {
             input.weapon_factor = data.hit_factors[column as usize][call.weapon as usize];
         }
         let mut elevation = None;
-        if call.form != DAMAGE_TRAMPLE && hit_factor(&input) > 0. {
+        if call.form != EEDamageForm::kDamageTrample && hit_factor(&input) > 0. {
             // Stored queries treat a linked part as its own complex target.
-            let complex = target.filter(|_| victim.complex == EE_COMBAT_STORED_COMPLEX_SELF);
+            let complex = target.filter(|_| victim.complex == StoredComplex::Itself);
             let site = crate::units::uc_rest::ElevationSite::read(world, class.into(), unit, complex);
             let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).mFloatValue);
             input.elevation = super::elevation(&e);
             elevation = Some(e);
-            if call.form == DAMAGE_DIRECT {
+            if call.form == EEDamageForm::kDamageDirect {
                 let owner = world
                     .units()
                     .get_by_handle(unit)
@@ -265,7 +263,7 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
             }
         }
         if let Some(sample) = sample.action {
-            sample.commit(super::world_views::XA_APPLY_HIT, 0);
+            sample.commit(super::cg_query::ActionRecord::ApplyHit, 0);
         }
         next
     }
@@ -431,7 +429,7 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
     );
     let mut result = HitClass {
         dead_food_share: w.data.rules.combat.dead_food_share,
-        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| !c.links.mShotEffect.is_null()),
+        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| c.links.mShotEffect.is_some()),
         ..Default::default()
     };
     if let Some(s) = ClassView::from_world_handle(w, splash) {
@@ -443,12 +441,10 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
         let upgrade = source
             .as_ref()
             .and_then(|u| u.player_in(w))
-            .and_then(|p| p.player().objects.upgrades.get(fields.mUnitType as usize).copied())
-            .unwrap_or(0);
-        (result.attack, result.radius) = if upgrade == 0 {
-            (fields.mAttack as f32, fields.mAreaEffect)
-        } else {
-            w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.mAttack, s.fields.mAreaEffect))
+            .and_then(|p| *p.player().objects.upgrades.get(fields.mUnitType as usize)?);
+        (result.attack, result.radius) = match upgrade {
+            None => (fields.mAttack as f32, fields.mAreaEffect),
+            Some(upgrade) => w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.mAttack, s.fields.mAreaEffect)),
         };
         result.ammo = fields.mAmmoType;
         result.weapon = fields.mWeapon;
@@ -492,7 +488,7 @@ impl HitPlan {
     fn splash_call(&self) -> EeCombatDamageCall {
         let c = self.class;
         EeCombatDamageCall {
-            form: DAMAGE_SPLASH,
+            form: EEDamageForm::kDamageSplash,
             attack: c.attack,
             ammo: c.ammo,
             weapon: c.weapon,
@@ -504,7 +500,7 @@ impl HitPlan {
     fn prepare_direct(&mut self, sample: impl FnOnce(&EeCombatDamageCall) -> DamageSample) {
         if self.target.is_some() {
             self.sample = Some(sample(&EeCombatDamageCall {
-                form: DAMAGE_DIRECT,
+                form: EEDamageForm::kDamageDirect,
                 attack: self.class.attack,
                 ammo: self.class.ammo,
                 weapon: self.class.weapon,
@@ -517,7 +513,11 @@ impl HitPlan {
 
 /// Immunity applies even when the matching template has no graphic.
 #[cfg(not(test))]
-fn immunity(world: &crate::World, kind: Option<u32>, victim: Option<UnitHandle>) -> Option<usize> {
+fn immunity(
+    world: &crate::World,
+    kind: Option<u32>,
+    victim: Option<UnitHandle>,
+) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
     if kind != Some(TYPE_VOLCANO_PROJECTILE) {
         return None;
     }
@@ -526,9 +526,13 @@ fn immunity(world: &crate::World, kind: Option<u32>, victim: Option<UnitHandle>)
 }
 
 #[cfg(not(test))]
-fn show_immunity(world: &mut crate::World, victim: Option<UnitHandle>, effect: usize) {
-    if effect != 0 {
-        world.emit_effect(crate::units::host_fwd::unit_request(victim, effect as u64, false));
+fn show_immunity(
+    world: &mut crate::World,
+    victim: Option<UnitHandle>,
+    effect: Option<crate::world::graphic_effects::GraphicEffectId>,
+) {
+    if effect.is_some() {
+        world.emit_effect(crate::units::host_fwd::unit_request(victim, effect, false));
     }
 }
 
@@ -541,12 +545,12 @@ pub(super) struct Hunt {
 }
 impl Hunt {
     fn remaining(self, before: i32, hp: i32, category: u32, resource: u32, amount: i32) -> Option<i32> {
-        if self.category == CATEGORY_LAND_CITIZEN
+        if self.category == EEUnitCategory::kUnitCategoryLandCitizen as u32
             || self.victim.is_none()
             || before == 0
             || hp != 0
-            || category != CATEGORY_LAND
-            || resource != RESOURCE_FOOD
+            || category != EEUnitCategory::kUnitCategoryLand as u32
+            || resource != EEResourceType::kResourceFood as u32
         {
             return None;
         }
@@ -676,7 +680,7 @@ pub(crate) fn trample_in(
     attack: f32,
 ) -> Option<i32> {
     let call = EeCombatDamageCall {
-        form: DAMAGE_TRAMPLE,
+        form: EEDamageForm::kDamageTrample,
         attack,
         ammo: class.map_or(0, |c| c.fields.mAmmoType),
         weapon: class.map_or(0, |c| c.fields.mWeapon),

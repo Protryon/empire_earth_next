@@ -183,7 +183,7 @@ impl RouteAction {
     ) {
         match self {
             Self::Insert(entry) => goals::add_goal_in(owner, unit, entry, 1, sim_world),
-            Self::Set(entry) => goals::unit_set_goal_in(owner, unit.raw_u64(), entry, true, sim_world),
+            Self::Set(entry) => goals::unit_set_goal_in(owner, unit, entry, true, sim_world),
             Self::PrepareMove => {
                 #[cfg(not(test))]
                 crate::units::cu_body::prepare_to_move_in(owner, Some(unit), sim_world);
@@ -255,7 +255,7 @@ mod tests {
         world.goals_mut().set_kind_state(original, GoalKind::Location(location));
         let mut u = Box::new(crate::world::Unit::new(true));
         u.complex.mGoalState = Some(original);
-        let (id, handle) = world.units_mut().insert_unit(u, false);
+        let (id, handle) = world.units_mut().insert(u, false);
         assert_eq!(prepare_unit_path(&mut world, handle), None);
         assert!(world.goals().get(original).unwrap().b1d);
         let u = world.units_mut().get_mut(id).unwrap();
@@ -288,7 +288,7 @@ mod tests {
         u.complex.mIsPathDone = true;
         u.complex.mNumPathRequests = -2;
         u.complex.mBoundedPathTiles.push(Default::default());
-        let (id, handle) = world.units_mut().insert_unit(u, false);
+        let (id, handle) = world.units_mut().insert(u, false);
         assert_eq!(capture_facts_in(&world, UnitHandle::fixture(1)), None);
         let facts = capture_facts_in(&world, handle).unwrap();
         assert_eq!((facts.done, facts.requests, facts.bounded, facts.kind), (true, -2, 1, -1));

@@ -80,7 +80,7 @@ pub(crate) fn read_player(slot: usize) -> LobbyPlayer {
     }
     let p = global_objects::options_player(slot);
     let r = EeScreensLobbyPlayerRecord {
-        kind: p.mType,
+        kind: p.kind(),
         loaded_type: p.mLoadedType,
         ping: p.mPing,
         slot: p.mSlot,
@@ -104,7 +104,7 @@ pub(crate) fn write_player(slot: usize, player: &LobbyPlayer) {
     }
     let r = &player.r;
     records::edit_options_player(slot, |p| {
-        p.mType = r.kind;
+        p.set_kind(r.kind);
         p.mLoadedType = r.loaded_type;
         p.mPing = r.ping;
         p.mSlot = r.slot;
@@ -191,7 +191,6 @@ fn only_the_units_on_the_map_that_can_hide_are_marked_moved() {
     });
     let mut after = ee_sim::world::unit::Before::Head;
     for &(_, unit) in &units[..3] {
-        let unit = ee_sim::ids::UnitHandle::from_u64(unit).unwrap();
         ee_sim::units::placement::link_in(&mut world, unit, after);
         after = ee_sim::world::unit::Before::Unit(unit);
     }
@@ -216,7 +215,7 @@ fn a_lobby_slot_and_the_options_are_read_and_written_whole() {
     assert_eq!(read_options(0), EeScreensLobbyOptionsRecord::default());
 
     let r = EeScreensLobbyPlayerRecord {
-        kind: 3,
+        kind: ee_sim::app::options_fields::PlayerKind::Open,
         loaded_type: -1,
         ping: 0.25,
         slot: 4,

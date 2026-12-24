@@ -57,9 +57,9 @@ fn add_actor(world: &mut World) -> UnitId {
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let player = world.player_mut(owner()).unwrap();
     player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(h);
+    player.objects.mFirstUnit = Some(h);
     player.objects.mLastUnit = player.objects.mFirstUnit;
-    player.buckets[3].first = ee_sim::ids::UnitHandle::from_u64(h);
+    player.buckets[3].first = Some(h);
     player.buckets[3].count = 1;
     key
 }
@@ -184,18 +184,15 @@ fn worker_content(world: &mut World, arrival: bool) {
     let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
     class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
     class.fields.mDomains = EE_MOVEMENT_LAND;
-    class.links.mAIScript = installed;
+    class.links.mAIScript = Some(installed);
     class.links.mPhysicsModel = Some(pm::Kind::Land);
 }
 
 #[test]
 fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
-    use ee_sim::{
-        ids::ActionHandle,
-        units::{
-            hidden::{EE_UNITS_HIDDEN_HIDDEN, EE_UNITS_HIDDEN_MOVED},
-            script,
-        },
+    use ee_sim::units::{
+        hidden::{EE_UNITS_HIDDEN_HIDDEN, EE_UNITS_HIDDEN_MOVED},
+        script,
     };
     use std::sync::atomic::Ordering::Relaxed;
     for name in [b"PrepareToMove".as_slice(), b"Advance"] {
@@ -205,7 +202,7 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
         let handle = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
         let unit = source.units_mut().get_mut(key).unwrap();
         let cx = &mut unit.complex;
-        cx.mCommand = ActionHandle::from_u64(handle);
+        cx.mCommand = handle;
         cx.mCurrentPhysicsAction = 3;
         cx.mCurrentPhysicsOrder = 2;
         cx.mIsCitizen = true;
@@ -223,7 +220,7 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
         worker_content(&mut target, true);
         archive.install(&mut target).unwrap();
         let unit = target.units().get_by_saved(saved()).unwrap();
-        assert_ne!(unit.complex.mCommand, ActionHandle::from_u64(handle));
+        assert_ne!(unit.complex.mCommand, handle);
         assert_eq!(script::registered_command(&target, unit.complex.mCommand), Some(action as u32));
         assert_eq!(unit.hidden_flags.load(Relaxed), EE_UNITS_HIDDEN_MOVED);
         assert_eq!(unit.complex.mVelocity, 0.875);
@@ -528,7 +525,6 @@ fn add_enemy_seat(world: &mut World) {
 
 fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldStore {
     use ee_sim::{
-        ids::TileNodeHandle,
         units::{placement::link_in, sweep_game::UnitSweepHost, unit_sweep::Order},
         world::game_hooks::WorldStore,
     };
@@ -551,22 +547,18 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     source.units_mut().register_saved_id(victim_id(), victim);
     let enemy = source.units_mut().get_mut(victim).unwrap();
     enemy.unit.mComplexUnit = Some(victim);
-    enemy.rts.mTileNode = TileNodeHandle::from_u64(victim.to_raw());
+    enemy.rts.mTileNode = Some(victim);
     enemy.tile_node = Some(Default::default());
-    link_in(&mut source, UnitHandle::from_u64(target).unwrap(), ee_sim::world::unit::Before::Head);
+    link_in(&mut source, target, ee_sim::world::unit::Before::Head);
     let seat = source.player_mut(victim_id().player().unwrap()).unwrap();
     seat.rts.mUnitCount = 1;
-    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(target);
+    seat.objects.mFirstUnit = Some(target);
     seat.objects.mLastUnit = seat.objects.mFirstUnit;
-    seat.buckets[7].first = ee_sim::ids::UnitHandle::from_u64(target);
+    seat.buckets[7].first = Some(target);
     seat.buckets[7].count = 1;
     let store = WorldStore::new(source);
     store.update(|sim_world| {
-        UnitSweepHost(&store).order(
-            UnitHandle::from_u64(actor).unwrap(),
-            Order::Attack(UnitHandle::from_u64(target)),
-            sim_world,
-        )
+        UnitSweepHost(&store).order(UnitHandle::from_u64(actor).unwrap(), Order::Attack(Some(target)), sim_world)
     });
     store
 }
@@ -838,7 +830,6 @@ fn active_ground_attack_rebinds_script_and_target_point() {
 #[test]
 fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
     use ee_sim::{
-        ids::ActionHandle,
         units::{
             goal_calls,
             goals::{unit_set_goal_in, QueueEntry},
@@ -866,7 +857,7 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
         g.elapsed = 230;
         let command =
             script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"TurnToFaceHealee"));
-        w.units_mut().get_by_handle_mut(healer).unwrap().complex.mCommand = ActionHandle::from_u64(command);
+        w.units_mut().get_by_handle_mut(healer).unwrap().complex.mCommand = command;
         w.units_mut().get_by_handle_mut(patient).unwrap().physical_model.location.m[0][3] = 11.;
         UnitArchive::capture(w).unwrap().encode().unwrap()
     });
@@ -900,13 +891,10 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
 }
 
 fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
-    use ee_sim::{
-        ids::ActionHandle,
-        units::{
-            goal_calls,
-            goals::{unit_set_goal_in, QueueEntry},
-            script,
-        },
+    use ee_sim::units::{
+        goal_calls,
+        goals::{unit_set_goal_in, QueueEntry},
+        script,
     };
     let store = attack_order(|w| worker_content(w, true));
     let (worker, resource) = store.inspect(|w| {
@@ -927,8 +915,7 @@ fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
     });
     store.update(|w| {
         let command = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"MoveToResource"));
-        w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand =
-            Some(ActionHandle::from_u64(command).unwrap());
+        w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand = Some(command.unwrap());
     });
     store
 }
@@ -936,7 +923,6 @@ fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
 #[test]
 fn fishing_boat_rebinds_resource_and_goal_reacquisition_commands() {
     use ee_sim::{
-        ids::ActionHandle,
         unit_ids::EEUnitCategory,
         units::{group::EE_MOVEMENT_SEA, pm, script},
     };
@@ -953,7 +939,7 @@ fn fishing_boat_rebinds_resource_and_goal_reacquisition_commands() {
             fishing_boat(w);
             let handle = script::class_action(w, w.class(ClassId::new(18)).unwrap(), kind);
             let key = w.units().id_by_saved(saved()).unwrap();
-            w.units_mut().get_mut(key).unwrap().complex.mCommand = Some(ActionHandle::from_u64(handle).unwrap());
+            w.units_mut().get_mut(key).unwrap().complex.mCommand = Some(handle.unwrap());
             UnitArchive::capture(w).unwrap().encode().unwrap()
         });
         let mut world = prepared();
@@ -1007,7 +993,6 @@ fn gather_order_rebinds_resource_and_storage_as_independent_references() {
 #[test]
 fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both() {
     use ee_sim::{
-        ids::ActionHandle,
         units::{
             cu_body::game::Game, cu_misc::set_gathered_resource, cu_world::set_last_resource, script,
             sweep_game::UnitSweepHost, unit_sweep::Order,
@@ -1019,7 +1004,7 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
         let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"GatherResource"));
         let key = w.units().id_by_saved(saved()).unwrap();
         let worker = w.units_mut().get_mut(key).unwrap();
-        worker.complex.mCommand = Some(ActionHandle::from_u64(action).unwrap());
+        worker.complex.mCommand = Some(action.unwrap());
         worker.complex.mWorkTimer = 167;
         let handle = worker.as_handle();
         (handle, w.units().get_by_saved(victim_id()).unwrap().as_handle())
@@ -1091,7 +1076,6 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
 fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
     use ee_sim::{
         game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam,
-        ids::ActionHandle,
         tech_tree_ids::EETechTreeTechID,
         units::{
             cu_body,
@@ -1118,7 +1102,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
             let store = gather_order(false);
             let row = EffectRow {
                 fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 51, ..Default::default() },
-                object: 0,
+                object: None,
                 linked: [0; 3],
             };
             let beam = kGraphicEffectSpaceCitizenMiningBeam as usize;
@@ -1151,7 +1135,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
             // The unit's beam and the beams alive after the events so far.
             let mut settle = || {
                 store.update(|w| {
-                    let graphic = w.shared.graphic_effects.get(beam as u32) as u64;
+                    let graphic = w.shared.graphic_effects.id(beam as u32);
                     for event in w.take_outputs().unwrap_or_default() {
                         match event {
                             Output::Effect { request, reserved } if request.graphic_effect == graphic => {
@@ -1172,8 +1156,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 store.update(|w| {
                     w.units_mut().get_by_handle_mut(resource).unwrap().unit.mResourceType = kind as u32;
                     let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(name));
-                    w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand =
-                        Some(ActionHandle::from_u64(action).unwrap());
+                    w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand = Some(action.unwrap());
                     let unit = GoalArgs::Unit(UnitHandle::from_u64(worker));
                     goal_call3_in(&store, GoalAction::Step, goal, unit, [0; 3], w);
                 });
@@ -1229,8 +1212,8 @@ fn building_content(w: &mut World, time: i32) {
         stats.fields.mWorkRate = 50;
         let handle = w.register_upgrade(stats);
         let upgrades = &mut w.player_mut(unit.player().unwrap()).unwrap().objects.upgrades;
-        upgrades.resize(20, 0);
-        upgrades[kind as usize] = handle.raw_u64();
+        upgrades.resize(20, None);
+        upgrades[kind as usize] = Some(handle);
         if let Some(id) = w.units().id_by_saved(unit) {
             let row = w.units_mut().get_mut(id).unwrap();
             row.unit.mUnitClass = Some(class);
@@ -1242,7 +1225,6 @@ fn building_content(w: &mut World, time: i32) {
 #[test]
 fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() {
     use ee_sim::{
-        ids::ActionHandle,
         units::{
             build, goal_calls, goal_obj,
             goals::{unit_set_goal_in, QueueEntry},
@@ -1276,8 +1258,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
     });
     source.update(|w| {
         let command = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"RepairBuilding"));
-        w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand =
-            Some(ActionHandle::from_u64(command).unwrap());
+        w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand = Some(command.unwrap());
     });
     source.update(|sim_world| {
         goal_obj::invoke_in(
@@ -1395,9 +1376,9 @@ fn append_boarding_unit(w: &mut World, prev: UnitId, saved: SavedUnitId, class: 
     w.units_mut().get_mut(prev).unwrap().rts.mNext = Some(key);
     let seat = w.player_mut(owner()).unwrap();
     seat.rts.mUnitCount += 1;
-    seat.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(h);
+    seat.objects.mLastUnit = Some(h);
     let bucket = &mut seat.buckets[saved.sequence() as usize];
-    bucket.first = ee_sim::ids::UnitHandle::from_u64(h);
+    bucket.first = Some(h);
     bucket.count = 1;
     key
 }
@@ -1405,7 +1386,6 @@ fn append_boarding_unit(w: &mut World, prev: UnitId, saved: SavedUnitId, class: 
 #[test]
 fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
     use ee_sim::{
-        ids::ActionHandle,
         units::{
             boarding::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
             goal_calls, goal_obj,
@@ -1481,7 +1461,7 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
             w.units_mut().get_mut(container).unwrap().rts.mTileX = 15;
             let command =
                 script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"WaitForTransport"));
-            w.units_mut().get_mut(first).unwrap().complex.mCommand = Some(ActionHandle::from_u64(command).unwrap());
+            w.units_mut().get_mut(first).unwrap().complex.mCommand = Some(command.unwrap());
             UnitArchive::capture(w).unwrap().encode().unwrap()
         });
         let checksum = source.update(|sim_world| {
@@ -1529,28 +1509,10 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
             checksum
         );
         for order in goals {
-            assert_eq!(
-                restored.update(|sim_world| goal_obj::invoke_in(
-                    &restored,
-                    order,
-                    GoalAction::LoadFields,
-                    ee_sim::units::rust_goal::GoalArgs::None,
-                    sim_world
-                )) as u64,
-                handles[0].raw_u64()
-            );
-            for (index, expected) in [handles[2].raw_u64(), handles[1].raw_u64(), 0].into_iter().enumerate() {
-                assert_eq!(
-                    restored.update(|sim_world| goal_obj::invoke_in(
-                        &restored,
-                        order,
-                        GoalAction::LoadUnitAt,
-                        ee_sim::units::rust_goal::GoalArgs::Index(index),
-                        sim_world
-                    )) as u64,
-                    expected
-                );
-            }
+            restored.inspect(|w| {
+                assert_eq!(load::container_in(w, order), Some(handles[0]));
+                assert_eq!(load::passengers_in(w, order), [handles[2], handles[1]]);
+            });
         }
         // Cancel carrier first so passenger abandonment has no carrier
         // manifest to edit. Each cancellation relinquishes one complete set.
@@ -1566,7 +1528,7 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
 }
 
 fn loaded_fortress() -> (World, [UnitId; 3]) {
-    use ee_sim::units::{player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle};
+    use ee_sim::units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo};
     let (mut w, first) = actor();
     boarding_content(&mut w, false);
     let second = append_boarding_unit(&mut w, first, SavedUnitId::from_parts(owner(), 7), ClassId::new(18));
@@ -1582,7 +1544,7 @@ fn loaded_fortress() -> (World, [UnitId; 3]) {
         passenger.complex.mContainer = Some(carrier);
         let record = EeUnitsOffMapInfo {
             mLocation: [passenger.rts.mTileX, passenger.rts.mTileY],
-            mUnit: RtsUnitHandle::from_raw(passenger.as_handle() as usize),
+            mUnit: ImageLink::to(passenger.key()),
             mTime: time,
             mReason: 6,
         };
@@ -1630,7 +1592,7 @@ fn cargo_rebinds_both_directions_and_off_map_order_then_releases_once() {
         for (i, key) in [first, second].into_iter().enumerate() {
             assert_eq!(dest.units().get(key).unwrap().complex.mContainer, Some(carrier));
             assert_eq!(dest.units().holders(key), Some(3));
-            assert_eq!(records[i].mUnit.raw(), handles[i + 1].raw());
+            assert_eq!(records[i].mUnit, ee_sim::units::obj_fields::ImageLink::Live(handles[i + 1]));
             assert_eq!((records[i].mTime, records[i].mReason), (42 + i as u32, 6));
         }
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
@@ -1678,14 +1640,13 @@ fn cargo_rejects_stale_links_and_incompatible_content_before_install() {
 #[test]
 fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating_the_search() {
     use ee_sim::{
-        ids::ActionHandle,
         unit_ids::EEUnitCategory,
         units::{
             goal_calls, goal_obj,
             goals::{clear_queue_in, unit_set_goal_in, QueueEntry},
             group::EE_MOVEMENT_LAND,
             pm,
-            rust_goal::{EeUnitsGoalIo, GoalAction},
+            rust_goal::GoalAction,
             script,
         },
         world::game_hooks::WorldStore,
@@ -1701,7 +1662,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
         carrier.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
         carrier.fields.mUnloadRange = 3.5;
         carrier.fields.mDomains = EE_MOVEMENT_LAND;
-        carrier.links.mAIScript = installed;
+        carrier.links.mAIScript = Some(installed);
         carrier.links.mPhysicsModel = Some(pm::Kind::Land);
     }
     let (mut world, [carrier, _, _]) = loaded_fortress();
@@ -1738,7 +1699,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     let bytes = source.update(|w| {
         let command = script::class_action(w, w.class(CLASS).unwrap(), script::action_id(b"UnloadTransport"));
         let cx = &mut w.units_mut().get_mut(carrier).unwrap().complex;
-        cx.mCommand = Some(ActionHandle::from_u64(command).unwrap());
+        cx.mCommand = Some(command.unwrap());
         assert_eq!(w.units().holders(carrier), Some(4));
         UnitArchive::capture(w).unwrap().encode().unwrap()
     });
@@ -1769,19 +1730,8 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     }
     let resumed = dest.units().get(key).unwrap().complex.mGoalState.unwrap();
     let store = WorldStore::new(dest);
-    let mut io = EeUnitsGoalIo::default();
-    assert_eq!(
-        store.update(|sim_world| goal_obj::invoke_io_in(
-            &store,
-            resumed,
-            GoalAction::UnloadFields,
-            ee_sim::units::rust_goal::GoalArgs::None,
-            &mut io,
-            sim_world
-        )) as u64,
-        installed.raw_u64()
-    );
-    assert_eq!(&io.i[..2], &[17, 24]);
+    let transport = store.inspect(|w| ee_sim::units::unload::transport_in(w, resumed));
+    assert_eq!(transport, (Some(installed), [17, 24]));
     assert_eq!(
         store.update(|sim_world| goal_obj::invoke_in(
             &store,
@@ -1858,11 +1808,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
                 world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
                 (key, h)
             });
-            with_ref(&refs, |p| {
-                source.update(|sim_world| {
-                    p.add_unit(&source, ee_sim::ids::UnitHandle::from_u64(handle).unwrap(), true, sim_world)
-                })
-            });
+            with_ref(&refs, |p| source.update(|sim_world| p.add_unit(&source, handle, true, sim_world)));
             source.update(|w| {
                 w.units_mut().release_holder(key).unwrap();
             });
@@ -1871,17 +1817,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     source.update(|sim_world| ee_sim::app::active::update_active_units(&source, sim_world));
     let mut game = Game::for_owner(&source);
     for (a, b) in [(rider, other), (rider, passenger), (carrier, rider)] {
-        assert_eq!(
-            source.update(|sim_world| load_cargo(
-                &mut game,
-                ee_sim::ids::UnitHandle::from_u64(a),
-                ee_sim::ids::UnitHandle::from_u64(b),
-                false,
-                false,
-                sim_world
-            )),
-            0
-        );
+        assert_eq!(source.update(|sim_world| load_cargo(&mut game, Some(a), Some(b), false, false, sim_world)), 0);
     }
     source.update(|sim_world| ee_sim::app::active::update_active_units(&source, sim_world));
     let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
@@ -1894,7 +1830,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     let [outer, inner, first] = [outer_id, inner_id, saved()].map(|id| dest.units().id_by_saved(id).unwrap());
     let [a, b, c] = [outer, inner, first].map(|id| dest.units().key_of(id).unwrap());
-    assert_ne!(b.raw_u64(), rider);
+    assert_ne!(b, rider);
     assert_eq!(dest.units().holders(outer), Some(4));
     assert_eq!(dest.units().holders(inner), Some(5));
     let store = WorldStore::new(dest);
@@ -2009,7 +1945,7 @@ fn check_ship_encoding(bytes: &[u8]) {
 #[test]
 fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
     use ee_sim::{
-        ids::{ActionHandle, TileNodeHandle, TilePos},
+        ids::TilePos,
         unit_ids::EEUnitCategory,
         units::{group::EE_MOVEMENT_SEA, placement::link_in, pm, script, uu_ffi::can_stand_on_in},
     };
@@ -2045,7 +1981,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         unit.rts.mTile = Some(TilePos::new(3, 3));
         unit.rts.mTileX = 3;
         unit.rts.mTileY = 3;
-        unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        unit.rts.mTileNode = Some(key);
         unit.tile_node = Some(Default::default());
         link_in(&mut source, UnitHandle::from_u64(original).unwrap(), ee_sim::world::unit::Before::Head);
         source.units_mut().add_holder(key);
@@ -2053,7 +1989,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         map.tile_mut(3, 3).unwrap().add_unit_raw(UnitHandle::from_u64(original).unwrap());
         map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(original));
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
-        cx.mCommand = ActionHandle::from_u64(command);
+        cx.mCommand = command;
         cx.mCurrentPhysicsAction = 3;
         cx.mVelocity = 0.75;
         cx.mUnitVariables = vec![7, -3, 1];
@@ -2077,7 +2013,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         assert_eq!(ship.complex.mVelocity, 0.75);
         assert_eq!(ship.complex.mUnitVariables, [7, -3, 1]);
         assert_eq!(script::registered_command(&target, ship.complex.mCommand), Some(action as u32));
-        assert_ne!(ship.complex.mCommand, ActionHandle::from_u64(command));
+        assert_ne!(ship.complex.mCommand, command);
         assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
         let rebound = ship.as_handle();
         assert_ne!(original, rebound);
@@ -2113,17 +2049,14 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
 
 #[test]
 fn resource_actions_resume_the_exact_decay_interval_on_the_destination_script() {
-    use ee_sim::{
-        ids::ActionHandle,
-        units::{script, step::resources_rot},
-    };
+    use ee_sim::units::{script, step::resources_rot};
     for (name, time) in [(b"ResourcesRotting".as_slice(), 4000), (b"ResourcesDepleting", 0)] {
         let (mut source, key) = actor();
         worker_content(&mut source, true);
         let action = script::action_id(name);
         let handle = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
         let unit = source.units_mut().get_mut(key).unwrap();
-        unit.complex.mCommand = ActionHandle::from_u64(handle);
+        unit.complex.mCommand = handle;
         unit.complex.mRottingAwayTime = time;
         unit.unit.mResourceAmount = 17;
         let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
@@ -2132,7 +2065,7 @@ fn resource_actions_resume_the_exact_decay_interval_on_the_destination_script() 
         UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
         let peer = target.units().get_by_saved(saved()).unwrap();
         assert_eq!(script::registered_command(&target, peer.complex.mCommand), Some(action as u32));
-        assert_ne!(peer.complex.mCommand, ActionHandle::from_u64(handle));
+        assert_ne!(peer.complex.mCommand, handle);
         assert_eq!(peer.complex.mRottingAwayTime, time);
         if time == 4000 {
             assert_eq!(resources_rot(time.into(), peer.unit.mResourceAmount.into(), 1), (1, Some(16)));
@@ -2236,7 +2169,7 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
             model_info::ModelInfo,
         },
         ids::StatsHandle,
-        world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade},
+        world::UnitClassUpgrade,
     };
     fn equip(world: &mut World, mounts: usize) -> StatsHandle {
         let mut model = ModelInfo::default();
@@ -2251,12 +2184,12 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
         world.install_graphics(table);
         worker_content(world, true);
         let mut stats = UnitClassUpgrade::new(Some(ClassId::new(18)));
-        stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+        stats.links.mModel = handle;
         stats.fields.mMaxHitPoints = 100;
         let stats = world.register_upgrade(stats);
         let upgrades = &mut world.player_mut(owner()).unwrap().objects.upgrades;
-        upgrades.resize(19, 0);
-        upgrades[18] = stats.raw_u64();
+        upgrades.resize(19, None);
+        upgrades[18] = Some(stats);
         stats
     }
     let mut source = prepared_after(0);

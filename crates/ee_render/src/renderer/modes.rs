@@ -61,6 +61,16 @@ pub fn game_size(info: &DisplayInfo, percent: u32, windowed: bool) -> (u32, u32)
     (out_width, out_height)
 }
 
+/// [`game_size`] of the window or screen, or a window's pinned size; 800x600 in place of one that no mode has.
+pub fn listed_game_size(info: &DisplayInfo, percent: u32, windowed: bool, pinned: Option<(u32, u32)>) -> (u32, u32) {
+    let size = pinned.unwrap_or_else(|| game_size(info, percent, windowed));
+    if display_mode_sizes(info).contains(&size) {
+        size
+    } else {
+        (800, 600)
+    }
+}
+
 /// `GXRenderScale`, without the environment (the caller passes `EE_GX_RENDER_SCALE`).
 pub fn render_scale(
     mode_height: u32,
@@ -116,7 +126,7 @@ pub fn display_mode_sizes(info: &DisplayInfo) -> Vec<(u32, u32)> {
         }
         sizes.push((w, h));
     }
-    // the desktop's own size is always a mode (the screen's current mode is looked up among them), and so is the
+    // the desktop's own size is always a mode (a full screen game's own), and so is the
     // display's logical size (macOS: points, the default of a full screen game) when it differs from its pixels
     sizes.push((desktop_width, desktop_height));
     if let Some((w, h)) = info.logical {
@@ -235,6 +245,16 @@ mod tests {
             game_size(&info(Some((1920, 1080)), None), 10, false),
             game_size(&info(Some((1920, 1080)), None), 50, false)
         );
+    }
+
+    #[test]
+    fn a_size_no_mode_has_becomes_800_by_600() {
+        let d = info(Some((1920, 1080)), Some((1920, 1080)));
+        assert_eq!(listed_game_size(&d, 100, true, None), (1536, 864));
+        assert_eq!(listed_game_size(&d, 100, true, Some((1024, 768))), (1024, 768));
+        assert_eq!(listed_game_size(&d, 100, true, Some((1100, 700))), (800, 600));
+        // a UI scale that only a config file can hold
+        assert_eq!(listed_game_size(&d, 110, false, None), (800, 600));
     }
 
     #[test]

@@ -2,12 +2,12 @@
 //! area is installed and stops between its release and clearing the flag.
 
 use super::{
-    area_effect::EE_AREA_EFFECT_CLOAKING,
     area_records::{AreaRecords, AreaVariant},
     calamity_class::ClassSnapshot,
     calamity_record::OrderMedia,
 };
 use crate::ids::{AreaEffectHandle, CastHandle, UnitHandle, UnitId};
+use crate::tech_consts::EEAreaEffectKind;
 use crate::units::{
     kinds::EE_OBJECT_COMPLEX_UNIT,
     rec,
@@ -20,7 +20,8 @@ use crate::world::{
 use ee_base::math::types::Ge3DPoint;
 use std::sync::Arc;
 
-const CLOAK_TEMPLATE: u32 = 0x2e;
+/// The area effect of a cloaked capitol.
+const CLOAK_TEMPLATE: u32 = ee_data::known::area_effect::CLOAKING_FROM_CAPITOL as u32;
 
 pub(super) struct Cloak {
     caster: UnitId,
@@ -98,13 +99,10 @@ impl Stop {
         let link = match self.phase {
             Phase::Find => {
                 let link = rec::UnitKey::from(self.caster).resolve(world).and_then(|(key, unit)| {
-                    let effect = unit
-                        .complex
-                        .mAreaEffects
-                        .items
-                        .iter()
-                        .copied()
-                        .find(|&e| world.area_effects.fields(e).mKind == EE_AREA_EFFECT_CLOAKING)?;
+                    let effect =
+                        unit.complex.mAreaEffects.items.iter().copied().find(|&e| {
+                            world.area_effects.fields(e).mKind == Some(EEAreaEffectKind::kAreaEffectCloaking)
+                        })?;
                     Some((key, effect))
                 });
                 if let Some((key, effect)) = link {
@@ -138,6 +136,7 @@ impl Stop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::graphic_effects::GraphicEffectId;
     use crate::{
         tech::area_effect::EeAreaEffectTemplateFields,
         world::{game_hooks::TestOwner, outputs::Output, Unit},
@@ -153,7 +152,7 @@ mod tests {
     fn add_template(world: &mut crate::World) {
         let records = &world.shared.areas;
         let template = records.template_from_parts(
-            EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CLOAKING, ..Default::default() },
+            EeAreaEffectTemplateFields { mKind: Some(EEAreaEffectKind::kAreaEffectCloaking), ..Default::default() },
             Default::default(),
         );
         let mut slots = vec![None; CLOAK_TEMPLATE as usize + 1];
@@ -196,7 +195,7 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mCloaked = 1;
-        let (key, caster) = world.units_mut().insert_unit(unit, false);
+        let (key, caster) = world.units_mut().insert(unit, false);
         add_template(&mut world);
         let launch = Cloak::prepare(&world, Some(caster)).unwrap();
         let owner = Session(WorldStore::new(world), key, Default::default());
@@ -217,7 +216,7 @@ mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
             crate::units::pm::set_position(&mut unit.physical_model.location, at);
-            let (key, caster) = world.units_mut().insert_unit(unit, false);
+            let (key, caster) = world.units_mut().insert(unit, false);
             (key, caster, world.shared.areas.clone())
         });
         let install = || owner.update(|world| Cloak::prepare(world, Some(caster))?.install(owner, world));
@@ -233,7 +232,7 @@ mod tests {
             })
         };
         assert_eq!(state(), (3, 0, vec![first, second]));
-        let class = ClassSnapshot { effects: [39, 0, 0, 0], ..Default::default() };
+        let class = ClassSnapshot { effects: [39, 0, 0, 0].map(GraphicEffectId::from_handle), ..Default::default() };
         assert!(owner
             .update(|world| activate(
                 world,
@@ -247,7 +246,7 @@ mod tests {
             owner.update(crate::World::take_outputs).unwrap(),
             [Output::Effect {
                 request: EffectRequest {
-                    graphic_effect: 39,
+                    graphic_effect: class.effects[0],
                     place: EffectPlace::Unit { unit: Some(caster), keeps_unit: false, tag_point: 0, goal_index: 0 },
                 },
                 reserved: None,
@@ -278,7 +277,8 @@ mod tests {
             ))
             .is_none());
         assert!(matches!(owner.update(crate::World::take_outputs).unwrap().as_slice(),
-            [Output::Effect { request: EffectRequest { graphic_effect:39, place:EffectPlace::Unit{unit,..}}, reserved:None }] if *unit == Some(caster)
+            [Output::Effect { request: EffectRequest { graphic_effect, place:EffectPlace::Unit{unit,..}}, reserved:None }]
+                if *graphic_effect == class.effects[0] && *unit == Some(caster)
         ));
         owner.update(|sim_world| stop(owner, caster, CastHandle::fixture(7), sim_world));
         assert_eq!(state(), (2, 0, vec![second]));

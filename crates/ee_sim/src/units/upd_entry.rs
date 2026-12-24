@@ -14,7 +14,7 @@ pub struct UpdateTarget {
 
 impl UpdateTarget {
     pub(crate) fn from_unit(unit: &crate::world::Unit) -> Self {
-        Self { unit: unit.as_handle().into(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
+        Self { unit: unit.key().into(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
     }
 }
 
@@ -94,7 +94,7 @@ mod tests {
         unit.rts.mUnitID = 88;
         unit.physical_model.frame = 7;
         assert_eq!(target.id, 33);
-        assert_eq!(target.unit.handle, crate::ids::UnitHandle::from_u64(handle));
+        assert_eq!(target.unit.handle, Some(handle));
         assert_eq!(target.frame, u32::MAX);
     }
     #[test]

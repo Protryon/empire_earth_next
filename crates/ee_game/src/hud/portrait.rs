@@ -9,9 +9,6 @@ mod replay;
 
 use ee_sim::ids::{TechNodeId, UnitHandle};
 
-/// The number of "no technology": what a unit that researches nothing has.
-const TECH_NONE: i32 = 100_000;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct State {
     pub level: u32,
@@ -40,8 +37,8 @@ pub(crate) trait PortraitHost {
     }
     fn local(&mut self, unit: UnitHandle) -> bool;
     fn production(&mut self, unit: UnitHandle) -> i32;
-    /// The technology it researches ([`TECH_NONE`]: none).
-    fn research(&mut self, unit: UnitHandle) -> i32;
+    /// The technology it researches.
+    fn research(&mut self, unit: UnitHandle) -> Option<i32>;
     /// The improvement its owner researches for its type.
     fn improvement(&mut self, unit: UnitHandle) -> Option<u32>;
     fn cost(&mut self, unit: UnitHandle) -> u32;
@@ -106,8 +103,7 @@ pub(crate) fn update<H: PortraitHost + ?Sized>(h: &mut H) {
         let [left, top, right, bottom] = h.rect();
         let (width, height) = (right - left, bottom - top);
         if state.training {
-            let research = h.research(unit);
-            if let Some(node) = h.node(research) {
+            if let Some(node) = h.research(unit).and_then(|research| h.node(research)) {
                 let scale = h.build_scale(node).unwrap_or(1.0);
                 let total = cvtt(h.build_time(node) as f32 * scale + 0.5);
                 let end = width * (total.wrapping_sub(production) as f32 / total as f32) + left;
@@ -146,8 +142,7 @@ pub(crate) fn help<H: PortraitHost + ?Sized>(h: &mut H) -> bool {
     };
     if research {
         let Some(unit) = h.complex() else { return false };
-        let technology = h.research(unit);
-        let Some(node) = h.node(technology) else { return false };
+        let Some(node) = h.research(unit).and_then(|research| h.node(research)) else { return false };
         h.research_help(node);
         true
     } else if state.improvement {
@@ -167,8 +162,8 @@ pub(crate) fn mouse_down<H: PortraitHost + ?Sized>(h: &mut H) {
     let Some(unit) = h.click_unit() else { return };
     let technology = h.research(unit);
     let improvement = h.improvement(unit);
-    let action = match (technology != TECH_NONE, improvement) {
-        (true, Some(improvement)) => {
+    let action = match (technology, improvement) {
+        (Some(technology), Some(improvement)) => {
             let state = h.state();
             let (_, upper) = bar_rectangles(h.rect(), state);
             if state.training && h.contains(upper) {
@@ -182,8 +177,8 @@ pub(crate) fn mouse_down<H: PortraitHost + ?Sized>(h: &mut H) {
                 return;
             }
         }
-        (true, None) if h.building() => Cancellation::Research(technology),
-        (false, Some(improvement)) => Cancellation::Improvement(improvement),
+        (Some(technology), None) if h.building() => Cancellation::Research(technology),
+        (None, Some(improvement)) => Cancellation::Improvement(improvement),
         _ => return,
     };
     h.cancel(unit, action);

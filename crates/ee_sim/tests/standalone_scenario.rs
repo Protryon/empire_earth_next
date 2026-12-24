@@ -55,7 +55,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     manager.fields.mGameResult = 2;
     manager.messages.resize(1);
     store.manager_mut(replacement).unwrap().fields.mGameResult = 1;
-    header.fields.mScenarioManager = original.to_raw() as usize;
+    header.fields.mScenarioManager = Some(original);
     header.fields.mInCinematic = true;
     publish(&mut world, &header);
     let owner = WorldStore::new(world);
@@ -63,7 +63,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
 
     let mut round = begin_round(original, 1, published(&owner), &owner, &shared, 1., 0.1);
     assert!(matches!(owner.update(|sim_world| round.run(sim_world)), Continue(RoundAction::Dialog)));
-    header.fields.mScenarioManager = replacement.to_raw() as usize;
+    header.fields.mScenarioManager = Some(replacement);
     header.fields.mInCinematic = false;
     owner.update(|world| world.world_record = header.fields);
     let Break(check) = owner.update(|sim_world| round.run(sim_world)) else {
@@ -88,7 +88,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
 
     let store = world.scenario_mut();
     let id = store.new_manager();
-    header.fields.mScenarioManager = id.to_raw() as usize;
+    header.fields.mScenarioManager = Some(id);
     for (list, hour) in [(Pending, 0), (Effects, 12)] {
         let effect = store.new_element(list);
         let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
@@ -185,7 +185,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         header.fields.mVictoryEnabled = true;
         header.options.mIsScenarioGame = true;
         let id = world.scenario_mut().new_manager();
-        header.fields.mScenarioManager = id.to_raw() as usize;
+        header.fields.mScenarioManager = Some(id);
         publish(&mut world, &header);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 200, ..world.saved_physics() });
         world.publish_clock();
@@ -267,7 +267,7 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
     let (key, handle) = world.units_mut().insert(unit, false);
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 2;
-    player.buckets[5].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.buckets[5].first = Some(handle);
     player.buckets[5].count = 1;
     world.set_player(seat, player);
 
@@ -454,7 +454,7 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     let mut seller = Box::new(Player::new());
     seller.rts.mPlayerID = 2;
     seller.saved.mResourceCaps[5] = 21;
-    seller.buckets[5].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    seller.buckets[5].first = Some(handle);
     seller.buckets[5].count = 1;
     world.set_player(second, seller);
     let store = world.scenario_mut();
@@ -540,7 +540,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
         unit.unit.mHitPoints = 20;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-        player.buckets[number as usize].first = ee_sim::ids::UnitHandle::from_u64(handle);
+        player.buckets[number as usize].first = Some(handle);
         player.buckets[number as usize].count = 1;
         (id.raw(), key)
     };
@@ -1051,7 +1051,7 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     player.rts.mPlayerID = 1;
     player.rts.mObserverMode = false;
     player.kind.mKind = EeUnitsPlayerKindTag::Human;
-    player.buckets[5].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.buckets[5].first = Some(handle);
     player.buckets[5].count = 1;
     world.set_player(slot, player);
     world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.saved_physics() });
@@ -1285,7 +1285,7 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     world.publish_clock();
     let store = world.scenario_mut();
     let id = store.new_manager();
-    header.fields.mScenarioManager = id.to_raw() as usize;
+    header.fields.mScenarioManager = Some(id);
     let [_, _, next] = [(1, 1), (6, 0), (1, 0)].map(|(action, cycle)| {
         let effect = store.new_element(Effects);
         let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;

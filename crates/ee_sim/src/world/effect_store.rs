@@ -477,8 +477,8 @@ impl IconFrame {
         fn selected(world: &crate::World, id: crate::ids::UnitId) -> Option<bool> {
             let complex = world.units().get(id)?;
             let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
-            let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
-            let group = world.groups().get_raw(group)?;
+            let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup;
+            let group = world.groups().get(group)?;
             let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
             // Town centers and capitols share a selection.
             const TOWN: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
@@ -859,18 +859,15 @@ mod tests {
             while let Some(action) = update.advance(&mut store) {
                 if let EffectAction::Step(_, tick) = action {
                     if let Some(impact) = tick.linked_impact {
-                        seen.push((
-                            pass,
-                            impact.graphic.handle(),
-                            impact.position_in(&owner.0.lock().unwrap()).unwrap(),
-                        ));
+                        seen.push((pass, impact.graphic, impact.position_in(&owner.0.lock().unwrap()).unwrap()));
                     }
                     (&owner as &dyn crate::world::game_hooks::GameWorld)
                         .update(|world| update.finish_step(&owner, None, world));
                 }
             }
         }
-        assert_eq!(seen, [(2, 22, Ge3DPoint::new(11., 2., 0.)), (2, 11, Ge3DPoint::new(0., 8., 0.))]);
+        let effect = |id| crate::world::graphic_effects::GraphicEffectId::from_handle(id).unwrap();
+        assert_eq!(seen, [(2, effect(22), Ge3DPoint::new(11., 2., 0.)), (2, effect(11), Ge3DPoint::new(0., 8., 0.))]);
     }
 
     #[test]

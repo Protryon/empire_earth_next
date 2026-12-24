@@ -66,12 +66,6 @@ impl Tile {
         self.handle
     }
 
-    /// [`Self::key`] as an integer, for the callers that still pass one.
-    pub fn as_handle(&self) -> u64 {
-        debug_assert!(self.handle.is_some(), "a tile has no handle before its map is installed");
-        TileHandle::opt_u64(self.handle)
-    }
-
     /// Terrain kind (`mTerrainType`).
     #[inline]
     pub fn terrain_type(&self) -> i32 {
@@ -488,13 +482,13 @@ impl Map {
         self.grid = vec![None; count];
     }
 
-    /// Takes the next reserved tile, sets its height, and returns its dense index and handle (0 before the
-    /// map is installed).
-    pub fn take_next_tile(&mut self, height: f32) -> Option<(u32, u64)> {
+    /// Takes the next reserved tile, sets its height, and returns its dense index and handle (none before
+    /// the map is installed).
+    pub fn take_next_tile(&mut self, height: f32) -> Option<(u32, Option<TileHandle>)> {
         let next = self.fields.mNextTile as usize;
         let tile = self.tiles.get_mut(next)?;
         tile.height = height;
-        let handle = TileHandle::opt_u64(tile.handle);
+        let handle = tile.handle;
         self.fields.mNextTile = (next + 1) as _;
         Some((next as u32, handle))
     }

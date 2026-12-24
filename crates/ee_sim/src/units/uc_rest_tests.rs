@@ -172,12 +172,11 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
         let (id, unit) = world.units_mut().insert(unit, false);
         (unit, id, class, goal)
     });
-    let (origin, retained, request) =
-        owner.inspect(|world| Helicopter::Transport.prepare(world, UnitHandle::from_u64(unit)));
+    let (origin, retained, request) = owner.inspect(|world| Helicopter::Transport.prepare(world, Some(unit)));
     assert_eq!(origin[0], 4.);
     assert_eq!(retained, Some(first));
     let Approach::Destination { call, cast: false } = request else { panic!("expected transport order") };
-    let mut point = owner.update(|sim_world| call.destination_for(owner, UnitHandle::from_u64(unit), sim_world));
+    let mut point = owner.update(|sim_world| call.destination_for(owner, Some(unit), sim_world));
     assert_eq!(point, [8., 9., 3.]);
     owner.update(|world| {
         world.goals_mut().remove(first);
@@ -192,21 +191,15 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
         assert_eq!(point[2], 11.);
         let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(attack);
-        assert!(matches!(Helicopter::Gunship.prepare(world, UnitHandle::from_u64(unit)).2, Approach::Aim));
-        assert!(matches!(
-            Helicopter::Transport.prepare(world, UnitHandle::from_u64(unit)).2,
-            Approach::Destination { .. }
-        ));
+        assert!(matches!(Helicopter::Gunship.prepare(world, Some(unit)).2, Approach::Aim));
+        assert!(matches!(Helicopter::Transport.prepare(world, Some(unit)).2, Approach::Destination { .. }));
         let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
         world.goals_mut().set_kind_state(
             heal,
-            GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal {
-                target: UnitHandle::from_u64(unit),
-                ..Default::default()
-            }),
+            GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: Some(unit), ..Default::default() }),
         );
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(heal);
-        let Approach::Heal(patient) = Helicopter::Priest.prepare(world, UnitHandle::from_u64(unit)).2 else {
+        let Approach::Heal(patient) = Helicopter::Priest.prepare(world, Some(unit)).2 else {
             panic!("expected patient position")
         };
         assert_eq!(patient[0], 4.);
@@ -310,7 +303,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let origin = ResourceOrigin::read(&world, actor, class);
     assert_eq!((origin.class, origin.category, origin.storage, origin.range), (Some(handle), 17, None, 0));
-    let actor_unit = UnitHandle::from_u64(unit).unwrap();
+    let actor_unit = unit;
     assert_eq!(origin.centers(actor_unit, false), (actor_unit, None));
 
     use crate::units::{gather::Edit, rust_goal::Held};
@@ -370,13 +363,13 @@ fn only_the_final_unit_sets_the_time() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(id);
     let (first, handle) = world.units_mut().insert(unit, false);
-    unit_removed(&mut world, UnitHandle::from_u64(handle), || panic!("class slot missing"));
+    unit_removed(&mut world, Some(handle), || panic!("class slot missing"));
 
     let mut class = crate::world::UnitClass::new();
     class.fields.mNumUnits = 2;
     class.fields.mLastUnitGoneTime = 5;
     world.unit_classes_mut().insert(id, class);
-    unit_removed(&mut world, UnitHandle::from_u64(handle), || panic!("another unit is still alive"));
+    unit_removed(&mut world, Some(handle), || panic!("another unit is still alive"));
     let fields = &world.class(id).unwrap().fields;
     assert_eq!((fields.mNumUnits, fields.mLastUnitGoneTime), (1, 5));
 
@@ -384,8 +377,8 @@ fn only_the_final_unit_sets_the_time() {
     last.unit.mUnitClass = Some(id);
     let (_, second) = world.units_mut().insert(last, false);
     world.units_mut().remove(first);
-    unit_removed(&mut world, UnitHandle::from_u64(handle), || panic!("removed unit"));
-    unit_removed(&mut world, UnitHandle::from_u64(second), || 1234);
+    unit_removed(&mut world, Some(handle), || panic!("removed unit"));
+    unit_removed(&mut world, Some(second), || 1234);
     let fields = &world.class(id).unwrap().fields;
     assert_eq!((fields.mNumUnits, fields.mLastUnitGoneTime), (0, 1234));
 }
@@ -399,7 +392,7 @@ fn camouflage_preserves_the_timer() {
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut h = Mock::default();
     for value in [false, true] {
-        set_camouflaged(&mut h, UnitHandle::from_u64(handle), value, sim_world);
+        set_camouflaged(&mut h, Some(handle), value, sim_world);
         h.edits.pop().unwrap().2.apply_in(&mut world, handle).unwrap();
         assert_eq!(world.units().get(id).unwrap().complex.mCamouflageTimer, if value { 0x8000_0005 } else { 5 });
     }
@@ -465,10 +458,10 @@ fn healing_uses_base_sight_before_the_zero_range_fallback() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mSight = 1.5;
     let (_, handle) = world.units_mut().insert(unit, false);
-    assert_eq!(HealingRange::FromStats.resolve(&world, UnitHandle::from_u64(handle)), 4.);
-    assert_eq!(HealingRange::Explicit(0.).resolve(&world, UnitHandle::from_u64(handle)), 5.5);
+    assert_eq!(HealingRange::FromStats.resolve(&world, Some(handle)), 4.);
+    assert_eq!(HealingRange::Explicit(0.).resolve(&world, Some(handle)), 5.5);
     world.upgrade_mut(stats).unwrap().fields.mLineOfSight = 0.;
-    assert_eq!(HealingRange::FromStats.resolve(&world, UnitHandle::from_u64(handle)), 1.5);
+    assert_eq!(HealingRange::FromStats.resolve(&world, Some(handle)), 1.5);
 }
 
 #[test]
@@ -561,20 +554,24 @@ fn the_base_ring_empties_the_list_unless_appending() {
 #[test]
 fn upgrade_cursor_keeps_the_initial_bound_but_rechecks_reloaded_slots() {
     let mut cursor = UpgradeCursor::default();
-    assert_eq!(cursor.advance(4, &[0, 0x100, 0, 0x200]).unwrap().raw_u64(), 0x100);
-    let reloaded = [0, 0, 0x300, 0, 0x400];
+    assert_eq!(
+        cursor.advance(4, &[0, 0x100, 0, 0x200].map(crate::ids::StatsHandle::from_raw)),
+        crate::ids::StatsHandle::from_raw(0x100)
+    );
+    let reloaded = [0, 0, 0x300, 0, 0x400].map(crate::ids::StatsHandle::from_raw);
     assert_eq!(cursor.advance(5, &reloaded).unwrap().raw_u64(), 0x300);
     assert!(cursor.advance(5, &reloaded).is_none());
 }
 
-const MEDIA_SLOTS: [crate::units::upgrade_media::MediaSlot; 8] = {
-    use crate::units::upgrade_media::MediaSlot::*;
-    [Button, Model, Creation, Death, AcknowledgeFirst, AcknowledgeSecond, SelectionFirst, SelectionSecond]
+const SOUND_SLOTS: [crate::units::upgrade_media::SoundSlot; 6] = {
+    use crate::units::upgrade_media::SoundSlot::*;
+    [Creation, Death, AcknowledgeFirst, AcknowledgeSecond, SelectionFirst, SelectionSecond]
 };
 
 #[test]
 fn an_upgrade_copies_its_class_then_reapplies() {
-    use crate::world::unit_class_fields::{GraphicObjectHandle, SoundObjectHandle};
+    use crate::ids::{ButtonHandle, GraphicObjectHandle, SoundObjectHandle};
+    use crate::units::upgrade_media::MediaLink;
     let mut base = crate::world::UnitClass::new();
     base.fields.mRange = 11.0;
     base.fields.mScale = 1.5;
@@ -583,29 +580,33 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     base.links.mCreationSound = SoundObjectHandle::from_raw(23);
     base.links.mDeathSound = SoundObjectHandle::from_raw(24);
     base.links.mSelectionSounds = [25, 26].map(SoundObjectHandle::from_raw);
-    base.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(19);
+    base.links.mButton = ButtonHandle::from_raw(19);
     let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let owner: &dyn crate::world::game_hooks::GameWorld = &session;
     let (player, upgrade, initial) = owner.update(|w| {
         w.unit_classes_mut().insert(ClassId::new(1), base);
-        assert_eq!(create_upgrade(w, ClassId::new(0)), 0);
+        assert_eq!(create_upgrade(w, ClassId::new(0)), None);
         let handle = create_upgrade(w, ClassId::new(1));
         let u = w.upgrade(handle).unwrap();
         assert_eq!(u.class_id(), Some(ClassId::new(1)));
-        assert_eq!(u.button_handle(), 19);
-        assert_eq!(u.model_handle(), 20);
-        assert_eq!(u.links.mAcknowledgeSounds.map(|s| s.raw()), [21, 22]);
-        assert_eq!(u.links.mCreationSound.raw(), 23);
-        assert_eq!(u.links.mDeathSound.raw(), 24);
-        assert_eq!(u.links.mSelectionSounds.map(|s| s.raw()), [25, 26]);
+        assert_eq!(u.links.mButton, ButtonHandle::from_raw(19));
+        assert_eq!(u.links.mModel, GraphicObjectHandle::from_raw(20));
+        assert_eq!(u.links.mAcknowledgeSounds, [21, 22].map(SoundObjectHandle::from_raw));
+        assert_eq!(u.links.mCreationSound, SoundObjectHandle::from_raw(23));
+        assert_eq!(u.links.mDeathSound, SoundObjectHandle::from_raw(24));
+        assert_eq!(u.links.mSelectionSounds, [25, 26].map(SoundObjectHandle::from_raw));
         let fields = u.fields;
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.upgrades = vec![0, handle];
+        p.objects.upgrades = vec![None, handle];
         (w.register_unplaced_player(p), handle, fields)
     });
     owner.update(|world| {
         let u = world.upgrade_mut(upgrade).unwrap();
-        MEDIA_SLOTS.into_iter().for_each(|slot| u.links.set_media_slot(slot, 90));
+        u.links.set_media(MediaLink::Button(ButtonHandle::fixture(90)));
+        u.links.set_media(MediaLink::Model(GraphicObjectHandle::fixture(90)));
+        for slot in SOUND_SLOTS {
+            u.links.set_media(MediaLink::Sound(slot, SoundObjectHandle::fixture(90)));
+        }
         u.total_cost = 79;
         u.fields.mMaxHitPoints = 42;
     });
@@ -614,7 +615,8 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     assert!(owner.update(|world| refresh.advance(world, player)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player)));
     let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
-    assert_eq!(MEDIA_SLOTS.map(|slot| u.links.media_slot(slot)), [19, 20, 23, 24, 21, 22, 25, 26]);
+    assert_eq!((u.links.mButton, u.links.mModel), (ButtonHandle::from_raw(19), GraphicObjectHandle::from_raw(20)));
+    assert_eq!(SOUND_SLOTS.map(|slot| u.links.sound(slot)), [23, 24, 21, 22, 25, 26].map(SoundObjectHandle::from_raw));
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);
     assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));
@@ -742,7 +744,7 @@ fn elevation_uses_launcher_height_and_target_class_from_the_supplied_world() {
     defender.physical_model.location.m[2][3] = -2.;
     let (_, target) = world.units_mut().insert(defender, false);
     assert_eq!(
-        ElevationSite::read(&world, missile.into(), UnitHandle::from_u64(unit), UnitHandle::from_u64(target)),
+        ElevationSite::read(&world, missile.into(), Some(unit), Some(target)),
         ElevationSite {
             category: 17,
             target_category: 11,
@@ -760,20 +762,17 @@ fn gate_links_resolve_once_in_display_order_and_lock_only_the_doors() {
     let mut world = crate::World::new();
     let links = [(); 5].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
     let [gate, second, fourth, carrier, tail] = links.map(|(_, handle)| handle);
-    assert_eq!(gate_parts(&world, UnitHandle::from_u64(gate)), [0, 0, gate, 0, gate].map(UnitHandle::from_u64));
+    assert_eq!(gate_parts(&world, Some(gate)), [None, None, Some(gate), None, Some(gate)]);
     for pair in links.windows(2) {
         world.units_mut().get_mut(pair[0].0).unwrap().complex.mNextPart = Some(pair[1].0);
         world.units_mut().get_mut(pair[1].0).unwrap().complex.mPreviousPart = Some(pair[0].0);
     }
-    assert_eq!(
-        gate_parts(&world, UnitHandle::from_u64(gate)),
-        [carrier, second, gate, fourth, tail].map(UnitHandle::from_u64)
-    );
-    set_gate_lock(&mut world, UnitHandle::from_u64(gate), true);
+    assert_eq!(gate_parts(&world, Some(gate)), [carrier, second, gate, fourth, tail].map(Some));
+    set_gate_lock(&mut world, Some(gate), true);
     assert_eq!(links.map(|(id, _)| world.units().get(id).unwrap().complex.mIsLocked), [true, true, true, false, false]);
     world.units_mut().remove(links[1].0).unwrap();
-    assert_eq!(gate_parts(&world, UnitHandle::from_u64(gate)), [0, 0, gate, 0, gate].map(UnitHandle::from_u64));
-    set_gate_lock(&mut world, UnitHandle::from_u64(gate), false);
+    assert_eq!(gate_parts(&world, Some(gate)), [None, None, Some(gate), None, Some(gate)]);
+    set_gate_lock(&mut world, Some(gate), false);
     assert!(!world.units().get(links[0].0).unwrap().complex.mIsLocked);
 }
 

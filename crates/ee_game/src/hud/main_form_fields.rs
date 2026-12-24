@@ -2,6 +2,7 @@
 //! end before a game callback can replace either record.
 #![allow(non_snake_case)]
 
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::ui_runtime::world_form::FormKey;
 use core::num::NonZeroUsize;
 use std::cell::{Cell, RefCell};
@@ -18,7 +19,8 @@ pub(crate) struct RustMainGameForm {
     // Released when the form goes (`retire`).
     actions: RefCell<EeScreensMainFormObjects>,
     poll: RefCell<Option<ee_base::time::TimePoll>>,
-    scroll: RefCell<crate::gamecpp::game_actions_cpp_host::GameAction>,
+    /// The edge scroll.
+    scroll: RefCell<Option<GameAction>>,
     shortcuts: RefCell<Option<Box<crate::input::hud_shortcuts::Groups>>>,
     /// The developer tool.
     unit_hack: RefCell<Option<Box<crate::hud::unit_hack_calls::UnitHackState>>>,
@@ -55,8 +57,7 @@ impl RustMainGameForm {
     /// Release the actions now: a caller may hold the form a little longer.
     pub(crate) fn retire(&self) {
         self.owner.ui.set_cinematic_mode(false);
-        let actions = self.actions.take();
-        drop(actions);
+        self.actions.take();
     }
 }
 
@@ -98,10 +99,7 @@ pub(crate) fn with_poll<R>(
 }
 
 /// The edge scroll's slot (`mScroll`). `f` must not come back to it.
-pub(crate) fn with_scroll<R>(
-    form: Option<FormKey>,
-    f: impl FnOnce(&mut crate::gamecpp::game_actions_cpp_host::GameAction) -> R,
-) -> Option<R> {
+pub(crate) fn with_scroll<R>(form: Option<FormKey>, f: impl FnOnce(&mut Option<GameAction>) -> R) -> Option<R> {
     let state = crate::ui_runtime::world_form::find(form)?;
     let mut scroll = state.hud.as_ref()?.scroll.borrow_mut();
     Some(f(&mut scroll))
@@ -127,19 +125,20 @@ pub(crate) fn with_unit_hack_slot<R>(
     Some(f(&mut slot))
 }
 
-/// The HUD's actions. Take or share an action first: its record is not used in `f`.
+/// The HUD's actions. `f` must not come back to them: an action that calls the game is taken out of its slot first.
 pub(crate) fn with_objects<R>(form: Option<FormKey>, f: impl FnOnce(&mut EeScreensMainFormObjects) -> R) -> Option<R> {
     let state = crate::ui_runtime::world_form::find(form)?;
     let mut actions = state.hud.as_ref()?.actions.borrow_mut();
     Some(f(&mut actions))
 }
 
-/// A reference to the action `slot` picks, `None` while there is none.
-pub(crate) fn action(
+/// Change or read the action in `slot`, `None` while there is none. As in [`with_objects`].
+pub(crate) fn edit_action<R>(
     form: Option<FormKey>,
-    slot: fn(&EeScreensMainFormObjects) -> &crate::gamecpp::game_actions_cpp_host::GameAction,
-) -> Option<crate::gamecpp::game_actions_cpp_host::GameAction> {
-    with_objects(form, |actions| slot(actions).share()).filter(|action| action.handle() != 0)
+    slot: fn(&mut EeScreensMainFormObjects) -> &mut Option<GameAction>,
+    f: impl FnOnce(&mut GameAction) -> R,
+) -> Option<R> {
+    with_objects(form, |actions| slot(actions).as_mut().map(f)).flatten()
 }
 
 /// A command panel, distinct from the one that replaces it on the same form.
@@ -193,7 +192,6 @@ pub struct EeScreensMainFormFields {
     /// the interface state (5: gate, 6: wall, 0x11: no scrolling)
     pub mUIState: MouseMode,
     /// the background media (-1: none)
-    pub mMediaID: i32,
     /// the controls the main panel shows, and which panel that is
     pub mEntityGroup: Option<crate::hud::main_form::ControlGroup>,
     pub mCurrentGroup: crate::hud::main_form::MainPanel,
@@ -201,6 +199,7 @@ pub struct EeScreensMainFormFields {
     pub mElapsed: u32,
     pub mHotKeyMode: crate::hud::main_form::HotKeyMode,
     pub mIsCursorLocked: bool,
+    pub shift_orders: crate::input::mouse_modes::ShiftOrders,
     pub mRefreshGroup: bool,
     pub mB5F0: bool,
     pub mB5F1: bool,
@@ -209,12 +208,11 @@ pub struct EeScreensMainFormFields {
 /// Actions owned by the HUD's UI thread.
 #[derive(Debug, Default)]
 pub struct EeScreensMainFormObjects {
-    /// Each action slot holds the initial reference until released or replaced (the edge scroll's is shared:
-    /// [`with_scroll`]).
-    pub(crate) mMouseClick: crate::gamecpp::game_actions_cpp_host::GameAction,
-    pub(crate) mLasso: crate::gamecpp::game_actions_cpp_host::GameAction,
-    pub(crate) mBuild: crate::gamecpp::game_actions_cpp_host::GameAction,
-    pub(crate) mCalamity: crate::gamecpp::game_actions_cpp_host::GameAction,
+    /// What each kind of order keeps from one post to the next (the edge scroll's: [`with_scroll`]).
+    pub(crate) mMouseClick: Option<GameAction>,
+    pub(crate) mLasso: Option<GameAction>,
+    pub(crate) mBuild: Option<GameAction>,
+    pub(crate) mCalamity: Option<GameAction>,
 }
 
 #[derive(Debug)]
@@ -291,44 +289,32 @@ mod tests {
 
     /// The edge scroll is made with the form, gets its edges when the form is activated, and is updated each frame.
     #[test]
-    fn the_edge_scroll_follows_the_form_and_a_share_outlives_it() {
-        // ui14a_direct::mf_scroll_new, ui15a_direct::mf_scroll_set_edges and ui14a_direct::mf_scroll, without their
-        // hosts
+    fn the_edge_scroll_follows_the_form() {
+        // ui14a_direct::mf_scroll_new and ui15a_direct::mf_scroll_set_edges, without their hosts
         use crate::commands::game_actions::ActionKind;
-        use crate::gamecpp::game_actions_cpp_host::{with_fields as action, GameAction};
         use ee_base::math::types::GeRectangle;
-        let set_edges = |address: Option<FormKey>, right: f32, bottom: f32| {
-            let handle = with_scroll(address, |slot| slot.handle()).unwrap();
-            action(handle, |r| r.data.edges = GeRectangle { bottom, left: 0.0, right, top: 0.0 }).unwrap();
-        };
-        let edges_of = |address: Option<FormKey>| {
-            let scroll = with_scroll(address, |slot| slot.share()).expect("the HUD's scroll slot");
-            (scroll.handle(), action(scroll.handle(), |r| r.data.edges))
-        };
         let form = crate::ui_runtime::world_form::register_hud(
             crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
             crate::sim_world::cell(),
             Default::default(),
         );
         let address = Some(form);
-        assert_eq!(with_scroll(address, |slot| slot.handle()), Some(0));
-        drop(with_scroll(address, |slot| core::mem::replace(slot, GameAction::new(ActionKind::Scroll))));
-        set_edges(address, 1023.0, 767.0);
-        let (handle, edges) = edges_of(address);
-        assert_ne!(handle, 0);
-        assert_eq!(edges, Some(GeRectangle { bottom: 767.0, left: 0.0, right: 1023.0, top: 0.0 }));
+        let set_edges = |right: f32, bottom: f32| {
+            let edges = GeRectangle { bottom, left: 0.0, right, top: 0.0 };
+            with_scroll(address, |slot| slot.as_mut().map(|scroll| scroll.data.edges = edges)).flatten()
+        };
+        let edges = || with_scroll(address, |slot| slot.as_ref().map(|s| (s.data.edges.right, s.data.edges.bottom)));
+        assert_eq!(set_edges(1.0, 1.0), None);
+        with_scroll(address, |slot| *slot = Some(GameAction::new(ActionKind::Scroll))).unwrap();
         // the activation after a resize moves the edges
-        set_edges(address, 1439.0, 899.0);
-        assert_eq!(edges_of(address).1.map(|e| (e.right, e.bottom)), Some((1439.0, 899.0)));
-        // a shared reference outlives the slot's release, which empties the slot
-        let shared = with_scroll(address, |slot| slot.share()).unwrap();
+        for (right, bottom) in [(1023.0, 767.0), (1439.0, 899.0)] {
+            set_edges(right, bottom).unwrap();
+            assert_eq!(edges(), Some(Some((right, bottom))));
+        }
         crate::ui_host::obj_direct::mfb_scroll_dereference(address);
-        assert_eq!(with_scroll(address, |slot| slot.handle()), Some(0));
-        assert!(action(shared.handle(), |_| ()).is_some());
-        drop(shared);
-        assert!(action(handle, |_| ()).is_none());
+        assert_eq!(edges(), Some(None));
         crate::ui_runtime::world_form::get(form).unwrap().unregister();
-        assert!(with_scroll(address, |_| ()).is_none());
+        assert_eq!(edges(), None);
     }
 
     #[test]
@@ -355,7 +341,7 @@ mod tests {
         let scope = crate::sim_world::WorldScope::read();
         let mut call = crate::hud::hud_direct::FormCallHead::new(&scope);
         call.o.mForm = Some(form);
-        assert_eq!(call.with_fields(|fields| fields.mMediaID), Some(0));
+        assert_eq!(call.with_fields(|fields| fields.mElapsed), Some(0));
         assert!(call.owner.is_some());
         assert!(call.session.is_some());
         replace_group(address, true);
@@ -398,34 +384,25 @@ mod tests {
     }
 
     #[test]
-    fn hud_starts_without_registered_actions() {
-        let hud = EeScreensMainFormObjects::default();
-        for action in [&hud.mMouseClick, &hud.mLasso, &hud.mBuild, &hud.mCalamity] {
-            assert_eq!(action.handle(), 0);
-        }
-    }
-
-    #[test]
-    fn a_retired_hud_releases_its_actions() {
+    fn a_retired_hud_has_no_actions() {
         use crate::commands::game_actions::ActionKind;
-        use crate::gamecpp::game_actions_cpp_host::{with_fields, GameAction};
         let form = crate::ui_runtime::world_form::register_hud(
             crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
             crate::sim_world::cell(),
             Default::default(),
         );
         let key = Some(form);
-        assert!(action(key, |o| &o.mBuild).is_none());
-        with_objects(key, |o| o.mBuild = GameAction::new(ActionKind::Build)).unwrap();
-        // a call that holds the action goes on without the slot
-        let call = action(key, |o| &o.mBuild).unwrap();
-        let handle = call.handle();
+        let technology = |key| edit_action(key, |o| &mut o.mBuild, |build| build.mTechnology);
+        assert_eq!(technology(key), None);
+        let build = || GameAction::new_with(ActionKind::Build, |build| build.mTechnology = 47);
+        with_objects(key, |o| o.mBuild = Some(build())).unwrap();
+        assert_eq!(technology(key), Some(47));
+        // the panel of another kind of order keeps its own
+        assert_eq!(edit_action(key, |o| &mut o.mCalamity, |_| ()), None);
         let state = crate::ui_runtime::world_form::get(form).unwrap();
-        state.unregister();
         state.hud.as_ref().unwrap().retire();
+        assert_eq!(technology(key), None);
+        state.unregister();
         assert!(with_objects(key, |_| ()).is_none());
-        assert!(with_fields(handle, |_| ()).is_some());
-        drop(call);
-        assert!(with_fields(handle, |_| ()).is_none());
     }
 }

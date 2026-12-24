@@ -92,14 +92,9 @@ impl UnitCommand {
                     sim_world,
                 );
                 cu_small::clear_all_goal_queues(&mut game, unit, sim_world);
-                unit_queue_goal_in(
-                    owner,
-                    UnitHandle::opt_u64(unit),
-                    QueueEntry { goal: Some(goal), index: 0 },
-                    sim_world,
-                );
+                unit_queue_goal_in(owner, unit, QueueEntry { goal: Some(goal), index: 0 }, sim_world);
                 let copy = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
-                unit_queue_goal_in(owner, UnitHandle::opt_u64(unit), QueueEntry { goal: copy, index: 1 }, sim_world);
+                unit_queue_goal_in(owner, unit, QueueEntry { goal: copy, index: 1 }, sim_world);
                 assert!(
                     goals::change_timer_in(owner, unit, 1, TimerUpdate::Extend { delay: 1000 }, sim_world),
                     "live goal queue"
@@ -173,7 +168,7 @@ mod tests {
     fn replacement_flag_is_visible_to_the_following_selection_read() {
         use super::super::{Simulation, View};
         let mut world = crate::World::new();
-        let (_, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         for packed in [true, false] {
             Replaced { unit: Some(unit), packed }.finish(&mut world);
             assert_eq!(View(&world).packed(Some(unit)), packed);
@@ -193,7 +188,7 @@ mod tests {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.unit.mUnitClass = Some(id);
             unit.complex.mCollisionRadius = 42.0;
-            let (key, handle) = world.units_mut().insert_unit(unit, false);
+            let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             (key, handle)
         };
@@ -227,7 +222,7 @@ mod tests {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.unit.mUnitClass = Some(id);
             unit.complex.mCollisionRadius = 42.0;
-            world.units_mut().insert_unit(unit, false).1
+            world.units_mut().insert(unit, false).1
         };
         let selected = insert();
         let other = insert();

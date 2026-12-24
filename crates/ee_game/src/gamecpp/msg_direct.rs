@@ -17,6 +17,7 @@ pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::UiEvent) {
 
 use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::ui_thread::LobbyUpdate;
+use ee_sim::app::options_fields::SlotField;
 
 /// `gUserInterface->SetLagStatus(lag, status)` (0x442: the lag, status 1).
 pub(crate) fn ui_set_lag_status(lag: u16, status: u8) {
@@ -33,9 +34,9 @@ pub(crate) fn ui_lobby_update_options() {
     UiSignal::Lobby(LobbyUpdate::Options).post();
 }
 
-/// `gUserInterface->PostLobbyUpdatePlayer(x, y)` (0x436).
-pub(crate) fn ui_lobby_update_player(x: i64, y: i64) {
-    UiSignal::Lobby(LobbyUpdate::Player { slot: x as i32, flags: y as i32 }).post();
+/// `gUserInterface->PostLobbyUpdatePlayer` (0x436): a slot's one value, or (`None`) the whole row.
+pub(crate) fn ui_lobby_update_player(slot: i32, field: Option<SlotField>) {
+    UiSignal::Lobby(LobbyUpdate::Player { slot, field }).post();
 }
 
 /// `gUserInterface->CloseForm(NULL)` (0x419).
@@ -99,19 +100,11 @@ pub(super) fn fast_selection_lock() -> super::session_objs::SectionGuard {
 
 // ---- the threads (the physics', the graphics', the data preloading's)
 
-pub(crate) fn physics_post(owner: &crate::sim_world::WorldCell, message: u32) {
-    if let Some(thread) = owner.physics().worker().rts.mThread.get() {
-        thread.post(message, 0, 0, true);
-    }
-}
-
 /// Update the scenario with the received chat text.
 pub(crate) fn scenario_set_last_chat(text: &[u8], sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        if let Some(mid) =
-            ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
-        {
+        if let Some(mid) = sim_world.world_record.mScenarioManager {
             {
                 let world = &mut *sim_world;
                 if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
@@ -134,6 +127,6 @@ pub(crate) fn can_buy_civilization(sim_world: &ee_sim::World) -> bool {
 }
 
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).
-pub(crate) fn sound_play(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+pub(crate) fn sound_play(sound: ee_sim::ids::SoundObjectHandle) {
     crate::preload_media::play_sound(sound, 1.0, 0.0, 1.0);
 }

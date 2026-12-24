@@ -121,10 +121,13 @@ impl PaintRef {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(val);
         Some(out)
     }
+}
 
-    /// Drops the inner `SePaint` explicitly.
-    pub fn clear(&self) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+#[cfg(test)]
+impl PaintRef {
+    /// How many hold the record: a test sees with it whether an action that has it is gone.
+    pub(crate) fn holders(&self) -> usize {
+        std::sync::Arc::strong_count(&self.0)
     }
 }
 
@@ -775,14 +778,6 @@ mod tests {
     }
 
     #[test]
-    fn cleared_paint_cannot_queue_more_tiles() {
-        let paint = PaintRef::new(SePaintKind::Bulldozer);
-        let handle = paint.clone();
-        paint.clear();
-        assert!(handle.with(|_| ()).is_none());
-    }
-
-    #[test]
     fn the_area_rectangle_orders_its_corners() {
         assert_eq!(area_rectangle(3, 4, 9, 12), (3, 4, 9, 12));
         assert_eq!(area_rectangle(9, 12, 3, 4), (3, 4, 9, 12));
@@ -1024,7 +1019,7 @@ mod tests {
 
     /// The unit stands on a tile, for the player.
     fn placed(unit: &mut Unit, player: usize) {
-        unit.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(ee_sim::ids::UnitId::from_parts(1, u32::MAX));
         unit.rts.mPlayer = PlayerId::from_index(player);
     }
 

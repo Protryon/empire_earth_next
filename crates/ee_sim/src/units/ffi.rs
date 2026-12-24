@@ -308,10 +308,10 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.mUnitID = 123;
         let (_, handle) = world.units_mut().insert(unit, false);
-        world.unit_ids.register(7, UnitHandle::from_u64(handle));
+        world.unit_ids.register(7, Some(handle));
         active_set_list_in(&mut world, StepList::Activate, &[7, u32::MAX, 88, 7]);
         assert_eq!(active_record_ids_in(&world, StepList::Activate), [123, 0, 0, 123]);
-        assert!(world.unit_ids.unregister(7, UnitHandle::from_u64(handle)));
+        assert!(world.unit_ids.unregister(7, Some(handle)));
         assert_eq!(active_record_ids_in(&world, StepList::Activate), [0; 4]);
     }
 
@@ -336,18 +336,18 @@ mod tests {
         let mut world = crate::World::new();
         let (_, old) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (_, new) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-        world.unit_ids.register(7, UnitHandle::from_u64(old));
-        world.unit_ids.register(7, UnitHandle::from_u64(new));
-        assert_eq!(resolve_unit_in(&world, 7).unwrap().as_handle(), new);
+        world.unit_ids.register(7, Some(old));
+        world.unit_ids.register(7, Some(new));
+        assert_eq!(resolve_unit_in(&world, 7).unwrap().key(), Some(new));
         world.unit_ids.clearing = true;
-        assert_eq!(resolve_unit_in(&world, 7).unwrap().as_handle(), old);
+        assert_eq!(resolve_unit_in(&world, 7).unwrap().key(), Some(old));
         world.unit_ids.clearing = false;
-        assert!(world.unit_ids.unregister(7, UnitHandle::from_u64(new)));
+        assert!(world.unit_ids.unregister(7, Some(new)));
         assert!(resolve_unit_in(&world, 7).is_none());
-        world.unit_ids.register(u32::MAX, UnitHandle::from_u64(old));
+        world.unit_ids.register(u32::MAX, Some(old));
         assert!(resolve_unit_in(&world, u32::MAX).is_none());
         let mut other = crate::World::new();
-        other.unit_ids.register(7, UnitHandle::from_u64(old));
+        other.unit_ids.register(7, Some(old));
         assert!(resolve_unit_in(&other, 7).is_none());
     }
 
@@ -497,7 +497,7 @@ mod tests {
             let (part, _) = w.units_mut().insert(linked, false);
             let mut unit = Box::new(Unit::new(false));
             unit.unit.mComplexUnit = Some(part);
-            let (parent, handle) = w.units_mut().insert_unit(unit, false);
+            let (parent, handle) = w.units_mut().insert(unit, false);
             w.unit_ids.register(editor_id, handle);
             (parent, handle, part)
         });
@@ -509,7 +509,7 @@ mod tests {
         with_world_mut(|w| {
             assert_eq!(ready_placed_unit(w, Some(handle)), None);
             assert_eq!(w.units().get(part).unwrap().complex.mReloadTimer, 17);
-            w.units_mut().get_mut(parent).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+            w.units_mut().get_mut(parent).unwrap().rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
             ready_placed_unit(w, Some(handle)).unwrap();
             let linked = w.units().get(part).unwrap();
             assert_eq!(linked.physical_model.location.m, matrix);

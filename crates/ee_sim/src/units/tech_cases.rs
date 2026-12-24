@@ -592,7 +592,7 @@ mod slot_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mPlayer = Some(player);
         unit.complex.mCurrentResearch = 42;
-        let (key, unit) = world.units_mut().insert_unit(unit, true);
+        let (key, unit) = world.units_mut().insert(unit, true);
         let started = ResearchChange::Play(43).apply(UnitStep::for_tick(&mut world, unit));
         assert_eq!(started.load, Some(PreloadPost { player: 7, technology: 43 }));
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 43);
@@ -615,7 +615,7 @@ mod slot_tests {
         producer.complex.mCurrentResearch = 17;
         producer.complex.mProductionTime = 51;
         producer.complex.mBuildQueue.extend([production_entry(17, 0), production_entry(17, 1)]);
-        let (key, unit) = world.units_mut().insert_unit(producer, true);
+        let (key, unit) = world.units_mut().insert(producer, true);
         let change = ResearchChange::Replace { technology: 17, new: 23 };
         assert!(change.apply(UnitStep::for_tick(&mut world, unit)).load.is_some());
         let producer = &world.units().get(key).unwrap().complex;
@@ -644,11 +644,11 @@ mod slot_tests {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mBuildTimeScale = 1.5;
         let stats = world.register_upgrade(stats);
-        owner.objects.upgrades = vec![0, 0, stats.raw_u64()];
+        owner.objects.upgrades = vec![None, None, Some(stats)];
         world.set_player(player, owner);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mPlayer = Some(player);
-        let (_, handle) = world.units_mut().insert_unit(unit, true);
+        let (_, handle) = world.units_mut().insert(unit, true);
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());
         let store = world.tech_mut();
         let data = store.new_data();
@@ -676,14 +676,14 @@ mod slot_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mPlayer = Some(player);
         unit.complex.mCurrentResearch = 42;
-        let (id, handle) = world.units_mut().insert_unit(unit, true);
+        let (id, handle) = world.units_mut().insert(unit, true);
         assert!(Research::read(&world, handle).is_none());
         world.set_player(player, Box::new(crate::world::Player::new()));
         let task = Research::read(&world, handle).unwrap();
         assert_eq!(task.technology, 42);
         assert_eq!(task.owner.unit, id);
         let old = world.units_mut().remove(id).unwrap();
-        let (replacement, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (replacement, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         assert_ne!(replacement, task.owner.unit);
         assert!(world.units().get(task.owner.unit).is_none());
         assert!(ResearchOwner::read(&world, handle).is_none());
@@ -697,7 +697,7 @@ mod slot_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mPlayer = Some(slot);
         unit.complex.mCurrentResearch = 0;
-        let (_, handle) = world.units_mut().insert_unit(unit, true);
+        let (_, handle) = world.units_mut().insert(unit, true);
         let store = world.tech_mut();
         let tree = store.new_tree();
         let epoch = store.new_node(true);
@@ -743,10 +743,10 @@ mod slot_tests {
         producer.rts.mPlayer = Some(pid);
         producer.unit.mUnitClass = Some(class_id);
         producer.complex.mCurrentResearch = 18;
-        let (id, unit) = world.units_mut().insert_unit(producer, false);
+        let (id, unit) = world.units_mut().insert(producer, false);
         let mut building = Box::new(crate::world::Unit::new(true));
         building.unit.mUnitClass = Some(class_id);
-        let (_, building) = world.units_mut().insert_unit(building, false);
+        let (_, building) = world.units_mut().insert(building, false);
         let offer = ResearchOffer(18).resolve(&world, Some(unit));
         assert_eq!((offer.node, offer.player, offer.kind), (Some(node), world.player_key(pid), 11));
         for completion in [Completion::Explicit(18), Completion::Queued] {

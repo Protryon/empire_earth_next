@@ -59,9 +59,9 @@ impl Catalog {
                 _ => entry.mLongValue2 as i32,
             }
         };
-        assert_eq!(CivDatabase::Powers.install(world.tech_mut(), &self.powers), 0);
+        assert_eq!(CivDatabase::Powers.install(world.tech_mut(), &self.powers), Ok(()));
         let categories = CivDatabase::categories(cost, &self.data.rules, &[]);
-        assert_eq!(categories.install(world.tech_mut(), &self.categories), 0);
+        assert_eq!(categories.install(world.tech_mut(), &self.categories), Ok(()));
         assert_eq!(world.tech().epoch_count(), self.tech.epochs());
         assert_eq!(world.unit_classes().iter().count(), self.objects.class_count());
         assert_eq!(world.unit_classes().sorted_types().len(), self.objects.class_count());
@@ -71,10 +71,10 @@ impl Catalog {
             let citizen = world.class(ee_sim::ids::ClassId::new(32)).unwrap();
             assert_eq!(citizen.ai_script_name_str(), "Citizen");
             assert!(citizen.links.mBehavior.is_some());
-            let model = world.graphics().fields(citizen.links.mModel.raw() as u64).unwrap();
+            let model = world.graphics().fields(citizen.links.mModel).unwrap();
             assert!(model.mFrameCounts.iter().any(|&frames| frames > 1));
             assert!(world.class(ee_sim::ids::ClassId::new(10)).unwrap().fields.mIsHuman);
-            assert_ne!(script::class_action(&world, citizen, script::action_id(b"Idle")), 0);
+            assert!(script::class_action(&world, citizen, script::action_id(b"Idle")).is_some());
             assert_eq!(world.unit_classes().damage_factor(0, 3), 1.);
         }
         world

@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::CalamityClassHandle;
 
 #[test]
@@ -44,22 +45,25 @@ fn building_update_reads_its_own_calamities_after_dispatch() {
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let step = ClassUpdate::read(&world, &unit, world.unit_classes().by_handle(class).unwrap());
     assert_eq!(step.update, Update::Sequence(UpdateSequence::Building));
-    use crate::tech::{calamity_class::ClassSnapshot, calamity_update::kind};
+    use crate::tech::calamity_class::ClassSnapshot;
     use crate::world::heads::CalamityHead;
     let activate = |world: &mut crate::World| {
-        let class =
-            ClassSnapshot { handle: Some(CalamityClassHandle::fixture(1)), kind: kind::CLOAKING, ..Default::default() };
+        let class = ClassSnapshot {
+            handle: Some(CalamityClassHandle::fixture(1)),
+            kind: Some(Calamity::kCalamityCloaking),
+            ..Default::default()
+        };
         let mut head = Box::new(CalamityHead::empty());
         head.links.mClass = class.handle;
         world.active_casts.activate_order(head, &class);
     };
     activate(&mut other);
-    assert!(!world.active_casts.is_active(kind::CLOAKING));
+    assert!(!world.active_casts.is_active(Calamity::kCalamityCloaking));
     activate(&mut world);
-    assert!(world.active_casts.is_active(kind::CLOAKING));
+    assert!(world.active_casts.is_active(Calamity::kCalamityCloaking));
     world.active_casts.remove_active(0);
-    assert!(!world.active_casts.is_active(kind::CLOAKING));
-    assert!(other.active_casts.is_active(kind::CLOAKING));
+    assert!(!world.active_casts.is_active(Calamity::kCalamityCloaking));
+    assert!(other.active_casts.is_active(Calamity::kCalamityCloaking));
 }
 
 #[test]
@@ -99,7 +103,7 @@ fn arrival_and_room_use_the_most_specific_transport() {
         let mut c = UnitClass::new();
         c.fields.mCategory = category;
         let class = world.unit_classes_mut().insert(ClassId::new(category as u16), c);
-        Room::read(world, UnitQueries { unit: None, class: Some(class) }, crate::ids::UnitHandle::from_u64(cargo))
+        Room::read(world, UnitQueries { unit: None, class: Some(class) }, Some(cargo))
     };
     assert!(read(&mut world, 0x10).fits(&mut world, |_, _| unreachable!(), |_, _| unreachable!()));
     let fortress = read(&mut world, 0x1d);

@@ -1,6 +1,6 @@
 //! The UI thread's action queue (`EEUserInterface`'s): the actions other threads and the screens post, run by the UI
-//! thread under the world's write lock. The host retains game actions by ID and dispatches
-//! them without holding the queue lock. Lobby, minimap and simulation commands are owned by the queue directly.
+//! thread under the world's write lock. The queue owns what is posted to it, and holds its lock only around one push or
+//! pop.
 
 use crate::sim_world::ReleasedWorld;
 use ee_base::math::types::Ge2DPoint;
@@ -8,42 +8,11 @@ use ee_sim::world::game_hooks::SharedWorld;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-/// A game action registry ID.
-pub type Action = usize;
-
 /// An immutable minimap point, transformed with the game's map when the queue runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MinimapAction {
     Camera(Ge2DPoint),
     Order { point: Ge2DPoint, modifiers: u32 },
-}
-
-/// The single reference held while an action moves through the queue.
-/// Copying the numeric identity never transfers this reference.
-enum HeldAction {
-    Referenced(Action),
-    Owned(crate::gamecpp::game_actions_cpp_host::GameAction),
-}
-
-impl HeldAction {
-    fn acquire(h: &mut (impl ActionHost + ?Sized), action: Action) -> Self {
-        h.retain(action);
-        Self::Referenced(action)
-    }
-
-    fn id(&self) -> Action {
-        match self {
-            Self::Referenced(action) => *action,
-            Self::Owned(action) => action.handle(),
-        }
-    }
-
-    fn release(self, h: &mut (impl ActionHost + ?Sized), sim_world: &mut ee_sim::World) {
-        if let Self::Referenced(action) = self {
-            h.release(action, sim_world);
-        }
-        // Owned actions release their original reference on drop.
-    }
 }
 
 /// Lobby transitions run in UI queue order.
@@ -54,58 +23,60 @@ pub enum LobbyTransition {
     StartHostedGame,
 }
 
-enum Pending {
+enum Pending<A> {
     Sim(crate::sim_driver::sed_run::Act),
     Lobby(LobbyTransition),
-    Action(HeldAction),
+    Action(A),
     Minimap(MinimapAction),
 }
 
-/// The queue owns one reference per posted command. Execute a whole batch
-/// in the UI critical section, with no queue mutex held during callbacks.
+/// The queue owns each posted command. A whole batch runs in the UI's critical section, with no queue lock held during
+/// callbacks.
 pub trait ActionHost {
+    /// A game action: a value the poster gave away.
+    type Action;
     fn lobby(&mut self, action: LobbyTransition, sim_world: &ee_sim::World);
     fn minimap(&mut self, action: MinimapAction, session: &SharedWorld, sim_world: &mut ee_sim::World);
-    fn run(&mut self, action: Action, session: &SharedWorld, sim_world: &mut ee_sim::World);
-    fn retain(&mut self, action: Action);
-    fn release(&mut self, action: Action, sim_world: &mut ee_sim::World);
+    fn run(&mut self, action: &mut Self::Action, session: &SharedWorld, sim_world: &mut ee_sim::World);
+    /// The action's end, after its run or instead of it.
+    fn finish(&mut self, action: Self::Action, sim_world: &mut ee_sim::World);
     fn with_batch(&mut self, run: impl FnOnce(&mut Self));
     /// The action has a part that takes the World itself ([`Self::prepare`]).
-    fn needs_preparation(&mut self, _: Action) -> bool {
+    fn needs_preparation(&mut self, _: &Self::Action) -> bool {
         false
     }
     /// That part, right before the action runs.
-    fn prepare(&mut self, _: Action, _: &mut ReleasedWorld<'_>) {}
+    fn prepare(&mut self, _: &Self::Action, _: &mut ReleasedWorld<'_>) {}
 }
 
-/// The queue, locked only around one push or pop (never across a host call: running or releasing an action may post
+/// The queue, locked only around one push or pop (never across a host call: running or finishing an action may post
 /// another).
-#[derive(Default)]
-pub struct Actions {
-    queue: Mutex<VecDeque<Pending>>,
+pub struct Actions<A> {
+    queue: Mutex<VecDeque<Pending<A>>>,
 }
 
-impl Actions {
-    pub const fn new() -> Actions {
+impl<A> Default for Actions<A> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<A> Actions<A> {
+    pub const fn new() -> Self {
         Actions { queue: Mutex::new(VecDeque::new()) }
     }
 
-    fn push(&self, action: Pending) {
+    fn push(&self, action: Pending<A>) {
         self.queue.lock().unwrap().push_back(action);
     }
 
-    fn pop(&self) -> Option<Pending> {
+    fn pop(&self) -> Option<Pending<A>> {
         self.queue.lock().unwrap().pop_front()
     }
 
-    /// `PostAction`: the action queued with a reference of its own.
-    pub fn post<H: ActionHost + ?Sized>(&self, h: &mut H, action: Action) {
-        self.push(Pending::Action(HeldAction::acquire(h, action)));
-    }
-
-    /// Transfer an initial reference directly to the queue.
-    pub(crate) fn post_owned(&self, action: crate::gamecpp::game_actions_cpp_host::GameAction) {
-        self.push(Pending::Action(HeldAction::Owned(action)));
+    /// `PostAction`: the action goes to the queue.
+    pub fn post(&self, action: A) {
+        self.push(Pending::Action(action));
     }
 
     pub(crate) fn post_lobby(&self, action: LobbyTransition) {
@@ -121,9 +92,9 @@ impl Actions {
         self.push(Pending::Minimap(action));
     }
 
-    /// `ProcessActions`: when actions wait, under the locks, each run in turn and released. The locks are let go once
+    /// `ProcessActions`: when actions wait, under the locks, each run in turn and finished. The locks are let go once
     /// more before an action that needs preparation.
-    pub(crate) fn process<H: ActionHost + ?Sized>(
+    pub(crate) fn process<H: ActionHost<Action = A> + ?Sized>(
         &self,
         h: &mut H,
         owner: &'static crate::sim_world::WorldCell,
@@ -137,28 +108,28 @@ impl Actions {
         loop {
             let waiting = world.command(|sim_world| self.process_batch(h, owner, session, prepared.take(), sim_world));
             let Some(action) = waiting else { return };
-            h.prepare(action.id(), world);
+            h.prepare(&action, world);
             prepared = Some(action);
         }
     }
 
     /// The queued actions, `prepared` first, up to one that needs preparation, which is handed back.
-    fn process_batch<H: ActionHost + ?Sized>(
+    fn process_batch<H: ActionHost<Action = A> + ?Sized>(
         &self,
         h: &mut H,
         owner: &'static crate::sim_world::WorldCell,
         session: &SharedWorld,
-        prepared: Option<HeldAction>,
+        prepared: Option<A>,
         sim_world: &mut ee_sim::World,
-    ) -> Option<HeldAction> {
+    ) -> Option<A> {
         let mut waiting = None;
         h.with_batch(|h| {
             let mut prepared = prepared.map(Pending::Action);
             loop {
                 let ready = prepared.is_some();
                 let Some(pending) = prepared.take().or_else(|| self.pop()) else { break };
-                let action = match pending {
-                    Pending::Action(action) if !ready && h.needs_preparation(action.id()) => {
+                let mut action = match pending {
+                    Pending::Action(action) if !ready && h.needs_preparation(&action) => {
                         waiting = Some(action);
                         break;
                     }
@@ -176,18 +147,18 @@ impl Actions {
                         continue;
                     }
                 };
-                h.run(action.id(), session, sim_world);
-                action.release(h, sim_world);
+                h.run(&mut action, session, sim_world);
+                h.finish(action, sim_world);
             }
         });
         waiting
     }
 
-    /// `ClearQueue`: every queued action released, first to last.
-    pub fn clear<H: ActionHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    /// `ClearQueue`: every queued action finished without a run, first to last.
+    pub fn clear<H: ActionHost<Action = A> + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         while let Some(pending) = self.pop() {
             match pending {
-                Pending::Action(action) => action.release(h, sim_world),
+                Pending::Action(action) => h.finish(action, sim_world),
                 Pending::Minimap(_) | Pending::Lobby(_) | Pending::Sim(_) => {}
             }
         }

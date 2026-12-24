@@ -4,6 +4,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uc_body::UnitEdit;
 use crate::units::{
@@ -11,6 +12,7 @@ use crate::units::{
     goals,
 };
 
+use crate::tech::calamity_class::TargetKind;
 use crate::units::build::{BuildHost, WorkSite, GOAL_BUILD_REPAIR};
 use crate::units::calamity::{CalamityHost, CastClass};
 use crate::units::explore::ExploreHost;
@@ -219,7 +221,7 @@ impl GoalPhase {
                             };
                             #[cfg(test)]
                             let handle = None;
-                            GatherStep::Created(tree, UnitHandle::opt_u64(handle))
+                            GatherStep::Created(tree, handle)
                         }
                     },
                 ),
@@ -270,7 +272,6 @@ pub trait GoalHost {
     fn read_bool(&mut self, value: &mut bool) -> i32;
     /// text onto the debug text or the out-of-synch dump; a unit's class name (`mUnitClass->mName`)
     fn append(&mut self, text: &str);
-    fn append_class_name(&mut self, unit: UnitHandle, sim_world: &crate::World);
 }
 
 /// `kTriggerUnitFacingNotRequired`: the base goal's one trigger
@@ -915,10 +916,6 @@ impl GoalHost for OpHost<'_> {
     fn append(&mut self, text: &str) {
         self.host.append(text);
     }
-    fn append_class_name(&mut self, unit: UnitHandle, sim_world: &crate::World) {
-        let _ =
-            super::rec::with_unit_class_in(self.owner, unit, |_, class| self.host.append(class.name_str()), sim_world);
-    }
 }
 
 impl PatrolHost for OpHost<'_> {
@@ -971,11 +968,11 @@ impl PendingCast {
 }
 
 impl CastAim {
-    fn from_goal(mode: i64, handle: Option<UnitHandle>, tile: (i32, i32)) -> Self {
-        match mode {
-            3 => Self::Unit(handle),
-            2 => Self::Location(tile.0, tile.1),
-            _ => Self::Global,
+    fn from_goal(kind: TargetKind, handle: Option<UnitHandle>, tile: (i32, i32)) -> Self {
+        match kind {
+            TargetKind::Unit => Self::Unit(handle),
+            TargetKind::Location => Self::Location(tile.0, tile.1),
+            TargetKind::Global => Self::Global,
         }
     }
 }
@@ -1040,10 +1037,7 @@ impl StorageRequest {
 impl StorageAction {
     fn after_release(world: &crate::World, u: &crate::world::UnitView, command: u32) -> Self {
         if matches!(command, ACTION_FIND_STORAGE | ACTION_FIND_NEW_STORAGE) && !player_human_in(world, u) {
-            if let Some(cp) = u
-                .player_in(world)
-                .and_then(|p| world.player_by_handle(PlayerHandle::from_u64(p.computer_player_handle())))
-            {
+            if let Some(cp) = u.player_in(world).and_then(|p| world.player_by_handle(p.computer_player_key())) {
                 if let Some(group) =
                     cp.objects.mActiveGroup.filter(|&id| world.groups().get(id).is_some_and(|g| !g.units.is_empty()))
                 {
@@ -1067,10 +1061,10 @@ impl CastClass {
         class.handle.is_some().then_some(Self {
             index: i64::from(caster.index),
             calamity: i64::from(caster.index),
-            target: i64::from(crate::tech::calamity_class::ee_calamity_class_target_kind(class.kind)),
+            target: class.kind.map(crate::tech::calamity_class::target_kind),
             cost: class.cost,
             range: class.range,
-            volcano_unit: (class.kind == crate::tech::calamity_update::kind::VOLCANO).then_some(class.unit_class),
+            volcano_unit: (class.kind == Some(Calamity::kCalamityVolcano)).then_some(class.unit_class),
         })
     }
 }
@@ -1084,12 +1078,12 @@ impl super::step::UnitStep<'_> {
         self.drop_path();
         let class = CastClass::read_in(self.world, self.handle?, order.technology())?;
         let source = order.source.object();
-        let admission = matches!(class.target, 1..=3).then(|| {
+        let admission = class.target.map(|target| {
             let cast = PendingCast {
                 class: class.calamity as u32,
                 caster: self.world.units().get_by_handle(source).map_or(0, |u| u.rts.mUnitID),
                 payer: self.handle,
-                target: CastAim::from_goal(class.target, order.target.object(), (order.x, order.y)),
+                target: CastAim::from_goal(target, order.target.object(), (order.x, order.y)),
             }
             .resolve(self.world);
             cast.issue(self.world)
@@ -2588,7 +2582,6 @@ pub enum GoalAction {
     Dump,
     Checksum,
     DebugLine,
-    DebugText,
     /// `io.f`: the location
     Location,
     /// `a`: the unit; `io.f`: the destination (the unit's active group told)
@@ -2609,45 +2602,27 @@ pub enum GoalAction {
     MaxPathAttempts,
     /// `a`: the unit; `Suits` (true but for the unload)
     Suits,
-    /// `a`: the new path attempt count (`SetPathAttempts`, after the base goal's; nothing more for these kinds)
-    SetPathAttempts,
     /// `a`: the unit; `AddCreatedUnit` and `Abandon` (the base goal's do nothing)
     AddCreatedUnit,
     Abandon,
     /// a patrol: `a` the group (0: a new empty one), `b` the point
     NewPatrol,
-    PatrolTarget,
-    PatrolGroup,
     PatrolSetGroup,
     PatrolNewEmpty,
     /// a cast: `a` the source, `b` the target, `io.i` the tile x, y and the technology
     NewCalamity,
     /// `io.f`: where the calamity goes
     CalamityTargetLocation,
-    /// the load's empty cast
-    CalamityNewEmpty,
     NewExplore,
     /// `io.i`: the tile x, y (out; in for the set)
     ExploreTile,
     ExploreSetTile,
     /// an unload: `a` the transport, `io.i` the tile
     NewUnload,
-    UnloadNewEmpty,
     UnloadSetTransport,
     UnloadCanUnload,
-    /// the transport (the result), `io.i` the unload tile
-    UnloadFields,
-    /// `io.i`: a new unload tile, the unload tiles found for it
-    UnloadSetDestination,
-    /// the transport dropped without its release
-    UnloadForgetTransport,
-    LoadNewEmpty,
     /// `a`: a unit to load (referenced, unless listed)
     LoadAddUnit,
-    /// `a`: the index; the unit
-    LoadUnitAt,
-    /// the container (the result), `io.i`: the container and unit tiles, the garrison's valid flag, the unit count
-    LoadFields,
 
     /// `a`: the unit; `Work` (the base goal's does nothing)
     Work,
@@ -2655,16 +2630,8 @@ pub enum GoalAction {
     PathTaken,
     /// a build/repair goal: `a` the player, `b` the building
     NewBuild,
-    BuildNewEmpty,
-    /// the building (the result), `io.i`: its type, technology, tech tree node and class
-    BuildFields,
     /// a gather goal: `a` the resource, `b` the storage
     NewGather,
-    GatherNewEmpty,
-    /// the resource (the result), `io.i`: the storage, the gathering and waiting flags; `io.f` the destination
-    GatherFields,
-    /// `a`: the new resource, storage (`SetResource`, `SetStorage`)
-    GatherSetResource,
     GatherSetStorage,
     /// `a`: the unit; `FindGatherSpot`
     GatherFindSpot,
@@ -2673,8 +2640,6 @@ pub enum GoalAction {
     NewLocation,
     /// `a`: the unit; `FaceYaw` (0 or 1)
     FaceYaw,
-    /// `a`: the unit; `FindUnfinishedFarm` (any kind; world.rs): the settlement or 0
-    UnfinishedFarm,
 
     /// a new attack on the ground at `io.f`
     NewGround,
@@ -2682,15 +2647,11 @@ pub enum GoalAction {
     NewAttack {
         convert: bool,
     },
-    /// Allocate an empty attack record for a saved game.
-    AttackNewEmpty,
     /// `SetTarget(a)`, `RetargetGatePart`
     SetTarget,
     RetargetGate,
     /// Heal unit `a`.
     NewHeal,
-    /// Allocate an empty heal record for a saved game.
-    HealNewEmpty,
 }
 
 /// What an action on a goal is done with: each action reads the form its caller makes.
@@ -2715,10 +2676,6 @@ pub enum GoalArgs {
     Version(u32, u32),
     /// The new goal's construction argument.
     Copy(bool),
-    /// A place in the goal's unit list.
-    Index(usize),
-    /// The path attempts to set.
-    Attempts(i32),
 }
 
 impl GoalArgs {
@@ -2768,18 +2725,6 @@ impl GoalArgs {
     }
     pub fn copy(self) -> bool {
         matches!(self, Self::Copy(true))
-    }
-    pub fn index(self) -> usize {
-        match self {
-            Self::Index(index) => index,
-            _ => 0,
-        }
-    }
-    pub fn attempts(self) -> i32 {
-        match self {
-            Self::Attempts(count) => count,
-            _ => 0,
-        }
     }
 }
 
@@ -2875,10 +2820,6 @@ fn run_kind_in(
 ) -> i64 {
     let (op, kind) = dispatch;
     let owner = h.owner;
-    if op == GoalAction::UnfinishedFarm {
-        let farm = args.unit().and_then(|unit| crate::units::world::unfinished_farm(&mut h, unit, sim_world));
-        return UnitHandle::opt_u64(farm) as i64;
-    }
     if !matches!(
         kind,
         GOAL_LOCATION
@@ -3006,7 +2947,7 @@ mod work_site_tests {
             world.units_mut().name(&mut unit);
             goals::grow_unit_goal_queues(&mut unit, 1);
             unit.owned_goal_queue_mut(0).unwrap().goals.clone_from(&queue);
-            let (_, handle) = world.units_mut().insert_unit(unit, true);
+            let (_, handle) = world.units_mut().insert(unit, true);
             cases.push((handle, queue, other));
         }
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -3047,7 +2988,7 @@ mod work_site_tests {
             goals::grow_unit_goal_queues(&mut unit, 2);
             unit.owned_goal_queue_mut(0).unwrap().goals.push(Some(another));
             unit.owned_goal_queue_mut(1).unwrap().goals.clone_from(&queue);
-            let (_, handle) = world.units_mut().insert_unit(unit, true);
+            let (_, handle) = world.units_mut().insert(unit, true);
             cases.push((handle, queue, kind));
         }
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -3095,7 +3036,7 @@ mod work_site_tests {
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.complex.mNumBuilders = i32::MAX;
         u.complex.mTargetSearchTimer = -1;
-        let (key, unit) = world.units_mut().insert_unit(u, false);
+        let (key, unit) = world.units_mut().insert(u, false);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &owner);
@@ -3127,7 +3068,7 @@ mod work_site_tests {
         unit.complex.mGoalState = Some(replacement);
         unit.complex.mProductionTime = 50;
         unit.complex.mNumBuilders = 0;
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &owner);
@@ -3148,7 +3089,7 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
         let before = world.units().holders(key).unwrap();
         world.unit_ids.register(9, handle);
         assert!(world.unit_ids.unregister(9, handle));
@@ -3180,7 +3121,7 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
         world.restore_gameplay_seed(27);
         world.observe_draws(move |_, world| assert!(world.units().get(key).is_some()));
         let store = std::rc::Rc::new(crate::world::game_hooks::WorldStore::new(world));
@@ -3210,12 +3151,12 @@ mod work_site_tests {
         row.fields.mUnitType = 42;
         world.unit_classes_mut().insert(class, row);
         farm.unit.mUnitClass = Some(class);
-        let (_, farm) = world.units_mut().insert_unit(farm, false);
+        let (_, farm) = world.units_mut().insert(farm, false);
         let mut worker = Box::new(Unit::new(true));
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.mTileX = 3;
         worker.rts.mTileY = 4;
-        let (_, worker) = world.units_mut().insert_unit(worker, false);
+        let (_, worker) = world.units_mut().insert(worker, false);
         let mut map = Box::new(Map::new(1.));
         map.rts.mSize = 8;
         map.reserve_tiles(2);
@@ -3250,7 +3191,7 @@ mod work_site_tests {
             caster.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             caster.complex.mCurrentPhysicsAction = 6;
             caster.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, kind));
-            let (key, unit) = world.units_mut().insert_unit(caster, true);
+            let (key, unit) = world.units_mut().insert(caster, true);
             let action = BeginCastStep { unit, goal: GoalId::fixture(1) }.prepare_in(&mut world);
             assert_eq!(action.is_some(), kind != 0);
             assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, expected);
@@ -3263,7 +3204,7 @@ mod work_site_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mPower = 9;
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
         let admission = super::super::step::UnitStep::for_tick(&mut world, handle)
             .cast_after_animation(super::super::calamity::EMPTY);
         assert!(admission.is_none());
@@ -3281,10 +3222,10 @@ mod work_site_tests {
         world.set_player(owner, payer);
         let mut paying_unit = Box::new(crate::world::Unit::new(true));
         paying_unit.rts.mPlayer = Some(owner);
-        let (_, unit) = world.units_mut().insert_unit(paying_unit, false);
+        let (_, unit) = world.units_mut().insert(paying_unit, false);
         let mut victim = Box::new(crate::world::Unit::new(true));
         victim.rts.mUnitID = 0x206;
-        let (_, target) = world.units_mut().insert_unit(victim, false);
+        let (_, target) = world.units_mut().insert(victim, false);
         let cast = |kind, target| {
             PendingCast {
                 class: 17,
@@ -3295,9 +3236,9 @@ mod work_site_tests {
             .resolve(&world)
         };
         let expected = CastOrder { class: 17, caster: 0x104, player: 3, target: CastTarget::Unit(0x206) };
-        assert_eq!(cast(3, Some(target)), expected);
-        assert_eq!(cast(2, None), CastOrder { target: CastTarget::Location(30, -31), ..expected });
-        assert_eq!(cast(1, None), CastOrder { target: CastTarget::Global, ..expected });
+        assert_eq!(cast(TargetKind::Unit, Some(target)), expected);
+        assert_eq!(cast(TargetKind::Location, None), CastOrder { target: CastTarget::Location(30, -31), ..expected });
+        assert_eq!(cast(TargetKind::Global, None), CastOrder { target: CastTarget::Global, ..expected });
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), crate::world::UnitClass::new());
         assert!(replacement_for(&world, unit, -1).is_none());
         let request = replacement_for(&world, unit, 5).unwrap();
@@ -3307,7 +3248,6 @@ mod work_site_tests {
     #[test]
     fn storage_clears_only_nonempty_ai_groups_then_uses_the_current_order() {
         use crate::units::player_kind::EeUnitsPlayerKindTag;
-        use crate::units::player_objects::ComputerPlayerHandle;
         let mut world = crate::World::new();
         let owner = crate::ids::PlayerId::new(1).unwrap();
         let cp_id = crate::ids::PlayerId::new(2).unwrap();
@@ -3316,14 +3256,14 @@ mod work_site_tests {
         cp.objects.mActiveGroup = Some(group);
         let mut player = Box::new(crate::world::Player::new());
         player.kind.mKind = EeUnitsPlayerKindTag::Computer;
-        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut cp).raw());
+        player.objects.mComputerPlayer = Some(world.name_player(&mut cp));
         world.set_player(owner, player);
         world.set_player(cp_id, cp);
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.mPlayer = Some(owner);
         worker.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, ACTION_FIND_NEW_STORAGE));
-        let (_, unit) = world.units_mut().insert_unit(worker, true);
+        let (_, unit) = world.units_mut().insert(worker, true);
         let next = |world: &crate::World, command| StorageRequest::Released { command }.resolve(world, Some(unit));
         assert_eq!(
             StorageRequest::Worker { any: false }.resolve(&world, Some(unit)),
@@ -3356,7 +3296,7 @@ mod work_site_tests {
             goal,
             crate::world::GoalKind::Load(crate::units::load::Load::empty(GOAL_LOAD_TRANSPORT).into()),
         );
-        let (key, handle) = world.units_mut().insert_unit(unit, true);
+        let (key, handle) = world.units_mut().insert(unit, true);
         world.restore_gameplay_seed(8000);
         let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
         let table = EeUnitsGoalHost::default();
@@ -3406,12 +3346,12 @@ mod work_site_tests {
         target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         target.unit.mUnitClass = Some(class);
         target.unit.mResourceType = 3;
-        let (_, target) = world.units_mut().insert_unit(target, false);
+        let (_, target) = world.units_mut().insert(target, false);
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.complex.mSight = 7.;
         worker.complex.mCurrentPhysicsAction = 6;
-        let (key, worker) = world.units_mut().insert_unit(worker, false);
+        let (key, worker) = world.units_mut().insert(worker, false);
         let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
@@ -3430,10 +3370,10 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (key, worker) = world.units_mut().insert_unit(worker, false);
+        let (key, worker) = world.units_mut().insert(worker, false);
         let mut resource = Box::new(crate::world::Unit::new(false));
         resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        let (_, resource) = world.units_mut().insert_unit(resource, false);
+        let (_, resource) = world.units_mut().insert(resource, false);
         let goal = world.goals_mut().alloc(crate::units::gather::GOAL_GATHER, false, 0);
         crate::units::gather::Edit::Resource(Held::Object(resource)).apply_in(world.goals_mut(), goal);
         world.restore_gameplay_seed(8000);
@@ -3458,12 +3398,12 @@ mod work_site_tests {
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.complex.mAnimation = 11;
-        let (_, worker) = world.units_mut().insert_unit(worker, false);
+        let (_, worker) = world.units_mut().insert(worker, false);
         let mut animal = Box::new(crate::world::Unit::new(false));
         animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         animal.unit.mHitPoints = 4;
         animal.unit.mResourceType = 2;
-        let (key, animal) = world.units_mut().insert_unit(animal, false);
+        let (key, animal) = world.units_mut().insert(animal, false);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
@@ -3491,7 +3431,7 @@ mod work_site_tests {
         passenger.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         passenger.unit.mHitPoints = 0;
         passenger.unit.mUnitClass = Some(citizen_id);
-        let (first, passenger) = world.units_mut().insert_unit(passenger, true);
+        let (first, passenger) = world.units_mut().insert(passenger, true);
         let mut ship = Box::new(Unit::new(true));
         ship.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
         ship.rts.mTileX = -7;
@@ -3499,7 +3439,7 @@ mod work_site_tests {
         ship.unit.mUnitClass = Some(ship_id);
         ship.unit.mHitPoints = 1;
         ship.complex.mCargo.push(Some(first));
-        let (key, unit) = world.units_mut().insert_unit(ship, true);
+        let (key, unit) = world.units_mut().insert(ship, true);
         world.units_mut().get_mut(first).unwrap().unit.mComplexUnit = Some(key);
         world.unit_ids.register(11, passenger);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -3551,7 +3491,7 @@ mod work_site_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(id);
-        let (key, handle) = world.units_mut().insert_unit(unit, true);
+        let (key, handle) = world.units_mut().insert(unit, true);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
@@ -3570,8 +3510,8 @@ mod work_site_tests {
         human.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
         let owner_handle = world.name_player(&mut human);
         world.stage_player(owner, owner_handle);
-        let (first, first_handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-        let (second, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (first, first_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (second, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         for id in [first, second] {
             world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         }
@@ -3601,7 +3541,7 @@ mod work_site_tests {
         (unit.unit.mHitPoints, unit.unit.mResourceType, unit.unit.mResourceAmount) = (31, 2, 14);
         unit.unit.mUnitClass = Some(id);
         unit.complex.mIsDisabled = true;
-        let (_, handle) = world.units_mut().insert_unit(unit, true);
+        let (_, handle) = world.units_mut().insert(unit, true);
         let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
         let read = GatherUnit::read(&world, &view);
         assert_eq!(read, build_unit_in(&world, &view, false).into());
@@ -3627,7 +3567,7 @@ mod archive_tests {
                 world.goals_mut().enable_fixture_orders();
                 let mut unit = Box::new(crate::world::Unit::new(true));
                 unit.rts.mUnitID = 41;
-                let (_, patient) = world.units_mut().insert_unit(unit, true);
+                let (_, patient) = world.units_mut().insert(unit, true);
                 let heal = EeCombatHealGoal {
                     target: if target { Some(patient) } else { None },
                     saved: None,

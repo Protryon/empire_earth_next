@@ -63,13 +63,13 @@ fn action_change_resolves_the_current_class_of_the_complex_unit() {
     let mut part = Box::new(crate::world::Unit::new(false));
     part.unit.mComplexUnit = Some(cid);
     let (_, part) = world.units_mut().insert(part, false);
-    let change = ActionChange::for_part(&world, UnitHandle::from_u64(part));
+    let change = ActionChange::for_part(&world, Some(part));
     assert_eq!(
         (change.unit, change.class, change.action),
-        (UnitHandle::from_u64(complex), Some(handle), action_for(class_kinds_of(3)))
+        (Some(complex), Some(handle), action_for(class_kinds_of(3)))
     );
     world.units_mut().remove(cid);
-    let stale = ActionChange::for_part(&world, UnitHandle::from_u64(part));
+    let stale = ActionChange::for_part(&world, Some(part));
     assert_eq!((stale.unit, stale.class, stale.action), (None, None, action_for(0)));
 }
 
@@ -557,9 +557,7 @@ pub mod game {
                     }
                     Effect::Trail => {
                         let trail = links.mTrailEffect;
-                        if trail.is_null() {
-                            return None;
-                        }
+                        trail?;
                         let u = ctx.unit?;
                         return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
                             .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail)));
@@ -573,9 +571,7 @@ pub mod game {
                     _ => {}
                 }
                 let ripple = links.mRippleEffect;
-                if ripple.is_null() {
-                    return None;
-                }
+                ripple?;
                 let u = ctx.unit?;
                 let hp = u.unit.mHitPoints;
                 let due = match effect {

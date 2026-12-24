@@ -68,27 +68,24 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
             unit.rts.mPlayer = Some(player(seat));
             unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mUnitClass = Some(class);
-            let (id, handle) = world.units_mut().insert_unit(unit, false);
+            let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             // A rejected selection ID clears the sender's active group.
             // The group's reference must be distinct from the arena holder.
             assert_eq!(world.units_mut().add_holder(id), Some(2));
             let owner = world.player(player(seat)).unwrap().as_handle();
             let mut alloc = |kind, units| {
-                world
-                    .groups_mut()
-                    .alloc(Group {
-                        player: PlayerHandle::from_u64(owner),
-                        kind,
-                        references: 1,
-                        units,
-                        ..Default::default()
-                    })
-                    .to_raw() as usize
+                world.groups_mut().alloc(Group {
+                    player: PlayerHandle::from_u64(owner),
+                    kind,
+                    references: 1,
+                    units,
+                    ..Default::default()
+                })
             };
-            let active = ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Selected, vec![handle]) as u64);
-            let selected = ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Selected, vec![]) as u64);
-            let saved = std::array::from_fn(|_| ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Saved, vec![]) as u64));
+            let active = Some(alloc(GroupKind::Selected, vec![handle]));
+            let selected = Some(alloc(GroupKind::Selected, vec![]));
+            let saved = std::array::from_fn(|_| Some(alloc(GroupKind::Saved, vec![])));
             let p = world.player_mut(player(seat)).unwrap();
             p.objects.mFirstUnit = Some(handle);
             p.objects.mActiveGroup = active;
@@ -306,7 +303,7 @@ fn direct_playback_binds_and_releases_cinematic_damage_protection() {
         let mut target = Box::new(Unit::new(true));
         target.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         target.unit.mHitPoints = 100;
-        let (id, unit) = world.units_mut().insert_unit(target, false);
+        let (id, unit) = world.units_mut().insert(target, false);
         (world.scenario_mut().new_manager(), id, unit)
     });
     let scene =

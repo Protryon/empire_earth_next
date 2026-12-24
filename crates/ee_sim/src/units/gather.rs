@@ -1149,25 +1149,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::Wo
     host.append(":");
 }
 
-/// `GetDebugText`: "Gathering" or "Dropping Off", the resource's name and tile (its type and amount when gathering).
-pub fn debug_text(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::World) {
-    let g = state(host, goal, sim_world);
-    host.append(if g.gathering { "Gathering\n" } else { "Dropping Off\n" });
-    if let Held::Object(r) = g.resource {
-        let u = host.build_unit(Some(r), sim_world);
-        host.append("Unit: ");
-        host.append_class_name(r, sim_world);
-        if g.gathering {
-            host.append(&format!(
-                " at ({},{})\nType:{}\nAmount:{}\n",
-                u.tile_x, u.tile_y, u.resource_type, u.resource_amount
-            ));
-        } else {
-            host.append(&format!(" at ({},{})\n", u.tile_x, u.tile_y));
-        }
-    }
-}
-
 fn save_point(p: [f32; 3], host: &mut dyn GatherHost) -> i32 {
     if !host.file_open() {
         return 4;
@@ -1311,7 +1292,6 @@ fn suits(unit: UnitHandle, host: &mut dyn GatherHost, sim_world: &crate::World) 
 pub(super) enum GatherRead {
     Clone,
     Evaluate,
-    Fields,
     Work,
     Start,
     StartAction,
@@ -1323,7 +1303,6 @@ impl GatherRead {
         Some(match action {
             GoalAction::Clone => Self::Clone,
             GoalAction::Evaluate => Self::Evaluate,
-            GoalAction::GatherFields => Self::Fields,
             GoalAction::Work => Self::Work,
             GoalAction::Start => Self::Start,
             GoalAction::StartAction => Self::StartAction,
@@ -1348,13 +1327,6 @@ impl GatherRead {
                 io.goal = Some(copy);
             }
             (Self::Evaluate, Some(unit)) => return i64::from(evaluate_state(g, unit, args.event(), host, sim_world)),
-            (Self::Fields, _) => {
-                io.i[0] = UnitHandle::opt_u64(g.storage.object()) as i64;
-                io.i[1] = i64::from(g.gathering);
-                io.i[2] = i64::from(g.waiting);
-                io.f[..3].copy_from_slice(&g.destination);
-                return UnitHandle::opt_u64(g.resource.object()) as i64;
-            }
             (Self::Work, Some(unit)) => {
                 if let Some(r) = g.resource.object() {
                     host.gather_work(unit, Some(r), sim_world);
@@ -1387,12 +1359,10 @@ pub fn body(
             let (resource, storage) = args.units();
             create(goal, resource, storage, host, sim_world);
         }
-        (GoalAction::GatherNewEmpty, _) => put_for(host, goal, Gather::empty(), sim_world),
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
         (GoalAction::Destination, Some(unit)) => {
             let mut out = [io.f[0], io.f[1], io.f[2]];
             destination(goal, unit, &mut out, host, sim_world);
@@ -1409,7 +1379,6 @@ pub fn body(
             let [old, new, _] = args.replace();
             replace_unit(goal, old, new, host, sim_world);
         }
-        (GoalAction::GatherSetResource, unit) => set_resource(goal, unit, host, sim_world),
         (GoalAction::GatherSetStorage, unit) => set_storage(goal, unit, host, sim_world),
         (GoalAction::GatherFindSpot, Some(unit)) => return i64::from(find_gather_spot(goal, unit, host, sim_world)),
         // SetOwner, Abandon, AddCreatedUnit: the base's (empty)
@@ -1443,13 +1412,13 @@ mod tests {
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
         let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().get_mut(key).unwrap().complex.mCurrentPhysicsAction = 6;
-        assert_eq!((Stop::ReadResource, goal, UnitHandle::from_u64(unit).unwrap()).prepare_in(&mut world), Some(R));
+        assert_eq!((Stop::ReadResource, goal, unit).prepare_in(&mut world), Some(R));
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 0);
         assert_eq!(state_in(&world, goal), gather);
         let replacement = Gather { resource: Held::Object(R2), ..gather };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(replacement));
         world.units_mut().get_mut(key).unwrap().complex.mCurrentPhysicsAction = 4;
-        (Stop::Resume, goal, UnitHandle::from_u64(unit).unwrap()).prepare_in(&mut world);
+        (Stop::Resume, goal, unit).prepare_in(&mut world);
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 0);
         assert_eq!(state_in(&world, goal), Gather { waiting: false, gathering: true, ..replacement });
     }
@@ -1468,7 +1437,7 @@ mod tests {
         let mut host = OpHost::with_owner(&table, &session);
         for (point, reached) in [([3., 4., 0.], true), ([3., 6., 0.], false)] {
             session.0.lock().unwrap().units_mut().get_mut(key).unwrap().waypoints.as_mut().unwrap().add(point, [0.; 3]);
-            host.path_taken(goal, UnitHandle::from_u64(unit).unwrap(), &mut session.0.lock().unwrap());
+            host.path_taken(goal, unit, &mut session.0.lock().unwrap());
             assert_eq!(session.0.lock().unwrap().goals().get(goal).unwrap().is_active, reached);
         }
     }
@@ -1484,12 +1453,7 @@ mod tests {
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
         let point = [5.5, 7.5, 1.0];
-        Destination::Gather(goal).reserve(
-            &mut host,
-            UnitHandle::from_u64(unit).unwrap(),
-            point,
-            &mut session.0.lock().unwrap(),
-        );
+        Destination::Gather(goal).reserve(&mut host, unit, point, &mut session.0.lock().unwrap());
         assert_eq!(
             host.world_owner().update(|sim_world| state_for(host.world_owner(), goal, sim_world)),
             Gather { destination: point, ..gather }
@@ -1515,7 +1479,7 @@ mod tests {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.complex.mActiveGoal = Some(next);
         let (_, unit) = world.units_mut().insert(u, false);
-        ResetPath(Some(gather)).apply(&mut world, UnitHandle::from_u64(unit).unwrap());
+        ResetPath(Some(gather)).apply(&mut world, unit);
         let original = world.goals().get(gather).unwrap();
         assert_eq!(original.path_attempts, 5);
         assert!(matches!(&original.state,GoalKind::Gather(g) if g.resource==Held::Object(R2)&&g.waiting&&!g.gathering));
@@ -1523,7 +1487,7 @@ mod tests {
         assert_eq!(active.path_attempts, 0);
         assert!(matches!(&active.state,GoalKind::Gather(g) if g.gathering));
         world.goals_mut().remove(gather);
-        ResetPath(Some(gather)).apply(&mut world, UnitHandle::from_u64(unit).unwrap());
+        ResetPath(Some(gather)).apply(&mut world, unit);
         assert!(world.goals().get(gather).is_none());
     }
 
@@ -1812,14 +1776,14 @@ mod tests {
         let (_, old) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let (key, next) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let before = w.units().holders(key).unwrap();
-        Edit::Resource(Held::of(UnitHandle::from_u64(old))).apply_in(w.goals_mut(), goal);
-        let change = ChangeLink { goal, link: GatherLink::Resource, unit: UnitHandle::from_u64(next), resumed: false };
-        assert_eq!(change.prepare_in(&mut w).unwrap().unit, crate::ids::UnitHandle::from_u64(old));
-        assert_eq!(state_in(&w, goal).handles(), (UnitHandle::from_u64(old), None));
+        Edit::Resource(Held::of(Some(old))).apply_in(w.goals_mut(), goal);
+        let change = ChangeLink { goal, link: GatherLink::Resource, unit: Some(next), resumed: false };
+        assert_eq!(change.prepare_in(&mut w).unwrap().unit, Some(old));
+        assert_eq!(state_in(&w, goal).handles(), (Some(old), None));
         assert_eq!(w.units().holders(key), Some(before));
         Edit::Wait.apply_in(w.goals_mut(), goal);
         assert!(ChangeLink { resumed: true, ..change }.prepare_in(&mut w).is_none());
-        assert_eq!(state_in(&w, goal).handles(), (UnitHandle::from_u64(next), None));
+        assert_eq!(state_in(&w, goal).handles(), (Some(next), None));
         assert!(state_in(&w, goal).waiting);
         assert_eq!(w.units().holders(key), Some(before + 1));
     }
@@ -1841,12 +1805,11 @@ mod tests {
         u.rts.mTileY = 8;
         let (key, unit) = w.units_mut().insert(u, false);
         let before = w.units().holders(key).unwrap();
-        for (resource, inc) in [(0, 1), (unit, 3)] {
+        for (resource, inc) in [(None, 1), (Some(unit), 3)] {
             let goal = w.goals_mut().alloc(GOAL_GATHER, false, 0);
-            NewGather { goal, resource: UnitHandle::from_u64(resource), storage: UnitHandle::from_u64(unit) }
-                .prepare_in(&mut w);
+            NewGather { goal, resource, storage: Some(unit) }.prepare_in(&mut w);
             let Some(GoalKind::Gather(g)) = w.goals().kind_state(goal) else { panic!("missing gather") };
-            assert_eq!(g.handles(), (UnitHandle::from_u64(resource), UnitHandle::from_u64(unit)));
+            assert_eq!(g.handles(), (resource, Some(unit)));
             assert_eq!(g.destination, [8.5, 8.5, 0.]);
             assert_eq!(g.waiting_area, g.destination);
             assert_eq!(w.units().holders(key), Some(before + inc));
@@ -1870,9 +1833,6 @@ mod tests {
         assert_eq!(w.refs[&R], 2);
         debug_line(g, &mut w, sim_world);
         assert_eq!(w.text, "gather(uid 3, at 5,6, type 4, amount 40):");
-        w.text.clear();
-        debug_text(g, &mut w, sim_world);
-        assert_eq!(w.text, "Gathering\nUnit: House at (5,6)\nType:4\nAmount:40\n");
         w.text.clear();
         dump(g, &mut w, sim_world);
         assert!(w.text.starts_with("OUT OF SYNCH DUMP:  EEUGGather - Waiting Area X: 5.000000\n"));
@@ -1927,9 +1887,9 @@ mod tests {
         let mut w = gather_world();
         let g = goal(&mut w, sim_world);
         let mut io = EeUnitsGoalIo::default();
-        assert_eq!(body(GoalAction::GatherFields, g, GoalArgs::None, &mut io, &mut w, sim_world), R.raw_u64() as i64);
-        assert_eq!(&io.i[..3], &[B.raw_u64() as i64, 0, 0]);
-        assert_eq!(&io.f[..3], &get(g, sim_world).destination);
+        let before = get(g, sim_world);
+        assert_eq!(before.handles(), (Some(R), Some(B)));
+        assert_eq!((before.gathering, before.waiting), (false, false));
         assert_eq!(
             body(GoalAction::Evaluate, g, GoalArgs::Event(Some(W), TRIGGER_STORAGE_FOUND), &mut io, &mut w, sim_world),
             1
@@ -1999,29 +1959,19 @@ mod tests {
         let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
         let arrival = Arrival { goal, center: [12., 0.] };
         Edit::WaitingArea([30., 0., 0.]).apply_in(world.goals_mut(), goal);
-        crate::units::step::UnitStep::for_tick(&mut world, unit).acquire_resource(crate::ids::UnitHandle::from_u64(r));
+        crate::units::step::UnitStep::for_tick(&mut world, unit).acquire_resource(Some(r));
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &owner);
         // A trigger sees this worker using the only slot. Arrival drops its
         // own claim before checking the same farm.
-        assert!(!host.gather_room(
-            UnitHandle::from_u64(unit).unwrap(),
-            UnitHandle::from_u64(r),
-            None,
-            &mut owner.0.lock().unwrap()
-        ));
-        assert!(host.gather_room(
-            UnitHandle::from_u64(unit).unwrap(),
-            UnitHandle::from_u64(r),
-            Some(arrival),
-            &mut owner.0.lock().unwrap()
-        ));
+        assert!(!host.gather_room(unit, Some(r), None, &mut owner.0.lock().unwrap()));
+        assert!(host.gather_room(unit, Some(r), Some(arrival), &mut owner.0.lock().unwrap()));
         let mut world = owner.0.into_inner().unwrap();
         assert_eq!(world.units_mut().resource_users(r), 0);
         assert!(world.units().get_by_handle(unit).unwrap().complex.mGatheredResource.is_none());
         Edit::WaitingArea([15., 0., 0.]).apply_in(world.goals_mut(), goal);
-        assert!(!arrival.approach(&mut world, UnitHandle::from_u64(unit).unwrap(), UnitHandle::from_u64(r)));
+        assert!(!arrival.approach(&mut world, unit, Some(r)));
         assert!(state_in(&world, goal).waiting);
     }
 
@@ -2191,7 +2141,7 @@ mod tests {
         });
         let m = &mut world.units_mut().get_mut(worker).unwrap().physical_model.location.m;
         [m[0][3], m[1][3]] = [6.25, 6.75];
-        let resource = UnitHandle::from_u64(handle).unwrap();
+        let resource = handle;
         map.tile_mut(6, 6).unwrap().add_unit_raw(resource);
         world.install_map(map);
         world.set_standalone_rate(1, 1.);

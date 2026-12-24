@@ -260,7 +260,7 @@ impl super::step::UnitStep<'_> {
         if class.fields.mIsTree || class.fields.mAnimalID != NO_ANIMAL {
             return false;
         }
-        let users = self.world.units_mut().resource_users(UnitHandle::opt_u64(self.handle));
+        let users = self.world.units_mut().resource_users(self.handle);
         let limit = self.world.player_by_handle(player).map_or(0, |p| p.fields.mMiningLimit as u32);
         users >= limit
     }
@@ -270,11 +270,11 @@ impl super::step::UnitStep<'_> {
             .and_then(|u| u.rts.mPlayer)
             .and_then(|id| self.world.player(id))
             .map_or(0, |p| p.fields.mMiningLimit as u32);
-        space.available(self.world.units_mut().resource_users(UnitHandle::opt_u64(self.handle)), mining)
+        space.available(self.world.units_mut().resource_users(self.handle), mining)
     }
 
     pub(super) fn workers_and_type(self) -> (i32, Option<u64>) {
-        let users = self.world.units_mut().resource_users(UnitHandle::opt_u64(self.handle)) as i32;
+        let users = self.world.units_mut().resource_users(self.handle) as i32;
         let kind = self
             .key
             .and_then(|id| self.world.units().get(id))
@@ -619,16 +619,16 @@ mod tests {
             world.units_mut().insert(unit, false).1
         };
         let land = add(1, CATEGORY_LAND_CITIZEN);
-        let worker = UnitHandle::from_u64(land).unwrap();
+        let worker = land;
         let boat = add(2, CATEGORY_NAVAL_CITIZEN);
         let blocker = add(3, 3);
         let mut space = GatherSpace::around(2, 1);
-        space.visit(&world, worker, Some([0, land, boat, blocker].map(UnitHandle::from_u64).to_vec()));
+        space.visit(&world, worker, Some(vec![None, Some(land), Some(boat), Some(blocker)]));
         assert_eq!(space.0, 4);
         space.visit(&world, worker, None);
         assert!(space.available(2, 3));
         assert!(!space.available(3, 3));
-        space.visit(&world, worker, Some([blocker, blocker].map(UnitHandle::from_u64).to_vec()));
+        space.visit(&world, worker, Some([blocker, blocker].map(Some).to_vec()));
         assert_eq!(space.0, 1);
     }
 
@@ -678,28 +678,25 @@ mod tests {
         worker.complex.mGatheredResource = Some(key);
         worker.push_owned_goal_queue(Default::default());
         let (_, h) = world.units_mut().insert(worker, true);
-        let worker = UnitHandle::from_u64(h).unwrap();
+        let worker = h;
         assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
         assert!(!UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(0)));
         assert!(UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(1)));
         world.units_mut().set_gathering(h, true);
         assert_eq!(UnitStep::new(&mut world, r, false).workers_and_type(), (1, Some(17)));
         assert!(UnitStep::new(&mut world, r, false).mine_full(p));
-        let (_, storage) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+        let (_, storage) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let mut search = MineSearch { worker, storage, owner: None };
         use crate::units::{goal_obj::GoalMutation, goals::WorkerOrder};
-        assert!(WorkerOrder::Mine { search: &mut search, resource: UnitHandle::from_u64(r) }
-            .prepare_in(&mut world)
-            .is_none());
+        assert!(WorkerOrder::Mine { search: &mut search, resource: Some(r) }.prepare_in(&mut world).is_none());
         assert!(world.goals().is_empty());
         // A path search can move the worker to another player. Recheck
         // capacity for the originally sampled player, then allocate.
         world.units_mut().get_by_handle_mut(h).unwrap().rts.mPlayer = None;
         world.player_mut(pid).unwrap().fields.mMiningLimit = 2;
         world.goals_mut().enable_fixture_orders();
-        let (gatherer, _, _) = WorkerOrder::Mine { search: &mut search, resource: UnitHandle::from_u64(r) }
-            .prepare_in(&mut world)
-            .unwrap();
+        let (gatherer, _, _) =
+            WorkerOrder::Mine { search: &mut search, resource: Some(r) }.prepare_in(&mut world).unwrap();
         assert_eq!(gatherer, worker);
         let goal = world.units().get_by_handle(h).unwrap().owned_goal_queue(0).unwrap().goal(0).unwrap();
         assert_eq!(world.units().holders(key), Some(2));

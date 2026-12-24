@@ -192,7 +192,7 @@ impl DamageHost for World {
         call: &EeCombatDamageCall,
         sim_world: &crate::World,
     ) -> DamageSample {
-        let factors = call.form != DAMAGE_DIRECT || call.attack > 0.;
+        let factors = call.form != EEDamageForm::kDamageDirect || call.attack > 0.;
         self.log.push((Event::Factors, unit, target, i32::from(factors)));
         let player = self.unit_player(unit, sim_world);
         let other = self.unit_player(target, sim_world);
@@ -217,12 +217,13 @@ impl DamageHost for World {
             trample_threshold: 1.,
             ..Default::default()
         };
-        if call.form != DAMAGE_TRAMPLE && hit_factor(&input) > 0. {
+        if call.form != EEDamageForm::kDamageTrample && hit_factor(&input) > 0. {
             let complex = self.complex_unit(target, sim_world);
             self.log.push((Event::Elevation, unit, complex, 0));
             input.elevation = self.elevation;
             let owner = self.unit_owner(unit);
-            input.fanatic = i32::from(call.form == DAMAGE_DIRECT && self.cloak_timer(owner.or(unit)) != 0);
+            input.fanatic =
+                i32::from(call.form == EEDamageForm::kDamageDirect && self.cloak_timer(owner.or(unit)) != 0);
         }
         DamageSample::evaluate(input, self.hit_points(target), 0)
     }
@@ -300,7 +301,14 @@ impl World {
     }
 }
 fn direct(attack: f32) -> EeCombatDamageCall {
-    EeCombatDamageCall { form: DAMAGE_DIRECT, attack, ammo: 3, weapon: 1, friendly_factor: 0.0, amount: 0 }
+    EeCombatDamageCall {
+        form: EEDamageForm::kDamageDirect,
+        attack,
+        ammo: 3,
+        weapon: 1,
+        friendly_factor: 0.0,
+        amount: 0,
+    }
 }
 
 // ---- ComputeDamage
@@ -312,7 +320,10 @@ fn the_damage_record_takes_the_cpps_part_then_the_players_and_the_elevation() {
     // (10 - 2) x 1.5 = 12
     assert_eq!(compute_damage(&mut w, UNIT, TARGET, &direct(10.0), sim_world), Some(12));
     let i = w.records[0];
-    assert_eq!((i.form, i.attack, i.attack_factor, i.armor, i.elevation), (DAMAGE_DIRECT, 10.0, 1.0, 2.0, 1.5));
+    assert_eq!(
+        (i.form, i.attack, i.attack_factor, i.armor, i.elevation),
+        (EEDamageForm::kDamageDirect, 10.0, 1.0, 2.0, 1.5)
+    );
     assert_eq!((i.same_player, i.allied, i.herd, i.fanatic), (0, 0, 0, 0));
     assert_eq!(w.ops(), vec![Event::Factors, Event::Elevation, Event::Damage]);
     // the ammunition and the weapon to the C++, the elevation of the target's complex unit
@@ -338,7 +349,7 @@ fn a_cloaked_owner_makes_a_fanatic_hit_and_an_ally_takes_a_share() {
     compute_damage(&mut w, UNIT, TARGET, &direct(10.0), sim_world);
     assert_eq!(w.records[0].fanatic, 1);
     // splash is never fanatic
-    let splash = EeCombatDamageCall { form: DAMAGE_SPLASH, ..direct(10.0) };
+    let splash = EeCombatDamageCall { form: EEDamageForm::kDamageSplash, ..direct(10.0) };
     compute_damage(&mut w, UNIT, TARGET, &splash, sim_world);
     assert_eq!(w.records[1].fanatic, 0);
     // the own player's unit
@@ -352,7 +363,7 @@ fn a_cloaked_owner_makes_a_fanatic_hit_and_an_ally_takes_a_share() {
 fn the_trample_reads_no_elevation() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new();
-    let trample = EeCombatDamageCall { form: DAMAGE_TRAMPLE, ..direct(10.0) };
+    let trample = EeCombatDamageCall { form: EEDamageForm::kDamageTrample, ..direct(10.0) };
     assert_eq!(compute_damage(&mut w, UNIT, TARGET, &trample, sim_world), Some(5));
     assert_eq!(w.records[0].elevation, 1.0);
     assert!(!w.ops().contains(&Event::Elevation));
@@ -403,8 +414,8 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.set(Field::HitPoints, TARGET, 5);
-    w.set(Field::Category, TARGET, CATEGORY_LAND);
-    w.set(Field::ResourceType, TARGET, RESOURCE_FOOD);
+    w.set(Field::Category, TARGET, EEUnitCategory::kUnitCategoryLand as u32);
+    w.set(Field::ResourceType, TARGET, EEResourceType::kResourceFood as u32);
     w.set(Field::ResourceAmount, TARGET, 150);
     apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     let ops = w.ops();
@@ -412,12 +423,12 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
     // lrintf(150 x 0.25 = 37.5) = 38 (to even)
     assert_eq!(w.log[w.log.len() - 2], (Event::Food, TARGET, None, 38));
     // a citizen's kill leaves the food whole; a unit already dead before the hit too
-    for (category, before) in [(CATEGORY_LAND_CITIZEN, 5), (0, 0)] {
+    for (category, before) in [(EEUnitCategory::kUnitCategoryLandCitizen as u32, 5), (0, 0)] {
         let mut w = World::new();
         w.class.category = category;
         w.set(Field::HitPoints, TARGET, before);
-        w.set(Field::Category, TARGET, CATEGORY_LAND);
-        w.set(Field::ResourceType, TARGET, RESOURCE_FOOD);
+        w.set(Field::Category, TARGET, EEUnitCategory::kUnitCategoryLand as u32);
+        w.set(Field::ResourceType, TARGET, EEResourceType::kResourceFood as u32);
         w.set(Field::ResourceAmount, TARGET, 150);
         apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
         assert!(!w.ops().contains(&Event::Food));
@@ -442,7 +453,7 @@ fn immediate_settlement_is_limited_to_direct_misses_and_empty_targets() {
     for attack in [0., -1., 10.] {
         for factor in [0., -0.5, 0.5, f32::NAN] {
             let input = EeCombatDamageIn {
-                form: DAMAGE_DIRECT,
+                form: EEDamageForm::kDamageDirect,
                 attack,
                 attack_factor: factor,
                 weapon_factor: 1.,
@@ -493,8 +504,8 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
     w.tiles.insert((4, 4), [TARGET, OTHER, OWN].into_iter().flatten().collect());
     w.tiles.insert((5, 4), OTHER.into_iter().collect());
     w.set(Field::HitPoints, OTHER, 5);
-    w.set(Field::Category, OTHER, CATEGORY_LAND);
-    w.set(Field::ResourceType, OTHER, RESOURCE_FOOD);
+    w.set(Field::Category, OTHER, EEUnitCategory::kUnitCategoryLand as u32);
+    w.set(Field::ResourceType, OTHER, EEResourceType::kResourceFood as u32);
     w.set(Field::ResourceAmount, OTHER, 150);
     apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     assert_eq!(w.victims, OTHER.into_iter().collect::<Vec<_>>());
@@ -508,7 +519,10 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
     let capture = w.log.iter().find(|l| l.0 == Event::Area).unwrap();
     assert_eq!((capture.1, capture.2), (UNIT, TARGET));
     // the splash's damage records come first, the target's last
-    assert_eq!(w.records.iter().map(|r| r.form).collect::<Vec<_>>(), vec![DAMAGE_SPLASH, DAMAGE_DIRECT]);
+    assert_eq!(
+        w.records.iter().map(|r| r.form).collect::<Vec<_>>(),
+        vec![EEDamageForm::kDamageSplash, EEDamageForm::kDamageDirect]
+    );
 }
 
 #[test]
@@ -594,8 +608,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     owner.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     owner.complex.mCloaked = 4;
     w.units_mut().get_by_handle_mut(source).unwrap().complex.mOwner = Some(owner_id);
-    let sample =
-        DamageSample::read(&w, Some(class), [UnitHandle::from_u64(source), UnitHandle::from_u64(target)], &direct(10.));
+    let sample = DamageSample::read(&w, Some(class), [Some(source), Some(target)], &direct(10.));
     let i = sample.input;
     assert_eq!((sample.before, sample.player, i.same_player, i.allied, i.fanatic), (12, 1, 0, 0, 1));
     assert_eq!((i.attack_factor, i.weapon_factor, i.armor), (1., 0.5, 2.5));
@@ -611,14 +624,13 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     for record in &records {
         assert_eq!(replay(record), Some(Ok(true)));
     }
-    let empty =
-        DamageSample::read(&w, Some(class), [UnitHandle::from_u64(source), UnitHandle::from_u64(target)], &direct(0.));
+    let empty = DamageSample::read(&w, Some(class), [Some(source), Some(target)], &direct(0.));
     assert!(empty.factor.is_none() && empty.elevation.is_none());
     let trample = DamageSample::read(
         &w,
         Some(class),
-        [UnitHandle::from_u64(source), UnitHandle::from_u64(target)],
-        &EeCombatDamageCall { form: DAMAGE_TRAMPLE, ..direct(10.) },
+        [Some(source), Some(target)],
+        &EeCombatDamageCall { form: EEDamageForm::kDamageTrample, ..direct(10.) },
     );
     assert!(trample.factor.is_some() && trample.elevation.is_none());
     let mut mover = UnitClass::new();
@@ -626,18 +638,11 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     mover.fields.mWeapon = 1;
     let mover = w.unit_classes_mut().insert(ClassId::new(2), mover);
     assert_eq!(
-        trample_in(
-            &w,
-            UnitHandle::from_u64(source),
-            UnitHandle::from_u64(target),
-            w.unit_classes().by_handle(mover),
-            10.
-        ),
+        trample_in(&w, Some(source), Some(target), w.unit_classes().by_handle(mover), 10.),
         (trample.out.hit != 0).then_some(trample.out.amount)
     );
     w.units_mut().remove(owner_id);
-    let renewed =
-        DamageSample::read(&w, Some(class), [UnitHandle::from_u64(source), UnitHandle::from_u64(target)], &direct(10.));
+    let renewed = DamageSample::read(&w, Some(class), [Some(source), Some(target)], &direct(10.));
     assert_eq!(renewed.input.fanatic, 0);
 }
 
@@ -647,25 +652,19 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(7);
     let mut class = UnitClass::new();
-    class.fields.mCategory = CATEGORY_LAND;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
     world.unit_classes_mut().insert(id, class);
     let (source_key, source) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut animal = Box::new(Unit::new(true));
     animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     animal.unit.mHitPoints = 7;
-    animal.unit.mResourceType = RESOURCE_FOOD;
+    animal.unit.mResourceType = EEResourceType::kResourceFood as u32;
     animal.unit.mUnitClass = Some(id);
     animal.unit.mResourceAmount = 149;
     let (key, target) = world.units_mut().insert(animal, false);
-    let hit = Hit {
-        source: UnitHandle::from_u64(source),
-        target: UnitHandle::from_u64(target),
-        player: 1,
-        before: 7,
-        amount: 8,
-    };
+    let hit = Hit { source: Some(source), target: Some(target), player: 1, before: 7, amount: 8 };
     assert_eq!(hit.player, 1);
-    let hunt = Hunt { victim: UnitHandle::from_u64(target), category: 0, share: 0.25, splash: false };
+    let hunt = Hunt { victim: Some(target), category: 0, share: 0.25, splash: false };
     hit.settle_in(&mut world, Some(source_key), Some(hunt));
     assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 149);
     assert_eq!(world.units().get_by_handle(source).unwrap().complex.mExperience, 0);
@@ -694,7 +693,7 @@ fn splash_reads_a_parts_current_parent_and_ground_distance() {
         u.physical_model.location.m[0][3] = x;
         u.physical_model.location.m[1][3] = y;
         let (id, handle) = world.units_mut().insert(u, false);
-        (id, UnitHandle::from_u64(handle).unwrap())
+        (id, handle)
     };
     let (_, unit) = add(3., 4.);
     let (key, other) = add(6., 8.);
@@ -725,13 +724,7 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
     victim.unit.mUnitClass = Some(class);
     let (key, target) = world.units_mut().insert(victim, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-    let hit = Hit {
-        source: UnitHandle::from_u64(source),
-        target: UnitHandle::from_u64(target),
-        player: 1,
-        before: 6,
-        amount: 1,
-    };
+    let hit = Hit { source: Some(source), target: Some(target), player: 1, before: 6, amount: 1 };
     let strike = Strike { hit, react: true, hunt: None };
     world.restore_gameplay_seed(1);
     world.observe_draws(|_, world| world.ignore_draws());

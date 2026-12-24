@@ -3,6 +3,7 @@
 pub mod editor_actions;
 #[cfg(not(test))]
 pub(crate) mod editor_actions_ffi;
+mod editor_airport;
 pub mod editor_area;
 #[cfg(not(test))]
 pub(crate) mod editor_area_ffi;

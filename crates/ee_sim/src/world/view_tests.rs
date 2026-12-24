@@ -128,14 +128,14 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         let t = map.tile_by_array_index_mut(idx as usize).unwrap();
         t.set_terrain_type(i as i32 + 1);
         t.set_ai_value(-3 + i as i8);
-        tile_addrs[i] = handle as usize;
+        tile_addrs[i] = crate::ids::TileHandle::opt_u64(handle) as usize;
     }
     let t0 = map.tile_by_array_index_mut(0).unwrap();
     t0.set_visibility_word(0, 0x0002_0102);
     t0.set_visibility_word(1, 0x0000_00ff);
     // tile 0 holds the tree and a 0 entry (H5 prepend order: insert 0 first, then tree)
     t0.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
-    t0.add_unit_raw(UnitHandle::from_u64(tree_h).unwrap());
+    t0.add_unit_raw(tree_h);
 
     let mut sim_player = Box::new(crate::world::Player::new());
     sim_player.rts.mPlayerID = 1;
@@ -148,7 +148,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     sim_player.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(0x77, 1));
     sim_player.objects.mViewedUnit = crate::ids::UnitHandle::from_raw(0x55);
     sim_player.objects.mSelectedViewedUnit = crate::ids::UnitHandle::from_raw(0x66);
-    sim_player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(tree_h);
+    sim_player.objects.mFirstUnit = Some(tree_h);
     let player_addr = crate::world::game_hooks::with_world_mut(|w| w.name_player(&mut sim_player)).raw();
 
     let map_addr = crate::world::game_hooks::with_world_mut(|w| {
@@ -162,8 +162,8 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         tree_id,
         soldier_id,
         cargo_id,
-        tree_addr: tree_h as usize,
-        soldier_addr: soldier_h as usize,
+        tree_addr: tree_h.raw(),
+        soldier_addr: soldier_h.raw(),
         class_addr,
         stats: 0,
         goal: Some(goal),
@@ -182,8 +182,8 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         let name = b"unit view idle";
         sources.insert(name, vec![]).unwrap();
         let mut class = UnitClass::new();
-        class.links.mAIScript = sources.prepare(name).unwrap().install(w, name);
-        (w.register_upgrade(stats).raw(), crate::units::script::class_action(w, &class, 5000) as usize)
+        class.links.mAIScript = Some(sources.prepare(name).unwrap().install(w, name));
+        (w.register_upgrade(stats).raw(), crate::units::script::class_action(w, &class, 5000))
     });
     f.stats = stats_addr as u64;
     let tree_addr = f.tree_addr;
@@ -221,7 +221,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         soldier.physical_model.location.m[0][3] = 10.0;
         soldier.physical_model.location.m[1][3] = 20.0;
         soldier.physical_model.location.m[2][3] = 30.0;
-        soldier.complex.mCommand = crate::ids::ActionHandle::from_raw(action_addr);
+        soldier.complex.mCommand = action_addr;
         soldier.complex.mGoalState = f.goal;
         soldier.complex.mContainer = Some(crate::ids::UnitId::from_parts(1, 1));
         soldier.complex.mBuildQueue = vec![
@@ -617,7 +617,7 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
 
     let v = UnitView::from_world_id(&world, uid).expect("arena unit visible by UnitId");
     assert_eq!(v.unit_id(), Some(uid));
-    assert_eq!(v.handle(), handle);
+    assert_eq!(v.key(), handle);
     assert_eq!(v.id(), saved.raw());
     assert_eq!(v.hit_points(), 120);
     assert_eq!(v.life_in(&world), Some(UnitLife::Live));
@@ -647,7 +647,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     w.fields.mTeamsLocked = true;
     w.rts.mNumPlayers = 3;
     let mut p = Box::<FakePlayer>::default();
-    p.head.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
+    p.head.objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(0x1234);
     let mut arena = crate::World::new();
     w.rts.mPlayers[1] = Some(arena.register_unplaced_player(Box::new(p.head)));
     let (classes_guard, classes) =
@@ -686,7 +686,7 @@ fn group_and_stats_links() {
     let id = crate::ids::ClassId::new(0);
     let class = world.unit_classes_mut().insert(id, UnitClass::new());
     let mut s = UnitClassUpgrade::new(Some(id));
-    s.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(0x7700);
+    s.links.mButton = crate::ids::ButtonHandle::from_raw(0x7700);
     let t = read_token();
     let player = player_view(&p);
     let group = player.selected_group(&t).unwrap();
@@ -704,7 +704,7 @@ fn group_and_stats_links() {
     let owner = stats.upgrade().class_id().unwrap();
     assert_eq!(owner, id);
     assert_eq!(ClassView::from_world(&world, owner).unwrap().handle(), class);
-    assert_eq!(stats.button_handle(), 0x7700);
+    assert_eq!(stats.links().mButton, crate::ids::ButtonHandle::from_raw(0x7700));
     p.head.objects.mSelectedGroup = None;
     assert!(player_view(&p).selected_group(&t).is_none());
     crate::world::game_hooks::with_world_mut(|w| {
@@ -753,7 +753,7 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
 
     // Typed &World constructors succeed without WorldRead.
     let uv = UnitView::from_world_id(&world, uid).expect("unit by id");
-    assert_eq!(UnitView::from_world_handle(&world, uh).map(|v| v.handle()), Some(uh));
+    assert_eq!(UnitView::from_world_handle(&world, uh).map(|v| v.key()), Some(uh));
     assert_eq!(ClassView::from_world(&world, cid).map(|c| c.family()), Some(7));
     assert_eq!(ClassView::from_world_handle(&world, cls_handle).map(|c| c.family()), Some(7));
     assert_eq!(PlayerView::from_world(&world, pid).map(|p| p.id()), Some(2));
@@ -763,7 +763,7 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert_eq!(TileView::from_world(&world, pos).map(|t| t.terrain_type()), Some(5));
     assert_eq!(TileView::from_world_handle(&world, tile_handle).map(|t| t.terrain_type()), Some(5));
     // Follow links across multiple hops with no global world installed.
-    assert_eq!(uv.next().map(|u| u.handle()), Some(next_handle));
+    assert_eq!(uv.next().map(|u| u.key()), Some(next_handle));
     assert_eq!(uv.next_in(&world).and_then(|u| u.class()).map(|c| c.family()), Some(7));
     // Generations can coincide in different worlds. The linked view belongs to the first arena.
     let mut other = crate::World::new();
@@ -796,7 +796,7 @@ fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
     let mut record = FakeWorld::default();
     let mut owner = crate::World::new();
     let id = 0x0100_0007;
-    let (part, handle) = owner.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (part, handle) = owner.units_mut().insert(Box::new(Unit::new(true)), false);
     let (root, _) = owner.units_mut().insert(Box::new(Unit::new(true)), false);
     let u = owner.units_mut().get_mut(part).unwrap();
     u.rts.mUnitID = id;
@@ -1021,7 +1021,7 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
         store.update(|world| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = saved;
-            let (id, handle) = world.units_mut().insert_unit(unit, true);
+            let (id, handle) = world.units_mut().insert(unit, true);
             let group = world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() });
             (id, handle, group)
         })

@@ -379,10 +379,10 @@ mod tests {
         manager.width = 2;
         manager.height = 2;
         manager.continent_ids = Some(Box::new([1, 1, 2, 2]));
-        let (_, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+        let (_, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let mut other = Box::new(crate::world::Unit::new(false));
         other.rts.mTileX = 1;
-        let (id, second) = world.units_mut().insert_unit(other, false);
+        let (id, second) = world.units_mut().insert(other, false);
         assert!(!in_same_continent(&world, &manager, Some(first), Some(second)));
         world.units_mut().get_mut(id).unwrap().rts.mTileX = 0;
         assert!(in_same_continent(&world, &manager, Some(first), Some(second)));

@@ -4,6 +4,9 @@
 use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact, ImpactEffect, ShotAnimation, ShotEnd};
 use crate::combat::world_views::stats_in;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::{
     audio::{self, Playback},
     step::UnitStep,
@@ -36,15 +39,16 @@ impl ImpactEffect {
     fn queue(self, world: &mut crate::World, unit: Option<UnitHandle>) {
         use ee_base::math::types::Ge3DPoint;
         let request = match self {
-            Self::Splash { graphic, at: [x, y, z] } => {
-                EffectRequest { graphic_effect: graphic, place: EffectPlace::Placed { at: Ge3DPoint { x, y, z } } }
-            }
+            Self::Splash { graphic, at: [x, y, z] } => EffectRequest {
+                graphic_effect: Some(graphic),
+                place: EffectPlace::Placed { at: Ge3DPoint { x, y, z } },
+            },
             Self::Death { graphic, at: [x, y, z], project } => {
                 // Project against the published map, which can differ from the map under construction.
                 let height = if project { crate::terrain::ground::project_in(world, None, [x, y, z])[2] } else { z };
                 UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
                 EffectRequest {
-                    graphic_effect: graphic,
+                    graphic_effect: Some(graphic),
                     place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                 }
             }
@@ -113,7 +117,7 @@ enum Resume {
     Sight(crate::units::sight_host::PreparedSight, [u32; 2], bool),
     Notify(crate::world::ui_posts::IconRefresh, bool),
     Cast(crate::tech::calamity_record::CastAdmission),
-    Done(i32),
+    Done(Option<EEUnitGoalKind>),
 }
 
 impl PostFire {
@@ -125,7 +129,7 @@ impl PostFire {
                 #[cfg(not(test))]
                 if sight {
                     if let Some((prepared, point)) =
-                        crate::units::sight_host::PreparedSight::complex(step.world, UnitHandle::opt_u64(unit), None)
+                        crate::units::sight_host::PreparedSight::complex(step.world, unit, None)
                     {
                         return Ok(Resume::Sight(prepared, point, false));
                     }
@@ -147,9 +151,7 @@ impl PostFire {
         }
         #[cfg(not(test))]
         if sight {
-            if let Some((prepared, point)) =
-                crate::units::sight_host::PreparedSight::complex(w, UnitHandle::opt_u64(unit), None)
-            {
+            if let Some((prepared, point)) = crate::units::sight_host::PreparedSight::complex(w, unit, None) {
                 return Ok(Resume::Sight(prepared, point, true));
             }
         }
@@ -177,8 +179,8 @@ impl Shot<'_> {
         Impact {
             tile_height: u.as_ref().and_then(|u| u.tile_in(w)).map_or(0., |tile| tile.height()),
             position: u.filter(|u| u.is_complex()).map_or([0.; 3], |u| u.location_in(w)),
-            splash: links.map_or(0, |l| l.mSplashEffect.raw() as u64),
-            death: links.map_or(0, |l| l.mDeathEffect.raw() as u64),
+            splash: links.and_then(|l| l.mSplashEffect),
+            death: links.and_then(|l| l.mDeathEffect),
         }
     }
     /// Finish position and physics together unless the effect queues a
@@ -220,8 +222,8 @@ impl Shot<'_> {
             .key
             .and_then(|id| UnitView::from_world_id(world, id))
             .and_then(|view| stats_in(world, &view))
-            .map_or(0, |stats| stats.links().mDeathSound.raw() as u64);
-        if sound != 0 {
+            .and_then(|stats| stats.links().mDeathSound);
+        if let Some(sound) = sound {
             let at = crate::units::uck_dispatch::SpatialSound::read(
                 world,
                 step.handle,
@@ -257,7 +259,7 @@ impl Shot<'_> {
             .map_or(0, |c| c.unit_set as usize);
         let Some(cx) = UnitView::from_world_handle(w, unit).and_then(|v| v.complex_unit_in(w)) else { return false };
         let Some(goal) = cx.goal_id().and_then(|id| w.goals().get(id)) else { return false };
-        if i32::from(goal.kind) != super::shots::GOAL_ATTACK_UNIT {
+        if goal.kind != EEUnitGoalKind::kGoalAttackUnit as u8 {
             return false;
         }
         let target = attack_target(w, cx.goal_id());
@@ -291,7 +293,7 @@ impl Shot<'_> {
 
     /// Run local edits together up to the next sight, UI, RNG or cast callback.
     /// Each callback may replace the shot or its goal before we continue.
-    pub(super) fn settle_projectile(&self, sim_world: &mut crate::World) -> i32 {
+    pub(super) fn settle_projectile(&self, sim_world: &mut crate::World) -> Option<EEUnitGoalKind> {
         use crate::world::game_hooks::DrawStep::{Done, Wait};
         let mut phase = PostFire::Fired;
         loop {
@@ -309,8 +311,7 @@ impl Shot<'_> {
                 },
                 sim_world,
             );
-            let Some(next) = next else { return -1 };
-            phase = match next {
+            phase = match next? {
                 #[cfg(not(test))]
                 Resume::Sight(prepared, point, on) => {
                     prepared.run(self.owner, point, on, sim_world);
@@ -438,7 +439,7 @@ impl UnitStep<'_> {
         let id = self.key?;
         let flight = Flight::read(w, self.handle);
         #[cfg(not(test))]
-        if flight.command == super::shots::A_UNIT_ROTTING {
+        if flight.command == Some(EEUnitActionID::kActionUnitRotting) {
             crate::units::ucp_people::game::rotting_time(w, self.handle);
         }
         if let Some(opacity) = timer.fade(flight.command, || {
@@ -495,8 +496,8 @@ impl Shot<'_> {
     pub(super) fn announce_hit(&self, sim_world: &mut crate::World) {
         sim_world.announce_unit(ee_data::mod_events::SimEvent::ProjectileHit, self.unit, &[]);
     }
-    pub(super) fn start_action(&self, action: i32, sim_world: &mut crate::World) {
-        cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(action), sim_world);
+    pub(super) fn start_action(&self, action: EEUnitActionID, sim_world: &mut crate::World) {
+        cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, action as i64, sim_world);
     }
     pub(super) fn action_changed(&self, sim_world: &mut crate::World) {
         crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit, sim_world);
@@ -566,6 +567,7 @@ mod tests {
     use crate::combat::goal_attack::EeCombatAttackGoal;
     use crate::combat::regions::{regions_order_in, regions_restore_in, EeCombatUnitRegions};
     use crate::ids::{ClassId, GoalId, PlayerId, UnitId};
+    use crate::world::graphic_effects::GraphicEffectId;
     use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
     use std::sync::Mutex;
 
@@ -608,10 +610,8 @@ mod tests {
                 cls.fields.mIsProjectile = true;
                 cls.fields.mRottingTime = 40 + seed_offset;
                 cls.fields.mWeight = 3 + seed_offset;
-                cls.links.mSplashEffect =
-                    crate::world::unit_class_fields::GraphicEffectHandle::from_raw((100 + seed_offset) as usize);
-                cls.links.mDeathEffect =
-                    crate::world::unit_class_fields::GraphicEffectHandle::from_raw((200 + seed_offset) as usize);
+                cls.links.mSplashEffect = GraphicEffectId::from_handle((100 + seed_offset) as usize);
+                cls.links.mDeathEffect = GraphicEffectId::from_handle((200 + seed_offset) as usize);
                 cls.links.mRemainsClass = Some(remains_id);
                 let slot = w.unit_classes_mut().by_handle_mut(class_handle).unwrap();
                 slot.fields = cls.fields;
@@ -628,14 +628,14 @@ mod tests {
             w.set_player(PlayerId::new(1).unwrap(), player);
 
             let (shot_id, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-            let shot_handle = UnitHandle::from_u64(handle);
+            let shot_handle = Some(handle);
             let (target_id, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-            let target_handle = UnitHandle::from_u64(handle);
+            let target_handle = Some(handle);
             let (container_id, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-            let container_handle = UnitHandle::from_u64(handle);
+            let container_handle = Some(handle);
             let (cargo_id, _) = w.units_mut().insert(Box::new(Unit::new(true)), true);
 
-            let goal_id = w.goals_mut().alloc(super::super::shots::GOAL_ATTACK_UNIT as u8, false, 0);
+            let goal_id = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
             w.goals_mut().get_mut(goal_id).unwrap().state =
                 GoalKind::AttackUnit(EeCombatAttackGoal { target: target_handle, ..Default::default() });
 
@@ -716,7 +716,8 @@ mod tests {
                     let events = world.take_outputs().unwrap();
                     assert!(matches!(
                         events.as_slice(),
-                        [Output::Effect { request: EffectRequest { graphic_effect: 200, .. }, reserved: None }]
+                        [Output::Effect { request: EffectRequest { graphic_effect: Some(graphic), .. }, reserved: None }]
+                            if Some(*graphic) == GraphicEffectId::from_handle(200)
                     ));
                     world.units_mut().get_mut(self.id).unwrap().unit.mStats = None;
                 }
@@ -733,7 +734,11 @@ mod tests {
         };
         shot.owner.update(|sim_world| {
             shot.animate(
-                ShotAnimation::Impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false })),
+                ShotAnimation::Impact(Some(ImpactEffect::Death {
+                    graphic: GraphicEffectId::from_handle(200).unwrap(),
+                    at: [3., 4., 5.5],
+                    project: false,
+                })),
                 sim_world,
             )
         });
@@ -921,7 +926,7 @@ mod tests {
                 class: Some(ids.class_handle),
             };
             let result = shot.owner.update(|sim_world| shot.settle_projectile(sim_world));
-            assert_eq!(result, -1);
+            assert_eq!(result, None);
             assert_eq!(world.inspect(|w| w.gameplay_seed()), ee_base::random::URandom::new(27).next_in_series());
         }
     }
@@ -938,13 +943,13 @@ mod tests {
             assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCollisionResolutionCount, 0.);
             // Sight removal has just returned. No UI or ignition work is pending.
             let end = PostFire::Clear.advance(&mut UnitStep::retained(w, ids.shot_id));
-            assert!(matches!(end, Ok(Resume::Done(super::super::shots::GOAL_ATTACK_UNIT))));
+            assert!(matches!(end, Ok(Resume::Done(Some(EEUnitGoalKind::kGoalAttackUnit)))));
             let u = w.units_mut().get_mut(ids.shot_id).unwrap();
             assert_eq!(u.unit.mHitPoints, 0);
             // A traced draw can remove the goal even if no cast is admitted.
             u.complex.mGoalState = None;
             let end = PostFire::Roll(IgnitionRoll::from_draw(0.99)).advance(&mut UnitStep::retained(w, ids.shot_id));
-            assert!(matches!(end, Ok(Resume::Done(-1))));
+            assert!(matches!(end, Ok(Resume::Done(None))));
         });
     }
 
@@ -963,7 +968,7 @@ mod tests {
         });
         assert_eq!(
             shot.owner.update(|sim_world| shot.settle_projectile(sim_world)),
-            super::super::shots::GOAL_ATTACK_UNIT
+            Some(EEUnitGoalKind::kGoalAttackUnit)
         );
         owner.update(|w| {
             assert_eq!(w.units().get(ids.shot_id).unwrap().unit.mHitPoints, 0);
@@ -1006,7 +1011,7 @@ mod tests {
                     sim_world
                 ))
                 .splash,
-            100
+            GraphicEffectId::from_handle(100)
         );
         assert_eq!(
             shot_b
@@ -1017,7 +1022,7 @@ mod tests {
                     sim_world
                 ))
                 .splash,
-            120
+            GraphicEffectId::from_handle(120)
         );
         assert_eq!(owner_a.inspect(|w| w.units().get(a.shot_id).unwrap().complex.mCargo.len()), 1);
         assert_eq!(owner_b.inspect(|w| w.units().get(b.shot_id).unwrap().complex.mCargo.len()), 0);
@@ -1029,7 +1034,7 @@ mod tests {
         assert_eq!([p.x, p.y], [24, 5]);
         assert_eq!(
             shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),
-            super::super::shots::GOAL_ATTACK_UNIT
+            Some(EEUnitGoalKind::kGoalAttackUnit)
         );
 
         assert_eq!(
@@ -1063,7 +1068,11 @@ mod tests {
             .is_none());
         shot_a.owner.update(|sim_world| {
             shot_a.animate(
-                ShotAnimation::Impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false })),
+                ShotAnimation::Impact(Some(ImpactEffect::Death {
+                    graphic: GraphicEffectId::from_handle(200).unwrap(),
+                    at: [3., 4., 5.5],
+                    project: false,
+                })),
                 sim_world,
             )
         });
@@ -1075,7 +1084,7 @@ mod tests {
         });
         assert_eq!(
             shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),
-            super::super::shots::GOAL_ATTACK_UNIT
+            Some(EEUnitGoalKind::kGoalAttackUnit)
         );
         shot_a.owner.update(|sim_world| shot_a.finish(ShotEnd::Retire, false, sim_world));
 

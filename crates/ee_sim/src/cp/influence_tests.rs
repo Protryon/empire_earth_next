@@ -98,7 +98,7 @@ fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
         w.units_mut().insert(unit, false)
     });
     f.soldier_id = new_id;
-    assert_eq!(handle, reused);
+    assert_eq!(handle, reused.raw_u64());
     assert_ne!(old_id, new_id);
     assert!(crate::world::game_hooks::with_world(|w| crate::cp::read_unit_in(w, old_id, |_, _| ())).is_none());
     assert_eq!(
@@ -152,7 +152,7 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
 #[test]
 fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     use crate::{
-        ids::{ClassId, PlayerId, TileNodeHandle, TilePos},
+        ids::{ClassId, PlayerId, TilePos, UnitId},
         world::{Map, Player, Unit, UnitClass},
     };
     let mut world = crate::World::new();
@@ -197,7 +197,7 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
         values
     };
     assert_eq!(snapshot(&mut world), (0, 0));
-    world.units_mut().get_mut(key).unwrap().rts.mTileNode = TileNodeHandle::from_u64(1);
+    world.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
     assert!(InfluenceChange::Place.apply_in(&mut world, handle));
     assert_eq!(snapshot(&mut world), (7, 0));
     let matches_placement =

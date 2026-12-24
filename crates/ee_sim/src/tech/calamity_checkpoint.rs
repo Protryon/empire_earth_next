@@ -3,6 +3,7 @@
 //! changes such as sight bonuses. No Start, payment or media is replayed.
 
 use super::{ActiveRecord, CalamityHead, EeCalamityFields, EeCalamityTile, INFECTIONS};
+use crate::game_ids::EECalamityEnum as Calamity;
 #[cfg(test)]
 use crate::ids::UnitId;
 use crate::ids::{SavedUnitId, UnitHandle};
@@ -21,7 +22,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedCalamity {
     pub class_index: u32,
-    pub kind: i32,
+    pub kind: Option<Calamity>,
     pub fields: EeCalamityFields,
     pub target: Option<SavedUnitId>,
     pub caster: Option<SavedUnitId>,
@@ -82,7 +83,7 @@ impl CalamityCheckpoint {
         let rows = world.calamity_classes.rows();
         let active = &world.active_casts.active;
         let ids = UnitsById::read(world);
-        let link = |unit: Option<UnitHandle>| unit.map(|unit| ids.saved(world, unit.raw_u64())).transpose();
+        let link = |unit: Option<UnitHandle>| unit.map(|unit| ids.saved(world, unit)).transpose();
         let mut checkpoint = Self { next_helper_id: world.contagions.next_id, ..Self::default() };
         let mut slots = BTreeMap::new();
         for record in active.iter() {
@@ -91,19 +92,21 @@ impl CalamityCheckpoint {
             let index = rows
                 .iter()
                 .position(|row| {
-                    row.is_some_and(|row| row.handle.is_some() && row.handle == links.mClass && row.kind == record.kind)
+                    row.is_some_and(|row| {
+                        row.handle.is_some() && row.handle == links.mClass && row.kind == Some(record.kind)
+                    })
                 })
                 .ok_or(Error::MissingClass)?;
             slots.insert(record.handle, checkpoint.orders.len() as u32);
             // Legacy saves include camera position and attenuation. Neither
             // should carry one viewer's projection into another simulation.
             let mut fields = head.fields;
-            if record.kind == crate::tech::calamity_update::kind::EARTHQUAKE {
+            if record.kind == Calamity::kCalamityEarthquake {
                 fields.mEpicenterFactor = 1.0;
             }
             checkpoint.orders.push(SavedCalamity {
                 class_index: index as u32,
-                kind: record.kind,
+                kind: Some(record.kind),
                 fields,
                 target: link(links.mTargetUnit)?,
                 caster: link(links.mCasterUnit)?,
@@ -119,7 +122,7 @@ impl CalamityCheckpoint {
             }
             let cast = helper.calamity.and_then(|cast| slots.get(&cast));
             let order = *cast.ok_or(Error::InvalidHelper(helper.fields.mHelperID))?;
-            let units = helper.units.iter().map(|&unit| ids.saved(world, unit.raw_u64())).collect::<Result<_, _>>()?;
+            let units = helper.units.iter().map(|&unit| ids.saved(world, unit)).collect::<Result<_, _>>()?;
             checkpoint.helpers.push(SavedContagion { order, fields: helper.fields, units });
         }
         checkpoint.validate()?;
@@ -127,19 +130,19 @@ impl CalamityCheckpoint {
     }
 
     fn validate(&self) -> Result<(), Error> {
-        use crate::tech::calamity_class::{target_kind, EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_UNIT};
+        use crate::tech::calamity_class::{target_kind, TargetKind};
         let mut expected = BTreeMap::new();
         for (slot, order) in self.orders.iter().enumerate() {
             if order.fields.mHasTargetUnit != order.target.is_some()
-                || (target_kind(order.kind) == EE_CALAMITY_TARGET_UNIT && order.target.is_none())
-                || (target_kind(order.kind) == EE_CALAMITY_TARGET_GLOBAL && order.caster.is_none())
+                || (order.kind.map(target_kind) == Some(TargetKind::Unit) && order.target.is_none())
+                || (order.kind.map(target_kind) == Some(TargetKind::Global) && order.caster.is_none())
                 || (order.target.is_none() && order.fields.mTargetUnitID != u32::MAX)
                 || (order.caster.is_none() && order.fields.mOriginatingUnitID != u32::MAX)
             {
                 return Err(Error::InvalidOrder);
             }
-            if INFECTIONS.contains(&order.kind) {
-                if let Some(id) = ticking_helper(order.kind, &order.fields) {
+            if let Some(kind) = order.kind.filter(|kind| INFECTIONS.contains(kind)) {
+                if let Some(id) = ticking_helper(kind, &order.fields) {
                     if expected.insert(id, slot as u32).is_some() {
                         return Err(Error::InvalidHelper(id));
                     }
@@ -189,7 +192,7 @@ impl CalamityCheckpoint {
                 .and_then(Option::as_ref)
                 .filter(|row| row.handle.is_some() && row.kind == order.kind && row.is_simulation_order())
                 .ok_or(Error::MissingClass)?;
-            if INFECTIONS.contains(&order.kind) && class.functor.is_none() {
+            if order.kind.is_some_and(|kind| INFECTIONS.contains(&kind)) && class.functor.is_none() {
                 return Err(Error::MissingClass);
             }
             let mut head = Box::new(CalamityHead::empty());

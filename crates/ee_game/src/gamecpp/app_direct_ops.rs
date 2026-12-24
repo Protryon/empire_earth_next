@@ -23,10 +23,6 @@ mod stubs {
     }
     pub(crate) fn message_show_error(_: P, _: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn window_resize(_: u32, _: u32, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn display_logical_size(_: &mut i32, _: &mut i32) -> i32 {
-        0
-    }
-    pub(crate) fn game_size_from_preferences(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn data_archive_present(_sim_world: &mut ee_sim::World) -> bool {
         false
     }
@@ -50,8 +46,6 @@ mod stubs {
     pub(crate) fn user_interface_delete(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn st_delete_effects(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_set_effect_manager(_: P, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn st_delete_scenario(_: P, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn w_delete_scenario(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> i64 {
         0
@@ -86,7 +80,6 @@ mod imp {
         pub(crate) use crate::ui_runtime::ui_objects_ffi::ee_screens_ui_destroy;
 
         pub(crate) use ee_base::plat_core::message::show_message;
-        pub(crate) use ee_base::plat_winit::primary_display_logical_size;
     }
 
     /// `gGameWindow`, which these calls need made.
@@ -99,7 +92,6 @@ mod imp {
         StPlayerIsLocalName(Option<PlayerHandle>),
         MessageShowError(P, P),
         WindowResize(u32, u32),
-        GameSizeFromPreferences,
         DataAddArchive(crate::menu::file_archive::ArchiveKey),
         DataArchivePresent,
 
@@ -143,15 +135,6 @@ mod imp {
             }
             AppCmd::WindowResize(w, h) => {
                 made_game_window().get().resize(w, h);
-                0
-            }
-            AppCmd::GameSizeFromPreferences => {
-                use ee_render::renderer::modes;
-                let display = modes::display_info();
-                gobj::with_settings_mut(|s| {
-                    (s.mGameWindowWidth, s.mGameWindowHeight) =
-                        modes::game_size(&display, s.mUIScale as u32, !s.mFullScreen);
-                });
                 0
             }
             AppCmd::DataAddArchive(archive) => {
@@ -237,14 +220,6 @@ mod imp {
     pub(crate) fn window_resize(w: u32, h: u32, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WindowResize(w, h), sim_world);
     }
-    pub(crate) fn display_logical_size(w: &mut i32, h: &mut i32) -> i32 {
-        let Some(size) = sys::primary_display_logical_size() else { return 0 };
-        (*w, *h) = size;
-        1
-    }
-    pub(crate) fn game_size_from_preferences(sim_world: &mut ee_sim::World) {
-        exec(AppCmd::GameSizeFromPreferences, sim_world);
-    }
     pub(crate) fn data_add_archive(archive: crate::menu::file_archive::ArchiveKey, sim_world: &mut ee_sim::World) {
         exec(AppCmd::DataAddArchive(archive), sim_world);
     }
@@ -289,14 +264,6 @@ mod imp {
     pub(crate) fn w_set_effect_manager(mgr: P, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WSetEffectManager(mgr), sim_world);
     }
-    pub(crate) fn st_delete_scenario(p: P, sim_world: &mut ee_sim::World) {
-        if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(p as u64) {
-            ee_sim::scenario::manager_compose::retire(sim_world.scenario_mut(), id);
-        }
-    }
-    pub(crate) fn w_delete_scenario(sim_world: &mut ee_sim::World) {
-        st_delete_scenario(sim_world.world_record.mScenarioManager, sim_world);
-    }
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);
     }
@@ -318,12 +285,5 @@ mod imp {
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
         crate::rts::graphics::construct_direct(owner, shared.clone(), ee_base::ts::ThreadPriority::Normal);
-    }
-
-    pub(crate) fn scenario_manager_new(
-        _owner: &crate::sim_world::WorldCell,
-        sim_world: &mut ee_sim::World,
-    ) -> ee_sim::ids::ScenarioManagerId {
-        ee_sim::scenario::entry::create_manager(sim_world)
     }
 }

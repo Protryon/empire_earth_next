@@ -99,8 +99,9 @@ impl Window<'_> {
         let Some(player) = self.placement().and_then(|p| p.player_id) else {
             return false;
         };
-        let search =
-            crate::tech::area_records::Search::Immunity(crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY);
+        let search = crate::tech::area_records::Search::Immunity(
+            crate::tech_consts::EEAreaEffectKind::kAreaEffectCalamityImmunity,
+        );
         self.world
             .area_effects
             .search_in(self.world, search, player, None)
@@ -183,8 +184,7 @@ pub fn create_in(w: &mut crate::World, kind: usize, player: Option<crate::ids::P
     let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
     obj.reset();
     obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
-    obj.fields.mPlayer =
-        crate::units::player_objects::HumanPlayerHandle::from_raw(crate::ids::PlayerHandle::opt_raw(player));
+    obj.fields.mPlayer = player;
     w.register_ghost(obj)
 }
 
@@ -200,7 +200,7 @@ pub fn clear_in(w: &mut crate::World) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
+
     use crate::world::game_hooks::{with_world, with_world_mut};
 
     fn clear() {
@@ -285,7 +285,7 @@ mod tests {
         map.reset_grid(4);
         let (index, tile) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(0, 0, Some(index));
-        map.tile_mut(0, 0).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
+        map.tile_mut(0, 0).unwrap().add_unit_raw(handle);
         world.install_map(map);
         let mut set = [0u8; 184];
         set[0x68] = 1;
@@ -298,9 +298,9 @@ mod tests {
         let slots = [id];
         let list = Window { world: &world, count: 1, slots: &slots };
         assert!(list.mining_site().1);
-        assert_eq!(list.blocking_inputs([0, 0]), Some((None, crate::ids::TileHandle::from_u64(tile), 1)));
+        assert_eq!(list.blocking_inputs([0, 0]), Some((None, tile, 1)));
         assert_eq!(list.blocking_inputs([0, 1]), Some((None, None, 1)));
-        let unit = UnitHandle::from_u64(handle).unwrap();
+        let unit = handle;
         assert!(world.map_mut().unwrap().tile_mut(0, 0).unwrap().remove_unit_raw(unit));
         world.ghost_mut(id).unwrap().fields.mUnitClass = None;
         finish_location(&mut world, id, [0.; 3]);

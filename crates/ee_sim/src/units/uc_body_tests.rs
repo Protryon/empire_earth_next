@@ -1,6 +1,7 @@
 use super::*;
 use crate::combat::captured::FormulaTrace;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::world::graphic_effects::GraphicEffectId;
 use std::collections::BTreeMap;
 
 /// Records the unit changes and ordered callbacks for one update.
@@ -31,7 +32,7 @@ struct Mock {
     goal: Option<GoalId>,
     path_dropped: bool,
     in_range: bool,
-    graphic: Option<(u64, u32)>,
+    graphic: Option<(crate::world::graphic_effects::GraphicEffectId, u32)>,
     created: EffectCreated,
     old_handle: EffectHandle,
     heal_changes: Vec<(u64, EffectHandle)>,
@@ -181,7 +182,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         }
     }
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound, _sim_world: &crate::World) -> [f32; 3] {
-        self.queries.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit), sound));
+        self.queries.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit), sound.raw_u64()));
         [0.5, 0., 0.]
     }
     fn can_reach_patient(&self, unit: Option<UnitHandle>, goal: Option<GoalId>) -> bool {
@@ -220,9 +221,9 @@ impl UcHost for Mock {
     fn next_part(&mut self, u: Option<UnitHandle>) -> Option<UnitHandle> {
         UnitHandle::from_u64(self.next_parts.get(&UnitHandle::opt_u64(u)).copied().unwrap_or_default())
     }
-    fn muzzle_flash(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<u64> {
+    fn muzzle_flash(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<GraphicEffectId> {
         assert_eq!(unit, UnitHandle::from_raw(9));
-        Some(3)
+        GraphicEffectId::from_handle(3)
     }
     fn set_projectile_owner(&mut self, shot: Option<UnitHandle>, owner: Option<UnitHandle>) {
         self.owners.push((UnitHandle::opt_u64(shot), UnitHandle::opt_u64(owner)));
@@ -246,11 +247,11 @@ impl UcHost for Mock {
         self.audio_view_checks += 1;
         self.audible
     }
-    fn model_sounds(&self, _: Option<UnitHandle>, _: Option<usize>) -> [u64; 2] {
-        [70, 80]
+    fn model_sounds(&self, _: Option<UnitHandle>, _: Option<usize>) -> [Option<crate::ids::SoundObjectHandle>; 2] {
+        [70, 80].map(crate::ids::SoundObjectHandle::from_raw)
     }
-    fn sample_id(&self, _: &crate::units::audio::Sounds, sound: u64) -> u32 {
-        if sound == 80 {
+    fn sample_id(&self, _: &crate::units::audio::Sounds, sound: crate::ids::SoundObjectHandle) -> u32 {
+        if sound.raw() == 80 {
             9
         } else {
             7
@@ -400,7 +401,7 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
     use crate::units::step::UnitStep;
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
-    let (target, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8, true, 9);
     world.goals_mut().set_kind_state(
         goal,
@@ -433,7 +434,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     let base = |kind| Mock {
         goal: Some(GoalId::fixture(7)),
         in_range: true,
-        graphic: Some((30, kind)),
+        graphic: crate::world::graphic_effects::GraphicEffectId::from_handle(30).map(|graphic| (graphic, kind)),
         created: EffectCreated { result: 0, handle: EffectHandle(55) },
         ..Default::default()
     };
@@ -442,7 +443,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     assert_eq!(
         h.requests,
         [EffectRequest {
-            graphic_effect: 30,
+            graphic_effect: GraphicEffectId::from_handle(30),
             place: EffectPlace::BetweenUnits { from: UnitHandle::from_u64(1), to: UnitHandle::from_u64(10) }
         }]
     );
@@ -455,7 +456,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     assert_eq!(
         h.requests,
         [EffectRequest {
-            graphic_effect: 30,
+            graphic_effect: GraphicEffectId::from_handle(30),
             place: EffectPlace::Unit { unit: UnitHandle::from_u64(10), keeps_unit: false, tag_point: 0, goal_index: 0 }
         }]
     );
@@ -609,7 +610,7 @@ fn the_death_unit_is_launched_from_the_ground() {
     assert_eq!(h.attacks, [[1., 2., 0.3]], "a point under the ground is raised");
     assert!(h.requests.is_empty(), "muzzle flashes do not require an effect handle");
     assert_eq!(h.emitted.len(), 1);
-    assert_eq!(h.emitted[0].graphic_effect, 3);
+    assert_eq!(h.emitted[0].graphic_effect, GraphicEffectId::from_handle(3));
     let EffectPlace::Placed { at } = &h.emitted[0].place else { panic!() };
     assert_eq!([at.x, at.y, at.z], h.attacks[0]);
     assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));
@@ -684,7 +685,7 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mResourceAmount = 18;
     unit.complex.mLauncherClass = Some(class);
-    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::ResourceFrom(Some(source)).apply_in(&mut world, handle).unwrap();
     assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 18);
     world.unit_classes_mut().get_mut(class).unwrap().fields.mResourceType = 2;
@@ -814,7 +815,7 @@ fn production_samples_the_owners_instant_build_before_callbacks() {
     u.unit.mHitPoints = 5;
     u.complex.mProductionTime = 23;
     u.rts.mPlayer = Some(pid);
-    let (key, unit) = w.units_mut().insert_unit(Box::new(u), true);
+    let (key, unit) = w.units_mut().insert(Box::new(u), true);
     let ProductionTick::Expired(plan) = ProductionTick::begin(&mut w, Some(unit)) else { panic!("instant order") };
     assert_eq!(plan.player, w.player_key(pid));
     assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 23);
@@ -840,7 +841,7 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
         let mut parent = Box::new(crate::world::Unit::new(false));
         parent.unit.mComplexUnit = Some(part);
         let (_, handle) = world.units_mut().insert(parent, false);
-        world.unit_ids.register(editor_id, UnitHandle::from_u64(handle));
+        world.unit_ids.register(editor_id, Some(handle));
         (world, part)
     };
     let (old, old_part) = session(7);
@@ -854,7 +855,7 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
 fn goal_edits_keep_optional_slots_and_replace_the_load() {
     let sim_world = &mut crate::World::new();
     let mut world = crate::World::new();
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let record = world.units_mut().get_mut(id).unwrap();
     record.unit.mResourceAmount = 7;
     for edit in [
@@ -946,7 +947,7 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
         let wall = w.units().get_by_handle(unit).unwrap();
         assert_eq!(wall.complex.mCurrentPhysicsAction, 2);
         assert!(!wall.complex.mIsCommandable);
-        copy_rot_time(w, UnitHandle::from_u64(unit), 17);
+        copy_rot_time(w, Some(unit), 17);
     });
     let linked_time =
         || host.action_owner().inspect(|w| w.units().get_by_handle(part).unwrap().complex.mRottingAwayTime);
@@ -954,10 +955,10 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
 
     other.action_owner().update(|w| {
         assert!(ActionAnimation::Dying.begin(&mut UnitStep::for_tick(w, unit)).is_some());
-        copy_rot_time(w, UnitHandle::from_u64(unit), 33);
+        copy_rot_time(w, Some(unit), 33);
     });
     assert_eq!(linked_time(), 17);
-    let centre = crate::units::uc_create::TileCentre(UnitHandle::from_u64(unit));
+    let centre = crate::units::uc_create::TileCentre(Some(unit));
     assert_eq!(host.action_owner().inspect(|w| centre.point(w)[2]), 2.5);
     assert_eq!(other.action_owner().inspect(|w| centre.point(w)[2]), 0.);
     host.action_owner().update(|w| {
@@ -993,7 +994,7 @@ fn linked_rot_time_and_class_loadout_use_live_records() {
     let (tail, _) = add();
     world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(middle);
     world.units_mut().get_mut(middle).unwrap().complex.mNextPart = Some(tail);
-    copy_rot_time(&mut world, UnitHandle::from_u64(unit), 313);
+    copy_rot_time(&mut world, Some(unit), 313);
     for id in [middle, tail] {
         assert_eq!(world.units().get(id).unwrap().complex.mRottingAwayTime, 313);
     }
@@ -1034,7 +1035,7 @@ fn creation_uses_the_current_producers_gameplay_id() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     let slot = crate::ids::PlayerId::new(2).unwrap();
     unit.rts.mPlayer = Some(slot);
-    let (_, handle) = world.units_mut().insert_unit(unit, true);
+    let (_, handle) = world.units_mut().insert(unit, true);
     assert_eq!(spawn_owner_in(&world, Some(handle)), None);
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 7;
@@ -1061,20 +1062,19 @@ fn placement_reads_height_from_the_installed_map_before_publication() {
 #[test]
 fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     use crate::world::graphic_effects::EffectRow;
-    use crate::world::unit_class_fields::GraphicEffectHandle;
     let mut world = crate::World::new();
     let row = EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mTime1: 75, ..Default::default() },
-        object: 0,
+        object: None,
         linked: [0; 3],
     };
     world.shared.graphic_effects.replace(vec![Some(row)]);
-    let effect = world.shared.graphic_effects.get(0);
+    let effect = world.shared.graphic_effects.id(0);
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     assert!(emit_trail_if_due(&mut world, Some(handle), Some(unit)));
     assert_eq!(world.take_outputs().unwrap().len(), 1);
-    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = GraphicEffectHandle::from_raw(effect);
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = effect;
     UnitEdit::ResetTrailFrom(Some(handle)).apply_in(&mut world, unit).unwrap();
     assert_eq!(world.units().get(id).unwrap().complex.mTrailEffectTimer, 75);
     assert!(!emit_trail_if_due(&mut world, Some(handle), Some(unit)));
@@ -1085,7 +1085,6 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
 fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     use crate::units::step::UnitStep;
     use crate::world::graphic_effects::EffectRow;
-    use crate::world::unit_class_fields::GraphicEffectHandle;
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
@@ -1097,11 +1096,11 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 42);
     world.shared.graphic_effects.replace(vec![Some(EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x11, ..Default::default() },
-        object: 0,
+        object: None,
         linked: [0; 3],
     })]);
-    let effect = world.shared.graphic_effects.get(0);
-    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mHealEffect = GraphicEffectHandle::from_raw(effect);
+    let effect = world.shared.graphic_effects.id(0);
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mHealEffect = effect;
     UnitStep::for_tick(&mut world, unit).install_heal_effect(GoalId::fixture(1));
     assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 0);
 }
@@ -1114,7 +1113,7 @@ fn standalone_production_pauses_only_for_the_active_cinematic_manager() {
     building.unit.mHitPoints = 100;
     building.complex.mIsDisabled = false;
     building.complex.mProductionTime = 2000;
-    let (id, handle) = world.units_mut().insert_unit(building, false);
+    let (id, handle) = world.units_mut().insert(building, false);
     let tick = |world: &mut crate::World| {
         assert!(matches!(ProductionTick::begin(world, Some(handle)), ProductionTick::Running));
         world.units().get(id).unwrap().complex.mProductionTime

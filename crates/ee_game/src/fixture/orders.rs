@@ -37,7 +37,8 @@
 //!   attack   a commandable, living unit that can attack the ground: an Attack Ground goal at the message's point;
 //!   move     a commandable, living unit with a movement domain: a Location goal; immobile ones: skip.
 //! A click that gives no message within 10 s is retried once (note "retry", then "retried"); "no-message" when the
-//! second click gives none either ("retry-no-pick" when the new view has no target).
+//! second click gives none either ("retry-no-pick" when the new view has no target). "mouse-suspended": the window is
+//! without the focus, so the game would never see the click.
 //! Every poll writes "order seq <s> kind <k> phase <p> type <t> target <id> point <x> <y> queued <q> units <n> ok <n>
 //! bad <n> skip <n> note <word>" (phase 1 choosing, 2 the input sent, 3 judged, 9 refused) and per unit
 //! "orderunit <seq> <id> <ok|bad|skip> <expected> <found>".
@@ -156,7 +157,7 @@ fn set_note(note: &str) {
 // Keep GetUnit's player-list lookup separate from the arena read. Fixture
 // IDs are not necessarily registered in the active-unit list.
 fn order_key(id: i64, sim_world: &ee_sim::World) -> crate::gamecpp::records::UnitKey {
-    crate::gamecpp::records::UnitKey::of(crate::gamecpp::map::world_unit(id, sim_world))
+    crate::gamecpp::records::UnitKey::of(crate::gamecpp::map::unit_by_id(id as u32, sim_world))
 }
 
 fn is_own_complex(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> bool {
@@ -164,7 +165,7 @@ fn is_own_complex(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> bo
 }
 
 fn unit_by_id(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
-    UnitView::from_world_handle(world, crate::gamecpp::map::world_unit(id, world) as u64)
+    UnitView::from_world_handle(world, crate::gamecpp::map::unit_by_id(id as u32, world))
 }
 fn own_complex(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
     unit_by_id(id, world).filter(|u| u.complex_key() == Some(u.key()))
@@ -1283,7 +1284,7 @@ fn send_order(kind: i32, plan: &mut OrderPlan, button: Point, worker: &'static c
 /// TEST ONLY: the building damaged to half its maximum (no game message does it).
 fn damage(id: i64, owner: &crate::sim_world::WorldCell) {
     owner.command(|sim_world| {
-        let handle = crate::gamecpp::map::world_unit(id, sim_world);
+        let handle = crate::gamecpp::map::unit_by_id(id as u32, sim_world);
         let half = crate::gamecpp::records::read_unit_in(
             crate::gamecpp::records::UnitKey::of(handle),
             |world, u| {
@@ -1363,6 +1364,11 @@ fn refused(kind: i32, seq: u64, note: &str) {
 }
 
 fn run(seq: u64, kind: i32, worker: &'static crate::sim_world::WorldCell) {
+    // the clicks go into the mouse device, which drops them all while the window is without the focus
+    if ee_base::input::system::mouse().is_some_and(|mouse| mouse.is_suspended()) {
+        refused(kind, seq, "mouse-suspended");
+        return;
+    }
     let mut plan = choose_locked(kind, worker);
     let camera = worker.command(|world| camera_text(worker, world));
     diag(&format!(

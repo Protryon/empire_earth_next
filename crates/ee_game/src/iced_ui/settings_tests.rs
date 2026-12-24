@@ -117,101 +117,98 @@ struct FakeSettingsHost {
 }
 
 impl SettingsHost for FakeSettingsHost {
-    fn group(&mut self, _: Option<u32>, _: u32, _: bool) {
+    fn group(&mut self, _: SettingsTab, _: bool) {
         self.mutations += 1;
     }
-    fn background(&mut self, _: Option<u32>, _: u32, _: bool) {
+    fn video_background(&mut self, _: bool) {
         self.mutations += 1;
     }
-    fn checkbox(&mut self, c: u32) -> bool {
-        matches!(c, CTL_SHOW_BLOOD | CTL_SHADOWS | CTL_CLOUDS | CTL_AMBIENT_SOUNDS | CTL_MUTE_IN_BACKGROUND)
+    fn checkbox(&mut self, c: Id) -> bool {
+        matches!(c, Id::ShowBlood | Id::Shadows | Id::Clouds | Id::AmbientSounds | Id::MuteInBackground)
     }
-    fn set_checkbox(&mut self, _: u32, _: bool) {
+    fn set_checkbox(&mut self, _: Id, _: bool) {
         self.mutations += 1;
     }
-    fn radio(&mut self, c: u32) -> bool {
-        matches!(c, 75 | 79 | CTL_REVERB_ON | CTL_RIGHT_HANDED)
+    fn radio(&mut self, c: Id) -> bool {
+        matches!(c, Id::ModelHigh | Id::EffectsHigh | Id::ReverbOn | Id::RightHanded)
     }
-    fn check_radio(&mut self, _: u32) {
+    fn check_radio(&mut self, _: Id) {
         self.mutations += 1;
     }
-    fn range(&mut self, c: u32) -> i32 {
+    fn range(&mut self, c: Id) -> i32 {
         match c {
-            CTL_MUSIC_VOLUME => 65,
-            CTL_SOUND_VOLUME => 80,
-            CTL_MASTER_VOLUME => 90,
-            CTL_MAX_SOUNDS => 120,
-            CTL_SIDE_SCROLL => 250,
-            CTL_GRAB_SCROLL => 40,
-            CTL_MOUSE_SENSITIVITY => 50,
-            CTL_AUTOSAVE_MINUTES => 15,
-            CTL_AUTOSAVE_COUNT => 8,
+            Id::MusicVolume => 65,
+            Id::SoundVolume => 80,
+            Id::MasterVolume => 90,
+            Id::MaxSounds => 120,
+            Id::SideScroll => 250,
+            Id::GrabScroll => 40,
+            Id::MouseSensitivity => 50,
+            Id::AutosaveMinutes => 15,
+            Id::AutosaveCount => 8,
             _ => 0,
         }
     }
-    fn set_range(&mut self, _: u32, _: i32) {
+    fn set_range(&mut self, _: Id, _: i32) {
         self.mutations += 1;
     }
     fn entity_range(&mut self) -> i32 {
         0
     }
-    fn combo_selection(&mut self, c: u32) -> (i32, u32) {
-        match c {
-            CTL_WINDOW_MODE => (0, 1),
-            CTL_QUALITY => (0, 4),
-            CTL_OUTPUT_DEVICE => (0, 1),
-            _ => (0, 0),
-        }
+    fn combo_selection(&mut self, c: Id) -> Option<u32> {
+        Some(match c {
+            Id::WindowMode => 1,
+            Id::Quality => 4,
+            Id::OutputDevice => 1,
+            _ => 0,
+        })
     }
-    fn list_selection(&mut self, _: u32) -> (i32, u32) {
-        (0, 0)
+    fn list_selection(&mut self, _: Id) -> Option<u32> {
+        Some(0)
     }
-    fn combo_select(&mut self, _: u32, _: u32) {
+    fn combo_select(&mut self, _: Id, _: u32) {
         self.mutations += 1;
     }
-    fn list_select(&mut self, _: u32, _: u32) {
+    fn list_select(&mut self, _: Id, _: u32) {
         self.mutations += 1;
     }
-    fn combo_clear(&mut self, _: u32) {
+    fn combo_clear(&mut self, _: Id) {
         self.mutations += 1;
     }
-    fn list_clear(&mut self, _: u32) {
+    fn list_clear(&mut self, _: Id) {
         self.mutations += 1;
     }
-    fn combo_append(&mut self, _: u32, _: &[u8]) {
+    fn combo_append(&mut self, _: Id, _: &[u8]) {
         self.mutations += 1;
     }
-    fn combo_insert(&mut self, _: u32, _: u32, _: &[u8]) {
+    fn combo_insert(&mut self, _: Id, _: u32, _: &[u8]) {
         self.mutations += 1;
     }
-    fn list_append(&mut self, _: u32, _: &[u8]) {
+    fn list_append(&mut self, _: Id, _: &[u8]) {
         self.mutations += 1;
     }
-    fn combo_data(&mut self, _: u32, _: u32) -> Vec<u8> {
+    fn combo_data(&mut self, _: Id, _: u32) -> Vec<u8> {
         Vec::new()
     }
-    fn list_data(&mut self, _: u32, _: u32) -> Vec<u8> {
+    fn list_data(&mut self, _: Id, _: u32) -> Vec<u8> {
         Vec::new()
     }
-    fn release_mouse(&mut self, _: u32) {
+    fn release_mouse(&mut self, _: Id) {
         self.mutations += 1;
     }
-    fn show(&mut self, _: u32, _: bool) {
+    fn show(&mut self, _: Id, _: bool) {
         self.mutations += 1;
     }
-    fn label_number(&mut self, _: u32, _: i32) {
+    fn label_number(&mut self, _: Id, _: i32) {
         self.mutations += 1;
     }
-    fn entity_id(&mut self) -> Option<u32> {
+    fn entity_id(&mut self) -> Option<Id> {
         None
     }
-    fn control_id(&mut self, _: u32) -> u32 {
-        0
-    }
-    fn trigger(&mut self, _: u32, _: Trigger, _: SettingsEvent) {
+    fn trigger(&mut self, _: Id, _: Trigger, _: SettingsEvent) {
         self.mutations += 1;
     }
-    fn slider_label(&mut self, _: u32, _: u32, _: Option<u32>, _sim_world: &mut ee_sim::World) {
+    fn slider_label(&mut self, _: Id, _: Id, _: Option<u32>, _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
     fn music_file(&mut self) -> Vec<u8> {
@@ -272,8 +269,8 @@ impl SettingsHost for FakeSettingsHost {
 /// The database supplies the controls. The opener registers the OK and port quality events.
 fn settings_model() -> SettingsControls {
     let mut controls = SettingsControls::default();
-    controls.build(specs(&UiDb::repo(), FORM_SETTINGS, &mut |_| Vec::new()));
-    controls.set_trigger(CTL_QUALITY, Trigger::Selection, SettingsEvent::QualityPicked);
+    controls.build(specs(&UiDb::repo(), &mut |_| Vec::new()));
+    controls.set_trigger(Id::Quality, Trigger::Selection, SettingsEvent::QualityPicked);
     controls
 }
 
@@ -291,21 +288,21 @@ fn fixture_queues_the_same_control_changes_and_rejects_unusable_targets() {
 
     let mut screen = screen();
     let controls = settings_model();
-    let fixture = |control, input| Action::from_fixture(&controls, control, input);
+    let fixture = |control: Id, input| Action::from_fixture(&controls, control.number(), input);
     for (control, input, message) in [
-        (CTL_CANCEL, FixtureAct::Click, Message::Cancel),
-        (CTL_SHADOWS, FixtureAct::Check(false), Message::Shadows(false)),
-        (CTL_MUSIC_OFF, FixtureAct::Check(true), Message::MusicQuality(MusicQuality::Off)),
-        (CTL_QUALITY, FixtureAct::Pick(1), Message::QualityPreset(1)),
-        (CTL_MUSIC_VOLUME, FixtureAct::Range(42), Message::MusicVolume(42)),
+        (Id::Cancel, FixtureAct::Click, Message::Cancel),
+        (Id::Shadows, FixtureAct::Check(false), Message::Shadows(false)),
+        (Id::MusicOff, FixtureAct::Check(true), Message::MusicQuality(MusicQuality::Off)),
+        (Id::Quality, FixtureAct::Pick(1), Message::QualityPreset(1)),
+        (Id::MusicVolume, FixtureAct::Range(42), Message::MusicVolume(42)),
     ] {
         assert_eq!(fixture(control, input), screen.update(message));
     }
-    assert_eq!(fixture(u32::MAX, FixtureAct::Check(true)), None);
-    assert_eq!(fixture(CTL_MUSIC_VOLUME, FixtureAct::Click), None);
-    assert_eq!(fixture(CTL_MUSIC_OFF, FixtureAct::Check(false)), None);
-    assert_eq!(fixture(CTL_QUALITY, FixtureAct::Pick(6)), None);
-    assert_eq!(fixture(CTL_CANCEL, FixtureAct::Range(12)), None);
+    assert_eq!(Action::from_fixture(&controls, u32::MAX, FixtureAct::Check(true)), None);
+    assert_eq!(fixture(Id::MusicVolume, FixtureAct::Click), None);
+    assert_eq!(fixture(Id::MusicOff, FixtureAct::Check(false)), None);
+    assert_eq!(fixture(Id::Quality, FixtureAct::Pick(6)), None);
+    assert_eq!(fixture(Id::Cancel, FixtureAct::Range(12)), None);
 }
 
 #[test]
@@ -321,7 +318,7 @@ fn tab_and_button_events_come_from_the_model() {
         check_event(&mut s, &mut controls, message, SettingsEvent::of_control(event).unwrap());
     }
     for event in [SettingsEvent::AcceptInMenu, SettingsEvent::AcceptInGame] {
-        controls.set_trigger(18, Trigger::ButtonUp, event);
+        controls.set_trigger(Id::Ok, Trigger::ButtonUp, event);
         check_event(&mut s, &mut controls, Message::Ok, event);
     }
     assert_eq!(s.update(Message::Hover(None)), None);
@@ -357,7 +354,9 @@ fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
 
     let mut screen = screen();
     let mut mailbox = Mailbox::default();
-    for (group, tab) in [(1, Tab::Video), (2, Tab::Audio), (3, Tab::Interface)] {
+    for (group, tab) in
+        [(SettingsTab::Video, Tab::Video), (SettingsTab::Audio, Tab::Audio), (SettingsTab::Interface, Tab::Interface)]
+    {
         screen.update(Message::SelectTab(tab));
         screen.update(Message::Shadows(false));
         screen.update(Message::SoundVolume(2));
@@ -365,7 +364,7 @@ fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
         screen.update(Message::RestoreDefaults);
         // Until the dialog is accepted, the user's edits remain visible.
         assert_eq!(screen.state.sound_volume, 2);
-        mailbox.settings.groups = (1..=3).map(|i| (i, i == group)).collect();
+        mailbox.settings.groups = SettingsTab::ALL.map(|i| (i, i == group)).into_iter().collect();
         let texts = Texts::read(&mut FakeSettingsHost::default(), true, sim_world);
         queue_restored(&mut mailbox, texts);
         let Some(OpenedTexts::Settings(refreshed)) = mailbox.opened.pop() else {
@@ -377,7 +376,7 @@ fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
         assert_eq!(screen.state.sound_volume, 80);
         assert_eq!(screen.state.autosave_minutes, 15);
         assert!(screen.state.in_game);
-        assert_eq!(screen.update(Message::Ok), Some(Action::new(CTL_OK, Click)));
+        assert_eq!(screen.update(Message::Ok), Some(Action::new(Id::Ok, Click)));
     }
     screen.set_texts(sample_texts());
     assert_eq!(screen.active_tab(), Tab::Video);
@@ -387,7 +386,7 @@ fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
 fn quality_preset_and_detail_controls_stay_in_sync() {
     let mut s = screen();
     // Choosing Lowest preset (0) turns off shadows/clouds/ambients and sets model/effect to Low
-    assert_eq!(s.update(Message::QualityPreset(0)), Some(Action::new(CTL_QUALITY, Pick(0))));
+    assert_eq!(s.update(Message::QualityPreset(0)), Some(Action::new(Id::Quality, Pick(0))));
     assert!(!s.state.shadows && !s.state.clouds && !s.state.battlefield_ambients);
     assert_eq!(s.state.model_detail, DetailLevel::Low);
     assert_eq!(s.state.effect_detail, DetailLevel::Low);
@@ -400,7 +399,7 @@ fn quality_preset_and_detail_controls_stay_in_sync() {
     s.update(Message::QualityPreset(0));
 
     // Toggling Shadows on no longer matches any preset -> switches quality to Custom (5)
-    assert_eq!(s.update(Message::Shadows(true)), Some(Action::new(CTL_SHADOWS, Check(true))));
+    assert_eq!(s.update(Message::Shadows(true)), Some(Action::new(Id::Shadows, Check(true))));
     assert_eq!(s.state.quality, EE_SCREENS_QUALITY_CUSTOM as usize);
 }
 
@@ -412,7 +411,7 @@ fn volume_drags_fire_one_model_event_per_change_and_no_button_click() {
     let mut controls = settings_model();
     for (value, changed) in [(64, true), (63, true), (63, false)] {
         for (message, control, event) in
-            [(Message::MusicVolume(value), CTL_MUSIC_VOLUME, 74), (Message::SoundVolume(value), CTL_SOUND_VOLUME, 75)]
+            [(Message::MusicVolume(value), Id::MusicVolume, 74), (Message::SoundVolume(value), Id::SoundVolume, 75)]
         {
             let actions = menus::settings(&mut screen, message);
             let [ScreenAction::Menu(MenuAction::Settings(action))] = actions.as_slice() else {
@@ -433,16 +432,16 @@ fn volume_drags_fire_one_model_event_per_change_and_no_button_click() {
 #[test]
 fn audio_and_interface_updates_clamp_and_emit_actions() {
     let mut s = screen();
-    assert_eq!(s.update(Message::MusicVolume(150)), Some(Action::new(CTL_MUSIC_VOLUME, Range(100))));
+    assert_eq!(s.update(Message::MusicVolume(150)), Some(Action::new(Id::MusicVolume, Range(100))));
     assert_eq!(s.state.music_volume, 100);
-    assert_eq!(s.update(Message::MusicQuality(MusicQuality::Off)), Some(Action::new(CTL_MUSIC_OFF, Radio)));
-    assert_eq!(s.update(Message::SoundVolume(42)), Some(Action::new(CTL_SOUND_VOLUME, Range(42))));
-    assert_eq!(s.update(Message::TestSound), Some(Action::new(CTL_TEST_SOUND, Click)));
-    assert_eq!(s.update(Message::SideScroll(50)), Some(Action::new(CTL_SIDE_SCROLL, Range(150))));
+    assert_eq!(s.update(Message::MusicQuality(MusicQuality::Off)), Some(Action::new(Id::MusicOff, Radio)));
+    assert_eq!(s.update(Message::SoundVolume(42)), Some(Action::new(Id::SoundVolume, Range(42))));
+    assert_eq!(s.update(Message::TestSound), Some(Action::new(Id::TestSound, Click)));
+    assert_eq!(s.update(Message::SideScroll(50)), Some(Action::new(Id::SideScroll, Range(150))));
     assert_eq!(s.state.side_scroll, 150);
-    assert_eq!(s.update(Message::RightHanded(false)), Some(Action::new(CTL_LEFT_HANDED, Radio)));
+    assert_eq!(s.update(Message::RightHanded(false)), Some(Action::new(Id::LeftHanded, Radio)));
     assert!(!s.state.right_handed);
-    assert_eq!(s.update(Message::AutosaveMinutes(0)), Some(Action::new(CTL_AUTOSAVE_MINUTES, Range(0))));
+    assert_eq!(s.update(Message::AutosaveMinutes(0)), Some(Action::new(Id::AutosaveMinutes, Range(0))));
 }
 
 #[test]
@@ -600,7 +599,7 @@ fn language_ok_takes_effect_on_next_launch() {
         if phase == "save" {
             assert_eq!(strings::resource_strings_language(), 0x409);
             s.update(Message::Language(german));
-            assert_eq!(s.update(Message::Ok), Some(Action::new(CTL_OK, SettingsAct::Click)));
+            assert_eq!(s.update(Message::Ok), Some(Action::new(Id::Ok, SettingsAct::Click)));
             assert_eq!(strings::resource_strings_language(), 0x409);
             assert_eq!(screen().language, german);
         } else {

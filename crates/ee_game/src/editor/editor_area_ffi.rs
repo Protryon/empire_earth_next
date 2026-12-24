@@ -8,7 +8,7 @@ use ee_sim::scenario::lists::ScenarioElementKind;
 use crate::editor::editor_area::{scroll_edges, AreaHost, AreaMode, AreaScreen, LeftButton, StoredArea};
 use crate::editor::editor_effects::ListEdit;
 use crate::editor::editor_form::SharedEditorModel;
-use crate::editor::editor_form_ffi::{current_edge_scroll, editor_snapshot, set_trigger_text};
+use crate::editor::editor_form_ffi::{editor_snapshot, set_trigger_text};
 use crate::editor::editor_hosts::trigger_command;
 use crate::editor::editor_records::{Edit, Fields, RecordText};
 use crate::editor::editor_scenario_lists::{edit_scenario_list, scenario_element};
@@ -30,9 +30,9 @@ fn set_bounds(bounds: [f32; 4]) {
     let [left, top, right, bottom] = bounds;
     Ffi.mouse_set_bounds(left, top, right, bottom);
     let [left, top, right, bottom] = scroll_edges(bounds);
-    if let Some(scroll) = current_edge_scroll() {
-        crate::ui_host::ui15a_direct::ga_set_edges(&scroll, left, top, right, bottom);
-    }
+    crate::editor::editor_form_ffi::with_current_edge_scroll(|scroll| {
+        crate::ui_host::ui15a_direct::ga_set_edges(scroll, left, top, right, bottom);
+    });
 }
 
 impl AreaHost for Host {

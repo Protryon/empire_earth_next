@@ -2,6 +2,7 @@
 //! logged.
 
 use super::*;
+use crate::ids::TileHandle;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -19,11 +20,12 @@ struct Mock {
     paths: Vec<CzTile>,
 }
 
-fn tile_id(x: i32, y: i32) -> u64 {
-    ((x + 1000) as u64) << 16 | (y + 1000) as u64
+fn tile_id(x: i32, y: i32) -> TileHandle {
+    TileHandle::fixture(((x + 1000) as usize) << 16 | (y + 1000) as usize)
 }
 
-fn tile_xy(t: u64) -> (i32, i32) {
+fn tile_xy(t: TileHandle) -> (i32, i32) {
+    let t = t.raw_u64();
     ((t >> 16) as i32 - 1000, (t & 0xffff) as i32 - 1000)
 }
 
@@ -75,24 +77,20 @@ impl CitizenRecords for Mock {
     fn map_size(&mut self) -> (u32, u32) {
         (64, 64)
     }
-    fn tile(&mut self, x: i32, y: i32) -> u64 {
-        if x < 0 || y < 0 {
-            0
-        } else {
-            tile_id(x, y)
-        }
+    fn tile(&mut self, x: i32, y: i32) -> Option<TileHandle> {
+        (x >= 0 && y >= 0).then(|| tile_id(x, y))
     }
-    fn tile_units(&mut self, tile: u64) -> Vec<UnitHandle> {
+    fn tile_units(&mut self, tile: TileHandle) -> Vec<UnitHandle> {
         let (x, y) = tile_xy(tile);
         if let Some(overlap) = self.overlaps.get(&[x, y]) {
             return overlap.clone();
         }
         self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.on_map != 0).filter_map(|u| u.obj).collect()
     }
-    fn tile_terrain(&mut self, tile: u64) -> i32 {
+    fn tile_terrain(&mut self, tile: TileHandle) -> i32 {
         *self.terrain.get(&tile_xy(tile)).unwrap_or(&0)
     }
-    fn tile_height(&mut self, tile: u64) -> f32 {
+    fn tile_height(&mut self, tile: TileHandle) -> f32 {
         tile_xy(tile).0 as f32 / 10.0
     }
     fn distance_2d(&mut self, u: UnitHandle, x: f32, y: f32) -> f32 {

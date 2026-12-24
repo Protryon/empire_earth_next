@@ -109,10 +109,10 @@ pub enum EffectPlace<'a> {
     Weather { tiles: &'a [[i32; 2]] },
 }
 
-/// One entry point's call: the graphic effect (its handle) and where it goes.
+/// One entry point's call: the graphic effect (none: nothing is shown) and where it goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EffectRequest<'a> {
-    pub graphic_effect: u64,
+    pub graphic_effect: Option<GraphicEffectId>,
     pub place: EffectPlace<'a>,
 }
 
@@ -140,11 +140,6 @@ pub struct AreaIcon {
 }
 
 impl EffectRequest<'_> {
-    /// Resolve the request's optional legacy handle at the simulation boundary.
-    pub fn graphic_id(&self) -> Option<GraphicEffectId> {
-        GraphicEffectId::from_handle(self.graphic_effect as usize)
-    }
-
     pub fn admission(&self, world: &crate::World) -> Option<super::effect_store::EffectPlan> {
         self.prepare(world, false).map(|(plan, _)| plan)
     }
@@ -173,7 +168,7 @@ impl EffectRequest<'_> {
         }
         let table = &world.shared.graphic_effects;
         let (kind, level) = table
-            .read(self.graphic_effect as usize, |row| (row.fields.mKind, row.fields.mDetailLevel as u32))
+            .read(self.graphic_effect, |row| (row.fields.mKind, row.fields.mDetailLevel as u32))
             .unwrap_or_default();
         let kind = GraphicKind(kind);
         let icon = entry == EffectEntry::Unit && kind.is_area_icon();
@@ -192,7 +187,7 @@ impl EffectRequest<'_> {
             source: source.and_then(|view| view.unit_id()).expect("admitted icon source"),
             unit: from.expect("admitted icon source"),
             kind,
-            graphic_effect: self.graphic_id().expect("an admitted icon has a graphic effect"),
+            graphic_effect: self.graphic_effect.expect("an admitted icon has a graphic effect"),
             reserved: None,
         });
         Some((plan, icon))
@@ -249,8 +244,9 @@ mod tests {
     use std::panic::Location;
     use std::sync::Mutex;
 
-    fn request(id: u64) -> EffectRequest<'static> {
-        EffectRequest { graphic_effect: id, place: EffectPlace::Placed { at: Ge3DPoint::default() } }
+    fn request(id: usize) -> EffectRequest<'static> {
+        let place = EffectPlace::Placed { at: Ge3DPoint::default() };
+        EffectRequest { graphic_effect: GraphicEffectId::from_handle(id), place }
     }
 
     #[test]
@@ -270,7 +266,7 @@ mod tests {
         let table = owner.inspect(|world| world.shared.graphic_effects.clone());
         let fields =
             ee_data::tables::EeDataGraphicEffectFields { mKind: 2, mDetailLevel: detail, ..Default::default() };
-        request(table.fixture(fields, 0) as u64)
+        EffectRequest { graphic_effect: Some(table.fixture(fields, None)), ..request(0) }
     }
 
     #[test]
@@ -281,7 +277,7 @@ mod tests {
         let table = owner.inspect(|world| world.shared.graphic_effects.clone());
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 9, ..Default::default() };
         let attachment = EffectRequest {
-            graphic_effect: table.fixture(fields, 0) as u64,
+            graphic_effect: Some(table.fixture(fields, None)),
             place: EffectPlace::Unit { unit: UnitHandle::from_u64(42), keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         assert_eq!(owner.update(|w| w.create_effect(attachment)), missing);
@@ -303,13 +299,13 @@ mod tests {
         let mut world = crate::World::new();
         let mut source = Box::new(crate::world::Unit::new(true));
         source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (id, unit) = world.units_mut().insert_unit(source, false);
+        let (id, unit) = world.units_mut().insert(source, false);
         let table = world.shared.graphic_effects.clone();
         table.set_detail(0);
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() };
-        let graphic_effect = table.fixture(fields, 0);
+        let graphic_effect = table.fixture(fields, None);
         let request = EffectRequest {
-            graphic_effect: graphic_effect as u64,
+            graphic_effect: Some(graphic_effect),
             place: EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         assert_eq!(world.create_effect(request).result, EFFECT_NOT_MADE);
@@ -320,16 +316,10 @@ mod tests {
         let retained = world.create_effect(request).handle;
         assert_eq!(retained, EffectHandle(1));
         let source = world.units_mut().remove(id).unwrap().unit;
-        let (replacement, reused) = world.units_mut().insert_unit(source, false);
+        let (replacement, reused) = world.units_mut().insert(source, false);
         assert_eq!(unit, reused);
         assert_ne!(id, replacement);
-        let icon = AreaIcon {
-            unit,
-            source: id,
-            kind: GraphicKind(0xf),
-            graphic_effect: GraphicEffectId::from_handle(graphic_effect).unwrap(),
-            reserved: None,
-        };
+        let icon = AreaIcon { unit, source: id, kind: GraphicKind(0xf), graphic_effect, reserved: None };
         assert_eq!(
             world.take_outputs().unwrap(),
             [Output::AreaIcon(icon), Output::AreaIcon(AreaIcon { reserved: Some(retained), ..icon })]

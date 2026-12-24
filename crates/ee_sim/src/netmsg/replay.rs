@@ -380,7 +380,7 @@ impl Message<'_> {
     ) -> Result<Option<Work>, ()> {
         let slot = self.slot;
         let record = Record::new(self.kind, &mut self.fields);
-        if !super::is_for_its_sender(world, slot, &record) {
+        if super::claim(world, slot, &record) != super::Claim::Holds {
             return Ok(None);
         }
         match accepted_edit(slot, &record, self.list, || false) {

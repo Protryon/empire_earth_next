@@ -56,16 +56,10 @@ impl<C: Cpp + ?Sized> UnitHackHost for FormHost<'_, C> {
     fn combo_selection(&mut self) -> Option<u32> {
         self.lists.object
     }
-    fn list_selection(&mut self, list: HackList, selection: &mut u32) -> i32 {
-        let chosen = match list {
+    fn list_selection(&mut self, list: HackList) -> Option<u32> {
+        match list {
             HackList::Objects => self.lists.object,
             HackList::Players => self.lists.player,
-        };
-        *selection = chosen.unwrap_or_default();
-        if chosen.is_some() {
-            0
-        } else {
-            0xd
         }
     }
     fn has_tile(&mut self, point: [f32; 2], sim_world: &ee_sim::World) -> bool {
@@ -171,9 +165,7 @@ mod tests {
         assert!(host.c.calls().is_empty());
         units.load_unit_data(&mut host);
         assert_eq!(host.c.calls(), "uh_send_load(9)");
-        let mut out = 9;
-        assert_eq!(host.list_selection(HackList::Players, &mut out), 0xd);
-        assert_eq!(out, 0);
+        assert_eq!(host.list_selection(HackList::Players), None);
     }
 
     #[test]
@@ -184,11 +176,8 @@ mod tests {
         let mut lists = UnitLists { object_count: 5, object: Some(4), player: Some(2) };
         let mut h = FormHost { player: 0, c: &mut fake, lists: &mut lists };
         assert_eq!(h.combo_selection(), Some(4));
-        let mut out = 9;
-        assert_eq!(h.list_selection(HackList::Players, &mut out), 0);
-        assert_eq!(out, 2);
-        assert_eq!(h.list_selection(HackList::Objects, &mut out), 0);
-        assert_eq!(out, 4);
+        assert_eq!(h.list_selection(HackList::Players), Some(2));
+        assert_eq!(h.list_selection(HackList::Objects), Some(4));
         h.key(HackKey::Shift);
         h.key(HackKey::Control);
         h.send_place(12, 3, [1.5, 2.5]);

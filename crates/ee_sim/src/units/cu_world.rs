@@ -15,6 +15,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, LinkedUnit, Query};
 use crate::units::rec::UnitRef;
+use crate::world::graphic_effects::GraphicEffectId;
 use std::ops::ControlFlow;
 
 /// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
@@ -350,8 +351,8 @@ pub(super) fn is_passable_by(
     if carrier.complex.mIsDisabled && !matches!(carrier.complex.mDisabledReason, 0x1a | 0x1c) {
         return false;
     }
-    let handle = unit.as_handle();
-    if super::uu_cases::View(world).gate_side_part(UnitHandle::from_u64(handle)) {
+    let handle = unit.key();
+    if super::uu_cases::View(world).gate_side_part(handle) {
         return false;
     }
     let command = crate::world::UnitView::from_world_handle(world, handle).map_or(0, |u| u.command_type());
@@ -944,7 +945,7 @@ fn count_effect(first: bool) -> Change {
 fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<usize>) -> Option<AreaTemplate> {
     step.change(count_effect(slots.start == 0));
     let unit = step.world.units().get(step.key?)?;
-    let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+    let stats = unit.unit.mStats;
     slots.find_map(|slot| AreaTemplate::read(step.world, stats, slot))
 }
 
@@ -1146,25 +1147,25 @@ fn collection<H: CuHost + ?Sized>(
     Some(area_collect::Collection { source: unit, radius, point: Ge2DPoint { x, y }, player: player as i32 })
 }
 
-/// The first matching effect can grant immunity even if its graphic is zero.
+/// The first matching effect can grant immunity even if it has no graphic (`Some(None)`).
 pub(super) fn get_effect<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
     kind: i64,
     sim_world: &mut crate::World,
-) -> Option<usize> {
+) -> Option<Option<GraphicEffectId>> {
     h.affecting_graphic(unit, kind, sim_world)
 }
 
 pub(crate) fn matching_graphic(
     links: impl IntoIterator<Item = crate::ids::AreaEffectHandle>,
     kind: i64,
-    mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<crate::ids::AreaGraphicHandle>),
-) -> Option<usize> {
+    mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<GraphicEffectId>),
+) -> Option<Option<GraphicEffectId>> {
     for effect in links {
         let (effect_kind, graphic) = template(effect);
         if i64::from(effect_kind) == kind {
-            return Some(crate::ids::AreaGraphicHandle::opt_raw(graphic));
+            return Some(graphic);
         }
     }
     None
@@ -1174,22 +1175,23 @@ pub fn immunity_graphic(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     sim_world: &crate::World,
-) -> Option<usize> {
+) -> Option<Option<GraphicEffectId>> {
     super::rec::with_world_unit_in(owner, unit, |world, _, u| immunity_graphic_in(world, u), sim_world)?
 }
 
-pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
-    use crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY;
-    graphic_in(world, u, super::cu_records::AffectingGraphic(i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY)))
+pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<Option<GraphicEffectId>> {
+    use crate::tech_consts::EEAreaEffectKind;
+    graphic_in(world, u, super::cu_records::AffectingGraphic(EEAreaEffectKind::kAreaEffectCalamityImmunity as i64))
 }
 
 pub(super) fn graphic_in(
     world: &crate::World,
     u: &crate::world::Unit,
     query: super::cu_records::AffectingGraphic,
-) -> Option<usize> {
+) -> Option<Option<GraphicEffectId>> {
     matching_graphic(UnitEffectList::Affecting.get(&u.complex).items.iter().copied(), query.0, |effect| {
-        world.area_effects.affecting_template(effect)
+        let (kind, graphic) = world.area_effects.affecting_template(effect);
+        (crate::tech::area_effect::kind_number(kind), graphic)
     })
 }
 
@@ -1433,7 +1435,7 @@ impl HolderCleanup {
         }
         if matches!(self, Self::Invalidate) {
             step.change(Change::Field(Field::ClearIgnored));
-            return Break(Query::Sound.get(step.world, unit) != 0);
+            return Break(Query::HasSound.get(step.world, unit) != 0);
         }
         Break(false)
     }
@@ -1536,7 +1538,7 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     use std::ops::ControlFlow::{Break, Continue};
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (_, peer) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (_, peer) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (holder, parent) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().add_contact_head(peer);
     let mut plain = UnitRelease::Links(LinkDrain::default());
@@ -1548,7 +1550,7 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     else {
         panic!("expected contact destruction");
     };
-    assert_eq!((original, last.unit), (UnitHandle::from_u64(unit), Some(peer)));
+    assert_eq!((original, last.unit), (Some(unit), Some(peer)));
     assert!(world.units().get(key).unwrap().contacts().is_empty());
     // The contact destructor installs a holder. The resumed edit must
     // account for that link before clearing ignored units and sound.
@@ -1560,7 +1562,7 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     else {
         panic!("expected parent destruction");
     };
-    assert_eq!((original, last.unit), (key, UnitHandle::from_u64(parent)));
+    assert_eq!((original, last.unit), (key, Some(parent)));
     assert!(world.units().get(holder).unwrap().complex.mHeldUnits.is_empty());
     assert!(matches!(pass.advance(UnitStep::retained(&mut world, key), &[]), Break(false)));
     assert!(world.units().get(key).unwrap().complex.mHolder.is_none());

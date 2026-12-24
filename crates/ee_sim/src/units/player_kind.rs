@@ -42,7 +42,7 @@ pub fn kind_of(world: &crate::World, player: impl crate::ids::PlayerKey) -> EeUn
 /// notification, while an orphaned unit still takes the ordinary path.
 pub(crate) enum Recipient {
     Player(Option<PlayerHandle>),
-    Unit(u64),
+    Unit(UnitHandle),
     Slot(usize),
 }
 
@@ -52,7 +52,7 @@ impl crate::cp::Selection for Recipient {
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
         let player = match self {
             Self::Player(player) => player,
-            Self::Unit(unit) => super::player_units::Roster::OwnerOf(UnitHandle::from_u64(unit)).resolve_key(world),
+            Self::Unit(unit) => super::player_units::Roster::OwnerOf(Some(unit)).resolve_key(world),
             Self::Slot(slot) => Some(crate::app::active::player_at(world, slot)?),
         };
         Some((player, world.player_by_handle(player).filter(|p| p.is_computer())))
@@ -212,7 +212,7 @@ fn only_computer_owned_complex_units_enter_the_detached_state() {
         unit.rts.mObjectKind.mValue = if complex { super::kinds::EE_OBJECT_COMPLEX_UNIT } else { 0 };
         unit.complex.mAIState = 45;
         let (id, handle) = w.units_mut().insert(unit, false);
-        detach_in(&mut w, Some(player), UnitHandle::from_u64(handle));
+        detach_in(&mut w, Some(player), Some(handle));
         let c = &w.units().get(id).unwrap().complex;
         assert_eq!((c.mIsDetachedFromAI, c.mAIState), (detached, expected));
     }
@@ -279,7 +279,7 @@ pub fn unit_taken(
     swapped: bool,
     sim_world: &mut crate::World,
 ) {
-    notify_taken(owner, Recipient::Unit(unit.raw_u64()), unit, swapped, sim_world);
+    notify_taken(owner, Recipient::Unit(unit), unit, swapped, sim_world);
 }
 
 /// Scenario depletion attributes the removal to the player observed at
@@ -351,7 +351,6 @@ pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, p: PlayerHandle, s
 #[test]
 fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
     use crate::ids::PlayerId;
-    use crate::units::player_objects::ComputerPlayerHandle;
     use crate::world::game_hooks::WorldStore;
 
     let mut world = crate::World::new();
@@ -375,7 +374,7 @@ fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
     store.update(|world| {
         let pl = world.player_by_handle_mut(player).unwrap();
         pl.kind.mKind = EeUnitsPlayerKindTag::Human;
-        pl.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
+        pl.objects.mComputerPlayer = PlayerHandle::from_raw(1);
     });
     store.update(|w| take_resource_in(w, player, 2, -3));
     assert_eq!(stock(), 43, "public dispatch uses the kind tag");
@@ -422,7 +421,7 @@ fn stranded_notice_retains_the_same_generation_it_queues() {
     let mut member = Box::new(crate::world::Unit::new(false));
     member.rts.mUnitID = 0x62;
     let (id, unit) = world.units_mut().insert(member, false);
-    Stranded { player, unit: UnitHandle::from_u64(unit) }.apply_in(&mut world);
+    Stranded { player, unit: Some(unit) }.apply_in(&mut world);
     Stranded { player, unit: None }.apply_in(&mut world);
     assert_eq!(world.units().holders(id), Some(2));
     let cp = world.player_by_handle(player).unwrap().computer().unwrap();

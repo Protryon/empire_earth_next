@@ -124,7 +124,7 @@ fn put(host: &dyn CalamityHost, goal: GoalId, state: Cast, sim_world: &mut crate
 pub struct CastClass {
     pub index: i64,
     pub calamity: i64,
-    pub target: i64,
+    pub target: Option<crate::tech::calamity_class::TargetKind>,
     pub range: i32,
     pub cost: i32,
     pub volcano_unit: Option<i32>,
@@ -502,18 +502,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::
     host.append(&format!("cc: {source},{target},{},{},{}", c.x, c.y, c.technology));
 }
 
-/// `GetDebugText`: the target's class name, the tile and the technology.
-pub fn debug_text(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) {
-    let c = state(host, goal, sim_world);
-    host.append("Casting Calamity");
-    if let Held::Object(t) = c.target {
-        host.append("Cast On Unit: ");
-        host.append_class_name(t, sim_world);
-        host.append("\n");
-    }
-    host.append(&format!("Calamity Location/Type: ({},{}) - Type:{}", c.x, c.y, c.technology));
-}
-
 /// `Save`'s part after the base goal's: the source's and target's ids (-1: none), the tile, the technology; the first
 /// failing status.
 pub fn save(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) -> i32 {
@@ -648,12 +636,10 @@ pub fn body(
             let (source, target) = args.units();
             create(goal, source, target, io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, host, sim_world);
         }
-        (GoalAction::CalamityNewEmpty, _) => put(host, goal, EMPTY, sim_world),
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
         (GoalAction::StartAction, _) => return ACTION_REACQUIRE_GOAL,
         (GoalAction::SetOwner, unit) => set_owner(goal, unit, host, sim_world),
         (GoalAction::Step, Some(unit)) => step(goal, unit, host, sim_world),
@@ -674,6 +660,7 @@ pub fn body(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tech::calamity_class::TargetKind;
     use crate::units::rust_goal::*;
     use std::collections::BTreeMap;
 
@@ -693,7 +680,7 @@ mod tests {
         target.unit.mHitPoints = 0;
         let (_, target) = world.units_mut().insert(target, false);
         let goal = world.goals_mut().alloc(GOAL_CAST_CALAMITY, false, 0);
-        let cast = Cast::new(UnitHandle::from_u64(caster), UnitHandle::from_u64(target), [2, 3], 5);
+        let cast = Cast::new(Some(caster), Some(target), [2, 3], 5);
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(cast);
         world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(goal);
         let event = TRIGGER_ENEMY_UNIT_DESTROYED;
@@ -701,7 +688,7 @@ mod tests {
         let GoalTrigger::Call(call) = active.trigger else { panic!("a cast samples its target") };
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(EMPTY);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-        let targets = GoalArgs::Event(UnitHandle::from_u64(caster), event);
+        let targets = GoalArgs::Event(Some(caster), event);
         assert_eq!(
             (&owner as &dyn crate::world::game_hooks::GameWorld)
                 .update(|sim_world| call.invoke_in(&owner, targets, sim_world)),
@@ -729,22 +716,21 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let (src, caster) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (dst, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-        world.unit_ids.register(10, UnitHandle::from_u64(caster));
-        world.unit_ids.register(11, UnitHandle::from_u64(target));
-        world.unit_ids.unregister(11, UnitHandle::from_u64(target));
+        world.unit_ids.register(10, Some(caster));
+        world.unit_ids.register(11, Some(target));
+        world.unit_ids.unregister(11, Some(target));
         let saved = Cast { source: Held::Saved(10), target: Held::Saved(11), ..EMPTY };
         let goal = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, true).unwrap();
         world.goals_mut().set_kind_state(goal, GoalKind::Calamity(saved));
         assert_eq!((goal, GoalLinks::SavedCast).prepare_in(&mut world), 0);
         assert_eq!(world.units().holders(src), Some(2));
         assert_eq!(world.units().holders(dst), Some(2));
-        let fresh = GoalSeed::Cast(Cast::new(UnitHandle::from_u64(caster), UnitHandle::from_u64(target), [3, 4], 5))
-            .insert_in(&mut world, true)
-            .unwrap();
+        let fresh =
+            GoalSeed::Cast(Cast::new(Some(caster), Some(target), [3, 4], 5)).insert_in(&mut world, true).unwrap();
         assert!(
             matches!(world.goals().get(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==5)
         );
-        world.unit_ids.unregister(10, UnitHandle::from_u64(caster));
+        world.unit_ids.unregister(10, Some(caster));
         let missing = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, false).unwrap();
         world.goals_mut().set_kind_state(missing, GoalKind::Calamity(saved));
         assert_eq!((missing, GoalLinks::SavedCast).prepare_in(&mut world), 3);
@@ -763,7 +749,7 @@ mod tests {
         unit.unit.mHitPoints = 0;
         unit.rts.mTileX = 1;
         let (id, target) = world.units_mut().insert(unit, false);
-        let order = Cast::new(None, UnitHandle::from_u64(target), [1, 2], 3);
+        let order = Cast::new(None, Some(target), [1, 2], 3);
         assert!(order.enemy_gone(&world, UnitHandle::fixture(999), true));
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.unit.mHitPoints = 10;
@@ -799,7 +785,7 @@ mod tests {
         /// the class handle the technology resolves to (0: none), its mCalamity, GetCalamity()
         class: (u64, i64, i64),
         /// GetTargetKind, GetCost, mRange
-        info: (i64, i32, i32),
+        info: (Option<TargetKind>, i32, i32),
         volcano_unit: Option<i32>,
         made: bool,
         in_set: bool,
@@ -897,9 +883,6 @@ mod tests {
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
         }
-        fn append_class_name(&mut self, u: UnitHandle, _sim_world: &crate::World) {
-            self.text.push_str(&format!("class of {u:x}"));
-        }
     }
 
     impl World {
@@ -955,11 +938,11 @@ mod tests {
             self.drop_path(unit);
             let Some(class) = self.calamity_class(unit, order.technology) else { return };
             let source = UnitHandle::opt_u64(order.source.object());
-            let attempt = matches!(class.target, 1..=3);
-            if attempt {
+            let attempt = class.target.is_some();
+            if let Some(target) = class.target {
                 self.log.push(format!(
                     "create {} {} {source:x} {:x} {} {} {unit:x}",
-                    class.target,
+                    target as i32,
                     class.calamity,
                     UnitHandle::opt_u64(order.target.object()),
                     order.x,
@@ -1041,7 +1024,7 @@ mod tests {
     fn world() -> World {
         let mut w = World {
             class: (0xc1a5, 4, 40),
-            info: (2, 75, 12),
+            info: (Some(TargetKind::Location), 75, 12),
             volcano_unit: Some(25),
             made: true,
             hp: 100,
@@ -1089,7 +1072,7 @@ mod tests {
         step(goal, SOURCE, &mut w, sim_world);
         assert!(!w.log.iter().any(|l| l.starts_with("power")));
         w.log.clear();
-        w.info.0 = 7;
+        w.info.0 = None;
         step(goal, SOURCE, &mut w, sim_world);
         assert_eq!(w.log[5..], ["saved group 1100"]);
         w.log.clear();
@@ -1114,14 +1097,10 @@ mod tests {
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             (handle, key)
         });
-        let cast = Cast {
-            source: Held::Object(UnitHandle::from_u64(source).unwrap()),
-            target: Held::Object(UnitHandle::from_u64(target).unwrap()),
-            ..EMPTY
-        };
-        assert!(cast.in_range(&world, UnitHandle::from_u64(source).unwrap()));
+        let cast = Cast { source: Held::Object(source), target: Held::Object(target), ..EMPTY };
+        assert!(cast.in_range(&world, source));
         world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 1001.;
-        assert!(!cast.in_range(&world, UnitHandle::from_u64(source).unwrap()));
+        assert!(!cast.in_range(&world, source));
     }
 
     #[test]
@@ -1178,7 +1157,7 @@ mod tests {
         let tile = GoalId::fixture(0xca57_0003);
         create(tile, Some(SOURCE), None, 13, 10, 0x43d, &mut w, sim_world);
         w.class = (0xc1a5, 4, 40);
-        w.info = (2, 75, 3);
+        w.info = (Some(TargetKind::Location), 75, 3);
         w.height = 0.0;
         // from (10, 10, 0) to the tile's (13.5, 10.5, 2): 12.25 + 0.25 + 4 = 16.5 > 9
         assert!(!evaluate(tile, SOURCE, TRIGGER_UNIT_IN_WEAPON_RANGE, &mut w, sim_world));
@@ -1233,11 +1212,7 @@ mod tests {
         );
         w.text.clear();
         debug_line(goal, &mut w, sim_world);
-        debug_text(goal, &mut w, sim_world);
-        assert_eq!(
-            w.text,
-            "cc: 51,68,3,4,1085Casting CalamityCast On Unit: class of 4400\nCalamity Location/Type: (3,4) - Type:1085"
-        );
+        assert_eq!(w.text, "cc: 51,68,3,4,1085");
         assert_eq!(body(GoalAction::StartAction, goal, GoalArgs::None, &mut io, &mut w, sim_world), 5001);
         w.log.clear();
         body(

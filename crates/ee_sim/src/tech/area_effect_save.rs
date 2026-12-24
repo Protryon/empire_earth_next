@@ -16,9 +16,9 @@ pub(crate) use restore::AreaRestore;
 use crate::tech::calamity_record::{
     read_bool, read_f32, read_long, read_ulong, write_bool, write_f32, write_long, write_ulong, CalamityIo,
 };
+use crate::tech_consts::EEAreaEffectKind;
 
 use crate::ids::AreaEffectHandle;
-use crate::tech::area_effect::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
 use crate::tech::area_records::AreaRecords;
 use crate::world::{PlayerView, WorldView};
 use ee_base::fs::{field_io::FileFieldIo, FileIo, ResultCode};
@@ -53,7 +53,7 @@ impl<F: FileIo> CalamityIo for FileFieldIo<F> {
 impl AreaRecords {
     fn saved_reference(&self, world: &crate::World, effect: AreaEffectHandle) -> EeAreaEffectSavedRef {
         let Some(handle) = world.area_effects.fields(effect).mUnit else { return Default::default() };
-        let Some(owner) = world.units().get_by_handle(handle.raw() as u64) else {
+        let Some(owner) = world.units().get_by_handle(handle) else {
             return EeAreaEffectSavedRef { mOwner: 0, mIndex: -1 };
         };
         // The original scan kept the last occurrence when a list contained duplicates.
@@ -128,7 +128,7 @@ pub struct EeAreaEffectSavedOwn {
 
 impl EeAreaEffectSavedOwn {
     pub(super) fn capture(fields: &super::area_effect::EeAreaEffectFields) -> Self {
-        let morale = fields.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
+        let morale = fields.mKind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings);
         Self {
             mX: fields.mLocation.x,
             mY: fields.mLocation.y,

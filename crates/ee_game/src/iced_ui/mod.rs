@@ -84,6 +84,12 @@ pub fn lobby_connect_status(connected: bool) {
     lobby_screens::lobby_launch::connect_status(connected);
 }
 
+/// The lobby is left for the main menu: a launch still being made is given up.
+#[cfg(not(test))]
+pub fn lobby_left() {
+    lobby_screens::lobby_launch::give_up();
+}
+
 /// Back in the lobby after a game: a lobby game (Internet or LAN) is left on its lobby service.
 #[cfg(not(test))]
 pub fn lobby_game_returned() {
@@ -115,6 +121,7 @@ pub use runtime::{draw_frame, FrameLeftovers};
 #[cfg(test)]
 use std::collections::BTreeSet;
 
+use crate::lobby::lobby_form::LobbyEvent;
 use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::{
     world_form::{FormKey, Slot},
@@ -762,9 +769,9 @@ pub(crate) fn confirm_delete(target: nav::DeleteFile, remove: impl FnOnce(&[u8])
     }
 }
 
-/// The event a form's opener hangs on it before the push (0: none): the lobby and the in-game load screen
+/// The event a form's opener hangs on it before the push: the lobby and the in-game load screen
 /// take one, the other screens' lifecycle is fixed (`nav`).
-pub(crate) fn set_open_event(screen: ScreenId, event: u32) {
+pub(crate) fn set_open_event(screen: ScreenId, event: Option<LobbyEvent>) {
     match screen {
         #[cfg(not(test))]
         ScreenId::RandomMap => crate::lobby::lobby_form_ffi::set_open_event(event),
@@ -775,7 +782,7 @@ pub(crate) fn set_open_event(screen: ScreenId, event: u32) {
 
 /// The open event set on `screen`, if any.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn nav_open_event(screen: ScreenId) -> Option<u32> {
+pub(crate) fn nav_open_event(screen: ScreenId) -> Option<LobbyEvent> {
     mailbox(|m| m.nav.open_event(screen))
 }
 

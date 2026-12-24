@@ -14,11 +14,10 @@ fn install(world: &mut World, index: u8) -> PlayerHandle {
 
 fn init_groups(world: &mut World, player: PlayerHandle) {
     use crate::world::group::{Group, GroupKind};
-    let mut group =
-        |kind| world.groups_mut().alloc(Group { player: Some(player), kind, ..Default::default() }).to_raw() as usize;
-    let active = crate::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
-    let selected = crate::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
-    let hot_keys = std::array::from_fn(|_| crate::ids::GroupId::from_raw(group(GroupKind::Saved) as u64));
+    let mut group = |kind| world.groups_mut().alloc(Group { player: Some(player), kind, ..Default::default() });
+    let active = Some(group(GroupKind::Selected));
+    let selected = Some(group(GroupKind::Selected));
+    let hot_keys = std::array::from_fn(|_| Some(group(GroupKind::Saved)));
     let p = world.player_by_handle_mut(player).unwrap();
     p.objects.mActiveGroup = active;
     p.objects.mSelectedGroup = selected;
@@ -36,11 +35,11 @@ fn tick_keeps_the_original_group_list_but_observes_members_changed_during_remova
     let later = new_active_group(&mut world, Some(player));
     let added = new_active_group(&mut world, Some(player));
     let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.groups_mut().get_mut(first).unwrap().units.push(UnitHandle::from_u64(unit).unwrap());
+    world.groups_mut().get_mut(first).unwrap().units.push(unit);
     world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![first, later];
     let mut sweep = PlayerSweep::new(TICK, None, &world);
     assert!(matches!(sweep.advance(&mut world,PlayerResume::Start),
-        Some((_,PlayerAction::Group(GroupAction::Remove{group,unit:u}))) if group==first && u==UnitHandle::from_u64(unit).unwrap()));
+        Some((_,PlayerAction::Group(GroupAction::Remove{group,unit:u}))) if group==first && u==unit));
     world.groups_mut().get_mut(first).unwrap().units.clear();
     world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![added];
     for expected in [first, later] {
@@ -58,12 +57,12 @@ fn selected_view_is_checked_again_after_unview() {
     let mut world = World::new();
     let player = install(&mut world, 1);
     let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = crate::ids::UnitHandle::from_u64(handle);
+    world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = Some(handle);
     let mut sweep = PlayerSweep::new(TICK, None, &world);
     assert!(matches!(sweep.advance(&mut world, PlayerResume::Start), Some((_, PlayerAction::Unview))));
     let pl = world.player_by_handle_mut(player).unwrap();
     pl.objects.mViewedUnit = None;
-    pl.objects.mSelectedViewedUnit = crate::ids::UnitHandle::from_u64(handle);
+    pl.objects.mSelectedViewedUnit = Some(handle);
     assert!(matches!(sweep.advance(&mut world, PlayerResume::Unviewed(player)), Some((_, PlayerAction::Unselect))));
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Validate(player)),
@@ -303,7 +302,7 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
     let u = w.units_mut().get_mut(ids[0]).unwrap();
     u.rts.mPlayer = PlayerId::new(1);
     u.unit.mComplexUnit = Some(ids[0]);
-    u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+    u.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     let retained = std::sync::Arc::strong_count(&w.shared);
     let Some(TimerAction::Refresh { notice, unit, heal }) = TICK.timers(&mut w, p, Resume::Start) else {
         panic!("missing refresh")
@@ -435,8 +434,8 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     fields.mLists.units = vec![7, 8];
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds = vec![Some(handle)];
     let (parent, p) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (other, b) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-    let (child, a) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (other, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (child, a) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     world.units_mut().set_holders(parent, 1);
     world.units_mut().set_holders(child, 2);
     world.units_mut().get_mut(parent).unwrap().complex.mHeldUnits.push(Some(child));
@@ -454,7 +453,7 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     else {
         panic!("release parent")
     };
-    assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(p));
+    assert_eq!(release.unit, Some(p));
     assert_eq!(world.units().get(child).unwrap().reference_count, 1);
     let cx = &world.units().get(child).unwrap().complex;
     assert!(cx.mHolder.is_none());
@@ -489,7 +488,7 @@ fn installed_herd_growth_waits_for_the_simulation_deadline() {
     fields.mAnimal = 1;
     fields.mLists.units = vec![7];
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds = vec![Some(handle)];
-    let (child, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (child, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
     let cx = &mut world.units_mut().get_mut(child).unwrap().complex;
     cx.mGrowth = 0.5;

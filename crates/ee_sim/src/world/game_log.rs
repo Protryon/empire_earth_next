@@ -179,8 +179,8 @@ impl GameLog {
         self.time.store(time, Ordering::SeqCst);
     }
 
-    /// The connection `slot` sent a message that the host does not take. A game has one line for each type: a player
-    /// who sends many of them must not fill the file.
+    /// The connection `slot` sent a message that the host does not take, or an order for what another player has. A game
+    /// has one line for each type: a player who sends many of them must not fill the file.
     pub fn refused(&self, slot: u8, message_type: u8) {
         if self.is_open() && !self.refused[usize::from(message_type)].swap(true, Ordering::SeqCst) {
             let time = self.time.load(Ordering::SeqCst);
@@ -413,7 +413,7 @@ mod tests {
         victim.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         victim.unit.mUnitClass = Some(ClassId::new(0));
         victim.complex.mLastAttacker = Some(attacker);
-        let (id, unit) = w.units_mut().insert_unit(victim, false);
+        let (id, unit) = w.units_mut().insert(victim, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         w.shared.log.open.store(true, Ordering::SeqCst);
         w.shared.log.unit_lost(&w, Some(handle), unit);

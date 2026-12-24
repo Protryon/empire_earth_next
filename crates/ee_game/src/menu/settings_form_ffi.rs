@@ -6,7 +6,8 @@ use std::sync::Arc;
 use crate::iced_ui::with_settings;
 use crate::menu::settings::EeScreensVideoMode;
 use crate::menu::settings_form::*;
-use crate::menu::settings_model::Trigger;
+use crate::menu::settings_ids::{SettingsId, SettingsTab};
+use crate::menu::settings_model::{SettingsControls, Trigger};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, game_texts, game_view, texts_calls};
 use crate::ui_runtime::ui_objects::UiSignal;
@@ -99,7 +100,7 @@ pub(crate) fn set_open_event(event: SettingsEvent) {
 /// made the form once), then its open event, as the toolkit's push ran it.
 pub(crate) fn opened(sim_world: &mut ee_sim::World) {
     build();
-    if let Some(event) = with_settings(|m| m.open_event) {
+    if let Some(event) = with_settings(SettingsControls::opening) {
         dispatch(event, sim_world);
     }
 }
@@ -116,15 +117,12 @@ fn build() {
             return;
         }
     };
-    let specs = crate::menu::settings_model::specs(&db, GS_FORM, &mut game_calls::string);
+    let specs = crate::menu::settings_model::specs(&db, &mut game_calls::string);
     with_settings(|m| m.build(specs));
 }
 
-/// The settings form's id (`kFormGameSettings`).
-const GS_FORM: u32 = 5;
-
 /// A control set as a person sets it (the screen's and the fixture's), then the events it fired.
-pub(crate) fn act(control: u32, act: crate::menu::settings_model::SettingsAct, sim_world: &mut ee_sim::World) {
+pub(crate) fn act(control: SettingsId, act: crate::menu::settings_model::SettingsAct, sim_world: &mut ee_sim::World) {
     with_settings(|m| m.act(control, act));
     run_fired(&mut SettingsSession::new(), sim_world);
 }
@@ -133,88 +131,85 @@ impl SettingsHost for SettingsSession {
     fn show_blood_allowed(&mut self, _: &mut ee_sim::World) -> bool {
         game_view::show_blood_allowed(&mut Ffi)
     }
-    fn group(&mut self, _form: Option<u32>, group: u32, enable: bool) {
+    fn group(&mut self, group: SettingsTab, enable: bool) {
         with_settings(|m| m.groups.insert(group, enable));
     }
-    fn background(&mut self, _form: Option<u32>, id: u32, visible: bool) {
-        with_settings(|m| m.backgrounds.insert(id, visible));
+    fn video_background(&mut self, visible: bool) {
+        with_settings(|m| m.video_background = visible);
     }
-    fn checkbox(&mut self, control: u32) -> bool {
+    fn checkbox(&mut self, control: SettingsId) -> bool {
         with_settings(|m| m.control(control).checked)
     }
-    fn set_checkbox(&mut self, control: u32, checked: bool) {
+    fn set_checkbox(&mut self, control: SettingsId, checked: bool) {
         with_settings(|m| m.set_checked(control, checked));
     }
-    fn radio(&mut self, control: u32) -> bool {
+    fn radio(&mut self, control: SettingsId) -> bool {
         self.checkbox(control)
     }
-    fn check_radio(&mut self, control: u32) {
+    fn check_radio(&mut self, control: SettingsId) {
         with_settings(|m| m.check_radio(control));
     }
-    fn range(&mut self, control: u32) -> i32 {
+    fn range(&mut self, control: SettingsId) -> i32 {
         with_settings(|m| m.control(control).range)
     }
-    fn set_range(&mut self, control: u32, value: i32) {
+    fn set_range(&mut self, control: SettingsId, value: i32) {
         with_settings(|m| m.set_range(control, value));
     }
     fn entity_range(&mut self) -> i32 {
         with_settings(|m| m.entity_range())
     }
-    fn combo_selection(&mut self, control: u32) -> (i32, u32) {
-        with_settings(|m| m.selection(control, false))
+    fn combo_selection(&mut self, control: SettingsId) -> Option<u32> {
+        with_settings(|m| m.combo_selection(control))
     }
-    fn list_selection(&mut self, control: u32) -> (i32, u32) {
-        with_settings(|m| m.selection(control, true))
+    fn list_selection(&mut self, control: SettingsId) -> Option<u32> {
+        with_settings(|m| m.list_selection(control))
     }
-    fn combo_select(&mut self, control: u32, line: u32) {
+    fn combo_select(&mut self, control: SettingsId, line: u32) {
         with_settings(|m| m.pick(control, line));
     }
-    fn list_select(&mut self, control: u32, line: u32) {
+    fn list_select(&mut self, control: SettingsId, line: u32) {
         with_settings(|m| m.list_select(control, line));
     }
-    fn combo_clear(&mut self, control: u32) {
+    fn combo_clear(&mut self, control: SettingsId) {
         with_settings(|m| m.clear(control));
     }
-    fn list_clear(&mut self, control: u32) {
+    fn list_clear(&mut self, control: SettingsId) {
         with_settings(|m| m.clear(control));
     }
-    fn combo_append(&mut self, control: u32, text: &[u8]) {
+    fn combo_append(&mut self, control: SettingsId, text: &[u8]) {
         with_settings(|m| m.control(control).append(text));
     }
-    fn combo_insert(&mut self, control: u32, line: u32, text: &[u8]) {
+    fn combo_insert(&mut self, control: SettingsId, line: u32, text: &[u8]) {
         with_settings(|m| m.control(control).insert(line, text));
     }
-    fn list_append(&mut self, control: u32, text: &[u8]) {
+    fn list_append(&mut self, control: SettingsId, text: &[u8]) {
         with_settings(|m| m.control(control).append(text));
     }
     fn output_devices(&mut self, _sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
         // port_show_audio fills the combo once. A later system query can have a different device order.
         SETTINGS.with_borrow(|state| state.output_devices.clone())
     }
-    fn combo_data(&mut self, control: u32, line: u32) -> Vec<u8> {
+    fn combo_data(&mut self, control: SettingsId, line: u32) -> Vec<u8> {
         self.list_data(control, line)
     }
-    fn list_data(&mut self, control: u32, line: u32) -> Vec<u8> {
+    fn list_data(&mut self, control: SettingsId, line: u32) -> Vec<u8> {
         with_settings(|m| m.control(control).lines.get(line as usize).cloned().unwrap_or_default())
     }
     // The settings screen never captures the toolkit mouse.
-    fn release_mouse(&mut self, _control: u32) {}
-    fn show(&mut self, control: u32, shown: bool) {
+    fn release_mouse(&mut self, _control: SettingsId) {}
+    fn show(&mut self, control: SettingsId, shown: bool) {
         with_settings(|m| m.control(control).visible = shown);
     }
-    fn label_number(&mut self, control: u32, value: i32) {
+    fn label_number(&mut self, control: SettingsId, value: i32) {
         with_settings(|m| m.control(control).text = value.to_string().into_bytes());
     }
-    fn entity_id(&mut self) -> Option<u32> {
+    fn entity_id(&mut self) -> Option<SettingsId> {
         with_settings(|m| m.entity)
     }
-    fn control_id(&mut self, control: u32) -> u32 {
-        control
-    }
-    fn trigger(&mut self, control: u32, trigger: Trigger, event: SettingsEvent) {
+    fn trigger(&mut self, control: SettingsId, trigger: Trigger, event: SettingsEvent) {
         with_settings(|m| m.set_trigger(control, trigger, event));
     }
-    fn slider_label(&mut self, slider: u32, label: u32, off: Option<u32>, _: &mut ee_sim::World) {
+    fn slider_label(&mut self, slider: SettingsId, label: SettingsId, off: Option<u32>, _: &mut ee_sim::World) {
         let off = off.map(game_calls::string);
         with_settings(|m| m.set_slider_label(slider, label, off));
     }
@@ -279,7 +274,10 @@ impl SettingsHost for SettingsSession {
         crate::menu::display_modes::current_mode(screen)
     }
     fn game_size(&mut self, percent: u32, windowed: bool) -> (u32, u32) {
-        crate::menu::display_modes::game_size(&mut Ffi, percent, windowed)
+        let display = ee_render::renderer::modes::display_info();
+        crate::gamecpp::records::with_settings(|s| {
+            crate::app::settings::game_size(s, percent as i32, windowed, &display)
+        })
     }
 }
 
@@ -393,5 +391,25 @@ impl SettingsActions for SettingsSession {
     }
     fn master_volume(&mut self, _: &mut ee_sim::World) -> f32 {
         game_view::master_volume(&mut Ffi)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The settings' OK once gave the game 80% of the display instead of its pinned window's size.
+    #[test]
+    fn a_pinned_window_is_the_game_s_size_after_the_settings_too() {
+        use crate::gamecpp::records::with_settings_mut;
+        let pin = |size| with_settings_mut(|s| (s.mWindowWidth, s.mWindowHeight) = size);
+        let mut session = SettingsSession { graphics: None, effects: None };
+        pin((1152, 864));
+        let listed = session.game_size(100, true);
+        pin((1100, 700));
+        let unlisted = session.game_size(100, true);
+        pin((0, 0));
+        // no mode has the second one: the game is 800 by 600 in it, as at the start
+        assert_eq!([listed, unlisted], [(1152, 864), (800, 600)]);
     }
 }

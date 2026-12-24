@@ -10,9 +10,11 @@ use crate::units::{
 use crate::world::{
     effects::{EffectPlace, EffectRequest},
     game_hooks::GameWorld,
+    graphic_effects::GraphicEffectId,
     outputs::MediaRequest,
 };
 use ee_base::math::um::lrintf;
+use ee_data::known::calamity::TELEPORT;
 
 pub(super) fn alive(world: &crate::World, caster: Option<UnitHandle>) -> bool {
     rec::unit_in(world, caster).is_some_and(|unit| unit.unit.mHitPoints > 0)
@@ -51,7 +53,7 @@ fn notify_airport(owner: &dyn GameWorld, change: (Option<UnitHandle>, i64), reas
     let _ = (owner, change, reason);
 }
 
-fn visual(caster: Option<UnitHandle>, graphic_effect: u64) -> EffectRequest<'static> {
+fn visual(caster: Option<UnitHandle>, graphic_effect: Option<GraphicEffectId>) -> EffectRequest<'static> {
     EffectRequest {
         graphic_effect,
         place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
@@ -60,12 +62,12 @@ fn visual(caster: Option<UnitHandle>, graphic_effect: u64) -> EffectRequest<'sta
 
 pub(super) enum Launch {
     Started,
-    Airport { change: (Option<UnitHandle>, i64), caster: Option<UnitHandle>, graphic: u64 },
+    Airport { change: (Option<UnitHandle>, i64), caster: Option<UnitHandle>, graphic: Option<GraphicEffectId> },
 }
 
 impl Launch {
     pub(super) fn prepare(world: &mut crate::World, caster: Option<UnitHandle>, class: &ClassSnapshot) -> Option<Self> {
-        let departure = Departure::begin(world, caster, 0x10)?;
+        let departure = Departure::begin(world, caster, TELEPORT)?;
         let graphic = class.effects[0];
         if let Some(change) = departure.airport {
             return Some(Self::Airport { change, caster, graphic });
@@ -76,7 +78,7 @@ impl Launch {
 
     pub(super) fn finish(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         if let Self::Airport { change, caster, graphic } = self {
-            notify_airport(owner, change, 0x10, sim_world);
+            notify_airport(owner, change, TELEPORT, sim_world);
             MediaRequest::effect(visual(caster, graphic)).submit(owner, sim_world);
         }
     }
@@ -256,14 +258,14 @@ mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.physical_model.location.m[0][3] = 7.25;
             unit.physical_model.location.m[1][3] = 8.75;
-            let (head, _) = world.units_mut().insert_unit(unit, false);
+            let (head, _) = world.units_mut().insert(unit, false);
             let mut part = Box::new(Unit::new(false));
             part.unit.mComplexUnit = Some(head);
             part.unit.mHitPoints = 0;
-            let (part, caster) = world.units_mut().insert_unit(part, false);
+            let (part, caster) = world.units_mut().insert(part, false);
             (head, part, caster)
         });
-        let class = ClassSnapshot { effects: [89, 90, 0, 0], ..Default::default() };
+        let class = ClassSnapshot { effects: [89, 90, 0, 0].map(GraphicEffectId::from_handle), ..Default::default() };
         assert!(!owner.inspect(|world| alive(world, Some(caster))));
         assert!(owner.update(|world| Launch::prepare(world, Some(caster), &class)).is_none());
         owner.update(|w| w.units_mut().get_mut(part).unwrap().unit.mHitPoints = 2);
@@ -271,7 +273,7 @@ mod tests {
         owner.update(|world| Launch::prepare(world, Some(caster), &class)).unwrap().finish(owner, sim_world);
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
-            [Output::Effect { request: visual(Some(caster), 89), reserved: None }]
+            [Output::Effect { request: visual(Some(caster), class.effects[0]), reserved: None }]
         );
         let hold = owner.update(|world| Hold::prepare(world, Some(caster), None));
         assert!(hold.deliver(owner, sim_world).is_none());
@@ -292,13 +294,13 @@ mod tests {
         let mut airport = crate::world::UnitClass::new();
         airport.fields.mAirTrafficType = 1;
         world.unit_classes_mut().insert(id, airport);
-        let (key, caster) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (key, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mComplexUnit = Some(key);
         unit.unit.mUnitClass = Some(id);
         unit.unit.mHitPoints = 40;
-        let class = ClassSnapshot { effects: [65, 0, 0, 0], ..Default::default() };
+        let class = ClassSnapshot { effects: [65, 0, 0, 0].map(GraphicEffectId::from_handle), ..Default::default() };
         let launch = Launch::prepare(&mut world, Some(caster), &class).unwrap();
         assert!(matches!(launch, Launch::Airport { change: (_, 1), .. }));
         assert!(world.units().get(key).unwrap().complex.mIsDisabled);
@@ -307,7 +309,7 @@ mod tests {
         owner.update(|sim_world| launch.finish(owner, sim_world));
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
-            [Output::Effect { request: visual(Some(caster), 65), reserved: None }]
+            [Output::Effect { request: visual(Some(caster), class.effects[0]), reserved: None }]
         );
         // The hold sees a preexisting disabled flag and cannot apply the
         // airport callback a second time.
@@ -326,7 +328,7 @@ mod tests {
         let mut airport = crate::world::UnitClass::new();
         airport.fields.mAirTrafficType = 1;
         world.unit_classes_mut().insert(class, airport);
-        let (key, original) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (key, original) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(class);
@@ -334,14 +336,14 @@ mod tests {
         let mut part = Box::new(Unit::new(false));
         part.unit.mHitPoints = 1;
         part.unit.mComplexUnit = Some(key);
-        let (part, caster) = world.units_mut().insert_unit(part, false);
+        let (part, caster) = world.units_mut().insert(part, false);
         let hold = Hold::prepare(&mut world, Some(caster), None);
         assert!(matches!(hold, Hold::Airport(_, (_, 1))));
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let resume = hold.deliver(owner, sim_world);
         assert_eq!(resume, Some(key));
         owner.update(|world| {
-            let (other, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+            let (other, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(other);
             world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 42.;
             assert!(matches!(Hold::prepare(world,Some(caster),resume),Hold::OffMap(handle) if handle==original));
@@ -382,7 +384,7 @@ mod tests {
                             world.units_mut().remove(self.key);
                             let mut replacement = Box::new(Unit::new(true));
                             replacement.unit.mHitPoints = 90;
-                            world.units_mut().insert_unit(replacement, true);
+                            world.units_mut().insert(replacement, true);
                         }
                     }
                 };
@@ -393,10 +395,13 @@ mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.unit.mHitPoints = 40;
             unit.complex.mIsDisabled = true;
-            let (key, handle) = world.units_mut().insert_unit(unit, true);
+            let (key, handle) = world.units_mut().insert(unit, true);
             let session = Session { store: WorldStore::new(world), key, recycle };
-            let mut arrival =
-                Arrival { key, share: 0.5, phase: Landing::Visual([1., 2., 0.], visual(Some(handle), 91)) };
+            let mut arrival = Arrival {
+                key,
+                share: 0.5,
+                phase: Landing::Visual([1., 2., 0.], visual(Some(handle), GraphicEffectId::from_handle(91))),
+            };
             let owner: &dyn GameWorld = &session;
             while !arrival.done() {
                 assert!(owner.update(|world| arrival.advance(world)).is_none());

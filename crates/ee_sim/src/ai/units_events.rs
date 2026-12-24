@@ -311,7 +311,7 @@ mod tests {
             unit.rts.mObjectKind.mValue = 2;
             unit.rts.mUnitID = id;
             unit.rts.mPlayer = owner;
-            world.units_mut().insert_unit(unit, false).1
+            world.units_mut().insert(unit, false).1
         };
         let a = add(41, Some(me));
         let b = add(42, Some(me));
@@ -351,12 +351,11 @@ mod tests {
 
     #[test]
     fn damage_credit_requires_a_published_player_and_live_computer_state() {
-        use crate::units::player_objects::ComputerPlayerHandle;
         let mut world = World::new();
         let slot = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new_computer());
         let cp = CpHandle(world.name_player(&mut player));
-        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0.raw());
+        player.objects.mComputerPlayer = Some(cp.0);
         world.set_player(slot, player);
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 3;
@@ -411,7 +410,6 @@ mod tests {
     }
 
     fn check_attack_orders(published: bool) {
-        use crate::units::player_objects::ComputerPlayerHandle;
         use crate::world::WorldView;
         let mut w = World::new();
         let mut header = crate::world::view_tests::FakeWorld::default();
@@ -428,7 +426,7 @@ mod tests {
             }
             let cp = CpHandle(w.name_player(&mut p));
             if published {
-                p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0.raw());
+                p.objects.mComputerPlayer = Some(cp.0);
                 header.rts.mPlayers[i] = Some(cp.0);
             }
             w.set_player(PlayerId::new(i as u8).unwrap(), p);
@@ -500,7 +498,7 @@ mod tests {
         unit.unit.mHitPoints = 1;
         unit.unit.mUnitClass = Some(ClassId::new(3));
         unit.complex.mLastAttacker = Some(attacker_id);
-        let (id, handle) = world.units_mut().insert_unit(unit, false);
+        let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
 
         Event::Unit(handle, Notice::Status(EV_IDLE)).record(&mut world, cp, None, 10);

@@ -779,14 +779,14 @@ mod multi_world_tests {
         u.unit.mUnitClass = Some(class_id);
         u.complex.mIsBuilt = true;
         u.physical_model.scale = 1.0;
-        let (unit_id, unit) = world.units_mut().insert_unit(u, true);
+        let (unit_id, unit) = world.units_mut().insert(u, true);
         world.units_mut().get_mut(unit_id).unwrap().unit.mComplexUnit = Some(unit_id);
         map.tile_by_array_index_mut(idx as usize).unwrap().add_unit_raw(unit);
         world.install_map(map);
 
         (
             TestOwner(Mutex::new(WorldAccess::new(world))),
-            Handles { unit_id, unit, tile: TileHandle::from_u64(tile).unwrap(), player: Some(player) },
+            Handles { unit_id, unit, tile: tile.unwrap(), player: Some(player) },
         )
     }
 

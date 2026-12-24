@@ -742,7 +742,7 @@ mod tests {
             unit.complex.mIsCommandable = true;
             unit.complex.mIsDisabled = true;
             let mut player = Box::new(Player::new());
-            player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
+            player.buckets[7].first = Some(handle);
             player.buckets[7].count = 1;
             header.rts.mNumPlayers = 2;
             header.rts.mPlayers[1] = Some(world.name_player(&mut player));
@@ -756,7 +756,7 @@ mod tests {
             objects.push(target);
             store.element_mut(source).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0];
             store.element_mut(target).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0, saved];
-            header.fields.mScenarioManager = manager.to_raw() as usize;
+            header.fields.mScenarioManager = Some(manager);
             GameSession::publish(world, WorldView::fixture(&header).fixture_records());
             id
         });
@@ -784,7 +784,7 @@ mod tests {
         target.rts.mPlayer = Some(slot);
         let (_, unit) = world.units_mut().insert(target, false);
         let mut player = Box::new(Player::new());
-        player.buckets[7].first = crate::ids::UnitHandle::from_u64(unit);
+        player.buckets[7].first = Some(unit);
         player.buckets[7].count = 1;
         world.set_player(slot, player);
         let owner = world.player_handle(slot);
@@ -792,13 +792,10 @@ mod tests {
         let mut state = EeScenarioRunState::default();
         state.mGroup = Some(group);
         assert!(GroupTask::Gather(saved).install(&mut world, &mut state, true).is_none());
-        assert_eq!(crate::units::gather::gather_units_in(&world, state.mGroupGoal), (UnitHandle::from_u64(unit), None));
-        world.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(unit).unwrap());
+        assert_eq!(crate::units::gather::gather_units_in(&world, state.mGroupGoal), (Some(unit), None));
+        world.groups_mut().get_mut(group).unwrap().units.push(unit);
         let (goal, _) = GroupTask::Attack(saved).install(&mut world, &mut state, true).unwrap();
-        assert_eq!(
-            crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack().target,
-            crate::ids::UnitHandle::from_u64(unit)
-        );
+        assert_eq!(crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack().target, Some(unit));
     }
 
     #[test]
@@ -821,7 +818,7 @@ mod tests {
             world.set_player(slot, player);
         }
         let first = world.player_mut(a).unwrap();
-        first.buckets[7].first = crate::ids::UnitHandle::from_u64(unit);
+        first.buckets[7].first = Some(unit);
         first.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = Some(first.handle());
@@ -832,7 +829,7 @@ mod tests {
         let tasks = Members::Task { player: u32::from(a.raw()), units: &ids, service_idle_aircraft: true };
         assert_eq!(
             crate::scenario::world_views::ScenarioEdit::new(&mut world, None).group_member(&mut state, &tasks, 0),
-            Some(UnitHandle::from_u64(unit))
+            Some(Some(unit))
         );
         let task = state.task_group();
         assert_eq!(world.player(a).unwrap().group_lists.as_ref().unwrap().pending, [task]);
@@ -853,9 +850,9 @@ mod tests {
             state.mGroupGoal
         };
         let gather = install(GroupTask::Gather(saved), Action::kActionGatherResource, &mut world);
-        assert_eq!(crate::units::gather::gather_units_in(&world, gather), (UnitHandle::from_u64(unit), None));
+        assert_eq!(crate::units::gather::gather_units_in(&world, gather), (Some(unit), None));
         let dropoff = install(GroupTask::Dropoff(saved), Action::kActionDropoffResource, &mut world);
-        assert_eq!(crate::units::gather::gather_units_in(&world, dropoff), (None, UnitHandle::from_u64(unit)));
+        assert_eq!(crate::units::gather::gather_units_in(&world, dropoff), (None, Some(unit)));
         assert_eq!(world.units().holders(id), Some(before + 2));
         let moved =
             install(GroupTask::Move { point: [3., 5.], forced: false }, Action::kActionPrepareToMove, &mut world);
@@ -869,15 +866,12 @@ mod tests {
         let existing = install(GroupTask::Explore, Action::kActionFindUnexploredArea, &mut world);
         assert_eq!(install(GroupTask::Patrol, Action::kActionMoveToNextPatrolPoint, &mut world), existing);
 
-        world.groups_mut().get_mut(task).unwrap().units.push(UnitHandle::from_u64(unit).unwrap());
+        world.groups_mut().get_mut(task).unwrap().units.push(unit);
         let holders = world.units().holders(id).unwrap();
         let (goal, deferred) = GroupTask::Attack(saved).install(&mut world, &mut state, false).unwrap();
         assert!(deferred.is_none());
         let attack = crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack();
-        assert_eq!(
-            (attack.attacker, attack.target, attack.convert),
-            (crate::ids::UnitHandle::from_u64(unit), crate::ids::UnitHandle::from_u64(unit), 0)
-        );
+        assert_eq!((attack.attacker, attack.target, attack.convert), (Some(unit), Some(unit), 0));
         assert_eq!(world.units().holders(id), Some(holders + 1));
         assert_ne!(Some(goal), existing);
         assert_eq!(world.groups().get(task).unwrap().goal, existing);
@@ -893,7 +887,7 @@ mod tests {
         assert_eq!(world.groups().get(task).unwrap().goal, existing);
         assert_eq!(state.mGroupGoal, existing);
         let stance = Members::Stance(saved);
-        assert_eq!(stance.next_member(&mut world, &mut state, 0, None), Some(UnitHandle::from_u64(unit)));
+        assert_eq!(stance.next_member(&mut world, &mut state, 0, None), Some(Some(unit)));
         assert_eq!(world.player(a).unwrap().group_lists.as_ref().unwrap().pending, [task]);
         world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(b);
         assert_eq!(stance.next_member(&mut world, &mut state, 1, None), None);
@@ -909,7 +903,7 @@ mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = 18;
             let (_, handle) = world.units_mut().insert(unit, false);
-            world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(handle).unwrap(); 2];
+            world.groups_mut().get_mut(group).unwrap().units = vec![handle; 2];
             group
         });
         let mut repair = Finishing::new(GroupFinish::Repair(42));
@@ -952,12 +946,7 @@ mod tests {
                 unit.rts.mTileX = 4;
                 unit.rts.mTileY = 6;
                 let (_, handle) = world.units_mut().insert(unit, false);
-                world
-                    .groups_mut()
-                    .get_mut(state.task_group())
-                    .unwrap()
-                    .units
-                    .push(UnitHandle::from_u64(handle).unwrap());
+                world.groups_mut().get_mut(state.task_group()).unwrap().units.push(handle);
             }
         });
         let target = [10.75, 2.25];
@@ -1041,17 +1030,17 @@ mod tests {
         source.unit.mComplexUnit = Some(linked);
         source.unit.mStats = Some(stats);
         let (id, handle) = world.units_mut().insert(source, false);
-        service_aircraft(&mut world, UnitHandle::from_u64(handle));
+        service_aircraft(&mut world, Some(handle));
         assert_eq!(world.units().get(linked).unwrap().complex.mFlightTime, 73);
         world.remove_upgrade(stats);
         world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class_id);
-        service_aircraft(&mut world, UnitHandle::from_u64(handle));
+        service_aircraft(&mut world, Some(handle));
         let plane = &world.units().get(linked).unwrap().complex;
         assert_eq!((plane.mFlightTime, plane.mAmmunition), (73, u32::MAX));
         world.units_mut().remove(linked);
         let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         world.units_mut().get_mut(replacement).unwrap().complex.mAmmunition = 6;
-        service_aircraft(&mut world, UnitHandle::from_u64(handle));
+        service_aircraft(&mut world, Some(handle));
         assert_eq!(world.units().get(replacement).unwrap().complex.mAmmunition, 6);
     }
 }

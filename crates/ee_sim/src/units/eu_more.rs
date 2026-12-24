@@ -53,7 +53,7 @@ fn initialize_rts(w: &mut crate::World, unit: UnitHandle, linked: bool) {
     reset_rts(u);
     if linked {
         u.tile_node = Some(Default::default());
-        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+        u.rts.mTileNode = Some(id);
     }
     u.rts.mIsValid = true;
 }
@@ -141,7 +141,7 @@ fn publish(
         prepare_complex(&mut record);
     }
     let pooled = complex && w.units().pools_complex_units();
-    let (id, unit) = w.units_mut().insert_unit(record, pooled);
+    let (id, unit) = w.units_mut().insert(record, pooled);
     if run_constructors {
         reset_base(w.units_mut().get_mut(id).expect("new unit"));
         w.units_mut().set_holders(id, 0);

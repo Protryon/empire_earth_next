@@ -104,38 +104,46 @@ struct Case {
     teams: Vec<i64>,
 }
 
-fn fill(r: &mut Row, c: &Case, menu: i32) {
+/// The recording's menus are 0 to 6: the first and the last are none.
+fn type_menu(number: i32) -> Option<TypeMenu> {
+    use TypeMenu::{Free, Own, ScenarioFree, ScenarioTaken, Taken};
+    [Free, Taken, Own, ScenarioFree, ScenarioTaken].into_iter().find(|&menu| menu as i32 == number)
+}
+
+fn slot_text(text: SlotText, name: &str) -> String {
+    match text {
+        SlotText::Name => name.to_string(),
+        SlotText::Open => format!("S{IDS_OPEN}"),
+        SlotText::Computer => format!("S{IDS_COMPUTER}"),
+        SlotText::Closed => format!("S{IDS_CLOSED}"),
+        SlotText::Observe => format!("S{IDS_OBSERVE}"),
+    }
+}
+
+fn fill(r: &mut Row, c: &Case, menu: Option<TypeMenu>) {
     r.push(format!("  clear {}", 30 + r.s));
-    for &l in player_type_lines(menu) {
-        let text = match l {
-            EE_SCREENS_LOBBY_LINE_NAME => c.name.clone(),
-            EE_SCREENS_LOBBY_LINE_OPEN => format!("S{IDS_OPEN}"),
-            EE_SCREENS_LOBBY_LINE_COMPUTER => format!("S{IDS_COMPUTER}"),
-            EE_SCREENS_LOBBY_LINE_CLOSED => format!("S{IDS_CLOSED}"),
-            _ => format!("S{IDS_OBSERVE}"),
-        };
-        r.push(format!("  append {} {text}", 30 + r.s));
+    for &(text, _) in menu.map_or(&[][..], TypeMenu::lines) {
+        r.push(format!("  append {} {}", 30 + r.s, slot_text(text, &c.name)));
     }
     // LobbySelectPlayerType: the box's change event lifted around the selection
     if r.event {
         r.push(format!("  trigger {} {SELECTION_CHANGED} -", 30 + r.s));
     }
-    if let Some(line) = player_type_line(menu, c.p.kind) {
-        r.select(30, line as i64);
+    if let Some(menu) = menu {
+        r.select(30, menu.line_of(c.p.kind) as i64);
     }
     if r.event {
         r.push(format!("  trigger {} {SELECTION_CHANGED} class EEUIELEChangePlayerType", 30 + r.s));
     }
 }
 
-fn row_controls(r: &mut Row, controls: [u32; 4]) {
+fn row_controls(r: &mut Row, controls: [RowControl; 4]) {
     let pairs = [(233, 12), (94, 62), (110, 78), (142, 126)];
     for (k, &(label, control)) in pairs.iter().enumerate() {
-        let m = row_pair(controls[k]);
-        r.mode(label, m[0]);
-        r.mode(control, m[1]);
+        r.mode(label, (controls[k] == RowControl::Label).into());
+        r.mode(control, (controls[k] == RowControl::Edit).into());
         if k == 1 {
-            let kind = if controls[1] == 1 { "class EEUIELEChangeTeam" } else { "-" };
+            let kind = if controls[1] == RowControl::Edit { "class EEUIELEChangeTeam" } else { "-" };
             r.push(format!("  trigger {} {SELECTION_CHANGED} {kind}", 62 + r.s));
         }
     }
@@ -149,35 +157,29 @@ fn show_player(r: &mut Row, c: &Case, flags: i32) {
     let plan = player_plan(p, ctx);
     if flags == 0 || flags == 8 {
         let row = if ctx.server { host_row(p, ctx) } else { client_row(p, ctx) };
-        if r.menu != row.menu {
-            fill(r, c, row.menu);
-            r.menu = row.menu;
+        if r.menu != row.menu as i32 {
+            fill(r, c, Some(row.menu));
+            r.menu = row.menu as i32;
         }
-        let text = match row.text {
-            EE_SCREENS_LOBBY_TEXT_COMPUTER => format!("S{IDS_COMPUTER}"),
-            EE_SCREENS_LOBBY_TEXT_NAME => c.name.clone(),
-            EE_SCREENS_LOBBY_TEXT_OPEN => format!("S{IDS_OPEN}"),
-            _ => format!("S{IDS_CLOSED}"),
-        };
-        r.text(46, &text);
+        r.text(46, &slot_text(row.text, &c.name));
         row_controls(r, row.controls);
         let n = name_plan(p, ctx);
-        r.mode(30, n.box_mode);
-        r.mode(46, n.label_mode);
+        r.mode(30, n.box_shown.into());
+        r.mode(46, n.label_shown.into());
     }
     if flags == 5 || flags == 8 {
-        r.mode(12, plan.ready[0]);
-        r.mode(233, plan.ready[1]);
+        r.mode(12, plan.ready.edit.into());
+        r.mode(233, plan.ready.label.into());
         r.ready_checked = p.is_ready;
         r.push(format!("  set {} {}", 12 + r.s, p.is_ready as u8));
     }
     if flags == 2 || flags == 8 {
-        r.mode(78, plan.colour[0]);
-        r.mode(110, plan.colour[1]);
+        r.mode(78, plan.colour.edit.into());
+        r.mode(110, plan.colour.label.into());
     }
     if flags == 3 || flags == 8 {
-        r.mode(62, plan.team[0]);
-        r.mode(94, plan.team[1]);
+        r.mode(62, plan.team.edit.into());
+        r.mode(94, plan.team.label.into());
         let text = if c.team == 0 { "-".to_string() } else { c.team.to_string() };
         let want = c.teams[r.s as usize];
         let have = r.selection(62);
@@ -187,8 +189,8 @@ fn show_player(r: &mut Row, c: &Case, flags: i32) {
         r.text(94, &text);
     }
     if flags == 4 || flags == 8 {
-        r.mode(126, plan.citizens[0]);
-        r.mode(142, plan.citizens[1]);
+        r.mode(126, plan.citizens.edit.into());
+        r.mode(142, plan.citizens.label.into());
         r.select(126, c.citizens as i64 - 1);
         r.text(142, &c.citizens.to_string());
     }
@@ -198,8 +200,8 @@ fn show_player(r: &mut Row, c: &Case, flags: i32) {
         for k in 0..ENGINE_COUNT {
             r.push(format!("  append {} {}", 275 + r.s, name(k)));
         }
-        r.mode(275, plan.engine[0]);
-        r.mode(291, plan.engine[1]);
+        r.mode(275, plan.engine.edit.into());
+        r.mode(291, plan.engine.label.into());
         let have = r.selection(275);
         if have == -1 || have != engine as i64 {
             r.select(275, engine as i64);
@@ -220,7 +222,7 @@ fn run_case(lines: &[&str]) -> Vec<String> {
             host_ready: n(11) != 0,
         },
         p: EeScreensLobbySlot {
-            kind: n(13) as u32,
+            kind: PlayerKind::from_number(n(13) as u32),
             slot: n(15) as u32,
             is_local: n(17) != 0,
             is_ready: n(19) != 0,
@@ -244,10 +246,12 @@ fn run_case(lines: &[&str]) -> Vec<String> {
     } else if op == 6 {
         let menu: i32 = lines[3][6..].parse().unwrap();
         r.push(format!(" fill {menu}"));
-        fill(&mut r, &c, menu);
+        fill(&mut r, &c, type_menu(menu));
     } else {
         for m in 0..=6 {
-            let types: Vec<String> = (0..=4).map(|k| player_type_from_menu(k, m).to_string()).collect();
+            // a line that gives no kind was recorded as 5
+            let kind = |line| type_menu(m).and_then(|menu| menu.kind_of(line)).unwrap_or(PlayerKind::Unknown);
+            let types: Vec<String> = (0..=4).map(|line| (kind(line) as u32).to_string()).collect();
             r.push(format!(" types {m} {}", types.join(" ")));
         }
     }

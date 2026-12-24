@@ -110,7 +110,7 @@ impl PlayerQuery for Order {
             return None;
         }
         let (table, quote) = Quote(self.unit_type, self.index).read(world, player)?;
-        let row = world.data.upgrade_by_addr(table);
+        let row = table.and_then(|table| table.fields(&world.data));
         let limit = ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
         let improvement = quote.priced(self.index as usize, row.as_ref(), world.data.entry(limit as u32).mLongValue);
         let queue = self.queue(&world.player_by_handle(player)?.fields);
@@ -344,7 +344,7 @@ fn health_upgrade_rounds_up_and_skips_unfinished_and_dead_units() {
         u.unit.mComplexUnit = Some(id);
         u.unit.mHitPoints = hp;
         u.complex.mIsBuilt = built;
-        (id, UnitHandle::from_u64(handle).unwrap())
+        (id, handle)
     });
     let mut change = HealthChange { units: units.map(|(_, handle)| handle).to_vec().into_iter(), old: 10, new: 15 };
     assert!(change.resume(&mut world).is_none());

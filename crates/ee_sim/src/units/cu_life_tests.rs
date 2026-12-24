@@ -75,7 +75,8 @@ impl CuHost for Mock {
             );
         }
         self.copies.push((self.log.len(), step));
-        let limits = step.limits(|h| self.upgrades.get(&h).copied().unwrap_or_default());
+        let limits =
+            step.limits(|h| self.upgrades.get(&crate::ids::StatsHandle::opt_u64(h)).copied().unwrap_or_default());
         step.apply(&mut self.record, &self.source, limits);
     }
 
@@ -92,7 +93,7 @@ impl CuHost for Mock {
     }
 
     fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
-        assert_eq!(graphic.handle, 30);
+        assert_eq!(graphic.handle, crate::ids::GraphicObjectHandle::from_raw(30));
         GraphicComponents {
             turrets: 3,
             orbitals: vec![EeUnitsOrbital { speed: 8.0, ..Default::default() }],
@@ -161,7 +162,7 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         h.copies[3],
         (
             h.at(Trace::UpdateCamouflageCommand),
-            CopyStep::Scaled { src_upgrade: 0, dst_upgrade: 0, copy_cloakable: false }
+            CopyStep::Scaled { src_upgrade: None, dst_upgrade: None, copy_cloakable: false }
         )
     );
     assert_eq!(h.copies[4], (transfer, CopyStep::Movement));
@@ -658,7 +659,7 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
     world.goals_mut().enable_fixture_orders();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mUnitID = 0x8123_4567;
-    let (_, handle) = world.units_mut().insert_unit(unit, true);
+    let (_, handle) = world.units_mut().insert(unit, true);
     let mut cases = Vec::new();
     for kind in [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15] {
         let goal = world.goals_mut().alloc(kind, false, 0);
@@ -802,9 +803,9 @@ fn scaled_copy_resolves_both_upgrades_before_editing_the_destination() {
     let to = world.register_upgrade(stats);
     let mut u = Box::new(crate::world::Unit::new(true));
     u.complex.mLastHitPoints = 25;
-    let (src_id, src) = world.units_mut().insert_unit(u, false);
-    let (dst_id, dst) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-    CopyStep::Scaled { src_upgrade: from.raw_u64(), dst_upgrade: to.raw_u64(), copy_cloakable: false }
+    let (src_id, src) = world.units_mut().insert(u, false);
+    let (dst_id, dst) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    CopyStep::Scaled { src_upgrade: Some(from), dst_upgrade: Some(to), copy_cloakable: false }
         .apply_in(&mut world, [Some(dst), Some(src)]);
     assert_eq!(world.units().get(dst_id).unwrap().complex.mLastHitPoints, 75);
     assert_eq!(world.units().get(src_id).unwrap().complex.mLastHitPoints, 25);
@@ -814,8 +815,8 @@ fn scaled_copy_resolves_both_upgrades_before_editing_the_destination() {
 fn copy_queues_preserves_absent_paths_and_clones_existing_ones() {
     use crate::world::Unit;
     let mut world = crate::World::new();
-    let (source, src) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
-    let (target, dst) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (source, src) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (target, dst) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let u = world.units_mut().get_mut(target).unwrap();
     u.waypoints.insert(Box::default()).add([1.; 3], [0.; 3]);
     u.complex.mBuildQueue.push(Default::default());
@@ -844,7 +845,7 @@ fn movement_copy_samples_owners_before_reentrant_passenger_transfers() {
     w.set_player(p, Box::new(Player::new()));
     let mut source = Box::new(Unit::new(true));
     source.complex.mLastMapPosition.x = 4.5;
-    let (key, src) = w.units_mut().insert_unit(source, true);
+    let (key, src) = w.units_mut().insert(source, true);
     let (id, dst) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     let same = UnitStep::new(&mut w, dst, false).copy_movement(Some(src));
     assert_eq!(same, PassengerTransfer::default());
@@ -868,8 +869,8 @@ fn copy_dispatch_uses_live_kinds_before_animation() {
     source.complex.mProjectileStart.x = 9.0;
     source.unit.mResourceAmount = 125;
     source.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-    let (src_id, src) = w.units_mut().insert_unit(source, true);
-    let (id, dst) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (src_id, src) = w.units_mut().insert(source, true);
+    let (id, dst) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(Some(src)), None);
     assert_eq!(w.units().get(id).unwrap().unit.mResourceAmount, 125);
@@ -919,9 +920,9 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = 2;
     world.unit_classes_mut().insert(key, class);
-    let mut insert = |slot: u8, upgrade: u64| {
+    let mut insert = |slot: u8, upgrade: usize| {
         let mut owner = Box::new(crate::world::Player::new());
-        owner.objects.upgrades = vec![0, 0, upgrade];
+        owner.objects.upgrades = vec![None, None, crate::ids::StatsHandle::from_raw(upgrade)];
         let player = crate::ids::PlayerId::new(slot).unwrap();
         world.set_player(player, owner);
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -938,11 +939,11 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     {
         let mut records = CopyPair {
             destination: super::super::step::UnitStep::new(&mut world, pair[0], false),
-            source: UnitHandle::from_u64(pair[1]),
+            source: Some(pair[1]),
         };
-        assert_eq!(records.upgrades(), [43, 89]);
-        assert_eq!(records.parts(UnitHandle::from_u64(src)), 0);
-        assert_ne!(records.read(Query::SameTileSize(UnitHandle::from_u64(src))), 0);
+        assert_eq!(records.upgrades(), [43, 89].map(crate::ids::StatsHandle::from_raw));
+        assert_eq!(records.parts(Some(src)), 0);
+        assert_ne!(records.read(Query::SameTileSize(Some(src))), 0);
         records.transform();
         records.copy(CopyStep::State { same_size: true });
         records.restore_behavior();
@@ -951,15 +952,13 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     }
     assert_eq!(world.units().get(a).unwrap().physical_model.location.m[0][3], 2.);
     world.units_mut().get_mut(b).unwrap().complex.mContainer = Some(b);
-    let mut records = CopyPair {
-        destination: super::super::step::UnitStep::new(&mut world, pair[0], false),
-        source: UnitHandle::from_u64(pair[1]),
-    };
+    let mut records =
+        CopyPair { destination: super::super::step::UnitStep::new(&mut world, pair[0], false), source: Some(pair[1]) };
     records.copy(CopyStep::Container);
-    assert_eq!(records.read(LinkedUnit::Container), UnitHandle::from_u64(src));
+    assert_eq!(records.read(LinkedUnit::Container), Some(src));
     records.destination.world.units_mut().remove(b);
     assert_eq!(records.read(LinkedUnit::Container), None);
-    assert_eq!(records.upgrades(), [43, 0]);
+    assert_eq!(records.upgrades(), [43, 0].map(crate::ids::StatsHandle::from_raw));
 }
 
 #[test]
@@ -971,7 +970,7 @@ fn free_parts_releases_model_before_verification_and_skips_a_reused_slot() {
     unit.physical_model.model = old;
     unit.complex.mTurretAngles.push(0.2);
     unit.rts.mIsValid = true;
-    let (key, handle) = world.units_mut().insert_unit(unit, true);
+    let (key, handle) = world.units_mut().insert(unit, true);
     let pending = PendingModelRelease::free_parts(UnitStep::new(&mut world, handle, false));
     let u = world.units().get(key).unwrap();
     assert!(u.complex.mTurretAngles.is_empty());
@@ -1011,7 +1010,7 @@ fn garrison_transfer_runs_before_a_missing_first_queue() {
     let (id, handle) = world.units_mut().insert(receiver, true);
     let mut donor = Box::new(crate::world::Unit::new(true));
     donor.complex.mGarrisonCount = 2;
-    let (source, other) = world.units_mut().insert_unit(donor, true);
+    let (source, other) = world.units_mut().insert(donor, true);
     let mut pair = CopyPair { destination: UnitStep::for_tick(&mut world, handle), source: Some(other) };
     pair.take_over_load();
     assert!(!pair.shared_queue(0));
@@ -1025,7 +1024,7 @@ fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link()
     let mut w = crate::World::new();
     let goal = w.goals_mut().alloc(GOAL_UNLOAD_TRANSPORT, false, 0);
     let (owner, dst) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    let (other, src) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (other, src) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     for id in [owner, other] {
         goals::grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
     }
@@ -1078,8 +1077,7 @@ fn random_heading_is_drawn_once_even_without_a_class() {
     let handle = world.units_mut().insert(actor, true).1;
     let mut expected = ee_base::random::URandom::new(23);
     world.restore_gameplay_seed(expected.seed);
-    let pending =
-        UnitReset::Init(1).advance(&mut world, UnitHandle::from_u64(handle), ResetStage::Effects { released: None });
+    let pending = UnitReset::Init(1).advance(&mut world, Some(handle), ResetStage::Effects { released: None });
     assert!(matches!(pending, Some(ResetBoundary::Model(_))));
     let heading = world.units().get_by_handle(handle).unwrap().complex.mF220;
     assert_eq!(heading.to_bits(), (expected.generate() * TWO_PI).to_bits());
@@ -1125,7 +1123,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut first = crate::world::UnitClassUpgrade::new(None);
     first.fields.mAreaEffectTemplates = [0, 4, 5, 6];
     let mut owner = Box::new(crate::world::Player::new());
-    owner.objects.upgrades = vec![0, 0, world.register_upgrade(first).raw_u64()];
+    owner.objects.upgrades = vec![None, None, Some(world.register_upgrade(first))];
     let player = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(player, owner);
     let mut record = Box::new(crate::world::Unit::new(true));
@@ -1151,7 +1149,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut second = crate::world::UnitClassUpgrade::new(None);
     second.fields.mAreaEffectTemplates = [1, 2, 0, 9];
     let replacement = world.register_upgrade(second);
-    world.player_mut(player).unwrap().objects.upgrades[2] = replacement.raw_u64();
+    world.player_mut(player).unwrap().objects.upgrades[2] = Some(replacement);
     assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 9);
     let u = world.units().get(id).unwrap();
     assert_eq!(u.physical_model.scale, 3.);
@@ -1173,15 +1171,13 @@ fn copy_keeps_the_previous_frame_but_reads_the_animation_after_replacement() {
     source.physical_model.frame = 13;
     source.complex.mAnimation = 5;
     let (source, frame) =
-        CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: UnitHandle::from_u64(src) }
-            .begin_frame()
-            .unwrap();
+        CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: Some(src) }.begin_frame().unwrap();
     let changed = world.units_mut().get_mut(other).unwrap();
     changed.physical_model.frame = 17;
     changed.complex.mAnimation = 7;
     let mut pair = CopyPair { destination: UnitStep::for_tick(&mut world, dst), source };
     assert_eq!(pair.install_frame(frame, id, ModelPlacement::cleared()), 7);
-    assert_eq!(pair.camouflage(), 0);
+    assert_eq!(pair.camouflage(), None);
     // A replacement unit must not receive a stale model or frame.
     pair.install_frame(42, other, ModelPlacement::cleared());
     assert_eq!(world.units().get(id).unwrap().physical_model.frame, 13);
@@ -1325,7 +1321,7 @@ fn fresh_and_pooled_construction_finish_holder_reset_after_model_release() {
 fn only_clear_resets_the_base_after_held_unit_cleanup() {
     for mut operation in [UnitReset::Init(2), UnitReset::Clear] {
         let mut world = crate::World::new();
-        let (key, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.rts.mIsValid = true;
         unit.unit.mHitPoints = 42;
@@ -1347,7 +1343,7 @@ fn clearing_uses_the_live_kind_once_before_queue_callbacks() {
         record.rts.mIsValid = true;
         record.unit.mHitPoints = 45;
         record.push_owned_goal_queue(Box::default());
-        let (id, unit) = world.units_mut().insert_unit(record, false);
+        let (id, unit) = world.units_mut().insert(record, false);
         let mut clear = UnitReset::Clear;
         let first = clear.advance(&mut world, Some(unit), ResetStage::Start { identity: None });
         if kind == EE_OBJECT_COMPLEX_UNIT {
@@ -1444,17 +1440,16 @@ fn copied_cargo_resumes_after_release_without_retaining_the_links_twice() {
     previous.unit.mResourceAmount = 10;
     world.units_mut().set_holders(old, 1);
     world.units_mut().set_holders(carrier, 3);
-    let (pending, release) =
-        CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: UnitHandle::from_u64(source) }
-            .finish_copy(UnitHandle::from_u64(source), None)
-            .expect("last passenger release");
-    assert_eq!(release.unit, UnitHandle::from_u64(source));
+    let (pending, release) = CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: Some(source) }
+        .finish_copy(Some(source), None)
+        .expect("last passenger release");
+    assert_eq!(release.unit, Some(source));
     assert_eq!(world.units().holders(carrier), Some(5));
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(old)]);
     assert_eq!(world.units().get(new).unwrap().unit.mResourceAmount, 0);
     world.units_mut().get_mut(old).unwrap().unit.mResourceAmount = 20;
-    assert!(CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: UnitHandle::from_u64(source) }
-        .finish_copy(UnitHandle::from_u64(source), Some(pending))
+    assert!(CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: Some(source) }
+        .finish_copy(Some(source), Some(pending))
         .is_none());
     assert_eq!(world.units().holders(carrier), Some(4));
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(new)]);

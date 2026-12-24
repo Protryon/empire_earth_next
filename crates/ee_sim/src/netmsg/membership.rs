@@ -111,13 +111,7 @@ impl AcceptedSelection {
                     return None;
                 }
                 // A patrol group may change when a point is selected.
-                selection.points = world
-                    .patrol_groups()
-                    .get(unit.complex.mPatrolGroup?)?
-                    .points()
-                    .iter()
-                    .map(|p| p.raw_u64())
-                    .collect();
+                selection.points = world.patrol_groups().get(unit.complex.mPatrolGroup?)?.points().to_vec();
             }
             _ => {}
         }
@@ -228,13 +222,7 @@ impl SelectionStep {
                     Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved?, active?, sim_world),
                     Edit::Patrol(_) => {
                         for point in selection.points {
-                            if !selection::try_select_unit(
-                                &mut groups,
-                                player?,
-                                crate::ids::UnitHandle::from_u64(point)?,
-                                true,
-                                sim_world,
-                            ) {
+                            if !selection::try_select_unit(&mut groups, player?, point, true, sim_world) {
                                 break;
                             }
                         }
@@ -307,7 +295,7 @@ struct Selection {
     player: Option<PlayerHandle>,
     active: Option<crate::ids::GroupId>,
     saved: Option<crate::ids::GroupId>,
-    points: Vec<u64>,
+    points: Vec<crate::ids::UnitHandle>,
     unit: Option<UnitHandle>,
     passes: u32,
 }
@@ -338,7 +326,7 @@ mod tests {
             assert!(input.prepare(&w).is_none());
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = id;
-            let (_, unit) = w.units_mut().insert_unit(unit, false);
+            let (_, unit) = w.units_mut().insert(unit, false);
             let bucket = &mut w.player_mut(slot).unwrap().buckets[id as usize & 0x7f];
             bucket.first = Some(unit);
             bucket.count = 1;
@@ -367,7 +355,7 @@ mod tests {
             let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = complex.then_some(id);
             let bucket = &mut world.player_mut(owner).unwrap().buckets[number as usize & 0x7f];
-            bucket.first = crate::ids::UnitHandle::from_u64(handle);
+            bucket.first = Some(handle);
             bucket.count = 1;
             id
         });
@@ -414,7 +402,7 @@ mod tests {
         let mut world = World::new();
         let player = PlayerId::new(1).unwrap();
         world.set_player(player, Box::new(Player::new()));
-        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut pass =
             Selection { player: world.player_key(player), unit: Some(unit), passes: 2, ..Default::default() };

@@ -102,7 +102,7 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
             if installed {
                 p.player().is_human()
             } else {
-                !p.player().objects.mHumanPlayer.is_null()
+                p.player().objects.mHumanPlayer.is_some()
             }
         })
     }) {
@@ -280,19 +280,18 @@ impl TownHost for TownPhase<'_> {
     }
     fn find_patrol(&mut self, f: &mut EeTownFields) {
         if f.mPatrolGroup.is_none() {
-            let player = PlayerHandle::from_raw(f.mPlayer.raw());
+            let player = f.mPlayer;
             let town = self.town;
             f.mPatrolGroup = RetainRoute(|world: &crate::World| patrol_in(world, town, player)).apply_in(self.world);
         }
     }
     fn new_patrol(&mut self, f: &mut EeTownFields) {
-        f.mPatrolGroup =
-            Some(TownPatrol(PlayerHandle::from_raw(f.mPlayer.raw()).expect("live town owner")).apply_in(self.world));
+        f.mPatrolGroup = Some(TownPatrol(f.mPlayer.expect("live town owner")).apply_in(self.world));
     }
     fn set_patrol(&mut self, f: &EeTownFields, points: &[Point]) {
         self.patrol = Some(PatrolAction::Set {
             group: f.mPatrolGroup.expect("town patrol"),
-            player: PlayerHandle::from_raw(f.mPlayer.raw()),
+            player: f.mPlayer,
             points: points.iter().map(|&(x, y)| (i64::from(x), i64::from(y))).collect(),
         });
     }
@@ -414,7 +413,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         unit.unit.mUnitClass = Some(class);
-        let (id, handle) = world.units_mut().insert_unit(unit, false);
+        let (id, handle) = world.units_mut().insert(unit, false);
         assert!(!crate::cp::read_unit_in(&world, handle, is_town_unit).unwrap_or(false));
         world.units_mut().remove(id);
         assert!(!crate::cp::read_unit_in(&world, handle, is_town_unit).unwrap_or(false));
@@ -454,7 +453,7 @@ mod tests {
             part.rts.mPlayer = Some(owner);
             part.unit.mUnitClass = Some(class_id);
             part.unit.mComplexUnit = Some(id);
-            tile.add_unit_raw(UnitHandle::from_u64(w.units_mut().insert(part, false).1).unwrap());
+            tile.add_unit_raw(w.units_mut().insert(part, false).1);
         }
         tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
         w.install_map(map);

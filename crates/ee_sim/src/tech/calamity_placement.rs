@@ -62,7 +62,7 @@ mod tests {
     use super::*;
     use crate::{
         ids::{ClassId, PlayerId},
-        units::{player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle},
+        units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo},
         world::{game_hooks::TestOwner, Player, Unit, UnitClass},
     };
     #[test]
@@ -72,7 +72,7 @@ mod tests {
         let unit = owner.update(|world| {
             let mut row = Box::new(Unit::new(true));
             row.unit.mUnitClass = Some(id);
-            world.units_mut().insert_unit(row, false).1
+            world.units_mut().insert(row, false).1
         });
         let class = ClassSnapshot { placement_range: 8, ..Default::default() };
         let tile = [u32::MAX, 7];
@@ -98,11 +98,11 @@ mod tests {
         let unit = owner.update(|world| {
             let mut row = Box::new(Unit::new(true));
             row.rts.mPlayer = Some(player);
-            let unit = world.units_mut().insert_unit(row, false).1;
+            let unit = world.units_mut().insert(row, false).1;
             let mut p = Box::<Player>::default();
             p.lists.get_or_insert_with(Default::default).off_map.push(EeUnitsOffMapInfo {
                 mLocation: [7, 8],
-                mUnit: RtsUnitHandle::from_raw(unit.raw()),
+                mUnit: ImageLink::Live(unit),
                 mTime: 52,
                 mReason: 1,
             });

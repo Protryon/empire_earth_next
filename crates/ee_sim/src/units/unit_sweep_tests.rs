@@ -64,7 +64,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.rts.mUnitID = id;
         u.unit.mUnitClass = Some(class_id);
-        let (uid, h) = world.units_mut().insert_unit(u, true);
+        let (uid, h) = world.units_mut().insert(u, true);
         world.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
         (uid, h)
     };
@@ -94,7 +94,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
 
 #[test]
 fn production_resumes_after_callbacks_and_rechecks_the_producer() {
-    use crate::ids::{ClassId, SavedUnitId, TileNodeHandle};
+    use crate::ids::{ClassId, SavedUnitId};
     use crate::world::{unit::Unit, unit_class::UnitClass};
     let mut world = crate::World::new();
     for index in [2, 4] {
@@ -109,10 +109,10 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     airport.unit.mUnitClass = Some(ClassId::new(2));
     airport.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     airport.rts.mUnitID = 42;
-    let (id, handle) = world.units_mut().insert_unit(airport, false);
+    let (id, handle) = world.units_mut().insert(airport, false);
     let u = world.units_mut().get_mut(id).unwrap();
     u.unit.mComplexUnit = Some(id);
-    u.rts.mTileNode = TileNodeHandle::from_u64(id.to_raw());
+    u.rts.mTileNode = Some(id);
     world.units_mut().register_saved_id(SavedUnitId::new(42), id);
     let mut owner = crate::world::Player::new();
     owner.objects.mFirstUnit = Some(handle);

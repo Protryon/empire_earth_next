@@ -5,7 +5,7 @@
 use super::{NativeComplex, NativeOrder};
 use crate::{
     combat::goal_dispatch::GOAL_ATTACK_UNIT,
-    ids::{SavedUnitId, UnitHandle, UnitId},
+    ids::{SavedUnitId, UnitId},
     units::{
         build::GOAL_BUILD_REPAIR,
         dop_records::RecordUpdate,
@@ -60,7 +60,7 @@ impl NativeComplex {
         {
             return Err("native queues require a fresh complex unit");
         }
-        let handle = owner.as_handle();
+        let handle = owner.key();
         // Validate the entire unit before allocating even the first goal.
         for queue in &self.queues {
             for (_, order) in &queue.goals {
@@ -68,11 +68,8 @@ impl NativeComplex {
             }
         }
         for queue in &self.queues {
-            let mut staged = EeUnitsGoalQueue {
-                unit: UnitHandle::from_u64(handle),
-                goals: Vec::with_capacity(queue.goals.len()),
-                timer: queue.timer,
-            };
+            let mut staged =
+                EeUnitsGoalQueue { unit: handle, goals: Vec::with_capacity(queue.goals.len()), timer: queue.timer };
             let goals = world.goals_mut();
             for (base, order) in &queue.goals {
                 let (kind, body) = order.saved_body();
@@ -124,7 +121,7 @@ pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)
             auto = Repaired::native(goal, version, index == 0).apply(world, handle);
         }
     }
-    goals::refresh_both_in(world, handle.raw_u64());
+    goals::refresh_both_in(world, handle);
     Ok(auto)
 }
 
@@ -182,6 +179,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
 mod tests {
     use super::super::NativeQueue;
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::{
         combat::goal_attack::{EeCombatAttackGoal, SavedAttack},
         units::{build::Build, gather::Gather, goals::GoalTimer, rust_goal::GoalBase},
@@ -241,7 +239,7 @@ mod tests {
     #[test]
     fn staging_preserves_order_and_counter_without_resolving_or_activating() {
         let mut world = World::new();
-        let (owner, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.goals_mut().set_counter(u32::MAX);
         let saved = orders();
         saved.stage_queues(&mut world, owner).unwrap();
@@ -274,7 +272,7 @@ mod tests {
     #[test]
     fn foreign_order_in_last_queue_rejects_entire_unit() {
         let mut world = World::new();
-        let (owner, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let mut saved = orders();
         let NativeOrder::Gather(g) = &mut saved.queues[2].goals[1].1 else { panic!() };
         g.resource = Held::Object(handle);
@@ -290,7 +288,7 @@ mod tests {
         unit.rts.mUnitID = id;
         unit.rts.mTileX = 8;
         unit.rts.mTileY = 3;
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
         world.unit_ids.register(id, handle);
         (key, handle.raw_u64())

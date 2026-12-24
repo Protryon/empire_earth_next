@@ -77,7 +77,7 @@ mod live {
         }
         if let Some(s) = v.stats() {
             let f = &s.upgrade().fields;
-            u.stats = s.handle();
+            u.stats = v.unit_fields().mStats;
             u.max_hit_points = s.max_hit_points();
             u.range = s.range();
             u.scale = s.scale();
@@ -227,9 +227,9 @@ mod live {
         fn area_effect_radius(&self, template: i64) -> f32 {
             self.area_template(template as u32).expect("live area template").fields.mRadius
         }
-        fn current_selection(&self) -> Option<(PlayerHandle, u64)> {
+        fn current_selection(&self) -> Option<(PlayerHandle, Option<crate::ids::GroupId>)> {
             let p = WorldView::from_world(self)?.current_player()?;
-            Some((p.key(), p.selected_group_id().map_or(0, crate::ids::GroupId::to_raw)))
+            Some((p.key(), p.selected_group_id()))
         }
     }
 
@@ -534,7 +534,7 @@ pub use live::*;
 #[cfg(test)]
 mod tests {
     use super::GameGroups;
-    use crate::ids::{ClassId, GroupId, PlayerId, UnitHandle};
+    use crate::ids::{ClassId, PlayerId, UnitHandle};
     use crate::units::group_obj;
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::world::game_hooks::GameWorld;
@@ -584,7 +584,7 @@ mod tests {
                 unit.rts.mUnitID = id;
                 unit.rts.mTileX = 2;
                 unit.rts.mTileY = 3;
-                world.units_mut().insert_unit(unit, true).1
+                world.units_mut().insert(unit, true).1
             });
             world.groups_mut().get_mut(slot).unwrap().units.extend(expected);
             (slot, selection, expected)
@@ -597,7 +597,7 @@ mod tests {
         assert_eq!(accesses() - start, 1);
         owner.inspect(|world| {
             assert_eq!(group_obj::units(world, selection), expected);
-            assert_eq!(group_obj::saved_group_of(world, selection), slot.to_raw());
+            assert_eq!(group_obj::saved_group_of(world, selection), crate::world::group::HotKeyLink::Group(slot));
         });
     }
 
@@ -648,11 +648,11 @@ mod tests {
     fn reset_paths_keeps_the_original_builders_but_resumes_the_current_queue() {
         use crate::units::group_obj::ResetPaths;
         let mut world = World::new();
-        let (a, first) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (b, second) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (c, late) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (target, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (held, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (a, first) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (c, late) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (held, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         world.units_mut().set_holders(held, 3);
         for key in [a, b, c] {
             let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
@@ -702,7 +702,7 @@ mod tests {
         owner.update(|world| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = 117;
-            let (_, handle) = world.units_mut().insert_unit(unit, true);
+            let (_, handle) = world.units_mut().insert(unit, true);
             world.groups_mut().get_mut(group).unwrap().units = vec![handle];
             assert!(OrderEnd::Clear.retire(world, group, Some(released)).is_none());
             assert!(world.goals().get(goal).is_none());
@@ -780,7 +780,7 @@ mod tests {
             unit.rts.mIsValid = true;
             unit.unit.mHitPoints = 0;
             unit.unit.mUnitClass = Some(class);
-            let (id, unit) = world.units_mut().insert_unit(unit, true);
+            let (id, unit) = world.units_mut().insert(unit, true);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let parent = group_obj::new_active_group(world, None);
             (parent, unit, id)
@@ -849,7 +849,7 @@ mod tests {
                     u.rts.mPlayer = Some(slot);
                     u.unit.mHitPoints = 50;
                     u.unit.mUnitClass = Some(cid);
-                    let (id, handle) = w.units_mut().insert_unit(u, true);
+                    let (id, handle) = w.units_mut().insert(u, true);
                     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
                     (id, handle)
                 };
@@ -890,7 +890,9 @@ mod tests {
         assert_eq!(act_a, act_b);
         assert_eq!(saved_a, saved_b);
 
-        owner_a.update(|sim_world| group_obj::set_saved_group_in(&host_a, sel_a, saved_a.to_raw(), sim_world));
+        owner_a.update(|sim_world| {
+            group_obj::set_saved_group_in(&host_a, sel_a, crate::world::group::HotKeyLink::Group(saved_a), sim_world)
+        });
         owner_a.update(|sim_world| group_obj::add(&mut host_a, sel_a, u1_a, sim_world));
         owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, u1_b, sim_world));
         owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, u2_b, sim_world));
@@ -898,7 +900,7 @@ mod tests {
         owner_b.update(|sim_world| group_obj::add(&mut host_b, saved_b, u2_b, sim_world));
 
         assert_eq!(owner_a.inspect(|w| group_obj::units(w, sel_a)), [u1_a]);
-        assert_eq!(owner_a.inspect(|w| group_obj::saved_group_of(w, sel_a)), 0);
+        assert_eq!(owner_a.inspect(|w| group_obj::saved_group_of(w, sel_a)), crate::world::group::HotKeyLink::None);
         assert_eq!(owner_b.inspect(|w| group_obj::units(w, sel_b)), [u1_b, u2_b]);
         assert_eq!(owner_a.inspect(|w| group_obj::type_counts(w, sel_a)), vec![(10, 1)]);
         assert_eq!(owner_b.inspect(|w| group_obj::type_counts(w, sel_b)), vec![(20, 2)]);
@@ -922,14 +924,8 @@ mod tests {
         owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, u1_a, sim_world));
         owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, u2_a, sim_world));
         owner_b.update(|sim_world| group_obj::add(&mut host_b, act_b, u1_b, sim_world));
-        assert_eq!(
-            owner_a.inspect(|w| w.units().get(id2_a).unwrap().complex.mActiveGroup),
-            GroupId::from_raw(act_a.to_raw())
-        );
-        assert_eq!(
-            owner_b.inspect(|w| w.units().get(id1_b).unwrap().complex.mActiveGroup),
-            GroupId::from_raw(act_b.to_raw())
-        );
+        assert_eq!(owner_a.inspect(|w| w.units().get(id2_a).unwrap().complex.mActiveGroup), Some(act_a));
+        assert_eq!(owner_b.inspect(|w| w.units().get(id1_b).unwrap().complex.mActiveGroup), Some(act_b));
 
         owner_a.update(|sim_world| group_obj::order_goal(&mut host_a, act_a, Some(goal_a), true, Some(77), sim_world));
         owner_b.update(|sim_world| group_obj::order_goal(&mut host_b, act_b, Some(goal_b), false, Some(88), sim_world));

@@ -272,7 +272,7 @@ impl Pending<'_> {
             let Some((key, script)) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
                 return Some(self);
             };
-            self.links.mAIScript = key;
+            self.links.mAIScript = Some(key);
             has_patrol_action = crate::units::unit_class_fields::has_patrol_action(script);
         }
         let tech = world.tech();
@@ -296,10 +296,8 @@ impl Pending<'_> {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
+    use crate::ids::{ButtonHandle, GraphicObjectHandle, UpgradeDataHandle};
     use crate::units::script::Script;
-    use crate::world::unit_class_fields::{
-        ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, SoundObjectHandle, UpgradeDataHandle,
-    };
 
     impl<'a> Pending<'a> {
         pub fn script_name(&self) -> &[u8] {
@@ -314,7 +312,7 @@ pub mod game {
             let tech = world.tech();
             let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).mEpoch);
             let upgrade = world.data.upgrade_handle(row.integer(offset_of!(D, mUpgradeTableIndex)) as usize);
-            let sound = |id| SoundObjectHandle::from_raw(world.shared.sounds.handle(id));
+            let sound = |id| world.shared.sounds.handle(id);
             let mut links = crate::world::unit_class_fields::EeUnitsUnitClassLinks {
                 mButton: ButtonHandle::from_index(&world.data, media.button),
                 mModel: GraphicObjectHandle::from_media_index(&world.data, media.graphic),
@@ -327,8 +325,8 @@ pub mod game {
                 ..Default::default()
             };
             let catalog = &world.shared.graphic_effects;
-            for (i, effect) in media.effects.map(|id| catalog.get(id)).into_iter().enumerate() {
-                *links.effect_slot(i) = GraphicEffectHandle::from_raw(effect);
+            for (i, effect) in media.effects.map(|id| catalog.id(id)).into_iter().enumerate() {
+                *links.effect_slot(i) = effect;
             }
             Self { row, name: row.script_name(), links, tree, animal, epoch, complex: model_id >= 0 }
         }

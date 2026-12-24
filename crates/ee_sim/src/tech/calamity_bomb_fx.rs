@@ -20,7 +20,7 @@ fn radius(world: &World, unit: &Unit) -> Option<f32> {
     } else {
         world.upgrade(unit.unit.mStats)?.links.mModel
     };
-    world.graphics().initial_radius(graphic.raw() as u64)
+    world.graphics().initial_radius(graphic)
 }
 
 /// Launch and mark never retain a handle. Let the effect manager assign it
@@ -38,7 +38,7 @@ impl Launch {
             return None;
         }
         let graphic_effect = class.effects[0];
-        let Some(unit) = links.mCasterUnit.filter(|_| graphic_effect != 0) else {
+        let Some(unit) = links.mCasterUnit.filter(|_| graphic_effect.is_some()) else {
             return Some(Self { at: Ge3DPoint::default(), observed: None });
         };
         let point = links.mTargetLocation;
@@ -66,7 +66,7 @@ impl Launch {
 
 pub(super) fn mark(world: &mut World, links: &EeCalamityLinks, class: &ClassSnapshot) {
     let graphic_effect = class.effects[1];
-    if graphic_effect == 0 {
+    if graphic_effect.is_none() {
         return;
     }
     // The original replaces the adjusted Z with terrain height.
@@ -81,7 +81,7 @@ pub(super) fn mark(world: &mut World, links: &EeCalamityLinks, class: &ClassSnap
 /// None preserves the existing handle. A denied request replaces it with zero.
 pub(super) fn disable_effect(world: &mut World, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<u32> {
     let graphic_effect = class.effects[2];
-    if graphic_effect == 0 || links.mTargetUnit.is_none() {
+    if graphic_effect.is_none() || links.mTargetUnit.is_none() {
         return None;
     }
     let (_, complex) = rec::UnitKey::ComplexOf(links.mTargetUnit).resolve(world)?;
@@ -132,7 +132,7 @@ mod tests {
 
     fn check_effect_heights(geometry: Option<crate::geom::graphic::GraphicGeometry>) {
         use crate::geom::graphic_store::{GraphicDefinition, GraphicTable};
-        use crate::world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade};
+        use crate::world::UnitClassUpgrade;
         let mut world = World::new();
         let height = geometry.as_ref().and_then(|g| g.initial_radius).unwrap_or_default();
         let stats = geometry.map(|definition| {
@@ -141,9 +141,9 @@ mod tests {
             row.fields.mMediaIndex = 1;
             let handle = table.push_with_geometry(row, definition);
             world.install_graphics(table);
-            assert!(world.graphics().model(handle as u64, 0).is_none());
+            assert!(world.graphics().model(handle, 0).is_none());
             let mut stats = UnitClassUpgrade::new(None);
-            stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+            stats.links.mModel = handle;
             world.register_upgrade(stats)
         });
         let mut map = Box::new(Map::new(1.));
@@ -154,14 +154,15 @@ mod tests {
         header.rts.mMap = Some(world.install_map(map));
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let graphic = |kind| {
-            world
-                .shared
-                .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
-                as u64
+            Some(
+                world
+                    .shared
+                    .graphic_effects
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
+            )
         };
-        let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), 0], ..Default::default() };
-        let (id, caster) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), None], ..Default::default() };
+        let (id, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let complex = world.units_mut().get_mut(id).unwrap();
         complex.unit.mStats = stats;
         complex.unit.mComplexUnit = Some(id);
@@ -170,7 +171,7 @@ mod tests {
         let mut part = Box::new(Unit::new(false));
         part.unit.mStats = stats;
         part.unit.mComplexUnit = Some(id);
-        let (_, target) = world.units_mut().insert_unit(part, false);
+        let (_, target) = world.units_mut().insert(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let mut links = CalamityHead::empty().links;
         links.mTargetUnit = Some(target);

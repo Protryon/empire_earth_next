@@ -100,7 +100,7 @@ pub(super) fn reset_record(world: &mut crate::World, player: PlayerHandle) {
     super::us_fill::publish_player(world, player);
     let classes = world.unit_classes().len();
     if let Some(p) = world.player_by_handle_mut(player) {
-        p.objects.upgrades.resize(classes, 0);
+        p.objects.upgrades.resize(classes, None);
     }
 }
 

@@ -174,7 +174,7 @@ mod live {
                     Self::Apply(pass, cursor) => {
                         loop {
                             if let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) {
-                                world.emit_effect(host_fwd::unit_request(target, graphic.raw() as u64, false));
+                                world.emit_effect(host_fwd::unit_request(target, Some(graphic), false));
                                 return Some(Callback::Publish);
                             }
                             let Some(unit) = pass.next(world) else { break };
@@ -256,12 +256,13 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tech_consts::EEAreaEffectKind;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit};
 
     #[test]
     fn healing_yields_for_selection_then_rechecks_the_effects_and_health() {
-        use crate::ids::{PlayerId, TileNodeHandle};
-        use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EE_AREA_EFFECT_HEALING};
+        use crate::ids::{PlayerId, UnitId};
+        use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
         use crate::world::heads::AreaEffectHead;
 
         let mut world = World::new();
@@ -274,9 +275,9 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.unit.mHitPoints = 10;
-        unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         unit.rts.mPlayer = Some(slot);
-        let (id, handle) = world.units_mut().insert_unit(unit, false);
+        let (id, handle) = world.units_mut().insert(unit, false);
         let group = world.groups_mut().alloc(Default::default());
         world.groups_mut().get_mut(group).unwrap().units.push(handle);
         let mut player = Box::new(Player::new());
@@ -288,13 +289,17 @@ mod tests {
 
         let mut make = |level| {
             let template = world.shared.areas.template_from_parts(
-                EeAreaEffectTemplateFields { mLevel: level, mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
+                EeAreaEffectTemplateFields {
+                    mLevel: level,
+                    mKind: Some(EEAreaEffectKind::kAreaEffectHealing),
+                    ..Default::default()
+                },
                 Default::default(),
             );
             world.area_effects.effects.insert(AreaEffectHead {
                 template: Some(template.clone().into()),
                 count: Default::default(),
-                fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
+                fields: EeAreaEffectFields { mKind: Some(EEAreaEffectKind::kAreaEffectHealing), ..Default::default() },
             })
         };
         let (first, second, changed) = (make(4), make(10), make(20));
@@ -320,7 +325,7 @@ mod tests {
         header.rts.mNumPlayers = 4;
         let mut units = Vec::new();
         for slot in 0..4 {
-            let (id, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+            let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = slot as u32;
@@ -336,12 +341,12 @@ mod tests {
         let mut pass = Pass::start(&world);
         let (first, h) = units[1];
         assert_eq!(pass.next(&world), Some(h));
-        let (extra, next) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (extra, next) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(extra).unwrap().unit.mComplexUnit = Some(extra);
         world.units_mut().get_mut(first).unwrap().rts.mNext = Some(extra);
         assert_eq!(pass.next(&world), Some(next));
         world.units_mut().remove(extra).unwrap();
-        let (replacement, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(replacement).unwrap().rts.mNext = Some(first);
         assert_eq!(pass.next(&world), Some(units[3].1));
         assert_eq!(pass.next(&world), None);

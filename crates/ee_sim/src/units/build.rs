@@ -290,11 +290,7 @@ impl super::goal_obj::GoalMutation for ResourceSite {
             let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
             super::rust_goal::build_unit_in(world, &view, false)
         });
-        let users = if fields.unit_type == UNIT_TYPE_FARM {
-            world.units_mut().resource_users(UnitHandle::opt_u64(unit))
-        } else {
-            0
-        };
+        let users = if fields.unit_type == UNIT_TYPE_FARM { world.units_mut().resource_users(unit) } else { 0 };
         (fields, users)
     }
 }
@@ -848,7 +844,7 @@ impl Construction for crate::World {
         other_goal_queued(self, worker, goal)
     }
     fn farm_users(&mut self, farm: Option<UnitHandle>) -> u32 {
-        self.units_mut().resource_users(UnitHandle::opt_u64(farm))
+        self.units_mut().resource_users(farm)
     }
     #[cfg(not(test))]
     fn prepare_part(&mut self, part: Foundation, receipt: &WorkReceipt) -> WorkEffect {
@@ -1684,17 +1680,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn BuildHost, sim_world: &crate::Wor
     ));
 }
 
-/// `GetDebugText`: the site's tile, the building's name and the builder-counted flag.
-pub fn debug_text(goal: GoalId, host: &mut dyn BuildHost, sim_world: &crate::World) {
-    let b = state(host, goal, sim_world);
-    host.append(&format!("BuildRepair: at {},{}\nObject:", um_floor(b.location[0]), um_floor(b.location[1])));
-    match b.target {
-        Held::Object(t) => host.append_class_name(t, sim_world),
-        _ => host.append("None"),
-    }
-    host.append(&format!("\nConstructionWorkerCountIncremented:{}\n", flag(b.worker_counted)));
-}
-
 fn save_point(p: [f32; 3], host: &mut dyn BuildHost) -> i32 {
     if !host.file_open() {
         return 4;
@@ -1811,7 +1796,6 @@ pub(super) enum BuildRead {
     Clone,
     Location,
     Destination,
-    BuildFields,
 }
 impl BuildRead {
     pub(super) fn for_action(action: GoalAction) -> Option<Self> {
@@ -1819,7 +1803,6 @@ impl BuildRead {
             GoalAction::Clone => Self::Clone,
             GoalAction::Location => Self::Location,
             GoalAction::Destination => Self::Destination,
-            GoalAction::BuildFields => Self::BuildFields,
             _ => return None,
         })
     }
@@ -1847,13 +1830,6 @@ impl BuildRead {
                 }
                 io.f[..3].copy_from_slice(&out);
             }
-            Self::BuildFields => {
-                io.i[0] = i64::from(s.target_type);
-                io.i[1] = i64::from(s.technology);
-                io.i[2] = s.node.map_or(0, TechNodeId::to_raw) as i64;
-                io.i[3] = UnitClassHandle::opt_u64(s.class) as i64;
-                return UnitHandle::opt_u64(s.target.object()) as i64;
-            }
         }
         0
     }
@@ -1877,12 +1853,10 @@ pub fn body(
             let (player, building) = args.site();
             create(goal, player, building, host, sim_world);
         }
-        (GoalAction::BuildNewEmpty, _) => put_for(host, goal, Build::empty(), sim_world),
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
         (GoalAction::StartAction, _) => return ACTION_MOVE_TO_REPAIR_SITE,
         (GoalAction::MaxPathAttempts, _) => return 3,
         (GoalAction::Suits, Some(unit)) => return i64::from(suits(unit, host, sim_world)),
@@ -2062,9 +2036,6 @@ pub(crate) mod tests {
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
         }
-        fn append_class_name(&mut self, _u: UnitHandle, _sim_world: &crate::World) {
-            self.text.push_str("House");
-        }
     }
 
     fn build_amount(
@@ -2096,7 +2067,7 @@ pub(crate) mod tests {
             self.host.work_reach
         }
         fn beside(&mut self, worker: UnitHandle, _site: (Option<UnitClassHandle>, UnitHandle)) -> bool {
-            let worker = *self.host.unit(worker.raw_u64());
+            let worker = *self.host.unit(worker);
             self.host.surrounding.contains(&(worker.tile_x, worker.tile_y))
         }
         fn gate_side_part(&self, _target: UnitHandle) -> bool {
@@ -2151,7 +2122,7 @@ pub(crate) mod tests {
             self.host.log.push(format!("pay {p:x} {n:x} {f}"));
         }
         fn set_hit_points(&mut self, u: UnitHandle, h: i32) -> Option<IconRefresh> {
-            self.host.unit(u.raw_u64()).hit_points = h;
+            self.host.unit(u).hit_points = h;
             self.host.log.push(format!("hit points {u:x} {h}"));
             None
         }
@@ -2407,10 +2378,9 @@ pub(crate) mod tests {
         world.set_player(id, Box::new(crate::world::Player::new()));
         let (key, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.goals_mut().enable_fixture_orders();
-        let worker = UnitHandle::from_u64(worker).unwrap();
         let mut site = Box::new(crate::world::Unit::new(false));
         site.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        let target = UnitHandle::from_u64(world.units_mut().insert(site, false).1).unwrap();
+        let target = world.units_mut().insert(site, false).1;
         let new_order =
             |world: &mut crate::World| GoalSeed::BuildByWorker { worker, target }.insert_in(world, true).unwrap();
         let missing = new_order(&mut world);
@@ -2438,15 +2408,13 @@ pub(crate) mod tests {
         site.rts.mTileY = 6;
         site.unit.mUnitClass = Some(class);
         let (key, target) = world.units_mut().insert(site, false);
-        world.unit_ids.register(10, UnitHandle::from_u64(target));
-        let goal = GoalSeed::Build { player: None, target: UnitHandle::from_u64(target) }
-            .insert_in(&mut world, false)
-            .unwrap();
+        world.unit_ids.register(10, Some(target));
+        let goal = GoalSeed::Build { player: None, target: Some(target) }.insert_in(&mut world, false).unwrap();
         let b = state_in(&world, goal);
-        assert_eq!((b.target, b.technology, b.scale), (Held::of(UnitHandle::from_u64(target)), 71, 4));
+        assert_eq!((b.target, b.technology, b.scale), (Held::of(Some(target)), 71, 4));
         assert_eq!(b.location, [3.5, 6.5, 0.]);
         assert_eq!(world.units().holders(key), Some(2));
-        assert!(world.unit_ids.unregister(10, UnitHandle::from_u64(target)));
+        assert!(world.unit_ids.unregister(10, Some(target)));
         for minor in [76, 254] {
             let goal = GoalSeed::Bare(GOAL_BUILD_REPAIR).insert_in(&mut world, false).unwrap();
             let saved =
@@ -2454,7 +2422,7 @@ pub(crate) mod tests {
             world.goals_mut().set_kind_state(goal, GoalKind::Build(saved));
             assert_eq!((goal, GoalLinks::SavedBuild { major: 0, minor }).prepare_in(&mut world), 0);
             let restored = state_in(&world, goal);
-            assert_eq!(restored.target, Held::of(UnitHandle::from_u64(target)));
+            assert_eq!(restored.target, Held::of(Some(target)));
             assert_eq!(restored.worker_counted, minor > 76);
             assert_eq!(restored.location, if minor == 76 { b.location } else { saved.location });
         }
@@ -2474,11 +2442,7 @@ pub(crate) mod tests {
         world.units_mut().add_holder(key);
         let mut goal = || {
             let id = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 1);
-            let state = Build {
-                worker_counted: true,
-                target: Held::Object(UnitHandle::from_u64(target).unwrap()),
-                ..Build::empty()
-            };
+            let state = Build { worker_counted: true, target: Held::Object(target), ..Build::empty() };
             world.goals_mut().set_kind_state(id, GoalKind::Build(state));
             id
         };
@@ -2491,7 +2455,7 @@ pub(crate) mod tests {
         let GoalEffect::Final(release) = (Some(second), GoalUpdate::Delete).prepare_in(&mut world) else {
             panic!("last holder must yield to unit teardown")
         };
-        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(target));
+        assert_eq!(release.unit, Some(target));
         assert!(matches!(world.goals().get(second).unwrap().state, GoalKind::Empty));
         assert_eq!(world.units().get(key).unwrap().complex.mNumBuilders, 0);
         // LastDereference keeps the final holder visible through model cleanup.
@@ -2529,9 +2493,6 @@ pub(crate) mod tests {
         assert_eq!(w.refs[&B], 2);
         debug_line(g, &mut w, sim_world);
         assert_eq!(w.text, "build at 10,20, obj 11 (false):");
-        w.text.clear();
-        debug_text(g, &mut w, sim_world);
-        assert_eq!(w.text, "BuildRepair: at 10,20\nObject:House\nConstructionWorkerCountIncremented:false\n");
         w.text.clear();
         dump(g, &mut w, sim_world);
         assert!(w
@@ -2571,13 +2532,7 @@ pub(crate) mod tests {
         tech.fields_mut(node).mTree = Some(tree);
         tech.fields_mut(node).mData = Some(data);
         tech.data_mut(data).unwrap().fields.mCosts = [0, 0, 10, 20, 30, 40, 50];
-        let mut next = BuildStep::Refund(FoundationRefund {
-            outer: UnitHandle::from_u64(outer).unwrap(),
-            worker: UnitHandle::from_u64(worker).unwrap(),
-            node,
-            credit: None,
-            point: [0.; 3],
-        });
+        let mut next = BuildStep::Refund(FoundationRefund { outer, worker, node, credit: None, point: [0.; 3] });
         for resource in 2..7 {
             let Some(BuildAction::Price(quote)) = next.prepare_in(&mut world) else { panic!("expected price") };
             assert_eq!(quote.resource, resource);
@@ -2666,42 +2621,30 @@ pub(crate) mod tests {
         building.complex.mNumBuilders = 1;
         world.units_mut().get_mut(target_id).unwrap().unit.mComplexUnit = Some(id);
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
-        let b = Build { target: Held::Object(UnitHandle::from_u64(target).unwrap()), repair: true, ..Build::empty() };
+        let b = Build { target: Held::Object(target), repair: true, ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(b));
         let worker_view = crate::world::UnitView::from_world_id(&world, worker_id).unwrap();
         assert!(active_target_in(&world, &worker_view).is_none());
         world.units_mut().get_mut(worker_id).unwrap().complex.mActiveGoal = Some(goal);
         let worker_view = crate::world::UnitView::from_world_id(&world, worker_id).unwrap();
-        assert_eq!(active_target_in(&world, &worker_view).unwrap().handle(), target);
+        assert_eq!(active_target_in(&world, &worker_view).unwrap().key(), target);
         assert!(active_target_in(&crate::World::new(), &worker_view).is_none());
         world.units_mut().get_mut(worker_id).unwrap().complex.mActiveGoal = None;
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        assert!(evaluate(
-            goal,
-            UnitHandle::from_u64(worker).unwrap(),
-            TRIGGER_CANNOT_AFFORD_REPAIR,
-            &mut host,
-            &mut session.0.lock().unwrap()
-        ));
+        assert!(evaluate(goal, worker, TRIGGER_CANNOT_AFFORD_REPAIR, &mut host, &mut session.0.lock().unwrap()));
         assert_eq!(state(&host, goal, &session.0.lock().unwrap()).first_tick_amount, 8);
         assert!(!state(&host, goal, &session.0.lock().unwrap()).worker_counted);
         host.world_owner().update(|world| {
             world.units_mut().get_mut(id).unwrap().complex.mNumBuilders = 0;
         });
-        let tick = host
-            .world_owner()
-            .update(|world| WorkTick { goal, worker: UnitHandle::from_u64(worker).unwrap() }.prepare_in(world))
-            .unwrap();
-        assert_eq!(
-            (tick.target, tick.outer, tick.max),
-            (UnitHandle::from_u64(target).unwrap(), UnitHandle::from_u64(outer), 400)
-        );
+        let tick = host.world_owner().update(|world| WorkTick { goal, worker }.prepare_in(world)).unwrap();
+        assert_eq!((tick.target, tick.outer, tick.max), (target, Some(outer), 400));
         let credit = tick.work.unwrap();
         assert_eq!((credit.amount, credit.payer, credit.repair), (8, None, true));
         assert!(state(&host, goal, &session.0.lock().unwrap()).worker_counted);
-        work(goal, UnitHandle::from_u64(worker).unwrap(), &mut host, &mut session.0.lock().unwrap());
+        work(goal, worker, &mut host, &mut session.0.lock().unwrap());
         host.world_owner().inspect(|world| {
             assert_eq!(world.units().get(id).unwrap().complex.mNumBuilders, 1);
             assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 100);
@@ -2716,28 +2659,18 @@ pub(crate) mod tests {
             let builder = &mut world.units_mut().get_mut(worker_id).unwrap().complex;
             builder.mWorkTimer = 0;
             builder.mProductionTime = 37;
-            assert!(WorkPhase::Begin(WorkTick { goal, worker: UnitHandle::from_u64(worker).unwrap() })
-                .advance(world)
-                .is_none());
+            assert!(WorkPhase::Begin(WorkTick { goal, worker }).advance(world).is_none());
             let builder = &world.units().get(worker_id).unwrap().complex;
             assert_eq!((builder.mWorkTimer, builder.mProductionTime), (1000, 0));
             assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 108);
         });
-        host.schedule(
-            UnitHandle::from_u64(worker).unwrap(),
-            BuildSchedule::WaitForSite,
-            &mut session.0.lock().unwrap(),
-        );
+        host.schedule(worker, BuildSchedule::WaitForSite, &mut session.0.lock().unwrap());
         host.world_owner().inspect(|world| {
             assert_eq!(world.units().get(worker_id).unwrap().complex.mCurrentPhysicsAction, 3);
         });
         host.schedule(
-            UnitHandle::from_u64(worker).unwrap(),
-            BuildSchedule::Begin {
-                target: UnitHandle::from_u64(target),
-                complex: UnitHandle::from_u64(outer),
-                node: None,
-            },
+            worker,
+            BuildSchedule::Begin { target: Some(target), complex: Some(outer), node: None },
             &mut session.0.lock().unwrap(),
         );
         host.world_owner().update(|world| {
@@ -2749,8 +2682,8 @@ pub(crate) mod tests {
             building.complex.mIsBuilt = false;
         });
         host.schedule(
-            UnitHandle::from_u64(worker).unwrap(),
-            BuildSchedule::Tick { outer: UnitHandle::from_u64(outer), paid_work: None },
+            worker,
+            BuildSchedule::Tick { outer: Some(outer), paid_work: None },
             &mut session.0.lock().unwrap(),
         );
         host.world_owner().inspect(|world| {
@@ -2778,22 +2711,16 @@ pub(crate) mod tests {
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
         let state = Build {
             target_type: UNIT_TYPE_FARM,
-            target: Held::Object(UnitHandle::from_u64(outer).unwrap()),
+            target: Held::Object(outer),
             player: Some(player_handle),
             ..Build::empty()
         };
         world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Build(state));
         let identity = BuildIdentity::read(crate::units::goal_obj::GoalRecord::in_world(&world, goal));
         assert_eq!((identity.player, identity.target, identity.class_type, identity.node), (7, Some(62), 0, 0));
-        assert_eq!(
-            state.prepare_payment(&mut world, UnitHandle::from_u64(worker).unwrap(), UnitHandle::from_u64(outer)),
-            Some(player_handle)
-        );
+        assert_eq!(state.prepare_payment(&mut world, worker, Some(outer)), Some(player_handle));
         assert!(world.units().get_by_handle(outer).unwrap().complex.mIsPaidFor);
-        assert_eq!(
-            state.prepare_payment(&mut world, UnitHandle::from_u64(worker).unwrap(), UnitHandle::from_u64(outer)),
-            None
-        );
+        assert_eq!(state.prepare_payment(&mut world, worker, Some(outer)), None);
     }
 
     #[test]
@@ -2827,22 +2754,14 @@ pub(crate) mod tests {
         world.units_mut().get_mut(part_key).unwrap().unit.mComplexUnit = Some(id);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
-        let mut state = Build {
-            target: Held::Object(UnitHandle::from_u64(target).unwrap()),
-            worker_counted: true,
-            ..Build::empty()
-        };
+        let mut state = Build { target: Held::Object(target), worker_counted: true, ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
-        assert!(ReadySite::read(GoalRecord::in_world(&world, goal), UnitHandle::from_u64(worker).unwrap()).is_none());
+        assert!(ReadySite::read(GoalRecord::in_world(&world, goal), worker).is_none());
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
-        let site = ReadySite::read(GoalRecord::in_world(&world, goal), UnitHandle::from_u64(worker).unwrap()).unwrap();
-        assert_eq!(site.outer, UnitHandle::from_u64(outer).unwrap());
+        let site = ReadySite::read(GoalRecord::in_world(&world, goal), worker).unwrap();
+        assert_eq!(site.outer, outer);
         assert_eq!(site.new_building.unwrap().player, world.player_key(pid));
-        let mut parts = FinishParts {
-            goal,
-            outer: UnitHandle::from_u64(outer).unwrap(),
-            current: Some(UnitHandle::from_u64(outer).unwrap()),
-        };
+        let mut parts = FinishParts { goal, outer, current: Some(outer) };
         match (&mut parts).prepare_in(&mut world) {
             Some(PartCallback::Gather) => {}
             Some(PartCallback::Selected(ui)) => panic!("unexpected UI post {ui:?}"),
@@ -2869,7 +2788,7 @@ pub(crate) mod tests {
         building.rts.mUnitID = 62;
         let (key, outer) = world.units_mut().insert(building, true);
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
-        let state = Build { target: Held::Object(UnitHandle::from_u64(outer).unwrap()), ..Build::empty() };
+        let state = Build { target: Held::Object(outer), ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
         let expected = i64::from(TECH_NONE + 62);
         let (_, _, prepared) =

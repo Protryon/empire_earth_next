@@ -4,14 +4,13 @@
 use crate::ids::{PlayerHandle, TechNodeId, TechTreeId};
 use crate::tech::nodes::{active_tree, BoundTree};
 use crate::tech::traits::ReplacedUnit;
+use crate::tech_tree_ids::EETechKind;
 use crate::world::game_hooks::GameWorld;
 use crate::World;
 use ee_data::traits::{ChosenLayer, LayerChoice};
 
 /// `kTechNone`: a queue loses the technology and gets none in its place.
 const NO_TECHNOLOGY: i64 = 100_000;
-/// `kSMTechKindRepeatable`: researched as often as it is paid.
-const REPEATABLE: i32 = 3;
 
 /// A technology of a player.
 #[derive(Clone, Copy)]
@@ -94,7 +93,9 @@ impl PlayerChange<'_> {
         if fields.mIsResearched {
             return Ok(());
         }
-        let refused = if data.is_some_and(|d| d.fields.mMakesUnit || d.fields.mKind == REPEATABLE) {
+        let refused = if data
+            .is_some_and(|d| d.fields.mMakesUnit || d.fields.kind() == Some(EETechKind::kTechKindRepeatable))
+        {
             Some("a unit's technology is built, not researched (the event age_gate makes one available before its age)")
         } else if fields.mScenEditorObsoleted {
             Some("the technology is hidden (player:show_tech shows it)")
@@ -155,7 +156,7 @@ impl PlayerChange<'_> {
     fn has_class(self, unit: i32, world: &World) -> Result<(), String> {
         let upgrades = world.player_by_handle(self.player).map(|p| &p.objects.upgrades);
         let known = usize::try_from(unit).ok().zip(upgrades).and_then(|(at, upgrades)| upgrades.get(at));
-        let known = known.is_some_and(|&stats| stats != 0) && world.unit_classes().at(unit as usize).is_some();
+        let known = known.is_some_and(|stats| stats.is_some()) && world.unit_classes().at(unit as usize).is_some();
         known.then_some(()).ok_or_else(|| format!("there is no unit {unit}"))
     }
 

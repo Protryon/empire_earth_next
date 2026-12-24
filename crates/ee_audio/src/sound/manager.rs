@@ -190,6 +190,24 @@ pub struct NodeFields {
     pub pitch: f32,
 }
 
+/// How long a sound plays, in all or from now on. A looping one comes before every other, as the engine's -1 did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PlayTime {
+    Endless,
+    Milliseconds(i32),
+}
+
+impl PlayTime {
+    /// The engine's number (-1: endless).
+    #[cfg(test)]
+    pub(crate) fn raw(self) -> i32 {
+        match self {
+            PlayTime::Endless => -1,
+            PlayTime::Milliseconds(time) => time,
+        }
+    }
+}
+
 /// What the manager asks of the engine: the nodes (pool, reference counts, fields), the samples, the mixer
 /// plug-in and the sound path. No method calls back into the manager.
 pub trait Host {
@@ -211,8 +229,8 @@ pub trait Host {
     fn sample_set_volume(&mut self, s: Sample, v: f32) -> Result<(), MixerCode>;
     fn sample_set_pan(&mut self, s: Sample, v: f32) -> Result<(), MixerCode>;
     fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerCode>;
-    /// Whether the sample is on a mixer channel (0 does not count, as in C++).
-    fn sample_is_on_a_channel(&self, s: Sample) -> bool;
+    /// The mixer channel the sample is on.
+    fn sample_channel(&self, s: Sample) -> Option<u32>;
     /// `SESample::SetMixerChannel(-1)`: the sample's own mark, without a change to the channel.
     fn sample_forget_channel(&mut self, s: Sample);
     fn sample_length(&self, s: Sample) -> u32;
@@ -476,21 +494,21 @@ impl SoundManager {
         float_to_long(r) as u32
     }
 
-    fn time_left(h: &mut impl Host, n: Node) -> i32 {
+    fn time_left(h: &mut impl Host, n: Node) -> PlayTime {
         let s = sample_of(h, n);
         if h.sample_is_looping(s) {
-            -1
+            PlayTime::Endless
         } else {
-            h.playback_time(s).1
+            PlayTime::Milliseconds(h.playback_time(s).1)
         }
     }
 
-    fn total_play_time(h: &mut impl Host, n: Node) -> i32 {
+    fn total_play_time(h: &mut impl Host, n: Node) -> PlayTime {
         let s = sample_of(h, n);
         if h.sample_is_looping(s) {
-            -1
+            PlayTime::Endless
         } else {
-            h.playback_time(s).0
+            PlayTime::Milliseconds(h.playback_time(s).0)
         }
     }
 
@@ -645,9 +663,9 @@ impl SoundManager {
     /// sample would). The channel, or none.
     fn dump_lower_priority_sample(&mut self, h: &mut impl Host, sample_id: SampleId, looping: bool) -> Option<u32> {
         let priority = self.category_priority(self.category_of(h, sample_id));
-        // the channel and, unless it loops, the seconds left
-        let mut lower: Option<(u32, Option<f32>)> = None;
-        let mut equal: Option<(u32, Option<f32>)> = None;
+        // the channel and its time left
+        let mut lower: Option<(u32, PlayTime)> = None;
+        let mut equal: Option<(u32, PlayTime)> = None;
         for i in 0..self.available_channels {
             let Some(n) = self.channels[i as usize] else { continue };
             let p = self.category_priority(h.node(n).category);
@@ -658,28 +676,26 @@ impl SoundManager {
             } else {
                 continue;
             };
-            if h.sample_is_looping(sample_of(h, n)) {
-                slot.get_or_insert((i, None));
-            } else {
-                let left = Self::time_left(h, n) as f32 * 0.001f32;
-                if left < slot.and_then(|s| s.1).unwrap_or(f32::MAX) {
-                    *slot = Some((i, Some(left)));
-                }
+            // a looping one is only taken where nothing ends
+            match (Self::time_left(h, n), *slot) {
+                (PlayTime::Milliseconds(left), Some((_, PlayTime::Milliseconds(least)))) if left >= least => {}
+                (PlayTime::Endless, Some(_)) => {}
+                (left, _) => *slot = Some((i, left)),
             }
         }
         let (channel, left) = lower.or(equal)?;
         match left {
-            None => {
+            PlayTime::Endless => {
                 let n = self.channels[channel as usize].expect("ee_sound: the chosen channel is occupied");
                 self.add_instance_to_paused_queue(h, n);
             }
-            Some(_) if lower.is_some() => self.dump_channel(h, channel),
-            Some(left) => {
+            PlayTime::Milliseconds(_) if lower.is_some() => self.dump_channel(h, channel),
+            left => {
                 if looping {
                     return None;
                 }
                 let front = *self.instances(sample_id)?.first()?;
-                if Self::total_play_time(h, front) as f32 * 0.001f32 <= left {
+                if Self::total_play_time(h, front) <= left {
                     return None;
                 }
                 self.dump_channel(h, channel);
@@ -1241,9 +1257,10 @@ impl SoundManager {
         self.find_instance(h, instance_id).is_some_and(|n| Self::node_is_looping(h, n))
     }
 
-    /// `GetIsPlaying(node)`: its sample is on a mixer channel ([`Host::sample_is_on_a_channel`]).
+    /// `GetIsPlaying(node)`: its sample is on a mixer channel. (The original did not count the first channel, 0: an
+    /// alarm playing there did not keep the next one from playing over it.)
     pub fn node_is_playing(h: &impl Host, n: Node) -> bool {
-        h.node(n).sample.is_some_and(|s| h.sample_is_on_a_channel(s))
+        h.node(n).sample.is_some_and(|s| h.sample_channel(s).is_some())
     }
 
     pub fn is_playing(&self, h: &impl Host, instance_id: InstanceId) -> bool {
@@ -1286,24 +1303,24 @@ impl SoundManager {
         }
     }
 
-    /// `GetTimeLeftInMilli(instance)`: -1 looping, 0 without such an instance (or without a sample, where the C++
+    /// `GetTimeLeftInMilli(instance)`: 0 without such an instance (or without a sample, where the C++
     /// read through a null sample).
-    pub fn time_left_of(&self, h: &mut impl Host, instance_id: InstanceId) -> i32 {
+    pub fn time_left_of(&self, h: &mut impl Host, instance_id: InstanceId) -> PlayTime {
         match self.find_instance(h, instance_id) {
             Some(n) if h.node(n).sample.is_some() => Self::time_left(h, n),
-            _ => 0,
+            _ => PlayTime::Milliseconds(0),
         }
     }
 
     /// `GetTotalPlayTimeInMilli(sample)`: the length of the sample's first instance while one of its instances
-    /// plays or waits (else 0; -1 looping).
-    pub fn total_play_time_of(&self, h: &mut impl Host, sample_id: SampleId) -> i32 {
+    /// plays or waits (else 0).
+    pub fn total_play_time_of(&self, h: &mut impl Host, sample_id: SampleId) -> PlayTime {
         if self.number_of_instances(h, sample_id) == 0 {
-            return 0;
+            return PlayTime::Milliseconds(0);
         }
         let n = self.instances(sample_id).unwrap()[0];
         if h.node(n).sample.is_none() {
-            return 0;
+            return PlayTime::Milliseconds(0);
         }
         Self::total_play_time(h, n)
     }
@@ -1416,6 +1433,19 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_on_the_first_channel_is_playing() {
+        let mut h = Fake::default();
+        let mut m = SoundManager::new(1, 4);
+        let s = loaded(&mut h, &mut m, "a.wav", 0, 1, 100);
+        let n = m.play(&mut h, s, 0.5, 0.0, 1.0, false).unwrap();
+        assert_eq!(h.node(n).place, Place::On(0));
+        assert!(SoundManager::node_is_playing(&h, n));
+        let id = h.node(n).instance_id.unwrap();
+        m.stop(&mut h, id, false);
+        assert!(!SoundManager::node_is_playing(&h, n));
+    }
+
+    #[test]
     fn play_takes_free_channels_then_replaces_the_quietest_one_shot() {
         let mut h = Fake::default();
         let mut m = SoundManager::new(1, 4);
@@ -1494,7 +1524,8 @@ mod tests {
         assert!(!m.is_looping(&h, id) && !m.is_playing(&h, id));
         assert_eq!((m.pan(&h, id), m.pitch(&h, id), m.volume(&h, id)), (0.0, 1.0, 1.0));
         assert_eq!((m.sample_id(&h, id), m.sample_rate(&h, id)), (None, 0));
-        assert_eq!((m.time_left_of(&mut h, id), m.total_play_time_of(&mut h, SampleId(3))), (0, 0));
+        let nothing = PlayTime::Milliseconds(0);
+        assert_eq!((m.time_left_of(&mut h, id), m.total_play_time_of(&mut h, SampleId(3))), (nothing, nothing));
         assert_eq!(m.set_volume(&mut h, id, 0.5), Ok(()));
     }
 

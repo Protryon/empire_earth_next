@@ -141,7 +141,7 @@ impl<'w> UnitParts<'w> {
     fn resolve(world: &'w crate::World, id: crate::ids::UnitId) -> Option<Self> {
         let unit = world.units().get(id)?;
         let complex = unit.unit.mComplexUnit.and_then(|cid| world.units().get(cid));
-        let stats = world.upgrade(crate::ids::StatsHandle::opt_raw(unit.unit.mStats) as u64);
+        let stats = world.upgrade(unit.unit.mStats);
         let class = unit.unit.mUnitClass.and_then(|cid| world.class(cid));
         let stats_class = stats.and_then(|s| s.class_id()).and_then(|cid| world.class(cid));
         Some(Self { unit, complex, stats, class, stats_class })
@@ -250,8 +250,8 @@ mod tests {
             world.units_mut().insert(part, false).1
         });
         owner.inspect(|world| {
-            let target = SavedUnit { world, handle: UnitHandle::from_u64(handle) };
-            assert_eq!(target.target_tile(), Some((UnitHandle::from_u64(handle).unwrap(), [15, 7])));
+            let target = SavedUnit { world, handle: Some(handle) };
+            assert_eq!(target.target_tile(), Some((handle, [15, 7])));
             assert_eq!(target.living_handle(), None);
             assert!(target.complex_handle().is_some());
             let load = target.prepare_transport(crate::ids::GroupId::from_parts(9, 1), &mut Vec::new());
@@ -288,9 +288,9 @@ mod tests {
 
         owner.inspect(|w| {
             assert_eq!(read_attribute(w, None, 33, false), 0);
-            assert_eq!(read_attribute(w, UnitHandle::from_u64(handle), 33, false), 30);
+            assert_eq!(read_attribute(w, Some(handle), 33, false), 30);
             // Attribute 33 is the upgrade bonus as a percentage of the current class.
-            assert_eq!(read_attribute(w, UnitHandle::from_u64(handle), 33, true), 50);
+            assert_eq!(read_attribute(w, Some(handle), 33, true), 50);
         });
 
         owner.update(|w| {

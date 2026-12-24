@@ -15,7 +15,7 @@ use iced_widget::{container, image, mouse_area, text, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text;
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::scenario_screens::{IntroEvent, IntroPage, IntroView};
+use crate::menu::scenario_screens::{IntroControl, IntroEvent, IntroPage, IntroView};
 
 /// Form ID (`dbuiforms.csv`).
 pub const FORM_SCENARIO_INTRO: u32 = 19;
@@ -35,13 +35,9 @@ const RECT_UPPER_PANEL: [f32; 4] = [0.0, 0.0, 1.0, 0.79632723];
 const RECT_LOWER_PANEL: [f32; 4] = [0.0, 0.79799664, 1.0, 1.0];
 const RECT_HELP_PANEL: [f32; 4] = [0.37421778, 0.7462437, 0.62578225, 0.79632723];
 
-/// The page's title (`si_title`) and body (`si_text_label`): their fonts are their `dbuicontrols` records'.
-const CTL_BODY: u32 = 7;
-const CTL_TITLE: u32 = 8;
-
-/// The fonts of the title and the body, from their `dbuicontrols` records.
+/// The fonts of the page's title (`si_title`) and body (`si_text_label`), from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    db.screen_fonts(&[(FORM_SCENARIO_INTRO, &[CTL_BODY, CTL_TITLE])])
+    db.screen_fonts(&[(FORM_SCENARIO_INTRO, &[IntroControl::Text.number(), IntroControl::Title.number()])])
 }
 
 /// Content rectangles (`dbuicontrols.csv`).
@@ -416,8 +412,13 @@ impl ScenarioIntroDialog {
         let fonts = &self.assets.fonts;
         let designed_height = fonts.designed_height(FORM_SCENARIO_INTRO);
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
-        let title_font =
-            self.fonts.control(fonts.of(FORM_SCENARIO_INTRO, CTL_TITLE), tr, 0.0, size.height, designed_height);
+        let title_font = self.fonts.control(
+            fonts.of(FORM_SCENARIO_INTRO, IntroControl::Title.number()),
+            tr,
+            0.0,
+            size.height,
+            designed_height,
+        );
         if let (false, Some(font)) = (title_str.is_empty(), title_font) {
             let title = font.text(toolkit_text::centered_label(&font, title_str, tr), Color::WHITE);
             layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
@@ -432,8 +433,13 @@ impl ScenarioIntroDialog {
         // - When `lines.len() > visible_lines`, a toolkit `UIScrollBar` is rendered on the right strip.
         let body_str = self.active_body();
         let br = theme::scale_frac_rect(RECT_TEXT, size);
-        let body_font =
-            self.fonts.control(fonts.of(FORM_SCENARIO_INTRO, CTL_BODY), br, 0.0, size.height, designed_height);
+        let body_font = self.fonts.control(
+            fonts.of(FORM_SCENARIO_INTRO, IntroControl::Text.number()),
+            br,
+            0.0,
+            size.height,
+            designed_height,
+        );
         if let (false, Some(font)) = (body_str.is_empty(), body_font) {
             let line_h = font.line_height().max(1) as f32;
             let wrap_w = (br.width - 1.0 - 22.0).max(1.0);

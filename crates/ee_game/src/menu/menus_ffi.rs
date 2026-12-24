@@ -2,9 +2,9 @@
 //! Front-end commands apply typed effects directly. Other controllers share
 //! the model adapters here.
 
-use crate::iced_ui::custom_campaign::CTL_CAMPAIGN_LIST;
 use crate::iced_ui::nav::Model;
 use crate::iced_ui::ScreenId;
+use crate::menu::custom_campaign::Control;
 use crate::ui_runtime::world_form::FormKey;
 use std::cell::RefCell;
 
@@ -76,8 +76,11 @@ impl Form {
 impl crate::menu::custom_campaign::CustomCampaignHost for Form {
     fn reset_list(&mut self) {
         crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| {
-            model.set_selection_event(CTL_CAMPAIGN_LIST, crate::menu::custom_campaign::Command::SelectionChanged);
-            model.list_clear(CTL_CAMPAIGN_LIST);
+            model.set_selection_event(
+                Control::Campaigns.number(),
+                crate::menu::custom_campaign::Command::SelectionChanged,
+            );
+            model.list_clear(Control::Campaigns.number());
         });
     }
     fn files(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
@@ -90,15 +93,17 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
         Ffi.tp_campaign_built_in(EeScreensShimText::of(name), world) != 0
     }
     fn append(&mut self, name: &[u8]) {
-        crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| model.list_append(CTL_CAMPAIGN_LIST, name));
+        crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| {
+            model.list_append(Control::Campaigns.number(), name)
+        });
     }
     fn select_first(&mut self) {
-        pick_on_model(ScreenId::CustomCampaign, |model| model.list_select(CTL_CAMPAIGN_LIST, 0, true));
+        pick_on_model(ScreenId::CustomCampaign, |model| model.list_select(Control::Campaigns.number(), 0, true));
     }
     fn selected(&mut self) -> Vec<u8> {
         crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| {
-            let line = model.list_selection(CTL_CAMPAIGN_LIST);
-            model.list_line(CTL_CAMPAIGN_LIST, line)
+            let line = model.list_selection(Control::Campaigns.number());
+            model.list_line(Control::Campaigns.number(), line)
         })
         .unwrap_or_default()
     }
@@ -121,7 +126,7 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
     }
     fn show_description(&mut self, text: &[u8]) {
         crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| {
-            model.set_label(crate::menu::custom_campaign::CC_DESCRIPTION, text)
+            model.set_label(Control::Description.number(), text)
         });
     }
     fn no_campaigns(&mut self, text: &[u8], _: &mut ee_sim::World) {
@@ -160,14 +165,16 @@ impl MenuHost for Form {
     fn set_open_event(&mut self, screen: ScreenId, event: MenuEvent, _: &mut ee_sim::World) {
         match event {
             MenuEvent::Settings(event) => crate::menu::settings_form_ffi::set_open_event(event),
-            event => crate::iced_ui::set_open_event(screen, event.number()),
+            MenuEvent::Lobby(event) => crate::iced_ui::set_open_event(screen, Some(event)),
+            // the other screens open as they are (`iced_ui::nav`)
+            _ => {}
         }
     }
-    fn edit_text(&mut self, control: u32) -> Vec<u8> {
-        crate::iced_ui::nav_edit_text(control)
+    fn typed_name(&mut self) -> Vec<u8> {
+        crate::iced_ui::nav_edit_text(SP_NAME_BOX)
     }
-    fn set_edit_text(&mut self, control: u32, text: &[u8]) {
-        crate::iced_ui::nav_set_edit_text(control, text);
+    fn show_name(&mut self, name: &[u8]) {
+        crate::iced_ui::nav_set_edit_text(SP_NAME_BOX, name);
     }
     // (a screen's close event is fixed in the navigation)
     fn set_close_event(&mut self, _: ScreenId, _: MenuEvent, _: &mut ee_sim::World) {}
@@ -258,7 +265,7 @@ impl MenuHost for Form {
 /// Dispatch a screen event on the retained world form or a model-backed menu.
 pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
     let mut host = Form(form);
-    let event = match event {
+    match event {
         MenuEvent::Menu(command) => {
             MENUS.with(|state| execute(&mut host, state, command, sim_world));
             return 0;
@@ -306,10 +313,9 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
         MenuEvent::CampaignEditor(event) => return crate::menu::campaign_editor_ffi::dispatch(event, sim_world),
         MenuEvent::Settings(event) => return crate::menu::settings_form_ffi::dispatch(event, sim_world),
         MenuEvent::Editor(event) => return crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world),
-        MenuEvent::Numbered(number) => number,
-    };
-    if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {
-        return 0;
+        MenuEvent::Lobby(event) => crate::lobby::lobby_form_ffi::dispatch(event, sim_world),
+        // no screen's
+        MenuEvent::Numbered(_) => {}
     }
     0
 }

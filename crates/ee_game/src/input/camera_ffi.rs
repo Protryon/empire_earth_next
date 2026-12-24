@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use crate::input::camera::{Axis, View, ZoomSource};
+use crate::input::camera::{Axis, CameraMode, View, ZoomSource};
 use crate::input::camera::{CameraEvent, CameraGrab, CameraGrabs, CameraHost};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use ee_base::input::entity::Entity;
@@ -109,8 +109,8 @@ impl CameraHost for Input<'_> {
     fn cinematic(&self, world: &ee_sim::World) -> bool {
         ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.fields().get().mInCinematic)
     }
-    fn mode(&self, _: &ee_sim::World) -> u32 {
-        self.targets.snapshot().map_or(0, |s| s.mode) as u32
+    fn mode(&self, _: &ee_sim::World) -> CameraMode {
+        CameraMode::from_number(self.targets.snapshot().map_or(0, |s| s.mode))
     }
     fn reset_mode(&mut self, world: &mut ee_sim::World) {
         self.camera.set_mode(0, world);

@@ -27,8 +27,7 @@ impl Roster {
 
 /// The previous link distinguishes a member of the map chain from a detached node.
 pub(super) fn tile_link(units: &crate::world::unit::Units, u: &Unit) -> Option<crate::world::unit::RtsUnitLink> {
-    let node = crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode);
-    units.get(crate::ids::UnitId::from_raw(node)?)?.tile_node
+    units.get(u.rts.mTileNode?)?.tile_node
 }
 
 /// The entry of a unit and the next unit of its list. A listed unit uses its list's owner, even when its own
@@ -89,7 +88,7 @@ mod tests {
     use crate::world::player::Player;
 
     fn new_unit(w: &mut crate::World, complex: bool) -> (crate::ids::UnitId, UnitHandle) {
-        let (id, unit) = w.units_mut().insert_unit(Box::new(Unit::new(complex)), false);
+        let (id, unit) = w.units_mut().insert(Box::new(Unit::new(complex)), false);
         (id, unit)
     }
 
@@ -101,7 +100,7 @@ mod tests {
             owner.rts.mPlayerID = 1;
             let handle = world.register_unplaced_player(owner);
             publish_player(&mut world, handle);
-            let (unit, object) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+            let (unit, object) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(unit).unwrap().rts.mUnitID = id;
             insert(&mut world, object, Some((1, Some(handle))));
             handle

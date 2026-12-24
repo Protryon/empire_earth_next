@@ -1,6 +1,8 @@
 //! Debug sound controls for the first selected unit. Form 22 adjusts ten
 //! sound levels and shows each changed level beside its slider.
 
+use ee_sim::ids::SoundObjectHandle;
+
 /// Slider order matches the ten controls of form 22.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slider {
@@ -47,6 +49,8 @@ impl Command {
         }
     }
 
+    /// Its number, for the recorded cases.
+    #[cfg(test)]
     pub(crate) fn number(self) -> u32 {
         match self {
             Self::Adjust { slider, .. } => 0x1601 + slider as u32,
@@ -78,9 +82,9 @@ impl Values {
 
 /// The calls of the debug sound panel.
 pub trait DebugSoundHost {
-    /// Keep the first selected unit's matching sound, if available.
-    fn select_sound(&mut self, slider: Slider, sim_world: &mut ee_sim::World) -> bool;
-    fn set_volume(&mut self, volume: f32, sim_world: &mut ee_sim::World);
+    /// The first selected unit's matching sound, if available.
+    fn selected_sound(&mut self, slider: Slider, sim_world: &mut ee_sim::World) -> Option<SoundObjectHandle>;
+    fn set_volume(&mut self, sound: SoundObjectHandle, volume: f32, sim_world: &mut ee_sim::World);
     fn show_value(&mut self, slider: Slider, value: i32);
     fn close(&mut self, sim_world: &mut ee_sim::World);
 }
@@ -91,12 +95,10 @@ pub fn execute(h: &mut impl DebugSoundHost, command: Command, sim_world: &mut ee
     match command {
         Command::Close => h.close(sim_world),
         Command::Adjust { slider, range } => {
-            if !h.select_sound(slider, sim_world) {
-                return false;
-            }
+            let Some(sound) = h.selected_sound(slider, sim_world) else { return false };
             let Some(range) = range else { return false };
             let value = 100i32.wrapping_sub(range);
-            h.set_volume(value as f32 * 0.01, sim_world);
+            h.set_volume(sound, value as f32 * 0.01, sim_world);
             h.show_value(slider, value);
         }
     }

@@ -112,8 +112,8 @@ fn fixup_scale(scale: u32, scale_root: u8) -> u32 {
     scale
 }
 
-/// `DmPerformance_musicValueToMidi`: a style note's music value in the chord and scale, or -1.
-pub fn music_value_to_midi(chord: SubChord, mode: u8, mut value: u16) -> i32 {
+/// `DmPerformance_musicValueToMidi`: a style note's music value in the chord and scale (None: none, or below 0).
+pub fn music_value_to_midi(chord: SubChord, mode: u8, mut value: u16) -> Option<i32> {
     let mut offset: u32 = 0;
     while value >= 0xE000 {
         value = value.wrapping_add(0x1000);
@@ -128,10 +128,10 @@ pub fn music_value_to_midi(chord: SubChord, mode: u8, mut value: u16) -> i32 {
     if mode & PLAY_CHORD_ROOT != 0 {
         root = u16::from(chord.chord_root);
     } else if mode & PLAY_KEY_ROOT != 0 {
-        return -1;
+        return None;
     }
     if mode & (PLAY_CHORD_INTERVALS | PLAY_SCALE_INTERVALS) == 0 {
-        return -1;
+        return None;
     }
     let scale_pattern = fixup_scale(
         if chord.scale_pattern != 0 { chord.scale_pattern } else { DEFAULT_SCALE_PATTERN },
@@ -191,7 +191,7 @@ pub fn music_value_to_midi(chord: SubChord, mode: u8, mut value: u16) -> i32 {
         note_pattern = scale_pattern >> root_octave;
         note_position = chord_position.wrapping_mul(2).wrapping_add(scale_position);
     } else {
-        return -1;
+        return None;
     }
     note_position = note_position.wrapping_add(1);
     while note_position > 0 {
@@ -209,11 +209,8 @@ pub fn music_value_to_midi(chord: SubChord, mode: u8, mut value: u16) -> i32 {
     note_value += note_offset;
     note_value = note_value.wrapping_add(offset as i32);
     let octave = i32::from(((value >> 12) & 0xF) as i16) * 12;
-    if mode & PLAY_CHORD_ROOT != 0 {
-        octave + note_value - 12
-    } else {
-        octave + note_value
-    }
+    let root_octaves = if mode & PLAY_CHORD_ROOT != 0 { 12 } else { 0 };
+    Some(octave + note_value - root_octaves).filter(|&midi| midi >= 0)
 }
 
 /// `Dm_toEmbellishmentFlagset` (it tests the command's value bit by bit, as dmusic did).
@@ -642,15 +639,16 @@ impl<S: Sink> Performance<S> {
 
     /// `DmPattern_generateMessages`: each part's variation, sub-chord, notes and curves.
     fn generate(&mut self, pattern: &Pattern, style: &Style) {
-        let mut variation = [-1i64; 256];
+        // the variation each lock's first part took, for the lock's others (lock 0 locks nothing)
+        let mut variation = [None; 256];
         let chord = self.chord.map(|c| c.1).unwrap_or_default();
         for pref in &pattern.parts {
             let Some(part) = style.find_part(pref) else { continue };
             let lock = pref.variation_lock_id as usize;
-            if lock == 0 || variation[lock] == -1 {
+            if lock == 0 || variation[lock].is_none() {
                 match pref.random_variation {
-                    VARIATION_SEQUENTIAL | VARIATION_RANDOM_START => variation[lock] = i64::from(self.variation),
-                    VARIATION_RANDOM | VARIATION_NO_REPEAT => variation[lock] = i64::from(self.rng.draw()),
+                    VARIATION_SEQUENTIAL | VARIATION_RANDOM_START => variation[lock] = Some(self.variation),
+                    VARIATION_RANDOM | VARIATION_NO_REPEAT => variation[lock] = Some(self.rng.draw()),
                     _ => {}
                 }
             }
@@ -658,7 +656,7 @@ impl<S: Sink> Performance<S> {
             if count == 0 {
                 continue; // (dmusic divided by zero here)
             }
-            let variation_id = 1u32.wrapping_shl((variation[lock] as u32) % count);
+            let variation_id = 1u32.wrapping_shl(variation[lock].unwrap_or(u32::MAX) % count);
             let mut level = chord.subchords[0];
             for s in &chord.subchords[..chord.subchord_count as usize] {
                 if s.levels & 1u32.wrapping_shl(u32::from(pref.subchord_level)) != 0 {
@@ -683,11 +681,9 @@ impl<S: Sink> Performance<S> {
             let midi = if flags != PLAY_FIXED {
                 music_value_to_midi(chord, flags, note.music_value)
             } else {
-                i32::from(note.music_value)
+                Some(i32::from(note.music_value))
             };
-            if midi < 0 {
-                continue;
-            }
+            let Some(midi) = midi else { continue };
             let mut offset = time_offset(note.grid_start, i32::from(note.time_offset), part.time_signature);
             if note.time_range != 0 {
                 offset = offset.wrapping_add(self.rng.range(note.time_range as i32) as u32);
@@ -834,13 +830,14 @@ mod tests {
         // a C major chord (C E G) on the major scale, root C (0): chord positions 0, 1, 2 are C, E, G
         let c = SubChord { chord_pattern: 0x91, scale_pattern: 0xab5ab5, levels: 1, chord_root: 0, scale_root: 0 };
         let mode = PLAY_CHORD_ROOT | PLAY_CHORD_INTERVALS;
-        let base = music_value_to_midi(c, mode, 0x5000);
-        assert_eq!(music_value_to_midi(c, mode, 0x5100) - base, 4);
-        assert_eq!(music_value_to_midi(c, mode, 0x5200) - base, 7);
-        assert_eq!(music_value_to_midi(c, mode, 0x6000) - base, 12);
-        assert_eq!(music_value_to_midi(c, PLAY_KEY_ROOT | PLAY_CHORD_INTERVALS, 0x5000), -1);
-        assert_eq!(music_value_to_midi(c, PLAY_CHORD_ROOT, 0x5000), -1);
-        assert_eq!(music_value_to_midi(c, mode, 0x5001) - base, 1, "an accidental");
+        let midi = |value| music_value_to_midi(c, mode, value).unwrap();
+        let base = midi(0x5000);
+        assert_eq!(midi(0x5100) - base, 4);
+        assert_eq!(midi(0x5200) - base, 7);
+        assert_eq!(midi(0x6000) - base, 12);
+        assert_eq!(music_value_to_midi(c, PLAY_KEY_ROOT | PLAY_CHORD_INTERVALS, 0x5000), None);
+        assert_eq!(music_value_to_midi(c, PLAY_CHORD_ROOT, 0x5000), None);
+        assert_eq!(midi(0x5001) - base, 1, "an accidental");
     }
 
     #[test]

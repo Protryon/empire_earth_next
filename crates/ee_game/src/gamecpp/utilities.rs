@@ -14,7 +14,6 @@ use ee_audio::sound::managerobj::Node;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
-use super::P;
 use ee_sim::ids::UnitHandleKey;
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
@@ -105,11 +104,7 @@ fn debug_out(text: &[u8]) {
 }
 
 /// The volume, pan and pitch of a sound at a location (falloff 4).
-fn parameters(
-    sound: ee_sim::world::unit_class_fields::SoundObjectHandle,
-    location: &Ge3DPoint,
-    sim_world: &ee_sim::World,
-) -> [f32; 3] {
+fn parameters(sound: ee_sim::ids::SoundObjectHandle, location: &Ge3DPoint, sim_world: &ee_sim::World) -> [f32; 3] {
     let volume = crate::gamecpp::gameops_direct::so_volume(sound);
     super::compute_sound(volume, [location.x, location.y, location.z], sim_world)
 }
@@ -118,7 +113,7 @@ fn parameters(
 /// instance now playing (the given one when nothing changes).
 pub fn play_animation_sound(
     loc: &Ge3DPoint,
-    go: P,
+    go: Option<ee_sim::ids::GraphicObjectHandle>,
     animation: i32,
     node: Option<Node>,
     frame: u32,
@@ -141,8 +136,7 @@ pub fn play_animation_sound(
     };
     let graphic = crate::preload_media::graphic(go, sim_world);
     let Some(graphic) = graphic.filter(|graphic| anim < graphic.sounds[0].len()) else { return result };
-    let sound =
-        |index: usize| ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(graphic.sounds[index][anim]);
+    let sound = |index: usize| graphic.sounds[index][anim];
     let (first, first_frame) = (sound(0), graphic.fields.mSound1Frames[anim]);
     let (second, second_frame) = (sound(1), graphic.fields.mSound2Frames[anim]);
     if start {
@@ -153,9 +147,7 @@ pub fn play_animation_sound(
         } else {
             second
         };
-        if sound.is_null() {
-            return result;
-        }
+        let Some(sound) = sound else { return result };
         if super::app_direct::sound_sample(sound) == node_sample() {
             let [v, pan, pitch] = parameters(sound, loc, sim_world);
             if node_looping() {
@@ -180,14 +172,8 @@ pub fn play_animation_sound(
         }
     } else if node.is_some() {
         let sample = node_sample();
-        let mut sound = first;
-        if sound.is_null() || sample != super::app_direct::sound_sample(sound) {
-            sound = second;
-            if sound.is_null() || sample != super::app_direct::sound_sample(sound) {
-                sound = ee_sim::world::unit_class_fields::SoundObjectHandle::NONE;
-            }
-        }
-        if !sound.is_null() {
+        let playing_one = |sound: &ee_sim::ids::SoundObjectHandle| sample == super::app_direct::sound_sample(*sound);
+        if let Some(sound) = first.filter(playing_one).or(second.filter(playing_one)) {
             set_parameters(parameters(sound, loc, sim_world));
         }
     }
@@ -325,9 +311,7 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
     } else {
         let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64;
         if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
-            let action = super::app_direct::remove_player_action(0xfe, true);
-            super::post_action(action, sim_world);
-            super::game_actions_cpp_host::release(action, sim_world);
+            super::post_action(super::app_direct::remove_player_action(0xfe, true));
         }
     }
 }
@@ -345,12 +329,10 @@ mod tests {
         let (_, key) = map.take_next_tile(3.0).unwrap();
         world.install_map(map);
         world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
-        let pick = resolve_ground_pick(&world, (ee_sim::ids::TileHandle::from_u64(key), Some([2, 4])), || {
-            panic!("unexpected fallback")
-        });
+        let pick = resolve_ground_pick(&world, (key, Some([2, 4])), || panic!("unexpected fallback"));
         assert!(pick.hit);
         assert_eq!(pick.position, [2, 4]);
-        assert_eq!(pick.tile.unwrap().as_handle(), key);
+        assert_eq!(pick.tile.unwrap().key(), key);
     }
 
     #[test]
@@ -361,8 +343,7 @@ mod tests {
         map.reserve_tiles(1);
         let (_, key) = map.take_next_tile(3.0).unwrap();
         world.install_map(map);
-        let pick =
-            resolve_ground_pick(&world, (None, Some([-1, 0])), || (ee_sim::ids::TileHandle::from_u64(key), [0, 0]));
+        let pick = resolve_ground_pick(&world, (None, Some([-1, 0])), || (key, [0, 0]));
         assert!(!pick.hit);
         assert_eq!(pick.position, [0, 0]);
         assert_eq!(pick.tile.unwrap().height(), 3.0);

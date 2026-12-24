@@ -10,6 +10,7 @@ use super::{
 };
 use crate::ids::UnitHandle;
 use crate::units::{rec::UnitKey, step::UnitStep};
+use ee_data::known::calamity;
 
 #[cfg(not(test))]
 use {
@@ -19,8 +20,6 @@ use {
         cu_misc, rec, uck_kinds,
     },
 };
-
-const TIME_WARP: i32 = 0x0f;
 
 pub(super) enum Launch {
     Missing,
@@ -36,7 +35,7 @@ impl Launch {
         if unit.unit.mHitPoints <= 0 {
             return Self::Dead;
         }
-        Self::Disabled(UnitStep::retained(world, key).disable(TIME_WARP))
+        Self::Disabled(UnitStep::retained(world, key).disable(calamity::TIME_WARP))
     }
 }
 
@@ -56,7 +55,7 @@ pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch, sim_world: &mut cr
     {
         let game = &mut Game::for_owner(owner);
         if let Some(recipient) = change {
-            cu_misc::finish_disabled(game, recipient, TIME_WARP, sim_world);
+            cu_misc::finish_disabled(game, recipient, calamity::TIME_WARP, sim_world);
         }
         if !cu_misc::halt_complex(game, step.links.mTargetUnit, sim_world) {
             return false;
@@ -339,10 +338,10 @@ mod tests {
     fn start_checks_the_linked_unit_before_disabling_it() {
         let sim_world = &mut crate::World::new();
         let mut world = crate::World::new();
-        let (key, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (key, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(key);
-        let (_, target) = world.units_mut().insert_unit(part, false);
+        let (_, target) = world.units_mut().insert(part, false);
         let owner = TestOwner(std::sync::Mutex::new(world));
         let class = warp();
         let head = CalamityHead::empty();
@@ -368,13 +367,13 @@ mod tests {
     fn long_tick_rechecks_the_return_target_but_blinks_only_the_observed_generation() {
         let owner = TestOwner::default();
         let mut world = crate::World::new();
-        let (id, first) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (id, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.unit.mHitPoints = 1;
         unit.rts.mTileX = 1;
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(id);
-        let (part_id, handle) = world.units_mut().insert_unit(part, false);
+        let (part_id, handle) = world.units_mut().insert(part, false);
         let mut head = CalamityHead::empty();
         head.links.mTargetUnit = Some(handle);
         head.fields.mTimeAlive = 7000.;
@@ -391,7 +390,7 @@ mod tests {
                 phase.advance(&mut world, &mut step, 7000.),
                 Some(Event::Observe(OrderObservation::WarpReturn))
             ));
-            let (second_id, second) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+            let (second_id, second) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(part_id).unwrap().unit.mComplexUnit = Some(second_id);
             assert!(
                 matches!(phase.advance(&mut world,&mut step,7000.),Some(Event::Place(request)) if request.complex==second)
@@ -403,7 +402,7 @@ mod tests {
             ));
             assert!(step.fields.mFloatPlaceHolder1 <= 0.);
             world.units_mut().remove(second_id).unwrap();
-            let (replacement, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+            let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(part_id).unwrap().unit.mComplexUnit = Some(replacement);
             let before = world.units().get(replacement).unwrap().complex.mColor;
             assert!(phase.advance(&mut world, &mut step, 7000.).is_none());

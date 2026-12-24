@@ -31,7 +31,7 @@ impl SelectHost for Host {
     ) -> Option<MessageRef> {
         unreachable!()
     }
-    fn post(&mut self, _: usize) {}
+    fn post(&mut self, _: super::GameAction) {}
     fn mouse(&mut self) -> [f32; 2] {
         [0.0; 2]
     }
@@ -89,7 +89,7 @@ fn host(state: usize, female: bool) -> Host {
         if state == 5 {
             w.units_mut().mark_dying(id);
         }
-        (id, UnitHandle::from_u64(h).unwrap())
+        (id, h)
     });
     Host { owner, hit, id, preference: 0 }
 }

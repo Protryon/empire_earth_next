@@ -3,6 +3,7 @@ use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
 use crate::ids::GoalId;
 use crate::ids::{ClassId, PlayerId};
+use crate::unit_ids::EEUnitFamily;
 use crate::units::goal_obj::GoalFile;
 use crate::world::{Player, Unit, UnitClass};
 
@@ -26,7 +27,7 @@ impl World {
         })
     }
     fn attackers(&self) -> u32 {
-        self.session().inspect(|w| rec::unit_in(w, UnitHandle::opt_u64(self.actors[2])).unwrap().complex.mNumAttackers)
+        self.session().inspect(|w| rec::unit_in(w, self.actors[2]).unwrap().complex.mNumAttackers)
     }
 }
 
@@ -66,14 +67,14 @@ fn world() -> World {
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.rts.mPlayer = Some(own);
             u.rts.mUnitID = u32::from(n);
-            u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+            u.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
             let class = ClassId::new(n);
             world.unit_classes_mut().insert(class, UnitClass::new());
             u.unit.mUnitClass = Some(class);
             u.unit.mHitPoints = 50;
             let (key, handle) = world.units_mut().insert(u, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-            world.unit_ids.register(u32::from(n), crate::ids::UnitHandle::from_u64(handle));
+            world.unit_ids.register(u32::from(n), Some(handle));
             handle
         });
         let parent = world.units().id_of_handle(handles[2]);
@@ -83,7 +84,7 @@ fn world() -> World {
         target.unit.mComplexUnit = parent;
         handles
     }))
-    .map(UnitHandle::from_u64);
+    .map(Some);
     w
 }
 
@@ -158,7 +159,7 @@ fn multipart_attacks_count_once_and_preserve_the_original_destination() {
         rec::unit_mut_in(world, part).unwrap().unit.mComplexUnit = world.units().id_of_handle(complex);
         world.player_mut(PlayerId::new(1).unwrap()).unwrap().kind.mKind =
             crate::units::player_kind::EeUnitsPlayerKindTag::Human;
-        world.class_mut(ClassId::new(44)).unwrap().fields.mFamily = FAMILY_ANIMAL;
+        world.class_mut(ClassId::new(44)).unwrap().fields.mFamily = EEUnitFamily::kUnitFamilyAnimal as u32;
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create(&mut w, goal, attacker, target, false, sim_world));
@@ -239,7 +240,7 @@ fn set_target_replace_and_gate() {
         part
     );
     w.session().update(|world| {
-        world.class_mut(ClassId::new(33)).unwrap().fields.mCategory = CATEGORY_GATE;
+        world.class_mut(ClassId::new(33)).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
         let next = world.units().id_of_handle(part);
         rec::unit_mut_in(world, complex).unwrap().complex.mNextPart = next;
     });
@@ -351,17 +352,12 @@ fn suits_an_enemy_target() {
         put(
             w.session(),
             goal,
-            EeCombatAttackGoal {
-                attacker: UnitHandle::from_u64(attacker),
-                target: UnitHandle::from_u64(target),
-                ..Default::default()
-            },
+            EeCombatAttackGoal { attacker: Some(attacker), target: Some(target), ..Default::default() },
             sim_world,
         )
     });
-    let suits = |sim_world: &crate::World| {
-        read_goal(w.session(), goal, |record| record.suits(UnitHandle::from_u64(attacker)), sim_world)
-    };
+    let suits =
+        |sim_world: &crate::World| read_goal(w.session(), goal, |record| record.suits(Some(attacker)), sim_world);
     assert!(w.session().inspect(|world| suits(world)), "enemy is identified by saved player ID");
     w.session().update(|world| world.units_mut().get_by_handle_mut(attacker).unwrap().rts.mPlayer = Some(two));
     assert!(!w.session().inspect(|world| suits(world)), "same player");

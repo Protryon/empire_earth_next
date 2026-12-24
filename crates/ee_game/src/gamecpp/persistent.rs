@@ -142,7 +142,7 @@ enum ObjectKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SavedObject {
     Map(ee_sim::ids::MapHandle),
-    Scenario(P),
+    Scenario(ee_sim::ids::ScenarioManagerId),
     Effects(P),
     Environment(EnvironmentHandle),
 }
@@ -179,9 +179,9 @@ impl ObjectChunk {
             return;
         }
         match self.object {
-            SavedObject::Scenario(0) | SavedObject::Effects(0) => {}
+            SavedObject::Effects(0) => {}
             SavedObject::Map(map) => super::app_direct_ops::st_delete_map(self.world_owner, map, world),
-            SavedObject::Scenario(manager) => super::app_direct_ops::st_delete_scenario(manager, world),
+            SavedObject::Scenario(manager) => super::delete_scenario(manager, world),
             SavedObject::Effects(manager) => super::app_direct_ops::st_delete_effects(manager, world),
             SavedObject::Environment(manager) => super::delete_environment(self.world_owner, manager, world),
         }
@@ -272,7 +272,7 @@ impl ChunkKind {
             Self::Object(kind) => {
                 let owner = destination.owner;
                 let object = match kind {
-                    ObjectKind::Scenario => SavedObject::Scenario(super::new_scenario_manager(owner, world)),
+                    ObjectKind::Scenario => SavedObject::Scenario(ee_sim::scenario::entry::create_manager(world)),
                     ObjectKind::Map => SavedObject::Map(super::map_more::map_new_empty(owner, world)),
                     ObjectKind::Effects => SavedObject::Effects(new_effect_manager(owner, destination.session)),
                     ObjectKind::Environment => {
@@ -318,10 +318,6 @@ pub(crate) fn load_scenario_manager(
     load.finish()
 }
 
-fn scenario(object: P) -> ee_sim::ids::ScenarioManagerId {
-    ee_sim::ids::ScenarioManagerId::from_raw(object as u64).expect("live scenario manager")
-}
-
 impl SaveChunk {
     fn kind(&self) -> ChunkKind {
         match self {
@@ -363,7 +359,7 @@ impl SaveChunk {
                 match chunk.object {
                     SavedObject::Map(object) => map_more::save(owner, object, file, major, minor, world),
                     SavedObject::Scenario(object) => {
-                        ee_sim::scenario::entry::manager_save_for(world, scenario(object), file, (major, minor))
+                        ee_sim::scenario::entry::manager_save_for(world, object, file, (major, minor))
                     }
                     SavedObject::Effects(object) => fx_world::save_effects(
                         owner,
@@ -407,7 +403,7 @@ impl SaveChunk {
             Self::Object(chunk) => match chunk.object {
                 SavedObject::Map(object) => map_more::load(destination.owner, object, file, major, minor, world),
                 SavedObject::Scenario(object) => {
-                    load_scenario_manager(scenario(object), file, (major, minor), destination.source, world)
+                    load_scenario_manager(object, file, (major, minor), destination.source, world)
                 }
                 SavedObject::Effects(object) => fx_world::load_effects(
                     fx_world::manager_in(object).as_deref(),
@@ -561,7 +557,7 @@ mod tests {
                 ChunkKind::Object(object) => {
                     let saved = match object {
                         ObjectKind::Map => SavedObject::Map(ee_sim::ids::MapHandle::from_raw(1).unwrap()),
-                        ObjectKind::Scenario => SavedObject::Scenario(0),
+                        ObjectKind::Scenario => SavedObject::Scenario(ee_sim::scenario::entry::create_manager(world)),
                         ObjectKind::Effects => SavedObject::Effects(0),
                         ObjectKind::Environment => SavedObject::Environment(EnvironmentHandle::from_raw(1).unwrap()),
                     };

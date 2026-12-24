@@ -25,9 +25,9 @@ fn install_unit(world: &mut World) -> UnitId {
     let (key, handle) = world.units_mut().insert(unit, false);
     let player = world.player_mut(human()).unwrap();
     player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.objects.mFirstUnit = Some(handle);
     player.objects.mLastUnit = player.objects.mFirstUnit;
-    player.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.buckets[1].first = Some(handle);
     player.buckets[1].count = 1;
     key
 }
@@ -191,8 +191,8 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
         stats.fields.mMaxHitPoints = hp;
         let handle = world.register_upgrade(stats);
         let slots = &mut world.player_mut(human()).unwrap().objects.upgrades;
-        slots.resize(8, 0);
-        slots[7] = handle.raw_u64();
+        slots.resize(8, None);
+        slots[7] = Some(handle);
         Some(handle)
     };
     let mut source = World::new();
@@ -219,7 +219,7 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
     let seat = source.player_mut(human()).unwrap();
     seat.rts.mUnitCount = 2;
     seat.buckets[1].count = 2;
-    seat.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    seat.objects.mLastUnit = Some(handle);
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut target = World::new();
@@ -315,7 +315,7 @@ fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
     use ee_sim::{ids::ClassId, world::UnitClassUpgrade};
     let bind = |world: &mut World, class| {
         let handle = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(class))));
-        world.player_mut(human()).unwrap().objects.upgrades.push(handle.raw_u64());
+        world.player_mut(human()).unwrap().objects.upgrades.push(Some(handle));
     };
     let (source, server, _) = source();
     source.update(|world| {

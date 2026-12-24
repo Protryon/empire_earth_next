@@ -275,7 +275,7 @@ impl Pause {
             }
             Callback::Sight(other) => {
                 let mut refs = crate::units::player::refs_of(owner, Some(active.player)).expect("wonder owner");
-                refs.request_sharing(owner, other.raw_u64(), active.add, sim_world);
+                refs.request_sharing(owner, other, active.add, sim_world);
             }
         }
         active
@@ -344,8 +344,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 let mut p = 1;
                 while p < self.h.player_count() {
                     if p != me && self.saved_ref(|s| s.mEnemies.get(p as usize).copied()) == Some(1) {
-                        let other = self.h.player_at(p);
-                        if other != 0 {
+                        if let Some(other) = self.h.player_at(p) {
                             self.h.request_sharing(owner, other, power.add, sim_world);
                         }
                     }
@@ -487,7 +486,7 @@ mod tests {
     #[test]
     fn removing_a_final_wonder_holder_pauses_before_changing_its_power() {
         let mut world = crate::World::new();
-        let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (_, unit) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let mut p = Box::new(Player::new());
         p.lists = Some(Box::default());
         p.lists.as_mut().unwrap().wonders.push(unit);
@@ -514,7 +513,7 @@ mod tests {
         unit.complex.mCloaked = 123;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(id);
-        let (id, unit) = world.units_mut().insert_unit(unit, false);
+        let (id, unit) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut p = Box::new(Player::new());
         p.stats_store.clear();

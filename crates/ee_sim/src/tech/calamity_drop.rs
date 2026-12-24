@@ -119,8 +119,8 @@ impl Launch {
                 let key = step.key?;
                 let actor = step.handle?;
                 if retained.is_none() {
-                    let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;
-                    if graphic_effect != 0 {
+                    let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect;
+                    if graphic_effect.is_some() {
                         let place =
                             EffectPlace::Unit { unit: Some(actor), keeps_unit: false, tag_point: 0, goal_index: 0 };
                         step.world.emit_effect(EffectRequest { graphic_effect, place });
@@ -236,9 +236,9 @@ mod tests {
     #[test]
     fn a_living_part_can_drop_on_an_existing_zero_hp_target() {
         let mut world = crate::World::new();
-        let (part, caster) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
-        let (complex, dropper) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
-        let (target_id, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (part, caster) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (complex, dropper) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (target_id, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         world.units_mut().get_mut(target_id).unwrap().unit.mHitPoints = 0;
         let mut links = CalamityHead::empty().links;
         links.mCasterUnit = Some(caster);
@@ -267,8 +267,8 @@ mod tests {
     #[test]
     fn a_retired_complex_link_skips_allocation_but_a_rebound_link_uses_the_current_actor() {
         let mut world = crate::World::new();
-        let (part, handle_part) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
-        let (first, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (part, handle_part) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (first, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(first);
         world.goals_mut().enable_fixture_orders();
         let attack = ProjectileOrder::Drop { part, target: None };
@@ -276,7 +276,7 @@ mod tests {
         let before = world.goals().counter();
         assert!(attack.begin(&mut world).is_none());
         assert_eq!(world.goals().counter(), before);
-        let (second, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (second, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(second);
         crate::units::goals::grow_unit_goal_queues(world.units_mut().get_mut(second).unwrap(), 1);
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -299,8 +299,8 @@ mod tests {
     #[test]
     fn launch_follows_the_complex_link_after_the_goal_starts() {
         let mut world = crate::World::new();
-        let (part, _) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
-        let (complex, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (part, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (complex, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let dropped = Dropped(part);
         assert_eq!(dropped.complex(&world), None);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(complex);

@@ -5,6 +5,7 @@ use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitActionHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
+use crate::world::graphic_effects::GraphicEffectId;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -61,7 +62,7 @@ pub struct Mock {
     pub ripple_interval: [u32; 2],
     pub ripple_points: Vec<[f32; 3]>,
     pub ripple_sources: Vec<u64>,
-    pub ripple_emissions: Vec<(u64, [f32; 3])>,
+    pub ripple_emissions: Vec<(GraphicEffectId, [f32; 3])>,
     pub velocity: f32,
     pub velocity_reads: Vec<u64>,
     pub command: u32,
@@ -124,7 +125,7 @@ pub struct Mock {
     pub allocations: Vec<(u64, u64, Placement)>,
     pub attack_goal: Option<GoalId>,
     pub death_calls: Vec<(u64, u64)>,
-    pub death_audio: u64,
+    pub death_audio: usize,
     pub sounds_played: Vec<(u64, [f32; 3])>,
     pub farm: Option<u32>,
     pub moves: Vec<(u64, [i32; 2])>,
@@ -491,12 +492,12 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         _: Option<UnitHandle>,
         model: &ee_base::math::types::GeTransformation,
         (_, index): crate::geom::graphic::Tag,
-    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
+    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, GraphicEffectId)> {
         use ee_base::math::um::floor;
         let [x, y, z] = self.ripple_points[index as usize];
         let location = model.apply_point(ee_base::math::types::Ge3DPoint::new(x, y, z));
         let ground = self.ground_height_at([floor(location.x) as i32, floor(location.y) as i32]);
-        Some((location, ground, UnitClassHandle::opt_u64(class)))
+        Some((location, ground, GraphicEffectId::from_handle(UnitClassHandle::opt_raw(class))?))
     }
 
     fn set_land_planet(&mut self, unit: Option<UnitHandle>) {
@@ -573,8 +574,8 @@ impl UcHost for Mock {
     fn unit_audio(&self, _: Option<UnitHandle>) -> crate::units::audio::UnitAudio {
         Default::default()
     }
-    fn model_sounds(&self, _: Option<UnitHandle>, _: Option<usize>) -> [u64; 2] {
-        [0; 2]
+    fn model_sounds(&self, _: Option<UnitHandle>, _: Option<usize>) -> [Option<crate::ids::SoundObjectHandle>; 2] {
+        [None; 2]
     }
 
     fn drop_unit_path(&mut self, unit: Option<UnitHandle>) {
@@ -770,8 +771,8 @@ impl UcHost for Mock {
             tick: self.clock.ms,
         })
     }
-    fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
-        self.ripple_emissions.push((class, [at.m[0][3], at.m[1][3], at.m[2][3]]));
+    fn emit_ripple(&mut self, graphic: GraphicEffectId, at: &ee_base::math::types::GeTransformation) {
+        self.ripple_emissions.push((graphic, [at.m[0][3], at.m[1][3], at.m[2][3]]));
     }
     fn unit_velocity(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> f32 {
         self.velocity_reads.push(UnitHandle::opt_u64(unit));
@@ -788,8 +789,8 @@ impl UcHost for Mock {
         let goal = if target.is_some() { self.attack_goal.unwrap() } else { self.ground_attack(point) };
         self.assign_unit_goal(complex, goal, sim_world);
     }
-    fn death_sound(&mut self, _: Option<UnitHandle>) -> crate::units::audio::Cue {
-        crate::units::audio::Cue::mock(self.death_audio)
+    fn death_sound(&mut self, _: Option<UnitHandle>) -> Option<crate::units::audio::Cue> {
+        (self.death_audio != 0).then(|| crate::units::audio::Cue::mock(self.death_audio))
     }
     fn play_death_sound(
         &mut self,
@@ -797,7 +798,7 @@ impl UcHost for Mock {
         parameters: [f32; 3],
         _sim_world: &mut crate::World,
     ) {
-        self.sounds_played.push((sound.handle, parameters));
+        self.sounds_played.push((sound.handle.raw_u64(), parameters));
     }
     fn new_location(&mut self, p: [f32; 3], _sim_world: &mut crate::World) -> GoalId {
         self.locations_3d.push(p);
@@ -807,7 +808,13 @@ impl UcHost for Mock {
         false
     }
 
-    fn attach_effect(&mut self, unit: Option<UnitHandle>, effect: u64, keep: bool, _sim_world: &mut crate::World) {
+    fn attach_effect(
+        &mut self,
+        unit: Option<UnitHandle>,
+        effect: GraphicEffectId,
+        keep: bool,
+        _sim_world: &mut crate::World,
+    ) {
         self.notices.push(CreationEvent::Attach { unit, effect, keep });
     }
 

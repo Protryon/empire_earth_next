@@ -338,7 +338,7 @@ fn record() -> EeHerdFields {
         mCenter: EeHerdPoint::default(),
         mAnimal: 0,
         mPathRequest: None,
-        mPlayer: 0,
+        mPlayer: crate::units::obj_fields::ImageLink::None,
         mLeader: NO_UNIT,
         mTarget: NO_UNIT,
         mFB8: 0.0,
@@ -416,7 +416,10 @@ fn construct_draws_the_birth_timer_then_the_size() {
     let f = herd_of(&mut w, &[], sim_world);
     assert_eq!(w.asked, vec![(100, 200), (4, 9)]);
     assert_eq!((f.mBirthTimer, f.mMaxUnits, f.mRadiusSquared, f.mID), (150, 7, 36, 1));
-    assert_eq!((f.mAnimal, f.mPlayer, f.mAnimalID, f.mIsActive), (ANIMAL, PLAYER.raw_u64(), 3, true));
+    assert_eq!(
+        (f.mAnimal, f.mPlayer, f.mAnimalID, f.mIsActive),
+        (ANIMAL, crate::units::obj_fields::ImageLink::Live(PLAYER), 3, true)
+    );
     free(&f);
 }
 
@@ -510,11 +513,11 @@ fn save_and_load_keep_the_record() {
     world.install_data(std::sync::Arc::new(data));
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 4;
-    f.mPlayer = world.register_unplaced_player(player).raw_u64();
+    f.mPlayer = crate::units::obj_fields::ImageLink::Live(world.register_unplaced_player(player));
     f.mAnimal = 1;
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mUnitID = 11;
-    let (key, member) = world.units_mut().insert_unit(unit, false);
+    let (key, member) = world.units_mut().insert(unit, false);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(11, member)], false);
     let (_, herd) = world.areas_mut().alloc_herd(9);
     *world.areas_mut().herd_fields_mut(herd).unwrap() = f.clone();
@@ -526,7 +529,10 @@ fn save_and_load_keep_the_record() {
     assert_eq!(Herd::new(&mut w, &mut g).load(0, 300, &mut test_file::file(&mut bytes)), 0);
     assert_eq!(bytes.at, bytes.data.len());
     // the animal and player as their saved ids, the leader as its unit id
-    assert_eq!((g.mAnimal, g.mPlayer, g.mLeader, g.mTarget), (3, 4, 11, NO_UNIT));
+    assert_eq!(
+        (g.mAnimal, g.mPlayer, g.mLeader, g.mTarget),
+        (3, crate::units::obj_fields::ImageLink::Saved(4), 11, NO_UNIT)
+    );
     assert_eq!((g.mState, g.mCenter, g.mFB8, g.mID), (7, EeHerdPoint { mX: 3, mY: 4 }, 1.5, 1));
     assert_eq!((g.mBounds2, g.mMaxUnits, g.mBreeds), (f.mBounds2, f.mMaxUnits, f.mBreeds));
     assert_eq!(units_of(&g), vec![11]);

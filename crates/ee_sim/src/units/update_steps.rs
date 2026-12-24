@@ -1,5 +1,6 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{ClassId, UnitClassHandle, UnitId};
 use crate::units::uc_anim::*;
 
@@ -84,7 +85,7 @@ impl<'w> LiveTick<'w> {
     }
 
     fn stats(&self) -> Option<&EeUnitsUnitClassUpgradeFields> {
-        Some(&self.world.upgrade(self.unit()?.unit.mStats?.raw_u64())?.fields)
+        Some(&self.world.upgrade(self.unit()?.unit.mStats?)?.fields)
     }
 
     /// The dispatching class, for a unit that has a class of its own.
@@ -127,7 +128,7 @@ impl TickData for LiveTick<'_> {
         tint.apply(super::step::UnitStep::for_tick(self.world, self.queries.unit));
     }
     fn calamity_camouflage(&self) -> bool {
-        self.world.active_casts.is_active(crate::tech::calamity_update::kind::CLOAKING)
+        self.world.active_casts.is_active(Calamity::kCalamityCloaking)
     }
     type Heal = Box<super::goal_obj::GoalCall>;
     fn prepare_heal(&mut self) -> Self::Heal {

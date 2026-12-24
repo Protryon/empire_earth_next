@@ -26,7 +26,7 @@ impl crate::units::player::PlayerQuery for VisibleTile {
         let Some(player) = world.player_by_handle(player) else {
             return false;
         };
-        crate::world::view::TileView::from_world_handle(world, TileHandle::opt_u64(self.0))
+        crate::world::view::TileView::from_world_handle(world, self.0)
             .is_some_and(|tile| above(tile.as_tile(), player, 0))
     }
 }
@@ -194,11 +194,10 @@ pub(super) fn tile_at(world: &World, view: Option<WorldView<'_>>, [x, y]: [i32; 
 }
 
 pub(super) fn local_player(world: &World, view: Option<WorldView<'_>>) -> Option<PlayerHandle> {
-    let current = match view {
-        Some(view) => view.current_player_handle(),
-        None => WorldView::from_world(world)?.current_player_handle(),
-    };
-    current.and_then(PlayerHandle::from_u64)
+    match view {
+        Some(view) => view.current_player_key(),
+        None => WorldView::from_world(world)?.current_player_key(),
+    }
 }
 
 pub(super) fn shows(world: &World, local: Option<PlayerHandle>, player: Option<PlayerHandle>) -> bool {
@@ -294,10 +293,10 @@ impl Change {
                 };
                 let (i, ally) = (0..n).rev().find_map(|i| {
                     let ally = *source.allies().get(i)?;
-                    w.player_by_handle(ally).is_some_and(|p| p.saved.mSharedLOS).then_some((i, ally.raw_u64()))
+                    w.player_by_handle(ally).is_some_and(|p| p.saved.mSharedLOS).then_some((i, ally))
                 })?;
                 self.next = if i == 0 { Recipient::Done } else { Recipient::Allies { remaining: Some(i) } };
-                (PlayerHandle::from_u64(ally), false)
+                (Some(ally), false)
             }
             Recipient::Done => return None,
         };
@@ -349,7 +348,7 @@ impl MapPass {
                 let ids: Vec<_> = (1..map.player_count() as usize)
                     .map(|i| {
                         let player = match header {
-                            Some(header) => header.of(w).player_handle(i).and_then(PlayerHandle::from_u64),
+                            Some(header) => header.of(w).player_key(i),
                             None => crate::ids::PlayerId::from_index(i).and_then(|id| w.player_key(id)),
                         };
                         player_id(w, player)

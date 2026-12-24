@@ -14,12 +14,6 @@ use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::world::unit::{Unit, Units};
 use std::collections::BTreeMap;
 
-/// The class flags: `mIsWall`, `mIsProjectile`, `mIsParatrooperBomber`, `mIsMelee`.
-pub const EE_UNIT_CLASS_WALL: u8 = 1;
-pub const EE_UNIT_CLASS_PROJECTILE: u8 = 2;
-pub const EE_UNIT_CLASS_PARATROOPER_BOMBER: u8 = 4;
-pub const EE_UNIT_CLASS_MELEE: u8 = 8;
-
 /// `EEUnit::mComplexUnit`: NULL, or the unit itself (`Init` sets it, `ResetEEUnit` clears it)
 pub const EE_UNIT_COMPLEX_NONE: u8 = 0;
 pub const EE_UNIT_COMPLEX_SELF: u8 = 1;
@@ -523,7 +517,7 @@ mod tests {
     fn removing_a_replaced_unit_keeps_its_replacement() {
         let mut w = crate::World::new();
         let old = stage(&mut w, complex(7));
-        let (unit, object) = w.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (unit, object) = w.units_mut().insert(Box::new(Unit::new(true)), false);
         w.units_mut().get_mut(unit).unwrap().rts.mUnitID = 7;
         w.insert_listing(7, Listing { unit, object, owner: 2, player: Some(PlayerHandle::fixture(22)) });
         w.remove_stored_unit(UnitHandle::from_u64(old).unwrap());
@@ -539,7 +533,7 @@ mod tests {
         for object in [on, shot] {
             let unit = w.units().id_of_handle(object).unwrap();
             let u = w.units_mut().get_mut(unit).unwrap();
-            u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(unit.to_raw());
+            u.rts.mTileNode = Some(unit);
             u.tile_node =
                 Some(crate::world::unit::RtsUnitLink { prev: Some(crate::world::unit::Before::Head), next: None });
             u.rts.mTileX = 5;

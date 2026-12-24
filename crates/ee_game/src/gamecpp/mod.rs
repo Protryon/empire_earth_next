@@ -417,16 +417,16 @@ pub(crate) fn world_set_map(
 
 pub(crate) use weather::delete_manager as delete_environment;
 
-/// Allocates a new `EEScenarioManager` handle.
-pub(crate) fn new_scenario_manager(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> P {
-    #[cfg(test)]
-    let _ = owner;
-    #[cfg(not(test))]
-    {
-        app_direct_ops::scenario_manager_new(owner, sim_world).to_raw() as P
+/// The scenario manager and its elements are gone. An older generation is not there any more.
+pub(crate) fn delete_scenario(manager: ee_sim::ids::ScenarioManagerId, sim_world: &mut ee_sim::World) {
+    ee_sim::scenario::manager_compose::retire(sim_world.scenario_mut(), manager);
+}
+
+/// Take the world's scenario manager away and delete it.
+pub(crate) fn drop_world_scenario(sim_world: &mut ee_sim::World) {
+    if let Some(manager) = sim_world.world_record.mScenarioManager.take() {
+        delete_scenario(manager, sim_world);
     }
-    #[cfg(test)]
-    0
 }
 
 /// Creates a new client communications object in `gCommunications`.
@@ -683,10 +683,10 @@ pub(crate) fn opt_player_assign(dst: P, src: P) {
     wstr::assign_from(global_objects::opt_player_name(dst), global_objects::opt_player_name(src));
 }
 
-/// Posts an action to the event/screen dispatcher (`es_direct::post_action`).
-pub(crate) fn post_action(action: P, sim_world: &mut ee_sim::World) {
+/// Put an action in the UI thread's queue (the tests have none).
+pub(crate) fn post_action(action: game_actions_cpp_host::GameAction) {
     #[cfg(not(test))]
-    crate::editor::es_direct::post_action(action, sim_world);
+    crate::commands::runtime::post(action);
     #[cfg(test)]
     let _ = action;
 }

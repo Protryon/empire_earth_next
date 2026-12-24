@@ -13,6 +13,7 @@
 //! carried from case to case; `golden_campaign.txt`).
 
 use super::*;
+use crate::lobby::lobby_form::LobbyEvent;
 use crate::menu::custom_campaign::Command;
 use crate::menu::settings_form::SettingsEvent;
 
@@ -56,9 +57,9 @@ fn event_name(event: impl Into<MenuEvent>) -> &'static str {
         MenuEvent::CustomCampaign(Command::Open) => "class EEUIECCCEFormOpen",
         MenuEvent::CustomCampaign(Command::Closed) => "class EEUIECCCEFormClose",
         MenuEvent::Settings(SettingsEvent::OpenInMenu) => "class EEUIEGSEOutOfGameOpen",
+        MenuEvent::Lobby(LobbyEvent::ActivateSingle) => "class EEUIELEActivateSinglePlayer",
         MenuEvent::Numbered(number) => match number {
             PC_MOUSE_OVER => "class EEUIEPCEMouseOver",
-            crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE => "class EEUIELEActivateSinglePlayer",
             0x0b02 => "class EEUIEMGDumpLoadedMedia(0,1)",
             0x0b03 => "class EEUIEMGDumpLoadedMedia(1,1)",
             _ => panic!("no name for {number:#x}"),
@@ -106,11 +107,11 @@ impl MenuHost for Driver {
     fn set_open_event(&mut self, screen: ScreenId, event: MenuEvent, _sim_world: &mut ee_sim::World) {
         self.line(format!("openevent {} {}", screen.number(), event_name(event)));
     }
-    fn edit_text(&mut self, control: u32) -> Vec<u8> {
-        assert_eq!(control, SP_NAME_BOX);
+    fn typed_name(&mut self) -> Vec<u8> {
         self.typed.clone()
     }
-    fn set_edit_text(&mut self, control: u32, text: &[u8]) {
+    fn show_name(&mut self, text: &[u8]) {
+        let control = SP_NAME_BOX;
         self.typed = text.to_vec();
         self.out.push(cat(&[format!("  edit {control} '").as_bytes(), text, b"'"]));
     }
@@ -136,7 +137,7 @@ impl MenuHost for Driver {
         self.line(format!("openform {}", screen.number()));
     }
     fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        (!(self.missing && id == IDS_PLEASE_WAIT)).then(|| self.string(id, sim_world))
+        (!(self.missing && id == string_ids::IDS_PLEASE_WAIT)).then(|| self.string(id, sim_world))
     }
     fn set_campaign(&mut self, field: CampaignField, text: &[u8], _sim_world: &mut ee_sim::World) {
         let index = match field {

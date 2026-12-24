@@ -1,7 +1,6 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
-use ee_sim::ids::PlayerHandle;
-use ee_sim::ids::{ClassId, PlayerId, TileNodeHandle, UnitHandle, UnitId};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
@@ -251,13 +250,13 @@ impl Session {
                 gate.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
                 gate.rts.mUnitID = id;
                 gate.rts.mIsValid = true;
-                gate.rts.mTileNode = TileNodeHandle::from_u64(1);
+                gate.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
                 gate.unit.mHitPoints = 50;
                 gate.unit.mUnitClass = Some(class);
                 let (key, handle) = world.units_mut().insert(gate, false);
                 world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
                 let bucket = &mut world.player_mut(owner).unwrap().buckets[(id & 127) as usize];
-                bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
+                bucket.first = Some(handle);
                 bucket.count = 1;
                 key
             })
@@ -268,8 +267,8 @@ impl Session {
         self.store.inspect(|world| {
             let sender = world.player(PlayerId::new(1).unwrap()).unwrap();
             assert!(!sender.fields.mJITManufacturing);
-            let active = sender.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
-            let group = world.groups().get_raw(active).unwrap();
+            let active = sender.objects.mActiveGroup;
+            let group = world.groups().get(active).unwrap();
             let actual: Vec<_> =
                 group.units.iter().map(|&member| world.units().get_by_handle(member).unwrap().rts.mUnitID).collect();
             assert_eq!(actual, ids);
@@ -346,10 +345,10 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
     session.execute(Framing::Command, LOCK, 19, lock, &[]);
     session.store.inspect(|world| {
         let groups = &world.player(slot).unwrap().objects;
-        let active = world.groups().get_raw(groups.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap();
-        let key = groups.mGroups[3].map_or(0, ee_sim::ids::GroupId::to_raw);
-        let saved = world.groups().get_raw(key).unwrap();
-        assert_eq!(active.saved_group, key);
+        let active = world.groups().get(groups.mActiveGroup).unwrap();
+        let key = groups.mGroups[3];
+        let saved = world.groups().get(key).unwrap();
+        assert_eq!(active.saved_group, ee_sim::world::group::HotKeyLink::Group(key.unwrap()));
         assert!(active.formation.is_some());
         assert_eq!(active.formation, saved.formation);
         assert_eq!(active.units, saved.units);
@@ -408,7 +407,8 @@ const HEALTH: usize = 9;
 fn prepare_health_improvement(world: &mut World, buyer: PlayerId) {
     use ee_data::tables::{upgrade_default, SimulationData};
     use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
-    use ee_sim::world::{unit_class_fields::UpgradeDataHandle, UnitClassUpgrade};
+    use ee_sim::ids::UpgradeDataHandle;
+    use ee_sim::world::UnitClassUpgrade;
 
     let mut data = SimulationData::default();
     let limit = kWorldUnitImprovementPointsMax as usize;
@@ -438,7 +438,7 @@ fn prepare_health_improvement(world: &mut World, buyer: PlayerId) {
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
     let player = world.player_mut(buyer).unwrap();
     player.objects.mTechnologies = Some(tree);
-    player.objects.upgrades = vec![0, upgrade.raw_u64()];
+    player.objects.upgrades = vec![None, Some(upgrade)];
     player.saved.mResourceCaps[WOOD] = 40;
 }
 
@@ -777,7 +777,7 @@ fn register_citizen(store: &WorldStore) -> u64 {
         unit.unit.mHitPoints = 50;
         unit.unit.mUnitClass = Some(class);
         unit.complex.mIsCommandable = true;
-        let (key, worker) = world.units_mut().insert_unit(unit, false);
+        let (key, worker) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         (world.player(player_id).unwrap().as_handle(), worker)
     });
@@ -818,10 +818,7 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
         let group = world.groups().get(*pending.last().expect("pending construction")).unwrap();
         let worker = ee_sim::ids::UnitHandle::from_u64(worker).unwrap();
         assert_eq!(group.units, [worker]);
-        assert_eq!(
-            world.groups().get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap().units,
-            [worker]
-        );
+        assert_eq!(world.groups().get(p.objects.mActiveGroup).unwrap().units, [worker]);
     });
 }
 

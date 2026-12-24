@@ -11,7 +11,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
 use std::ops::ControlFlow::{self, Break, Continue};
 
-use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Query};
+use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Query, RecordQuery, SlotPlayer};
 
 const ACTION_IDLE: i64 = 5000;
 const ACTION_CIRCLE: i64 = 1008;
@@ -38,21 +38,21 @@ const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;
 struct ViewerScan {
     part: Option<UnitHandle>,
     index: i64,
-    recheck: Option<i64>,
+    recheck: Option<PlayerHandle>,
 }
 
 enum ViewChange {
-    Refresh(i64),
-    Clear(i64),
+    Refresh(PlayerHandle),
+    Clear(PlayerHandle),
 }
 
 impl ViewerScan {
     fn next<R>(
         mut self,
         mut records: R,
-        mut player_at: impl FnMut(&mut R, i64) -> Option<i64>,
-        mut viewed: impl FnMut(&mut R, i64) -> bool,
-        mut selected: impl FnMut(&mut R, i64) -> bool,
+        mut player_at: impl FnMut(&mut R, i64) -> Option<Option<PlayerHandle>>,
+        mut viewed: impl FnMut(&mut R, PlayerHandle) -> bool,
+        mut selected: impl FnMut(&mut R, PlayerHandle) -> bool,
     ) -> Option<(Self, ViewChange)> {
         if let Some(player) = self.recheck.take() {
             if selected(&mut records, player) {
@@ -61,6 +61,7 @@ impl ViewerScan {
         }
         while let Some(player) = player_at(&mut records, self.index) {
             self.index += 1;
+            let Some(player) = player else { continue };
             if viewed(&mut records, player) {
                 self.recheck = Some(player);
                 return Some((self, ViewChange::Refresh(player)));
@@ -80,18 +81,14 @@ impl super::cu_records::RecordQuery for ViewerScan {
         let count = Query::NumPlayers.get(world, unit);
         self.next(
             world,
-            |w, index| (index < count).then(|| Query::PlayerAt(index as u16).get(w, unit)),
+            |w, index| (index < count).then(|| SlotPlayer(index as u16).resolve(w, unit)),
             |w, player| {
-                with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mViewedUnit == self.part
-                })
-                .unwrap_or(false)
+                with_player_in(w, PlayerLookup::SlotOf(Some(player)), |p| p.objects.mViewedUnit == self.part)
+                    .unwrap_or(false)
             },
             |w, player| {
-                with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mSelectedViewedUnit == self.part
-                })
-                .unwrap_or(false)
+                with_player_in(w, PlayerLookup::SlotOf(Some(player)), |p| p.objects.mSelectedViewedUnit == self.part)
+                    .unwrap_or(false)
             },
         )
     }
@@ -101,11 +98,10 @@ impl super::cu_records::RecordQuery for ViewerScan {
         self.next(
             read,
             |r, index| {
-                (index < Query::NumPlayers.recorded(peer, &mut *r))
-                    .then(|| Query::PlayerAt(index as u16).recorded(peer, r))
+                (index < Query::NumPlayers.recorded(peer, &mut *r)).then(|| SlotPlayer(index as u16).recorded(peer, r))
             },
-            |r, player| r(Trace::PlayerViews, UnitHandle::opt_u64(self.part), player) != 0,
-            |r, player| r(Trace::PlayerSelectedViews, UnitHandle::opt_u64(self.part), player) != 0,
+            |r, player| r(Trace::PlayerViews, UnitHandle::opt_u64(self.part), player.raw_u64() as i64) != 0,
+            |r, player| r(Trace::PlayerSelectedViews, UnitHandle::opt_u64(self.part), player.raw_u64() as i64) != 0,
         )
     }
 }
@@ -201,7 +197,6 @@ enum CleanupCall {
 
 impl Cleanup {
     fn advance(&mut self, mut step: super::step::UnitStep<'_>, destination: CleanupEnd) -> CleanupCall {
-        use super::cu_records::RecordQuery;
         let unit = step.handle;
         loop {
             match *self {
@@ -334,7 +329,6 @@ impl UnitTransition for CleanupOperation {
     type Output = bool;
     type Call = CleanupCall;
     fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
-        use super::cu_records::RecordQuery;
         // The final viewer check and the move have no intervening callback.
         if let Some(scan) = self.viewers.take() {
             if let Some((next, change)) = scan.resolve(world, self.unit) {
@@ -441,7 +435,7 @@ fn death_reads_attached_graphics_after_the_last_area_release() {
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     cx.mAreaEffects.items.push(generated);
     cx.mConversionEffect.mValue = 11;
-    let mut death = Cleanup::Areas(UnitEffects::death(UnitHandle::from_u64(unit)));
+    let mut death = Cleanup::Areas(UnitEffects::death(Some(unit)));
     let mut advance = |world: &mut crate::World| death.advance(UnitStep::for_tick(world, unit), CleanupEnd::Killed);
     let CleanupCall::Area(EffectWork::Release(links)) = advance(&mut world) else { panic!("expected area release") };
     assert_eq!(links.items, [generated]);
@@ -674,7 +668,7 @@ pub(crate) fn finish_disabled<H: CuHost + ?Sized>(
 #[derive(Clone, Copy)]
 pub(super) enum CamouflageCommand {
     Requested(u32),
-    Script(u64),
+    Script(Option<crate::ids::ActionHandle>),
     Current,
 }
 
@@ -686,7 +680,7 @@ pub(super) enum CamouflageClock {
 }
 
 impl CamouflageCommand {
-    fn transition(self, current: u32, kind: impl FnOnce(u64) -> u32) -> CamouflageClock {
+    fn transition(self, current: u32, kind: impl FnOnce(Option<crate::ids::ActionHandle>) -> u32) -> CamouflageClock {
         let next = match self {
             Self::Requested(id) => id,
             Self::Script(handle) => kind(handle),
@@ -723,8 +717,9 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
     ) -> Self::Value {
         use crate::units::cu_records::Trace;
         assert!(peer.is_none());
-        let transition = self
-            .transition(read(Trace::CommandType, 0, 0) as u32, |action| read(Trace::ScriptAction, action, 0) as u32);
+        let transition = self.transition(read(Trace::CommandType, 0, 0) as u32, |action| {
+            read(Trace::ScriptAction, crate::ids::ActionHandle::opt_u64(action), 0) as u32
+        });
         let duration = match transition {
             CamouflageClock::Keep => 0,
             CamouflageClock::EnterIdle => read(Trace::CamouflageTiming, 0, 0) as u32,
@@ -761,10 +756,9 @@ impl super::step::UnitStep<'_> {
         &mut self,
         command: CamouflageCommand,
     ) -> Option<crate::app::minimap::live::UnitDot> {
-        use super::cu_records::RecordQuery;
         let unit = self.handle;
         let set = CamouflageSet.resolve(self.world, unit);
-        if set == 0 || Query::SetHasType(set).get(self.world, unit) == 0 {
+        if set.is_none() || Query::SetHasType(set).get(self.world, unit) == 0 {
             self.camouflage_clock(0, 0);
         } else if (Query::VitalBuildings.get(self.world, unit) as i32) < 1 {
             if Query::Cloakable.get(self.world, unit) != 0 && Query::Cloaked.get(self.world, unit) != 0 {
@@ -799,7 +793,7 @@ pub(super) fn update_camouflage<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let set = h.read_record(unit, CamouflageSet, sim_world);
-    if set == 0 || h.read_record(unit, Query::SetHasType(set), sim_world) == 0 {
+    if set.is_none() || h.read_record(unit, Query::SetHasType(set), sim_world) == 0 {
         h.write_records(unit, [Change::Field(Field::CamouflageTimer(0)), Change::Field(Field::U32C(0))], sim_world);
         return;
     }
@@ -841,7 +835,7 @@ impl super::step::UnitStep<'_> {
         }
         if let Some(id) = id {
             units.add_holder(id);
-            units.set_gathering(UnitHandle::opt_u64(self.handle), true);
+            units.set_gathering(self.handle, true);
         }
     }
 
@@ -850,13 +844,13 @@ impl super::step::UnitStep<'_> {
     pub(super) fn release_resource(&mut self) -> Option<Option<UnitHandle>> {
         let id = self.key?;
         let resource_id = self.world.units().get(id)?.complex.mGatheredResource?;
-        let resource = self.world.units().get(resource_id)?.as_handle();
-        self.world.units_mut().set_gathering(UnitHandle::opt_u64(self.handle), false);
+        let resource = self.world.units().get(resource_id)?.key();
+        self.world.units_mut().set_gathering(self.handle, false);
         let valid = self.world.units().get(resource_id)?.rts.mIsValid;
         if valid {
             let worker = crate::world::view::UnitView::from_world_id(self.world, id)?;
-            if worker.command_handle() != 0 && worker.command_type() != ACTION_WAIT_FOR_OPEN_POSITION {
-                return Some(UnitHandle::from_u64(resource));
+            if worker.command_key().is_some() && worker.command_type() != ACTION_WAIT_FOR_OPEN_POSITION {
+                return Some(resource);
             }
         }
         Some(None)
@@ -1458,7 +1452,7 @@ impl super::step::UnitStep<'_> {
         if self.world.class(class).is_some_and(|c| c.fields.is_air_base()) {
             return true;
         }
-        super::goals::refresh_both_in(self.world, UnitHandle::opt_u64(self.handle));
+        super::goals::refresh_both_in(self.world, self.handle);
         false
     }
 }

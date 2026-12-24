@@ -204,15 +204,12 @@ fn passenger_deaths_count_the_previous_owner_and_follow_the_live_tail() {
     assert_eq!(CargoLoss::Passengers { killed: None }.advance(UnitStep::for_tick(&mut world, unit)), None);
     world.units_mut().get_mut(key).unwrap().complex.mCargo.push(Some(first));
     let start = CargoLoss::Passengers { killed: None };
-    assert_eq!(start.advance(UnitStep::for_tick(&mut world, unit)), Some(UnitHandle::from_u64(passenger)));
+    assert_eq!(start.advance(UnitStep::for_tick(&mut world, unit)), Some(Some(passenger)));
     world.units_mut().get_mut(key).unwrap().complex.mCargo[0] = Some(second);
-    let resume = CargoLoss::Passengers { killed: Some(UnitHandle::from_u64(passenger)) };
-    assert_eq!(resume.advance(UnitStep::for_tick(&mut world, unit)), Some(UnitHandle::from_u64(replacement)));
+    let resume = CargoLoss::Passengers { killed: Some(Some(passenger)) };
+    assert_eq!(resume.advance(UnitStep::for_tick(&mut world, unit)), Some(Some(replacement)));
     assert_eq!(world.player(slot).unwrap().stats_store.last(4), 1);
-    assert_eq!(
-        CargoLoss::Garrison(UnitHandle::from_u64(passenger)).advance(UnitStep::for_tick(&mut world, unit)),
-        None
-    );
+    assert_eq!(CargoLoss::Garrison(Some(passenger)).advance(UnitStep::for_tick(&mut world, unit)), None);
     assert_eq!(world.player(slot).unwrap().stats_store.last(4), 1);
 }
 
@@ -227,12 +224,12 @@ fn carrier_death_resumes_after_contacts_and_kills_before_clearing_the_garrison()
     let (passenger, cargo) = add();
     let u = world.units_mut().get_mut(key).unwrap();
     u.complex.mGarrisonCount = 3;
-    u.add_contact_head(UnitHandle::from_u64(peer).unwrap());
+    u.add_contact_head(peer);
     let mut pass = UnitRelease::Death;
     let Continue(ReleasePause::Last(_, last)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
         panic!("the last contact must be released before inspecting cargo");
     };
-    assert_eq!(last.unit, UnitHandle::from_u64(peer));
+    assert_eq!(last.unit, Some(peer));
     // The contact destructor loads a passenger and leaves a pending output.
     world.units_mut().get_mut(key).unwrap().complex.mCargo.push(Some(passenger));
     world.request_replant(7);
@@ -241,7 +238,7 @@ fn carrier_death_resumes_after_contacts_and_kills_before_clearing_the_garrison()
     let Continue(ReleasePause::Kill(target)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
         panic!("new passenger was skipped");
     };
-    assert_eq!(target, UnitHandle::from_u64(cargo));
+    assert_eq!(target, Some(cargo));
     let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
     assert_eq!(cx.mGarrisonCount, 3);
     cx.mCargo.clear();
@@ -305,10 +302,10 @@ fn immediate_unload_selects_the_last_matching_live_slot() {
     let (cargo, passenger) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let hold = &mut world.units_mut().get_mut(carrier).unwrap().complex;
     hold.mCargo = vec![Some(cargo), None, Some(cargo)];
-    let selected = Passenger::aboard(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(passenger)).unwrap();
-    assert_eq!((selected.index, selected.cargo), (2, UnitHandle::from_u64(passenger)));
+    let selected = Passenger::aboard(&world, Some(unit), Some(passenger)).unwrap();
+    assert_eq!((selected.index, selected.cargo), (2, Some(passenger)));
     world.units_mut().remove(cargo).unwrap();
-    assert!(Passenger::aboard(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(passenger)).is_none());
+    assert!(Passenger::aboard(&world, Some(unit), Some(passenger)).is_none());
 }
 
 #[test]
@@ -368,10 +365,10 @@ fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
     let (actor, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (linked, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(actor).unwrap().unit.mComplexUnit = Some(linked);
-    world.unit_ids.register(10, UnitHandle::from_u64(handle));
+    world.unit_ids.register(10, Some(handle));
     let mut site = |id| {
         let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.unit_ids.register(id, UnitHandle::from_u64(handle));
+        world.unit_ids.register(id, Some(handle));
         (key, handle)
     };
     let (first, _) = site(11);
@@ -381,9 +378,9 @@ fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
         let order = BuildOrder::Linked { part: 10, target: id };
         assert!(order.issue(&mut world, BuildAction::Append).is_none());
     }
-    let repair = BuildOrder::Direct { unit: UnitHandle::from_u64(worker), target: UnitHandle::from_u64(target) };
+    let repair = BuildOrder::Direct { unit: Some(worker), target: Some(target) };
     let pending = repair.issue(&mut world, BuildAction::Repair).unwrap();
-    assert_eq!((pending.worker, pending.target), (UnitHandle::from_u64(worker), UnitHandle::from_u64(target)));
+    assert_eq!((pending.worker, pending.target), (Some(worker), Some(target)));
     assert!(matches!(pending.finished, Some((_, None))));
     {
         let queue = &world.units().get(linked).unwrap().complex;
@@ -428,18 +425,16 @@ fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
         let goals = world.goals_mut();
         let linked = goals.alloc(GOAL_BUILD_REPAIR, false, 0);
         let current = goals.alloc(GOAL_BUILD_REPAIR, false, 0);
-        goals.get_mut(linked).unwrap().state = crate::world::GoalKind::Build(Build {
-            target: Held::Object(UnitHandle::from_u64(interrupted).unwrap()),
-            ..Build::empty()
-        });
+        goals.get_mut(linked).unwrap().state =
+            crate::world::GoalKind::Build(Build { target: Held::Object(interrupted), ..Build::empty() });
         let record = world.units_mut().get_mut(worker).unwrap();
         record.complex.mGoalState = Some(linked);
         record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-            unit: UnitHandle::from_u64(unit),
+            unit: Some(unit),
             goals: vec![Some(current)],
             ..Default::default()
         }));
-        let order = BuildOrder::Direct { unit: UnitHandle::from_u64(unit), target: UnitHandle::from_u64(target) };
+        let order = BuildOrder::Direct { unit: Some(unit), target: Some(target) };
         if deferred {
             world.request_replant(7);
         }
@@ -498,12 +493,12 @@ fn unload_message_rechecks_the_class_and_remaining_cargo() {
     carrier.complex.mCargo.push(None);
     let (key, unit) = world.units_mut().insert(carrier, true);
     let failure = UnloadFailure { transport: true };
-    assert_eq!(failure.resolve(&world, UnitHandle::from_u64(unit)), Some(0x7c38));
-    assert_eq!(UnloadFailure { transport: false }.resolve(&world, UnitHandle::from_u64(unit)), Some(-1));
+    assert_eq!(failure.resolve(&world, Some(unit)), Some(0x7c38));
+    assert_eq!(UnloadFailure { transport: false }.resolve(&world, Some(unit)), Some(-1));
     world.units_mut().get_mut(key).unwrap().unit.mUnitClass = None;
-    assert_eq!(failure.resolve(&world, UnitHandle::from_u64(unit)), Some(0));
+    assert_eq!(failure.resolve(&world, Some(unit)), Some(0));
     world.units_mut().get_mut(key).unwrap().complex.mCargo.clear();
-    assert_eq!(failure.resolve(&world, UnitHandle::from_u64(unit)), None);
+    assert_eq!(failure.resolve(&world, Some(unit)), None);
 }
 
 #[test]
@@ -520,23 +515,14 @@ fn unload_uses_the_last_matching_passenger_and_rechecks_live_links() {
     unit.unit.mUnitClass = Some(class);
     unit.complex.mCargo = vec![Some(id), None, Some(id)];
     let (_, carrier) = world.units_mut().insert(unit, true);
-    assert_eq!(
-        CargoIndex::First(UnitHandle::from_u64(passenger)).resolve(&world, UnitHandle::from_u64(carrier)),
-        Some(0)
-    );
-    assert_eq!(
-        CargoIndex::Last(UnitHandle::from_u64(passenger)).resolve(&world, UnitHandle::from_u64(carrier)),
-        Some(2)
-    );
-    let found =
-        UnloadSlot::LastMatch(UnitHandle::from_u64(passenger)).resolve(&world, UnitHandle::from_u64(carrier)).unwrap();
+    assert_eq!(CargoIndex::First(Some(passenger)).resolve(&world, Some(carrier)), Some(0));
+    assert_eq!(CargoIndex::Last(Some(passenger)).resolve(&world, Some(carrier)), Some(2));
+    let found = UnloadSlot::LastMatch(Some(passenger)).resolve(&world, Some(carrier)).unwrap();
     assert_eq!(found.index, 2);
-    assert_eq!(found.check, Some(RoomCheck { class: Some(transport), complex: UnitHandle::from_u64(passenger) }));
+    assert_eq!(found.check, Some(RoomCheck { class: Some(transport), complex: Some(passenger) }));
     world.units_mut().remove(id).unwrap();
-    assert!(UnloadSlot::LastMatch(UnitHandle::from_u64(passenger))
-        .resolve(&world, UnitHandle::from_u64(carrier))
-        .is_none());
-    let slot = UnloadSlot::At(0).resolve(&world, UnitHandle::from_u64(carrier)).unwrap();
+    assert!(UnloadSlot::LastMatch(Some(passenger)).resolve(&world, Some(carrier)).is_none());
+    let slot = UnloadSlot::At(0).resolve(&world, Some(carrier)).unwrap();
     assert_eq!(slot.cargo, None);
     assert_eq!(slot.check.unwrap().complex, None);
 }
@@ -548,11 +534,11 @@ fn production_tail_reads_the_current_entry_and_handles_a_retired_unit() {
     let mut u = Box::new(crate::world::Unit::new(true));
     u.complex.mBuildQueue.push(production_entry(-77, 0));
     let (_, handle) = world.units_mut().insert(u, false);
-    assert!(matches!(QueueTail { changed: true }.resolve(&world, UnitHandle::from_u64(handle)), Tail::Technology(-77)));
-    Change::Field(Field::PopQueue).apply(&mut world, UnitHandle::from_u64(handle));
-    assert!(matches!(QueueTail { changed: true }.resolve(&world, UnitHandle::from_u64(handle)), Tail::Empty(Some(_))));
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, Some(handle)), Tail::Technology(-77)));
+    Change::Field(Field::PopQueue).apply(&mut world, Some(handle));
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, Some(handle)), Tail::Empty(Some(_))));
     world.shared.begin_shutdown();
-    assert!(matches!(QueueTail { changed: true }.resolve(&world, UnitHandle::from_u64(handle)), Tail::Empty(None)));
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, Some(handle)), Tail::Empty(None)));
     assert!(matches!(QueueTail { changed: true }.resolve(&world, None), Tail::Empty(_)));
 }
 
@@ -632,16 +618,16 @@ fn admission_uses_the_borrowed_cargo_and_host_records() {
     let (passenger, cargo) = world.units_mut().insert(passenger, true);
     let mut step = UnitStep::new(&mut world, handle, false);
     step.world.units_mut().get_mut(passenger).unwrap().unit.mHitPoints = 0;
-    assert!(!(Admission::Load { cargo: UnitHandle::from_u64(cargo), ignore_room: true }).update(&mut step));
+    assert!(!(Admission::Load { cargo: Some(cargo), ignore_room: true }).update(&mut step));
     step.world.units_mut().get_mut(passenger).unwrap().unit.mHitPoints = 1;
-    assert!(!(Admission::Load { cargo: UnitHandle::from_u64(cargo), ignore_room: false }).update(&mut step));
+    assert!(!(Admission::Load { cargo: Some(cargo), ignore_room: false }).update(&mut step));
     assert_eq!(
-        AdmissionRequest::Ready(Admission::Load { cargo: UnitHandle::from_u64(cargo), ignore_room: true })
+        AdmissionRequest::Ready(Admission::Load { cargo: Some(cargo), ignore_room: true })
             .begin(UnitStep::for_tick(step.world, handle)),
-        Some(UnitHandle::from_u64(cargo))
+        Some(Some(cargo))
     );
-    assert!(Admission::Garrison(UnitHandle::from_u64(cargo)).update(&mut step));
-    assert!(!Admission::Garrison(UnitHandle::from_u64(cargo)).update(&mut step));
+    assert!(Admission::Garrison(Some(cargo)).update(&mut step));
+    assert!(!Admission::Garrison(Some(cargo)).update(&mut step));
     let cx = &step.world.units().get(id).unwrap().complex;
     assert_eq!(cx.mCargoRoom, -2);
     assert_eq!(cx.mCargo, [Some(passenger)]);
@@ -655,8 +641,8 @@ fn admission_uses_the_borrowed_cargo_and_host_records() {
 fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     use crate::ids::{ClassId, PlayerId};
     use crate::units::cu_records::RecordQuery;
+    use crate::units::obj_fields::ImageLink;
     use crate::units::player_lists::EeUnitsOffMapInfo;
-    use crate::units::player_objects::RtsUnitHandle;
     let mut world = crate::World::new();
     let owner = PlayerId::new(1).unwrap();
     let mut cargo = Box::new(crate::world::Unit::new(true));
@@ -666,7 +652,7 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     let mut player = Box::new(crate::world::Player::new());
     player.lists = Some(Box::default());
     player.lists.as_mut().unwrap().off_map =
-        vec![EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(cargo as usize), ..Default::default() }; 2];
+        vec![EeUnitsOffMapInfo { mUnit: ImageLink::to(Some(cargo)), ..Default::default() }; 2];
     world.set_player(owner, player);
     let key = ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
@@ -677,21 +663,21 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(key);
     let (_, unit) = world.units_mut().insert(unit, true);
-    Stow::Load { preserve_population: true }.apply(&mut world, UnitHandle::from_u64(unit), UnitHandle::from_u64(cargo));
+    Stow::Load { preserve_population: true }.apply(&mut world, Some(unit), Some(cargo));
     let records = &world.player(owner).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!((records[0].mReason, records[1].mReason), (0, 6));
-    Stow::Garrison.apply(&mut world, UnitHandle::from_u64(unit), UnitHandle::from_u64(cargo));
+    Stow::Garrison.apply(&mut world, Some(unit), Some(cargo));
     assert_eq!(world.player(owner).unwrap().lists.as_ref().unwrap().off_map[1].mReason, 7);
-    let transport = UnloadStart.resolve(&world, UnitHandle::from_u64(unit));
+    let transport = UnloadStart.resolve(&world, Some(unit));
     assert!(transport);
-    let search = UnloadSearch { cargo: UnitHandle::from_u64(cargo), transport, at: Some((3, 4, true)) };
-    let p = search.resolve(&world, UnitHandle::from_u64(unit)).unwrap();
+    let search = UnloadSearch { cargo: Some(cargo), transport, at: Some((3, 4, true)) };
+    let p = search.resolve(&world, Some(unit)).unwrap();
     assert_eq!((p.x, p.y, p.rings, p.corners, p.linked), (3, 4, 3, true, false));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
-    assert!(search.resolve(&world, UnitHandle::from_u64(unit)).is_none());
+    assert!(search.resolve(&world, Some(unit)).is_none());
 }
 
-fn research_queue() -> (crate::World, crate::ids::UnitId, u64, crate::ids::TechNodeId, crate::ids::PlayerId) {
+fn research_queue() -> (crate::World, crate::ids::UnitId, UnitHandle, crate::ids::TechNodeId, crate::ids::PlayerId) {
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut source = Box::new(crate::world::Unit::new(true));
@@ -750,9 +736,9 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     let check = |w: &crate::World, scenario| {
         assert_eq!(Scenario.read(w, PlayerHandle::from_u64(owner)), scenario);
         if scenario {
-            assert!(matches!(order.resolve(w, UnitHandle::from_u64(unit)), Eligibility::Allowed));
+            assert!(matches!(order.resolve(w, Some(unit)), Eligibility::Allowed));
         } else {
-            assert!(matches!(order.resolve(w, UnitHandle::from_u64(unit)), Eligibility::CheckHeroes(2)));
+            assert!(matches!(order.resolve(w, Some(unit)), Eligibility::CheckHeroes(2)));
         }
     };
 
@@ -763,7 +749,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     world.set_standalone_rate(2, 1.);
     check(&world, true);
     world.tech_mut().fields_mut(node).mIsAllowed = false;
-    assert!(matches!(order.resolve(&world, UnitHandle::from_u64(unit)), Eligibility::Disallowed));
+    assert!(matches!(order.resolve(&world, Some(unit)), Eligibility::Disallowed));
     world.tech_mut().fields_mut(node).mIsAllowed = true;
     world.standalone_options.as_mut().unwrap().mIsScenarioGame = false;
     check(&world, false);
@@ -838,34 +824,25 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
     transport.rts.mPlayer = Some(slot);
     transport.complex.mCargo.push(Some(id));
     let (_, unit) = world.units_mut().insert(transport, true);
-    Stow::Load { preserve_population: false }.apply(
-        &mut world,
-        UnitHandle::from_u64(unit),
-        UnitHandle::from_u64(cargo),
-    );
+    Stow::Load { preserve_population: false }.apply(&mut world, Some(unit), Some(cargo));
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
-    assert_eq!(
-        Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, UnitHandle::from_u64(cargo)),
-        None
-    );
+    assert_eq!(Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, Some(cargo)), None);
     let carrier = world.units().id_of_handle(unit);
     world.units_mut().get_mut(id).unwrap().complex.mContainer = carrier;
     assert_eq!(
-        Removal::Release
-            .remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, UnitHandle::from_u64(cargo))
-            .map(|pair| pair.0),
-        Some(UnitHandle::from_u64(unit))
+        Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, Some(cargo)).map(|pair| pair.0),
+        Some(Some(unit))
     );
-    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(cargo)).is_none());
+    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), Some(cargo)).is_none());
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
     super::super::rec::unit_mut_in(&mut world, unit).unwrap().complex.mCargo.push(Some(id));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
-    assert_eq!(prepare_unload(&mut UnitStep::for_tick(&mut world, unit), 0), (UnitHandle::from_u64(cargo), false));
+    assert_eq!(prepare_unload(&mut UnitStep::for_tick(&mut world, unit), 0), (Some(cargo), false));
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
-    assert_eq!(prepare_unload(&mut UnitStep::for_tick(&mut world, unit), 0), (UnitHandle::from_u64(cargo), true));
+    assert_eq!(prepare_unload(&mut UnitStep::for_tick(&mut world, unit), 0), (Some(cargo), true));
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
-    assert!(Removal::Unload(0).apply(&mut UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(cargo)).is_some());
+    assert!(Removal::Unload(0).apply(&mut UnitStep::for_tick(&mut world, unit), Some(cargo)).is_some());
     assert!(world.units().get_by_handle(unit).unwrap().complex.mCargo.is_empty());
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
 }
@@ -885,14 +862,13 @@ fn cargo_exchange_releases_the_live_container_and_keeps_the_slot_until_the_callb
     world.units_mut().set_holders(carrier, 2);
     world.units_mut().set_holders(other, 2);
     world.units_mut().set_holders(b, 1);
-    let request =
-        TransferStep::Begin(CargoTransfer::Replace { old: UnitHandle::from_u64(old), new: UnitHandle::from_u64(new) });
+    let request = TransferStep::Begin(CargoTransfer::Replace { old: Some(old), new: Some(new) });
     let ControlFlow::Continue((phase, TransferCallback::Release(release))) =
         request.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain)
     else {
         panic!("expected final release")
     };
-    assert_eq!(release.unit, UnitHandle::from_u64(old));
+    assert_eq!(release.unit, Some(old));
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a)]);
     world.units_mut().get_mut(a).unwrap().complex.mContainer = Some(other);
     assert!(matches!(
@@ -905,7 +881,7 @@ fn cargo_exchange_releases_the_live_container_and_keeps_the_slot_until_the_callb
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(b)]);
     assert_eq!(world.units().get(a).unwrap().complex.mContainer, None);
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
-    let release = TransferStep::Remove { transport: None, cargo: UnitHandle::from_u64(new), kind: Removal::Release };
+    let release = TransferStep::Remove { transport: None, cargo: Some(new), kind: Removal::Release };
     assert!(matches!(
         release.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain),
         ControlFlow::Break(None)
@@ -924,14 +900,11 @@ fn replacing_a_part_takes_the_last_matching_cargo_slot() {
     world.units_mut().set_holders(a, 2);
     world.units_mut().set_holders(carrier, 2);
     world.units_mut().get_mut(carrier).unwrap().complex.mCargo.extend([Some(a), Some(a)]);
-    let pass =
-        TransferStep::Begin(CargoTransfer::Relink { old: UnitHandle::from_u64(old), new: UnitHandle::from_u64(new) });
-    assert!(pass
-        .advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::CheckPart(UnitHandle::from_u64(old)))
-        .is_break());
+    let pass = TransferStep::Begin(CargoTransfer::Relink { old: Some(old), new: Some(new) });
+    assert!(pass.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::CheckPart(Some(old))).is_break());
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a), Some(b)]);
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
-    let pass = TransferStep::ReleaseContainer { cargo: UnitHandle::from_u64(new), swap: None };
+    let pass = TransferStep::ReleaseContainer { cargo: Some(new), swap: None };
     assert!(pass.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain).is_break());
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, None);
 }
@@ -949,8 +922,8 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
     base.unit.mComplexUnit = Some(aircraft);
     let (_, created) = world.units_mut().insert(base, false);
     assert!(matches!(
-        TransferStep::Admit(AdmissionRequest::Fighter(UnitHandle::from_u64(created))).advance(UnitStep::for_tick(&mut world, handle),&mut TransferEnd::Plain),
-        std::ops::ControlFlow::Break(Some(loaded)) if loaded == UnitHandle::from_u64(cargo)
+        TransferStep::Admit(AdmissionRequest::Fighter(Some(created))).advance(UnitStep::for_tick(&mut world, handle),&mut TransferEnd::Plain),
+        std::ops::ControlFlow::Break(Some(loaded)) if loaded == Some(cargo)
     ));
     let passenger = &world.units().get(aircraft).unwrap().complex;
     assert_eq!(passenger.mContainer, Some(carrier));
@@ -958,10 +931,7 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
     assert_eq!(passenger.mCollisionState, 0);
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(aircraft)]);
     world.units_mut().remove(aircraft);
-    assert_eq!(
-        AdmissionRequest::Fighter(UnitHandle::from_u64(created)).begin(UnitStep::for_tick(&mut world, handle)),
-        None
-    );
+    assert_eq!(AdmissionRequest::Fighter(Some(created)).begin(UnitStep::for_tick(&mut world, handle)), None);
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo.len(), 1);
 }
 
@@ -982,7 +952,7 @@ fn replacement_admits_only_the_excess_and_always_clears_the_source() {
         let donor = &mut world.units_mut().get_mut(source).unwrap().complex;
         donor.mGarrisonCount = count;
         donor.mGarrisonPopulation = pop;
-        take_over_load(&mut crate::units::step::UnitStep::new(&mut world, handle, false), UnitHandle::from_u64(other));
+        take_over_load(&mut crate::units::step::UnitStep::new(&mut world, handle, false), Some(other));
         let cx = &world.units().get(id).unwrap().complex;
         assert_eq!((cx.mGarrisonCount, cx.mGarrisonPopulation), (3, 6));
         let donor = &world.units().get(source).unwrap().complex;
@@ -1033,20 +1003,20 @@ fn unloading_rechecks_the_container_after_idle_and_removes_the_slot_before_last_
             ControlFlow::Continue((next, event)) => {
                 match event {
                     TransferCallback::Place { cargo: handle, location, lift } => {
-                        assert_eq!(handle, UnitHandle::from_u64(cargo));
+                        assert_eq!(handle, Some(cargo));
                         assert_eq!(location, destination);
                         assert_eq!(lift, None);
                         events.push("place");
                     }
                     TransferCallback::Idle(handle) => {
-                        assert_eq!(handle, UnitHandle::from_u64(cargo));
+                        assert_eq!(handle, Some(cargo));
                         assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(id)]);
                         assert_eq!(world.units().get(id).unwrap().complex.mContainer, Some(carrier));
                         world.units_mut().get_mut(id).unwrap().complex.mContainer = Some(other);
                         events.push("idle");
                     }
                     TransferCallback::Release(last) => {
-                        assert_eq!(last.unit, UnitHandle::from_u64(cargo));
+                        assert_eq!(last.unit, Some(cargo));
                         assert!(world.units().get(carrier).unwrap().complex.mCargo.is_empty());
                         assert_eq!(world.units().get(id).unwrap().complex.mContainer, None);
                         events.push("release");
@@ -1106,7 +1076,7 @@ fn aircraft_lift_uses_the_class_after_first_placement_and_retains_the_passenger(
     let mut orders = super::super::ucb_release::ReleaseOrders::Return;
     let mut end = TransferEnd::Land { yaw: 0.75, orders: &mut orders };
     assert!(
-        matches!(lifted.advance(UnitStep::for_tick(&mut world, unit), &mut end), ControlFlow::Break(Some(handle)) if handle == UnitHandle::from_u64(cargo))
+        matches!(lifted.advance(UnitStep::for_tick(&mut world, unit), &mut end), ControlFlow::Break(Some(handle)) if handle == Some(cargo))
     );
     assert_eq!(world.units().get(id).unwrap().complex.mOrientation.yaw, 0.75);
     assert_eq!(world.units().holders(id), Some(1));
@@ -1129,17 +1099,15 @@ fn tile_manifest_rescans_the_next_slot_but_keeps_the_initial_transport_check() {
     let (id, unit) = world.units_mut().insert(carrier, true);
     let mut tile =
         Manifest::Tile { walk: UnloadWalk { index: None, arrival: None }, at: (10, 21, true), transport: None };
-    let UnloadAction::Passenger(p) = tile.next(&world, UnitHandle::from_u64(unit)) else { panic!("tail passenger") };
-    assert_eq!((p.index, p.cargo), (1, UnitHandle::from_u64(second)));
+    let UnloadAction::Passenger(p) = tile.next(&world, Some(unit)) else { panic!("tail passenger") };
+    assert_eq!((p.index, p.cargo), (1, Some(second)));
     assert!(p.check.is_some());
     let current = world.units_mut().get_mut(id).unwrap();
     current.unit.mUnitClass = None;
     current.complex.mCargo = vec![Some(c), Some(a)];
-    let UnloadAction::Passenger(p) = tile.next(&world, UnitHandle::from_u64(unit)) else {
-        panic!("new first passenger")
-    };
-    assert_eq!((p.index, p.cargo, p.check), (0, UnitHandle::from_u64(third), None));
-    assert!(matches!(tile.next(&world, UnitHandle::from_u64(unit)), UnloadAction::Done));
+    let UnloadAction::Passenger(p) = tile.next(&world, Some(unit)) else { panic!("new first passenger") };
+    assert_eq!((p.index, p.cargo, p.check), (0, Some(third), None));
+    assert!(matches!(tile.next(&world, Some(unit)), UnloadAction::Done));
     assert!(matches!(tile, Manifest::Tile { transport: Some(true), at: (10, 21, true), .. }));
     assert_ne!(first, third);
 }
@@ -1156,23 +1124,19 @@ fn evacuation_and_stored_missiles_match_the_last_slot_for_the_original_handle() 
     carrier.complex.mCargo = vec![Some(a), Some(b), Some(a), Some(c)];
     let (id, unit) = world.units_mut().insert(carrier, true);
     let mut stored = Manifest::Stored { first: None };
-    let mut emergency = Manifest::Evacuate([first, second, third].map(UnitHandle::from_u64).to_vec().into_iter());
+    let mut emergency = Manifest::Evacuate([first, second, third].map(Some).to_vec().into_iter());
     for source in [&mut stored, &mut emergency] {
-        let UnloadAction::Passenger(p) = source.next(&world, UnitHandle::from_u64(unit)) else {
-            panic!("first passenger")
-        };
-        assert_eq!((p.index, p.cargo), (2, UnitHandle::from_u64(first)));
+        let UnloadAction::Passenger(p) = source.next(&world, Some(unit)) else { panic!("first passenger") };
+        assert_eq!((p.index, p.cargo), (2, Some(first)));
     }
     // A placement callback removed the second passenger. A missile launch
     // never substitutes a new first slot. Evacuation skips the missing one.
     world.units_mut().get_mut(id).unwrap().complex.mCargo = vec![Some(c)];
-    assert!(matches!(stored.next(&world, UnitHandle::from_u64(unit)), UnloadAction::Done));
-    assert!(matches!(stored,Manifest::Stored{first:Some(handle)} if handle==UnitHandle::from_u64(first)));
-    let UnloadAction::Passenger(p) = emergency.next(&world, UnitHandle::from_u64(unit)) else {
-        panic!("third passenger")
-    };
-    assert_eq!((p.index, p.cargo), (0, UnitHandle::from_u64(third)));
-    assert!(matches!(emergency.next(&world, UnitHandle::from_u64(unit)), UnloadAction::Done));
+    assert!(matches!(stored.next(&world, Some(unit)), UnloadAction::Done));
+    assert!(matches!(stored,Manifest::Stored{first:Some(handle)} if handle==Some(first)));
+    let UnloadAction::Passenger(p) = emergency.next(&world, Some(unit)) else { panic!("third passenger") };
+    assert_eq!((p.index, p.cargo), (0, Some(third)));
+    assert!(matches!(emergency.next(&world, Some(unit)), UnloadAction::Done));
 }
 
 #[test]
@@ -1186,10 +1150,8 @@ fn manifest_remembers_the_arrival_but_unloads_the_live_slot_after_placement() {
     world.units_mut().get_mut(b).unwrap().unit.mHitPoints = 1;
     let mut manifest =
         Manifest::Tile { walk: UnloadWalk { index: None, arrival: None }, at: (10, 21, true), transport: Some(false) };
-    let UnloadAction::Passenger(p) = manifest.next(&world, UnitHandle::from_u64(unit)) else {
-        panic!("missing passenger")
-    };
-    assert_eq!(p.cargo, UnitHandle::from_u64(original));
+    let UnloadAction::Passenger(p) = manifest.next(&world, Some(unit)) else { panic!("missing passenger") };
+    assert_eq!(p.cargo, Some(original));
     world.units_mut().get_mut(carrier).unwrap().complex.mCargo[0] = Some(b);
     let mut matrix = identity();
     matrix[2][3] = 22.;
@@ -1199,9 +1161,9 @@ fn manifest_remembers_the_arrival_but_unloads_the_live_slot_after_placement() {
     else {
         panic!("replacement must be placed")
     };
-    assert_eq!(cargo, UnitHandle::from_u64(replacement));
+    assert_eq!(cargo, Some(replacement));
     assert_eq!(location, matrix);
     assert!(
-        matches!(manifest, Manifest::Tile { walk: UnloadWalk {arrival: Some(handle), index: Some(-1)}, .. } if handle == UnitHandle::from_u64(original))
+        matches!(manifest, Manifest::Tile { walk: UnloadWalk {arrival: Some(handle), index: Some(-1)}, .. } if handle == Some(original))
     );
 }

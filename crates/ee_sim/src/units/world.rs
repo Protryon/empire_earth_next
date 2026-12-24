@@ -1,6 +1,6 @@
 //! The goals' world searches (RUST_PLAN R5b.4, round 22): the helpers the build/repair and gather goals' C++ host
 //! kept after round 19 (EEUGRust.cpp), now Rust over finer host calls: the radius searches of the next job
-//! (`EEHelpBuildNearby` 0x61eb31, `BuildFarms`' search 0x62333b, `FindUnfinishedFarm` 0x623675) and the footprint tests
+//! (`EEHelpBuildNearby` 0x61eb31, `BuildFarms`' search 0x62333b) and the footprint tests
 //! (`IsBuildSiteTaken` 0x61f4f5, `IsFootprintClear` 0x61f5fc, `IsSiteFreeOfUnits` 0x61f85e), and the gathering
 //! (`BeginGathering` 0x622ae2, `Work` 0x62410b, `SearchNavalResource`'s world part 0x624250). A unit's fields come
 //! from the goals' unit record ([`EeUnitsBuildUnit`]); the tile and radius queries, the tile standing test, the
@@ -25,7 +25,6 @@ const BUILD_REPAIR_RADIUS: f32 = 4.0;
 pub enum BuildRange {
     Repair,
     Sight,
-    DoubleSight,
 }
 
 impl BuildRange {
@@ -33,7 +32,6 @@ impl BuildRange {
         let radius = match self {
             Self::Repair => BUILD_REPAIR_RADIUS,
             Self::Sight => unit.line_of_sight,
-            Self::DoubleSight => unit.line_of_sight * 2.,
         };
         ([unit.tile_x as f32, unit.tile_y as f32], radius)
     }
@@ -94,19 +92,6 @@ pub fn build_farms(h: &mut dyn WorldHost, unit: UnitHandle, goal: GoalId, sim_wo
         h.set_goal(unit, build, 1, 0, sim_world);
         h.action_changed(unit, sim_world);
     }
-}
-
-/// 0x623675 `FindUnfinishedFarm`: the last unfinished living settlement within twice the gatherer's line of sight
-/// (0 for none)
-pub fn unfinished_farm(h: &mut dyn WorldHost, unit: UnitHandle, sim_world: &crate::World) -> Option<UnitHandle> {
-    let (_, units) = h.build_area(Some(unit), BuildRange::DoubleSight, sim_world);
-    for &x in units.iter().rev() {
-        let r = h.build_unit(Some(x), sim_world);
-        if r.unit_type == UNIT_TYPE_SETTLEMENT && r.hit_points > 0 && !r.built {
-            return Some(x);
-        }
-    }
-    None
 }
 
 /// A build-site decision reads the entire footprint, gate chain and
@@ -351,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn build_farms_and_unfinished_farm_walk_from_the_end() {
+    fn build_farms_walks_from_the_end() {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
         let u = unit(&mut w, U, P, 1, 10);
@@ -385,12 +370,6 @@ mod tests {
                 "changed 1000",
             ]
         );
-        w.log.clear();
-        // the last unfinished living settlement of any player within twice the sight
-        assert_eq!(unfinished_farm(&mut w, U, sim_world), Some(UnitHandle::fixture(0x13)));
-        assert_eq!(w.log, vec!["radius [3.0, 4.0] 13"]);
-        w.radius_units = vec![UnitHandle::fixture(0x11), UnitHandle::fixture(0x12), UnitHandle::fixture(0x14)];
-        assert_eq!(unfinished_farm(&mut w, U, sim_world), None);
     }
 
     #[test]
@@ -577,8 +556,7 @@ impl crate::units::dop_records::RecordUpdate<UnitHandle> for AdoptResource {
             let graphic_effect = world
                 .shared
                 .graphic_effects
-                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32)
-                as u64;
+                .id(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32);
             let request = EffectRequest {
                 graphic_effect,
                 place: EffectPlace::UnitToPoint {
@@ -643,7 +621,7 @@ pub(super) enum GatherStep {
     Credit,
     Relink(super::cu_world::PendingLink),
     Regrow,
-    Created(crate::astar::cm_world::Regrowth, u64),
+    Created(crate::astar::cm_world::Regrowth, Option<UnitHandle>),
 }
 
 pub(super) enum GatherCall {
@@ -672,7 +650,7 @@ impl GatherStep {
                 step.gather_timer(resource, GatherCycle::Begin);
                 return None;
             }
-            Self::Created(tree, handle) => tree.created(step.world, crate::ids::UnitHandle::from_u64(handle)),
+            Self::Created(tree, handle) => tree.created(step.world, handle),
             Self::Credit => {
                 let change = step.credit_gatherer(resource);
                 if let Some((link, last)) = PendingLink::begin(UnitStep::for_tick(step.world, unit), change) {
@@ -905,21 +883,13 @@ mod gathering_tests {
         resource.rts.mTileX = -3;
         resource.rts.mTileY = 13;
         let (_, target) = world.units_mut().insert(resource, false);
-        let adopt = |world: &mut crate::World, face| {
-            AdoptResource { kind: -1, face, beam: false }.apply(world, UnitHandle::from_u64(unit).unwrap())
-        };
-        assert_eq!(
-            adopt(&mut world, Some(UnitHandle::from_u64(target).unwrap())),
-            Some(Facing::Point(UnitHandle::from_u64(target)))
-        );
+        let adopt = |world: &mut crate::World, face| AdoptResource { kind: -1, face, beam: false }.apply(world, unit);
+        assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Point(Some(target))));
         assert_eq!(world.units().get(id).unwrap().unit.mResourceType, u32::MAX);
         let mut c = crate::world::unit_class::UnitClass::new();
         c.fields.mTileSize = 3;
         world.unit_classes_mut().insert(class, c);
-        assert_eq!(
-            adopt(&mut world, Some(UnitHandle::from_u64(target).unwrap())),
-            Some(Facing::Square { x: -3, y: 13, size: 3 })
-        );
+        assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Square { x: -3, y: 13, size: 3 }));
         assert_eq!(adopt(&mut world, None), None);
     }
 
@@ -933,10 +903,7 @@ mod gathering_tests {
         gatherer.unit.mResourceAmount = 7;
         let (id, handle) = world.units_mut().insert(gatherer, false);
         let change = UnitStep::new(&mut world, handle, false).credit_gatherer(Some(UnitHandle::fixture(17)));
-        assert_eq!(
-            (change.previous, change.next),
-            (crate::ids::UnitHandle::from_u64(resource), crate::ids::UnitHandle::from_raw(17))
-        );
+        assert_eq!((change.previous, change.next), (Some(resource), crate::ids::UnitHandle::from_raw(17)));
         assert!(matches!(change.link, crate::units::cu_records::Link::LastResource));
         let u = world.units().get(id).unwrap();
         assert_eq!(u.unit.mResourceAmount, 8);
@@ -963,18 +930,16 @@ mod gathering_tests {
             target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
             target.unit.mResourceType = RESOURCE_STONE as u32;
             let (new, resource) = world.units_mut().insert(target, false);
-            let pause =
-                GatherStep::Credit.advance(UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(resource));
+            let pause = GatherStep::Credit.advance(UnitStep::for_tick(&mut world, unit), Some(resource));
             assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 4);
             if last {
                 let Some(GatherCall::Release(link, release)) = pause else { panic!("missing resource destructor") };
-                assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(previous));
+                assert_eq!(release.unit, Some(previous));
                 let cx = &world.units().get(id).unwrap().complex;
                 assert_eq!(cx.mLastResource, Some(old));
                 assert_eq!(cx.mWorkTimer, 45);
                 world.units_mut().remove(old);
-                let next = GatherStep::Relink(link)
-                    .advance(UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(resource));
+                let next = GatherStep::Relink(link).advance(UnitStep::for_tick(&mut world, unit), Some(resource));
                 assert!(next.is_none());
             } else {
                 assert!(pause.is_none());
@@ -1005,11 +970,11 @@ mod gathering_tests {
         target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         target.unit.mResourceType = RESOURCE_STONE as u32;
         let (_, resource) = world.units_mut().insert(target, false);
-        UnitStep::for_tick(&mut world, unit).gather_timer(UnitHandle::from_u64(resource), GatherCycle::Repeat);
+        UnitStep::for_tick(&mut world, unit).gather_timer(Some(resource), GatherCycle::Repeat);
         let fields = &world.units().get(id).unwrap().complex;
         assert_eq!((fields.mWorkTimer, fields.mVelocity, fields.mCurrentPhysicsAction), (0, 2.5, 17));
         assert_eq!(world.goals().get(goal).unwrap().path_attempts, 4);
-        UnitStep::for_tick(&mut world, unit).gather_timer(UnitHandle::from_u64(resource), GatherCycle::Begin);
+        UnitStep::for_tick(&mut world, unit).gather_timer(Some(resource), GatherCycle::Begin);
         let fields = &world.units().get(id).unwrap().complex;
         assert_eq!((fields.mVelocity, fields.mCurrentPhysicsAction), (0., 6));
         assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);

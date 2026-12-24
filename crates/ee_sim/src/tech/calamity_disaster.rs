@@ -5,13 +5,14 @@ use super::{
     calamity_class::ClassSnapshot,
     calamity_record::{DisasterStep, EeCalamityFields},
 };
+#[cfg(not(test))]
+use crate::game_ids::EECalamityEnum as Calamity;
 
 #[cfg(not(test))]
 use super::{
     calamity_meteor,
     calamity_record::{OrderMedia, OrderObservation},
     calamity_storm as storm,
-    calamity_update::kind,
 };
 
 pub(super) fn start_meteor(step: &mut DisasterStep<'_>) -> bool {
@@ -90,16 +91,16 @@ fn volcano_result(class: &ClassSnapshot, time: f32, effect: i32) -> i32 {
 #[cfg(not(test))]
 pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World) -> i32 {
     let time = step.fields.mTimeAlive + elapsed;
-    if step.class.kind == kind::VOLCANO {
+    if step.class.kind == Some(Calamity::kCalamityVolcano) {
         OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(step.owner, sim_world);
     }
     step.fields.mTimeAlive = time;
     match step.class.kind {
-        kind::METEOR_STORM => {
+        Some(Calamity::kCalamityMeteorStorm) => {
             step.commit(sim_world);
             meteor_storm(step, sim_world)
         }
-        kind::VOLCANO => {
+        Some(Calamity::kCalamityVolcano) => {
             let effect = storm::bind_target(step, storm::Target::CheckVolcano, sim_world);
             volcano_result(step.class, time, effect)
         }

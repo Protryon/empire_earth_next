@@ -410,8 +410,8 @@ pub(super) fn save_players(
 
 /// GetPlayerType: 0 human, 1 computer, 3 both (asserts when neither).
 fn player_type(pl: PlayerHandle, sim_world: &ee_sim::World) -> i32 {
-    let computer = !super::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).is_null();
-    let human = !super::records::with_player(pl, |p| p.objects.mHumanPlayer, sim_world).is_null();
+    let computer = super::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).is_some();
+    let human = super::records::with_player(pl, |p| p.objects.mHumanPlayer, sim_world).is_some();
     verify(computer || human, 274, c"a[0] != 0");
     if computer && human {
         return 3;
@@ -972,7 +972,8 @@ pub(super) fn save_checksum(set: &ErrorChecksum, file: Pf) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_sim::ids::{CalamityClassHandle, UnitHandle};
+    use ee_sim::game_ids::EECalamityEnum as Calamity;
+    use ee_sim::ids::CalamityClassHandle;
     use ee_sim::tech::calamity_class::EeCalamityClassFields;
 
     #[test]
@@ -985,7 +986,7 @@ mod tests {
         let activate = |world: &mut ee_sim::World| {
             let class = ee_sim::tech::calamity_class::ClassSnapshot {
                 handle: CalamityClassHandle::from_u64(1),
-                kind: 20,
+                kind: Some(Calamity::kCalamityConscription),
                 ..Default::default()
             };
             let mut head = Box::new(ee_sim::world::heads::CalamityHead::empty());
@@ -1136,7 +1137,8 @@ mod tests {
         use ee_sim::world::{heads::CalamityHead, Unit};
         let world = &crate::sim_world::WorldCell::isolated();
         let caller = std::panic::Location::caller();
-        let fields = EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() };
+        let fields =
+            EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityHurricane), mID: 0, ..Default::default() };
         let snapshot =
             world.update(caller, |world| crate::gamecpp::calamity_objects::install_test_class(fields, world));
         let class = snapshot.handle;
@@ -1145,7 +1147,7 @@ mod tests {
         let (key, target) = world.update(caller, |world| world.units_mut().insert(unit, false));
         let mut storm = Box::new(CalamityHead::empty());
         storm.links.mClass = snapshot.handle;
-        storm.links.mTargetUnit = UnitHandle::from_u64(target);
+        storm.links.mTargetUnit = Some(target);
         storm.fields.mHasTargetUnit = true;
         let (handle, _) = world.update(caller, |world| world.active_casts.activate_order(storm, &snapshot));
         // The roster assigns an ID after the pending storm is bound.
@@ -1203,7 +1205,8 @@ mod tests {
     fn pre_030_contagions_do_not_resolve_casters_or_publish_helper_links() {
         let owner = crate::sim_world::WorldCell::isolated();
         owner.command(|sim_world| {
-            let fields = EeCalamityClassFields { mClassEnum: 7, mID: 0, ..Default::default() };
+            let fields =
+                EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityPlague), mID: 0, ..Default::default() };
             let class = crate::gamecpp::calamity_objects::install_test_class(fields, sim_world);
             let mut plague = ee_sim::world::heads::CalamityHead::empty();
             plague.links.mClass = class.handle;

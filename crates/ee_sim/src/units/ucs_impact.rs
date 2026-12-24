@@ -150,10 +150,10 @@ impl ImpactRequest {
             if water {
                 return None;
             }
-            input.kind = EE_COMBAT_IMPACT_TORPEDO_GROUND;
+            input.kind = ImpactKind::TorpedoGround;
             input.position = super::unit_geom::position_of_in(world, unit);
         } else if kinds & EE_CLASS_KIND_MISSILE != 0 {
-            input.kind = if water { EE_COMBAT_IMPACT_MISSILE_WATER } else { EE_COMBAT_IMPACT_MISSILE_GROUND };
+            input.kind = if water { ImpactKind::MissileWater } else { ImpactKind::MissileGround };
             if let Some(u) = actor {
                 let m = &u.physical_model.location.m;
                 input.position = [m[0][3], m[1][3], m[2][3]];
@@ -169,29 +169,27 @@ impl ImpactRequest {
             }
         } else if kinds & EE_CLASS_KIND_PROJECTILE != 0 {
             if water {
-                input.kind = EE_COMBAT_IMPACT_PROJECTILE_WATER;
+                input.kind = ImpactKind::ProjectileWater;
                 input.flight_time = actor.map_or(0, |u| u.complex.mFlightTime);
                 input.position = super::unit_geom::position_of_in(world, unit);
             } else {
                 input = ImpactSite::for_order(world, unit).expect("a live unit").projectile();
-                input.kind = EE_COMBAT_IMPACT_PROJECTILE_GROUND;
+                input.kind = ImpactKind::ProjectileGround;
             }
             input.bomb = i32::from(world.unit_classes().by_handle(class).is_some_and(|c| c.fields.mCategory == 11));
         } else {
             return None;
         }
         let goal = actor.and_then(|u| u.complex.mGoalState);
-        if matches!(input.kind, EE_COMBAT_IMPACT_PROJECTILE_GROUND | EE_COMBAT_IMPACT_MISSILE_GROUND) {
+        if matches!(input.kind, ImpactKind::ProjectileGround | ImpactKind::MissileGround) {
             input.has_goal = i32::from(goal.is_some());
             input.goal_kind = i32::from(super::goal_obj::goal_kind_at_in(world, goal));
             input.shell_hole = i32::from(
-                actor
-                    .and_then(|u| world.class(u.unit.mUnitClass?))
-                    .is_some_and(|c| !c.links.mShellHoleEffect.is_null()),
+                actor.and_then(|u| world.class(u.unit.mUnitClass?)).is_some_and(|c| c.links.mShellHoleEffect.is_some()),
             );
         }
         let request = Self { class, unit, input, trace: FormulaTrace::for_session(&world.shared) };
-        if input.kind == EE_COMBAT_IMPACT_MISSILE_GROUND && goal.is_some() && missile_eligible(&input) {
+        if input.kind == ImpactKind::MissileGround && goal.is_some() && missile_eligible(&input) {
             return Some(ImpactPhase::Locate { goal, request });
         }
         Some(ImpactPhase::Ready(request.resolve(world, None)))
@@ -206,12 +204,12 @@ impl ImpactRequest {
 impl ImpactResult {
     fn apply(self, h: &mut impl ImpactActions, sim_world: &mut crate::World) -> bool {
         let Self { unit, input, output, trace } = self;
-        let water = matches!(input.kind, EE_COMBAT_IMPACT_PROJECTILE_WATER | EE_COMBAT_IMPACT_MISSILE_WATER);
+        let water = matches!(input.kind, ImpactKind::ProjectileWater | ImpactKind::MissileWater);
         h.capture_formula(
             trace,
             crate::combat::captured::UnitCapture::Impact { water, input: &input, output: &output },
         );
-        if output.goal != EE_COMBAT_IMPACT_GOAL_NONE {
+        if output.goal != ImpactGoal::None {
             h.attack_ground(unit, output.goal_point, sim_world);
         }
         if output.place != 0 {
@@ -223,7 +221,7 @@ impl ImpactResult {
         }
         if output.decal != 0 {
             let mut at = input.position;
-            if input.kind == EE_COMBAT_IMPACT_PROJECTILE_GROUND {
+            if input.kind == ImpactKind::ProjectileGround {
                 at[2] = if input.ground_read != 0 { input.ground_z } else { input.tile_height };
             }
             h.decal(unit, at, sim_world);
@@ -331,7 +329,7 @@ impl<'a> ImpactSite<'a> {
     fn same_tile(&self, x: i32, y: i32) -> bool {
         let Some(map) = &self.map else { return false };
         // Two null tile pointers also compared equal in the off-map case.
-        self.unit.tile().map(|t| t.handle()) == map.tile(x.into(), y.into()).map(|t| t.handle())
+        self.unit.tile().map(|t| t.key()) == map.tile(x.into(), y.into()).map(|t| t.key())
     }
 }
 

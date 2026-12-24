@@ -29,8 +29,8 @@ pub(super) fn shot_class(world: &crate::World, class: Option<UnitClassHandle>) -
         .map(|k| ShotClass {
             projectile: k.links.mProjectileClass.is_some(),
             ammunition: k.fields.mUsesAmmunition,
-            muzzle_flash: !k.links.mMuzzleFlashEffect.is_null(),
-            shot_effect: !k.links.mShotEffect.is_null(),
+            muzzle_flash: k.links.mMuzzleFlashEffect.is_some(),
+            shot_effect: k.links.mShotEffect.is_some(),
         })
         .unwrap_or_default()
 }

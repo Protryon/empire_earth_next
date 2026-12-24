@@ -1,22 +1,26 @@
 use super::*;
 use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
-use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum, calamity_update::kind};
+use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum};
 use crate::world::{game_hooks::WorldStore, Unit};
 
 fn insert(world: &mut World, id: u32) -> (UnitId, UnitHandle) {
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mUnitID = id;
-    let (key, handle) = world.units_mut().insert_unit(unit, false);
+    let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     (key, handle)
 }
 
 fn classes(base: u64) -> [ClassSnapshot; 2] {
     [
-        ClassSnapshot { handle: CalamityClassHandle::from_u64(base), kind: kind::HURRICANE, ..Default::default() },
+        ClassSnapshot {
+            handle: CalamityClassHandle::from_u64(base),
+            kind: Some(Calamity::kCalamityHurricane),
+            ..Default::default()
+        },
         ClassSnapshot {
             handle: CalamityClassHandle::from_u64(base + 1),
-            kind: kind::LEPROSY,
+            kind: Some(Calamity::kCalamityLeprosy),
             functor: Some(Default::default()),
             functor_handle: ContagionFunctorHandle::from_u64(base + 2),
             class_flags: 8,
@@ -142,8 +146,11 @@ fn failing_the_last_link_preserves_the_destination_and_every_holder() {
 
 #[test]
 fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
-    let class =
-        ClassSnapshot { handle: Some(CalamityClassHandle::fixture(101)), kind: kind::EARTHQUAKE, ..Default::default() };
+    let class = ClassSnapshot {
+        handle: Some(CalamityClassHandle::fixture(101)),
+        kind: Some(Calamity::kCalamityEarthquake),
+        ..Default::default()
+    };
     let session = |factor, at| {
         let mut world = World::new();
         let db = &world.shared.environment.calamities;

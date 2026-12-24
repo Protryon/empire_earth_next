@@ -93,7 +93,7 @@ fn copy_from_scales_the_health_fraction() {
     let mut h = Fixture::new();
     let mut owner = Box::new(Player::new());
     owner.rts.mPlayerID = 1;
-    owner.objects.upgrades = vec![0; 3];
+    owner.objects.upgrades = vec![None; 3];
     let [from, to] = [(1, 10), (2, 15)].map(|(idx, max)| {
         let mut class = UnitClass::new();
         class.fields.mUnitType = idx;
@@ -101,7 +101,7 @@ fn copy_from_scales_the_health_fraction() {
         h.world.unit_classes_mut().insert(id, class);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
         upgrade.fields.mMaxHitPoints = max;
-        owner.objects.upgrades[idx as usize] = h.world.register_upgrade(upgrade).raw_u64();
+        owner.objects.upgrades[idx as usize] = Some(h.world.register_upgrade(upgrade));
         let mut u = Box::new(Unit::new(false));
         u.unit.mUnitClass = Some(id);
         u.rts.mPlayer = PlayerId::new(1);
@@ -113,7 +113,7 @@ fn copy_from_scales_the_health_fraction() {
     u.unit.mHitPoints = 7;
     u.unit.mResourceType = 3;
     u.unit.mResourceAmount = 91;
-    let [from, to] = [from, to].map(|unit| UnitHandle::from_u64(unit).unwrap());
+    let [from, to] = [from, to].map(|unit| unit);
     copy_from(&mut h.world, to, Some(from));
     let u = &h.unit(to).unit;
     assert_eq!((u.mHitPoints, u.mResourceType, u.mResourceAmount), (10, 3, 91));
@@ -135,7 +135,7 @@ fn the_inits() {
     init_complex(&mut h.world, u, None, None);
     assert!(h.log.is_empty());
     assert!(h.unit(u).rts.mIsValid);
-    assert_eq!(h.unit(u).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
+    assert_eq!(h.unit(u).rts.mTileNode, Some(id));
     assert_eq!(h.world.units().holders(id), Some(2));
     assert_eq!(h.unit(u).unit.mComplexUnit, Some(id));
 }
@@ -264,7 +264,7 @@ fn rts_link_and_deferred_id_are_retired_together() {
     let (id, unit) = h.add();
     initialize_rts(&mut h.world, unit, true);
     assert!(h.unit(unit).tile_node.is_some());
-    assert_eq!(h.unit(unit).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
+    assert_eq!(h.unit(unit).rts.mTileNode, Some(id));
     assert_eq!(release_node(&mut h.world, unit, None), Err(id));
     let key = 120;
     let record = h.world.units_mut().get_mut(id).unwrap();
@@ -297,7 +297,7 @@ fn replacement_after_verification_keeps_its_link() {
     let old = h.world.units_mut().remove(id).unwrap();
     let (new, handle) = h.world.units_mut().insert(old.unit, false);
     assert_ne!(new, id);
-    assert_eq!(handle, unit.raw_u64());
+    assert_eq!(handle, unit);
     let handle = unit;
     initialize_rts(&mut h.world, handle, true);
     h.world.units_mut().set_holders(new, 2);
@@ -333,7 +333,7 @@ fn pool_policy_belongs_to_the_publishing_world() {
     for _ in 0..2 {
         let (_, handle) = publish(&mut pool.world, Box::new(Unit::new(true)), true, false);
         publish(&mut heap.world, Box::new(Unit::new(true)), true, false);
-        assert_eq!(pool.world.units().pooled_handles(), [handle.raw_u64()]);
+        assert_eq!(pool.world.units().pooled_handles(), [handle]);
         assert!(heap.world.units().pooled_handles().is_empty());
         drop(pool.world.units_mut().drain_all());
         drop(heap.world.units_mut().drain_all());
@@ -411,7 +411,7 @@ fn release_resumes_after_model_and_verification_without_restarting_either() {
     assert_eq!(h.world.units().holders(key), Some(0));
     let old = h.world.units_mut().remove(key).unwrap();
     let (other, reused) = h.world.units_mut().insert(old.unit, false);
-    assert_eq!(unit.raw_u64(), reused);
+    assert_eq!(unit, reused);
     initialize_rts(&mut h.world, unit, true);
     assert!(matches!(
         NodeEdit::Verified(key).apply(UnitStep::for_tick(&mut h.world, unit), true, true),

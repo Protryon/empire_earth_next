@@ -12,11 +12,11 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 
 use crate::mixer::{ChannelState, MixerCode, MixerPlugin, Sample, SampleState};
 use crate::sound::engine::engine;
-pub use crate::sound::manager::{result_code, CategoryId, InstanceId, Node, SampleId, SoundError};
+pub use crate::sound::manager::{result_code, CategoryId, InstanceId, Node, PlayTime, SampleId, SoundError};
 use crate::sound::manager::{FileSpec, Host, NodeFields, PlayCounts, SoundManager};
 use crate::sound::mixerobj::{self, MixerId};
 use crate::sound::objects;
@@ -48,6 +48,8 @@ impl SoundManagerId {
 pub(crate) struct Manager {
     state: sys::Lock<SoundManager>,
     menu_music: Mutex<super::menu_music::State>,
+    /// A track is wanted, or the manager goes ([`Manager::serve_music`]).
+    music_wanted: Condvar,
     path: Mutex<SoundPath>,
     mixer: Arc<dyn MixerPlugin>,
     finished: sys::Event,
@@ -137,7 +139,11 @@ impl SoundManagerId {
     /// The manager's screen music, under its own mutex (nothing for a missing manager).
     pub(super) fn with_menu_music(self, f: impl FnOnce(&mut super::menu_music::State)) {
         if let Some(manager) = self.get() {
-            f(&mut manager.menu_music.lock());
+            let mut state = manager.menu_music.lock();
+            f(&mut state);
+            if state.wanted().is_some() {
+                manager.music_wanted.notify_one();
+            }
         }
     }
 }
@@ -146,6 +152,8 @@ impl SoundManagerId {
 struct Objects<'a> {
     mixer: &'a dyn MixerPlugin,
     path: &'a Mutex<SoundPath>,
+    /// The sample of the file that is being loaded, when it was decoded before.
+    decoded: Option<Sample>,
 }
 
 impl Objects<'_> {
@@ -195,8 +203,8 @@ impl Host for Objects<'_> {
     fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerCode> {
         self.mixer.set_sample_pitch(s, v)
     }
-    fn sample_is_on_a_channel(&self, s: Sample) -> bool {
-        self.sample(s, false, |s| s.channel.is_some_and(|c| c != 0))
+    fn sample_channel(&self, s: Sample) -> Option<u32> {
+        self.sample(s, None, |s| s.channel)
     }
     fn sample_forget_channel(&mut self, s: Sample) {
         self.mixer.forget_sample_channel(s)
@@ -208,7 +216,7 @@ impl Host for Objects<'_> {
         self.sample(s, 0, |s| s.rate)
     }
     fn sample_load(&mut self, file: &FileSpec) -> Sample {
-        self.mixer.load_sample(file)
+        self.decoded.take().unwrap_or_else(|| self.mixer.load_sample(file))
     }
     fn sample_duplicate(&mut self, s: Sample) -> Option<Sample> {
         self.mixer.duplicate_sample(s)
@@ -260,7 +268,7 @@ impl Manager {
     /// The decisions under the manager's lock.
     fn locked<R>(&self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> R {
         let mut state = self.state.lock();
-        f(&mut state, &mut Objects { mixer: &*self.mixer, path: &self.path })
+        f(&mut state, &mut Objects { mixer: &*self.mixer, path: &self.path, decoded: None })
     }
 
     /// The scavenger's pass, once a second: it retires finished or silent channels, detaches the samples of silent
@@ -270,6 +278,21 @@ impl Manager {
         self.locked(|s, h| s.scavenge(h, muted));
         if self.stats {
             self.log_stats();
+        }
+    }
+
+    /// Decodes and loads the track that a screen wants, if any. Nobody waits for the decoding: neither the music's
+    /// mutex nor the manager's lock is held meanwhile.
+    fn load_music(&self, me: SoundManagerId) {
+        let Some(name) = self.menu_music.lock().wanted().map(<[u8]>::to_vec) else { return };
+        let mut objects = Objects { mixer: &*self.mixer, path: &self.path, decoded: None };
+        objects.decoded = objects.find_file(&name).map(|file| self.mixer.load_sample(&file));
+        super::menu_music::loaded(&mut self.menu_music.lock(), me, &name, || {
+            self.locked(|s, _| s.load(&mut objects, &name, CategoryId(0), 1))
+        });
+        // the screen changed its mind, or the track was there already
+        if let Some(sample) = objects.decoded {
+            self.mixer.delete_sample(sample);
         }
     }
 
@@ -298,18 +321,19 @@ impl Manager {
     }
 }
 
-/// `SESoundManager::Create(path, mixer, categoryCount, channelCount)`: the channel count (from the mixer when 0), the
+/// `SESoundManager::Create(path, mixer, categoryCount, channelCount)`: the channel count (None: the mixer's), the
 /// manager's lock, its two events and the scavenger thread.
-fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: u32) -> Option<SoundManagerId> {
+fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: Option<u32>) -> Option<SoundManagerId> {
     sys::verify(category_count > 0, "inCategoryCount > 0", 205);
     let mixer = mixer.plugin()?;
-    let channels = if channel_count != 0 { channel_count } else { mixer.channel_count() };
+    let channels = channel_count.unwrap_or_else(|| mixer.channel_count());
     let state = sys::Lock::new(SoundManager::new(category_count, channels));
     let finished = sys::event_new(true);
     let exit = sys::event_new(true);
     let manager = Arc::new(Manager {
         state,
         menu_music: Mutex::default(),
+        music_wanted: Condvar::new(),
         path: Mutex::new(path),
         mixer,
         finished,
@@ -332,6 +356,10 @@ fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: u
 /// `SESoundManager::Destroy` (the destructor): the scavenger stopped, the thread and events gone, every paused
 /// instance dropped, every sample and category deleted, the mixer's channels stopped and destroyed.
 fn destroy(m: SoundManagerId) {
+    if let Some(me) = m.get() {
+        me.menu_music.lock().close();
+        me.music_wanted.notify_all();
+    }
     // No new sound may find the manager while its music and samples go.
     engine().managers.lock().current.take_if(|current| *current == m);
     super::menu_music::release(m);
@@ -414,9 +442,9 @@ pub fn advance_game_clock(game_ms: i64) {
 
 impl SoundManagerId {
     /// `SESoundManager::Create(path, mixer, categoryCount, channelCount)`: a new manager on `mixer` with
-    /// `category_count` categories and `channel_count` channels (the mixer's count when 0), and its scavenger thread.
+    /// `category_count` categories and `channel_count` channels (None: the mixer's), and its scavenger thread.
     /// None: no such mixer.
-    pub fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: u32) -> Option<Self> {
+    pub fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: Option<u32>) -> Option<Self> {
         create(path, mixer, category_count, channel_count)
     }
 
@@ -429,6 +457,39 @@ impl SoundManagerId {
     /// The decisions under the manager's lock (`None`: no such manager).
     fn locked<R>(self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> Option<R> {
         self.get().map(|me| me.locked(f))
+    }
+
+    /// Loads the screens' tracks on this thread until the manager goes. One thread does it: another one returns.
+    pub fn serve_music(self) {
+        let Some(me) = self.get() else { return };
+        if !me.menu_music.lock().take_loader() {
+            return;
+        }
+        loop {
+            me.load_music(self);
+            let mut state = me.menu_music.lock();
+            while !state.closed() && state.wanted().is_none() {
+                me.music_wanted.wait(&mut state);
+            }
+            if state.closed() {
+                return;
+            }
+        }
+    }
+
+    /// Loads the track a screen wants now, if any.
+    pub fn load_music(self) {
+        if let Some(me) = self.get() {
+            me.load_music(self);
+        }
+    }
+
+    /// The instance's node, for a replay's own look: without a trace of the lock.
+    #[cfg(test)]
+    pub(super) fn find_untraced(self, id: InstanceId) -> Option<Node> {
+        let me = self.get()?;
+        let state = me.state.untraced();
+        state.find_instance(&Objects { mixer: &*me.mixer, path: &me.path, decoded: None }, id)
     }
 
     /// The manager's mixer (`None`: no such manager).
@@ -501,11 +562,11 @@ impl SoundManagerId {
         self.locked(|s, h| s.sample_rate(h, id))
     }
     /// `GetTimeLeftInMilli(id)`.
-    pub fn time_left(self, id: InstanceId) -> Option<i32> {
+    pub fn time_left(self, id: InstanceId) -> Option<PlayTime> {
         self.locked(|s, h| s.time_left_of(h, id))
     }
     /// `GetTotalPlayTimeInMilli(sampleId)`.
-    pub fn total_play_time(self, sample_id: SampleId) -> Option<i32> {
+    pub fn total_play_time(self, sample_id: SampleId) -> Option<PlayTime> {
         self.locked(|s, h| s.total_play_time_of(h, sample_id))
     }
 

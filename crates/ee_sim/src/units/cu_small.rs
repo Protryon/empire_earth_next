@@ -98,7 +98,7 @@ impl ModelChange {
 pub(super) fn place_animation_frame(world: &mut crate::World, id: UnitId, frame: u32) {
     let Some(unit) = world.units().get(id) else { return };
     let class = unit.unit.mUnitClass.and_then(|class| world.class(class));
-    let graphic = super::uu_body::linked_graphic(world, unit, class).raw() as u64;
+    let graphic = super::uu_body::linked_graphic(world, unit, class);
     let placement = ModelPlacement { model: world.graphics().model(graphic, unit.complex.mAnimation as usize) };
     let Some(unit) = world.units_mut().get_mut(id) else { return };
     placement.install(unit);
@@ -719,9 +719,9 @@ mod tests {
             actor.reference_count
         }
         let mut world = crate::World::new();
-        let (old, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+        let (old, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let reused = world.units_mut().remove(old).unwrap().unit;
-        let (key, again) = world.units_mut().insert_unit(reused, false);
+        let (key, again) = world.units_mut().insert(reused, false);
         assert_eq!(again, unit);
         assert_eq!(world.units_mut().add_holder(key), Some(2));
         let release = |id| ReleaseStep::Holder { unit: Some(unit), generation: Some(id), inspect: project };
@@ -791,8 +791,8 @@ mod tests {
         };
         let mut reused = world.units_mut().remove(old).unwrap().unit;
         reused.complex.mTurretAngles.push(12.);
-        let (new, again) = world.units_mut().insert_unit(reused, false);
-        assert_eq!(handle, again.raw_u64());
+        let (new, again) = world.units_mut().insert(reused, false);
+        assert_eq!(handle, again);
         assert_ne!(old, new);
         let resume = Destruction::Node(target, NodeEdit::Cleared(model, ModelPlacement::cleared()));
         let Some(Boundary::Base(base)) = resume.advance(&mut world, &mut order) else {
@@ -811,7 +811,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut actor = Box::new(crate::world::Unit::new(false));
         actor.rts.mIsValid = true;
-        let (old, unit) = world.units_mut().insert_unit(actor, false);
+        let (old, unit) = world.units_mut().insert(actor, false);
         let mut order = None;
         let start = Destruction::Node(NodeTarget::Simple(Some(unit)), NodeEdit::Begin);
         let Some(Boundary::Verify(target, key)) = start.advance(&mut world, &mut order) else {
@@ -819,7 +819,7 @@ mod tests {
         };
         assert_eq!(key, old);
         let reused = world.units_mut().remove(old).unwrap().unit;
-        let (new, again) = world.units_mut().insert_unit(reused, false);
+        let (new, again) = world.units_mut().insert(reused, false);
         assert_eq!(unit, again);
         let resume = Destruction::Node(target, NodeEdit::Verified(key));
         assert!(resume.advance(&mut world, &mut order).is_none());
@@ -982,8 +982,8 @@ mod tests {
         use crate::world::Unit;
         let mut world = crate::World::new();
         let (child, young) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let (old, first) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
-        let (parent, next) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (old, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (parent, next) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         assert!(PendingLink::hold(UnitStep::new(&mut world, young, false), Some(first)).is_none());
         assert_eq!(world.units().holders(child), Some(2));
         assert_eq!(world.units().holders(old), Some(2));

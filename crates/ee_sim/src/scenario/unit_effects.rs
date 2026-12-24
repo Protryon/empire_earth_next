@@ -89,9 +89,9 @@ impl UnitMutation for TaskPermissions {
 fn task_permissions_resolve_the_root_again_after_enabling() {
     use crate::world::Unit;
     let mut world = crate::World::new();
-    let (old, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (old, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let (part, source) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+    let (part, source) = world.units_mut().insert(Box::new(Unit::new(false)), false);
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(old);
     world.units_mut().get_mut(old).unwrap().complex.mIsCommandable = false;
     assert_eq!(DetachTask.apply(&mut world, Some(source)), Some(handle));
@@ -329,7 +329,7 @@ fn stance_checks_the_selected_part_and_edits_its_live_root() {
     use crate::world::Unit;
     let mut world = crate::World::new();
     let (root, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let (part, h) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+    let (part, h) = world.units_mut().insert(Box::new(Unit::new(false)), false);
     let data = &mut world.units_mut().get_mut(part).unwrap().unit;
     data.mComplexUnit = Some(root);
     data.mHitPoints = 0;
@@ -884,7 +884,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         unit.rts.mPlayer = Some(slot);
         unit.rts.mUnitID = saved;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
         let class = crate::ids::ClassId::new(1);
         let mut airport = crate::world::UnitClass::new();
         airport.fields.mAirTrafficType = 1;
@@ -895,7 +895,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut owner = Box::new(crate::world::Player::new());
         owner.lists = Some(Box::<EeUnitsPlayerLists>::default());
-        owner.buckets[7].first = crate::ids::UnitHandle::from_u64(held);
+        owner.buckets[7].first = Some(held);
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = Some(world.name_player(&mut owner));
@@ -905,7 +905,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         let object = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
-        header.fields.mScenarioManager = manager.to_raw() as usize;
+        header.fields.mScenarioManager = Some(manager);
         header.publish_in(world);
         (id, held, object)
     });
@@ -942,11 +942,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(
         actions,
-        [
-            MemberAction::Clear(saved),
-            MemberAction::Start(saved, 5000),
-            MemberAction::Airport(saved, (UnitHandle::from_u64(held), 1))
-        ]
+        [MemberAction::Clear(saved), MemberAction::Start(saved, 5000), MemberAction::Airport(saved, (Some(held), 1))]
     );
     assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.mIsCommandable));
     assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.mIsDisabled));
@@ -965,7 +961,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
             scene,
             0,
             |action, _sim_world| {
-                assert_eq!(action, MemberAction::Kill(UnitHandle::from_u64(held).unwrap(), true));
+                assert_eq!(action, MemberAction::Kill(held, true));
                 calls += 1;
                 {
                     let world = &mut *_sim_world;
@@ -983,7 +979,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(calls, 3);
     arena.update(|world| {
-        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [UnitHandle::from_u64(held).unwrap()]);
+        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [held]);
         world.take_player(slot);
     });
 }
@@ -1012,8 +1008,8 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         unit.unit.mHitPoints = 0;
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.upgrades.push(upgrade.raw_u64());
-        player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
+        player.objects.upgrades.push(Some(upgrade));
+        player.buckets[7].first = Some(handle);
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = Some(world.name_player(&mut player));
@@ -1026,7 +1022,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let object = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
-        header.fields.mScenarioManager = manager.to_raw() as usize;
+        header.fields.mScenarioManager = Some(manager);
         header.publish_in(world);
         (effect, object, id, upgrade)
     });
@@ -1132,8 +1128,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         use crate::units::group_obj;
         let group = group_obj::new_active_group(world, None);
         let part = world.units().key_of(id).unwrap();
-        world.groups_mut().get_raw_mut(group.to_raw()).unwrap().units =
-            vec![part, crate::ids::UnitHandle::fixture(999), part];
+        world.groups_mut().get_mut(group).unwrap().units = vec![part, crate::ids::UnitHandle::fixture(999), part];
         (group, world.units().key_of(root))
     });
     owner.update(|sim_world| {
@@ -1154,10 +1149,9 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         drop(w.take_outputs());
         w.shared.graphic_effects.fixture(
             ee_data::tables::EeDataGraphicEffectFields { mKind: 0x10, mDetailLevel: 2, ..Default::default() },
-            0,
+            None,
         )
     });
-    let graphic = crate::world::graphic_effects::GraphicEffectId::from_handle(graphic).unwrap();
     assert_eq!(GraphicKind::from_id(0x10), GraphicKind::AreaIcon);
     let mut icons = 0;
     let placement = GraphicPlacement::Object { object: 0, kind: GraphicKind::AreaIcon };

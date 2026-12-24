@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::units::obj_fields::ImageLink;
 use crate::units::save_prim::Primitive;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -127,12 +128,12 @@ fn the_off_map_records_find_the_last_remove_and_repair() {
     assert_eq!(l.off_map_find(UnitHandle::fixture(0x110)).unwrap().mTime, 600);
     // the repair: the ids back to units, the gone one dropped
     for r in l.off_map.iter_mut() {
-        r.mUnit = RtsUnitHandle::from_raw((r.mUnit.raw() as u64 / 0x10) as usize);
+        r.mUnit = ImageLink::Saved((r.mUnit.live().unwrap().raw_u64() / 0x10) as u32);
     }
     h.world = vec![UnitHandle::fixture(0x120)];
     l.off_map_repair(&mut h);
     assert_eq!(l.off_map.len(), 1);
-    assert_eq!(l.off_map[0].mUnit.raw() as u64, 0x120);
+    assert_eq!(l.off_map[0].mUnit, ImageLink::Live(UnitHandle::fixture(0x120)));
     assert_eq!(h.counts[&0x120], 2);
     l.off_map_clear(&mut h);
     assert!(l.off_map.is_empty());
@@ -142,7 +143,12 @@ fn the_off_map_records_find_the_last_remove_and_repair() {
 #[test]
 fn an_off_map_record_saves_and_loads_its_words() {
     let mut h = Units::default();
-    let r = EeUnitsOffMapInfo { mLocation: [12, -3], mUnit: RtsUnitHandle::from_raw(0x450), mTime: 99, mReason: 4 };
+    let r = EeUnitsOffMapInfo {
+        mLocation: [12, -3],
+        mUnit: ImageLink::Live(UnitHandle::fixture(0x450)),
+        mTime: 99,
+        mReason: 4,
+    };
     let mut f = File::default();
     assert_eq!(off_map_save(&r, &mut h, &mut f), 0);
     assert_eq!(f.words, [0x45, 12, -3, 99, 4]);
@@ -152,12 +158,12 @@ fn an_off_map_record_saves_and_loads_its_words() {
     assert_eq!(g.words[0], u32::MAX as i64);
     let mut back = EeUnitsOffMapInfo::default();
     assert_eq!(off_map_load(&mut back, &mut f), 0);
-    assert_eq!((back.mUnit.raw() as u64, back.mLocation, back.mTime, back.mReason), (0x45, [12, -3], 99, 4));
+    assert_eq!((back.mUnit, back.mLocation, back.mTime, back.mReason), (ImageLink::Saved(0x45), [12, -3], 99, 4));
     // a failed read: the id kept, the error returned, the rest untouched
     let mut bad = File { words: [7, 1, 2, 3, 4].into(), fail_read: Some(2), reads: 0 };
     let mut part = EeUnitsOffMapInfo::default();
     assert_eq!(off_map_load(&mut part, &mut bad), 3);
-    assert_eq!((part.mUnit.raw() as u64, part.mLocation), (7, [0, 0]));
+    assert_eq!((part.mUnit, part.mLocation), (ImageLink::Saved(7), [0, 0]));
 }
 
 #[test]
@@ -166,7 +172,7 @@ fn off_map_edits_follow_the_staged_owner_and_the_last_matching_entry() {
     let slot = crate::ids::PlayerId::new(2).unwrap();
     let mut unit = Box::new(crate::world::unit::Unit::new(true));
     unit.rts.mPlayer = Some(slot);
-    let (_, unit) = world.units_mut().insert_unit(unit, false);
+    let (_, unit) = world.units_mut().insert(unit, false);
     let mut p = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     for time in [10, 11] {
@@ -262,7 +268,7 @@ fn area_snapshot_keeps_patrol_point_order_and_stale_groups() {
     point.rts.mUnitID = 0xfe00_0005;
     point.rts.mTileX = -4;
     point.rts.mTileY = 19;
-    let point = world.units_mut().insert_unit(point, false).1;
+    let point = world.units_mut().insert(point, false).1;
     let patrol =
         world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![point, point]));
     let mut owner = Box::new(crate::world::Player::new());
@@ -289,8 +295,8 @@ fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructo
     world.set_player(slot, player);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mPlayer = Some(slot);
-    let (a, old) = world.units_mut().insert_unit(unit, false);
-    let (b, new) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (a, old) = world.units_mut().insert(unit, false);
+    let (b, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     register_site(&mut world, old);
     register_site(&mut world, old);
     assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: old, x: 1, y: 2, time: 3 }).is_none());
@@ -331,8 +337,8 @@ fn stranded_restore_keeps_order_and_retains_only_new_members() {
     let mut player = Box::new(crate::world::Player::new());
     player.lists = Some(Box::default());
     let owner = world.register_unplaced_player(player);
-    let (a, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-    let (b, second) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     append_stranded(&mut world, owner, vec![second]);
     append_stranded(&mut world, owner, vec![first, second, first]);
     let lists = world.player_by_handle(owner).unwrap().lists.as_ref().unwrap();
@@ -384,7 +390,7 @@ fn storm_draws_only_when_a_town_slot_exists() {
 #[test]
 fn list_releases_continue_through_shared_units_and_stop_at_the_first_callback() {
     let mut world = crate::World::new();
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     world.units_mut().add_holder(id);
     let drop = RefChange::Release(ListReference::Unit(unit));
     let route = PatrolGroupId::from_raw(1 << 32 | 9).unwrap();
@@ -416,9 +422,9 @@ fn loaded_wonders_release_in_order_and_leave_reentrant_additions_for_the_second_
     let mut world = crate::World::new();
     let mut p = Box::<crate::world::Player>::default();
     let mut lists = Box::<EeUnitsPlayerLists>::default();
-    let (key, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+    let (key, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     world.units_mut().add_holder(key);
-    let (_, second) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+    let (_, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     lists.wonders = vec![first, first, second];
     p.lists = Some(lists);
     let player = world.register_unplaced_player(p);
@@ -442,7 +448,7 @@ fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
     player.lists = Some(Box::default());
     let owner = world.register_unplaced_player(player);
     let [a, b, c] = [1, 2, 3].map(|x| {
-        let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         if x != 3 {
             assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit, x, y: 4, time: 5 }).is_none());
             world.units_mut().release_holder(id);
@@ -461,5 +467,5 @@ fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
     assert!(drain.done());
     let records = &world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!(records.len(), 1);
-    assert_eq!(records[0].mUnit.raw() as u64, c.raw_u64());
+    assert_eq!(records[0].mUnit, ImageLink::Live(c));
 }

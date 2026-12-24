@@ -1,6 +1,7 @@
 //! Build a private world from compiled class inputs using the same database,
 //! script and link passes as startup. An error drops the entire candidate.
 use super::{NativeCatalog, NativeTechnologies};
+use crate::ids::GraphicObjectHandle;
 use crate::{
     app::unit_sets::{DbUnitSet, ReplaceSets},
     combat::damage_table::DamageTables,
@@ -41,7 +42,7 @@ impl World {
                 graphic_effect_fields(&DbGraphicEffect::from_bytes(record)).map(|(fields, links)| EffectRow {
                     fields,
                     linked: links.linked,
-                    object: self.data().media_handle(links.media as usize),
+                    object: GraphicObjectHandle::from_media_index(self.data(), links.media as u32),
                 })
             })
             .collect();
@@ -50,27 +51,28 @@ impl World {
             .enumerate()
             .map(|(index, row)| {
                 let data = cc::EeCalamityData::from_db_bytes(row.try_into().expect("fixed calamity record size"));
-                if data.mID < 0 || cc::target_kind(data.mClassEnum) == cc::EE_CALAMITY_TARGET_NONE {
+                if data.mID < 0 {
                     return None;
                 }
+                let kind = data.kind()?;
                 let mut fields = cc::EeCalamityClassFields::default();
                 cc::initialize_base(&mut fields, &data);
                 let mut media = cc::EeCalamityClassMedia::default();
-                let mut effects = [0; 4];
+                let mut effects = [None; 4];
                 let ids =
                     [data.mGraphicEffectID1, data.mGraphicEffectID2, data.mGraphicEffectID3, data.mGraphicEffectID4];
                 for (slot, id) in ids.into_iter().enumerate() {
-                    if !cc::get_mode(data.mClassEnum, slot).accepts(id) {
+                    if !cc::get_mode(kind, slot).accepts(id) {
                         continue;
                     }
                     let Some(effect) = table.fields(id as u32) else {
                         continue;
                     };
-                    media.present |= cc::EE_CALAMITY_MEDIA_EFFECT1 << slot;
+                    media.present[slot] = true;
                     media.duration[slot] = effect.mDuration;
                     media.size[slot] = effect.mSize;
                     media.time1[slot] = effect.mTime1;
-                    effects[slot] = table.get(id as u32) as u64;
+                    effects[slot] = table.id(id as u32);
                 }
                 cc::fill(&mut fields, &data, &media);
                 // Headless classes use nonzero database keys, never native addresses.
@@ -157,17 +159,15 @@ impl NativeCatalog {
 
 #[test]
 fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
-    use crate::tech::{
-        calamity_class::{ClassKey, EeCalamityData},
-        calamity_update::kind,
-    };
+    use crate::game_ids::EECalamityEnum as Calamity;
+    use crate::tech::calamity_class::{ClassKey, EeCalamityData};
     use ee_data::tables::DbGraphicEffect;
     let mut world = World::new();
     let mut row = [0; std::mem::size_of::<EeCalamityData>()];
     let mut bytes = 2u32.to_le_bytes().to_vec();
     bytes.extend(row);
     for (at, value) in [
-        (std::mem::offset_of!(EeCalamityData, mClassEnum), kind::AREA_EFFECT),
+        (std::mem::offset_of!(EeCalamityData, mClassEnum), Calamity::kCalamityAreaEffect as i32),
         (std::mem::offset_of!(EeCalamityData, mID), 1),
         (std::mem::offset_of!(EeCalamityData, mGraphicEffectID1), 1),
     ] {
@@ -187,6 +187,6 @@ fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
     let class = db.class(ClassKey::Index(1)).unwrap();
     assert_eq!(class.area_delay, 728);
     assert!(class.functor.is_some());
-    assert_ne!(class.effects[0], 0);
+    assert!(class.effects[0].is_some());
     assert_eq!(class.sounds, [0; 2]);
 }

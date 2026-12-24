@@ -109,7 +109,7 @@ fn a_checksum_difference_is_returned_after_recording() {
 fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     use crate::world::unit::Unit;
     let mut w = crate::World::new();
-    let (id, _) = w.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (id, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let linked = w.units_mut().get_mut(id).unwrap();
     linked.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     linked.complex.mTimesUpdated = u32::MAX;
@@ -117,7 +117,7 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     for i in 0..3 {
         linked.physical_model.location.m[i][3] = f32::from_bits((i + 1) as u32);
     }
-    let (parent, _) = w.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+    let (parent, _) = w.units_mut().insert(Box::new(Unit::new(false)), false);
     let u = w.units_mut().get_mut(parent).unwrap();
     u.unit.mComplexUnit = Some(id);
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -125,7 +125,7 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     u.rts.mTileX = 5;
     u.rts.mTileY = 1;
     u.unit.mHitPoints = -7;
-    u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(parent.to_raw());
+    u.rts.mTileNode = Some(parent);
     u.tile_node = Some(crate::world::unit::RtsUnitLink {
         prev: Some(crate::world::unit::Before::Head),
         next: UnitHandle::from_u64(8),
@@ -135,7 +135,7 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     w.units_mut().chain_first = Some(parent);
     w.units_mut().get_mut(parent).unwrap().rts.mTileNode = None;
     assert_eq!(chain_hash(&w), (1, 0x8000_0004));
-    w.units_mut().get_mut(parent).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(parent.to_raw());
+    w.units_mut().get_mut(parent).unwrap().rts.mTileNode = Some(parent);
     w.units_mut().get_mut(parent).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [0; 2], UnitHandle::from_u64(8)));
 }
