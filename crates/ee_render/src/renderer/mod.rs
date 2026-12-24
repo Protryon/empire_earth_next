@@ -41,6 +41,7 @@ pub mod pointer;
 pub mod present;
 pub mod quad;
 pub mod scene_state;
+pub(crate) mod scene_target;
 pub mod settings;
 pub mod shadows;
 pub mod sky;

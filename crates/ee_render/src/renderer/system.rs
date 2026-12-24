@@ -152,6 +152,16 @@ impl System {
         ready
     }
 
+    /// The 3D scene from here to [`System::finish_world`]: at the render resolution, when that is under the frame's.
+    pub fn begin_world(&mut self) {
+        self.display.begin_world();
+    }
+
+    /// The 3D scene is drawn: what comes next goes over it, at the frame's own resolution.
+    pub fn finish_world(&mut self) {
+        self.display.finish_world();
+    }
+
     /// The scene's view rectangle, which limits the clears.
     pub fn set_view(&mut self, view: GeRectangle) {
         self.display.set_view(view);
@@ -168,6 +178,7 @@ impl System {
     /// One of the renderer's passes at its place in the frame: `draw` gets the renderer and the frame's targets. False
     /// when there is no frame.
     pub fn draw_into_frame(&mut self, draw: &mut dyn FnMut(&mut Renderer, &FrameTargets<'_>)) -> bool {
+        self.display.drawing();
         let Some((_, targets)) = self.display.targets() else { return false };
         draw(&mut self.renderer, &targets);
         true

@@ -7,6 +7,14 @@
 pub fn begin_scene(g: &mut ee_render::renderer::system::System) -> bool {
     g.begin_scene()
 }
+/// The 3D world from here to [`finish_world`]: drawn at the render resolution.
+pub fn begin_world(g: &mut ee_render::renderer::system::System) {
+    g.begin_world();
+}
+/// The 3D world is drawn: what follows goes over it.
+pub fn finish_world(g: &mut ee_render::renderer::system::System) {
+    g.finish_world();
+}
 /// The frame shown in the window.
 pub fn show_frame(g: &mut ee_render::renderer::system::System) {
     g.show();

@@ -98,6 +98,27 @@ pub fn render_scale(
     }
 }
 
+/// The part of the frame's resolution the 3D scene is drawn at, 0.5 to 1 (the interface keeps the frame's own):
+/// `render_percent` of the display's pixels, where [`render_scale`] is 1 and cannot show it. `display_height` is that
+/// of a display the frame is enlarged to; None for a window's frame. An override (`EE_GX_RENDER_SCALE`) from 0.5 to 1
+/// is the scale.
+pub fn scene_scale(
+    frame_height: u32,
+    display_height: Option<i32>,
+    render_percent: u32,
+    override_value: Option<&str>,
+) -> f32 {
+    if let Some(text) = override_value.filter(|text| !text.is_empty()) {
+        let scale = cformat::atof(text) as f32;
+        return if (0.5..=1.0).contains(&scale) { scale } else { 1.0 };
+    }
+    let enlarged = match display_height {
+        Some(h) if frame_height != 0 => (h as f32 / frame_height as f32).max(1.0),
+        _ => 1.0,
+    };
+    (enlarged * render_percent as f32 / 100.0).clamp(0.5, 1.0)
+}
+
 /// The sizes a display's modes have, in the settings' order.
 pub fn display_mode_sizes(info: &DisplayInfo) -> Vec<(u32, u32)> {
     const SIZES: [(u32, u32); 14] = [
@@ -268,6 +289,33 @@ mod tests {
         assert_eq!(render_scale(1080, Some(1080), 100, None), 1.0);
         assert_eq!(render_scale(100, Some(4320), 100, None), 4.0);
         assert_eq!(render_scale(1080, Some(1080), 50, None), 1.0);
+    }
+
+    #[test]
+    fn the_scene_takes_the_percent_the_frame_cannot() {
+        // at the display's own height, and in a window
+        for display in [Some(1080), None] {
+            assert_eq!(scene_scale(1080, display, 100, None), 1.0);
+            assert_eq!(scene_scale(1080, display, 75, None), 0.75);
+            assert_eq!(scene_scale(1080, display, 50, None), 0.5);
+            assert_eq!(scene_scale(1080, display, 10, None), 0.5, "not below a half");
+        }
+        // a small mode on a large display: the frame's own scale down to the mode's size, then the scene's
+        for percent in 50..=100 {
+            let (frame, scene) =
+                (render_scale(1440, Some(2160), percent, None), scene_scale(1440, Some(2160), percent, None));
+            assert!(frame == 1.0 || scene == 1.0, "one of the two at {percent}%: {frame}, {scene}");
+            let wanted = 1.5 * percent as f32 / 100.0;
+            assert!((frame * scene - wanted).abs() < 0.05, "{percent}%: {frame} x {scene}, wanted {wanted}");
+        }
+        // a mode larger than the display: the percent of the frame, so the default changes nothing
+        assert_eq!(scene_scale(2160, Some(1080), 100, None), 1.0);
+        assert_eq!(scene_scale(2160, Some(1080), 75, None), 0.75);
+        assert_eq!(scene_scale(0, Some(1080), 100, None), 1.0);
+        // the override: a scale of the frame's is none of the scene's
+        assert_eq!(scene_scale(1080, Some(1080), 100, Some("0.6")), 0.6);
+        assert_eq!(scene_scale(1080, Some(1080), 50, Some("2")), 1.0);
+        assert_eq!(scene_scale(1080, Some(1080), 75, Some("")), 0.75);
     }
 
     #[test]

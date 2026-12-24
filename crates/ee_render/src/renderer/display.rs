@@ -16,6 +16,7 @@ use crate::renderer::gpu::{poll_until, Gpu, GpuConfig, GPU_WAIT_MS};
 use crate::renderer::log::{install_wgpu_log, log_line};
 use crate::renderer::modes;
 use crate::renderer::present::{Copy, CopyPass};
+use crate::renderer::scene_target::{ScenePass, SceneTarget};
 use crate::renderer::settings::{DisplaySettings, FrameImage, Screen};
 use crate::renderer::targets::{FrameTargets, DEPTH_FORMAT};
 
@@ -51,6 +52,11 @@ impl Area {
         }
     }
 
+    /// `by` smaller at each edge.
+    fn inset(self, by: i32) -> Area {
+        Area { left: self.left + by, top: self.top + by, right: self.right - by, bottom: self.bottom - by }
+    }
+
     /// The texels whose centres the area covers, as x, y, width and height; None when it covers none.
     fn texels(self, size: (u32, u32), texels: (u32, u32)) -> Option<[u32; 4]> {
         let edge = |at: i32, size: u32, texels: u32| {
@@ -67,6 +73,8 @@ struct Frame {
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
     depth: Option<wgpu::TextureView>,
+    /// where the 3D scene is drawn first, at a lower resolution than the frame's; None: straight into the frame
+    scene: Option<SceneTarget>,
     size: (u32, u32),
     /// what a clear is limited to: the scene's view rectangle
     viewport: Area,
@@ -91,16 +99,31 @@ fn texture(
 }
 
 impl Frame {
-    /// A black frame of `size` game pixels, `scale` texels to each.
-    fn new(device: &wgpu::Device, size: (u32, u32), scale: f32, depth: bool) -> Frame {
-        let side = |side: u32| if scale == 1.0 { side } else { (side as f32 * scale + 0.5) as u32 }.max(1);
-        let texels = (side(size.0), side(size.1));
+    /// A black frame of `size` game pixels, `scale` texels to each; the 3D scene at `scene_scale` of its resolution.
+    fn new(device: &wgpu::Device, size: (u32, u32), scale: f32, scene_scale: f32, depth: bool) -> Frame {
+        let scaled = |(width, height): (u32, u32), scale: f32| {
+            let side = |side: u32| if scale == 1.0 { side } else { (side as f32 * scale + 0.5) as u32 }.max(1);
+            (side(width), side(height))
+        };
+        let texels = scaled(size, scale);
         let read = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
         let color = texture(device, texels, COLOR_FORMAT, read);
-        let depth = depth.then(|| {
+        let depth_view = |texels| {
             texture(device, texels, DEPTH_FORMAT, wgpu::TextureUsages::empty()).create_view(&Default::default())
+        };
+        let scene = (depth && scene_scale < 1.0).then(|| {
+            let texels = scaled(texels, scene_scale);
+            let color = texture(device, texels, COLOR_FORMAT, wgpu::TextureUsages::TEXTURE_BINDING);
+            SceneTarget { color: color.create_view(&Default::default()), depth: depth_view(texels), texels }
         });
-        Frame { color_view: color.create_view(&Default::default()), color, depth, size, viewport: Area::whole(size) }
+        Frame {
+            color_view: color.create_view(&Default::default()),
+            color,
+            depth: depth.then(|| depth_view(texels)),
+            scene,
+            size,
+            viewport: Area::whole(size),
+        }
     }
 
     fn texels(&self) -> (u32, u32) {
@@ -119,6 +142,22 @@ impl Frame {
             commands,
         }
     }
+
+    /// The scene's own targets, which stand for the frame's while the world is drawn.
+    fn scene_targets<'a>(&'a self, gpu: &'a Gpu, commands: &'a FrameCommands) -> Option<FrameTargets<'a>> {
+        let scene = self.scene.as_ref()?;
+        let depth = Some(&scene.depth);
+        Some(FrameTargets { color: &scene.color, depth, physical: scene.texels, ..self.targets(gpu, commands) })
+    }
+}
+
+/// A world being drawn at a resolution of its own.
+#[derive(Default)]
+struct SceneDraw {
+    /// the depth clears so far: the frame gets them too, before the scene
+    depths: Vec<(Area, f32)>,
+    /// a pass drew into the scene (without a map none does, and the frame keeps its picture)
+    drawn: bool,
 }
 
 /// What a clear writes.
@@ -261,6 +300,9 @@ pub(crate) struct Display {
     frame: Option<Frame>,
     clears: Option<ClearPass>,
     commands: FrameCommands,
+    /// between [`Display::begin_world`] and [`Display::finish_world`], when the frame has a scene of its own
+    world: Option<SceneDraw>,
+    scene_pass: Option<ScenePass>,
     /// brings a scaled frame down to the game's pixels for a read-back
     copy: Option<CopyPass>,
     /// None until the first scene
@@ -279,6 +321,8 @@ impl Display {
             frame: None,
             clears: None,
             commands: FrameCommands::default(),
+            world: None,
+            scene_pass: None,
             copy: None,
             key_scenes: None,
             draws_world: true,
@@ -331,18 +375,17 @@ impl Display {
             return false;
         };
         let size = if full_screen { mode } else { window_size };
-        let scale = if size == mode {
-            modes::render_scale(
-                size.1,
-                modes::display_info().pixels.map(|p| p.1),
-                settings.render_percent(),
-                std::env::var("EE_GX_RENDER_SCALE").ok().as_deref(),
-            )
-        } else {
-            1.0
-        };
+        // a frame of the mode's size is enlarged to the display; a window's frame is not
+        let display = (size == mode).then(|| modes::display_info().pixels.map(|p| p.1)).flatten();
+        let (percent, fixed) = (settings.render_percent(), std::env::var("EE_GX_RENDER_SCALE").ok());
+        let scale = if size == mode { modes::render_scale(size.1, display, percent, fixed.as_deref()) } else { 1.0 };
+        let scene_scale = modes::scene_scale(size.1, display, percent, fixed.as_deref());
         self.submit(); // (into the frame before)
-        self.frame = Some(Frame::new(&gpu.device, size, scale, depth));
+        let frame = Frame::new(&gpu.device, size, scale, scene_scale, depth);
+        if let Some(scene) = &frame.scene {
+            log_line(&format!("GX: the 3D scene at {}x{}", scene.texels.0, scene.texels.1));
+        }
+        self.frame = Some(frame);
         settings.edit_screen(|s| s.frame = Some(size));
         true
     }
@@ -365,6 +408,43 @@ impl Display {
         self.frame.is_some()
     }
 
+    /// The 3D scene from here to [`Display::finish_world`]: its clears and draws go to the scene's own targets, when
+    /// the frame has them. (Not on the null 3D device: it draws over an earlier frame's depth.)
+    pub(crate) fn begin_world(&mut self) {
+        let null_device = self.key_scenes.get_or_insert_with(KeyScenes::from_env).is_some();
+        let scene = self.frame.as_ref().is_some_and(|frame| frame.scene.is_some());
+        self.world = (scene && !null_device).then(SceneDraw::default);
+        if let (Some(_), Some((_, targets))) = (&self.world, self.targets()) {
+            targets.clear_frame(wgpu::Color::BLACK);
+        }
+    }
+
+    /// The scene done: into the frame's view rectangle, behind the interface's panels.
+    pub(crate) fn finish_world(&mut self) {
+        let Some(world) = self.world.take().filter(|world| world.drawn) else { return };
+        let (Some(gpu), Some(frame)) = (&self.gpu, &self.frame) else { return };
+        let (Some(scene), targets) = (&frame.scene, frame.targets(gpu, &self.commands)) else { return };
+        let view = frame.viewport.within(Area::whole(frame.size));
+        let (Some(from), Some(to)) = (view.texels(frame.size, scene.texels), view.texels(frame.size, targets.physical))
+        else {
+            return;
+        };
+        let clears = self.clears.get_or_insert_with(|| ClearPass::new(&gpu.device));
+        for (area, z) in world.depths {
+            clears.draw(&targets, frame.viewport, area, Clear::Depth(z));
+        }
+        self.scene_pass
+            .get_or_insert_with(|| ScenePass::new(&gpu.device, COLOR_FORMAT))
+            .draw(scene, from, &targets, to);
+    }
+
+    /// A pass draws into the targets.
+    pub(crate) fn drawing(&mut self) {
+        if let Some(world) = &mut self.world {
+            world.drawn = true;
+        }
+    }
+
     /// The scene's view rectangle: what the clears are limited to from here on.
     pub(crate) fn set_view(&mut self, view: GeRectangle) {
         if let Some(frame) = &mut self.frame {
@@ -384,7 +464,22 @@ impl Display {
     fn clear(&mut self, rectangle: &GeRectangle, clear: Clear) {
         let (Some(gpu), Some(frame), true) = (&self.gpu, &self.frame, self.draws_world) else { return };
         let clears = self.clears.get_or_insert_with(|| ClearPass::new(&gpu.device));
-        clears.draw(&frame.targets(gpu, &self.commands), frame.viewport, Area::rounded(rectangle), clear);
+        let mut area = Area::rounded(rectangle);
+        let scene = self.world.as_mut().zip(frame.scene_targets(gpu, &self.commands));
+        let targets = match scene {
+            None => frame.targets(gpu, &self.commands),
+            Some((world, targets)) => {
+                if let Clear::Depth(z) = clear {
+                    world.depths.push((area, z));
+                    if z < 1.0 {
+                        // the scene goes on a little behind a panel: the filter reads two texels at the panel's edge
+                        area = area.inset((2 * targets.logical.0).div_ceil(targets.physical.0) as i32);
+                    }
+                }
+                targets
+            }
+        };
+        clears.draw(&targets, frame.viewport, area, clear);
     }
 
     /// The commands recorded so far submitted.
@@ -399,10 +494,11 @@ impl Display {
         self.commands.take_counts()
     }
 
-    /// The device and the frame's targets; None without a frame.
+    /// The device and the frame's targets (the scene's own while it is drawn); None without a frame.
     pub(crate) fn targets(&self) -> Option<(&Gpu, FrameTargets<'_>)> {
         let (gpu, frame) = (self.gpu.as_ref()?, self.frame.as_ref()?);
-        Some((gpu, frame.targets(gpu, &self.commands)))
+        let scene = self.world.as_ref().and_then(|_| frame.scene_targets(gpu, &self.commands));
+        Some((gpu, scene.unwrap_or_else(|| frame.targets(gpu, &self.commands))))
     }
 
     /// The frame read back at the game's size; None without one or when the read-back fails (logged).
@@ -525,7 +621,7 @@ mod tests {
         let Some(test) = test_gpu::fallback() else { return };
         let gpu = test.gpu();
         let clears = ClearPass::new(&gpu.device);
-        let mut frame = Frame::new(&gpu.device, (8, 8), 1.0, false);
+        let mut frame = Frame::new(&gpu.device, (8, 8), 1.0, 1.0, false);
         let clear = |frame: &Frame, area, color| {
             let commands = FrameCommands::immediate();
             clears.draw(&frame.targets(&gpu, &commands), frame.viewport, area, Clear::Color(color));
@@ -550,7 +646,7 @@ mod tests {
         let Some(test) = test_gpu::fallback() else { return };
         let gpu = test.gpu();
         // 70 pixels: the rows are padded in the read-back's buffer
-        let image = read(&gpu, &Frame::new(&gpu.device, (70, 3), 1.0, true), &mut None).expect("a read-back");
+        let image = read(&gpu, &Frame::new(&gpu.device, (70, 3), 1.0, 1.0, true), &mut None).expect("a read-back");
         assert_eq!((image.width, image.height, image.bgra.len()), (70, 3, 70 * 3 * 4));
         assert!(image.bgra.as_chunks::<4>().0.iter().all(|p| *p == [0, 0, 0, 255]));
     }
@@ -559,7 +655,7 @@ mod tests {
     fn device_a_scaled_frame_reads_back_at_the_games_size() {
         let Some(test) = test_gpu::fallback() else { return };
         let gpu = test.gpu();
-        let frame = Frame::new(&gpu.device, (8, 6), 2.0, false);
+        let frame = Frame::new(&gpu.device, (8, 6), 2.0, 1.0, false);
         assert_eq!((frame.size, frame.texels()), ((8, 6), (16, 12)));
         let clears = ClearPass::new(&gpu.device);
         let green = Clear::Color([0.0, 1.0, 0.0]);
@@ -581,7 +677,7 @@ mod tests {
         let Some(test) = test_gpu::fallback() else { return };
         let gpu = test.gpu();
         let clears = ClearPass::new(&gpu.device);
-        let frame = Frame::new(&gpu.device, (4, 1), 1.0, true);
+        let frame = Frame::new(&gpu.device, (4, 1), 1.0, 1.0, true);
         let commands = FrameCommands::immediate();
         let depth = |area, z| clears.draw(&frame.targets(&gpu, &commands), frame.viewport, area, Clear::Depth(z));
         depth(Area::whole((4, 1)), 1.0);
@@ -641,5 +737,54 @@ mod tests {
         let image = read(&gpu, &frame, &mut None).expect("a read-back");
         let drawn: Vec<bool> = (0..4).map(|x| pixel(&image, x, 0)[0] == 255).collect();
         assert_eq!(drawn, [true, true, false, false]);
+    }
+
+    /// The scene is all green, the frame before it red: what is green afterwards is where the scene went.
+    #[test]
+    fn a_smaller_scene_fills_its_view_and_stays_behind_the_panels() {
+        let Some(test) = test_gpu::fallback() else { return };
+        const SIZE: u32 = 40;
+        let rectangle = |left: f32, top: f32, right: f32, bottom: f32| GeRectangle { bottom, left, right, top };
+        let whole = rectangle(0.0, 0.0, SIZE as f32, SIZE as f32);
+        let (red, green) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        for (scene_scale, frame_scale) in [(0.5, 1.0), (0.75, 1.0), (0.6, 1.5), (0.93, 1.0)] {
+            let mut display = Display::new(Arc::default());
+            display.gpu = Some(test.gpu());
+            display.frame = Some(Frame::new(&test.device, (SIZE, SIZE), frame_scale, scene_scale, true));
+            display.key_scenes = Some(None);
+            display.commands.keep_depth(false);
+            let picture = |display: &mut Display, draws: bool| {
+                display.set_view(whole);
+                display.clear_color(&whole, red);
+                // bars above and below, at rows no scene texel ends at
+                display.set_view(rectangle(0.0, 5.0, SIZE as f32, 33.0));
+                display.begin_world();
+                display.clear_depth(&whole, 1.0);
+                display.clear_depth(&rectangle(27.0, 21.0, SIZE as f32, 33.0), 0.0); // a panel in the corner
+                if draws {
+                    display.drawing();
+                    display.clear_color(&whole, green);
+                }
+                display.finish_world();
+                display.read().expect("a read-back")
+            };
+            let image = picture(&mut display, true);
+            for y in 0..SIZE {
+                for x in 0..SIZE {
+                    let scene = (5..33).contains(&y) && !(x >= 27 && y >= 21);
+                    let at = (y * SIZE + x) as usize * 4;
+                    let wanted = if scene { [0, 255, 0] } else { [0, 0, 255] }; // BGR
+                                                                                // (a scaled frame's read-back mixes the pixels beside an edge)
+                    if frame_scale == 1.0 {
+                        assert_eq!(image.bgra[at..at + 3], wanted, "{x}, {y} at {scene_scale}");
+                    }
+                }
+            }
+            let counts = display.take_counts();
+            assert_eq!(counts.submits, 1, "the scene and the frame together");
+            assert!(counts.passes <= 3, "the bars' clear, the scene, the frame: {counts:?}");
+            let image = picture(&mut display, false);
+            assert!(image.bgra.chunks(4).all(|p| p[..3] == [0, 0, 255]), "no world drawn: the frame stays");
+        }
     }
 }

@@ -157,7 +157,7 @@ lost. The keys are the rows of `setting_rows` and `option_rows` (`crates/ee_game
 | block | keys |
 |---|---|
 | `player` | `name`, `computer_difficulty` (campaigns and the lobby's computer players) |
-| `display` | `screen`, `window_mode` (0 full screen, 1 windowed), `resolution: {width, height}` (the game size), `window_width`, `window_height` (0 Auto), `ui_scale` (percent, 0 Auto), `render_resolution` (50-100 percent), `frame_rate_limit` (0 v-sync, -1 none), `brightness` (percent) |
+| `display` | `screen`, `window_mode` (0 full screen, 1 windowed), `resolution: {width, height}` (the game size), `window_width`, `window_height` (0 Auto), `ui_scale` (percent, 0 Auto), `render_resolution` (50-100 percent of the display's pixels; at the display's own size and in a window only the 3D scene is drawn smaller, the interface is not), `frame_rate_limit` (0 v-sync, -1 none), `brightness` (percent) |
 | `graphics` | `texture_resolution` (0, 2, 4), `texture_filtering` (0 bilinear, 1 trilinear, 2 anisotropic), `trilinear_filter`, `mip_levels_to_drop: {textures, terrain}`, `model_detail`, `effect_detail` (0-2), `unit_lighting`, `animation_smoothing`, `shadows`, `clouds`, `battlefield_ambients`, `show_blood` |
 | `audio` | `device` (empty: the system's default), `master_volume`, `sound_volume`, `music: {enabled, volume}`, `reverb`, `ambient_sounds`, `max_sounds` (percent), `mute_in_background` |
 | `input` | `mouse_sensitivity`, `right_hand_mouse`, `scroll: {side_speed, grab_speed}` (percent) |
