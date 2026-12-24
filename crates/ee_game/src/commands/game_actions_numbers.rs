@@ -354,8 +354,8 @@ impl<T: Numbered> OrderHost for T {
     fn family(&mut self, unit: UnitHandle, _: &World) -> i64 {
         self.of_class(unit, 2)
     }
-    fn animal_id(&mut self, unit: UnitHandle, _: &World) -> i32 {
-        self.of_class(unit, 3) as i32
+    fn is_animal(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 3) as i32 != ee_sim::world::unit_class_fields::NO_ANIMAL
     }
     fn has_air_traffic(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_class(unit, 4) != 0

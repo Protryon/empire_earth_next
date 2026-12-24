@@ -27,7 +27,7 @@ pub struct EeUnitsUnitClassFillIn {
     pub tech_epoch: i32,
     /// one of the research technologies is a kind-5 (calamity) technology
     pub has_calamity_powers: bool,
-    /// `EEAnimal::Find(unit type)` found a record: its animal id (else 1000)
+    /// `EEAnimal::Find(unit type)` found a record: its animal id (else `NO_ANIMAL`)
     pub has_animal: bool,
     pub animal_id: i32,
     /// Whether the AI script provides GetNextPatrolPoint.
@@ -367,7 +367,7 @@ macro_rules! fill_fields_body {
         if ty == UNIT_TYPE_RES_SHARK || ty == UNIT_TYPE_RES_DOLPHIN {
             f.mIsCollidable = false;
         }
-        f.mAnimalID = if $input.has_animal { $input.animal_id } else { 1000 };
+        f.mAnimalID = if $input.has_animal { $input.animal_id } else { $crate::world::unit_class_fields::NO_ANIMAL };
         f.mInfluence = $i32!(influence);
         if f.mInfluence == 0 && attack > 0 {
             f.mInfluence = 1;

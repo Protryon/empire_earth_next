@@ -350,8 +350,8 @@ impl OrderHost for CommandContext<'_> {
     fn family(&mut self, unit: UnitHandle, world: &World) -> i64 {
         class_view(unit, world).map_or(0, |class| i64::from(class.family() as u32))
     }
-    fn animal_id(&mut self, unit: UnitHandle, world: &World) -> i32 {
-        of_class(unit, world, |class| class.fields.mAnimalID)
+    fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool {
+        of_class(unit, world, |class| class.fields.is_animal())
     }
     fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool {
         of_class(unit, world, |class| class.fields.mAirTrafficType != 0)

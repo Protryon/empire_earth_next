@@ -245,8 +245,6 @@ impl From<[f32; 2]> for ActionValue {
     }
 }
 
-/// The animals' id (a hunted animal).
-const ANIMAL_ID_HUNTED: i32 = 1000;
 /// The key modifiers (`kModifierShift`, `kModifierControl`).
 const SHIFT: u32 = ee_base::lle_enums::ModifierState::Shift as u32;
 const CONTROL: u32 = ee_base::lle_enums::ModifierState::Control as u32;
@@ -984,13 +982,13 @@ impl<H: OrderHost> Ga<'_, H> {
         world: &mut World,
     ) -> Order {
         let shift = ActionValue::from(click.shift());
-        let hunted = self.h.animal_id(target, world) == ANIMAL_ID_HUNTED;
+        let animal = self.h.is_animal(target, world);
         if self.h.has_resource(target, world)
             && owner_id == 0
             && self.h.resource_amount(target, world) > 0
-            && (!can_drop || self.h.animal_id(target, world) == ANIMAL_ID_HUNTED)
+            && (!can_drop || !self.h.is_animal(target, world))
         {
-            if citizens || !hunted {
+            if citizens || animal {
                 return self.order(EEMessageID::kMessageGatherResource, &[target_id, shift]);
             }
             let Some(selected) = self.h.first_selected(world) else { return Order::Nothing };

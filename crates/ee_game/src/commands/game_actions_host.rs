@@ -131,7 +131,7 @@ pub trait OrderHost: SelectHost {
     fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64;
     fn category(&mut self, unit: UnitHandle, world: &World) -> i64;
     fn family(&mut self, unit: UnitHandle, world: &World) -> i64;
-    fn animal_id(&mut self, unit: UnitHandle, world: &World) -> i32;
+    fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn can_rally(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn is_tower(&mut self, unit: UnitHandle, world: &World) -> bool;
