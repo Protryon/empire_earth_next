@@ -59,16 +59,19 @@ struct Out {
     @location(0) color: vec4<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) fog: f32,
-    @location(3) @interpolate(flat) state: u32,
-    @location(4) @interpolate(flat) lod_bias: f32,
-    @location(5) @interpolate(flat) stage_flags: u32,
-    @location(6) specular: vec3<f32>,
+    @location(3) specular: vec3<f32>,
+    // what the pixels need of the piece and its state: the fragment stage reads no buffer
+    @location(4) @interpolate(flat) fog_color: vec3<f32>,
+    @location(5) @interpolate(flat) lod_bias: f32,
+    @location(6) @interpolate(flat) alpha_reference: f32,
+    @location(7) @interpolate(flat) flags: u32, // the piece's stage flags | the state's modes.x << 8 | alpha test code << 16
 };
 
 @vertex
 fn vs(v: In, @builtin(instance_index) instance: u32) -> Out {
     let p = pieces[instance];
-    let s = states[p.misc.y];
+    // a pointer: only the fields used are read, not the state's 448 bytes
+    let s = &states[p.misc.y];
     let fraction = bitcast<f32>(p.misc.x);
     var position = v.position;
     var normal = v.normal;
@@ -96,7 +99,7 @@ fn vs(v: In, @builtin(instance_index) instance: u32) -> Out {
         var acc = ma * s.ambient.rgb;
         var sacc = vec3<f32>(0.0);
         for (var i = 0u; i < min(s.modes.y, 8u); i = i + 1u) {
-            let l = s.lights[i];
+            let l = &s.lights[i];
             let dir = normalize(l.to_light.xyz);
             let ndl = dot(n, dir);
             acc = acc + md.rgb * l.diffuse.rgb * max(ndl, 0.0);
@@ -115,9 +118,10 @@ fn vs(v: In, @builtin(instance_index) instance: u32) -> Out {
     out.position = clip;
     out.color = color;
     out.uv = v.uv;
-    out.state = p.misc.y;
+    out.fog_color = s.fog_color.rgb;
     out.lod_bias = bitcast<f32>(p.misc.z);
-    out.stage_flags = p.misc.w;
+    out.alpha_reference = bitcast<f32>(s.modes.w);
+    out.flags = p.misc.w | (s.modes.x << 8u) | (s.modes.z << 16u);
     out.specular = spec;
     out.fog = 1.0;
     if (s.fog.z != 0.0) {
@@ -140,48 +144,46 @@ fn passes(func: u32, a: f32, r: f32) -> bool {
 }
 
 // the texel combined with the colour, the specular added, fogged
-fn shaded(in: Out, t: vec3<f32>, spec_on: bool, fog_color: vec3<f32>) -> vec3<f32> {
-    let color_mode = in.stage_flags & 3u;
+fn shaded(in: Out, t: vec3<f32>) -> vec3<f32> {
+    let color_mode = in.flags & 3u;
     var rgb = t * in.color.rgb;
     if (color_mode == 1u) {
         rgb = in.color.rgb;
     } else if (color_mode == 2u) {
         rgb = t;
     }
-    if (spec_on) {
+    if ((in.flags & 0x400u) != 0u) {
         rgb = min(rgb + in.specular, vec3<f32>(1.0));
     }
-    return mix(fog_color, rgb, in.fog);
+    return mix(in.fog_color, rgb, in.fog);
 }
 
 @fragment
 fn fs(in: Out) -> @location(0) vec4<f32> {
-    let s = states[in.state];
     let t = textureSampleBias(tex, smp, in.uv, in.lod_bias);
-    let alpha_mode = (in.stage_flags >> 2u) & 3u;
-    let textured = (in.stage_flags >> 4u) & 1u;
+    let alpha_mode = (in.flags >> 2u) & 3u;
     var a = t.a * in.color.a;
     if (alpha_mode == 1u) {
         a = in.color.a;
     } else if (alpha_mode == 2u) {
         a = t.a;
     }
-    let color_key = (s.modes.x >> 1u) & 1u;
-    if (textured != 0u && color_key != 0u && t.a == 0.0) {
+    // a textured piece under the colour key
+    if ((in.flags & 0x210u) == 0x210u && t.a == 0.0) {
         discard;
     }
-    if (s.modes.z != 0u && !passes(s.modes.z, round(a * 255.0), bitcast<f32>(s.modes.w))) {
+    let alpha_test = in.flags >> 16u;
+    if (alpha_test != 0u && !passes(alpha_test, round(a * 255.0), in.alpha_reference)) {
         discard;
     }
-    return vec4<f32>(shaded(in, t.rgb, ((s.modes.x >> 2u) & 1u) != 0u, s.fog_color.rgb), a);
+    return vec4<f32>(shaded(in, t.rgb), a);
 }
 
 // a run whose alpha is 1 everywhere: no `discard`, no alpha worked out
 @fragment
 fn fs_opaque(in: Out) -> @location(0) vec4<f32> {
-    let s = states[in.state];
     let t = textureSampleBias(tex, smp, in.uv, in.lod_bias);
-    return vec4<f32>(shaded(in, t.rgb, ((s.modes.x >> 2u) & 1u) != 0u, s.fog_color.rgb), 1.0);
+    return vec4<f32>(shaded(in, t.rgb), 1.0);
 }
 "#;
 
@@ -353,12 +355,8 @@ impl ModelPass {
         device: &wgpu::Device,
     ) -> &(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule) {
         self.layout.get_or_insert_with(|| {
-            let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-                binding,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty,
-                count: None,
-            };
+            let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
+            let (vertex, fragment) = (wgpu::ShaderStages::VERTEX, wgpu::ShaderStages::FRAGMENT);
             let storage = wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Storage { read_only: true },
                 has_dynamic_offset: false,
@@ -369,14 +367,15 @@ impl ModelPass {
                 entries: &[
                     entry(
                         0,
+                        vertex,
                         wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Uniform,
                             has_dynamic_offset: false,
                             min_binding_size: None,
                         },
                     ),
-                    entry(1, storage),
-                    entry(2, storage),
+                    entry(1, vertex, storage),
+                    entry(2, vertex, storage),
                 ],
             });
             let material = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -384,13 +383,14 @@ impl ModelPass {
                 entries: &[
                     entry(
                         0,
+                        fragment,
                         wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: true },
                             view_dimension: wgpu::TextureViewDimension::D2,
                             multisampled: false,
                         },
                     ),
-                    entry(1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                    entry(1, fragment, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
                 ],
             });
             let pipeline = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
