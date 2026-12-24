@@ -502,3 +502,17 @@ December 24, on `rust-units-consts-2`.
 
 - The kinds of goals (`EE_GOAL_KIND_*`) and their table had no reader left and are gone. So is a second copy of the research queries, which only its own test used.
 - `Domains::from_bits` is only for recordings and for the record queries, which answer every field as an `i64` (`Query::Class(ClassField::Domains)`). `the_domains_keep_their_numbers` pins the four bits.
+
+## Twentieth round: what a technology is, and a unit in a spell
+
+December 24, on `rust-units-consts-3`.
+
+| Was | Now |
+| --- | --- |
+| Reasons `0x1a` and `0x1c` of a disabled unit, tested in nine places | `is_in_a_spell()` |
+| A technology's and an event effect's kind as copied numbers (`KIND_*`, `EFFECT_*`, `NODE_KIND_*`, `mKind == n`) | `EETechKind`, `EETechEffectKind` |
+| `approved_production` answers a kind, or -1 | `Option<Approved>`, with the kind where the number names one |
+| The group's cast compares the number of a calamity | `EECalamityEnum` |
+| `CIV_FAILED`, which no caller read | gone |
+
+- Still numbers: `ResearchNode.kind` in `research.rs` and three buttons of the status box. They hold kinds 2, 5, 6, 8 and 10 of a table that `EETechKind` has no names for.
