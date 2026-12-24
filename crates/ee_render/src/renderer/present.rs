@@ -49,13 +49,15 @@ pub fn select_present_mode(caps: &SwapCaps) -> PresentMode {
     mode
 }
 
-/// The first-time format choice: BGRA8Unorm when listed, otherwise the first listed (or BGRA8Unorm).
+/// The format of a window's swap chain: BGRA8Unorm when listed, otherwise the first listed without an sRGB conversion.
+/// The frame's texels are already what the screen shows, and wgpu lists the sRGB formats first on every backend: one of
+/// them would brighten the picture.
 pub fn select_swap_format(caps: &SwapCaps) -> TextureFormat {
-    if caps.formats.contains(&TextureFormat::Bgra8Unorm) {
-        TextureFormat::Bgra8Unorm
-    } else {
-        caps.formats.first().copied().unwrap_or(TextureFormat::Bgra8Unorm)
-    }
+    let listed = |wanted: fn(&TextureFormat) -> bool| caps.formats.iter().copied().find(wanted);
+    listed(|format| *format == TextureFormat::Bgra8Unorm)
+        .or_else(|| listed(|format| !format.is_srgb()))
+        .or_else(|| listed(|_| true))
+        .unwrap_or(TextureFormat::Bgra8Unorm)
 }
 
 /// A window's swap chain as configured.
@@ -68,22 +70,14 @@ pub struct SwapState {
 
 impl SwapState {
     /// The configuration a present into a `client`-sized window needs, when it is not the one in force.
-    /// `unthrottled` (no v-sync wanted, or a frame rate setting) takes the surface's fastest mode and, the first
-    /// time, its first format as listed (the original's choice); otherwise FIFO and BGRA when offered.
+    /// `unthrottled` (no v-sync wanted, or a frame rate setting) takes the surface's fastest mode, otherwise FIFO.
     pub fn plan(
         &mut self,
         caps: &mut dyn FnMut() -> SwapCaps,
         client: (u32, u32),
         unthrottled: bool,
     ) -> Option<SwapConfig> {
-        let mut mode = PresentMode::Fifo;
-        if unthrottled {
-            let caps = caps();
-            mode = select_present_mode(&caps);
-            if self.format.is_none() {
-                self.format = caps.formats.first().copied();
-            }
-        }
+        let mode = if unthrottled { select_present_mode(&caps()) } else { PresentMode::Fifo };
         let format = *self.format.get_or_insert_with(|| select_swap_format(&caps()));
         let wanted = SwapConfig { format, width: client.0, height: client.1, mode };
         (self.current != Some(wanted)).then_some(wanted)
@@ -580,7 +574,7 @@ mod tests {
     }
 
     #[test]
-    fn swap_format_selection_prefers_bgra_else_the_first() {
+    fn swap_format_selection_prefers_bgra_and_avoids_srgb() {
         let formats = |formats| caps(formats, vec![]);
         assert_eq!(
             select_swap_format(&formats(vec![TextureFormat::Rgba8Unorm, TextureFormat::Bgra8Unorm])),
@@ -588,6 +582,20 @@ mod tests {
         );
         assert_eq!(select_swap_format(&formats(vec![TextureFormat::Rgba8Unorm])), TextureFormat::Rgba8Unorm);
         assert_eq!(select_swap_format(&formats(vec![])), TextureFormat::Bgra8Unorm);
+        // DX12's and Metal's lists as wgpu gives them: the sRGB formats first
+        assert_eq!(
+            select_swap_format(&formats(vec![TextureFormat::Bgra8UnormSrgb, TextureFormat::Bgra8Unorm])),
+            TextureFormat::Bgra8Unorm
+        );
+        assert_eq!(
+            select_swap_format(&formats(vec![TextureFormat::Rgba8UnormSrgb, TextureFormat::Rgba8Unorm])),
+            TextureFormat::Rgba8Unorm
+        );
+        assert_eq!(
+            select_swap_format(&formats(vec![TextureFormat::Bgra8UnormSrgb])),
+            TextureFormat::Bgra8UnormSrgb,
+            "a surface that offers nothing else"
+        );
     }
 
     #[test]
@@ -618,13 +626,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unthrottled_present_takes_the_fastest_mode_and_the_first_format() {
+    fn an_unthrottled_present_takes_the_fastest_mode_and_the_same_format() {
         let mut state = SwapState::default();
         let config = state.plan(&mut offered, (1024, 768), true).unwrap();
-        // the frame-limit path takes formats[0] as is (no BGRA preference), as the original did
         assert_eq!(
             config,
-            SwapConfig { format: TextureFormat::Rgba8Unorm, width: 1024, height: 768, mode: PresentMode::Immediate }
+            SwapConfig { format: TextureFormat::Bgra8Unorm, width: 1024, height: 768, mode: PresentMode::Immediate }
         );
     }
 
