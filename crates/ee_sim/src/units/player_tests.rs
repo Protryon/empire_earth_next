@@ -481,15 +481,24 @@ fn pay_and_refund_improvement_at_the_queued_level() {
 }
 
 #[test]
-fn the_list_io_reads_into_the_last_value_and_writes_until_a_failure() {
+fn events_that_are_not_in_the_file_are_an_error() {
+    use crate::units::player_events::{load, EeUnitsPlayerEvents};
+    let mut file = crate::units::save_prim::WordFile { words: vec![-1, 1, 2], at: 0 };
+    let mut list = EeUnitsPlayerEvents::default();
+    assert_ne!(load(&mut list, &mut file), 0);
+    assert!(list.events.is_empty());
+}
+
+#[test]
+fn the_list_io_reads_and_writes_until_a_failure() {
     use crate::units::save_prim::{Primitive, WordFile};
     let mut words = WordFile { words: vec![2, 7, 9], at: 0 };
     let mut list = vec![1];
     assert_eq!(load_list(&mut list, &mut words), 0);
     assert_eq!(list, [1, 7, 9]);
-    let mut short = WordFile { words: vec![3, 4], at: 0 };
+    let mut short = WordFile { words: vec![-1, 4], at: 0 };
     assert_eq!(load_list(&mut list, &mut short), 5);
-    assert_eq!(list, [1, 7, 9, 4, 4, 4]);
+    assert_eq!(list, [1, 7, 9, 4]);
     let mut out = WordFile::default();
     assert_eq!(save_list(&[4, 5], &mut out), 0);
     assert_eq!(out.words, [2, 4, 5]);

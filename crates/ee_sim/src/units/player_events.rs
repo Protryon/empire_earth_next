@@ -421,14 +421,17 @@ pub(super) fn load_event(e: &mut EeUnitsPlayerEvent, prim: &mut impl SaveIo) -> 
     r
 }
 
-/// `EEPPlayerEventList::Load`: the count, then each event (pushed at the back whatever its load gave).
+/// `EEPPlayerEventList::Load`: the count, then each event, up to the first read error.
 pub fn load(list: &mut EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> i32 {
     let mut count = 0;
-    let r = prim.read_ulong(&mut count);
-    if r == 0 {
-        for _ in 0..count {
-            let mut e = EeUnitsPlayerEvent::default();
-            load_event(&mut e, prim);
+    let mut r = prim.read_ulong(&mut count);
+    for _ in 0..count {
+        if r != 0 {
+            break;
+        }
+        let mut e = EeUnitsPlayerEvent::default();
+        r = load_event(&mut e, prim);
+        if r == 0 {
             list.push_loaded(e);
         }
     }
