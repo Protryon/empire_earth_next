@@ -273,10 +273,11 @@ Proposed order:
 - **The vote on edicts.** In the C++ too, nothing proposed an edict and nothing set the number of players that the votes
   were compared with. Its five message numbers (0x41, 0x42, 0x43, 0x46, 0x47) stay reserved, and a packet with one is
   dropped like any other of no known type.
-  - **To do: the goldens in `tools/sim_capture` need new `NMSW` lines.** The sweep of the message capture has 45 records
-    less (five types, nine patterns each). The files still hold the old count and digest, so a comparison reports that tag
-    until they are recorded again. The sweep still draws the random bytes of the five types, so the payloads after them
-    should be the same; no capture has been run to show it.
+  - The reference files of `tools/sim_capture` have new `NMSW` lines: the sweep of the message capture has 45 records less
+    (five types, nine patterns each), 1,599 for 1,644. Compared in two whole captures (seeds 2 and 3) of the last commit
+    with the vote and one without it: all 110 kinds of record are there with the same count and digest but `NMSW`, and
+    that one is the old sweep without the five types, byte for byte. The sweep draws the random bytes of the five types
+    all the same, so what follows them is unchanged.
 
 ### The engine's search for games on the LAN is gone
 
