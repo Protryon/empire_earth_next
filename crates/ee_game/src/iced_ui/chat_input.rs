@@ -3,6 +3,7 @@
 //! radio buttons (Allies, All, Enemies, Custom; hidden for observers). All actions dispatch through
 //! `menu::chat`.
 
+use ee_base::string_ids;
 use ee_iced::{Element, PanelSkin, ProbeWrap, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
 use iced_core::{Border, Color, Length, Size};
 use iced_widget::{container, text_input, Space, Stack};
@@ -14,21 +15,16 @@ use crate::menu::chat::{ChatEvent, ChatInputView};
 
 /// Form ID (`dbuiforms.csv`, `chat_in_game_pop_up_dialog`).
 pub const FORM_CHAT_INPUT: u32 = 18;
-/// Edit box control ID (`dbuicontrols.csv`, `chat_text_edit_box`).
-pub const CTL_EDIT: u32 = 1;
 pub(crate) const INPUT_ID: &str = "chat_input";
-/// Radio button control IDs (`dbuicontrols.csv`).
-pub const CTL_ALLY: u32 = 2;
-pub const CTL_ALL: u32 = 3;
-pub const CTL_ENEMY: u32 = 4;
-pub const CTL_CUSTOM: u32 = 5;
 
-/// String IDs (`dbuicontrols.csv`).
-const IDS_TITLE: u32 = 7066;
-const IDS_ALLY: u32 = 7067;
-const IDS_ALL: u32 = 7068;
-const IDS_ENEMY: u32 = 7069;
-const IDS_CUSTOM: u32 = 7070;
+crate::menu::menu_event::screen_events! {
+    /// The form's controls beside the recipients' radio buttons, by their `dbuicontrols` numbers.
+    pub(crate) enum Control {
+        Title = 0,
+        /// The typed line.
+        Edit = 1,
+    }
+}
 
 /// Fractional rectangles from `dbuiback.csv` and `dbuicontrols.csv`.
 pub(super) const RECT_PANEL: [f32; 4] = [0.23028786, 0.6327212, 0.76971215, 0.72621036];
@@ -63,12 +59,13 @@ impl Recipient {
         }
     }
 
+    /// The number of its radio button's `dbuicontrols` row.
     pub const fn control(self) -> u32 {
         match self {
-            Recipient::Allies => CTL_ALLY,
-            Recipient::All => CTL_ALL,
-            Recipient::Enemies => CTL_ENEMY,
-            Recipient::Custom => CTL_CUSTOM,
+            Recipient::Allies => 2,
+            Recipient::All => 3,
+            Recipient::Enemies => 4,
+            Recipient::Custom => 5,
         }
     }
 
@@ -109,8 +106,8 @@ pub enum Message {
 pub enum Action {
     /// The typed text into the edit box (control 1) of the screen's model.
     SetEditText(String),
-    /// Radio `control` checked on the screen's model (its check fires `ChatEvent::To*`).
-    SelectRecipient(u32),
+    /// The recipient's radio button checked on the screen's model (its check fires `ChatEvent::To*`).
+    SelectRecipient(Recipient),
     /// Dispatch a `menu::chat` event (`ChatEvent::Send` / `ChatEvent::Escape`).
     Event(ChatEvent),
 }
@@ -130,12 +127,12 @@ impl Snapshot {
     pub(crate) fn read(host: &mut impl ChatInputView, sim_world: &mut ee_sim::World) -> Snapshot {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let title = string(IDS_TITLE, sim_world);
+        let title = string(string_ids::IDS_MENU_CHAT, sim_world);
         let radio_labels = [
-            string(IDS_ALLY, sim_world),
-            string(IDS_ALL, sim_world),
-            string(IDS_ENEMY, sim_world),
-            string(IDS_CUSTOM, sim_world),
+            string(string_ids::IDS_MENU_ALLIES, sim_world),
+            string(string_ids::IDS_MENU_ALL, sim_world),
+            string(string_ids::IDS_MENU_ENEMIES, sim_world),
+            string(string_ids::IDS_MENU_CUSTOM, sim_world),
         ];
         let text = String::from_utf8_lossy(&host.typed()).into_owned();
         let is_observer = host.observer(sim_world);
@@ -182,13 +179,9 @@ pub struct ChatInputDialog {
     fonts: FontCache,
 }
 
-/// The dialog's text controls (`dbuicontrols` form 18): the title (`chat_title`) and the four recipient radio
-/// buttons.
-const CTL_TITLE: u32 = 0;
-
 /// The fonts of the dialog's text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    let mut controls = vec![CTL_TITLE];
+    let mut controls = vec![Control::Title.number()];
     controls.extend(Recipient::ALL.map(|r| r.control()));
     db.screen_fonts(&[(FORM_CHAT_INPUT, &controls)])
 }
@@ -246,7 +239,7 @@ impl ChatInputDialog {
             Message::Cancel => vec![Action::Event(ChatEvent::Escape)],
             Message::SelectRecipient(r) => {
                 self.snapshot.recipient = r;
-                vec![Action::SelectRecipient(r.control())]
+                vec![Action::SelectRecipient(r)]
             }
         }
     }
@@ -273,7 +266,7 @@ impl ChatInputDialog {
         let title = placed(tk.label(
             &self.snapshot.title,
             tr,
-            fonts.of(FORM_CHAT_INPUT, CTL_TITLE),
+            fonts.of(FORM_CHAT_INPUT, Control::Title.number()),
             0.0,
             Align::Right,
             false,

@@ -6,8 +6,8 @@ use ee_sim::World;
 use crate::hud::{hud_sends, main_game::MainGameHost};
 use crate::iced_ui::{
     self,
-    chat_input::{Recipient, CTL_EDIT},
-    chat_log::CTL_LOG,
+    chat_input::{self, Recipient},
+    chat_log,
     nav::{HotKey, Model, Trigger},
     ScreenId,
 };
@@ -24,6 +24,9 @@ fn input<R: Default>(f: impl FnOnce(&mut Model) -> R) -> R {
     iced_ui::nav_top().map_or_else(R::default, |screen| on_model(screen, f))
 }
 
+/// The control of the messages in the log's model.
+const LOG: u32 = chat_log::Control::Log as u32;
+
 fn log(change: impl FnOnce(&mut Model)) {
     iced_ui::with_nav_model(ScreenId::ChatLog, change);
 }
@@ -33,7 +36,7 @@ impl ChatInputView for Form {
         game_calls::string(id)
     }
     fn typed(&mut self) -> Vec<u8> {
-        iced_ui::nav_edit_text(CTL_EDIT)
+        iced_ui::nav_edit_text(chat_input::Control::Edit.number())
     }
     fn observer(&mut self, world: &World) -> bool {
         game_view::chat_observer(world)
@@ -112,18 +115,18 @@ impl ChatLogHost for Form {
     }
     fn start(&mut self) {
         log(|model| {
-            model.label_clear(CTL_LOG);
-            model.set_label_centered(CTL_LOG, false);
+            model.label_clear(LOG);
+            model.set_label_centered(LOG, false);
         });
     }
     fn center(&mut self) {
-        log(|model| model.set_label_centered(CTL_LOG, true));
+        log(|model| model.set_label_centered(LOG, true));
     }
     fn append(&mut self, line: &[u8]) {
-        log(|model| model.label_append(CTL_LOG, line));
+        log(|model| model.label_append(LOG, line));
     }
     fn scroll_to_end(&mut self) {
-        log(|model| model.set_label_start_line(CTL_LOG, model.label_line_count(CTL_LOG).wrapping_sub(1)));
+        log(|model| model.set_label_start_line(LOG, model.label_line_count(LOG).wrapping_sub(1)));
     }
     fn mouse_inside(&mut self) -> bool {
         game_calls::ch_mouse_inside(&mut Ffi, self.0)

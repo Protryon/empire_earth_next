@@ -21,12 +21,14 @@ use super::ui_db::UiDb;
 /// Distinct from `dbuiforms.csv` IDs (`0..40`) and `FORM_SCENARIO_EDITOR` (`u32::MAX`).
 pub const FORM_MODAL_DIALOG: u32 = u32::MAX - 1;
 
-/// Toolkit control indices on `EEUIFError` (in the order the original added them to its form).
-pub const CTL_LABEL: u32 = 0;
-pub const CTL_OK: u32 = 1;
-pub const CTL_NO: u32 = 2;
-pub const CTL_CANCEL: u32 = 3;
-pub const CTL_EDIT: u32 = 4;
+/// The buttons, in the order the original added them to its form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialogButton {
+    /// Ok or Yes.
+    Ok,
+    No,
+    Cancel,
+}
 
 /// Fractional rectangles (1024 x 768 design); `menu/dialog/golden.rs` holds them against the original's layout.
 pub(crate) const RECT_PANEL: [f32; 4] = [295.0 / 1024.0, 262.0 / 768.0, 730.0 / 1024.0, 506.0 / 768.0];
@@ -140,8 +142,8 @@ pub enum Message {
 pub enum Action {
     /// Update the current prompt before submitting it.
     SetEditText(String),
-    /// Press a visible button (`CTL_OK`, `CTL_NO`, or `CTL_CANCEL`).
-    TriggerButton(u32),
+    /// Press a visible button.
+    TriggerButton(DialogButton),
 }
 
 /// Graphics assets for the modal dialog (`EEGenericBack_Gold` panel skin).
@@ -212,17 +214,17 @@ impl ModalDialogScreen {
         match message {
             Message::PressOk => match self.snapshot.mode {
                 DialogMode::Password => {
-                    vec![Action::SetEditText(self.snapshot.edit_text.clone()), Action::TriggerButton(CTL_OK)]
+                    vec![Action::SetEditText(self.snapshot.edit_text.clone()), Action::TriggerButton(DialogButton::Ok)]
                 }
                 DialogMode::Message { show_ok: false } | DialogMode::Cancel => Vec::new(),
-                _ => vec![Action::TriggerButton(CTL_OK)],
+                _ => vec![Action::TriggerButton(DialogButton::Ok)],
             },
             Message::PressNo => match self.snapshot.mode {
-                DialogMode::Question | DialogMode::YesNoCancel => vec![Action::TriggerButton(CTL_NO)],
+                DialogMode::Question | DialogMode::YesNoCancel => vec![Action::TriggerButton(DialogButton::No)],
                 _ => Vec::new(),
             },
             Message::PressCancel => match self.snapshot.mode {
-                DialogMode::Cancel | DialogMode::YesNoCancel => vec![Action::TriggerButton(CTL_CANCEL)],
+                DialogMode::Cancel | DialogMode::YesNoCancel => vec![Action::TriggerButton(DialogButton::Cancel)],
                 _ => Vec::new(),
             },
             Message::EditChanged(text) => {
@@ -231,10 +233,10 @@ impl ModalDialogScreen {
             }
             Message::Submit => match self.snapshot.mode {
                 DialogMode::Password => {
-                    vec![Action::SetEditText(self.snapshot.edit_text.clone()), Action::TriggerButton(CTL_OK)]
+                    vec![Action::SetEditText(self.snapshot.edit_text.clone()), Action::TriggerButton(DialogButton::Ok)]
                 }
                 DialogMode::Message { show_ok: true } | DialogMode::Question | DialogMode::YesNoCancel => {
-                    vec![Action::TriggerButton(CTL_OK)]
+                    vec![Action::TriggerButton(DialogButton::Ok)]
                 }
                 DialogMode::Message { show_ok: false } | DialogMode::Cancel => Vec::new(),
             },

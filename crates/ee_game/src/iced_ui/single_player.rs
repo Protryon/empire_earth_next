@@ -3,6 +3,7 @@
 //! (`menu::menus`), so what they do is unchanged; the layout follows the form's db rows (`dbuicontrols.csv`,
 //! `single_player_menu`), made at 1024 x 768 and scaled to the menu's size as the toolkit scales its fraction offsets.
 
+use ee_base::string_ids;
 use ee_iced::{ButtonSkin, Element, SkinnedButton, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
 use iced_widget::{container, text, text_input, Stack};
@@ -71,10 +72,6 @@ const BUTTONS: [Button; 6] = [
     },
 ];
 
-/// String ids for the non-button labels (`single_player_menu_title`, `sp_player_name_label`).
-const TITLE: u32 = 7055;
-const PLAYER_NAME_LABEL: u32 = 30216;
-
 /// Title text colour (`dbuicontrols.csv`: 130, 20, 0).
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 
@@ -119,10 +116,10 @@ impl Texts {
     pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Texts {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let title = string(TITLE, sim_world);
+        let title = string(string_ids::IDS_SINGLE_PLAYER_OPTIONS, sim_world);
         let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
         let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
-        let player_name_label = string(PLAYER_NAME_LABEL, sim_world);
+        let player_name_label = string(string_ids::IDS_LOBBY_PLAYER_NAME, sim_world);
         let player_name = String::from_utf8_lossy(&host.text(MenuText::Player, sim_world)).into_owned();
         Texts { title, labels, helps, player_name_label, player_name }
     }

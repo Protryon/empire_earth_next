@@ -2,6 +2,7 @@
 //! buttons (Civilization Builder, Scenario Editor, Campaign Editor, Return to Main Menu) and hover help banner.
 //! All button presses dispatch through `menu::menus::execute`.
 
+use ee_base::string_ids;
 use ee_iced::{ButtonSkin, Element, SkinnedButton, UiRenderer};
 use iced_core::{Color, Length, Size};
 use iced_widget::{container, text, Stack};
@@ -22,7 +23,6 @@ struct ButtonDef {
 }
 
 /// Title label (`eee_game_tools_label`, control 0, `dbuicontrols.csv`).
-const TITLE_STRING: u32 = 7108;
 const TITLE_RECT: [f32; 4] = [0.30498534, 0.02607562, 0.69501466, 0.0821382];
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 
@@ -86,7 +86,7 @@ impl Texts {
     pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Texts {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let title = string(TITLE_STRING, sim_world);
+        let title = string(string_ids::IDS_GAME_TOOLS, sim_world);
         let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
         let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
         Texts { title, labels, helps }

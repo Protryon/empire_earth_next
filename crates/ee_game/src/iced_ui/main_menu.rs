@@ -7,6 +7,7 @@
 //! buttons by their toolkit control index ([`control_event`], the fixture's and EE-SIM's clicks), the copyright and
 //! build labels, and the media dump's hot keys ([`hot_key_event`]).
 
+use ee_base::string_ids;
 use ee_iced::{ButtonSkin, Element, SkinnedButton, UiRenderer};
 use iced_core::keyboard::{Key, Modifiers};
 use iced_core::{Color, Length, Rectangle, Size};
@@ -60,8 +61,6 @@ const BUTTONS: [Button; 5] = [
     },
     Button { key: "exit", label: 30203, help: 8599, command: MenuCommand::Quit, rect: [312.0, 637.0, 712.0, 721.0] },
 ];
-/// The copyright notice's string (`main_menu_copyright_notice_label`).
-const COPYRIGHT: u32 = 7209;
 /// The form's test button (control 6, `test_form_button_credits_here`): never drawn, its event does nothing.
 const TEST_CONTROL: u32 = 6;
 /// The build label (control 5): the open event set the game's version into it.
@@ -148,7 +147,7 @@ impl Texts {
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
         let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
-        let copyright = string(COPYRIGHT, sim_world);
+        let copyright = string(string_ids::IDS_2002_SIERRA_ENTERTAINMENT_INC, sim_world);
         let version = String::from_utf8_lossy(&host.text(MenuText::Version, sim_world)).into_owned();
         Texts { labels, helps, copyright, version }
     }

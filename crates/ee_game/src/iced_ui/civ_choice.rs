@@ -19,12 +19,18 @@ use ee_base::string_ids::IDS_SPECIAL_POWERS;
 
 /// Form ID (`dbuiforms.csv`, `predefined_civ_form`).
 pub const FORM_CIV_CHOICE: u32 = 35;
-/// The controls' indices: keys of `dbuicontrols.csv` (form 35), which has their places and fonts.
-pub const CTL_CANCEL: u32 = 0;
-pub const CTL_OK: u32 = 1;
-pub const CTL_CIV_LIST: u32 = 3;
-pub const CTL_STATS_LIST: u32 = 4;
-pub const CTL_LOADING_LABEL: u32 = 5;
+crate::menu::menu_event::screen_events! {
+    /// The form's controls, by their `dbuicontrols` numbers.
+    pub enum Control {
+        Cancel = 0,
+        Ok = 1,
+        Title = 2,
+        Civilizations = 3,
+        /// The selected civilization's statistics and upgrades.
+        Statistics = 4,
+        Loading = 5,
+    }
+}
 
 /// Fractional rectangles from `dbuicontrols.csv`.
 pub(crate) const RECT_BTN_CANCEL: [f32; 4] = [0.46307886, 0.73288816, 0.8135169, 0.7679466];
@@ -34,13 +40,11 @@ const RECT_LOADING: [f32; 4] = [0.0, 0.050083473, 1.0, 0.07512521];
 pub(crate) const RECT_CIV_LIST: [f32; 4] = [0.02503129, 0.081803, 0.48811013, 0.81803006];
 const RECT_STATS_LIST: [f32; 4] = [0.51314145, 0.081803, 0.97622025, 0.81803006];
 
-/// The form's text controls (`dbuicontrols` form 35): the buttons, the title, the two lists and the loading line.
-const CTL_TITLE: u32 = 2;
-const CTL_LOADING: u32 = 5;
-
 /// The fonts of the form's text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    db.screen_fonts(&[(FORM_CIV_CHOICE, &[CTL_CANCEL, CTL_OK, CTL_TITLE, CTL_CIV_LIST, CTL_STATS_LIST, CTL_LOADING])])
+    use Control::{Cancel, Civilizations, Loading, Ok, Statistics, Title};
+    let controls = [Cancel, Ok, Title, Civilizations, Statistics, Loading].map(Control::number);
+    db.screen_fonts(&[(FORM_CIV_CHOICE, &controls)])
 }
 const LIST_BORDER: f32 = 1.0;
 
@@ -72,8 +76,8 @@ pub trait CivChoiceUiHost {
     fn stats_list(&mut self) -> Vec<UpgradeLine>;
     /// Returns whether `level` (`upgrade_id & 0xffff`) is a Special Power (`EE_SCREENS_CBW_IS_POWER_LEVEL`).
     fn is_power_level(&mut self, level: u32) -> bool;
-    fn is_visible(&mut self, control: u32) -> bool;
-    fn label_text(&mut self, control: u32) -> String;
+    fn is_visible(&mut self, control: Control) -> bool;
+    fn label_text(&mut self, control: Control) -> String;
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -154,9 +158,9 @@ impl Snapshot {
         let ok_label = host.string(string_ids::IDS_MENU_OK);
         let cancel_label = host.string(string_ids::IDS_ACTION_BUTTON_HELP_CANCEL);
         let special = host.string(IDS_SPECIAL_POWERS);
-        let show_cancel = host.is_visible(CTL_CANCEL);
-        let loading_text = if host.is_visible(CTL_LOADING_LABEL) {
-            let t = host.label_text(CTL_LOADING_LABEL);
+        let show_cancel = host.is_visible(Control::Cancel);
+        let loading_text = if host.is_visible(Control::Loading) {
+            let t = host.label_text(Control::Loading);
             if t.is_empty() {
                 None
             } else {
@@ -302,7 +306,7 @@ impl CivChoiceScreen {
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let sy = size.height / DESIGN.height;
         let fonts = &self.assets.fonts;
-        let font = |control: u32| fonts.of(FORM_CIV_CHOICE, control);
+        let font = |control: Control| fonts.of(FORM_CIV_CHOICE, control.number());
         let designed_height = fonts.designed_height(FORM_CIV_CHOICE);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
@@ -328,7 +332,7 @@ impl CivChoiceScreen {
         if self.snapshot.show_cancel {
             let cr = theme::scale_frac_rect(RECT_BTN_CANCEL, size);
             let cancel_btn = FlatButton::new(btn_skin.clone(), "cancel", self.snapshot.cancel_label.clone())
-                .placed_label(tk.button(&self.snapshot.cancel_label, cr, font(CTL_CANCEL), 2.0, Color::WHITE))
+                .placed_label(tk.button(&self.snapshot.cancel_label, cr, font(Control::Cancel), 2.0, Color::WHITE))
                 .on_press(Message::Cancel);
             layers.push(theme::place(cancel_btn, cr.x, cr.y, Length::Fixed(cr.width), Length::Fixed(cr.height)));
         }
@@ -336,20 +340,20 @@ impl CivChoiceScreen {
         // OK button (`predefined_civ_ok_button`, control 1)
         let or = theme::scale_frac_rect(RECT_BTN_OK, size);
         let ok_btn = FlatButton::new(btn_skin, "ok", self.snapshot.ok_label.clone())
-            .placed_label(tk.button(&self.snapshot.ok_label, or, font(CTL_OK), 2.0, Color::WHITE))
+            .placed_label(tk.button(&self.snapshot.ok_label, or, font(Control::Ok), 2.0, Color::WHITE))
             .on_press(Message::Ok);
         layers.push(theme::place(ok_btn, or.x, or.y, Length::Fixed(or.width), Length::Fixed(or.height)));
 
         // Title (`predefined_text_label`, control 2: `tahoma_30`, RGB 0,0,0)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
         let title =
-            placed(tk.label(&self.snapshot.title, tr, font(CTL_TITLE), 0.0, Align::Center, false, Color::BLACK));
+            placed(tk.label(&self.snapshot.title, tr, font(Control::Title), 0.0, Align::Center, false, Color::BLACK));
         layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
 
         // Loading indicator (`predefined_loading_text_label`, control 5: `tahoma_10_bold`, RGB 20,20,20)
         if let Some(ref loading) = self.snapshot.loading_text {
             let lr = theme::scale_frac_rect(RECT_LOADING, size);
-            let label = placed(tk.label(loading, lr, font(CTL_LOADING), 0.0, Align::Center, false, LOADING_COLOR));
+            let label = placed(tk.label(loading, lr, font(Control::Loading), 0.0, Align::Center, false, LOADING_COLOR));
             layers.push(theme::place(label, lr.x, lr.y, Length::Fixed(lr.width), Length::Fixed(lr.height)));
         }
 
@@ -358,8 +362,8 @@ impl CivChoiceScreen {
         // flips the right list to plain after drawing "Special Powers".
         let cl = theme::scale_frac_rect(RECT_CIV_LIST, size);
         let sl = theme::scale_frac_rect(RECT_STATS_LIST, size);
-        let bold_font = self.fonts.control(font(CTL_CIV_LIST), cl, LIST_BORDER, size.height, designed_height);
-        let plain = ControlFont { bold: false, ..font(CTL_STATS_LIST) };
+        let bold_font = self.fonts.control(font(Control::Civilizations), cl, LIST_BORDER, size.height, designed_height);
+        let plain = ControlFont { bold: false, ..font(Control::Statistics) };
         let plain_font = self.fonts.control(plain, sl, LIST_BORDER, size.height, designed_height);
         // `UILBString` / `EECBUIListBox` sets `mLineHeight = font.height() + 1`.
         let row_h = bold_font.as_deref().map(|f| (f.line_height() + 1) as f32).unwrap_or(16.0 * sy);

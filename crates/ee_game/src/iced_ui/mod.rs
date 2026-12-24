@@ -1858,8 +1858,7 @@ pub fn fixture_chat_input_line() -> Option<String> {
 
 fn chat_input_line(model: &nav::Model) -> Option<String> {
     let observer = model.chat_observer?;
-    let radios = [chat_input::CTL_ALLY, chat_input::CTL_ALL, chat_input::CTL_ENEMY, chat_input::CTL_CUSTOM];
-    let shown = radios.into_iter().filter(|&c| model.shown(c) != Some(false)).count();
+    let shown = chat_input::Recipient::ALL.into_iter().filter(|r| model.shown(r.control()) != Some(false)).count();
     Some(format!("chat_input observer {} radios {shown}\n", u8::from(observer)))
 }
 

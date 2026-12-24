@@ -96,13 +96,13 @@ impl civ_choice::CivChoiceUiHost for crate::civilization::civ_choice::CivChoiceF
         ee_sim::tech::civ::is_power_level(&crate::gamecpp::database::data().rules, level)
     }
 
-    fn is_visible(&mut self, control: u32) -> bool {
+    fn is_visible(&mut self, control: civ_choice::Control) -> bool {
         // the Cancel button stays hidden (its table row's); the label as its model says
-        control == civ_choice::CTL_LOADING_LABEL && self.label_shown
+        control == civ_choice::Control::Loading && self.label_shown
     }
 
-    fn label_text(&mut self, control: u32) -> String {
-        if control == civ_choice::CTL_LOADING_LABEL {
+    fn label_text(&mut self, control: civ_choice::Control) -> String {
+        if control == civ_choice::Control::Loading {
             String::from_utf8_lossy(&self.label).into_owned()
         } else {
             String::new()

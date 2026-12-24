@@ -936,10 +936,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn is_power_level(&mut self, _level: u32) -> bool {
             false
         }
-        fn is_visible(&mut self, _control: u32) -> bool {
+        fn is_visible(&mut self, _: civ_choice::Control) -> bool {
             false
         }
-        fn label_text(&mut self, _control: u32) -> String {
+        fn label_text(&mut self, _: civ_choice::Control) -> String {
             String::new()
         }
     }
@@ -2212,8 +2212,8 @@ fn chat_fixture_reads_the_opening_snapshot_and_live_recipient_controls() {
         let model = m.nav.model_of(ScreenId::ChatInput).unwrap();
         if is_observer {
             assert_eq!(chat_input_line(model).as_deref(), Some("chat_input observer 1 radios 4\n"));
-            for c in [chat_input::CTL_ALLY, chat_input::CTL_ALL, chat_input::CTL_ENEMY, chat_input::CTL_CUSTOM] {
-                model.set_display_mode(c, 0);
+            for recipient in chat_input::Recipient::ALL {
+                model.set_display_mode(recipient.control(), 0);
             }
             assert_eq!(chat_input_line(model).as_deref(), Some("chat_input observer 1 radios 0\n"));
         } else {

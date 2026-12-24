@@ -3720,6 +3720,7 @@ string_ids! {
     IDS_RECOVER_GOLD = 33003,                                           // gold
     IDS_RECOVER_FOOD = 33004,                                           // food
     IDS_USING_INSURANCE = 33005,                                        // using insurance.
+    IDS_LOBBY_AI = 33173,                                               // AI
     IDS_FASTEST = 33180,                                                // Fastest (port: the fifth game speed, 4x)
     IDS_LANGUAGE = 33181,                                               // Language
     IDS_LANGUAGE_RESTART = 33182,                                       // Restart the game to apply the language change.

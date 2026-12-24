@@ -6,6 +6,7 @@
 //! never touching the world directly. Layout coordinates follow `dbuicontrols.csv` and `ui_manager.rs`'s
 //! `LOBBY_PLAYER_SHRINK` / engine column, designed at 1024 x 768 and scaled to the viewport.
 
+use ee_base::string_ids;
 use ee_iced::{BevelRect, Element, FlatButton, PanelSkin, PlacedText, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, image, mouse_area, row, Space, Stack};
@@ -65,70 +66,70 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "map_size",
         choice: Choice::MapSize,
-        label_str: 30246,
+        label_str: string_ids::IDS_LOBBY_MAP_SIZE,
         label_rect: [540.0, 140.0, 750.0, 160.0],
         box_rect: [540.0, 160.0, 749.0, 180.0],
     },
     ComboSpec {
         key: "map_type",
         choice: Choice::MapType,
-        label_str: 30251,
+        label_str: string_ids::IDS_LOBBY_MAP_TYPE,
         label_rect: [540.0, 200.0, 750.0, 220.0],
         box_rect: [540.0, 220.0, 749.0, 240.0],
     },
     ComboSpec {
         key: "resources",
         choice: Choice::Resources,
-        label_str: 30252,
+        label_str: string_ids::IDS_LOBBY_RESOURCES,
         label_rect: [540.0, 260.0, 750.0, 280.0],
         box_rect: [540.0, 280.0, 749.0, 300.0],
     },
     ComboSpec {
         key: "epoch_start",
         choice: Choice::EpochStart,
-        label_str: 30255,
+        label_str: string_ids::IDS_STARTING_EPOCH,
         label_rect: [540.0, 320.0, 750.0, 340.0],
         box_rect: [540.0, 340.0, 749.0, 360.0],
     },
     ComboSpec {
         key: "epoch_end",
         choice: Choice::EpochEnd,
-        label_str: 30256,
+        label_str: string_ids::IDS_ENDING_EPOCH,
         label_rect: [540.0, 380.0, 750.0, 400.0],
         box_rect: [540.0, 400.0, 749.0, 420.0],
     },
     ComboSpec {
         key: "unit_limit",
         choice: Choice::UnitLimit,
-        label_str: 30277,
+        label_str: string_ids::IDS_LOBBY_GAME_UNIT_LIMIT,
         label_rect: [540.0, 440.0, 750.0, 460.0],
         box_rect: [540.0, 460.0, 749.0, 480.0],
     },
     ComboSpec {
         key: "wonders",
         choice: Choice::Wonders,
-        label_str: 30278,
+        label_str: string_ids::IDS_OF_WONDERS_FOR_VICTORY,
         label_rect: [785.0, 260.0, 995.0, 280.0],
         box_rect: [785.0, 280.0, 994.0, 300.0],
     },
     ComboSpec {
         key: "game_variant",
         choice: Choice::Variant,
-        label_str: 7099,
+        label_str: string_ids::IDS_GAME_VARIANT,
         label_rect: [785.0, 80.0, 995.0, 100.0],
         box_rect: [785.0, 100.0, 994.0, 120.0],
     },
     ComboSpec {
         key: "difficulty",
         choice: Choice::Difficulty,
-        label_str: 30279,
+        label_str: string_ids::IDS_LOBBY_DIFFICULTY_LEVEL,
         label_rect: [785.0, 140.0, 995.0, 160.0],
         box_rect: [785.0, 160.0, 994.0, 180.0],
     },
     ComboSpec {
         key: "game_speed",
         choice: Choice::Speed,
-        label_str: 7100,
+        label_str: string_ids::IDS_SETUP_GAME_SPEED,
         label_rect: [785.0, 200.0, 995.0, 220.0],
         box_rect: [785.0, 220.0, 994.0, 240.0],
     },
@@ -147,11 +148,36 @@ pub struct CheckSpec {
 }
 
 pub const OPTION_CHECKS: [CheckSpec; 5] = [
-    CheckSpec { key: "reveal_map", flag: Flag::RevealMap, label_str: 30283, rect: [790.0, 340.0, 995.0, 360.0] },
-    CheckSpec { key: "custom_civs", flag: Flag::CustomCivs, label_str: 7170, rect: [790.0, 380.0, 995.0, 400.0] },
-    CheckSpec { key: "lock_teams", flag: Flag::LockTeams, label_str: 30282, rect: [790.0, 420.0, 995.0, 440.0] },
-    CheckSpec { key: "lock_speed", flag: Flag::LockSpeed, label_str: 7103, rect: [790.0, 460.0, 995.0, 480.0] },
-    CheckSpec { key: "cheat_codes", flag: Flag::CheatCodes, label_str: 30284, rect: [790.0, 500.0, 995.0, 520.0] },
+    CheckSpec {
+        key: "reveal_map",
+        flag: Flag::RevealMap,
+        label_str: string_ids::IDS_REVEAL_MAP,
+        rect: [790.0, 340.0, 995.0, 360.0],
+    },
+    CheckSpec {
+        key: "custom_civs",
+        flag: Flag::CustomCivs,
+        label_str: string_ids::IDS_USE_CUSTOM_CIVS,
+        rect: [790.0, 380.0, 995.0, 400.0],
+    },
+    CheckSpec {
+        key: "lock_teams",
+        flag: Flag::LockTeams,
+        label_str: string_ids::IDS_LOCK_TEAMS,
+        rect: [790.0, 420.0, 995.0, 440.0],
+    },
+    CheckSpec {
+        key: "lock_speed",
+        flag: Flag::LockSpeed,
+        label_str: string_ids::IDS_LOCK_SPEED,
+        rect: [790.0, 460.0, 995.0, 480.0],
+    },
+    CheckSpec {
+        key: "cheat_codes",
+        flag: Flag::CheatCodes,
+        label_str: string_ids::IDS_LOBBY_CHEAT_CODES,
+        rect: [790.0, 500.0, 995.0, 520.0],
+    },
 ];
 
 /// Design rectangles for the two bottom buttons (in toolkit control order: 10, 11).
@@ -310,20 +336,20 @@ impl Snapshot {
 
     /// Reads all localized strings, option lists, current option values, and the 8 player slots from `host`.
     pub fn read(host: &mut impl LobbyHost, sim_world: &mut ee_sim::World) -> Snapshot {
-        let title = utf8(host.string(30239));
-        let header_players = utf8(host.string(7009));
-        let header_team = utf8(host.string(20514));
-        let header_citizens = utf8(host.string(29764));
-        let header_ai = utf8(host.string(33173));
-        let header_game_options = utf8(host.string(30237));
-        let start_game_label = utf8(host.string(30238));
-        let cancel_label = utf8(host.string(7004));
-        let game_type_label = utf8(host.string(7097));
-        let game_type_value = utf8(host.string(31258));
+        let title = utf8(host.string(string_ids::IDS_GAME_SETUP));
+        let header_players = utf8(host.string(string_ids::IDS_MENU_PLAYERS));
+        let header_team = utf8(host.string(string_ids::IDS_SE_TEAM));
+        let header_citizens = utf8(host.string(string_ids::IDS_CITIZENS));
+        let header_ai = utf8(host.string(string_ids::IDS_LOBBY_AI));
+        let header_game_options = utf8(host.string(string_ids::IDS_GAME_OPTIONS));
+        let start_game_label = utf8(host.string(string_ids::IDS_START_GAME));
+        let cancel_label = utf8(host.string(string_ids::IDS_MENU_CANCEL));
+        let game_type_label = utf8(host.string(string_ids::IDS_GAME_TYPE));
+        let game_type_value = utf8(host.string(string_ids::IDS_GAMETYPE_RANDOM_MAP));
 
-        let open_s = utf8(host.string(30240));
-        let computer_s = utf8(host.string(30241));
-        let closed_s = utf8(host.string(30242));
+        let open_s = utf8(host.string(string_ids::IDS_OPEN));
+        let computer_s = utf8(host.string(string_ids::IDS_COMPUTER));
+        let closed_s = utf8(host.string(string_ids::IDS_CLOSED));
         let player_type_options = vec![open_s, computer_s, closed_s];
         let team_options: Vec<String> = ["-".to_string(), "1".into(), "2".into(), "3".into(), "4".into()].into();
         let citizens_options: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
@@ -408,7 +434,7 @@ impl Snapshot {
         };
 
         let wonders_max = rule(host, LobbyRule::WondersMaximum, sim_world);
-        let mut wonders = vec![utf8(host.string(30280))];
+        let mut wonders = vec![utf8(host.string(string_ids::IDS_LOBBY_OFF))];
         for n in 1..=wonders_max {
             wonders.push(n.to_string());
         }

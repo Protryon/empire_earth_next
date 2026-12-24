@@ -608,7 +608,7 @@ fn delete_question_tracks_the_original_file_and_screen_instance() {
 
 #[test]
 fn stacked_modal_dialogs_share_a_layer_but_keep_private_inputs_and_answers() {
-    use super::super::modal_dialog::{Action, CTL_OK};
+    use super::super::modal_dialog::{Action, DialogButton};
     use crate::menu::dialog::{request::Request, Display};
     let prompt = |message: &str| {
         let display = Display::Prompt { masked: true };
@@ -623,9 +623,9 @@ fn stacked_modal_dialogs_share_a_layer_but_keep_private_inputs_and_answers() {
     assert_eq!(nav.drawn(&[]), [(ScreenId::MainMenu, 0), (ScreenId::ModalDialog, 0)]);
     assert_eq!(nav.modal().unwrap().snapshot.message, "second");
     assert!(nav.modal().unwrap().snapshot.edit_text.is_empty());
-    assert!(!nav.modal_action(&[EDITOR], Action::TriggerButton(CTL_OK)));
-    assert!(nav.modal_action(&[], Action::TriggerButton(CTL_OK)));
-    assert!(!nav.modal_action(&[], Action::TriggerButton(CTL_OK)));
+    assert!(!nav.modal_action(&[EDITOR], Action::TriggerButton(DialogButton::Ok)));
+    assert!(nav.modal_action(&[], Action::TriggerButton(DialogButton::Ok)));
+    assert!(!nav.modal_action(&[], Action::TriggerButton(DialogButton::Ok)));
     assert_eq!(nav.pop(&[]), Some(ScreenId::ModalDialog));
     assert_eq!(nav.modal().unwrap().snapshot.message, "first");
     assert_eq!(nav.modal().unwrap().snapshot.edit_text, "private");
