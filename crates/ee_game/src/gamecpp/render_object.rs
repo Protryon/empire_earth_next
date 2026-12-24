@@ -41,7 +41,7 @@ use crate::mods::presentation;
 use crate::mods::textures::{ModTextures, UnitTextures};
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
-use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::tech_consts::EEAreaEffectKind;
 
 /// `gMouse->mPosition`.
@@ -58,6 +58,12 @@ fn pointer_position() -> Ge2DPoint {
 /// A player's colour (`color`).
 fn player_color(player: P, sim_world: &ee_sim::World) -> [f32; 3] {
     super::pcolor(player, sim_world)
+}
+
+/// The number of the player with this handle. The mods' textures go by it; a handle also counts the players that were
+/// made before.
+fn seat_of(player: impl ee_sim::ids::PlayerKey, sim_world: &ee_sim::World) -> Option<PlayerId> {
+    sim_world.player_id_of_addr(player)
 }
 
 /// The class's scaffolding model for player `player` (`gWorld.players[player]`'s upgrade of the scaffolding class),
@@ -917,7 +923,8 @@ fn fill_live(
             }
             let head = &mut lists.units[pool_index as usize].head;
             let own = graphic.texture(head.animation as usize);
-            let (player, class) = (head.player_id, head.unit_class_index as i32);
+            let player = usize::try_from(head.player_id).ok().and_then(PlayerId::from_index);
+            let class = head.unit_class_index as i32;
             let drawn = info.unit_textures.drawn(sim_world, player, class, &graphic, own);
             let head = *head;
             let (opacity, transformation) = (head.opacity, head.transformation);
@@ -1103,7 +1110,7 @@ fn fill_doppelganger_unit(
     super::picker::add_unit(owner, unit, &t, 1.0, sim_world);
     let slot = UnitSlot(lists.unit_count);
     let own = graphic.texture(animation as usize);
-    let drawn = info.unit_textures.drawn(sim_world, image.owner as i32, class.kind as i32, &graphic, own);
+    let drawn = info.unit_textures.drawn(sim_world, seat_of(image.owner, sim_world), class.kind as i32, &graphic, own);
     lists.insert_unit_model(layer, graphic.texture(0), drawn, slot);
     lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
     lists.unit_count = slot.0 + 1;
@@ -1144,13 +1151,7 @@ fn fill_ghost_records(
         record.unit.head.animation = (g.animation as i64) as i32;
         record.unit.head.texture = Gobj::of(owner.shared().graphics.active(), source).and_then(|graphic| {
             let own = graphic.texture(record.unit.head.animation as usize);
-            textures.drawn(
-                sim_world,
-                ee_sim::ids::PlayerHandle::opt_raw(g.player) as i32,
-                unit_type as i32,
-                &graphic,
-                own,
-            )
+            textures.drawn(sim_world, seat_of(g.player, sim_world), unit_type as i32, &graphic, own)
         });
         record.unit.head.source2 = None;
         record.unit.head.is_fogged = false;
@@ -1491,6 +1492,19 @@ mod tests {
         let (simple, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         assert_eq!(resolve(&world, Part::Outer(handle)), Some(simple));
         assert_eq!(resolve(&world, Part::After(simple)), None);
+    }
+
+    #[test]
+    fn a_player_s_textures_go_by_its_seat_and_not_by_when_it_was_made() {
+        let mut world = ee_sim::World::new();
+        let seats = [3, 1].map(|seat| PlayerId::new(seat).unwrap());
+        for seat in seats {
+            world.set_player(seat, Box::new(ee_sim::world::Player::new()));
+        }
+        assert_eq!(seats.map(|seat| seat_of(world.player_key(seat), &world)), seats.map(Some));
+        let gone = world.player_key(seats[0]);
+        world.take_player(seats[0]);
+        assert_eq!((seat_of(gone, &world), seat_of(None::<PlayerHandle>, &world)), (None, None));
     }
 
     /// The unit under the mouse is reported from inside the fill, which has one of the lists' render units: when the lists
