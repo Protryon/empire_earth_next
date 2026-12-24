@@ -40,9 +40,10 @@ impl From<&EeScenarioConditionFields> for EeScenarioCondition {
 }
 
 impl From<&EeScenarioObjectFields> for EeScenarioObjectFilter {
-    /// The object's class filter (class, family, parent as the C++'s 32-bit casts).
+    /// The object's class filter. The class 0 asks for no particular unit type.
     fn from(o: &EeScenarioObjectFields) -> Self {
-        EeScenarioObjectFilter { class: o.class as u32, family: o.family as u32, parent: o.parent as u32 }
+        let class = (o.class != 0).then(|| ClassId::from_saved(o.class.cast_signed()));
+        EeScenarioObjectFilter { class, family: o.family, parent: o.parent }
     }
 }
 

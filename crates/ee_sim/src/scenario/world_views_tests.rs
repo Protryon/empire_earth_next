@@ -366,7 +366,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::new(7))), None);
     assert_eq!(read_world(|arena| map_size(w.in_arena(arena).map().unwrap())), (7, 8));
     read_world(|arena| {
-        let filter = crate::scenario::object::EeScenarioObjectFilter { class: 0x2e7, ..Default::default() };
+        let filter =
+            crate::scenario::object::EeScenarioObjectFilter { class: Some(ClassId::new(0x2e7)), ..Default::default() };
         assert_eq!(
             matching_player_units(arena, world, None, &[0, 1, -1, 1], &filter, sim_world),
             [SOLDIER as u32, SOLDIER as u32]

@@ -867,7 +867,7 @@ pub(super) fn matching_player_units(
     for &player in players {
         let Some(owner) = roster_player(world, view, player) else { continue };
         for unit in owner.units_in(world) {
-            let class = unit.class_in(world).map_or(0, |k| k.unit_type().raw() as u32);
+            let class = unit.class_in(world).map(|k| k.unit_type()).unwrap_or_default();
             if super::object::accepts_class(&mut catalog, filter, class, sim_world) {
                 matches.push(unit.id());
             }
@@ -902,7 +902,7 @@ pub(super) fn matching_parent_units(
             }
             let handle = view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(world, v, id));
             let unit = UnitView::from_world_handle(world, handle);
-            let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type().raw() as u32);
+            let class = unit.as_ref().and_then(|u| u.class_in(world)).map(|k| k.unit_type()).unwrap_or_default();
             super::object::accepts_class(&mut catalog, &filter, class, sim_world)
                 && owners.contains(&unit.and_then(|u| u.player_in(world)).map_or(0, |player| player.id() as i32))
         })
