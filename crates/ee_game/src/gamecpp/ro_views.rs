@@ -145,7 +145,7 @@ fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
 
 // ---- EEROGroundShadows
 
-/// The snapshot mesh's water information at a tile (none off the map).
+/// The water information of a space map's tile (none off the map).
 fn gs_tile_water(s: &Snapshot, x: u32, y: u32) -> Option<u8> {
     let (start, row) = s.water.get(y as usize)?;
     row.get(x.wrapping_sub(*start) as usize).copied()
@@ -616,6 +616,7 @@ pub struct Snapshot {
     /// Key for the graphics-owned terrain view. Shadow queries use the copied water rows.
     pub(crate) map: Option<ee_sim::ids::MapHandle>,
     pub(crate) space_map: bool,
+    /// a space map's water information by tile row (first column, tiles); empty on other maps
     water: Vec<(u32, Vec<u8>)>,
     /// the map's coloured rectangles with an opacity, back to front
     colored: Vec<EeMapColoredRectangle>,
@@ -664,8 +665,10 @@ pub fn take_render_snapshot(g: &mut System, s: &mut Snapshot, sim_world: &ee_sim
         map,
         |t| {
             s.space_map = t.is_space_map();
-            s.water.resize_with(t.tile_rows().len(), Default::default);
-            for ((start, data), row) in s.water.iter_mut().zip(t.tile_rows()) {
+            // only a space map's shadows ask for the water of a tile
+            let rows = if s.space_map { t.tile_rows() } else { &[] };
+            s.water.resize_with(rows.len(), Default::default);
+            for ((start, data), row) in s.water.iter_mut().zip(rows) {
                 *start = row.start;
                 data.clear();
                 data.extend(row.items.iter().take(row.count as usize).map(|tile| tile.water_info));
