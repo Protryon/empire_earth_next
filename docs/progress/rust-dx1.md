@@ -415,7 +415,7 @@ pictures, and each commit says what a mod could do or no longer do after it.
    library knows its own source of pictures (`TextureSource`, `gamecpp/pictures.rs`).
 4. Done. The effects' answer tables (`EeGfxEffectWorld`, the 3D and 2D answers, `EeGfxManagerWorld`) are gone: what only
    reads the World reads it (`gfx/effect_world.rs`, `goal_reads.rs`), and the rest, sounds, the player's settings and the
-   pictures, is one trait of 13 functions, `EffectGame` (`gfx/effect_game.rs`), which `ee_game` implements once.
+   pictures, is one trait of 11 functions, `EffectGame` (`gfx/effect_game.rs`), which `ee_game` implements once.
 5. Done. A draw carries its whole state (`ModelState`), and a batch states its own. Every effect starts from what its
    pass sets, not from what the effect drawn before it left. `gfx/effect_states_tests.rs` lists what each kind takes
    from its pass; the rest it says itself. Two draws can look different by it:
@@ -446,17 +446,20 @@ tick, and first the spread of the old program over a few runs. A kind the fixtur
 
 ## The effects' reference scenes
 
-`tools/render_compare.py run --set effects` plays four sessions (42 pictures; two or three ages of each group) with the
+`tools/render_compare.py run --set effects` plays five sessions (45 pictures; two or three ages of each group) with the
 effects made by the fixture's commands `effect` and `unit` (`crates/ee_game/src/fixture/effect.rs`).
 
 - Every one of the 59 kinds that the code knows (`gfx/effect_kinds.rs`) is made at least once. Rows of
   `dbgfxeffects.csv` made directly: 1, 2, 5, 7, 8, 10, 13, 15-17, 19-21, 35-37, 40-42, 48, 50, 52, 55, 63, 64, 81, 83, 84,
-  86, 90, 91, 94, 96, 99, 100, 107, 108, 117, 119, 123, 130, 149-151, 153, 156, 157, 172, 175, 184, 190, 203, 205, 254,
-  259, 271, 278, 285. The farm (67) and the energy walls (274, 275) come with finished units.
+  86, 90, 91, 94, 96, 99, 100, 107, 108, 117, 119, 123, 130, 149-151, 153, 156, 157, 172, 175, 184, 190, 203, 205, 210,
+  212-214, 245, 247, 254, 259, 271, 278, 285. The farm (67) and the energy walls (274, 275) come with finished units.
 - Kinds 0x31 (vortex), 0x43 (pulse cannon ball) and 0x44 (time warp) have no row: the fixture lends the kind to
   another row. Row 23 (kind 0x1f) and row 0 (kind 0x11) have a kind without code, so nothing can be made of them.
 - One row, sometimes two, stands for its kind. The other rows differ in media, numbers and flags; where a flag chooses
   another branch of the code, that branch may be missing from the pictures.
+- `effects-turning` has the graphics with parts that circle around them: the rally flags of a building and of four sorts
+  of aircraft, and the swirl of the priest tower. The program that draws must supply each part's model. Without it the
+  ring under a flag is a pale square (PORT_LEARNINGS.md, "A square without ground under every rally flag").
 - The hurricane covers much of the pictures after `fx-storms`; what stands under it is compared less well.
 - `paced=True` (the halt command's second number): on the way to a halt every tick is drawn exactly once. Particles, the
   nuclear cloud's texture and what is carried by a unit move on in each drawn frame, so without it a run's pictures

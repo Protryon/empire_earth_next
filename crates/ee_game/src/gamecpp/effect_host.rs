@@ -1,5 +1,5 @@
-//! The game around the effects ([`EffectGame`]): its sound manager, the player's settings and view, the terrain's
-//! picture and colours, and the effect manager of the game that is played.
+//! The game around the effects ([`EffectGame`]): its sound manager, the player's settings, and the terrain's picture and
+//! colours.
 
 use ee_audio::sound::managerobj::{self as sound_manager, Node};
 use ee_base::math::types::Ge3DPoint;
