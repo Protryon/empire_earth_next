@@ -115,7 +115,7 @@ fn a_unit_s_values_by_id() {
     .is_none());
     assert!(u.alive_complex() && u.damaged && u.on_tile);
     assert_eq!(u.hit_points, 90);
-    assert_eq!(u.tile, (1, 1));
+    assert_eq!(u.tile, Some((1, 1)));
     assert_eq!((u.player, u.player_index), (PlayerId::new(1), PlayerId::new(1)));
     assert_eq!((u.unit_type, u.category), (ClassId::new(0x2e7), Some(EEUnitCategory::kUnitCategoryLandCitizen)));
     assert_eq!(u.command, crate::unit_ids::EEUnitActionID::kActionIdle);
@@ -381,7 +381,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert!(matching_player_units(arena, None, None, &[p(1)], &filter, sim_world).is_empty());
     });
     assert_eq!(read_world(|world| line_of_sight(world, None::<crate::ids::UnitHandle>)), 0.0);
-    assert_eq!(read_world(|world| unit_tile(world, soldier)), (1, 1));
+    assert_eq!(read_world(|world| unit_tile(world, soldier)), Some((1, 1)));
     assert_eq!(class(SOLDIER as u32), ClassId::new(0x2e7));
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;

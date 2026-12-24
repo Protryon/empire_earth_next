@@ -360,7 +360,7 @@ fn attack_destination(world: &crate::World, goal: Option<GoalId>, suits: bool) -
     });
     match target {
         Some(u) if suits && u.unit.hit_points > 0 => None,
-        Some(u) => Some([u.rts.tile_x, u.rts.tile_y]),
+        Some(u) => Some(u.rts.tile_or_far()),
         None => Some([0, 0]),
     }
 }
@@ -552,7 +552,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
             let exit = Exit::read(world, unit);
             let record = super::rec::unit_in(world, unit);
             let t = record.map_or(GeTransformation::IDENTITY, |u| u.physical_model.location);
-            let at = record.map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+            let at = record.map_or([0, 0], |u| u.rts.tile_or_far());
             let size = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.tile_size);
             let height = if exit.traffic == 3 || exit.id == u32::MAX {
                 0.
@@ -745,7 +745,7 @@ pub fn update_armed<H: TickHost + UcbRust + ?Sized>(
         if h.foundation(unit, sim_world) && h.living(unit, sim_world) && !h.moving(unit) {
             return;
         }
-        (frame, h.class_profile(class, sim_world).physics && h.tile_coords(unit, sim_world)[0] != -10000)
+        (frame, h.class_profile(class, sim_world).physics && h.on_map(unit, sim_world))
     };
     if physics {
         h.step_physics(class, unit, sim_world);
@@ -885,7 +885,7 @@ fn mine_deposit(
         let Some(tile) = map.tile(x.into(), y.into()) else { continue };
         for other in tile.units().iter().copied() {
             let Some(u) = rec::unit_in(world, other) else { continue };
-            let at = (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y));
+            let at = u.rts.tile_or_far().map(i64::from).into();
             if super::eu_body::gather_class_in(world, (mine, Some(other)), at, (false, false)).is_some() {
                 return Some(Some(other));
             }
@@ -1047,7 +1047,7 @@ pub(crate) mod game {
 
     use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, uu_cloak};
     fn tile(world: &crate::World, unit: Option<UnitHandle>) -> [i32; 2] {
-        rec::unit_in(world, unit).map(|u| [u.rts.tile_x, u.rts.tile_y]).unwrap_or_default()
+        rec::unit_in(world, unit).map(|u| u.rts.tile_or_far()).unwrap_or_default()
     }
     impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
         fn attach_mine(&mut self, mine: Option<UnitHandle>, origin: [i32; 2], size: i32, sim_world: &mut crate::World) {
@@ -1206,7 +1206,7 @@ pub(crate) mod game {
             .next()
             .map(|head| {
                 let size = head.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.tile_size);
-                ([head.rts.tile_x, head.rts.tile_y], size)
+                (head.rts.tile_or_far(), size)
             })
             .unwrap_or_default();
         let ring = runway_ring([x, y], size, ucn_noted::facing_quarter_in(world, x, y));

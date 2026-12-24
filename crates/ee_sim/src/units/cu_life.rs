@@ -17,7 +17,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_records::Field;
 use crate::units::cu_records::{Change, ClassField, FloatField, LinkedUnit, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
-use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
+use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsRtsUnitFields, EeUnitsWheel};
 use ee_data::known;
 
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
@@ -1193,8 +1193,11 @@ impl InitialPlacement {
         if slots.start == 0 {
             initialize_collision(&mut step, self.class);
             let mut matrix = self.placement;
-            let tile =
-                (i64::from(ee_base::math::um::floor(matrix[0][3])), i64::from(ee_base::math::um::floor(matrix[1][3])));
+            let tile = EeUnitsRtsUnitFields::tile_from_numbers(
+                ee_base::math::um::floor(matrix[0][3]),
+                ee_base::math::um::floor(matrix[1][3]),
+            )
+            .map(|xy| xy.map(i64::from).into());
             super::eu_body::begin_move(step.world, step.handle, tile, false);
             step.update_water_state(false);
             if Query::Class(ClassField::TileSize).get(step.world, step.handle) > 1 {

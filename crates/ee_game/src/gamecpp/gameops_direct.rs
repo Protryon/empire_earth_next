@@ -95,7 +95,8 @@ mod imp {
         }
         let r = rec::with_unit(u, |rec| rec.rts, sim_world);
         let tile = r.tile.and_then(|tile| sim_world.map()?.tile_at_pos(tile)).expect("live map tile");
-        Ge3DPoint { x: r.tile_x as f32 + 0.5, y: r.tile_y as f32 + 0.5, z: tile.height() }
+        let [x, y] = r.tile_or_far().map(|v| v as f32 + 0.5);
+        Ge3DPoint { x, y, z: tile.height() }
     }
 
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {

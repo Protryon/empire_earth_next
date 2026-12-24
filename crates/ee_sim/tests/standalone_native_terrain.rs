@@ -10,7 +10,7 @@ use ee_sim::ids::TechnologyId;
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
-use ee_sim::astar::kinds::{ContinentCategory, TileKind};
+use ee_sim::astar::kinds::{ContinentCategory, MachineType, TileKind};
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::PathRequestId;
@@ -325,7 +325,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 assert_eq!(cp.fields.next_attack_time, ai.fields.next_attack_time);
                 assert_eq!(cp.fields.next_expansion_time, ai.fields.next_expansion_time);
                 assert_eq!(cp.fields.lists().history, ai.fields.lists().history);
-                assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), ai.town);
+                assert_eq!(cp.objects.placement.as_ref().unwrap().town_or_far(), ai.town);
                 let centers = &cp.fields.lists().centers;
                 assert_eq!(centers.len(), ai.centers.len());
                 for (live, saved) in centers.iter().zip(&ai.centers) {
@@ -998,7 +998,7 @@ fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: boo
                 to,
                 player: 1,
                 flags: EePathAsgFlags { player: 1, flags },
-                kind: 1,
+                kind: MachineType::LAND,
                 revs: 2000,
                 modifier: None,
                 unlimited: false,

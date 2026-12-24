@@ -73,18 +73,18 @@ impl Relocation for Moves<'_> {
     fn release_off_map(&mut self, _: super::super::cu_records::FinalRelease, _sim_world: &mut crate::World) {
         self.log.push("release");
     }
-    fn refresh_visibility(&mut self, _: MoveVisibility, _: (i64, i64), _sim_world: &mut crate::World) {
+    fn refresh_visibility(&mut self, _: MoveVisibility, _: Option<(i64, i64)>, _sim_world: &mut crate::World) {
         self.log.push("sight")
     }
-    fn leave(&mut self, o: &MoveOrigin, to: (i64, i64), _sim_world: &mut crate::World) -> bool {
-        let same = within_region(o.coords, to, 8);
+    fn leave(&mut self, o: &MoveOrigin, to: Option<(i64, i64)>, _sim_world: &mut crate::World) -> bool {
+        let same = o.coords.zip(to).is_some_and(|(from, to)| within_region(from, to, 8));
         if !same {
             self.log.push("leave region")
         }
         self.log.push("leave tile");
         same
     }
-    fn relocate(&mut self, world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Option<bool> {
+    fn relocate(&mut self, world: &mut crate::World, unit: UnitHandle, to: Option<(i64, i64)>) -> Option<bool> {
         self.log.push("relocate");
         if world.map().is_some() {
             return write_position(world, unit, to);
@@ -115,7 +115,7 @@ impl crate::units::eu_more::UnitRecords for MoveOwner<'_> {
     }
 }
 
-fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [UnitHandle; 2]) {
+fn moving_pair(xs: [Option<i32>; 2]) -> (std::cell::RefCell<crate::World>, [UnitHandle; 2]) {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
@@ -126,7 +126,7 @@ fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [UnitHandle; 
         u.unit.unit_class = Some(class);
         u.unit.complex_unit = Some(id);
         u.rts.is_valid = true;
-        u.rts.tile_x = x;
+        u.rts.tile_xy = x.map(|x| [x, 0]);
         u.rts.unit_id = if after == crate::world::unit::Before::Head { 1 } else { 2 };
         u.tile_node = Some(Default::default());
         crate::units::placement::link_in(&mut world, handle, after);
@@ -139,15 +139,15 @@ fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [UnitHandle; 
 #[test]
 fn a_move_within_a_region_keeps_the_region() {
     let sim_world = &mut crate::World::new();
-    let (world, [unit, other]) = moving_pair([10, 11]);
+    let (world, [unit, other]) = moving_pair([Some(10), Some(11)]);
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut h = Moves::default();
     update_move(
         &mut owner,
         &mut h,
         unit,
-        MoveStage::Origin(MoveOrigin { coords: (10, 10), on_tile: true, ..Default::default() }),
-        (12, 10),
+        MoveStage::Origin(MoveOrigin { coords: Some((10, 10)), on_tile: true, ..Default::default() }),
+        Some((12, 10)),
         sim_world,
     );
     assert_eq!(h.log, ["sight", "leave tile", "relocate", "enter tile"]);
@@ -157,20 +157,20 @@ fn a_move_within_a_region_keeps_the_region() {
 #[test]
 fn a_move_into_another_region_updates_the_influence() {
     let sim_world = &mut crate::World::new();
-    let (world, [unit, other]) = moving_pair([7, 8]);
+    let (world, [unit, other]) = moving_pair([Some(7), Some(8)]);
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut entry = || {
         let mut w = world.borrow_mut();
         assert_eq!(w.units().first_placed().unwrap().key(), Some(unit));
-        w.units_mut().get_by_handle_mut(unit).unwrap().rts.tile_x = 10;
+        w.units_mut().get_by_handle_mut(unit).unwrap().rts.tile_xy.get_or_insert_default()[0] = 10;
     };
     let mut h = Moves { on_entry: Some(&mut entry), ..Default::default() };
     update_move(
         &mut owner,
         &mut h,
         unit,
-        MoveStage::Origin(MoveOrigin { coords: (7, 0), on_tile: true, ..Default::default() }),
-        (8, 0),
+        MoveStage::Origin(MoveOrigin { coords: Some((7, 0)), on_tile: true, ..Default::default() }),
+        Some((8, 0)),
         sim_world,
     );
     assert_eq!(owner.edits, 2);
@@ -182,11 +182,11 @@ fn a_move_into_another_region_updates_the_influence() {
 fn leaving_the_map_sorts_in_the_position_edit_but_a_missing_map_cancels_sorting() {
     let sim_world = &mut crate::World::new();
     for destination in [Some(false), None] {
-        let (world, [other, unit]) = moving_pair([7, 8]);
+        let (world, [other, unit]) = moving_pair([Some(7), Some(8)]);
         let mut owner = MoveOwner { world: &world, edits: 0 };
         let mut h = Moves { destination, ..Default::default() };
-        let to = (OFF_MAP, 0);
-        let origin = MoveOrigin { coords: (8, 0), on_tile: true, ..Default::default() }.prepare(
+        let to = None;
+        let origin = MoveOrigin { coords: Some((8, 0)), on_tile: true, ..Default::default() }.prepare(
             &mut world.borrow_mut(),
             unit,
             to,
@@ -204,7 +204,7 @@ fn leaving_the_map_sorts_in_the_position_edit_but_a_missing_map_cancels_sorting(
 #[test]
 fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
     let sim_world = &mut crate::World::new();
-    let (world, [unit, other]) = moving_pair([OFF_MAP as i32, 7]);
+    let (world, [unit, other]) = moving_pair([None, Some(7)]);
     let player = {
         let mut w = world.borrow_mut();
         let mut player = Box::new(crate::world::Player::new());
@@ -214,9 +214,9 @@ fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
     };
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut h = Moves::default();
-    let to = (9, 0);
+    let to = Some((9, 0));
     world.borrow_mut().units_mut().get_by_handle_mut(unit).unwrap().complex.collision_resolution_count = 3.0;
-    let origin = MoveOrigin { owner: Some(player), coords: (OFF_MAP, 0), complex: true, ..Default::default() }.prepare(
+    let origin = MoveOrigin { owner: Some(player), coords: None, complex: true, ..Default::default() }.prepare(
         &mut world.borrow_mut(),
         unit,
         to,
@@ -239,43 +239,42 @@ fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_wor
     let mut world = crate::World::new();
     let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let unit = world.units_mut().get_mut(key).unwrap();
-    unit.rts.tile_x = 3;
-    unit.rts.tile_y = 4;
+    unit.rts.tile_xy = Some([3, 4]);
     unit.unit.complex_unit = Some(key);
     unit.complex.collision_resolution_count = 7.0;
     unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.hit_points = 3;
-    assert!(begin_move(&mut world, handle, (3, 4), true).is_none());
-    assert!(begin_move(&mut world, handle, (5, 6), false).is_none());
+    assert!(begin_move(&mut world, handle, Some((3, 4)), true).is_none());
+    assert!(begin_move(&mut world, handle, Some((5, 6)), false).is_none());
     let unit = world.units().get(key).unwrap();
-    assert_eq!((unit.rts.tile_x, unit.rts.tile_y), (5, 6));
+    assert_eq!(unit.rts.tile_xy, Some([5, 6]));
     assert_eq!(unit.complex.collision_resolution_count, 7.0);
-    let off_map = begin_move(&mut world, handle, (OFF_MAP, 6), true).unwrap();
+    let off_map = begin_move(&mut world, handle, None, true).unwrap();
     assert!(off_map.release.is_none());
-    assert_eq!(off_map.visibility, MoveVisibility { draw: true, sight_origin: Some((5, 6)) });
+    assert_eq!(off_map.visibility, MoveVisibility { draw: true, complex: true, from: Some((5, 6)) });
     assert_eq!(world.units().get(key).unwrap().complex.collision_resolution_count, 0.0);
     world.units_mut().get_mut(key).unwrap().complex.collision_resolution_count = 7.0;
-    let origin = begin_move(&mut world, handle, (8, 9), true).unwrap();
-    assert_eq!(origin.coords, (5, 6));
-    assert_eq!(origin.visibility, MoveVisibility { draw: true, sight_origin: Some((5, 6)) });
+    let origin = begin_move(&mut world, handle, Some((8, 9)), true).unwrap();
+    assert_eq!(origin.coords, Some((5, 6)));
+    assert_eq!(origin.visibility, MoveVisibility { draw: true, complex: true, from: Some((5, 6)) });
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.complex.f24c, unit.complex.collision_resolution_count), (7.0, 0.0));
-    assert_eq!((unit.rts.tile_x, unit.rts.tile_y), (5, 6));
+    assert_eq!(unit.rts.tile_xy, Some([5, 6]));
 }
 
 #[test]
 fn moving_no_unit_moves_nothing() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    (unit.rts.tile_x, unit.rts.tile_y) = (3, 4);
+    unit.rts.tile_xy = Some([3, 4]);
     let (key, _) = world.units_mut().insert(unit, false);
     for update in [false, true] {
-        for to in [(0, 0), (8, 9), (OFF_MAP, 6)] {
+        for to in [Some((0, 0)), Some((8, 9)), None] {
             assert!(begin_move(&mut world, None::<UnitHandle>, to, update).is_none());
         }
     }
     let unit = world.units().get(key).unwrap();
-    assert_eq!((unit.rts.tile_x, unit.rts.tile_y), (3, 4));
+    assert_eq!(unit.rts.tile_xy, Some([3, 4]));
     assert!(!world.has_outputs());
 }
 
@@ -315,7 +314,7 @@ fn simple_on_map_death_marks_once_in_the_admitting_step() {
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::Unit::new(false));
     u.unit.hit_points = 5;
-    u.rts.tile_x = 10;
+    u.rts.tile_xy.get_or_insert_default()[0] = 10;
     let (id, unit) = world.units_mut().insert(u, false);
     let mut step = UnitStep::for_tick(&mut world, unit);
     let death = Departure::Death { killed: true };
@@ -338,7 +337,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     let mut u = Box::new(crate::world::Unit::new(false));
     u.unit.hit_points = 5;
     u.unit.resource_amount = 42;
-    u.rts.tile_x = OFF_MAP as i32;
+    u.rts.tile_xy = None;
     let (id, unit) = world.units_mut().insert(u, false);
     let start = UnitStep::for_tick(&mut world, unit).start_death(true);
     assert!(matches!(start, Some(DepartureStart::OffMap { tile: None, player: None })));
@@ -360,8 +359,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     u.unit.resource_amount = 8;
     u.unit.complex_unit = Some(id);
     u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-    u.rts.tile_x = 10;
-    u.rts.tile_y = 11;
+    u.rts.tile_xy = Some([10, 11]);
     u.unit.hit_points = 3;
     assert!(matches!(
         UnitStep::for_tick(&mut world, unit).start_death(true),
@@ -548,8 +546,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     let mut world = crate::World::new();
     let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
-    u.rts.tile_x = 12;
-    u.rts.tile_y = -17;
+    u.rts.tile_xy = Some([12, -17]);
     u.unit.complex_unit = Some(id);
     u.hidden_flags.set(HiddenFlags::from_bits(2));
     let origin = MoveOrigin::read(&world, world.units().get(id).unwrap());
@@ -557,7 +554,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
         origin,
         MoveOrigin {
             release: None,
-            coords: (12, -17),
+            coords: Some((12, -17)),
             regions: None,
             on_tile: false,
             complex: true,
@@ -566,8 +563,8 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
         }
     );
     let u = world.units_mut().get_mut(id).unwrap();
-    set_moved_coordinates(u, (i64::from(i32::MAX) + 1, -10000));
-    assert_eq!((u.rts.tile_x, u.rts.tile_y), (i32::MIN, -10000));
+    set_moved_coordinates(u, Some((i64::from(i32::MAX) + 1, -7)));
+    assert_eq!(u.rts.tile_xy, Some([i32::MIN, -7]));
     assert_eq!(u.hidden_flags.get().bits(), 18);
     assert_eq!(u.unit.complex_unit, Some(id));
     assert!(u.rts.tile.is_none());
@@ -590,12 +587,12 @@ fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     unit.unit.unit_class = Some(class);
     let (key, handle) = world.units_mut().insert(unit, true);
     world.units().get(key).unwrap().hidden_flags.set(HiddenFlags::HIDDEN);
-    assert!(begin_move(&mut world, handle, (9, 7), false).is_none());
+    assert!(begin_move(&mut world, handle, Some((9, 7)), false).is_none());
     let unit = world.units().get(key).unwrap();
-    assert_eq!((unit.rts.tile_x, unit.rts.tile_y, unit.rts.tile), (9, 7, Some(old)));
+    assert_eq!((unit.rts.tile_xy, unit.rts.tile), (Some([9, 7]), Some(old)));
     assert!(!unit.hidden_flags.get().hidden());
     world.units_mut().remove(key);
-    assert_eq!(write_position(&mut world, handle, (4, 5)), None);
+    assert_eq!(write_position(&mut world, handle, Some((4, 5))), None);
 }
 
 #[test]
@@ -607,14 +604,12 @@ fn the_passenger_search_uses_its_original_tile_and_the_carriers_class() {
     carrier_class.fields.tile_size = 2;
     world.unit_classes_mut().insert(class, carrier_class);
     let mut carrier = Box::new(crate::world::Unit::new(true));
-    carrier.rts.tile_x = 1;
-    carrier.rts.tile_y = 1;
+    carrier.rts.tile_xy = Some([1, 1]);
     carrier.unit.unit_class = Some(class);
     let (carrier, _) = world.units_mut().insert(carrier, true);
     let mut passenger = Box::new(crate::world::Unit::new(true));
     passenger.complex.container = Some(carrier);
-    passenger.rts.tile_x = 5;
-    passenger.rts.tile_y = 5;
+    passenger.rts.tile_xy = Some([5, 5]);
     let (_, handle) = world.units_mut().insert(passenger, true);
     let mut cm = EeAStarCmRecord::new();
     cm.width = 8;
@@ -635,7 +630,7 @@ fn the_passenger_search_uses_its_original_tile_and_the_carriers_class() {
 
 #[test]
 fn depletion_removes_only_an_exhausted_resource_in_the_issuing_world() {
-    let (world, [unit, other]) = moving_pair([3, 4]);
+    let (world, [unit, other]) = moving_pair([Some(3), Some(4)]);
     let mut w = world.into_inner();
     let class = crate::ids::ClassId::new(2);
     let mut source = crate::world::UnitClass::new();
@@ -666,7 +661,7 @@ fn death_effect_keeps_resources_until_the_sound_decision() {
     let mut u = Box::new(crate::world::Unit::new(false));
     u.unit.unit_class = Some(cls);
     u.unit.resource_amount = 8;
-    u.rts.tile_x = OFF_MAP as i32;
+    u.rts.tile_xy = None;
     let (id, unit) = world.units_mut().insert(u, false);
     let mut step = crate::units::step::UnitStep::for_tick(&mut world, unit);
     assert!(matches!(step.mark_dead(true), DeathPhase::Effect(effect) if effect.handle() == 41));
@@ -678,12 +673,12 @@ fn death_effect_keeps_resources_until_the_sound_decision() {
 #[test]
 fn movement_driver_stops_before_callbacks_for_nonupdating_and_unchanged_coordinates() {
     let sim_world = &mut crate::World::new();
-    let (world, [unit, _]) = moving_pair([7, 8]);
+    let (world, [unit, _]) = moving_pair([Some(7), Some(8)]);
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut h = Moves::default();
     for update in [false, true] {
-        update_move(&mut owner, &mut h, unit, MoveStage::Edit(MoveEdit::Begin { update }), (9, 0), sim_world);
-        assert_eq!(world.borrow().units().get_by_handle(unit).unwrap().rts.tile_x, 9);
+        update_move(&mut owner, &mut h, unit, MoveStage::Edit(MoveEdit::Begin { update }), Some((9, 0)), sim_world);
+        assert_eq!(world.borrow().units().get_by_handle(unit).unwrap().rts.tile_or_far()[0], 9);
         assert!(h.log.is_empty());
     }
     assert_eq!(owner.edits, 2);
@@ -692,7 +687,7 @@ fn movement_driver_stops_before_callbacks_for_nonupdating_and_unchanged_coordina
 #[test]
 fn region_callback_observes_new_tiles_and_references_before_activation() {
     let sim_world = &mut crate::World::new();
-    let (world, [unit, _]) = moving_pair([8, 9]);
+    let (world, [unit, _]) = moving_pair([Some(8), Some(9)]);
     let key = {
         let mut world = world.borrow_mut();
         world.set_standalone_rate(1, 1.);
@@ -717,8 +712,8 @@ fn region_callback_observes_new_tiles_and_references_before_activation() {
         w.units_mut().get_mut(key).unwrap().unit.complex_unit = None;
     };
     let mut h = Moves { on_entry: Some(&mut entry), ..Default::default() };
-    let origin = MoveOrigin { coords: (8, 0), complex: true, ..Default::default() };
-    update_move(&mut owner, &mut h, unit, MoveStage::Origin(origin), (0, 0), sim_world);
+    let origin = MoveOrigin { coords: Some((8, 0)), complex: true, ..Default::default() };
+    update_move(&mut owner, &mut h, unit, MoveStage::Origin(origin), Some((0, 0)), sim_world);
     assert_eq!(owner.edits, 2);
     let w = world.borrow();
     assert!(w.units().get(key).unwrap().unit.complex_unit.is_none());
@@ -735,8 +730,7 @@ fn dying_marks_the_generation_but_only_defers_the_complex_death() {
         u.rts.object_kind =
             if complex { crate::units::kinds::ObjectKind::ComplexUnit } else { crate::units::kinds::ObjectKind::Unit };
         u.unit.hit_points = 8;
-        u.rts.tile_x = 3;
-        u.rts.tile_y = 4;
+        u.rts.tile_xy = Some([3, 4]);
         let (key, unit) = world.units_mut().insert(u, complex);
         let death = Departure::Dying { killed: false };
         let start = death.begin(&mut UnitStep::for_tick(&mut world, unit));

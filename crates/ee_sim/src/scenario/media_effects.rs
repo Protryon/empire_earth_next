@@ -92,7 +92,7 @@ impl<T: super::host::Host> MediaEffects for T {
                 else {
                     return;
                 };
-                target.tile
+                target.tile_or_far()
             }
         };
         self.record(Trace::Flare, &[player.raw().into(), i64::from(tile.0), i64::from(tile.1)]);

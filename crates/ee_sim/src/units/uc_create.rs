@@ -707,7 +707,7 @@ impl FarmPlot {
         (unit, player): (Option<UnitHandle>, Option<PlayerHandle>),
         kind: ClassId,
     ) -> Option<Self> {
-        let center = super::rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+        let center = super::rec::unit_in(world, unit).map_or([0, 0], |u| u.rts.tile_or_far());
         Self::at(world, player, kind, center)
     }
 
@@ -868,7 +868,7 @@ impl super::rec::ClassUnit<'_> {
             let m = &u.physical_model.location.m;
             [m[0][3], m[1][3], m[2][3]]
         });
-        let tile = origin.map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]);
+        let tile = origin.map_or([0; 2], |u| u.rts.tile_or_far());
         Some(DeathSpawn { class, owner, position, tile })
     }
 
@@ -882,7 +882,7 @@ impl super::rec::ClassUnit<'_> {
             transform: self
                 .unit
                 .map_or(GeTransformation::IDENTITY, |u| GeTransformation { m: u.physical_model.location.m }),
-            tile: self.unit.map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]),
+            tile: self.unit.map_or([0; 2], |u| u.rts.tile_or_far()),
             size: self.class.fields.tile_size,
             human: owner.is_some_and(|p| p.kind.kind == EeUnitsPlayerKindTag::Human),
         })
@@ -893,7 +893,7 @@ impl super::rec::ClassUnit<'_> {
         let class = self.world.class(self.class.links.death_class?)?.as_handle();
         self.world.map()?.tile_at_pos(unit.rts.tile?)?;
         let owner = super::rec::order_player(self.world, crate::ids::PlayerId::GAIA)?.id() as i32;
-        Some((class, owner, [unit.rts.tile_x, unit.rts.tile_y]))
+        Some((class, owner, unit.rts.tile_or_far()))
     }
 }
 
@@ -1688,7 +1688,7 @@ impl super::step::UnitStep<'_> {
             .data
             .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
             .float_value;
-        let (edit, pose) = centre_pose([u.rts.tile_x, u.rts.tile_y], position(&u.physical_model.location), stray);
+        let (edit, pose) = centre_pose(u.rts.tile_or_far(), position(&u.physical_model.location), stray);
         edit.apply_in(self.world, self.handle);
         CentreMove::Step(pose)
     }
@@ -1706,7 +1706,8 @@ impl TileCentre {
         } else {
             super::rec::TileSource::Unit(self.0).in_world(world).map_or(0., |t| t.height())
         };
-        [u.rts.tile_x as f32 + 0.5, u.rts.tile_y as f32 + 0.5, z]
+        let [x, y] = u.rts.tile_or_far().map(|v| v as f32 + 0.5);
+        [x, y, z]
     }
 }
 

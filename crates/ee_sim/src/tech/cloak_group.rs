@@ -171,7 +171,7 @@ fn prepare(step: UnitStep<'_>, cost: i32) -> Option<[i32; 2]> {
     }
     let unit = step.world.units_mut().get_mut(key)?;
     unit.complex.power = unit.complex.power.max(cost);
-    Some([unit.rts.tile_x, unit.rts.tile_y])
+    Some(unit.rts.tile_or_far())
 }
 
 #[cfg(test)]
@@ -183,8 +183,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.unit.hit_points = 1;
-        unit.rts.tile_x = x;
-        unit.rts.tile_y = y;
+        unit.rts.tile_xy = Some([x, y]);
         unit.physical_model.location.m[0][3] = x as f32;
         unit.physical_model.location.m[1][3] = y as f32;
         world.units_mut().insert(unit, false).1

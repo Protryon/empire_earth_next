@@ -42,7 +42,7 @@ const NONE: u32 = 0xffff_ffff;
 
 fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     f.word(u.id());
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     f.word(x as u32);
     f.word(y as u32);
     f.flag(u.valid());

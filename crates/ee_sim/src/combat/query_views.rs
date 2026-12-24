@@ -161,8 +161,8 @@ query_reads! {
         GameTime game_time() -> u32 |w| game_time(w);
         MapSize map_size() -> i32 |w| w.map().map(|map|map.size() as i32);
         Id unit_id(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.id);
-        TileX tile_x(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_x);
-        TileY tile_y(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_y);
+        TileX tile_x(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_or_far()[0]);
+        TileY tile_y(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_or_far()[1]);
         HitPoints hit_points(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.hit_points);
         UnitType unit_type(object:Option<UnitHandle>) -> OptClass |w| store::unit_of_in(w,object).map(|r|r.unit_type);
         Category category(object:Option<UnitHandle>) -> OptCategory |w| store::unit_of_in(w,object).map(|r|r.category);

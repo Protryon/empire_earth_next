@@ -135,7 +135,8 @@ impl crate::units::step::UnitStep<'_> {
         self.drop_path();
         let Some(base) = self.world.units().get_by_handle(home) else { return false };
         let cruise = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude);
-        let to = Ge3DPoint::new(base.rts.tile_x as f32 + 1.5, base.rts.tile_y as f32 + 1.5, cruise);
+        let [x, y] = base.rts.tile_or_far().map(|v| v as f32 + 1.5);
+        let to = Ge3DPoint::new(x, y, cruise);
         RouteEdit::Flight { from: Some(from), to, snap: true }.install(self);
         true
     }

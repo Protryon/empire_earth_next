@@ -224,8 +224,7 @@ fn installed_target_reach_uses_the_directed_continent_link_after_a_failed_path()
     let mut place = |x| {
         let mut u = Box::new(Unit::new(true));
         u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-        u.rts.tile_x = x;
-        u.rts.tile_y = 1;
+        u.rts.tile_xy = Some([x, 1]);
         w.units_mut().insert(u, false).1
     };
     let source = place(1);
@@ -319,16 +318,16 @@ fn attack_destination_defers_only_an_on_map_flight() {
     class.fields.domains = Domains::AIR;
     world.unit_classes_mut().insert(id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.tile_xy = Some([0, 0]);
     actor.unit.unit_class = Some(id);
     actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (_, unit) = world.units_mut().insert(actor, false);
     let mut other = Box::new(crate::world::Unit::new(true));
-    other.rts.tile_x = OFF_MAP;
-    other.rts.tile_y = 14;
+    other.rts.tile_xy = None;
     other.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (key, target) = world.units_mut().insert(other, false);
     assert!(matches!(Destination::read(&world, Some(unit), Some(target)), Destination::Unavailable));
-    world.units_mut().get_mut(key).unwrap().rts.tile_x = 9;
+    world.units_mut().get_mut(key).unwrap().rts.tile_xy = Some([9, 14]);
     assert!(matches!(Destination::read(&world, Some(unit), Some(target)), Destination::Flight((9, 14))));
     assert!(!high_shot(&world, Some(unit)));
     let mut grounded = crate::world::UnitClass::new();
@@ -354,8 +353,7 @@ fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.unit_class = Some(id);
         unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-        unit.rts.tile_x = tile;
-        unit.rts.tile_y = tile;
+        unit.rts.tile_xy = Some([tile, tile]);
         unit.physical_model.location.m[0][3] = x;
         unit
     };
@@ -1057,8 +1055,7 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     use crate::combat::query_views::QueryReads;
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.tile_x = 3;
-    unit.rts.tile_y = 1;
+    unit.rts.tile_xy = Some([3, 1]);
     let (_, handle) = world.units_mut().insert(unit, false);
     let mut map = Box::new(crate::world::Map::new(1.0));
     map.rts.size = 4;

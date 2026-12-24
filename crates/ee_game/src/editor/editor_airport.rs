@@ -14,8 +14,7 @@ pub(super) fn align_airport(airport: Option<UnitHandle>, mut z: f32, world: &mut
     let turn = |unit: Option<UnitHandle>, facing: u32, world: &mut World| {
         with_unit_mut_in(unit, |unit| unit.complex.facing = facing, world);
     };
-    let (tile, mut next) =
-        with_unit_in(airport, |unit| ([unit.rts.tile_x, unit.rts.tile_y], unit.complex.next_part), world);
+    let (tile, mut next) = with_unit_in(airport, |unit| (unit.rts.tile_or_far(), unit.complex.next_part), world);
     let facing = ee_sim::units::ucn_noted::facing_quarter_in(world, tile[0], tile[1]) as u32;
     turn(airport, facing, world);
     let mesh = world.rts_record.map;
@@ -80,7 +79,7 @@ mod tests {
             let kind = if y == 4 { known::unit::B_AIRPORT } else { known::unit::B_AIRPORT_RUNWAY };
             let mut unit = Box::new(Unit::new(true));
             unit.unit.unit_class = Some(kind);
-            (unit.rts.tile_x, unit.rts.tile_y) = (13, y);
+            unit.rts.tile_xy = Some([13, y]);
             unit.complex.facing = 3;
             unit.complex.next_part = next;
             let (id, unit) = world.units_mut().insert(unit, false);

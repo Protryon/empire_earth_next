@@ -2,7 +2,6 @@
 //! effect, goal transition or shot may immediately change the unit.
 #[cfg(not(test))]
 use super::shot_view::Shot;
-use crate::app::minimap::OFF_MAP;
 use crate::combat::{heal, heal_step, EeCombatHealIn, EeCombatHealStepIn};
 use crate::ids::{ClassId, UnitHandle};
 use crate::unit_ids::{EEUnitActionID, EEUnitGoalKind};
@@ -206,8 +205,8 @@ pub(super) enum ShotEnd {
     Motion(FlightTimer),
 }
 
-fn advance(shot: &mut Shot<'_>, tile_x: i32, timer: FlightTimer, sim_world: &mut crate::World) -> ShotEnd {
-    if tile_x != OFF_MAP {
+fn advance(shot: &mut Shot<'_>, on_map: bool, timer: FlightTimer, sim_world: &mut crate::World) -> ShotEnd {
+    if on_map {
         shot.step_physics(sim_world);
     }
     if matches!(timer, FlightTimer::Projectile) {
@@ -332,7 +331,7 @@ impl ShotAction {
 }
 
 pub(crate) struct ShotTick {
-    tile_x: i32,
+    on_map: bool,
     before: EEUnitActionID,
 }
 
@@ -344,7 +343,7 @@ impl ShotTick {
         } else {
             EEUnitActionID::kActionInvalid
         };
-        Self { tile_x: unit.rts.tile_x, before }
+        Self { on_map: unit.rts.tile_xy.is_some(), before }
     }
 }
 
@@ -396,7 +395,7 @@ pub(crate) mod game {
         ) {
             let (capture, _) = CaptureScope::default().shot(true);
             let mut shot = Shot { owner, unit, class, capture, action: None };
-            let end = advance(&mut shot, self.tile_x, timer, sim_world);
+            let end = advance(&mut shot, self.on_map, timer, sim_world);
             let func = match timer {
                 FlightTimer::Missile => ShotRecord::MissileUpdate,
                 FlightTimer::Torpedo => ShotRecord::TorpedoUpdate,

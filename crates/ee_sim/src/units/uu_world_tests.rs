@@ -80,8 +80,7 @@ impl World {
         let id = self.units.len() as u64 + 1;
         self.units.push(Unit {
             rts: Box::new(EeUnitsRtsUnitFields {
-                tile_x: x as _,
-                tile_y: y as _,
+                tile_xy: Some([x as i32, y as i32]),
                 unit_id: (id * 10) as _,
                 is_valid: true,
                 ..Default::default()
@@ -274,7 +273,7 @@ impl UuHost for World {
             class_obj: class_of(obj.unwrap()),
             complex: obj,
             player: Option::<PlayerHandle>::numbered(u.player as usize),
-            tile: Some(tile_handle(u.rts.tile_x as i32, u.rts.tile_y as i32)),
+            tile: Some(tile_handle(u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32)),
             player_id: u.player as i32,
             on_map: u8::from(self.off_map != obj),
             location: u.location,
@@ -433,7 +432,10 @@ impl WorldSearch for World {
         crate::units::uu_world::spacing_candidates([x, y], 4, |rx, ry, units| {
             units.extend(
                 (0..self.units.len())
-                    .filter(|&i| self.units[i].rts.tile_x as i32 / 4 == rx && self.units[i].rts.tile_y as i32 / 4 == ry)
+                    .filter(|&i| {
+                        self.units[i].rts.tile_or_far()[0] as i32 / 4 == rx
+                            && self.units[i].rts.tile_or_far()[1] as i32 / 4 == ry
+                    })
                     .map(|i| UnitHandle::fixture((i + 1) * 0x100)),
             );
         })
@@ -721,8 +723,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     let (id, fort) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units_mut().get_mut(id).unwrap();
     unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-    unit.rts.tile_x = 0;
-    unit.rts.tile_y = 0;
+    unit.rts.tile_xy = Some([0, 0]);
     unit.rts.tile_node = Some(id);
     unit.unit.unit_class = Some(building);
     unit.unit.complex_unit = Some(id);
@@ -752,13 +753,11 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
 
     let mut old = Box::new(crate::world::Unit::new(true));
     old.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-    old.rts.tile_x = 2;
-    old.rts.tile_y = 3;
+    old.rts.tile_xy = Some([2, 3]);
     let (_, source) = world.units_mut().insert(old, false);
     let mut new = Box::new(crate::world::Unit::new(true));
     new.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-    new.rts.tile_x = 6;
-    new.rts.tile_y = 9;
+    new.rts.tile_xy = Some([6, 9]);
     new.rts.player = Some(player);
     new.unit.unit_class = Some(id);
     let (_, replacement) = world.units_mut().insert(new, false);

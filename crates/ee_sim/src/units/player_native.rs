@@ -106,13 +106,12 @@ impl AreaRoster for PlayerEdit<'_> {
                             return None;
                         }
                         let tile = super::player_areas::assignment_tile(
-                            (u.rts_fields().tile_x, u.rts_fields().tile_y),
-                            complex.rts_fields().tile_x,
+                            u.rts_fields().tile_xy,
+                            complex.tile_xy().is_some(),
                             complex.complex_fields().last_map_position,
-                        );
-                        (tile.0 != super::player_areas::OFF_MAP
-                            && !view.towns().iter().rev().flatten().any(|&town| contains_tile(world, town, tile)))
-                        .then_some(handle)
+                        )?;
+                        (!view.towns().iter().rev().flatten().any(|&town| contains_tile(world, town, tile)))
+                            .then_some(handle)
                     }
                     Herd => {
                         let animal = world.units().get_by_handle(handle)?;

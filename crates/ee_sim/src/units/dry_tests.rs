@@ -372,8 +372,7 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     use crate::units::patrol_group::EeUnitsPatrolGroup;
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.tile_x = 3;
-    unit.rts.tile_y = 7;
+    unit.rts.tile_xy = Some([3, 7]);
     unit.rts.unit_id = 41;
     let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalPatrol, false, 0);
     unit.complex.goal_state = Some(goal);
@@ -381,7 +380,7 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(41, handle)], false);
     let group = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![handle; 2]));
     let inputs = SweepInputs::read(&world, [41].into_iter());
-    world.units_mut().get_mut(id).unwrap().rts.tile_y = 99;
+    world.units_mut().get_mut(id).unwrap().rts.tile_xy.get_or_insert_default()[1] = 99;
     world.patrol_groups_mut().remove(group);
     let row = &inputs.live[&41];
     assert_eq!((row.tile, row.goal), ((3, 7), Some(EEUnitGoalKind::kGoalPatrol)));

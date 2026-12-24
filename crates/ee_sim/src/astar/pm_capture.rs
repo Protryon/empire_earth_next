@@ -132,7 +132,7 @@ fn entries(world: &crate::World, m: &PathManager) -> Vec<Entry> {
             Some(SearchId::Tile(id)) => {
                 let i = crate::astar::path_search::tile_info_in(world, id, false);
                 w[6..12].copy_from_slice(&[
-                    i.machine_type,
+                    i.machine_type.raw(),
                     i.revs,
                     i.steps,
                     i32::from(i.found),
@@ -143,7 +143,7 @@ fn entries(world: &crate::World, m: &PathManager) -> Vec<Entry> {
             Some(SearchId::Graph(id)) => {
                 let i = crate::astar::graph_search::graph_info_in(world, id);
                 w[6..12].copy_from_slice(&[
-                    i.machine_type,
+                    i.machine_type.raw(),
                     i.revs,
                     i.steps,
                     i32::from(i.found),
@@ -358,7 +358,7 @@ pub(crate) fn open_call<'a>(
                 for b in flags.flags {
                     rec.u32(u32::from(b));
                 }
-                rec.i32(kind as i32);
+                rec.i32(kind.raw());
                 rec.i32(revs as i32);
                 rec.u32(u32::from(modifier.is_some()));
                 rec.u32(u32::from(unlimited));

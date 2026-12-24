@@ -97,10 +97,10 @@ pub(crate) fn cur_t_scale(ctx: &CursorRead, sim_world: &ee_sim::World) -> f32 {
     )
 }
 pub(crate) fn cur_t_tile_x(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_x, sim_world) as i32
+    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_or_far()[0], sim_world) as i32
 }
 pub(crate) fn cur_t_tile_y(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_y, sim_world) as i32
+    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_or_far()[1], sim_world) as i32
 }
 pub(crate) fn cur_sel_air_base(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
     uc_is::is_air_base(r::class_of(selected(ctx, index, sim_world), sim_world), sim_world)
@@ -323,11 +323,8 @@ pub(crate) fn sbt_first_type(rec: &FormCallHead, sim_world: &ee_sim::World) -> C
 }
 pub(crate) fn sbt_send_unload(rec: &FormCallHead, sim_world: &ee_sim::World) {
     let first = unit_of(rec.o.first, sim_world);
-    let u = r::with_unit(first, |rec| rec.rts, sim_world);
-    send(
-        M::kMessageUnloadTransport,
-        &[id_of(first, sim_world), V::integer(u.tile_x as i64), V::integer(u.tile_y as i64)],
-    );
+    let [x, y] = r::with_unit(first, |rec| rec.rts.tile_or_far(), sim_world);
+    send(M::kMessageUnloadTransport, &[id_of(first, sim_world), V::integer(x.into()), V::integer(y.into())]);
 }
 pub(crate) fn send_research(unit: u32, technology: TechnologyId, shift: bool) {
     let values = [V::integer(unit as i64), V::integer(technology.raw().into()), V::integer(shift as i64)];

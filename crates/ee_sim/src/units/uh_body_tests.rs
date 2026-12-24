@@ -197,8 +197,7 @@ fn farm_sort_resolves_every_id_before_reordering_and_preserves_duplicates() {
     for (id, x, y) in [(1, 3, 5), (2, 9, 9)] {
         let mut farm = Box::new(crate::world::Unit::new(true));
         farm.rts.unit_id = id;
-        farm.rts.tile_x = x;
-        farm.rts.tile_y = y;
+        farm.rts.tile_xy = Some([x, y]);
         let (_, handle) = world.units_mut().insert(farm, false);
         world.unit_ids.register(id, Some(handle));
     }
@@ -637,14 +636,12 @@ fn live_actor_stops_at_the_first_blocking_footprint() {
     class.fields.tile_size = 3;
     world.unit_classes_mut().insert(class_id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.rts.tile_x = 7;
-    actor.rts.tile_y = 6;
+    actor.rts.tile_xy = Some([7, 6]);
     let (_, actor) = world.units_mut().insert(actor, false);
     world.unit_ids.register(3, Some(actor));
     let mut building = Box::new(crate::world::Unit::new(true));
     building.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-    building.rts.tile_x = 4;
-    building.rts.tile_y = 4;
+    building.rts.tile_xy = Some([4, 4]);
     building.unit.unit_class = Some(class_id);
     building.unit.hit_points = 100;
     let (id, building) = world.units_mut().insert(building, false);

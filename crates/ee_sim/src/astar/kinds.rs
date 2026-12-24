@@ -100,3 +100,36 @@ mod tests {
         assert_eq!(stored(-1, ContinentCategory::from_id), None);
     }
 }
+
+/// What a path search or a fill of the map is for (`EEAIMachineType`). Saves, captures and requests hold the number,
+/// and one without a name here stays valid: such a search takes the plain rules of the land.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MachineType(i32);
+
+impl MachineType {
+    /// A search without a walker.
+    pub const NO_WALKER: Self = Self(0);
+    pub const LAND: Self = Self(1);
+    pub const WATER: Self = Self(2);
+    /// A search inside a window.
+    pub const BOUNDED: Self = Self(4);
+    pub const CONTINENT: Self = Self(6);
+    pub const CHAIN: Self = Self(7);
+    pub const CHOKE_POINT: Self = Self(9);
+    pub const HILL: Self = Self(10);
+    /// The way to a target through whatever may be attacked.
+    pub const ATTACK: Self = Self(0xb);
+    pub const PATH_AREA: Self = Self(0xe);
+    pub const PATH_SECTOR: Self = Self(0xf);
+    pub const SPACE: Self = Self(0x10);
+
+    /// The type of this number.
+    pub const fn new(number: i32) -> Self {
+        Self(number)
+    }
+
+    /// Its number as saves and captures hold it.
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+}

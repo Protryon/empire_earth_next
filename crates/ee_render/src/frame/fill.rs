@@ -150,7 +150,7 @@ pub fn fill_object_fields<H: FillHost>(
     let class = unit.class_in(world).expect("a unit's class");
     let size = tile_size(class);
     let stats = unit.stats().expect("a unit's stats");
-    let (tile_x, tile_y) = unit.tile_xy();
+    let (tile_x, tile_y) = unit.tile_or_far();
     let (x, y) = object_place(id as i32, size, tile_x as i32, tile_y as i32);
     out.location[0] = x;
     out.location[1] = y;
@@ -223,7 +223,7 @@ pub fn fill_unit_fields<H: FillHost>(
     let class = unit.class_in(world).expect("a unit's class");
     let stats = unit.stats().expect("a unit's stats");
     let owner = unit.player_in(world).expect("a unit's owner");
-    let (tile_x, tile_y) = unit.tile_xy();
+    let (tile_x, tile_y) = unit.tile_or_far();
     let category = class.category();
     let food = unit.resource_type() == ResourceType::FOOD && unit.resource_amount() > 0;
     let fogged = owned_food(food, complex.is_some(), category, owner.id() as i32);
@@ -421,7 +421,7 @@ pub fn unit_drawn_facts(
     let complex = unit.complex_unit_in(world);
     let class = unit.class_in(world).expect("a unit's class");
     let owner = unit.player_in(world).expect("a unit's owner");
-    let (tile_x, tile_y) = unit.tile_xy();
+    let (tile_x, tile_y) = unit.tile_or_far();
     let mut f = EeGfxUnitFacts {
         food: unit.resource_type() == ResourceType::FOOD && unit.resource_amount() > 0,
         has_complex: complex.is_some(),
@@ -499,7 +499,7 @@ impl EeGfxUnitOpacityFacts {
             land_building: ee_sim::units::cls_dispatch::is_land_building(class.fields.category),
             translucent,
             complex,
-            tile_xy: (i64::from(unit.rts.tile_x), i64::from(unit.rts.tile_y)),
+            tile_xy: unit.rts.tile_or_far().map(i64::from).into(),
             stats_scale,
         }
     }

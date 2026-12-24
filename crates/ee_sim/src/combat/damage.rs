@@ -338,7 +338,7 @@ impl HitPlan {
                 show_immunity(world, complex, effect);
                 return HitStep::Direct;
             }
-            self.start(complex, hit_class(world, class, unit), [source.tile_x, source.tile_y]);
+            self.start(complex, hit_class(world, class, unit), source.tile_or_far());
         }
         if let Some(scan) = &mut self.scan {
             if let Some(victim) = scan.next(&AreaMap { world, unit }) {

@@ -26,8 +26,6 @@ use ee_data::known;
 /// range alone (0x17); the two calamities cast at the caster (0x77c, 0x1b6c)
 const SET_RANGE_PLUS_WEAPON: i64 = 0x91;
 const CALAMITY_WEAPON_RANGE: CalamityId = known::calamity::FLAMING_ARROWS;
-/// a tile off the map (`tile_x` of a removed unit)
-const TILE_NONE: i64 = -10000;
 
 /// One cast's state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -335,7 +333,7 @@ impl Cast {
         let v = crate::world::UnitView::from_world_handle(world, target);
         if check_death {
             let target = v.as_ref().expect("a unit handle");
-            if target.hit_points() as i32 == 0 || target.tile_xy().0 as i32 as i64 == TILE_NONE {
+            if target.hit_points() as i32 == 0 || target.tile_xy().is_none() {
                 return true;
             }
         }
@@ -748,13 +746,13 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         unit.unit.hit_points = 0;
-        unit.rts.tile_x = 1;
+        unit.rts.tile_xy.get_or_insert_default()[0] = 1;
         let (id, target) = world.units_mut().insert(unit, false);
         let order = Cast::new(None, Some(target), [1, 2], TechnologyId::new(3));
         assert!(order.enemy_gone(&world, UnitHandle::fixture(999), true));
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.unit.hit_points = 10;
-        unit.rts.tile_x = TILE_NONE as _;
+        unit.rts.tile_xy = None;
         assert!(order.enemy_gone(&world, UnitHandle::fixture(999), true));
         assert!(!EMPTY.enemy_gone(&world, UnitHandle::fixture(999), true));
     }
@@ -1014,7 +1012,7 @@ mod tests {
         }
         fn enemy_gone(&mut self, goal: GoalId, _unit: UnitHandle, check_death: bool, sim_world: &crate::World) -> bool {
             let Held::Object(t) = state(self, goal, sim_world).target else { return false };
-            if check_death && (self.hp == 0 || self.unit_tile(t, sim_world).0 as i32 as i64 == TILE_NONE) {
+            if check_death && (self.hp == 0 || self.unit_tile(t, sim_world).0 == -10000) {
                 return true;
             }
             self.log.push("undetectable".into());

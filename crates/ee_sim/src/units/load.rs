@@ -106,7 +106,7 @@ impl Load {
         self.boarding_line(unit, |handle| {
             let view = crate::world::UnitView::from_world_handle(world, handle)?;
             let rts = view.rts_fields();
-            Some((view.location_in(world), (rts.tile_x, rts.tile_y)))
+            Some((view.location_in(world), rts.tile_or_far().into()))
         })
     }
 

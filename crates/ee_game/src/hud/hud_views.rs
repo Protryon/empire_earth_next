@@ -353,7 +353,7 @@ impl IconUnit {
 
     pub(crate) fn tile(self, world: &ee_sim::World) -> (i32, i32) {
         self.view(world).map_or((0, 0), |unit| {
-            let (x, y) = unit.tile_xy();
+            let (x, y) = unit.tile_or_far();
             (x as i32, y as i32)
         })
     }
@@ -422,7 +422,7 @@ impl<'a> Targets<'a, '_> {
         self.picked().and_then(|u| u.class()).is_some_and(|c| c.wall())
     }
     pub(crate) fn picked_tile(&self) -> [i64; 2] {
-        self.picked().map_or([0, 0], |u| u.tile_xy().into())
+        self.picked().map_or([0, 0], |u| u.tile_or_far().into())
     }
     pub(crate) fn picked_has_complex(&self) -> bool {
         self.picked_complex().is_some()
@@ -542,7 +542,7 @@ pub(crate) fn hot_key_units(
                         cc.is_some_and(|k| k.unit_class().fields.has_role(ee_data::unit_roles::Role::Airplane));
                     r.c_hit_points = c.hit_points() as i32;
                     r.c_commandable = c.commandable();
-                    r.c_on_tile = c.tile_xy().0 != -10000;
+                    r.c_on_tile = c.tile_xy().is_some();
                     r.c_contained = c.container_id().is_some();
                     r.c_disabled = c.complex_fields().is_disabled;
                     r.c_has_previous_part = c.previous_part_key().is_some();

@@ -197,7 +197,7 @@ impl ProductionSite {
         let target = producer.resolve(world);
         Self {
             domains: world.unit_classes().by_handle(made).map_or(Domains::NONE, |c| c.fields.domains),
-            tile: target.unit().map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]),
+            tile: target.unit().map_or([0; 2], |u| u.rts.tile_or_far()),
             size: world.unit_classes().by_handle(producer.class).map_or(0, |c| c.fields.tile_size),
             human: target.owner().is_some_and(crate::world::Player::is_human),
         }
@@ -316,7 +316,7 @@ impl SpawnAlignment {
             return Some(transform);
         }
         let unit = crate::world::UnitView::from_world_handle(world, created)?;
-        let (x, y) = unit.tile_xy();
+        let (x, y) = unit.tile_or_far();
         let player = unit.player_in(world).map_or(0, |p| p.id());
         if world
             .area_effects
@@ -661,7 +661,7 @@ pub(crate) mod game {
         let crate::world::GoalKind::AttackUnit(attack) = order.kind? else { return None };
         let target = attack.target;
         let record = rec::unit_in(world, target)?;
-        let tile = (i64::from(record.rts.tile_x), i64::from(record.rts.tile_y));
+        let tile = record.rts.tile_or_far().map(i64::from).into();
         crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
         Some(target)
     }
@@ -681,7 +681,7 @@ pub(crate) mod game {
     ) -> Option<FindPlacement> {
         use crate::units::uu::PlacementReader;
         let view = &mut crate::units::uu_cases::View(world);
-        let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]);
+        let from = rec::unit_in(view.0, created).map_or([0; 2], |u| u.rts.tile_or_far());
         let capture = crate::units::uu_line::CombatCapture::new(&view.0.shared.recording);
         let line = crate::units::uu_line::tile_line_recorded(
             crate::app::capture_record::Record::commit,

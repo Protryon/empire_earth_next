@@ -466,7 +466,7 @@ pub(super) fn base_tiles(world: &crate::World, slot: usize, base: ClassId) -> Ve
     owner
         .units_in(world)
         .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == base))
-        .map(|u| BaseTile { handle: u.key(), id: u.id(), tile: (u.rts_fields().tile_x, u.rts_fields().tile_y) })
+        .map(|u| BaseTile { handle: u.key(), id: u.id(), tile: u.rts_fields().tile_or_far().into() })
         .collect()
 }
 
@@ -730,7 +730,7 @@ pub(crate) fn pay_kind(epoch: bool, class: Option<(EEUnitCategory, bool, bool)>)
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stranded(
     version: (u32, u32),
-    tile_x: i32,
+    on_map: bool,
     complex: bool,
     terrain: Option<TerrainType>,
     unit_type: ClassId,
@@ -739,7 +739,7 @@ pub(crate) fn stranded(
     can_move: impl FnOnce() -> bool,
 ) -> bool {
     !crate::save_versions::EESaveHasTileTypes(version.0, version.1)
-        && tile_x != -10000
+        && on_map
         && complex
         && terrain == Some(TerrainType::CLIFF)
         && unit_type != known::unit::PATHPOINT
@@ -1073,15 +1073,15 @@ mod tests {
         cp.fields.lists = Some(Box::default());
         cp.fields.is_started = true;
         let mut placement = super::super::placement::EeCpPlacementObj::new(PlayerHandle::fixture(1));
-        placement.town = [1, 2];
+        placement.town = Some([1, 2]);
         let snapshot = Arc::new(placement);
         cp.objects.placement = Some(snapshot.clone());
         let player = world.register_unplaced_player(p);
         ClearAfterCenters { player, recording: &Arc::default() }.apply_in(&mut world);
         let cp = world.player_by_handle(player).unwrap().computer().unwrap();
         assert!(!cp.fields.is_started);
-        assert_eq!(cp.objects.placement.as_ref().unwrap().town, [crate::cp::place_host::CP_NO_TILE; 2]);
-        assert_eq!(snapshot.town, [1, 2]);
+        assert_eq!(cp.objects.placement.as_ref().unwrap().town, None);
+        assert_eq!(snapshot.town, Some([1, 2]));
     }
 
     #[test]
@@ -1205,14 +1205,14 @@ mod tests {
     fn the_stranded_test_asks_the_terrain_last() {
         let mut asked = false;
         let old = (0, 282);
-        assert!(stranded(old, 3, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::NONE, false, || {
+        assert!(stranded(old, true, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::NONE, false, || {
             asked = true;
             false
         }));
         assert!(asked);
         assert!(!stranded(
             old,
-            -10000,
+            false,
             true,
             Some(TerrainType::CLIFF),
             ClassId::new(1),
@@ -1222,7 +1222,7 @@ mod tests {
         ));
         assert!(!stranded(
             old,
-            3,
+            true,
             true,
             Some(TerrainType::CLIFF),
             ClassId::new(1),
@@ -1232,7 +1232,7 @@ mod tests {
         ));
         assert!(!stranded(
             old,
-            3,
+            true,
             true,
             Some(TerrainType::ROCK),
             ClassId::new(1),
@@ -1247,7 +1247,7 @@ mod tests {
     fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
         assert!(!stranded(
             (0, 283),
-            3,
+            true,
             true,
             Some(TerrainType::CLIFF),
             ClassId::new(1),
@@ -1276,8 +1276,7 @@ mod tests {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.unit.unit_class = ty;
-            u.rts.tile_x = x;
-            u.rts.tile_y = 4;
+            u.rts.tile_xy = Some([x, 4]);
             u.rts.unit_id = x as u32;
             w.units_mut().insert(u, false)
         };

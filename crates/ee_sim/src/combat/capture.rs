@@ -5,6 +5,7 @@
 use crate::combat::decide::*;
 use crate::combat::*;
 use crate::unit_ids::EEUnitGoalKind;
+use crate::world::unit_fields::EeUnitsRtsUnitFields;
 use std::collections::BTreeMap;
 
 /// The tags (the little-endian u32 of the four letters) and their formulas' names.
@@ -199,6 +200,32 @@ impl Plain for Option<crate::unit_ids::EEUnitGoalKind> {
     }
     fn write_le(&self, out: &mut Vec<u8>) {
         self.map_or(-1, |kind| kind as i32).write_le(out);
+    }
+}
+
+/// A unit's tile, both numbers -10000 off the map.
+impl Plain for Option<[i32; 2]> {
+    const WIRE_SIZE: usize = 8;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        let [x, y] = <[i32; 2]>::read_le(r);
+        EeUnitsRtsUnitFields::tile_from_numbers(x, y)
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        self.unwrap_or([EeUnitsRtsUnitFields::OFF_MAP; 2]).write_le(out);
+    }
+}
+
+/// A point to measure from, both numbers -10000 for none.
+impl Plain for Option<[f32; 2]> {
+    const WIRE_SIZE: usize = 8;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        let point = <[f32; 2]>::read_le(r);
+        (point[0] != EeUnitsRtsUnitFields::OFF_MAP as f32).then_some(point)
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        self.unwrap_or([EeUnitsRtsUnitFields::OFF_MAP as f32; 2]).write_le(out);
     }
 }
 
@@ -433,7 +460,7 @@ impl_plain!(crate::combat::flight::EeCombatFlightIn {
 });
 impl_plain!(crate::combat::flight::EeCombatFlightOut { moved, speed, matrix });
 impl_plain!(crate::combat::screen::EeCombatScreenIn { kind, hit_points, range, read, distance });
-impl_plain!(crate::combat::screen::EeCombatHitDistanceIn { from, to, x, y });
+impl_plain!(crate::combat::screen::EeCombatHitDistanceIn { from, to, center });
 impl_plain!(crate::combat::impact::EeCombatImpactIn {
     kind,
     bomb,

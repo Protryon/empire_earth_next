@@ -216,9 +216,11 @@ mod tests {
     fn copied_constants_equal_the_headers() {
         let defs = header_definitions();
         assert!(defs.contains_key("kGoalHealUnit") && defs.contains_key("kActionIdle"), "headers not read");
-        let mut checked = 0;
+        // No copy is left (the unit types are `known::unit`): what the walk finds shows that it still reads the sources.
+        let constants = rust_constants();
+        assert!(constants.len() > 100, "only {} constants read", constants.len());
         let mut errors = Vec::new();
-        for (file, name, expr) in rust_constants() {
+        for (file, name, expr) in constants {
             let Some(cpp) = header_name(&name) else { continue };
             let Some(rust) = rust_value(&defs, &cpp, &expr) else {
                 errors.push(format!("{file}: {name} = {expr}: not an integer expression"));
@@ -230,10 +232,8 @@ mod tests {
             } else if !values.contains(&rust) {
                 errors.push(format!("{file}: {name} = {rust}, but {cpp} = {values:?}"));
             }
-            checked += 1;
         }
         assert!(errors.is_empty(), "{} constants differ from the headers:\n{}", errors.len(), errors.join("\n"));
-        assert!(checked > 80, "only {checked} constants checked");
     }
 
     #[test]

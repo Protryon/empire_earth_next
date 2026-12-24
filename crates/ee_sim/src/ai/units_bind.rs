@@ -23,7 +23,7 @@ use std::ffi::{c_int, CStr, CString};
 use crate::ai::lua_api::*;
 use crate::ai::names_db::class_at;
 use crate::ai::units_command::{message, Execution, Message as EeAiUnitsMessage, Value as V};
-use crate::ai::units_events::{is_building, Event, Notice, Notification, NO_TILE};
+use crate::ai::units_events::{is_building, Event, Notice, Notification};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
 use crate::ai::units_state::*;
 use crate::ai::CpHandle;
@@ -513,7 +513,7 @@ impl<'t> CommandSeat<'t> {
         }
         let shared =
             u.player_in(world).is_some_and(|p| p.key() == self.me.key() || (Some(p.key()) != gaia && self.is_ally(&p)));
-        (shared || (u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some_and(|tile| self.tile_seen(&tile))))
+        (shared || (u.tile_xy().is_some() && u.tile_in(world).is_some_and(|tile| self.tile_seen(&tile))))
             .then(|| u.id() as i32)
     }
 
@@ -581,7 +581,7 @@ impl<'t> CommandSeat<'t> {
         };
         let class = u.class_in(world)?;
         let owner = u.player_in(world);
-        let tile = || (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
+        let tile = || u.tile_xy().and_then(|_| u.tile_in(world));
         if self.is_resource(&u, owner, gaia) {
             return tile().is_some_and(|t| self.tile_explored(&t)).then_some(KnownUnit { unit: u, gaia });
         }
@@ -708,9 +708,10 @@ fn remember(world: &crate::World, me: &PlayerView<'_>, s: &mut UnitsState, now: 
         for u in other.units_in(world) {
             let Some(c) = u.complex_unit_in(world) else { continue };
             let class = u.class_in(world);
-            if !(u.hit_points() > 0) || contained(world, &c) || projectile_class(class) || u.tile_xy().0 == NO_TILE {
+            if !(u.hit_points() > 0) || contained(world, &c) || projectile_class(class) {
                 continue;
             }
+            let Some([x, y]) = u.rts_fields().tile_xy else { continue };
             if !u.tile_in(world).is_some_and(|t| tile_seen(me, &t)) {
                 continue;
             }
@@ -718,12 +719,11 @@ fn remember(world: &crate::World, me: &PlayerView<'_>, s: &mut UnitsState, now: 
             if !s.memory.contains_key(&id) && s.memory.len() >= MAX_REMEMBERED {
                 continue;
             }
-            let (x, y) = u.tile_xy();
             let r = s.memory.entry(id).or_default();
             r.player = p as i32;
             r.unit_type = class.map_or(0, |c| c.unit_type().raw() as i32);
-            r.x = x as i32;
-            r.y = y as i32;
+            r.x = x;
+            r.y = y;
             r.hp = u.hit_points() as i32;
             r.seen = now;
             r.building = class.is_some_and(|c| is_building(&c)) as i32;
@@ -814,8 +814,8 @@ fn danger_build(
     }
     s.danger_spots_and_lost(now);
     for u in me.units_in(world) {
+        let Some([x, y]) = u.rts_fields().tile_xy else { continue };
         if !(u.hit_points() > 0)
-            || u.tile_xy().0 == NO_TILE
             || u.tile_in(world).is_none()
             || u.stats().is_none()
             || projectile_class(u.class_in(world))
@@ -824,8 +824,7 @@ fn danger_build(
         }
         let v = strength(&u);
         if v > 0 {
-            let (x, y) = u.tile_xy();
-            s.influence_add(x as i32, y as i32, v);
+            s.influence_add(x, y, v);
         }
     }
     for (r, attack, _) in memory {
@@ -1049,7 +1048,7 @@ fn passes(
         }
     }
     let d = if f.has_near {
-        let (x, y) = u.tile_xy();
+        let (x, y) = u.tile_or_far();
         let d = d2(x as i32, y as i32, f.x, f.y);
         if d > f.r.wrapping_mul(f.r) || !on_map() {
             return None;
@@ -1191,7 +1190,7 @@ fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             tested += 1;
             // The filter's type or category turns most units away, before their other records are read.
             let class = u.class_in(world);
-            let Some(key) = passes(&u, &f, class, || u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some()) else {
+            let Some(key) = passes(&u, &f, class, || u.tile_xy().is_some() && u.tile_in(world).is_some()) else {
                 continue;
             };
             if !(u.hit_points() > 0) || !u.valid() || projectile_class(class) {
@@ -1249,7 +1248,7 @@ fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             for u in other.units_in(world) {
                 tested += 1;
                 let class = u.class_in(world);
-                let tile = || (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
+                let tile = || u.tile_xy().and_then(|_| u.tile_in(world));
                 let Some(key) = passes(&u, &f, class, || tile().is_some()) else { continue };
                 if !(u.hit_points() > 0) || projectile_class(class) {
                     continue;
@@ -1297,7 +1296,7 @@ impl PlayerMutation for ResourceList<'_, '_> {
             while let Some(u) = (&mut scan).select_in(world).and_then(|mut walk| walk.next()) {
                 tested += 1;
                 if !g.is_resource(&u, u.player_in(world), gaia)
-                    || u.tile_xy().0 == NO_TILE
+                    || u.tile_xy().is_none()
                     || !u.tile_in(world).is_some_and(|tile| g.tile_explored(&tile))
                     || (f.kind >= 0 && u.resource_type().stock_index() != f.kind)
                 {
@@ -1394,7 +1393,7 @@ impl<'t> CommandSeat<'t> {
             };
             let class = c.class_in(world);
             let building = class.is_some_and(|k| is_building(&k));
-            let pending = building && !c.is_built() && (u.tile_xy().0 == NO_TILE || u.tile_in(world).is_none());
+            let pending = building && !c.is_built() && (u.tile_xy().is_none() || u.tile_in(world).is_none());
             let action = action(&c, contained(world, &c), class, || c.goal_in(world));
             let at = c.location();
             let power = stats.as_ref().and_then(|st| {
@@ -1420,7 +1419,7 @@ impl<'t> CommandSeat<'t> {
             complex,
             handle: u.key(),
             id: u.id() as i32,
-            tile: u.tile_xy(),
+            tile: u.tile_or_far(),
             gaia: record.gaia,
             hp: u.hit_points() as i32,
             stats: stats.map(|st| {
@@ -2383,7 +2382,7 @@ fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(
                 && g.t.header().is_none()
                 && world.unit_store.object_of(c.id() as u32) != Some(c.key()))
                 || c.complex_fields().is_disabled
-                || (!inside && (contained(world, &c) || c.tile_xy().0 == NO_TILE))
+                || (!inside && (contained(world, &c) || c.tile_xy().is_none()))
                 || !passes_test(world, &c, class, test)
             {
                 if reason == OK {
@@ -2585,7 +2584,7 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 return (id, BAD_ARGUMENT);
             }
         }
-        let seen = target.tile_xy().0 != NO_TILE && target.tile_in(world).is_some_and(|tile| g.tile_seen(&tile));
+        let seen = target.tile_xy().is_some() && target.tile_in(world).is_some_and(|tile| g.tile_seen(&tile));
         if !seen && st.memory.get(&id).is_none_or(|r| r.building == 0) {
             return (id, NOT_SEEN);
         }
@@ -2672,7 +2671,7 @@ fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let Some(target) = g.lookup_in(world, id).filter(|u| u.valid() && u.resource_amount() > 0) else {
             return BAD_ARGUMENT;
         };
-        if target.tile_xy().0 == NO_TILE || !target.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)) {
+        if target.tile_xy().is_none() || !target.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)) {
             return UNEXPLORED;
         }
         if input.header.is_none() && !crate::units::uu::installed_harvest_target(world, id as u32, target) {
@@ -2714,7 +2713,7 @@ impl PlayerMutation for ClaimFoundation<'_, '_> {
         let script = state.select_in(world).expect("live UnitsState");
         let mut best = 0;
         for u in g.me.units_in(world) {
-            let (ux, uy) = u.tile_xy();
+            let (ux, uy) = u.tile_or_far();
             let id = u.id() as i32;
             if u.class_in(world).map_or(-1, |c| c.unit_type().raw() as i32) == unit_type
                 && ux == x as i64
@@ -2730,7 +2729,7 @@ impl PlayerMutation for ClaimFoundation<'_, '_> {
         while best == 0 && k < me.pending_units_len() {
             // A null pending slot ends the search.
             let Some(u) = UnitView::from_world_handle(world, me.pending_unit_key(k)) else { break };
-            let (ux, uy) = u.tile_xy();
+            let (ux, uy) = u.tile_or_far();
             if u.class_in(world).is_some_and(|c| ClassId::from_record(unit_type) == Some(c.unit_type()))
                 && ux == x as i64
                 && uy == y as i64
@@ -3118,7 +3117,7 @@ fn place_or_unit(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, order: TargetC
             if installed && world.unit_store.object_of(u.id()) != Some(u.key()) {
                 return Err(BAD_ARGUMENT);
             }
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             (u.id() as i32, x as i32, y as i32)
         };
         Ok(OrderTarget { first: i64::from(state.ids2[0]), count: state.ids2.len() as i32, target, x, y })
@@ -3234,8 +3233,7 @@ fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack:
             || unit.complex.is_foundation
             || !unit.complex.cargo.is_empty()
             || !unit.complex.held_units.is_empty()
-            || unit.rts.tile_x != x
-            || unit.rts.tile_y != y
+            || unit.rts.tile_xy != Some([x, y])
             || !map.terrain.is_valid_tile(tile.x.into(), tile.y.into())
             || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle))
             || !installed_land_class(world, owner, class)
@@ -3545,14 +3543,13 @@ fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
             if !u.complex_unit_in(world).is_some_and(|c| c.is_built())
                 || !(u.hit_points() > 0)
-                || u.tile_xy().0 == NO_TILE
                 || u.tile_in(world).is_none()
             {
                 continue;
             }
             let half = tile_size(&class) / 2;
-            let (ux, uy) = u.tile_xy();
-            let d = d2(ux as i32 + half, uy as i32 + half, x, y);
+            let Some([ux, uy]) = u.rts_fields().tile_xy else { continue };
+            let d = d2(ux + half, uy + half, x, y);
             let better = match &best {
                 None => true,
                 Some((id, bd, _, _, _)) => d < *bd || (d == *bd && u.id() < *id),
@@ -3598,7 +3595,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if k != EEUnitCategory::kUnitCategoryLand && k != EEUnitCategory::kUnitCategoryLandMilitaryHero {
                 continue;
             }
-            let (ux, uy) = u.tile_xy();
+            let (ux, uy) = u.tile_or_far();
             let (dx, dy) = (ux as i32 - x, uy as i32 - y);
             if dx * dx + dy * dy > r * r {
                 continue;
@@ -3718,7 +3715,7 @@ fn lua_test_town(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 && u.hit_points() > 0
             {
                 let half = tile_size(&c) / 2;
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 return Some((x as i32 + half, y as i32 + half));
             }
             None

@@ -589,7 +589,7 @@ pub(crate) fn installed_roster(
 #[cfg(not(test))]
 pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId, leader: &crate::world::Unit) -> bool {
     let Some(map) = world.map() else { return false };
-    let (x, y) = (leader.rts.tile_x, leader.rts.tile_y);
+    let (x, y) = leader.rts.tile_or_far().into();
     leader.rts.player == Some(seat)
         && map.tile(i64::from(x), i64::from(y)).is_some()
         && map.terrain.is_valid_tile(x as u32, y as u32)
@@ -710,8 +710,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         if !(building || ((land || flare || ship) && c.tile_size == 1))
             || c.is_complex != 1
             || class.id().index() != c.unit_type.index()
-            || unit.rts.tile_x != x
-            || unit.rts.tile_y != y
+            || unit.rts.tile_xy != Some([x, y])
             || !crate::units::uu_world::footprint_order([x, y], c.tile_size).all(|[tx, ty]| {
                 map.terrain.is_valid_tile(tx as u32, ty as u32)
                     && map.tile(tx.into(), ty.into()).zip(unit.key()).is_some_and(|(tile, key)| {

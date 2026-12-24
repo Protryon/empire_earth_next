@@ -299,7 +299,7 @@ pub(super) fn town_needing_refresh(
             return false;
         }
         route.points().iter().any(|&unit| {
-            let tile = world.units().get_by_handle(unit).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
+            let tile = world.units().get_by_handle(unit).map_or((0, 0), |u| u.rts.tile_or_far().into());
             hull.iter().any(|p| (p.x, p.y) == tile)
         })
     });
@@ -825,7 +825,7 @@ pub fn leaked_units(w: &crate::World) -> Vec<LeakedUnit> {
             let unit = &entry.unit;
             let class = unit.unit.unit_class.and_then(|id| w.class(id));
             LeakedUnit {
-                tile: [unit.rts.tile_x, unit.rts.tile_y],
+                tile: unit.rts.tile_or_far(),
                 id: unit.rts.unit_id,
                 command: crate::units::script::command_kind(w, unit.complex.command),
                 growth: unit.complex.growth,
@@ -940,7 +940,8 @@ mod clearance {
             {
                 return None;
             }
-            Some(Footprint { x: unit.rts.tile_x, y: unit.rts.tile_y, size: class.fields.tile_size })
+            let [x, y] = unit.rts.tile_or_far();
+            Some(Footprint { x, y, size: class.fields.tile_size })
         }
         fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle> {
             let (_, unit) = rec::UnitKey::ComplexOf(u).resolve(self)?;
@@ -1026,8 +1027,7 @@ mod clearance {
         world.unit_classes_mut().insert(ClassId::new(2), mobile_class);
         let mut building = Box::new(Unit::new(true));
         building.unit.unit_class = Some(ClassId::new(1));
-        building.rts.tile_x = 3;
-        building.rts.tile_y = 3;
+        building.rts.tile_xy = Some([3, 3]);
         let (_, building) = world.units_mut().insert(building, true);
         let mut mobile = Box::new(Unit::new(true));
         mobile.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;

@@ -96,7 +96,7 @@ pub(crate) fn geometry(
         }
         (Unit, GraphicKind::PARTICLE_2D) => Geometry::Particle {
             at: source().complex_unit_in(world).map(|c| position(&effect_reads::physical(&c).location)),
-            tile: source().tile_xy(),
+            tile: source().tile_or_far(),
             half: class().tile_size as f32 * 0.5,
         },
         (BetweenUnits, GraphicKind::WINTER_BREATH) => {

@@ -11,6 +11,7 @@
 
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
+use crate::astar::kinds::MachineType;
 use crate::astar::kinds::{mask_index, TileKind};
 use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm};
 use crate::astar::path_search::EeAStarPathGoalRec;
@@ -83,17 +84,13 @@ pub(crate) const SAVED_WALL_PLANNER: i64 = 2;
 pub(crate) const SAVED_STORM_RAIN: i64 = 9;
 pub(crate) const SAVED_STORM_SNOW: i64 = 10;
 
-/// The machine types with a modifier of their own (`EEAIMachineType`: water 2, space 0x10).
-const MACHINE_WATER: i64 = 2;
-const MACHINE_SPACE: i64 = 0x10;
-
 /// The machine's sea or space planning policy. Land uses the default path rules.
-pub(super) fn new_for_machine(machine_type: i64, bounded: bool) -> Option<TilePlan> {
+pub(super) fn new_for_machine(machine_type: MachineType, bounded: bool) -> Option<TilePlan> {
     Some(TilePlan(match (machine_type, bounded) {
-        (MACHINE_WATER, false) => Kind::PlainSea,
-        (MACHINE_WATER, true) => Kind::BoundedSea,
-        (MACHINE_SPACE, false) => Kind::PlainSpace,
-        (MACHINE_SPACE, true) => Kind::BoundedSpace,
+        (MachineType::WATER, false) => Kind::PlainSea,
+        (MachineType::WATER, true) => Kind::BoundedSea,
+        (MachineType::SPACE, false) => Kind::PlainSpace,
+        (MachineType::SPACE, true) => Kind::BoundedSpace,
         _ => return None,
     }))
 }

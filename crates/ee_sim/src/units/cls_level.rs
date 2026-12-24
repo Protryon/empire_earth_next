@@ -109,7 +109,7 @@ impl LevelSite {
         let (unit, [x, y]) = match self {
             Self::Placed(handle) => {
                 let Some(unit) = world.units().get_by_handle(handle) else { return };
-                (unit, [unit.rts.tile_x as u64, unit.rts.tile_y as u64])
+                (unit, unit.rts.tile_or_far().map(|v| v as u64))
             }
             Self::Preview { id, tile } => {
                 let Some(complex) = super::ffi::resolve_unit_in(world, id)
@@ -229,7 +229,7 @@ pub fn prepare_runways(world: &mut World, cls: Option<UnitClassHandle>, unit: Op
     let (heading, origin, footprint) = super::rec::unit_and_class_in(world, unit).map_or((0, [0, 0], 0), |(u, c)| {
         (
             u64::from(u.complex.facing),
-            [i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)],
+            u.rts.tile_or_far().map(i64::from),
             c.map_or(0, |c| i64::from(c.fields.tile_size)),
         )
     });

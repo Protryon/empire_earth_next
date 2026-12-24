@@ -46,9 +46,19 @@ pub struct EeHerdPoint {
     pub y: i32,
 }
 
+impl From<[i32; 2]> for EeHerdPoint {
+    fn from([x, y]: [i32; 2]) -> Self {
+        Self { x, y }
+    }
+}
+
 impl EeHerdPoint {
     pub(crate) fn new(x: i32, y: i32) -> EeHerdPoint {
         EeHerdPoint { x, y }
+    }
+    /// Whether this is a tile at all: a unit off the map has the point (-10000, -10000).
+    pub(super) fn on_map(self) -> bool {
+        self.x != OFF_MAP
     }
 }
 
@@ -392,8 +402,7 @@ pub struct EeHerdUnit {
     pub unit_id: u32,
     /// `EEUnitHandleID`: what a handle to it holds
     pub handle: u32,
-    pub tile_x: i32,
-    pub tile_y: i32,
+    pub tile: EeHerdPoint,
     pub hit_points: i32,
     pub growth: f32,
     pub graze_time: u32,
@@ -532,13 +541,13 @@ impl ShipSearch {
     /// Chase keeps a moving target and its original search rectangle.
     /// Hunt refreshes the rectangle after dropping the old target.
     pub(super) fn keep_target(self, unit: &Member) -> bool {
-        self == Self::Chase && unit.alive().is_some() && unit.tile.x != OFF_MAP && unit.waypoints > 1
+        self == Self::Chase && unit.alive().is_some() && unit.tile.on_map() && unit.waypoints > 1
     }
 }
 /// `kHeightEpsilon`.
 const HEIGHT_EPSILON: f32 = 0.01;
 /// a unit off the map (`GetTileX()`).
-pub(super) const OFF_MAP: i32 = -10000;
+pub(super) const OFF_MAP: i32 = crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP;
 
 /// Visit in reverse order. A zero distance resets the best comparison,
 /// and ties replace the previous choice.
@@ -672,7 +681,7 @@ impl GrazingWalk {
 
     pub(super) fn due(&self, fields: &EeHerdFields, u: &EeHerdUnit) -> bool {
         !u.disabled
-            && u.tile_x != OFF_MAP
+            && u.tile.on_map()
             && matches!(u.command, EEUnitActionID::kActionIdle | EEUnitActionID::kActionCircle)
             && fields.state == 0
             && u.initialized
@@ -698,7 +707,7 @@ pub(super) fn find_mother(
     let mut best = None;
     let mut count = i64::MAX;
     for (handle, u) in animals {
-        if u.tile_x == OFF_MAP || u.disabled {
+        if !u.tile.on_map() || u.disabled {
             continue;
         }
         if prefer_young && (1..=2).contains(&u.held) {
@@ -980,7 +989,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 self.f().target = handle;
                 self.h.reference(t, sim_world);
                 let u = self.h.unit(Some(t), sim_world);
-                self.f().center = EeHerdPoint::new(u.tile_x, u.tile_y);
+                self.f().center = u.tile;
             }
         }
         if self.target_moving(sim_world) {
@@ -988,7 +997,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             let (mut units, slots) = self.h.formation(plan, &self.f.lists.units, sim_world);
             while let Some(&u) = units.last() {
                 let info = self.h.unit(u, sim_world);
-                if info.tile_x != OFF_MAP && !info.disabled {
+                if info.tile.on_map() && !info.disabled {
                     let mut heading = 0.0;
                     let mut face = false;
                     let location;
@@ -1026,7 +1035,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let (mut units, slots) = self.h.formation(plan, &self.f.lists.units, sim_world);
         while let Some(&u) = units.last() {
             let info = self.h.unit(u, sim_world);
-            if info.tile_x != OFF_MAP && !info.disabled {
+            if info.tile.on_map() && !info.disabled {
                 result = true;
                 for slot in slots.iter().rev() {
                     self.h.goal_move(
@@ -1060,9 +1069,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().target = info.handle;
         self.h.reference(t, sim_world);
         let info = self.h.unit(Some(t), sim_world);
-        self.f().center = EeHerdPoint::new(info.tile_x, info.tile_y);
+        self.f().center = info.tile;
         let radius = self.h.random_long(2, 5, sim_world);
-        self.move_to(info.tile_x, info.tile_y, radius as u32, sim_world)
+        self.move_to(info.tile.x, info.tile.y, radius as u32, sim_world)
     }
 
     /// `PickLeader`: the unit with the most hit points leads, with the leader's look (the old one's back).
@@ -1348,7 +1357,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.release_target(sim_world);
         let u = self.h.unit(Some(target), sim_world);
         self.f().target = u.handle;
-        self.f().center = EeHerdPoint::new(u.tile_x, u.tile_y);
+        self.f().center = u.tile;
     }
 
     /// `UpdateSurrounding` (state 2): the herd follows the moving target and attacks once the follow timer runs out;

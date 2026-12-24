@@ -39,8 +39,8 @@ pub struct EeUnitsAgUnit {
     pub player: Option<PlayerHandle>,
     pub goal_state: Option<GoalId>,
     pub container: Option<UnitHandle>,
-    pub tile_x: i32,
-    pub tile_y: i32,
+    /// The tile, `None` off the map.
+    pub tile: Option<(i32, i32)>,
     pub hit_points: i32,
     pub resource_amount: i32,
     pub resource_type: ResourceType,
@@ -80,6 +80,13 @@ pub struct EeUnitsAgUnit {
     pub range: f32,
     pub line_of_sight: f32,
     pub attack: f32,
+}
+
+impl EeUnitsAgUnit {
+    /// The tile for what measures from it, far from everything off the map.
+    pub fn tile_or_far(&self) -> (i32, i32) {
+        self.tile.unwrap_or([crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP; 2].into())
+    }
 }
 
 impl EeUnitsAgUnit {
@@ -674,7 +681,7 @@ impl FilterWalk {
                             None
                         } else if s.hit_points > 0 && s.max_velocity > 0. {
                             let route = if let Filter::Tile { tile, .. } = self.filter {
-                                SplitRoute::Tile { tile, on_map: s.tile_x != -10000 }
+                                SplitRoute::Tile { tile, on_map: s.tile.is_some() }
                             } else {
                                 self.target
                                     .as_ref()
@@ -706,7 +713,10 @@ impl FilterWalk {
                     if let Filter::Resource(target) = self.filter {
                         if groups.moving.is_some() {
                             let t = r.unit(target);
-                            groups.point = [t.tile_x as f32, t.tile_y as f32];
+                            groups.point = {
+                                let (x, y) = t.tile_or_far();
+                                [x as f32, y as f32]
+                            };
                         }
                     }
                     if matches!(self.filter, Filter::Mobile) && count == 0 {
@@ -1026,7 +1036,7 @@ fn drop_off(
         return DropOff::Keep;
     }
     let st = records.unit(storage);
-    let mut tile = (st.tile_x, st.tile_y);
+    let mut tile = st.tile_or_far();
     if let Some(storage) = storage.filter(|_| st.tile_size > 1) {
         let (x, y) = records.nearest_footprint(unit, storage);
         if records.has_tile(x, y) {
@@ -1160,12 +1170,7 @@ impl Orders {
                 GroupTask::DropOff(storage) => MemberOrder::DropOff(drop_off(r, (u, s), storage, queued)),
                 GroupTask::Gather(resource) => {
                     let t = r.unit(resource);
-                    MemberOrder::Gather {
-                        resource,
-                        tile: (t.tile_x, t.tile_y),
-                        current_goal: s.goal_state,
-                        reachable: None,
-                    }
+                    MemberOrder::Gather { resource, tile: t.tile_or_far(), current_goal: s.goal_state, reachable: None }
                 }
                 GroupTask::AttackLocation if s.can_attack_ground == 0 => continue,
                 GroupTask::AttackLocation if held => MemberOrder::HeldGoal { behind },
@@ -1185,7 +1190,7 @@ impl Orders {
                 }
                 GroupTask::Explore if held => MemberOrder::HeldGoal { behind: false },
                 GroupTask::Explore => MemberOrder::Explore {
-                    airport: (s.unit_type == known::unit::B_AIRPORT).then_some((s.tile_x, s.tile_y)),
+                    airport: (s.unit_type == known::unit::B_AIRPORT).then_some(s.tile_or_far()),
                     takeoff: s.flies() && s.landed(),
                 },
                 GroupTask::Patrol => {

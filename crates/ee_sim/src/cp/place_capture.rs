@@ -116,7 +116,7 @@ impl EeCpPlaceScope {
         let Some(o) = placement else {
             return;
         };
-        let town = o.town_tile();
+        let town = o.town_or_far();
         self.word(town[0] as u32);
         self.word(town[1] as u32);
         for w in placement_digest(&o.rust) {
@@ -128,7 +128,7 @@ impl EeCpPlaceScope {
         let Some(cp) = player.computer() else { return };
         let h = fields_hash(&cp.fields);
         let lists = lists_digest(cp.fields.lists());
-        let town = cp.objects.placement.as_deref().map(super::placement::EeCpPlacementObj::town_tile);
+        let town = cp.objects.placement.as_deref().map(super::placement::EeCpPlacementObj::town_or_far);
         self.word(h as u32);
         self.word((h >> 32) as u32);
         for w in lists {

@@ -1038,11 +1038,11 @@ impl<'a> CastTargeting<'a> {
                 fields.target_unit_id = u.rts.unit_id;
                 state.has_target = true;
                 if let Some(parent) = u.unit.complex_unit.and_then(|key| world.units().get(key)) {
-                    state.target_tile_x = parent.rts.tile_x;
-                    state.target_tile_y = parent.rts.tile_y;
+                    state.target_tile = parent.rts.tile_xy;
                     state.target_hit_points = parent.unit.hit_points;
                 }
-                (u.key(), Ge3DPoint::new(u.rts.tile_x as f32, u.rts.tile_y as f32, 0.))
+                let [x, y] = u.rts.tile_or_far().map(|v| v as f32);
+                (u.key(), Ge3DPoint::new(x, y, 0.))
             }
         };
         if let Some(kind) = class.kind {

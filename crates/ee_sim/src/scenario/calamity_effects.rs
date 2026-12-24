@@ -163,7 +163,7 @@ impl CastScan {
                 *index += 1;
                 let handle = crate::tech::calamity_record::cast_unit(world, id);
                 let Some(unit) = world.units().get_by_handle(handle) else { return Some(CastStep::Skip) };
-                let tile = [unit.rts.tile_x, unit.rts.tile_y];
+                let tile = unit.rts.tile_or_far();
                 Some(issue_checked(world, state, kind, tile.map(|v| v as u32), handle, mode.destination(id, tile)))
             }
             Self::Area { tiles, scan } => {
@@ -175,7 +175,7 @@ impl CastScan {
                         .unwrap_or_default()
                 })?;
                 let Some(unit) = crate::units::rec::unit_in(world, handle) else { return Some(CastStep::Skip) };
-                let tile = [unit.rts.tile_x as u32, unit.rts.tile_y as u32];
+                let tile = unit.rts.tile_or_far().map(|v| v as u32);
                 let target = CastTarget::Unit(unit.rts.unit_id);
                 let attempt = issue_checked(world, state, kind, tile, Some(handle), target);
                 if matches!(attempt, CastStep::Issued(_)) {
@@ -369,7 +369,7 @@ impl<T: super::host::Host> CalamityEffects for T {
                 while index < self.read(ScenarioRead::ObjectUnitCount(object as i32), sim_world) as u32 {
                     let id = self.read(ScenarioRead::ObjectUnitAt(object as i32, index as i32), sim_world);
                     if let Some(unit) = self.effect_unit(id as u32, sim_world) {
-                        let tile = unit.tile.into();
+                        let tile = unit.tile_or_far().into();
                         issue(self, tile, u32::try_from(id).map_or(-1, i64::from), mode.destination(id as u32, tile));
                     }
                     index += 1;
