@@ -43,8 +43,8 @@ mod stubs {
     pub(crate) fn st_delete_effects(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_set_effect_manager(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> i64 {
-        0
+    pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> bool {
+        true
     }
     pub(crate) fn delete_game_window(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn st_delete_map(
@@ -237,8 +237,15 @@ mod imp {
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);
     }
-    pub(crate) fn create_game_window(x: f32, y: f32, w: u32, h: u32, flags: u32, sim_world: &mut ee_sim::World) -> i64 {
-        exec(AppCmd::CreateGameWindow(x, y, w, h, flags), sim_world)
+    pub(crate) fn create_game_window(
+        x: f32,
+        y: f32,
+        w: u32,
+        h: u32,
+        flags: u32,
+        sim_world: &mut ee_sim::World,
+    ) -> bool {
+        exec(AppCmd::CreateGameWindow(x, y, w, h, flags), sim_world) == 0
     }
     pub(crate) fn delete_game_window(sim_world: &mut ee_sim::World) {
         exec(AppCmd::DeleteGameWindow, sim_world);

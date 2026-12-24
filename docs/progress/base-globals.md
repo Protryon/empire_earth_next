@@ -72,7 +72,7 @@ from whoever opened it, down to the function that reads or writes a field:
 - `ee_net` no longer records its message stream to a file. Only `ee_fuzz` and tests started that.
 - The screens' files belong to the call that opens them. The scenario a game starts with belongs to the scenario's
   introduction (`menu/scenario_intro.rs`), which keeps names.
-- The saves: `Pf` (`gamecpp/persistent.rs`) and `SaveFile` (`units/player_save.rs`) hold a borrow. A quick save, which waits
+- The saves: `&mut GameFile` (`gamecpp/persistent.rs`) and `SaveFile` (`units/player_save.rs`) are or hold a borrow. A quick save, which waits
   for its tick, owns its memory file (`MemFile`).
 
 ## The shutdown list

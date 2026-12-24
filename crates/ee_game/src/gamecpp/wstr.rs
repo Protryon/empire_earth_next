@@ -75,15 +75,14 @@ pub(crate) fn resource_text(id: i64) -> Option<Vec<u8>> {
     text.map(|text| ee_base::ustring::until_nul(&text).to_vec())
 }
 
-/// `gResource->GetString(id, s)` (lle/UResourceFile.h): the string, or `s` left as it was and a native error.
-pub(crate) fn resource(s: P, id: impl Into<i64>) -> i64 {
-    match resource_text(id.into()) {
-        Some(text) => {
-            assign(s, &text);
-            ee_base::lle_enums::ErrorCode::Ok as i64
-        }
-        None => ee_base::lle_enums::ErrorCode::NativeError as i64,
+/// `gResource->GetString(id, s)` (lle/UResourceFile.h): the string; false, `s` left as it was and a native error when
+/// there is none.
+pub(crate) fn resource(s: P, id: impl Into<i64>) -> bool {
+    let text = resource_text(id.into());
+    if let Some(text) = &text {
+        assign(s, text);
     }
+    text.is_some()
 }
 
 /// Temporary wide text. Only the non-reused key crosses UI callbacks.

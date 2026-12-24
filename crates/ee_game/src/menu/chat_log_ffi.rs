@@ -53,8 +53,8 @@ impl crate::menu::chat_log::ChatLogFile for HostFile<'_> {
 }
 
 #[cfg(not(test))]
-pub(crate) fn chat_log_io(owner: &WorldCell, file: &mut crate::gamecpp::persistent::Pf<'_>, save: bool) -> i32 {
-    let mut file = HostFile(file.0);
+pub(crate) fn chat_log_io(owner: &WorldCell, file: &mut ee_base::fs::GameFile, save: bool) -> i32 {
+    let mut file = HostFile(file);
     if save {
         crate::menu::chat_log::save(&owner.ui.chat_log, &mut file)
     } else {
