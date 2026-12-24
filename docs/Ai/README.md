@@ -56,6 +56,7 @@ to its own [result tables](results/).
 ## Defense and withdrawals
 
 * [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
+* [Stop pursuing civilian targets under tower cover](CLASSIC_TOWER_COVER.md).
 * [Prevent guard assignments outside the map](CLASSIC_GUARD_POSTS.md).
 * [Test four ways to reduce repeated orders on the way back from combat](CLASSIC_GUARD_RETURNS.md).
 * [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).

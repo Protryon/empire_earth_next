@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+Letting ordinary attacks [drop covered civilian targets](CLASSIC_TOWER_COVER.md)
+saved 210 citizens and 147 completed buildings across
+64 pairs. Military losses rose by 235 units. The economic
+lead swung between sets of eight maps. Check both seats
+on new maps before adopting the rule.
+
 Directing [raids toward mine sightings](CLASSIC_RAID_MINES.md)
 changed two games on current sight and three using short
 memory. In one case 13 hits near the mine cut ten-minute
