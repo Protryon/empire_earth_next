@@ -2,11 +2,10 @@
 //! Keep captures at the point of each decision and preserve the original order of
 //! float operations, including double-precision square roots.
 
-use crate::combat::decide::{
-    drop_point, EeCombatDropIn, DROP_KIND_GOAL, DROP_KIND_MODEL, DROP_KIND_NONE, DROP_KIND_TILE,
-};
-use crate::combat::reads::{QueryHost, Stored, EE_COMBAT_CLASS_MELEE, EE_COMBAT_CLASS_WALL};
+use crate::combat::decide::{drop_point, DropKind, EeCombatDropIn};
+use crate::combat::reads::{QueryHost, Stored};
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 
 use crate::combat::screen::{hit_distance as screen_hit_distance, EeCombatHitDistanceIn};
 use crate::combat::world::WorldHost;
@@ -18,12 +17,7 @@ use ee_base::math::um::{sqrt, um_quadratic};
 const TAG_RANGE: u32 = u32::from_le_bytes(*b"CBRH");
 const TAG_REACH: u32 = u32::from_le_bytes(*b"CBRC");
 
-/// The categories and unit types the bodies compare (ee/EEUnitClassIDs.h).
-const CATEGORY_PROJECTILE: i32 = 9;
-const CATEGORY_BOMB: i32 = 0xb;
-const CATEGORY_MISSILE: i32 = 0xc;
-const CATEGORY_TORPEDO: i32 = 0x14;
-const CATEGORY_GATE: u32 = 0x19;
+/// The unit types the bodies compare (ee/EEUnitClassIDs.h).
 #[cfg(test)]
 const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
 const TYPE_BALLOON_OBSERVATION: u32 = ee_data::known::unit::A_BALLOON10_OBSERVATION_BALLOON as u32;
@@ -135,8 +129,7 @@ fn contact_input(
     distance: f32,
     radius: f32,
 ) -> EeCombatReachIn {
-    let wall =
-        super::store::unit_of_in(w, target).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_WALL != 0);
+    let wall = super::store::unit_of_in(w, target).is_some_and(|r| r.wall);
     EeCombatReachIn {
         distance_squared: distance,
         radius: sphere(w, unit),
@@ -163,7 +156,7 @@ pub fn in_contact_range<H: WorldHost>(
         if distance < 0.0 {
             d = hit_distance(h, target, sim_world);
         }
-        if h.class_flags(target) & EE_COMBAT_CLASS_WALL != 0 {
+        if h.is_wall(target) {
             radius = 1.0;
         }
         EeCombatReachIn {
@@ -302,14 +295,14 @@ impl ReachKind {
         {
             return Self::Unavailable;
         }
-        if u32::from(source.class_flags) & EE_COMBAT_CLASS_MELEE != 0 && !special {
+        if source.melee && !special {
             return Self::Melee;
         }
         let category = crate::world::UnitView::from_world_handle(w, unit)
             .and_then(|u| u.class_in(w)?.links().mProjectileClass)
             .and_then(|id| w.class(id))
-            .map(|c| c.fields.mCategory as i32);
-        if !matches!(category, Some(CATEGORY_PROJECTILE | CATEGORY_BOMB)) {
+            .and_then(|c| EEUnitCategory::from_id(c.fields.mCategory));
+        if !matches!(category, Some(EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)) {
             return Self::Direct;
         }
         let radius = match purpose {
@@ -333,10 +326,11 @@ impl ReachKind {
         if purpose == ReachUse::Check && (reach == 0. || h.hit_points(target) <= 0) {
             return Self::Unavailable;
         }
-        if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE != 0 && !special {
+        if h.is_melee(unit) && !special {
             return Self::Melee;
         }
-        if !matches!(h.projectile_category(sim_world, unit) as i32, CATEGORY_PROJECTILE | CATEGORY_BOMB) {
+        let category = EEUnitCategory::from_id(h.projectile_category(sim_world, unit));
+        if !matches!(category, Some(EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)) {
             return Self::Direct;
         }
         let radius = match purpose {
@@ -563,7 +557,7 @@ pub(super) fn sight_in(
     viewer: Option<Option<PlayerHandle>>,
     explored: bool,
 ) -> Sight {
-    use super::store::{player_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
+    use super::store::{player_of_in, unit_of_in, StoredComplex};
     let tracked = || {
         world.map()?;
         let viewer = match viewer {
@@ -574,7 +568,7 @@ pub(super) fn sight_in(
     };
     let Some(player) = tracked() else { return Sight::Visible(true) };
     let record = unit_of_in(world, unit).unwrap_or_default();
-    if record.complex == EE_COMBAT_STORED_COMPLEX_SELF
+    if record.complex == StoredComplex::Itself
         && record.cloakable != 0
         && record.cloaked != 0
         && record.player != Some(player)
@@ -588,7 +582,7 @@ pub(super) fn sight_in(
         .filter(|u| u.is_unit())
         .and_then(|u| u.class_in(world))
         .is_some_and(|c| c.tile_size() > 1);
-    if large || record.category == CATEGORY_GATE {
+    if large || record.category == EEUnitCategory::kUnitCategoryGate as u32 {
         return Sight::Footprint(player);
     }
     Sight::Visible(crate::units::tile_sight::sees_tile_in(
@@ -672,8 +666,6 @@ pub fn host_is_seen_by(
 
 const TAG_DROP: u32 = u32::from_le_bytes(*b"CBDP");
 const TAG_HIT_DISTANCE: u32 = u32::from_le_bytes(*b"CBHD");
-/// `kGoalAttackUnit`
-const GOAL_ATTACK_UNIT: u32 = 2;
 
 /// CBDP's output: the point, then the target's id (-1: none).
 struct DropRecord {
@@ -706,7 +698,7 @@ pub(super) fn drop_input_in(
         let model = UnitView::from_world_handle(world, complex);
         let built = if target == complex { record.built } else { unit_of_in(world, complex).map_or(0, |r| r.built) };
         EeCombatDropIn {
-            kind: DROP_KIND_MODEL,
+            kind: DropKind::Model,
             offset,
             scale: model.as_ref().map_or(0., |u| u.model_scale_in(world)),
             built: i32::from(built != 0),
@@ -717,14 +709,14 @@ pub(super) fn drop_input_in(
         }
     } else if let Some(tile) = UnitView::from_world_handle(world, target).and_then(|u| u.tile_in(world)) {
         EeCombatDropIn {
-            kind: DROP_KIND_TILE,
+            kind: DropKind::Tile,
             tile_x: record.tile_x,
             tile_y: record.tile_y,
             tile_height: tile.height(),
             ..Default::default()
         }
     } else {
-        EeCombatDropIn { kind: DROP_KIND_NONE, ..Default::default() }
+        EeCombatDropIn { kind: DropKind::None, ..Default::default() }
     }
 }
 
@@ -753,8 +745,8 @@ impl DropPlan {
                     u.class_in(world)?;
                     u.active_goal_in(world)
                 })
-                .map(|g| u32::from(g.0));
-            if kind != Some(GOAL_ATTACK_UNIT) {
+                .and_then(|g| EEUnitGoalKind::from_id(g.0.into()));
+            if kind != Some(EEUnitGoalKind::kGoalAttackUnit) {
                 return Self::Goal(goal);
             }
             super::goal_objects::GoalRecord::in_world(world, goal).attack().target
@@ -777,11 +769,11 @@ impl DropPlan {
     }
 
     fn target_input(world: &crate::World, target: Option<UnitHandle>) -> (i32, EeCombatDropIn) {
-        use super::store::{unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
+        use super::store::{unit_of_in, StoredComplex};
         let row = unit_of_in(world, target).unwrap_or_default();
         // Stored combat links identify the current model whenever a complex
         // link is present, including units that are parts of another unit.
-        let complex = target.filter(|_| row.complex == EE_COMBAT_STORED_COMPLEX_SELF);
+        let complex = target.filter(|_| row.complex == StoredComplex::Itself);
         #[cfg(not(test))]
         let offset = if complex.is_none() {
             None
@@ -845,7 +837,7 @@ impl DropPlan {
         id: i32,
         input: &EeCombatDropIn,
     ) -> (Option<UnitHandle>, i32, Ge3DPoint) {
-        if input.kind == DROP_KIND_NONE {
+        if input.kind == DropKind::None {
             return (None, -1, Ge3DPoint::default());
         }
         let p = drop_point(input);
@@ -871,7 +863,7 @@ impl DropPlan {
             Self::Goal(goal) => (
                 None,
                 -1,
-                EeCombatDropIn { kind: DROP_KIND_GOAL, ..Default::default() },
+                EeCombatDropIn { kind: DropKind::Goal, ..Default::default() },
                 h.goal_location(goal, sim_world),
             ),
             Self::Target { target, id, input } => {
@@ -906,8 +898,7 @@ pub(super) enum HitAim {
 fn hit_positions(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> (Ge3DPoint, HitAim) {
     let [x, y, z] =
         crate::world::UnitView::from_world_handle(world, unit).map(|u| u.location_in(world)).unwrap_or_default();
-    let melee =
-        super::store::unit_of_in(world, unit).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_MELEE != 0);
+    let melee = super::store::unit_of_in(world, unit).is_some_and(|r| r.melee);
     let aim = if melee {
         HitAim::Melee(hit_position(world, target))
     } else {
@@ -988,7 +979,15 @@ pub fn targetable(i: &EeCombatTargetableIn) -> bool {
         if i.can_be_attacked == 0 || i.anti_air_damage <= 0.0 {
             return false;
         }
-    } else if matches!(i.category, CATEGORY_PROJECTILE | CATEGORY_BOMB | CATEGORY_MISSILE | CATEGORY_TORPEDO) {
+    } else if matches!(
+        EEUnitCategory::from_id(i.category as u32),
+        Some(
+            EEUnitCategory::kUnitCategoryProjectile
+                | EEUnitCategory::kUnitCategoryBomb
+                | EEUnitCategory::kUnitCategoryMissile
+                | EEUnitCategory::kUnitCategoryTorpedo
+        )
+    ) {
         return false;
     }
     let t = i.unit_type;

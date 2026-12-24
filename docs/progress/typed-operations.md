@@ -435,3 +435,33 @@ December 23, on `rust-ops2-next3`. A command button names the class it makes by 
 Eleven number forms had no caller left and are gone: `records::unit_handle_opt`, `unit_handle_opt_in`, `complex_of`, `complex_of_in`, `unit_player`, `unit_player_in`, `unit_class` and `uc_at_in`, `es_direct::current_player`, and the cursor's `target_handle` and `first_handle`. The twelve numbers `EE_SCREENS_CU_DO_*` and `EE_SCREENS_SU_DO_*` are gone too: the recorded cases use letters.
 
 Still numbers: `records::player_at`, `map::local_player` and `map::world_unit` (the frame setup and the live tests' driver call them), the players of `mf_label_player_color` and `mf_wonder_print`, the gate placement's class, the tech tree and the media handles.
+
+## Fifteenth round: the numbered constants of combat and tech
+
+December 23, on `rust-paths1-consts`.
+
+| Was | Now |
+| --- | --- |
+| The outcomes, sources and kinds in combat's recorded cases, as `EE_COMBAT_*` and `HR`/`SO`/`XR`/`XA` numbers | an enum for each. `plain_case!` (`combat/capture.rs`) turns a recorded number into its case |
+| The triggers, actions and categories that combat compares, as copies of their numbers | `EEUnitTriggerID`, `EEUnitActionID`, `EEUnitCategory`, `EEUnitGoalKind` |
+| A contagion's kind, targets and flags; a cast's targets | `FunctorKind`, `TargetKind` and `bool` |
+| An area effect's kind, what it changes and whom it reaches | `EEAreaEffectKind`, `AreaModify`, `PlayerRelation` |
+| A calamity's kind, in three lists of numbers | `EECalamityEnum` |
+| Why a unit is disabled (0x0f, 0x10, 0x1a, 0x1c) and the area effect of a cloaked capitol (0x2e) | the rows of `dbcalamity` and `dbareaeffect` in `ee_data::known`, which `check` compares with the data |
+| A technology's kind (3 repeatable, 4 a wonder, 5 a calamity, ...) and its effects' kinds | `EETechKind` and `EETechEffectKind`, asked with `kind()` |
+| What a research answers: 0, 2 or 9 | `ResearchResult` |
+| How the civilization files read: 0, 9 or 0x12 | `ee_base::fs::Result` |
+| Copies of string numbers | `ee_base::string_ids` |
+
+- `with_from_id!` (`ee_sim/src/numbered.rs`) writes an enum together with its `from_id`. A record of the data keeps its number, and a number that names no case is `None`: the code then does what it did for an unknown number. "No calamity" and "no area effect" are `None` too.
+- Tests pin the numbers that a save, a message, a mod, a table or a capture holds: `the_recorded_cases_keep_their_numbers`, `the_area_effect_kinds_keep_their_numbers`, `the_calamities_keep_their_numbers`, `the_kinds_keep_their_numbers`, `the_results_keep_their_numbers` and `a_number_finds_its_case_or_none`.
+- One old test case is gone: the parameters of a contagion of no kind, which cannot be written any more.
+- Numbers that stay: single values with a name of their own (limits, times, bit masks, the coordinate off the map, "no technology"), the two animations and the unit set that the shots name, and the codes of the save files in `tech/nodes.rs`, which go with the save path's lane.
+- The same numbers stand in `units/`, `cp/`, `ee_render` and `ee_game`: the categories in about 25 files, 0x1a and 0x1c for a unit in a spell in 9 places (`is_in_a_spell` answers it now), the kinds of technologies in 6.
+
+```
+git grep -hP '^\s*(pub(\([a-z: ]+\))? )?const \w+: *[ui](8|16|32|64|size) = ' <commit> -- \
+    crates/ee_sim/src/combat crates/ee_sim/src/tech | grep -vc 'known::\|from_le_bytes'
+```
+
+It counts 300 before (`6fde770b08`) and 47 after.

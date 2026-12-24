@@ -3,6 +3,8 @@
 //! because cached IDs can predate registration. No viewer data or effect
 //! handles. Helper bodies use the save revision with both spread timers.
 use super::{CalamityCheckpoint, Error, SavedCalamity, SavedContagion, SavedUnitId};
+use crate::game_ids::EECalamityEnum as Calamity;
+use crate::tech::calamity_class::kind_number;
 use crate::tech::calamity_record::{self as record, CalamityFile, CalamityIo};
 use crate::tech::contagion_save::{self, ContagionFile, ContagionNumber};
 
@@ -173,7 +175,7 @@ impl CalamityCheckpoint {
         let mut stream = Stream::Write(HEADER.to_vec());
         stream.count(self.orders.len())?;
         for order in &self.orders {
-            stream.word(order.kind as u32)?;
+            stream.word(kind_number(order.kind) as u32)?;
             stream.link(order.target)?;
             stream.link(order.caster)?;
             u32::try_from(order.generations.len()).map_err(|_| Error::Oversized)?;
@@ -203,7 +205,7 @@ impl CalamityCheckpoint {
         let mut checkpoint = Self::default();
         for _ in 0..stream.count(0)? {
             let row = SavedCalamity {
-                kind: stream.word(0)? as i32,
+                kind: Calamity::from_id(stream.word(0)?),
                 target: stream.link(None)?,
                 caster: stream.link(None)?,
                 class_index: 0,
@@ -261,7 +263,7 @@ impl CalamityCheckpoint {
         let mut slots = Vec::new();
         for _ in 0..stream.count(0)? {
             let row = SavedCalamity {
-                kind: 0,
+                kind: None,
                 target: None,
                 caster: None,
                 class_index: 0,

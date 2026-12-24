@@ -1063,7 +1063,7 @@ fn load_civ_table(file: FileHandle, table: CivFile, sim_world: &mut ee_sim::Worl
         };
         {
             let world = &mut *sim_world;
-            source.install(world.tech_mut(), &bytes)
+            ee_base::fs::ResultCode::code(&source.install(world.tech_mut(), &bytes))
         }
     }
     #[cfg(test)]

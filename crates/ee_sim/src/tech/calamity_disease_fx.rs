@@ -4,8 +4,8 @@
 use super::{
     calamity_record::{OrderObservation, UnitSpell},
     calamity_spread::tiles,
-    calamity_update::kind,
 };
+use crate::game_ids::EECalamityEnum as Calamity;
 #[cfg(test)]
 use crate::world::game_hooks::GameWorld;
 use crate::world::graphic_effects::GraphicEffectId;
@@ -29,7 +29,7 @@ fn targeted(world: &mut World, step: &UnitSpell<'_>) -> bool {
     let graphic_effect = step.class.effects[0];
     let from = step.links.mCasterUnit;
     let to = step.links.mTargetUnit;
-    let place = if step.class.kind == kind::FIRE {
+    let place = if step.class.kind == Some(Calamity::kCalamityFire) {
         let Some(to) = to.filter(|&to| rec::unit_in(world, to).is_some()) else { return false };
         if graphic_effect.is_none() {
             return true;
@@ -69,15 +69,15 @@ pub(super) enum Launch {
 impl Launch {
     pub(super) fn prepare(world: &mut World, step: &mut UnitSpell<'_>) -> Self {
         match step.class.kind {
-            kind::FIRE | kind::PLAGUE => return Self::Targeted(targeted(world, step)),
-            kind::LEPROSY | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
+            Some(Calamity::kCalamityFire | Calamity::kCalamityPlague) => return Self::Targeted(targeted(world, step)),
+            Some(Calamity::kCalamityLeprosy | Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl) => {
                 step.fields.mIntPlaceHolder1 = super::calamity_infection::install_empty(world, step);
                 step.commit_in(world);
-                if step.class.kind == kind::LEPROSY {
+                if step.class.kind == Some(Calamity::kCalamityLeprosy) {
                     return Self::Scatter(Scatter::prepare(world, step));
                 }
             }
-            kind::AREA_EFFECT => {}
+            Some(Calamity::kCalamityAreaEffect) => {}
             _ => unreachable!("unexpected contagion class"),
         }
         Self::Area(AreaLaunch::prepare(world, step))
@@ -168,7 +168,7 @@ impl AreaLaunch {
         let graphic = step.class.effects[0];
         let Some(unit) = step.links.mCasterUnit.filter(|_| graphic.is_some()) else { return Self::Missing };
         let mut at = step.links.mTargetLocation;
-        if step.class.kind == kind::AREA_EFFECT {
+        if step.class.kind == Some(Calamity::kCalamityAreaEffect) {
             at.z = launch_height(world, at);
         }
         if step.capture {
@@ -330,11 +330,11 @@ mod tests {
             )
         };
         let class = ClassSnapshot {
-            kind: kind::AREA_EFFECT,
+            kind: Some(Calamity::kCalamityAreaEffect),
             effects: [graphic(0x14), graphic(2), None, None],
             ..Default::default()
         };
-        let staged = ClassSnapshot { kind: kind::AE_EXTRA_DAMAGE, ..class };
+        let staged = ClassSnapshot { kind: Some(Calamity::kCalamityAEExtraDamage), ..class };
         let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let caster = world.units_mut().get_mut(id).unwrap();
         caster.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -413,7 +413,7 @@ mod tests {
         });
         let owner = TestOwner(Mutex::new(world));
         let class = ClassSnapshot {
-            kind: kind::LEPROSY,
+            kind: Some(Calamity::kCalamityLeprosy),
             radius_tiles: 1,
             functor: Some(Default::default()),
             ..Default::default()
@@ -453,7 +453,7 @@ mod tests {
         );
         world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
             handle: Some(CalamityClassHandle::fixture(17)),
-            kind: kind::LEPROSY,
+            kind: Some(Calamity::kCalamityLeprosy),
             radius_tiles: 1,
             effects: [graphic, None, None, None],
             functor: Some(Default::default()),
@@ -495,7 +495,7 @@ mod tests {
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
         let class = ClassSnapshot {
-            kind: kind::LEPROSY,
+            kind: Some(Calamity::kCalamityLeprosy),
             radius_tiles: 1,
             effects: [19, 0, 0, 0].map(GraphicEffectId::from_handle),
             ..Default::default()
@@ -539,10 +539,16 @@ mod tests {
                     .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
             )
         };
-        let disease =
-            ClassSnapshot { kind: kind::PLAGUE, effects: [graphic(0x23), None, None, None], ..Default::default() };
-        let beam =
-            ClassSnapshot { kind: kind::PLAGUE, effects: [graphic(0x40), None, None, None], ..Default::default() };
+        let disease = ClassSnapshot {
+            kind: Some(Calamity::kCalamityPlague),
+            effects: [graphic(0x23), None, None, None],
+            ..Default::default()
+        };
+        let beam = ClassSnapshot {
+            kind: Some(Calamity::kCalamityPlague),
+            effects: [graphic(0x40), None, None, None],
+            ..Default::default()
+        };
         let mut unit = |x| {
             let mut head = Box::new(Unit::new(true));
             head.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -557,14 +563,14 @@ mod tests {
         let mut links = CalamityHead::empty().links;
         links.mCasterUnit = Some(from);
         links.mTargetUnit = Some(to);
-        let fire = ClassSnapshot { kind: kind::FIRE, ..disease };
+        let fire = ClassSnapshot { kind: Some(Calamity::kCalamityFire), ..disease };
         let mut start = |class: &ClassSnapshot, links| {
             super::super::calamity_disease::start(&mut UnitSpell::fixture(&scene, class, links), sim_world)
         };
         assert!(start(&fire, links));
         assert!(start(&disease, links));
         assert!(start(&beam, links));
-        let silent = ClassSnapshot { kind: kind::FIRE, ..Default::default() };
+        let silent = ClassSnapshot { kind: Some(Calamity::kCalamityFire), ..Default::default() };
         assert!(start(&silent, links));
         links.mTargetUnit = None;
         assert!(!start(&silent, links));

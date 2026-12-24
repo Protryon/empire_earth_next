@@ -18,12 +18,6 @@ impl<'w> crate::units::step::UnitStep<'w> {
     }
 }
 
-/// `EE_COMBAT_XA_APPLY_HIT`, `EE_COMBAT_XA_AREA_DAMAGE` (ee/EECombatGoals.h)
-#[cfg(not(test))]
-pub(super) const XA_APPLY_HIT: u32 = 3;
-#[cfg(not(test))]
-const XA_AREA_DAMAGE: u32 = 4;
-
 /// TEST ONLY: the area damage's records: CBAD (the attacker, the centre, the radius, the victims) and CBXA (the
 /// victims' FNV-1a 32 of id, hit points and resource amount after the hits).
 pub(super) struct AreaSnapshot {
@@ -89,7 +83,7 @@ impl AreaSnapshot {
                     }
                 }
             }
-            action.commit(XA_AREA_DAMAGE, hash);
+            action.commit(super::cg_query::ActionRecord::AreaDamage, hash);
         }
     }
 }
@@ -115,10 +109,10 @@ pub(super) fn impact_sparks(world: &mut crate::World, obstacle: Obstruction) {
         }
         Obstruction::Terrain(tile) => tile,
     };
-    const GRAPHIC_EFFECT_IMPACT_SPARKS: u32 = 0xf;
     let Some(tile) = world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))) else { return };
     let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: tile.height() };
-    let graphic_effect = world.shared.graphic_effects.id(GRAPHIC_EFFECT_IMPACT_SPARKS);
+    let graphic_effect =
+        world.shared.graphic_effects.id(crate::game_ids::EEGraphicEffectID::kGraphicEffectImpactSparks as u32);
     world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
 }
 

@@ -491,14 +491,14 @@ pub(crate) mod tests {
             capture::{records, replay, tag},
             captured::effect_weapon_point,
             damage_table::prepare_damage_tables,
-            geometry::{EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_POINT},
+            geometry::{EeCombatWeaponIn, WeaponPointKind},
             DAMAGE_COLUMNS,
         };
         let bytes = recorded(|owner| {
             let rows = [[7; DAMAGE_COLUMNS], [23; DAMAGE_COLUMNS]];
             prepare_damage_tables(owner, &rows, 0.01, 0.75, 1.25);
             let input = EeCombatWeaponIn {
-                kind: EE_COMBAT_WEAPON_KIND_POINT,
+                kind: WeaponPointKind::TagPoint,
                 list_present: 1,
                 chain: 1,
                 scale: 2.,

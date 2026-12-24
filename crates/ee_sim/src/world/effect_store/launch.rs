@@ -1,9 +1,7 @@
 //! Projectile endpoints from the issuing session's units, model chains and
 //! graphic tags. Resolve these after attachment and before the launch event.
 use crate::combat::captured::effect_weapon_point;
-use crate::combat::geometry::{
-    EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_DEFAULT, EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
-};
+use crate::combat::geometry::{EeCombatWeaponIn, WeaponPointKind};
 use crate::ids::GraphicObjectHandle;
 use crate::world::UnitView;
 use ee_base::math::types::Ge3DPoint;
@@ -50,7 +48,7 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
         list_present: 1,
         scale: shooter.model_scale(),
         location: std::array::from_fn(|k| location[k / 4][k % 4]),
-        kind: EE_COMBAT_WEAPON_KIND_DEFAULT,
+        kind: WeaponPointKind::ModelDefault,
         ..Default::default()
     };
     let graphic = model(world, unit);
@@ -59,13 +57,13 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
     let chain = if tagged {
         let chain = mounts.chain(index, shooter.model_frame() as u32).expect("weapon tag for active animation");
         input.kind = if mounts.turrets() == 0 {
-            EE_COMBAT_WEAPON_KIND_POINT
+            WeaponPointKind::TagPoint
         } else {
             if let Some(part) = mounts.turret_for(index) {
                 input.turret = 1;
                 input.yaw = fields.mTurretAngles[part as usize];
             }
-            EE_COMBAT_WEAPON_KIND_TURRET
+            WeaponPointKind::Turret
         };
         input.chain = chain.transforms.len() as i32;
         input.point = chain.point;

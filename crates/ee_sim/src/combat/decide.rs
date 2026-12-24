@@ -89,20 +89,24 @@ pub struct EeCombatCanHealIn {
     pub in_set: i32,
 }
 
-/// `EEFindDropLocation`'s point kinds (`EeCombatDropIn::kind`).
-/// The goal's location (the C++ asks the goal; not computed here).
-pub const DROP_KIND_GOAL: i32 = 0;
-/// The target model's drop point.
-pub const DROP_KIND_MODEL: i32 = 1;
-/// The middle of the target's tile.
-pub const DROP_KIND_TILE: i32 = 2;
-/// Neither: no target.
-pub const DROP_KIND_NONE: i32 = 3;
+/// Which point `EEFindDropLocation` takes, as its record numbers it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DropKind {
+    /// The goal's location (asked of the goal; not computed here).
+    #[default]
+    Goal = 0,
+    /// The target model's drop point.
+    Model = 1,
+    /// The middle of the target's tile.
+    Tile = 2,
+    /// Neither: no target.
+    None = 3,
+}
 
-/// `EEFindDropLocation`'s inputs: the kind, then the model's (`DROP_KIND_MODEL`) or the tile's (`DROP_KIND_TILE`) values.
+/// `EEFindDropLocation`'s inputs: the kind, then the model's ([`DropKind::Model`]) or the tile's ([`DropKind::Tile`]) values.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatDropIn {
-    pub kind: i32,
+    pub kind: DropKind,
     /// the target model's `mDefaultPoint`
     pub offset: [f32; 3],
     /// the target's physical model's scale
@@ -181,11 +185,11 @@ pub fn can_heal(i: &EeCombatCanHealIn) -> i32 {
         && i.in_set != 0) as i32
 }
 
-/// `EEFindDropLocation`'s point for `DROP_KIND_MODEL` (the model's drop point scaled by the unit's size, lowered by an
-/// unbuilt unit's health, through its location) and `DROP_KIND_TILE` (the tile's middle at its height); 0 otherwise.
+/// `EEFindDropLocation`'s point for [`DropKind::Model`] (the model's drop point scaled by the unit's size, lowered by an
+/// unbuilt unit's health, through its location) and [`DropKind::Tile`] (the tile's middle at its height); 0 otherwise.
 pub fn drop_point(i: &EeCombatDropIn) -> EeCombatDropOut {
     match i.kind {
-        DROP_KIND_MODEL => {
+        DropKind::Model => {
             let mut offset = Ge3DPoint::new(i.offset[0] * i.scale, i.offset[1] * i.scale, i.offset[2] * i.scale);
             if i.built == 0 {
                 offset.z *= i.hit_points as f32 / i.max_hit_points as f32;
@@ -193,7 +197,7 @@ pub fn drop_point(i: &EeCombatDropIn) -> EeCombatDropOut {
             let p = GeTransformation { m: i.transformation }.apply_point(offset);
             EeCombatDropOut { x: p.x, y: p.y, z: p.z }
         }
-        DROP_KIND_TILE => EeCombatDropOut { x: i.tile_x as f32 + 0.5, y: i.tile_y as f32 + 0.5, z: i.tile_height },
+        DropKind::Tile => EeCombatDropOut { x: i.tile_x as f32 + 0.5, y: i.tile_y as f32 + 0.5, z: i.tile_height },
         _ => EeCombatDropOut::default(),
     }
 }
