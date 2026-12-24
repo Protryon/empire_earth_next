@@ -8,6 +8,7 @@
 use ee_base::math::types::Ge3DPoint;
 use ee_render::frame::fill::OpacityHost;
 use ee_render::frame::render_lists::FrameLists;
+use ee_render::gfx::models::ModelDetail;
 use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 use ee_render::renderer::system::System;
 use ee_render::renderer::RecordTarget;
@@ -105,7 +106,7 @@ pub fn render_units_draw(g: &mut System, lists: &FrameLists, frame: &Snapshot, l
         cinematic: frame.in_cinematic,
         collision_spheres: frame.collision_spheres,
         interpolate_frames: super::global_objects::with_settings(|p| p.animation_smoothing),
-        model_detail: super::global_objects::with_settings(|p| p.model_detail),
+        model_detail: ModelDetail::from_setting(super::global_objects::with_settings(|p| p.model_detail)),
         free_camera: camera.free(),
         panel_active: frame.unit_panel,
         grid_phase,
@@ -134,5 +135,5 @@ pub fn render_units_frame_done(g: &mut System, lists: &FrameLists, frame: &Snaps
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
 pub fn render_units_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
     let detail = super::global_objects::with_settings(|p| p.model_detail);
-    ro_units::load_media(l, detail);
+    ro_units::load_media(l, ModelDetail::from_setting(detail));
 }

@@ -22,7 +22,7 @@ use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::MeshVertex;
-use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
+use crate::gfx::models::{area_effect_ring, selection_model, ModelDetail, RingShade};
 use crate::gfx::raster::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
 use crate::gfx::ro_media::{self, SceneMedia, AREA_RING_SEGMENTS};
 use crate::gfx::units::{
@@ -71,7 +71,7 @@ pub struct EeGfxUnitsScene<'a> {
     pub cinematic: bool,
     pub collision_spheres: bool,
     pub interpolate_frames: bool,
-    pub model_detail: i32,
+    pub model_detail: ModelDetail,
     pub free_camera: bool,
     pub panel_active: bool,
     /// `gU4E9330` (the lines' texture phase), `gRenderEnvironment.camera_yaw`
@@ -95,7 +95,7 @@ pub(crate) fn command_texture_in(media: &SceneMedia, picture: CommandPicture) ->
 
 /// The units' media loaded: the command pictures, the rings' textures, the area effects' rings and the three selection
 /// rings at `detail`.
-pub fn load_media(x: &mut DrawList, detail: i32) {
+pub fn load_media(x: &mut DrawList, detail: ModelDetail) {
     let load = EeGfxTextureLoad::effect(AddressMode::Wrap);
     for (picture, name) in [
         (CommandPicture::Unit, "textures\\UnitCommandConfirmation"),
@@ -129,24 +129,26 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
         x.model_bounds(ring);
         x.media(|m| m.area_rings[strength - 1] = ro_media::keep(ring));
     }
-    let segments = selection_segments(detail);
-    let colors = [SELECTION_LIGHT, SELECTION_MIDDLE, SELECTION_DARK];
     for k in 0..3 {
-        let model = x.create_model(ModelCounts { polygons: segments * 2, vertices: segments * 2 }, "unit selection", 1);
         let s = selection_model(detail, k);
-        let n = s.count as usize;
-        let vertices: Vec<_> = (0..n)
+        let count = s.points.len() as u32;
+        let model = x.create_model(ModelCounts { polygons: count, vertices: count }, "unit selection", 1);
+        let vertices: Vec<_> = (0..s.points.len())
             .map(|i| MeshVertex {
                 point: Some(s.points[i]),
                 coord: Some(s.coords[i]),
-                color: Some(colors[s.colors[i] as usize]),
+                color: Some(match s.shades[i] {
+                    RingShade::Light => SELECTION_LIGHT,
+                    RingShade::Middle => SELECTION_MIDDLE,
+                    RingShade::Dark => SELECTION_DARK,
+                }),
                 opacity: Some(1.0),
                 normal: None,
             })
             .collect();
-        let triangles: Vec<_> = s.indices[..n * 3].chunks(3).map(|t| Some([t[0], t[1], t[2]])).collect();
+        let triangles: Vec<_> = s.triangles.iter().copied().map(Some).collect();
         x.store_mesh(model, &vertices, &triangles);
-        x.material_ranges(model, segments * 2, segments * 2);
+        x.material_ranges(model, count, count);
         x.model_normals(model);
         x.model_bounds(model);
         x.media(|m| m.selection_rings[k] = ro_media::keep(model));
@@ -332,9 +334,9 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &RenderUnit, mut st
     let fields = graphic.fields();
     seen_through(&mut state, fields.alpha_reference, u.opacity);
     let detail = match s.model_detail {
-        0 => fields.opacity,
-        1 => fields.opacity * 0.5,
-        _ => 1.0,
+        ModelDetail::Low => fields.opacity,
+        ModelDetail::Medium => fields.opacity * 0.5,
+        ModelDetail::High => 1.0,
     };
     let mut second = GeTransformation::IDENTITY;
     let animation = u.animation as usize;
