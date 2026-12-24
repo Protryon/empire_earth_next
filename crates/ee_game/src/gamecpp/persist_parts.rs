@@ -110,7 +110,8 @@ pub(super) fn load_players(
         let loaded = load_player(destination, index, file, major, minor, sim_world);
         chunk.publish(Some(loaded), index + 1 == count, sim_world)?;
     }
-    Ok(())
+    let fit = ee_sim::units::player_units::loaded_numbers_fit(sim_world, &chunk.players);
+    fit.then_some(()).ok_or(Error::Failed)
 }
 
 struct StagedPlayer {

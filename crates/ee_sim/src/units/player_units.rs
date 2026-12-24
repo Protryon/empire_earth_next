@@ -295,6 +295,27 @@ pub(crate) fn next_unit_in(
     units.key_of(next?)
 }
 
+/// Whether each unit of the loaded `players` (in the order of their numbers) has a number of its own, and none that its
+/// player's counter has yet to give.
+pub fn loaded_numbers_fit(world: &crate::World, players: &[PlayerHandle]) -> bool {
+    const COUNTER_END: u32 = 1 << 24;
+    let counters: Vec<u32> = players
+        .iter()
+        .map(|&player| world.player_by_handle(player).map_or(0, |player| player.rts.next_unique_id))
+        .collect();
+    let mut units = players.iter().flat_map(|&player| {
+        std::iter::successors(next_unit_in(world, player, None), move |&unit| next_unit_in(world, player, Some(unit)))
+    });
+    let mut taken = std::collections::BTreeSet::new();
+    counters.iter().all(|&counter| counter < COUNTER_END)
+        && units.all(|unit| {
+            let id = world.units().get_by_handle(unit).map_or(0, |unit| unit.rts.unit_id);
+            let number = crate::ids::SavedUnitId::new(id);
+            let counter = counters.get(usize::from(number.player_slot()));
+            taken.insert(id) && counter.is_none_or(|&counter| number.sequence() < counter)
+        })
+}
+
 use crate::units::player_objects::EeRtsUnitBucket;
 
 /// Resolve the head once, then follow generational links with no additional
