@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::rts::physics::{Plain, Slot};
+use crate::rts::physics::{Plain, Slot, TickBatch};
 
 use ee_sim::netmsg::bodies::DaylightCommand;
 use ee_sim::units::game_over::{VictoryCheck, VictoryEvent};
@@ -577,13 +577,9 @@ impl Physics {
         set_frame_rate(p, p.owner, &p.shared, p.shared.clock.timer_seconds(), sim_world);
     }
 
-    /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
+    /// `ClearServerMessages`: every queued server message dropped.
     pub(crate) fn clear_server_messages(&self) {
-        let p = self.worker();
-        let queue = p.rts.mServerMessageQueueLock.get();
-        let Some(queue) = queue else { return };
-        let _queue = queue.lock();
-        while crate::rts::physics::server_queue_pop(p).is_some() {}
+        crate::rts::physics::server_queue_clear(self.worker());
     }
 }
 
@@ -1264,24 +1260,18 @@ fn physics_log(
 }
 
 /// `DrainInput`: runs the queued physics tick messages (one while the timer runs): the world checksummed or dumped
-/// when asked, the owed ticks and the speed taken, the tick's player inputs executed; a stray message at the head is
-/// dropped.
+/// when asked, the owed ticks and the speed taken, the tick's player inputs executed.
 fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
     use ee_sim::netmsg::batch::{Framing, Removal, Step, TickAdvance, TickHeader};
     let shared = frame.owner.shared();
     if !std::ptr::eq(p.owner, frame.owner) || !Arc::ptr_eq(&p.shared, &shared) {
         return;
     }
-    let Some(queue_lock) = p.rts.mServerMessageQueueLock.get() else { return };
-    let _queue = queue_lock.lock();
     loop {
         if p.saved(sim_world).mTicksToProcess != 0 && p.rts.timer_running() {
             break;
         }
-        let Some(message) = crate::rts::physics::server_queue_pop(p) else { break };
-        if nemsg::message_type(&message) != TickHeader::MESSAGE_TYPE {
-            continue;
-        }
+        let Some(TickBatch { tick: message, inputs: queued }) = crate::rts::physics::server_queue_pop(p) else { break };
         if ne_get(&message, 2, 1) != 0
             && (crate::gamecpp::net::global().is_server() || (gc::net::global().is_client() && !client_has_left()))
         {
@@ -1326,8 +1316,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                 frame.view(sim_world),
             )
         });
-        for position in batch {
-            let input = crate::rts::physics::server_queue_pop(p).expect("complete tick batch");
+        for (position, input) in batch.zip(queued) {
             let destination = nemsg::for_specific_slot(&input);
             let mut processed = p.members.mInputMessagesProcessed.get();
             position.record(destination, &mut processed);

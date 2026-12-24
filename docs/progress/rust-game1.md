@@ -270,6 +270,9 @@ or `&mut World` parameter.
 - `WorldCell::ghost_section` (the original's `mGhostUnitsLock`), around the placement ghosts: gone, from the form, the mouse
   modes, the editor and the renderer. The editor's `with_placement` went with it, and `GhostHost::lock`. The recorded traces
   still have the original's lock calls: the replays check that they come in pairs and set them aside.
+- `mServerMessageQueueLock`: gone. It framed a tick and its inputs on the physics thread's queue, over a small lock for the
+  queue itself, and the physics thread kept it for the whole drain, ticks included. The queue holds `TickBatch` now, a tick
+  with its inputs, so half a batch cannot be there, not even after a clear from the loader, which has no World in hand.
 
 ## The statics of this lane
 
