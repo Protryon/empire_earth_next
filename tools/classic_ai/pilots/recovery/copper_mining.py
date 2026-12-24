@@ -13,6 +13,7 @@ import tech_audit
 
 LOG = panel.audit.LOG
 TRIAL = "next next.print classic_lua trial.metals "
+REQUEST = "next next.print classic_lua mining.request "
 RES = {5: "gold", 6: "iron"}
 METALS = {4091: 5, 4092: 6, 6050: 5, 6093: 6, 9000: 5, 9030: 6, 12059: 5, 12058: 6, 14028: 5, 14029: 6}
 KEYS = ("seed", "seat", "offset", "sample_ms")
@@ -39,6 +40,7 @@ def history(lines, seat, stop):
     """Count all accepted upgrades, including ones the normal research manager selected."""
     records = History([], [], [], [], Counter())
     last = -1
+    relevant = (TRIAL, REQUEST, " - deposit ", "next.cmd research ")
     for line in lines:
         if f" p{seat} " not in line:
             continue
@@ -54,7 +56,7 @@ def history(lines, seat, stop):
             if ms == stop:
                 return records
             continue
-        if not line.startswith("EE-AI ") or not any(s in line for s in (TRIAL, " - deposit ", "next.cmd research ")):
+        if not line.startswith("EE-AI ") or not any(s in line for s in relevant):
             continue
         _, time, who, body = line.split(maxsplit=3)
         if who != f"p{seat}":
@@ -63,7 +65,7 @@ def history(lines, seat, stop):
         if not last <= ms <= stop:
             raise ValueError("event out of order or beyond the final sample")
         last = ms
-        if body.startswith(TRIAL):
+        if body.startswith((TRIAL, REQUEST)):
             data = LOG.kv(body)
             tech, workers = int(data["id"]), int(data["workers"])
             if tech not in METALS or workers < 8:
@@ -105,8 +107,8 @@ def ledger(h):
                     request_stock=None, waited_ms=None, after=None, below_margin=None)
         if request:
             item.update(request_ms=request[0], workers=request[2], request_stock="/".join(map(str, request[3])),
-                        waited_ms=ms-request[0] if ms else None)
-        if ms:
+                        waited_ms=ms-request[0] if ms is not None else None)
+        if ms is not None:
             item.update(after="/".join(map(str, stock)), below_margin=int(stock[0] < 150 or stock[1] < 100))
         yield item
 
@@ -157,7 +159,7 @@ def intervals(pair, trial):
                            phase=phase, start_ms=start, stop_ms=end, complete=int(complete), **values)
 
 
-def analyze(root, rows, trial):
+def analyze(root, rows, trial, other=None):
     pairs = {}
     purchases, windows, totals = [], [], []
     for row in rows:
@@ -174,7 +176,8 @@ def analyze(root, rows, trial):
         pair = {}
         for arm in ("home", trial):
             row = group[arm]
-            path = root/f"rng{arm}{offset:02d}"/str(seed)/"game.log"
+            source = other if other is not None and seat == 2 else root
+            path = source/f"rng{arm}{offset:02d}"/str(seed)/"game.log"
             h = history(LOG.path_lines(path), seat, stop)
             if arm == "home" and h.requests:
                 raise ValueError("unexpected request on control")
@@ -201,7 +204,8 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("folder", type=Path)
     p.add_argument("--trial", default="ore")
+    p.add_argument("--second", type=Path, help="separate root for mirrored P2 games")
     args = p.parse_args()
-    tables = analyze(args.root, panel.stats.read([args.folder/"games.csv"]), args.trial)
+    tables = analyze(args.root, panel.stats.read([args.folder/"games.csv"]), args.trial, args.second)
     for name, records in zip(("research", "rates", "metals"), tables, strict=True):
         panel.write(args.folder/(name+".csv"), records, [*KEYS, "policy"])

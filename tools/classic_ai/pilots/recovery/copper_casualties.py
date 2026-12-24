@@ -71,7 +71,9 @@ def retreat_counts(report, start, end):
     for e in report["evacuations"]:
         if e["ms"] < end and e.get("result") == "ok" and not e.get("identified"):
             raise ValueError("missing evacuation roster")
-    for item in report["casualties"]:
+    # order_summary omits this field for a deathless game. order_trace
+    # already reconciles the full victim list against the combat log.
+    for item in report.get("casualties", ()):
         at = item["ms"]
         if not start <= at < end:
             continue
