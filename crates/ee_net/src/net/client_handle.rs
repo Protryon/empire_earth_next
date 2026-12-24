@@ -20,7 +20,7 @@ use ee_base::net_slot::NetSlot;
 /// and the threads are the engine's own.
 pub trait ClientServices<M>: Send + Sync {
     /// `GetType()`
-    fn msg_type(&self, m: &M) -> u8;
+    fn msg_type(&self, m: &M) -> Option<Kind>;
     /// One of the message's virtual flags
     fn msg_flag(&self, m: &M, flag: MsgFlag) -> bool;
     /// Whom the message is from
@@ -129,7 +129,7 @@ impl<M: Message> ClientHost for ClientAdapter<M> {
     fn conn_send(&self, connection: Connection, data: &mut [u8]) -> Result<(), ProtocolError> {
         self.plugin.send(&connection, data)
     }
-    fn msg_type(&self, m: &M) -> u8 {
+    fn msg_type(&self, m: &M) -> Option<Kind> {
         self.services.msg_type(m)
     }
     fn msg_flag(&self, m: &M, f: MsgFlag) -> bool {
@@ -147,8 +147,8 @@ impl<M: Message> ClientHost for ClientAdapter<M> {
     fn msg_get(&self, m: &M, i: u32) -> usize {
         self.services.msg_get(m, i)
     }
-    fn msg_new(&self, message_type: u8, values: &[u32]) -> M {
-        (self.q.io.make_fixed)(message_type, values)
+    fn msg_new(&self, kind: Kind, values: &[u32]) -> M {
+        (self.q.io.make_fixed)(kind, values)
     }
     fn msg_add_input(&self, response: &mut M, input: &M) -> bool {
         self.services.msg_add_input(response, input)
@@ -331,9 +331,9 @@ mod tests {
     }
 
     impl ClientServices<usize> for Arc<Log> {
-        fn msg_type(&self, m: &usize) -> u8 {
+        fn msg_type(&self, m: &usize) -> Option<Kind> {
             self.push(Call::Type(*m));
-            *m as u8 + 1
+            Kind::from_byte(0x20 + *m as u8)
         }
         fn msg_flag(&self, m: &usize, flag: MsgFlag) -> bool {
             self.push(Call::Flag(*m, flag));
@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn game_calls_keep_their_order_arguments_and_answers() {
         let (h, log) = host();
-        assert_eq!(h.msg_type(&4), 5);
+        assert_eq!(h.msg_type(&4), Some(Kind::ClientDisconnectionNotification));
         assert!(h.msg_flag(&4, MsgFlag::CanSendWhilePaused));
         assert!(!h.msg_flag(&4, MsgFlag::IsAvailableToSend));
         assert!(!h.msg_flag(&4, MsgFlag::CountsTowardsPlayerInputThrottle));
@@ -494,8 +494,8 @@ mod tests {
     }
 
     impl ClientServices<Vec<u8>> for Arc<Bytes> {
-        fn msg_type(&self, m: &Vec<u8>) -> u8 {
-            m[1]
+        fn msg_type(&self, m: &Vec<u8>) -> Option<Kind> {
+            Kind::from_byte(m[1])
         }
         fn msg_flag(&self, _: &Vec<u8>, _: MsgFlag) -> bool {
             true
@@ -536,8 +536,8 @@ mod tests {
     /// one packet each time. An input that is longer than that alone is left out.
     #[test]
     fn waiting_inputs_go_in_answers_that_the_server_can_read() {
-        use crate::msgid::{MSG_CLIENT_CONNECTION_REQUEST, MSG_COMMUNICATIONS_TICK, MSG_COMMUNICATIONS_TICK_RESPONSE};
         use crate::net::server;
+        use ee_base::engine_message::EngineMessageKind as Kind;
         const INPUT: u8 = 0x4d;
         const TOO_LONG: u8 = 4;
         let runtime = crate::runtime::NetRuntime::new().unwrap();
@@ -562,7 +562,7 @@ mod tests {
             export: |m: &Vec<u8>| m.clone(),
             export_size: |m| m.len() as u32,
             import: Box::new(|bytes| Some(bytes.to_vec())),
-            make_fixed: |kind, values| vec![0, kind, 0xff, 0xff, values[1] as u8],
+            make_fixed: |kind, values| vec![0, kind.byte(), 0xff, 0xff, values[1] as u8],
             wait_id: |_| None,
             player_input: |_, _| None,
         };
@@ -573,9 +573,12 @@ mod tests {
         let client = ClientHandle::new(plugin, Box::new(game.clone()), messages, comms.clone());
         assert_eq!(client.start_threads(), Ok(()));
         assert_eq!(client.connect(b"127.0.0.1"), Ok(()));
-        assert_eq!(client.process_user_input(vec![0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff], None, false), Ok(()));
+        assert_eq!(
+            client.process_user_input(vec![0, Kind::ClientConnectionRequest.byte(), 0xff, 0xff], None, false),
+            Ok(())
+        );
         let (request, number) = receive();
-        assert_eq!(request[1], MSG_CLIENT_CONNECTION_REQUEST);
+        assert_eq!(request[1], Kind::ClientConnectionRequest.byte());
         // the server took the player in: the next tick is the first
         comms.set_next_tick(Some(0));
         for number in 1..=8 {
@@ -587,9 +590,9 @@ mod tests {
 
         let mut came = Vec::new();
         for tick in 0..3 {
-            host.send_to(&server, number, &mut [0, MSG_COMMUNICATIONS_TICK, 0xff, 0xff, tick]).unwrap();
+            host.send_to(&server, number, &mut [0, Kind::CommunicationsTick.byte(), 0xff, 0xff, tick]).unwrap();
             let (answer, _) = receive();
-            assert_eq!((answer[1], answer[4]), (MSG_COMMUNICATIONS_TICK_RESPONSE, tick));
+            assert_eq!((answer[1], answer[4]), (Kind::CommunicationsTickResponse.byte(), tick));
             let (mut inputs, mut numbers) = (&answer[5..], Vec::new());
             while !inputs.is_empty() {
                 numbers.push(inputs[4]);

@@ -2,6 +2,7 @@
 //! world traces equal the original C++ manager's; the file transfers' calls and ops were taken out with that code): each recorded call is made again on a fresh Rust manager whose host
 //! answers from the record, and every op the Rust makes must be the next recorded one, with the same arguments.
 
+use ee_base::engine_message::EngineMessageKind as Kind;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
@@ -47,8 +48,8 @@ impl Replay {
 
 impl Host for Replay {
     type Msg = Held;
-    fn msg_type(&self, m: &Held) -> u8 {
-        self.msg(2, m) as u8
+    fn msg_type(&self, m: &Held) -> Option<Kind> {
+        Kind::from_byte(self.msg(2, m) as u8)
     }
     fn msg_is_response(&self, sent: &Held, resp: &Held) -> bool {
         self.op(3, sent.to_string(), resp.to_string(), "0".into(), "0".into()) != "0"
@@ -67,7 +68,7 @@ impl Host for Replay {
     fn msg_tick(&self, m: &Held) -> u32 {
         self.msg(6, m) as u32
     }
-    fn new_response(&self, kind: u8, m: &Held) -> Held {
+    fn new_response(&self, kind: Kind, m: &Held) -> Held {
         self.record.message(&self.op(7, kind.to_string(), m.to_string(), "0".into(), "0".into()))
     }
     fn next_tick(&self) -> Option<u32> {
@@ -92,8 +93,10 @@ impl Host for Replay {
     fn last_ct_message_id(&self) -> Option<u32> {
         Some(self.num(14, 0, 0, 0, 0) as u32).filter(|&number| number != NONE32)
     }
-    fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32) {
-        self.num(15, number as usize, kind as usize, timeout as usize, retries as usize);
+    fn start_send_to_all_and_wait(&self, number: u32, kind: Option<Kind>, timeout: u32, retries: u32) {
+        // (the record has one message of the game's, a vote on an edict)
+        let kind = kind.map_or(0x41, Kind::byte);
+        self.num(15, number as usize, kind.into(), timeout as usize, retries as usize);
     }
     fn time(&self) -> u32 {
         self.num(16, 0, 0, 0, 0) as u32
@@ -233,8 +236,8 @@ struct Log {
 
 impl Host for Log {
     type Msg = Arc<usize>;
-    fn msg_type(&self, _: &Arc<usize>) -> u8 {
-        0x41
+    fn msg_type(&self, _: &Arc<usize>) -> Option<Kind> {
+        None
     }
     fn msg_is_response(&self, _: &Arc<usize>, _: &Arc<usize>) -> bool {
         self.answering.get().is_some()
@@ -249,7 +252,7 @@ impl Host for Log {
     fn msg_tick(&self, _: &Arc<usize>) -> u32 {
         0
     }
-    fn new_response(&self, _: u8, _: &Arc<usize>) -> Arc<usize> {
+    fn new_response(&self, _: Kind, _: &Arc<usize>) -> Arc<usize> {
         Arc::new(99)
     }
     fn next_tick(&self) -> Option<u32> {
@@ -271,7 +274,7 @@ impl Host for Log {
     fn last_ct_message_id(&self) -> Option<u32> {
         Some(0)
     }
-    fn start_send_to_all_and_wait(&self, _: u32, _: u8, _: u32, _: u32) {}
+    fn start_send_to_all_and_wait(&self, _: u32, _: Option<Kind>, _: u32, _: u32) {}
     fn time(&self) -> u32 {
         0
     }

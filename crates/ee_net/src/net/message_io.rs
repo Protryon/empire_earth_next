@@ -2,6 +2,7 @@
 
 use crate::net::native;
 use crate::net::qhost::{Message, QHost, ThreadBody, Wait};
+use ee_base::engine_message::EngineMessageKind as Kind;
 use std::time::Duration;
 
 /// A received packet is decoded by the session that owns the network queue. None: it is no message.
@@ -13,7 +14,7 @@ pub struct MessageIo<M> {
     /// `NEMessage::ExportSize`
     pub export_size: fn(&M) -> u32,
     pub import: Box<MessageImporter<M>>,
-    pub make_fixed: fn(u8, &[u32]) -> M,
+    pub make_fixed: fn(Kind, &[u32]) -> M,
     /// The tick a message sent to all is waited for with (none for a type without one).
     pub wait_id: fn(&M) -> Option<u32>,
     /// A tick's or its response's input by number.

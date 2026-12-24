@@ -20,9 +20,9 @@ use std::sync::Mutex;
 use ee_net_tcp::plugin::ProtocolError;
 use parking_lot::ReentrantMutex;
 
-use crate::msgid::{MSG_COMMUNICATIONS_TICK, MSG_PAUSE_GAME, MSG_SERVER_IS_ALIVE, MSG_UNPAUSE_GAME};
 use crate::net::handles::NetError;
 use crate::net::qhost::Message;
+use ee_base::engine_message::EngineMessageKind as Kind;
 use ee_base::net_slot::NetSlot;
 
 const RING: usize = 50;
@@ -30,7 +30,7 @@ const RING: usize = 50;
 /// The manager's calls out, in the original's terms.
 pub trait Host {
     type Msg: Message;
-    fn msg_type(&self, m: &Self::Msg) -> u8;
+    fn msg_type(&self, m: &Self::Msg) -> Option<Kind>;
     /// `sent->IsResponse(resp)`
     fn msg_is_response(&self, sent: &Self::Msg, resp: &Self::Msg) -> bool;
     fn msg_slot(&self, m: &Self::Msg) -> Option<NetSlot>;
@@ -39,7 +39,7 @@ pub trait Host {
     /// `NEMCommunicationsTick::GetCurrentCommunicationsTick`
     fn msg_tick(&self, m: &Self::Msg) -> u32;
     /// The server's answer to its own message `m` of `kind` (tick, pause, unpause), from the server's slot
-    fn new_response(&self, kind: u8, m: &Self::Msg) -> Self::Msg;
+    fn new_response(&self, kind: Kind, m: &Self::Msg) -> Self::Msg;
     /// The number of the tick that comes next, none before the first
     fn next_tick(&self) -> Option<u32>;
     fn set_next_tick(&self, tick: u32);
@@ -51,7 +51,7 @@ pub trait Host {
     /// The number of the last tick's message: none before the first
     fn last_ct_message_id(&self) -> Option<u32>;
     /// The server's send-to-all-and-wait number, type, timeout and retries, then `mWaitForResponseEvent->Set()`
-    fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32);
+    fn start_send_to_all_and_wait(&self, number: u32, kind: Option<Kind>, timeout: u32, retries: u32);
     /// `TMGetTime`
     fn time(&self) -> u32;
     fn reset_client_connection(&self, slot: NetSlot);
@@ -177,7 +177,7 @@ impl<H: Host> MsgMgr<H> {
     fn handle_sent(&self, m: &H::Msg) {
         let kind = self.host.msg_type(m);
         match kind {
-            MSG_COMMUNICATIONS_TICK => {
+            Some(kind @ Kind::CommunicationsTick) => {
                 let tick = self.host.msg_tick(m);
                 if self.host.next_tick().is_none_or(|next| tick >= next) {
                     let ct = self.host.cts_processed().wrapping_add(1);
@@ -188,13 +188,13 @@ impl<H: Host> MsgMgr<H> {
                 }
                 self.respond(kind, m);
             }
-            MSG_UNPAUSE_GAME | MSG_PAUSE_GAME => self.respond(kind, m),
-            MSG_SERVER_IS_ALIVE => {}
+            Some(kind @ (Kind::UnpauseGame | Kind::PauseGame)) => self.respond(kind, m),
+            Some(Kind::ServerIsAlive) => {}
             _ => self.host.process_system_message(m),
         }
     }
 
-    fn respond(&self, kind: u8, m: &H::Msg) {
+    fn respond(&self, kind: Kind, m: &H::Msg) {
         let r = self.host.new_response(kind, m);
         self.log_response(&r);
     }
