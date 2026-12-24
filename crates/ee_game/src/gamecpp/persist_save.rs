@@ -636,10 +636,18 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
     }
     let tags = &header.fields.chunk_types;
     validate_tags(tags)?;
-    let input = memory.file();
-    for _ in tags {
+    validate_chunks(tags, memory.file())?;
+    // The loader reads the same file from its beginning on success.
+    let _ = file.as_file_mut().close();
+    let _ = file.as_file_mut().open(FileAccess::Read);
+    Ok(())
+}
+
+/// The chunks that follow the header are whole, and of the kinds that it names.
+fn validate_chunks(tags: &[i32], input: &mut GameFile) -> Result<(), SaveError> {
+    for &tag in tags {
         let mut chunk = Chunk::new();
-        if chunk.0.load_header(input).is_err() {
+        if chunk.0.load_header(input).is_err() || chunk.0.tag != tag {
             return Err(SaveError::Corrupt);
         }
         let size = chunk.0.size().ok_or(SaveError::Corrupt)?;
@@ -647,9 +655,6 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
             return Err(SaveError::Corrupt);
         }
     }
-    // The loader reads the same file from its beginning on success.
-    let _ = file.as_file_mut().close();
-    let _ = file.as_file_mut().open(FileAccess::Read);
     Ok(())
 }
 
@@ -1139,6 +1144,27 @@ mod tests {
         assert!(misplaced_rows(&old, &world).is_empty());
         let many: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"].map(str::to_string).to_vec();
         assert_eq!((id_list(&many[..2]), id_list(&many)), ("a, b".into(), "a, b, c, d, e (+2)".into()));
+    }
+
+    #[test]
+    fn the_chunks_are_of_the_kinds_the_header_names() {
+        use ee_base::fs::FsWrite as _;
+        let check = |tags: &[i32]| {
+            let mut memory = super::super::persistent::MemFile::new(1000, 1);
+            let file = memory.file();
+            for tag in [3, 5] {
+                // the version, the tag, the size and the one word it says
+                for word in [0, 303, tag, 4, 7] {
+                    assert_eq!(file.write_u32(word), Ok(()));
+                }
+            }
+            crate::gamecpp::mem_file_rewind(file);
+            validate_chunks(tags, file)
+        };
+        assert_eq!((check(&[3, 5]), check(&[3])), (Ok(()), Ok(())));
+        for tags in [&[3, 3][..], &[5, 3], &[3, 5, 1]] {
+            assert_eq!(check(tags), Err(SaveError::Corrupt), "{tags:?}");
+        }
     }
 
     #[test]
