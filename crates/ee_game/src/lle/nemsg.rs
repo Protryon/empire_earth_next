@@ -13,7 +13,7 @@ use ee_net::msgid;
 use ee_net::net::message_io::MessageIo;
 use ee_sim::ids::NetSlot;
 use ee_sim::netmsg::ffi::{message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
-use ee_sim::netmsg::ne_records::{ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
+use ee_sim::netmsg::ne_records::{type_info, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
 use ee_sim::netmsg::records::{record_flags, EE_NETMSG_RECORD_PAUSED};
 
 #[derive(Clone)]
@@ -194,7 +194,7 @@ pub fn is_available_to_send(m: &NetMessage, session: &ee_sim::world::game_hooks:
 pub fn can_send_while_paused(m: &NetMessage) -> bool {
     let t = message_type(m);
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => ne_type(t).flags & EE_NETMSG_NE_PAUSED != 0,
+        EE_NETMSG_KIND_ENGINE => type_info(t).flags & EE_NETMSG_NE_PAUSED != 0,
         EE_NETMSG_KIND_GAME => record_flags(t) & EE_NETMSG_RECORD_PAUSED != 0,
         _ => false,
     }
@@ -203,7 +203,7 @@ pub fn can_send_while_paused(m: &NetMessage) -> bool {
 /// `GetCountsTowardsPlayerInputThrottle()`: `NEMRecord`'s flag, else `NEMessage`'s true.
 pub fn counts_towards_throttle(m: &NetMessage) -> bool {
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => ne_type(message_type(m)).flags & EE_NETMSG_NE_THROTTLE != 0,
+        EE_NETMSG_KIND_ENGINE => type_info(message_type(m)).flags & EE_NETMSG_NE_THROTTLE != 0,
         _ => true,
     }
 }
@@ -255,7 +255,7 @@ fn with_outgoing<R>(m: &NetMessage, run: impl FnOnce(u32, &ee_sim::netmsg::ffi::
 pub fn label(m: &NetMessage) -> &'static str {
     let t = message_type(m);
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => ne_type(t).label,
+        EE_NETMSG_KIND_ENGINE => type_info(t).label,
         _ => ee_sim::netmsg::records::record_label(t),
     }
 }
@@ -276,9 +276,9 @@ pub fn execute(
 
 /// Whether a type names a message that [`convert_memory`] can build.
 pub(super) fn is_defined(kind: u8) -> bool {
-    use ee_sim::netmsg::{ffi::class_of_type, ne_records::ne_type, records::netmsg_record_class};
+    use ee_sim::netmsg::{ffi::class_of_type, ne_records::type_info, records::netmsg_record_class};
     match kind {
-        0x20..=0x3a => ne_type(kind).class_id != u32::MAX,
+        0x20..=0x3a => type_info(kind).class_id != u32::MAX,
         0x41..=0xfd => crate::gamecpp::msg_objs::builds_record(netmsg_record_class(kind), class_of_type(kind)),
         _ => false,
     }

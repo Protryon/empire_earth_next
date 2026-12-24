@@ -650,12 +650,13 @@ mod tests {
         // the head starts with the category count, and each category's known flag; it always ends with the 0x23
         // powers' records (a flag and 152 bytes each). Both heads use the same empty test tables.
         let _fixture = crate::tech::civ_tests::CivFixture::empty();
-        let empty =
-            || civ::civ_category_count() == 0 && civ::premade_civilizations().is_empty() && civ::civ_era_count() == 0;
+        let empty = || {
+            civ::catalog().category_count() == 0 && civ::premade_civilizations().is_empty() && civ::civ_era_count() == 0
+        };
         assert!(empty());
         let (r, entries) = civ_manager_bytes(&civ::catalog(), &ee_data::rules::Rules::default());
         assert!(entries.is_empty());
-        assert_eq!(words(&r.0[..4])[0] as u32, civ::civ_category_count());
+        assert_eq!(words(&r.0[..4])[0] as u32, civ::catalog().category_count());
         assert!(r.0.len() >= 4 + 0x51 * 20 + 4 + 0x23 * (4 + std::mem::size_of::<EeTechCivPower>()));
         assert_eq!(std::mem::size_of::<EeTechCivPower>(), 152);
         assert_eq!(std::mem::size_of::<EeTechCivEntry>(), 120);

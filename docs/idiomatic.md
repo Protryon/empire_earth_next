@@ -79,8 +79,9 @@ Unsafe code is allowed in `ee_base`, `ee_game_platform` and `ee_lua` only.
 ## What is left
 
 1. **Forwards.** The fields and functions have Rust's names in every crate; a branch from before takes them over as
-   [PORTING.md](PORTING.md) says ("The fields' new names", "The functions' new names"). 52 of the renamed functions only
-   call another one and can go: [progress/modernization-passes.md](progress/modernization-passes.md) lists them.
+   [PORTING.md](PORTING.md) says ("The fields' new names", "The functions' new names"). The renamed
+   functions that only called another one are gone, or have a reason to stay:
+   [progress/modernization-passes.md](progress/modernization-passes.md).
 2. **Plain integers side by side**, first in `ee_sim` (`units` 107 functions, `astar` 54, `rmap` 31, `ai` 26) and the
    HUD. Tile positions, sizes and player numbers have types already; a function that takes three numbers mostly wants
    one of them. What remains of numbers for objects is in [progress/typed-handles.md](progress/typed-handles.md).
