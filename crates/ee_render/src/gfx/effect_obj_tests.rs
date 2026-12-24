@@ -1183,6 +1183,23 @@ fn a_drawn_icon_textures_and_turns_its_orbiting_part() {
     );
 }
 
+/// The other kinds with orbiting parts turn them the same way; the texture they set covers the whole model.
+#[test]
+fn a_drawn_projectile_sickness_storm_or_vortex_turns_its_orbiting_part() {
+    use crate::gfx::draw_list::ModelOp;
+    use crate::gfx::effect_orbit as orbit;
+    let (pass5, pass6) = (EeGfxEffect3DOp::DrawPass5, EeGfxEffect3DOp::DrawPass6);
+    for (k, pass) in [
+        (orbit::EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE, pass5),
+        (orbit::EE_GFX_EFFECT_KIND_DISEASE, pass5),
+        (orbit::EE_GFX_EFFECT_KIND_VIRUS, pass5),
+        (EffectKind(0x24), pass6),
+        (kind::VORTEX, pass5),
+    ] {
+        assert_eq!(draw_of_orbiting_part(k, pass, 0.75), [ModelOp::PreTransform(turned(0.75))], "{k}");
+    }
+}
+
 #[test]
 fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
     let graphics = &stage();

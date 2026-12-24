@@ -259,6 +259,8 @@ pub struct EeGfxEffect3DHost<'a> {
 }
 
 /// The world as the effects ask it.
+/// A drawing pass asks some of these through the queued effect's snapshot (effect_obj.rs `DrawQueuedHost`). An answer
+/// it needs has a default only in the tests, so that a host of the game that lacks it does not compile.
 pub trait Effect3DHost {
     #[cfg(not(test))]
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom>;
@@ -311,6 +313,9 @@ pub trait Effect3DHost {
     fn unit_frame(&mut self) -> EeGfxUnitFrame {
         EeGfxUnitFrame::default()
     }
+    #[cfg(not(test))]
+    fn unit_model_at(&mut self, index: u32) -> EeGfxModel;
+    #[cfg(test)]
     fn unit_model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
@@ -339,6 +344,9 @@ pub trait Effect3DHost {
         Ok(())
     }
     /// the tests' hosts that draw no explosion or wave answer nothing
+    #[cfg(not(test))]
+    fn texture_at(&mut self, index: u32) -> EeGfxTexture;
+    #[cfg(test)]
     fn texture_at(&mut self, _index: u32) -> EeGfxTexture {
         EeGfxTexture::NONE
     }
