@@ -286,7 +286,6 @@ ee_refs! {
     gZoomEnabled = gGamePreferences + pref!(base.zoom_enabled), "mSettings.mZoomEnabled";
     gAmbientSoundEnabled = gGamePreferences + pref!(base.ambient_sounds), "mSettings.mAmbientSounds";
     gMusicFollowsBattle = gGamePreferences + pref!(base.music_enabled), "mSettings.mMusicEnabled";
-    gOrthographicView = gGamePreferences + pref!(base.b5d6), "mSettings.mB5D6";
     gUnitLighting = gGamePreferences + pref!(base.unit_lighting), "mSettings.mUnitLighting";
     gEEAIRegionSize = gPathManager + offset_of!(PathManagerM, lc8), "mLC8";
     gGameStateLoadType = gGameState + offset_of!(GameStateM, game_options.base.load_type), "mGameOptions.mLoadType";
@@ -727,7 +726,7 @@ mod tests {
         }
         assert!(!OBJECTS.iter().any(|o| o.0 == "gWorld"));
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
-        assert_eq!(REFS.len(), 15);
+        assert_eq!(REFS.len(), 14);
         assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));
         let mut names: Vec<_> = OBJECTS.iter().map(|o| o.0).chain(REFS.iter().map(|r| r.0)).collect();
         names.sort_unstable();

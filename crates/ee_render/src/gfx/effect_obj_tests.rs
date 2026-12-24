@@ -115,7 +115,7 @@ fn doppelganger(_: [i64; 2], _: Silhouette, _: &ee_sim::World) -> bool {
     false
 }
 
-fn in_view(_: &Ge3DPoint, radius: f32) -> bool {
+fn in_view(_: EffectScope<'_>, _: &Ge3DPoint, radius: f32) -> bool {
     radius < 100.0
 }
 fn tick(_: EffectScope<'_>, _: &ee_sim::World) -> EeGfxEffectTick {

@@ -1200,14 +1200,14 @@ pub(crate) fn update_command(
     // Keep each release paired with its press instead of coalescing them into two flags.
     for change in changes {
         if change.down {
-            let Some(point) = cu::point_at(at, sim_world) else {
+            let Some(point) = cu::point_at(&owner.camera, at, sim_world) else {
                 execute(None, None, false, change.shift, sim_world);
                 continue;
             };
             if let Some(camera) = begin.filter(|_| drag.slot.is_none()) {
                 drag = Gesture::new(
                     CTL_COMMAND_UNITS,
-                    obj_direct::view_rect(),
+                    owner.camera.viewport().view_rectangle,
                     #[cfg(not(test))]
                     camera,
                     #[cfg(not(test))]
@@ -1220,7 +1220,7 @@ pub(crate) fn update_command(
         if !drag.active {
             continue;
         }
-        let point = cu::point_at(drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
+        let point = cu::point_at(&owner.camera, drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
         let dragged = drag.facing.is_some();
         let angle = drag.facing.or_else(|| drag.can_face.then(|| drag.group_facing(cu::selection_center(sim_world))));
         drag.cancel();
@@ -1253,9 +1253,9 @@ pub(crate) fn update_selection(
 ) {
     use crate::editor::editor_object::selection::{Button, Gesture, Pointer};
     use crate::input::input_direct;
-    use crate::ui_host::{obj_direct, tk_direct};
+    use crate::ui_host::tk_direct;
     let at = crate::gamecpp::msg_direct::mouse_position();
-    let view = obj_direct::view_rect();
+    let view = owner.camera.viewport().view_rectangle;
     let input = Pointer {
         view,
         press: begin.then_some(Button::Left),

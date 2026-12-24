@@ -395,10 +395,10 @@ mod tests {
         let (index, tile) = map.take_next_tile(0.).unwrap();
         w.install_map(map);
         let id = NewImage::Saved(true).apply(&mut w, None).id;
-        w.restorables.push(Restorable::Effects(3));
+        w.restorables.push(Restorable::Effects(crate::ids::EffectManagerHandle::fixture(3)));
         queue_loaded_image(&mut w, id, tile.unwrap());
         assert_eq!(w.doppelganger(id).unwrap().base.tile, Some(index));
-        assert_eq!(w.restorables.at(0), Some(Restorable::Effects(3)));
+        assert_eq!(w.restorables.at(0), Some(Restorable::Effects(crate::ids::EffectManagerHandle::fixture(3))));
         assert_eq!(w.restorables.at(1), Some(Restorable::Doppelganger(id)));
         assert_eq!(w.restorables.at(2), None);
         assert_eq!(World::new().restorables.at(0), None);

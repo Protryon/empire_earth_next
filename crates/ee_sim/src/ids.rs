@@ -480,6 +480,8 @@ define_opaque_handle! {
     CalamityHelperHandle = CalamityHelper;
     /// A game's weather: the world's, or the one of a game being made or loaded.
     EnvironmentHandle = Environment;
+    /// The manager of the effects drawn for a game: the world's, or the one of a game being made or loaded.
+    EffectManagerHandle = EffectManager;
     /// The contagion functor of a calamity class.
     ContagionFunctorHandle;
     /// A unit set: its index in the table plus one.

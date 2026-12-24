@@ -41,7 +41,6 @@ impl GoalQueries for EmptySelection {
 pub(crate) fn game() -> EeGfxManagerWorld {
     EeGfxManagerWorld {
         damaged_tick: |_, _, _, _, _, _| never(),
-        current: |_| None,
         goals: &EmptySelection,
         save_version: SaveVersion::minor(0x100),
     }

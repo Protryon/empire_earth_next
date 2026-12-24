@@ -334,7 +334,9 @@ fn telemetry(
 #[cfg(not(test))]
 fn mouse_line(sim_world: &ee_sim::World) -> String {
     let at = crate::rts::mouse::position();
-    let ground = crate::gamecpp::utilities::point_unit_or_tile(at, true, sim_world).position;
+    let ground =
+        crate::gamecpp::utilities::point_unit_or_tile(&crate::ui_host::obj_direct::game_camera(), at, true, sim_world)
+            .position;
     format!("mouse {:.1} {:.1} tile {} {}\n", at.x, at.y, ground.x as i32, ground.y as i32)
 }
 

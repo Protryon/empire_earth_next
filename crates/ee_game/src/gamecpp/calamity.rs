@@ -17,7 +17,7 @@ pub(super) fn quake_camera(
     sim_world: &mut ee_sim::World,
 ) {
     let target = super::records::calamity(handle, sim_world).links.target_location;
-    let view = super::rast::game_viewport().camera_inverse.apply_point(target);
+    let view = owner.camera.viewport().camera_inverse.apply_point(target);
     let factor = epicenter_factor(view, volume, minimum, falloff);
     sim_world.active_casts.head_mut(handle).fields.epicenter_factor = factor;
     let Some([angle, base]) = shake.filter(|_| factor >= 0.11) else { return };

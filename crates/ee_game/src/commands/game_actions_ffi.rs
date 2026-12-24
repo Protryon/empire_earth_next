@@ -202,15 +202,13 @@ impl OrderHost for CommandContext<'_> {
         player: PlayerId,
         world: &mut World,
     ) {
-        use crate::gamecpp::fx_world;
-        let made = WorldScope::outputs(world).apply(|scope| {
-            let effects = fx_world::current(world)?;
-            effects.target_marker(scope.token(), on, Ge3DPoint { x, y, z }, effect as u32, world)
-        });
+        let Some(effects) = self.owner.and_then(|owner| crate::gamecpp::fx_world::current(owner, world)) else {
+            return;
+        };
+        let made = WorldScope::outputs(world)
+            .apply(|scope| effects.target_marker(scope.token(), on, Ge3DPoint { x, y, z }, effect as u32, world));
         // no effect was made: 0 is none's handle
-        if let Some(effects) = fx_world::current(world) {
-            effects.set_local(made.unwrap_or(0), player);
-        }
+        effects.set_local(made.unwrap_or(0), player);
     }
 
     fn player(&mut self, world: &World) -> Option<PlayerHandle> {
@@ -410,7 +408,8 @@ impl OrderHost for CommandContext<'_> {
             let tile = map.and_then(|map| map.tile((*x).into(), (*y).into())).and_then(|tile| tile.as_tile().key());
             return PointedTile { hit: tile.is_some(), tile, at: *at };
         }
-        let pick = crate::gamecpp::utilities::point_tile_xy(Ge2DPoint { x, y }, water, world);
+        let pick =
+            crate::gamecpp::utilities::point_tile_xy(&self.action_owner().camera, Ge2DPoint { x, y }, water, world);
         let tile = pick.tile.and_then(|tile| tile.key());
         PointedTile { hit: pick.hit, tile, at: pick.position }
     }
@@ -463,7 +462,7 @@ impl CalamityHost for CommandContext<'_> {
         with_technology(technology, world, |data| data.contains_class(unit_type as i32)).unwrap_or(false)
     }
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3] {
-        let at = crate::gamecpp::world::screen_to_world(&crate::gamecpp::rast::game_viewport(), screen);
+        let at = crate::gamecpp::world::screen_to_world(&self.action_owner().camera.viewport(), screen);
         let Some(world) = WorldView::from_world(world) else { return [screen[0], screen[1], 0.0] };
         let at = world.rts().get().transformation.apply_point(Ge3DPoint { x: at[0], y: at[1], z: at[2] });
         [at.x, at.y, at.z]
