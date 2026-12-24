@@ -9,9 +9,9 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 15 | 38 | 32 | 23 |
-| `gamecpp` | 5 | 0 | 5 | 1 |
-| The first seven directories below | 3 | 8 | 8 | 8 |
+| All of ee_game | 13 | 34 | 28 | 21 |
+| `gamecpp` | 5 | 0 | 4 | 1 |
+| The first seven directories below | 2 | 4 | 6 | 6 |
 
 Until 2026-12-23 the script called a type it did not know a lock (a table of functions, the allocator, a struct of
 atomics). The old way it called eight more of them locks.
@@ -101,7 +101,7 @@ Read on `47ec508f82` (batch twenty). Threads as below; Lo = the loader, N = a ne
 is held while one `Arc` or a few numbers are copied, and nothing else is taken under it: it cannot take part in a
 deadlock, only cost time.
 
-### Locks (37)
+### Locks (37 at the first count, 13 now)
 
 | Static | File | Owner; others | Way out |
 |---|---|---|---|
@@ -158,7 +158,7 @@ Two places are worth knowing:
   `before_local_delivery` around the UI thread's two dispatches and around the window pump. A new place on the UI thread that
   asks for a connection inside a plain `WorldCell::command` would break it.
 
-### Atomics (37)
+### Atomics (37 at the first count, 34 now)
 
 An atomic makes nobody wait, so none of these can hang the game. One goes when it is a second copy of something, or when
 one thread alone uses it and a value of that thread can have it. Read again on 24 December:
@@ -204,7 +204,7 @@ These stay, because more than one thread uses the value:
 | the mods' handlers | `mods/presentation.rs`, `mods/running.rs` | a script runs on the UI, the graphics or the physics thread |
 | `Driver`'s eight | `sim_driver/driver.rs` | EE-SIM only: the driver is watched from the UI and the physics thread |
 
-### Thread locals (45 at the first count, 23 now)
+### Thread locals (45 at the first count, 21 now)
 
 | Static | File | Way out |
 |---|---|---|
