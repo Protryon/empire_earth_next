@@ -190,7 +190,7 @@ fn missing_script_defers_publication_and_reuses_a_recursive_load() {
     assert!(waiting.publish(&mut world, Some(Box::default())).is_none());
     assert!(pending(&second).publish(&mut world, None).is_none());
     for id in [1, 3] {
-        assert_eq!(world.class(ClassId::new(id)).unwrap().links.mAIScript, handle);
+        assert_eq!(world.class(ClassId::new(id)).unwrap().links.mAIScript, Some(handle));
     }
     assert!(world.class(ClassId::new(2)).is_none());
 }

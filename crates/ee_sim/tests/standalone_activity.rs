@@ -237,7 +237,7 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
             assert_eq!(unit.complex.mContainer, Some(carrier));
             let records = &world.player(slot()).unwrap().lists.as_ref().unwrap().off_map;
             assert_eq!(records.len(), 1);
-            assert_eq!(records[0].mUnit.raw() as u64, unit.as_handle());
+            assert_eq!(records[0].mUnit.live(), unit.key());
             assert_eq!(records[0].mLocation, [1, 1]);
             assert_eq!(records[0].mReason, 6);
         });
@@ -249,7 +249,6 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
 fn saved_and_network_selections_resume_shared_formation_orders() {
     use ee_sim::{
         formations::units::{formation_fields_in, formation_fields_mut_in},
-        ids::TileNodeHandle,
         message_ids::EEMessageID,
         netmsg::{
             batch::FastSelection,
@@ -284,7 +283,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
         for id in [A, B] {
             let key = w.units().id_by_saved(SavedUnitId::new(id)).unwrap();
             let row = w.units_mut().get_mut(key).unwrap();
-            row.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+            row.rts.mTileNode = Some(key);
             row.tile_node = Some(Default::default());
             let handle = row.as_handle();
             let handle = UnitHandle::from_u64(handle).unwrap();
@@ -301,8 +300,8 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
     source.update(|sim_world| FastSelection::copy_local(&source, sender, sim_world));
     formation(&source, 6);
     source.update(|w| {
-        let active = w.player(slot()).unwrap().objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
-        let handle = w.groups().get_raw(active).unwrap().formation;
+        let active = w.player(slot()).unwrap().objects.mActiveGroup;
+        let handle = w.groups().get(active).unwrap().formation;
         let f = formation_fields_mut_in(w, handle);
         f.mCenter = [5., 7., 11.];
         f.mMinRadius = 2.5;
@@ -321,17 +320,17 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
         store.update(|w| {
             archive.restore(w).unwrap();
             let p = &w.player(slot()).unwrap().objects;
-            let hot = p.mGroups[3].map_or(0, ee_sim::ids::GroupId::to_raw);
-            let saved = w.groups().get_raw(hot).unwrap();
+            let hot = p.mGroups[3];
+            let saved = w.groups().get(hot).unwrap();
             let member = w.units().get_by_saved(SavedUnitId::new(A)).unwrap();
             assert_eq!(saved.units, [member.key().unwrap()]);
             for key in [p.mActiveGroup, p.mSelectedGroup] {
                 let g = w.groups().get(key.unwrap()).unwrap();
-                assert_eq!(g.saved_group, hot);
+                assert_eq!(g.saved_group, ee_sim::world::group::HotKeyLink::Group(hot.unwrap()));
                 assert_eq!(g.units, saved.units);
                 assert_eq!(g.type_counts.get(&91), Some(&1));
             }
-            let active = w.groups().get_raw(p.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap();
+            let active = w.groups().get(p.mActiveGroup).unwrap();
             assert_eq!(active.formation, saved.formation);
             let f = formation_fields_in(w, active.formation);
             assert_eq!((f.mType, f.mCenter, f.mMinRadius), (6, [5., 7., 11.], 2.5));
@@ -343,7 +342,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
         select(store, RECALL, 0);
         store.inspect(|w| {
             let p = &w.player(slot()).unwrap().objects;
-            let active = w.groups().get_raw(p.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap();
+            let active = w.groups().get(p.mActiveGroup).unwrap();
             assert_eq!(formation_fields_in(w, active.formation).mType, 3);
             assert_eq!(active.units, [w.units().get_by_saved(SavedUnitId::new(A)).unwrap().key().unwrap()]);
         });
@@ -569,8 +568,8 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
         drop(store.update(World::take_outputs));
         store
     }
-    fn group(store: &WorldStore, id: u32) -> u64 {
-        store.inspect(|w| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().complex.mActiveGroup.unwrap().to_raw())
+    fn group(store: &WorldStore, id: u32) -> ee_sim::ids::GroupId {
+        store.inspect(|w| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().complex.mActiveGroup.unwrap())
     }
     fn search(store: &WorldStore) -> Option<PathRequestId> {
         store.update(|sim_world| {
@@ -613,9 +612,8 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
             let g = group(&source, id);
             let reply =
                 PathWork::Reply(PathRequest { path: search(&source), unit_ids: vec![id as i32], ..Default::default() });
-            assert!(source.update(|sim_world| GameGroups::for_owner(&source)
-                .prepare_path(ee_sim::ids::GroupId::from_raw(g).expect("group key"), reply, None, sim_world)
-                .is_none()));
+            assert!(source
+                .update(|sim_world| GameGroups::for_owner(&source).prepare_path(g, reply, None, sim_world).is_none()));
             if with_weather && id == B {
                 source.update(|world| world.storms.install_manager(weather_key(7)));
                 let mut rain = StormState {
@@ -655,10 +653,8 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
             let paths = [&source, &loaded, &ready].map(|store| {
                 let g = group(store, id);
                 store.update(|w| {
-                    let key =
-                        group_obj::find_path_request(w, ee_sim::ids::GroupId::from_raw(g).expect("group key"), id)
-                            .unwrap();
-                    let path = w.groups_mut().get_raw_mut(g).unwrap().requests.remove(&key).unwrap().path;
+                    let key = group_obj::find_path_request(w, g, id).unwrap();
+                    let path = w.groups_mut().get_mut(g).unwrap().requests.remove(&key).unwrap().path;
                     (key, request::take_completed(w, path.unwrap()).unwrap())
                 })
             });
@@ -672,7 +668,6 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
 #[test]
 fn exploration_group_and_member_keep_independent_searches_and_script_ownership() {
     use ee_sim::{
-        ids::ActionHandle,
         unit_ids::EEUnitCategory,
         units::{
             goal_calls, goal_obj,
@@ -696,7 +691,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         let class = world.unit_classes_mut().get_mut(CLASS).unwrap();
         class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
         class.fields.mDomains = EE_MOVEMENT_LAND;
-        class.links.mAIScript = installed;
+        class.links.mAIScript = Some(installed);
         class.links.mPhysicsModel = Some(pm::Kind::Land);
         world
     }
@@ -732,7 +727,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         w.groups_mut().get_mut(group).unwrap().fields.mAction = action;
         let command = script::class_action(w, w.class(CLASS).unwrap(), action);
         let cx = &mut w.units_mut().get_by_handle_mut(actor).unwrap().complex;
-        cx.mCommand = Some(ActionHandle::from_u64(command).unwrap());
+        cx.mCommand = Some(command.unwrap());
         cx.mIsDetachedFromAI = true;
         cx.mIsDeletable = true;
     });
@@ -764,7 +759,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         let actor = w.units().get_by_saved(SavedUnitId::new(A)).unwrap();
         let cx = &actor.complex;
         assert!(cx.mIsDetachedFromAI && cx.mIsDeletable);
-        assert_eq!(cx.mCommand, ActionHandle::from_u64(script::class_action(w, w.class(CLASS).unwrap(), action)));
+        assert_eq!(cx.mCommand, script::class_action(w, w.class(CLASS).unwrap(), action));
         let key = w.player(slot()).unwrap().group_lists.as_ref().unwrap().pending[0];
         let group = w.groups().get(key).unwrap();
         assert_eq!(group.fields.mAction, action);
@@ -807,7 +802,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     let source = registered_pair(habitat(5), CLASS);
     let (old, territory) = source.update(|world| {
         world.area_ids.herd = 37;
-        let owner = world.player_handle(slot());
+        let owner = ee_sim::units::obj_fields::ImageLink::to(world.player_key(slot()));
         let (_, first) = world.areas_mut().alloc_herd(9);
         let (_, other) = world.areas_mut().alloc_herd(9);
         for (h, number) in [(first, 21), (other, 13)] {
@@ -888,7 +883,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
             assert_eq!(cm_io::area_bytes(world, handles[0]), territory);
             let first = world.areas().herd_fields(handles[0]).unwrap();
             assert_eq!((first.mID, world.areas().herd_fields(handles[1]).unwrap().mID), (21, 13));
-            assert_eq!(first.mPlayer, world.player_handle(slot()));
+            assert_eq!(first.mPlayer.live(), world.player_key(slot()));
             assert_eq!((first.mLeader, first.mTarget), (B, A));
             assert_eq!(first.mLists.units, [A, B]);
             for id in [A, B] {

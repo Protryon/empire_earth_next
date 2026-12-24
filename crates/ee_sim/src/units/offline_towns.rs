@@ -42,7 +42,7 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
             let town = &world.towns().get(handle).ok_or("missing town")?.town;
             // The full unit archive retains the patrol by this town's ID
             // and binds it after all player towns have been allocated.
-            if town.mPlayer.raw() as u64 != owner.as_handle() || town.mTownID <= 0 {
+            if town.mPlayer != owner.key() || town.mTownID <= 0 {
                 return Err("unsupported town binding");
             }
             // The geometry block already carries the ordered hull.
@@ -184,7 +184,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
     let slots = &target.player(seat).unwrap().lists.as_ref().unwrap().towns;
     assert_eq!([slots[0], slots[2]], [None, None]);
     let town = target.towns().get(slots[1]).unwrap();
-    assert_eq!(crate::ids::PlayerHandle::from_raw(town.town.mPlayer.raw()), target.player_key(seat));
+    assert_eq!(town.town.mPlayer, target.player_key(seat));
     assert_ne!(target.player_key(seat), owner);
     assert_eq!(town.town.mTownID, 5);
     assert_eq!(town.area.area.serial, 9);

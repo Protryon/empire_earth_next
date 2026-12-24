@@ -101,7 +101,7 @@ mod placement;
 use placement::Placement;
 
 use crate::{
-    ids::{ClassId, PlayerId, SavedUnitId, TileNodeHandle, UnitId},
+    ids::{ClassId, PlayerId, SavedUnitId, UnitId},
     units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
     world::{
         unit::{pool_checkpoint::PoolCheckpoint, UnitLife, UnitsById},
@@ -400,7 +400,6 @@ impl UnitArchive {
             {
                 return Err("inconsistent unit ID");
             }
-            let handle = u.as_handle();
             let unit = u.key();
             let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
             // A retained native ghost has only the lookup registration.
@@ -409,7 +408,7 @@ impl UnitArchive {
             let retired = ghost && r.mIsQueuedForDelete;
             if retired {
                 let detached_node = if u.is_complex_alloc() {
-                    u.tile_node == Some(Default::default()) && r.mTileNode == TileNodeHandle::from_u64(key.to_raw())
+                    u.tile_node == Some(Default::default()) && r.mTileNode == Some(key)
                 } else {
                     u.tile_node.is_none() && r.mTileNode.is_none()
                 };
@@ -422,13 +421,13 @@ impl UnitArchive {
             } else if ghost {
                 if !u.is_complex_alloc()
                     || u.tile_node != Some(Default::default())
-                    || r.mTileNode != TileNodeHandle::from_u64(key.to_raw())
+                    || r.mTileNode != Some(key)
                     || r.mTile.is_some()
                 {
                     return Err("invalid retained ghost node");
                 }
             } else if u.tile_node.is_some() {
-                if r.mTileNode != TileNodeHandle::from_u64(key.to_raw()) {
+                if r.mTileNode != Some(key) {
                     return Err("inconsistent unit node");
                 }
                 placed.insert(id);
@@ -468,7 +467,7 @@ impl UnitArchive {
             }
             let linked = |key: UnitId| {
                 let other = world.units().get(key).ok_or("stale unit link")?;
-                ids.saved(world, other.as_handle()).map_err(|_| "unregistered unit link")
+                ids.saved(world, other.key()).map_err(|_| "unregistered unit link")
             };
             let idle = match (r.mObjectKind.mValue, u.is_complex_alloc(), u.unit.mComplexUnit) {
                 (EE_OBJECT_UNIT, false, None)
@@ -524,11 +523,12 @@ impl UnitArchive {
                 class,
                 previous: r.mPrevious.map(linked).transpose()?,
                 next: r.mNext.map(linked).transpose()?,
-                first: seat.objects.mFirstUnit.is_some_and(|u| u.raw_u64() == handle),
-                last: seat.objects.mLastUnit.is_some_and(|u| u.raw_u64() == handle),
+                first: seat.objects.mFirstUnit == unit,
+                last: seat.objects.mLastUnit == unit,
                 registered: entry.saved_id.is_some(),
                 indexed: crate::units::player_units::player_unit_in(world, seat.handle(), id.raw())
-                    .is_some_and(|found| found.as_handle() == handle),
+                    .and_then(|found| found.key())
+                    == unit,
             };
             rows.insert(
                 id,

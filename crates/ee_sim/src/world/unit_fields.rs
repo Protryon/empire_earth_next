@@ -14,15 +14,16 @@ use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 use crate::ids::{
     ActionHandle, BehaviorId, ClassId, GoalId, GroupId, HerdHandle, PatrolGroupId, PlayerId, SoundInstanceHandle,
-    StatsHandle, TileNodeHandle, TilePos, UnitId,
+    StatsHandle, TilePos, UnitId,
 };
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
 /// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsRtsUnitFields {
-    /// +0x08 the unit's link in the world's tile chain (`None`: not a valid target; the unit calamities' Virtual4C)
-    pub mTileNode: Option<TileNodeHandle>,
+    /// +0x08 the unit whose link in the world's tile chain this is, its own (`None`: not a valid target; the unit
+    /// calamities' Virtual4C)
+    pub mTileNode: Option<UnitId>,
     /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
     pub mNext: Option<UnitId>,
     pub mPrevious: Option<UnitId>,
@@ -279,6 +280,14 @@ pub struct EeUnitsComplexUnitFields {
     pub mAreaEffects: crate::tech::area_effect::EeAreaEffectList,
     /// the effects acting on the unit (likewise)
     pub mAffectingAreaEffects: crate::tech::area_effect::EeAreaEffectList,
+}
+
+impl EeUnitsComplexUnitFields {
+    /// Disabled by a priest's or a hacker's spell: such a unit is left alone.
+    pub fn is_in_a_spell(&self) -> bool {
+        use ee_data::known::calamity::{LOGIC_BOMB, MIND_CONTROL};
+        self.mIsDisabled && matches!(self.mDisabledReason as i32, MIND_CONTROL | LOGIC_BOMB)
+    }
 }
 
 /// An owned copy of a model's orbital (`EEOrbital`: model handle, speed, angle).

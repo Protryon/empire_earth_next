@@ -445,7 +445,7 @@ fn one_tile_load_registers_both_images_on_the_supplied_world() {
     map.reserve_tiles(1);
     let (index, tile) = map.take_next_tile(0.).unwrap();
     world.install_map(map);
-    FileHandle::lend_memory(&mut file, |h| load_tile(&mut world, h, (0, 280), TileHandle::from_u64(tile).unwrap(), 2));
+    FileHandle::lend_memory(&mut file, |h| load_tile(&mut world, h, (0, 280), tile.unwrap(), 2));
     assert_eq!(file.state().position(), 18);
     for (i, expected) in [(0, (17, 3)), (1, (41, 2))] {
         let Some(Restorable::Doppelganger(id)) = world.restorables.at(i) else { panic!("missing saved image") };

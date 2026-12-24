@@ -36,7 +36,7 @@ impl Mock {
 
 impl CuHost for Mock {
     fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
-        assert_eq!(graphic.handle, 30);
+        assert_eq!(graphic.handle, crate::ids::GraphicObjectHandle::from_raw(30));
         assert_eq!(self.ops().last(), Some(&Trace::SetGraphicModel));
         self.components.take().expect("one media snapshot")
     }
@@ -86,7 +86,7 @@ fn taking_off_the_map_walks_the_parts_and_the_viewers() {
     let mut h = Mock::default()
         .answer(Trace::PeerLinked(LinkedUnit::NextPart), 1, 2)
         .answer(Trace::Read(Query::NumPlayers), 0, 3)
-        .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
+        .answer(Trace::SlotPlayer, 0, 70)
         .answer(Trace::PlayerViews, 2, 1)
         .answer(Trace::Read(Query::IdleOffMap), 0, 1);
     take_off_map(&mut h, UnitHandle::from_raw(1), sim_world);
@@ -103,7 +103,7 @@ fn refresh_rechecks_selection_before_advancing_the_player_scan() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::NumPlayers), 0, &[3, 1])
-        .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
+        .answer(Trace::SlotPlayer, 0, 70)
         .answer(Trace::PlayerViews, 1, 1)
         .answer(Trace::PlayerSelectedViews, 1, 1);
     take_off_map(&mut h, UnitHandle::from_raw(1), sim_world);
@@ -246,7 +246,7 @@ fn the_camouflage_clock() {
         Mock::default()
             .answer(Trace::HasCamouflage, 0, 1)
             .answer(Trace::CamouflageSet, 0, 40)
-            .answer(Trace::Read(Query::SetHasType(0)), 40, 1)
+            .answer(Trace::Read(Query::SetHasType(None)), 40, 1)
             .answer(Trace::Read(Query::VitalBuildings), 0, 1)
             .answer(Trace::CamouflageTiming, 0, 77)
     };
@@ -261,7 +261,12 @@ fn the_camouflage_clock() {
         0,
         42,
     );
-    update_camouflage(&mut h, UnitHandle::from_raw(1), CamouflageCommand::Script(0x77), sim_world);
+    update_camouflage(
+        &mut h,
+        UnitHandle::from_raw(1),
+        CamouflageCommand::Script(crate::ids::ActionHandle::from_raw(0x77)),
+        sim_world,
+    );
     assert_eq!(h.count(Trace::ScriptAction), 1);
     assert_eq!(h.count(Trace::CommandType), 1);
     assert_eq!(h.count(Trace::CamouflageTiming2), 1);
@@ -342,9 +347,9 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
         script.actions.insert(kind as i32, Box::new(Action::new(kind)));
     }
     let mut class = crate::world::UnitClass::new();
-    class.links.mAIScript = script.install(&mut world, b"worker");
+    class.links.mAIScript = Some(script.install(&mut world, b"worker"));
     let [wait, idle] = [ACTION_WAIT_FOR_OPEN_POSITION as i32, ACTION_IDLE as i32]
-        .map(|kind| crate::ids::ActionHandle::from_u64(crate::units::script::class_action(&world, &class, kind)));
+        .map(|kind| crate::units::script::class_action(&world, &class, kind));
     let mut resource = Box::new(Unit::new(false));
     resource.rts.mUnitID = 24;
     resource.rts.mIsValid = true;
@@ -540,9 +545,7 @@ fn departure_rechecks_effects_after_each_destructor_before_stowing() {
 
 #[test]
 fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
-    use crate::units::{
-        cu_cargo::Stow, player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle, step::UnitStep,
-    };
+    use crate::units::{cu_cargo::Stow, obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo, step::UnitStep};
     let mut world = crate::World::new();
     let owner = crate::ids::PlayerId::new(1).unwrap();
     let mut piece = Box::new(crate::world::Unit::new(true));
@@ -553,7 +556,7 @@ fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
         .lists
         .get_or_insert_with(Default::default)
         .off_map
-        .push(EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(unit as usize), ..Default::default() });
+        .push(EeUnitsOffMapInfo { mUnit: ImageLink::to(UnitHandle::from_u64(unit)), ..Default::default() });
     world.set_player(owner, player);
     for (destination, reason) in
         [(CleanupEnd::Spell(3), 3), (CleanupEnd::Cargo { carrier: None, method: Stow::Garrison }, 7)]

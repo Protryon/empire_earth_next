@@ -110,7 +110,7 @@ impl PlayerQuery for Order {
             return None;
         }
         let (table, quote) = Quote(self.unit_type, self.index).read(world, player)?;
-        let row = world.data.upgrade_by_addr(table);
+        let row = table.and_then(|table| table.fields(&world.data));
         let limit = ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
         let improvement = quote.priced(self.index as usize, row.as_ref(), world.data.entry(limit as u32).mLongValue);
         let queue = self.queue(&world.player_by_handle(player)?.fields);

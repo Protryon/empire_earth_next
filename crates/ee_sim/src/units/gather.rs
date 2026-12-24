@@ -1149,25 +1149,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::Wo
     host.append(":");
 }
 
-/// `GetDebugText`: "Gathering" or "Dropping Off", the resource's name and tile (its type and amount when gathering).
-pub fn debug_text(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::World) {
-    let g = state(host, goal, sim_world);
-    host.append(if g.gathering { "Gathering\n" } else { "Dropping Off\n" });
-    if let Held::Object(r) = g.resource {
-        let u = host.build_unit(Some(r), sim_world);
-        host.append("Unit: ");
-        host.append_class_name(r, sim_world);
-        if g.gathering {
-            host.append(&format!(
-                " at ({},{})\nType:{}\nAmount:{}\n",
-                u.tile_x, u.tile_y, u.resource_type, u.resource_amount
-            ));
-        } else {
-            host.append(&format!(" at ({},{})\n", u.tile_x, u.tile_y));
-        }
-    }
-}
-
 fn save_point(p: [f32; 3], host: &mut dyn GatherHost) -> i32 {
     if !host.file_open() {
         return 4;
@@ -1311,7 +1292,6 @@ fn suits(unit: UnitHandle, host: &mut dyn GatherHost, sim_world: &crate::World) 
 pub(super) enum GatherRead {
     Clone,
     Evaluate,
-    Fields,
     Work,
     Start,
     StartAction,
@@ -1323,7 +1303,6 @@ impl GatherRead {
         Some(match action {
             GoalAction::Clone => Self::Clone,
             GoalAction::Evaluate => Self::Evaluate,
-            GoalAction::GatherFields => Self::Fields,
             GoalAction::Work => Self::Work,
             GoalAction::Start => Self::Start,
             GoalAction::StartAction => Self::StartAction,
@@ -1348,13 +1327,6 @@ impl GatherRead {
                 io.goal = Some(copy);
             }
             (Self::Evaluate, Some(unit)) => return i64::from(evaluate_state(g, unit, args.event(), host, sim_world)),
-            (Self::Fields, _) => {
-                io.i[0] = UnitHandle::opt_u64(g.storage.object()) as i64;
-                io.i[1] = i64::from(g.gathering);
-                io.i[2] = i64::from(g.waiting);
-                io.f[..3].copy_from_slice(&g.destination);
-                return UnitHandle::opt_u64(g.resource.object()) as i64;
-            }
             (Self::Work, Some(unit)) => {
                 if let Some(r) = g.resource.object() {
                     host.gather_work(unit, Some(r), sim_world);
@@ -1387,12 +1359,10 @@ pub fn body(
             let (resource, storage) = args.units();
             create(goal, resource, storage, host, sim_world);
         }
-        (GoalAction::GatherNewEmpty, _) => put_for(host, goal, Gather::empty(), sim_world),
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
         (GoalAction::Destination, Some(unit)) => {
             let mut out = [io.f[0], io.f[1], io.f[2]];
             destination(goal, unit, &mut out, host, sim_world);
@@ -1409,7 +1379,6 @@ pub fn body(
             let [old, new, _] = args.replace();
             replace_unit(goal, old, new, host, sim_world);
         }
-        (GoalAction::GatherSetResource, unit) => set_resource(goal, unit, host, sim_world),
         (GoalAction::GatherSetStorage, unit) => set_storage(goal, unit, host, sim_world),
         (GoalAction::GatherFindSpot, Some(unit)) => return i64::from(find_gather_spot(goal, unit, host, sim_world)),
         // SetOwner, Abandon, AddCreatedUnit: the base's (empty)
@@ -1871,9 +1840,6 @@ mod tests {
         debug_line(g, &mut w, sim_world);
         assert_eq!(w.text, "gather(uid 3, at 5,6, type 4, amount 40):");
         w.text.clear();
-        debug_text(g, &mut w, sim_world);
-        assert_eq!(w.text, "Gathering\nUnit: House at (5,6)\nType:4\nAmount:40\n");
-        w.text.clear();
         dump(g, &mut w, sim_world);
         assert!(w.text.starts_with("OUT OF SYNCH DUMP:  EEUGGather - Waiting Area X: 5.000000\n"));
         assert!(w.text.contains("Resource Target ID: #01000003\n"));
@@ -1927,9 +1893,9 @@ mod tests {
         let mut w = gather_world();
         let g = goal(&mut w, sim_world);
         let mut io = EeUnitsGoalIo::default();
-        assert_eq!(body(GoalAction::GatherFields, g, GoalArgs::None, &mut io, &mut w, sim_world), R.raw_u64() as i64);
-        assert_eq!(&io.i[..3], &[B.raw_u64() as i64, 0, 0]);
-        assert_eq!(&io.f[..3], &get(g, sim_world).destination);
+        let before = get(g, sim_world);
+        assert_eq!(before.handles(), (Some(R), Some(B)));
+        assert_eq!((before.gathering, before.waiting), (false, false));
         assert_eq!(
             body(GoalAction::Evaluate, g, GoalArgs::Event(Some(W), TRIGGER_STORAGE_FOUND), &mut io, &mut w, sim_world),
             1

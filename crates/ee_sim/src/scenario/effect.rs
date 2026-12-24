@@ -19,7 +19,7 @@ use crate::scenario::kinds::{
 use crate::scenario::object_effects::ObjectUse;
 use crate::scenario::player::SetAttribute;
 use crate::scenario::technology_effects::ComputerEffect;
-use crate::tech::calamity_class::{EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
+use crate::tech::calamity_class::TargetKind;
 use crate::tech::calamity_record::CastTarget;
 use crate::unit_ids::{EEUnitActionID, EEUnitCategory};
 use ee_data::known;
@@ -473,10 +473,10 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mu
     let object = e.mPlaceObject;
     let mut object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32), sim_world) != 0;
     match ty {
-        EE_CALAMITY_TARGET_GLOBAL => {
+        TargetKind::Global => {
             h.cast_immediate(kind, ImmediateCast::At { tile: [0, 0], destination: CastTarget::Global }, sim_world);
         }
-        EE_CALAMITY_TARGET_LOCATION => {
+        TargetKind::Location => {
             if e.mUsesPlaceArea {
                 if let Some(AreaTarget::Tiles(mut tiles)) = h.target_area(e.mPlaceArea, None, sim_world) {
                     shuffle(h, &mut tiles, sim_world);
@@ -492,7 +492,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mu
                 h.cast_immediate(kind, ImmediateCast::Object { object, mode: MemberTarget::Location }, sim_world);
             }
         }
-        EE_CALAMITY_TARGET_UNIT => {
+        TargetKind::Unit => {
             if object_exists(h) && !e.mUsesPlaceArea && evaluate(h, object, sim_world) {
                 h.cast_immediate(kind, ImmediateCast::Object { object, mode: MemberTarget::Unit }, sim_world);
             }
@@ -502,7 +502,6 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mu
                 }
             }
         }
-        _ => {}
     }
 }
 
@@ -562,7 +561,7 @@ fn set_units_owner<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wor
         let id = unit_at(h, e.mObject, i, sim_world);
         let target = unit(h, id, sim_world);
         if target.hit_points > 0 {
-            let farm = target.unit_type == known::unit::B_FARM as i32;
+            let farm = target.unit_type == known::unit::B_FARM;
             units.push((farm, target.id, id));
         }
     }
@@ -773,7 +772,7 @@ pub fn script_camera<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_w
         let units: Vec<i64> = (0..n).map(|i| unit_at(h, e.mLocationObject, i, sim_world)).collect();
         let mut all = true;
         for &id in &units {
-            if unit(h, id, sim_world).unit_type != known::unit::X_CAMERA_OBJECT as i32 {
+            if unit(h, id, sim_world).unit_type != known::unit::X_CAMERA_OBJECT {
                 all = false;
             }
         }

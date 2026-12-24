@@ -166,7 +166,7 @@ pub(super) fn place_transform<H: CuHost + ?Sized>(
 pub fn set_scaled_model<H: CuHost + ?Sized>(
     h: &mut H,
     unit: impl Into<Option<UnitHandle>>,
-    model: u64,
+    model: Option<crate::geom::catalog::ModelId>,
     sim_world: &mut crate::World,
 ) {
     h.set_scaled_model(unit.into(), model, sim_world);
@@ -357,7 +357,7 @@ mod tests {
             _unit: Option<crate::ids::UnitHandle>,
             kind: i64,
             _sim_world: &mut crate::World,
-        ) -> Option<usize> {
+        ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
             crate::units::cu_world::matching_graphic(
                 (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw),
                 kind,
@@ -415,7 +415,7 @@ mod tests {
             ]
         );
         let mut r = Rec::default();
-        set_scaled_model(&mut r, h(1), 0x80, sim_world);
+        set_scaled_model(&mut r, h(1), crate::geom::catalog::ModelId::from_raw(0x80), sim_world);
         assert_eq!(ops(&r), [Trace::SetPlacedModel, Trace::SetTileScale]);
         assert_eq!(r.log[0].2, 0x80);
     }
@@ -432,7 +432,7 @@ mod tests {
         let pool = crate::units::eu_more::allocate_unit(true, sim_world);
         crate::units::rec::with_units_mut(|arena| {
             for (handle, pooled) in [(heap, false), (pool, true)] {
-                let entry = arena.remove_by_handle(handle.raw_u64()).unwrap();
+                let entry = arena.remove_by_handle(handle).unwrap();
                 assert_eq!(entry.pooled, pooled);
                 assert!(entry.unit.is_complex_alloc());
                 assert!(entry.unit.waypoints.is_some());

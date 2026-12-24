@@ -13,23 +13,28 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use crate::ids::{CastHandle, ContagionFunctorHandle, PlayerHandle, UnitHandle};
-use crate::tech::contagion::{
-    self, EeContagionParams, EE_CONTAGION_ALLIES_ONLY, EE_CONTAGION_BLOCKED_BY_IMMUNITY, EE_CONTAGION_SKIPS_SPREAD,
-};
+use crate::tech::contagion::{self, EeContagionParams};
 use crate::tech::contagion_save::{
     helper_checksum, helper_load, helper_save, manager_load, manager_save, ContagionFile, ContagionNumber,
     EeContagionHelperFields, ManagerLoad, ManagerSave,
 };
 use ee_base::fs::FileHandle;
 
-/// The capture's contagion events (`EEContagionCaptureOp`, ee/EETechCapture.h) the store sends itself.
-const EVENT_SPREAD: i32 = 1;
-const EVENT_CANDIDATE: i32 = 3;
-pub const EE_CONTAGION_EVENT_UPDATE_UNITS: i32 = 2;
-pub const EE_CONTAGION_EVENT_NEW: i32 = 4;
-pub const EE_CONTAGION_EVENT_APPLY: i32 = 5;
-pub const EE_CONTAGION_EVENT_REMOVE: i32 = 6;
-pub const EE_CONTAGION_EVENT_FUNCTOR_UPDATE: i32 = 10;
+/// What a contagion event tells, as the capture numbers it (`EEContagionCaptureOp`).
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContagionEventKind {
+    Spread = 1,
+    UpdateUnits = 2,
+    Candidate = 3,
+    New = 4,
+    Apply = 5,
+    Remove = 6,
+    Damage = 7,
+    Infect = 8,
+    Cure = 9,
+    FunctorUpdate = 10,
+}
 
 /// What a unit handle's plain members say (the world views' reads).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,13 +81,19 @@ pub fn held_distance_in(world: &crate::World, unit: Option<UnitHandle>, other: U
 }
 
 /// One CONT record entry in its original field order.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContagionEvent {
-    pub tag: i32,
+    pub tag: ContagionEventKind,
     pub unit: i32,
     pub result: i32,
     pub x: f32,
     pub y: f32,
+}
+
+impl ContagionEvent {
+    fn new(tag: ContagionEventKind) -> Self {
+        Self { tag, unit: 0, result: 0, x: 0., y: 0. }
+    }
 }
 
 /// Live spell records. Unit access goes through the session world.
@@ -181,7 +192,7 @@ impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
         #[cfg(test)]
         {
             let _ = world;
-            self.io.log().push(format!("event {} {} {}", event.tag, event.unit, event.result));
+            self.io.log().push(format!("event {} {} {}", event.tag as i32, event.unit, event.result));
         }
     }
 
@@ -219,19 +230,19 @@ impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
     }
 
     fn immune_in(&mut self, world: &mut crate::World, record: ContagionUnit) -> bool {
-        let Some(effect) = crate::units::rec::unit_in(world, record.complex)
+        let Some(graphic_effect) = crate::units::rec::unit_in(world, record.complex)
             .and_then(|unit| crate::units::cu_world::immunity_graphic_in(world, unit))
         else {
             return false;
         };
         self.capture_in(
             world,
-            ContagionEvent { tag: EE_CONTAGION_EVENT_NEW, unit: record.id as i32, result: 2, ..Default::default() },
+            ContagionEvent { unit: record.id as i32, result: 2, ..ContagionEvent::new(ContagionEventKind::New) },
         );
-        if effect != 0 {
+        if graphic_effect.is_some() {
             use crate::world::effects::{EffectPlace, EffectRequest};
             world.emit_effect(EffectRequest {
-                graphic_effect: effect as u64,
+                graphic_effect,
                 place: EffectPlace::Unit { unit: record.complex, keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
         }
@@ -417,7 +428,7 @@ impl Candidates {
     fn record(&mut self, unit: UnitHandle, id: u32, test: contagion::InfectTest) {
         let result = i32::from(test.type_ok) | (i32::from(test.ally_ok) << 1) | (i32::from(test.takes) << 2);
         self.events.push(ContagionEvent {
-            tag: EVENT_CANDIDATE,
+            tag: ContagionEventKind::Candidate,
             unit: id as i32,
             result,
             x: test.draw,
@@ -450,13 +461,13 @@ impl CandidateWalk {
     fn new(params: &EeContagionParams, elapsed: f32, functor: super::contagion_functor::ContagionFunctor) -> Self {
         let chance = params.chance * (elapsed * 0.001);
         let mut result = Candidates::default();
-        result.events.push(ContagionEvent { tag: EVENT_SPREAD, x: elapsed, y: chance, ..Default::default() });
+        result.events.push(ContagionEvent { x: elapsed, y: chance, ..ContagionEvent::new(ContagionEventKind::Spread) });
         Self {
             functor,
             chance,
             radius: params.radius,
             radius_squared: params.radius * params.radius,
-            allies_only: params.flags & EE_CONTAGION_ALLIES_ONLY != 0,
+            allies_only: params.allies_only,
             next_source: 0,
             held: None,
             player: None,
@@ -519,7 +530,7 @@ enum SpreadPause {
 struct Spread<'a, 'session, W> {
     helper: &'a mut EeContagionHelper,
     session: &'a mut ContagionSession<'session, W>,
-    flags: u32,
+    blocked_by_immunity: bool,
     scan: Option<CandidateWalk>,
     pending: std::vec::IntoIter<UnitHandle>,
     skip: bool,
@@ -538,7 +549,7 @@ impl<W: ContagionRuntime> Spread<'_, '_, W> {
             self.pending = candidates.units.into_iter();
         }
         for unit in self.pending.by_ref() {
-            if self.helper.admit_in(world, self.session, unit, self.flags) {
+            if self.helper.admit_in(world, self.session, unit, self.blocked_by_immunity) {
                 return Some(SpreadPause::Infect(unit));
             }
             // Deliver captures before the next admission can observe any side effects.
@@ -547,10 +558,9 @@ impl<W: ContagionRuntime> Spread<'_, '_, W> {
             }
         }
         if self.skip {
-            self.session
-                .capture_in(world, ContagionEvent { tag: EE_CONTAGION_EVENT_UPDATE_UNITS, ..Default::default() });
+            self.session.capture_in(world, ContagionEvent::new(ContagionEventKind::UpdateUnits));
         }
-        self.session.capture_in(world, ContagionEvent { tag: EE_CONTAGION_EVENT_FUNCTOR_UPDATE, ..Default::default() });
+        self.session.capture_in(world, ContagionEvent::new(ContagionEventKind::FunctorUpdate));
         None
     }
 }
@@ -620,11 +630,17 @@ impl EeContagionHelper {
         let mut since_spread = self.fields.mTimeSinceLastSpread + elapsed;
         let mut since_update = self.fields.mTimeSinceLastUpdate;
         let due = params.spread_time == 0 || since_spread > params.spread_time as f32;
-        let skip = due && params.flags & EE_CONTAGION_SKIPS_SPREAD != 0;
+        let skip = due && params.skips_spread;
         let scan =
             (due && !skip).then(|| CandidateWalk::new(params, since_update, w.io.functor(self.functor, sim_world)));
-        let mut spread =
-            Spread { helper: self, session: w, flags: params.flags, scan, pending: Default::default(), skip };
+        let mut spread = Spread {
+            helper: self,
+            session: w,
+            blocked_by_immunity: params.blocked_by_immunity,
+            scan,
+            pending: Default::default(),
+            skip,
+        };
         while let Some(pause) = owner.update_in(sim_world, |world| spread.advance(world)) {
             match pause {
                 SpreadPause::Draw { unit, id } => {
@@ -690,8 +706,8 @@ impl EeContagionHelper {
             let row = step.key.and_then(|key| step.world.units().get(key));
             let alive = row.is_some_and(|unit| unit.unit.mHitPoints > 0);
             let complex = row.and_then(|unit| unit.unit.mComplexUnit);
-            let tag = if alive { EE_CONTAGION_EVENT_APPLY } else { EE_CONTAGION_EVENT_REMOVE };
-            w.capture_in(step.world, ContagionEvent { tag, unit: step.id as i32, ..Default::default() });
+            let tag = if alive { ContagionEventKind::Apply } else { ContagionEventKind::Remove };
+            w.capture_in(step.world, ContagionEvent { unit: step.id as i32, ..ContagionEvent::new(tag) });
             if !alive {
                 if let Some(cx) = complex {
                     mark_complex(step.world.units_mut(), cx, self.class_flags, false);
@@ -715,20 +731,19 @@ impl EeContagionHelper {
         world: &mut crate::World,
         w: &mut ContagionSession<'_, W>,
         unit: UnitHandle,
-        flags: u32,
+        blocked_by_immunity: bool,
     ) -> bool {
         let record = unit_in(world, Some(unit));
         let duplicate = record.complex.is_none_or(|complex| self.units.contains(&complex));
-        if !duplicate && flags & EE_CONTAGION_BLOCKED_BY_IMMUNITY != 0 && w.immune_in(world, record) {
+        if !duplicate && blocked_by_immunity && w.immune_in(world, record) {
             return false;
         }
         w.capture_in(
             world,
             ContagionEvent {
-                tag: EE_CONTAGION_EVENT_NEW,
                 unit: record.id as i32,
                 result: if duplicate { 3 } else { 1 },
-                ..Default::default()
+                ..ContagionEvent::new(ContagionEventKind::New)
             },
         );
         !duplicate && self.add_in(world.units_mut(), unit)

@@ -105,10 +105,7 @@ impl TownHost for World {
 }
 
 fn fields() -> EeTownFields {
-    EeTownFields {
-        mPlayer: crate::units::player_objects::HumanPlayerHandle::from_raw(PLAYER.raw()),
-        ..Default::default()
-    }
+    EeTownFields { mPlayer: Some(PLAYER), ..Default::default() }
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::geom::graphic_store::GraphicRow;
-use crate::ids::{ClassId, PlayerId};
+use crate::ids::{ClassId, GraphicObjectHandle, PlayerId};
 use crate::tech::calamity_class::{ClassAsset, ClassKey};
 use crate::world::unit_class_fields::EE_UNIT_CLASS_EFFECTS;
 use crate::world::Player;
@@ -55,7 +55,7 @@ impl<'w> GraphicsNeeded<'w> {
             let Some(owner) = unit.rts.mPlayer else { continue };
             let Some(class) = unit.unit.mUnitClass.and_then(|class| world.class(class)) else { continue };
             self.class(owner, class.fields.mUnitType as i32);
-            self.object(super::uu_body::linked_graphic(world, unit, Some(class)).raw());
+            self.object(super::uu_body::linked_graphic(world, unit, Some(class)));
         }
         for (id, player) in world.players() {
             self.civilization(player);
@@ -138,7 +138,7 @@ impl<'w> GraphicsNeeded<'w> {
         let Some(class) = self.world.calamity_classes.class(ClassKey::Index(id)) else { return };
         for asset in class.assets() {
             match asset {
-                ClassAsset::Effect(effect) => self.effect(effect as usize),
+                ClassAsset::Effect(effect) => self.effect(Some(effect)),
                 ClassAsset::Unit(class) => self.class(owner, class),
                 ClassAsset::Sound(_) | ClassAsset::Buttons(_) => {}
             }
@@ -154,21 +154,21 @@ impl<'w> GraphicsNeeded<'w> {
         let world = self.world;
         let class = u16::try_from(unit_type).ok().and_then(|id| world.class(ClassId::new(id)));
         let Some(class) = class else { return };
-        self.object(super::uu_body::foundation_graphic(world, Some(owner), Some(class)).raw());
+        self.object(super::uu_body::foundation_graphic(world, Some(owner), Some(class)));
         match world.player(owner).and_then(|player| upgrade(world, player, unit_type)) {
             Some(upgrade) => {
-                self.object(upgrade.links.mModel.raw());
+                self.object(upgrade.links.mModel);
                 for template in upgrade.fields.mAreaEffectTemplates {
                     self.area_template(template as u32);
                 }
             }
-            None => self.object(class.links.mModel.raw()),
+            None => self.object(class.links.mModel),
         }
         if super::uck_dispatch::priest_media(super::kinds::class_kinds_of(class.fields.mCategory)) {
             self.effect_id(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
         }
         for index in 0..EE_UNIT_CLASS_EFFECTS {
-            self.effect(class.links.effect_member(index).raw());
+            self.effect(class.links.effect_member(index));
         }
         // Projectile, scaffolding, death, death spawn and remains. A packed class is a unit type of its own.
         for related in [0, 1, 2, 3, 5].into_iter().filter_map(|index| class.links.related_class(index)) {
@@ -187,7 +187,7 @@ impl<'w> GraphicsNeeded<'w> {
     fn area_template(&mut self, index: u32) {
         let Some(links) = self.world.area_template(index).map(|template| template.links) else { return };
         for effect in [links.mGraphicEffect, links.mGraphicEffect18].into_iter().flatten() {
-            self.effect(effect.raw());
+            self.effect(Some(effect));
         }
         if let Some(media) = links.mMedia {
             self.media(media.raw());
@@ -196,26 +196,24 @@ impl<'w> GraphicsNeeded<'w> {
 
     /// A graphic or a graphic effect.
     fn media(&mut self, handle: usize) {
-        self.object(handle);
-        self.effect(handle);
+        self.object(GraphicObjectHandle::from_raw(handle));
+        self.effect(crate::world::graphic_effects::GraphicEffectId::from_handle(handle));
     }
 
     /// A graphic effect by its number in the database, with the effects linked to it.
     pub fn effect_id(&mut self, id: u32) {
-        self.effect(self.world.shared.graphic_effects.get(id));
+        self.effect(self.world.shared.graphic_effects.id(id));
     }
 
-    fn effect(&mut self, effect: usize) {
-        if effect == 0 {
-            return;
-        }
+    fn effect(&mut self, effect: Option<crate::world::graphic_effects::GraphicEffectId>) {
+        let Some(effect) = effect else { return };
         let world = self.world;
         for row in world.shared.graphic_effects.media_rows(world.graphics(), effect) {
             self.row(row);
         }
     }
 
-    fn object(&mut self, handle: usize) {
+    fn object(&mut self, handle: Option<GraphicObjectHandle>) {
         if let Some(row) = self.world.graphics().lookup(handle) {
             self.row(row.clone());
         }
@@ -236,7 +234,6 @@ fn upgrade<'w>(world: &'w World, player: &Player, unit_type: i32) -> Option<&'w 
 mod tests {
     use super::*;
     use crate::geom::graphic_store::{GraphicDefinition, GraphicTable};
-    use crate::world::unit_class_fields::GraphicObjectHandle;
 
     #[test]
     fn a_match_start_lists_what_an_epoch_offers_but_nothing_hidden_that_is_not_on_the_map() {
@@ -247,7 +244,7 @@ mod tests {
         for (id, model) in (1_u16..).zip(models) {
             let mut class = crate::world::UnitClass::new();
             class.fields.mUnitType = id.into();
-            class.links.mModel = GraphicObjectHandle::from_raw(model);
+            class.links.mModel = model;
             world.unit_classes_mut().insert(ClassId::new(id), class);
         }
 

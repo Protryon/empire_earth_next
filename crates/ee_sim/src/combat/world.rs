@@ -2,12 +2,16 @@
 //! World borrows finish before callbacks that may change the current target or class.
 
 use super::damage::{HitKind, HitResult};
+use crate::app::minimap::OFF_MAP;
 use crate::astar::pm_entry::EePathWindow;
 use crate::combat::captured::CaptureBytes;
 use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
 use crate::ids::{AreaHandle, MapHandle, UnitClassHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::{EEUnitCategory, EEUnitMovementFlag};
 use ee_data::mod_events::SimEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,15 +60,11 @@ pub enum Obstruction {
     Terrain([i32; 2]),
 }
 
-// the original's constants (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, ee/EEUnitGoal.h)
+// the original's constants
 const W_TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
 const W_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
 const W_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
 const W_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-pub(super) const W_CATEGORY_LAND_CITIZEN: u32 = 6;
-const W_MOVEMENT_LAND_OR_SEA: u32 = 6;
-
-const W_OFF_MAP: i32 = -10000;
 const W_IGNORE_TIME: u32 = 30000;
 const W_PATH_LIMIT: i32 = 0x23;
 
@@ -456,8 +456,7 @@ pub(super) fn on_tile_bordering(world: &crate::World, unit: Option<UnitHandle>, 
         crate::units::uu_ffi::is_corner_blocked_in(world, [x, y], [x2, y2])
     });
     if let Some(sample) = ReadSample::read(world, source.id, || ReadCapture {
-        which: 1,
-        func: super::cg_query::EE_COMBAT_XR_BORDERING,
+        read: super::cg_query::CapturedRead::Extra(super::cg_query::ExtraRead::Bordering),
         target,
         result: i32::from(result),
         extra: [0; 3],
@@ -523,7 +522,7 @@ enum Destination {
 impl Destination {
     fn read(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> Self {
         use crate::units::cu_world::Continent;
-        if super::store::unit_of_in(world, target).is_some_and(|r| r.tile_x == W_OFF_MAP) {
+        if super::store::unit_of_in(world, target).is_some_and(|r| r.tile_x == OFF_MAP) {
             return Self::Unavailable;
         }
         match Continent::target(world, unit, target) {
@@ -555,7 +554,7 @@ impl Approach {
             to = (x as i32, y as i32);
         }
         if class_value(world, unit, false, |_, c| c.unit_class().fields.mMaxVelocity).unwrap_or_default() == 0.
-            || u32::from(source.domains) & W_MOVEMENT_LAND_OR_SEA == 0
+            || u32::from(source.domains) & EEUnitMovementFlag::kMovementLandOrSea as u32 == 0
             || distance_squared_in(world, unit, target) <= range
         {
             return Self::InRange;
@@ -584,7 +583,7 @@ impl Approach {
             to = h.footprint_tile(target);
         }
         if h.class_max_velocity(sim_world, unit) == 0.
-            || h.domains(unit) & W_MOVEMENT_LAND_OR_SEA == 0
+            || h.domains(unit) & EEUnitMovementFlag::kMovementLandOrSea as u32 == 0
             || h.distance_squared(sim_world, target) <= range
         {
             return Self::InRange;
@@ -760,7 +759,7 @@ pub fn attack_reachable(
     target: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> (bool, Option<(i32, i32)>) {
-    if h.tile_x(target) == W_OFF_MAP || h.other_continent(unit, target, sim_world) {
+    if h.tile_x(target) == OFF_MAP || h.other_continent(unit, target, sim_world) {
         return (false, None);
     }
     let approach = Approach::recorded(h, unit, target, sim_world);
@@ -888,7 +887,7 @@ pub(super) fn weapon_tags(world: &crate::World, unit: Option<UnitHandle>) -> (u3
     let Some(record) = world.units().get_by_handle(unit) else { return (0, 0) };
     let class = record.unit.mUnitClass.and_then(|id| world.class(id));
     let graphic = crate::units::uu_body::linked_graphic(world, record, class);
-    let count = world.graphics().weapon_count(graphic.raw() as u64, record.complex.mAnimation as usize);
+    let count = world.graphics().weapon_count(graphic, record.complex.mAnimation as usize);
     let tag = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mWeaponTagPoint)
         .unwrap_or_default();
     (count.unwrap_or_default(), tag)
@@ -1076,11 +1075,10 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         }
     }
     fn idle(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        const ACTION_IDLE: i64 = 5000;
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
             unit,
-            ACTION_IDLE,
+            EEUnitActionID::kActionIdle as i64,
             sim_world,
         );
     }
@@ -1122,7 +1120,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         sim_world: &mut crate::World,
     ) {
         use super::capture_units::game::ActionSample;
-        use super::cg_query::{shot_target_in, EE_COMBAT_XA_FIRE_SHOT};
+        use super::cg_query::{shot_target_in, ActionRecord};
         let class = self.combat_class();
         let mut events = events.peekable();
         while events.peek().is_some() {
@@ -1135,7 +1133,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
                 }
             });
             if let Some(sample) = sample {
-                sample.commit(EE_COMBAT_XA_FIRE_SHOT, 0);
+                sample.commit(ActionRecord::FireShot, 0);
             }
         }
     }
@@ -1169,7 +1167,7 @@ impl ShotEvent {
                 #[cfg(not(test))]
                 Self::Trail { .. }
                     if super::store::unit_of_in(step.world, unit)
-                        .is_some_and(|r| r.category == W_CATEGORY_LAND_CITIZEN)
+                        .is_some_and(|r| r.category == EEUnitCategory::kUnitCategoryLandCitizen as u32)
                         && !unit.is_some_and(|unit| crate::units::host_fwd::high_tech_tools(step.world, unit)) => {}
                 Self::Trail { target, point } => world_views::shot_effect(step.world, class, unit, target, point),
                 Self::Finish(end) => {

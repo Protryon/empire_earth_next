@@ -363,7 +363,8 @@ fn idle_repair_checks_class_again_before_restoring_saved_links() {
 
 #[test]
 fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
-    use crate::tech::area_effect::{EeAreaEffectData, EE_AREA_EFFECT_HEALING, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
+    use crate::tech::area_effect::EeAreaEffectData;
+    use crate::tech_consts::EEAreaEffectKind;
     use crate::units::{goals::EeUnitsGoalQueue, location::EeUnitsLocationGoal};
     use crate::world::GoalKind;
     use ee_data::tables::{EeDataGameVariantFields, SimulationData};
@@ -373,11 +374,11 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
     data.variants.push(EeDataGameVariantFields { mMoraleBonus: 3, ..Default::default() });
     world.install_data(data.into());
     world.area_templates.push(None);
-    for kind in [EE_AREA_EFFECT_HEALING, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS] {
-        let template = world
-            .shared
-            .areas
-            .make_template(&EeAreaEffectData { mID: kind, mKind: kind, mMaxLevel: 5, ..Default::default() }, None);
+    for kind in [EEAreaEffectKind::kAreaEffectHealing, EEAreaEffectKind::kAreaEffectMoraleFromBuildings] {
+        let template = world.shared.areas.make_template(
+            &EeAreaEffectData { mID: kind as i32, mKind: kind as i32, mMaxLevel: 5, ..Default::default() },
+            None,
+        );
         world.area_templates.push(template);
     }
     let mut stats = crate::world::UnitClassUpgrade::new(None);
@@ -407,8 +408,8 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
     let generated = record.complex.mAreaEffects.items();
     assert_eq!(generated.len(), 2);
     let morale = world.area_effects.fields(generated[0]);
-    assert_eq!((morale.mKind, morale.mMax), (EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, 8));
-    assert_eq!(world.area_effects.fields(generated[1]).mKind, EE_AREA_EFFECT_HEALING);
+    assert_eq!((morale.mKind, morale.mMax), (Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings), 8));
+    assert_eq!(world.area_effects.fields(generated[1]).mKind, Some(EEAreaEffectKind::kAreaEffectHealing));
     assert_eq!(record.owned_goal_queue(0).unwrap().goals, goals[..2]);
     assert_eq!(record.complex.mActiveGoal, goals[1]);
     for (slot, goal) in goals.into_iter().enumerate() {

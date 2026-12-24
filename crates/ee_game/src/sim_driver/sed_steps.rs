@@ -303,7 +303,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 }
 
 /// A unit by its id, or "@X,Y": the last unit (a player's, not the world's) on that tile.
-pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_world: &mut ee_sim::World) -> u32 {
+pub fn unit_ref(word: &str, sim_world: &mut ee_sim::World) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
     if sim_world.rts_record.mMap.is_none() {
@@ -312,8 +312,7 @@ pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_wor
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
     let mut id: u32 = 0xffff_ffff;
     for u in gc::map::tile_units(tile, sim_world) {
-        let p = h(owner, O::NodeUnitPlayer, u.raw(), &[], sim_world) as usize;
-        if p != 0 && gc::player_id(p, sim_world) != 0 {
+        if gc::records::owner_of(u, sim_world).is_some_and(|player| gc::player_id(player, sim_world) != 0) {
             id = gc::unit_id(u, sim_world) as u32;
         }
     }
@@ -622,7 +621,7 @@ fn with_command(
         }),
         "select" | "toggle" | "add" | "clear" => Box::new(|_, sim_world| {
             let a = h(target().0, O::ClickNew, 0, &[], sim_world) as usize;
-            let id = if c == "clear" { 0 } else { unit_ref(target().0, w1, sim_world) };
+            let id = if c == "clear" { 0 } else { unit_ref(w1, sim_world) };
             let m = match c {
                 "select" => x::record(MESSAGE_SELECT_UNIT, Some(id)),
                 "toggle" => x::record(MESSAGE_ADD_UNIT_TO_SELECTED_GROUP, Some(id)),
@@ -668,7 +667,7 @@ fn with_command(
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",
                         gc::unit_id(u, sim_world) as u32,
-                        super::dump::unit_type_raw(u.raw(), sim_world) as i32,
+                        super::dump::unit_type_raw(u, sim_world) as i32,
                         (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX, sim_world) as i64) as i32,
                         (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY, sim_world) as i64) as i32
                     ));
@@ -688,7 +687,7 @@ fn with_command(
             let kind = if w.len() > 2 {
                 SewKind::DeleteSelection { group: w[2] == "group" }
             } else {
-                SewKind::delete_unit(unit_ref(target().0, w1, sim_world))
+                SewKind::delete_unit(unit_ref(w1, sim_world))
             };
             sea_new(kind, sim_world).release(sim_world);
         }),
@@ -697,7 +696,7 @@ fn with_command(
             let a = kept(&MOVE, SewKind::MoveUnit(Default::default()), sim_world);
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(&a) {
-                action.pick_up(SavedUnitId::new(unit_ref(target().0, w1, sim_world)), placement(), sim_world);
+                action.pick_up(SavedUnitId::new(unit_ref(w1, sim_world)), placement(), sim_world);
             }
         }),
         "putdown" => Box::new(|_, sim_world| {
@@ -807,7 +806,7 @@ fn with_command(
             // placeghost PLAYER [UNIT] | drop [UNIT]
             ee_sim::app::active::flush_world(target().0, sim_world); // the units placed before are in the world, as a person finds them
             let word = if c == "drop" { 1 } else { 2 };
-            let under = (w.len() > word).then(|| unit_ref(target().0, &w[word], sim_world));
+            let under = (w.len() > word).then(|| unit_ref(&w[word], sim_world));
             sim_world.editor.unit_under_mouse = under.filter(|&unit| unit != u32::MAX).map(SavedUnitId::new);
             let mut placed = true;
             if c == "drop" {
@@ -1928,7 +1927,7 @@ fn with_command(
         "tsclick" => Box::new(|_, sim_world| {
             // tsclick select|add UNIT: the object screen's click (EESETSAMouseClick) posted
             let a = h(target().0, O::TsClickNew, 0, &[], sim_world) as usize;
-            let id = unit_ref(target().0, w.get(2).map_or("", |s| s.as_str()), sim_world);
+            let id = unit_ref(w.get(2).map_or("", |s| s.as_str()), sim_world);
             let kind = if w1 == "select" { MESSAGE_SELECT_UNIT } else { MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP };
             h(target().0, O::ClickSetMessage, a, &[x::record(kind, Some(id)) as i64], sim_world);
             x::post_action(target().0, a, sim_world);
@@ -2002,7 +2001,7 @@ fn with_command(
                     x::form_call(FormCommand::ClearSelection, sim_world);
                 }
                 _ => {
-                    let id = unit_ref(target().0, w.get(2).map_or("", |s| s.as_str()), sim_world) as u32;
+                    let id = unit_ref(w.get(2).map_or("", |s| s.as_str()), sim_world) as u32;
                     let u = {
                         let world = &*sim_world;
                         ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)

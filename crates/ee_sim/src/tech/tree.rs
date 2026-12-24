@@ -4,26 +4,39 @@
 //! and apply the decision that comes back (firing the events, refreshing the interface) in the C++'s order.
 
 use crate::tech::ftol;
+use crate::tech_tree_ids::{EETechKind, EETechPrerequisiteFlag as Flag, EETechTreeTechID};
 
 /// `kTechNone`: no technology.
-pub const TECH_NONE: i32 = 100_000;
+pub const TECH_NONE: i32 = EETechTreeTechID::kTechNone as i32;
 /// `kPrerequisiteEpoch`: the epoch's bit of a node's prerequisite flags.
-pub const PREREQUISITE_EPOCH: u8 = 1;
+pub const PREREQUISITE_EPOCH: u8 = Flag::kPrerequisiteEpoch as u8;
 /// The bits of the four prerequisites (`kPrerequisitePrerequisite1..4`).
-pub const PREREQUISITE_BITS: [u8; 4] = [2, 4, 8, 0x10];
+pub const PREREQUISITE_BITS: [u8; 4] = [
+    Flag::kPrerequisitePrerequisite1 as u8,
+    Flag::kPrerequisitePrerequisite2 as u8,
+    Flag::kPrerequisitePrerequisite3 as u8,
+    Flag::kPrerequisitePrerequisite4 as u8,
+];
 /// `kPrerequisiteAll`: every bit; the node becomes available.
-pub const PREREQUISITE_ALL: u8 = 0x1f;
-/// `ResearchNode`'s results.
-pub const RESULT_RESEARCHED: i32 = 0;
-pub const RESULT_ALREADY: i32 = 2;
-pub const RESULT_REFUSED: i32 = 9;
+pub const PREREQUISITE_ALL: u8 = Flag::kPrerequisiteAll as u8;
+/// What `ResearchNode` and an epoch's `Research` answer; the captures hold the number.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ResearchResult {
+    #[default]
+    Researched = 0,
+    /// It was researched already.
+    Already = 2,
+    /// It cannot be researched.
+    Refused = 9,
+}
 
 /// A node's (`EETechTreeNode`, or an epoch's) state as the logic reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechNode {
     pub id: i32,
-    /// `mData->mKind` (3: repeatable, 4: a wonder, 5: never researched)
-    pub kind: i32,
+    /// `mData->mKind`
+    pub kind: Option<EETechKind>,
     pub epoch: i32,
     pub obsolete_epoch: i32,
     pub research_delay: i32,
@@ -60,15 +73,15 @@ pub fn node_is_obsolete(node: &EeTechNode, tree: &EeTechTreeState) -> bool {
     node.obsolete || node.obsolete_epoch < tree.current_epoch
 }
 
-/// `EETechTreeNode::GetIsAvailable`: researchable now. Wonders (kind 4) only after enough epochs of this game or in
-/// its last epoch; a researched node only when it makes a unit or repeats (kind 3).
+/// `EETechTreeNode::GetIsAvailable`: researchable now. Wonders only after enough epochs of this game or in
+/// its last epoch; a researched node only when it makes a unit or repeats.
 pub fn node_is_available(node: &EeTechNode, tree: &EeTechTreeState) -> bool {
     node.available
         && !node_is_obsolete(node, tree)
         && !node.editor_obsoleted
         && node.epoch <= tree.current_epoch
-        && (node.makes_unit || node.kind == 3 || !node.researched)
-        && (node.kind != 4
+        && (node.makes_unit || node.kind == Some(EETechKind::kTechKindRepeatable) || !node.researched)
+        && (node.kind != Some(EETechKind::kTechKindWonder)
             || tree.current_epoch == tree.end_epoch
             || tree.current_epoch.wrapping_sub(tree.start_epoch) >= tree.epochs_before_wonders)
 }
@@ -117,25 +130,27 @@ pub fn set_prerequisite(node: &EeTechNode, id: i32, epoch_count: i32) -> EeTechP
 /// `EETechTreeNode::ResearchNode`'s decision (before its research delay counts down).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechResearch {
-    /// 0 researched, 2 already researched, 9 not possible
-    pub result: i32,
-    /// mark it researched and fire its event (result 0)
+    pub result: ResearchResult,
+    /// mark it researched and fire its event
     pub research: bool,
 }
 
-/// `EETechTreeNode::ResearchNode`: kind 5, an id outside 1000..15999, an editor-obsoleted node or one with a research
-/// delay is refused; a researched one (unless it repeats, kind 3) is "already"; an available one is researched.
+/// `EETechTreeNode::ResearchNode`: a calamity, an id outside 1000..15999, an editor-obsoleted node or one with a research
+/// delay is refused; a researched one (unless it repeats) is "already"; an available one is researched.
 pub fn research_node(node: &EeTechNode) -> EeTechResearch {
-    let possible =
-        node.kind != 5 && node.id >= 1000 && node.id < 16000 && !node.editor_obsoleted && node.research_delay == 0;
+    let possible = node.kind != Some(EETechKind::kTechKindCalamity)
+        && node.id >= 1000
+        && node.id < 16000
+        && !node.editor_obsoleted
+        && node.research_delay == 0;
     if !possible {
-        EeTechResearch { result: RESULT_REFUSED, research: false }
-    } else if node.researched && node.kind != 3 {
-        EeTechResearch { result: RESULT_ALREADY, research: false }
+        EeTechResearch { result: ResearchResult::Refused, research: false }
+    } else if node.researched && node.kind != Some(EETechKind::kTechKindRepeatable) {
+        EeTechResearch { result: ResearchResult::Already, research: false }
     } else if node.available {
-        EeTechResearch { result: RESULT_RESEARCHED, research: true }
+        EeTechResearch { result: ResearchResult::Researched, research: true }
     } else {
-        EeTechResearch { result: RESULT_REFUSED, research: false }
+        EeTechResearch { result: ResearchResult::Refused, research: false }
     }
 }
 
@@ -148,16 +163,16 @@ pub fn research_delay_after(delay: i32) -> i32 {
     }
 }
 
-/// `EETechTreeEpoch::Research` of the epoch itself: 2 when researched, 0 (research it: its nodes get the epoch
+/// `EETechTreeEpoch::Research` of the epoch itself: "already" when researched, researched ( its nodes get the epoch
 /// prerequisite, its event, the tree's current epoch, the outdated nodes obsolete) when available within the tree's
-/// end epoch, else 9.
+/// end epoch, else refused.
 pub fn research_epoch(epoch: &EeTechNode, tree: &EeTechTreeState) -> EeTechResearch {
     if epoch.researched {
-        EeTechResearch { result: RESULT_ALREADY, research: false }
+        EeTechResearch { result: ResearchResult::Already, research: false }
     } else if epoch.available && epoch.id <= tree.end_epoch {
-        EeTechResearch { result: RESULT_RESEARCHED, research: true }
+        EeTechResearch { result: ResearchResult::Researched, research: true }
     } else {
-        EeTechResearch { result: RESULT_REFUSED, research: false }
+        EeTechResearch { result: ResearchResult::Refused, research: false }
     }
 }
 
@@ -224,13 +239,13 @@ pub enum EeTechTreeResearchAfter {
 /// tree's epochs.
 pub fn tree_research_after(
     id: i32,
-    result: i32,
+    result: ResearchResult,
     epoch_count: i32,
     counts_toward_epoch: Option<bool>,
     next_epoch: i32,
     epoch_slots: i32,
 ) -> EeTechTreeResearchAfter {
-    if result != RESULT_ALREADY && result != RESULT_RESEARCHED {
+    if result == ResearchResult::Refused {
         return EeTechTreeResearchAfter::Nothing;
     }
     if is_epoch_id(id, epoch_count) {
@@ -519,6 +534,15 @@ mod tests {
         }
     }
 
+    /// The captures hold these numbers.
+    #[test]
+    fn the_results_keep_their_numbers() {
+        let results = [ResearchResult::Researched, ResearchResult::Already, ResearchResult::Refused];
+        assert_eq!(results.map(|result| result as i32), [0, 2, 9]);
+        assert_eq!((TECH_NONE, PREREQUISITE_EPOCH, PREREQUISITE_ALL), (100_000, 1, 0x1f));
+        assert_eq!(PREREQUISITE_BITS, [2, 4, 8, 0x10]);
+    }
+
     #[test]
     fn availability() {
         let t = tree();
@@ -532,9 +556,12 @@ mod tests {
         assert!(!node_is_available(&EeTechNode { epoch: 4, ..n }, &t));
         assert!(!node_is_available(&EeTechNode { researched: true, ..n }, &t));
         assert!(node_is_available(&EeTechNode { researched: true, makes_unit: true, ..n }, &t));
-        assert!(node_is_available(&EeTechNode { researched: true, kind: 3, ..n }, &t));
+        assert!(node_is_available(
+            &EeTechNode { researched: true, kind: Some(EETechKind::kTechKindRepeatable), ..n },
+            &t
+        ));
         // wonders: after epochs_before_wonders epochs of this game, or in the last epoch
-        let w = EeTechNode { kind: 4, ..n };
+        let w = EeTechNode { kind: Some(EETechKind::kTechKindWonder), ..n };
         assert!(node_is_available(&w, &t));
         assert!(!node_is_available(&w, &EeTechTreeState { start_epoch: 3, ..t }));
         assert!(node_is_available(&w, &EeTechTreeState { start_epoch: 3, end_epoch: 3, ..t }));
@@ -572,27 +599,30 @@ mod tests {
     #[test]
     fn research_decisions() {
         let n = node(2001);
-        assert_eq!(research_node(&n), EeTechResearch { result: 0, research: true });
-        assert_eq!(research_node(&EeTechNode { researched: true, ..n }).result, 2);
+        assert_eq!(research_node(&n), EeTechResearch { result: ResearchResult::Researched, research: true });
+        assert_eq!(research_node(&EeTechNode { researched: true, ..n }).result, ResearchResult::Already);
         assert_eq!(
-            research_node(&EeTechNode { researched: true, kind: 3, ..n }),
-            EeTechResearch { result: 0, research: true }
+            research_node(&EeTechNode { researched: true, kind: Some(EETechKind::kTechKindRepeatable), ..n }),
+            EeTechResearch { result: ResearchResult::Researched, research: true }
         );
-        assert_eq!(research_node(&EeTechNode { available: false, ..n }).result, 9);
-        assert_eq!(research_node(&EeTechNode { kind: 5, ..n }).result, 9);
-        assert_eq!(research_node(&EeTechNode { id: 999, ..n }).result, 9);
-        assert_eq!(research_node(&EeTechNode { id: 16000, ..n }).result, 9);
-        assert_eq!(research_node(&EeTechNode { research_delay: 1, ..n }).result, 9);
-        assert_eq!(research_node(&EeTechNode { editor_obsoleted: true, ..n }).result, 9);
+        assert_eq!(research_node(&EeTechNode { available: false, ..n }).result, ResearchResult::Refused);
+        assert_eq!(
+            research_node(&EeTechNode { kind: Some(EETechKind::kTechKindCalamity), ..n }).result,
+            ResearchResult::Refused
+        );
+        assert_eq!(research_node(&EeTechNode { id: 999, ..n }).result, ResearchResult::Refused);
+        assert_eq!(research_node(&EeTechNode { id: 16000, ..n }).result, ResearchResult::Refused);
+        assert_eq!(research_node(&EeTechNode { research_delay: 1, ..n }).result, ResearchResult::Refused);
+        assert_eq!(research_node(&EeTechNode { editor_obsoleted: true, ..n }).result, ResearchResult::Refused);
         assert_eq!(research_delay_after(2), 1);
         assert_eq!(research_delay_after(0), 0);
         assert_eq!(research_delay_after(-1), -1);
         let t = tree();
         let e = EeTechNode { id: 4, available: true, ..Default::default() };
-        assert_eq!(research_epoch(&e, &t), EeTechResearch { result: 0, research: true });
-        assert_eq!(research_epoch(&EeTechNode { researched: true, ..e }, &t).result, 2);
-        assert_eq!(research_epoch(&e, &EeTechTreeState { end_epoch: 3, ..t }).result, 9);
-        assert_eq!(research_epoch(&EeTechNode { available: false, ..e }, &t).result, 9);
+        assert_eq!(research_epoch(&e, &t), EeTechResearch { result: ResearchResult::Researched, research: true });
+        assert_eq!(research_epoch(&EeTechNode { researched: true, ..e }, &t).result, ResearchResult::Already);
+        assert_eq!(research_epoch(&e, &EeTechTreeState { end_epoch: 3, ..t }).result, ResearchResult::Refused);
+        assert_eq!(research_epoch(&EeTechNode { available: false, ..e }, &t).result, ResearchResult::Refused);
     }
 
     #[test]
@@ -613,13 +643,31 @@ mod tests {
             !update_availability(4, &EeTechEpochCounter { current: 2, available: true, ..c }, &t).becomes_available
         );
         assert!(update_availability(4, &EeTechEpochCounter { current: 2, available: true, ..c }, &t).considered);
-        assert_eq!(tree_research_after(3, 0, 15, None, 4, 15), EeTechTreeResearchAfter::EpochStatistics);
-        assert_eq!(tree_research_after(3, 2, 15, None, 4, 15), EeTechTreeResearchAfter::EpochStatistics);
-        assert_eq!(tree_research_after(3, 9, 15, None, 4, 15), EeTechTreeResearchAfter::Nothing);
-        assert_eq!(tree_research_after(2001, 0, 15, Some(true), 4, 15), EeTechTreeResearchAfter::CountTowardNextEpoch);
-        assert_eq!(tree_research_after(2001, 0, 15, Some(true), 15, 15), EeTechTreeResearchAfter::Nothing);
-        assert_eq!(tree_research_after(2001, 0, 15, Some(false), 4, 15), EeTechTreeResearchAfter::Nothing);
-        assert_eq!(tree_research_after(2001, 0, 15, None, 4, 15), EeTechTreeResearchAfter::Nothing);
+        assert_eq!(
+            tree_research_after(3, ResearchResult::Researched, 15, None, 4, 15),
+            EeTechTreeResearchAfter::EpochStatistics
+        );
+        assert_eq!(
+            tree_research_after(3, ResearchResult::Already, 15, None, 4, 15),
+            EeTechTreeResearchAfter::EpochStatistics
+        );
+        assert_eq!(tree_research_after(3, ResearchResult::Refused, 15, None, 4, 15), EeTechTreeResearchAfter::Nothing);
+        assert_eq!(
+            tree_research_after(2001, ResearchResult::Researched, 15, Some(true), 4, 15),
+            EeTechTreeResearchAfter::CountTowardNextEpoch
+        );
+        assert_eq!(
+            tree_research_after(2001, ResearchResult::Researched, 15, Some(true), 15, 15),
+            EeTechTreeResearchAfter::Nothing
+        );
+        assert_eq!(
+            tree_research_after(2001, ResearchResult::Researched, 15, Some(false), 4, 15),
+            EeTechTreeResearchAfter::Nothing
+        );
+        assert_eq!(
+            tree_research_after(2001, ResearchResult::Researched, 15, None, 4, 15),
+            EeTechTreeResearchAfter::Nothing
+        );
     }
 
     #[test]
@@ -837,8 +885,13 @@ mod unlock_tests {
 }
 /// `EETechTreeEpoch::ResearchKind`: whether a node of `node_kind` is researched for `kind` (only those researched
 /// with the epoch when asked).
-pub fn research_kind_takes(node_kind: i32, kind: i32, epoch_only: bool, researched_with_epoch: bool) -> bool {
-    node_kind == kind && (!epoch_only || researched_with_epoch)
+pub fn research_kind_takes(
+    node_kind: Option<EETechKind>,
+    kind: EETechKind,
+    epoch_only: bool,
+    researched_with_epoch: bool,
+) -> bool {
+    node_kind == Some(kind) && (!epoch_only || researched_with_epoch)
 }
 
 /// `EETechTreeEpoch::ObsoleteOutdatedNodes`: whether a node not yet obsolete is past its obsolete epoch.
@@ -904,10 +957,11 @@ mod walk_tests {
 
     #[test]
     fn the_walks_and_the_epoch_steps() {
-        assert!(research_kind_takes(7, 7, true, true));
-        assert!(!research_kind_takes(7, 7, true, false));
-        assert!(research_kind_takes(7, 7, false, false));
-        assert!(!research_kind_takes(6, 7, false, true));
+        use EETechKind as Kind;
+        assert!(research_kind_takes(Some(Kind::kTechKindUpgrade), Kind::kTechKindUpgrade, true, true));
+        assert!(!research_kind_takes(Some(Kind::kTechKindUpgrade), Kind::kTechKindUpgrade, true, false));
+        assert!(research_kind_takes(Some(Kind::kTechKindUpgrade), Kind::kTechKindUpgrade, false, false));
+        assert!(!research_kind_takes(Some(Kind::kTechKindWall), Kind::kTechKindUpgrade, false, true));
         assert!(node_is_outdated(false, 3, 4));
         assert!(!node_is_outdated(false, 4, 4));
         assert!(!node_is_outdated(true, 3, 4));

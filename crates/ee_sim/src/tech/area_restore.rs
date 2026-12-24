@@ -2,8 +2,8 @@
 //! references remain visible until the last release callback returns.
 use super::{EeAreaEffectRunning, EeAreaEffectSavedRef};
 use crate::ids::{AreaEffectHandle, SavedUnitId, UnitId};
-use crate::tech::area_effect::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
 use crate::tech::area_records::AreaLinks;
+use crate::tech_consts::EEAreaEffectKind;
 use crate::world::WorldView;
 use crate::World;
 
@@ -78,7 +78,7 @@ impl AreaRestore {
                     let f = &mut record.fields;
                     f.mLocation.x = own.mX;
                     f.mLocation.y = own.mY;
-                    if f.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS && own.mIsMorale {
+                    if f.mKind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings) && own.mIsMorale {
                         f.mDirty = own.mDirty;
                         f.mCount = own.mCount;
                     }

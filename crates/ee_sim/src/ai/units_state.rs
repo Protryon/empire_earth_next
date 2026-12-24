@@ -215,7 +215,7 @@ impl CommandSelection {
         &mut self,
         world: &mut crate::World,
         resolve: impl Fn(&crate::World, &UnitsState, i32) -> Option<crate::ids::UnitId>,
-    ) -> Option<u64> {
+    ) -> Option<crate::ids::UnitHandle> {
         // Hold a member only after the group's add callback has returned.
         if let Some(id) = self.pending.take() {
             self.key.set_held(world, id, true);
@@ -229,7 +229,7 @@ impl CommandSelection {
             let Some(unit) = resolve(world, st, st.ids2[index]) else { continue };
             let Some(handle) = world.units().key_of(unit) else { continue };
             self.pending = self.take.then_some(unit);
-            return Some(handle.raw_u64());
+            return Some(handle);
         }
         None
     }
@@ -1513,10 +1513,10 @@ mod tests {
             42 => Some(b),
             _ => None,
         };
-        assert_eq!(selection.next_in(&mut world, resolve), Some(first));
+        assert_eq!(selection.next_in(&mut world, resolve), UnitHandle::from_u64(first));
         assert!(player.units_in(&world).unwrap().held.is_empty());
         world.ai_units_states_mut().get_mut(key).unwrap().ids2 = vec![-1, 41, 42, 41];
-        assert_eq!(selection.next_in(&mut world, resolve), Some(second));
+        assert_eq!(selection.next_in(&mut world, resolve), UnitHandle::from_u64(second));
         assert!(player.units_in(&world).unwrap().held.contains(&41));
         assert!(!player.units_in(&world).unwrap().held.contains(&42));
         assert_eq!(selection.next_in(&mut world, resolve), None);

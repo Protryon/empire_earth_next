@@ -99,7 +99,6 @@ impl GoalHost for World {
     fn append(&mut self, text: &str) {
         self.text.push_str(text);
     }
-    fn append_class_name(&mut self, _u: UnitHandle, _sim_world: &crate::World) {}
 }
 
 impl World {
@@ -217,9 +216,6 @@ fn checksum_and_texts() {
     assert_eq!(run(GoalAction::Checksum, g, GoalArgs::None, &mut w, sim_world).0, i64::from(want));
     run(GoalAction::DebugLine, g, GoalArgs::None, &mut w, sim_world);
     assert_eq!(w.text, "loc 1.00,-2.00,0.50: auto(1)");
-    w.text.clear();
-    run(GoalAction::DebugText, g, GoalArgs::None, &mut w, sim_world);
-    assert_eq!(w.text, "Location: 1.00,-2.00,0.50\nAutoWaypoint:true\nYaw:0.2500\nAttackMove:true\nShouldFace:true\n");
     w.text.clear();
     run(GoalAction::Dump, g, GoalArgs::None, &mut w, sim_world);
     let p = "OUT OF SYNCH DUMP:  EEUGLocation - ";

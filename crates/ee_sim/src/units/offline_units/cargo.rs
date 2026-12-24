@@ -4,7 +4,7 @@
 use super::{Row, UnitArchive};
 use crate::{
     ids::{PlayerId, SavedUnitId},
-    units::{player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle},
+    units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo},
     world::unit::UnitsById,
     World,
 };
@@ -74,7 +74,7 @@ impl Cargo {
                 if unit.complex.mContainer != Some(key) || !aboard.insert(passenger) {
                     return Err("inconsistent cargo links");
                 }
-                let id = ids.saved(world, unit.as_handle()).map_err(|_| "unregistered passenger")?;
+                let id = ids.saved(world, unit.key()).map_err(|_| "unregistered passenger")?;
                 let weight = world
                     .class(unit.unit.mUnitClass.ok_or("classless passenger")?)
                     .ok_or("missing passenger class")?
@@ -105,7 +105,7 @@ impl Cargo {
         for (seat, p) in world.players().filter(|(seat, _)| player.is_none_or(|slot| slot == *seat)) {
             let Some(lists) = p.lists.as_deref() else { continue };
             for rec in &lists.off_map {
-                let unit = ids.saved(world, rec.mUnit.raw() as u64).map_err(|_| "unresolved off-map unit")?;
+                let unit = ids.saved(world, rec.mUnit.live()).map_err(|_| "unresolved off-map unit")?;
                 if unit.player() != Some(seat) {
                     return Err("foreign off-map passenger");
                 }
@@ -238,7 +238,7 @@ impl Cargo {
             }
             records.push(EeUnitsOffMapInfo {
                 mLocation: rec.tile,
-                mUnit: RtsUnitHandle::from_raw(handle.raw()),
+                mUnit: ImageLink::Live(handle),
                 mTime: rec.time,
                 mReason: rec.reason,
             });

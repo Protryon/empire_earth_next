@@ -27,6 +27,7 @@ use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::math::types::Ge3DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
+use ee_sim::app::options_fields::SlotField;
 use ee_sim::ids::{PlayerHandle, PlayerKey};
 use ee_sim::netmsg::bodies::*;
 
@@ -530,8 +531,9 @@ pub fn msg_start_loading(
 /// The simulation only returns a rejection for the local owner. Even a
 /// rejection without a reason plays the button sound.
 pub(crate) fn improvement_feedback(bytes: &[u8]) {
-    let button = super::gameops_direct::sound_object_get(SOUND_BUTTON2 as u32);
-    super::gameops_direct::so_play_once(button, [1.0, 0.0, 1.0]);
+    if let Some(button) = super::gameops_direct::sound_object_get(SOUND_BUTTON2 as u32) {
+        super::gameops_direct::so_play_once(button, [1.0, 0.0, 1.0]);
+    }
     if !bytes.is_empty() {
         wstr::add_chat_text(bytes);
     }
@@ -627,30 +629,30 @@ pub fn msg_world_act(m: P, command: WorldCommand, owner: &crate::sim_world::Worl
             }
         }
         WorldCommand::PlayerInfo { slot_index, field, raw, ping } => {
-            // lobby slot i1's field i2 (6 a computer's engine) set to i3, the ping f0
+            // lobby slot i1's field i2 set to i3, the ping f0
             let slot = super::OwnedPtr::new(super::options_player_new(), super::options_player_delete);
             let value = raw as u32;
             owner.lobby_lock.write_lock();
             super::opt_player_assign(slot.0, md::lobby_slot(slot_index, sim_world));
             crate::gamecpp::records::edit_options_player(slot.0, |s| match field {
-                6 => {
+                SlotField::Engine => {
                     s.mEngine = if (value as i64) < crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64 {
                         value as u32
                     } else {
                         ENGINE_CLASSIC
                     };
                 }
-                5 => s.mIsReady = value > 0,
-                4 => s.mStartingCitizens = value as u32,
-                3 => s.mTeam = value as u32,
-                2 => s.mColor = value as u32,
-                1 => s.mPing = ping,
-                0 => s.mType = value as u32,
-                _ => {}
+                SlotField::Ready => s.mIsReady = value > 0,
+                SlotField::Citizens => s.mStartingCitizens = value,
+                SlotField::Team => s.mTeam = value,
+                SlotField::Colour => s.mColor = value,
+                SlotField::Ping => s.mPing = ping,
+                // (as it comes: a number that names no kind is kept)
+                SlotField::Kind => s.mType = value,
             });
             super::opt_player_assign(md::lobby_slot(slot_index, sim_world), slot.0);
             owner.lobby_lock.write_unlock();
-            md::ui_lobby_update_player(slot_index, field);
+            md::ui_lobby_update_player(slot_index as i32, Some(field));
         }
         WorldCommand::TimerExpired => {
             md::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(
@@ -712,13 +714,10 @@ pub fn msg_world_act(m: P, command: WorldCommand, owner: &crate::sim_world::Worl
             let mut line = wstr::bytes(kind.0);
             line.extend_from_slice(&super::mrecord::string(m));
             wstr::add_chat_player_line(Some(sender), &line, sim_world);
-            let sound = if sender != local {
-                crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32)
-            } else {
-                ee_sim::world::unit_class_fields::SoundObjectHandle::NONE
-            };
-            if !sound.is_null() {
-                md::sound_play(sound);
+            if sender != local {
+                if let Some(sound) = crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32) {
+                    md::sound_play(sound);
+                }
             }
         }
         WorldCommand::LastChat => {
@@ -774,8 +773,7 @@ pub fn msg_chat_text(text: ChatText, unless_empty: bool) {
 
 /// Play a loaded notice sound.
 pub fn msg_sound(cue: MessageSound) {
-    let sound = crate::gamecpp::gameops_direct::sound_object_get(message_sound_id(cue) as u32);
-    if !sound.is_null() {
+    if let Some(sound) = crate::gamecpp::gameops_direct::sound_object_get(message_sound_id(cue) as u32) {
         md::sound_play(sound);
     }
 }

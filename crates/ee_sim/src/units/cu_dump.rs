@@ -211,11 +211,11 @@ impl UnitDump {
                 &input,
             )
         });
-        let unit = record.as_handle();
+        let unit = record.key();
         let id = w.units().id_of_handle(unit)?;
         Some(Self {
             id,
-            unit: UnitHandle::from_u64(unit),
+            unit,
             parts,
             goal: record.complex.mGoalState,
             action: crate::world::UnitView::from_world_id(w, id).map_or(0, |u| u.command_type()),
@@ -394,7 +394,7 @@ mod tests {
                 template: None,
                 count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
                 fields: crate::tech::area_effect::EeAreaEffectFields {
-                    mUnit: crate::ids::AreaOwnerHandle::from_raw(unit as usize),
+                    mUnit: crate::ids::UnitHandle::from_raw(unit as usize),
                     ..Default::default()
                 },
             });

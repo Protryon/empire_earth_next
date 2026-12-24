@@ -8,12 +8,11 @@
 //! EEUP v2 appends the model for each unique record. The class default may
 //! differ from the player's researched model, whose frames drive animation.
 use super::sections::{put_bytes, Reader};
+use crate::ids::GraphicObjectHandle;
 use crate::{
     ids::{ClassId, PlayerId, StatsHandle},
     wide_text::WideText,
-    world::{
-        stats_fields::EeUnitsUnitClassUpgradeFields as Fields, unit_class_fields::GraphicObjectHandle, UnitClassUpgrade,
-    },
+    world::{stats_fields::EeUnitsUnitClassUpgradeFields as Fields, UnitClassUpgrade},
     World,
 };
 use std::collections::BTreeMap;
@@ -36,7 +35,7 @@ fn tables(world: &World) -> Result<(Seats, Vec<StatsHandle>), &'static str> {
         }
         let mut slots = Vec::with_capacity(table.len());
         for &handle in table {
-            let index = StatsHandle::from_u64(handle).map_or(0, |handle| {
+            let index = handle.map_or(0, |handle| {
                 *indices.entry(handle).or_insert_with(|| {
                     handles.push(handle);
                     handles.len() as u32
@@ -101,15 +100,15 @@ impl Model {
         &self,
         world: &World,
         slots: &BTreeMap<usize, usize>,
-        prepared: GraphicObjectHandle,
-    ) -> Result<GraphicObjectHandle, &'static str> {
+        prepared: Option<GraphicObjectHandle>,
+    ) -> Result<Option<GraphicObjectHandle>, &'static str> {
         match *self {
             Self::Prepared => Ok(prepared),
-            Self::Empty => Ok(GraphicObjectHandle::NONE),
+            Self::Empty => Ok(None),
             Self::Graphic { slot, media } => {
                 let model = GraphicObjectHandle::from_media_index(world.data(), slot);
-                if slots.get(&model.raw()).copied() != Some(slot as usize)
-                    || world.graphics().fields(model.raw() as u64).map(|r| r.mMediaIndex) != Some(media)
+                if slots.get(&GraphicObjectHandle::opt_raw(model)).copied() != Some(slot as usize)
+                    || world.graphics().fields(model).map(|r| r.mMediaIndex) != Some(media)
                 {
                     return Err("upgrade model mismatch");
                 }
@@ -153,10 +152,10 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
         }
         write_stats(&mut out, &upgrade.fields);
         let model = upgrade.links.mModel;
-        models.push(u8::from(!model.is_null()));
-        if !model.is_null() {
+        models.push(u8::from(model.is_some()));
+        if let Some(model) = model {
             let slot = slots.get(&model.raw()).and_then(|&i| u32::try_from(i).ok()).ok_or("unlisted upgrade model")?;
-            let media = world.graphics().fields(upgrade.model_handle()).ok_or("missing upgrade model")?.mMediaIndex;
+            let media = world.graphics().fields(model).ok_or("missing upgrade model")?.mMediaIndex;
             if media == 0 {
                 return Err("invalid upgrade model");
             }

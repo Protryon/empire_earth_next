@@ -856,11 +856,12 @@ pub(crate) fn sbt_calamity_cost(calamity: u32, sim_world: &ee_sim::World) -> i64
     let class = class.and_then(|class| sim_world.calamity_class_records.get(class));
     class.map_or(0, |class| class.fields.mCost as i64)
 }
-pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    let Some(calamity) = rec.o.mCalamity else { return 0 };
-    let class =
-        CalamityClassHandle::from_raw(calamity.get()).and_then(|class| sim_world.calamity_class_records.get(class));
-    class.map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.fields.mClassEnum) as i32 as i64)
+pub(crate) fn mf_calamity_target_kind(
+    rec: &FormCallHead,
+    sim_world: &ee_sim::World,
+) -> Option<ee_sim::tech::calamity_class::TargetKind> {
+    let class = CalamityClassHandle::from_raw(rec.o.mCalamity?.get())?;
+    sim_world.calamity_class_records.get(class)?.fields.mClassEnum.map(ee_sim::tech::calamity_class::target_kind)
 }
 pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: bool, sim_world: &ee_sim::World) -> i64 {
     let player = r::current_player_in(sim_world);
@@ -971,7 +972,7 @@ pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
     let media = media_row(id as u32);
     rec.o.mOldMedia = media
 }
-pub(crate) fn sound_unload_media(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+pub(crate) fn sound_unload_media(sound: ee_sim::ids::SoundObjectHandle) {
     crate::preload_media::sound_unload_media(sound);
 }
 
@@ -1305,7 +1306,7 @@ pub(crate) fn update_selection(
                         |a| crate::ui_host::ui15a_direct::select_visible_type(owner, a, unit, mode as i64, sim_world),
                     );
                 }
-                crate::gamecpp::unit_dereference(owner, unit.raw(), sim_world);
+                crate::gamecpp::unit_dereference(owner, unit, sim_world);
             }
         }
         Gesture::Box(_, rect) => {

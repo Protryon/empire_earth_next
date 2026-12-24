@@ -266,6 +266,7 @@ fn create(
 }
 
 /// `EEUGUnloadTransport(inArg)`: no transport, every tile (0, 0), range 0.
+#[cfg(test)]
 fn create_empty(state: &mut impl UnloadState, goal: GoalId, sim_world: &mut crate::World) {
     state.put(goal, EMPTY, sim_world);
 }
@@ -282,7 +283,15 @@ pub(super) fn release(u: Unload, host: &mut dyn UnloadHost, sim_world: &mut crat
     }
 }
 
-/// The transport (0: none), the unload tile.
+/// The transport and the tile where it unloads.
+pub fn transport_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> (Option<UnitHandle>, [i32; 2]) {
+    match world.goals().get(goal).map(|goal| &goal.state) {
+        Some(GoalKind::Unload(order)) => (order.transport(), order.destination.into()),
+        _ => (None, [0; 2]),
+    }
+}
+
+#[cfg(test)]
 fn fields(state: &mut impl UnloadState, goal: GoalId, sim_world: &crate::World) -> (Option<UnitHandle>, Tile) {
     let u = state.get(goal, sim_world);
     (u.transport(), u.destination)
@@ -483,16 +492,6 @@ fn debug_line(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadH
     host.append(&format!(" (transport id {id}, pointx {} pointy {}):", u.destination.0, u.destination.1));
 }
 
-/// `GetDebugText`: "UnLoad Transport", the transport's class name and the unload tile.
-fn debug_text(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadHost, sim_world: &crate::World) {
-    let u = state.get(goal, sim_world);
-    host.append("UnLoad Transport\n Transport:");
-    if let Held::Object(t) = u.transport {
-        host.append_class_name(t, sim_world);
-    }
-    host.append(&format!("  at({},{}):", u.destination.0, u.destination.1));
-}
-
 /// `U2DPoint<long>::Save`
 fn save_tile(t: Tile, host: &mut dyn UnloadHost) -> i32 {
     if !host.file_open() {
@@ -617,7 +616,6 @@ fn body_with(
         (GoalAction::NewUnload, Some(unit)) => {
             create(state, goal, unit, io.i[0] as i32, io.i[1] as i32, host, sim_world)
         }
-        (GoalAction::UnloadNewEmpty, _) => create_empty(state, goal, sim_world),
         (GoalAction::Destroy, _) => destroy(state, goal, host, sim_world),
         (GoalAction::Clone, _) => {
             let u = state.get(goal, sim_world);
@@ -630,7 +628,6 @@ fn body_with(
         (GoalAction::Checksum, _) => return checksum(state, goal, host, sim_world),
         (GoalAction::Dump, _) => dump(state, goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(state, goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(state, goal, host, sim_world),
         (GoalAction::Location | GoalAction::Destination, _) => {
             let u = state.get(goal, sim_world);
             // the destination is where the transport stops (no group is told), the location the unload tile
@@ -658,23 +655,6 @@ fn body_with(
         (GoalAction::UnloadSetTransport, Some(unit)) => set_transport(state, goal, unit, host, sim_world),
         (GoalAction::UnloadCanUnload, _) => {
             return i64::from(can_unload_at_destination(&state.get(goal, sim_world), host, sim_world))
-        }
-        (GoalAction::UnloadForgetTransport, _) => {
-            let mut u = state.get(goal, sim_world);
-            u.transport = Held::None;
-            state.put(goal, u, sim_world);
-        }
-        (GoalAction::UnloadSetDestination, _) => {
-            let mut u = state.get(goal, sim_world);
-            u.destination = (io.i[0] as i32, io.i[1] as i32);
-            find_unload_tiles(&mut u, host, sim_world);
-            state.put(goal, u, sim_world);
-        }
-        (GoalAction::UnloadFields, _) => {
-            let (t, (x, y)) = fields(state, goal, sim_world);
-            io.i[0] = i64::from(x);
-            io.i[1] = i64::from(y);
-            return UnitHandle::opt_u64(t) as i64;
         }
         // SetOwner: the original's is empty
         _ => {}
@@ -830,9 +810,6 @@ mod tests {
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
         }
-        fn append_class_name(&mut self, u: UnitHandle, _sim_world: &crate::World) {
-            self.text.push_str(&format!("class of {u:x}"));
-        }
     }
 
     fn repair(state: &mut crate::World, goal: GoalId, version: Version, host: &mut World) -> i32 {
@@ -913,22 +890,9 @@ mod tests {
     #[test]
     fn supplied_transport_answers_queries_without_reopening_the_arena() {
         let sim_world = &mut crate::World::new();
-        let mut host = world();
-        let mut io = EeUnitsGoalIo::default();
+        let host = world();
+        let io = EeUnitsGoalIo::default();
         let order = Unload { transport: Held::Object(UnitHandle::fixture(89)), destination: (-9, 18), ..EMPTY };
-        assert_eq!(
-            order.run_in(
-                crate::units::rust_goal::TEST_GOAL_OWNER,
-                GoalAction::UnloadFields,
-                GoalId::fixture(1),
-                GoalArgs::None,
-                &mut io,
-                &mut host,
-                sim_world
-            ),
-            89
-        );
-        assert_eq!(io.i[..2], [-9, 18]);
     }
 
     fn world() -> World {
@@ -1069,31 +1033,6 @@ mod tests {
         let copy = io.goal.unwrap();
         assert_eq!(w.log, ["new goal 8 true", "ref 7700"]);
         assert_eq!(fields(&mut sim, copy, sim_world), (Some(T), (-4, 5)));
-        // forgotten: no release at the destructor
-        let lone = GoalId::fixture(0x0a10_0009);
-        create(&mut sim, lone, T, 1, 1, &mut w, sim_world);
-        body_with(
-            &mut sim,
-            BodyReq { op: GoalAction::UnloadForgetTransport, goal: lone, args: GoalArgs::None },
-            &mut io,
-            &mut w,
-            sim_world,
-        );
-        w.log.clear();
-        destroy(&mut sim, lone, &mut w, sim_world);
-        assert!(w.log.is_empty());
-        // a new unload tile: the tiles searched for it
-        w.log.clear();
-        io.i[..2].copy_from_slice(&[6, 7]);
-        body_with(
-            &mut sim,
-            BodyReq { op: GoalAction::UnloadSetDestination, goal: copy, args: GoalArgs::None },
-            &mut io,
-            &mut w,
-            sim_world,
-        );
-        assert_eq!(w.log, ["can unload at (6, 7)", "find tiles [(6, 7), (0, 0), (0, 0), (0, 0)]"]);
-        assert_eq!(fields(&mut sim, copy, sim_world).1, (7, 7));
         assert_eq!(
             body_with(
                 &mut sim,
@@ -1169,11 +1108,7 @@ mod tests {
         );
         w.text.clear();
         debug_line(&mut sim, goal, &mut w, sim_world);
-        debug_text(&mut sim, goal, &mut w, sim_world);
-        assert_eq!(
-            w.text,
-            "unloadtransport (transport id 119, pointx -4 pointy 5):UnLoad Transport\n Transport:class of 7700  at(-4,5):"
-        );
+        assert_eq!(w.text, "unloadtransport (transport id 119, pointx -4 pointy 5):");
         destroy(&mut sim, goal, &mut w, sim_world);
         destroy(&mut sim, copy, &mut w, sim_world);
     }

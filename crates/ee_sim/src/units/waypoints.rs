@@ -92,7 +92,7 @@ pub(super) fn near_fleet_waypoint(
     let Some(path) = unit.waypoints.as_deref() else { return false };
     let Some(next) = path.get(1) else { return false };
     let Some(view) = crate::world::UnitView::from_world_handle(world, handle) else { return false };
-    if view.active_group_handle() == 0
+    if view.active_group_id().is_none()
         || view.goal_in(world).is_none_or(|g| g.0 != super::location::GOAL_LOCATION)
         || super::location::get_in(world, view.goal_id()).auto_waypoint
     {
@@ -694,7 +694,7 @@ impl UnitStep<'_> {
             return None;
         }
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
-        if view.active_group_handle() == 0
+        if view.active_group_id().is_none()
             || !matches!(view.class_in(self.world)?.domains(), EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
             || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
             || super::location::get_in(self.world, view.goal_id()).auto_waypoint

@@ -79,6 +79,8 @@ impl SaveLoadEvent {
         NUMBERS.iter().find(|&&(n, _)| n == number).map(|&(_, event)| event)
     }
 
+    /// Its number, for the recorded cases.
+    #[cfg(test)]
     pub(crate) fn number(self) -> u32 {
         NUMBERS.iter().find(|&&(_, event)| event == self).expect("every event has its number").0
     }

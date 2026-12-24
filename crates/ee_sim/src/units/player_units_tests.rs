@@ -129,8 +129,8 @@ impl PlayerHost for World {
     fn player_id(&mut self) -> u32 {
         self.me
     }
-    fn player_at(&mut self, index: u32) -> u64 {
-        100 + u64::from(index)
+    fn player_at(&mut self, index: u32) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(100 + index as usize)
     }
     fn pending_population(&mut self) -> i32 {
         self.pending.iter().copied().fold(0, i32::wrapping_add)
@@ -181,11 +181,11 @@ impl PlayerHost for World {
     fn request_sharing(
         &mut self,
         _: &dyn crate::world::game_hooks::GameWorld,
-        other: u64,
+        other: PlayerHandle,
         add: bool,
         _sim_world: &mut crate::World,
     ) {
-        self.log.push(format!("request {other} {add}"));
+        self.log.push(format!("request {} {add}", other.raw()));
     }
     fn complex_sight(
         &mut self,
@@ -740,7 +740,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
         else {
             panic!("missing order")
         };
-        assert_eq!(order.producer, producer.raw_u64());
+        assert_eq!(order.producer, Some(producer));
         assert_eq!(order.product_class, world.unit_classes().handle_at(made as usize));
         phase = if producer == capitol.1 { FreeUnitPower::Search(cursor) } else { FreeUnitPower::Created };
     }
@@ -1039,7 +1039,7 @@ fn pending_tile_uses_the_supplied_map_and_preserves_off_map_coordinates() {
     assert_eq!(pending.next_in(&mut w, staged).unwrap().unit, unit);
     assert!(pending.next_in(&mut w, staged).is_none());
     w.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap().pending.push(unit);
-    w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(5);
+    w.units_mut().get_mut(id).unwrap().rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     assert_eq!(pending.next_in(&mut w, staged), Some(PendingPlacement { unit, linked: true }));
     assert_eq!(w.units().get(id).unwrap().rts.mTileX, -10000);
 }
@@ -1051,7 +1051,7 @@ fn pending_queue_pauses_before_effects_and_resumes_with_units_added_by_the_callb
     let mut w = crate::World::new();
     let (_, a) = w.units_mut().insert_unit(Box::new(Unit::new(false)), false);
     let (id, b) = w.units_mut().insert_unit(Box::new(Unit::new(false)), false);
-    w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(5);
+    w.units_mut().get_mut(id).unwrap().rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     let mut owner = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists.pending.extend([a, b]);
@@ -1223,7 +1223,7 @@ fn deferred_owner_follows_staged_installed_and_removed_players() {
     let source = || Roster::OwnerOf(Some(handle));
     let query = super::super::unit_queries::UnitQueries { unit: handle, class: None };
 
-    assert_eq!(source().resolve(&world), 0);
+    assert_eq!(source().resolve_key(&world), None);
     assert_eq!(queue_kill_in(&mut world, source(), handle, false), None);
     assert!(!world.units().get_by_handle(handle).unwrap().rts.mIsQueuedForDelete);
     let mut player = Box::new(crate::world::Player::new());
@@ -1239,7 +1239,7 @@ fn deferred_owner_follows_staged_installed_and_removed_players() {
     assert_eq!(queue_kill_in(&mut world, source(), handle, false), Some(()));
     assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [handle]);
     world.take_player(slot);
-    assert_eq!(source().resolve(&world), 0);
+    assert_eq!(source().resolve_key(&world), None);
     assert!(query.resolve(&world).owner().is_none());
     assert_eq!(queue_kill_in(&mut world, source(), handle, true), None);
 }

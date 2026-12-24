@@ -42,7 +42,7 @@ use ee_base::fs::Error;
 
 fn sample() -> EeUnitsComplexDopFields {
     EeUnitsComplexDopFields {
-        mModel: crate::world::unit_class_fields::GraphicObjectHandle::from_raw(0x40),
+        mModel: ImageLink::Live(GraphicObjectHandle::fixture(0x40)),
         mAnimation: 3,
         mScale: 1.5,
         mPackedHitPoints: -0x7fff_ff9c, // the built flag and 100 hit points
@@ -68,7 +68,8 @@ fn reads_and_writes_match_the_wire_format() {
         let mut r = EeUnitsComplexDopFields::default();
         let mut f = BufferIo::reader(expected.clone());
         assert_eq!(read_tail(&mut f, &mut r, major, minor), Ok(()));
-        assert_eq!(r, EeUnitsComplexDopFields { mIsFoundation: flag, ..sample() });
+        // the file's number stays a saved one until the image is repaired
+        assert_eq!(r, EeUnitsComplexDopFields { mModel: ImageLink::Saved(64), mIsFoundation: flag, ..sample() });
         assert_eq!(f.bytes.len() - f.position, usize::from(!flag));
     }
 }
@@ -80,13 +81,13 @@ fn partial_reads_and_writes_stop_at_the_first_failure() {
     for n in (0..=28).step_by(4) {
         let mut f = BufferIo::reader(file.bytes[..n].to_vec());
         let mut r = EeUnitsComplexDopFields {
-            mModel: GraphicObjectHandle::from_raw(99),
+            mModel: ImageLink::Live(GraphicObjectHandle::fixture(99)),
             mFrame: 142,
             mIsFoundation: true,
             ..Default::default()
         };
         assert_eq!(read_tail(&mut f, &mut r, 0, 0xe6), Err(Error::EndOfFile));
-        assert_eq!(r.mModel.raw(), if n == 0 { 0 } else { 64 });
+        assert_eq!(r.mModel, ImageLink::Saved(if n == 0 { 0 } else { 64 }));
         assert_eq!(r.mFrame, if n < 12 { 142 } else { 7 });
         assert!(r.mIsFoundation);
         let mut f = BufferIo { write_limit: n, ..BufferIo::writer() };
@@ -124,7 +125,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     let pid = crate::ids::PlayerId::new(1).unwrap();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.links.mModel = GraphicObjectHandle::from_raw(37);
-    owner.objects.upgrades = vec![w.register_upgrade(stats).raw_u64(); 0x137];
+    owner.objects.upgrades = vec![Some(w.register_upgrade(stats)); 0x137];
     w.set_player(pid, owner);
     let mut linked = Box::new(crate::world::Unit::new(true));
     linked.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -144,7 +145,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     };
     assert_eq!(model.raw(), 37);
     let view = &w.doppelganger(image).unwrap().complex;
-    assert_eq!((view.mModel.raw(), view.mFrame, view.mPackedHitPoints), (37, 11, 7));
+    assert_eq!((view.mModel.live(), view.mFrame, view.mPackedHitPoints), (GraphicObjectHandle::from_raw(37), 11, 7));
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, WorldView};
     let mut map = Box::new(Map::new(1.));
     map.terrain.create_flat_mesh(16, 16);
@@ -161,10 +162,10 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     w.set_standalone_rate(2, 1.);
     let offline = w.register_doppelganger(Default::default());
     let model = (ObserveUnit { unit: Some(unit), complex: None }).apply(&mut w, offline);
-    assert!(model.unwrap().is_null());
+    assert_eq!(model, None);
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
     let model = (ObserveUnit { unit: Some(unit), complex: None }).apply(&mut w, image);
-    assert!(model.unwrap().is_null());
+    assert_eq!(model, None);
     let view = &w.doppelganger(image).unwrap().complex;
     assert_eq!(view, &w.doppelganger(offline).unwrap().complex);
     assert_eq!((view.mTileX, view.mTileY, view.mScale), (15, 16, 1.25));
@@ -183,14 +184,14 @@ fn a_simple_image_retains_its_source_on_its_tile() {
     let (_, tile) = map.take_next_tile(0.0).unwrap();
     world.install_map(map);
     let mut allocated = NewImage::Saved(false).apply(&mut world, None);
-    allocated.tile = crate::ids::TileHandle::from_u64(tile);
+    allocated.tile = tile;
     let target = allocated.id;
     let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let before = world.units().holders(id).unwrap();
     allocated.initialize(&mut world, unit, Some(PlayerHandle::fixture(0x300)));
     let image = world.image(target);
     assert_eq!((image.player, image.unit), (Some(PlayerHandle::fixture(0x300)), Some(unit)));
-    assert_eq!(image.tile, crate::ids::TileHandle::from_u64(tile));
+    assert_eq!(image.tile, tile);
     assert_eq!(world.units().holders(id), Some(before + 1));
 }
 
@@ -256,7 +257,7 @@ fn native_images_preserve_file_order_and_complex_footprint_without_loading_media
     assert_eq!(image.base.mTile, Some(0));
     assert_eq!(image.complex.mFrame, 7);
     assert_eq!(image.complex.mTransformation, ee_base::math::types::GeTransformation::IDENTITY);
-    assert!(image.complex.mModel.is_null() && image.complex.mIsFoundation);
+    assert!(image.complex.mModel == ImageLink::None && image.complex.mIsFoundation);
     let map = world.map().unwrap();
     assert_eq!(map.tile(0, 0).unwrap().doppelgangers(), &[first, second]);
     for (x, y) in [(0, 1), (1, 0), (1, 1)] {

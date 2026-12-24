@@ -2,7 +2,10 @@
 //! by the cast only after its visual and completion callbacks have run.
 
 use super::calamity_record::DisasterStep;
+#[cfg(not(test))]
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::UnitHandle;
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::{
     effects::{EffectPlace, EffectRequest},
     outputs::MediaRequest,
@@ -78,7 +81,7 @@ fn replace_target(
 
 #[cfg(not(test))]
 pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_world: &mut crate::World) -> i32 {
-    use super::{calamity_record::OrderObservation, calamity_update::kind, calamity_volcano as volcano};
+    use super::{calamity_record::OrderObservation, calamity_volcano as volcano};
     enum Pause {
         Resume,
         Spawn,
@@ -128,7 +131,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
                 }
             }
             // Failed placement still attempts both effects on the old link.
-            Pause::Bound(if step.class.kind == kind::VOLCANO {
+            Pause::Bound(if step.class.kind == Some(Calamity::kCalamityVolcano) {
                 volcano::erupt(world, created.or(previous), step.class.effects)
             } else {
                 0
@@ -151,7 +154,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
             Pause::Idle(unit) => volcano::Move::idle(step.owner, unit, sim_world),
             Pause::Release(last) => last.finish(step.owner, sim_world),
             Pause::Bound(result) => {
-                if step.capture && step.class.kind == kind::VOLCANO {
+                if step.capture && step.class.kind == Some(Calamity::kCalamityVolcano) {
                     OrderObservation::CreateVolcano(result).emit(step.owner, sim_world);
                 }
                 return result;
@@ -177,9 +180,9 @@ pub(super) fn create(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) 
 pub(super) fn lightning(
     world: &crate::World,
     [storm, unit]: [UnitHandle; 2],
-    graphic_effect: u64,
+    graphic_effect: Option<GraphicEffectId>,
 ) -> EffectRequest<'static> {
-    let kind = world.shared.graphic_effects.read(graphic_effect as usize, |row| row.fields.mKind);
+    let kind = world.shared.graphic_effects.read(graphic_effect, |row| row.fields.mKind);
     let place = if kind == Some(0x8) {
         attached(unit)
     } else {
@@ -249,11 +252,12 @@ mod tests {
     fn lightning_attaches_to_the_victim_only_for_2d_graphics() {
         let world = crate::World::new();
         let graphic = |kind| {
-            world
-                .shared
-                .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
-                as u64
+            Some(
+                world
+                    .shared
+                    .graphic_effects
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
+            )
         };
         assert_eq!(
             lightning(&world, [UnitHandle::fixture(5), UnitHandle::fixture(7)], graphic(8)).place,

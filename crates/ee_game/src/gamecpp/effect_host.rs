@@ -5,9 +5,8 @@
 use ee_render::gfx::effect_common::EeGfxStormHost;
 use ee_render::gfx::effect_obj::{EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EffectVisibility};
 use ee_render::gfx::effect_reads::EffectScope;
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{GraphicObjectHandle, UnitHandle};
 use ee_sim::world::game_hooks::GameWorld;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
 use ee_audio::sound::managerobj::Node;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -106,14 +105,14 @@ fn held_by_effect(node: Node) -> SoundNode {
 /// `PlayAnimationSound(at, object, 0, sound, frame, start)`: a referenced node.
 fn play_animation_sound(
     at: &Ge3DPoint,
-    object: GraphicObjectHandle,
+    object: Option<GraphicObjectHandle>,
     sound: Option<SoundNode>,
     frame: u32,
     start: bool,
     sim_world: &ee_sim::World,
 ) -> Option<SoundNode> {
     let held = sound.map(node_of);
-    super::utilities::play_animation_sound(at, object.raw(), 0, held, frame, start, sim_world).map(held_by_effect)
+    super::utilities::play_animation_sound(at, object, 0, held, frame, start, sim_world).map(held_by_effect)
 }
 
 /// The effect's sound slot replaced by a node (referenced), then the slot's reference dropped (`EESetEffectSound`,
@@ -365,7 +364,7 @@ fn farm_opacity(token: EffectScope<'_>, ask: &EeGfxEffectAsk, opacity: f32, sim_
 
 /// Missing media leaves the old slot alone. A failed playback clears it.
 fn storm_sample(id: u32) -> Option<Option<SoundNode>> {
-    let row = crate::preload_media::sound_obj(crate::preload_media::sound_get(id))?;
+    let row = crate::preload_media::sound_obj(crate::preload_media::sound_get(id)?)?;
     let sample = row.sample();
     let fields = row.fields();
     let node = ee_audio::sound::managerobj::current()
@@ -405,7 +404,7 @@ fn emitter_sound(
 ) {
     let e = ask;
     if let Some(object) = token.graphic(e.head().graphic_effect).object() {
-        let node = play_animation_sound(location, object.handle(), e.head().sound, 0, first, sim_world);
+        let node = play_animation_sound(location, Some(object.handle()), e.head().sound, 0, first, sim_world);
         keep_sound(e, node);
     }
 }
@@ -883,7 +882,6 @@ mod tests {
     fn step_through_the_games_answers(kind: i32) {
         use crate::gamecpp::fx_world::{self, EffectSite};
         use ee_data::tables::EeDataGraphicEffectFields;
-        use ee_render::gfx::effect_reads::GraphicEffectId;
         use ee_render::gfx::gobj_media::{GraphicMedia, GraphicMediaLoader, LoadedGraphic};
         use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, GraphicTable};
         use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld};
@@ -922,7 +920,7 @@ mod tests {
             let slot = super::super::persistent::new_effect_manager(cell, &session);
             world.world_record.mEffectManager = slot as _;
             let fields = EeDataGraphicEffectFields { mKind: kind, mDuration: 5000, ..Default::default() };
-            let graphic = GraphicEffectId::from_handle(session.graphic_effects.fixture(fields, object));
+            let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);
             let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
             let made = fx_world::create(graphic, site, world).expect("an effect");

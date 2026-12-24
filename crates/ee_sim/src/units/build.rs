@@ -290,11 +290,7 @@ impl super::goal_obj::GoalMutation for ResourceSite {
             let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
             super::rust_goal::build_unit_in(world, &view, false)
         });
-        let users = if fields.unit_type == UNIT_TYPE_FARM {
-            world.units_mut().resource_users(UnitHandle::opt_u64(unit))
-        } else {
-            0
-        };
+        let users = if fields.unit_type == UNIT_TYPE_FARM { world.units_mut().resource_users(unit) } else { 0 };
         (fields, users)
     }
 }
@@ -848,7 +844,7 @@ impl Construction for crate::World {
         other_goal_queued(self, worker, goal)
     }
     fn farm_users(&mut self, farm: Option<UnitHandle>) -> u32 {
-        self.units_mut().resource_users(UnitHandle::opt_u64(farm))
+        self.units_mut().resource_users(farm)
     }
     #[cfg(not(test))]
     fn prepare_part(&mut self, part: Foundation, receipt: &WorkReceipt) -> WorkEffect {
@@ -1684,17 +1680,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn BuildHost, sim_world: &crate::Wor
     ));
 }
 
-/// `GetDebugText`: the site's tile, the building's name and the builder-counted flag.
-pub fn debug_text(goal: GoalId, host: &mut dyn BuildHost, sim_world: &crate::World) {
-    let b = state(host, goal, sim_world);
-    host.append(&format!("BuildRepair: at {},{}\nObject:", um_floor(b.location[0]), um_floor(b.location[1])));
-    match b.target {
-        Held::Object(t) => host.append_class_name(t, sim_world),
-        _ => host.append("None"),
-    }
-    host.append(&format!("\nConstructionWorkerCountIncremented:{}\n", flag(b.worker_counted)));
-}
-
 fn save_point(p: [f32; 3], host: &mut dyn BuildHost) -> i32 {
     if !host.file_open() {
         return 4;
@@ -1811,7 +1796,6 @@ pub(super) enum BuildRead {
     Clone,
     Location,
     Destination,
-    BuildFields,
 }
 impl BuildRead {
     pub(super) fn for_action(action: GoalAction) -> Option<Self> {
@@ -1819,7 +1803,6 @@ impl BuildRead {
             GoalAction::Clone => Self::Clone,
             GoalAction::Location => Self::Location,
             GoalAction::Destination => Self::Destination,
-            GoalAction::BuildFields => Self::BuildFields,
             _ => return None,
         })
     }
@@ -1847,13 +1830,6 @@ impl BuildRead {
                 }
                 io.f[..3].copy_from_slice(&out);
             }
-            Self::BuildFields => {
-                io.i[0] = i64::from(s.target_type);
-                io.i[1] = i64::from(s.technology);
-                io.i[2] = s.node.map_or(0, TechNodeId::to_raw) as i64;
-                io.i[3] = UnitClassHandle::opt_u64(s.class) as i64;
-                return UnitHandle::opt_u64(s.target.object()) as i64;
-            }
         }
         0
     }
@@ -1877,12 +1853,10 @@ pub fn body(
             let (player, building) = args.site();
             create(goal, player, building, host, sim_world);
         }
-        (GoalAction::BuildNewEmpty, _) => put_for(host, goal, Build::empty(), sim_world),
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
         (GoalAction::StartAction, _) => return ACTION_MOVE_TO_REPAIR_SITE,
         (GoalAction::MaxPathAttempts, _) => return 3,
         (GoalAction::Suits, Some(unit)) => return i64::from(suits(unit, host, sim_world)),
@@ -2062,9 +2036,6 @@ pub(crate) mod tests {
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
         }
-        fn append_class_name(&mut self, _u: UnitHandle, _sim_world: &crate::World) {
-            self.text.push_str("House");
-        }
     }
 
     fn build_amount(
@@ -2096,7 +2067,7 @@ pub(crate) mod tests {
             self.host.work_reach
         }
         fn beside(&mut self, worker: UnitHandle, _site: (Option<UnitClassHandle>, UnitHandle)) -> bool {
-            let worker = *self.host.unit(worker.raw_u64());
+            let worker = *self.host.unit(worker);
             self.host.surrounding.contains(&(worker.tile_x, worker.tile_y))
         }
         fn gate_side_part(&self, _target: UnitHandle) -> bool {
@@ -2151,7 +2122,7 @@ pub(crate) mod tests {
             self.host.log.push(format!("pay {p:x} {n:x} {f}"));
         }
         fn set_hit_points(&mut self, u: UnitHandle, h: i32) -> Option<IconRefresh> {
-            self.host.unit(u.raw_u64()).hit_points = h;
+            self.host.unit(u).hit_points = h;
             self.host.log.push(format!("hit points {u:x} {h}"));
             None
         }
@@ -2529,9 +2500,6 @@ pub(crate) mod tests {
         assert_eq!(w.refs[&B], 2);
         debug_line(g, &mut w, sim_world);
         assert_eq!(w.text, "build at 10,20, obj 11 (false):");
-        w.text.clear();
-        debug_text(g, &mut w, sim_world);
-        assert_eq!(w.text, "BuildRepair: at 10,20\nObject:House\nConstructionWorkerCountIncremented:false\n");
         w.text.clear();
         dump(g, &mut w, sim_world);
         assert!(w

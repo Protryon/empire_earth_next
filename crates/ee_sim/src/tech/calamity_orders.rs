@@ -1,10 +1,8 @@
 //! Orders issued by a calamity. Resolve the actors and price together before
 //! capture, then release the world for goal destruction, payment and effects.
 
-use super::{
-    calamity_class::{ClassSnapshot, Phase},
-    calamity_update::kind,
-};
+use super::calamity_class::{ClassSnapshot, Phase};
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{CastHandle, PlayerHandle, TechNodeId, UnitHandle};
 use crate::units::rec;
 use crate::world::{
@@ -19,7 +17,7 @@ pub(super) fn start_morale(
     class: &ClassSnapshot,
 ) -> u32 {
     let graphic_effect = class.effects[0];
-    if graphic_effect == 0 || rec::unit_in(world, target).is_none() || rec::unit_in(world, caster).is_none() {
+    if graphic_effect.is_none() || rec::unit_in(world, target).is_none() || rec::unit_in(world, caster).is_none() {
         return 0;
     }
     let place = EffectPlace::BetweenUnits { from: caster, to: rec::complex_of(world, target) };
@@ -36,9 +34,9 @@ fn morale_count(world: &mut crate::World, target: Option<UnitHandle>, positive: 
 /// attachment replaces it even when effect admission returns no handle.
 pub(super) fn apply_morale(world: &mut crate::World, target: Option<UnitHandle>, positive: bool, previous: u32) -> u32 {
     let Some((_, class)) = rec::unit_and_class_in(world, target) else { return previous };
-    let graphic_effect = class.map_or(0, |class| class.links.mMoraleEffect.raw() as u64);
+    let graphic_effect = class.and_then(|class| class.links.mMoraleEffect);
     let mut handle = previous;
-    if graphic_effect != 0 {
+    if graphic_effect.is_some() {
         let place = EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 };
         handle = world.create_effect(EffectRequest { graphic_effect, place }).handle.0;
         if previous != 0 {
@@ -185,7 +183,7 @@ impl SightChange {
             #[cfg(not(test))]
             projection: crate::units::sight_host::PreparedSight::complex(
                 world,
-                crate::ids::UnitHandle::opt_u64(world.units().key_of_opt(unit.unit.mComplexUnit)),
+                world.units().key_of_opt(unit.unit.mComplexUnit),
                 None,
             ),
         };
@@ -207,7 +205,7 @@ impl SightChange {
         *sight = if self.starting { *sight + self.bonus } else { *sight - self.bonus };
         #[cfg(not(test))]
         {
-            let handle = unit.as_handle();
+            let handle = unit.key();
             self.projection = crate::units::sight_host::PreparedSight::complex(world, handle, None);
         }
     }
@@ -300,11 +298,11 @@ enum Order {
 pub struct PreparedOrder(Order);
 
 impl OrderPhase {
-    pub fn select(class: i32, phase: Phase) -> Option<Self> {
+    pub fn select(class: Calamity, phase: Phase) -> Option<Self> {
         match (class, phase) {
-            (kind::SPECIAL_ATTACK, Phase::Update { .. }) => Some(Self::Attack),
-            (kind::SPECIAL_LOCATION, Phase::Update { .. }) => Some(Self::Location),
-            (kind::CONSCRIPTION, Phase::Start) => Some(Self::Conscript),
+            (Calamity::kCalamitySpecialAttack, Phase::Update { .. }) => Some(Self::Attack),
+            (Calamity::kCalamitySpecialLocation, Phase::Update { .. }) => Some(Self::Location),
+            (Calamity::kCalamityConscription, Phase::Start) => Some(Self::Conscript),
             _ => None,
         }
     }
@@ -392,19 +390,21 @@ mod tests {
 
     #[test]
     fn morale_replaces_the_beam_on_the_original_target_and_buffs_its_complex_part() {
-        use crate::world::{game_hooks::TestOwner, outputs::Output, unit_class_fields::GraphicEffectHandle};
+        use crate::world::{game_hooks::TestOwner, outputs::Output};
         let mut world = crate::World::new();
         let graphic = |kind| {
-            world
-                .shared
-                .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
+            Some(
+                world
+                    .shared
+                    .graphic_effects
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
+            )
         };
         let beam = graphic(0x14);
         let attachment = graphic(9);
-        let class = ClassSnapshot { effects: [beam as u64, 0, 0, 0], ..Default::default() };
+        let class = ClassSnapshot { effects: [beam, None, None, None], ..Default::default() };
         let mut template = UnitClass::new();
-        template.links.mMoraleEffect = GraphicEffectHandle::from_raw(attachment);
+        template.links.mMoraleEffect = attachment;
         let id = ClassId::new(1);
         world.unit_classes_mut().insert(id, template);
         let (parent, complex) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
@@ -437,14 +437,14 @@ mod tests {
             [
                 Output::Effect {
                     request: EffectRequest {
-                        graphic_effect: beam as u64,
+                        graphic_effect: beam,
                         place: EffectPlace::BetweenUnits { from: Some(target), to: Some(complex) }
                     },
                     reserved: Some(EffectHandle(1))
                 },
                 Output::Effect {
                     request: EffectRequest {
-                        graphic_effect: attachment as u64,
+                        graphic_effect: attachment,
                         place: EffectPlace::Unit { unit: Some(target), keeps_unit: false, tag_point: 0, goal_index: 0 }
                     },
                     reserved: Some(EffectHandle(2))
@@ -457,7 +457,7 @@ mod tests {
         // A beam is invalid as a unit attachment. Even a refused replacement
         // releases the previous effect and still applies the morale bonus.
         owner.update(|w| {
-            w.unit_classes_mut().get_mut(id).unwrap().links.mMoraleEffect = GraphicEffectHandle::from_raw(beam);
+            w.unit_classes_mut().get_mut(id).unwrap().links.mMoraleEffect = beam;
         });
         assert_eq!(owner.update(|world| apply_morale(world, Some(target), true, 77)), 0);
         assert_eq!(count(), i32::MIN);
@@ -547,12 +547,12 @@ mod tests {
     #[test]
     fn order_phases_only_replace_the_actionable_pass() {
         let update = Phase::Update { elapsed: 10. };
-        assert_eq!(OrderPhase::select(kind::CONSCRIPTION, Phase::Start), Some(OrderPhase::Conscript));
-        assert_eq!(OrderPhase::select(kind::CONSCRIPTION, update), None);
-        assert_eq!(OrderPhase::select(kind::SPECIAL_ATTACK, Phase::Start), None);
-        assert_eq!(OrderPhase::select(kind::SPECIAL_ATTACK, update), Some(OrderPhase::Attack));
-        assert_eq!(OrderPhase::select(kind::SPECIAL_LOCATION, update), Some(OrderPhase::Location));
-        assert_eq!(OrderPhase::select(kind::FIRE, update), None);
+        assert_eq!(OrderPhase::select(Calamity::kCalamityConscription, Phase::Start), Some(OrderPhase::Conscript));
+        assert_eq!(OrderPhase::select(Calamity::kCalamityConscription, update), None);
+        assert_eq!(OrderPhase::select(Calamity::kCalamitySpecialAttack, Phase::Start), None);
+        assert_eq!(OrderPhase::select(Calamity::kCalamitySpecialAttack, update), Some(OrderPhase::Attack));
+        assert_eq!(OrderPhase::select(Calamity::kCalamitySpecialLocation, update), Some(OrderPhase::Location));
+        assert_eq!(OrderPhase::select(Calamity::kCalamityFire, update), None);
     }
 
     #[test]
