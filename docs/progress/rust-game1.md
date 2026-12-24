@@ -205,8 +205,9 @@ The settings' records, read on 24 December, nothing changed yet. `SETTINGS` cann
 every writer sets fields without asking for another record. So it is a matter of tidiness, in this order:
 
 - Two of its fields are no settings. `b5d6` says that a frame is drawn with the flat view: `render_to` sets it for a picture of
-  the whole map and puts it back, under the World's gate, which its other readers need too. It belongs beside the viewport
-  (`WorldCell::camera`). `l5bc` is the editor's mode for hidden units; the picker and the drawing read it. It belongs to the
+  the whole map and puts it back, under the World's gate, which its other readers need too. Its readers take it with
+  the game's viewport, so it belongs in `GAME_VIEWPORT`, which has a lock: first look for a reader of the flag inside
+  `update_game_viewport`, since it would wait for itself. `l5bc` is the editor's mode for hidden units; the picker and the drawing read it. It belongs to the
   editor's state, handed to those two.
 - What is left is written by the start of the program, the settings screen, the lobby and the editor. The graphics and the
   physics thread read single fields many times a frame; one copy for each frame and tick would do.
