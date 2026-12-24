@@ -10,14 +10,13 @@
 //! generator): RUST_PLAN 2.1.
 
 use crate::gfx::effect_host::{EffectHost, RandomHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::{
     identity, load_smoke, save_smoke, smoke_set_up, smoke_step, EeGfxEffectSmoke, EeGfxSmokeSetUp, EeGfxSmokeTick,
-    EffectOf, OpResult, SmokeHost, Stop, EE_GFX_EFFECT_KIND_DAMAGE_SMOKE, EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE,
-    EE_GFX_EFFECT_KIND_SMOKE_GENERATOR,
+    EffectOf, OpResult, SmokeHost, Stop,
 };
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 
@@ -38,14 +37,12 @@ pub struct EeGfxSmokeUnit {
 
 /// What the smoke generators ask.
 pub trait SmokeGeneratorHost: EffectHost + RandomHost + SmokeHost {
-    fn smoke_unit(&mut self, kind: EffectKind) -> EeGfxSmokeUnit;
+    fn smoke_unit(&mut self, kind: GraphicKind) -> EeGfxSmokeUnit;
 }
 
 /// Whether `kind` is a smoke generator's.
-pub fn is_smoke(kind: EffectKind) -> bool {
-    kind == EE_GFX_EFFECT_KIND_SMOKE_GENERATOR
-        || kind == EE_GFX_EFFECT_KIND_DAMAGE_SMOKE
-        || kind == EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE
+pub fn is_smoke(kind: GraphicKind) -> bool {
+    kind == GraphicKind::SMOKE_GENERATOR || kind == GraphicKind::DAMAGE_SMOKE || kind == GraphicKind::DESTRUCTION_SMOKE
 }
 
 /// The smoke generators' virtuals.
@@ -70,7 +67,7 @@ pub fn smoke<H: SmokeGeneratorHost>(
         }
         // 0x4ebc56: the destruction smoke's lines; the others set up nothing
         EffectOp::SetUp => {
-            if r.base.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
+            if r.base.kind != GraphicKind::DESTRUCTION_SMOKE {
                 return Ok(());
             }
             let s = EeGfxSmokeSetUp { param1: g.param1, param2: g.param2, int_param1: g.int_param1 };
@@ -160,7 +157,7 @@ mod tests {
     }
 
     impl SmokeGeneratorHost for Host {
-        fn smoke_unit(&mut self, _kind: EffectKind) -> EeGfxSmokeUnit {
+        fn smoke_unit(&mut self, _kind: GraphicKind) -> EeGfxSmokeUnit {
             self.unit
         }
     }
@@ -171,7 +168,7 @@ mod tests {
 
     #[test]
     fn a_placed_smoke_stands_at_its_point_and_draws_nothing() {
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_GENERATOR);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
         let at = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         let mut h = Host::default();
         let g = EeGfxGraphicFacts::default();
@@ -184,7 +181,7 @@ mod tests {
 
     #[test]
     fn a_smoke_on_a_dead_unit_ends() {
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_GENERATOR);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
         let mut h =
             Host { unit: EeGfxSmokeUnit { has_unit: true, command: 3, ..Default::default() }, ..Default::default() };
         let g = EeGfxGraphicFacts { tick_seconds: 0.125, duration: 10, ..Default::default() };
@@ -196,7 +193,7 @@ mod tests {
 
     #[test]
     fn the_destruction_smoke_launches_lines() {
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::DESTRUCTION_SMOKE);
         own_mut!(r, Smoke).radius = 2.0;
         let mut h = Host::default();
         let g = EeGfxGraphicFacts { param1: 1.0, param2: 0.5, int_param1: 2, ..Default::default() };

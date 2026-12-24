@@ -3,6 +3,7 @@
 //! load round trip of a kind with no state of its own (the explosion's 2D parts), the render queues. The log is one per
 //! test binary, so the tests share it behind a lock.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_state::Stop;
 use ee_base::fs::MemoryBuffer;
 use ee_sim::ids::PlayerId;
@@ -270,9 +271,9 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     assert_eq!(
         (fx(e, |o| o.head.references), fx(e, |o| o.record.base.kind), fx(e, |o| o.record.base.tile_x)),
-        (1, EffectKind(0), -1)
+        (1, GraphicKind(0), -1)
     );
-    e.attach(token, unit(0x77), g.id(), EffectKind(0x24), true, sim_world);
+    e.attach(token, unit(0x77), g.id(), GraphicKind::HURRICANE, true, sim_world);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x77, 3)));
     let handle = g.0;
     drop(session);
@@ -280,7 +281,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     assert!(table.read(handle, |_| ()).is_some());
     assert_eq!(
         (fx(e, |o| o.record.base.kind), fx(e, |o| o.record.base.keeps_unit), fx(e, |o| o.head.is_2d)),
-        (EffectKind(0x24), true, false)
+        (GraphicKind::HURRICANE, true, false)
     );
     e.reference();
     // SAFETY: a live effect, two references
@@ -302,7 +303,7 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     let storm = built.create(ModelCounts { polygons: 1, vertices: 3 }, "drop", true);
     built.reference(storm);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(crate::gfx::effect_storm::EE_GFX_EFFECT_KIND_RAIN);
+    e.begin(GraphicKind::RAIN);
     fx(e, |o| o.head.sound = sound(0x51));
     fx(e, |o| o.head.rumble = sound(0x52));
     fx(e, |o| own_mut!(o.record, Storm).model = crate::gfx::raster::EeGfxModel::Built(storm));
@@ -324,7 +325,7 @@ fn releasing_a_built_model_queues_its_count_without_locking_the_graphics_system(
     let model = built.create(ModelCounts { polygons: 2, vertices: 4 }, "volcano model", true);
     built.reference(model);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(crate::gfx::effect_volcano::EE_GFX_EFFECT_KIND_VOLCANO);
+    e.begin(GraphicKind::VOLCANO);
     fx(e, |o| own_mut!(o.record, Volcano).model = crate::gfx::raster::EeGfxModel::Built(model));
     e.release(sim_world);
     assert!(built.contains(model), "the renderer has not run yet");
@@ -339,7 +340,7 @@ fn an_effect_joins_and_leaves_the_region_under_it() {
     let sim_world = &mut ee_sim::World::new();
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(EffectKind(0x24));
+    e.begin(GraphicKind::HURRICANE);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 15.0;
     t.m[1][3] = 27.0;
@@ -374,7 +375,7 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
     let sim_world = &mut ee_sim::World::new();
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(kind::MARCHING_LINE);
+    e.begin(GraphicKind::MARCHING_LINE);
     fx(e, |o| own_mut!(o.record, March).to = Ge3DPoint { x: 35.0, y: 5.0, z: 0.0 });
     e.move_to_point(Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 });
     assert_eq!((fx(e, |o| o.record.base.tile_x), fx(e, |o| o.record.base.tile_y)), (0, 0));
@@ -400,7 +401,6 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
-    use crate::gfx::{effect_follow::EE_GFX_EFFECT_KIND_SHIELD, effect_parts::EE_GFX_EFFECT_KIND_FIRE};
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     let (id, handle) = owner.update(|w| {
@@ -412,10 +412,10 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
     fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle.raw_u64()), Some(id)));
     owner.update(|sim_world| {
         for (k, setup_hp, queue_hp) in [
-            (EE_GFX_EFFECT_KIND_SHIELD, 37, 0),
-            (EE_GFX_EFFECT_KIND_FIRE, 0, 37),
-            (kind::FARM, 0, 37),
-            (kind::TRACER_BEAM, 0, 0),
+            (GraphicKind::SHIELD, 37, 0),
+            (GraphicKind::FIRE, 0, 37),
+            (GraphicKind::FARM, 0, 37),
+            (GraphicKind::TRACER_BEAM, 0, 0),
         ] {
             fx(e, |o| o.record.set_kind(k));
             assert_eq!(facts(token, e, EffectOp::SetUp, sim_world).unit_hit_points, setup_hp);
@@ -446,7 +446,7 @@ fn queued_effect_and_a_held_object_keep_retired_rows_until_the_last_goes() {
     let handle = push_loaded(&mut rows, Default::default(), *loaded);
     owner.update(|w| w.install_graphics(rows));
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(EffectKind(0x24));
+    e.begin(GraphicKind::HURRICANE);
     let mut queue = RenderQueue::default();
     fx(e, |o| {
         o.head.graphic_object = handle;
@@ -511,7 +511,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { kind: 4, ..Default::default() }, None);
     table.file_media(&[(handle.unwrap(), Some(4))]);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(EffectKind(0x24));
+    e.begin(GraphicKind::HURRICANE);
     with_ask(e, EffectTask::Op(EffectOp::SetUp), |ask, _| {
         ask.edit_head(|head| head.graphic_effect = Some(fallback));
         assert_eq!(a_media(token, ask, sim_world), Ok(()));
@@ -563,7 +563,7 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     };
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(EffectKind(0x24));
+    e.begin(GraphicKind::HURRICANE);
     fx(e, |o| o.record.base.local_to = PlayerId::new(1));
     assert_eq!(base_queue(token, e, false, sim_world), Err(Stop::Unseen), "a different viewer");
     fx(e, |effect| {
@@ -606,7 +606,7 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
     let sim_world = &mut ee_sim::World::new();
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(kind::TRACER_BEAM);
+    e.begin(GraphicKind::TRACER_BEAM);
     fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(0x10), None));
     fx(e, |o| o.head.target = EffectUnitSlot::held(unit(0x10), None));
     e.replace_unit(unit(0x10).unwrap(), unit(0x20).unwrap(), sim_world);
@@ -648,7 +648,7 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
         session: session.effect_resources(),
     };
     let effect = EffectRef::new(regions(), arena, graphics);
-    effect.begin(kind::TRACER_BEAM);
+    effect.begin(GraphicKind::TRACER_BEAM);
     fx(effect, |o| o.head.unit = EffectUnitSlot::Saved(3));
     fx(effect, |o| o.head.target = EffectUnitSlot::Saved(5));
     assert_eq!(effect.repair(token, sim_world), Ok(()));
@@ -692,7 +692,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     };
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(kind::TRACER_BEAM);
+    e.begin(GraphicKind::TRACER_BEAM);
     fx(e, |o| o.head.unit = EffectUnitSlot::Saved(3));
     fx(e, |o| o.head.target = EffectUnitSlot::Saved(5));
     assert_eq!(e.repair(token, sim_world), Ok(()));
@@ -701,7 +701,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     assert_eq!(fx(e, |o| o.head.target.id()), Some(UnitId::from_parts(0x1005, 3)));
     assert_eq!((fx(e, |o| o.head.unit.handle()), fx(e, |o| o.head.target.handle())), (unit(0x1003), unit(0x1005)));
     let f = EffectRef::new(regions(), &MockUnits, graphics);
-    f.begin(kind::TRACER_BEAM);
+    f.begin(GraphicKind::TRACER_BEAM);
     fx(f, |o| o.head.unit = EffectUnitSlot::held(unit(7), None));
     fx(f, |o| o.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED));
     assert_eq!(f.repair(token, sim_world), Err(Stop::Ended), "its unit is gone");
@@ -727,7 +727,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
     let session = store.shared();
     let read = ee_sim::world::WorldRead::unpublished_for(&store);
     let token = EffectScope { graphics, world: &read, session: session.effect_resources() };
-    for k in [kind::PARTICLE_2D, kind::PARTICLE_3D] {
+    for k in [GraphicKind::PARTICLE_2D, GraphicKind::PARTICLE_3D] {
         let graphic = session.graphic_effects.fixture(
             ee_data::tables::EeDataGraphicEffectFields { kind: k.0, duration: 1000, ..Default::default() },
             None,
@@ -735,7 +735,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
         let e = EffectRef::new(regions(), &MockUnits, graphics);
         e.attach(token, None, Some(graphic), k, false, sim_world);
         let origin = Ge3DPoint { x: 2.0, y: 5.0, z: 1.0 };
-        if k == kind::PARTICLE_2D {
+        if k == GraphicKind::PARTICLE_2D {
             e.set_position(origin);
         } else {
             let mut t = GeTransformation::IDENTITY;
@@ -797,11 +797,16 @@ fn a_plain_step_matches_the_whole_operation() {
     let session = store.shared();
     let read = ee_sim::world::WorldRead::unpublished_for(&store);
     let token = EffectScope { graphics, world: &read, session: session.effect_resources() };
-    let plume = effect_state::EE_GFX_EFFECT_KIND_SMOKE_PLUME;
+    let plume = GraphicKind::SMOKE_PLUME;
     // (the ripple at x 9 stands on dry land)
-    for (k, x) in [(kind::PARTICLE_2D, 2.0), (kind::PARTICLE_3D, 2.0), (kind::DECAL, 2.0), (kind::WATER_RIPPLE, 2.0)]
-        .into_iter()
-        .chain([(kind::WATER_RIPPLE, 9.0), (plume, 2.0)])
+    for (k, x) in [
+        (GraphicKind::PARTICLE_2D, 2.0),
+        (GraphicKind::PARTICLE_3D, 2.0),
+        (GraphicKind::DECAL, 2.0),
+        (GraphicKind::WATER_RIPPLE, 2.0),
+    ]
+    .into_iter()
+    .chain([(GraphicKind::WATER_RIPPLE, 9.0), (plume, 2.0)])
     {
         let graphic = session.graphic_effects.fixture(
             ee_data::tables::EeDataGraphicEffectFields { kind: k.0, duration: 1000, param3: 0.5, ..Default::default() },
@@ -871,7 +876,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let handle = GraphicObjectHandle::from_raw(addr(&*object) as usize);
     table.file_media(&[(handle.unwrap(), Some(4))]);
     let original = EffectRef::new(regions(), &MockUnits, graphics);
-    original.attach(token, None, table.id(42), kind::EXPLOSION, false, sim_world);
+    original.attach(token, None, table.id(42), GraphicKind::EXPLOSION, false, sim_world);
     fx(original, |fx| {
         fx.parts.push(Part { tag: 71, object: handle, ..Default::default() });
         fx.parts.push(Part { tag: 82, object: handle, ..Default::default() });
@@ -880,7 +885,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let mut expected = ee_base::random::LcgRandom::default();
     assert_eq!(original.save(token, &mut saved, SaveVersion::minor(0x100), sim_world), Ok(()));
     assert_eq!(sim_world.gameplay_seed(), expected.seed);
-    let copy = EffectRef::new_loaded(regions(), &MockUnits, graphics, kind::EXPLOSION).unwrap();
+    let copy = EffectRef::new_loaded(regions(), &MockUnits, graphics, GraphicKind::EXPLOSION).unwrap();
     saved.rewind();
     assert_eq!(copy.load(token, &mut saved, SaveVersion::minor(0x100), sim_world), Ok(()));
     expected.next_in_series();
@@ -912,7 +917,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     };
     let (_l, g, o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.attach(token, None, g.id(), kind::EXPLOSION, false, sim_world);
+    e.attach(token, None, g.id(), GraphicKind::EXPLOSION, false, sim_world);
     assert!(fx(e, |o| o.head.is_2d));
     fx(e, |x| {
         x.parts.push(Part {
@@ -940,7 +945,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let restored = token.session.graphic_effects.id(42);
     assert!(restored.is_some());
     assert_ne!(restored, g.id());
-    let copy = EffectRef::new_loaded(regions(), &MockUnits, graphics, kind::EXPLOSION).unwrap();
+    let copy = EffectRef::new_loaded(regions(), &MockUnits, graphics, GraphicKind::EXPLOSION).unwrap();
     f.rewind();
     assert_eq!(copy.load(token, &mut f, SaveVersion::minor(0x100), sim_world), Ok(()));
     let len = f.length();
@@ -985,7 +990,7 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     let f = EffectRef::new(regions(), &MockUnits, graphics);
     for x in [e, f] {
-        x.begin(EffectKind(0x24));
+        x.begin(GraphicKind::HURRICANE);
     }
     queue_push(token, EffectQueue::Terrain, AnimatedTextureId::from_raw(0x300), e, sim_world);
     queue_push(token, EffectQueue::Terrain, AnimatedTextureId::from_raw(0x100), f, sim_world);
@@ -1072,7 +1077,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
         assert!(hits(sim_world));
 
         let e = EffectRef::new(regions(), &MockUnits, graphics);
-        e.begin(kind::FARM);
+        e.begin(GraphicKind::FARM);
         if queued {
             queue_push(token, EffectQueue::Terrain, AnimatedTextureId::from_raw(0x100), e, sim_world);
         }
@@ -1100,7 +1105,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     };
     let (_l, g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.attach(token, None, g.id(), kind::EXPLOSION, false, sim_world);
+    e.attach(token, None, g.id(), GraphicKind::EXPLOSION, false, sim_world);
     fx(e, |o| o.record.base.position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
     fx(e, |x| {
         x.parts.push(Part {
@@ -1130,7 +1135,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
 }
 
 /// The pose that a drawing of a queued effect of kind `k`, turned to `angle`, gives its graphic's one orbiting part.
-fn draw_of_orbiting_part(k: EffectKind, angle: f32) -> ModelDrawState {
+fn draw_of_orbiting_part(k: GraphicKind, angle: f32) -> ModelDrawState {
     use crate::gfx::draw_list::DrawItem;
     use crate::gfx::effect_orbit::{EeGfxOrbital, EeGfxOrbitals};
     let graphics = &stage();
@@ -1195,20 +1200,19 @@ fn a_drawn_icon_textures_and_turns_its_orbiting_part() {
     let texture = EeGfxTexture::loaded(AnimatedTextureId::from_raw(0x7100));
     let mut expected = turned(0.75);
     expected.set_material_texture(&[], 0, texture.material());
-    let icon = crate::gfx::effect_icon::EE_GFX_EFFECT_KIND_ICON;
+    let icon = GraphicKind::ICON;
     assert_eq!(draw_of_orbiting_part(icon, 0.75), expected);
 }
 
 /// The other kinds with orbiting parts turn them the same way; the texture they set covers the whole model.
 #[test]
 fn a_drawn_projectile_sickness_storm_or_vortex_turns_its_orbiting_part() {
-    use crate::gfx::effect_orbit as orbit;
     for k in [
-        orbit::EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE,
-        orbit::EE_GFX_EFFECT_KIND_DISEASE,
-        orbit::EE_GFX_EFFECT_KIND_VIRUS,
-        EffectKind(0x24),
-        kind::VORTEX,
+        GraphicKind::LINEAR_PROJECTILE,
+        GraphicKind::DISEASE,
+        GraphicKind::VIRUS,
+        GraphicKind::HURRICANE,
+        GraphicKind::VORTEX,
     ] {
         assert_eq!(draw_of_orbiting_part(k, 0.75), turned(0.75), "{k}");
     }
@@ -1230,7 +1234,7 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
         let e = EffectRef::new(regions(), &MockUnits, graphics);
         e.reference();
         fx(e, |fx| {
-            fx.record.set_kind(kind::TRACER_BEAM);
+            fx.record.set_kind(GraphicKind::TRACER_BEAM);
             fx.record.base.position.x = 12.0;
             fx.record.base.tile_x = 1;
             fx.record.base.tile_y = 1;
@@ -1289,8 +1293,7 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
     let projection = |icon| {
         let unit = EffectUnit { token, handle: None, id: None };
         let tick = EeGfxEffectTick { icon, ..Default::default() };
-        facts_at(token, graphic.id(), unit, crate::gfx::effect_kinds::EffectKind(0xf), EffectOp::Step, tick, sim_world)
-            .icon
+        facts_at(token, graphic.id(), unit, GraphicKind::SQUARE_ICONS, EffectOp::Step, tick, sim_world).icon
     };
     session.graphic_effects.set_detail(0);
     assert_eq!(projection(IconFrame::Visible), IconFrame::Hidden);
@@ -1314,7 +1317,7 @@ fn the_kinds_without_a_family_of_their_own() {
     };
     let (_lock, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    fx(e, |fx| fx.record.set_kind(kind::DAMAGED));
+    fx(e, |fx| fx.record.set_kind(GraphicKind::DAMAGED));
     let g = EeGfxGraphicFacts::default();
     let run = |op, sim_world: &mut ee_sim::World| {
         with_ask(e, EffectTask::Op(op), |call, r| {
@@ -1328,7 +1331,7 @@ fn the_kinds_without_a_family_of_their_own() {
     assert_eq!(run(EffectOp::SetUp, sim_world), Ok(()));
     assert_eq!(run(EffectOp::Queue, sim_world), Err(Stop::Unseen));
     // the multi-effect has nothing of its own in a save: the base's result
-    fx(e, |fx| fx.record.set_kind(crate::gfx::effect_multi::EE_GFX_EFFECT_KIND_MULTI_EFFECT));
+    fx(e, |fx| fx.record.set_kind(GraphicKind::MULTI_EFFECT));
     for base in [Ok(()), Err(Error::AlreadyOpen)] {
         for (task, load) in [(EffectTask::Load, true), (EffectTask::Save, false)] {
             let result = with_ask(e, task, |call, r| {
@@ -1339,7 +1342,7 @@ fn the_kinds_without_a_family_of_their_own() {
             assert_eq!(result, base);
         }
     }
-    fx(e, |fx| fx.record.set_kind(kind::DAMAGED));
+    fx(e, |fx| fx.record.set_kind(GraphicKind::DAMAGED));
     let mut x = crate::gfx::raster::LogRaster::default();
     let pictures = crate::gfx::effect_draw::TestPictures::default();
     fx(e, |fx| crate::gfx::effect_draw::drawn_effect(&mut x, &fx.record, &g, &pictures));
@@ -1356,7 +1359,7 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
     let (_lock, _g, _o) = setup();
     for selected in [false, true] {
         let e = EffectRef::new(regions(), &MockUnits, graphics);
-        fx(e, |fx| fx.record.set_kind(effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS));
+        fx(e, |fx| fx.record.set_kind(GraphicKind::CIRCULAR_ICONS));
         e.set_position(Ge3DPoint { x: 11.0, y: 12.0, z: 0.0 });
         let mut h = Host::default();
         h.location.m[0][3] = 25.0;

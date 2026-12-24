@@ -5,10 +5,11 @@ use super::*;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop, EE_GFX_EFFECT_KIND_WATER_SPLASH};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Host {
@@ -67,7 +68,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 #[test]
 fn the_splash_is_placed_queued_and_aged() {
     let mut h = Host::default();
-    let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WATER_SPLASH);
+    let mut s = EeGfxEffectRecord::new(GraphicKind::WATER_SPLASH);
     let at = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let _ = run(EffectOp::Start(EffectStart::At(at)), &mut s, &facts(), &mut h);
     assert_eq!(
@@ -89,14 +90,14 @@ fn the_splash_is_placed_queued_and_aged() {
     own_mut!(s, Aged).age = 0.75;
     assert_eq!(run(EffectOp::Step, &mut s, &facts(), &mut h).0, Ok(()));
     assert_eq!(run(EffectOp::Step, &mut s, &facts(), &mut h).0, Err(Stop::Ended));
-    let mut f = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SCREEN_FLASH);
+    let mut f = EeGfxEffectRecord::new(GraphicKind::SCREEN_FLASH);
     own_mut!(f, Aged).age = 0.75;
     assert_eq!(run(EffectOp::Step, &mut f, &facts(), &mut h).0, Err(Stop::Ended));
 }
 
 #[test]
 fn the_splash_draw_eases_flattens_and_fades() {
-    let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WATER_SPLASH);
+    let mut s = EeGfxEffectRecord::new(GraphicKind::WATER_SPLASH);
     s.base.transformation.m[0][3] = 4.0;
     own_mut!(s, Aged).draw_age = 0.5;
     let x = draw(&s, &facts(), &TestPictures::default());
@@ -129,7 +130,7 @@ fn the_splash_draw_eases_flattens_and_fades() {
 #[test]
 fn the_flash_sits_on_its_unit_and_draws_in_front() {
     let mut h = Host::default();
-    let mut f = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SCREEN_FLASH);
+    let mut f = EeGfxEffectRecord::new(GraphicKind::SCREEN_FLASH);
     own_mut!(f, Aged).age = 0.5;
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut f, &facts(), &mut h);
     assert_eq!(own!(f, Aged).age, 0.0);
@@ -162,7 +163,7 @@ fn the_flash_sits_on_its_unit_and_draws_in_front() {
 
 #[test]
 fn both_save_and_load_their_age_ignoring_the_base_and_the_media() {
-    for kind in [EE_GFX_EFFECT_KIND_WATER_SPLASH, EE_GFX_EFFECT_KIND_SCREEN_FLASH] {
+    for kind in [GraphicKind::WATER_SPLASH, GraphicKind::SCREEN_FLASH] {
         let mut h = Host::default();
         let mut r = EeGfxEffectRecord::new(kind);
         own_mut!(r, Aged).age = 0.625;

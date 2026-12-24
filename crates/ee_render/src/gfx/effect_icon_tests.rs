@@ -85,17 +85,17 @@ fn run(op: EffectOp, r: &mut Box<EeGfxEffectRecord>, g: &EeGfxGraphicFacts, h: &
     icon(op, of!(r, Icon), g, h)
 }
 
-fn record(kind: EffectKind) -> Box<EeGfxEffectRecord> {
+fn record(kind: GraphicKind) -> Box<EeGfxEffectRecord> {
     Box::new(EeGfxEffectRecord::new(kind))
 }
 
 #[test]
 fn created_on_a_unit_follows_it_and_at_a_point_stays() {
     let mut h = Host::default();
-    let mut on = record(EE_GFX_EFFECT_KIND_ICON);
+    let mut on = record(GraphicKind::ICON);
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut on, &facts(), &mut h), Ok(()));
     assert!(own!(on, Icon).icon.follow_unit);
-    let mut at = record(EE_GFX_EFFECT_KIND_GOAL);
+    let mut at = record(GraphicKind::GOAL);
     let point = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let _ = run(EffectOp::Start(EffectStart::At(point)), &mut at, &facts(), &mut h);
     assert!(!own!(at, Icon).icon.follow_unit);
@@ -108,7 +108,7 @@ fn created_on_a_unit_follows_it_and_at_a_point_stays() {
 #[test]
 fn set_up_restarts_the_animation_copies_the_orbitals_and_places_it() {
     let mut h = Host { orbitals: 2, media: Some(Error::AlreadyOpen), ..Host::default() };
-    let mut r = record(EE_GFX_EFFECT_KIND_ICON);
+    let mut r = record(GraphicKind::ICON);
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     own_mut!(r, Icon).icon.age = 30.0;
     own_mut!(r, Icon).icon.time = 7.0;
@@ -134,7 +134,7 @@ fn set_up_restarts_the_animation_copies_the_orbitals_and_places_it() {
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     assert_eq!(own!(r, Icon).orbit.orbitals.as_deref().unwrap().list.len(), 2);
     // at a point: its location, no unit asked
-    let mut p = record(EE_GFX_EFFECT_KIND_ICON);
+    let mut p = record(GraphicKind::ICON);
     let point = Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 };
     let _ = run(EffectOp::Start(EffectStart::At(point)), &mut p, &facts(), &mut h);
     h.calls.clear();
@@ -146,7 +146,7 @@ fn set_up_restarts_the_animation_copies_the_orbitals_and_places_it() {
 #[test]
 fn queue_skips_an_unbuilt_market_and_keeps_the_draw_copies() {
     let mut h = Host { orbitals: 1, ..Host::default() };
-    let mut r = record(EE_GFX_EFFECT_KIND_ICON);
+    let mut r = record(GraphicKind::ICON);
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     h.calls.clear();
@@ -172,7 +172,7 @@ fn queue_skips_an_unbuilt_market_and_keeps_the_draw_copies() {
 #[test]
 fn step_ages_turns_the_orbitals_and_follows() {
     let mut h = Host { orbitals: 1, ..Host::default() };
-    let mut r = record(EE_GFX_EFFECT_KIND_ICON);
+    let mut r = record(GraphicKind::ICON);
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     h.calls.clear();
@@ -189,7 +189,7 @@ fn step_ages_turns_the_orbitals_and_follows() {
 #[test]
 fn it_draws_the_tweened_model_and_restores_the_fog() {
     let (mut h, mut x) = (Host { orbitals: 1, ..Host::default() }, LogRaster::default());
-    let mut r = record(EE_GFX_EFFECT_KIND_ICON);
+    let mut r = record(GraphicKind::ICON);
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     let _ = run(EffectOp::Queue, &mut r, &facts(), &mut h);
@@ -224,7 +224,7 @@ fn it_draws_the_tweened_model_and_restores_the_fog() {
 #[test]
 fn repair_reloads_and_copies_the_orbitals_again() {
     let mut h = Host { orbitals: 2, media: Some(Error::NotOpen), ..Host::default() };
-    let mut r = record(EE_GFX_EFFECT_KIND_GOAL);
+    let mut r = record(GraphicKind::GOAL);
     assert_eq!(run(EffectOp::Repair, &mut r, &facts(), &mut h), Err(Stop::Failed(Error::NotOpen)));
     assert_eq!((own!(r, Icon).icon.scale, own!(r, Icon).orbit.count, own!(r, Icon).icon.frame), (2.0, 2, 2));
     // without a graphic effect the scale stays; the copies are appended as the original's
@@ -237,14 +237,14 @@ fn repair_reloads_and_copies_the_orbitals_again() {
 #[test]
 fn the_goal_saves_its_time_left_after_the_icon() {
     let h = Host::default();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_GOAL);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::GOAL);
     own_mut!(r, Icon).icon.age = 2.5;
     own_mut!(r, Icon).icon.follow_unit = true;
     own_mut!(r, Icon).icon.time_left = 90_000;
     let mut f = WordFile::default();
     assert_eq!(icon_file(false, Ok(()), of!(r, Icon), &mut f), Ok(()));
     assert_eq!(f.items, [2.5f32.to_bits(), 1, 90_000]);
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_GOAL);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::GOAL);
     assert_eq!(icon_file(true, Ok(()), of!(back, Icon), &mut f), Ok(()));
     assert_eq!(
         (own!(back, Icon).icon.age, own!(back, Icon).icon.follow_unit, own!(back, Icon).icon.time_left),
@@ -255,7 +255,7 @@ fn the_goal_saves_its_time_left_after_the_icon() {
     assert_eq!(icon_file(false, Err(Error::NotFound), of!(r, Icon), &mut none), Err(Error::NotFound));
     assert!(none.items.is_empty());
     // the icon writes no time left
-    let mut icon = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
+    let mut icon = EeGfxEffectRecord::new(GraphicKind::ICON);
     own_mut!(icon, Icon).icon.follow_unit = true;
     let mut f = WordFile::default();
     let _ = icon_file(false, Ok(()), of!(icon, Icon), &mut f);

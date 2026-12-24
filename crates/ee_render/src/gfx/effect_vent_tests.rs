@@ -6,6 +6,7 @@ use crate::gfx::effect_record::{of, own};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
 use ee_base::fs::{Error, Result};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Host {
@@ -136,7 +137,7 @@ fn jets(r: &mut EeGfxEffectRecord) -> Vec<EeGfxVentPart> {
 
 #[test]
 fn the_vent_ends_without_a_unit_or_once_dead_or_healed() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::DAMAGE_VENT);
     let mut h = host();
     assert_eq!(
         run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { has_unit: false, ..facts() }, &mut h).0,
@@ -157,7 +158,7 @@ fn the_vent_ends_without_a_unit_or_once_dead_or_healed() {
 
 #[test]
 fn the_vent_adds_a_jet_every_two_seconds_up_to_the_damage() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::DAMAGE_VENT);
     let mut h = host();
     let g = EeGfxGraphicFacts { has_linked1: false, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Ok(()));
@@ -205,7 +206,7 @@ fn the_vent_adds_a_jet_every_two_seconds_up_to_the_damage() {
 
 #[test]
 fn the_jets_animate_and_place_their_sub_effects() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::DAMAGE_VENT);
     let mut h = host();
     let g = facts();
     let _ = run(EffectOp::Step, &mut r, &g, &mut h);
@@ -239,7 +240,7 @@ fn the_jets_animate_and_place_their_sub_effects() {
 
 #[test]
 fn linked_vent_draws_coordinates_in_zyx_order_from_the_host() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::DAMAGE_VENT);
     let mut h = host();
     h.rng.set_random_seed(93);
     let mut expected = ee_base::random::URandom::new(93);
@@ -257,7 +258,7 @@ fn linked_vent_draws_coordinates_in_zyx_order_from_the_host() {
 
 #[test]
 fn the_vent_queues_and_draws_its_jets() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::DAMAGE_VENT);
     let mut h = host();
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!(r.base.bounding_radius, 3.5);

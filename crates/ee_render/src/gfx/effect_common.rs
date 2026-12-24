@@ -112,8 +112,8 @@ impl EeGfxEffectStorm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_kinds::EffectKind;
     use crate::gfx::effect_state::EffectBase;
+    use ee_sim::world::graphic_effects::GraphicKind;
 
     #[test]
     fn storms_own_their_tiles() {
@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn records_are_made_changed_and_reset() {
-        let mut r = EffectBase::new(EffectKind(0x2b));
+        let mut r = EffectBase::new(GraphicKind::SMOKE_GENERATOR);
         r.tile_x = 4;
         r.handle = 9;
         assert_eq!(EffectBase::region_of(40.5, 3.0, 8), (5, 0));

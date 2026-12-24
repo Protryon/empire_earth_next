@@ -28,7 +28,7 @@ use crate::gfx::effect_world;
 use crate::gfx::manager_obj::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
 use ee_sim::world::effect_store::EffectEntry;
 
-use crate::gfx::effect_kinds::EffectKind;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 const EFSW: u32 = mgr::tag(b"EFSW");
 
@@ -47,24 +47,24 @@ enum Entry {
 /// armed unit when `armed`.
 #[derive(Clone, Copy)]
 struct Case {
-    kind: EffectKind,
+    kind: GraphicKind,
     entry: Entry,
-    borrows: Option<EffectKind>,
+    borrows: Option<GraphicKind>,
     armed: bool,
 }
 
 impl Case {
     const fn new(kind: i32, entry: Entry) -> Self {
-        Self { kind: EffectKind(kind), entry, borrows: None, armed: false }
+        Self { kind: GraphicKind(kind), entry, borrows: None, armed: false }
     }
     const fn borrowing(self, kind: i32) -> Self {
-        Self { borrows: Some(EffectKind(kind)), ..self }
+        Self { borrows: Some(GraphicKind(kind)), ..self }
     }
     const fn armed(self) -> Self {
         Self { armed: true, ..self }
     }
     /// The kind whose graphic effects the case is made from.
-    fn source(self) -> EffectKind {
+    fn source(self) -> GraphicKind {
         self.borrows.unwrap_or(self.kind)
     }
 }
@@ -233,7 +233,7 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
                 let mut row = 0u32;
                 while row < count && rows < 2 {
                     let g = token.session.graphic_effects.id(row);
-                    if g.is_none() || EffectKind(token.graphic(g).fields().kind) != case.source() {
+                    if g.is_none() || GraphicKind(token.graphic(g).fields().kind) != case.source() {
                         row += 1;
                         continue;
                     }
@@ -253,7 +253,7 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
 fn sweep_case(
     token: EffectScope<'_>,
     m: &EeGfxEffectManager,
-    kind: EffectKind,
+    kind: GraphicKind,
     entry: Entry,
     g: Option<GraphicEffectId>,
     row: u32,
@@ -266,7 +266,7 @@ fn sweep_case(
     let location = a.location;
     let (a, b) = (a.handle, b.handle);
     let mut handle = 0u32;
-    token.graphic(g).lend_kind(Some(kind.graphic()));
+    token.graphic(g).lend_kind(Some(kind));
     let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
     match entry {
         OnUnit => {

@@ -67,7 +67,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 #[test]
 fn the_blast_wave_grows_ages_and_dims() {
     let mut h = Host::default();
-    let mut b = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_BLAST_WAVE);
+    let mut b = EeGfxEffectRecord::new(GraphicKind::BLAST_WAVE);
     let at = Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 };
     let _ = run(EffectOp::Start(EffectStart::At(at)), &mut b, &facts(), &mut h);
     assert_eq!((b.base.transformation.m[1][3], own!(b, Follow).aged.aging, b.base.bounding_radius), (5.0, true, 2.0));
@@ -94,7 +94,7 @@ fn the_blast_wave_grows_ages_and_dims() {
 #[test]
 fn the_shield_scrolls_flashes_and_fades() {
     let mut h = Host::default();
-    let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
+    let mut s = EeGfxEffectRecord::new(GraphicKind::SHIELD);
     let _ = run(EffectOp::SetUp, &mut s, &facts(), &mut h);
     assert_eq!(
         (own!(s, Follow).shield.opacity, own!(s, Follow).shield.hit_points, s.base.bounding_radius),
@@ -133,18 +133,18 @@ fn the_shield_scrolls_flashes_and_fades() {
 
 #[test]
 fn the_shield_saves_and_loads_by_version() {
-    let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
+    let mut s = EeGfxEffectRecord::new(GraphicKind::SHIELD);
     own_mut!(s, Follow).aged.age = 0.5;
     own_mut!(s, Follow).shield =
         EeGfxEffectShield { scroll: 0.25, opacity: 0.75, hit_points: 9, scrolling_down: true, ..Default::default() };
     let mut m = WordFile::default();
     assert_eq!(save_shield(seen!(s, Follow), &mut m), Ok(()));
     assert_eq!(m.items.len(), 5);
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::SHIELD);
     assert_eq!(load_shield(of!(back, Follow), &mut WordFile::new(m.items.clone()), SaveVersion::minor(0xb4)), Ok(()));
     assert_eq!((own!(back, Follow).aged.age, own!(back, Follow).shield), (0.5, own!(s, Follow).shield));
     // before 0.180 the direction was not saved
-    let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
+    let mut old = EeGfxEffectRecord::new(GraphicKind::SHIELD);
     let mut f = WordFile::new(m.items[..4].to_vec());
     assert_eq!(load_shield(of!(old, Follow), &mut f, SaveVersion::minor(0xb3)), Ok(()));
     assert!(!own!(old, Follow).shield.scrolling_down && f.at == 4);

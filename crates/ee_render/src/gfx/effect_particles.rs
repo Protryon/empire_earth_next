@@ -16,8 +16,8 @@
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
 use crate::gestate::CompareFunction;
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, ParticleHost, RandomHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::{
     emitter_begin, emitter_burst, emitter_move, identity, load_emitter, load_particle, particle_set_up, particle_step,
     particle_update, save_emitter, save_particle, EeGfxEffectEmitter, EeGfxEmitterBurst, EeGfxEmitterMove,
@@ -36,11 +36,6 @@ use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_record::ParticleState;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-
-/// The particle emitter (`EEE3DParticleEmitter`).
-pub const EE_GFX_EFFECT_KIND_EMITTER: EffectKind = EffectKind(0x3a);
-/// The marching line (`EEE3DMarchingLine`).
-pub const EE_GFX_EFFECT_KIND_MARCHING_LINE: EffectKind = EffectKind(0x2d);
 
 /// A marching line's end: the unit it starts at or the one it goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +139,7 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
             let tick = h.particle_tick(p);
             let table = ground(h);
             particle_update(r, &tick, &mut Ground(&table))?;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0x4f588d: 7 once outlived; the moved position applied
@@ -350,7 +345,7 @@ pub(crate) fn march<H: MarchingLineHost>(
             h.effect_queue(r.base)?;
             let (from, to) = (r.own.from, r.own.to);
             [r.own.draw_from, r.own.draw_to] = h.march_ends(&from, &to);
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0x4f4068: 7 once a set duration is up

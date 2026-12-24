@@ -7,6 +7,7 @@ use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::{Error, Result};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Host {
@@ -110,7 +111,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 }
 
 fn made(op: EffectOp, h: &mut Host) -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::CONFIRMATION);
     assert_eq!(run(op, &mut r, &facts(), h), Ok(()));
     r
 }

@@ -10,6 +10,7 @@ use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Host {
@@ -121,7 +122,7 @@ fn list(r: &EeGfxEffectRecord) -> &EeGfxOrbitals {
 }
 
 fn made(h: &mut Host) -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::HURRICANE);
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), h).0, Ok(()));
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), h).0, Err(Stop::Failed(Error::NotFound)));
     r
@@ -245,7 +246,7 @@ fn the_hurricane_queues_in_four_and_draws_with_clockwise_culling() {
 #[test]
 fn the_hurricane_saves_and_loads_time_frame_timer_age_and_scale() {
     let mut h = host();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::HURRICANE);
     own_mut!(r, Hurricane).orbit.time = 12.5;
     own_mut!(r, Hurricane).orbit.frame = 3;
     own_mut!(r, Hurricane).orbit.spawn_time = 40.0;
@@ -254,13 +255,13 @@ fn the_hurricane_saves_and_loads_time_frame_timer_age_and_scale() {
     let mut m = WordFile::default();
     assert_eq!(hurricane_file(false, of!(r, Hurricane), &mut m, &mut h), Ok(()));
     assert_eq!(m.items.len(), 5);
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::HURRICANE);
     assert_eq!(hurricane_file(true, of!(back, Hurricane), &mut WordFile::new(m.items.clone()), &mut h), Ok(()));
     assert_eq!(h.calls, ["media"]);
     let o = &own!(back, Hurricane).orbit;
     assert_eq!((o.time, o.frame, o.spawn_time, own!(back, Hurricane).age, o.scale), (12.5, 3, 40.0, 0.5, 0.75));
     assert_eq!((o.count, list(&back).list[0].angle), (2, 0.5));
-    let mut short = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
+    let mut short = EeGfxEffectRecord::new(GraphicKind::HURRICANE);
     assert_eq!(
         hurricane_file(true, of!(short, Hurricane), &mut WordFile::new(m.items[..4].to_vec()), &mut h),
         Err(Error::EndOfFile)

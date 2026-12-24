@@ -4,8 +4,8 @@
 //! blast (0x14, `EEE2DSmokeMuzzleBlast`, no parts: its puffs trail back along its direction) and the smoke puffs (0xb
 //! and 0xc, `EEE2DSmokePlume`, whose state, tick and files were already `effect_state.rs`'s); their classes deleted.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, RandomHost, WindHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::PlumeState;
 use crate::gfx::effect_sprite::{EeGfx2DPoint, EeGfxEffectSprite};
 use crate::gfx::effect_vent::EeGfxFrames;
@@ -13,6 +13,7 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
@@ -22,12 +23,6 @@ use crate::gfx::effect_state::{
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-
-/// `kEffect2DExhaustTrail` .. the kinds of this file.
-pub const EE_GFX_EFFECT_KIND_EXHAUST_TRAIL: EffectKind = EffectKind(3);
-pub const EE_GFX_EFFECT_KIND_EXPLOSION: EffectKind = EffectKind(4);
-pub const EE_GFX_EFFECT_KIND_FIRE: EffectKind = EffectKind(5);
-pub const EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST: EffectKind = EffectKind(0x14);
 
 /// What the effects made of parts ask.
 pub trait PartsHost: EffectHost + RandomHost + WindHost {
@@ -45,16 +40,15 @@ pub trait PartsHost: EffectHost + RandomHost + WindHost {
 
 /// Whether `kind` is one of this file's: the exhaust trail, explosion, fire, the two smoke puffs and the smoke muzzle
 /// blast.
-pub fn is_parts(kind: EffectKind) -> bool {
-    use crate::gfx::effect_state::{EE_GFX_EFFECT_KIND_SMOKE_PLUME, EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE};
+pub fn is_parts(kind: GraphicKind) -> bool {
     matches!(
         kind,
-        EE_GFX_EFFECT_KIND_EXHAUST_TRAIL
-            | EE_GFX_EFFECT_KIND_EXPLOSION
-            | EE_GFX_EFFECT_KIND_FIRE
-            | EE_GFX_EFFECT_KIND_SMOKE_PLUME
-            | EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE
-            | EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST
+        GraphicKind::EXHAUST_TRAIL
+            | GraphicKind::EXPLOSION
+            | GraphicKind::FIRE
+            | GraphicKind::SMOKE_PLUME
+            | GraphicKind::VELOCITY_PARTICLE
+            | GraphicKind::SMOKE_MUZZLE_BLAST
     )
 }
 
@@ -99,7 +93,7 @@ pub fn parts<H: PartsHost>(
     let kind = r.base.kind;
     match (kind, op) {
         // 0xdf6d0: a random spin direction
-        (EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EffectOp::Start(EffectStart::OnUnit(_))) => {
+        (GraphicKind::EXHAUST_TRAIL, EffectOp::Start(EffectStart::OnUnit(_))) => {
             let clockwise = h.effect_random().random() < 0.5;
             let s = &mut *r.own;
             s.angle = 0.0;
@@ -108,14 +102,14 @@ pub fn parts<H: PartsHost>(
             Ok(())
         }
         // 0xdfdd2 / 0xdf7f2: the parts, 0.4 up for the explosion
-        (EE_GFX_EFFECT_KIND_EXPLOSION | EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EffectOp::SetUp) => {
-            let lift = if kind == EE_GFX_EFFECT_KIND_EXPLOSION { EXPLOSION_LIFT } else { 0.0 };
+        (GraphicKind::EXPLOSION | GraphicKind::EXHAUST_TRAIL, EffectOp::SetUp) => {
+            let lift = if kind == GraphicKind::EXPLOSION { EXPLOSION_LIFT } else { 0.0 };
             let place = make_parts(r, lift, h);
             r.base.bounding_radius = place.height;
             Ok(())
         }
         // 0xe0498: the parts raised by half the size, each on a random frame of its animation
-        (EE_GFX_EFFECT_KIND_FIRE, EffectOp::SetUp) => {
+        (GraphicKind::FIRE, EffectOp::SetUp) => {
             let offset = g.size * 0.5;
             let place = h.create_parts(0.0);
             let rng = h.effect_random();
@@ -134,17 +128,17 @@ pub fn parts<H: PartsHost>(
         }
         // 0xdfdf5 / 0xdf776: the parts' frames for the draw, the water's queue (the units' for the trail, its spin
         // copied)
-        (EE_GFX_EFFECT_KIND_EXPLOSION | EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EffectOp::Queue) => {
+        (GraphicKind::EXPLOSION | GraphicKind::EXHAUST_TRAIL, EffectOp::Queue) => {
             h.base_queue(r.base)?;
-            if kind == EE_GFX_EFFECT_KIND_EXHAUST_TRAIL {
+            if kind == GraphicKind::EXHAUST_TRAIL {
                 r.own.draw_angle = r.own.angle;
             }
             h.parts_snapshot();
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe042c: queued while the unit is alive and damaged to the threshold, more parts the more damaged; else 9
-        (EE_GFX_EFFECT_KIND_FIRE, EffectOp::Queue) => {
+        (GraphicKind::FIRE, EffectOp::Queue) => {
             let count = h.part_count();
             h.base_queue(r.base)?;
             h.parts_snapshot();
@@ -154,7 +148,7 @@ pub fn parts<H: PartsHost>(
                 let shown = um::lrintf(count as f32 * damage);
                 let last = count as i32 - 1;
                 r.own.last_part = if shown < last { shown } else { last };
-                h.queue(r.base.kind.queue());
+                h.queue(EffectQueue::of(r.base.kind));
                 Ok(())
             } else {
                 Err(Stop::NothingShown)
@@ -162,8 +156,8 @@ pub fn parts<H: PartsHost>(
         }
         // 0xe0123 / 0xdfa66: the unfinished parts animate (the exhaust trail spinning a turn a second); 7 once all are
         // done
-        (EE_GFX_EFFECT_KIND_EXPLOSION | EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EffectOp::Step) => {
-            if kind == EE_GFX_EFFECT_KIND_EXHAUST_TRAIL {
+        (GraphicKind::EXPLOSION | GraphicKind::EXHAUST_TRAIL, EffectOp::Step) => {
+            if kind == GraphicKind::EXHAUST_TRAIL {
                 let spin = g.tick_seconds * 6.283_185_5;
                 let s = &mut *r.own;
                 if s.flag {
@@ -183,7 +177,7 @@ pub fn parts<H: PartsHost>(
             for i in 0..count {
                 let mut part = h.part(i);
                 if !part.done {
-                    if kind == EE_GFX_EFFECT_KIND_EXPLOSION {
+                    if kind == GraphicKind::EXPLOSION {
                         explosion_part(r, i, &mut part, g, h);
                     } else {
                         exhaust_part(i, &mut part, g, h);
@@ -200,7 +194,7 @@ pub fn parts<H: PartsHost>(
             }
         }
         // 0xe076f: follows the unit and animates every part while it is alive and damaged enough; else 7
-        (EE_GFX_EFFECT_KIND_FIRE, EffectOp::Step) => {
+        (GraphicKind::FIRE, EffectOp::Step) => {
             let location = h.unit_point();
             let count = h.part_count();
             if r.base.position != location {
@@ -215,7 +209,7 @@ pub fn parts<H: PartsHost>(
                 Err(Stop::Ended)
             }
         }
-        (EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST, _) => blast(op, r, g, h),
+        (GraphicKind::SMOKE_MUZZLE_BLAST, _) => blast(op, r, g, h),
         _ => Ok(()),
     }
 }
@@ -338,7 +332,7 @@ fn blast<H: PartsHost>(
                 s.draw_age = s.age;
                 s.draw_position = r.base.position;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe6d9b: ages and moves along the direction, slowing to a stop at parameter 2's age, drifting with the wind
@@ -405,7 +399,7 @@ pub(crate) fn plume<H: PartsHost>(
                 r.own.draw_age = r.own.plume.age;
                 r.own.draw_position = r.own.plume.start;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe7243: ages and drifts the puff (`plume_step`); the effect follows a velocity particle
@@ -455,14 +449,14 @@ pub fn parts_file<H: PartsHost, F: FileIo>(
 ) -> Result<()> {
     let s = &mut *r.own;
     match r.base.kind {
-        EE_GFX_EFFECT_KIND_FIRE => {
+        GraphicKind::FIRE => {
             if load {
                 s.last_part = f.read_i32()?;
             } else {
                 f.write_i32(s.last_part)?;
             }
         }
-        EE_GFX_EFFECT_KIND_EXHAUST_TRAIL => {
+        GraphicKind::EXHAUST_TRAIL => {
             if load {
                 s.angle = f.read_f32()?;
                 s.flag = f.read_bool()?;
@@ -471,7 +465,7 @@ pub fn parts_file<H: PartsHost, F: FileIo>(
                 f.write_bool(s.flag)?;
             }
         }
-        EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST => {
+        GraphicKind::SMOKE_MUZZLE_BLAST => {
             if load {
                 let _ = h.load_media();
                 s.velocity = load_point(f)?;
@@ -496,7 +490,7 @@ fn draw_flames(
     pictures: &dyn EffectPictures,
     x: &mut DrawList,
 ) {
-    let fire = r.base.kind == EE_GFX_EFFECT_KIND_FIRE;
+    let fire = r.base.kind == GraphicKind::FIRE;
     let mut t = if fire { GeTransformation::IDENTITY } else { x.camera() };
     let model = pictures.plane();
     let count = if fire { (r.own.last_part as u32).wrapping_add(1) } else { pictures.part_count() };
@@ -605,8 +599,8 @@ pub(crate) fn draw(
     x: &mut DrawList,
 ) {
     match r.base.kind {
-        EE_GFX_EFFECT_KIND_EXHAUST_TRAIL => draw_exhaust(r, g, pictures, x),
-        EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST => draw_blast(r, g, x),
+        GraphicKind::EXHAUST_TRAIL => draw_exhaust(r, g, pictures, x),
+        GraphicKind::SMOKE_MUZZLE_BLAST => draw_blast(r, g, x),
         _ => draw_flames(r, g, pictures, x),
     }
 }

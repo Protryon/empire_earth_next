@@ -8,8 +8,8 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_data::tables::EeDataGraphicEffectFields;
@@ -32,20 +32,6 @@ use ee_sim::world::effect_store::{
     EffectEntry,
 };
 
-const SMOKE: EffectKind = EffectKind(0x1e);
-const PARTICLE_2D: EffectKind = EffectKind(0x2e);
-const MULTI_EFFECT: EffectKind = EffectKind(0x3b);
-const LIGHT_GLOW: EffectKind = EffectKind(0xd);
-const CONFIRMATION: EffectKind = EffectKind(0x41);
-const EMITTER: EffectKind = EffectKind(0x3a);
-const SMOKE_MUZZLE_BLAST: EffectKind = EffectKind(0x14);
-const PROJECTILE_2D: EffectKind = EffectKind(0x30);
-#[cfg(test)]
-const TRACER_BEAM: EffectKind = EffectKind(0x40);
-const CITIZEN_BEAM: EffectKind = EffectKind(0x33);
-const WINTER_BREATH: EffectKind = EffectKind(0x16);
-const MARCHING_LINE: EffectKind = EffectKind(0x2d);
-const DECAL: EffectKind = EffectKind(0x32);
 /// the high-arc shooter's target lift (the smoke muzzle blast's)
 const TARGET_LIFT: f32 = 15.0;
 
@@ -63,7 +49,7 @@ fn attach(
     e: EffectRef<'_>,
     unit: Option<UnitHandle>,
     g: Option<GraphicEffectId>,
-    kind: EffectKind,
+    kind: GraphicKind,
     keeps_unit: bool,
     sim_world: &mut ee_sim::World,
 ) {
@@ -94,8 +80,8 @@ pub(crate) fn geometry(
     to: Option<&UnitView<'_>>,
 ) -> Geometry {
     use EffectEntry::{BetweenUnits, Unit};
-    let kind = EffectKind(graphic.kind as i32);
-    if let Some(launch) = ProjectileLaunch::prepare(world, entry, kind.graphic(), from, to) {
+    let kind = GraphicKind(graphic.kind);
+    if let Some(launch) = ProjectileLaunch::prepare(world, entry, kind, from, to) {
         return Geometry::Launch(launch);
     }
     let source = || from.expect("the entry's unit");
@@ -104,15 +90,15 @@ pub(crate) fn geometry(
     let target =
         || effect_reads::physical(&to.and_then(|u| u.complex_unit_in(world)).expect("the target's complex unit"));
     match (entry, kind) {
-        (Unit, SMOKE) => {
+        (Unit, GraphicKind::DESTRUCTION_SMOKE) => {
             Geometry::Smoke { at: position(&effect_reads::physical(&shooter()).location), radius: class().scale * 0.5 }
         }
-        (Unit, PARTICLE_2D) => Geometry::Particle {
+        (Unit, GraphicKind::PARTICLE_2D) => Geometry::Particle {
             at: source().complex_unit_in(world).map(|c| position(&effect_reads::physical(&c).location)),
             tile: source().tile_xy(),
             half: class().tile_size as f32 * 0.5,
         },
-        (BetweenUnits, WINTER_BREATH) => {
+        (BetweenUnits, GraphicKind::WINTER_BREATH) => {
             let c = shooter();
             Geometry::Breath {
                 physical: effect_reads::physical(&c),
@@ -121,9 +107,9 @@ pub(crate) fn geometry(
                 moving: c.complex_fields().velocity != 0.0,
             }
         }
-        (BetweenUnits, SMOKE_MUZZLE_BLAST | PROJECTILE_2D) => Geometry::Projectile {
+        (BetweenUnits, GraphicKind::SMOKE_MUZZLE_BLAST | GraphicKind::PROJECTILE_2D) => Geometry::Projectile {
             target: target(),
-            high_arc: kind == SMOKE_MUZZLE_BLAST
+            high_arc: kind == GraphicKind::SMOKE_MUZZLE_BLAST
                 && (class().shoots_high
                     || (source().stats().is_some_and(|s| s.upgrade().fields.can_fire_over_walls)
                         && shooter().complex_fields().is_firing_high)),
@@ -141,7 +127,7 @@ fn launch_projectile(
     sim_world: &mut ee_sim::World,
 ) -> Projectile {
     use ee_sim::world::effects::{EffectPlace, EffectRequest};
-    let kind = EffectKind(fields.kind as i32);
+    let kind = GraphicKind(fields.kind);
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
     match launch {
         ProjectileLaunch::Beam { .. } => {
@@ -215,11 +201,11 @@ fn start_particle(
 /// for their class.
 fn place_at(token: EffectScope<'_>, e: EffectRef<'_>, at: Ge3DPoint, sim_world: &mut ee_sim::World) {
     let kind = edit(e, |r| r.base.kind);
-    if kind == PARTICLE_2D {
+    if kind == GraphicKind::PARTICLE_2D {
         start_particle(token, e, at, None, sim_world);
         return;
     }
-    if kind == DECAL {
+    if kind == GraphicKind::DECAL {
         let f = token.graphic(obj::graphic_effect_of(e)).fields();
         let n =
             EeGfxAmbientNew { start_size: f.start_size, size: f.size, int_param1: f.int_param1 as i32, flag1: f.flag1 };
@@ -256,7 +242,7 @@ fn on_unit(
     geometry: Geometry,
     sim_world: &mut ee_sim::World,
 ) {
-    let kind = EffectKind(graphic.kind as i32);
+    let kind = GraphicKind(graphic.kind);
     let (unit, g, keeps, tag, goal) =
         (args.unit, args.graphic_effect, args.keeps_unit, args.tag_point, args.goal_index);
     if let Geometry::Smoke { at, radius } = geometry {
@@ -283,10 +269,18 @@ fn on_unit(
         start_particle(token, e, at, None, sim_world);
         return;
     }
-    attach(token, e, if kind == MULTI_EFFECT { None } else { unit }, g, kind, kind == LIGHT_GLOW && keeps, sim_world);
+    attach(
+        token,
+        e,
+        if kind == GraphicKind::MULTI_EFFECT { None } else { unit },
+        g,
+        kind,
+        kind == GraphicKind::LIGHT_GLOW && keeps,
+        sim_world,
+    );
     set_goal_index(e, goal);
     call(token, e, EffectOp::Start(EffectStart::OnUnit(unit)), sim_world);
-    if kind == EMITTER {
+    if kind == GraphicKind::EMITTER {
         edit(e, |r| {
             if let EffectState::Emitter(emitter) = &mut r.own {
                 emitter.tag_point = tag as u32;
@@ -304,26 +298,26 @@ fn unit_to_point(
     graphic: &EeDataGraphicEffectFields,
     sim_world: &mut ee_sim::World,
 ) {
-    let kind = EffectKind(graphic.kind as i32);
+    let kind = GraphicKind(graphic.kind);
     let (unit, target, g, goal) = (args.unit, args.at, args.graphic_effect, args.goal_index);
-    if kind == SMOKE_MUZZLE_BLAST || kind == PROJECTILE_2D {
+    if kind == GraphicKind::SMOKE_MUZZLE_BLAST || kind == GraphicKind::PROJECTILE_2D {
         attach(token, e, None, g, kind, false, sim_world);
         let (start, _) = weapon_point(
             token,
             unit,
-            if kind == PROJECTILE_2D { WeaponSite::ProjectileToPoint } else { WeaponSite::BlastToPoint },
+            if kind == GraphicKind::PROJECTILE_2D { WeaponSite::ProjectileToPoint } else { WeaponSite::BlastToPoint },
             sim_world,
         );
         call(token, e, EffectOp::Start(EffectStart::Between { from: start, to: target }), sim_world);
         return;
     }
     attach(token, e, unit, g, kind, false, sim_world);
-    if kind == CONFIRMATION {
+    if kind == GraphicKind::CONFIRMATION {
         set_goal_index(e, goal);
         call(token, e, EffectOp::Start(EffectStart::At(target)), sim_world);
         return;
     }
-    let create = if kind == CITIZEN_BEAM {
+    let create = if kind == GraphicKind::CITIZEN_BEAM {
         EffectOp::Start(EffectStart::At(target))
     } else {
         let start = weapon_point(token, unit, WeaponSite::PulseBall, sim_world).0;
@@ -359,7 +353,7 @@ fn between_units(
     geometry: Geometry,
     sim_world: &mut ee_sim::World,
 ) {
-    let kind = EffectKind(fields.kind as i32);
+    let kind = GraphicKind(fields.kind);
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
     attach(token, e, None, g, kind, false, sim_world);
     if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
@@ -375,7 +369,7 @@ fn between_units(
         call(token, e, EffectOp::Start(EffectStart::Breath(breath)), sim_world);
         return;
     }
-    let projectile = kind == PROJECTILE_2D;
+    let projectile = kind == GraphicKind::PROJECTILE_2D;
     let Geometry::Projectile { target, high_arc } = geometry else { unreachable!("validated between-units effect") };
     let mut t = target.location;
     let (start, _) = weapon_point(
@@ -406,7 +400,7 @@ pub(crate) fn construct<'a>(
     geometry: Geometry,
     sim_world: &mut ee_sim::World,
 ) -> (EffectRef<'a>, Option<Projectile>) {
-    let kind = EffectKind(fields.kind as i32);
+    let kind = GraphicKind(fields.kind);
     let e = EffectRef::new(effect_world::regions(sim_world), units, token.graphics);
     let g = a.graphic_effect;
     if let Geometry::Launch(launch) = geometry {
@@ -422,7 +416,7 @@ pub(crate) fn construct<'a>(
         }
         EffectEntry::Transformation => {
             attach(token, e, None, g, kind, false, sim_world);
-            if kind == DECAL {
+            if kind == GraphicKind::DECAL {
                 place_at(token, e, position(&a.transformation), sim_world);
             } else {
                 call(token, e, EffectOp::Start(EffectStart::Placed(a.transformation)), sim_world);
@@ -431,7 +425,7 @@ pub(crate) fn construct<'a>(
         EffectEntry::Line => {
             attach(token, e, None, g, kind, false, sim_world);
             let line: Ge3DLine = a.line;
-            if kind == PARTICLE_2D {
+            if kind == GraphicKind::PARTICLE_2D {
                 let d = line.direction;
                 let velocity = Ge3DPoint { x: d.x, y: d.y, z: d.z };
                 start_particle(token, e, line.start, Some(velocity), sim_world);
@@ -441,7 +435,7 @@ pub(crate) fn construct<'a>(
         }
         EffectEntry::Between => {
             attach(token, e, None, g, kind, false, sim_world);
-            if kind == MARCHING_LINE {
+            if kind == GraphicKind::MARCHING_LINE {
                 edit(e, |r| {
                     if let EffectState::March(march) = &mut r.own {
                         (march.from, march.to) = (a.at, a.to);
@@ -489,7 +483,7 @@ mod tests {
         });
         let from = UnitView::from_world_id(&w, a);
         let to = UnitView::from_world_id(&w, b);
-        let prepare = |entry, kind: EffectKind| {
+        let prepare = |entry, kind: GraphicKind| {
             geometry(
                 &w,
                 entry,
@@ -498,11 +492,14 @@ mod tests {
                 to.as_ref(),
             )
         };
-        assert!(matches!(prepare(UnitToPoint, TRACER_BEAM), Geometry::Launch(ProjectileLaunch::Beam { tag: 11 })));
+        assert!(matches!(
+            prepare(UnitToPoint, GraphicKind::TRACER_BEAM),
+            Geometry::Launch(ProjectileLaunch::Beam { tag: 11 })
+        ));
         assert!(
-            matches!(prepare(BetweenUnits, WINTER_BREATH), Geometry::Breath { physical, .. } if physical.frame == 1)
+            matches!(prepare(BetweenUnits, GraphicKind::WINTER_BREATH), Geometry::Breath { physical, .. } if physical.frame == 1)
         );
-        for (kind, expected) in [(PROJECTILE_2D, false), (SMOKE_MUZZLE_BLAST, true)] {
+        for (kind, expected) in [(GraphicKind::PROJECTILE_2D, false), (GraphicKind::SMOKE_MUZZLE_BLAST, true)] {
             let Geometry::Projectile { target, high_arc } = prepare(BetweenUnits, kind) else {
                 panic!("projectile geometry")
             };

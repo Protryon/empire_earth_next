@@ -169,9 +169,14 @@ mod tests {
             graphic_effect: table.id(1),
             place: EffectPlace::BetweenUnits { from: Some(from.key()), to: Some(to.key()) },
         };
-        let launch =
-            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x40), Some(&from), Some(&to))
-                .unwrap();
+        let launch = ProjectileLaunch::prepare(
+            &world,
+            EffectEntry::BetweenUnits,
+            GraphicKind::TRACER_BEAM,
+            Some(&from),
+            Some(&to),
+        )
+        .unwrap();
         world.shared.clock.set_presentation_ms(2);
         for (time, expected) in [(0, Ge3DPoint::new(1.5, 0., 0.)), (1, Ge3DPoint::new(2., 2., 3.))] {
             world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
@@ -224,7 +229,7 @@ mod tests {
         let from = UnitView::from_world_id(&world, from).unwrap();
         let to = UnitView::from_world_id(&world, to).unwrap();
         let Some(ProjectileLaunch::Shot { target, .. }) =
-            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x21), Some(&from), Some(&to))
+            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind::TRACERS, Some(&from), Some(&to))
         else {
             panic!("shot")
         };
@@ -267,7 +272,7 @@ mod tests {
         let mut store = EffectStore::new();
         let shot = Projectile::from_request(&world, request).unwrap();
         let launch =
-            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x21), Some(&from), Some(&to))
+            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind::TRACERS, Some(&from), Some(&to))
                 .unwrap();
         let (live, view) = launch.resolve(&world, request).unwrap();
         assert_eq!(live, shot);

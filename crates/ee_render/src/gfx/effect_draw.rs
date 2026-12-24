@@ -4,7 +4,6 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_op::EeGfxGraphicFacts;
 use crate::gfx::effect_parts::EeGfx2DPart;
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectState as S};
@@ -20,6 +19,7 @@ use crate::gfx::{
 };
 use crate::renderer::scene_pass::ScenePass;
 use crate::renderer::scene_state::ShadingSource;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 /// Where in the frame a queue's effects are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,17 +49,24 @@ impl EffectQueue {
     }
 }
 
-impl EffectKind {
-    /// The queue that the kind is drawn in.
-    pub fn queue(self) -> EffectQueue {
-        match self.0 {
-            // the earthquake's crack, the farm, the battlefield's decal
-            0x1a | 0x29 | 0x32 => EffectQueue::Ground,
-            // the volcano, the marching line, the teleport and the time warp, the command confirmation
-            0x20 | 0x2d | 0x3f | 0x44 | 0x41 => EffectQueue::Terrain,
-            // the exhaust trail, the ripple, the disease and the virus, the linear projectile, the additive pass, the
-            // vortex, the shield
-            0x3 | 0x22 | 0x23 | 0x42 | 0x25 | 0x27 | 0x31 | 0x45 => EffectQueue::Units,
+impl EffectQueue {
+    /// The queue that effects of `kind` are drawn in.
+    pub fn of(kind: GraphicKind) -> EffectQueue {
+        match kind {
+            GraphicKind::EARTHQUAKE | GraphicKind::FARM | GraphicKind::DECAL => EffectQueue::Ground,
+            GraphicKind::VOLCANO
+            | GraphicKind::MARCHING_LINE
+            | GraphicKind::TELEPORT
+            | GraphicKind::TIME_WARP
+            | GraphicKind::CONFIRMATION => EffectQueue::Terrain,
+            GraphicKind::EXHAUST_TRAIL
+            | GraphicKind::WATER_RIPPLE
+            | GraphicKind::DISEASE
+            | GraphicKind::VIRUS
+            | GraphicKind::LINEAR_PROJECTILE
+            | GraphicKind::ADDITIVE_PASS
+            | GraphicKind::VORTEX
+            | GraphicKind::SHIELD => EffectQueue::Units,
             _ => EffectQueue::Water,
         }
     }

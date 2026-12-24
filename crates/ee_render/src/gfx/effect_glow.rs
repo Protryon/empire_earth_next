@@ -8,8 +8,8 @@
 //! at shutdown, but never drew it. A tag name's field that does not scan leaves the value at 0 (the colour's at the
 //! previous spot's: the original read an uninitialised local or the spot array's garbage).
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
@@ -19,8 +19,6 @@ use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 
-/// `kEffect2DLightGlow`.
-pub const EE_GFX_EFFECT_KIND_LIGHT_GLOW: EffectKind = EffectKind(0xd);
 /// `GEColor()`.
 const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 
@@ -278,7 +276,7 @@ pub fn glow<H: GlowHost>(
                     s.draw_position = s.position;
                 }
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe25dc: 7 once the unit has no hit points; the glows placed while it is within two tiles of the visible

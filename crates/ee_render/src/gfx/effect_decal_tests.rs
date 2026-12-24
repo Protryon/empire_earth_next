@@ -5,9 +5,10 @@ use crate::gfx::effect_2d_mock::Host;
 use crate::gfx::effect_draw::{drawn_effect, TestPictures};
 use crate::gfx::effect_file_mock::TypedFile;
 use crate::gfx::effect_record::{own, own_mut, EffectState};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EeGfxParticleTick, Stop, EE_GFX_EFFECT_KIND_PARTICLE_2D};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EeGfxParticleTick, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 /// One operation of the effect's family.
 fn effect(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
@@ -31,7 +32,7 @@ fn file(load: bool, r: &mut EeGfxEffectRecord, f: &mut TypedFile, version: SaveV
 
 #[test]
 fn the_decal_sets_up_grows_fades_and_ages() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DECAL);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::DECAL);
     own_mut!(r, Decal).transformation.m[0][3] = 4.0;
     own_mut!(r, Decal).transformation.m[1][3] = 5.0;
     own_mut!(r, Decal).transformation.m[2][3] = 6.0;
@@ -70,7 +71,7 @@ fn the_decal_sets_up_grows_fades_and_ages() {
     assert!(h.calls.contains(&"queue Ground".to_string()));
     let mut f = TypedFile::default();
     assert_eq!(file(false, &mut r, &mut f, SaveVersion::default(), &mut h), Ok(()));
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DECAL);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::DECAL);
     h.media = Some(Error::Failed);
     // the media's result is ignored
     assert_eq!(file(true, &mut back, &mut f, SaveVersion::default(), &mut h), Ok(()));
@@ -82,7 +83,7 @@ fn the_decal_sets_up_grows_fades_and_ages() {
 
 #[test]
 fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::PARTICLE_2D);
     own_mut!(r, Particle2d).particle.velocity = Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 };
     own_mut!(r, Particle2d).particle.duration = 1000.0;
     let mut h =
@@ -135,7 +136,7 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
     assert_eq!(h.calls.iter().filter(|c| *c == "move").count(), 1);
     let mut f = TypedFile::default();
     assert_eq!(file(false, &mut r, &mut f, SaveVersion::default(), &mut h), Ok(()));
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::PARTICLE_2D);
     back.base.position = Ge3DPoint { x: 9.0, y: 8.0, z: 7.0 };
     h.tick.duration = 1500;
     assert_eq!(file(true, &mut back, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));

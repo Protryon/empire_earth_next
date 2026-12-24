@@ -8,6 +8,7 @@ use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_state::{EeGfxEffectRecord, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[test]
 fn scans_as_sscanf() {
@@ -56,7 +57,7 @@ fn missing_fields_take_the_defaults() {
 
 #[test]
 fn set_up_makes_a_spot_per_tag_or_one_default() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LIGHT_GLOW);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::LIGHT_GLOW);
     let mut h = Host {
         set_up: EeGfxGlowSetUp { count: 2, position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 } },
         names: vec!["light_255_0_0_100_200_0", "light_0_255_0_50_100_10"],
@@ -79,7 +80,7 @@ fn set_up_makes_a_spot_per_tag_or_one_default() {
 
 #[test]
 fn step_blinks_the_spots_on_screen_and_hides_off_it() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LIGHT_GLOW);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::LIGHT_GLOW);
     let mut h = Host {
         set_up: EeGfxGlowSetUp { count: 2, position: Ge3DPoint::default() },
         names: vec!["light_255_0_0_100_200_0", "light_0_255_0_50_100_300"],
@@ -126,11 +127,11 @@ fn step_blinks_the_spots_on_screen_and_hides_off_it() {
 
 #[test]
 fn the_file_holds_the_age() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LIGHT_GLOW);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::LIGHT_GLOW);
     own_mut!(r, Glow).age = 1234.5;
     let mut f = TypedFile::default();
     assert_eq!(glow_file(false, of!(r, Glow), &mut f), Ok(()));
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LIGHT_GLOW);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::LIGHT_GLOW);
     assert_eq!(glow_file(true, of!(back, Glow), &mut f), Ok(()));
     assert_eq!(own!(back, Glow).age, 1234.5);
     assert_eq!(glow_file(true, of!(back, Glow), &mut f), Err(Error::EndOfFile));

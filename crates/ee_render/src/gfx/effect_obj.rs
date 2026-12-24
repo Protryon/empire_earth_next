@@ -33,7 +33,6 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{draw_effect, EffectPictures, EffectQueue};
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_icons::EeGfxEffectMarching;
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_live::{self, LiveHost};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart, EffectTask};
 use crate::gfx::effect_particles;
@@ -48,29 +47,7 @@ use crate::renderer::built_models::EffectPlane;
 use crate::renderer::system::System;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_base::fs::{Error, FileIo, Result};
-
-/// The kinds this module tells apart (ee/EEEffectKindIDs.h).
-pub(crate) mod kind {
-    use crate::gfx::effect_kinds::EffectKind;
-
-    pub const MARCHING_ICONS_SQUARE: EffectKind = EffectKind(0xf);
-    pub const MARCHING_ICONS_CIRCULAR: EffectKind = EffectKind(0x10);
-    pub const LIGHT_GLOW: EffectKind = EffectKind(0xd);
-    pub const SHOCKWAVE: EffectKind = EffectKind(0x12);
-    pub const WATER_RIPPLE: EffectKind = EffectKind(0x22);
-    pub const FARM: EffectKind = EffectKind(0x29);
-    pub const MARCHING_LINE: EffectKind = EffectKind(0x2d);
-    pub const PARTICLE_2D: EffectKind = EffectKind(0x2e);
-    pub const PULSE_WAVE: EffectKind = EffectKind(0x2f);
-    pub const VORTEX: EffectKind = EffectKind(0x31);
-    pub const DECAL: EffectKind = EffectKind(0x32);
-    pub const ENERGY_WALL: EffectKind = EffectKind(0x34);
-    pub const PARTICLE_3D: EffectKind = EffectKind(0x39);
-    pub const DAMAGED: EffectKind = EffectKind(0x3e);
-    pub const TRACER_BEAM: EffectKind = EffectKind(0x40);
-    pub const CONFIRMATION: EffectKind = EffectKind(0x41);
-    pub const EXPLOSION: EffectKind = EffectKind(4);
-}
+use ee_sim::world::graphic_effects::GraphicKind;
 
 /// `Step`'s and `RepairPointers`' "remove me".
 /// The tag of a 2D part at the effect's own position.
@@ -154,7 +131,7 @@ pub struct EeGfxEffectHead {
     pub to_unit: EffectUnitSlot,
     /// the reference count (`UReferenceCounter`'s: 1 when made)
     pub references: u32,
-    /// a 2D kind (`effect_kinds.rs`)
+    /// a 2D kind
     pub is_2d: bool,
 }
 
@@ -305,7 +282,7 @@ impl<'a> EffectRef<'a> {
         units: &'static SharedOwner,
         graphics: &'a std::sync::Arc<crate::renderer::system::Graphics>,
     ) -> Self {
-        let mut record = EeGfxEffectRecord::new(EffectKind::default());
+        let mut record = EeGfxEffectRecord::new(GraphicKind::default());
         record.base.region_table = region_table;
         graphics.media().effects.insert(Effect {
             graphics: graphics.clone(),
@@ -323,12 +300,12 @@ impl<'a> EffectRef<'a> {
 impl EffectRef<'_> {
     /// The kind's class: a 2D kind (`EEEffect2D`'s constructor) references its shared plane model, the ground plane for
     /// the shockwave's, confirmation's, pulse wave's, ripple's, vortex's and decal's, else the standing one.
-    pub fn begin(self, kind: EffectKind) {
+    pub fn begin(self, kind: GraphicKind) {
         self.with(|fx| begin_in(fx, kind))
     }
 }
 
-fn begin_in(fx: &mut Effect, kind: EffectKind) {
+fn begin_in(fx: &mut Effect, kind: GraphicKind) {
     fx.record.set_kind(kind);
     let is_2d = kind.is_2d();
     fx.head.is_2d = is_2d;
@@ -337,7 +314,12 @@ fn begin_in(fx: &mut Effect, kind: EffectKind) {
     }
     let ground = matches!(
         kind,
-        kind::SHOCKWAVE | kind::CONFIRMATION | kind::PULSE_WAVE | kind::WATER_RIPPLE | kind::VORTEX | kind::DECAL
+        GraphicKind::SHOCKWAVE
+            | GraphicKind::CONFIRMATION
+            | GraphicKind::PULSE_WAVE
+            | GraphicKind::WATER_RIPPLE
+            | GraphicKind::VORTEX
+            | GraphicKind::DECAL
     );
     let plane = if ground { EffectPlane::Ground } else { EffectPlane::Standing };
     fx.head.model = EeGfxModel::built(fx.graphics.media().built_counts.reference_effect_plane(plane));
@@ -362,7 +344,7 @@ impl EffectRef<'_> {
         token: EffectScope<'_>,
         unit: Option<UnitHandle>,
         graphic_effect: Option<GraphicEffectId>,
-        kind: EffectKind,
+        kind: GraphicKind,
         keeps_unit: bool,
         sim_world: &mut ee_sim::World,
     ) {
@@ -407,7 +389,7 @@ impl EffectRef<'_> {
             if fx.queued_draws == 0 {
                 return Retirement::Destroy;
             }
-            if fx.record.base.kind == kind::MARCHING_LINE {
+            if fx.record.base.kind == GraphicKind::MARCHING_LINE {
                 remove_regions(self, fx);
             }
             leave_region(self, fx);
@@ -452,7 +434,7 @@ fn destroy_removed(e: EffectRef<'_>, system: Option<&mut System>, sim_world: &mu
 fn destroy(e: EffectRef<'_>, fx: &mut Effect, mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
     let units: &EffectOwner = fx.units;
     let k = fx.record.base.kind;
-    if k == kind::MARCHING_LINE {
+    if k == GraphicKind::MARCHING_LINE {
         remove_regions(e, fx);
     }
     for s in [&mut fx.head.sound, &mut fx.head.rumble] {
@@ -532,10 +514,10 @@ impl EffectRef<'_> {
     pub fn release_resources(self, sim_world: &mut ee_sim::World) {
         self.with(|fx| {
             let k = fx.record.base.kind;
-            if k == kind::PARTICLE_3D || k == kind::PARTICLE_2D {
+            if k == GraphicKind::PARTICLE_3D || k == GraphicKind::PARTICLE_2D {
                 fx.head.graphic_object = None;
             }
-            if k == kind::MARCHING_LINE {
+            if k == GraphicKind::MARCHING_LINE {
                 remove_regions(self, fx);
             }
             if fx.head.is_2d {
@@ -561,7 +543,7 @@ fn tile_visible(
     sim_world: &ee_sim::World,
 ) -> bool {
     let k = r.kind;
-    if k == kind::FARM {
+    if k == GraphicKind::FARM {
         let mut seen = false;
         let unit = attached_unit(token, &ask.head());
         let (alive, size, (tx, ty)) = unit.read(sim_world, |w, u| {
@@ -588,7 +570,7 @@ fn tile_visible(
         return seen;
     }
 
-    if seen || k != kind::ENERGY_WALL {
+    if seen || k != GraphicKind::ENERGY_WALL {
         return seen;
     }
     let unit = ask.head().unit.handle();
@@ -794,7 +776,7 @@ impl EffectRef<'_> {
 }
 
 fn move_to_point_in(e: EffectRef<'_>, fx: &mut Effect, at: Ge3DPoint) {
-    let march = fx.record.base.kind == kind::MARCHING_LINE;
+    let march = fx.record.base.kind == GraphicKind::MARCHING_LINE;
     if march {
         remove_regions(e, fx);
     }
@@ -829,7 +811,7 @@ impl EffectRef<'_> {
 /// `SetTransformation` during one of the effect's own operations, on the record the operation holds (a 3D kind:
 /// not the marching line).
 pub(crate) fn set_transformation_in(e: EffectRef<'_>, r: &mut EffectBase, t: GeTransformation) {
-    debug_assert_ne!(r.kind, kind::MARCHING_LINE);
+    debug_assert_ne!(r.kind, GraphicKind::MARCHING_LINE);
     r.transformation = t;
     move_to_region(e, r, t.x(), t.y());
 }
@@ -873,7 +855,7 @@ impl EffectRef<'_> {
 fn replace_unit(fx: &mut Effect, old: UnitHandle, new: UnitHandle, sim_world: &mut ee_sim::World) {
     let units: &EffectOwner = fx.units;
     let k = fx.record.base.kind;
-    if k == kind::FARM {
+    if k == GraphicKind::FARM {
         return;
     }
     let keeps = fx.record.base.keeps_unit;
@@ -884,7 +866,7 @@ fn replace_unit(fx: &mut Effect, old: UnitHandle, new: UnitHandle, sim_world: &m
         h.unit = EffectUnitSlot::held(Some(new), retain(sim_world));
     }
     for i in 0..3 {
-        let moves = if i < 2 { k == kind::MARCHING_LINE } else { k == kind::TRACER_BEAM && !keeps };
+        let moves = if i < 2 { k == GraphicKind::MARCHING_LINE } else { k == GraphicKind::TRACER_BEAM && !keeps };
         let end = match i {
             0 => &mut h.from_unit,
             1 => &mut h.to_unit,
@@ -975,7 +957,7 @@ impl EffectRef<'_> {
         sim_world: &mut ee_sim::World,
     ) -> Result<()> {
         let k = self.with(|fx| fx.record.base.kind);
-        if k == kind::CONFIRMATION {
+        if k == GraphicKind::CONFIRMATION {
             return Ok(());
         }
         let mut loaded = EeGfxEffectLoaded::default();
@@ -995,7 +977,7 @@ impl EffectRef<'_> {
         if !is_2d {
             let base = self.with(|fx| {
                 let base = effect_state::load_3d(&mut fx.record.base, f);
-                if k == kind::TRACER_BEAM {
+                if k == GraphicKind::TRACER_BEAM {
                     fx.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED);
                 }
                 base
@@ -1007,13 +989,13 @@ impl EffectRef<'_> {
             let mut parts = LoadParts { media: media.map(|media| (media, &mut *sim_world)), parts: &mut fx.parts };
             effect_state::load_2d(&mut fx.record.base, f, &mut parts)
         });
-        if k == kind::DAMAGED {
+        if k == GraphicKind::DAMAGED {
             return self.with(|fx| match &mut fx.record.own {
                 EffectState::Damaged(damaged) => damaged.load(f, version),
                 _ => Ok(()),
             });
         }
-        if k == kind::EXPLOSION {
+        if k == GraphicKind::EXPLOSION {
             return base;
         }
         file_op(token, self, true, f, Ok(()), version, sim_world)
@@ -1038,7 +1020,7 @@ impl EffectRef<'_> {
             };
             (fx.record.base.kind, fx.record.base.position, drawn)
         });
-        if k == kind::CONFIRMATION {
+        if k == GraphicKind::CONFIRMATION {
             return Ok(());
         }
         if let Some(drawn) = drawn.filter(|drawn| *drawn != position) {
@@ -1057,14 +1039,14 @@ impl EffectRef<'_> {
             let mut parts = LoadParts { media: None, parts: &mut fx.parts };
             effect_state::save_2d(&fx.record.base, f, &mut parts)
         });
-        if k == kind::DAMAGED {
+        if k == GraphicKind::DAMAGED {
             return self.with(|fx| match &mut fx.record.own {
                 EffectState::Damaged(damaged) => damaged.save(f, g.linked(1).is_some()),
                 _ => Ok(()),
             });
         }
-        if k == kind::EXPLOSION
-            || ((k == kind::MARCHING_ICONS_SQUARE || k == kind::MARCHING_ICONS_CIRCULAR) && base.is_err())
+        if k == GraphicKind::EXPLOSION
+            || ((k == GraphicKind::SQUARE_ICONS || k == GraphicKind::CIRCULAR_ICONS) && base.is_err())
         {
             return base;
         }
@@ -1085,7 +1067,7 @@ impl EffectRef<'_> {
     /// glow's set-up again.
     pub fn repair(self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) -> OpResult {
         let (units, k) = self.with(|fx| (fx.units as &EffectOwner, fx.record.base.kind));
-        if k == kind::CONFIRMATION {
+        if k == GraphicKind::CONFIRMATION {
             return call_op(token, self, EffectOp::Repair, sim_world);
         }
         let mut lost = false;
@@ -1109,13 +1091,13 @@ impl EffectRef<'_> {
         if is_2d {
             return if lost {
                 Err(Stop::Ended)
-            } else if k == kind::LIGHT_GLOW {
+            } else if k == GraphicKind::LIGHT_GLOW {
                 call_op(token, self, EffectOp::SetUp, sim_world)
             } else {
                 Ok(())
             };
         }
-        if k == kind::TRACER_BEAM {
+        if k == GraphicKind::TRACER_BEAM {
             let (target, target_id) = if !lost && target != EffectUnitSlot::Saved(NO_UNIT_SAVED) {
                 let restored = units.restore_effect_unit(target.saved_value(), sim_world);
                 lost = restored.0.is_none();
@@ -1126,7 +1108,7 @@ impl EffectRef<'_> {
             self.with(|fx| fx.head.target = EffectUnitSlot::held(target, target_id));
             return if lost { Err(Stop::Ended) } else { Ok(()) };
         }
-        if k == kind::MARCHING_LINE {
+        if k == GraphicKind::MARCHING_LINE {
             let repaired = if !lost {
                 if ends.iter().any(|end| end.saved_value() != 0) {
                     // Neither endpoint owns its unit. Resolve both against one view of this effect's arena.
@@ -1274,7 +1256,7 @@ fn facts_at(
     token: EffectScope<'_>,
     g: Option<GraphicEffectId>,
     unit: EffectUnit<'_>,
-    kind: EffectKind,
+    kind: GraphicKind,
     op: EffectOp,
     tick: EeGfxEffectTick,
     sim_world: &ee_sim::World,
@@ -1295,9 +1277,9 @@ fn facts_at(
     // initialization and the fire and farm visibility passes. The later draw
     // passes use prepared opacity and visibility, never the live unit.
     let needs_health = match op {
-        EffectOp::Step => !ee_sim::world::graphic_effects::GraphicKind(kind.0).is_area_icon(),
-        EffectOp::SetUp => kind == crate::gfx::effect_follow::EE_GFX_EFFECT_KIND_SHIELD,
-        EffectOp::Queue => matches!(kind, kind::FARM | crate::gfx::effect_parts::EE_GFX_EFFECT_KIND_FIRE),
+        EffectOp::Step => !kind.is_area_icon(),
+        EffectOp::SetUp => kind == GraphicKind::SHIELD,
+        EffectOp::Queue => matches!(kind, GraphicKind::FARM | GraphicKind::FIRE),
         _ => false,
     };
     if unit.handle.is_some() && needs_health {
@@ -1706,7 +1688,7 @@ fn plain_step(
             let blocked = |[x, y]: [i32; 2]| effect_world::tile_blocked(sim_world, x, y);
             effect_sprite::ripple_step(&mut EffectOf { base, own }, tick.tick_seconds, duration(), blocked)
         }
-        EffectState::Plume(own) if g.is_some() && base.kind == effect_state::EE_GFX_EFFECT_KIND_SMOKE_PLUME => {
+        EffectState::Plume(own) if g.is_some() && base.kind == GraphicKind::SMOKE_PLUME => {
             let plume = token.graphic(g).read(|row| effect_state::EeGfxPlumeTick {
                 tick_seconds: tick.tick_seconds,
                 tick_time: tick.tick_time,

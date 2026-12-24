@@ -9,8 +9,8 @@
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
 //! operations in its order.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, MeshHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -30,9 +30,6 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
 use crate::gfx::raster::EeGfxModel;
 use crate::gfx::volcano::{self, sizes, EeGfxVolcanoArea, VolcanoTerrain};
 use crate::renderer::built_models::ModelCounts;
-
-/// `kEffect3DVolcano`
-pub const EE_GFX_EFFECT_KIND_VOLCANO: EffectKind = EffectKind(0x20);
 
 /// The mesh's terrain points (`mPoints`) and cone heights (`heights`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -223,7 +220,7 @@ pub fn volcano<H: VolcanoHost>(
                 }
                 v.mesh = Some(m);
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0x500c7e: rise over time 1, hold for the duration, sink over time 1; 7 when the time is out

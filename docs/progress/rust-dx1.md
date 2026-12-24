@@ -469,6 +469,10 @@ pictures, and each commit says what a mod could do or no longer do after it.
     every family ended in `_ => Ok(())`. Now each names what it does nothing for, so a new operation does not compile
     until every family has an answer. A load and a save are tasks of their own (`EffectTask`).
     - For a mod later: the six operations and the six ways to start are what a kind described by data has to answer.
+16. Done. The kinds of graphic effects have one name each, in one place (`GraphicKind`, `ee_sim`'s
+    `world/graphic_kinds.rs`). They had up to three in `gfx/`, one more in `ee_sim`, and were bare numbers in the tables
+    of entry points, saves and queues; two kinds were both called LINEAR_PROJECTILE. It stays a number, since a mod's row
+    may name a kind that the game does not know.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

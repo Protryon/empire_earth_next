@@ -5,14 +5,15 @@
 //! (`raster.rs`). Their age is the aged record's, their step `effect_state::timed_step`, their Load and Save
 //! `load_aged`/`save_aged`.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{
     identity, load_aged, save_aged, timed_step, EeGfxEffectAged, EeGfxTimedTick, EffectOf, OpResult,
-    EE_GFX_EFFECT_KIND_TIME_WARP,
 };
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeVector};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
@@ -35,7 +36,7 @@ pub(crate) fn rising<H: RisingHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
-    let warp = r.base.kind == EE_GFX_EFFECT_KIND_TIME_WARP;
+    let warp = r.base.kind == GraphicKind::TIME_WARP;
     match op {
         EffectOp::Start(EffectStart::OnUnit(_)) => {
             if warp {
@@ -78,7 +79,7 @@ pub(crate) fn rising<H: RisingHost>(
                 let t = r.base.transformation;
                 r.own.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => {
@@ -138,7 +139,7 @@ mod tests {
     use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
     use crate::gfx::effect_host::EffectHost;
     use crate::gfx::effect_record::{of, own, own_mut};
-    use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop, EE_GFX_EFFECT_KIND_TELEPORT};
+    use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
     use crate::gfx::raster::LogRaster;
 
     #[derive(Default)]
@@ -205,14 +206,14 @@ mod tests {
     #[test]
     fn made_on_a_unit_they_launch_two_lines_from_the_far_end() {
         let mut h = Host::default();
-        let mut w = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TIME_WARP);
+        let mut w = EeGfxEffectRecord::new(GraphicKind::TIME_WARP);
         own_mut!(w, Rising).age = 7.0;
         let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut w, &facts(), &mut h);
         // rising: the warp starts 0.2 below the unit, the lines go down from the model's top
         assert_eq!((w.base.transformation.m[0][3], w.base.transformation.m[2][3]), (10.0, 3.0 - 0.2));
         assert_eq!((own!(w, Rising).age, w.base.bounding_radius), (0.0, 1.5));
         assert_eq!(h.calls, ["move", "line 10 20 6 -4 1", "line 10 20 6 -4 2"]);
-        let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TELEPORT);
+        let mut p = EeGfxEffectRecord::new(GraphicKind::TELEPORT);
         let mut h = Host::default();
         let _ = run(
             EffectOp::Start(EffectStart::OnUnit(None)),
@@ -228,7 +229,7 @@ mod tests {
     #[test]
     fn set_up_queue_and_step() {
         let mut h = Host::default();
-        let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TELEPORT);
+        let mut p = EeGfxEffectRecord::new(GraphicKind::TELEPORT);
         own_mut!(p, Rising).age = 5.0;
         let _ = run(EffectOp::SetUp, &mut p, &facts(), &mut h);
         assert_eq!((own!(p, Rising).age, p.base.bounding_radius), (0.0, 1.5));
@@ -246,7 +247,7 @@ mod tests {
         assert_eq!(h.calls.last().map(String::as_str), Some("move"));
         own_mut!(p, Rising).age = 1000.0;
         assert_eq!(run(EffectOp::Step, &mut p, &facts(), &mut h).0, Err(Stop::Ended));
-        let mut w = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TIME_WARP);
+        let mut w = EeGfxEffectRecord::new(GraphicKind::TIME_WARP);
         own_mut!(w, Rising).age = 5.0;
         let _ = run(EffectOp::SetUp, &mut w, &facts(), &mut h);
         assert_eq!(own!(w, Rising).age, 5.0);
@@ -256,7 +257,7 @@ mod tests {
 
     #[test]
     fn the_draw_masks_the_depth() {
-        let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TELEPORT);
+        let mut p = EeGfxEffectRecord::new(GraphicKind::TELEPORT);
         own_mut!(p, Rising).location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         let x = draw(&p, &facts(), &TestPictures::default());
         assert_eq!(

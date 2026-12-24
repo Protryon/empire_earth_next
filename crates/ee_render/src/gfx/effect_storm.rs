@@ -2,17 +2,12 @@
 //! The legacy effect archive stores their positions alongside the drops,
 //! flakes, thunder timer and presentation parameters.
 
-use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::effect_state::{load_point, save_point, EffectBase, EffectOf, EffectRandom, OpResult, Stop};
-
-/// The rain (`EEE3DRain`).
-pub const EE_GFX_EFFECT_KIND_RAIN: EffectKind = EffectKind(0x2a);
-/// The snow (`EEE3DSnow`).
-pub const EE_GFX_EFFECT_KIND_SNOW: EffectKind = EffectKind(0x3d);
 
 /// The rain's ms to full strength, its spawn density and its thunder delay.
 const RAIN_FADE_TIME: f32 = 6500.0;
@@ -231,7 +226,7 @@ pub fn add_drop<H: StormHost>(
     let ground_z = if water { 0.0 } else { host.ground_z(tile[0], tile[1]) };
     let angle = ry * TWO_PI;
     let mut drift = Ge3DPoint::default();
-    if r.base.kind == EE_GFX_EFFECT_KIND_SNOW {
+    if r.base.kind == GraphicKind::SNOW {
         drift.x = rng.random_float(-1.0, 1.0);
         drift.y = rng.random_float(-1.0, 1.0);
     }
@@ -261,7 +256,7 @@ fn update_drops<H: RainHost>(
     game_speed: f32,
     host: &mut H,
 ) {
-    let snow = r.base.kind == EE_GFX_EFFECT_KIND_SNOW;
+    let snow = r.base.kind == GraphicKind::SNOW;
     let s = &*r.own;
     let (elapsed, density, duration, sustained, spawned, intensity, fall_speed) =
         (s.elapsed, s.density, s.duration, s.sustained, s.count, s.intensity, s.fall_speed);
@@ -340,7 +335,7 @@ pub fn storm_step<H: RainHost>(
     r.own.elapsed += tick_time;
     let ended = r.own.elapsed >= r.own.duration as f32
         && !r.own.sustained
-        && (r.base.kind != EE_GFX_EFFECT_KIND_SNOW || l.drops.is_empty());
+        && (r.base.kind != GraphicKind::SNOW || l.drops.is_empty());
     r.own.restored = false;
     if ended {
         Err(Stop::Ended)
@@ -380,7 +375,7 @@ pub fn load_storm<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectStorm>, l: &mut EeG
     s.intensity = f.read_f32()?;
     s.sustained = f.read_bool()?;
     s.count = f.read_u32()?;
-    if r.base.kind == EE_GFX_EFFECT_KIND_RAIN {
+    if r.base.kind == GraphicKind::RAIN {
         s.rumble_delay = f.read_f32()?;
     }
     load_point(f)?;
@@ -398,7 +393,7 @@ pub fn save_storm<F: FileIo>(r: &EffectOf<'_, EeGfxEffectStorm>, l: &EeGfxStormL
     f.write_f32(s.intensity)?;
     f.write_bool(s.sustained)?;
     f.write_u32(s.count)?;
-    if r.base.kind == EE_GFX_EFFECT_KIND_RAIN {
+    if r.base.kind == GraphicKind::RAIN {
         f.write_f32(s.rumble_delay)?;
     }
     let t = &r.base.transformation.m;
@@ -429,7 +424,7 @@ pub struct ArchivedStorm {
 impl ArchivedStorm {
     pub(super) fn save<F: FileIo>(self, file: &mut F) -> Result<()> {
         use crate::gfx::effect_state::{save_3d, save_base};
-        let kind = if self.rain { EE_GFX_EFFECT_KIND_RAIN } else { EE_GFX_EFFECT_KIND_SNOW };
+        let kind = if self.rain { GraphicKind::RAIN } else { GraphicKind::SNOW };
         let mut base = EffectBase::new(kind);
         base.handle = self.handle;
         let [x, y] = self.center;
@@ -486,7 +481,7 @@ mod tests {
         }
     }
 
-    fn storm(kind: EffectKind, tiles: &[[i32; 2]]) -> (EeGfxEffectRecord, EeGfxStormLists) {
+    fn storm(kind: GraphicKind, tiles: &[[i32; 2]]) -> (EeGfxEffectRecord, EeGfxStormLists) {
         let r = EeGfxEffectRecord::new(kind);
         let mut l = EeGfxStormLists::default();
         storm_new(&mut l, tiles);
@@ -501,7 +496,7 @@ mod tests {
 
     #[test]
     fn defaults_and_center() {
-        let (mut r, l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[4, 5], [6, 9], [2, 7]]);
+        let (mut r, l) = storm(GraphicKind::RAIN, &[[4, 5], [6, 9], [2, 7]]);
         assert_eq!(own!(r, Storm).intensity, 1.0);
         assert_eq!(own!(r, Storm).duration, 5000);
         let mut w = World::default();
@@ -515,7 +510,7 @@ mod tests {
 
     #[test]
     fn set_up_center_and_radius() {
-        let (mut r, l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[3, 4], [4, 4], [6, 5]]);
+        let (mut r, l) = storm(GraphicKind::RAIN, &[[3, 4], [4, 4], [6, 5]]);
         let mut w = World::default();
         let p = storm_set_up(of!(r, Storm), &l, &mut w);
         let cx = 13.0f32 / 3.0;
@@ -529,7 +524,7 @@ mod tests {
     fn drops_spawn_fall_and_ripple_in_the_original_draw_order() {
         let rng = EffectRandom::default();
         rng.set_random_seed(77);
-        let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[7, 1], [3, 2]]);
+        let (mut r, mut l) = storm(GraphicKind::RAIN, &[[7, 1], [3, 2]]);
         own_mut!(r, Storm).fall_speed = -40.0;
         own_mut!(r, Storm).spawn_height = 10.0;
         own_mut!(r, Storm).density = 1.0;
@@ -579,7 +574,7 @@ mod tests {
     #[test]
     fn missing_count_is_unsigned_and_capped() {
         let rng = EffectRandom::default();
-        let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[3, 3]]);
+        let (mut r, mut l) = storm(GraphicKind::RAIN, &[[3, 3]]);
         own_mut!(r, Storm).density = 1.0;
         own_mut!(r, Storm).elapsed = 6500.0;
         own_mut!(r, Storm).count = 10;
@@ -615,7 +610,7 @@ mod tests {
     fn snow_drifts_spins_and_waits_for_its_last_flake() {
         let rng = EffectRandom::default();
         rng.set_random_seed(5);
-        let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_SNOW, &[[2, 2]]);
+        let (mut r, mut l) = storm(GraphicKind::SNOW, &[[2, 2]]);
         own_mut!(r, Storm).spawn_height = 3.0;
         own_mut!(r, Storm).fall_speed = -1.0;
         let mut w = World::default();
@@ -662,7 +657,7 @@ mod tests {
     fn rumble_timer() {
         let rng = EffectRandom::default();
         rng.set_random_seed(9);
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_RAIN);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::RAIN);
         let mut g = URandom { seed: 9 };
         rain_new(&rng, of!(r, Storm));
         assert_eq!(own!(r, Storm).rumble_delay, g.generate_range(0.0, 0.25) * RAIN_RUMBLE_DELAY);
@@ -680,7 +675,7 @@ mod tests {
     fn repair_respawns_at_random_heights() {
         let rng = EffectRandom::default();
         rng.set_random_seed(31);
-        let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[1, 1], [2, 2]]);
+        let (mut r, mut l) = storm(GraphicKind::RAIN, &[[1, 1], [2, 2]]);
         own_mut!(r, Storm).loaded = 3;
         own_mut!(r, Storm).spawn_height = 20.0;
         let mut w = World::default();
@@ -703,7 +698,7 @@ mod tests {
 
     #[test]
     fn save_and_load_round_trip_both_kinds() {
-        for kind in [EE_GFX_EFFECT_KIND_RAIN, EE_GFX_EFFECT_KIND_SNOW] {
+        for kind in [GraphicKind::RAIN, GraphicKind::SNOW] {
             let (mut r, mut l) = storm(kind, &[[1, 2], [3, 4]]);
             own_mut!(r, Storm).elapsed = 1234.5;
             own_mut!(r, Storm).center_x = 2;
@@ -720,7 +715,7 @@ mod tests {
             let mut m = TypedFile::default();
             assert_eq!(save_storm(seen!(r, Storm), &l, &mut m), Ok(()));
             let types: String = m.items.iter().map(|x| x.0).collect();
-            let rain = if kind == EE_GFX_EFFECT_KIND_RAIN { "f" } else { "" };
+            let rain = if kind == GraphicKind::RAIN { "f" } else { "" };
             assert_eq!(types, format!("fuiiiiiifbu{rain}ffffu"));
             let mut back = EeGfxEffectRecord::new(kind);
             let mut bl = EeGfxStormLists::default();
@@ -732,7 +727,7 @@ mod tests {
             assert_eq!(own!(back, Storm).intensity, 0.75);
             assert!(own!(back, Storm).sustained);
             assert_eq!(own!(back, Storm).count, 42);
-            assert_eq!(own!(back, Storm).rumble_delay, if kind == EE_GFX_EFFECT_KIND_RAIN { 777.0 } else { 0.0 });
+            assert_eq!(own!(back, Storm).rumble_delay, if kind == GraphicKind::RAIN { 777.0 } else { 0.0 });
             assert_eq!(back.base.bounding_radius, 1.25);
             assert_eq!(own!(back, Storm).loaded, 5);
             // a failed write stops there; a failed read too, the tiles read so far kept

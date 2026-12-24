@@ -17,7 +17,6 @@ use crate::gfx::effect_host::{
 use crate::gfx::effect_hurricane::HurricaneHost;
 use crate::gfx::effect_icon::IconHost;
 use crate::gfx::effect_icons::{EeGfxIconUnit, MarchingIconsHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_multi::MultiHost;
 use crate::gfx::effect_nuclear::{BlastHost, EeGfxUnitTile};
 use crate::gfx::effect_obj::EeGfxEffectAsk;
@@ -56,6 +55,7 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::PlayerId;
 use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 /// The answers for one operation: from the call, the effect's unit and the World.
 pub(super) struct LiveHost<'a> {
@@ -557,7 +557,7 @@ impl WeatherHost for LiveHost<'_> {
 }
 
 impl SmokeGeneratorHost for LiveHost<'_> {
-    fn smoke_unit(&mut self, kind: EffectKind) -> EeGfxSmokeUnit {
+    fn smoke_unit(&mut self, kind: GraphicKind) -> EeGfxSmokeUnit {
         self.ask().smoke_unit(kind, self.world)
     }
 }

@@ -2,11 +2,12 @@
 //! Rust. The original's constructors read the shooter and the target (the weapon tag point, the target's model point,
 //! the breath's mouth point and the unit's scaled location) and hand them over in the record; the rest is here.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, FramesHost, RandomHost, WindHost};
-use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
@@ -16,13 +17,9 @@ use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 
-/// `kEffect2DWinterBreath`, `kEffect2DLinearProjectile`.
-pub const EE_GFX_EFFECT_KIND_WINTER_BREATH: EffectKind = EffectKind(0x16);
-pub const EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE: EffectKind = EffectKind(0x30);
-
 /// Whether `kind` is one of this file's: the winter breath or the 2D projectile.
-pub fn is_trail(kind: EffectKind) -> bool {
-    kind == EE_GFX_EFFECT_KIND_WINTER_BREATH || kind == EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE
+pub fn is_trail(kind: GraphicKind) -> bool {
+    kind == GraphicKind::WINTER_BREATH || kind == GraphicKind::PROJECTILE_2D
 }
 
 /// The breath's rise per ms (before the 0.04 scale).
@@ -40,7 +37,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
-    let breath = r.base.kind == EE_GFX_EFFECT_KIND_WINTER_BREATH;
+    let breath = r.base.kind == GraphicKind::WINTER_BREATH;
     match op {
         // 0xe819b: the
         // timings (none without the tag list; shorter and faster on the move), the facing (0, 1, -1) through the
@@ -116,7 +113,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
                 }
                 s.draw_position = r.base.position;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe88b5: moves along the slowing direction with the wind, rising; 7 once over
@@ -213,7 +210,7 @@ pub fn trail_file<H: EffectHost, F: FileIo>(
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
-    let breath = r.base.kind == EE_GFX_EFFECT_KIND_WINTER_BREATH;
+    let breath = r.base.kind == GraphicKind::WINTER_BREATH;
     let s = &mut *r.own;
     if load {
         let _ = h.load_media();
@@ -291,7 +288,7 @@ pub(crate) fn draw(
     pictures: &dyn EffectPictures,
     x: &mut DrawList,
 ) {
-    if r.base.kind == EE_GFX_EFFECT_KIND_WINTER_BREATH {
+    if r.base.kind == GraphicKind::WINTER_BREATH {
         draw_breath(r, g, x);
     } else {
         draw_projectile(r, g, pictures, x);

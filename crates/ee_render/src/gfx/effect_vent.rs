@@ -13,8 +13,8 @@
 //! The jets are a list the record owns (`vent.parts`, made on first use, freed with the record). The host answers the
 //! tag points (`vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost, RandomHost};
-use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::Result;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
@@ -24,9 +24,6 @@ use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
-
-/// `kEffect3DDamageVent`
-pub const EE_GFX_EFFECT_KIND_DAMAGE_VENT: EffectKind = EffectKind(0x35);
 
 /// ms between two matches of the jets to the damage.
 const COUNT_CHECK_TIME: f32 = 2000.0;
@@ -305,7 +302,7 @@ pub fn damage_vent<H: VentHost>(
             }
             let n = list.len() as u32;
             r.own.draw_count = n;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => {

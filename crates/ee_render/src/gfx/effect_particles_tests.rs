@@ -7,12 +7,11 @@ use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_host::ParticleHost;
 use crate::gfx::effect_record::{own, own_mut, EffectState};
-use crate::gfx::effect_state::{
-    EeGfxEffectRecord, EeGfxParticleTick, EffectBase, EffectRandom, Stop, EE_GFX_EFFECT_KIND_PARTICLE_3D,
-};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EeGfxParticleTick, EffectBase, EffectRandom, Stop};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
 use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Host {
@@ -131,7 +130,7 @@ fn file(
 
 #[test]
 fn a_particle_starts_at_its_point_with_the_clock_and_duration() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
     let at = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let mut h = Host::default();
     let g = EeGfxGraphicFacts { duration: 900, ..Default::default() };
@@ -144,7 +143,7 @@ fn a_particle_starts_at_its_point_with_the_clock_and_duration() {
 
 #[test]
 fn a_particle_sets_up_its_radius_and_media() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
     let mut h = Host::default();
     let g = EeGfxGraphicFacts { size: 2.5, int_param1: 1, param2: 0.5, ..Default::default() };
     assert_eq!(call(EffectOp::SetUp, &mut r, &g, &mut h), Ok(()));
@@ -155,7 +154,7 @@ fn a_particle_sets_up_its_radius_and_media() {
 
 #[test]
 fn a_particle_draws_fading_or_additive_and_restores_the_model() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
     own_mut!(r, Particle3d).particle.draw_age = 0.5;
     own_mut!(r, Particle3d).particle.brightness = 0.8;
     let g = EeGfxGraphicFacts {
@@ -180,13 +179,13 @@ fn a_particle_draws_fading_or_additive_and_restores_the_model() {
 
 #[test]
 fn a_particle_loads_its_position_and_duration_after_its_state() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
     own_mut!(r, Particle3d).particle.age = 12.0;
     r.base.transformation.m[0][3] = 4.0;
     let mut h = Host::default();
     let mut f = WordFile::default();
     assert_eq!(file(false, Err(Error::NotFound), &mut r, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
-    let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
+    let mut l = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
     l.base.transformation.m[0][3] = 4.0;
     assert_eq!(file(true, Err(Error::NotFound), &mut l, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     assert_eq!(
@@ -202,7 +201,7 @@ fn a_particle_loads_its_position_and_duration_after_its_state() {
 
 #[test]
 fn an_emitter_draws_nothing_and_moves_itself_without_a_unit() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EMITTER);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::EMITTER);
     let at = Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 };
     let mut h = Host::default();
     let g = EeGfxGraphicFacts { duration: 1000, tick_seconds: 0.25, param8: 0.0, int_param3: 2, ..Default::default() };
@@ -222,7 +221,7 @@ fn an_emitter_draws_nothing_and_moves_itself_without_a_unit() {
 
 #[test]
 fn an_emitter_ends_with_its_dead_unit() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EMITTER);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::EMITTER);
     let mut h = Host {
         unit: EeGfxEmitterUnit { has_unit: true, complex: true, dead: true, ..Default::default() },
         ..Default::default()
@@ -235,7 +234,7 @@ fn an_emitter_ends_with_its_dead_unit() {
 
 #[test]
 fn a_marching_line_draws_a_fading_screen_line_and_ages() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MARCHING_LINE);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::MARCHING_LINE);
     own_mut!(r, March).from = Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 };
     own_mut!(r, March).to = Ge3DPoint { x: 2.0, y: 0.0, z: 0.0 };
     let mut h = Host::default();
@@ -252,13 +251,13 @@ fn a_marching_line_draws_a_fading_screen_line_and_ages() {
 
 #[test]
 fn a_marching_line_saves_its_units_ids() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MARCHING_LINE);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::MARCHING_LINE);
     own_mut!(r, March).time = 5.0;
     let mut h = Host { ids: [None, Some(9)], ..Default::default() };
     let mut f = WordFile::default();
     assert_eq!(file(false, Ok(()), &mut r, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     assert_eq!(f.items, vec![5.0f32.to_bits(), 0, 0, 1, 9]);
-    let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MARCHING_LINE);
+    let mut l = EeGfxEffectRecord::new(GraphicKind::MARCHING_LINE);
     assert_eq!(file(true, Ok(()), &mut l, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     assert_eq!(own!(l, March).time, 5.0);
     assert_eq!(h.calls, vec!["unit 1 9"]);

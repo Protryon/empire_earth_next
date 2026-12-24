@@ -56,11 +56,11 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 }
 
 /// A shot made from (1, 2, 3) to `end`.
-fn made(kind: EffectKind, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
+fn made(kind: GraphicKind, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(kind);
     let start = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let mut create = EffectOp::Start(EffectStart::OnUnit(None));
-    if kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
+    if kind == GraphicKind::PULSE_CANNON_BALL {
         create = EffectOp::Start(EffectStart::Between { from: start, to: end });
     } else {
         own_mut!(r, Shot).path.start = start;
@@ -75,7 +75,7 @@ fn made(kind: EffectKind, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
 #[test]
 fn made_it_faces_along_its_path_at_the_duration_rate() {
     let mut h = Host::default();
-    let b = made(EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let b = made(GraphicKind::PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     let s = own!(b, Shot);
     assert_eq!(s.path.direction, GeVector { x: 0.0, y: 10.0, z: 0.0 });
     // 50000 * 0.00001 over a length of 10
@@ -97,7 +97,7 @@ fn made_it_faces_along_its_path_at_the_duration_rate() {
     }
     // a tracer keeps its scales and its colour
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACERS);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::TRACERS);
     own_mut!(r, Shot).color = EeGfxColor { red: 1.0, green: 0.0, blue: 0.5 };
     own_mut!(r, Shot).path.direction = GeVector { x: 0.0, y: 0.0, z: 4.0 };
     // The admitted shot's speed survives a different visual duration.
@@ -111,7 +111,7 @@ fn made_it_faces_along_its_path_at_the_duration_rate() {
 #[test]
 fn set_up_and_queue() {
     let mut h = Host::default();
-    let mut b = made(EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let mut b = made(GraphicKind::PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     assert_eq!(run(EffectOp::SetUp, &mut b, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     own_mut!(b, Shot).position = 0.25;
     own_mut!(b, Shot).scale = 1.25;
@@ -130,7 +130,7 @@ fn set_up_and_queue() {
 #[test]
 fn the_ball_draws_itself_and_its_glow_additively() {
     let mut h = Host::default();
-    let mut b = made(EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let mut b = made(GraphicKind::PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     own_mut!(b, Shot).location = Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 };
     own_mut!(b, Shot).draw_scale = 1.25;
     own_mut!(b, Shot).draw_glow_scale = 0.5;
@@ -162,7 +162,7 @@ fn the_ball_draws_itself_and_its_glow_additively() {
 #[test]
 fn a_tracer_draws_in_colour_or_textured_dimming_past_half_way() {
     let mut h = Host::default();
-    let mut r = made(EE_GFX_EFFECT_KIND_TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let mut r = made(GraphicKind::TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     own_mut!(r, Shot).color = EeGfxColor { red: 1.0, green: 0.25, blue: 0.0 };
     own_mut!(r, Shot).draw_position = 0.75;
     let g = EeGfxGraphicFacts { flag1: true, has_object: false, ..facts() };
@@ -180,7 +180,7 @@ fn a_tracer_draws_in_colour_or_textured_dimming_past_half_way() {
 fn a_shell_draws_as_a_tracer() {
     let mut h = Host::default();
     let place = Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 };
-    let [shell, tracer] = [EE_GFX_EFFECT_KIND_SHELLS, EE_GFX_EFFECT_KIND_TRACERS].map(|kind| {
+    let [shell, tracer] = [GraphicKind::SHELLS, GraphicKind::TRACERS].map(|kind| {
         let mut r = made(kind, place, &mut h);
         own_mut!(r, Shot).location = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
         own_mut!(r, Shot).draw_position = 0.25;
@@ -193,7 +193,7 @@ fn a_shell_draws_as_a_tracer() {
 #[test]
 fn the_ball_pulses_along_its_path_then_explodes() {
     let mut h = Host::default();
-    let mut b = made(EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let mut b = made(GraphicKind::PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     // 100 ms at 0.05 a ms: 5 per tick is too far; slow it down to a tenth and a half per tick
     own_mut!(b, Shot).speed = 0.0015;
     let mut seen = vec![];
@@ -229,7 +229,7 @@ fn the_ball_pulses_along_its_path_then_explodes() {
 #[test]
 fn a_tracer_hits_at_the_end() {
     let mut h = Host::default();
-    let mut r = made(EE_GFX_EFFECT_KIND_TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let mut r = made(GraphicKind::TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     own_mut!(r, Shot).speed = 0.005;
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(r.base.transformation.m[1][3], 2.0 + 10.0 * 0.5);
@@ -245,7 +245,7 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
     use ee_sim::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
 
     let mut h = Host::default();
-    let mut r = made(EE_GFX_EFFECT_KIND_SHELLS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let mut r = made(GraphicKind::SHELLS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     let mut store = EffectStore::new();
     let clock = ProjectileClock::Shot(ShotFlight { position: 0.75, speed: 0.25 });
     store.admit(
@@ -278,24 +278,24 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
 #[test]
 fn they_save_and_load_the_path_and_the_balls_scales() {
     let mut h = Host::default();
-    let mut b = made(EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let mut b = made(GraphicKind::PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     own_mut!(b, Shot).position = 0.5;
     own_mut!(b, Shot).scale = 4.0;
     own_mut!(b, Shot).glow_scale = 1.5;
     let mut m = WordFile::default();
     assert_eq!(save_shot(seen!(b, Shot), &mut m), Ok(()));
     assert_eq!(m.items.len(), 2 + 6 + 2);
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::PULSE_CANNON_BALL);
     assert_eq!(load_shot(of!(back, Shot), &mut WordFile::new(m.items.clone())), Ok(()));
     let (s, t) = (own!(back, Shot), own!(b, Shot));
     assert_eq!((s.position, s.speed, s.path, s.scale, s.glow_scale), (t.position, t.speed, t.path, 4.0, 1.5));
     // a tracer's has no scales; a short file stops at the first error
-    let mut r = made(EE_GFX_EFFECT_KIND_TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let mut r = made(GraphicKind::TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     own_mut!(r, Shot).scale = 4.0;
     let mut m = WordFile::default();
     assert_eq!(save_shot(seen!(r, Shot), &mut m), Ok(()));
     assert_eq!(m.items.len(), 8);
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACERS);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::TRACERS);
     assert_eq!(load_shot(of!(back, Shot), &mut WordFile::new(m.items[..5].to_vec())), Err(Error::EndOfFile));
     assert_eq!((own!(back, Shot).path.start, own!(back, Shot).path.direction.x), (own!(r, Shot).path.start, 0.0));
     // the media is loaded first through the host, and its result ignored

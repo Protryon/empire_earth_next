@@ -1,8 +1,8 @@
 //! Energy wall host queries, save format and queued appearance. The
 //! simulation determines post geometry, scan timing and neighbor order.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, PlaceHost, RandomHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
@@ -12,9 +12,6 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::Shown;
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effects::EeGfxColor;
-
-/// `kEffect3DEnergyWall`
-pub const EE_GFX_EFFECT_KIND_ENERGY_WALL: EffectKind = EffectKind(0x34);
 
 /// Saved simulation state alongside the renderer's queued appearance.
 #[derive(Clone, Debug, PartialEq)]
@@ -202,7 +199,7 @@ pub fn wall<H: EnergyWallHost>(
             let w = &mut *r.own;
             w.offset_u = (frame & 7) as f32 * 0.14;
             w.offset_v = (frame >> 2 & 7) as f32 * 0.14;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => {
@@ -300,6 +297,7 @@ mod tests {
     use crate::gfx::effect_state::EeGfxEffectRecord;
     use ee_base::fs::Error;
     use ee_base::math::types::Ge3DPoint;
+    use ee_sim::world::graphic_effects::GraphicKind;
 
     /// Wall pieces at height 2 on the tiles left of and above-left of (10, 10) and at height 5 left of (20, 10).
     struct Map(Vec<(i32, i32)>);
@@ -316,7 +314,7 @@ mod tests {
     }
 
     fn wall(gate: bool) -> EeGfxEffectRecord {
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
         own_mut!(r, Wall).state.points[0] = Ge3DPoint { x: 10.5, y: 10.5, z: 1.0 };
         own_mut!(r, Wall).state.points[9] = Ge3DPoint { x: 20.5, y: 10.5, z: 1.0 };
         own_mut!(r, Wall).state.gate = gate;
@@ -373,7 +371,7 @@ mod tests {
         let mut m = TypedFile::default();
         assert_eq!(save_wall(seen!(r, Wall), &mut m), Ok(()));
         assert_eq!(m.items.len(), 1 + 30 + 3);
-        let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
+        let mut back = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
         assert_eq!(load_wall(of!(back, Wall), &mut m), Ok(()));
         assert_eq!(own!(back, Wall), own!(r, Wall));
     }
@@ -392,7 +390,7 @@ mod tests {
         }
         m.items.push(('u', 0b11));
         m.items.push(('i', 250));
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
         assert_eq!(load_wall_old(of!(r, Wall), &mut m), Ok(()));
         assert_eq!(m.at, m.items.len());
         assert_eq!(
@@ -407,7 +405,7 @@ mod tests {
         assert_eq!(own!(r, Wall).state.points, [Ge3DPoint::default(); 10]);
         // a short file before the gate flag: no gate
         let mut short = TypedFile { items: vec![('f', 0)], ..TypedFile::default() };
-        let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
+        let mut s = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
         own_mut!(s, Wall).state.gate = true;
         assert_eq!(load_wall_old(of!(s, Wall), &mut short), Err(Error::EndOfFile));
         assert!(!own!(s, Wall).state.gate);

@@ -4,22 +4,19 @@
 //! texture between params 2 and 3, flashes to param 6 when its unit loses hit points and fades towards param 5,
 //! fading out over its last tenth. Both on `EEE3DRust` like `effect_rising.rs`.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::{EffectBase, FollowState};
 use crate::gfx::effect_state::{
     identity, load_aged, save_aged, timed_step, EeGfxTimedTick, EffectOf, OpResult, SaveVersion, Stop,
-    EE_GFX_EFFECT_KIND_BLAST_WAVE,
 };
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-
-/// The shield.
-pub const EE_GFX_EFFECT_KIND_SHIELD: EffectKind = EffectKind(0x45);
 
 /// The blast wave's and shield's smallest scale.
 const MIN_SCALE: f32 = 0.1;
@@ -45,7 +42,7 @@ pub(crate) fn follow<H: FollowHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
-    let blast = r.base.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE;
+    let blast = r.base.kind == GraphicKind::BLAST_WAVE;
     match op {
         EffectOp::Start(EffectStart::OnUnit(_)) => {
             if blast {
@@ -107,7 +104,7 @@ pub(crate) fn follow<H: FollowHost>(
                     r.own.aged.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                 }
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step if blast => {
@@ -233,7 +230,7 @@ fn draw_shield(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &dyn 
 
 /// The blast wave or the shield.
 pub(crate) fn draw(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
-    if r.base.kind == EE_GFX_EFFECT_KIND_SHIELD {
+    if r.base.kind == GraphicKind::SHIELD {
         draw_shield(r, g, pictures, x);
     } else {
         draw_blast(r, g, pictures, x);
@@ -254,7 +251,7 @@ pub(crate) fn follow_file<H: EffectHost, F: FileIo>(
     version: SaveVersion,
     h: &mut H,
 ) -> Result<()> {
-    if r.base.kind == EE_GFX_EFFECT_KIND_SHIELD {
+    if r.base.kind == GraphicKind::SHIELD {
         return if load {
             let _ = h.load_media();
             load_shield(r, f, version)

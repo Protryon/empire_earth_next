@@ -8,17 +8,16 @@
 
 use crate::gestate::CompareFunction;
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{
-    aged_step, identity, load_aged, save_aged, EeGfxEffectAged, EffectOf, OpResult, Stop,
-    EE_GFX_EFFECT_KIND_SCREEN_FLASH,
-};
+use crate::gfx::effect_state::{aged_step, identity, load_aged, save_aged, EeGfxEffectAged, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::lifetime::AgeStep;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 /// The splash's graphics scale when its eased size is zero.
 const SPLASH_MIN_SCALE: f32 = 0.00001;
@@ -35,7 +34,7 @@ pub(crate) fn aged<H: AgedHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
-    let flash = r.base.kind == EE_GFX_EFFECT_KIND_SCREEN_FLASH;
+    let flash = r.base.kind == GraphicKind::SCREEN_FLASH;
     match op {
         // the flash on its unit: its age starts at zero
         EffectOp::Start(EffectStart::OnUnit(_)) => {
@@ -68,7 +67,7 @@ pub(crate) fn aged<H: AgedHost>(
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_age = r.own.age;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => {
@@ -127,7 +126,7 @@ pub(crate) fn draw(
     pictures: &dyn EffectPictures,
     x: &mut DrawList,
 ) {
-    if r.base.kind == EE_GFX_EFFECT_KIND_SCREEN_FLASH {
+    if r.base.kind == GraphicKind::SCREEN_FLASH {
         draw_flash(r, g, pictures, x);
     } else {
         draw_splash(r, g, pictures, x);

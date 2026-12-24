@@ -117,7 +117,7 @@ fn an_orbital_turns_at_its_speed_wrapped_to_pi() {
 }
 
 fn projectile(h: &mut Host) -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::LINEAR_PROJECTILE);
     let (from, to) = (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, Ge3DPoint { x: 5.0, y: 2.0, z: 1.0 });
     let _ = run(EffectOp::Start(EffectStart::Between { from, to }), &mut r, &facts(), h);
     r
@@ -212,7 +212,7 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     let mut m = WordFile::default();
     assert_eq!(orbit_file(false, of!(r, Orbit), &mut m, &mut h), Ok(()));
     assert_eq!(m.items.len(), 8);
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::LINEAR_PROJECTILE);
     h.calls.clear();
     assert_eq!(orbit_file(true, of!(back, Orbit), &mut WordFile::new(m.items.clone()), &mut h), Ok(()));
     let mut expected = ee_base::random::URandom::new(1);
@@ -228,7 +228,7 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     );
     assert_eq!((own!(back, Orbit).orbit.count, list(&back).list.len()), (2, 2));
     // a short file: the first error
-    let mut short = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
+    let mut short = EeGfxEffectRecord::new(GraphicKind::LINEAR_PROJECTILE);
     assert_eq!(
         orbit_file(true, of!(short, Orbit), &mut WordFile::new(m.items[..3].to_vec()), &mut h),
         Err(Error::EndOfFile)
@@ -244,7 +244,7 @@ fn sick_host() -> Host {
 #[test]
 fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
     let mut h = sick_host();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DISEASE);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::DISEASE);
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     // the orbitals keep the graphic's angles (no draw)
@@ -292,7 +292,7 @@ fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
 #[test]
 fn the_virus_follows_its_unit_and_scrolls_its_texture() {
     let mut h = sick_host();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VIRUS);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::VIRUS);
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     assert_eq!(h.calls, ["media", "follow"]);
     h.calls.clear();
@@ -309,7 +309,7 @@ fn the_virus_follows_its_unit_and_scrolls_its_texture() {
 
 #[test]
 fn the_disease_and_the_virus_draw_their_frame_and_orbitals_fading_at_the_end() {
-    for kind in [EE_GFX_EFFECT_KIND_DISEASE, EE_GFX_EFFECT_KIND_VIRUS] {
+    for kind in [GraphicKind::DISEASE, GraphicKind::VIRUS] {
         let mut h = sick_host();
         let mut r = EeGfxEffectRecord::new(kind);
         let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
@@ -322,7 +322,7 @@ fn the_disease_and_the_virus_draw_their_frame_and_orbitals_fading_at_the_end() {
         let mut want = vec!["alpharef 0.5", "zbuffer 3", "blend 4 5", "shading 0", "lighting Unit", "transform 7 8 9"];
         want.extend(["frame 3", "scale 1.5", "scroll u 0.25", "pre 1", "pre 1", "own texture"]);
         want.extend([fade.as_str(), "draw 1"]);
-        if kind == EE_GFX_EFFECT_KIND_DISEASE {
+        if kind == GraphicKind::DISEASE {
             want.retain(|c| !c.contains(" u"));
         }
         assert_eq!(x.calls, want);
@@ -331,7 +331,7 @@ fn the_disease_and_the_virus_draw_their_frame_and_orbitals_fading_at_the_end() {
 
 #[test]
 fn the_disease_and_the_virus_save_and_load_time_frame_age_and_scroll() {
-    for (kind, words) in [(EE_GFX_EFFECT_KIND_DISEASE, 3), (EE_GFX_EFFECT_KIND_VIRUS, 4)] {
+    for (kind, words) in [(GraphicKind::DISEASE, 3), (GraphicKind::VIRUS, 4)] {
         let mut h = sick_host();
         let mut r = EeGfxEffectRecord::new(kind);
         own_mut!(r, Orbit).orbit.time = 12.5;

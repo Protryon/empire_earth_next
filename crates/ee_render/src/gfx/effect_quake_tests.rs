@@ -6,6 +6,7 @@ use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase};
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Host {
@@ -64,7 +65,7 @@ fn simulated(r: &EeGfxEffectRecord) -> EeGfxEffectQuake {
 
 /// A crack 2.5 long along y from (10, 20), set up.
 fn made() -> (EeGfxEffectRecord, Host, LogRaster) {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EARTHQUAKE);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::EARTHQUAKE);
     let create = EffectOp::Start(EffectStart::Between {
         from: Ge3DPoint { x: 10.0, y: 20.0, z: 3.0 },
         to: Ge3DPoint { x: 10.0, y: 22.5, z: 1.0 },
@@ -173,7 +174,7 @@ fn a_saved_crack_loads_and_rebuilds() {
     let mut f = WordFile::default();
     assert_eq!(quake_file(false, of!(r, Quake), &mut f, &mut h), Ok(()));
     assert_eq!(f.items.len(), 6);
-    let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EARTHQUAKE);
+    let mut l = EeGfxEffectRecord::new(GraphicKind::EARTHQUAKE);
     assert_eq!(quake_file(true, of!(l, Quake), &mut f, &mut h), Ok(()));
     assert_eq!((own!(l, Quake).distance, own!(l, Quake).length, own!(l, Quake).segment_count), (1.25, 2.5, 3));
     assert_eq!(call(EffectOp::Repair, &mut l, &mut h, &mut x), Ok(()));

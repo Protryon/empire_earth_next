@@ -5,8 +5,8 @@
 //! fifth, the particle's glow or blended sprite growing and fading), the set-ups and the files. The decal's placement
 //! (`EEPlaceImpactDecal`, `EEPlaceTrackDecal`), its constructor's terrain walk and the particle's pool are not here.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, ParticleHost, RandomHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::{
     ambient_step, load_ambient, load_particle, particle_set_up, particle_step, particle_update, save_ambient,
     save_particle, EeGfxEffectAmbient, EeGfxParticleSetUp, EffectOf, OpResult, SaveVersion,
@@ -20,9 +20,6 @@ use crate::gfx::effect_draw::Shown;
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_record::ParticleState;
 use crate::gfx::effects::EeGfxColor;
-
-/// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
-pub const EE_GFX_EFFECT_KIND_DECAL: EffectKind = EffectKind(0x32);
 
 /// The decal's and the particle's virtuals.
 pub fn decal<H: EffectHost>(
@@ -51,7 +48,7 @@ pub fn decal<H: EffectHost>(
                 a.draw_age = a.age;
                 a.draw_size = if g.flag2 && a.age < 0.1 { (a.age * 10.0) * a.size } else { a.size };
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xdee2b: aged by the tick over the duration; 7 once over
@@ -83,7 +80,7 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
             let tick = h.particle_tick(r.base.display_position(r.base.position));
             let ground = h.particle_ground();
             particle_update(r, &tick, &mut Ground(&ground))?;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe520d: 7 once its duration is over; else at the position the move left

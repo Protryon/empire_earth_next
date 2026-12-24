@@ -1319,8 +1319,8 @@ mod tests {
         let input = [handles[1].raw(), 0, handles[0].raw()];
         sort_effect_media(&other.shared, input);
         sort_effect_media(&session.shared, input);
-        assert!(other.shared.graphic_effects.kind_list(GraphicKind(7)).is_empty());
-        assert_eq!(session.shared.graphic_effects.kind_list(GraphicKind(7)), [handles[1], handles[0]]);
+        assert!(other.shared.graphic_effects.kind_list(GraphicKind::IMPACT_BLOOD).is_empty());
+        assert_eq!(session.shared.graphic_effects.kind_list(GraphicKind::IMPACT_BLOOD), [handles[1], handles[0]]);
     }
 
     #[test]

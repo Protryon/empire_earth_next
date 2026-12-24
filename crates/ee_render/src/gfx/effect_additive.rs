@@ -5,8 +5,8 @@
 //! `EEE3DRust` holds the graphic object and the unit's model (`unit_model_media`, unloaded by its destructor) and
 //! answers the world (`effect_live.rs`); the draw goes through the rasterizer table (`raster.rs`).
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, PlaceHost};
-use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::Result;
 use ee_base::math::types::GeTransformation;
 
@@ -14,9 +14,6 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
-
-/// `kEffect3DAdditivePass`.
-pub const EE_GFX_EFFECT_KIND_ADDITIVE_PASS: EffectKind = EffectKind(0x27);
 
 /// The unit's physical model's frame and its complex unit's animation (`animation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -90,7 +87,7 @@ pub(crate) fn additive<H: AdditiveHost>(
                 r.own.model_index = frame.animation;
                 r.own.draw_scale = r.own.scale;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // after a load: the unit's model and scale

@@ -94,7 +94,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 #[test]
 fn the_explosion_stands_on_the_ground_at_its_unit_or_its_tile() {
     let mut h = Host { tile: EeGfxUnitTile { on_map: true, size: 2.0, x: 30.0, y: 40.0 }, ..Default::default() };
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
     own_mut!(r, Blast).blast.flash = 0.5;
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!((own!(r, Blast).blast.flash, own!(r, Blast).blast.rise), (0.0, 0.0));
@@ -119,7 +119,7 @@ fn the_explosion_stands_on_the_ground_at_its_unit_or_its_tile() {
 #[test]
 fn the_explosion_flashes_rises_and_ends_risen() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(
         (own!(r, Blast).blast.flash, own!(r, Blast).blast.rise, own!(r, Blast).blast.scroll),
@@ -150,7 +150,7 @@ fn the_explosion_flashes_rises_and_ends_risen() {
 
 #[test]
 fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
     r.base.transformation.m[0][3] = 1.0;
     r.base.transformation.m[1][3] = 2.0;
     r.base.transformation.m[2][3] = 3.0;
@@ -205,7 +205,7 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
 #[test]
 fn the_energy_wave_cycles_its_phase_for_its_duration() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WAVE);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WAVE);
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!(h.calls, ["position", "move", "media"]);
@@ -224,7 +224,7 @@ fn the_energy_wave_cycles_its_phase_for_its_duration() {
 #[test]
 fn the_energy_wave_takes_its_corners_and_draws_its_ground_quad() {
     let mut h = Host { space: vec![(11, 21)], ..Default::default() };
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WAVE);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WAVE);
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     own_mut!(r, Blast).blast.phase = 0.5;
     h.calls.clear();
@@ -247,10 +247,10 @@ fn the_energy_wave_takes_its_corners_and_draws_its_ground_quad() {
 #[test]
 fn both_save_and_load_their_two_values() {
     let mut h = Host::default();
-    let mut n = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION);
+    let mut n = EeGfxEffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
     own_mut!(n, Blast).blast.flash = 0.5;
     own_mut!(n, Blast).blast.rise = 0.25;
-    let mut w = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WAVE);
+    let mut w = EeGfxEffectRecord::new(GraphicKind::ENERGY_WAVE);
     own_mut!(w, Blast).age = 0.75;
     own_mut!(w, Blast).blast.phase = 0.125;
     for r in [&mut n, &mut w] {

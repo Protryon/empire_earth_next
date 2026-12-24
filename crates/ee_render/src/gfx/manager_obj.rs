@@ -9,12 +9,12 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectState};
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, FsWrite, MemoryBuffer, Result};
 use ee_sim::ids::{PlayerId, UnitHandle};
+use ee_sim::world::graphic_effects::GraphicKind;
 use ee_sim::world::{game_hooks::EffectResources, WorldRead};
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -120,7 +120,7 @@ impl<'a> Objects<'a> {
 }
 
 impl ManagerHost for Objects<'_> {
-    fn kind(&mut self, e: EffectId) -> EffectKind {
+    fn kind(&mut self, e: EffectId) -> GraphicKind {
         self.m.record(e, |r| r.base.kind)
     }
     fn handle(&mut self, e: EffectId) -> u32 {
@@ -137,7 +137,7 @@ impl ManagerHost for Objects<'_> {
                 _ => Default::default(),
             };
             let clock = ProjectileClock::admit(
-                base.kind.graphic(),
+                base.kind,
                 ShotFlight { position: shot.position, speed: shot.speed },
                 &tracer,
                 &self.token.session.graphic_effects,
@@ -185,10 +185,10 @@ impl ManagerHost for Objects<'_> {
         let g = self.token.graphic(self.m.effect(e).with(|fx| fx.head.graphic_effect));
         // (unsigned long)detail_level > gEffectDetail
         let fields = g.fields();
-        !ee_sim::world::graphic_effects::GraphicKind(fields.kind).is_area_icon()
+        !GraphicKind(fields.kind).is_area_icon()
             && fields.detail_level as u32 > self.token.session.graphic_effects.detail()
     }
-    fn new_loaded(&mut self, kind: EffectKind, sim_world: &ee_sim::World) -> Option<EffectId> {
+    fn new_loaded(&mut self, kind: GraphicKind, sim_world: &ee_sim::World) -> Option<EffectId> {
         EffectRef::new_loaded(effect_world::regions(sim_world), self.m.units, &self.m.graphics, kind).map(|e| e.id())
     }
     fn load<F: FileIo>(&mut self, e: EffectId, file: &mut F, sim_world: &mut ee_sim::World) -> Result<()> {
@@ -208,13 +208,13 @@ impl ManagerHost for Objects<'_> {
 }
 
 impl<'a> EffectRef<'a> {
-    /// A load-time effect of a saved kind (the original's Load switch: `effect_kinds.rs`; none for a kind without
+    /// A load-time effect of a saved kind (none for a kind without
     /// one).
     pub fn new_loaded(
         regions: Option<obj::EffectRegionsId>,
         units: &'static obj::SharedOwner,
         graphics: &'a std::sync::Arc<crate::renderer::system::Graphics>,
-        kind: EffectKind,
+        kind: GraphicKind,
     ) -> Option<Self> {
         if !kind.loadable() {
             return None;
@@ -418,7 +418,7 @@ impl EeGfxEffectManager {
     }
 
     /// The kind of the effect under `handle`.
-    pub fn kind(&self, handle: u32) -> Option<EffectKind> {
+    pub fn kind(&self, handle: u32) -> Option<GraphicKind> {
         obj::with_record(self.effect(self.find(handle)?), |r| r.base.kind)
     }
 
@@ -474,7 +474,7 @@ impl EeGfxEffectManager {
         sim_world: &mut ee_sim::World,
     ) -> (OpResult, Option<u32>) {
         let g = token.graphic(args.graphic_effect).fields();
-        let kind = ee_sim::world::graphic_effects::GraphicKind(g.kind as i32);
+        let kind = GraphicKind(g.kind);
         let detail_ok = (args.entry == EffectEntry::Unit && kind.is_area_icon())
             || g.detail_level as u32 <= token.session.graphic_effects.detail();
         use crate::gfx::effect_ctor::{self, Geometry};
@@ -553,7 +553,7 @@ impl EeGfxEffectManager {
             projectile,
             sim_world,
         );
-        if ee_sim::world::graphic_effects::GraphicKind(g.kind).is_area_icon() {
+        if GraphicKind(g.kind).is_area_icon() {
             self.refresh_attachment(e);
         }
         (result, Some(handle))
@@ -664,7 +664,7 @@ impl EeGfxEffectManager {
         let (kind, handle, attachment, target) =
             effect.with(|fx| (fx.record.base.kind, fx.record.base.handle, fx.head.unit.id(), fx.head.target.id()));
         let store = &mut self.containers.lock().store;
-        if ee_sim::world::graphic_effects::GraphicKind(kind.0).is_area_icon() {
+        if kind.is_area_icon() {
             store.bind_icon(effect.id(), handle, attachment);
         } else {
             store.rebind_projectile(effect.id(), attachment, target);

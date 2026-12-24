@@ -37,7 +37,6 @@ pub mod effect_host;
 pub mod effect_hurricane;
 pub mod effect_icon;
 pub mod effect_icons;
-pub mod effect_kinds;
 mod effect_live;
 pub mod effect_manager;
 pub mod effect_multi;

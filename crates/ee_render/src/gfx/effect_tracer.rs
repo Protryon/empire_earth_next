@@ -1,8 +1,8 @@
 //! Tracer endpoint lookup, event delivery, queued draw data and save format.
 //! The simulation owns beam geometry and the transition for each tick.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::TracerState;
 use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
@@ -13,9 +13,6 @@ use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::lighting::EeGfxLighting;
 use ee_sim::world::effect_store::tracer::{self, TracerTick};
-
-/// `kEffect3DTracerBeam`
-pub const EE_GFX_EFFECT_KIND_TRACER_BEAM: EffectKind = EffectKind(0x40);
 
 pub use ee_sim::world::effect_store::tracer::Tracer as EeGfxEffectTracer;
 
@@ -84,7 +81,7 @@ pub fn tracer<H: TracerHost>(
             h.base_queue(r.base)?;
             let b = r.own.tracer;
             r.own.draw = TracerDraw { age: b.age, length: b.length, scroll: b.scroll, width: b.width };
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xfd140: aimed again, then `Tracer::step`'s events
@@ -199,10 +196,11 @@ mod tests {
     use crate::gfx::effect_record::{of, own, own_mut, seen};
     use crate::gfx::effect_state::EeGfxEffectRecord;
     use ee_base::fs::{Error, FsFile};
+    use ee_sim::world::graphic_effects::GraphicKind;
 
     #[test]
     fn save_and_load_with_and_without_the_weapon_tag_point() {
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x40));
+        let mut r = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
         own_mut!(r, Tracer).tracer = EeGfxEffectTracer {
             target_point: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
             scroll: 0.25,
@@ -217,7 +215,7 @@ mod tests {
         assert_eq!(save_tracer(seen!(r, Tracer), &mut m, 0xffff_ffff), Ok(()));
         let types: String = m.items.iter().map(|x| x.0).collect();
         assert_eq!(types, "ufbffffffi");
-        let mut back = EeGfxEffectRecord::new(EffectKind(0x40));
+        let mut back = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
         assert_eq!(m.read_u32(), Ok(0xffff_ffff));
         assert_eq!(load_tracer(of!(back, Tracer), &mut m, SaveVersion::minor(0xfa)), Ok(()));
         let mut want = own!(r, Tracer).tracer;
@@ -225,14 +223,14 @@ mod tests {
         assert_eq!(own!(back, Tracer).tracer, want);
         // before 0.250: no weapon tag point read, it is 0
         m.at = 1;
-        let mut old = EeGfxEffectRecord::new(EffectKind(0x40));
+        let mut old = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
         own_mut!(old, Tracer).tracer.weapon_tag_point = 9;
         assert_eq!(load_tracer(of!(old, Tracer), &mut m, SaveVersion::minor(0xf9)), Ok(()));
         assert_eq!(own!(old, Tracer).tracer.weapon_tag_point, 0);
         assert_eq!(m.at, 9);
         // an empty file: the tag point 0
         let mut e = TypedFile::default();
-        let mut none = EeGfxEffectRecord::new(EffectKind(0x40));
+        let mut none = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
         own_mut!(none, Tracer).tracer.weapon_tag_point = 9;
         assert_eq!(load_tracer(of!(none, Tracer), &mut e, SaveVersion::new(1, 0)), Err(Error::EndOfFile));
         assert_eq!(own!(none, Tracer).tracer.weapon_tag_point, 0);

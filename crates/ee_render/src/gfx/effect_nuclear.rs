@@ -14,22 +14,19 @@
 //! (`raster.rs`).
 
 use crate::gestate::CompareFunction;
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::BlastState;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::floor_unsigned;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
-
-/// `kEffect3DNuclearExplosion`, `kEffect3DEnergyWave`.
-pub const EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION: EffectKind = EffectKind(0x28);
-pub const EE_GFX_EFFECT_KIND_ENERGY_WAVE: EffectKind = EffectKind(0x47);
 
 /// The graphic's parts: the cloud and the stem (their texture is the graphic's texture 9).
 const CLOUD: u32 = 11;
@@ -84,7 +81,7 @@ pub(crate) fn blast<H: BlastHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
-    if r.base.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
+    if r.base.kind == GraphicKind::ENERGY_WAVE {
         return wave(op, r, g, h);
     }
     match op {
@@ -124,7 +121,7 @@ pub(crate) fn blast<H: BlastHost>(
                 b.draw_scroll += opacity(b.draw_rise) * b.scroll;
                 b.scroll = 0.0;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => {
@@ -245,7 +242,7 @@ fn wave<H: BlastHost>(op: EffectOp, r: &mut EffectOf<'_, BlastState>, g: &EeGfxG
                 let height = if h.space_tile(tile_x, tile_y) { 0.0 } else { g.param3 };
                 r.own.blast.heights[i] = height;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => {
@@ -276,7 +273,7 @@ pub(crate) fn load_blast<H: EffectHost, F: FileIo>(
     h: &mut H,
 ) -> Result<()> {
     let _ = h.load_media();
-    if r.base.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
+    if r.base.kind == GraphicKind::ENERGY_WAVE {
         r.own.age = f.read_f32()?;
         r.own.blast.phase = f.read_f32()?;
     } else {
@@ -289,7 +286,7 @@ pub(crate) fn load_blast<H: EffectHost, F: FileIo>(
 /// `Save` after the base's (ignored): the explosion's flash and rise (the first write error) or the wave's age and
 /// phase (the phase write's result).
 pub(crate) fn save_blast<F: FileIo>(r: &EffectOf<'_, BlastState>, f: &mut F) -> Result<()> {
-    if r.base.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
+    if r.base.kind == GraphicKind::ENERGY_WAVE {
         f.write_f32(r.own.age)?;
         f.write_f32(r.own.blast.phase)
     } else {
@@ -313,7 +310,7 @@ fn draw_wave(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, x: &mut DrawList) 
 
 /// The nuclear explosion or the energy wave.
 pub(crate) fn draw(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
-    if r.base.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
+    if r.base.kind == GraphicKind::ENERGY_WAVE {
         draw_wave(r, g, x);
     } else {
         draw_explosion(r, g, pictures, x);

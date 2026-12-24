@@ -4,8 +4,8 @@
 //! turns on, placing the linked effect half way. On `EEE3DRust` like `effect_rising.rs`; its state is the shot
 //! part's (`effect_shot.rs`: the line, the draw location, the scale, and the beam's end, middle and flags).
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
@@ -15,9 +15,6 @@ use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_shot::{load_line, save_line, EeGfxEffectShot};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult};
-
-/// The citizen beam.
-pub const EE_GFX_EFFECT_KIND_CITIZEN_BEAM: EffectKind = EffectKind(0x33);
 
 /// The beam's unit as its step reads it (`EEE3DCitizenBeam::Step`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,7 +67,7 @@ pub(crate) fn beam<H: BeamHost>(
                 s.draw_active = s.active;
                 s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => {

@@ -8,6 +8,7 @@ use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Host {
@@ -80,7 +81,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 #[test]
 fn the_pass_follows_its_unit_and_queues_its_frame() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ADDITIVE_PASS);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::ADDITIVE_PASS);
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(*own!(r, Additive), EeGfxEffectPass::default());
     // the set-up's result is the unit model's media's, the graphic's ignored
@@ -115,7 +116,7 @@ fn the_pass_follows_its_unit_and_queues_its_frame() {
 
 #[test]
 fn the_draw_redraws_the_unit_model_additively() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ADDITIVE_PASS);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::ADDITIVE_PASS);
     own_mut!(r, Additive).draw_transformation.m[0][3] = 4.0;
     own_mut!(r, Additive).frame = 6;
     own_mut!(r, Additive).model_index = 3;

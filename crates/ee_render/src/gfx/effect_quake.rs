@@ -7,8 +7,8 @@
 //!
 //! Growth and timers are saved, so the effect step checks for space even when the crack is off screen.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, MeshHost};
-use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
@@ -24,9 +24,6 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE
 use crate::gfx::quake::{build_rows, hold_time, rows, segment_polygons, EE_GFX_QUAKE_ROW_U};
 use crate::gfx::raster::EeGfxModel;
 use crate::renderer::built_models::ModelCounts;
-
-/// `kEffect3DEarthquake`
-pub const EE_GFX_EFFECT_KIND_EARTHQUAKE: EffectKind = EffectKind(0x1a);
 
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): the reshaped rows' lift over the ground.
 const HEIGHT_EPSILON: f32 = 0.01;
@@ -219,7 +216,7 @@ pub fn quake<H: QuakeHost>(
             x.store_mesh(q.model, &coords, &[]);
             x.model_normals(q.model);
             x.model_bounds(q.model);
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0x4ed56c: grow, hold 15 s, close; 7 once closed

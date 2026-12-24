@@ -9,6 +9,7 @@ use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Host {
@@ -78,7 +79,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 }
 
 fn made(h: &mut Host) -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CITIZEN_BEAM);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::CITIZEN_BEAM);
     own_mut!(r, Beam).active = true;
     let _ = run(EffectOp::Start(EffectStart::At(Ge3DPoint { x: 1.0, y: 5.0, z: -2.0 })), &mut r, &facts(), h);
     r
@@ -175,7 +176,7 @@ fn it_saves_and_loads_its_end_line_middle_and_flag() {
     let mut none = WordFile::default();
     assert_eq!(beam_file(false, Err(Error::NotOpen), of!(r, Beam), &mut none, &mut h), Err(Error::NotOpen));
     assert!(none.items.is_empty());
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CITIZEN_BEAM);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::CITIZEN_BEAM);
     assert_eq!(load_beam(of!(back, Beam), &mut WordFile::new(m.items.clone())), Ok(()));
     let (s, t) = (*own!(back, Beam), *own!(r, Beam));
     assert_eq!((s.end, s.path, s.middle, s.active), (t.end, t.path, t.middle, true));

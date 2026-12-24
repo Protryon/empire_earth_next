@@ -15,8 +15,8 @@
 //! - Not saved: Load, Save and RepairPointers return 0 (not even the base's).
 
 use crate::gestate::CompareFunction;
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::EffectBase;
 use ee_base::fs::Result;
 use ee_base::math::transform::RotationOrder;
@@ -29,9 +29,6 @@ use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-
-/// `kEffect3DCommandConfirmation`
-pub const EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION: EffectKind = EffectKind(0x41);
 
 const GREEN: EeGfxColor = EeGfxColor { red: 0.37, green: 1.0, blue: 0.37 };
 const ORANGE: EeGfxColor = EeGfxColor { red: 0.94, green: 0.61, blue: 0.26 };
@@ -278,7 +275,7 @@ pub fn confirm<H: ConfirmHost>(
             c.draw_age = c.age;
             c.draw_frame = c.frame;
             c.draw_state = c.state;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => step(r, g, h),

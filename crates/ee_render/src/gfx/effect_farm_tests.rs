@@ -7,6 +7,7 @@ use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, SaveVersion, Stop};
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Slope(f32);
@@ -153,7 +154,7 @@ fn shown(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) {
 
 /// A farm made on its unit and set up.
 fn made() -> (EeGfxEffectRecord, Host, LogRaster) {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::FARM);
     let mut h = Host::default();
     let mut x = LogRaster::default();
     assert_eq!(call(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &mut h, &mut x), Ok(()));
@@ -206,7 +207,7 @@ fn a_field_is_shown_once_its_textures_can_be_read() {
 
 #[test]
 fn the_variant_comes_from_the_first_drop_site() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::FARM);
     let mut h = Host { drop_site: Some((6, 2)), ..Host::default() };
     let mut x = LogRaster::default();
     let _ = call(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &mut h, &mut x);
@@ -293,7 +294,7 @@ fn a_saved_farm_loads_and_repairs() {
     own_mut!(r, Farm).bb4 = true;
     let mut f = WordFile::default();
     assert_eq!(farm_file(false, of!(r, Farm), &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
-    let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
+    let mut l = EeGfxEffectRecord::new(GraphicKind::FARM);
     assert_eq!(farm_file(true, of!(l, Farm), &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     assert_eq!(own!(l, Farm).area, own!(r, Farm).area);
     assert!(own!(l, Farm).rebuild && !own!(l, Farm).bb4);
@@ -345,7 +346,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
         assert_eq!(own!(r, Farm).sway.frame, frame);
         let mut f = WordFile::default();
         assert_eq!(farm_file(false, of!(r, Farm), &mut f, version, &mut h), Ok(()));
-        let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
+        let mut back = EeGfxEffectRecord::new(GraphicKind::FARM);
         let mut other = Host::default();
         other.unit.built = true;
         let mut y = LogRaster::default();
@@ -383,7 +384,7 @@ fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
             let version = SaveVersion::minor(minor);
             let mut f = WordFile::default();
             assert_eq!(farm_file(false, of!(r, Farm), &mut f, version, &mut h), Ok(()));
-            let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
+            let mut back = EeGfxEffectRecord::new(GraphicKind::FARM);
             let mut other = Host { unit: h.unit, ..Host::default() };
             let mut y = LogRaster::default();
             assert_eq!(farm_file(true, of!(back, Farm), &mut f, version, &mut other), Ok(()));
@@ -440,7 +441,7 @@ fn farm_height_records_reject_truncation_nonfinite_data_and_wrong_layouts() {
         broken.items[index] = value;
         assert_ne!(farm_file(true, of!(r, Farm), &mut broken, version, &mut h), Ok(()));
     }
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::FARM);
     assert_eq!(farm_file(true, of!(back, Farm), &mut f, version, &mut h), Ok(()));
     h.unit.tile_size = 3;
     assert_ne!(call(EffectOp::Repair, &mut back, &mut h, &mut x), Ok(()));

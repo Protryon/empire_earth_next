@@ -631,7 +631,7 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
         let owner: &dyn GameWorld = store;
         let mut effects = EffectStore::new();
         let (id, unit) = store.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
-        assert!(plan(EffectEntry::Unit, GraphicKind(9), true, true, false).create);
+        assert!(plan(EffectEntry::Unit, GraphicKind::MUZZLE_FLASH, true, true, false).create);
         let first = effects.add(1, true, 0);
         let held = store.update(|sim_world| owner.retain_effect_unit(Some(unit), sim_world));
         assert_eq!(held, Some(id));

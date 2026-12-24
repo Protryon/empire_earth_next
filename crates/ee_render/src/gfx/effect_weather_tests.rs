@@ -62,7 +62,7 @@ impl WeatherHost for Host {
 }
 
 /// A storm of `kind` over tiles (2..5, 3) as the tiles' constructor makes it.
-fn storm(kind: EffectKind, h: &mut Host) -> Box<EeGfxEffectRecord> {
+fn storm(kind: GraphicKind, h: &mut Host) -> Box<EeGfxEffectRecord> {
     let mut r = Box::new(EeGfxEffectRecord::new(kind));
     let tiles = [[2, 3], [3, 3], [4, 3], [5, 3]];
     own_mut!(r, Storm).set_tiles(&tiles);
@@ -96,12 +96,12 @@ fn rain_creation_advances_only_its_hosts_random_stream() {
     let mut first = Host::default();
     let mut second = Host::default();
     let seed = second.rng.random_seed();
-    drop(storm(EE_GFX_EFFECT_KIND_RAIN, &mut first));
+    drop(storm(GraphicKind::RAIN, &mut first));
     let after_one = first.rng.random_seed();
     assert_ne!(after_one, seed);
     assert_eq!(second.rng.random_seed(), seed);
 
-    drop(storm(EE_GFX_EFFECT_KIND_RAIN, &mut second));
+    drop(storm(GraphicKind::RAIN, &mut second));
     assert_eq!(second.rng.random_seed(), after_one);
     assert_eq!(first.rng.random_seed(), after_one);
 }
@@ -110,7 +110,7 @@ fn rain_creation_advances_only_its_hosts_random_stream() {
 fn a_rain_stands_at_its_tiles_mean_and_waits_for_its_first_thunder() {
     let mut h = Host::default();
     h.rng.set_random_seed(5);
-    let r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
+    let r = storm(GraphicKind::RAIN, &mut h);
     let s = &own!(r, Storm);
     assert_eq!((s.center_x, s.center_y), (3, 3));
     let t = r.base.transformation;
@@ -122,7 +122,7 @@ fn a_rain_stands_at_its_tiles_mean_and_waits_for_its_first_thunder() {
 #[test]
 fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
     let mut h = Host::default();
-    let mut r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
+    let mut r = storm(GraphicKind::RAIN, &mut h);
     h.calls.clear();
     let mut x = LogRaster::default();
     assert_eq!(call(EffectOp::SetUp, &mut r, &facts(), &mut h, &mut x), Ok(()));
@@ -159,7 +159,7 @@ fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
 #[test]
 fn the_snowflake_is_a_quad_without_a_tint_or_sounds() {
     let mut h = Host::default();
-    let mut r = storm(EE_GFX_EFFECT_KIND_SNOW, &mut h);
+    let mut r = storm(GraphicKind::SNOW, &mut h);
     h.calls.clear();
     let mut x = LogRaster::default();
     let _ = call(EffectOp::SetUp, &mut r, &facts(), &mut h, &mut x);
@@ -188,7 +188,7 @@ fn drops(r: &mut EeGfxEffectRecord, n: usize) {
 #[test]
 fn the_queue_copies_the_drops_for_the_draw() {
     let mut h = Host::default();
-    let mut r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
+    let mut r = storm(GraphicKind::RAIN, &mut h);
     let _ = call(EffectOp::SetUp, &mut r, &facts(), &mut h, &mut LogRaster::default());
     drops(&mut r, 3);
     h.calls.clear();
@@ -213,7 +213,7 @@ fn the_queue_copies_the_drops_for_the_draw() {
 #[test]
 fn a_flake_fades_near_the_camera() {
     let mut h = Host::default();
-    let mut r = storm(EE_GFX_EFFECT_KIND_SNOW, &mut h);
+    let mut r = storm(GraphicKind::SNOW, &mut h);
     let _ = call(EffectOp::SetUp, &mut r, &facts(), &mut h, &mut LogRaster::default());
     drops(&mut r, 2);
     let _ = call(EffectOp::Queue, &mut r, &facts(), &mut h, &mut LogRaster::default());
@@ -230,7 +230,7 @@ fn a_flake_fades_near_the_camera() {
 fn the_rain_starts_its_sound_then_steps_its_drops() {
     let mut h = Host::default();
     h.rng.set_random_seed(9);
-    let mut r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
+    let mut r = storm(GraphicKind::RAIN, &mut h);
     let _ = call(EffectOp::SetUp, &mut r, &facts(), &mut h, &mut LogRaster::default());
     h.calls.clear();
     assert_eq!(call(EffectOp::Step, &mut r, &facts(), &mut h, &mut LogRaster::default()), Ok(()));
@@ -244,13 +244,13 @@ fn the_rain_starts_its_sound_then_steps_its_drops() {
 #[test]
 fn a_storm_saves_and_loads_after_its_base() {
     let mut h = Host::default();
-    let mut r = storm(EE_GFX_EFFECT_KIND_SNOW, &mut h);
+    let mut r = storm(GraphicKind::SNOW, &mut h);
     let mut f = WordFile::default();
     let rr = &mut *r;
     assert_eq!(weather_file(false, Err(Error::NotFound), of!(rr, Storm), &mut f), Err(Error::NotFound));
     assert!(f.items.is_empty());
     assert_eq!(weather_file(false, Ok(()), of!(rr, Storm), &mut f), Ok(()));
-    let mut l = Box::new(EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SNOW));
+    let mut l = Box::new(EeGfxEffectRecord::new(GraphicKind::SNOW));
     let lr = &mut *l;
     assert_eq!(weather_file(true, Ok(()), of!(lr, Storm), &mut f), Ok(()));
     assert_eq!((own!(lr, Storm).center_x, own!(lr, Storm).center_y), (3, 3));

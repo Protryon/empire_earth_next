@@ -1,47 +1,34 @@
 //! An effect's record: what every effect has ([`EffectBase`]) and what only its kind has ([`EffectState`]). An
 //! operation of a kind gets both as one [`EffectOf`] its own state, so no kind can reach another's.
 
-use crate::gfx::effect_additive::{EeGfxEffectPass, EE_GFX_EFFECT_KIND_ADDITIVE_PASS};
-use crate::gfx::effect_beam::EE_GFX_EFFECT_KIND_CITIZEN_BEAM;
-use crate::gfx::effect_confirm::{EeGfxEffectConfirm, EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION};
-use crate::gfx::effect_decal::EE_GFX_EFFECT_KIND_DECAL;
-use crate::gfx::effect_farm::{EeGfxEffectFarm, EE_GFX_EFFECT_KIND_FARM};
-use crate::gfx::effect_follow::EE_GFX_EFFECT_KIND_SHIELD;
-use crate::gfx::effect_glow::{EeGfxEffectGlow, EE_GFX_EFFECT_KIND_LIGHT_GLOW};
-use crate::gfx::effect_hurricane::EE_GFX_EFFECT_KIND_HURRICANE;
-use crate::gfx::effect_icon::{EeGfxEffectIcon, EE_GFX_EFFECT_KIND_GOAL, EE_GFX_EFFECT_KIND_ICON};
+use crate::gfx::effect_additive::EeGfxEffectPass;
+use crate::gfx::effect_confirm::EeGfxEffectConfirm;
+use crate::gfx::effect_farm::EeGfxEffectFarm;
+use crate::gfx::effect_glow::EeGfxEffectGlow;
+use crate::gfx::effect_icon::EeGfxEffectIcon;
 use crate::gfx::effect_icons::EeGfxEffectMarching;
-use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_multi::EE_GFX_EFFECT_KIND_MULTI_EFFECT;
-use crate::gfx::effect_nuclear::{
-    EeGfxEffectBlast, EE_GFX_EFFECT_KIND_ENERGY_WAVE, EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION,
-};
-use crate::gfx::effect_orbit::{self, EeGfxEffectOrbit, EE_GFX_EFFECT_KIND_DISEASE, EE_GFX_EFFECT_KIND_VIRUS};
-use crate::gfx::effect_particles::{EeGfxEffectMarch, EE_GFX_EFFECT_KIND_EMITTER, EE_GFX_EFFECT_KIND_MARCHING_LINE};
+use crate::gfx::effect_nuclear::EeGfxEffectBlast;
+use crate::gfx::effect_orbit::EeGfxEffectOrbit;
+use crate::gfx::effect_particles::EeGfxEffectMarch;
 use crate::gfx::effect_parts::is_parts;
-use crate::gfx::effect_quake::{EeGfxEffectQuake, EE_GFX_EFFECT_KIND_EARTHQUAKE};
+use crate::gfx::effect_quake::EeGfxEffectQuake;
 use crate::gfx::effect_shot::{is_shot, EeGfxEffectShot};
 use crate::gfx::effect_smoke::is_smoke;
 use crate::gfx::effect_sprite::{is_sprite, EeGfxEffectSprite};
 use crate::gfx::effect_state::{
     identity, EeGfxEffectAged, EeGfxEffectAmbient, EeGfxEffectDamaged, EeGfxEffectEmitter, EeGfxEffectParticle,
-    EeGfxEffectPlume, EeGfxEffectShield, EeGfxEffectSmoke, EE_GFX_EFFECT_KIND_BLAST_WAVE,
-    EE_GFX_EFFECT_KIND_CIRCULAR_ICONS, EE_GFX_EFFECT_KIND_DAMAGED, EE_GFX_EFFECT_KIND_PARTICLE_2D,
-    EE_GFX_EFFECT_KIND_PARTICLE_3D, EE_GFX_EFFECT_KIND_SCREEN_FLASH, EE_GFX_EFFECT_KIND_SHOCKWAVE,
-    EE_GFX_EFFECT_KIND_SMOKE_PLUME, EE_GFX_EFFECT_KIND_SQUARE_ICONS, EE_GFX_EFFECT_KIND_TELEPORT,
-    EE_GFX_EFFECT_KIND_TIME_WARP, EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE, EE_GFX_EFFECT_KIND_WATER_RIPPLE,
-    EE_GFX_EFFECT_KIND_WATER_SPLASH,
+    EeGfxEffectPlume, EeGfxEffectShield, EeGfxEffectSmoke,
 };
 use crate::gfx::effect_storm::EeGfxEffectStorm;
-use crate::gfx::effect_tracer::{EeGfxEffectTracer, TracerDraw, EE_GFX_EFFECT_KIND_TRACER_BEAM};
+use crate::gfx::effect_tracer::{EeGfxEffectTracer, TracerDraw};
 use crate::gfx::effect_trail::is_trail;
-use crate::gfx::effect_vent::{EeGfxEffectVent, EE_GFX_EFFECT_KIND_DAMAGE_VENT};
-use crate::gfx::effect_volcano::{EeGfxEffectVolcano, EE_GFX_EFFECT_KIND_VOLCANO};
-use crate::gfx::effect_vortex::EE_GFX_EFFECT_KIND_VORTEX;
-use crate::gfx::effect_wall::{EeGfxEffectWall, EE_GFX_EFFECT_KIND_ENERGY_WALL};
+use crate::gfx::effect_vent::EeGfxEffectVent;
+use crate::gfx::effect_volcano::EeGfxEffectVolcano;
+use crate::gfx::effect_wall::EeGfxEffectWall;
 use crate::gfx::effect_weather::is_weather;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 /// Render placement can depend on queue frequency (particles) or viewer selection
 /// (marching icons). Neither may change the effect's saved coordinates.
@@ -57,7 +44,7 @@ pub struct EffectBase {
     /// The originating map's region table. Rebound on load, never serialized.
     pub(crate) region_table: Option<ee_sim::world::map::EffectRegionsId>,
     /// `kind`
-    pub kind: EffectKind,
+    pub kind: GraphicKind,
     /// `mHandle` (saved)
     pub handle: u32,
     /// The only player who sees it, none when all do (`mIsLocalOnly` and its player; not saved)
@@ -84,7 +71,7 @@ pub struct EffectBase {
 
 impl EffectBase {
     /// `Init`'s values (no handle, on no tile, everyone's, saved), the identity, no position.
-    pub fn new(kind: EffectKind) -> EffectBase {
+    pub fn new(kind: GraphicKind) -> EffectBase {
         EffectBase {
             region_table: None,
             kind,
@@ -277,50 +264,44 @@ pub enum EffectState {
 
 impl EffectState {
     /// A new effect's of `kind`.
-    pub fn new(kind: EffectKind) -> EffectState {
+    pub fn new(kind: GraphicKind) -> EffectState {
         match kind {
-            EE_GFX_EFFECT_KIND_VOLCANO => EffectState::Volcano(Default::default()),
+            GraphicKind::VOLCANO => EffectState::Volcano(Default::default()),
             k if is_weather(k) => EffectState::Storm(Default::default()),
-            EE_GFX_EFFECT_KIND_TELEPORT | EE_GFX_EFFECT_KIND_TIME_WARP => EffectState::Rising(Default::default()),
-            EE_GFX_EFFECT_KIND_BLAST_WAVE | EE_GFX_EFFECT_KIND_SHIELD => EffectState::Follow(Default::default()),
+            GraphicKind::TELEPORT | GraphicKind::TIME_WARP => EffectState::Rising(Default::default()),
+            GraphicKind::BLAST_WAVE | GraphicKind::SHIELD => EffectState::Follow(Default::default()),
             k if is_shot(k) => EffectState::Shot(Default::default()),
-            EE_GFX_EFFECT_KIND_CITIZEN_BEAM => EffectState::Beam(Default::default()),
-            EE_GFX_EFFECT_KIND_WATER_SPLASH | EE_GFX_EFFECT_KIND_SCREEN_FLASH => EffectState::Aged(Default::default()),
-            EE_GFX_EFFECT_KIND_ADDITIVE_PASS => EffectState::Additive(Default::default()),
-            effect_orbit::EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE
-            | EE_GFX_EFFECT_KIND_DISEASE
-            | EE_GFX_EFFECT_KIND_VIRUS => EffectState::Orbit(Default::default()),
-            EE_GFX_EFFECT_KIND_HURRICANE => EffectState::Hurricane(Default::default()),
-            EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION | EE_GFX_EFFECT_KIND_ENERGY_WAVE => {
-                EffectState::Blast(Default::default())
+            GraphicKind::CITIZEN_BEAM => EffectState::Beam(Default::default()),
+            GraphicKind::WATER_SPLASH | GraphicKind::SCREEN_FLASH => EffectState::Aged(Default::default()),
+            GraphicKind::ADDITIVE_PASS => EffectState::Additive(Default::default()),
+            GraphicKind::LINEAR_PROJECTILE | GraphicKind::DISEASE | GraphicKind::VIRUS => {
+                EffectState::Orbit(Default::default())
             }
-            EE_GFX_EFFECT_KIND_MULTI_EFFECT => EffectState::Multi(()),
-            EE_GFX_EFFECT_KIND_ENERGY_WALL => EffectState::Wall(Default::default()),
-            EE_GFX_EFFECT_KIND_DAMAGE_VENT => EffectState::Vent(Default::default()),
-            EE_GFX_EFFECT_KIND_ICON | EE_GFX_EFFECT_KIND_GOAL => EffectState::Icon(Default::default()),
-            EE_GFX_EFFECT_KIND_TRACER_BEAM => EffectState::Tracer(Default::default()),
-            EE_GFX_EFFECT_KIND_FARM => EffectState::Farm(Default::default()),
-            EE_GFX_EFFECT_KIND_EARTHQUAKE => EffectState::Quake(Default::default()),
+            GraphicKind::HURRICANE => EffectState::Hurricane(Default::default()),
+            GraphicKind::NUCLEAR_EXPLOSION | GraphicKind::ENERGY_WAVE => EffectState::Blast(Default::default()),
+            GraphicKind::MULTI_EFFECT => EffectState::Multi(()),
+            GraphicKind::ENERGY_WALL => EffectState::Wall(Default::default()),
+            GraphicKind::DAMAGE_VENT => EffectState::Vent(Default::default()),
+            GraphicKind::ICON | GraphicKind::GOAL => EffectState::Icon(Default::default()),
+            GraphicKind::TRACER_BEAM => EffectState::Tracer(Default::default()),
+            GraphicKind::FARM => EffectState::Farm(Default::default()),
+            GraphicKind::EARTHQUAKE => EffectState::Quake(Default::default()),
             k if is_smoke(k) => EffectState::Smoke(Default::default()),
-            EE_GFX_EFFECT_KIND_PARTICLE_3D => EffectState::Particle3d(Default::default()),
-            EE_GFX_EFFECT_KIND_EMITTER => EffectState::Emitter(Default::default()),
-            EE_GFX_EFFECT_KIND_MARCHING_LINE => EffectState::March(Default::default()),
-            EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION => EffectState::Confirm(Default::default()),
-            EE_GFX_EFFECT_KIND_DAMAGED => EffectState::Damaged(Default::default()),
-            EE_GFX_EFFECT_KIND_SHOCKWAVE => EffectState::Shockwave(Default::default()),
-            EE_GFX_EFFECT_KIND_SMOKE_PLUME | EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE => {
-                EffectState::Plume(Default::default())
-            }
+            GraphicKind::PARTICLE_3D => EffectState::Particle3d(Default::default()),
+            GraphicKind::EMITTER => EffectState::Emitter(Default::default()),
+            GraphicKind::MARCHING_LINE => EffectState::March(Default::default()),
+            GraphicKind::CONFIRMATION => EffectState::Confirm(Default::default()),
+            GraphicKind::DAMAGED => EffectState::Damaged(Default::default()),
+            GraphicKind::SHOCKWAVE => EffectState::Shockwave(Default::default()),
+            GraphicKind::SMOKE_PLUME | GraphicKind::VELOCITY_PARTICLE => EffectState::Plume(Default::default()),
             k if is_parts(k) => EffectState::Parts(Default::default()),
             k if is_trail(k) => EffectState::Trail(Default::default()),
-            EE_GFX_EFFECT_KIND_VORTEX => EffectState::Vortex(Default::default()),
-            EE_GFX_EFFECT_KIND_SQUARE_ICONS | EE_GFX_EFFECT_KIND_CIRCULAR_ICONS => {
-                EffectState::Marching(Default::default())
-            }
-            EE_GFX_EFFECT_KIND_LIGHT_GLOW => EffectState::Glow(Default::default()),
-            EE_GFX_EFFECT_KIND_DECAL => EffectState::Decal(Default::default()),
-            EE_GFX_EFFECT_KIND_PARTICLE_2D => EffectState::Particle2d(Default::default()),
-            EE_GFX_EFFECT_KIND_WATER_RIPPLE => EffectState::Ripple(Default::default()),
+            GraphicKind::VORTEX => EffectState::Vortex(Default::default()),
+            GraphicKind::SQUARE_ICONS | GraphicKind::CIRCULAR_ICONS => EffectState::Marching(Default::default()),
+            GraphicKind::LIGHT_GLOW => EffectState::Glow(Default::default()),
+            GraphicKind::DECAL => EffectState::Decal(Default::default()),
+            GraphicKind::PARTICLE_2D => EffectState::Particle2d(Default::default()),
+            GraphicKind::WATER_RIPPLE => EffectState::Ripple(Default::default()),
             k if is_sprite(k) => EffectState::Sprite(Default::default()),
             _ => EffectState::None,
         }
@@ -343,12 +324,12 @@ pub struct EeGfxEffectRecord {
 
 impl EeGfxEffectRecord {
     /// A new effect's record of `kind`.
-    pub fn new(kind: EffectKind) -> EeGfxEffectRecord {
+    pub fn new(kind: GraphicKind) -> EeGfxEffectRecord {
         EeGfxEffectRecord { base: EffectBase::new(kind), own: EffectState::new(kind) }
     }
 
     /// The effect becomes one of `kind`, with a new effect's state of it.
-    pub(super) fn set_kind(&mut self, kind: EffectKind) {
+    pub(super) fn set_kind(&mut self, kind: GraphicKind) {
         self.base.kind = kind;
         self.own = EffectState::new(kind);
     }

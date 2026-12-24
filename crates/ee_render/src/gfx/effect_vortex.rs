@@ -3,8 +3,8 @@
 //! original's: a Rust list the record owns, `effect_orbit.rs`'s) posed at the angles the draw keeps (all 0, as the
 //! original's never set).
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::VortexState;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -14,9 +14,6 @@ use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_orbit::{orbitals, turn_orbitals};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
-
-/// `kEffect2DVortex`.
-pub const EE_GFX_EFFECT_KIND_VORTEX: EffectKind = EffectKind(0x31);
 
 /// What the vortex asks.
 pub trait VortexHost: EffectHost + PlaceHost + OrbitalHost {
@@ -59,7 +56,7 @@ pub fn vortex<H: VortexHost>(
                 s.draw_angle = s.angle;
                 s.draw_position = r.base.position;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe7c57: ages and spins; follows a unit with a complex unit; the orbitals turn; 7 once over

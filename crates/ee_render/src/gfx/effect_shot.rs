@@ -5,23 +5,19 @@
 //! an explosion with its glow model past the end (7 at 1.5); a tracer places its impact effect and reports the hit at
 //! the end (7); a shell draws as a tracer. All on `EEE3DRust` like `effect_rising.rs`.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
 use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
-
-/// The tracers, the shells (a tracer with a pass-5 draw) and the pulse cannon ball.
-pub const EE_GFX_EFFECT_KIND_TRACERS: EffectKind = EffectKind(0x21);
-pub const EE_GFX_EFFECT_KIND_SHELLS: EffectKind = EffectKind(0x26);
-pub const EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL: EffectKind = EffectKind(0x43);
 
 /// A shot's state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -52,8 +48,8 @@ pub struct EeGfxEffectShot {
 }
 
 /// Whether `kind` is a shot.
-pub fn is_shot(kind: EffectKind) -> bool {
-    matches!(kind, EE_GFX_EFFECT_KIND_TRACERS | EE_GFX_EFFECT_KIND_SHELLS | EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL)
+pub fn is_shot(kind: GraphicKind) -> bool {
+    matches!(kind, GraphicKind::TRACERS | GraphicKind::SHELLS | GraphicKind::PULSE_CANNON_BALL)
 }
 
 /// The shots' virtuals.
@@ -64,7 +60,7 @@ pub(crate) fn shot<H: EffectHost>(
     h: &mut H,
 ) -> OpResult {
     let kind = r.base.kind;
-    let ball = kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
+    let ball = kind == GraphicKind::PULSE_CANNON_BALL;
     match op {
         EffectOp::Start(EffectStart::OnUnit(_)) | EffectOp::Start(EffectStart::Between { .. }) => {
             // A shot's native save must use the simulation's exact line
@@ -113,7 +109,7 @@ pub(crate) fn shot<H: EffectHost>(
                 }
                 s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => {
@@ -219,7 +215,7 @@ pub fn load_shot<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectShot>, f: &mut F) ->
     s.position = f.read_f32()?;
     s.speed = f.read_f32()?;
     load_line(f, &mut s.path)?;
-    if r.base.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
+    if r.base.kind == GraphicKind::PULSE_CANNON_BALL {
         s.scale = f.read_f32()?;
         s.glow_scale = f.read_f32()?;
     }
@@ -232,7 +228,7 @@ pub fn save_shot<F: FileIo>(r: &EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Res
     f.write_f32(s.position)?;
     f.write_f32(s.speed)?;
     save_line(f, &s.path)?;
-    if r.base.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
+    if r.base.kind == GraphicKind::PULSE_CANNON_BALL {
         f.write_f32(s.scale)?;
         f.write_f32(s.glow_scale)?;
     }
@@ -249,7 +245,7 @@ pub(crate) fn draw(
 ) {
     let (mut t, s) = (r.base.transformation, *r.own);
     let mut glow_t = t;
-    let ball = r.base.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
+    let ball = r.base.kind == GraphicKind::PULSE_CANNON_BALL;
     let model = pictures.model();
     let glow = if ball { pictures.model_at(1) } else { crate::gfx::raster::EeGfxModel::NULL };
     let scale = g.size;

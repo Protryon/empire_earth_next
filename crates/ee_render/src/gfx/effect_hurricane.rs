@@ -9,8 +9,8 @@
 //! the rasterizer table (`raster.rs`).
 
 use crate::gestate::CullMode;
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals, EeGfxAnimation};
 use crate::gfx::effect_record::HurricaneState;
 use ee_base::fs::{FileIo, Result};
@@ -21,9 +21,6 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{EffectOf, EffectRandom, OpResult, Stop};
-
-/// `kEffect3DHurricane`.
-pub const EE_GFX_EFFECT_KIND_HURRICANE: EffectKind = EffectKind(0x24);
 
 /// The scale it starts at and shrinks back to.
 const LEAST: f32 = 0.1;
@@ -73,7 +70,7 @@ pub(crate) fn hurricane<H: HurricaneHost>(
                 r.own.location = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                 keep_angles(&mut r.own.orbit);
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => step(r, g, h),

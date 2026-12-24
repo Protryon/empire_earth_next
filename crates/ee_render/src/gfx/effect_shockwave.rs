@@ -4,6 +4,7 @@
 //! over its second half. Its age is the aged record's (`effect_state::aged_step`, `load_aged`, `save_aged`); the C++
 //! host places it (`spawn_point`), loads the media (`load_media`) and keeps `EEEffect2D`'s queue, Load and Save.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::EffectHost;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
@@ -57,7 +58,7 @@ pub fn shockwave<H: ShockwaveHost>(
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_age = r.own.age;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe65e2

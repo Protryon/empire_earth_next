@@ -5,8 +5,8 @@
 //! record's `sprite` (the water ripple's the aged record's, as before); the host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost, RandomHost, WindHost};
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_state::{
     aged_step, load_aged, load_point, save_aged, save_point, EeGfxEffectAged, EffectOf, OpResult, SaveVersion, Stop,
@@ -15,21 +15,13 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effects::EeGfxColor;
 use ee_sim::world::effect_store::lifetime::AgeStep;
-
-/// `kEffect2DImpact` .. the kinds of this file.
-pub const EE_GFX_EFFECT_KIND_IMPACT: EffectKind = EffectKind(6);
-pub const EE_GFX_EFFECT_KIND_IMPACT_BLOOD: EffectKind = EffectKind(7);
-pub const EE_GFX_EFFECT_KIND_LIGHTNING: EffectKind = EffectKind(8);
-pub const EE_GFX_EFFECT_KIND_MUZZLE_FLASH: EffectKind = EffectKind(9);
-pub const EE_GFX_EFFECT_KIND_PLASMA_PULSE: EffectKind = EffectKind(0xa);
-pub const EE_GFX_EFFECT_KIND_FIRE_TRAIL: EffectKind = EffectKind(0xe);
-pub const EE_GFX_EFFECT_KIND_PULSE_WAVE: EffectKind = EffectKind(0x2f);
 
 /// The fire trail's rise per ms (0x43fc38).
 const FIRE_TRAIL_RISE: f32 = 0.000_200_000_01;
@@ -125,16 +117,16 @@ fn advance(frame: u32, time: f32, frame_time: u32) -> (u32, f32, bool) {
 }
 
 /// Whether `kind` is one of [`sprite`]'s.
-pub fn is_sprite(kind: EffectKind) -> bool {
+pub fn is_sprite(kind: GraphicKind) -> bool {
     matches!(
         kind,
-        EE_GFX_EFFECT_KIND_IMPACT
-            | EE_GFX_EFFECT_KIND_IMPACT_BLOOD
-            | EE_GFX_EFFECT_KIND_MUZZLE_FLASH
-            | EE_GFX_EFFECT_KIND_LIGHTNING
-            | EE_GFX_EFFECT_KIND_PLASMA_PULSE
-            | EE_GFX_EFFECT_KIND_PULSE_WAVE
-            | EE_GFX_EFFECT_KIND_FIRE_TRAIL
+        GraphicKind::IMPACT
+            | GraphicKind::IMPACT_BLOOD
+            | GraphicKind::MUZZLE_FLASH
+            | GraphicKind::LIGHTNING
+            | GraphicKind::PLASMA_PULSE
+            | GraphicKind::PULSE_WAVE
+            | GraphicKind::FIRE_TRAIL
     )
 }
 
@@ -147,13 +139,11 @@ pub fn sprite<H: SpriteHost>(
 ) -> OpResult {
     let kind = r.base.kind;
     match kind {
-        EE_GFX_EFFECT_KIND_IMPACT | EE_GFX_EFFECT_KIND_IMPACT_BLOOD | EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
-            impact(op, r, g, h)
-        }
-        EE_GFX_EFFECT_KIND_LIGHTNING => lightning(op, r, g, h),
-        EE_GFX_EFFECT_KIND_PLASMA_PULSE => plasma(op, r, g, h),
-        EE_GFX_EFFECT_KIND_PULSE_WAVE => pulse_wave(op, r, g, h),
-        EE_GFX_EFFECT_KIND_FIRE_TRAIL => fire_trail(op, r, g, h),
+        GraphicKind::IMPACT | GraphicKind::IMPACT_BLOOD | GraphicKind::MUZZLE_FLASH => impact(op, r, g, h),
+        GraphicKind::LIGHTNING => lightning(op, r, g, h),
+        GraphicKind::PLASMA_PULSE => plasma(op, r, g, h),
+        GraphicKind::PULSE_WAVE => pulse_wave(op, r, g, h),
+        GraphicKind::FIRE_TRAIL => fire_trail(op, r, g, h),
         _ => Ok(()),
     }
 }
@@ -188,7 +178,7 @@ pub fn sprite_file<H: SpriteHost, F: FileIo>(
     match kind {
         // 0xe1497 / 0xe1524 (the muzzle flash's forward to them): the start, time, frame, life and, from 0.245, the
         // tag point (else 0)
-        EE_GFX_EFFECT_KIND_IMPACT | EE_GFX_EFFECT_KIND_IMPACT_BLOOD | EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
+        GraphicKind::IMPACT | GraphicKind::IMPACT_BLOOD | GraphicKind::MUZZLE_FLASH => {
             if load {
                 let _ = h.load_media();
                 s.start = load_point(f)?;
@@ -208,10 +198,10 @@ pub fn sprite_file<H: SpriteHost, F: FileIo>(
             }
         }
         // 0xe2c0f (the media's error stops it) / 0xe2c5b; 0xe5b04 / 0xe5b45: the time and frame
-        EE_GFX_EFFECT_KIND_LIGHTNING | EE_GFX_EFFECT_KIND_PLASMA_PULSE => {
+        GraphicKind::LIGHTNING | GraphicKind::PLASMA_PULSE => {
             if load {
                 let media = h.load_media();
-                if kind == EE_GFX_EFFECT_KIND_LIGHTNING {
+                if kind == GraphicKind::LIGHTNING {
                     media?;
                 }
                 s.time = f.read_f32()?;
@@ -222,7 +212,7 @@ pub fn sprite_file<H: SpriteHost, F: FileIo>(
             }
         }
         // 0xe5fa0 / 0xe6004: the age, radius, hit points and shrinking flag
-        EE_GFX_EFFECT_KIND_PULSE_WAVE => {
+        GraphicKind::PULSE_WAVE => {
             if load {
                 let _ = h.load_media();
                 s.age = f.read_f32()?;
@@ -237,7 +227,7 @@ pub fn sprite_file<H: SpriteHost, F: FileIo>(
             }
         }
         // 0xe0ec9 / 0xe0f0f: the age and rotation
-        EE_GFX_EFFECT_KIND_FIRE_TRAIL => {
+        GraphicKind::FIRE_TRAIL => {
             if load {
                 let _ = h.load_media();
                 s.age = f.read_f32()?;
@@ -288,7 +278,7 @@ fn impact<H: SpriteHost>(
             Ok(())
         }
         // 0xe458e: the muzzle flash at the weapon tag point; 0
-        EffectOp::SetUp if kind == EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
+        EffectOp::SetUp if kind == GraphicKind::MUZZLE_FLASH => {
             let start = h.weapon_point();
             r.own.start = start;
             let _ = h.load_media();
@@ -335,7 +325,7 @@ fn impact<H: SpriteHost>(
                 s.draw_frame = s.frame;
                 s.draw_position = s.start;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         EffectOp::Step => impact_step(r, g, h),
@@ -482,7 +472,7 @@ fn lightning<H: SpriteHost>(
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_frame = r.own.frame;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe2c95: the animation and its sound; 7 after the last frame
@@ -540,7 +530,7 @@ fn plasma<H: SpriteHost>(
                 s.draw_frame = s.frame;
                 s.draw_position = r.base.position;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe5b6b: follows the unit and loops the animation (frame modulo the count) with its sound; 7 once the unit
@@ -607,7 +597,7 @@ fn pulse_wave<H: SpriteHost>(
                 s.draw_age = s.age;
                 s.draw_radius = s.radius;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe605a: follows the unit; a hit jumps to the full radius and shrinks to parameter 2, else it grows back by
@@ -696,7 +686,7 @@ pub fn ripple<H: RippleHost>(
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_age = r.own.age;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe80c0: the age; 7 once over or when its tile is no longer blocked
@@ -741,7 +731,7 @@ fn fire_trail<H: SpriteHost>(
                 s.draw_age = s.age;
                 s.draw_position = r.base.position;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe0f44: drifts with the wind, rising and growing; 7 once over
@@ -865,11 +855,11 @@ pub(crate) fn draw(
     x: &mut DrawList,
 ) {
     match r.base.kind {
-        EE_GFX_EFFECT_KIND_IMPACT_BLOOD => draw_blood(r, g, pictures, x),
-        EE_GFX_EFFECT_KIND_LIGHTNING => draw_lightning(r, g, pictures, x),
-        EE_GFX_EFFECT_KIND_PLASMA_PULSE => draw_plasma(r, g, pictures, x),
-        EE_GFX_EFFECT_KIND_PULSE_WAVE => draw_pulse_wave(r, g, pictures, x),
-        EE_GFX_EFFECT_KIND_FIRE_TRAIL => draw_fire_trail(r, g, x),
+        GraphicKind::IMPACT_BLOOD => draw_blood(r, g, pictures, x),
+        GraphicKind::LIGHTNING => draw_lightning(r, g, pictures, x),
+        GraphicKind::PLASMA_PULSE => draw_plasma(r, g, pictures, x),
+        GraphicKind::PULSE_WAVE => draw_pulse_wave(r, g, pictures, x),
+        GraphicKind::FIRE_TRAIL => draw_fire_trail(r, g, x),
         _ => draw_impact(r, g, pictures, x),
     }
 }

@@ -7,6 +7,7 @@ use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom};
 use crate::gfx::mesh::EE_GFX_MESH_POINT;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Host {
@@ -80,7 +81,7 @@ fn run(op: EffectOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster)
 }
 
 fn made() -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VOLCANO);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::VOLCANO);
     let at = Ge3DPoint { x: 10.0, y: 20.0, z: 0.0 };
     let _ = run(EffectOp::Start(EffectStart::At(at)), &mut r, &mut Host::default(), &mut LogRaster::default());
     r
@@ -239,7 +240,7 @@ fn load_and_save_ignore_the_base() {
     let mut h = Host::default();
     assert_eq!(volcano_file(false, of!(r, Volcano), &mut f, &mut h), Ok(()));
     assert_eq!(f.items.len(), 4 + 3 + 4);
-    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VOLCANO);
+    let mut back = EeGfxEffectRecord::new(GraphicKind::VOLCANO);
     own_mut!(back, Volcano).done = true;
     assert_eq!(volcano_file(true, of!(back, Volcano), &mut f, &mut h), Ok(()));
     assert_eq!(h.calls, ["media"]);

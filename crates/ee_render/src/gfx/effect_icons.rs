@@ -9,6 +9,7 @@
 //! call was empty).
 
 use crate::gestate::BlendFactor;
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, PlaceHost};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
@@ -16,13 +17,12 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_sim::ids::PlayerId;
 use ee_sim::world::effect_store::IconFrame;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{
-    marching_offsets_into, square_radius, EffectOf, OpResult, Stop, EE_GFX_EFFECT_KIND_SQUARE_ICONS,
-};
+use crate::gfx::effect_state::{marching_offsets_into, square_radius, EffectOf, OpResult, Stop};
 
 /// The degrees-to-radians factor's first half (0x43fe2c, loaded from memory: `1 / 180`).
 const DEGREES_TO_PI: f32 = 1.0 / 180.0;
@@ -175,7 +175,7 @@ pub fn marching<H: MarchingIconsHost>(
                 m.area_type = g.int_param3;
                 m.visible = false;
                 r.base.bounding_radius =
-                    if kind == EE_GFX_EFFECT_KIND_SQUARE_ICONS { square_radius(g.param1) } else { g.param1 };
+                    if kind == GraphicKind::SQUARE_ICONS { square_radius(g.param1) } else { g.param1 };
             }
             Ok(())
         }
@@ -194,7 +194,7 @@ pub fn marching<H: MarchingIconsHost>(
             r.own.location = translation(&h.unit_location());
             let l = lists(r);
             l.shown.clone_from(&l.offsets);
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe41ef: the simulation settles death and pending effects

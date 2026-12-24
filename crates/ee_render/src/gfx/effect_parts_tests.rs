@@ -133,7 +133,7 @@ fn effect(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mu
 
 #[test]
 fn explosion_animates_its_parts_until_all_are_done() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EXPLOSION);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::EXPLOSION);
     let mut h = Host { frames: EeGfxFrames { start: 1, time: 100, count: 3, last: 2 }, ..Default::default() };
     let mut x = LogRaster::default();
     let g = facts();
@@ -154,7 +154,7 @@ fn explosion_animates_its_parts_until_all_are_done() {
 
 #[test]
 fn fire_burns_more_parts_the_more_damaged() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FIRE);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::FIRE);
     let mut h = Host {
         frames: EeGfxFrames { start: 2, time: 100, count: 4, last: 5 },
         max: 10,
@@ -180,7 +180,7 @@ fn fire_burns_more_parts_the_more_damaged() {
 
 #[test]
 fn exhaust_trail_spins_and_grows() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EXHAUST_TRAIL);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::EXHAUST_TRAIL);
     let mut h = Host { frames: EeGfxFrames { start: 1, time: 100, count: 4, last: 4 }, ..Default::default() };
     h.random.set_random_seed(2);
     let mut x = LogRaster::default();
@@ -202,7 +202,7 @@ fn exhaust_trail_spins_and_grows() {
 
 #[test]
 fn muzzle_blast_trails_its_puffs() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_MUZZLE_BLAST);
     let (from, to) = (Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 }, Ge3DPoint { x: 4.0, y: 5.0, z: 1.0 });
     let mut h = Host::default();
     h.random.set_random_seed(3);

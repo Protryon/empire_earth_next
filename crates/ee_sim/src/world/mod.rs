@@ -17,6 +17,7 @@ pub mod game_hooks;
 pub mod game_log;
 pub mod goal;
 pub mod graphic_effects;
+mod graphic_kinds;
 pub mod group;
 pub(crate) mod handle_map;
 pub mod heads;

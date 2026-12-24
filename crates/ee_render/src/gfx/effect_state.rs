@@ -3,7 +3,6 @@
 //! live in ee_sim::world::effect_store for smoke, particles, emitters,
 //! damage controllers, energy walls, tracers and timed effects.
 
-use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -23,6 +22,7 @@ pub use ee_sim::world::effect_store::smoke::{
     Smoke as EeGfxEffectSmoke, SmokeSetUp as EeGfxSmokeSetUp, SmokeTick as EeGfxSmokeTick,
 };
 pub use ee_sim::world::effects::EffectRandom;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 pub use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState};
 use crate::gfx::effect_record::{ParticleState, PlumeState};
@@ -334,7 +334,7 @@ pub fn load_smoke<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) 
         s.since_emit = f.read_f32()?;
         Ok(())
     });
-    if r.base.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
+    if r.base.kind != GraphicKind::DESTRUCTION_SMOKE {
         return times;
     }
     s.radius = f.read_f32()?;
@@ -344,7 +344,7 @@ pub fn load_smoke<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) 
 /// `EEE3DSmokeGenerator::Save` after `EEEffect3D::Save` (result ignored); kind 0x1e then the radius.
 pub fn save_smoke<F: FileIo>(r: &EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) -> Result<()> {
     let times = f.write_f32(r.own.time).and_then(|()| f.write_f32(r.own.since_emit));
-    if r.base.kind == EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
+    if r.base.kind == GraphicKind::DESTRUCTION_SMOKE {
         return f.write_f32(r.own.radius);
     }
     times
@@ -362,7 +362,7 @@ pub fn load_plume<F: FileIo>(r: &mut EffectOf<'_, PlumeState>, f: &mut F) -> Res
         p.brightness = f.read_f32()?;
         Ok(())
     });
-    if r.base.kind != EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE {
+    if r.base.kind != GraphicKind::VELOCITY_PARTICLE {
         return puff;
     }
     p.velocity = load_point(f)?;
@@ -377,20 +377,13 @@ pub fn save_plume<F: FileIo>(r: &EffectOf<'_, PlumeState>, f: &mut F) -> Result<
         f.write_f32(p.rotation)?;
         f.write_f32(p.brightness)
     });
-    if r.base.kind == EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE {
+    if r.base.kind == GraphicKind::VELOCITY_PARTICLE {
         return save_point(f, &p.velocity);
     }
     puff
 }
 
 // ---- the smoke generators (EEE3DSmokeGenerator; kinds 0x2b, 0x2c damage smoke, 0x1e destruction smoke)
-
-/// The plain smoke generator (on a unit or at a point).
-pub const EE_GFX_EFFECT_KIND_SMOKE_GENERATOR: EffectKind = EffectKind(0x2b);
-/// The damage smoke: puffs from a damaged unit's tag points, more often the lower its hit points.
-pub const EE_GFX_EFFECT_KIND_DAMAGE_SMOKE: EffectKind = EffectKind(smoke::DAMAGE.0);
-/// The destruction smoke: lines thrown out around a destroyed unit at its set-up.
-pub const EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE: EffectKind = EffectKind(smoke::DESTRUCTION.0);
 
 /// `kActionDead`.
 pub const EE_GFX_EFFECT_ACTION_DEAD: i32 = smoke::DEAD;
@@ -415,7 +408,7 @@ pub fn smoke_step<H: SmokeHost>(
 ) -> OpResult {
     let transform = r.base.transformation;
     let origin = Ge3DPoint { x: transform.x(), y: transform.y(), z: transform.z() };
-    let step = r.own.step(r.base.kind.graphic(), origin, t, rng);
+    let step = r.own.step(r.base.kind, origin, t, rng);
     let mut result = if step.expired { Err(Stop::Ended) } else { Ok(()) };
     match step.emission {
         Emission::None => {}
@@ -444,19 +437,13 @@ pub fn smoke_set_up<H: SmokeHost>(
 ) -> OpResult {
     let t = r.base.transformation;
     let center = Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
-    for (start, direction) in s.lines(r.base.kind.graphic(), r.own.radius, center, rng) {
+    for (start, direction) in s.lines(r.base.kind, r.own.radius, center, rng) {
         host.line(start, direction);
     }
     Ok(())
 }
 
 // ---- the smoke puffs (EEE2DSmokePlume; kinds 0xb, 0xc velocity particle)
-
-/// The smoke puff.
-pub const EE_GFX_EFFECT_KIND_SMOKE_PLUME: EffectKind = EffectKind(0xb);
-/// The velocity particle: a puff thrown along a line's direction, slowing down over the effect's int param 1.
-pub const EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE: EffectKind =
-    EffectKind(ee_sim::world::effect_store::plume::VELOCITY_PARTICLE.0);
 
 /// `EEE2DSmokePlume(point, ...)`: at the point, a random rotation, then a random brightness in param 1 +- param 2
 /// clamped to 0..1 (the original's `max`/`min` macros); the velocity particle's velocity.
@@ -474,7 +461,7 @@ pub fn plume_new(
 /// `EEE2DSmokePlume::Step` (and `EEE2DVelocityParticle::Step`): 7 once its life is over; `moved`: the velocity
 /// particle moved (the C++ then sets the effect's position to the puff's point: `SetPosition(start)`).
 pub fn plume_step(r: &mut EffectOf<'_, PlumeState>, t: &EeGfxPlumeTick, moved: &mut bool) -> OpResult {
-    let motion = r.own.plume.step(r.base.kind.graphic(), t);
+    let motion = r.own.plume.step(r.base.kind, t);
     *moved = motion == Motion::Moved;
     if motion == Motion::Finished {
         Err(Stop::Ended)
@@ -485,15 +472,10 @@ pub fn plume_step(r: &mut EffectOf<'_, PlumeState>, t: &EeGfxPlumeTick, moved: &
 
 // ---- the marching icons' layouts (EEE2DMarchingIcons; kinds 0x10 circle, 0xf square)
 
-/// The icons on a circle (the original's `EEE2DCircularMarchingIcons`).
-pub const EE_GFX_EFFECT_KIND_CIRCULAR_ICONS: EffectKind = EffectKind(0x10);
-/// The icons on a square (the original's `EEE2DSquareMarchingIcons`).
-pub const EE_GFX_EFFECT_KIND_SQUARE_ICONS: EffectKind = EffectKind(0xf);
-
 /// `ComputeOffsets`' candidates in order (the caller keeps those `IsIconShown` takes): `count` icons spaced evenly from
 /// `angle`, on the circle of `radius` (the effect's bounding radius) or the square of half side `half_side` (the
 /// graphic effect's param 1).
-pub fn marching_offsets(kind: EffectKind, count: i32, angle: f32, radius: f32, half_side: f32) -> Vec<Ge3DPoint> {
+pub fn marching_offsets(kind: GraphicKind, count: i32, angle: f32, radius: f32, half_side: f32) -> Vec<Ge3DPoint> {
     let mut out = vec![Ge3DPoint::default(); count.max(0) as usize];
     let n = marching_offsets_into(kind, count, angle, radius, half_side, &mut out);
     out.truncate(n);
@@ -502,7 +484,7 @@ pub fn marching_offsets(kind: EffectKind, count: i32, angle: f32, radius: f32, h
 
 /// `marching_offsets` into `out` (no allocation: the tick makes none the original did not); the count written.
 pub fn marching_offsets_into(
-    kind: EffectKind,
+    kind: GraphicKind,
     count: i32,
     angle: f32,
     radius: f32,
@@ -519,8 +501,7 @@ pub fn marching_offsets_into(
             break;
         }
         let a = angle + i as f32 * step;
-        out[n] =
-            if kind == EE_GFX_EFFECT_KIND_SQUARE_ICONS { square_icon(a, half_side) } else { circle_icon(a, radius) };
+        out[n] = if kind == GraphicKind::SQUARE_ICONS { square_icon(a, half_side) } else { circle_icon(a, radius) };
         n += 1;
     }
     n
@@ -567,11 +548,6 @@ pub fn square_radius(half_side: f32) -> f32 {
 
 // ---- the pooled particles (EEE2DParticle, kind 0x2e; EEE3DParticle, kind 0x39)
 
-/// The 2D particle (a billboard).
-pub const EE_GFX_EFFECT_KIND_PARTICLE_2D: EffectKind = EffectKind(0x2e);
-/// The 3D particle (a model).
-pub const EE_GFX_EFFECT_KIND_PARTICLE_3D: EffectKind = EffectKind(particle::MODEL.0);
-
 impl ParticleState {
     pub(super) fn display(&self) -> EeGfxEffectParticle {
         self.view.as_deref().copied().unwrap_or(self.particle)
@@ -582,7 +558,7 @@ impl ParticleState {
 /// age 0, the turn (2D: one draw for the rotation when int param 1 is 0; 3D: yaw, pitch and roll), then the
 /// brightness in param 2 +- param 3 clamped to 0..1 (the 3D particle spells the range differently: kept).
 pub fn particle_set_up(rng: &EffectRandom, r: &mut EffectOf<'_, ParticleState>, s: &EeGfxParticleSetUp) {
-    r.own.particle.set_up(r.base.kind.graphic(), rng, s);
+    r.own.particle.set_up(r.base.kind, rng, s);
 }
 
 /// The terrain a bouncing particle asks (`GETerrainMesh`).
@@ -606,7 +582,7 @@ pub fn particle_update<G: ParticleGround>(
         r.base.show_at(t.position);
         Box::new(particle)
     });
-    let contact = match p.update(r.base.kind.graphic(), t) {
+    let contact = match p.update(r.base.kind, t) {
         Update::Complete => return Ok(()),
         Update::Finished => return Err(Stop::Ended),
         Update::Terrain(contact) => contact,
@@ -633,7 +609,7 @@ pub(super) fn particle_step(
     r: &mut EffectOf<'_, ParticleState>,
     now: f32,
 ) -> std::result::Result<Option<Ge3DPoint>, Stop> {
-    if r.own.particle.step(r.base.kind.graphic(), now) == Motion::Finished {
+    if r.own.particle.step(r.base.kind, now) == Motion::Finished {
         return Err(Stop::Ended);
     }
     let Some(view) = &mut r.own.view else { return Ok(None) };
@@ -655,7 +631,7 @@ pub fn load_particle<F: FileIo>(
 ) -> Result<()> {
     r.own.view = None;
     r.base.shown = None;
-    let three_d = r.base.kind == EE_GFX_EFFECT_KIND_PARTICLE_3D;
+    let three_d = r.base.kind == GraphicKind::PARTICLE_3D;
     let p = &mut r.own.particle;
     *loaded = false;
     p.velocity = load_point(f)?;
@@ -678,7 +654,7 @@ pub fn save_particle<F: FileIo>(r: &EffectOf<'_, ParticleState>, f: &mut F) -> R
     save_point(f, &p.velocity)?;
     f.write_f32(p.age)?;
     f.write_f32(p.yaw)?;
-    if r.base.kind == EE_GFX_EFFECT_KIND_PARTICLE_3D {
+    if r.base.kind == GraphicKind::PARTICLE_3D {
         f.write_f32(p.pitch)?;
         f.write_f32(p.roll)?;
     }
@@ -805,10 +781,6 @@ pub fn save_ambient<F: FileIo>(r: &EffectOf<'_, EeGfxEffectAmbient>, f: &mut F) 
 }
 
 // ---- the damage controller (EEEDamagedEffect, kind 0x3e)
-
-/// `kEffectDamaged`: the damage controller (on `EEE2DRust`: its virtuals answer here, its tick and files are the C++'s
-/// calls of `ee_gfx_effect_damaged_step`, `ee_gfx_effect_load_damaged` and `ee_gfx_effect_save_damaged`).
-pub const EE_GFX_EFFECT_KIND_DAMAGED: EffectKind = EffectKind(0x3e);
 
 /// The world the damage controller's tick calls into, in the original's order.
 pub trait DamagedHost {
@@ -962,28 +934,12 @@ pub fn save_emitter<F: FileIo>(r: &EffectOf<'_, EeGfxEffectEmitter>, f: &mut F) 
 
 // ---- the effects that only age (EEE3DWaterSplash 0x1b, EEE2DShockwave 0x12, EEE3DScreenFlash 0x46, EEE2DWaterRipple 0x22)
 
-/// The water splash.
-pub const EE_GFX_EFFECT_KIND_WATER_SPLASH: EffectKind = EffectKind(0x1b);
-/// The shock wave.
-pub const EE_GFX_EFFECT_KIND_SHOCKWAVE: EffectKind = EffectKind(0x12);
-/// The screen flash.
-pub const EE_GFX_EFFECT_KIND_SCREEN_FLASH: EffectKind = EffectKind(lifetime::SCREEN_FLASH.0);
-/// The water ripple.
-pub const EE_GFX_EFFECT_KIND_WATER_RIPPLE: EffectKind = EffectKind(lifetime::WATER_RIPPLE.0);
-
 /// The aged effects' `Step`: the age by the tick in ms over the duration; finished once past 1 (the screen flash
 /// at 1). The ripple, still young, sits at water level and asks whether its tile is blocked: it ends unless it is.
 pub fn aged_step(r: &mut EffectOf<'_, EeGfxEffectAged>, tick_seconds: f32, duration: u32) -> AgeStep {
     let a = &mut *r.own;
-    lifetime::age_step(r.base.kind.graphic(), &mut a.age, &mut a.transformation, tick_seconds, duration)
+    lifetime::age_step(r.base.kind, &mut a.age, &mut a.transformation, tick_seconds, duration)
 }
-
-/// The blast wave.
-pub const EE_GFX_EFFECT_KIND_BLAST_WAVE: EffectKind = EffectKind(lifetime::BLAST_WAVE.0);
-/// The teleport.
-pub const EE_GFX_EFFECT_KIND_TELEPORT: EffectKind = EffectKind(0x3f);
-/// The time warp.
-pub const EE_GFX_EFFECT_KIND_TIME_WARP: EffectKind = EffectKind(0x44);
 
 /// The blast wave's, teleport's and time warp's `Step` (the blast wave follows its unit first, in the caller):
 /// - the blast wave, while aging, ages by the tick over the duration; it ends once past 1;
@@ -996,7 +952,7 @@ pub fn timed_step(
     a: &mut EeGfxEffectAged,
     t: &EeGfxTimedTick,
 ) -> std::result::Result<bool, Stop> {
-    match t.step(base.kind.graphic(), &mut a.age, a.aging, &mut base.transformation.m[2][3]) {
+    match t.step(base.kind, &mut a.age, a.aging, &mut base.transformation.m[2][3]) {
         Motion::Moved => Ok(true),
         Motion::Finished => Err(Stop::Ended),
         Motion::Stationary => Ok(false),
@@ -1007,12 +963,12 @@ pub fn timed_step(
 /// the blast wave's aging flag; the first error.
 pub fn load_aged<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectAged>, f: &mut F) -> Result<()> {
     let a = &mut *r.own;
-    if r.base.kind == EE_GFX_EFFECT_KIND_WATER_RIPPLE {
+    if r.base.kind == GraphicKind::WATER_RIPPLE {
         // the original ignores its result
         let _ = load_transformation(f, &mut a.transformation);
     }
     a.age = f.read_f32()?;
-    if r.base.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE {
+    if r.base.kind == GraphicKind::BLAST_WAVE {
         a.aging = f.read_bool()?;
     }
     Ok(())
@@ -1021,11 +977,11 @@ pub fn load_aged<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectAged>, f: &mut F) ->
 /// The aged effects' own Save.
 pub fn save_aged<F: FileIo>(r: &EffectOf<'_, EeGfxEffectAged>, f: &mut F) -> Result<()> {
     let a = &*r.own;
-    if r.base.kind == EE_GFX_EFFECT_KIND_WATER_RIPPLE {
+    if r.base.kind == GraphicKind::WATER_RIPPLE {
         let _ = save_transformation(f, &a.transformation);
     }
     f.write_f32(a.age)?;
-    if r.base.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE {
+    if r.base.kind == GraphicKind::BLAST_WAVE {
         f.write_bool(a.aging)?;
     }
     Ok(())
@@ -1059,7 +1015,7 @@ mod tests {
     }
 
     fn sample() -> EeGfxEffectRecord {
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x2b));
+        let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
         r.base.handle = 77;
         r.base.tile_x = 3;
         r.base.tile_y = -1;
@@ -1074,10 +1030,10 @@ mod tests {
 
     #[test]
     fn new_records_hold_init_s_values() {
-        let r = EeGfxEffectRecord::new(EffectKind(9));
+        let r = EeGfxEffectRecord::new(GraphicKind::MUZZLE_FLASH);
         assert_eq!(
             (r.base.kind, r.base.handle, r.base.local_to, r.base.tile_x, r.base.tile_y),
-            (EffectKind(9), 0, None, -1, -1)
+            (GraphicKind::MUZZLE_FLASH, 0, None, -1, -1)
         );
         assert!(!r.base.keeps_unit && r.base.saved);
         assert_eq!(r.base.transformation, identity());
@@ -1089,7 +1045,7 @@ mod tests {
             (s.base.handle, s.base.local_to, s.base.tile_x, s.base.keeps_unit, s.base.saved),
             (0, None, -1, false, true)
         );
-        assert_eq!(s.base.kind, EffectKind(0x2b));
+        assert_eq!(s.base.kind, GraphicKind::SMOKE_GENERATOR);
     }
 
     #[test]
@@ -1106,7 +1062,7 @@ mod tests {
         assert_eq!(f.items[3].1, u32::MAX);
         assert_eq!(f.items[4].1, 77);
         // the reads take back what was written (the file's types checked)
-        let mut back = EeGfxEffectRecord::new(EffectKind(0x2b));
+        let mut back = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
         let mut g = TypedFile {
             items: f.items.iter().map(|&(t, v)| (if t == 'i' && v == 41 { 'u' } else { t }, v)).collect(),
             ..Default::default()
@@ -1137,21 +1093,21 @@ mod tests {
         f.items[0].0 = 'u';
         // the unit's read fails: its id is still taken, the rest is not read
         let mut g = TypedFile { items: f.items.clone(), fail_at: Some(3), ..Default::default() };
-        let mut back = EeGfxEffectRecord::new(EffectKind(1));
+        let mut back = EeGfxEffectRecord::new(GraphicKind(1));
         let mut out = EeGfxEffectLoaded::default();
         assert_eq!(load_base(&mut back.base, &mut g, &mut out), Err(Error::EndOfFile));
         assert!(out.has_graphic_effect && out.has_unit);
         assert_eq!((back.base.tile_x, back.base.handle), (3, 0));
         let mut g = TypedFile { items: f.items.clone(), fail_at: Some(0), ..Default::default() };
         let mut out = EeGfxEffectLoaded::default();
-        assert_eq!(load_base(&mut EffectBase::new(EffectKind(1)), &mut g, &mut out), Err(Error::EndOfFile));
+        assert_eq!(load_base(&mut EffectBase::new(GraphicKind(1)), &mut g, &mut out), Err(Error::EndOfFile));
         assert!(!out.has_graphic_effect && !out.has_unit);
         // a failed write stops the save
         let mut h = TypedFile { fail_at: Some(2), ..Default::default() };
         assert_eq!(save_base(&r.base, &mut h, 5, 9), Err(Error::Failed));
         assert_eq!(h.items.len(), 2);
         // the destruction smoke's radius result is the one returned
-        let mut d = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE);
+        let mut d = EeGfxEffectRecord::new(GraphicKind::DESTRUCTION_SMOKE);
         let mut m = TypedFile {
             items: vec![('f', 1.0f32.to_bits()), ('f', 2.0f32.to_bits()), ('f', 4.0f32.to_bits())],
             ..Default::default()
@@ -1178,7 +1134,7 @@ mod tests {
         assert_eq!(save_2d(&r.base, &mut f, &mut parts), Ok(()));
         let types: String = f.items.iter().map(|i| i.0).collect();
         assert_eq!(types, "ffffi".to_owned() + "fffuufb" + "fffuufb");
-        let mut back = EeGfxEffectRecord::new(EffectKind(1));
+        let mut back = EeGfxEffectRecord::new(GraphicKind(1));
         let mut got = Parts::default();
         let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
         assert_eq!(load_2d(&mut back.base, &mut g, &mut got), Ok(()));
@@ -1193,7 +1149,7 @@ mod tests {
 
     #[test]
     fn the_puffs_save_load_and_step() {
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::VELOCITY_PARTICLE);
         own_mut!(r, Plume).plume = EeGfxEffectPlume {
             age: 0.25,
             start: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
@@ -1205,12 +1161,12 @@ mod tests {
         assert_eq!(save_plume(seen!(r, Plume), &mut f), Ok(()));
         let types: String = f.items.iter().map(|i| i.0).collect();
         assert_eq!(types, "ffffffff".to_owned() + "f");
-        let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE);
+        let mut back = EeGfxEffectRecord::new(GraphicKind::VELOCITY_PARTICLE);
         let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
         assert_eq!(load_plume(of!(back, Plume), &mut g), Ok(()));
         assert_eq!(own!(back, Plume).plume, own!(r, Plume).plume);
         // a plain puff stops before the velocity
-        let mut puff = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_PLUME);
+        let mut puff = EeGfxEffectRecord::new(GraphicKind::SMOKE_PLUME);
         let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
         assert_eq!(load_plume(of!(puff, Plume), &mut g), Ok(()));
         assert_eq!((g.at, own!(puff, Plume).plume.velocity), (6, Ge3DPoint::default()));
@@ -1238,28 +1194,28 @@ mod tests {
         assert_eq!(plume_step(of!(v, Plume), &t, &mut moved), Err(Stop::Ended));
         assert!(!moved);
         // the puff: its age by the tick's seconds; flag 1 holds it in place
-        let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_PLUME);
+        let mut p = EeGfxEffectRecord::new(GraphicKind::SMOKE_PLUME);
         own_mut!(p, Plume).plume.start = Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 };
         assert_eq!(plume_step(of!(p, Plume), &t, &mut moved), Ok(()));
         assert!(!moved);
         assert_eq!(own!(p, Plume).plume.start.x, 1.0 + 0.1 * 0.01 * 25.0);
         assert_eq!(own!(p, Plume).plume.start.z, 1.0 + (0.9 * 0.001 * 100.0 + 0.0 * 0.1 * 25.0));
-        let mut q = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_PLUME);
+        let mut q = EeGfxEffectRecord::new(GraphicKind::SMOKE_PLUME);
         assert_eq!(plume_step(of!(q, Plume), &EeGfxPlumeTick { flag1: true, ..t }, &mut moved), Ok(()));
         assert_eq!((own!(q, Plume).plume.age, own!(q, Plume).plume.start), (0.1, Ge3DPoint::default()));
     }
 
     #[test]
     fn the_marching_icons_lie_on_their_circle_and_square() {
-        assert!(marching_offsets(EE_GFX_EFFECT_KIND_SQUARE_ICONS, 0, 0.0, 1.0, 1.0).is_empty());
-        let c = marching_offsets(EE_GFX_EFFECT_KIND_CIRCULAR_ICONS, 4, 0.0, 2.0, 9.0);
+        assert!(marching_offsets(GraphicKind::SQUARE_ICONS, 0, 0.0, 1.0, 1.0).is_empty());
+        let c = marching_offsets(GraphicKind::CIRCULAR_ICONS, 4, 0.0, 2.0, 9.0);
         assert_eq!(c.len(), 4);
         assert_eq!(c[0], Ge3DPoint { x: um::um_cos(0.0) * 2.0, y: um::um_cos(1.5707964) * 2.0, z: 0.0 });
         for p in &c {
             assert!(((p.x * p.x + p.y * p.y).sqrt() - 2.0).abs() < 0.01);
         }
         // the square: the right side first (from -1/8 to 1/8 turn), then the top, left and bottom
-        let s = marching_offsets(EE_GFX_EFFECT_KIND_SQUARE_ICONS, 4, 0.0, 9.0, 1.0);
+        let s = marching_offsets(GraphicKind::SQUARE_ICONS, 4, 0.0, 9.0, 1.0);
         assert_eq!(s[0], Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 });
         assert_eq!((s[1].y, s[2].x, s[3].y), (1.0, -1.0, -1.0));
         for p in &s {
@@ -1306,7 +1262,7 @@ mod tests {
             flag2: true,
         };
         // falls onto the ground at 0 and bounces up at half speed
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::PARTICLE_2D);
         own_mut!(r, Particle2d).particle.velocity = Ge3DPoint { x: 0.0, y: 0.0, z: -1.0 };
         assert_eq!(particle_update(of!(r, Particle2d), &tick, &mut Flat(0.0, true, false)), Ok(()));
         let vz = -10.0f32 * 0.1 + -1.0;
@@ -1324,7 +1280,7 @@ mod tests {
         let mut a = r.clone();
         assert_eq!(particle_update(of!(a, Particle2d), &t2, &mut Flat(0.0, false, false)), Err(Stop::Ended));
         let mut b = r.clone();
-        b.set_kind(EE_GFX_EFFECT_KIND_PARTICLE_3D);
+        b.set_kind(GraphicKind::PARTICLE_3D);
         *own_mut!(b, Particle3d) = own!(r, Particle2d).clone();
         own_mut!(b, Particle3d).view.as_mut().unwrap().moved = false;
         assert_eq!(particle_update(of!(b, Particle3d), &t2, &mut Flat(0.0, false, false)), Ok(()));
@@ -1360,7 +1316,7 @@ mod tests {
         assert_eq!(particle_step(of!(r, Particle2d), 1001.0), Err(Stop::Ended));
         assert_eq!(own!(r, Particle2d).particle, saved);
         // save and load: the 3D particle's three angles, the clock from 0.218
-        let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
+        let mut s = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
         own_mut!(s, Particle3d).particle = EeGfxEffectParticle {
             velocity: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
             age: 4.0,
@@ -1374,17 +1330,17 @@ mod tests {
         let mut f = TypedFile::default();
         assert_eq!(save_particle(seen!(s, Particle3d), &mut f), Ok(()));
         assert_eq!(f.items.len(), 3 + 6);
-        let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
+        let mut back = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
         let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
         let mut loaded = false;
         assert_eq!(load_particle(of!(back, Particle3d), &mut g, SaveVersion::minor(0x10c), &mut loaded), Ok(()));
         assert!(loaded);
         assert_eq!(own!(back, Particle3d).particle, own!(s, Particle3d).particle);
-        let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
+        let mut old = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
         let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
         assert_eq!(load_particle(of!(old, Particle3d), &mut g, SaveVersion::minor(0xd9), &mut loaded), Ok(()));
         assert_eq!((own!(old, Particle3d).particle.last_time, g.at), (0.0, 8));
-        let mut two = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
+        let mut two = EeGfxEffectRecord::new(GraphicKind::PARTICLE_2D);
         own_mut!(two, Particle2d).particle = own!(s, Particle3d).particle;
         let mut f2 = TypedFile::default();
         assert_eq!(save_particle(seen!(two, Particle2d), &mut f2), Ok(()));
@@ -1398,7 +1354,7 @@ mod tests {
         let mut check = URandom { seed: 777 };
         let n = EeGfxAmbientNew { start_size: 1.0, size: 3.0, int_param1: 2, flag1: true };
         let at = Ge3DPoint { x: 10.0, y: 10.0, z: 0.5 };
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x32));
+        let mut r = EeGfxEffectRecord::new(GraphicKind::DECAL);
         ambient_new(&rng, own_mut!(r, Decal), at, &n, &mut Flat(0.5, true, false));
         let size = 1.0 + check.generate() * (3.0 - 1.0);
         let rot = check.generate() * 6.2831855;
@@ -1407,7 +1363,7 @@ mod tests {
         assert_eq!(a.corners[2], Ge3DPoint { x: 10.0 + size * 0.5, y: 10.0 + size * 0.5, z: 0.5 });
         assert_eq!(a.transformation.m[0][3], 10.0);
         // off the map: hidden, expired, no turn drawn
-        let mut h = EeGfxEffectRecord::new(EffectKind(0x32));
+        let mut h = EeGfxEffectRecord::new(GraphicKind::DECAL);
         ambient_new(&rng, own_mut!(h, Decal), at, &n, &mut Flat(0.5, false, false));
         check.generate();
         assert_eq!((own!(h, Decal).hidden, own!(h, Decal).age, own!(h, Decal).transformation), (1.0, 1.0, identity()));
@@ -1419,7 +1375,7 @@ mod tests {
         let mut f = TypedFile::default();
         assert_eq!(save_ambient(seen!(r, Decal), &mut f), Ok(()));
         assert_eq!(f.items.len(), 16 + 1 + 3 + 1 + 1 + 1 + 1 + 12);
-        let mut back = EeGfxEffectRecord::new(EffectKind(0x32));
+        let mut back = EeGfxEffectRecord::new(GraphicKind::DECAL);
         let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
         assert_eq!(load_ambient(of!(back, Decal), &mut g), Ok(()));
         let mut want = *own!(r, Decal);
@@ -1507,7 +1463,7 @@ mod tests {
     #[test]
     fn the_emitter_moves_bursts_and_saves() {
         let rng = EffectRandom::default();
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x3a));
+        let mut r = EeGfxEffectRecord::new(GraphicKind::EMITTER);
         r.base.transformation.m[0][3] = 3.0;
         own_mut!(r, Emitter).velocity = Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 };
         assert_eq!(emitter_begin(of!(r, Emitter), 0.125), 125.0);
@@ -1572,7 +1528,7 @@ mod tests {
         // save and load
         let mut f = TypedFile::default();
         assert_eq!(save_emitter(seen!(r, Emitter), &mut f), Ok(()));
-        let mut back = EeGfxEffectRecord::new(EffectKind(0x3a));
+        let mut back = EeGfxEffectRecord::new(GraphicKind::EMITTER);
         let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
         assert_eq!(load_emitter(of!(back, Emitter), &mut g), Ok(()));
         assert_eq!(*own!(back, Emitter), *own!(r, Emitter));
@@ -1580,14 +1536,14 @@ mod tests {
 
     #[test]
     fn the_aged_effects_end_by_their_age() {
-        let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WATER_SPLASH);
+        let mut s = EeGfxEffectRecord::new(GraphicKind::WATER_SPLASH);
         assert_eq!(aged_step(of!(s, Aged), 0.5, 1000), AgeStep::Active);
         assert_eq!(aged_step(of!(s, Aged), 0.5, 1000), AgeStep::Active);
         assert_eq!(aged_step(of!(s, Aged), 0.001, 1000), AgeStep::Finished);
-        let mut f = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SCREEN_FLASH);
+        let mut f = EeGfxEffectRecord::new(GraphicKind::SCREEN_FLASH);
         assert_eq!(aged_step(of!(f, Aged), 0.5, 1000), AgeStep::Active);
         assert_eq!(aged_step(of!(f, Aged), 0.5, 1000), AgeStep::Finished);
-        let mut w = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WATER_RIPPLE);
+        let mut w = EeGfxEffectRecord::new(GraphicKind::WATER_RIPPLE);
         own_mut!(w, Ripple).transformation.m[0][3] = 3.5;
         own_mut!(w, Ripple).transformation.m[1][3] = -0.5;
         own_mut!(w, Ripple).transformation.m[2][3] = 2.0;
@@ -1597,7 +1553,7 @@ mod tests {
         let mut m = TypedFile::default();
         assert_eq!(save_aged(seen!(w, Ripple), &mut m), Ok(()));
         assert_eq!(m.items.len(), 17);
-        let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WATER_RIPPLE);
+        let mut back = EeGfxEffectRecord::new(GraphicKind::WATER_RIPPLE);
         let mut g = TypedFile { items: m.items.clone(), ..Default::default() };
         assert_eq!(load_aged(of!(back, Ripple), &mut g), Ok(()));
         assert_eq!(*own!(back, Ripple), *own!(w, Ripple));
@@ -1625,7 +1581,7 @@ mod tests {
     fn the_timed_effects_age_and_rise_or_sink() {
         let t = EeGfxTimedTick { tick_seconds: 0.25, tick_time: 250.0, duration: 500, speed: 2.0, sinking: false };
         // the blast wave ages only while aging, by the tick over the duration
-        let mut b = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_BLAST_WAVE);
+        let mut b = EeGfxEffectRecord::new(GraphicKind::BLAST_WAVE);
         assert_eq!(timed(&mut b, &t), Ok(false));
         assert_eq!(own!(b, Follow).aged.age, 0.0);
         own_mut!(b, Follow).aged.aging = true;
@@ -1635,19 +1591,19 @@ mod tests {
         let mut m = TypedFile::default();
         assert_eq!(save_aged(&aged_of(&mut b), &mut m), Ok(()));
         assert_eq!(m.items.len(), 2);
-        let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_BLAST_WAVE);
+        let mut back = EeGfxEffectRecord::new(GraphicKind::BLAST_WAVE);
         let mut g = TypedFile { items: m.items.clone(), ..Default::default() };
         assert_eq!(load_aged(&mut aged_of(&mut back), &mut g), Ok(()));
         assert_eq!(own!(back, Follow).aged, own!(b, Follow).aged);
         // the teleport rises (the time warp sinks with flag 1) within the duration in ms, then ends
-        let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TELEPORT);
+        let mut p = EeGfxEffectRecord::new(GraphicKind::TELEPORT);
         p.base.transformation.m[2][3] = 1.0;
         assert_eq!(timed(&mut p, &t), Ok(true));
         assert_eq!((own!(p, Rising).age, p.base.transformation.m[2][3]), (250.0, 1.5));
         assert_eq!(timed(&mut p, &t), Ok(true));
         assert_eq!(timed(&mut p, &t), Err(Stop::Ended));
         assert_eq!(p.base.transformation.m[2][3], 2.0);
-        let mut w = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TIME_WARP);
+        let mut w = EeGfxEffectRecord::new(GraphicKind::TIME_WARP);
         assert_eq!(timed(&mut w, &EeGfxTimedTick { sinking: true, ..t }), Ok(true));
         assert_eq!(w.base.transformation.m[2][3], -0.5);
         let mut m = TypedFile::default();
@@ -1665,7 +1621,7 @@ mod tests {
     #[test]
     fn interleaved_plumes_keep_their_session_sequences() {
         let draw = |rng: &EffectRandom| {
-            let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_PLUME);
+            let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_PLUME);
             plume_new(rng, of!(r, Plume), Ge3DPoint::default(), 0.5, 0.25, Ge3DPoint::default());
             own!(r, Plume).plume
         };
@@ -1717,7 +1673,7 @@ mod tests {
         rng.set_random_seed(12345);
         let mut check = URandom { seed: 12345 };
         // a point generator: puffs once its interval passes, ends after its duration
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_GENERATOR);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
         r.base.transformation.m[0][3] = 10.0;
         r.base.transformation.m[1][3] = 20.0;
         r.base.transformation.m[2][3] = 1.0;
@@ -1739,7 +1695,7 @@ mod tests {
         }
         assert_eq!((h.placed.len(), own!(r, Smoke).since_emit), (2, 0.0));
         // on a unit: the unit's position, its death ends it
-        let mut u = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_GENERATOR);
+        let mut u = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
         let tu = EeGfxSmokeTick {
             has_unit: true,
             unit_position: Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 },
@@ -1748,7 +1704,7 @@ mod tests {
         };
         assert_eq!(smoke_step(&rng, of!(u, Smoke), &tu, &mut h), Err(Stop::Ended));
         // the destruction smoke draws and counts down but places nothing
-        let mut d = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE);
+        let mut d = EeGfxEffectRecord::new(GraphicKind::DESTRUCTION_SMOKE);
         own_mut!(d, Smoke).since_emit = 200.0;
         let before = h.placed.len();
         assert_eq!(smoke_step(&rng, of!(d, Smoke), &t, &mut h), Ok(()));
@@ -1757,7 +1713,7 @@ mod tests {
         }
         assert_eq!((h.placed.len(), own!(d, Smoke).since_emit), (before, 150.0));
         // the damage smoke: below param 2's share, a puff per tag point at its interval
-        let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_SMOKE);
+        let mut s = EeGfxEffectRecord::new(GraphicKind::DAMAGE_SMOKE);
         let ts = EeGfxSmokeTick {
             tick_time: 100.0,
             has_unit: true,
@@ -1795,7 +1751,7 @@ mod tests {
         );
         // time2 below time1: the unsigned difference. The interval rounds to 2^31 + 256, past the `long` range,
         // where the UCRT's lrintf answers 0 (ee_ge um.rs): it puffs at the unit at once
-        let mut w = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_SMOKE);
+        let mut w = EeGfxEffectRecord::new(GraphicKind::DAMAGE_SMOKE);
         let tw = EeGfxSmokeTick { time1: 500, time2: 100, has_tag_points: false, ..ts };
         let before = h.placed.len();
         assert_eq!(smoke_step(&rng, of!(w, Smoke), &tw, &mut h), Ok(()));
@@ -1808,7 +1764,7 @@ mod tests {
         assert_eq!(rng.random_seed(), check.seed);
 
         // the destruction smoke's set-up: lines by the radius, three draws each
-        let mut e = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE);
+        let mut e = EeGfxEffectRecord::new(GraphicKind::DESTRUCTION_SMOKE);
         own_mut!(e, Smoke).radius = 2.0;
         e.base.transformation.m[0][3] = 4.0;
         e.base.transformation.m[2][3] = 1.5;
@@ -1825,7 +1781,7 @@ mod tests {
             assert_eq!(*s, Ge3DPoint { x: rot.x + 4.0, y: rot.y, z: 1.5 });
             assert_eq!(*d, Ge3DPoint { x: rot.x * 3.0, y: rot.y * 3.0, z: 0.0 });
         }
-        let mut damage = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_SMOKE);
+        let mut damage = EeGfxEffectRecord::new(GraphicKind::DAMAGE_SMOKE);
         assert_eq!(smoke_set_up(&rng, seen!(damage, Smoke), &su, &mut h), Ok(()));
         assert_eq!(h.lines.len(), 4);
         // GetEffectRandomLong clamps to the maximum
@@ -1835,7 +1791,7 @@ mod tests {
         assert_eq!(rng.random_float(1.0, 3.0), check.generate_range(1.0, 3.0));
 
         // a new puff: the rotation, then the brightness, clamped
-        let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_PLUME);
+        let mut p = EeGfxEffectRecord::new(GraphicKind::SMOKE_PLUME);
         plume_new(&rng, of!(p, Plume), Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, 0.5, 0.25, Ge3DPoint::default());
         let rot = check.generate() * 6.2831855;
         let b = check.generate() * (0.75 - 0.25) + 0.25;
@@ -1854,7 +1810,7 @@ mod tests {
         assert_eq!(rng.random_seed(), check.seed);
 
         // the particles' set-ups: the 2D rotation then brightness; the 3D yaw, pitch, roll then brightness
-        let mut q = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
+        let mut q = EeGfxEffectRecord::new(GraphicKind::PARTICLE_2D);
         particle_set_up(&rng, of!(q, Particle2d), &EeGfxParticleSetUp { int_param1: 0, param2: 0.5, param3: 0.25 });
         let rot = check.generate() * 6.2831855;
         let b = check.generate() * (0.75 - 0.25) + 0.25;
@@ -1862,7 +1818,7 @@ mod tests {
         particle_set_up(&rng, of!(q, Particle2d), &EeGfxParticleSetUp { int_param1: 1, param2: 0.5, param3: 0.25 });
         check.generate();
         assert_eq!(own!(q, Particle2d).particle.yaw, 0.0);
-        let mut d = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
+        let mut d = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
         particle_set_up(&rng, of!(d, Particle3d), &EeGfxParticleSetUp { int_param1: 0, param2: 0.5, param3: 0.25 });
         let y = check.generate() * 6.2831855;
         let pi = check.generate() * 6.2831855;

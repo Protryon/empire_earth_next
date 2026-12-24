@@ -3,8 +3,8 @@
 //! moves the stalks and attaches collision to the farm independently of draw state.
 //! It keeps the same triangles for the display (`farm.mesh`), which the queue stores in the two drawn models.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, MeshHost};
-use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -20,9 +20,6 @@ use crate::gfx::raster::EeGfxModel;
 use crate::gfx::volcano::EeGfxVolcanoArea;
 use crate::renderer::built_models::ModelCounts;
 use ee_sim::geom::farm::{self, EeGfxFarmField};
-
-/// `kEffect3DFarm`
-pub const EE_GFX_EFFECT_KIND_FARM: EffectKind = EffectKind(0x29);
 
 /// `GetTileX()` of a unit off the map
 const OFF_MAP: i32 = -10000;
@@ -490,7 +487,7 @@ pub fn farm_effect<H: FarmHost>(
             if moving {
                 preview_move(a, &u, g, h.farm_terrain(), x);
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             let opacity = h.farm_opacity(f(r).draw_opacity);
             f(r).draw_opacity = opacity;
             f(r).draw_shown = (g.unit_hit_points > 0 || !g.free_camera) && placed;

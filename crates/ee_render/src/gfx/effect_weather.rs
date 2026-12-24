@@ -8,14 +8,13 @@
 //! Step, Load, Save and the set-up's placing are simulation-side (the drops' random draws come from the effects'
 //! generator: RUST_PLAN 2.1); the models, the queue and the draws are the renderer's.
 
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::{EffectHost, RandomHost};
-use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_storm::{
-    self, EeGfxEffectStorm, EeGfxStormDraws, RainHost, EE_GFX_EFFECT_KIND_RAIN, EE_GFX_EFFECT_KIND_SNOW,
-};
+use crate::gfx::effect_storm::{self, EeGfxEffectStorm, EeGfxStormDraws, RainHost};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::with_storm;
@@ -50,8 +49,8 @@ pub trait WeatherHost: EffectHost + RandomHost + RainHost {
 }
 
 /// Whether `kind` is a weather storm's.
-pub fn is_weather(kind: EffectKind) -> bool {
-    kind == EE_GFX_EFFECT_KIND_RAIN || kind == EE_GFX_EFFECT_KIND_SNOW
+pub fn is_weather(kind: GraphicKind) -> bool {
+    kind == GraphicKind::RAIN || kind == GraphicKind::SNOW
 }
 
 /// `EEPlaceStorm`: the storm moved to a fresh transformation at `p` (`SetTransformation`).
@@ -71,7 +70,7 @@ fn settings(r: &mut EffectOf<'_, EeGfxEffectStorm>, g: &EeGfxGraphicFacts) {
     s.spawn_height = g.param2;
     s.density = g.param3;
     s.duration = g.duration;
-    if r.base.kind == EE_GFX_EFFECT_KIND_RAIN {
+    if r.base.kind == GraphicKind::RAIN {
         s.sounds = [g.int_param1 as u32, g.int_param2 as u32, g.int_param3 as u32];
     }
 }
@@ -139,7 +138,7 @@ fn snow_model(x: &mut DrawList) -> EeGfxModel {
 fn queue<H: WeatherHost>(r: &mut EffectOf<'_, EeGfxEffectStorm>, h: &mut H, x: &mut DrawList) -> OpResult {
     h.base_queue(r.base)?;
     if r.own.model.is_null() {
-        r.own.model = if r.base.kind == EE_GFX_EFFECT_KIND_RAIN { rain_model(x) } else { snow_model(x) };
+        r.own.model = if r.base.kind == GraphicKind::RAIN { rain_model(x) } else { snow_model(x) };
     }
     let d: &mut EeGfxStormDraws = r.own.draws.get_or_insert_with(Box::default);
     d.draws.clear();
@@ -147,7 +146,7 @@ fn queue<H: WeatherHost>(r: &mut EffectOf<'_, EeGfxEffectStorm>, h: &mut H, x: &
         d.draws.resize(l.drops.len(), Default::default());
         effect_storm::storm_draws(l, &mut d.draws);
     }
-    h.queue(r.base.kind.queue());
+    h.queue(EffectQueue::of(r.base.kind));
     Ok(())
 }
 
@@ -157,7 +156,7 @@ fn queue<H: WeatherHost>(r: &mut EffectOf<'_, EeGfxEffectStorm>, h: &mut H, x: &
 pub(crate) fn draw(r: Shown<'_, EeGfxEffectStorm>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     x.look(Look { lighting: EeGfxLighting::Cloud, ..Look::BLENDED }, g);
     x.lighting(EeGfxLighting::SceneFog);
-    let (snow, model) = (r.base.kind == EE_GFX_EFFECT_KIND_SNOW, r.own.model);
+    let (snow, model) = (r.base.kind == GraphicKind::SNOW, r.own.model);
     let draws = r.own.draws.as_deref().map_or(&[][..], |d| &d.draws[..]);
     let mut t = identity();
     for d in draws {
@@ -196,7 +195,7 @@ pub fn weather<H: WeatherHost>(
             if let Some(p) = with_storm(r, |r, l| effect_storm::storm_center(r, l, h)) {
                 place(r, h, p);
             }
-            if r.base.kind == EE_GFX_EFFECT_KIND_RAIN {
+            if r.base.kind == GraphicKind::RAIN {
                 effect_storm::rain_new(&h.effect_random(), r);
             }
             Ok(())
@@ -220,7 +219,7 @@ pub fn weather<H: WeatherHost>(
         // out, both levels); then the storm's 0xfa70d: the drops and the age
         EffectOp::Step => {
             let rng = h.effect_random();
-            if r.base.kind == EE_GFX_EFFECT_KIND_RAIN {
+            if r.base.kind == GraphicKind::RAIN {
                 let start = r.own.elapsed == 0.0 || r.own.restored;
                 let rumble = effect_storm::rain_rumble(&rng, r, g.tick_time);
                 h.rain_sounds(r, start, rumble);
