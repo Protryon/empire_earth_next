@@ -501,7 +501,6 @@ mod tests {
         assert_eq!(EEAIContinentCategory::kContinentCategoryMapEdge as i32, 5);
         assert_eq!(EEAIPathKind::kAIPathNonSpace as i32, 4);
         assert_eq!(EEAITileKind::kAITileForest as i32, 4);
-        assert_eq!(TerrainType::SPACE.raw(), 12);
         assert_eq!(EEDamageForm::kDamageTrample as i32, 2);
     }
 
@@ -537,6 +536,27 @@ mod tests {
         for number in 0..40 {
             let named = calamities.iter().find(|row| row.1 == number).map(|row| row.0);
             assert_eq!(EECalamityEnum::from_id(number), named, "number {number}");
+        }
+    }
+
+    /// The numbers of dbterrain and of the tiles in a saved map.
+    #[test]
+    fn terrain_types() {
+        for (terrain, number) in [
+            (TerrainType::LAND, 0),
+            (TerrainType::DEEP_WATER, 1),
+            (TerrainType::ROCK, 2),
+            (TerrainType::MUD, 4),
+            (TerrainType::SNOW, 5),
+            (TerrainType::ROUGH_GRASS, 6),
+            (TerrainType::PAVEMENT, 8),
+            (TerrainType::CLIFF, 9),
+            (TerrainType::SHALLOW_WATER, 10),
+            (TerrainType::SAND, 11),
+            (TerrainType::SPACE, 12),
+            (TerrainType::FOREST, 14),
+        ] {
+            assert_eq!((terrain.raw(), TerrainType::new(number)), (number, terrain));
         }
     }
 }

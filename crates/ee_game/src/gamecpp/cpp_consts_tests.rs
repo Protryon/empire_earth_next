@@ -68,8 +68,6 @@ fn render_object_rs_constants() {
 #[test]
 fn effect_host_rs_constants() {
     check(&[
-        ("kTerrainDeepWater", 1),
-        ("kTerrainShallowWater", 10),
         ("kUnitCategoryGate", 0x19),
         ("kUnitTypeWallSpace", 0x2fe),
         ("kUnitTypeGateSpace", 0x2ff),
@@ -96,9 +94,6 @@ fn minimap_map_and_tile_rs_constants() {
         ("kResourceGold", 5),
         ("kResourceIron", 6),
         ("kUnitTypeCameraObject", 0x167),
-        ("kTerrainDeepWater", 1),
-        ("kTerrainShallowWater", 10),
-        ("kTerrainSpace", 12),
     ]);
 }
 

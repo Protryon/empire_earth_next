@@ -3,7 +3,6 @@
 //! and goal action (`ee/EESoundObject.h`, `ee/EEUnitAction.h`), the object reads' water terrains (`ee/EEMap.h`),
 //! read from the headers themselves.
 
-use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitActionID;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -81,6 +80,4 @@ fn text_import_errors_are_the_string_ids() {
 fn effect_texts_and_object_reads_use_the_game_numbers() {
     assert_eq!(0x1b7, c("kSoundTrumpets"));
     assert_eq!(EEUnitActionID::kActionWaitForGarrisonCost as i64, c("kActionWaitForGarrisonCost"));
-    assert_eq!(i64::from(TerrainType::DEEP_WATER.raw()), c("kTerrainDeepWater"));
-    assert_eq!(i64::from(TerrainType::SHALLOW_WATER.raw()), c("kTerrainShallowWater"));
 }

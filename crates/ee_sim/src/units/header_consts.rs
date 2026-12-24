@@ -6,7 +6,6 @@
 
 #[cfg(test)]
 mod tests {
-    use crate::game_ids::TerrainType;
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
@@ -278,20 +277,6 @@ mod tests {
         }
         assert!(errors.is_empty(), "{} constants differ from the headers:\n{}", errors.len(), errors.join("\n"));
         assert!(checked > 100, "only {checked} constants checked");
-    }
-
-    #[test]
-    fn terrain_types_equal_the_headers() {
-        let defs = header_definitions();
-        for (name, terrain) in [
-            ("kTerrainDeepWater", TerrainType::DEEP_WATER),
-            ("kTerrainSnow", TerrainType::SNOW),
-            ("kTerrainCliff", TerrainType::CLIFF),
-            ("kTerrainShallowWater", TerrainType::SHALLOW_WATER),
-            ("kTerrainSpace", TerrainType::SPACE),
-        ] {
-            assert_eq!(header_value(&defs, name, 0), [i64::from(terrain.raw())], "{name}");
-        }
     }
 
     #[test]
