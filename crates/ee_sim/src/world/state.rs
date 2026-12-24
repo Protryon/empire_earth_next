@@ -103,9 +103,6 @@ pub struct World {
     pub calamity_helpers: Keyed<crate::ids::CalamityHelperHandle, crate::tech::calamity_helper::CalamityHelper>,
     /// The environment managers' records. Kept by [`World::clear`] too.
     pub environments: Keyed<crate::ids::EnvironmentHandle, crate::records::EeEnvironmentFields>,
-    /// The managers of the drawn effects. Their type is the renderer's, and nothing here looks into them. Kept by
-    /// [`World::clear`] too.
-    pub effect_managers: Keyed<crate::ids::EffectManagerHandle, std::sync::Arc<dyn std::any::Any + Send + Sync>>,
     /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
     player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
     map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
@@ -368,7 +365,6 @@ impl World {
             staged_game: Default::default(),
             calamity_helpers: Default::default(),
             environments: Default::default(),
-            effect_managers: Default::default(),
             player_keys: Default::default(),
             map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),

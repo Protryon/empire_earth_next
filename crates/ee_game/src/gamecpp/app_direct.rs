@@ -33,8 +33,8 @@ pub(crate) fn set_stance(
 }
 
 /// `manager->mRust`'s `ClearEffects` (`rust` is EEEffectManager's only member).
-pub(crate) fn clear_effects(sim_world: &mut ee_sim::World) {
-    if let Some(m) = super::fx_world::current(sim_world) {
+pub(crate) fn clear_effects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    if let Some(m) = super::fx_world::current(owner, sim_world) {
         crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| m.clear(scope.token(), sim_world));
     }
 }
