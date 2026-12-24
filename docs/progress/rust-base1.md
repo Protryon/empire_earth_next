@@ -513,3 +513,17 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
   game's shape.
 - The scripted editor's `place` puts a unit only where the map has a tile, and otherwise says so
   (`refused: the map has no tile at ...`).
+
+## Numbers of the screens (ee_game, batch 32)
+
+- A screen is a `ScreenId`. Its form's number in the database stands once, in `ScreenId::toolkit_form`, and is used
+  only where a number is the contract: the live tests' files, EE-SIM's output, a mod's scripts, the control tables.
+- A control or a change of a screen is an enum of that screen (`Control`, `Flag`, `Tab` and so on). `from_number` and
+  `number` stand at the same edges.
+- Strings are named by `ee_base::string_ids`. No screen keeps its own copy of a string's number.
+- The original's recordings (the `golden_*.txt` files) speak in numbered operations. Their numbers are test code
+  (`ui_host/screen_numbers.rs`).
+- The game summary no longer carries the original's form beside the new screen. Its recording is compared with the
+  screen itself (`iced_ui/post_game_recording_tests.rs`); the head of `golden_post_game.txt` says which lines were left
+  out and why.
+- Left: `iced_ui/hud/ids.rs` (the controls and backgrounds of the game's main form) and `app/camera.rs`.
