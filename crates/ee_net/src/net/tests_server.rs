@@ -400,8 +400,7 @@ fn replay(lines: Vec<String>) {
     let mut server: Option<Arc<Server<Replay>>> = None;
     let mut comms: Option<Arc<Comms>> = None;
     let message = |token: &str| host.0.record.message(token);
-    loop {
-        let Some(line) = host.0.record.next() else { break };
+    while let Some(line) = host.0.record.next() {
         if let Some(k) = line.strip_prefix("sw ") {
             host.switch_to(k.parse().unwrap(), false);
             continue;

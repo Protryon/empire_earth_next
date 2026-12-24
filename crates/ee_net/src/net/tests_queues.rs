@@ -211,8 +211,7 @@ fn replay(lines: Vec<String>) {
     }));
     ME.with(|m| m.set(0));
     let mut lag: Option<Arc<LagLoss<Replay>>> = None;
-    loop {
-        let Some(line) = host.0.record.next() else { break };
+    while let Some(line) = host.0.record.next() {
         if let Some(k) = line.strip_prefix("sw ") {
             host.switch_to(k.parse().unwrap(), false);
             continue;

@@ -381,8 +381,7 @@ fn replay(lines: Vec<String>) {
     let mut client: Option<Arc<Client<Replay>>> = None;
     // the C++ base class's fields (the driver's "base" steps set them)
     let comms = Arc::new(Comms::new(0));
-    loop {
-        let Some(line) = host.0.record.next() else { break };
+    while let Some(line) = host.0.record.next() {
         if let Some(k) = line.strip_prefix("sw ") {
             host.switch_to(k.parse().unwrap(), false);
             continue;
