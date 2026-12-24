@@ -77,7 +77,7 @@ impl UnitCommand {
             }
             Self::JitToggle => cu_cargo::toggle_jit(&mut game, unit, sim_world),
             Self::RemoveResearch { technology } => {
-                cu_cargo::remove_research(&mut game, unit, i64::from(technology as i32), 0, sim_world)
+                cu_cargo::remove_research(&mut game, unit, technology.raw().into(), 0, sim_world)
             }
             Self::HomeBase { base, keep } => cu_world::return_to_base(&mut game, unit, Some(base), keep, sim_world),
             Self::Scramble { x, y } => {

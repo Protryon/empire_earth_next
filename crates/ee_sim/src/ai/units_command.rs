@@ -309,10 +309,8 @@ mod tests {
         let kind = cmd.kind as u8;
         let mut bytes = cmd.fields();
         let record = Record::new(kind, &mut bytes);
-        assert!(matches!(
-            decode_order(&record, kind),
-            Some(Order::BuildUnit { technology: 35, x: 3, y: -1, queued: true })
-        ));
+        let technology = crate::ids::TechnologyId::new(35);
+        assert_eq!(decode_order(&record, kind), Some(Order::BuildUnit { technology, x: 3, y: -1, queued: true }));
         let cmd = message(EEMessageID::kMessageAttackUnit, Execution::Selection, &[Value::I(-1), Value::I(1)]);
         let kind = cmd.kind as u8;
         let mut bytes = cmd.fields();

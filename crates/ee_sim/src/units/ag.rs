@@ -559,7 +559,7 @@ pub enum SpreadTarget {
 pub struct CastOrder {
     pub player: Option<PlayerHandle>,
     pub class: Option<crate::ids::CalamityClassHandle>,
-    pub technology: i32,
+    pub technology: crate::ids::TechnologyId,
     pub target: u32,
 }
 

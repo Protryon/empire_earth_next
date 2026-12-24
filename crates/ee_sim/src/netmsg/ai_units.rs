@@ -165,7 +165,7 @@ impl Orders {
                             cu_cargo::remove_research(
                                 &mut Game::for_owner(owner),
                                 Some(unit),
-                                technology,
+                                technology.raw().into(),
                                 0,
                                 sim_world,
                             );

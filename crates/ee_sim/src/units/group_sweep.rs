@@ -10,7 +10,7 @@
 //! with its field carry-over between cases (each case's record holds the fields its body reads).
 
 use crate::app::capture::Divergence;
-use crate::ids::{PlayerHandle, PlayerId, SavedUnitId};
+use crate::ids::{PlayerHandle, PlayerId, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::dry::DryHost;
 
@@ -581,11 +581,26 @@ fn run_body(
             };
             let _ = group::path_to(host, player, selection, x, y, options, sim_world);
         }
-        SWEEP_BUILD_WALL => group::build_wall(host, player, selection, c.target, (x, y), (c.end_x, c.end_y), sim_world),
+        SWEEP_BUILD_WALL => group::build_wall(
+            host,
+            player,
+            selection,
+            TechnologyId::new(c.target),
+            (x, y),
+            (c.end_x, c.end_y),
+            sim_world,
+        ),
         SWEEP_UNLOAD_TRANSPORT => group::unload_transport(host, player, selection, x as i64, y as i64, sim_world),
-        SWEEP_BUILD_UNIT => {
-            commands::build_unit(host, player, selection, c.technology, x as i64, y as i64, c.queued, sim_world)
-        }
+        SWEEP_BUILD_UNIT => commands::build_unit(
+            host,
+            player,
+            selection,
+            TechnologyId::new(c.technology),
+            x as i64,
+            y as i64,
+            c.queued,
+            sim_world,
+        ),
         SWEEP_SMART_FARMERS => {
             commands::smart_farmers(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
         }
@@ -597,7 +612,7 @@ fn run_body(
             SavedUnitId::from_record(c.target),
             x as i32,
             y as i32,
-            c.technology,
+            TechnologyId::new(c.technology),
             sim_world,
         ),
         SWEEP_DROPOFF_RESOURCE => {
@@ -870,7 +885,13 @@ impl GroupSweep {
             let player = Some(player);
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
             if c.body == SWEEP_RESEARCH_TECHNOLOGY {
-                host.research(player, SavedUnitId::new(c.target as u32), c.technology, c.queued, sim_world);
+                host.research(
+                    player,
+                    SavedUnitId::new(c.target as u32),
+                    TechnologyId::new(c.technology),
+                    c.queued,
+                    sim_world,
+                );
             } else {
                 run_body(c, player, &mut host, sim_world);
             }

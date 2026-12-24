@@ -9,7 +9,7 @@
 //! as it is (logged). The group command sweep (group_sweep.rs) writes the log as its USGC record, the gate
 //! of the bodies (tools/sim_capture.py), so every word below is the C++ dry host's, in its order.
 
-use crate::ids::{PlayerHandle, PlayerId, SavedUnitId, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::ag::CommandMarker;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
@@ -395,10 +395,10 @@ impl SweepReads for crate::units::host::tests::MockHost {
 }
 
 impl<'s, G: SweepReads> DryHost<'s, G> {
-    fn can_produce(&mut self, player: Option<PlayerHandle>, technology: i32) -> bool {
+    fn can_produce(&mut self, player: Option<PlayerHandle>, technology: TechnologyId) -> bool {
         // yes without asking (so the sweep reaches the rest of the body; CanProduce's cost reads are the tech
         // capture's TCST records, which the sweep must not add)
-        self.log(&[CAN_PRODUCE, self.game.pid(self.inputs, player), technology as u32]);
+        self.log(&[CAN_PRODUCE, self.game.pid(self.inputs, player), technology.raw() as u32]);
         true
     }
     fn random(&mut self, low: i32, high: i32) -> i32 {
@@ -424,7 +424,7 @@ impl<'s, G: SweepReads> DryHost<'s, G> {
         #[cfg(test)] records: &mut impl super::research::ResearchRead,
         player: Option<PlayerHandle>,
         building: SavedUnitId,
-        technology: i32,
+        technology: TechnologyId,
         five: bool,
         sim_world: &mut crate::World,
     ) {
@@ -813,7 +813,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn wall_plan(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         start: (f32, f32),
         end: (f32, f32),
         _sim_world: &mut crate::World,
@@ -821,7 +821,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[
             WALL_PLAN,
             self.game.pid(self.inputs, player),
-            technology as u32,
+            technology.raw() as u32,
             bits(start.0),
             bits(start.1),
             bits(end.0),
@@ -862,7 +862,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn building_technology(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         builder: super::host::BuildingRequest,
         sim_world: &mut crate::World,
     ) -> Option<(u32, i32, i32)> {
@@ -873,7 +873,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[
             TECH_CLASS,
             pid,
-            technology as u32,
+            technology.raw() as u32,
             u32::from(choice.is_some()),
             choice.map_or(-1, |(_, class, _)| class) as u32,
         ]);
@@ -956,7 +956,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn calamity_of(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         sim_world: &crate::World,
     ) -> Option<(Option<crate::ids::CalamityClassHandle>, Option<crate::game_ids::EECalamityEnum>, bool)> {
         let c = self.game.calamity_of(player, technology, sim_world);
@@ -964,7 +964,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[
             CALAMITY_OF,
             self.game.pid(self.inputs, player),
-            technology as u32,
+            technology.raw() as u32,
             u32::from(c.is_some()),
             crate::tech::calamity_class::kind_number(kind) as u32,
             u32::from(all),
@@ -983,7 +983,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn caster(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         unit: u32,
         check: CastCheck,
         sim_world: &crate::World,
@@ -992,7 +992,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[
             CONTAINS,
             self.game.pid(self.inputs, player),
-            technology as u32,
+            technology.raw() as u32,
             result.kind as u32,
             u32::from(result.contains),
         ]);
@@ -1012,7 +1012,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         group: GroupRef,
         class: Option<crate::ids::CalamityClassHandle>,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         target: u32,
         sim_world: &mut crate::World,
     ) {
@@ -1032,7 +1032,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
                 remove_first(units, u);
             }
         }
-        self.log(&[SPLIT, tag(group) as u32, technology as u32, target]);
+        self.log(&[SPLIT, tag(group) as u32, technology.raw() as u32, target]);
         Self::log_ids(&mut self.log, &self.groups[tag(group)]);
     }
     fn goal_clone(&mut self, goal: &GoalHandle, _sim_world: &mut crate::World) -> Option<GoalHandle> {
@@ -1230,8 +1230,8 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         Self::log_ids(&mut self.log, units);
         Self::log_ids(&mut self.log, &rejected[first..]);
     }
-    fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool, _sim_world: &mut crate::World) {
-        self.log(&[QUEUE_RESEARCH, unit, technology as u32, u32::from(front)]);
+    fn unit_queue_research(&mut self, unit: u32, technology: TechnologyId, front: bool, _sim_world: &mut crate::World) {
+        self.log(&[QUEUE_RESEARCH, unit, technology.raw() as u32, u32::from(front)]);
     }
     fn hack_placement(
         &mut self,

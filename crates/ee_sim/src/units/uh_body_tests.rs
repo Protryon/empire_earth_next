@@ -1,6 +1,6 @@
 use super::*;
 use crate::game_ids::EECalamityEnum as Calamity;
-use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitHandle};
+use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 
 fn player(number: u8) -> PlayerId {
@@ -81,10 +81,11 @@ impl UhHost for Mock {
     fn technology_calamity(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         _sim_world: &crate::World,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
-        let node = self.record(Trace::TechNode, PlayerHandle::opt_u64(player), 0, i64::from(technology), 0) as u64;
+        let node =
+            self.record(Trace::TechNode, PlayerHandle::opt_u64(player), 0, i64::from(technology.raw()), 0) as u64;
         if node == 0 {
             return None;
         }
@@ -340,10 +341,13 @@ fn cheat_completes_the_placed_building() {
 fn calamities_and_ghosts() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::TechNode, 9, 0, 3, 50);
-    assert_eq!(calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 4, sim_world), (None, None, false));
+    assert_eq!(
+        calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), TechnologyId::new(4), sim_world),
+        (None, None, false)
+    );
     assert!(h.rust.is_empty());
     assert_eq!(
-        calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 3, sim_world),
+        calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), TechnologyId::new(3), sim_world),
         (
             Some(crate::ids::CalamityClassHandle::fixture(51)),
             Some(crate::game_ids::EECalamityEnum::kCalamityPlague),
@@ -472,7 +476,7 @@ impl PlacementServices for Mock {
 fn research_uses_the_registered_nodes_own_class() {
     let mut world = crate::World::new();
     use crate::units::player::PlayerQuery;
-    assert!(ResearchOptions(1).read(&world, None).is_none());
+    assert!(ResearchOptions(TechnologyId::new(1)).read(&world, None).is_none());
     let node = world.tech_mut().new_node(false);
     assert!(!ResearchProperties::from_node(&world, node).hero);
     let data = world.tech_mut().new_data();
