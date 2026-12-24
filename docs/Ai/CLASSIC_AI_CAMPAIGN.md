@@ -18,10 +18,11 @@ It reached Bronze at much the same time and improved
 both gold and iron delivery. Check it from both seats.
 
 [The research budget check](CLASSIC_RESEARCH_PAYMENT.md)
-found two turns where an earlier order spent the wood
-margin. Reading current balances delayed research by
-31–52 seconds and left 101 and 112 wood. All 21 special
-requests in the five selected comparisons still got paid.
+found three turns where an earlier order spent the wood
+margin. Reading current balances delayed Metal Working by
+31–52 seconds and Hardened Chisel by nearly eight minutes.
+All 25 special requests in the six selected comparisons
+still got paid, each leaving at least 100 wood.
 
 [On eight fresh maps](CLASSIC_FRESH_DEFENSE.md) skipping
 exposed repairs with ample food saved 218 citizens over 32

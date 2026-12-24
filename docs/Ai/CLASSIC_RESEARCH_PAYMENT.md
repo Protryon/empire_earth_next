@@ -1,13 +1,15 @@
 # Do research orders spend wood already committed this turn?
 
 **Yes. A live balance check protected the 100 wood
-reserve in both cases.** The technology still got paid
-31–52 seconds later. These are selected failures and
-controls from the [paired upgrade study](CLASSIC_JOINT_RESEARCH.md).
+reserve in all three cases.** The two Metal Working
+orders went through 31–52 seconds later. Hardened
+Chisel took nearly eight minutes longer. These are
+selected failures and controls from the [paired upgrade
+study](CLASSIC_JOINT_RESEARCH.md) and its [repeat](CLASSIC_JOINT_REPEAT.md).
 The test measures the purchase rule. It cannot tell us
 whether earlier mining wins more games.
 
-## Two failures, one cause
+## Two Metal Working failures, one cause
 
 The [mining rule](CLASSIC_MINING_REPLAY.md) looks for a
 mining upgrade with eight or more workers on the affected
@@ -76,6 +78,26 @@ module in the tested seat.
   below the margin fell from three to zero. On 1645 the two
   later mining upgrades traded places. The change can affect
   subsequent play.
+
+## What if the town has to wait longer?
+
+On a [second set of maps](CLASSIC_JOINT_REPEAT.md) the
+same problem appeared with Hardened Chisel. On 1663 P2
+with ten extra Copper draws, twelve iron miners triggered
+the request with 342 wood in stock. Building a barracks
+left 117. Buying the upgrade immediately left 17.
+
+In the [replay](results/classic_roll_chisel_reserve.csv)
+the patched simulator repeated the original 10,544 ticks
+and 90,960 gameplay events. Switching to the live check
+then kept the same orders through the barracks and
+deferred the upgrade for 468.882 seconds. This time
+Classic paid with 200 wood available and kept exactly
+100. The [orders](results/classic_roll_chisel_ledger.csv)
+show all four upgrades still got paid. A save during
+the delay reproduced the 5,027 remaining ticks. This
+is one selected failure, separate from the estimate
+of the effect of earlier research.
 
 ## Reproduction
 
@@ -152,4 +174,15 @@ python3 -I "$p/copper_payment.py" "$bank" "$work/reserve" "$work/reserve_reload"
     "$old" "$new" "$work/stockproof"
 cmp "$work/stockproof/cases.csv" docs/Ai/results/classic_roll_payment_cases.csv
 cmp "$work/stockproof/ledger.csv" docs/Ai/results/classic_roll_payment_ledger.csv
+
+exe=$old
+game "$work/polish" rngmining10 1663 2 9000
+exe=$new
+game "$work/polishpay" rngmining10 1663 2 9000
+game "$work/polishpay" rngpaymine10 1663 2 9000
+game "$work/polishsave" rngpaymine10 1663 2 9000 --verify-save-at-ms 4702000
+python3 -I "$p/copper_payment.py" --chisel "$work/polish" "$work/polishpay" "$work/polishsave" \
+    "$old" "$new" "$work/pqReport"
+cmp "$work/pqReport/cases.csv" docs/Ai/results/classic_roll_chisel_reserve.csv
+cmp "$work/pqReport/ledger.csv" docs/Ai/results/classic_roll_chisel_ledger.csv
 ```
