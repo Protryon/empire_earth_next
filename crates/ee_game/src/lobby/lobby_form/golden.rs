@@ -113,15 +113,15 @@ struct Header {
 
 fn header_of(f: &[u8]) -> Header {
     let mut o = Options::default();
-    o.r.map_size = (hk(f, 5) % 5) as u32;
-    o.r.resources = (hk(f, 6) % 6) as u32;
+    o.r.map_size = hk(f, 5) % 5;
+    o.r.resources = hk(f, 6) % 6;
     o.r.epoch_start = (hk(f, 7) % 6) as i32;
     o.r.epoch_end = (hk(f, 8) % 6) as i32;
-    o.r.unit_limit = (50 * (hk(f, 9) % 6)) as u32;
-    o.r.wonders = (hk(f, 10) % 4) as u32;
-    o.r.variant = (hk(f, 11) % 8) as u32;
-    o.r.difficulty = (hk(f, 12) % 4) as u32;
-    o.r.speed = (hk(f, 13) % 4) as u32;
+    o.r.unit_limit = 50 * (hk(f, 9) % 6);
+    o.r.wonders = hk(f, 10) % 4;
+    o.r.variant = hk(f, 11) % 8;
+    o.r.difficulty = hk(f, 12) % 4;
+    o.r.speed = hk(f, 13) % 4;
     o.r.record_games = !hk(f, 14).is_multiple_of(2);
     o.r.custom_civs = !hk(f, 15).is_multiple_of(2);
     o.r.reveal_map = !hk(f, 16).is_multiple_of(2);
@@ -134,12 +134,12 @@ fn header_of(f: &[u8]) -> Header {
             r: EeScreensLobbyPlayerRecord {
                 kind: PlayerKind::from_number(hk(f, 30 + j) % 5),
                 loaded_type: (hk(f, 50 + j) % 5) as i32,
-                citizens: (1 + hk(f, 90 + j) % 20) as u32,
-                color: (hk(f, 110 + j) % 16) as u32,
-                team: (hk(f, 130 + j) % 5) as u32,
+                citizens: 1 + hk(f, 90 + j) % 20,
+                color: hk(f, 110 + j) % 16,
+                team: hk(f, 130 + j) % 5,
                 b36: !hk(f, 150 + j).is_multiple_of(2),
-                engine: (hk(f, 170 + j) % 4) as u32,
-                slot: j as u32,
+                engine: hk(f, 170 + j) % 4,
+                slot: j,
                 ..Default::default()
             },
             name: NAMES[(hk(f, 70 + j) % 6) as usize].to_vec(),

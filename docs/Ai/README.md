@@ -24,6 +24,8 @@ to its own [result tables](results/).
 * [Measure Classic's default siege purchases, tower damage and gun losses](CLASSIC_SIEGE_RELEASE.md).
 * [Track the same raiders under tower fire through ten minutes of combat](CLASSIC_COUNTERFIRE.md).
 * [Separate a withdrawal from the rest of the army's orders and test when to bring the gun home](CLASSIC_SIEGE_RETURNS.md).
+* [Follow the original assault party through a retreat and a second attempt](CLASSIC_SIEGE_SORTIES.md).
+* [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).
 * [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
 * [Trace a missed raid and compare repair trips and town defense](CLASSIC_GUARD_DECISIONS.md).
 * [Measure the effect of sending the guard to nearby farms](CLASSIC_FARM_RELIEF.md).

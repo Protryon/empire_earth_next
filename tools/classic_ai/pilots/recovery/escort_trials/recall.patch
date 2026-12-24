@@ -1,0 +1,18 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -501,13 +501,13 @@
+     end
+     if towers < 2 or foes < 2 then return end
+     local dist = math.max(1, math.sqrt(dx*dx + dy*dy))
+-    x, y = gun.x+round(dx*4/dist), gun.y+round(dy*4/dist)
++    x, y = gun.x+round(dx*2/dist), gun.y+round(dy*2/dist)
+     local tile = ai.tile(x, y)
+     if not tile or not tile.explored or not ai.reach(gun.x, gun.y, x, y)
+             or G.defended(G.defences_near(x,y,24,1), x, y) then return end
+     local troops = {}
+     for _, u in ipairs(recs) do
+-        if not G.committed[u.id] then troops[#troops+1] = u.id end
++        if not G.committed[u.id] and not weapon[u.type] then troops[#troops+1] = u.id end
+     end
+     if #troops == 0 or ai.move(troops, x, y, {forced=true}) ~= "ok" then return end
+     print(string.format("classic_lua fort.rally group=%d gun=%d target=%d at=%d,%d back=%d,%d towers=%d foes=%d",

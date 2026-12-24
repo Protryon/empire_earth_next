@@ -1,0 +1,89 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -454,32 +454,56 @@
+         end
+     end
+ end
+-
+--- The gun may already be outside return fire while escorts are
+--- fighting a sortie. Answer a tower only from this firing position.
+-local function reply(g, recs, view)
++-- A soldier closing with the battery is a target for the escort.
++-- Keep the gun on the tower as long as it can fire outside return
++-- range. Pull the other troops behind it instead of chasing a sortie.
++local function stand(g, recs, view, cands)
+     local h = g.shelter
+-    if not h or G.committed[h.gun] or h.until_ms <= view.time then return end
+-    local t = ai.unit(h.id)
+-    local gun = ai.unit(h.gun)
+-    if not t or not t.armed or not t.type:find("^b_guard_tower_") or not gun or not weapon[gun.type]
+-            or (g.target ~= 0 and g.target ~= t.player) or t.player == ai.me() then return end
+-    local dd = d2(gun.x, gun.y, t.x, t.y)*10000
+-    if dd <= (t.range+100)^2 or dd > gun.range^2 or not ai.can_hurt(gun.type, t.type)
+-            or G.defended(G.defences_near(gun.x, gun.y, 24, 1), gun.x, gun.y) then return end
++    if not h or G.committed[h.gun] or view.time >= h.until_ms then return end
++    local gun, t = ai.unit(h.gun), ai.unit(h.id)
++    if not gun or not t or not t.armed or t.player == ai.me()
++            or not t.type:find("^b_guard_tower_") or not ai.can_hurt(gun.type,t.type)
++            or t.range+100 >= gun.range then return end
+     local n = 0
+-    for _, u in ipairs(recs) do
++    for _,u in ipairs(recs) do
++        if weapon[u.type] and u.id ~= gun.id then return end
+         if not weapon[u.type] and (u.attack or 0) > 0 and near(gun.x, gun.y, u.x, u.y, 9) then
+             n = n+1
+         end
+     end
+-    if n < 3 then return end
+-    if gun.action ~= "attack" or gun.target ~= t.id then
+-        if ai.attack({gun.id}, t.id) ~= "ok" then return end
+-        print(string.format("classic_lua fort.reply group=%d gun=%d target=%d at=%d,%d range=%d reply=%d n=%d",
+-            g.id, gun.id, t.id, gun.x, gun.y, gun.range, t.range, n))
++    if n < 4 then return end
++    local defs = G.defences_near(gun.x, gun.y, 25, 1)
++    local dd = d2(gun.x, gun.y, t.x, t.y)*10000
++    if dd <= (t.range+100)^2 or G.defended(defs,gun.x,gun.y) then return end
++    if dd > gun.range^2 then
++        local x,y = post(gun,t,gun.range)
++        if not x or not near(x,y,gun.x,gun.y,4) then return end
++        if not (gun.action=="move" and gun.tx and near(gun.tx,gun.ty,x,y,1))
++                and ai.move({gun.id},x,y,{forced=true}) ~= "ok" then return end
++    elseif gun.action ~= "attack" or gun.target ~= t.id then
++        if ai.attack({gun.id},t.id) ~= "ok" then return end
+     end
+     G.committed[gun.id], g.aims[gun.id] = true, nil
++    local active = 0
++    for _,c in ipairs(cands) do
++        local u = c.u
++        if c.kind == "soldier" and u.armed and near(gun.x,gun.y,u.x,u.y,6)
++                and not G.defended(defs, u.x, u.y) then
++            intercept(recs,u,gun.x,gun.y)
++            active = active+1
++            if active >= 3 then break end
++        end
++    end
++    local x,y = rally_point(gun.x,gun.y,t)
++    if not G.defended(defs,x,y) and ai.reach(gun.x,gun.y,x,y) then
++        screen({hx=x,hy=y},recs,t,false)
++    end
++    if h.last ~= t.id then
++        print(string.format("classic_lua fort.stand group=%d gun=%d target=%d at=%d,%d n=%d intercept=%d",
++            g.id, gun.id, t.id, gun.x, gun.y, n, active))
++        h.last = t.id
++    end
++    return "hold"
+ end
+
+ -- A separate attack with the same approach can see the same
+@@ -487,10 +511,10 @@
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
+     shelter(g, recs, view)
++    if stand(g, recs, view, cands) then return "hold" end
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end
+-    reply(g, recs, view)
+     if g.task == "raid" then return end
+     local now, towers = view.time, nil
+     for _, c in ipairs(cands) do
