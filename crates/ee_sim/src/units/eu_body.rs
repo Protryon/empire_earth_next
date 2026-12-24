@@ -38,8 +38,7 @@ fn finish_collision(world: &mut crate::World, unit: UnitHandle, complex: bool) -
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return MoveVisibility::default() };
     let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
     let owner = u.rts.player.and_then(|id| world.player_key(id));
-    let sight_origin =
-        (u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT).then_some((u.rts.tile_x, u.rts.tile_y));
+    let sight_origin = u.rts.object_kind.is_complex().then_some((u.rts.tile_x, u.rts.tile_y));
     let draw = u.unit.hit_points != 0
         && !viewer.is_some_and(|v| super::uu_reads::cloaked_enemy_in(world, u, Some(v)))
         && ((viewer.is_some() && viewer == owner) || sight_origin.is_none() || !u.complex.is_foundation);
@@ -324,8 +323,7 @@ pub(super) enum DepartureStart {
 }
 
 fn sight_origin(u: &crate::world::Unit) -> Option<(u32, u32)> {
-    (u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-        .then_some((u.rts.tile_x as u32, u.rts.tile_y as u32))
+    (u.rts.object_kind.is_complex()).then_some((u.rts.tile_x as u32, u.rts.tile_y as u32))
 }
 
 impl super::step::UnitStep<'_> {
@@ -452,7 +450,7 @@ impl Departure {
                 let key = step.key?;
                 let units = step.world.units_mut();
                 units.mark_dying(key);
-                if units.get(key)?.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+                if units.get(key)?.rts.object_kind.is_complex() {
                     return Some(DepartureStart::Complex);
                 }
                 step.start_death(killed)

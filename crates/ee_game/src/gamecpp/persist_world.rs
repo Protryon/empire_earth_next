@@ -825,12 +825,12 @@ mod tests {
 
     #[test]
     fn the_dead_units_of_a_cast_are_saved_the_complex_ones_first() {
-        use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+        use ee_sim::units::kinds::ObjectKind;
         let sim_world = &mut ee_sim::World::new();
         let mut dead = |id, complex| {
             let mut unit = Box::new(ee_sim::world::Unit::new(complex));
             unit.rts.unit_id = id;
-            unit.rts.object_kind.value = if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
+            unit.rts.object_kind = if complex { ObjectKind::ComplexUnit } else { ObjectKind::Unit };
             unit.unit.hit_points = -5;
             unit.complex.is_built = complex;
             unit.physical_model.scale = 1.25;

@@ -66,7 +66,7 @@ fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
 
 impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     fn mouse_ok(&mut self) -> bool {
-        self.calls.cursor_on_map()
+        self.read.owner.is_some_and(|owner| self.calls.cursor_on_map(owner))
     }
     fn first(&mut self, world: &World) -> FirstUnit {
         match self.first_view(world) {
@@ -79,7 +79,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_flags(self.read, world)
     }
     fn in_view(&mut self) -> bool {
-        self.calls.cur_in_view()
+        self.read.owner.is_some_and(|owner| self.calls.cur_in_view(owner))
     }
     fn pick(&mut self, citizens: bool, world: &mut World) -> bool {
         self.calls.cur_pick(self.read, citizens.into(), world);
@@ -243,6 +243,7 @@ mod tests {
     fn with_fake(fake: &mut Fake, test: impl FnOnce(&mut LiveCursor<'_, '_, Fake>, &mut World)) {
         let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
         let mut read = EeScreensCursorRead::empty(&token);
+        read.owner = Some(crate::sim_world::cell());
         test(&mut LiveCursor { calls: fake, read: &mut read }, &mut World::new());
     }
 

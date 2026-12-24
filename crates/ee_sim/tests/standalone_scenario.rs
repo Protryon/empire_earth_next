@@ -433,7 +433,7 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     use ee_sim::scenario::kinds::Join;
     use ee_sim::scenario::lists::ScenarioElementKind::{Conditions, Objects, Triggers};
     use ee_sim::scenario::trigger_members::{OfflineTrigger, TriggerList};
-    use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use ee_sim::units::kinds::ObjectKind;
     use ee_sim::world::Unit;
 
     let mut world = World::new();
@@ -441,7 +441,7 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     let second = PlayerId::new(2).unwrap();
     let id = SavedUnitId::from_parts(second, 5);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.unit_id = id.raw();
     unit.rts.player = Some(second);
     unit.unit.hit_points = 45;
@@ -508,7 +508,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     use ee_sim::scenario::kinds::ConditionKind;
     use ee_sim::scenario::lists::ScenarioElementKind::{Areas, Conditions, Objects, Triggers};
     use ee_sim::scenario::trigger_members::{OfflineTrigger, TriggerError};
-    use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use ee_sim::units::kinds::ObjectKind;
     use ee_sim::world::{Map, Unit};
 
     let mut world = World::new();
@@ -532,7 +532,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     let mut insert = |number: u32, x| {
         let mut unit = Box::new(Unit::new(true));
         let id = SavedUnitId::from_parts(seat, number);
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = id.raw();
         unit.rts.player = Some(seat);
         unit.rts.tile_x = x;
@@ -1034,14 +1034,14 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
             lists::ScenarioElementKind::{Conditions, Objects},
             round::{OfflineInputs, OfflineRound},
         },
-        units::{game_over::OfflineVictory, kinds::EE_OBJECT_COMPLEX_UNIT},
+        units::{game_over::OfflineVictory, kinds::ObjectKind},
         world::{Unit, WorldView},
     };
     let mut world = World::new();
     let slot = PlayerId::new(1).unwrap();
     let saved = SavedUnitId::from_parts(slot, 5).raw();
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.unit_id = saved;
     unit.rts.player = Some(slot);
     unit.unit.hit_points = 20;

@@ -169,7 +169,7 @@ impl PlayerMutation for WriteStat {
             UpgradeChange::Range(v) => {
                 let (class, projectile) = upgrade.linked_classes(table);
                 if let Some(class) = class {
-                    crate::units::improve::upgrade_set_range(
+                    crate::units::improve::set_range(
                         &mut upgrade.fields,
                         &class.fields,
                         projectile.map(|c| &c.fields),
@@ -179,7 +179,7 @@ impl PlayerMutation for WriteStat {
             }
             UpgradeChange::Speed(v) => {
                 if let Some(class) = upgrade.class_id().and_then(|id| table.get(id)) {
-                    crate::units::stats::upgrade_set_max_velocity(&mut upgrade.fields, &class.fields, v);
+                    crate::units::stats::set_max_velocity(&mut upgrade.fields, &class.fields, v);
                 }
             }
         }

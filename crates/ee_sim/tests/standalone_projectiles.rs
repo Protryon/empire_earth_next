@@ -67,7 +67,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, UnitHandle); 2]) {
     world.unit_classes_mut().insert(class, space);
     let units = [(1., 1), (11., 2)].map(|(y, raw)| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = raw;
         unit.unit.unit_class = Some(class);
         unit.unit.hit_points = 1;

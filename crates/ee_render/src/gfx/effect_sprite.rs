@@ -1,35 +1,25 @@
-//! The 2D sprites whole in Rust on `EEE2DRust` (R4.4, twentieth round): the impact (kind 6, `EEE2DImpact`), the blood
+//! The 2D sprites whole in Rust (R4.4, twentieth round): the impact (kind 6, `EEE2DImpact`), the blood
 //! impact (7, `EEE2DImpactBlood`), the muzzle flash (9, `EEE2DMuzzleFlash`), the lightning (8, `EEE2DLightning`), the
 //! plasma pulse (0xa, `EEE2DPlasmaPulse`), the pulse wave (0x2f, `EEE2DPulseWave`), the water ripple (0x22,
 //! `EEE2DWaterRipple`) and the fire trail (0xe, `EEE2DFireTrail`), their classes deleted. Their own state is the
 //! record's `sprite` (the water ripple's the aged record's, as before); the host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
-use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_aged::{aged_step, load_aged, save_aged, EeGfxEffectAged};
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost, RandomHost, WindHost};
 use crate::gfx::effect_reads::TagKind;
-use crate::gfx::effect_state::EeGfxEffectAged;
-use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
+use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::{aged_step, load_aged, load_point, save_aged, save_point, EffectOf};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effects::EeGfxColor;
 use ee_sim::world::effect_store::lifetime::AgeStep;
-
-/// `kEffect2DImpact` .. the kinds of this file.
-pub const EE_GFX_EFFECT_KIND_IMPACT: EffectKind = EffectKind(6);
-pub const EE_GFX_EFFECT_KIND_IMPACT_BLOOD: EffectKind = EffectKind(7);
-pub const EE_GFX_EFFECT_KIND_LIGHTNING: EffectKind = EffectKind(8);
-pub const EE_GFX_EFFECT_KIND_MUZZLE_FLASH: EffectKind = EffectKind(9);
-pub const EE_GFX_EFFECT_KIND_PLASMA_PULSE: EffectKind = EffectKind(0xa);
-pub const EE_GFX_EFFECT_KIND_FIRE_TRAIL: EffectKind = EffectKind(0xe);
-pub const EE_GFX_EFFECT_KIND_PULSE_WAVE: EffectKind = EffectKind(0x2f);
 
 /// The fire trail's rise per ms (0x43fc38).
 const FIRE_TRAIL_RISE: f32 = 0.000_200_000_01;
@@ -85,6 +75,22 @@ pub struct EeGfx2DPoint {
     pub point: Ge3DPoint,
 }
 
+/// What the sprites ask.
+pub trait SpriteHost: EffectHost + RandomHost + PlaceHost + FramesHost + WindHost {
+    fn tag_count(&mut self, kind: TagKind) -> u32;
+    fn tag_point(&mut self, kind: TagKind, index: u32) -> EeGfx2DPoint;
+    fn weapon_point(&mut self) -> Ge3DPoint;
+    fn has_complex(&mut self) -> bool;
+    fn default_point(&mut self) -> Ge3DPoint;
+    fn stats_scale(&mut self) -> f32;
+    fn part_sound(&mut self, location: Ge3DPoint, frame: u32, changed: bool, part0: bool);
+}
+
+/// What the water ripple asks: whether its tile is still blocked.
+pub trait RippleHost: EffectHost {
+    fn tile_blocked(&mut self, x: i32, y: i32) -> bool;
+}
+
 /// A transformation's translation (`GE3DPoint(const GETransformation&)`).
 fn translation(t: &GeTransformation) -> Ge3DPoint {
     Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] }
@@ -109,49 +115,47 @@ fn advance(frame: u32, time: f32, frame_time: u32) -> (u32, f32, bool) {
 }
 
 /// Whether `kind` is one of [`sprite`]'s.
-pub fn is_sprite(kind: EffectKind) -> bool {
+pub fn is_sprite(kind: GraphicKind) -> bool {
     matches!(
         kind,
-        EE_GFX_EFFECT_KIND_IMPACT
-            | EE_GFX_EFFECT_KIND_IMPACT_BLOOD
-            | EE_GFX_EFFECT_KIND_MUZZLE_FLASH
-            | EE_GFX_EFFECT_KIND_LIGHTNING
-            | EE_GFX_EFFECT_KIND_PLASMA_PULSE
-            | EE_GFX_EFFECT_KIND_PULSE_WAVE
-            | EE_GFX_EFFECT_KIND_FIRE_TRAIL
+        GraphicKind::IMPACT
+            | GraphicKind::IMPACT_BLOOD
+            | GraphicKind::MUZZLE_FLASH
+            | GraphicKind::LIGHTNING
+            | GraphicKind::PLASMA_PULSE
+            | GraphicKind::PULSE_WAVE
+            | GraphicKind::FIRE_TRAIL
     )
 }
 
 /// The sprites' virtuals.
-pub fn sprite<H: Effect2DHost>(
-    op: EeGfxEffect3DOp,
+pub fn sprite<H: SpriteHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     let kind = r.base.kind;
     match kind {
-        EE_GFX_EFFECT_KIND_IMPACT | EE_GFX_EFFECT_KIND_IMPACT_BLOOD | EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
-            impact(op, r, g, h)
-        }
-        EE_GFX_EFFECT_KIND_LIGHTNING => lightning(op, r, g, h),
-        EE_GFX_EFFECT_KIND_PLASMA_PULSE => plasma(op, r, g, h),
-        EE_GFX_EFFECT_KIND_PULSE_WAVE => pulse_wave(op, r, g, h),
-        EE_GFX_EFFECT_KIND_FIRE_TRAIL => fire_trail(op, r, g, h),
+        GraphicKind::IMPACT | GraphicKind::IMPACT_BLOOD | GraphicKind::MUZZLE_FLASH => impact(op, r, g, h),
+        GraphicKind::LIGHTNING => lightning(op, r, g, h),
+        GraphicKind::PLASMA_PULSE => plasma(op, r, g, h),
+        GraphicKind::PULSE_WAVE => pulse_wave(op, r, g, h),
+        GraphicKind::FIRE_TRAIL => fire_trail(op, r, g, h),
         _ => Ok(()),
     }
 }
 
 /// `Load` or `Save` of the water ripple after `EEEffect2D`'s and the media's (their results ignored; 0xe803e /
 /// 0xe8089: the aged record's transformation and age).
-pub(crate) fn ripple_file<H: Effect2DHost, F: FileIo>(
+pub(crate) fn ripple_file<H: SpriteHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
     if load {
-        let _ = h.object_media();
+        let _ = h.load_media();
         load_aged(r, f)
     } else {
         save_aged(r, f)
@@ -160,7 +164,7 @@ pub(crate) fn ripple_file<H: Effect2DHost, F: FileIo>(
 
 /// `Load` (`load`) or `Save` of a sprite after `EEEffect2D`'s (whose result each ignores); `version` the file's
 /// version.
-pub fn sprite_file<H: Effect2DHost, F: FileIo>(
+pub fn sprite_file<H: SpriteHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     f: &mut F,
@@ -172,9 +176,9 @@ pub fn sprite_file<H: Effect2DHost, F: FileIo>(
     match kind {
         // 0xe1497 / 0xe1524 (the muzzle flash's forward to them): the start, time, frame, life and, from 0.245, the
         // tag point (else 0)
-        EE_GFX_EFFECT_KIND_IMPACT | EE_GFX_EFFECT_KIND_IMPACT_BLOOD | EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
+        GraphicKind::IMPACT | GraphicKind::IMPACT_BLOOD | GraphicKind::MUZZLE_FLASH => {
             if load {
-                let _ = h.object_media();
+                let _ = h.load_media();
                 s.start = load_point(f)?;
                 s.time = f.read_f32()?;
                 s.frame = f.read_u32()?;
@@ -192,10 +196,10 @@ pub fn sprite_file<H: Effect2DHost, F: FileIo>(
             }
         }
         // 0xe2c0f (the media's error stops it) / 0xe2c5b; 0xe5b04 / 0xe5b45: the time and frame
-        EE_GFX_EFFECT_KIND_LIGHTNING | EE_GFX_EFFECT_KIND_PLASMA_PULSE => {
+        GraphicKind::LIGHTNING | GraphicKind::PLASMA_PULSE => {
             if load {
-                let media = h.object_media();
-                if kind == EE_GFX_EFFECT_KIND_LIGHTNING {
+                let media = h.load_media();
+                if kind == GraphicKind::LIGHTNING {
                     media?;
                 }
                 s.time = f.read_f32()?;
@@ -206,9 +210,9 @@ pub fn sprite_file<H: Effect2DHost, F: FileIo>(
             }
         }
         // 0xe5fa0 / 0xe6004: the age, radius, hit points and shrinking flag
-        EE_GFX_EFFECT_KIND_PULSE_WAVE => {
+        GraphicKind::PULSE_WAVE => {
             if load {
-                let _ = h.object_media();
+                let _ = h.load_media();
                 s.age = f.read_f32()?;
                 s.radius = f.read_f32()?;
                 s.hit_points = f.read_i32()?;
@@ -221,9 +225,9 @@ pub fn sprite_file<H: Effect2DHost, F: FileIo>(
             }
         }
         // 0xe0ec9 / 0xe0f0f: the age and rotation
-        EE_GFX_EFFECT_KIND_FIRE_TRAIL => {
+        GraphicKind::FIRE_TRAIL => {
             if load {
-                let _ = h.object_media();
+                let _ = h.load_media();
                 s.age = f.read_f32()?;
                 s.rotation = f.read_f32()?;
             } else {
@@ -238,7 +242,7 @@ pub fn sprite_file<H: Effect2DHost, F: FileIo>(
 
 /// The impact's tag point `tag_index` on the unit's current frame (`UpdatePosition`, 0xe15e3: nothing without a
 /// unit or complex unit).
-fn impact_follow<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, h: &mut H) {
+fn impact_follow<H: SpriteHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, h: &mut H) {
     if !g.has_unit {
         return;
     }
@@ -253,8 +257,8 @@ fn impact_follow<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &E
 }
 
 /// The impact, blood impact and muzzle flash.
-fn impact<H: Effect2DHost>(
-    op: EeGfxEffect3DOp,
+fn impact<H: SpriteHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -262,20 +266,20 @@ fn impact<H: Effect2DHost>(
     let kind = r.base.kind;
     match op {
         // 0xe103d on a unit, 0xe10af at a point: life 0
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             r.own.life = 0.0;
             Ok(())
         }
-        EeGfxEffect3DOp::CreateAt(at) => {
+        EffectOp::Start(EffectStart::At(at)) => {
             r.own.start = at;
             r.own.life = 0.0;
             Ok(())
         }
         // 0xe458e: the muzzle flash at the weapon tag point; 0
-        EeGfxEffect3DOp::SetUp if kind == EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
+        EffectOp::SetUp if kind == GraphicKind::MUZZLE_FLASH => {
             let start = h.weapon_point();
             r.own.start = start;
-            let _ = h.object_media();
+            let _ = h.load_media();
             let first = h.frames(0).start;
             {
                 let s = &mut *r.own;
@@ -289,8 +293,8 @@ fn impact<H: Effect2DHost>(
         }
         // 0xe123e: the media at its first frame; a unit's at a tag point of kind 6 picked by the game time
         // (`PickTagPoint`, 0xe158e), else at the start; the radius
-        EeGfxEffect3DOp::SetUp => {
-            let media = h.object_media();
+        EffectOp::SetUp => {
+            let media = h.load_media();
             let first = h.frames(0).start;
             {
                 let s = &mut *r.own;
@@ -312,18 +316,18 @@ fn impact<H: Effect2DHost>(
             Ok(media?)
         }
         // 0xe11ca: the frame and start for the draw, the water's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let s = &mut *r.own;
                 s.draw_frame = s.frame;
                 s.draw_position = s.start;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        EeGfxEffect3DOp::Step => impact_step(r, g, h),
-        _ => Ok(()),
+        EffectOp::Step => impact_step(r, g, h),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
@@ -380,7 +384,7 @@ fn draw_blood(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, pictures: 
 
 /// 0xe166b: the animation and its sound; 7 after the last frame unless looping (a loop of a timed impact follows its
 /// tag point again), or when a timed impact's unit dies or its life ends.
-fn impact_step<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn impact_step<H: SpriteHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     let location = r.base.position;
     let (old, time) = (r.own.frame, r.own.time);
     let frames = h.frames(0);
@@ -415,26 +419,26 @@ fn impact_step<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeG
         s.frame = frame;
         s.time = time;
     }
-    h.animation_sound(location, frame, start || frame != old, false);
+    h.part_sound(location, frame, start || frame != old, false);
     Ok(())
 }
 
 /// The lightning.
-fn lightning<H: Effect2DHost>(
-    op: EeGfxEffect3DOp,
+fn lightning<H: SpriteHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xe294b: at the point
-        EeGfxEffect3DOp::CreateAt(at) => {
+        EffectOp::Start(EffectStart::At(at)) => {
             h.set_position(r.base, at);
             Ok(())
         }
         // 0xe29a1: the media at its first frame, half its size above the unit's model point (or its own point)
-        EeGfxEffect3DOp::SetUp => {
-            let media = h.object_media();
+        EffectOp::SetUp => {
+            let media = h.load_media();
             let first = h.frames(0).start;
             {
                 let s = &mut *r.own;
@@ -463,14 +467,14 @@ fn lightning<H: Effect2DHost>(
             Ok(media?)
         }
         // 0xe2a0b: the frame for the draw, the water's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_frame = r.own.frame;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe2c95: the animation and its sound; 7 after the last frame
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let location = r.base.position;
             let (old, time) = (r.own.frame, r.own.time);
             let frames = h.frames(0);
@@ -484,24 +488,24 @@ fn lightning<H: Effect2DHost>(
                 s.time = time;
                 s.frame = frame;
             }
-            h.animation_sound(location, frame, start || frame != old, false);
+            h.part_sound(location, frame, start || frame != old, false);
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// The plasma pulse.
-fn plasma<H: Effect2DHost>(
-    op: EeGfxEffect3DOp,
+fn plasma<H: SpriteHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xe5806: the media at its first frame, at the unit
-        EeGfxEffect3DOp::SetUp => {
-            let media = h.object_media();
+        EffectOp::SetUp => {
+            let media = h.load_media();
             let first = h.frames(0).start;
             {
                 let s = &mut *r.own;
@@ -517,19 +521,19 @@ fn plasma<H: Effect2DHost>(
             Ok(media?)
         }
         // 0xe5804 (the fire trail's too): the frame and position for the draw, the water's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let s = &mut *r.own;
                 s.draw_frame = s.frame;
                 s.draw_position = r.base.position;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe5b6b: follows the unit and loops the animation (frame modulo the count) with its sound; 7 once the unit
         // has no hit points (exactly 0)
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let (old, time) = (r.own.frame, r.own.time);
             let frames = h.frames(0);
             let start = old == frames.start && time == 0.0;
@@ -550,23 +554,23 @@ fn plasma<H: Effect2DHost>(
                 s.time = time;
                 s.frame = frame;
             }
-            h.animation_sound(location, frame, start || frame != old, false);
+            h.part_sound(location, frame, start || frame != old, false);
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// The pulse wave.
-fn pulse_wave<H: Effect2DHost>(
-    op: EeGfxEffect3DOp,
+fn pulse_wave<H: SpriteHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xe5ca6: age 0, radius 0, growing
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             {
                 let s = &mut *r.own;
                 s.age = 0.0;
@@ -577,26 +581,26 @@ fn pulse_wave<H: Effect2DHost>(
             Ok(())
         }
         // 0xe5da0: the radius, the media, the full size (parameter 3)
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             r.base.bounding_radius = g.size;
-            let media = h.object_media();
+            let media = h.load_media();
             r.own.radius = g.param3;
             Ok(media?)
         }
         // 0xe5d39: the age and radius for the draw, the water's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let s = &mut *r.own;
                 s.draw_age = s.age;
                 s.draw_radius = s.radius;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe605a: follows the unit; a hit jumps to the full radius and shrinks to parameter 2, else it grows back by
         // parameter 1; 7 when the unit dies or the life ends
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             if g.unit_hit_points <= 0 {
                 return Err(Stop::Ended);
             }
@@ -624,7 +628,7 @@ fn pulse_wave<H: Effect2DHost>(
             s.hit_points = g.unit_hit_points;
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
@@ -643,19 +647,19 @@ pub(super) fn ripple_step(
 }
 
 /// The water ripple (its state the aged record's).
-pub fn ripple<H: Effect2DHost>(
-    op: EeGfxEffect3DOp,
+pub fn ripple<H: RippleHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xe7daa at a point / 0xe7e50 at a transformation: flattened to height 0, age 0
-        EeGfxEffect3DOp::CreateAt(_) | EeGfxEffect3DOp::CreateTransformation(_) => {
+        EffectOp::Start(EffectStart::At(_)) | EffectOp::Start(EffectStart::Placed(_)) => {
             let a = &mut *r.own;
             match op {
-                EeGfxEffect3DOp::CreateTransformation(t) => a.transformation = t,
-                EeGfxEffect3DOp::CreateAt(p) => {
+                EffectOp::Start(EffectStart::Placed(t)) => a.transformation = t,
+                EffectOp::Start(EffectStart::At(p)) => {
                     a.transformation.m[0][3] = p.x;
                     a.transformation.m[1][3] = p.y;
                 }
@@ -667,8 +671,8 @@ pub fn ripple<H: Effect2DHost>(
             Ok(())
         }
         // 0xe7f34: the media; at the transformation's position; the radius
-        EeGfxEffect3DOp::SetUp => {
-            let media = h.object_media();
+        EffectOp::SetUp => {
+            let media = h.load_media();
             let p = translation(&r.own.transformation);
             {
                 h.set_position(r.base, p);
@@ -677,28 +681,28 @@ pub fn ripple<H: Effect2DHost>(
             Ok(media?)
         }
         // 0xe7ecd: the age for the draw, the units' queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_age = r.own.age;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe80c0: the age; 7 once over or when its tile is no longer blocked
-        EeGfxEffect3DOp::Step => ripple_step(r, g.tick_seconds, g.duration, |[x, y]| h.tile_blocked(x, y)),
-        _ => Ok(()),
+        EffectOp::Step => ripple_step(r, g.tick_seconds, g.duration, |[x, y]| h.tile_blocked(x, y)),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// The fire trail.
-fn fire_trail<H: Effect2DHost>(
-    op: EeGfxEffect3DOp,
+fn fire_trail<H: SpriteHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xe0d38: age 0, a random rotation
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             let rotation = h.effect_random().random() * 6.283_185_5;
             let s = &mut *r.own;
             s.age = 0.0;
@@ -707,7 +711,7 @@ fn fire_trail<H: Effect2DHost>(
             Ok(())
         }
         // 0xe0dee: at the unit (with a complex unit) sized by the start size; the media
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             if h.has_complex() {
                 let p = translation(&h.unit_location());
                 {
@@ -715,21 +719,21 @@ fn fire_trail<H: Effect2DHost>(
                     r.base.bounding_radius = g.start_size;
                 }
             }
-            Ok(h.object_media()?)
+            Ok(h.load_media()?)
         }
         // 0xe5804: the age and position for the draw, the water's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let s = &mut *r.own;
                 s.draw_age = s.age;
                 s.draw_position = r.base.position;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe0f44: drifts with the wind, rising and growing; 7 once over
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let mut p = r.base.position;
             let wind = h.wind();
             let elapsed = g.tick_time;
@@ -749,7 +753,7 @@ fn fire_trail<H: Effect2DHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
@@ -849,11 +853,11 @@ pub(crate) fn draw(
     x: &mut DrawList,
 ) {
     match r.base.kind {
-        EE_GFX_EFFECT_KIND_IMPACT_BLOOD => draw_blood(r, g, pictures, x),
-        EE_GFX_EFFECT_KIND_LIGHTNING => draw_lightning(r, g, pictures, x),
-        EE_GFX_EFFECT_KIND_PLASMA_PULSE => draw_plasma(r, g, pictures, x),
-        EE_GFX_EFFECT_KIND_PULSE_WAVE => draw_pulse_wave(r, g, pictures, x),
-        EE_GFX_EFFECT_KIND_FIRE_TRAIL => draw_fire_trail(r, g, x),
+        GraphicKind::IMPACT_BLOOD => draw_blood(r, g, pictures, x),
+        GraphicKind::LIGHTNING => draw_lightning(r, g, pictures, x),
+        GraphicKind::PLASMA_PULSE => draw_plasma(r, g, pictures, x),
+        GraphicKind::PULSE_WAVE => draw_pulse_wave(r, g, pictures, x),
+        GraphicKind::FIRE_TRAIL => draw_fire_trail(r, g, x),
         _ => draw_impact(r, g, pictures, x),
     }
 }

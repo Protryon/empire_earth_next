@@ -339,7 +339,7 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
 
 fn point(world: &mut crate::World, x: i32, y: i32) -> UnitHandle {
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.tile_x = x;
     unit.rts.tile_y = y;
     unit.rts.player = crate::ids::PlayerId::new(1);

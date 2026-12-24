@@ -711,7 +711,7 @@ fn reset_stats(
     projectile: Option<&crate::world::UnitClass>,
 ) {
     let class = &base.fields;
-    crate::units::improve::upgrade_set_range(&mut u.fields, class, projectile.map(|p| &p.fields), class.range);
+    crate::units::improve::set_range(&mut u.fields, class, projectile.map(|p| &p.fields), class.range);
     crate::units::stats::init(&mut u.fields, class);
     crate::units::improvement::reapply(&mut crate::units::improvement::Record {
         data,

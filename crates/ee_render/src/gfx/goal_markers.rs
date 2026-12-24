@@ -23,30 +23,69 @@ use ee_sim::ids::{PlayerId, UnitId};
 const EE_GFX_MARKER_GOAL_SPACING: f32 = 0.4;
 /// `kGoalHeight` (0x441298): the markers' height above the ground.
 const EE_GFX_MARKER_GOAL_HEIGHT: f32 = 0.02;
-/// A marker's type: 0 a marching line, 1 a waypoint icon, 2..6 the rally flags (a building's, a fighter's, a
-/// bomber's, an atomic bomber's, a paratrooper's).
+/// What a marker shows, in the order in which a goal's markers are made.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct MarkerType(u8);
+pub enum MarkerType {
+    /// a marching line from goal to goal
+    #[default]
+    Line,
+    Waypoint,
+    /// the rally flags, one for each kind of unit that a building sends out
+    BuildingRally,
+    FighterRally,
+    BomberRally,
+    AtomicBomberRally,
+    ParatrooperRally,
+}
 
 impl MarkerType {
-    pub const LINE: MarkerType = MarkerType(0);
     /// every type, in order
-    pub const ALL: [MarkerType; 7] =
-        [MarkerType(0), MarkerType(1), MarkerType(2), MarkerType(3), MarkerType(4), MarkerType(5), MarkerType(6)];
+    pub const ALL: [MarkerType; 7] = [
+        Self::Line,
+        Self::Waypoint,
+        Self::BuildingRally,
+        Self::FighterRally,
+        Self::BomberRally,
+        Self::AtomicBomberRally,
+        Self::ParatrooperRally,
+    ];
 
     /// its place among [`MarkerType::ALL`]
     pub fn index(self) -> usize {
-        usize::from(self.0)
+        self as usize
     }
 
     fn is_rally_flag(self) -> bool {
-        matches!(self.0, 2..=6)
+        !matches!(self, Self::Line | Self::Waypoint)
     }
-}
 
-impl std::fmt::Display for MarkerType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
+    /// How far sideways this marker stands for a goal in `queue` of a unit of `kind`; none when such a goal does not
+    /// show it. `several_rallies`: more than one selected building has a rally order.
+    fn offset(self, kind: UnitKind, queue: u32, p: &EeGfxGoalPlayer, several_rallies: bool) -> Option<f32> {
+        use UnitKind::{Aircraft, Airport, Building, Carrier, Other};
+        // An airport's queues 1 to 4 are its fighters', bombers', atomic bombers' and paratroopers' orders.
+        let known_yet = !matches!(queue, 3 | 4) || p.late_epoch;
+        let (shows, offset) = match (self, kind) {
+            (Self::Line, Other) => (queue == 0, 0.0),
+            (Self::Line, Airport) => {
+                (queue != 0 && known_yet, queue.wrapping_sub(2) as i32 as f32 * EE_GFX_MARKER_GOAL_SPACING)
+            }
+            (Self::Line, Building) => (queue == 1 && several_rallies, 0.0),
+            (Self::Line, Carrier) => (p.shift_mode, 0.0),
+            (Self::Waypoint, Other) => (queue == 0, 0.0),
+            (Self::Waypoint, Carrier) => (p.shift_mode && queue == 0, 0.0),
+            (Self::Line | Self::Waypoint, Aircraft) => (true, 0.0),
+            (Self::BuildingRally, Building) => (queue == 1, 0.0),
+            (Self::FighterRally, Airport) => (queue == 1, -EE_GFX_MARKER_GOAL_SPACING),
+            (Self::FighterRally, Aircraft | Carrier) => (queue == 1, 0.0),
+            (Self::BomberRally, Airport) => (queue == 2, 0.0),
+            (Self::AtomicBomberRally, Airport) => (queue == 3 && known_yet, EE_GFX_MARKER_GOAL_SPACING),
+            (Self::ParatrooperRally, Airport) => {
+                (queue == 4 && known_yet, EE_GFX_MARKER_GOAL_SPACING + EE_GFX_MARKER_GOAL_SPACING)
+            }
+            _ => (false, 0.0),
+        };
+        shows.then_some(offset)
     }
 }
 
@@ -77,8 +116,8 @@ impl GoalKind {
 pub struct GoalMarker {
     pub from: Ge3DPoint,
     pub to: Ge3DPoint,
-    /// its effect's handle (0: none: the graphic effect is above the detail setting)
-    pub effect: u32,
+    /// its effect's handle (none when the graphic effect is above the detail setting)
+    pub effect: Option<u32>,
     pub kind: MarkerType,
     pub changed: bool,
 }
@@ -157,7 +196,7 @@ pub trait GoalHost {
     fn goal_count(&mut self, unit: u32, queue: u32, sim_world: &ee_sim::World) -> u32;
     fn goal(&mut self, segment: GoalSegment, sim_world: &ee_sim::World) -> EeGfxGoalStep;
     fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint>;
-    fn create(&mut self, marker: MarkerType, player: PlayerId, sim_world: &mut ee_sim::World) -> u32;
+    fn create(&mut self, marker: MarkerType, player: PlayerId, sim_world: &mut ee_sim::World) -> Option<u32>;
     fn destroy(&mut self, effect: u32, sim_world: &ee_sim::World);
     fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint, sim_world: &ee_sim::World);
     fn move_icon(&mut self, effect: u32, to: &Ge3DPoint, sim_world: &ee_sim::World);
@@ -197,7 +236,7 @@ impl GoalHost for Markers<'_> {
     fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint> {
         effect_world::ground_at(world, point)
     }
-    fn create(&mut self, marker: MarkerType, player: PlayerId, sim_world: &mut ee_sim::World) -> u32 {
+    fn create(&mut self, marker: MarkerType, player: PlayerId, sim_world: &mut ee_sim::World) -> Option<u32> {
         super::manager_obj::goal_create(self.token, marker, player, sim_world)
     }
     fn destroy(&mut self, effect: u32, sim_world: &ee_sim::World) {
@@ -216,12 +255,11 @@ impl GoalHost for Markers<'_> {
 enum UnitKind {
     /// an airplane or a planet spaceship
     Aircraft,
-    /// an airport
-    Special,
+    Airport,
     /// a naval or space building with air traffic
     Carrier,
     /// another building
-    Citizen,
+    Building,
     Other,
 }
 
@@ -230,14 +268,14 @@ fn unit_kind(u: &EeGfxGoalUnit) -> UnitKind {
     {
         UnitKind::Aircraft
     } else if u.unit_type == known::unit::B_AIRPORT {
-        UnitKind::Special
+        UnitKind::Airport
     } else if (u.category == EEUnitCategory::kUnitCategoryNavalBuilding
         || u.category == EEUnitCategory::kUnitCategorySpaceBuilding)
         && u.air_traffic_type != 0
     {
         UnitKind::Carrier
     } else if u.category == EEUnitCategory::kUnitCategoryBuilding {
-        UnitKind::Citizen
+        UnitKind::Building
     } else {
         UnitKind::Other
     }
@@ -294,7 +332,9 @@ impl EeGfxGoalMarkers {
         let Some(list) = self.goals.get_mut(&player).and_then(|kinds| kinds.get_mut(&marker)) else { return };
         while list.len() as u32 > count {
             let m = list.pop().expect("a marker");
-            h.destroy(m.effect, sim_world);
+            if let Some(effect) = m.effect {
+                h.destroy(effect, sim_world);
+            }
         }
     }
 
@@ -309,14 +349,8 @@ impl EeGfxGoalMarkers {
         for u in 0..p.unit_count {
             let unit = h.unit(u, sim_world);
             let kind = unit_kind(&unit);
-            let (other, citizen, special, aircraft, carrier) = (
-                kind == UnitKind::Other,
-                kind == UnitKind::Citizen,
-                kind == UnitKind::Special,
-                kind == UnitKind::Aircraft,
-                kind == UnitKind::Carrier,
-            );
-            if !special && !citizen && !carrier && !p.shift_mode {
+            let building = matches!(kind, UnitKind::Airport | UnitKind::Building | UnitKind::Carrier);
+            if !building && !p.shift_mode {
                 continue;
             }
             if !unit.on_tile && !unit.held {
@@ -344,64 +378,14 @@ impl EeGfxGoalMarkers {
                     let to = step.to;
                     target = step.target;
                     for t in MarkerType::ALL {
-                        let mut offset = Ge3DPoint { x: 0.0, y: 0.0, z: EE_GFX_MARKER_GOAL_HEIGHT };
-                        match t.0 {
-                            0 => {
-                                if !(other && q == 0)
-                                    && !(special && q != 0 && ((q != 3 && q != 4) || p.late_epoch))
-                                    // The original checked the untrimmed list here. It included both the
-                                    // previous tick's orders and any extra ones already visited this tick.
-                                    && !(citizen && q == 1 && (self.multiple_rallies == Some(player) || building_rallies > 1))
-                                    && !aircraft
-                                    && !(carrier && p.shift_mode)
-                                {
-                                    continue;
-                                }
-                                if special {
-                                    offset.x = q.wrapping_sub(2) as i32 as f32 * EE_GFX_MARKER_GOAL_SPACING;
-                                }
-                            }
-                            1 => {
-                                if !(other && q == 0) && !(carrier && p.shift_mode && q == 0) && !aircraft {
-                                    continue;
-                                }
-                            }
-                            2 => {
-                                if !citizen || q != 1 {
-                                    continue;
-                                }
-                                building_rallies += 1;
-                            }
-                            3 => {
-                                if !special && !aircraft && !carrier {
-                                    continue;
-                                }
-                                if q != 1 {
-                                    continue;
-                                }
-                                if special {
-                                    offset.x = -EE_GFX_MARKER_GOAL_SPACING; // `kGoalSpacing * -1.0f`
-                                }
-                            }
-                            4 => {
-                                if !special || q != 2 {
-                                    continue;
-                                }
-                                offset.x = 0.0;
-                            }
-                            5 => {
-                                if !special || !p.late_epoch || q != 3 {
-                                    continue;
-                                }
-                                offset.x = EE_GFX_MARKER_GOAL_SPACING;
-                            }
-                            _ => {
-                                if !special || !p.late_epoch || q != 4 {
-                                    continue;
-                                }
-                                offset.x = EE_GFX_MARKER_GOAL_SPACING + EE_GFX_MARKER_GOAL_SPACING;
-                            }
+                        // The original checked the untrimmed list here. It included both the previous tick's
+                        // orders and any extra ones already visited this tick.
+                        let several_rallies = self.multiple_rallies == Some(player) || building_rallies > 1;
+                        let Some(aside) = t.offset(kind, q, &p, several_rallies) else { continue };
+                        if t == MarkerType::BuildingRally {
+                            building_rallies += 1;
                         }
+                        let offset = Ge3DPoint { x: aside, y: 0.0, z: EE_GFX_MARKER_GOAL_HEIGHT };
                         // SetRallyGoal clones the order into each building's queue. Draw only one flag
                         // at that exact map point. Keep line and waypoint effects separate, and retain
                         // the different flags for each kind of aircraft.
@@ -457,15 +441,14 @@ impl EeGfxGoalMarkers {
         for kinds in self.goals.values_mut() {
             for list in kinds.values_mut() {
                 for m in list.iter_mut() {
-                    if !m.changed {
+                    if !std::mem::take(&mut m.changed) {
                         continue;
                     }
-                    match m.kind.0 {
-                        0 => h.move_line(m.effect, &m.from, &m.to, sim_world),
-                        1..=6 => h.move_icon(m.effect, &m.to, sim_world),
-                        _ => {}
+                    let Some(effect) = m.effect else { continue };
+                    match m.kind {
+                        MarkerType::Line => h.move_line(effect, &m.from, &m.to, sim_world),
+                        _ => h.move_icon(effect, &m.to, sim_world),
                     }
-                    m.changed = false;
                 }
             }
         }
@@ -475,8 +458,8 @@ impl EeGfxGoalMarkers {
     pub fn clear<H: GoalHost>(&mut self, h: &mut H, sim_world: &ee_sim::World) {
         for kinds in self.goals.values() {
             for list in kinds.values() {
-                for m in list {
-                    h.destroy(m.effect, sim_world);
+                for effect in list.iter().filter_map(|m| m.effect) {
+                    h.destroy(effect, sim_world);
                 }
             }
         }
@@ -551,10 +534,10 @@ mod tests {
         fn ground(&mut self, point: &Ge3DPoint, _world: &ee_sim::World) -> Option<Ge3DPoint> {
             (point.x >= 0.0).then_some(pt(point.x, point.y, -1.0))
         }
-        fn create(&mut self, marker: MarkerType, player: PlayerId, _sim_world: &mut ee_sim::World) -> u32 {
+        fn create(&mut self, marker: MarkerType, player: PlayerId, _sim_world: &mut ee_sim::World) -> Option<u32> {
             self.next += 1;
-            self.log.push(format!("create {marker} {} -> {}", player.raw(), self.next));
-            self.next
+            self.log.push(format!("create {} {} -> {}", marker.index(), player.raw(), self.next));
+            Some(self.next)
         }
         fn destroy(&mut self, effect: u32, _: &ee_sim::World) {
             self.log.push(format!("destroy {effect}"));
@@ -612,7 +595,7 @@ mod tests {
                 "icon 4 (7.0, 8.0, 0.0)",
             ]
         );
-        assert_eq!(m.goals[&ONE][&MarkerType(0)][1].from, pt(5.0, 6.0, 0.0));
+        assert_eq!(m.goals[&ONE][&MarkerType::Line][1].from, pt(5.0, 6.0, 0.0));
         // the next tick with one goal fewer: the leftovers trimmed by type (every marker is moved each tick)
         w.log.clear();
         w.units[0].1[0].pop();
@@ -642,11 +625,11 @@ mod tests {
         w.units = vec![(building, vec![vec![], vec![rally]]); 3];
         w.player.unit_count = 3;
         let mut markers = EeGfxGoalMarkers::new();
-        let flag = MarkerType(2);
+        let flag = MarkerType::BuildingRally;
         markers.update(&mut w, sim_world);
-        assert_eq!(markers.count(ONE, MarkerType::LINE), 1);
+        assert_eq!(markers.count(ONE, MarkerType::Line), 1);
         markers.update(&mut w, sim_world);
-        assert_eq!(markers.count(ONE, MarkerType::LINE), 3);
+        assert_eq!(markers.count(ONE, MarkerType::Line), 3);
         assert_eq!(markers.count(ONE, flag), 1);
         assert_eq!(w.log.iter().filter(|entry| entry.starts_with("create 2 ")).count(), 1);
         assert_eq!(w.log.iter().filter(|entry| *entry == "icon 1 (5.0, 6.0, 0.0)").count(), 2);
@@ -656,7 +639,7 @@ mod tests {
         markers.update(&mut w, sim_world);
         assert_eq!(markers.count(ONE, flag), 2);
         assert_eq!(markers.goals[&ONE][&flag][1].to.x, 5.25);
-        let second = markers.goals[&ONE][&flag][1].effect;
+        let second = markers.goals[&ONE][&flag][1].effect.unwrap();
         w.units[1].1[1][0] = rally;
         markers.update(&mut w, sim_world);
         assert_eq!(markers.count(ONE, flag), 1);
@@ -665,12 +648,12 @@ mod tests {
         w.player.unit_count = 0;
         markers.update(&mut w, sim_world);
         assert_eq!(markers.count(ONE, flag), 0);
-        assert_eq!(markers.count(ONE, MarkerType::LINE), 0);
+        assert_eq!(markers.count(ONE, MarkerType::Line), 0);
         assert!(w.log.contains(&"destroy 1".to_string()));
         w.player.unit_count = 1;
         markers.update(&mut w, sim_world);
         assert_eq!(markers.count(ONE, flag), 1);
-        assert_eq!(markers.count(ONE, MarkerType::LINE), 0);
+        assert_eq!(markers.count(ONE, MarkerType::Line), 0);
     }
 
     #[test]
@@ -693,7 +676,7 @@ mod tests {
         m.update(&mut w, sim_world);
         // queue 1: a line (offset (1 - 2) * 0.4) and the type 3 flag (offset -0.4) for both goals; queue 4: a line
         // (offset 0.8) and the type 6 flag (0.8)
-        let lines = &m.goals[&ONE][&MarkerType(0)];
+        let lines = &m.goals[&ONE][&MarkerType::Line];
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0].to, pt(101.0 - 0.4, 1.0, 0.0));
         assert_eq!(lines[0].from, pt(2.0, 2.0, 0.5));
@@ -701,10 +684,10 @@ mod tests {
         assert_eq!(lines[1].from, pt(1.0 - 0.4, 1.0, 0.0));
         assert_eq!(lines[1].to, pt(102.0 - 0.4, 2.0, 0.0));
         assert_eq!(lines[2].to, pt(3.0 + 0.8, 3.0, 0.0));
-        assert_eq!(m.goals[&ONE][&MarkerType(3)].len(), 2);
-        assert_eq!(m.goals[&ONE][&MarkerType(3)][0].to, pt(101.0 - 0.4, 1.0, 0.0));
-        assert_eq!(m.goals[&ONE][&MarkerType(6)].len(), 1);
-        assert_eq!(m.goals[&ONE][&MarkerType(6)][0].to, pt(3.0 + 0.8, 3.0, 0.0));
+        assert_eq!(m.goals[&ONE][&MarkerType::FighterRally].len(), 2);
+        assert_eq!(m.goals[&ONE][&MarkerType::FighterRally][0].to, pt(101.0 - 0.4, 1.0, 0.0));
+        assert_eq!(m.goals[&ONE][&MarkerType::ParatrooperRally].len(), 1);
+        assert_eq!(m.goals[&ONE][&MarkerType::ParatrooperRally][0].to, pt(3.0 + 0.8, 3.0, 0.0));
     }
 
     #[test]
@@ -718,9 +701,9 @@ mod tests {
         w.player.unit_count = 2;
         let mut markers = EeGfxGoalMarkers::new();
         markers.update(&mut w, sim_world);
-        assert_eq!(markers.count(ONE, MarkerType::LINE), 4);
-        assert_eq!(markers.count(ONE, MarkerType(3)), 1);
-        assert_eq!(markers.count(ONE, MarkerType(4)), 1);
+        assert_eq!(markers.count(ONE, MarkerType::Line), 4);
+        assert_eq!(markers.count(ONE, MarkerType::FighterRally), 1);
+        assert_eq!(markers.count(ONE, MarkerType::BomberRally), 1);
     }
 
     #[test]
@@ -739,7 +722,7 @@ mod tests {
         ]]));
         let mut markers = EeGfxGoalMarkers::new();
         markers.update(&mut w, sim_world);
-        let lines = &markers.goals[&ONE][&MarkerType::LINE];
+        let lines = &markers.goals[&ONE][&MarkerType::Line];
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].from, pt(1.0, 1.0, 0.0));
         assert_eq!(lines[1].from, lines[0].to);

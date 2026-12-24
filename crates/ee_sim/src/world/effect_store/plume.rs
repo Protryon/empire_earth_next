@@ -5,8 +5,6 @@ use crate::world::effects::EffectRandom;
 use crate::world::graphic_effects::GraphicKind;
 use ee_base::math::types::Ge3DPoint;
 
-pub const VELOCITY_PARTICLE: GraphicKind = GraphicKind(0xc);
-
 /// `EEE2DSmokePlume`'s state (kind 0xb) and the velocity particle's (kind 0xc, the original's
 /// `EEE2DVelocityParticle`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -53,7 +51,7 @@ impl Plume {
     /// Only a velocity particle also moves its owning effect. A normal
     /// puff can drift independently of its origin.
     pub fn step(&mut self, kind: GraphicKind, t: &PlumeTick) -> Motion {
-        if kind == VELOCITY_PARTICLE {
+        if kind == GraphicKind::VELOCITY_PARTICLE {
             let elapsed = t.tick_time;
             let step = elapsed * 0.125;
             let duration = t.duration as f32;
@@ -100,12 +98,12 @@ mod tests {
             ..Default::default()
         };
         let mut p = Plume::default();
-        assert_eq!(p.step(VELOCITY_PARTICLE, &tick), Motion::Moved);
+        assert_eq!(p.step(GraphicKind::VELOCITY_PARTICLE, &tick), Motion::Moved);
         assert_eq!((p.age, p.start.x), (1.0, 12.5));
-        assert_eq!(p.step(VELOCITY_PARTICLE, &tick), Motion::Finished);
+        assert_eq!(p.step(GraphicKind::VELOCITY_PARTICLE, &tick), Motion::Finished);
         assert_eq!(p.start.x, 12.5);
         let mut puff = Plume::default();
-        assert_eq!(puff.step(GraphicKind(0xb), &tick), Motion::Stationary);
+        assert_eq!(puff.step(GraphicKind::SMOKE_PLUME, &tick), Motion::Stationary);
         assert_eq!((puff.age, puff.start.x), (0.5, 6.25));
     }
 }

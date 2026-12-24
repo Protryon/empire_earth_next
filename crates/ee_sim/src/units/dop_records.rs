@@ -159,9 +159,7 @@ impl RecordUpdate<DoppelgangerId> for Observation {
                 view.transformation = u.map(|u| u.physical_model.location).unwrap_or_default();
                 view.scale = u.map_or(0., |u| u.physical_model.scale);
                 view.parts = u.map(crate::units::obj_fields::PartAngles::of).unwrap_or_default();
-                view.is_foundation = u.is_some_and(|u| {
-                    u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.is_foundation
-                });
+                view.is_foundation = u.is_some_and(|u| u.rts.object_kind.is_complex() && u.complex.is_foundation);
             }
             Appearance::Simple { scale, position } => {
                 crate::units::dop_file::place_simple(&mut view, scale);
@@ -276,7 +274,7 @@ impl RecordUpdate<Option<UnitHandle>> for NewImage {
                 let tile = raw.and_then(|u| world.map()?.tile_at_pos(u.rts.tile?)?.key());
                 let complex = raw.and_then(|u| world.units().key_of(u.unit.complex_unit?));
                 let large = raw.is_some_and(|u| {
-                    u.rts.object_kind.value >= crate::units::kinds::EE_OBJECT_UNIT
+                    u.rts.object_kind.is_unit()
                         && (complex.is_some()
                             || u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| c.fields.tile_size > 1))
                 });
@@ -413,7 +411,7 @@ mod tests {
         let mut w = World::new();
         let mut unit = Box::new(Unit::new(true));
         unit.rts.is_valid = true;
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (uid, handle) = w.units_mut().insert(unit, false);
         w.units_mut().get_mut(uid).unwrap().unit.complex_unit = Some(uid);
         let live = NewImage::Live.apply(&mut w, Some(handle));
@@ -580,7 +578,7 @@ mod tests {
     fn doppelganger_copies_the_seen_unit() {
         let mut w = World::new();
         let mut u = Box::new(Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.complex.is_foundation = true;
         u.unit.resource_amount = 55;
         u.unit.hit_points = 9;

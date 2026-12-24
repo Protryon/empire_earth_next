@@ -1,6 +1,6 @@
 //! Rebuild units in owner-list order, then attach the saved spatial lists. UnitId and upgrade handles
 //! are local to the destination and never cross the archive boundary.
-use super::{Row, UnitArchive, EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+use super::{ObjectKind, Row, UnitArchive};
 use crate::{
     ids::{PlayerId, SavedUnitId, StatsHandle},
     units::player_objects::EE_UNITS_PLAYER_UNIT_BUCKETS,
@@ -133,7 +133,7 @@ impl UnitArchive {
             let mut u = Box::new(Unit::new(complex));
             u.rts.unit_id = id.raw();
             u.rts.player = Some(b.owner);
-            u.rts.object_kind.value = if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
+            u.rts.object_kind = if complex { ObjectKind::ComplexUnit } else { ObjectKind::Unit };
             u.rts.previous = previous;
             u.unit.unit_class = b.class.as_ref().map(|c| c.id);
             u.unit.stats = stats;

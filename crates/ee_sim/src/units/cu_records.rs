@@ -73,7 +73,7 @@ impl super::step::UnitStep<'_> {
         let unit = units.get(id)?;
         Some(if holders != 0 {
             Release::Retained(inspect(units, unit))
-        } else if unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        } else if unit.rts.object_kind.is_complex() {
             Release::Complex(super::cu_life::PendingModelRelease::free_parts(self))
         } else {
             Release::Simple
@@ -1018,7 +1018,7 @@ impl Change {
                     return false;
                 };
                 let exiting = airport.complex.exiting_unit_id;
-                if airport.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT || exiting == -1 {
+                if !airport.rts.object_kind.is_complex() || exiting == -1 {
                     return false;
                 }
                 if passenger(units, airport, i64::from(exiting as u32)).and_then(|(_, handle)| handle) != plane {
@@ -1905,7 +1905,7 @@ mod tests {
         other.rts.unit_id = u32::MAX - 1;
         let (other_id, other) = world.units_mut().insert(other, true);
         let mut airport = Box::new(Unit::new(true));
-        airport.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        airport.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         airport.complex.cargo = vec![None, Some(pid), Some(other_id)];
         airport.complex.exiting_unit_id = -2;
         let (id, carrier) = world.units_mut().insert(airport, true);
@@ -2211,7 +2211,7 @@ mod tests {
         use crate::units::step::UnitStep;
         let mut world = World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.complex.num_orbitals = 1;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().add_holder(key).unwrap();

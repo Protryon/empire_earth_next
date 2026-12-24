@@ -1288,7 +1288,8 @@ impl Driver {
                 Err(_) => self.fail(&format!("--editor-out: cannot write {out}")),
             }
         };
-        let result = super::editor::run(&script, &mut |w| self.game.editor_step(w), &mut |bytes| match file.as_mut() {
+        let mut steps = super::sed_run::EditorScript::default();
+        let result = super::editor::run(&script, &mut |w| steps.step(w), &mut |bytes| match file.as_mut() {
             Some(f) => {
                 let _ = f.write_all(bytes);
                 let _ = f.flush();

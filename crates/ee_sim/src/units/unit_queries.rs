@@ -375,7 +375,7 @@ mod tests {
         let current = ClassId::new(2);
         world.unit_classes_mut().insert(current, UnitClass::new());
         let mut plane = Box::new(Unit::new(true));
-        plane.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        plane.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         plane.unit.unit_class = Some(current);
         plane.complex.is_commandable = false;
         plane.complex.flight_time = 3;
@@ -433,7 +433,7 @@ mod tests {
         let other = ClassId::new(2);
         let current = world.unit_classes_mut().insert(other, UnitClass::new());
         let mut object = Box::new(Unit::new(true));
-        object.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        object.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         object.unit.unit_class = Some(other);
         let (id, unit) = world.units_mut().insert(object, true);
         let query = UnitQueries { unit, class: Some(action) };
@@ -485,7 +485,7 @@ mod tests {
                         cls.fields.unit_type = ClassId::new(unit_type as u16);
                         let class = world.unit_classes_mut().insert(cid, cls);
                         let mut unit = Box::new(Unit::new(true));
-                        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                         unit.unit.unit_class = Some(cid);
                         unit.unit.hit_points = hp;
                         unit.complex.growth = growth;

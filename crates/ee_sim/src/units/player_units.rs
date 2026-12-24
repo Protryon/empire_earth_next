@@ -329,8 +329,8 @@ impl UnitQuery {
             Self::WorldId(id) => super::uu_cases::world_unit_in(world, id),
             Self::WorldComplex(id) => {
                 let handle = super::uu_cases::world_unit_in(world, id)?;
-                let kind = units.get_by_handle(handle)?.rts.object_kind.value;
-                (super::kinds::object_kinds_of(kind) & super::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0).then_some(handle)
+                let kind = units.get_by_handle(handle)?.rts.object_kind;
+                kind.is_complex().then_some(handle)
             }
             Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
             Self::Previous(handle) => units.key_of(units.get_by_handle(handle)?.rts.previous?),

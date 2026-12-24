@@ -336,7 +336,7 @@ fn pick_unit_at_mouse(
     owner: &crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> Option<ee_sim::ids::UnitHandle> {
-    let position = crate::rts::mouse::position();
+    let position = owner.mouse.position();
     super::picker::pick_default_at(owner, [position.x, position.y], 0, true, sim_world)
 }
 

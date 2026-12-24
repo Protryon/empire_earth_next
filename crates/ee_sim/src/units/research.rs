@@ -196,7 +196,7 @@ mod tests {
     use super::*;
     use crate::ids::PlayerHandle;
     use crate::units::host::tests::{Call, MockHost};
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::units::store::EeUnitRecord;
 
     const P: usize = 0x500;
@@ -215,7 +215,7 @@ mod tests {
             id,
             owner: id >> 24,
             player: Some(PlayerHandle::fixture(P)),
-            object_kind: EE_OBJECT_COMPLEX_UNIT,
+            object_kind: ObjectKind::ComplexUnit,
             unit_type: Some(unit_type),
             hit_points: 100,
             built: true,

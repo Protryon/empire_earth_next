@@ -483,7 +483,7 @@ impl Selection for RestoredMember {
             let bucket = world.player(slot)?.buckets[self.0 as usize & 0x7f];
             let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, self.0);
             let unit = world.units().get_by_handle(handle)?;
-            return (unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).then_some(self.0);
+            return unit.rts.object_kind.is_complex().then_some(self.0);
         }
         let handle = crate::units::player_units::UnitQuery::WorldComplex(self.0).resolve(world)?;
         Some(world.units().get_by_handle(handle)?.rts.unit_id)
@@ -733,8 +733,7 @@ impl Selection for Birth {
 }
 
 fn is_newborn_animal(unit: &crate::world::Unit) -> bool {
-    use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
-    object_kinds_of(unit.rts.object_kind.value) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
+    unit.rts.object_kind.is_complex()
 }
 
 struct Newborn {
@@ -1663,7 +1662,7 @@ mod tests {
         world.unit_classes_mut().insert(class, boat);
         let ships = [(1, 5), (2, 7), (1, 0)].map(|(y, hp)| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.tile_x = 1;
             unit.rts.tile_y = y;
             unit.unit.hit_points = hp;
@@ -1817,10 +1816,10 @@ mod tests {
             crate::combat::damage_table::DamageTables::build(&[[100; crate::combat::DAMAGE_COLUMNS]], 1., 1., 1.);
         let mut attacker = Box::new(crate::world::Unit::new(true));
         attacker.unit.unit_class = Some(key);
-        attacker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        attacker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (attacker, target) = w.units_mut().insert(attacker, false);
         let mut animal = Box::new(crate::world::Unit::new(true));
-        animal.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        animal.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         animal.complex.last_attacker = Some(attacker);
         animal.rts.tile_x = 4;
         animal.rts.tile_y = 5;
@@ -1848,7 +1847,7 @@ mod tests {
             let first = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd).1;
             let second = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd).1;
             let mut animal = Box::new(crate::world::Unit::new(true));
-            animal.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            animal.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             animal.complex.herd = Some(first);
             (world.units_mut().insert(animal, false).1, first, second)
         });
@@ -1888,7 +1887,7 @@ mod tests {
         map.set_grid_slot(0, 0, Some(0));
         w.install_map(map);
         let mut animal = Box::new(crate::world::Unit::new(true));
-        animal.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        animal.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         animal.physical_model.location.m[0][3] = 0.5;
         animal.physical_model.location.m[1][3] = 0.5;
         let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
@@ -1925,9 +1924,9 @@ mod tests {
         let plan = Birth { parent, animal: 1 }.select_in(&w).unwrap();
         assert_eq!((plan.class, plan.tile, plan.player, plan.growth), (Some(class), [8, 4], 0, 0.25));
         let mut child = Box::new(crate::world::Unit::new(true));
-        child.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        child.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         assert!(!is_newborn_animal(&child));
-        child.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        child.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         child.complex.holder = Some(id);
         child.complex.growth = 1.0;
         let (child, young) = w.units_mut().insert(child, false);
@@ -2043,7 +2042,7 @@ mod tests {
         let mut world = crate::World::new();
         let slot = crate::ids::PlayerId::new(0).unwrap();
         let mut member = Box::new(crate::world::Unit::new(true));
-        member.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        member.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         member.rts.unit_id = 17;
         member.complex.growth = 0.5;
         let (key, handle) = world.units_mut().insert(member, false);
@@ -2130,7 +2129,7 @@ mod tests {
         class.fields.attack = 17;
         w.unit_classes_mut().insert(cid, class);
         let mut mover = Box::new(crate::world::Unit::new(true));
-        mover.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        mover.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         mover.rts.unit_id = 41;
         mover.unit.unit_class = Some(cid);
         let (id, handle) = w.units_mut().insert(mover, false);

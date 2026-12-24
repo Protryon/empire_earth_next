@@ -1641,7 +1641,7 @@ mod tests {
         let stats = w.register_upgrade(stats);
         let mut citizen = Box::new(crate::world::Unit::new(true));
         citizen.unit.unit_class = Some(cid);
-        citizen.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        citizen.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         w.units_mut().name(&mut citizen);
         citizen.unit.stats = Some(stats);
         citizen.unit.resource_amount = 12;

@@ -151,7 +151,7 @@ mod tests {
     use crate::{
         formations::units::formation_fields_in,
         ids::{ClassId, SavedUnitId},
-        units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        units::kinds::ObjectKind,
         world::{Player, Unit, UnitClass, UnitClassUpgrade},
     };
 
@@ -164,7 +164,7 @@ mod tests {
         unit.unit.stats = Some(world.register_upgrade(stats));
         unit.rts.unit_id = id.raw();
         unit.rts.is_valid = true;
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.player = Some(seat);
         unit.unit.unit_class = Some(class);
         unit.unit.hit_points = hp.to_bits() as i32;

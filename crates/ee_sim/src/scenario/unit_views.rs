@@ -274,7 +274,7 @@ mod tests {
             stats.fields.max_hit_points = 120;
             let upgrade = w.register_upgrade(stats);
             let mut unit = Box::new(Unit::new(false));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             unit.unit.unit_class = Some(ClassId::new(1));
             unit.unit.stats = Some(upgrade);
             let (id, handle) = w.units_mut().insert(unit, false);

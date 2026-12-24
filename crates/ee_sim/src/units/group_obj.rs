@@ -1129,8 +1129,7 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     assert_eq!(dump.selected, Some(expected));
     assert_eq!(PlayerGroups { world: &world, player: &player }.checksum(), 9);
     use crate::units::atc::{EeUnitsAtc, Item, Slot};
-    world.units_mut().get_by_handle_mut(first).unwrap().rts.object_kind.value =
-        crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    world.units_mut().get_by_handle_mut(first).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let [airport, simple] = [first, second].map(|handle| world.units().id_of_handle(handle).unwrap());
     let slot = Slot {
         airport: airport.into(),
@@ -1682,7 +1681,7 @@ fn active_removal_keeps_the_last_holder_until_the_link_is_cleared() {
     let group = new_active_group(&mut world, None);
     let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units().key_of(key).unwrap();
-    world.units_mut().get_mut(key).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    world.units_mut().get_mut(key).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     live_group(&mut world, group).units.push(unit);
     super::step::UnitStep::for_tick(&mut world, unit).change_membership(Membership::Join(group));
     let mut pass = RemovePass::new(group, RemovalSource::Unit(unit));
@@ -1701,7 +1700,7 @@ fn saved_removal_resolves_the_slot_after_notice_and_erases_after_final_release()
     let [key, first, late] =
         [(); 3].map(|()| world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false).0);
     let [victim, first, late] = [key, first, late].map(|id| world.units().key_of(id).unwrap());
-    world.units_mut().get_mut(key).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    world.units_mut().get_mut(key).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     let kind = world.snapshot(victim).unit_type;
     let gr = live_group(&mut world, saved);
     gr.units = vec![victim, first];
@@ -2019,7 +2018,7 @@ fn borrowed_categories_follow_the_group_generation_and_preserve_duplicates() {
     class.fields.category = EEUnitCategory::kUnitCategoryNaval;
     world.unit_classes_mut().insert(cid, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(cid);
     let id = world.units_mut().insert(unit, false).0;
     let handle = world.units().key_of(id).unwrap();
@@ -2614,7 +2613,7 @@ fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize
             GroupKind::Selected if !facts.valid => {
                 facts.has_tile = unit.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
                 facts.category = unit.unit.unit_class.and_then(|id| world.class(id)).map(|c| c.fields.category);
-                if unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                if unit.rts.object_kind.is_complex() {
                     facts.container = world.units().key_of_opt(unit.complex.container);
                 }
             }
@@ -4567,7 +4566,7 @@ fn fixed_group_slots_keep_duplicates_and_save_the_last_matching_hot_key() {
 
 #[test]
 fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
-    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    use crate::units::kinds::ObjectKind;
     use crate::world::{unit::Unit, unit_class::UnitClass};
     let mut w = World::new();
     let f = formations::formation_new_in(&mut w, 0);
@@ -4578,13 +4577,13 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     class.fields.outer_collision_sphere = 0.25;
     w.unit_classes_mut().insert(id, class);
     let mut complex = Box::new(Unit::new(true));
-    complex.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    complex.rts.object_kind = ObjectKind::ComplexUnit;
     complex.unit.unit_class = Some(id);
     complex.physical_model.location.m[0][3] = 6.25;
     let (link, c) = w.units_mut().insert(complex, false);
     w.units_mut().get_mut(link).unwrap().unit.complex_unit = Some(link);
     let mut simple = Box::new(Unit::new(false));
-    simple.rts.object_kind.value = EE_OBJECT_UNIT;
+    simple.rts.object_kind = ObjectKind::Unit;
     simple.rts.tile_x = 3;
     simple.rts.tile_y = 4;
     simple.unit.unit_class = Some(id);

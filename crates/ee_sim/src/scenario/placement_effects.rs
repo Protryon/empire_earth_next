@@ -1024,7 +1024,7 @@ mod tests {
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.rts.unit_id = 27;
         unit.rts.player = Some(slot);
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(class);
         unit.unit.complex_unit = Some(id);
         unit.physical_model.location = GeTransformation::IDENTITY;

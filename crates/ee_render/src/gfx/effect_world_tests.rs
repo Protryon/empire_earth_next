@@ -24,7 +24,7 @@ fn a_wall_reads_both_gate_posts_in_its_issuing_world() {
         world.unit_classes_mut().insert(id, class);
         let links = [1, 2, 3, 4, 5].map(|x| {
             let mut unit = Box::new(ee_sim::world::Unit::new(true));
-            unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.unit_class = Some(id);
             set_position(&mut unit.physical_model.location, x as f32, 8., 2.);
             world.units_mut().insert(unit, false)

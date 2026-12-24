@@ -4,7 +4,7 @@ use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId},
     unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitTriggerID},
-    units::{kinds::EE_OBJECT_COMPLEX_UNIT, script, step::rot_countdown, tick_driver::offline::UnitArchive},
+    units::{kinds::ObjectKind, script, step::rot_countdown, tick_driver::offline::UnitArchive},
     world::{Player, Unit, UnitClass},
     World,
 };
@@ -47,7 +47,7 @@ fn actor_after(serial: u32, name: &[u8], kind: EEUnitActionID, remaining: i32) -
     actor.rts.player = PlayerId::new(1);
     actor.rts.unit_id = ID.raw();
     actor.rts.is_valid = true;
-    actor.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    actor.rts.object_kind = ObjectKind::ComplexUnit;
     actor.unit.unit_class = Some(CLASS);
     actor.complex.command = script::class_action(&world, world.class(CLASS).unwrap(), kind);
     actor.complex.rotting_away_time = remaining;

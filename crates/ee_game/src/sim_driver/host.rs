@@ -97,7 +97,6 @@ pub trait Game: Send + Sync {
     fn wait_stopped(&self, owner: &crate::sim_world::WorldCell, limit: std::time::Duration) -> bool;
     fn set_switches(&self, owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches);
     fn cancel_game(&self);
-    fn editor_step(&self, words: &[String]) -> super::editor::Step;
     fn flare(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -275,9 +274,6 @@ impl Game for CppGame {
     }
     fn cancel_game(&self) {
         super::sim_host::cancel_game()
-    }
-    fn editor_step(&self, words: &[String]) -> super::editor::Step {
-        super::sed_steps::step(words)
     }
     fn flare(
         &self,

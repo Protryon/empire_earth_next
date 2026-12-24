@@ -23,7 +23,7 @@ pub(crate) fn pick_at_mouse(
     owner: &crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> Option<ee_sim::ids::UnitId> {
-    let mouse = crate::gamecpp::msg_direct::mouse_position();
+    let mouse = owner.mouse.position();
     let unit = crate::gamecpp::picker::pick_default_at(owner, [mouse.x, mouse.y], 0, true, sim_world);
     sim_world.units().id_of_handle(unit)
 }

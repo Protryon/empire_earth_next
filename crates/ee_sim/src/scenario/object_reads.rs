@@ -90,11 +90,6 @@ pub fn tiles_hash(tiles: impl IntoIterator<Item = (i32, i32)>) -> u64 {
     h
 }
 
-/// [`tiles_hash`] of `tiles`.
-pub fn scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
-    tiles_hash(tiles.iter().copied())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,7 +110,7 @@ mod tests {
     fn the_tiles_hash_is_fnv_over_the_ints() {
         assert_eq!(tiles_hash(std::iter::empty()), 0xcbf2_9ce4_8422_2325);
         let xy = [(1, -2), (300, 4)];
-        let h = scenario_tiles_hash(&xy);
+        let h = tiles_hash(xy);
         let mut want: u64 = 0xcbf2_9ce4_8422_2325;
         for v in [1i32, -2, 300, 4] {
             for byte in v.to_le_bytes() {

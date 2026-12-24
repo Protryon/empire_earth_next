@@ -76,7 +76,7 @@ fn destination_capture_uses_group_membership_after_reachability_returns() {
     let mut h = Mock { join_on_reach: true, ..Default::default() };
     let unit = h.session().update(|world| {
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         world.units_mut().insert(actor, true).1
     });
     ((h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -195,7 +195,7 @@ fn part_flags_follow_the_owning_world_and_reject_removed_links() {
     let (prev, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let (next, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut middle = Box::new(Unit::new(true));
-    middle.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    middle.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     middle.complex.next_part = Some(next);
     middle.complex.previous_part = Some(prev);
     let (_, handle) = w.units_mut().insert(middle, false);

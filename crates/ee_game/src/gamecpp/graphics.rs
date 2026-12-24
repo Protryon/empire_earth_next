@@ -123,8 +123,8 @@ fn screenshot(
 
 /// The screen drawn once more and saved by the graphics thread, waited for. Call it with no World held.
 #[cfg(not(test))]
-pub(crate) fn save_screenshot_and_wait(width: i32, interface: bool) {
-    crate::rts::graphics::capture_and_wait(super::render_to::ScreenCapture { width, interface });
+pub(crate) fn save_screenshot_and_wait(width: i32, interface: bool, owner: &crate::sim_world::WorldCell) {
+    owner.graphics_thread.capture_and_wait(super::render_to::ScreenCapture { width, interface });
 }
 
 #[cfg(test)]

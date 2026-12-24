@@ -302,7 +302,7 @@ mod tests {
     fn area_icon_admission_freezes_the_generation_before_delivery_and_reserves_only_retained_handles() {
         let mut world = crate::World::new();
         let mut source = Box::new(crate::world::Unit::new(true));
-        source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        source.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, unit) = world.units_mut().insert(source, false);
         let table = world.shared.graphic_effects.clone();
         table.set_detail(0);
@@ -323,7 +323,7 @@ mod tests {
         let (replacement, reused) = world.units_mut().insert(source, false);
         assert_eq!(unit, reused);
         assert_ne!(id, replacement);
-        let icon = AreaIcon { unit, source: id, kind: GraphicKind(0xf), graphic_effect, reserved: None };
+        let icon = AreaIcon { unit, source: id, kind: GraphicKind::SQUARE_ICONS, graphic_effect, reserved: None };
         assert_eq!(
             world.take_outputs().unwrap(),
             [Output::AreaIcon(icon), Output::AreaIcon(AreaIcon { reserved: Some(retained), ..icon })]

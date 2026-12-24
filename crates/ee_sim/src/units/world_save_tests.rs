@@ -409,7 +409,7 @@ fn loaded(ids: &[u32]) -> crate::World {
     let mut after = crate::world::unit::Before::Head;
     for &id in ids {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.rts.unit_id = id;
         u.rts.player = Some(seat);
         u.rts.tile_x = if id == 9 { 3 } else { 1 };
@@ -635,7 +635,7 @@ fn ghost_keeps_its_last_tile_for_sight_without_occupying_it() {
 fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::unit::Unit::new(true));
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.unit.resource_amount = 128;
     let (_, h) = world.units_mut().insert(u, false);
     let mut g =
@@ -651,7 +651,7 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     assert!(u.complex.is_built);
     assert_eq!(u.physical_model.location.m[1][3], 42.0);
     assert_eq!(u.unit.resource_amount, 128);
-    world.units_mut().get_by_handle_mut(h).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    world.units_mut().get_by_handle_mut(h).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     assert!(
         matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost.unit == Some(h) && ghost.complex.is_none())
     );
@@ -659,17 +659,17 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
 
 #[test]
 fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
-    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    use crate::units::kinds::ObjectKind;
     let mut world = crate::World::new();
     let mut add = |kind| {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.unit_id = 42;
-        unit.rts.object_kind.value = kind;
+        unit.rts.object_kind = kind;
         world.units_mut().insert(unit, false).1
     };
-    let ghost = add(EE_OBJECT_COMPLEX_UNIT);
-    let simple = add(EE_OBJECT_UNIT);
-    let complex = add(EE_OBJECT_COMPLEX_UNIT);
+    let ghost = add(ObjectKind::ComplexUnit);
+    let simple = add(ObjectKind::Unit);
+    let complex = add(ObjectKind::ComplexUnit);
     world.world_save_ghosts.made.push(ghost);
     for (live, need_complex, expected) in [
         (None, false, ghost),

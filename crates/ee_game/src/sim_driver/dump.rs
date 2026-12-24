@@ -139,7 +139,7 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
         u8::from(r.is_editor_selected),
         u8::from(r.is_node_freed),
         u8::from(r.is_valid),
-        r.object_kind.value,
+        r.object_kind as u8,
         u8::from(r.in_unit_store),
         u8::from(u.tile_node.is_some()),
         ee_sim::ids::UnitHandle::opt_raw(link.next),

@@ -1549,7 +1549,7 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let mut add = || {
             let mut carrier = Box::new(crate::world::Unit::new(true));
-            carrier.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            carrier.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             let (key, handle) = world.units_mut().insert(carrier, true);
             world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             (key, handle)
@@ -2217,7 +2217,7 @@ mod tests {
                 cls.fields.family = FamilyId::new(1);
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
-                u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                 u.rts.player = Some(pid);
                 u.rts.tile_x = 2;
                 u.rts.tile_y = 3;
@@ -2286,7 +2286,7 @@ mod tests {
                 w.unit_classes_mut().insert(cid, cls);
                 let mut insert_unit = |unit_id: u32, tx: i32, ty: i32| {
                     let mut u = Box::new(crate::world::Unit::new(true));
-                    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                     u.rts.unit_id = unit_id;
                     u.rts.tile_x = tx;
                     u.rts.tile_y = ty;
@@ -2481,7 +2481,7 @@ mod tests {
                 cls.fields.category = EEUnitCategory::kUnitCategoryResource;
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
-                u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                 u.unit.unit_class = Some(cid);
                 u.physical_model.location.m[0][3] = pos[0];
                 u.physical_model.location.m[1][3] = pos[1];

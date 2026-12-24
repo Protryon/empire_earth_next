@@ -90,8 +90,7 @@ impl<'w> TransportView<'w> {
         Cls(crate::units::host_fwd::class_fields_in(self.world, handle).unwrap_or_default())
     }
     fn complex(&self, unit: Option<UnitHandle>) -> Option<&crate::world::Unit> {
-        rec::unit_in(self.world, unit)
-            .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        rec::unit_in(self.world, unit).filter(|u| u.rts.object_kind.is_complex())
     }
 }
 

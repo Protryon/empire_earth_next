@@ -103,7 +103,7 @@ fn dead_projectiles_suppress_both_effects_but_still_ones_keep_the_ripple_step() 
 
 #[test]
 fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
-    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    use crate::units::kinds::ObjectKind;
     use crate::units::uck_kinds::ClassUpdate;
     use crate::world::{GoalKind, Unit, UnitClass};
     let mut world = crate::World::new();
@@ -114,7 +114,7 @@ fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
     world.unit_classes_mut().insert(id, class);
 
     let mut victim = Box::new(Unit::new(true));
-    victim.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    victim.rts.object_kind = ObjectKind::ComplexUnit;
     let (key, target) = world.units_mut().insert(victim, false);
     let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
@@ -136,9 +136,9 @@ fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
     assert_eq!(world.units().get(key).unwrap().complex.color, red);
     assert!(!update(&mut world, 2500));
     assert_eq!(world.units().get(key).unwrap().complex.color, red);
-    world.units_mut().get_mut(key).unwrap().rts.object_kind.value = EE_OBJECT_UNIT;
+    world.units_mut().get_mut(key).unwrap().rts.object_kind = ObjectKind::Unit;
     assert!(!update(&mut world, 2700));
-    world.units_mut().get_mut(key).unwrap().rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    world.units_mut().get_mut(key).unwrap().rts.object_kind = ObjectKind::ComplexUnit;
     world.class_mut(id).unwrap().fields.unit_type = ClassId::new(0);
     assert!(!update(&mut world, 2700));
     world.class_mut(id).unwrap().fields.unit_type = known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;

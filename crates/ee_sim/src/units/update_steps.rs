@@ -241,9 +241,7 @@ impl TickData for LiveTick<'_> {
         let unit = self.queries.resolve(world).unit();
         let Some(unit) = unit else { return MiningTick::default() };
         let mine = unit.complex.mine.map(|id| world.units().key_of(id));
-        if unit.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-            || unit.unit.unit_class.and_then(|id| world.class(id)).is_none()
-        {
+        if !unit.rts.object_kind.is_complex() || unit.unit.unit_class.and_then(|id| world.class(id)).is_none() {
             return MiningTick { mine, ..Default::default() };
         }
         MiningTick {

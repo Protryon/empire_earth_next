@@ -115,7 +115,7 @@ fn hud_reads_over_the_views() {
         w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(true));
-                u.rts.object_kind.value = 2;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
                 u
             },
             false,
@@ -125,7 +125,7 @@ fn hud_reads_over_the_views() {
         w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(true));
-                u.rts.object_kind.value = 2;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
                 u.rts.tile_node = Some(ee_sim::ids::UnitId::from_parts(1, u32::MAX));
                 u.rts.player = Some(me_id);
                 u.unit.unit_class = Some(citizen_cid);
@@ -160,7 +160,7 @@ fn hud_reads_over_the_views() {
         w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(false));
-                u.rts.object_kind.value = 1;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
                 u.rts.player = Some(enemy_id);
                 u.unit.unit_class = Some(airport_cid);
                 u.unit.stats = Some(stats_handle);
@@ -363,7 +363,7 @@ fn hud_reads_over_the_views() {
         w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(false));
-                u.rts.object_kind.value = 1;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
                 u.rts.player = Some(enemy_id);
                 u.unit.unit_class = Some(citizen_cid);
                 u.unit.stats = Some(stats_handle);
@@ -448,7 +448,7 @@ fn hud_reads_over_the_views() {
         let (id, _) = w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(true));
-                u.rts.object_kind.value = 2;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
                 u.physical_model.location.m[0][3] = 4.0;
                 u.physical_model.location.m[1][3] = 6.0;
                 u
@@ -466,7 +466,7 @@ fn hud_reads_over_the_views() {
         let (id, _) = w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(false));
-                u.rts.object_kind.value = 1;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
                 u.rts.unit_id = 88;
                 u
             },
