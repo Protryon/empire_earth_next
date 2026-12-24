@@ -13,10 +13,12 @@ use super::place_capture;
 use crate::app::capture::Recording;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
+use ee_data::known;
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -561,7 +563,6 @@ pub(crate) mod plce {
 }
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
-pub(crate) const FAMILY_MINES: u32 = 0x16;
 pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 pub(crate) const MAP_WATERLESS: i64 = 2;
@@ -586,7 +587,7 @@ pub(crate) struct FavoriteClass {
     pub ammo_type: i32,
     pub medic: bool,
     pub transport: bool,
-    pub family: u32,
+    pub family: FamilyId,
     pub flies_over: bool,
     pub unit_type: u32,
 }
@@ -639,7 +640,7 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
                 || c.medic
                 || k == AiKind::SPECIAL
                 || c.transport
-                || c.family == FAMILY_MINES
+                || c.family == known::family::MINES
         }
         Domain::Sea | Domain::Space => {
             k == AiKind::HERO
@@ -649,7 +650,7 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
                 || c.priest
                 || k == AiKind::SPECIAL
                 || c.transport
-                || c.family == FAMILY_MINES
+                || c.family == known::family::MINES
         }
         Domain::Land => {
             k == AiKind::HERO
@@ -662,7 +663,7 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
                 || k == AiKind::ANTI_AIR
                 || k == AiKind::ARTILLERY
                 || c.transport
-                || c.family == FAMILY_MINES
+                || c.family == known::family::MINES
         }
     };
     if excluded {
@@ -771,7 +772,6 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_data::known;
 
     #[test]
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {

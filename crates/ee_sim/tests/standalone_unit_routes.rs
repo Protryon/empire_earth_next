@@ -729,8 +729,7 @@ fn human_attack_on_an_animal_retains_the_target_without_incrementing_either_coun
     };
     fn configure(world: &mut World) {
         world.player_mut(owner()).unwrap().kind.kind = EeUnitsPlayerKindTag::Human;
-        // kUnitFamilyAnimal
-        world.class_mut(ClassId::new(18)).unwrap().fields.family = 0x11;
+        world.class_mut(ClassId::new(18)).unwrap().fields.family = known::family::ANIMAL;
     }
     let source = attack_order(configure);
     let actor = source.inspect(|w| w.units().get_by_saved(saved()).unwrap().key().unwrap());

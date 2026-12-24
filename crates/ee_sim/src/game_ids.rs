@@ -1,6 +1,6 @@
 //! The game's named integer constants (the effect kinds of ee/EEEffectKindIDs.h, the graphic effect and sound table
 //! indices of ee/EEGraphicEffect.h and ee/EESoundObject.h, ee/EEImprovementIDs.h, ee/EEPersistentTag.h,
-//! ee/EEResourceType.h, ee/EEStormType.h, ee/EEAIKindIDs.h, the terrain types of ee/EEMap.h,
+//! ee/EEResourceType.h, ee/EEAIKindIDs.h, the terrain types of ee/EEMap.h,
 //! the calamities of ee/EECalamityManager.h and the damage forms of ee/EERules.h).
 //! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
@@ -364,22 +364,6 @@ impl ResourceType {
     }
 }
 
-/// EEEMStorm::mType: EEEMStorm::GetTypeName names each type (names from its strings; setrilo environment_manager.h
-/// StormType agrees for 0..4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEStormType {
-    /// EEEMStorm::GetTypeName case 0: "Unknown"
-    kStormUnknown = 0,
-    /// EEEMStorm::GetTypeName case 1: "Rain"
-    kStormRain = 1,
-    /// EEEMStorm::GetTypeName case 2: "Snow"
-    kStormSnow = 2,
-    /// EEEMStorm::GetTypeName case 3: "Hurricane"
-    kStormHurricane = 3,
-    /// EEEMStorm::GetTypeName case 4: "Blizzard"
-    kStormBlizzard = 4,
-}
-
 /// What the ground of a tile is made of: the type of its row in the terrain table, or the water that
 /// `EETile::SetTerrainType` derives from the height. A table may have types without a name here.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -490,7 +474,6 @@ mod tests {
         assert_eq!([ResourceType::NONE, ResourceType::ANY].map(ResourceType::raw), [0, 1]);
         assert_eq!(ResourceType::STOCKED.map(ResourceType::raw), [2, 3, 4, 5, 6]);
         assert_eq!(ResourceType::from_saved(u32::MAX).saved(), u32::MAX);
-        assert_eq!(EEStormType::kStormBlizzard as i32, 4);
         assert_eq!(EEDamageForm::kDamageTrample as i32, 2);
     }
 

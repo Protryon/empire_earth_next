@@ -4,6 +4,7 @@ use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
 use crate::combat::EeCombatDamageOut;
 use crate::game_ids::ResourceType;
+use crate::ids::FamilyId;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
 use ee_base::math::types::GeTransformation;
@@ -582,7 +583,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     let class_id = ClassId::new(1);
     let mut class = UnitClass::new();
     class.fields.weapon = 2;
-    class.fields.family = 0;
+    class.fields.family = FamilyId::new(0);
     let class = w.unit_classes_mut().insert(class_id, class);
     let mut stats = UnitClassUpgrade::new(Some(class_id));
     stats.fields.armor[1] = 2.5;

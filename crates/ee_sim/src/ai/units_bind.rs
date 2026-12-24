@@ -299,8 +299,6 @@ fn set_type_str(l: LuaCtx<'_>, s: StateRef, key: &CStr, unit_type: i32) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // The game's reads (EECPNextUnits.cpp's unit helpers)
-
-const FAMILY_ANIMAL: u64 = 0x11;
 const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
 
 /// All world queries in a Lua call share the simulation thread's read token.
@@ -642,7 +640,7 @@ fn category_class(c: &ClassView<'_>, has_resource: bool) -> &'static CStr {
     if is_building(c) {
         return c"building";
     }
-    if c.family() == FAMILY_ANIMAL {
+    if c.family() == known::family::ANIMAL {
         return c"animal";
     }
     c"soldier"
@@ -2314,7 +2312,6 @@ const REASON_TEXT: [&str; 11] = [
 ];
 const COST_COMMAND: i64 = 300;
 const COST_ORDERED: i64 = 100;
-const FAMILY_ICBM: u64 = 0x37;
 const TYPE_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
 const TYPE_GRANARY_IMPROVED: u64 = ee_data::known::unit::B_GRANARY_IMPROVED as u64;
 
@@ -2352,7 +2349,7 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
                     c.cargo_id(i)
                         .and_then(|id| UnitView::from_world_id(world, id))
                         .and_then(|cargo| cargo.class_in(world))
-                        .is_some_and(|k| k.family() == FAMILY_ICBM)
+                        .is_some_and(|k| k.family() == known::family::ICBM)
                 })
         }
         Test::Citizen => class.is_some_and(|k| {
@@ -3517,7 +3514,6 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
 const TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 const TYPE_SETTLEMENT: u64 = ee_data::known::unit::B_SETTLEMENT as u64;
-const FAMILY_BUILDING: u64 = 3;
 
 fn tile_size(c: &ClassView<'_>) -> i32 {
     c.tile_size() as i32
@@ -3644,7 +3640,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 gatherers += 1;
                 continue;
             }
-            if c.family() == FAMILY_BUILDING || c.family() == FAMILY_ANIMAL {
+            if c.family() == known::family::BUILDING || c.family() == known::family::ANIMAL {
                 continue;
             }
             *types.entry(c.unit_type() as i32).or_insert(0) += 1;

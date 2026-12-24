@@ -7,6 +7,7 @@
 
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     CalamityId, ClassId, PlayerHandle, PlayerId, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle, UnitHandleKey,
     UnitId,
@@ -380,8 +381,8 @@ pub(crate) fn ib_class_air_base(unit: UnitHandle, sim_world: &ee_sim::World) -> 
 pub(crate) fn ib_class_paratrooper_bomber(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
     class_read(unit, |class| class.is_paratrooper_bomber, sim_world)
 }
-pub(crate) fn ib_class_family(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
-    class_read(unit, |class| class.family, sim_world) as i64
+pub(crate) fn ib_class_family(unit: UnitHandle, sim_world: &ee_sim::World) -> FamilyId {
+    class_read(unit, |class| class.family, sim_world)
 }
 
 // ---- the mini map's and the events' sends

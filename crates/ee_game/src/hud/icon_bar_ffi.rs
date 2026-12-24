@@ -76,7 +76,7 @@ impl IconBarHost for Bar {
         let args = [
             world.script_unit(unit.0),
             ScriptValue::Whole(class.unit_type as i64),
-            ScriptValue::Whole(class.family as i64),
+            ScriptValue::Whole(class.family.raw().into()),
             ScriptValue::Whole(class.category as i64),
         ];
         let own = ScriptValue::Whole(Card::OWN.number.into());

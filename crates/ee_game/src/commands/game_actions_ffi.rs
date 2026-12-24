@@ -9,6 +9,7 @@ use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GON
 use ee_base::time::current_time;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
 };
@@ -365,8 +366,8 @@ impl OrderHost for CommandContext<'_> {
     fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory> {
         class_view(unit, world).map(|class| class.category())
     }
-    fn family(&mut self, unit: UnitHandle, world: &World) -> i64 {
-        class_view(unit, world).map_or(0, |class| i64::from(class.family() as u32))
+    fn family(&mut self, unit: UnitHandle, world: &World) -> FamilyId {
+        class_view(unit, world).map(|class| class.family()).unwrap_or_default()
     }
     fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool {
         of_class(unit, world, |class| class.fields.is_animal())

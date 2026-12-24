@@ -846,7 +846,7 @@ impl World {
             .ok()
             .and_then(|id| self.class(ClassId::new(id)))
             .map_or(EEUnitCategory::default(), |c| c.fields.category);
-        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, category as u32)
+        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, Some(category))
     }
 
     /// Looks up a unit class by [`ClassId`].

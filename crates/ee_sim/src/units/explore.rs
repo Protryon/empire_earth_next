@@ -13,6 +13,7 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs, GoalUpdate};
+use ee_data::known;
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::physics::lrintf;
@@ -20,9 +21,6 @@ use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
 use std::sync::Arc;
 mod checkpoint;
-
-/// `kUnitFamilyShip`
-const FAMILY_SHIP: i64 = 9;
 /// a tile off the map
 const TILE_NONE: i32 = -10000;
 /// a group of this size or more searches no ring and keeps looking for unexplored areas
@@ -78,7 +76,7 @@ impl Explore {
             _ => Self::default(),
         };
         let ship =
-            !search.no_unexplored && unit.class_in(world).expect("a unit's class").family() as i64 == FAMILY_SHIP;
+            !search.no_unexplored && unit.class_in(world).expect("a unit's class").family() == known::family::SHIP;
         let player = ship.then(|| unit.player_in(world).map_or(0, |p| p.id() as i32));
         Some((search, player))
     }
@@ -659,6 +657,7 @@ pub fn body(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::FamilyId;
     use crate::units::rust_goal::*;
 
     #[test]
@@ -773,7 +772,7 @@ mod tests {
         other_area: Vec<(i32, i32)>,
         continent: Option<(i32, i32)>,
         draws: Vec<i32>,
-        family: i64,
+        family: FamilyId,
         lighthouse: bool,
         command: EEUnitActionID,
         file: Vec<i64>,
@@ -941,7 +940,7 @@ mod tests {
                 return None;
             }
             let mut search = self.search_state(goal, sim_world);
-            if !search.no_unexplored && self.family == FAMILY_SHIP {
+            if !search.no_unexplored && self.family == known::family::SHIP {
                 search.lighthouse(self.lighthouse);
             }
             Some(search)
@@ -1191,7 +1190,7 @@ mod tests {
         let goal = GoalId::fixture(0xe0_0004);
         create(goal, sim_world);
         let mut w = human();
-        w.family = FAMILY_SHIP;
+        w.family = known::family::SHIP;
         w.lighthouse = true;
         step(goal, UnitHandle::fixture(0x900), &mut w, sim_world);
         assert_eq!(w.log[0], "continent");

@@ -453,7 +453,7 @@ pub(super) fn member_record(world: &crate::World, unit: UnitHandle) -> super::he
 fn vulnerable(w: &crate::World, u: crate::world::UnitView<'_>, ammo: i32) -> bool {
     u.class_in(w).is_some_and(|c| {
         let fields = &c.unit_class().fields;
-        !fields.is_flare && w.unit_classes().damage_factor(fields.family as i32, ammo) > 0.0
+        !fields.is_flare && w.unit_classes().damage_factor(fields.family, ammo) > 0.0
     })
 }
 
@@ -960,6 +960,7 @@ pub mod game {
     use crate::astar::hull::EeHullPoint;
     use crate::astar::objects;
     use ee_base::math::types::Ge3DPoint;
+    use ee_data::known;
 
     struct HerdArea(Option<HerdHandle>);
     impl Selection for HerdArea {
@@ -969,13 +970,9 @@ pub mod game {
         }
     }
 
-    /// `kUnitFamilyAnimal`, `kUnitFamilyFish`
-    const FAMILY_ANIMAL: u32 = 0x11;
-    const FAMILY_FISH: u32 = 0x12;
-
     pub(crate) fn is_placed_animal(w: &crate::World, u: &crate::world::Unit) -> bool {
         let Some(class) = u.unit.unit_class.and_then(|id| w.class(id)) else { return false };
-        matches!(class.fields.family, FAMILY_ANIMAL | FAMILY_FISH)
+        matches!(class.fields.family, known::family::ANIMAL | known::family::FISH)
             && w.data.find_animal_id(class.fields.unit_type as i32).is_some()
             && u.rts.tile_x != -10000
             && u.rts.tile_y != -10000
@@ -1511,6 +1508,7 @@ pub mod game {
 mod tests {
     use super::*;
     use crate::game_ids::TerrainType;
+    use crate::ids::FamilyId;
 
     #[test]
     fn herd_draws_observe_reseeds_and_never_charge_a_replacement_session() {
@@ -1817,7 +1815,7 @@ mod tests {
         let mut w = crate::World::new();
         let key = crate::ids::ClassId::new(3);
         let mut class = crate::world::UnitClass::new();
-        class.fields.family = 0;
+        class.fields.family = FamilyId::new(0);
         class.fields.is_flare = false;
         let class = w.unit_classes_mut().insert(key, class);
         w.unit_classes_mut().damage =

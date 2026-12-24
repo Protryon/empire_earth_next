@@ -6,6 +6,7 @@
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
+use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -627,7 +628,7 @@ pub struct EeUnitsBuildUnit {
     pub resource_type: ResourceType,
     pub resource_amount: i32,
     pub carry_amount: i32,
-    pub family: i32,
+    pub family: FamilyId,
     pub is_tree: bool,
     pub moving: bool,
     pub disabled: bool,
@@ -639,7 +640,7 @@ pub struct EeUnitsBuildUnit {
 
 impl EeUnitsBuildUnit {
     pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type, self.category as u32)
+        role.is_of(self.set_roles, self.unit_type, Some(self.category))
     }
 }
 
@@ -782,7 +783,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
         f.tower = c.unit_class().fields.is_tower;
         f.drop_site = class_drop_site(&c);
         f.land_building = c.land_building();
-        f.family = c.family() as i32;
+        f.family = c.family();
         f.is_tree = c.tree();
     }
     if let Some(p) = player {
