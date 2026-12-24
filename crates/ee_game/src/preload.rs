@@ -101,7 +101,7 @@ fn load_game(
         if matches!(launch.start, crate::gamecpp::state::Start::New)
             && crate::gamecpp::records::options(options.0).mLoadType == 3
         {
-            crate::gamecpp::state::set_default_scenario(owner);
+            owner.command(|sim_world| crate::gamecpp::state::set_default_scenario(sim_world));
         }
         if clear_world {
             // `gGraphics->PostReleaseScene()`
