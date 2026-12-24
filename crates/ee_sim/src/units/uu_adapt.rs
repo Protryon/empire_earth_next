@@ -305,7 +305,7 @@ mod tests {
             &mut self,
             player: Option<PlayerHandle>,
             unit: Option<UnitHandle>,
-            t: i32,
+            t: ClassId,
             x: i32,
             y: i32,
             skip: bool,
@@ -313,12 +313,12 @@ mod tests {
             flag: &mut u8,
         ) -> bool {
             let (player, unit) = (PlayerHandle::opt_u64(player), UnitHandle::opt_u64(unit));
-            self.log.push(format!("place {player} {unit} {t} {x} {y} {skip} {ignore}"));
+            self.log.push(format!("place {player} {unit} {} {x} {y} {skip} {ignore}", t.raw()));
             *flag = self.flag;
             true
         }
-        fn editor_can_place(&mut self, player: Option<PlayerHandle>, t: i32, at: [f32; 3], x: i32, y: i32) -> bool {
-            self.log.push(format!("editor {} {t} {at:?} {x} {y}", PlayerHandle::opt_u64(player)));
+        fn editor_can_place(&mut self, player: Option<PlayerHandle>, t: ClassId, at: [f32; 3], x: i32, y: i32) -> bool {
+            self.log.push(format!("editor {} {} {at:?} {x} {y}", PlayerHandle::opt_u64(player), t.raw()));
             false
         }
     }
@@ -374,8 +374,26 @@ mod tests {
         ));
         assert!(!flag);
         let mut m = Mock::default();
-        assert!(!can_place(&mut m, true, Some(PlayerHandle::fixture(1)), ClassId::new(3), [0.5, 1.5, 0.0], [4, 5], false, 0));
-        assert!(can_place(&mut m, false, Some(PlayerHandle::fixture(1)), ClassId::new(3), [0.5, 1.5, 0.0], [4, 5], false, 0));
+        assert!(!can_place(
+            &mut m,
+            true,
+            Some(PlayerHandle::fixture(1)),
+            ClassId::new(3),
+            [0.5, 1.5, 0.0],
+            [4, 5],
+            false,
+            0
+        ));
+        assert!(can_place(
+            &mut m,
+            false,
+            Some(PlayerHandle::fixture(1)),
+            ClassId::new(3),
+            [0.5, 1.5, 0.0],
+            [4, 5],
+            false,
+            0
+        ));
         assert_eq!(m.log, ["editor 1 3 [0.5, 1.5, 0.0] 4 5", "place 1 0 3 4 5 false 0"]);
     }
 }

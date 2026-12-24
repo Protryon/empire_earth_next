@@ -1974,8 +1974,8 @@ pub(crate) mod tests {
         TechClass(i32),
         Capitols,
         CanProduce(i32),
-        CanPlace(i32, i64, i64),
-        MakeBuilding(i32, i64, i64),
+        CanPlace(ClassId, i64, i64),
+        MakeBuilding(ClassId, i64, i64),
         FreeFarms(u32),
         SortFarms(Vec<u32>, i64, i64, bool),
         AddFarm(u32, u32),
@@ -2060,7 +2060,7 @@ pub(crate) mod tests {
         pub height: f32,
         pub town_point: Option<u32>,
         pub routes: BTreeMap<u32, usize>,
-        pub object_types: BTreeMap<u32, u32>,
+        pub object_types: BTreeMap<u32, ClassId>,
         /// KeepNonCitizens keeps these; the units' patrol goals' routes
         pub non_citizens: Vec<u32>,
         pub goal_routes: BTreeMap<u32, usize>,
@@ -2170,8 +2170,7 @@ pub(crate) mod tests {
                 .and_then(|u| u.player)
                 .zip(viewer)
                 .is_some_and(|(u, p)| u != p && crate::units::players::hostile_to(&self.players, u, p));
-            let unit_type =
-                record.map_or_else(|| self.object_types.get(&id).map_or(-1, |&kind| i64::from(kind)), |u| u.unit_type);
+            let unit_type = record.map_or_else(|| self.object_types.get(&id).copied(), |u| u.unit_type);
             crate::units::group::CommandUnit { record, hostile, unit_type }
         }
         fn read_group(
@@ -2362,7 +2361,7 @@ pub(crate) mod tests {
                 return record.unit_type;
             }
             self.calls.push(Call::ObjectType(unit));
-            self.object_types.get(&unit).map_or(-1, |&kind| i64::from(kind))
+            self.object_types.get(&unit).copied()
         }
         fn group_spread_around_tile(&mut self, group: GroupRef, [x, y]: [i64; 2], _sim_world: &mut crate::World) {
             self.calls.push(Call::SpreadTile(group, x, y));
@@ -2976,7 +2975,7 @@ pub(crate) mod tests {
             let sim_world = &mut crate::World::new();
             crate::units::group::world_unit(self, SavedUnitId::new(id), sim_world)
                 .filter(|u| u.hit_points > 0)
-                .map(|u| u.unit_type)
+                .and_then(|u| u.unit_type)
         }
         fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>) {
             let sim_world = &mut crate::World::new();

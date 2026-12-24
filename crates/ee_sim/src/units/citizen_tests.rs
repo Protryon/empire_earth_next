@@ -14,7 +14,7 @@ struct Mock {
     units: BTreeMap<u64, EeUnitsCzUnit>,
     terrain: BTreeMap<(i32, i32), TerrainType>,
     goals: BTreeMap<Option<GoalId>, (u64, u64, bool)>,
-    walls: BTreeMap<Option<GoalId>, u32>,
+    walls: BTreeMap<Option<GoalId>, ClassId>,
     drop_sites: Vec<u64>,
     takes: bool,
     player_list: Vec<u64>,
@@ -142,7 +142,7 @@ impl StorageRecords for Mock {
     }
 }
 impl WoodSite for Mock {
-    fn class_tile_size(&mut self, _t: i32) -> i32 {
+    fn class_tile_size(&mut self, _t: ClassId) -> i32 {
         1
     }
     fn square_ring_tiles(&mut self, x: i32, y: i32, r: i32) -> Vec<CzTile> {
@@ -154,7 +154,7 @@ impl WoodSite for Mock {
     fn unit_continent(&mut self, _u: UnitHandle) -> u16 {
         1
     }
-    fn block_takes(&mut self, _u: UnitHandle, _t: i32, x: i32, _y: i32, _s: i32) -> bool {
+    fn block_takes(&mut self, _u: UnitHandle, _t: ClassId, x: i32, _y: i32, _s: i32) -> bool {
         x > 12
     }
 }
@@ -234,8 +234,8 @@ fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     // the corners (9, 9) and (11, 11) are land: the nearest to (0, 0) wins
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [9.5, 9.5, 0.9]);
     // a wall build drops the tiles of its own pieces
-    m.walls.insert(Some(GoalId::fixture(77)), 0x99);
-    m.put(9, 9, 9, |u| (u.unit_type, u.foundation) = (0x99, 0));
+    m.walls.insert(Some(GoalId::fixture(77)), ClassId::new(0x99));
+    m.put(9, 9, 9, |u| (u.unit_type, u.foundation) = (ClassId::new(0x99), 0));
     m.units.get_mut(&9).unwrap().category = EEUnitCategory::kUnitCategoryAmbient;
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 11.5, 1.1]);
 }

@@ -1,6 +1,5 @@
 //! World views over borrowed world records and owned player, class and unit fixtures.
 
-use crate::ids::ClassId;
 use super::check::{digest, EeWorldViewDigest};
 use super::unit::Unit;
 use super::unit_class::UnitClass;
@@ -8,6 +7,7 @@ use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{MapHandle, PlayerHandle, StatsHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
@@ -379,7 +379,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         let c = s.class().unwrap();
         assert_eq!(
             (c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()),
-            (EEUnitCategory::kUnitCategoryLandCitizen, 0x2e7, 9, 4.5, 2.0)
+            (EEUnitCategory::kUnitCategoryLandCitizen, ClassId::new(0x2e7), 9, 4.5, 2.0)
         );
         assert_eq!(
             (s.build_queue_len(), s.build_queue_technology(1), s.build_queue_technology(2)),

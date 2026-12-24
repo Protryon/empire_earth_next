@@ -485,7 +485,7 @@ mod tests {
         record.complex.active_group = Some(group);
         let (id, unit) = w.units_mut().insert(record, false);
         let base = crate::units::eu_describe::DescribeFields::read(&w, w.units().get(id).unwrap(), false);
-        assert_eq!((base.unit_type, base.max_hit_points), (42, 75));
+        assert_eq!((base.unit_type, base.max_hit_points), (ClassId::new(42), 75));
         let mut simple = Box::new(crate::world::Unit::new(false));
         simple.tile_node = Some(crate::world::unit::RtsUnitLink { next: Some(unit), prev: None });
         let (first, _) = w.units_mut().insert(simple, false);

@@ -1254,7 +1254,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
         assert_eq!(build::technology_in(&dest, new_goal), Some(TechnologyId::new(42)));
         assert_eq!(
             build::target_type_and_class_in(&dest, new_goal),
-            (19, dest.class(ClassId::new(19)).map(|class| class.as_handle()))
+            (ClassId::new(19), dest.class(ClassId::new(19)).map(|class| class.as_handle()))
         );
         assert_eq!(dest.units().holders(site), Some(2));
         assert_eq!(dest.units().get(site).unwrap().complex.num_builders, 1);

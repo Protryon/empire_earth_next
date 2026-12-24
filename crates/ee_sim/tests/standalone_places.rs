@@ -20,18 +20,18 @@ use std::rc::Rc;
 
 const SIDE: i32 = 64;
 const CLASSES: [(u16, Category); 12] = [
-    (17, Category::kUnitCategoryLandCitizen),
-    (18, Category::kUnitCategoryBuilding),
-    (19, Category::kUnitCategoryLand),
-    (20, Category::kUnitCategoryNavalTransport),
-    (21, Category::kUnitCategoryAirplane),
-    (22, Category::kUnitCategorySubmergedNaval),
-    (23, Category::kUnitCategoryHelicopter),
-    (24, Category::kUnitCategoryLandPriest),
-    (25, Category::kUnitCategoryNaval),
-    (26, Category::kUnitCategorySeaAnimal),
-    (27, Category::kUnitCategoryAmbient),
-    (28, Category::kUnitCategorySpaceship),
+    (ClassId::new(17), Category::kUnitCategoryLandCitizen),
+    (ClassId::new(18), Category::kUnitCategoryBuilding),
+    (ClassId::new(19), Category::kUnitCategoryLand),
+    (ClassId::new(20), Category::kUnitCategoryNavalTransport),
+    (ClassId::new(21), Category::kUnitCategoryAirplane),
+    (ClassId::new(22), Category::kUnitCategorySubmergedNaval),
+    (ClassId::new(23), Category::kUnitCategoryHelicopter),
+    (ClassId::new(24), Category::kUnitCategoryLandPriest),
+    (ClassId::new(25), Category::kUnitCategoryNaval),
+    (ClassId::new(26), Category::kUnitCategorySeaAnimal),
+    (ClassId::new(27), Category::kUnitCategoryAmbient),
+    (ClassId::new(28), Category::kUnitCategorySpaceship),
 ];
 
 fn seat(number: u8) -> PlayerId {
@@ -45,11 +45,11 @@ fn world() -> Rc<WorldStore> {
     for (class, category) in CLASSES.into_iter().chain([point]) {
         let mut row = UnitClass::new();
         row.fields.category = category;
-        row.fields.unit_type = class.into();
+        row.fields.unit_type = class;
         row.fields.terrain_types[0] = true;
         row.fields.domains = Domains::LAND;
         row.fields.is_complex = 1;
-        world.unit_classes_mut().insert(ClassId::new(class), row);
+        world.unit_classes_mut().insert(class, row);
     }
     for id in [0, 1, 2].map(seat) {
         let mut player = Box::new(Player::new());

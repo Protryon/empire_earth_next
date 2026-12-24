@@ -328,7 +328,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
                 let g = w.groups().get(key.unwrap()).unwrap();
                 assert_eq!(g.saved_group, ee_sim::world::group::HotKeyLink::Group(hot.unwrap()));
                 assert_eq!(g.units, saved.units);
-                assert_eq!(g.type_counts.get(&91), Some(&1));
+                assert_eq!(g.type_counts.get(&ClassId::new(91)), Some(&1));
             }
             let active = w.groups().get(p.active_group).unwrap();
             assert_eq!(active.formation, saved.formation);

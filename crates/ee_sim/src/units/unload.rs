@@ -704,7 +704,7 @@ mod tests {
         cargo_after: u32,
         category: EEUnitCategory,
         kind: i64,
-        class_type: i64,
+        class_type: ClassId,
         range: f32,
         free: bool,
         near: bool,

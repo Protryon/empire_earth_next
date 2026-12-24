@@ -403,7 +403,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     );
     assert_eq!(
         (r1.category, r1.unit_type, r1.family, r1.cloak_radius),
-        (Some(EEUnitCategory::kUnitCategoryHelicopter), Some(0x2e6), 11, 4)
+        (Some(EEUnitCategory::kUnitCategoryHelicopter), Some(ClassId::new(0x2e6)), 11, 4)
     );
     assert_eq!(r1.location, [3.25f32.to_bits(), (-1.5f32).to_bits(), 0.75f32.to_bits()]);
     assert_eq!(player_of_in(&w, p2_handle).unwrap().id, 2);

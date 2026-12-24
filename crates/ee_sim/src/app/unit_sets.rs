@@ -457,7 +457,7 @@ mod tests {
             Some(Box::new(EeUnitSet::from_record(&record(4, &[], &[], 0, 0), 60))),
         ];
         link(&mut sets, &[(0, 0), (0, 0), (1, 3), (0, 0), (0, 9)]);
-        let has = |i: usize, t: u32| contains(&sets, i, t, &fam);
+        let has = |i: usize, t: ClassId| contains(&sets, i, t, &fam);
         assert!(has(1, 21) && has(1, 39) && !has(1, 25) && !has(1, 71));
         assert!(has(2, 5) && has(2, 6) && !has(2, 7));
         assert!(has(2, 21), "through the included set");
@@ -542,7 +542,10 @@ mod tests {
         let sets = [0, -1, 1, 99, 2, 3, 0, 0, 0, 0];
         let mut factors = [9.0; 10];
         factors[4] = -0.0;
-        assert_eq!(variant_factor(world.unit_classes(), ClassId::new(12), &sets, &factors).to_bits(), (-0.0f32).to_bits());
+        assert_eq!(
+            variant_factor(world.unit_classes(), ClassId::new(12), &sets, &factors).to_bits(),
+            (-0.0f32).to_bits()
+        );
         factors[4] = 1.75;
         assert_eq!(variant_factor(world.unit_classes(), ClassId::new(12), &sets, &factors), 1.75);
         assert_eq!(variant_factor(world.unit_classes(), ClassId::new(13), &sets, &factors), 0.0);
@@ -561,19 +564,27 @@ mod tests {
 
     #[test]
     fn the_table_loads_links_and_walks() {
-        replace_records(&[record(1, &[], &[12, 14], 0, 0), record(0, &[], &[], 0, 0), record(3, &[], &[13], 0, 0)]);
+        replace_records(&[
+            record(1, &[], &[ClassId::new(12), ClassId::new(14)], 0, 0),
+            record(0, &[], &[], 0, 0),
+            record(3, &[], &[13], 0, 0),
+        ]);
         assert_eq!(crate::world::game_hooks::with_world(count_in), 3);
         let s = crate::world::game_hooks::with_world(|w| {
             assert_eq!((set_handle_in(w, 1), set_handle_in(w, 7)), (None, None));
             let s = set_handle_in(w, 0);
             assert_eq!(s, Some(UnitSetHandle::fixture(1)), "an id, not an address");
-            assert!(contains_handle_in(w, s, ClassId::new(12)) && !contains_handle_in(w, s, ClassId::new(13)) && !contains_handle_in(w, None, ClassId::new(12)));
-            assert_eq!(unit_types_in(w, 0), [12, 14]);
+            assert!(
+                contains_handle_in(w, s, ClassId::new(12))
+                    && !contains_handle_in(w, s, ClassId::new(13))
+                    && !contains_handle_in(w, None, ClassId::new(12))
+            );
+            assert_eq!(unit_types_in(w, 0), [ClassId::new(12), ClassId::new(14)]);
             assert!(unit_types_in(w, 1).is_empty());
             s
         });
         let mut w = crate::World::new();
-        load_db_record_in(&mut w, &record(1, &[], &[12, 14], 0, 0));
+        load_db_record_in(&mut w, &record(1, &[], &[ClassId::new(12), ClassId::new(14)], 0, 0));
         load_db_record_in(&mut w, &record(0, &[], &[], 0, 0));
         let mut row = record(3, &[], &[13], 0, 0);
         row.show_in_editor = 1;
@@ -586,8 +597,8 @@ mod tests {
         assert_eq!(set_name_in(&w, 1), None);
         assert_eq!(editor_sets_in(&w), vec![(2, b"set".to_vec())]);
         // the walks: every type in order; an unused slot or no set has none
-        assert_eq!(unit_types_in(&w, 0), [12, 14]);
-        assert_eq!(unit_types_in(&w, 0).into_iter().take(1).collect::<Vec<_>>(), [12]);
+        assert_eq!(unit_types_in(&w, 0), [ClassId::new(12), ClassId::new(14)]);
+        assert_eq!(unit_types_in(&w, 0).into_iter().take(1).collect::<Vec<_>>(), [ClassId::new(12)]);
         assert_eq!(unit_types_in(&w, 1).len(), 0);
         assert_eq!(unit_types_in(&w, 7).len(), 0);
         assert!(!contains_in(&w, 1, ClassId::new(12)), "an unused slot holds nothing");

@@ -590,7 +590,7 @@ fn install_path_point(world: &mut World, slot: PlayerId) {
     };
     let id = known::unit::PATHPOINT;
     let mut point = UnitClass::new();
-    point.fields.unit_type = id.index() as u32;
+    point.fields.unit_type = id;
     point.fields.category = EEUnitCategory::kUnitCategoryAmbient;
     point.fields.tile_size = 1;
     point.fields.hit_points = 1;
@@ -1198,7 +1198,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             install_square_map(world, 8);
             let mut class = UnitClass::new();
             let c = &mut class.fields;
-            c.unit_type = u32::from(id);
+            c.unit_type = ClassId::new(id);
             c.category = kUnitCategoryResource;
             c.family = 1;
             c.blocks_tile = true;
@@ -1638,7 +1638,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         install_square_map(world, if span == 4 { 16 } else { 8 });
         let mut class = UnitClass::new();
         let c = &mut class.fields;
-        c.unit_type = u32::from(id);
+        c.unit_type = ClassId::new(id);
         c.category = category;
         c.tile_size = span;
         c.is_complex = 1;
@@ -2366,7 +2366,9 @@ fn camera_tracks_a_saved_unit_from_the_terrain_center_then_runs_a_key_path() {
             })
         ]
     );
-    s.owner.update(|world| world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.unit_type = ClassId::new(0x167));
+    s.owner.update(|world| {
+        world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.unit_type = ClassId::new(0x167)
+    });
     send(&mut s, path).unwrap();
     assert_eq!(
         s.owner.update(World::take_outputs).unwrap(),

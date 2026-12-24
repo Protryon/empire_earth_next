@@ -2116,7 +2116,7 @@ mod tests {
             self.answer(Question::Unit(UnitField::HitPoints)) as i32
         }
         fn unit_type(&mut self, _unit: Option<UnitHandle>) -> ClassId {
-            self.answer(Question::Unit(UnitField::Type)) as u32
+            ClassId::new(self.answer(Question::Unit(UnitField::Type)) as u16)
         }
         fn category(&mut self, _unit: Option<UnitHandle>) -> Option<EEUnitCategory> {
             EEUnitCategory::from_id(self.answer(Question::Unit(UnitField::Category)) as u32)

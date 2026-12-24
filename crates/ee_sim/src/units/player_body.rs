@@ -2950,8 +2950,8 @@ mod borrowed_player_tests {
         upgrade.fields.terrain_mask = 1 | 2 | 0x1000;
         let mut pl = Box::new(Player::new());
         pl.rts.player_id = 4;
-        pl.objects.upgrades.resize(known::unit::CITIZEN + 1, None);
-        pl.objects.upgrades[known::unit::CITIZEN] = Some(world.register_upgrade(upgrade));
+        pl.objects.upgrades.resize(known::unit::CITIZEN.index() + 1, None);
+        pl.objects.upgrades[known::unit::CITIZEN.index()] = Some(world.register_upgrade(upgrade));
         let player = world.register_unplaced_player(pl);
         world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
         assert_eq!(team_index(&world, player), 1);
@@ -3089,7 +3089,10 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
         assert_eq!(pulse.advance(&mut world).unwrap().on, on);
     }
     assert!(pulse.advance(&mut world).is_none());
-    assert!(PulseTargets::Placed { player: 1, kind: ClassId::new(0), radius: 2. }.collect(&world).advance(&mut world).is_none());
+    assert!(PulseTargets::Placed { player: 1, kind: ClassId::new(0), radius: 2. }
+        .collect(&world)
+        .advance(&mut world)
+        .is_none());
 }
 
 #[test]

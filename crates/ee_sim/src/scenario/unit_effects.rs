@@ -1,8 +1,8 @@
 //! Scenario effects that act on a unit by its runtime ID.
 
-use crate::ids::ClassId;
 use super::effect_types::AttributeChange;
 use super::unit_change::{ChangePhase, FollowUp, UnitIdentity, UnitMutation};
+use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitActionID;
 /// Stance changes that need no gameplay callback. The selected part must be

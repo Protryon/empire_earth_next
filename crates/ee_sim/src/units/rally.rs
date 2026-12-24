@@ -537,7 +537,7 @@ mod tests {
             owner: id >> 24,
             player: r(player),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
-            unit_type,
+            unit_type: Some(unit_type),
             category: Some(category),
             hit_points: 100,
             built: true,

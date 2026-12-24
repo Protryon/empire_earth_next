@@ -2036,7 +2036,7 @@ mod tests {
         let mut world = World::new();
         let id = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = u32::MAX;
+        class.fields.unit_type = ClassId::new(u16::MAX);
         class.fields.weight = -7;
         let handle = world.unit_classes_mut().insert(id, class);
         assert_eq!(Query::LookupClass(2).get(&world, None::<UnitHandle>) as u64, handle.raw_u64());
@@ -2047,8 +2047,8 @@ mod tests {
         unit.unit.unit_class = Some(id);
         let (_, source) = world.units_mut().insert(unit, true);
         assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, source), -7);
-        assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), -1);
-        assert_eq!(Query::Class(ClassField::UnsignedType).get(&world, source), i64::from(u32::MAX));
+        assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), 0xffff);
+        assert_eq!(Query::Class(ClassField::UnsignedType).get(&world, source), 0xffff);
     }
 
     #[test]

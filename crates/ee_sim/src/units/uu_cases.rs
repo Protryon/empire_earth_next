@@ -822,7 +822,7 @@ mod tests {
         assert_eq!((garrison.garrison_count, garrison.garrison_population), (0, 0));
         assert!(View(&w).paid(Some(b)));
         use super::super::uu_body::ClassSummary;
-        let profile = ClassSummary::read(ClassSummary::slot(ClassId::new(4)).unwrap().resolve(&w).unwrap());
+        let profile = ClassSummary::read(crate::units::rec::ClassRef::Slot(ClassId::new(4)).resolve(&w).unwrap());
         assert_eq!(
             profile.handle,
             Some(w.class(unit_in(&w, a).unwrap().unit.unit_class.unwrap()).unwrap().as_handle())
@@ -860,7 +860,6 @@ mod tests {
         assert_eq!(View(&w).complex_max_hp(Some(a)), 0.);
         assert_eq!(wall_state(&w, unit_in(&w, a).unwrap(), w.class(class).unwrap()), Some(WallState::Animation(0)));
         assert!(!View(&w).paid(Some(b)));
-        assert!(super::super::uu_body::ClassSummary::slot(-1).is_none());
     }
 
     #[test]

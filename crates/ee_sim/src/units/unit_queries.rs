@@ -482,7 +482,7 @@ mod tests {
                         ReplaceSets(&[set]).apply_in(world);
                         let cid = ClassId::new(1);
                         let mut cls = UnitClass::new();
-                        cls.fields.unit_type = unit_type;
+                        cls.fields.unit_type = ClassId::new(unit_type as u16);
                         let class = world.unit_classes_mut().insert(cid, cls);
                         let mut unit = Box::new(Unit::new(true));
                         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -562,7 +562,7 @@ mod tests {
                 |t| (t.unit().unwrap().unit.hit_points, t.dispatch().unwrap().class.fields.unit_type),
                 sim_world
             )),
-            (60, 7),
+            (60, ClassId::new(7)),
         );
         assert!((&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| qa.inspect_target_for(
             &owner_b,

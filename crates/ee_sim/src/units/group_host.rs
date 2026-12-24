@@ -828,7 +828,7 @@ mod tests {
             owner.update(|w| {
                 let cid = ClassId::new(1);
                 let mut cls = UnitClass::new();
-                cls.fields.unit_type = unit_type;
+                cls.fields.unit_type = ClassId::new(unit_type as u16);
                 cls.fields.kind_flags = kind_flags;
                 w.unit_classes_mut().insert(cid, cls);
 
@@ -900,8 +900,8 @@ mod tests {
         assert_eq!(owner_a.inspect(|w| group_obj::units(w, sel_a)), [u1_a]);
         assert_eq!(owner_a.inspect(|w| group_obj::saved_group_of(w, sel_a)), crate::world::group::HotKeyLink::None);
         assert_eq!(owner_b.inspect(|w| group_obj::units(w, sel_b)), [u1_b, u2_b]);
-        assert_eq!(owner_a.inspect(|w| group_obj::type_counts(w, sel_a)), vec![(10, 1)]);
-        assert_eq!(owner_b.inspect(|w| group_obj::type_counts(w, sel_b)), vec![(20, 2)]);
+        assert_eq!(owner_a.inspect(|w| group_obj::type_counts(w, sel_a)), vec![(ClassId::new(10), 1)]);
+        assert_eq!(owner_b.inspect(|w| group_obj::type_counts(w, sel_b)), vec![(ClassId::new(20), 2)]);
         assert_eq!(owner_a.inspect(|w| group_obj::kind_flags_of(w, sel_a)), UnitKinds::PRIEST);
         assert_eq!(owner_b.inspect(|w| group_obj::kind_flags_of(w, sel_b)), UnitKinds::RESOURCE);
 

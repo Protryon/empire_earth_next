@@ -851,7 +851,7 @@ fn the_media_table_files_effects_by_unit_type() {
     let mut world = crate::World::new();
     for (slot, unit_type) in [(5, 50), (6, 60)] {
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = unit_type;
+        class.fields.unit_type = ClassId::new(unit_type as u16);
         world.unit_classes_mut().insert(crate::ids::ClassId::new(slot), class);
     }
     w.with_tree_mut(|t| t.start_epoch = 1);

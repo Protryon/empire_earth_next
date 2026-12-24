@@ -188,12 +188,12 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
 mod tests {
     use super::*;
     #[test]
-    fn class_queries_preserve_holes_negative_indices_and_signed_type_ids() {
+    fn class_queries_preserve_holes_and_negative_indices() {
         let sim_world = &mut crate::World::new();
         let owner = crate::scenario::world_views::TestOwner::new();
         owner.update(|world| {
             let mut row = crate::world::UnitClass::new();
-            row.fields.unit_type = u32::MAX;
+            row.fields.unit_type = ClassId::new(u16::MAX);
             row.fields.epoch = -2;
             row.fields.tile_size = 4;
             row.fields.is_scenario_selectable = true;
@@ -205,7 +205,7 @@ mod tests {
         assert_eq!(query(ClassExists(-1)), Some(0));
         assert_eq!(query(ClassSelectable(0)), Some(0));
         assert_eq!(query(ClassSelectable(1)), Some(1));
-        assert_eq!(query(ClassType(1)), Some(-1));
+        assert_eq!(query(ClassType(1)), Some(0xffff));
         assert_eq!(query(ClassTileSize(1)), Some(4));
         assert_eq!(query(ClassTileSize(-1)), Some(0));
         assert_eq!(query(ClassEpoch(1)), Some(-2));
@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(query(ObjectUnitCount(0)), None);
         owner.inspect(|world| {
             let mut catalog = crate::scenario::world_views::Catalog(world);
-            assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0, sim_world), [-1]);
+            assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0, sim_world), [0xffff]);
         });
     }
 

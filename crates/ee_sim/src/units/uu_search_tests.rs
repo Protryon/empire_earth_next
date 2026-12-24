@@ -39,7 +39,7 @@ impl SearchData for Mock {
         (2.25, 3.5)
     }
     fn target(&self, t: Option<UnitHandle>) -> EeCombatSearchTarget {
-        EeCombatSearchTarget { unit_type: UnitHandle::opt_u64(t) as i32, ..Default::default() }
+        EeCombatSearchTarget { unit_type: ClassId::new(UnitHandle::opt_u64(t) as u16), ..Default::default() }
     }
     fn nature(&self, _t: Option<UnitHandle>) -> bool {
         self.candidate.nature

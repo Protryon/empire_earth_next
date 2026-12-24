@@ -119,7 +119,7 @@ fn transport_world(category: EEUnitCategory, kind: i64, power: i32) -> (crate::W
     let class = crate::ids::ClassId::new(1);
     let mut c = UnitClass::new();
     c.fields.category = category;
-    c.fields.unit_type = kind as u32;
+    c.fields.unit_type = ClassId::new(kind as u16);
     c.fields.transport_capacity = 8;
     world.unit_classes_mut().insert(class, c);
     let mut unit = Box::new(Unit::new(true));
@@ -140,7 +140,7 @@ fn unload_plan(world: &crate::World, unit: UnitHandle) -> UnloadPlan {
 fn siege_towers_unload_with_the_tower_flag() {
     let sim_world = &mut crate::World::new();
     let (world, unit) =
-        transport_world(EEUnitCategory::kUnitCategoryLandTransport, known::unit::SIEGE06_HEAVY_TOWER, 0);
+        transport_world(EEUnitCategory::kUnitCategoryLandTransport, known::unit::SIEGE06_HEAVY_TOWER.raw().into(), 0);
     let mut h = Mock::default();
     assert!(unload_plan(&world, unit).run(&mut h, Some(unit), [3, 4], sim_world).is_none());
     assert_eq!(h.transport.unloaded, Some((Some(unit), [3, 4], true)));
@@ -250,7 +250,8 @@ fn a_fortress_clears_built_before_setting_its_timer() {
 #[test]
 fn a_teleporter_spends_faith_by_the_cargo_unloaded() {
     let sim_world = &mut crate::World::new();
-    let (mut world, unit) = transport_world(EEUnitCategory::kUnitCategoryFortress, known::unit::B_TELEPORTER, 250);
+    let (mut world, unit) =
+        transport_world(EEUnitCategory::kUnitCategoryFortress, known::unit::B_TELEPORTER.raw().into(), 250);
     let mut h = Mock::default();
     let charge = unload_plan(&world, unit).run(&mut h, Some(unit), [3, 4], sim_world).unwrap();
     assert_eq!(h.transport.unloaded, Some((Some(unit), [3, 4], false)));
@@ -262,7 +263,8 @@ fn a_teleporter_spends_faith_by_the_cargo_unloaded() {
     cargo.power = 210;
     charge.apply_in(&mut world);
     assert_eq!(world.units().get(id).unwrap().complex.power, 160);
-    let (world, unit) = transport_world(EEUnitCategory::kUnitCategoryFortress, known::unit::B_TELEPORTER, 99);
+    let (world, unit) =
+        transport_world(EEUnitCategory::kUnitCategoryFortress, known::unit::B_TELEPORTER.raw().into(), 99);
     let mut h = Mock::default();
     assert!(unload_plan(&world, unit).run(&mut h, Some(unit), [3, 4], sim_world).is_none());
     assert_eq!(h.transport.event, Some((Some(unit), [3, 4])));

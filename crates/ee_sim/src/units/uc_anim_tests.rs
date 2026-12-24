@@ -258,7 +258,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
     region(&mut w, Some(handle), false);
     assert!(members(&w).is_empty());
     for kind in [0x104, 0xdf] {
-        w.class_mut(class).unwrap().fields.unit_type = kind;
+        w.class_mut(class).unwrap().fields.unit_type = ClassId::new(kind as u16);
         region(&mut w, Some(handle), true);
         assert!(members(&w).is_empty());
     }

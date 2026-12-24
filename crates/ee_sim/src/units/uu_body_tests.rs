@@ -38,7 +38,7 @@ struct Mock {
     emptied: Vec<u64>,
     effects: Vec<(u64, GraphicEffectId)>,
     classes: BTreeMap<Option<UnitClassHandle>, ClassSummary>,
-    class_ids: BTreeMap<i64, UnitClassHandle>,
+    class_ids: BTreeMap<ClassId, UnitClassHandle>,
     unit_classes: BTreeMap<u64, Option<UnitClassHandle>>,
     source: Purchases,
     recipient: Purchases,
@@ -63,7 +63,7 @@ struct Mock {
     paid: Vec<(PlayerHandle, Option<UnitClassHandle>)>,
     cast: Option<Cast>,
     visibility: u32,
-    producers: Vec<u32>,
+    producers: Vec<ClassId>,
     replaced: Vec<(u64, [i32; 2])>,
     inspected: Vec<u64>,
     waiting: BTreeMap<u64, (u64, u64)>,
@@ -90,7 +90,7 @@ impl Mock {
         self.classes.insert(class.handle, class);
         self
     }
-    fn with_class_at(mut self, kind: i64, handle: UnitClassHandle) -> Self {
+    fn with_class_at(mut self, kind: ClassId, handle: UnitClassHandle) -> Self {
         self.class_ids.insert(kind, handle);
         self
     }
@@ -357,7 +357,7 @@ impl UbHost for Mock {
         _player: Option<PlayerHandle>,
         class: Option<UnitClassHandle>,
         _sim_world: &crate::World,
-    ) -> Option<(TechnologyId, Vec<u32>)> {
+    ) -> Option<(TechnologyId, Vec<ClassId>)> {
         Some((self.class_summary(class).technology?, self.producers.clone()))
     }
     fn append_units(
@@ -917,11 +917,12 @@ fn the_waiting_gatherer_is_the_first_waiting_gather_goal_on_the_unit() {
 #[test]
 fn production_revisits_accumulated_units_only_after_a_successful_search() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock { producers: vec![1, 0, 2], ..Default::default() }.with_class(ClassSummary {
-        handle: Some(CLASS),
-        technology: Some(TechnologyId::new(66)),
-        ..Default::default()
-    });
+    let mut h =
+        Mock { producers: [1, 0, 2].map(ClassId::new).to_vec(), ..Default::default() }.with_class(ClassSummary {
+            handle: Some(CLASS),
+            technology: Some(TechnologyId::new(66)),
+            ..Default::default()
+        });
     replace_queued_technology(&mut h, Some(PLAYER), Some(CLASS), Some(TechnologyId::new(84)), sim_world);
     assert_eq!(h.replaced, [(1, [66, 84]), (1, [66, 84]), (2, [66, 84])]);
 }
@@ -961,13 +962,13 @@ fn the_class_graphic_follows_the_tile_size() {
     class.fields.unit_type = known::unit::B_AIRPORT;
     assert_eq!(
         foundation_graphic(&w, Some(id), Some(&class)),
-        GraphicObjectHandle::from_raw(known::unit::FOUNDATION_AIRPORT)
+        GraphicObjectHandle::from_raw(known::unit::FOUNDATION_AIRPORT.index())
     );
     assert!(foundation_graphic(&w, None, Some(&class)).is_none());
     class.fields.unit_type = known::unit::B_ROBOTIC_FARM;
     let mut fallow = crate::world::UnitClass::new();
     fallow.links.model = Some(GraphicObjectHandle::fixture(21));
-    w.unit_classes_mut().insert(crate::ids::ClassId::new(known::unit::SPACE_FALLOW_FARM), fallow);
+    w.unit_classes_mut().insert(known::unit::SPACE_FALLOW_FARM, fallow);
     assert_eq!(foundation_graphic(&w, None, Some(&class)), Some(GraphicObjectHandle::fixture(21)));
 }
 

@@ -360,7 +360,7 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     let unit = listed.unwrap_or_else(|| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
     let mut class = crate::world::UnitClass::new();
     class.fields.category = r.category.unwrap_or_default();
-    class.fields.unit_type = r.unit_type;
+    class.fields.unit_type = r.unit_type.unwrap_or_default();
     class.fields.domains = r.domains;
     class.fields.is_land_building_class = r.land_building;
     class.fields.can_attack_ground = r.can_attack_ground;
@@ -490,11 +490,11 @@ mod tests {
         let plain = w.unit_record(7).unwrap();
         assert_eq!(
             (plain.built, plain.goal_kind, plain.command, plain.unit_type),
-            (false, None, EEUnitActionID::kActionInvalid, 42)
+            (false, None, EEUnitActionID::kActionInvalid, Some(ClassId::new(42)))
         );
         w.units_mut().get_mut(unit).unwrap().rts.object_kind.value = EE_OBJECT_UNIT - 1;
         let object = w.unit_record(7).unwrap();
-        assert_eq!((object.hit_points, object.unit_type, object.category), (0, -1, None));
+        assert_eq!((object.hit_points, object.unit_type, object.category), (0, None, None));
         // The entry of a unit that is gone finds nothing.
         w.units_mut().remove(unit);
         assert_eq!(w.unit_record(7), None);

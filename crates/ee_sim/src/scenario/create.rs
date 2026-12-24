@@ -828,7 +828,7 @@ mod tests {
             }
         }
         fn create_unit(&mut self, player: i32, unit_type: ClassId, _sim_world: &mut crate::World) {
-            self.log.push(format!("unit {player} {unit_type}"));
+            self.log.push(format!("unit {player} {}", unit_type.raw()));
         }
     }
 

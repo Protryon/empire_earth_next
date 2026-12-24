@@ -1907,7 +1907,7 @@ impl Product {
         }
         let selected = UnitClassHandle::from_u64(h.read_record(unit, Query::LookupClass(kind), sim_world) as u64);
         let citizen = h.read_record(unit, Query::SelectedClass(selected, ClassField::UnsignedType), sim_world)
-            == known::unit::CITIZEN;
+            == i64::from(known::unit::CITIZEN.raw());
         Some(Self { scale, citizen })
     }
 }
@@ -1934,7 +1934,7 @@ impl RecordQuery for FemaleCitizen {
         mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
     ) -> Self::Value {
         use super::cu_records::Trace;
-        let other = Query::LookupClass(known::unit::FEMALE_CITIZEN).recorded(peer, &mut read) as u64;
+        let other = Query::LookupClass(known::unit::FEMALE_CITIZEN.raw().into()).recorded(peer, &mut read) as u64;
         let other = UnitClassHandle::from_u64(other)?;
         let field = Query::SelectedClass(Some(other), ClassField::Technology);
         let technology = field.recorded(peer, &mut read);

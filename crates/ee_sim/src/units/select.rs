@@ -91,7 +91,7 @@ mod tests {
         let mut unbuilt = unit(0x0100_0002);
         unbuilt.built = false;
         let mut path_point = unit(0x0100_0003);
-        path_point.unit_type = known::unit::PATHPOINT;
+        path_point.unit_type = Some(known::unit::PATHPOINT);
         let units = [foreign, unbuilt, path_point, unit(0x0100_0004)];
         assert_eq!(
             pick(&units, &[0x0200_0001, 0x0100_0002, 0x0100_0003, 0x0100_0009, 0xffff_ffff, 0x0100_0004]),

@@ -192,7 +192,7 @@ impl TransportMap for Mock {
     fn blocked(
         &mut self,
         _player: Option<crate::ids::PlayerHandle>,
-        _unit_type: u32,
+        _unit_type: ClassId,
         tile: TileHandle,
         _sim_world: &crate::World,
     ) -> bool {
@@ -404,7 +404,8 @@ fn unload_tests_by_kind() {
     assert!(!can_unload_at(&mut m, cls, Some(t), 6, 6, sim_world), "another continent");
     assert!(!can_unload_at(&mut m, cls, Some(t), 20, 4, sim_world), "off the map");
     // the fortress: within its unload range (3) of the transport's location
-    let f = m.add(3, 3, Mock::class(EEUnitCategory::kUnitCategoryFortress, ClassId::new(0x70), |c| c.unload_range = 3.0));
+    let f =
+        m.add(3, 3, Mock::class(EEUnitCategory::kUnitCategoryFortress, ClassId::new(0x70), |c| c.unload_range = 3.0));
     let fc = m.cls(f);
     assert!(can_unload_at(&mut m, fc, Some(f), 5, 3, sim_world));
     assert!(!can_unload_at(&mut m, fc, Some(f), 7, 3, sim_world));
@@ -650,7 +651,11 @@ fn a_deep_water_ring_without_a_shore_needs_no_continuation() {
 fn a_reachable_destination_still_runs_the_second_cargo_trial() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10, TerrainType::LAND, 1);
-    let ship = m.add(4, 4, Mock::class(EEUnitCategory::kUnitCategoryNavalTransport, ClassId::new(0x60), |c| c.unload_range = 3.0));
+    let ship = m.add(
+        4,
+        4,
+        Mock::class(EEUnitCategory::kUnitCategoryNavalTransport, ClassId::new(0x60), |c| c.unload_range = 3.0),
+    );
     let cargo = soldier(&mut m, 4, 4);
     m.u(ship).cargo.push(cargo);
     let cls = m.cls(ship);

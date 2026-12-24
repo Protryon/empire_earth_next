@@ -723,8 +723,12 @@ fn stand_in_required_for_missing_class_or_incompatible_record() {
 #[test]
 fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
     let snapshot = || Box::new(super::super::unit_save::UnitSnapshot::capture(&crate::world::Unit::new(true)));
-    let unit =
-        SavedUnit { snapshot: snapshot(), handle: crate::ids::UnitHandle::fixture(1), unit_type: ClassId::new(5), complex: true };
+    let unit = SavedUnit {
+        snapshot: snapshot(),
+        handle: crate::ids::UnitHandle::fixture(1),
+        unit_type: ClassId::new(5),
+        complex: true,
+    };
     let mut h = UnitIo::default();
     assert_eq!(save_unit(&mut h, &unit, 0, 0xe0), 7);
     assert_eq!(h.out, [5, 1, 1]);

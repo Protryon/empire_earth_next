@@ -604,7 +604,7 @@ fn filtering_a_hot_key_rechecks_the_slot_after_the_button_callback() {
     w.arena.clone().edit(|sim_world| keep(&mut w, group, 0, sim_world));
     assert_eq!(w.log, ["post saved 4"]);
     assert_eq!(w.inspect(|world, _| units(world, group)), [second]);
-    assert_eq!(w.inspect(|world, _| type_counts(world, group)), [(8, 1)]);
+    assert_eq!(w.inspect(|world, _| type_counts(world, group)), [(ClassId::new(8), 1)]);
     assert_eq!((w.refs(first), w.refs(second)), (0, 1));
     w.arena.clone().edit(|sim_world| dereference(&mut w, group, sim_world));
 }
@@ -624,7 +624,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
         // only the first add posts (the group's first unit)
         assert_eq!(w.log, vec!["post saved 4"]);
         assert_eq!(w.inspect(|world, _| kind_flags_of(world, g)), UnitKinds::from_bits(0b111));
-        assert_eq!(w.inspect(|world, _| type_counts(world, g)), vec![(7, 2), (9, 1)]);
+        assert_eq!(w.inspect(|world, _| type_counts(world, g)), vec![(ClassId::new(7), 2), (ClassId::new(9), 1)]);
         assert_eq!((w.refs(a), w.refs(b), w.refs(c)), (1, 1, 1));
         // a dead unit is not taken
         let d = w.unit(UnitHandle::fixture(0x40), 4, ClassId::new(9), 0);
@@ -634,7 +634,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
         // removing the last of a type recomputes the flags; the first unit's removal posts first
         w.arena.clone().edit(|sim_world| remove_unit(&mut w, g, c, sim_world));
         assert_eq!(w.inspect(|world, _| kind_flags_of(world, g)), UnitKinds::from_bits(0b011));
-        assert_eq!(w.inspect(|world, _| type_counts(world, g)), vec![(7, 2)]);
+        assert_eq!(w.inspect(|world, _| type_counts(world, g)), vec![(ClassId::new(7), 2)]);
         w.arena.clone().edit(|sim_world| remove_unit(&mut w, g, a, sim_world));
         assert_eq!(w.log.last().unwrap(), "post saved 4");
         assert_eq!(
@@ -738,8 +738,18 @@ fn the_selection_sorter_follows_its_rules() {
     let short = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(2)), range: 1.0, ..base };
     let long = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(3)), range: 2.0, ..base };
     assert!(selection_less(&short, &long));
-    let small = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(2)), scale: 1.0, unit_type: ClassId::new(9), ..base };
-    let big = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(3)), scale: 2.0, unit_type: ClassId::new(1), ..base };
+    let small = GroupUnit {
+        class: Some(crate::ids::UnitClassHandle::fixture(2)),
+        scale: 1.0,
+        unit_type: ClassId::new(9),
+        ..base
+    };
+    let big = GroupUnit {
+        class: Some(crate::ids::UnitClassHandle::fixture(3)),
+        scale: 2.0,
+        unit_type: ClassId::new(1),
+        ..base
+    };
     assert!(selection_less(&small, &big));
     let strong = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(2)), melee: true, attack: 5.0, ..base };
     let weak = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(3)), attack: 1.0, ..base };
@@ -1333,7 +1343,7 @@ fn active_groups_save_load_and_restore() {
         assert!(lists[1..].iter().all(Vec::is_empty));
         let s = &lists[0][0];
         assert_eq!(s.units, vec![(1, true), (2, false)]);
-        assert_eq!(s.type_counts, vec![(7, 1), (9, 1)]);
+        assert_eq!(s.type_counts, vec![(ClassId::new(7), 1), (ClassId::new(9), 1)]);
         assert_eq!((s.kind_flags.bits(), s.action), (0b11, EEUnitActionID::kActionIdle));
         assert_eq!(s.destinations, vec![(2, [4.0, 5.0, 6.0])]);
         assert_eq!(s.values[0], 2.5);
@@ -1358,7 +1368,7 @@ fn active_groups_save_load_and_restore() {
             assert_eq!(world.snapshot(first).active_group, Some(group));
             assert_eq!(world.snapshot(second).active_group, None);
         });
-        assert_eq!(w.inspect(|world, _| type_counts(world, r)), vec![(7, 1), (9, 1)]);
+        assert_eq!(w.inspect(|world, _| type_counts(world, r)), vec![(ClassId::new(7), 1), (ClassId::new(9), 1)]);
         w.inspect(|world, _| {
             let id = formation_of_in(world, r);
             assert_ne!(id, formation_of_in(world, g));
@@ -2265,7 +2275,7 @@ impl crate::units::player_body::MapRules for World {
     }
 }
 
-fn apply_map_restrictions(w: &mut World, player: PlayerHandle) -> impl Iterator<Item = Option<i32>> + '_ {
+fn apply_map_restrictions(w: &mut World, player: PlayerHandle) -> impl Iterator<Item = Option<ClassId>> + '_ {
     let mut pass = crate::units::player_body::MapRestrictions::new(player);
     std::iter::from_fn(move || pass.apply(w).break_value())
 }
@@ -2276,7 +2286,7 @@ fn restrictions_resume_after_a_shortcut_changes_the_local_player() {
     w.body_answers.insert("is_local", [1, 1, 0].into());
     let mut pass = crate::units::player_body::MapRestrictions::new(PLAYER);
     assert_eq!(pass.apply(&mut w).break_value(), Some(None));
-    assert_eq!(pass.apply(&mut w).break_value(), Some(Some(36)));
+    assert_eq!(pass.apply(&mut w).break_value(), Some(Some(ClassId::new(36))));
     assert!(pass.apply(&mut w).is_continue());
     assert!(pass.apply(&mut w).is_continue());
 }
@@ -2360,7 +2370,7 @@ fn member_addition_retains_the_unit_in_the_groups_world() {
     let selection = world.groups().get(group).unwrap();
     assert_eq!(selection.units, [handle]);
     assert_eq!(selection.kind_flags, UnitKinds::PRIEST);
-    assert_eq!(selection.type_counts.get(&17), Some(&1));
+    assert_eq!(selection.type_counts.get(&ClassId::new(17)), Some(&1));
     assert!(selection.needs_sort);
     assert_eq!(world.units().holders(id), Some(count + 1));
 }
@@ -2502,7 +2512,8 @@ fn path_members_preserve_request_order_and_skip_missing_dead_disabled_and_depart
     let mut w = World::default();
     let g = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, Some(PLAYER), 0, sim_world));
     for index in 1..=6 {
-        let u = w.unit(UnitHandle::fixture(index), if index == 1 { 0x8000_0001 } else { index as u32 }, ClassId::new(7), 0);
+        let u =
+            w.unit(UnitHandle::fixture(index), if index == 1 { 0x8000_0001 } else { index as u32 }, ClassId::new(7), 0);
         if index != 5 {
             w.arena.clone().edit(|sim_world| add(&mut w, g, u, sim_world));
         }
@@ -2529,7 +2540,8 @@ fn path_members_preserve_request_order_and_skip_missing_dead_disabled_and_depart
 fn keeping_members_resumes_at_the_removed_slot_and_releases_references() {
     let mut world = World::default();
     let group = world.arena.clone().edit(|sim_world| new(&mut world, GroupKind::Saved, Some(PLAYER), 4, sim_world));
-    let units_to_add = [1, 2, 3, 4, 5].map(|id| world.unit(UnitHandle::fixture(0x100 + id as usize), id, ClassId::new(7), 1));
+    let units_to_add =
+        [1, 2, 3, 4, 5].map(|id| world.unit(UnitHandle::fixture(0x100 + id as usize), id, ClassId::new(7), 1));
     for unit in units_to_add {
         world.arena.clone().edit(|sim_world| add(&mut world, group, unit, sim_world));
     }
@@ -2547,7 +2559,7 @@ fn save_repair_pauses_only_for_eligible_buildings_before_the_blink() {
     let sim_world = &mut crate::World::new();
     let mut w = World::default();
     for (number, kind) in [(0x10, 7), (0x20, 0x2a), (0x30, 9)] {
-        let unit = w.unit(UnitHandle::fixture(number), number as u32, kind, 0);
+        let unit = w.unit(UnitHandle::fixture(number), number as u32, ClassId::new(kind), 0);
         w.u(unit).land_building = true;
         w.u(unit).built = number == 0x30;
     }
@@ -2633,7 +2645,7 @@ fn removing_the_last_of_a_type_includes_members_added_by_the_release() {
     w.arena.clone().edit(|sim_world| remove_unit(&mut w, g, old, sim_world));
     w.inspect(|world, _| {
         assert_eq!(members(world, g), [added]);
-        assert_eq!(type_counts(world, g), [(9, 1)]);
+        assert_eq!(type_counts(world, g), [(ClassId::new(9), 1)]);
         assert_eq!(kind_flags_of(world, g), UnitKinds::from_bits(4));
     });
     assert_eq!((w.refs(old), w.refs(added)), (0, 1));

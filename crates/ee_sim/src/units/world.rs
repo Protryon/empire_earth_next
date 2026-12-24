@@ -226,11 +226,11 @@ mod tests {
         fn footprint_units(&mut self, _unit: Option<UnitHandle>) -> Vec<UnitHandle> {
             self.footprint_units.clone()
         }
-        fn blocking_units(&mut self, _p: Option<PlayerHandle>, _t: i32, x: i32, y: i32) -> Vec<UnitHandle> {
+        fn blocking_units(&mut self, _p: Option<PlayerHandle>, _t: ClassId, x: i32, y: i32) -> Vec<UnitHandle> {
             self.log.push(format!("blocking {x},{y}"));
             self.blocking.get(&(x, y)).cloned().unwrap_or_default()
         }
-        fn movable_units(&mut self, _p: Option<PlayerHandle>, _t: i32, x: i32, y: i32) -> Vec<UnitHandle> {
+        fn movable_units(&mut self, _p: Option<PlayerHandle>, _t: ClassId, x: i32, y: i32) -> Vec<UnitHandle> {
             self.log.push(format!("movable {x},{y}"));
             self.movable.get(&(x, y)).cloned().unwrap_or_default()
         }
@@ -238,7 +238,7 @@ mod tests {
             &mut self,
             unit: UnitHandle,
             _p: Option<PlayerHandle>,
-            _t: i32,
+            _t: ClassId,
             _sim_world: &crate::World,
         ) -> i32 {
             self.standing.get(&unit).copied().unwrap_or(0)
@@ -857,7 +857,7 @@ mod gathering_tests {
     fn world(
         category: EEUnitCategory,
         r_category: EEUnitCategory,
-        r_type: i32,
+        r_type: ClassId,
         resource: ResourceType,
         hp: i32,
     ) -> World {
@@ -1005,7 +1005,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryLandCitizen,
             EEUnitCategory::kUnitCategoryLand,
-            7,
+            ClassId::new(7),
             ResourceType::FOOD,
             3,
         );
@@ -1014,7 +1014,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryLandCitizen,
             EEUnitCategory::kUnitCategoryLandCitizen,
-            7,
+            ClassId::new(7),
             ResourceType::FOOD,
             0,
         );
@@ -1033,7 +1033,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryLandCitizen,
             EEUnitCategory::kUnitCategoryAmbient,
-            7,
+            ClassId::new(7),
             ResourceType::FOOD,
             0,
         );
@@ -1043,7 +1043,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryLandCitizen,
             EEUnitCategory::kUnitCategoryAmbient,
-            7,
+            ClassId::new(7),
             ResourceType::WOOD,
             0,
         );
@@ -1057,7 +1057,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryLandCitizen,
             EEUnitCategory::kUnitCategoryAmbient,
-            7,
+            ClassId::new(7),
             ResourceType::GOLD,
             0,
         );
@@ -1067,7 +1067,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryLandCitizen,
             EEUnitCategory::kUnitCategoryAmbient,
-            7,
+            ClassId::new(7),
             ResourceType::IRON,
             0,
         );
@@ -1082,7 +1082,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryLandCitizen,
             EEUnitCategory::kUnitCategoryLand,
-            7,
+            ClassId::new(7),
             ResourceType::FOOD,
             6,
         );
@@ -1104,7 +1104,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryLandCitizen,
             EEUnitCategory::kUnitCategoryAmbient,
-            9,
+            ClassId::new(9),
             ResourceType::WOOD,
             0,
         );

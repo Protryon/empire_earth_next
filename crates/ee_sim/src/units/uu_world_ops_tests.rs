@@ -95,7 +95,7 @@ impl Records for Mock {
         self.record(SpaceWallAvailable, 0, 0) != 0
     }
     fn class_type(&mut self, unit: Option<UnitHandle>) -> ClassId {
-        self.record(ClassType, UnitHandle::opt_u64(unit), 0) as i32
+        ClassId::new(self.record(ClassType, UnitHandle::opt_u64(unit), 0) as u16)
     }
     fn deletable(&mut self, unit: Option<UnitHandle>) -> bool {
         self.record(Deletable, UnitHandle::opt_u64(unit), 0) != 0
@@ -140,10 +140,10 @@ impl Records for Mock {
         UnitHandle::from_u64(self.record(WorldUnit, 0, id.raw() as i32))
     }
     fn type_weight(&mut self, kind: ClassId) -> i32 {
-        self.record(TypeWeight, 0, kind) as i32
+        self.record(TypeWeight, 0, kind.raw().into()) as i32
     }
     fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: ClassId) -> bool {
-        self.record(TypeCanEnter, UnitHandle::opt_u64(unit), kind) != 0
+        self.record(TypeCanEnter, UnitHandle::opt_u64(unit), kind.raw().into()) != 0
     }
     fn stats_scale(&mut self, unit: Option<UnitHandle>) -> f32 {
         self.log.push(('f', ComplexStatsScale, UnitHandle::opt_u64(unit), 0));

@@ -98,7 +98,7 @@ fn copy_from_scales_the_health_fraction() {
     owner.objects.upgrades = vec![None; 3];
     let [from, to] = [(1, 10), (2, 15)].map(|(idx, max)| {
         let mut class = UnitClass::new();
-        class.fields.unit_type = idx;
+        class.fields.unit_type = ClassId::new(idx as u16);
         let id = ClassId::new(idx as u16);
         h.world.unit_classes_mut().insert(id, class);
         let mut upgrade = UnitClassUpgrade::new(Some(id));

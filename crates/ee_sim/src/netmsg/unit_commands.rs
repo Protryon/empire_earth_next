@@ -1,10 +1,10 @@
 //! Unit commands are executed synchronously between selection reads. Creation,
 //! placement, effects and death may re-enter simulation, so each sees fresh state.
-use crate::ids::ClassId;
 #[cfg(not(test))]
 use super::Replacement;
 #[cfg(not(test))]
 use super::{DeleteRefund, UnitCommand};
+use crate::ids::ClassId;
 #[cfg(not(test))]
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;

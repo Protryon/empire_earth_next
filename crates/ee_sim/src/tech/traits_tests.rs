@@ -17,7 +17,7 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
     let mut world = crate::World::new();
     for unit_type in 0..4 {
         let mut class = UnitClass::new();
-        class.fields.unit_type = unit_type;
+        class.fields.unit_type = ClassId::new(unit_type as u16);
         class.fields.technology = Some(TechnologyId::new(MAKES + unit_type as i32));
         class.fields.scale = 1. + unit_type as f32;
         class.links.model = crate::ids::GraphicObjectHandle::from_raw(900 + unit_type as usize);

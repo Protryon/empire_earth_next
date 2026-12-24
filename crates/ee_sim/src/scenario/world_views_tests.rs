@@ -112,7 +112,7 @@ fn a_unit_s_values_by_id() {
     assert_eq!(u.hit_points, 90);
     assert_eq!(u.tile, (1, 1));
     assert_eq!((u.player, u.player_index), (1, 1));
-    assert_eq!((u.unit_type, u.category), (0x2e7, Some(EEUnitCategory::kUnitCategoryLandCitizen)));
+    assert_eq!((u.unit_type, u.category), (ClassId::new(0x2e7), Some(EEUnitCategory::kUnitCategoryLandCitizen)));
     assert_eq!(u.command, crate::unit_ids::EEUnitActionID::kActionIdle);
     assert!(u.wall && u.has_goal);
     assert_eq!(u.id, SOLDIER as u32);
@@ -122,7 +122,7 @@ fn a_unit_s_values_by_id() {
     let tree = effect_target(&f, f.tree_addr);
     assert_eq!(tree.container, Some(0));
     assert!(!tree.complex());
-    assert_eq!((tree.unit_type, tree.hit_points), (0, 40));
+    assert_eq!((tree.unit_type, tree.hit_points), (ClassId::new(0), 40));
 }
 
 #[test]

@@ -245,7 +245,7 @@ mod tests {
         world.install_graphics(table);
         for (id, model) in (1_u16..).zip(models) {
             let mut class = crate::world::UnitClass::new();
-            class.fields.unit_type = id.into();
+            class.fields.unit_type = ClassId::new(id);
             class.links.model = model;
             world.unit_classes_mut().insert(ClassId::new(id), class);
         }

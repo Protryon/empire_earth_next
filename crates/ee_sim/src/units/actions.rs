@@ -1658,7 +1658,7 @@ mod tests {
         let actor = ActionInput { host: queries.resolve(&w) };
         assert_eq!(
             (actor.domains(), actor.read_goal(), actor.read_unit_type()),
-            (Domains::LAND, Some(EEUnitGoalKind::kGoalLocation), 77)
+            (Domains::LAND, Some(EEUnitGoalKind::kGoalLocation), ClassId::new(77))
         );
         assert!(actor.herd() && actor.carrying() && actor.keep_orders());
         assert!(actor.read_fire_over_walls());

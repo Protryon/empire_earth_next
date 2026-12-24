@@ -675,7 +675,7 @@ mod tests {
         assert!(!UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(0)));
         assert!(UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(1)));
         world.units_mut().set_gathering(h, true);
-        assert_eq!(UnitStep::new(&mut world, r, false).workers_and_type(), (1, Some(17)));
+        assert_eq!(UnitStep::new(&mut world, r, false).workers_and_type(), (1, Some(ClassId::new(17))));
         assert!(UnitStep::new(&mut world, r, false).mine_full(p));
         let (_, storage) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let mut search = MineSearch { worker, storage, owner: None };

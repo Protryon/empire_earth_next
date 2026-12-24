@@ -3551,7 +3551,7 @@ mod work_site_tests {
         let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
         let read = GatherUnit::read(&world, &view);
         assert_eq!(read, build_unit_in(&world, &view, false).into());
-        assert_eq!((read.unit_type, read.resource_amount, read.disabled), (77, 14, true));
+        assert_eq!((read.unit_type, read.resource_amount, read.disabled), (ClassId::new(77), 14, true));
     }
 }
 

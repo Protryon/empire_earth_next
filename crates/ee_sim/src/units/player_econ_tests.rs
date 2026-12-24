@@ -13,7 +13,7 @@ struct Host {
 }
 
 impl PlayerHost for Host {
-    fn class(&mut self, _: i64) -> Option<crate::units::player::Class> {
+    fn class(&mut self, _: ClassId) -> Option<crate::units::player::Class> {
         None
     }
     fn node(&mut self, tech: TechnologyId) -> Option<TechNodeId> {
@@ -168,7 +168,7 @@ fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() 
     let [damaged, other] = [6, 9].map(|ty| {
         let id = crate::ids::ClassId::new(ty);
         let mut class = crate::world::unit_class::UnitClass::new();
-        class.fields.unit_type = ty as u32;
+        class.fields.unit_type = ClassId::new(ty as u16);
         class.fields.technology = Some(TechnologyId::new(0));
         w.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(crate::world::Unit::new(false));

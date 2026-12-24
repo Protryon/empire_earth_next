@@ -37,7 +37,7 @@ pub(crate) struct Fake {
     pub centers: Vec<(Vec<u32>, u32, bool)>,
     pub draws: Vec<i32>,
     pub random_value: i32,
-    pub ranges: Vec<(i32, f32)>,
+    pub ranges: Vec<(ClassId, f32)>,
     pub morale: Option<(i32, i32, f32)>,
     pub class_size: i32,
     /// the events tests' world: the record, the players (human, population), the teams with enough wonders,
@@ -216,7 +216,7 @@ impl PlaceHost for Fake {
             (distance_squared(a, self.unit(b).tile) as f32) < area
         })
     }
-    fn border_open(&mut self, _builder: i32, tiles: &[Tile], site: bool) -> bool {
+    fn border_open(&mut self, _builder: ClassId, tiles: &[Tile], site: bool) -> bool {
         border_passes(tiles, site, |t| self.tile_terrain(t) == Some(TerrainType::LAND))
     }
     fn center_tile(&mut self, center: CenterHandle) -> Option<Tile> {
@@ -282,14 +282,14 @@ impl PlaceHost for Fake {
     fn next_open_choke(
         &mut self,
         _chokes: &mut CandidateAreas<Option<AreaHandle>>,
-        _class: i32,
+        _class: ClassId,
         _units: &mut Vec<UnitHandle>,
     ) -> Option<Vec<Tile>> {
         None
     }
     fn next_open_block(
         &mut self,
-        _class: i32,
+        _class: ClassId,
         size: i32,
         block: Block,
         tiles: &mut std::slice::Iter<'_, Tile>,
@@ -319,7 +319,7 @@ impl PlaceHost for Fake {
         self.corner_queries += 1;
         corner_tiles_all(t[0], t[1], size)
     }
-    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: SiteAccess<'_>) -> SiteSafety {
+    fn site_safety(&mut self, t: Tile, strict_class: Option<ClassId>, access: SiteAccess<'_>) -> SiteSafety {
         match access {
             SiteAccess::Perimeter { tiles, continent }
                 if !tiles.iter().any(|&p| self.tile_continent(p) == continent) =>
@@ -375,7 +375,7 @@ impl PlaceHost for Fake {
             |handle| self.units[handle.raw() - 1].tile,
         )
     }
-    fn effect_radii(&mut self, _class: i32) -> [Option<f32>; 4] {
+    fn effect_radii(&mut self, _class: ClassId) -> [Option<f32>; 4] {
         [None, Some(6.4), None, Some(3.6)]
     }
 }
@@ -384,7 +384,7 @@ impl PlaceHost for Fake {
 fn epoch_classes() {
     assert_eq!(
         [anti_air_class(era(8)), anti_air_class(era(9)), anti_air_class(era(12)), anti_air_class(era(14))],
-        [0, 0x91, 0x93, 0x300]
+        [ClassId::new(0), ClassId::new(0x91), ClassId::new(0x93), ClassId::new(0x300)]
     );
     assert_eq!(anti_air_class(era(15)), ClassId::new(0));
     assert_eq!(
@@ -394,19 +394,19 @@ fn epoch_classes() {
             fishing_boat_class(era(9)),
             fishing_boat_class(era(15))
         ],
-        [0x6c, 0x6d, 0xd3, 0]
+        [ClassId::new(0x6c), ClassId::new(0x6d), ClassId::new(0xd3), ClassId::new(0)]
     );
     assert_eq!(
         [gate_class(era(1)), gate_class(era(2)), gate_class(era(11)), gate_class(era(14)), gate_class(era(15))],
-        [0x2e, 0x1d9, 0x1ba, 0x2ff, 0]
+        [ClassId::new(0x2e), ClassId::new(0x1d9), ClassId::new(0x1ba), ClassId::new(0x2ff), ClassId::new(0)]
     );
     assert_eq!(
         [tower_class(era(0)), tower_class(era(6)), tower_class(era(13)), tower_class(era(14))],
-        [0x2f, 0x1cf, 0x1d2, 0x2fd]
+        [ClassId::new(0x2f), ClassId::new(0x1cf), ClassId::new(0x1d2), ClassId::new(0x2fd)]
     );
     assert_eq!(
         [wall_class(era(1)), wall_class(era(2)), wall_class(era(8)), wall_class(era(14))],
-        [0, 0x1d3, 0x1d6, 0x2fe]
+        [ClassId::new(0), ClassId::new(0x1d3), ClassId::new(0x1d6), ClassId::new(0x2fe)]
     );
 }
 
@@ -667,7 +667,8 @@ fn airport_end_and_wonder_rings() {
 fn placement_snapshots_survive_arrival_restore_and_reset() {
     use std::sync::Arc;
     let mut current = Arc::new(EeCpPlacementObj::new(PlayerHandle::fixture(42)));
-    let unit = EeCpUnitInfo { has_class: 1, hit_points: 1, unit_type: ClassId::new(12), tile: [8, 9], ..Default::default() };
+    let unit =
+        EeCpUnitInfo { has_class: 1, hit_points: 1, unit_type: ClassId::new(12), tile: [8, 9], ..Default::default() };
     Arc::make_mut(&mut current).unit_added(unit, Some(WATER));
     Arc::make_mut(&mut current).unit_added(unit, Some(TerrainType::LAND));
     assert_eq!(current.town, [CP_NO_TILE; 2]);

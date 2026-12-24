@@ -156,7 +156,7 @@ impl EvHost for Fake {
     fn rescale(&mut self, what: i32, unit: u32, value: i32, _old: u32, _new: i32, _amount: f32) {
         self.rescales.push((what, unit, value));
     }
-    fn units_of_type(&mut self, _unit_type: i32, _index: i32, _sim_world: &crate::World) -> Vec<UnitHandle> {
+    fn units_of_type(&mut self, _unit_type: ClassId, _index: i32, _sim_world: &crate::World) -> Vec<UnitHandle> {
         UnitHandle::list(self.of_type.clone())
     }
     type Records = Self;
@@ -286,7 +286,7 @@ impl EventEdits for Fake {
         })
     }
     fn set_tree_media(&mut self, _player: PlayerHandle, _media: i32) {}
-    fn conversion_source(&self, _player: PlayerHandle, _source: ConversionSource) -> Option<(u32, bool)> {
+    fn conversion_source(&self, _player: PlayerHandle, _source: ConversionSource) -> Option<(ClassId, bool)> {
         None
     }
 
@@ -325,7 +325,7 @@ impl EventEdits for Fake {
         }
         walk.units.next().map(|u| (u, self.unit_state(u)))
     }
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (Option<UnitClassHandle>, Option<TechnologyId>) {
+    fn convert_levels(&mut self, source: ClassTarget, to: ClassId) -> (Option<UnitClassHandle>, Option<TechnologyId>) {
         let destination = self.upgrade(source.player, to as usize);
         let origin = self.upgrade(source.player, source.unit_type.index());
         self.copies.push((origin, destination));
@@ -344,7 +344,7 @@ impl EventEdits for Fake {
     }
     fn set_range(&mut self, _upgrade: Option<crate::ids::StatsHandle>, _value: f32) {}
     fn set_velocity(&mut self, _upgrade: Option<crate::ids::StatsHandle>, _value: f32) {}
-    fn unit_types_in_set(&mut self, set: u32) -> Vec<u32> {
+    fn unit_types_in_set(&mut self, set: u32) -> Vec<ClassId> {
         self.paths.push(set);
         self.path_members.clone()
     }
@@ -624,7 +624,10 @@ fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() 
     let source = ClassTarget { player, unit_type: ClassId::new(0) };
     assert_eq!(world.convert_levels(source, ClassId::new(1)), (Some(class_handle), Some(TechnologyId::new(203))));
     assert_eq!(world.convert_levels(source, ClassId::new(2)), (Some(class_handle), Some(TechnologyId::new(0))));
-    assert_eq!(world.convert_levels(ClassTarget { player, unit_type: ClassId::new(2) }, ClassId::new(0)), (None, Some(TechnologyId::new(203))));
+    assert_eq!(
+        world.convert_levels(ClassTarget { player, unit_type: ClassId::new(2) }, ClassId::new(0)),
+        (None, Some(TechnologyId::new(203)))
+    );
     let _removed = world.remove_upgrade(handle);
     assert_eq!(world.convert_levels(source, ClassId::new(1)), (None, Some(TechnologyId::new(0))));
 }
@@ -656,7 +659,7 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     world.tech_mut().data_mut(data).unwrap().fields.kind = 2;
     assert_eq!(source().read(&world, handle), None);
     world.tech_mut().data_mut(data).unwrap().fields.kind = 3;
-    assert_eq!(source().read(&world, handle), Some((42, false)));
+    assert_eq!(source().read(&world, handle), Some((ClassId::new(42), false)));
 }
 
 #[test]

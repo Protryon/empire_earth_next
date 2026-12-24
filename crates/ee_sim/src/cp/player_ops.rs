@@ -1211,15 +1211,51 @@ mod tests {
             false
         }));
         assert!(asked);
-        assert!(!stranded(old, -10000, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::NONE, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::SEA, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(TerrainType::ROCK), ClassId::new(1), Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(
+            old,
+            -10000,
+            true,
+            Some(TerrainType::CLIFF),
+            ClassId::new(1),
+            Domains::NONE,
+            false,
+            || unreachable!()
+        ));
+        assert!(!stranded(
+            old,
+            3,
+            true,
+            Some(TerrainType::CLIFF),
+            ClassId::new(1),
+            Domains::SEA,
+            false,
+            || unreachable!()
+        ));
+        assert!(!stranded(
+            old,
+            3,
+            true,
+            Some(TerrainType::ROCK),
+            ClassId::new(1),
+            Domains::NONE,
+            false,
+            || unreachable!()
+        ));
     }
 
     /// A volcano that broke out on a cliff was killed by the load of its game.
     #[test]
     fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
-        assert!(!stranded((0, 283), 3, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(
+            (0, 283),
+            3,
+            true,
+            Some(TerrainType::CLIFF),
+            ClassId::new(1),
+            Domains::NONE,
+            false,
+            || unreachable!()
+        ));
     }
 
     #[test]

@@ -313,7 +313,8 @@ impl ReachKind {
         purpose: ReachUse,
         sim_world: &mut crate::World,
     ) -> Self {
-        let special = h.unit_type(unit) == known::unit::X04_ROMAN_LEGIONNAIRE && h.special_attack(sim_world, unit);
+        let special =
+            h.unit_type(unit) == Some(known::unit::X04_ROMAN_LEGIONNAIRE) && h.special_attack(sim_world, unit);
         let reach = if special { h.heal_range(sim_world, unit) } else { h.range(unit) };
         if purpose == ReachUse::Check && (reach == 0. || h.hit_points(target) <= 0) {
             return Self::Unavailable;

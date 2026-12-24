@@ -26,7 +26,7 @@ struct Mock {
     level: bool,
     level_checks: usize,
     gate: Option<([i32; 2], i32)>,
-    filter: Option<i32>,
+    filter: Option<ClassId>,
     player_lists: std::collections::VecDeque<Vec<UnitHandle>>,
     sides: [Option<Vec<UnitHandle>>; 4],
     fits: Vec<([i32; 2], i32, u32)>,
@@ -81,7 +81,7 @@ impl GateConstruction for Mock {
             walls,
         })
     }
-    fn player_walls(&mut self, _: i32, _: Option<PlayerHandle>, _sim_world: &crate::World) -> Vec<UnitHandle> {
+    fn player_walls(&mut self, _: ClassId, _: Option<PlayerHandle>, _sim_world: &crate::World) -> Vec<UnitHandle> {
         self.player_lists.pop_front().unwrap()
     }
 
@@ -107,7 +107,7 @@ impl GateConstruction for Mock {
         &mut self,
         tile: [i32; 2],
         direction: i32,
-        kind: u32,
+        kind: ClassId,
         units: &mut Vec<UnitHandle>,
         _sim_world: &crate::World,
     ) -> bool {
@@ -211,7 +211,7 @@ fn a_gate_fits_on_five_built_walls_on_level_tiles() {
     let mut out = Vec::new();
     assert!(wall_gate_fit(&mut h, [3, 4], 2, ClassId::new(0x30), &mut out, sim_world));
     assert_eq!(h.gate, Some(([3, 4], 2)));
-    assert_eq!(h.filter, Some(0x30));
+    assert_eq!(h.filter, Some(ClassId::new(0x30)));
     assert_eq!(out, h.units);
     out.clear();
     h.units.pop();

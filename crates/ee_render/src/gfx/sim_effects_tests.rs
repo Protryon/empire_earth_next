@@ -1,11 +1,11 @@
 //! sim_effects.rs' tests: each of ee_sim's effect places becomes the entry point's arguments that
 //! `EEEffectManager`'s `Create*` method builds (ee/EEEffectManager.h), every other member at its default.
 
-use ee_sim::ids::ClassId;
 use super::sim_effects::args_of;
 use crate::gfx::effect_reads::GraphicEffectId;
 use crate::gfx::manager_obj::EeGfxEffectArgs;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
+use ee_sim::ids::ClassId;
 use ee_sim::ids::UnitHandle;
 use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::effects::{EffectPlace, EffectRequest};

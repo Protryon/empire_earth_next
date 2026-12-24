@@ -10,11 +10,11 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::ClassId;
 #[cfg(test)]
 use crate::combat::damage::EeCombatDamageCall;
 #[cfg(test)]
 use crate::game_ids::EEDamageForm;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_data::known;

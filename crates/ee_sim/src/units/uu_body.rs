@@ -367,10 +367,6 @@ impl ClassSummary {
         key.into().resolve(w).map(Self::read).unwrap_or_default()
     }
 
-    pub(super) fn slot(unit_type: ClassId) -> Option<crate::units::rec::ClassRef> {
-        Some(crate::units::rec::ClassRef::Slot(unit_type))
-    }
-
     fn land_building(self) -> bool {
         self.handle.is_some() && self.category.is_some_and(crate::units::cls_dispatch::is_land_building)
     }
@@ -669,7 +665,7 @@ impl SiteData for crate::World {
             .unwrap_or_default()
     }
     fn class_at(&self, unit_type: ClassId) -> ClassSummary {
-        ClassSummary::slot(unit_type).map(|slot| ClassSummary::in_world(self, slot)).unwrap_or_default()
+        ClassSummary::in_world(self, crate::units::rec::ClassRef::Slot(unit_type))
     }
 }
 

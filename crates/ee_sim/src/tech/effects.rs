@@ -534,20 +534,51 @@ mod tests {
         assert!(s.rescaled && s.applies);
         assert_eq!((s.amount, s.value), (rescale(50, 100, 150), crate::tech::ftol(rescale(50, 100, 150))));
         // another class, a dead unit, an unbuilt complex unit: not visited
-        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(8), 50, 0, built), ClassId::new(7), 100, 150).rescaled);
-        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 0, 0, built), ClassId::new(7), 100, 150).rescaled);
-        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 50, 0, complex), ClassId::new(7), 100, 150).rescaled);
+        assert!(
+            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(8), 50, 0, built), ClassId::new(7), 100, 150)
+                .rescaled
+        );
+        assert!(
+            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 0, 0, built), ClassId::new(7), 100, 150)
+                .rescaled
+        );
+        assert!(
+            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 50, 0, complex), ClassId::new(7), 100, 150)
+                .rescaled
+        );
         // a pending unbuilt unit is rescaled but not written
-        let s = unit_step(EeTechUnitWalk::PendingHitPoints, &unit(ClassId::new(7), 50, 0, complex), ClassId::new(7), 100, 150);
+        let s = unit_step(
+            EeTechUnitWalk::PendingHitPoints,
+            &unit(ClassId::new(7), 50, 0, complex),
+            ClassId::new(7),
+            100,
+            150,
+        );
         assert!(s.rescaled && !s.applies);
         // a plain (not complex) pending unit is written
-        assert!(unit_step(EeTechUnitWalk::PendingHitPoints, &unit(ClassId::new(7), 50, 0, plain), ClassId::new(7), 100, 150).applies);
+        assert!(
+            unit_step(
+                EeTechUnitWalk::PendingHitPoints,
+                &unit(ClassId::new(7), 50, 0, plain),
+                ClassId::new(7),
+                100,
+                150
+            )
+            .applies
+        );
         // flight time: complex units only, written while it flies
-        let s = unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 300, complex), ClassId::new(7), 600, 900);
+        let s =
+            unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 300, complex), ClassId::new(7), 600, 900);
         assert!(s.rescaled && s.applies);
         assert_eq!(s.value, crate::tech::ftol(rescale(300, 600, 900)));
-        assert!(!unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 0, complex), ClassId::new(7), 600, 900).applies);
-        assert!(!unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 300, plain), ClassId::new(7), 600, 900).rescaled);
+        assert!(
+            !unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 0, complex), ClassId::new(7), 600, 900)
+                .applies
+        );
+        assert!(
+            !unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 300, plain), ClassId::new(7), 600, 900)
+                .rescaled
+        );
     }
 
     #[test]

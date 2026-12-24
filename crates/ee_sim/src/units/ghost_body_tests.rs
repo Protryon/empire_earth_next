@@ -81,7 +81,7 @@ impl GhostHost for Mock {
         }
     }
     fn can_place(&mut self, live: Placement, _: [f32; 3], x: i32, y: i32, _sim_world: &crate::World) -> bool {
-        self.checks.push(([x, y], live.class.kind));
+        self.checks.push(([x, y], live.class.kind.raw().into()));
         if self.flood_on_check {
             self.flood_on_check = false;
             self.terrain.insert([x.into(), y.into()], TerrainType::DEEP_WATER);
@@ -218,7 +218,7 @@ impl GhostRecords for Mock {
     }
 }
 
-fn building(kind: i64, size: i64, sim_world: &mut crate::World) -> Mock {
+fn building(kind: ClassId, size: i64, sim_world: &mut crate::World) -> Mock {
     let mut h = Mock::default();
     // (type 0 has no class of its own here, and a preview needs one)
     let class = h.class(kind);
@@ -233,14 +233,14 @@ fn building(kind: i64, size: i64, sim_world: &mut crate::World) -> Mock {
 fn the_footprint_offset_follows_the_size() {
     let sim_world = &mut crate::World::new();
     for (size, d) in [(1, 1.), (3, 2.), (4, 2.5)] {
-        assert_eq!(footprint_offset(&mut building(0, size, sim_world), nth(1), sim_world), d);
+        assert_eq!(footprint_offset(&mut building(ClassId::new(0), size, sim_world), nth(1), sim_world), d);
     }
 }
 
 #[test]
 fn a_plain_building_fills_its_square_and_heights() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(0, 2, sim_world);
+    let mut h = building(ClassId::new(0), 2, sim_world);
     h.terrain.insert([10, 10], TerrainType::SHALLOW_WATER);
     fill_square(&mut h, nth(1), sim_world);
     let f = h.records[0].1.fields;
@@ -289,7 +289,7 @@ fn a_space_dock_turns_to_its_yaw() {
 #[test]
 fn a_mining_building_needs_its_overlap_unit() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(0, 3, sim_world);
+    let mut h = building(ClassId::new(0), 3, sim_world);
     h.records[0].0.category = EEUnitCategory::kUnitCategoryMiningBuilding;
     h.units = vec![40, 41];
     fill_square(&mut h, nth(1), sim_world);
@@ -301,7 +301,7 @@ fn a_mining_building_needs_its_overlap_unit() {
 #[test]
 fn the_preview_moves_each_ghost_and_refills_it() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(0, 1, sim_world);
+    let mut h = building(ClassId::new(0), 1, sim_world);
     preview_placement(&mut h, sim_world);
     assert!(h.changed);
     assert_eq!(h.located, [[10.5, 10.5, 3.]]);
@@ -350,7 +350,7 @@ fn the_gate_preview_takes_a_marked_walls_direction() {
 #[test]
 fn placement_reloads_terrain_and_class_across_each_query() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(0, 1, sim_world);
+    let mut h = building(ClassId::new(0), 1, sim_world);
     h.flood_on_check = true;
     fill_square(&mut h, nth(1), sim_world);
     assert_eq!(h.checks, [([10, 10], 0), ([10, 11], 99), ([11, 10], 99), ([11, 11], 99)]);
@@ -400,7 +400,7 @@ fn invalid_runway_disqualifies_the_whole_airport() {
 #[test]
 fn both_farm_types_take_their_slot_from_the_initial_cursor_tile() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(0, 1, sim_world);
+    let mut h = building(ClassId::new(0), 1, sim_world);
     for kind in [known::unit::B_FARM, known::unit::B_ROBOTIC_FARM] {
         let g = h.create(h.class(kind), Some(PlayerHandle::fixture(9)), sim_world).unwrap();
         h.add(g);

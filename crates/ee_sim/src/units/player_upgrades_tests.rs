@@ -65,7 +65,7 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     let launcher = ClassId::new(4);
     for (class, ty) in [(normal, 2), (launcher, 1)] {
         let mut c = UnitClass::new();
-        c.fields.unit_type = ty;
+        c.fields.unit_type = ClassId::new(ty as u16);
         w.unit_classes_mut().insert(class, c);
     }
     let mut owner = player(OLD_UPGRADE);
@@ -123,7 +123,7 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     );
     assert_eq!(UpgradeAt(3).read(&w, Some(p)), None);
     assert_eq!(UpgradeAt(1).read(&w, Some(p)), Some(None));
-    assert_eq!(UpgradeAt(2).read(&w, Some(p)), Some(Some(0x313)));
+    assert_eq!(UpgradeAt(2).read(&w, Some(p)), Some(Some(ClassId::new(0x313))));
 }
 
 #[test]
@@ -237,7 +237,7 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
     assert_eq!((hole.count, hole.handle, hole.details, hole.upgrade), (4, None, None, OLD_UPGRADE));
     let present = SlotAt(3).read(&w, None);
     assert!(present.handle.is_some());
-    assert_eq!(present.details, Some((42, 1)));
+    assert_eq!(present.details, Some((ClassId::new(42), 1)));
     assert_eq!(SlotAt(4).read(&w, Some(owner)).upgrade, None);
     assert_eq!(SlotAt(usize::MAX).read(&w, None).details, None);
 }
@@ -249,7 +249,7 @@ fn unit_and_launcher_stats_require_a_live_upgrade() {
         let owner = PlayerId::new(1).unwrap();
         let [normal, launcher] = [1, 2].map(|ty| {
             let mut class = UnitClass::new();
-            class.fields.unit_type = ty;
+            class.fields.unit_type = ClassId::new(ty as u16);
             let id = ClassId::new(ty as u16);
             w.unit_classes_mut().insert(id, class);
             id

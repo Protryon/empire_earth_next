@@ -528,7 +528,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let data = tech.new_data();
     let row = tech.data_mut(data).unwrap();
     row.fields.id = TechnologyId::new(0);
-    row.fields.unit_class = known::unit::B_CAPITOL;
+    row.fields.unit_class = known::unit::B_CAPITOL.raw().into();
     row.classes.classes.push(3);
     tech.fields_mut(epoch).data = Some(data);
     tech.tree_fields_mut(tree).epochs_mut().push(epoch);
@@ -702,7 +702,7 @@ mod tests {
         assert_eq!(
             &host.calls[7..],
             &[
-                Call::MakeBuilding(0x25, 1, 2),
+                Call::MakeBuilding(ClassId::new(0x25), 1, 2),
                 Call::AddBuildTarget(a, 0x0100_0050),
                 Call::StartAction(a, EEUnitActionID::kActionIdle),
                 Call::AddBuildTarget(b, 0x0100_0050),

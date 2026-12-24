@@ -833,7 +833,7 @@ mod tests {
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
         assert_eq!(world.command_unit(7, None).unit_type, Some(ClassId::new(42)));
-        assert_eq!(world.command_unit(EE_UNIT_ID_NONE, None).unit_type, -1);
+        assert_eq!(world.command_unit(EE_UNIT_ID_NONE, None).unit_type, None);
         assert!(world.command_unit(7, None).record.is_none());
         crate::units::us_fill::insert(&mut world, handle, Some((0, None)));
         assert_eq!(world.command_unit(7, None).record.unwrap().unit_type, Some(ClassId::new(42)));
@@ -868,12 +868,12 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_object_class_is_distinct_from_all_unsigned_type_ids() {
+    fn a_missing_object_class_is_distinct_from_the_largest_type() {
         let sim_world = &mut crate::World::new();
         let mut host = MockHost::default();
-        assert_eq!(unit_type(&mut host, 7, sim_world), -1);
-        host.object_types.insert(7, u32::MAX);
-        assert_eq!(unit_type(&mut host, 7, sim_world), i64::from(u32::MAX));
+        assert_eq!(unit_type(&mut host, 7, sim_world), None);
+        host.object_types.insert(7, ClassId::new(u16::MAX));
+        assert_eq!(unit_type(&mut host, 7, sim_world), Some(ClassId::new(u16::MAX)));
         assert_eq!(host.calls, [Call::ObjectType(7), Call::ObjectType(7)]);
     }
 
@@ -982,7 +982,7 @@ mod tests {
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             valid: true,
             hit_points: 10,
-            unit_type,
+            unit_type: Some(unit_type),
             can_attack_ground: true,
             ..Default::default()
         }
@@ -1065,7 +1065,10 @@ mod tests {
     #[test]
     fn the_ground_attackers_test() {
         assert!(keeps_ground_attacker(Some(&complex(1, ClassId::new(3)))));
-        assert!(!keeps_ground_attacker(Some(&EeUnitRecord { can_attack_ground: false, ..complex(1, ClassId::new(3)) })));
+        assert!(!keeps_ground_attacker(Some(&EeUnitRecord {
+            can_attack_ground: false,
+            ..complex(1, ClassId::new(3))
+        })));
         assert!(!keeps_ground_attacker(None));
     }
 
@@ -1130,7 +1133,10 @@ mod tests {
             (0x0200_0002, Some(EeUnitRecord { owner: 3, ..complex(0x0200_0002, ClassId::new(5)) })),
             (
                 0x0200_0003,
-                Some(EeUnitRecord { object_kind: crate::units::kinds::EE_OBJECT_UNIT, ..complex(0x0200_0003, ClassId::new(5)) }),
+                Some(EeUnitRecord {
+                    object_kind: crate::units::kinds::EE_OBJECT_UNIT,
+                    ..complex(0x0200_0003, ClassId::new(5))
+                }),
             ),
         ] {
             let mut host = base();
@@ -1360,8 +1366,11 @@ mod tests {
 
     #[test]
     fn the_non_citizens_test() {
-        let soldier =
-            EeUnitRecord { commandable: true, category: Some(EEUnitCategory::kUnitCategoryResource), ..complex(1, ClassId::new(3)) };
+        let soldier = EeUnitRecord {
+            commandable: true,
+            category: Some(EEUnitCategory::kUnitCategoryResource),
+            ..complex(1, ClassId::new(3))
+        };
         assert!(keeps_non_citizen(Some(&soldier)));
         assert!(!keeps_non_citizen(Some(&EeUnitRecord { commandable: false, ..soldier })));
         assert!(!keeps_non_citizen(Some(&EeUnitRecord { hit_points: 0, ..soldier })));
@@ -1577,7 +1586,13 @@ mod tests {
         // a drop-off of another player's id, a simple unit, an unknown id, or no selection: nothing
         for (id, record) in [
             (dropoff, EeUnitRecord { owner: 2, ..complex(dropoff, ClassId::new(0x50)) }),
-            (dropoff, EeUnitRecord { object_kind: crate::units::kinds::EE_OBJECT_UNIT, ..complex(dropoff, ClassId::new(0x50)) }),
+            (
+                dropoff,
+                EeUnitRecord {
+                    object_kind: crate::units::kinds::EE_OBJECT_UNIT,
+                    ..complex(dropoff, ClassId::new(0x50))
+                },
+            ),
             (0x0100_0099, complex(dropoff, ClassId::new(0x50))),
         ] {
             let mut host = MockHost::default();

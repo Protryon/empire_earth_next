@@ -1,6 +1,6 @@
-use crate::ids::ClassId;
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;

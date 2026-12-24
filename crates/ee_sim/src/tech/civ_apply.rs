@@ -620,7 +620,7 @@ mod class_upgrade_tests {
     #[test]
     fn a_stat_change_only_writes_the_current_upgrade() {
         let (mut w, player, handle) = fixture();
-        let write = |change| WriteStat { player: Roster::Player(Some(player)), index: 7, change };
+        let write = |change| WriteStat { player: Roster::Player(Some(player)), unit_type: ClassId::new(7), change };
         let update = write(UpgradeChange::GatherTimes([0, 0, 0, 0, 0, 0, 12]));
         let mut replacement = UnitClassUpgrade::new(Some(ClassId::new(1)));
         replacement.fields.attack = 7.;

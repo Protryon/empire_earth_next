@@ -90,7 +90,7 @@ mod tests {
         player.objects.upgrades.resize(5, None);
         for (index, complex) in [(3, true), (4, false)] {
             let mut class = UnitClass::new();
-            class.fields.unit_type = index;
+            class.fields.unit_type = ClassId::new(index as u16);
             class.fields.is_complex = i32::from(complex);
             let id = ClassId::new(index as u16);
             world.unit_classes_mut().insert(id, class);

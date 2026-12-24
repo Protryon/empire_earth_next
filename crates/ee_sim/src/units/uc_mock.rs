@@ -132,7 +132,7 @@ pub struct Mock {
     pub death_calls: Vec<(u64, u64)>,
     pub death_audio: usize,
     pub sounds_played: Vec<(u64, [f32; 3])>,
-    pub farm: Option<u32>,
+    pub farm: Option<ClassId>,
     pub moves: Vec<(u64, [i32; 2])>,
     pub projectile: Option<UnitClassHandle>,
     pub projections_to_tile: Vec<[f32; 3]>,
@@ -158,7 +158,7 @@ pub struct Mock {
     pub turret: Option<u32>,
     pub planet_units: Vec<u64>,
     pub class_by_unit: BTreeMap<u64, u64>,
-    pub class_queries: Vec<u32>,
+    pub class_queries: Vec<ClassId>,
     pub passengers: u32,
     pub elevation: f32,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
@@ -934,8 +934,8 @@ impl UcHost for Mock {
     fn unit_action_changed(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.changed_actions.push(UnitHandle::opt_u64(unit))
     }
-    fn unit_type_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
-        self.creation.unit_type.raw() as u32
+    fn unit_type_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> ClassId {
+        self.creation.unit_type
     }
     fn paratrooper_bomber(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
         false

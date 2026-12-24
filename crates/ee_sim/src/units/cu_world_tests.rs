@@ -428,7 +428,7 @@ fn waypoint_height_requires_a_new_tile_a_route_and_a_flying_unit() {
     assert_eq!(moved(2, 0, Domains::AIR, 0), 0);
     assert_eq!(moved(2, 1, Domains::NONE, 0), 0);
     assert_eq!(moved(2, 1, Domains::AIR, 0), 1);
-    assert_eq!(moved(2, 1, Domains::NONE, known::unit::SP15_SPACE_FIGHTER), 1);
+    assert_eq!(moved(2, 1, Domains::NONE, known::unit::SP15_SPACE_FIGHTER.raw().into()), 1);
 }
 
 #[test]

@@ -31,7 +31,7 @@ fn bind(world: &mut World) -> [StatsHandle; 2] {
     let handles = [5, 9].map(|kind| {
         let id = ClassId::new(kind);
         let mut class = UnitClass::new();
-        class.fields.unit_type = u32::from(kind);
+        class.fields.unit_type = ClassId::new(kind);
         class.fields.is_complex = 1;
         world.unit_classes_mut().insert(id, class);
         world.register_upgrade(UnitClassUpgrade::new(Some(id)))
@@ -165,7 +165,7 @@ fn a_mismatched_last_class_or_alias_rejects_all_upgrades_before_installing() {
     let bytes = save(source).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
     let (mut dest, [a, b]) = fixture();
-    dest.class_mut(ClassId::new(9)).unwrap().fields.unit_type += 1;
+    dest.class_mut(ClassId::new(9)).unwrap().fields.unit_type = ClassId::new(4321);
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade definition differs"));
     assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
     dest.player_mut(player(3)).unwrap().objects.upgrades[5] = Some(b);

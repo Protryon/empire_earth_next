@@ -572,7 +572,7 @@ impl Approach {
         sim_world: &mut crate::World,
     ) -> Self {
         let AttackTiles { from, mut to, size, mut range } = AttackTiles::recorded(h, unit, target, sim_world);
-        if h.unit_type(unit) == known::unit::X04_ROMAN_LEGIONNAIRE && h.special_attack(sim_world, unit) {
+        if h.unit_type(unit) == Some(known::unit::X04_ROMAN_LEGIONNAIRE) && h.special_attack(sim_world, unit) {
             range = h.heal_range(sim_world, unit);
         }
         let range = Self::squared_range(range);

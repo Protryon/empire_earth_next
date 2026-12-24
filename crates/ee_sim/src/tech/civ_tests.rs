@@ -438,10 +438,9 @@ impl World {
 impl CivHost for World {
     fn apply_stats(&mut self, player: i32, batch: StatBatch<'_>, sim_world: &mut crate::World) {
         for &unit in batch.units {
-            let unit = i64::from(unit);
             let Some(value) = self.checked_value(player, unit, batch.value, sim_world) else { continue };
             for apply in batch.changes {
-                let stats = self.stats[unit as usize];
+                let stats = self.stats[unit.index()];
                 match stat_step(apply, stats, value) {
                     StatStep::Skip => {}
                     StatStep::Write(stat) => {
@@ -480,7 +479,7 @@ impl CivHost for World {
     }
     fn sight(&mut self, player: i32, unit: ClassId, enabled: bool, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
-        self.log.push(Event::Sight(unit, enabled))
+        self.log.push(Event::Sight(unit.raw().into(), enabled))
     }
     fn change_player(&mut self, player: i32, change: PlayerChange, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
@@ -510,7 +509,7 @@ impl CivHost for World {
     }
     fn pulse_sight(&mut self, player: i32, unit: ClassId, radius: f32, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
-        self.log.push(Event::Pulse(unit, radius))
+        self.log.push(Event::Pulse(unit.raw().into(), radius))
     }
     fn camouflage(&mut self, player: i32, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
@@ -562,7 +561,7 @@ fn upgrade_targets_survive_set_replacement() {
     let upgrade = make_upgrade(0, 1);
     let targets = UpgradePlan::prepare(upgrade).targets.unwrap();
     crate::app::unit_sets::replace_records(&[]);
-    assert_eq!(targets.unit_types, [2, 3]);
+    assert_eq!(targets.unit_types, [ClassId::new(2), ClassId::new(3)]);
     assert_eq!(targets.value, 0.1);
     assert!(UpgradePlan::prepare(upgrade).targets.unwrap().unit_types.is_empty());
 }

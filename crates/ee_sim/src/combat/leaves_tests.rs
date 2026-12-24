@@ -338,10 +338,10 @@ fn targetable_excludes_shots_storms_and_markers() {
         assert!(!targetable(&class(category, ClassId::new(0x10))));
     }
     for t in [0xb6, 0x104, 0x148, 0x16e, 0x1dc, 0x1dd, 0x294] {
-        assert!(!targetable(&class(EEUnitCategory::kUnitCategoryResource, t)));
+        assert!(!targetable(&class(EEUnitCategory::kUnitCategoryResource, ClassId::new(t))));
     }
     for t in [0x1db, 0x1de, 0x293, 0x295] {
-        assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, t)));
+        assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, ClassId::new(t))));
     }
     // an attacker without anti-air ammunition: the shot categories still out
     let mut i = class(EEUnitCategory::kUnitCategoryProjectile, ClassId::new(0x10));
@@ -423,7 +423,7 @@ fn firing_position_of_melee_contact_wall_spot_and_new_target() {
     assert_eq!(w.log, [Capture, Wall]);
     // the Roman legionnaire's special attack is no melee: it goes on to the range test
     w.log.clear();
-    w.set(Field::UnitType, UNIT, known::unit::X04_ROMAN_LEGIONNAIRE).set(Field::SpecialAttack, UNIT, 1);
+    w.set(Field::UnitType, UNIT, known::unit::X04_ROMAN_LEGIONNAIRE.raw().into()).set(Field::SpecialAttack, UNIT, 1);
     firing_position(&mut w, UNIT, TARGET, &mut out, sim_world);
     assert!(matches!(w.log[..2], [Capture, Ring(_)]));
 }

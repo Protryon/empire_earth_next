@@ -261,7 +261,7 @@ mod tests {
             let group = world.groups().get(raw.unwrap()).unwrap();
             assert_eq!(group.units, handles);
             assert_eq!(group.saved_group, HotKeyLink::Group(slots.hot_keys[19].unwrap()));
-            assert_eq!(group.type_counts[&2], 3);
+            assert_eq!(group.type_counts[&ClassId::new(2)], 3);
             assert_eq!(group.kind_flags, UnitKinds::PRIEST);
             assert!(group.needs_sort);
             assert_eq!(formation_fields_in(&world, group.formation).kind, kind);

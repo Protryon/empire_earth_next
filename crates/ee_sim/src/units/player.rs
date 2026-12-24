@@ -123,7 +123,7 @@ pub trait PlayerHost {
     }
     #[cfg(test)]
     fn citizen_contains(&mut self, unit_type: ClassId) -> bool {
-        panic!("unexpected citizen check {unit_type}");
+        panic!("unexpected citizen check {unit_type:?}");
     }
     #[cfg(test)]
     fn cost(&mut self, node: Option<TechNodeId>, resource: ResourceType, unit_class: i32) -> i32 {
@@ -228,7 +228,7 @@ pub trait PlayerHost {
     }
     #[cfg(test)]
     fn class(&mut self, t: ClassId) -> Option<Class> {
-        self.live().read(super::player_upgrades::ClassAt(ClassId::from_record(t.raw() as i32)?))
+        self.live().read(super::player_upgrades::ClassAt(t))
     }
     #[cfg(test)]
     fn upgrade_values(&mut self, t: ClassId) -> Option<[i32; 4]> {
@@ -243,7 +243,7 @@ pub trait PlayerHost {
         panic!("missing population limit")
     }
     #[cfg(test)]
-    fn extra_population(&mut self, _: i64) -> i32 {
+    fn extra_population(&mut self, _: ClassId) -> i32 {
         1
     }
     #[cfg(test)]
@@ -252,7 +252,7 @@ pub trait PlayerHost {
     }
     #[cfg(test)]
     fn can_afford(&mut self, node: Option<TechNodeId>, unit_type: ClassId, count: i32) -> bool {
-        panic!("missing affordability {node:?} {unit_type} {count}")
+        panic!("missing affordability {node:?} {unit_type:?} {count}")
     }
     #[cfg(test)]
     fn level(&mut self, order: Order) -> Option<i32> {
@@ -310,7 +310,7 @@ pub trait PlayerHost {
         panic!("no pending queue")
     }
     #[cfg(test)]
-    fn set_contains(&mut self, set: i32, t: u32) -> bool {
+    fn set_contains(&mut self, set: i32, t: ClassId) -> bool {
         self.live().read(super::player_views::InSet(set, t))
     }
     #[cfg(test)]
@@ -338,7 +338,7 @@ pub trait PlayerHost {
         let mut previous = None;
         while let Some((x, u)) = self.next_unit_info(previous) {
             previous = Some(x);
-            if u.unit_type == u32::from(unit_type.raw()) {
+            if u.unit_type == unit_type {
                 units.push((x, u));
             }
         }
@@ -601,7 +601,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     return None;
                 }
                 let info = self.h.node_info(node);
-                let class = info.makes_unit.then(|| self.h.class(info.unit_class)).flatten();
+                let class = info.makes_unit.then(|| self.h.class(ClassId::from_record(info.unit_class)?)).flatten();
                 Candidate::new(node, info, class, &saved.borrow(), &fields.borrow())
             }
         };
@@ -678,7 +678,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn improvement_scale(&mut self, order: Order) -> Option<(TechNodeId, f32)> {
         #[cfg(test)]
         if matches!(&self.backing, PlayerBacking::Test { .. }) {
-            let class = self.h.class(order.unit_type.raw().into())?;
+            let class = self.h.class(order.unit_type)?;
             if !class.improvements {
                 return None;
             }
@@ -759,7 +759,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         #[cfg(test)]
         if matches!(&self.backing, PlayerBacking::Test { .. }) {
             let unit_type = order.unit_type;
-            let class = self.h.class(unit_type.raw().into())?;
+            let class = self.h.class(unit_type)?;
             let tech = class.tech?;
             let improvement = self.h.improvement(order)?;
             let queue = self.queued_ref(|q| q.map.get(&unit_type).map(|e| e.1.clone()).unwrap_or_default());
@@ -873,7 +873,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 let Some(first) = self.queued_ref(|q| q.map.get(&unit_type).map(|e| e.1.first().copied())) else {
                     return false;
                 };
-                let Some(kind) = first.filter(|_| self.h.class(unit_type.raw().into()).is_some()) else { return true };
+                let Some(kind) = first.filter(|_| self.h.class(unit_type).is_some()) else { return true };
                 let order = Order { unit_type, kind };
                 if !self.can_improve(order) {
                     return false;
@@ -1463,7 +1463,7 @@ impl<H: PlayerHost + ?Sized> ProductionPolicy for H {
         self.hero_count(living, orders)
     }
     fn affordable(&mut self, node: Option<TechNodeId>, (unit_type, count): (i32, i32)) -> bool {
-        self.can_afford(node, unit_type, count)
+        self.can_afford(node, ClassId::new(unit_type as u16), count)
     }
 }
 

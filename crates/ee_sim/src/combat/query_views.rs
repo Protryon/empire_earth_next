@@ -143,6 +143,9 @@ macro_rules! fixture_value {
     (OptGoalKind,$x:expr) => {
         EEUnitGoalKind::from_id($x)
     };
+    (OptClass,$x:expr) => {
+        ClassId::from_record($x as i32)
+    };
     (EEUnitActionID,$x:expr) => {
         EEUnitActionID::from_id($x).unwrap_or_default()
     };
@@ -156,7 +159,7 @@ query_reads! {
         TileX tile_x(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_x);
         TileY tile_y(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_y);
         HitPoints hit_points(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.hit_points);
-        UnitType unit_type(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.unit_type.unwrap_or(u32::MAX));
+        UnitType unit_type(object:Option<UnitHandle>) -> OptClass |w| store::unit_of_in(w,object).map(|r|r.unit_type);
         Category category(object:Option<UnitHandle>) -> OptCategory |w| store::unit_of_in(w,object).map(|r|r.category);
         Wall is_wall(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.wall);
         Melee is_melee(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.melee);

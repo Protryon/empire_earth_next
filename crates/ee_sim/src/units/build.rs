@@ -2218,7 +2218,7 @@ pub(crate) mod tests {
                 self.log.push(format!("builders {u:x} {d}"));
             }
         }
-        fn complete_building(&mut self, w: UnitHandle, o: UnitHandle, t: i32) {
+        fn complete_building(&mut self, w: UnitHandle, o: UnitHandle, t: ClassId) {
             self.unit(o).built = true;
             self.log.push(format!("complete {w:x} {o:x} {t}"));
         }

@@ -1,5 +1,5 @@
-use crate::ids::ClassId;
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;

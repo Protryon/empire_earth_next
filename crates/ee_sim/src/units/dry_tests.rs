@@ -300,7 +300,7 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
         Some((42, known::unit::B_CAPITOL, 2))
     );
     h.game.object_hp.insert(42, 1);
-    h.game.object_types.insert(42, 3);
+    h.game.object_types.insert(42, ClassId::new(3));
     h.game.power.insert(42, 7);
     h.game.cost = 9;
     assert!(h.caster(player(), TechnologyId::new(8), 42, CastCheck::RejectedTarget, sim_world).is_none());
@@ -325,7 +325,7 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
             7,
             8,
             1,
-            known::unit::B_CAPITOL,
+            known::unit::B_CAPITOL.raw().into(),
             CAPITOLS,
             7,
             2,

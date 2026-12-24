@@ -71,7 +71,8 @@ fn a_submarine_stays_over_the_sea_floor() {
 
 #[test]
 fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
-    let projection = Projection::for_class(crate::units::kinds::ClassKinds::SUBMERGED_NAVAL, ClassId::new(0), 1.0).unwrap();
+    let projection =
+        Projection::for_class(crate::units::kinds::ClassKinds::SUBMERGED_NAVAL, ClassId::new(0), 1.0).unwrap();
     let tile = projection.tile(sloped_line(), [6.5, 7.5, 3.0], |p| {
         assert_eq!([p.x, p.y, p.z], [10.5, 3.5, -1.0]);
         0.5

@@ -1,5 +1,5 @@
-use crate::ids::ClassId;
 use super::*;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
 use crate::world::{Player, Unit};

@@ -201,7 +201,7 @@ mod tests {
 
     const P: usize = 0x500;
     const S: usize = 0x10;
-    const BARRACKS: i64 = 0x30;
+    const BARRACKS: ClassId = ClassId::new(0x30);
     const A: u32 = 0x0100_0001;
     const B: u32 = 0x0100_0002;
     const C: u32 = 0x0100_0003;
@@ -216,7 +216,7 @@ mod tests {
             owner: id >> 24,
             player: Some(PlayerHandle::fixture(P)),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
-            unit_type,
+            unit_type: Some(unit_type),
             hit_points: 100,
             built: true,
             goal_kind: None,
@@ -271,13 +271,13 @@ mod tests {
         h.objects.insert(C, h.units.remove(&C).unwrap());
         h.complex_of.insert(C, B);
         h.shares_research.push(C);
-        let candidate = h.research_candidate(C, BARRACKS);
+        let candidate = h.research_candidate(C, Some(BARRACKS));
         assert_eq!(candidate.complex, B);
         assert!(candidate.eligible);
         h.units.get_mut(&B).unwrap().built = false;
-        assert!(!h.research_candidate(C, BARRACKS).eligible);
+        assert!(!h.research_candidate(C, Some(BARRACKS)).eligible);
         h.complex_of.insert(C, EE_UNIT_ID_NONE);
-        assert!(!h.research_candidate(C, BARRACKS).eligible);
+        assert!(!h.research_candidate(C, Some(BARRACKS)).eligible);
     }
 
     #[test]

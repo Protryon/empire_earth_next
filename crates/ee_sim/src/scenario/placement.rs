@@ -595,7 +595,7 @@ mod tests {
         w: &mut World,
         f: &EeScenarioObjectFields,
         a: Option<&EeScenarioAreaRecord>,
-        t: u32,
+        t: ClassId,
         r: bool,
         sim_world: &mut crate::World,
     ) -> (Placement, [f32; 2]) {

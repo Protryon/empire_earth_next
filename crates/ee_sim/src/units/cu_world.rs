@@ -470,10 +470,10 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(
     }
     let s = &mut S { h, unit };
     let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType), sim_world);
-    if kind == known::unit::B_SPACE_DOCK
-        || kind == known::unit::B_SPACE_TURRET
-        || kind == known::unit::W_ORBITAL_SPACE_STATION
-    {
+    if matches!(
+        super::cu_records::unit_type_in(kind),
+        Some(known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET | known::unit::W_ORBITAL_SPACE_STATION)
+    ) {
         let planet = s.h.read_peer(s.unit, other, Query::Planet, sim_world);
         return s.h.other_planet(s.unit, PlanetDestination::Planet(planet), sim_world);
     }

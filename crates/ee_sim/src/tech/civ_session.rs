@@ -1036,7 +1036,8 @@ mod tests {
         player.objects.upgrades = vec![None, Some(old)];
         let handle = world.register_unplaced_player(player);
         let changes = [CivApply { stat: K_CIV_STAT_ATTACK, mode: K_CIV_MODE_ADD, ..Default::default() }];
-        let batch = civ_apply::StatBatch { units: &[ClassId::new(1), 1, 1], value: LevelValue::Fixed(2.), changes: &changes };
+        let batch =
+            civ_apply::StatBatch { units: &[ClassId::new(1), 1, 1], value: LevelValue::Fixed(2.), changes: &changes };
         let mut walk = StatWalk { batch, active: None };
         world.improvement_rejected(Vec::new());
         assert!(walk.advance(CivilizationEdit::new(&mut world, handle.into())).is_none());
@@ -1071,7 +1072,8 @@ mod tests {
             K_CIV_STAT_POPULATION,
         ]
         .map(|stat| CivApply { stat, mode: K_CIV_MODE_ADD, ..Default::default() });
-        let batch = civ_apply::StatBatch { units: &[ClassId::new(0), 1, 2], value: LevelValue::Fixed(2.), changes: &changes };
+        let batch =
+            civ_apply::StatBatch { units: &[ClassId::new(0), 1, 2], value: LevelValue::Fixed(2.), changes: &changes };
         let mut walk = StatWalk { batch, active: None };
         assert!(
             matches!(walk.advance(CivilizationEdit::new(&mut w, handle.into())), Some(Resume::Area(group)) if group.index() == 73)
@@ -1094,7 +1096,9 @@ mod tests {
             wonders_to_win: 1,
         });
         let share = CivApply { stat: K_CIV_STAT_POPULATION, mode: K_CIV_MODE_SHARE, ..Default::default() };
-        assert!(CivilizationEdit::new(&mut w, handle.into()).advance(ClassId::new(1), 0.1, &mut [share].iter()).is_none());
+        assert!(CivilizationEdit::new(&mut w, handle.into())
+            .advance(ClassId::new(1), 0.1, &mut [share].iter())
+            .is_none());
         assert_eq!(w.player_by_handle(handle).unwrap().fields.share_bonus, 10);
         w.player_by_handle_mut(handle).unwrap().objects.upgrades.clear();
         let changes = [CivApply { stat: K_CIV_STAT_HIT_POINTS, mode: K_CIV_MODE_ADD, ..Default::default() }];

@@ -293,7 +293,7 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { placed: true, ..Default::default() }
         .answer(Trace::Read(Query::CargoCount), 0, 2)
-        .sequence(Trace::Read(Query::Class(ClassField::UnitType)), 0, &[known::unit::B_TELEPORTER, 0])
+        .sequence(Trace::Read(Query::Class(ClassField::UnitType)), 0, &[known::unit::B_TELEPORTER.raw().into(), 0])
         .answer(Trace::Linked(LinkedUnit::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::ReadFloat(FloatField::Range), 0, i64::from(2.5f32.to_bits()));

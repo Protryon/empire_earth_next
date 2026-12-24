@@ -567,7 +567,8 @@ mod tests {
             tiles.set.create(&[TilePoint { x: 2, y: 2 }]);
         })
         .unwrap();
-        let open = |world: &crate::World| open_choke_tiles_in(world, &player, Some(choke), ClassId::new(4), &mut Vec::new());
+        let open =
+            |world: &crate::World| open_choke_tiles_in(world, &player, Some(choke), ClassId::new(4), &mut Vec::new());
         w.set_standalone_rate(2, 1.);
         assert_eq!(open(&w), [[2, 2]]);
         w.units_mut().get_mut(key).unwrap().rts.tile_x = 2;
@@ -704,7 +705,7 @@ mod tests {
         let scan = owned_placements_in(&world, &owner);
         assert_eq!(scan.len(), 2);
         assert_eq!((scan[0].tile[0], scan[1].tile[0]), (21, 9));
-        assert_eq!((scan[0].unit_type, scan[0].hit_points), (77, 40));
+        assert_eq!((scan[0].unit_type, scan[0].hit_points), (ClassId::new(77), 40));
         assert_eq!(scan[0].complex, Some(handle));
         assert!(scan[0].land_building && scan[0].wall);
         assert_eq!(scan[1].complex, None);

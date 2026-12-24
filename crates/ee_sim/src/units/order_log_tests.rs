@@ -1,7 +1,7 @@
 //! order_log.rs: the lines from records and worlds made up here.
 
-use crate::ids::ClassId;
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;

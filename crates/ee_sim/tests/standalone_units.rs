@@ -1239,7 +1239,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         ] {
             let mut class = UnitClass::new();
             class.fields.category = category;
-            class.fields.unit_type = id.raw() as u32;
+            class.fields.unit_type = id;
             class.fields.is_complex = i32::from(complex);
             if complex {
                 let mut commands = Box::<script::Script>::default();

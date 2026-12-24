@@ -1564,7 +1564,7 @@ fn the_first_search_for_a_dock_collects_the_shore_tiles() {
     use ee_sim::cp::placement::EeCpPlacementObj;
     let dock = known::unit::B_DOCK;
     let house = r#"ai.place(33, "classic")"#.to_owned();
-    for (script, collected) in [(house, false), (format!(r#"ai.place({dock}, "classic")"#), true)] {
+    for (script, collected) in [(house, false), (format!(r#"ai.place({}, "classic")"#, dock.raw()), true)] {
         let (store, player, _) = citizen_with_micro(12, false, Some(&script));
         store.update(|world| {
             let mut sites = EeCpPlacementObj::new(player);
@@ -1859,7 +1859,7 @@ fn citizen_fixture(
         ] {
             let mut row = UnitClass::new();
             row.fields.category = kind;
-            row.fields.unit_type = class;
+            row.fields.unit_type = ClassId::new(class as u16);
             row.fields.technology = Some(tech);
             row.fields.is_wall = class == 32;
             row.fields.tile_size = 1;
@@ -2249,7 +2249,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
             if available {
                 let id = known::unit::PATHPOINT;
                 let mut point = UnitClass::new();
-                point.fields.unit_type = id.index() as u32;
+                point.fields.unit_type = id;
                 point.fields.category = EEUnitCategory::kUnitCategoryAmbient;
                 point.fields.tile_size = 1;
                 point.fields.hit_points = 1;
@@ -3467,7 +3467,7 @@ fn a_kept_technology_list_equals_one_read_anew() {
         tech.finish_database(tree, 1);
         for id in [1, 2] {
             let mut kind = UnitClass::new();
-            kind.fields.unit_type = id.into();
+            kind.fields.unit_type = ClassId::new(id);
             kind.fields.technology = Some(TechnologyId::new(120));
             world.unit_classes_mut().insert(ClassId::new(id), kind);
         }
@@ -4152,7 +4152,7 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
         world.units_mut().get_by_handle_mut(granary).unwrap().rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
         let mut row = UnitClass::new();
         row.fields.category = EEUnitCategory::kUnitCategoryBuilding;
-        row.fields.unit_type = farm.index() as u32;
+        row.fields.unit_type = farm;
         row.fields.technology = Some(TechnologyId::new(1701));
         row.fields.tile_size = 2;
         row.fields.is_complex = 1;

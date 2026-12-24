@@ -14,13 +14,13 @@ struct World {
     order: Vec<u64>,
     nodes: Vec<(i32, i32, i64)>,
     heroes: Vec<i64>,
-    citizens: Vec<u32>,
+    citizens: Vec<ClassId>,
     state: crate::units::player::PlayState,
     players: u32,
     me: u32,
     obsolete: bool,
-    upgrades: Vec<i64>,
-    set: Vec<i64>,
+    upgrades: Vec<Option<ClassId>>,
+    set: Vec<ClassId>,
     pending: Vec<i32>,
     log: Vec<String>,
     /// the upgrade's values before and after its level change, the complex units' flight time and power
@@ -138,8 +138,8 @@ impl PlayerHost for World {
     fn pending_population(&mut self) -> i32 {
         self.pending.iter().copied().fold(0, i32::wrapping_add)
     }
-    fn set_contains(&mut self, _: i32, t: u32) -> bool {
-        self.set.contains(&i64::from(t))
+    fn set_contains(&mut self, _: i32, t: ClassId) -> bool {
+        self.set.contains(&t)
     }
     fn container_category(&mut self, u: UnitHandle) -> Option<EEUnitCategory> {
         (u.raw() == 99).then_some(EEUnitCategory::kUnitCategoryFortress)
@@ -196,14 +196,14 @@ impl PlayerHost for World {
         self.log.push(format!("sight {u} {on}"));
     }
 
-    fn class(&mut self, t: i64) -> Option<crate::units::player::Class> {
+    fn class(&mut self, t: ClassId) -> Option<crate::units::player::Class> {
         Some(crate::units::player::Class { hero: self.heroes.contains(&t), ..Default::default() })
     }
     fn upgrade_values(&mut self, _: ClassId) -> Option<[i32; 4]> {
         self.upgrade
     }
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<ClassId>> {
-        self.upgrades.get(slot).map(|&v| u32::try_from(v).ok())
+        self.upgrades.get(slot).copied()
     }
     fn unit_node(&mut self, u: UnitHandle) -> Option<TechNodeId> {
         self.order.first()?;
@@ -566,7 +566,11 @@ fn wonders_count_per_type_and_grant_their_power_once() {
 fn wonder_powers_set_their_members() {
     let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
-    let mut w = World { upgrades: vec![5, -1, 6, 7], set: vec![5, 7], ..Default::default() };
+    let mut w = World {
+        upgrades: [5, -1, 6, 7].map(ClassId::from_record).to_vec(),
+        set: [5, 7].map(ClassId::new).to_vec(),
+        ..Default::default()
+    };
     let mut u = complex(1, unit(ClassId::new(0x81)));
     w.units = vec![u];
     let mut r = Records::new();
@@ -1333,7 +1337,7 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
             let record = store.data_mut(data).unwrap();
             record.fields.id = id;
             if id == citizen {
-                record.classes.classes.push(known::unit::B_CAPITOL);
+                record.classes.classes.push(known::unit::B_CAPITOL.raw().into());
             }
             store.fields_mut(node).data = Some(data);
             store.index_database_node(epoch, 0, node);

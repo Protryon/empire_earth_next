@@ -1,6 +1,5 @@
 //! The computer player's own bodies over the placement tests' fake world.
 
-use crate::ids::ClassId;
 use super::events::*;
 use super::fields::EeCpFields;
 use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE};
@@ -9,6 +8,7 @@ use super::placement_tests::{era, Fake};
 use super::player_ops::Domain;
 use crate::ai::switches::AiCheats;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;

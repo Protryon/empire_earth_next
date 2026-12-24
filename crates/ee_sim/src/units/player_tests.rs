@@ -57,14 +57,14 @@ impl PlayerHost for World {
         self.limit_checks += 1;
         self.limit
     }
-    fn extra_population(&mut self, _: i64) -> i32 {
+    fn extra_population(&mut self, _: ClassId) -> i32 {
         self.extra
     }
     fn hero_count(&mut self, living: bool, orders: bool) -> i32 {
         self.hero_checks.push((living, orders));
         self.heroes
     }
-    fn can_afford(&mut self, _: Option<crate::ids::TechNodeId>, _: i32, _: i32) -> bool {
+    fn can_afford(&mut self, _: Option<crate::ids::TechNodeId>, _: ClassId, _: i32) -> bool {
         self.log.push("can afford".into());
         true
     }
@@ -72,10 +72,10 @@ impl PlayerHost for World {
     fn local(&self) -> bool {
         self.local
     }
-    fn class(&mut self, t: i64) -> Option<Class> {
+    fn class(&mut self, t: ClassId) -> Option<Class> {
         let c = self.classes.iter().find(|c| c.0 == t)?;
         Some(Class {
-            handle: crate::ids::UnitClassHandle::from_u64(t as u64),
+            handle: crate::ids::UnitClassHandle::from_u64(t.raw().into()),
             tech: Some(TechnologyId::new(c.1)),
             weight: c.2,
             population: c.3,

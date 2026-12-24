@@ -103,7 +103,7 @@ fn the_terrain_table_copies_land_into_snow() {
 fn towers_buildings_and_transports() {
     let mut r = row();
     r.category = EEUnitCategory::kUnitCategoryBuilding as i32;
-    r.unit_type = known::unit::B_GUARD_TOWER_DIGITAL;
+    r.unit_type = known::unit::B_GUARD_TOWER_DIGITAL.raw().into();
     r.can_enter_sea_transports = 1;
     let f = fill(&r, &input());
     assert!(f.is_tower);
@@ -128,7 +128,7 @@ fn towers_buildings_and_transports() {
     assert_eq!(fill(&r, &input()).kind_flags, UnitKinds::BUILDING);
     // the prophet is military, other priests are priests
     r.category = EEUnitCategory::kUnitCategoryLandPriest as i32;
-    r.unit_type = known::unit::PROPHET;
+    r.unit_type = known::unit::PROPHET.raw().into();
     assert_eq!(fill(&r, &input()).kind_flags, UnitKinds::MILITARY);
     r.unit_type = 1;
     assert_eq!(fill(&r, &input()).kind_flags, UnitKinds::PRIEST);
@@ -137,12 +137,12 @@ fn towers_buildings_and_transports() {
     assert!(f.is_projectile);
     assert_eq!(f.kind_flags, UnitKinds::NONE);
     r.category = EEUnitCategory::kUnitCategoryAmbient as i32;
-    r.unit_type = known::unit::PATHPOINT;
+    r.unit_type = known::unit::PATHPOINT.raw().into();
     assert_eq!(fill(&r, &input()).kind_flags, UnitKinds::PATH_POINT);
-    r.unit_type = known::unit::RES_DOLPHIN;
+    r.unit_type = known::unit::RES_DOLPHIN.raw().into();
     r.is_collidable = 1;
     assert!(!fill(&r, &input()).is_collidable);
-    r.unit_type = known::unit::A_CATALINA;
+    r.unit_type = known::unit::A_CATALINA.raw().into();
     assert!(fill(&r, &input()).has_role(ee_data::unit_roles::Role::EntersNavyYards));
 }
 
