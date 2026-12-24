@@ -36,6 +36,10 @@ pub(crate) enum Request {
     ClearObjects,
     Scene(SceneChange),
     AmbientSounds(ambient_io::Switch),
+    /// The next mode of the terrain's grid, or the one before.
+    StepGrid {
+        backwards: bool,
+    },
     ReleaseScene(Answer),
     Screenshot {
         capture: ScreenCapture,

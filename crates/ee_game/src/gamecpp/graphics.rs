@@ -66,7 +66,7 @@ fn try_release_scene(owner: &crate::sim_world::WorldCell) -> bool {
 }
 
 /// EEGraphics::HandleMessage: the game's requests of the graphics thread (the scene's fades, letterbox and release, a
-/// screenshot, the ambient sounds); the others are RTSGraphics'.
+/// screenshot, the ambient sounds, the grid); the others are RTSGraphics'.
 pub(crate) fn handle(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
@@ -78,6 +78,7 @@ pub(crate) fn handle(
     match request {
         Request::Scene(change) => g.scene_changes.push(change),
         Request::AmbientSounds(switch) => g.ambient.change(switch),
+        Request::StepGrid { backwards } => g.frame.step_grid(backwards),
         Request::ReleaseScene(released) => {
             if !try_release_scene(owner) {
                 g.put_off(Request::ReleaseScene(released));

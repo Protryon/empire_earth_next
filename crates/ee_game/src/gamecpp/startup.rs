@@ -307,8 +307,6 @@ fn initialize_graphics(
     verify(make_frame(&graphics, false), 1346);
     set_game_view(&world_cell.camera, START_VIEW);
     render_states(&graphics);
-    // the game's render objects (rts render_objects.rs: only the terrain's has state)
-    crate::rts::render_objects::new_terrain();
     HEIGHTS.get_or_init(|| LayoutHeights::measure(platform_cell_height));
     shutdown.register(move || world_cell.command(|world| shutdown_graphics(&graphics, world)));
 }
