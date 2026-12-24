@@ -73,12 +73,6 @@ impl<C: Cpp> ManagerHost for ManagerCall<'_, C> {
 }
 
 impl<C: Cpp> EditorHost for ManagerCall<'_, C> {
-    fn lock_options(&mut self, world: &mut World) {
-        self.c.lobby_options_write_lock(world);
-    }
-    fn unlock_options(&mut self, world: &mut World) {
-        self.c.lobby_options_write_unlock(world);
-    }
     fn enter_editor(&mut self, world: &mut World) {
         self.c.um_set_in_editor(self.manager, world);
         self.c.um_clear_multiplayer();

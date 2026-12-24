@@ -1,5 +1,4 @@
-//! The game's synchronization objects on `std::sync`: an event (manual or automatic
-//! reset, with a wait on any of several) and a read/write lock taken and released by separate calls.
+//! The game's events on `std::sync`: manual or automatic reset, with a wait on any of several.
 //!
 //! Finite timeouts are game milliseconds: under the harness clock (`plat_core::sim_clock`, the time factor) they last
 //! the factor's share of real time, as every wait of the platform layer did.
@@ -161,65 +160,9 @@ impl Event {
     }
 }
 
-// -------------------------------------------------------------------------------------------------- ReadWriteLock
-
-#[derive(Debug, Default)]
-struct RwState {
-    readers: u32,
-    writer: bool,
-}
-
-/// A read/write lock taken and released by separate calls (the old `TSReadWriteLock`): readers share it, a writer
-/// waits until the readers are gone. Not reentrant for writers. An unmatched unlock does nothing.
-#[derive(Debug, Default)]
-pub struct ReadWriteLock {
-    state: Mutex<RwState>,
-    changed: Condvar,
-}
-
-impl ReadWriteLock {
-    pub const fn new() -> Self {
-        ReadWriteLock { state: Mutex::new(RwState { readers: 0, writer: false }), changed: Condvar::new() }
-    }
-    pub fn read_count(&self) -> u32 {
-        lock(&self.state).readers
-    }
-    pub fn read_lock(&self) {
-        let mut s = lock(&self.state);
-        while s.writer {
-            s = self.changed.wait(s).unwrap_or_else(PoisonError::into_inner);
-        }
-        s.readers += 1;
-    }
-    pub fn read_unlock(&self) {
-        let mut s = lock(&self.state);
-        if s.readers > 0 {
-            s.readers -= 1;
-            if s.readers == 0 {
-                self.changed.notify_all();
-            }
-        }
-    }
-    pub fn write_lock(&self) {
-        let mut s = lock(&self.state);
-        while s.writer || s.readers > 0 {
-            s = self.changed.wait(s).unwrap_or_else(PoisonError::into_inner);
-        }
-        s.writer = true;
-    }
-    pub fn write_unlock(&self) {
-        let mut s = lock(&self.state);
-        if s.writer {
-            s.writer = false;
-            self.changed.notify_all();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 
     #[test]
     fn an_automatic_reset_event_releases_one_wait() {
@@ -275,32 +218,5 @@ mod tests {
         let start = Instant::now();
         assert!(!e.wait_timeout(30));
         assert!(start.elapsed() >= Duration::from_millis(25));
-    }
-
-    #[test]
-    fn a_writer_waits_for_the_readers() {
-        let l = Arc::new(ReadWriteLock::new());
-        l.read_lock();
-        l.read_lock();
-        assert_eq!(l.read_count(), 2);
-        let wrote = Arc::new(AtomicU32::new(0));
-        let (l2, w2) = (Arc::clone(&l), Arc::clone(&wrote));
-        let t = std::thread::spawn(move || {
-            l2.write_lock();
-            w2.store(1, SeqCst);
-            l2.write_unlock();
-        });
-        std::thread::sleep(Duration::from_millis(20));
-        l.read_unlock();
-        std::thread::sleep(Duration::from_millis(20));
-        assert_eq!(wrote.load(SeqCst), 0);
-        l.read_unlock();
-        t.join().unwrap();
-        assert_eq!(wrote.load(SeqCst), 1);
-        l.write_lock();
-        l.write_unlock();
-        l.write_unlock(); // unmatched: nothing
-        l.read_lock();
-        l.read_unlock();
     }
 }

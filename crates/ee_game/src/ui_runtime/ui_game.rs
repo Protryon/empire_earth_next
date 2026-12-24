@@ -35,9 +35,6 @@ pub(crate) trait StartHost {
     fn pause_graphics(&mut self);
     fn resume_graphics(&mut self);
     fn graphics_paused(&mut self) -> bool;
-    /// The lobby options' write lock.
-    fn lock_options(&mut self, world: &mut World);
-    fn unlock_options(&mut self, world: &mut World);
 
     // ---- the screens
 
@@ -277,17 +274,9 @@ fn start_saved_game<H: StartHost>(h: &mut H, file: &DataFile, world: &mut World)
     h.stop_sounds();
     h.swap_in_loading_screen(world);
     h.prepare_server_load();
-    crate::ui_host::game_calls::with_lobby_options(
-        h,
-        H::lock_options,
-        H::unlock_options,
-        |h, world| {
-            h.set_default_options(world);
-            let load_type = if h.file_is_scenario(file) { LoadType::Scenario } else { LoadType::SavedGame };
-            h.set_load_options(file, load_type, world);
-        },
-        world,
-    );
+    h.set_default_options(world);
+    let load_type = if h.file_is_scenario(file) { LoadType::Scenario } else { LoadType::SavedGame };
+    h.set_load_options(file, load_type, world);
     h.post_load(true, true);
     h.resume_graphics();
 }

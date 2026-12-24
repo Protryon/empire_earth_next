@@ -455,10 +455,6 @@ impl LobbyHost for World {
             EE_SCREENS_OP_ENTITY_INDEX => return self.entity,
             EE_SCREENS_GAME_IS_SERVER => return self.server as u32,
             EE_SCREENS_GAME_LE_IS_CLIENT => return self.client as u32,
-            EE_SCREENS_GAME_LE_LOCK => {
-                let kind = ["readlock", "readunlock", "writelock", "writeunlock"][a as usize];
-                self.line(format!("  {kind}"));
-            }
             EE_SCREENS_GAME_LE_PLAYER_INFO => {
                 self.line(format!("  playerinfo {a} {b} {} 0", c as i32));
                 self.send();

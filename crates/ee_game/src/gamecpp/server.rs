@@ -67,7 +67,6 @@ pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields
 /// lifetime rules. Retain the original target until that scope ends.
 pub(super) enum SessionGuard {
     Section { _guard: Option<session_objs::SectionGuard> },
-    Options(&'static crate::sim_world::WorldCell),
     World,
     Ping(net::Net),
 }
@@ -75,7 +74,6 @@ pub(super) enum SessionGuard {
 impl Drop for SessionGuard {
     fn drop(&mut self) {
         match self {
-            Self::Options(owner) => owner.lobby_lock.write_unlock(),
             Self::World => super::world_write_lock(false),
             Self::Ping(transport) => transport.sv_set(EeNetSvSet::Ping, 1),
             Self::Section { .. } => {}
@@ -101,11 +99,6 @@ impl SessHost for session_objs::Frame {
         use session_objs::SessionLock;
         let section = match lock {
             Lock::CommunicationsTick => n(self).server.and_then(|server| server.lock_send_communications_tick()),
-            Lock::WriteOptions => {
-                let owner = self.owner().expect("live session owner");
-                owner.lobby_lock.write_lock();
-                return SessionGuard::Options(owner);
-            }
             Lock::WriteWorld => {
                 super::world_write_lock(true);
                 return SessionGuard::World;

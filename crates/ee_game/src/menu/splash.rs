@@ -1,9 +1,5 @@
 //! Populate the loading screen with registration text and one progress row
-//! per human player or observer while holding the lobby options read lock.
-
-/// Recorded lock transition in the legacy screen replay.
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SS_LOCK: u32 = 0x300;
+//! per human player or observer.
 
 use ee_sim::app::options_fields::PlayerKind;
 
@@ -48,8 +44,6 @@ pub struct SplashSlot {
 }
 
 pub trait SplashHost {
-    fn lock_options(&mut self, world: &mut ee_sim::World);
-    fn unlock_options(&mut self, world: &mut ee_sim::World);
     fn human_count(&mut self, world: &mut ee_sim::World) -> u32;
     fn slot(&mut self, index: u32, world: &mut ee_sim::World) -> SplashSlot;
     fn set_local_row(&mut self, row: u32, world: &mut ee_sim::World);
@@ -63,10 +57,6 @@ pub trait SplashHost {
 
 /// Fill the loading screen when it opens.
 pub fn open<H: SplashHost + ?Sized>(h: &mut H, world: &mut ee_sim::World) {
-    crate::ui_host::game_calls::with_lobby_options(h, H::lock_options, H::unlock_options, populate, world);
-}
-
-fn populate<H: SplashHost + ?Sized>(h: &mut H, world: &mut ee_sim::World) {
     let mut title = h.text(SplashText::Title, world);
     let copyright = h.text(SplashText::Copyright, world);
     title.extend_from_slice(&h.text(SplashText::RegisteredName, world));

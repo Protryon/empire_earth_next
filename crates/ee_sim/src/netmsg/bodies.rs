@@ -144,9 +144,8 @@ pub enum WorldCommand {
         player: i64,
         percent: i64,
     },
-    OptionsLock {
-        lock: bool,
-    },
+    /// The lobby's options changed: its form shows them again.
+    OptionsChanged,
     PlayerInfo {
         slot_index: i64,
         field: SlotField,
@@ -1630,15 +1629,13 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         // port's Lock Difficulty after them);
         // EEMPlayerInformation (0x4c3589) and EEMUpdatePingStat (0x4c8972) a slot's field
         t::GAME_OPTIONS => {
-            b.h.world_command(WorldCommand::OptionsLock { lock: true }, sim_world);
             let (k, v) = (b.m.i32(1) as i64, b.m.u32(2) as i64);
             if let Some(option) = LobbyOption::from_number(k) {
                 b.h.option(option, if option.is_flag() { (v > 0) as i64 } else { v });
             }
-            b.h.world_command(WorldCommand::OptionsLock { lock: false }, sim_world);
+            b.h.world_command(WorldCommand::OptionsChanged, sim_world);
         }
         t::FULL_GAME_OPTIONS => {
-            b.h.world_command(WorldCommand::OptionsLock { lock: true }, sim_world);
             // (option, member): the original's order
             const FULL: [(LobbyOption, u32); 18] = [
                 (LobbyOption::LoadType, 7),
@@ -1670,7 +1667,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             }
             // port: Lock Difficulty (member 20: after the original's)
             b.h.option(LobbyOption::LockDifficulty, b.m.bool(20) as i64);
-            b.h.world_command(WorldCommand::OptionsLock { lock: false }, sim_world);
+            b.h.world_command(WorldCommand::OptionsChanged, sim_world);
         }
         t::PLAYER_INFORMATION => {
             // a field no slot has changes nothing
@@ -3573,7 +3570,7 @@ mod tests {
         assert_eq!(o[9], (LobbyOption::Difficulty, -1));
         assert_eq!(o[17], (LobbyOption::Victory, 1));
         assert_eq!(o[18], (LobbyOption::LockDifficulty, 1));
-        assert_eq!(h.world, [WorldCommand::OptionsLock { lock: true }, WorldCommand::OptionsLock { lock: false }]);
+        assert_eq!(h.world, [WorldCommand::OptionsChanged]);
     }
 
     #[test]

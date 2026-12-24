@@ -102,15 +102,15 @@ fn the_scenario_start() {
     run(&mut f, EE_SCREENS_GAME_SI_START_GAME, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "options_write_lock()\noptions_set_defaults()\noptions_set_load_type(1)\nload_scenario_name_from_intro()\n\
-         options_map_type_from_intro()\noptions_set_multiplayer(false)\noptions_write_unlock()\n\
+        "options_set_defaults()\noptions_set_load_type(1)\nload_scenario_name_from_intro()\n\
+         options_map_type_from_intro()\noptions_set_multiplayer(false)\n\
          delete_communications()\nnew_local_server()\nserver_start_threads()\nserver_set_load_responses(false)\n\
          server_stop_ping()\nserver_set_load_state(true)\nset_local_player_out(false)\nsend_scenario_start_loading()"
     );
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_SI_START_GAME, 1, 0, 0, sim_world);
     assert_eq!(
-        f.log[2..8],
+        f.log[1..7],
         [
             "options_set_load_type(4)",
             "options_campaign_difficulty()",
@@ -212,64 +212,12 @@ fn the_small_ones() {
     run(&mut f, EE_SCREENS_GAME_CS_SET_DIFFICULTY, 2, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "campaign_set_difficulty(2)\nset_difficulty_level(2)\nset_difficulty_level2(2)\noptions_write_lock()\n\
-         options_set_difficulty(2)\noptions_write_unlock()"
+        "campaign_set_difficulty(2)\nset_difficulty_level(2)\nset_difficulty_level2(2)\n\
+         options_set_difficulty(2)"
     );
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_LE_LOCK, 3, 0, 0, sim_world);
-    assert_eq!(f.calls(), "options_write_unlock()");
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_VIEW, 0, 0, 0, sim_world);
     assert_eq!(f.calls(), "set_game_view(0.0, 35.0, 1600.0, 1085.0)");
-}
-
-#[test]
-fn reentrant_lobby_options_release_in_reverse_order_on_unwind() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        with_lobby_options(
-            &mut f,
-            |c, sim_world| Cpp::options_write_lock(c, sim_world),
-            |c, sim_world| Cpp::options_write_unlock(c, sim_world),
-            |c, sim_world| {
-                with_lobby_options(
-                    c,
-                    |c, sim_world| Cpp::options_read_lock(c, sim_world),
-                    |c, sim_world| Cpp::options_read_unlock(c, sim_world),
-                    |_, _| panic!("interrupted"),
-                    sim_world,
-                );
-            },
-            sim_world,
-        );
-    }));
-    assert!(result.is_err());
-    assert_eq!(f.calls(), "options_write_lock()\noptions_read_lock()\noptions_read_unlock()\noptions_write_unlock()");
-}
-
-#[test]
-fn random_map_hands_off_one_write_lock_to_fill_or_end() {
-    let sim_world = &mut ee_sim::World::new();
-    for valid in [false, true] {
-        let mut f = Fake::default();
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_BEGIN, 0, 0, 0, sim_world), Some(0));
-        assert_eq!(f.calls(), "lobby_options_write_lock()\noptions_from_last_game()");
-        if valid {
-            crate::lobby::lobby_calls::fill(
-                &mut f,
-                &crate::menu::single_player::RANDOM_MAP_SLOTS,
-                b"Me",
-                b"CPU",
-                sim_world,
-            );
-        } else {
-            assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_END, 0, 0, 0, sim_world), Some(0));
-        }
-        let calls = f.calls();
-        assert_eq!(calls.matches("lobby_options_write_unlock()").count(), 1);
-        assert!(calls.ends_with("lobby_options_write_unlock()"));
-    }
 }
 
 #[test]

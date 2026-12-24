@@ -301,11 +301,9 @@ impl SaveLoadHost for Driver {
                     self.live -= 1;
                     return;
                 }
-                self.line("writelock");
                 self.line("setdefaults");
                 self.lobby_type = 2;
                 self.lobby_map = file.to_vec();
-                self.line("writeunlock");
                 self.saved_name = file[..file.len() - 4].to_vec();
                 self.live -= 1;
                 self.line("server EEName 0 0 0 1 1");

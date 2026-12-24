@@ -30,7 +30,8 @@ use crate::sim_world::{Closing, WorldCell};
 use ee_net::net::client::ConnectionState;
 use ee_net::net::comms::Comms;
 use ee_net::net::ffi_client::ClFfiHost;
-use ee_net::net::ffi_server::{NetworkGame, SvFfiHost};
+use ee_net::net::ffi_server::{EeNetSvGet, NetworkGame, SvFfiHost};
+use ee_net::net::server::STATE_OPEN;
 
 /// `kConnectionRemovedByHost` (rust/net/msgid.h; EEServer.cpp asserts it).
 const CONNECTION_REMOVED_BY_HOST: i64 = 5;
@@ -683,12 +684,9 @@ pub(crate) fn refuse_slot(server: SessionId, slot: u8) {
     with_seats(server, |seats| seats.erase(slot));
 }
 
-/// A human slot's connection quality sent to everyone (under the options' read lock).
+/// A human slot's connection quality sent to everyone (the caller holds the World).
 pub(super) fn send_ping_stat(server: SessionId, player: i64, ping: f32, owner: &crate::sim_world::WorldCell) {
     let options = super::records::lobby_options_ptr(&owner.shared());
-    let lock = &owner.lobby_lock;
-    lock.read_lock();
-    // SAFETY: the options' slot's plain members, read under the lock
     let kind = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, player as u32)).kind();
     if kind.is_person() {
         // kMessageUpdatePingStat {(unsigned char) player, the ping (a float)} to the server's local input
@@ -704,7 +702,6 @@ pub(super) fn send_ping_stat(server: SessionId, player: i64, ping: f32, owner: &
             super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUpdatePingStat as u8, &values);
         handles(server).local_input(message, 0xff).ok();
     }
-    lock.read_unlock();
 }
 
 // ---- the engine's calls out to the game (were NESynchronousServer::GameHost<EEServer>,
@@ -761,6 +758,21 @@ pub fn remove_player(player: u8, booted: bool, out_of_synch: bool, exiting: bool
 /// and logic, the messages.
 struct GameServer(SessionId, &'static WorldCell, Closing);
 
+impl GameServer {
+    /// An edit of the World by one of the server's threads. None, and no edit, once the session is closing: that
+    /// removes every player with the session.
+    ///
+    /// The order of the locks, for everyone: the server's tick lock, the World, the tick lock again (it is
+    /// re-entrant, and a join takes it inside the World), then the session's own locks.
+    /// - A thread that holds the World and not the tick lock never takes the tick lock: the send thread holds it while
+    ///   it waits here.
+    /// - No thread waits here with one of the session's locks. `Attempt` guards the removals: the host's own kick
+    ///   takes it with the World held, so a boot by the server enters the World first too.
+    fn edit<R>(&self, edit: impl FnOnce(&mut ee_sim::World) -> R) -> Option<R> {
+        self.1.command_until(&self.2, edit)
+    }
+}
+
 /// A field of an engine message or of an order: a pending granary order is a game record.
 fn server_field(message: &NetMessage, index: u32) -> u32 {
     if nemsg::is_game(message) {
@@ -806,7 +818,13 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
         nemsg::new_response(self.0, kind, sent)
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
-        boot(self.0, i64::from(slot), was_booted, game_is_exiting);
+        let remove = || boot(self.0, i64::from(slot), was_booted, game_is_exiting);
+        // Only in the open lobby does a boot change the options: it empties the player's seat.
+        if handles(self.0).sv_get(EeNetSvGet::GameState) == u32::from(STATE_OPEN) {
+            self.edit(|_| remove());
+        } else {
+            remove();
+        }
     }
     /// the world has no teams
     fn server_slot28(&self) -> bool {
@@ -829,13 +847,12 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
     }
     fn filter_player_input(&self, m: &NetMessage) -> bool {
         logic::filter_input(&mut Frame::new(self.0, true).session(), m, |edit| {
-            // The host joins through the local input filter. A remote join
-            // already holds the tick lock while waiting for this same world.
+            // The host joins through the local input filter: the tick lock first (see `edit`).
             let passed = if nemsg::message_type(m) == ee_net::net::server::MSG_CLIENT_CONNECTION_REQUEST {
                 let server = handles(self.0).server;
-                server.and_then(|s| s.with_communications_tick(|| self.1.command_until(&self.2, edit))).flatten()
+                server.and_then(|s| s.with_communications_tick(|| self.edit(edit))).flatten()
             } else {
-                self.1.command_until(&self.2, edit)
+                self.edit(edit)
             };
             passed.unwrap_or(false)
         })
@@ -845,7 +862,7 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
     }
     fn prepare_local_input(&self, m: &mut NetMessage) {
         logic::prepare_input(&mut Frame::new(self.0, true).session(), m, |edit| {
-            self.1.command_until(&self.2, edit);
+            self.edit(edit);
         })
     }
     fn is_player_present(&self, player: u8) -> bool {
@@ -862,7 +879,7 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
         })
     }
     fn process_system_message(&self, m: &NetMessage) {
-        self.1.command_until(&self.2, |sim_world| {
+        self.edit(|sim_world| {
             logic::system_message(&mut Frame::new(self.0, true).session(), m, sim_world);
         });
     }
@@ -1197,6 +1214,39 @@ mod tests {
         comms_delete(id);
         let entered = heard.recv_timeout(std::time::Duration::from_secs(20)).expect("the message still waits");
         assert!(!entered, "a closed session entered the World");
+        drop(world);
+    }
+
+    /// The server boots a silent player in the open lobby while the game has the World: it waits for the World without
+    /// the lock of the removals, which the host's own kick takes next. Closing the session ends the wait, and takes the
+    /// player away with all the others.
+    #[test]
+    fn a_boot_in_the_open_lobby_waits_for_the_world_alone_and_ends_with_its_session() {
+        use crate::sim_world::{ready_on_this_thread, WorldScope};
+        use ee_net::net::ffi_server::ServerServices;
+        let _ready = ready_on_this_thread();
+        let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
+        let role = Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default());
+        let (id, _) = create_session(owner, new_comms(), role);
+        install_locks(id, &[SessionLock::Attempt]);
+        with_seats(id, |seats| seats.insert(3, 5));
+        let server = GameServer(id, owner, closing(id));
+        let removals = sessions().live[&id].locks[&SessionLock::Attempt].clone();
+        let world = WorldScope::write_guard();
+        let (said, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ready = ready_on_this_thread();
+            said.send(()).unwrap();
+            server.boot_player(5, true, false);
+            said.send(()).unwrap();
+        });
+        heard.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(heard.try_recv().is_err(), "the boot did not wait for the World");
+        assert!(removals.try_lock().is_some(), "the boot holds the removals' lock while it waits for the World");
+        comms_delete(id);
+        heard.recv_timeout(std::time::Duration::from_secs(20)).expect("the boot still waits");
+        assert_eq!(send_to_slot(id, 3), 0xff);
         drop(world);
     }
 

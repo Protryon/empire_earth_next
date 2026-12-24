@@ -79,8 +79,7 @@ struct GateState {
     writers_waiting: u32,
 }
 
-/// Cross-platform read-write gate matching `ReadWriteLock`'s reader-batch join semantics across Linux,
-/// Windows, and macOS: waiting writers block *new* reader batches (`readers == 0`), while allowing
+/// Cross-platform read-write gate with the same rule on Linux, Windows and macOS: waiting writers block *new* reader batches (`readers == 0`), while allowing
 /// readers to join an *already-active* reader batch (`readers > 0`) so Graphics Pass 0
 /// (`LOCK_UI -> WorldCell::read_lock`) and `UpdateInterface` (`WorldCell::read_lock -> LOCK_UI`)
 /// cannot deadlock behind a queued Physics writer on Windows `SRWLOCK`.
@@ -261,9 +260,6 @@ pub struct WorldCell {
     /// Made and stopped with the game objects; the physics worker holds a reference while it runs.
     pub(crate) game_timer: Mutex<Option<std::sync::Arc<ee_base::time::Timer>>>,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
-    /// For a change of the lobby's options in several steps. The network's session and the loader take it without the
-    /// World, the others with it: never ask for the World while holding it.
-    pub(crate) lobby_lock: ee_base::ts::ReadWriteLock,
     #[cfg(not(test))]
     alerts: crate::gamecpp::player_hosts::AlertChannels,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
@@ -394,7 +390,6 @@ impl WorldCell {
             cheats: Default::default(),
             game_timer: Default::default(),
             order_capture: Default::default(),
-            lobby_lock: ee_base::ts::ReadWriteLock::new(),
             #[cfg(not(test))]
             alerts: Default::default(),
             terrain_views: Default::default(),
@@ -436,7 +431,6 @@ impl WorldCell {
             cheats: Default::default(),
             game_timer: Default::default(),
             order_capture: Default::default(),
-            lobby_lock: ee_base::ts::ReadWriteLock::new(),
             terrain_views: Default::default(),
             picker: Default::default(),
             session: OnceLock::new(),
