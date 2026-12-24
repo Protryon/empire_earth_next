@@ -120,7 +120,7 @@ def fortifications(lines, human):
                              **nearest(xy, ms, walls, home))
 
 
-def volleys(lines):
+def volleys(lines, *, before=None):
     """Follow the named gun and target. Count only their hits on each other.
 
     The first gun is the only one identified on a multi-gun order. Do not
@@ -140,6 +140,8 @@ def volleys(lines):
         if not event:
             continue
         ms, seat, tag = int(event[1]), int(event[2]), event[4]
+        if before is not None and ms >= before:
+            continue
         body = event[5].partition(" |")[0]
         if tag == "next.print":
             if body.startswith("group gone "):
@@ -192,6 +194,94 @@ def volleys(lines):
                         row.update(last_owner=info.get("last_owner"), last=info.get("last"))
                         stop(row, ms, "target_lost")
     return rows
+
+
+def gun_losses(lines):
+    """Keep the last blow separate from known tower damage to a lost weapon ID.
+
+    A raid's roster can change at upgrade. Follow the group, but never
+    attribute an old unit's damage to its replacement. An absent timestamp
+    means the corresponding event was not observed for this ID.
+    """
+    deaths, towers = {}, set()
+    for line in lines:
+        if " cp unit.death " not in line and " cp building.lost " not in line and " fort.volley " not in line:
+            continue
+        event = pressure.EVENT.match(line)
+        if not event:
+            continue
+        info = KV(event[5].partition(" |")[0])
+        if event[4] == "building.lost" and info["unit"].startswith("b_guard_tower_"):
+            towers.add(info["id"])
+        if event[4] == "next.print" and info.get("type", "").startswith("b_guard_tower_"):
+            towers.add(info["target"])
+        if event[4] != "unit.death":
+            continue
+        killer = info["killer"]
+        if ":b_guard_tower_" in killer and info.get("last"):
+            towers.add(info["last"])
+        if not info["unit"].startswith("gun_siege") or "id" not in info:
+            continue
+        key = int(event[2]), info["id"]
+        if key in deaths:
+            raise ValueError("duplicate weapon loss")
+        deaths[key] = dict(seat=key[0], gun=key[1], unit=info["unit"], loss_ms=int(event[1]),
+                           goal=info.get("goal"), killer=killer, last=info.get("last"),
+                           hits=0, damage=0, last_hit_ms=None, received=0, from_towers=0, from_killer=0,
+                           responded_ms=None, volley_ms=None, escorts=None, rescue_ms=None,
+                           group=None, role=None, back_ms=None)
+    if not deaths:
+        return []
+    retreats = {}
+    for line in lines:
+        event = pressure.EVENT.match(line)
+        if not event:
+            continue
+        ms, seat, tag = int(event[1]), int(event[2]), event[4]
+        if tag == "hit" and event[3] == "combat":
+            d = KV(event[5])
+            hp = int(d["hp"])
+            row = deaths.get((seat, d["source"]))
+            if row and ms <= row["loss_ms"]:
+                row.update(hits=row["hits"]+1, damage=row["damage"]+hp, last_hit_ms=ms)
+            row = deaths.get((int(d["owner"]), d["victim"]))
+            if row and ms <= row["loss_ms"]:
+                row["received"] += hp
+                if d["source"] in towers:
+                    row["from_towers"] += hp
+                if d["source"] == row["last"]:
+                    row["from_killer"] += hp
+        if tag != "next.print":
+            continue
+        body = event[5].removeprefix("classic_lua ")
+        if not body.startswith(("group flee ", "group.roster ", "party.sent ", "party.swap ",
+                                "push.sent ", "push.swap ", "fort.volley ", "fort.rescue ", "siege.respond ")):
+            continue
+        d = KV(body)
+        if body.startswith("group flee "):
+            retreats[seat, d["id"]] = ms
+        elif body.startswith("siege.respond "):
+            for row in deaths.values():
+                if row["seat"] != seat and row["gun"] == d["target"] and ms <= row["loss_ms"]:
+                    row["responded_ms"] = ms
+        elif body.startswith("fort."):
+            row = deaths.get((seat, d["gun"]))
+            if row and ms <= row["loss_ms"]:
+                if body.startswith("fort.rescue "):
+                    row["rescue_ms"] = ms
+                else:
+                    row.update(volley_ms=ms, escorts=int(d["escorts"]), group=d["group"], role=d["task"])
+        else:
+            roster = d.get("members") or d.get("units") or d["new"]
+            for uid in roster.split(","):
+                row = deaths.get((seat, uid))
+                if row and ms <= row["loss_ms"]:
+                    row.update(group=d["id"], role={"party": "raid", "push": "push", "group": "attack"}[body.split(".")[0]])
+    for row in deaths.values():
+        back = retreats.get((row["seat"], row["group"]))
+        if back is not None and back <= row["loss_ms"]:
+            row["back_ms"] = back
+    return list(deaths.values())
 
 
 def siege(lines, names, objects):
@@ -250,6 +340,9 @@ if __name__ == "__main__":
     salvos = volleys(source)
     if salvos:
         groups["volleys"] = salvos
+    losses = gun_losses(source)
+    if losses:
+        groups["gun_losses"] = losses
     args.out.mkdir(exist_ok=True, parents=True)
     for label, rows in groups.items():
         weapons.panel.write(args.out/(label+".csv"), rows)

@@ -238,6 +238,43 @@ def inspect(lines, seat, end, objects, names):
     return result, sites, orders, samples
 
 
+def check_purchase(row, orders):
+    """Only an accepted single-gun purchase can change orders in this comparison."""
+    first = orders[0] if orders else None
+    if any(o["label"] != "fort.battery" or int(o["army"]) < 32 for o in orders):
+        raise ValueError("unexpected purchase or insufficient army")
+    if row["policy"] == "home" and first:
+        raise ValueError("control used the trial purchase")
+    if not first:
+        if row.get("order_ms") is not None:
+            raise ValueError("different command without a purchase")
+        return
+    ms = first["ms"]
+    changed = row["changed"]
+    d = play.KV(changed)
+    if (row["order_ms"] != ms or not changed.startswith("train ")
+            or d["a"] != first["tech"] or d["first"] != first["factory"]
+            or any(row[k] is not None and row[k] < ms for k in ("tick_ms", "opponent_ms"))):
+        raise ValueError("first change was not the purchase")
+
+
+def battery_score(lines, row):
+    """Validate the whole game's first change. Score results only up to the shared clock."""
+    seat, end = row["seat"], row["sample_ms"]
+    names = play.pressure.priority.units()
+    objects = play.weapons.table(play.pressure.priority.exchange.TREE.with_name("dbobjects.csv"))
+    totals, _, orders, _ = inspect(lines, seat, end, objects, names)
+    check_purchase(row, orders)
+    salvos = [v for v in play.volleys(lines, before=end) if v["seat"] == seat]
+    return dict(guns_paid=totals["batteries"], guns_trained=totals["guns"], guns_dead=totals["guns_lost"],
+                reserve_orders=sum(o["ms"] < end and int(o["pending"]) > 0 for o in orders),
+                shot_fort=int(any(v["hits"] for v in salvos)),
+                shot_tower=int(any(v["hits"] and v["type"].startswith("b_guard_tower_") for v in salvos)),
+                gun_hits=sum(v["hits"] for v in salvos), gun_hitpoints=sum(v["damage"] for v in salvos),
+                gun_damage_received=sum(v["received"] for v in salvos),
+                passages=sum(v["passage_ms"] is not None for v in salvos))
+
+
 def tower_records(lines, seat, end):
     """Join orders to the real tower ID. A missing final reading is never proof of completion."""
     posts, deaths = {}, {}

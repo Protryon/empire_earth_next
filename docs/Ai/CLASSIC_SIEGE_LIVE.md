@@ -5,6 +5,8 @@ from Copper. This change only directs units that exist. An idle Siege
 Factory can still spend a whole match without making a Catapult.
 The [production tests](CLASSIC_SIEGE_PRODUCTION.md) and
 [earlier orders](CLASSIC_SIEGE_ORDERS.md) separate those questions.
+The [purchase pilot](CLASSIC_SIEGE_PURCHASE.md) keeps the new
+orders on both sides of the comparison.
 
 ## What a player should see
 

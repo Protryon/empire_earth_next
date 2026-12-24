@@ -19,6 +19,7 @@ to its own [result tables](results/).
 * [Pull infantry back and keep them safe until siege makes a passage](CLASSIC_ESCORT.md).
 * [Follow the same attack from its orders to its last surviving gun](CLASSIC_SIEGE_ORDERS.md).
 * [Test Classic's default siege orders against standard and upgraded towers](CLASSIC_SIEGE_LIVE.md).
+* [Decide when an idle siege factory has an army to support](CLASSIC_SIEGE_PURCHASE.md).
 * [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
 * [Trace a missed raid and compare repair trips and town defense](CLASSIC_GUARD_DECISIONS.md).
 * [Measure the effect of sending the guard to nearby farms](CLASSIC_FARM_RELIEF.md).

@@ -158,6 +158,18 @@ class Gates(unittest.TestCase):
 
 
 class Guns(unittest.TestCase):
+    def test_purchase_is_the_first_changed_command(self):
+        order = dict(label="fort.battery", ms=1500, army="32", tech="4028", factory="55")
+        row = dict(policy="livegun", order_ms=1500, tick_ms=1501, opponent_ms=None,
+                   changed="train n=1 a=4028 b=1 first=55 result=ok")
+        fort.check_purchase(row, [order])
+        fort.check_purchase(dict(row, order_ms=None), [])
+        for game, purchases in ((row, []), (row, [dict(order, army="31")]), (row, [dict(order, factory="56")]),
+                                (dict(row, policy="home"), [order]), (dict(row, tick_ms=1200), [order]),
+                                (dict(row, opponent_ms=1300), [order]), (dict(row, order_ms=1499), [order])):
+            with self.assertRaises(ValueError):
+                fort.check_purchase(game, purchases)
+
     def test_spacing_is_disjoint_and_preserves_the_outer_escort(self):
         line = ("fort.line id=10 group=7 task=raid guards=1/2/5 members=7 towers=0 walls=2 road=1"
                 " far=0 armed=2 nearest=90")
