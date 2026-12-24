@@ -152,13 +152,13 @@ The bytes of the messages left are unchanged. The goldens lost only what the tra
 
 ### The locks of ee_net and ee_net_tcp
 
-Read from the code, outside tests. Nothing was changed; "later" names what is worth a look.
+Read from the code, outside tests; "later" names what is worth a look.
 
 | Lock | Guards | Taken by | Verdict |
 |---|---|---|---|
 | Server `sct_lock` | one tick at a time; holds the last ping's time and the ticks a second (`Ticking`) | send thread, main thread, whoever joins or leaves; the simulation when headless | belongs; comes before the World |
-| Server `s2aw_lock` + `s2aw` (2) | messages that wait for all answers | the send thread for a whole tick; anyone appends with the inner one | later: a message queue would fit |
-| Server `inputs_lock` + `inputs` (2) | orders for the next tick | main and send thread, saves | belongs; the outer one keeps the references alive during calls out |
+| Server `s2aw` | messages that wait for all answers | anyone, for one access | belongs; the tick looks once whether answers are awaited, so the lock around the whole tick is gone |
+| Server `inputs_lock` + `inputs` (2) | orders for the next tick | main and send thread, saves | belongs; the outer one spans a tick that takes the orders out and puts some back, so that a save of the waiting orders misses none |
 | Server `awaited` | the message whose answers are awaited | a tick writes it, the main thread reads it | belongs; it was four atomics |
 | Server `checks`, `send_to_slot` (2) | checksum answers; player to slot | main and send thread, session code | belongs |
 | Client `incoming_lock` + `incoming` (2) | received messages | receive and main thread | belongs; the outer one keeps the order during calls out |
@@ -186,7 +186,7 @@ Counted outside the tests, 2026-12-24 (two files' test modules are in the first 
 | `panic!`, `assert!`, `unreachable!` | 54 | tests; outside them 1 |
 | Indexing | 103 | `plugin.rs` 30, `msgmgr.rs` 17, `server.rs` 16 |
 | Process globals | 4 | `PROTOCOL`, and three `OnceLock`s |
-| Locks | 30 | the table above |
+| Locks | 29 | the table above |
 | Atomics (fields) | 12, before 56 | below |
 | `as` between integers | 134 | `server.rs` 51, `tune.rs` 19, `client.rs` 15 |
 | Numbered constants | 154 | `server.rs` 55, `client.rs` 48 |
