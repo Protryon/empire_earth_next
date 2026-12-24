@@ -1171,6 +1171,7 @@ shims! {
     fn ui_set_master_volume(volume: f32) = uit_sound::ui_set_master_volume;
     fn ui_mute(muted: bool) = tk_direct::ui_mute;
     fn ui_center_mouse() = tk_direct::ui_center_mouse;
+    fn ui_place_mouse(x: i32, y: i32) -> bool = tk_direct::ui_place_mouse;
     fn ui_mute_in_background() -> bool = uit_direct::ui_mute_in_background;
     fn ui_full_screen() -> bool = obj_direct::ui_full_screen;
     fn ui_minimize() = tk_direct::ui_minimize;
