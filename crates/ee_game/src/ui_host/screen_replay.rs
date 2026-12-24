@@ -305,7 +305,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM => {
-            campaign_update_checksum(c, sim_world);
+            c.campaign_update_checksum();
             0
         }
         EE_SCREENS_GAME_LE_SET_OPTION => {

@@ -57,8 +57,8 @@ fn campaign_file(options: &GameOptions) -> Vec<u8> {
 }
 
 /// The campaign loaded and its archive found, or the message when either fails.
-fn campaign_archive(file: &[u8], sim_world: &mut ee_sim::World) -> Result<DataFile, Vec<u8>> {
-    let archive = super::campaign_loads(file, sim_world).then(|| DataFile::find(file).ok()).flatten();
+fn campaign_archive(file: &[u8]) -> Result<DataFile, Vec<u8>> {
+    let archive = super::campaign_loads(file).then(|| DataFile::find(file).ok()).flatten();
     archive.ok_or_else(|| couldnt_open(file))
 }
 
@@ -227,7 +227,7 @@ fn create_loaded(
             Ok(file) => Some(file),
             Err(_) => {
                 // a campaign that does not load is told as a file that does not open
-                let archive = campaign_archive(&campaign_file(options), sim_world);
+                let archive = campaign_archive(&campaign_file(options));
                 archive.ok().and_then(|archive| {
                     add_archive(&archive);
                     DataFile::find(map_type).ok().or_else(|| find_archived_scenario(map_type))
@@ -250,7 +250,7 @@ fn create_loaded(
     if options.fields.load_type == 2 {
         if sim_world.staged_game.options.is_campaign() {
             let file = campaign_file(&sim_world.staged_game.options);
-            add_archive(&campaign_archive(&file, sim_world)?);
+            add_archive(&campaign_archive(&file)?);
         }
     } else if options.fields.load_type == 4 {
         let mine = &mut sim_world.staged_game.options;

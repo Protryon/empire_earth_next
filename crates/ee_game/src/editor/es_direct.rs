@@ -341,23 +341,15 @@ pub fn civ_builder_points() -> i32 {
 }
 
 /// Release the manager borrow before the file lookup.
-pub fn campaign_update_checksum(sim_world: &mut ee_sim::World) {
+pub fn campaign_update_checksum() {
     let name = with_cfm(|m| m.campaign_name.clone());
-    let checksum = crate::campaign::campaign_checksum(&name, sim_world);
+    let checksum = crate::campaign::campaign_checksum(&name);
     with_cfm(|m| m.checksum = checksum);
 }
 
-pub fn rc_campaign_update_checksum(sim_world: &mut ee_sim::World) {
-    campaign_update_checksum(sim_world)
-}
-
 /// `EECampaignFormManager::GetBuiltInCampaign(EEShimText(text))`.
-pub fn cem_built_in(text: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
-    crate::campaign::built_in_campaign(until_nul(text.bytes()), sim_world) as u32
-}
-
-pub fn tp_campaign_built_in(text: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
-    cem_built_in(text, sim_world)
+pub fn cem_built_in(text: EeScreensShimText) -> u32 {
+    crate::campaign::built_in_campaign(until_nul(text.bytes()))
 }
 
 /// The renderers the settings list: one.
@@ -555,13 +547,9 @@ pub(crate) fn active_campaign() -> crate::campaign::Campaign {
 }
 
 /// The chosen campaign read from its file (what a failed read leaves, too); the mailbox is free meanwhile.
-pub(crate) fn load_active_campaign(
-    file: &[u8],
-    error: &mut crate::campaign::ErrorText,
-    sim_world: &mut ee_sim::World,
-) -> bool {
+pub(crate) fn load_active_campaign(file: &[u8], error: &mut crate::campaign::ErrorText) -> bool {
     let mut campaign = active_campaign();
-    let loaded = crate::campaign::campaign_load(&mut campaign, file, error, false, sim_world);
+    let loaded = crate::campaign::campaign_load(&mut campaign, file, error, false);
     with_cfm(|m| m.campaign = campaign);
     loaded
 }

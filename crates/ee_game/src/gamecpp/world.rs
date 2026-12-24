@@ -845,8 +845,10 @@ pub(crate) fn start_game(
             let campaign = options.campaign_name.bytes_vec();
             let scenario = options.scenario_name.bytes_vec();
             let checksum = options.fields.campaign_checksum;
-            crate::campaign::EeCampaignProgress::default()
-                .restore_civilization(owner, b"default", &campaign, &scenario, checksum, sim_world);
+            // (without one the player starts with the scenario's own civilization)
+            crate::campaign::CampaignProgress::default()
+                .restore_civilization(owner, &campaign, &scenario, checksum, sim_world)
+                .ok();
         }
     }
     if let Some(name) = sim_world.lobby_options.campaign_map().map(WideText::bytes_vec) {

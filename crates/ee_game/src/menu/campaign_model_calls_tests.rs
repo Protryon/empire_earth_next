@@ -8,7 +8,7 @@ fn the_fields_and_the_scenarios() {
     let mut f = CampaignFiles(Fake::default());
     f.set_field(Field::Email, b"a@b");
     f.set_scenarios(&[b"one".to_vec(), b"two".to_vec()]);
-    f.load(b"x", &mut ee_sim::World::new());
+    f.load(b"x");
     assert_eq!(
         f.0.calls(),
         "cem_set_email(\"a@b\")\ncem_set_scenarios([[111, 110, 101], [116, 119, 111]])\n\

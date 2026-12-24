@@ -266,7 +266,7 @@ pub trait CampaignEditorHost: EditorControls {
     fn launch_scenario_editor(&mut self, world: &mut ee_sim::World);
     fn post_save_continuation(&mut self);
     fn close_screen(&mut self);
-    fn reset(&mut self, world: &mut ee_sim::World);
+    fn reset(&mut self);
     fn new_campaign(&mut self) -> i32;
     fn unlocked(&mut self) -> bool;
     fn password_entered(&mut self) -> bool;
@@ -283,7 +283,7 @@ pub trait CampaignEditorHost: EditorControls {
     fn remove_scenario(&mut self, text: &[u8]) -> bool;
     fn move_scenario(&mut self, text: &[u8], delta: i32) -> bool;
     fn delete(&mut self, text: &[u8]) -> bool;
-    fn load(&mut self, text: &[u8], world: &mut ee_sim::World) -> bool;
+    fn load(&mut self, text: &[u8]) -> bool;
     fn question(&mut self, prompt: CampaignPrompt, text: &[u8]);
     fn translate(&mut self, text: &[u8]) -> Vec<u8>;
     fn message(&mut self, text: &[u8], close: bool);
@@ -502,7 +502,7 @@ fn open_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_s
     let Some(name) = selected_campaign(h) else {
         return 3;
     };
-    if h.load(&name, sim_world) {
+    if h.load(&name) {
         show_password(h, b"");
         refresh(h, sim_world);
         0
@@ -575,7 +575,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
     match event {
         CampaignEditorEvent::Open => {
             h.fill_backgrounds(true);
-            h.reset(sim_world);
+            h.reset();
             let r = new_campaign(h, sim_world);
             refresh(h, sim_world);
             r

@@ -2,70 +2,20 @@
 //! scenarios, their civilization keys and civ points, read from and written to the player's progress archive
 //! (`Users\<player>\<campaign><checksum>.ssa`), and the civilization a campaign scenario starts with.
 
+use crate::gamecpp::global_objects as gobj;
+use crate::gamecpp::startup::with_data_path;
 use crate::ui_host::data_file::DataFile;
 use ee_base::fs::archive_obj::ArchiveFile;
 use ee_base::fs::path_obj::FsPath;
 use ee_base::fs::spec::{FileSpec, TempSpec};
-use ee_base::fs::{self, GameFile};
+use ee_base::fs::{self, Error, GameFile};
 use ee_base::plat_core::utf8::compare_folded;
 use ee_base::string_ids;
-use ee_base::ustring::{find, load_text, save_wide_text, ByteText};
-use std::ffi::{CStr, CString};
-
-use ee_base::fs::ResultCode as _;
-
-/// Campaign file and game operations. String and output arguments live only for the call.
-#[derive(Debug)]
-pub enum EeCampaignCpp<'a> {
-    /// `gStartupVolume`
-    StartupVolume,
-    StartupDirectory,
-    /// the saved-game extension (`gU530B88`, ".ssa")
-    ArchiveExtension,
-    AvailablePoints,
-    AddPoints(u32),
-    /// The local player's civilization saved as a user's file.
-    SaveCivilization(&'a CStr),
-    /// Apply a named civilization to the current player.
-    ApplyCivilization(&'a crate::sim_world::WorldCell, &'a CStr),
-    DataPathExists(&'a CStr),
-    // ---- EECampaign's editor side (Save, the file lists)
-    /// `gScenarioExtension`
-    ScenarioExtension,
-    /// `gCampaignExtension`
-    CampaignExtension,
-    /// `gU52A280` (the campaign scenarios' prefix)
-    ScenarioPrefix,
-    /// Determine whether the data path serves the file from an archive.
-    ArchiveStatus(&'a CStr, &'a mut bool),
-    /// Name of a built-in campaign.
-    BuiltInName(usize),
-    /// Expected checksum of a built-in campaign.
-    BuiltInChecksum(usize),
-}
-
-use EeCampaignCpp as O;
+use ee_base::ustring::{find, load_text, save_wide_text, startup_path, ByteText};
+use std::ffi::CString;
 
 /// The error text an operation leaves for its caller. None keeps the text the caller shows already.
 pub type ErrorText = Option<Vec<u8>>;
-
-#[cfg(test)]
-fn h_impl(op: O<'_>, _: &mut Vec<u8>, _sim_world: &mut ee_sim::World) -> i64 {
-    panic!("campaign host unavailable in tests ({op:?})")
-}
-
-#[cfg(not(test))]
-use crate::campaign_host::answer as h_impl;
-
-fn h(op: O<'_>, sim_world: &mut ee_sim::World) -> i64 {
-    h_impl(op, &mut Vec::new(), sim_world)
-}
-
-fn text(op: O<'_>, sim_world: &mut ee_sim::World) -> Vec<u8> {
-    let mut out = Vec::new();
-    h_impl(op, &mut out, sim_world);
-    out
-}
 
 fn c_string(bytes: &[u8]) -> CString {
     CString::new(list_name(bytes)).expect("text ends before its first NUL")
@@ -75,11 +25,12 @@ fn cat(parts: &[&[u8]]) -> Vec<u8> {
     parts.concat()
 }
 
-const ERROR_OK: i32 = 0;
 const SCENARIO_NAME_KEY: &str = "ScenarioName";
 const NUM_SCENARIOS_COMPLETED_KEY: &[u8] = b"NumScenariosCompleted";
 const NUM_CIV_POINTS_AVAILABLE_KEY: &str = "NumCivPointsAvailable";
 const CHECKSUM_KEY: &[u8] = b"Checksum";
+/// The player's folder.
+const USER_DIRECTORY: &[u8] = b"Users\\default\\";
 /// `gU5656B8`, `gU5656C8`: the campaign civilizations' folder and extension
 const CIVILIZATIONS: &[u8] = b"Civilizations";
 const CIV_EXTENSION: &[u8] = b".civ";
@@ -129,37 +80,44 @@ fn indexed(name: &str, index: u32) -> Vec<u8> {
     format!("{}{:03}", name, index as i32).into_bytes()
 }
 
-/// `EECampaignProgress`' lists.
+/// A scenario of a campaign that the player completed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CompletedScenario {
+    pub name: Vec<u8>,
+    /// The name of the civilization saved after it ([`make_key`]).
+    key: Vec<u8>,
+    civ_points: i32,
+}
+
+/// The scenarios of a campaign that the player completed, in their order.
 #[derive(Debug, Default)]
-pub struct EeCampaignProgress {
-    pub completed: Vec<Vec<u8>>,
-    pub keys: Vec<Vec<u8>>,
-    pub points: Vec<i32>,
-    pub count: i32,
+pub struct CampaignProgress {
+    pub completed: Vec<CompletedScenario>,
 }
 
-/// GetTag leaves a previous value intact if the key is missing.
-fn get_tag(archive: &ArchiveFile, name: &[u8], value: &mut Vec<u8>) -> i32 {
-    let Some(text) = archive.get_tag(list_name(name)) else {
-        return ee_base::fs::Error::NotFound.code();
-    };
-    value.clear();
-    value.extend_from_slice(list_name(text));
-    ERROR_OK
+/// The archive's text under a key.
+fn tag<'a>(archive: &'a ArchiveFile, name: &[u8]) -> Option<&'a [u8]> {
+    archive.get_tag(list_name(name)).map(list_name)
 }
 
-/// "<startup volume><startup directory>Users\<user>\<file>" as a new spec.
-fn user_spec(user: &[u8], file: &[u8], sim_world: &mut ee_sim::World) -> TempSpec {
-    let directory = cat(&[&text(O::StartupDirectory, sim_world), b"Users\\", user, b"\\"]);
-    new_spec(&directory, file)
+/// The number under a key; 0 without one.
+fn tag_number(archive: &ArchiveFile, name: &[u8]) -> i32 {
+    tag(archive, name).map_or(0, atoi)
 }
 
-/// The player's folder added to a path.
-fn add_user_directory(path: &mut FsPath, user: &[u8]) {
+/// A file of the player's folder.
+fn user_spec(file: &[u8]) -> TempSpec {
+    new_spec(&cat(&[startup_path(true).bytes(), USER_DIRECTORY]), file)
+}
+
+/// A search path of the player's folder.
+fn user_path() -> FsPath {
     let mut directory = TempSpec::startup();
-    let bytes = cat(&[directory.0.directory.bytes(), b"Users\\", user, b"\\"]);
+    let bytes = cat(&[directory.0.directory.bytes(), USER_DIRECTORY]);
     directory.0.directory.assign_bytes(list_name(&bytes));
+    let mut path = FsPath::default();
     path.add_directory(&directory.0, true);
+    path
 }
 
 /// `spec->Delete()`, the status ignored.
@@ -174,13 +132,12 @@ fn find_on(path: &FsPath, name: &[u8]) -> fs::Result<TempSpec> {
 
 /// Match FSArchive::FindFile's case conversion. The returned file owns
 /// the decompressed bytes, even after the archive is closed.
-fn archive_member(archive: &ArchiveFile, name: &[u8]) -> Result<ee_base::fs::MemoryBuffer, i32> {
+fn archive_member(archive: &ArchiveFile, name: &[u8]) -> fs::Result<ee_base::fs::MemoryBuffer> {
     let mut lower = ByteText::from_bytes(list_name(name));
     lower.change_case(ee_base::plat_core::utf8::fold);
     match archive.find_member(&lower) {
-        None => Err(ee_base::fs::Error::NotFound.code()),
-        Some((member, Ok(()))) => Ok(member),
-        Some((_, Err(e))) => Err(e.code()),
+        None => Err(Error::NotFound),
+        Some((member, read)) => read.map(|()| member),
     }
 }
 
@@ -206,8 +163,8 @@ fn create_archive<'a>(
     archive: &mut ArchiveFile,
     directory: &FileSpec,
     names: impl IntoIterator<Item = &'a Vec<u8>>,
-) -> i32 {
-    archive.create_list(directory, &archive_names(names), 0x1000).code()
+) -> fs::Result<()> {
+    archive.create_list(directory, &archive_names(names), 0x1000)
 }
 
 fn read_scenario_line(file: &mut dyn ee_base::fs::FsFile) -> Option<Vec<u8>> {
@@ -219,230 +176,153 @@ fn write_scenario_line(file: &mut dyn ee_base::fs::FsWrite, name: &[u8]) -> fs::
     save_wide_text(file, name)
 }
 
-fn user_file(user: &[u8], tail: &[&[u8]], sim_world: &mut ee_sim::World) -> Vec<u8> {
-    let volume = text(O::StartupVolume, sim_world);
-    let directory = text(O::StartupDirectory, sim_world);
-    let mut parts: Vec<&[u8]> = vec![&volume, &directory, b"Users\\", user, b"\\"];
-    parts.extend_from_slice(tail);
-    cat(&parts)
+/// The name of the progress in a campaign, an archive in the player's folder.
+fn progress_file(campaign: &[u8], checksum: u32) -> Vec<u8> {
+    cat(&[campaign, (checksum as i32).to_string().as_bytes(), gobj::gCampaignExtension])
 }
 
-impl EeCampaignProgress {
-    fn clear(&mut self) {
-        self.keys.clear();
-        self.completed.clear();
-        self.points.clear();
-    }
+/// The name of a saved civilization in the progress' archive and in the player's folder.
+fn civilization_file(key: &[u8]) -> Vec<u8> {
+    cat(&[CIVILIZATIONS, b"\\", key, CIV_EXTENSION])
+}
 
+/// A civilization of the progress' archive written to the player's folder.
+fn extract_civilization(mut member: ee_base::fs::MemoryBuffer, file: &[u8]) -> fs::Result<()> {
+    let destination = cat(&[startup_path(false).bytes(), startup_path(true).bytes(), USER_DIRECTORY, file]);
+    member.copy_to_disk(&c_string(&destination), false)
+}
+
+impl CampaignProgress {
     /// `Load`: the player's progress archive for a campaign (its completed scenarios, their civ points and saved
     /// civilizations, optionally extracted to the player's folder); cleared on an error; no archive is no error.
-    pub fn load(
-        &mut self,
-        user: &[u8],
-        campaign: &[u8],
-        checksum: u32,
-        extract: bool,
-        sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        if !names_files(campaign, b"", checksum) {
-            self.clear();
-            self.count = 0;
-            return ee_base::fs::Error::Failed.code();
+    pub fn load(&mut self, campaign: &[u8], checksum: u32, extract: bool) -> fs::Result<()> {
+        let loaded = self.load_archive(campaign, checksum, extract);
+        if loaded.is_err() {
+            self.completed.clear();
         }
-        let checksum_text = format!("{}", checksum as i32);
-        let mut path = FsPath::default();
-        add_user_directory(&mut path, user);
-        let file = cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, sim_world)]);
-        let mut result = ERROR_OK;
-        if let Ok(spec) = find_on(&path, &file) {
-            let mut archive = ArchiveFile::new(Some(&spec.0));
-            result = archive.open().code();
-            if result == ERROR_OK {
-                let mut scenario: Vec<u8> = Vec::new();
-                let mut points: Vec<u8> = Vec::new();
-                get_tag(&archive, NUM_SCENARIOS_COMPLETED_KEY, &mut scenario);
-                self.count = atoi(&scenario);
-                self.completed.clear();
-                self.keys.clear();
-                self.points.clear();
-                let mut i: u32 = 0;
-                while i < self.count as u32 {
-                    get_tag(&archive, &indexed(SCENARIO_NAME_KEY, i), &mut scenario);
-                    let key = make_key(campaign, &scenario, checksum);
-                    let available =
-                        if get_tag(&archive, &indexed(NUM_CIV_POINTS_AVAILABLE_KEY, i), &mut points) == ERROR_OK {
-                            atoi(&points)
-                        } else {
-                            0
-                        };
-                    self.completed.push(scenario.clone());
-                    self.keys.push(key.clone());
-                    self.points.push(available);
-                    let civilization = cat(&[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION]);
-                    let mut memory = match archive_member(&archive, &civilization) {
-                        Ok(file) => file,
-                        Err(status) => {
-                            result = status;
-                            break;
-                        }
-                    };
-                    i += 1;
-                    if !extract {
-                        continue;
-                    }
-                    let destination =
-                        c_string(&user_file(user, &[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION], sim_world));
-                    result = memory.copy_to_disk(&destination, false).code();
-                    if result != ERROR_OK {
-                        break;
-                    }
-                }
+        loaded
+    }
+
+    fn load_archive(&mut self, campaign: &[u8], checksum: u32, extract: bool) -> fs::Result<()> {
+        if !names_files(campaign, b"", checksum) {
+            return Err(Error::Failed);
+        }
+        let Ok(spec) = find_on(&user_path(), &progress_file(campaign, checksum)) else { return Ok(()) };
+        let mut archive = ArchiveFile::new(Some(&spec.0));
+        archive.open()?;
+        self.completed.clear();
+        let mut name: Vec<u8> = Vec::new();
+        for i in 0..tag_number(&archive, NUM_SCENARIOS_COMPLETED_KEY) as u32 {
+            // (a scenario without a name has the last one's, as in the original)
+            if let Some(text) = tag(&archive, &indexed(SCENARIO_NAME_KEY, i)) {
+                name = text.to_vec();
+            }
+            let key = make_key(campaign, &name, checksum);
+            let civ_points = tag_number(&archive, &indexed(NUM_CIV_POINTS_AVAILABLE_KEY, i));
+            let file = civilization_file(&key);
+            self.completed.push(CompletedScenario { name: name.clone(), key, civ_points });
+            let member = archive_member(&archive, &file)?;
+            if extract {
+                extract_civilization(member, &file)?;
             }
         }
-        if result != ERROR_OK {
-            self.clear();
-            self.count = 0;
-        }
-        result
+        Ok(())
     }
 
     /// `RestoreCivilization`: before a scenario of a player's campaign, the progress loaded and the current player
     /// given the civilization saved after the previous scenario and the civ points then available.
+    #[cfg(not(test))]
     pub fn restore_civilization(
         &mut self,
         owner: &crate::sim_world::WorldCell,
-        user: &[u8],
         campaign: &[u8],
         scenario: &[u8],
         checksum: u32,
         sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        let mut path = FsPath::default();
-        if built_in_campaign(campaign, sim_world) != 0 {
-            return ERROR_OK;
+    ) -> fs::Result<()> {
+        if built_in_campaign(campaign) != 0 {
+            return Ok(());
         }
-        let mut extracted = false;
-        let mut key: Vec<u8> = Vec::new();
-        let mut result = self.load(user, campaign, checksum, false, sim_world);
-        if result == ERROR_OK {
-            let checksum_text = format!("{}", checksum as i32);
-            add_user_directory(&mut path, user);
-            let file = cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, sim_world)]);
-            if let Ok(spec) = find_on(&path, &file) {
-                let mut archive = ArchiveFile::new(Some(&spec.0));
-                result = archive.open().code();
-                if result == ERROR_OK {
-                    let mut available: u32 = 0;
-                    let mut previous: Vec<u8> = Vec::new();
-                    let mut completed = self.completed.clone();
-                    if !completed.iter().any(|c| c.as_slice() == scenario) {
-                        completed.push(scenario.to_vec());
-                    }
-                    for i in 0..completed.len() {
-                        if i > 0 {
-                            previous = completed[i - 1].clone();
-                            available = self.points[i - 1] as u32;
-                        }
-                        if compare_folded(&completed[i], scenario).is_eq() {
-                            break;
-                        }
-                    }
-                    if !previous.is_empty() {
-                        key = make_key(campaign, &previous, checksum);
-                        let civilization = cat(&[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION]);
-                        match archive_member(&archive, &civilization) {
-                            Err(status) => result = status,
-                            Ok(mut memory) => {
-                                let destination =
-                                    c_string(&user_file(user, &[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION], sim_world));
-                                result = memory.copy_to_disk(&destination, false).code();
-                                if result == ERROR_OK {
-                                    extracted = true;
-                                    result = h(O::ApplyCivilization(owner, &c_string(&key)), sim_world) as i32;
-                                    if result == ERROR_OK && available > 0 {
-                                        h(O::AddPoints(available), sim_world);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if extracted {
-                let temporary_name = cat(&[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION]);
-                if let Ok(temporary) = find_on(&path, &temporary_name) {
-                    remove_file(temporary);
-                }
-            }
+        self.load(campaign, checksum, false)?;
+        let path = user_path();
+        let Ok(spec) = find_on(&path, &progress_file(campaign, checksum)) else { return Ok(()) };
+        let mut archive = ArchiveFile::new(Some(&spec.0));
+        archive.open()?;
+        let Some(previous) = self.before(scenario).filter(|previous| !previous.name.is_empty()) else { return Ok(()) };
+        let file = civilization_file(&previous.key);
+        extract_civilization(archive_member(&archive, &file)?, &file)?;
+        let player = crate::gamecpp::map::local(sim_world);
+        let applied = Error::check(crate::civilization::civ_whole_ffi::apply_civilization_file(
+            owner,
+            &previous.key,
+            player,
+            sim_world,
+        ));
+        if applied.is_ok() && previous.civ_points != 0 {
+            crate::civilization::civ_add_points(crate::gamecpp::map::local(sim_world), previous.civ_points, sim_world);
         }
-        // the search path is released on every path (it was released only when a civilization was extracted)
-        result
+        if let Ok(temporary) = find_on(&path, &file) {
+            remove_file(temporary);
+        }
+        applied
     }
 
-    /// `SaveCompletedScenario`: the current civilization saved, then the player's progress archive rewritten with
-    /// every completed scenario, its civ points and civilization file.
+    /// The scenario completed before this one; the last for one that is not completed yet.
+    fn before(&self, scenario: &[u8]) -> Option<&CompletedScenario> {
+        let place = self.completed.iter().position(|completed| compare_folded(&completed.name, scenario).is_eq());
+        self.completed[..place.unwrap_or(self.completed.len())].last()
+    }
+
+    /// `SaveCompletedScenario`: the player's civilization saved under the name that `save_civilization` gets, then the
+    /// player's progress archive rewritten with every completed scenario, its civ points and civilization file.
     pub fn save_completed_scenario(
         &mut self,
-        user: &[u8],
         campaign: &[u8],
         scenario: &[u8],
         checksum: u32,
-        sim_world: &mut ee_sim::World,
-    ) -> i32 {
+        civ_points: i32,
+        save_civilization: impl FnOnce(&[u8]),
+    ) -> fs::Result<()> {
         if !names_files(campaign, scenario, checksum) {
-            return ee_base::fs::Error::Failed.code();
+            return Err(Error::Failed);
         }
         let key = make_key(campaign, scenario, checksum);
-        let checksum_text = format!("{}", checksum as i32);
-        let mut path = FsPath::default();
-        add_user_directory(&mut path, user);
-        let available = h(O::AvailablePoints, sim_world) as i32;
-        let already = self.completed.iter().any(|c| c.as_slice() == scenario);
-        let key_c = c_string(&key);
-        let mut result = h(O::SaveCivilization(&key_c), sim_world) as i32;
-        if result == ERROR_OK {
-            if !already {
-                self.count = self.count.wrapping_add(1);
-                self.completed.push(scenario.to_vec());
-                self.keys.push(key.clone());
-                self.points.push(available);
-            }
-            let file = cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, sim_world)]);
-            let spec = user_spec(user, &file, sim_world);
-            let mut archive = ArchiveFile::new(Some(&spec.0));
-            let mut set = |name: &[u8], value: &[u8]| archive.set_tag(list_name(name), list_name(value));
-            set(CHECKSUM_KEY, checksum_text.as_bytes());
-            set(NUM_SCENARIOS_COMPLETED_KEY, format!("{}", self.count).as_bytes());
-            let mut temporary: Vec<Vec<u8>> = Vec::new();
-            let mut complete = true;
-            let mut i: u32 = 0;
-            while i < self.count as u32 {
-                let index = i as usize;
-                set(&indexed(SCENARIO_NAME_KEY, i), &self.completed[index]);
-                let points = if already && compare_folded(&self.completed[index], scenario).is_eq() {
-                    available
-                } else {
-                    self.points[index]
-                };
-                set(&indexed(NUM_CIV_POINTS_AVAILABLE_KEY, i), format!("{}", points).as_bytes());
-                let file_name = cat(&[CIVILIZATIONS, b"\\", &self.keys[index], CIV_EXTENSION]);
-                if find_on(&path, &file_name).is_err() {
-                    complete = false;
-                    break;
+        save_civilization(&key);
+        let already = self.completed.iter().any(|completed| completed.name == scenario);
+        if already {
+            for completed in &mut self.completed {
+                if compare_folded(&completed.name, scenario).is_eq() {
+                    completed.civ_points = civ_points;
                 }
-                temporary.push(file_name);
-                i += 1;
             }
-            if complete {
-                result = create_archive(&mut archive, &spec.0, &temporary);
+        } else {
+            self.completed.push(CompletedScenario { name: scenario.to_vec(), key, civ_points });
+        }
+        let path = user_path();
+        let spec = user_spec(&progress_file(campaign, checksum));
+        let mut archive = ArchiveFile::new(Some(&spec.0));
+        let mut set = |name: &[u8], value: &[u8]| archive.set_tag(list_name(name), list_name(value));
+        set(CHECKSUM_KEY, (checksum as i32).to_string().as_bytes());
+        set(NUM_SCENARIOS_COMPLETED_KEY, self.completed.len().to_string().as_bytes());
+        let mut files: Vec<Vec<u8>> = Vec::new();
+        for (i, completed) in (0..).zip(&self.completed) {
+            set(&indexed(SCENARIO_NAME_KEY, i), &completed.name);
+            set(&indexed(NUM_CIV_POINTS_AVAILABLE_KEY, i), completed.civ_points.to_string().as_bytes());
+            let file = civilization_file(&completed.key);
+            if find_on(&path, &file).is_err() {
+                break;
             }
-            for name in &temporary {
-                if let Ok(found) = find_on(&path, name) {
-                    remove_file(found);
-                }
+            files.push(file);
+        }
+        // (with a civilization missing the old archive stays)
+        let complete = files.len() == self.completed.len();
+        let created = if complete { create_archive(&mut archive, &spec.0, &files) } else { Ok(()) };
+        for file in &files {
+            if let Ok(found) = find_on(&path, file) {
+                remove_file(found);
             }
         }
-        result
+        created
     }
 }
 
@@ -550,11 +430,10 @@ fn save_tags(archive: &mut ArchiveFile, info: &CampaignInfo) {
 /// Preserve the original partial update on a missing required tag. The
 /// optional background keeps its old value, unlike the civilization and password.
 fn load_tags(campaign: &mut Campaign, archive: &ArchiveFile) -> bool {
-    let mut value = Vec::new();
-    get_tag(archive, TAG_REQUIRED_CIV, &mut value);
-    campaign.set_field(Field::RequiredCiv, if value == b" " { b"" } else { &value });
-    if get_tag(archive, TAG_BACKGROUND_IMAGE, &mut value) == ERROR_OK {
-        campaign.set_field(Field::Background, &value);
+    let civilization = tag(archive, TAG_REQUIRED_CIV).unwrap_or_default();
+    campaign.set_field(Field::RequiredCiv, if civilization == b" " { b"" } else { civilization });
+    if let Some(background) = tag(archive, TAG_BACKGROUND_IMAGE) {
+        campaign.set_field(Field::Background, background);
     }
     for (key, field) in [
         (TAG_CAMPAIGN_NAME, Field::Name),
@@ -562,17 +441,11 @@ fn load_tags(campaign: &mut Campaign, archive: &ArchiveFile) -> bool {
         (TAG_AUTHOR_NAME, Field::AuthorName),
         (TAG_AUTHOR_EMAIL, Field::AuthorEmail),
     ] {
-        if get_tag(archive, key, &mut value) != ERROR_OK {
-            return false;
-        }
-        campaign.set_field(field, &value);
+        let Some(text) = tag(archive, key) else { return false };
+        campaign.set_field(field, text);
     }
-    value.clear();
-    get_tag(archive, TAG_PASSWORD, &mut value);
-    if !value.is_empty() {
-        value = decrypt_password(&value);
-    }
-    campaign.set_field(Field::Password, &value);
+    let password = tag(archive, TAG_PASSWORD).filter(|text| !text.is_empty()).map(decrypt_password);
+    campaign.set_field(Field::Password, &password.unwrap_or_default());
     true
 }
 
@@ -590,31 +463,22 @@ fn scenario_stem(line: &[u8]) -> &[u8] {
 
 /// `EECampaign::Load`: the campaign archive's tags (the required civilization, " " for none), its decrypted password
 /// and scenario list (each scenario checked on disk when asked, its extension dropped); false with an error text.
-pub(crate) fn campaign_load(
-    campaign: &mut Campaign,
-    file: &[u8],
-    error: &mut ErrorText,
-    check: bool,
-    sim_world: &mut ee_sim::World,
-) -> bool {
+pub(crate) fn campaign_load(campaign: &mut Campaign, file: &[u8], error: &mut ErrorText, check: bool) -> bool {
     let mut result = false;
     if let Some(spec) = find_data(file) {
         let mut archive = ArchiveFile::new(Some(&spec.0));
         if archive.open().is_ok() {
             if load_tags(campaign, &archive) {
-                let list_file = scenario_list_file(sim_world);
+                let list_file = scenario_list_file();
                 if let Ok(mut file) = archive_member(&archive, &list_file) {
                     let mut names = Vec::new();
                     result = true;
                     while let Some(line) = read_scenario_line(&mut file) {
-                        if check {
-                            let path = c_string(&cat(&[b"Scenarios\\", &line]));
-                            if h(O::DataPathExists(&path), sim_world) == 0 {
-                                format_error(error, string_ids::IDS_SCENARIO_DIDNT_EXIST_ON_DISK, &[&line]);
-                                names.clear();
-                                result = false;
-                                break;
-                            }
+                        if check && !data_exists(&cat(&[b"Scenarios\\", &line])) {
+                            format_error(error, string_ids::IDS_SCENARIO_DIDNT_EXIST_ON_DISK, &[&line]);
+                            names.clear();
+                            result = false;
+                            break;
                         }
                         names.push(scenario_stem(&line).to_vec());
                     }
@@ -664,17 +528,13 @@ fn find_data(file: &[u8]) -> Option<TempSpec> {
     DataFile::find(list_name(file)).ok().map(|found| found.0)
 }
 
-fn data_exists(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
-    let file = c_string(file);
-    h(O::DataPathExists(&file), sim_world) != 0
+fn data_exists(file: &[u8]) -> bool {
+    with_data_path(|path| path.has_file_bytes(list_name(file))) == Some(true)
 }
 
 /// `NotArchived`: the file lies outside the game's archives.
-fn not_archived(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
-    let file = c_string(file);
-    let mut archived = false;
-    h(O::ArchiveStatus(&file, &mut archived), sim_world);
-    !archived
+fn not_archived(file: &[u8]) -> bool {
+    with_data_path(|path| path.is_archived(list_name(file))).flatten() != Some(true)
 }
 
 /// `ToLower` (`PlatMbsLwr`: the UTF-8 fold in place).
@@ -751,8 +611,8 @@ pub fn decrypt_password(password: &[u8]) -> Vec<u8> {
 }
 
 /// `GetScenarioListFile`: "Campaigns\<prefix>ScenarioList.txt".
-fn scenario_list_file(sim_world: &mut ee_sim::World) -> Vec<u8> {
-    cat(&[b"Campaigns\\", &text(O::ScenarioPrefix, sim_world), SCENARIO_LIST_KEY])
+fn scenario_list_file() -> Vec<u8> {
+    cat(&[b"Campaigns\\", gobj::gU52A280, SCENARIO_LIST_KEY])
 }
 
 /// A spec of "<startup volume><directory><file>".
@@ -789,25 +649,19 @@ pub fn prefixed_at(file: &[u8], name: &[u8], prefix: &[u8]) -> Vec<u8> {
 
 /// `ListEffectSound`: an effect's sound (.wav or .mp3, optionally prefixed) into the list
 /// unless archived or listed; false with its name as the error when the sound is missing.
-fn list_effect_sound(
-    sound: &[u8],
-    files: &mut Vec<Vec<u8>>,
-    error: &mut Vec<u8>,
-    prefixed: bool,
-    sim_world: &mut ee_sim::World,
-) -> bool {
+fn list_effect_sound(sound: &[u8], files: &mut Vec<Vec<u8>>, error: &mut Vec<u8>, prefixed: bool) -> bool {
     if sound.is_empty() {
         return true;
     }
     let name = cat(&[b"Sounds\\", sound]);
-    let mut file = sound_file(&name, &mut |file| data_exists(file, sim_world));
+    let mut file = sound_file(&name, &mut |file| data_exists(file));
     if file.is_empty() {
         *error = cat(&[&name, b"\n"]);
         return false;
     }
-    if not_archived(&file, sim_world) {
+    if not_archived(&file) {
         if prefixed {
-            file = prefixed_at(&file, sound, &text(O::ScenarioPrefix, sim_world));
+            file = prefixed_at(&file, sound, gobj::gU52A280);
         }
         add_media(files, &file);
     }
@@ -829,7 +683,7 @@ fn list_effect_sounds(
     let mut result = true;
     let mut missing = Vec::new();
     for sound in &sounds {
-        if !list_effect_sound(sound, files, &mut missing, prefixed, sim_world) {
+        if !list_effect_sound(sound, files, &mut missing, prefixed) {
             result = false;
             error.extend_from_slice(&missing);
         }
@@ -887,11 +741,11 @@ fn list_scenario_media(
         if loaded.is_ok() {
             // Copy just the sound and map names, releasing the header before looking up files.
             let names = [&header.media.sound_file, &header.media.map_file].map(|name| name.bytes().to_vec());
-            let prefix = prefixed.then(|| text(O::ScenarioPrefix, sim_world));
-            match header_media(names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes(), sim_world)) {
+            let prefix = prefixed.then_some(gobj::gU52A280);
+            match header_media(names, prefix, &mut |path| data_exists(path.as_bytes())) {
                 Ok(media) => {
                     for item in media {
-                        if !not_archived(&item, sim_world) {
+                        if !not_archived(&item) {
                             continue;
                         }
                         add_media(files, &lower(&item));
@@ -934,15 +788,15 @@ pub(crate) fn list_scenario_files(
     prefixed: bool,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let extension = text(O::ScenarioExtension, sim_world);
-    let prefix = text(O::ScenarioPrefix, sim_world);
+    let extension = gobj::gScenarioExtension;
+    let prefix = gobj::gU52A280;
     let mut result = true;
     for scenario in campaign.scenarios() {
-        let file = cat(&[b"Scenarios\\", scenario, &extension]);
+        let file = cat(&[b"Scenarios\\", scenario, extension]);
         if add {
             list_push(
                 files,
-                &if prefixed { cat(&[b"Scenarios\\", &prefix, scenario, &extension]) } else { file.clone() },
+                &if prefixed { cat(&[b"Scenarios\\", prefix, scenario, extension]) } else { file.clone() },
             );
         }
         if !list_scenario_media(campaign, &file, files, error, prefixed, sim_world) {
@@ -953,7 +807,7 @@ pub(crate) fn list_scenario_files(
     let none = crate::gamecpp::wstr::resource_text(string_ids::IDS_SE_MAP_NONE.into()).unwrap_or_default();
     let background = campaign.field(Field::Background);
     if !background.is_empty() && background != none.as_slice() {
-        list_push(files, &cat(&[b"Scenarios\\", if prefixed { &prefix } else { b"" }, background]));
+        list_push(files, &cat(&[b"Scenarios\\", if prefixed { prefix } else { b"" }, background]));
     }
     result
 }
@@ -987,21 +841,16 @@ fn copy_scenario_files(
 
 /// `CreateScenarioList`: the scenario list (a scenario file name per line) written to `file` in the campaign's
 /// directory; false with an error text.
-fn create_scenario_list(
-    campaign: &Campaign,
-    file: &[u8],
-    error: &mut ErrorText,
-    sim_world: &mut ee_sim::World,
-) -> bool {
+fn create_scenario_list(campaign: &Campaign, file: &[u8], error: &mut ErrorText) -> bool {
     let mut spec = new_spec(campaign.field(Field::Directory), file);
     let spec = GameFile::of_temp(&mut spec);
     let _ = spec.as_file_mut().delete();
     let mut result =
         spec.as_file_mut().create().and_then(|()| spec.as_file_mut().open(ee_base::lle_enums::FileAccess::Write));
     if result.is_ok() {
-        let extension = text(O::ScenarioExtension, sim_world);
+        let extension = gobj::gScenarioExtension;
         for scenario in campaign.scenarios() {
-            result = write_scenario_line(spec, &cat(&[scenario, &extension]));
+            result = write_scenario_line(spec, &cat(&[scenario, extension]));
             if result.is_err() {
                 break;
             }
@@ -1027,13 +876,13 @@ fn save_archive(
     let mut copied = Vec::new();
     let mut result = false;
     if list_scenario_files(campaign, &mut files, error, true, false, sim_world) {
-        let list_file = scenario_list_file(sim_world);
-        if create_scenario_list(campaign, &list_file, error, sim_world) {
+        let list_file = scenario_list_file();
+        if create_scenario_list(campaign, &list_file, error) {
             if copy_scenario_files(campaign, &files, &mut copied, sim_world) {
                 let mut directory = TempSpec::startup();
                 directory.0.directory.assign_bytes(list_name(campaign.field(Field::Directory)));
                 let names = copied.iter().chain(std::iter::once(&list_file));
-                if create_archive(archive, &directory.0, names) == ERROR_OK {
+                if create_archive(archive, &directory.0, names).is_ok() {
                     result = true;
                 } else {
                     set_error(error, string_ids::IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN);
@@ -1060,8 +909,8 @@ pub(crate) fn campaign_save(campaign: &Campaign, error: &mut ErrorText, sim_worl
         set_error(error, string_ids::IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN);
         return false;
     }
-    let extension = text(O::CampaignExtension, sim_world);
-    let spec = new_spec(&info.directory, &cat(&[b"Campaigns\\", &info.name, &extension]));
+    let extension = gobj::gCampaignExtension;
+    let spec = new_spec(&info.directory, &cat(&[b"Campaigns\\", &info.name, extension]));
     let mut archive = ArchiveFile::new(Some(&spec.0));
     save_tags(&mut archive, info);
     save_archive(campaign, &mut archive, error, sim_world)
@@ -1070,8 +919,8 @@ pub(crate) fn campaign_save(campaign: &Campaign, error: &mut ErrorText, sim_worl
 /// `EECampaignFormManager::UpdateChecksum`: the chosen campaign file's checksum ("Campaigns\<name><extension>" on
 /// the data path; 0 when it is missing).
 #[cfg(not(test))]
-pub(crate) fn campaign_checksum(campaign_name: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-    let name = cat(&[campaign_name, &text(O::CampaignExtension, sim_world)]);
+pub(crate) fn campaign_checksum(campaign_name: &[u8]) -> u32 {
+    let name = cat(&[campaign_name, gobj::gCampaignExtension]);
     let Some(mut directory) = find_data(&cat(&[b"Campaigns\\", &name])) else {
         return 0;
     };
@@ -1080,37 +929,35 @@ pub(crate) fn campaign_checksum(campaign_name: &[u8], sim_world: &mut ee_sim::Wo
     crate::gamecpp::entry::directory_checksum(directory.0.as_file_mut(), &pattern)
 }
 
-/// The built-in campaigns (the three AoC campaigns, the demo, the tutorial: `BuiltInName`'s indices).
-const BUILT_IN_CAMPAIGNS: usize = 5;
+/// The built-in campaigns: the three of the Art of Conquest, the demo's and the tutorial. Each with the string that
+/// holds its file's checksum.
+const BUILT_IN_CAMPAIGNS: [(&[u8], u16); 5] = [
+    (gobj::gCampaignAOCRoman, 0x32),
+    (gobj::gCampaignAOCPacific, 0x33),
+    (gobj::gCampaignAOCAsian, 0x34),
+    (gobj::gCampaignEEDemo, 0x37),
+    (gobj::gCampaignEELearning, 0x36),
+];
 
-/// `EECampaignFormManager::GetBuiltInCampaign`: the expected checksum of a built-in campaign (the last that matches,
-/// ignoring case), else 0.
-pub fn built_in_campaign(name: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-    let mut result: u32 = 0;
-    for index in 0..BUILT_IN_CAMPAIGNS {
-        let built_in = text(O::BuiltInName(index), sim_world);
-        if compare_folded(name, &built_in).is_eq() {
-            result = h(O::BuiltInChecksum(index), sim_world) as u32;
-        }
-    }
-    result
+/// `EECampaignFormManager::GetBuiltInCampaign`: the expected checksum of a built-in campaign, whatever the case of its
+/// name, else 0.
+pub fn built_in_campaign(name: &[u8]) -> u32 {
+    let campaign = BUILT_IN_CAMPAIGNS.iter().find(|(built_in, _)| compare_folded(name, built_in).is_eq());
+    campaign.map_or(0, |(_, string)| built_in_checksum(*string))
 }
-
-/// The string resources that name the built-in campaigns' checksums, in `BuiltInName`'s order.
-const BUILT_IN_CHECKSUM_IDS: [u16; 5] = [0x32, 0x33, 0x34, 0x37, 0x36];
 
 /// The checksum a built-in campaign's file must have (EELoadNetworkSettings); 1 when the string is missing. The
 /// catalog is fixed for the process, so there is nothing to keep.
-pub(crate) fn built_in_checksum(index: usize) -> i32 {
-    ee_base::util::strings::resource_string(BUILT_IN_CHECKSUM_IDS[index])
-        .map_or(1, |text| crate::gamecpp::startup::startup_strtoul(text.as_bytes()) as i32)
+fn built_in_checksum(string: u16) -> u32 {
+    ee_base::util::strings::resource_string(string)
+        .map_or(1, |text| crate::gamecpp::startup::startup_strtoul(text.as_bytes()) as u32)
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn the_built_in_checksums_come_from_their_strings() {
-        let sums: Vec<u32> = (0..5).map(|index| built_in_checksum(index) as u32).collect();
+        let sums: Vec<u32> = BUILT_IN_CAMPAIGNS.map(|(_, string)| built_in_checksum(string)).to_vec();
         assert_eq!(sums, [3681773574, 2426336588, 3616364484, 3229516276, 4065261160]);
     }
 
@@ -1156,9 +1003,7 @@ mod tests {
         archive.set_tag(TAG_CAMPAIGN_NAME, b"New");
         archive.set_tag(TAG_REQUIRED_CIV, b" ");
         archive.set_tag(TAG_AUTHOR_NAME, b"Author");
-        let mut previous = b"prior tag".to_vec();
-        assert_eq!(get_tag(&archive, b"absent", &mut previous), ee_base::fs::Error::NotFound.code());
-        assert_eq!(previous, b"prior tag");
+        assert_eq!(tag(&archive, b"absent"), None);
         assert!(!load_tags(&mut id, &archive));
         assert!(id.field(Field::RequiredCiv).is_empty());
         assert_eq!(id.field(Field::Name), b"New");
@@ -1211,15 +1056,16 @@ mod tests {
 
     #[test]
     fn progress_is_kept_only_under_names_that_stay_in_the_player_s_folder() {
-        let world = &mut ee_sim::World::new();
-        let failed = ee_base::fs::Error::Failed.code();
+        let unsaved = |_: &[u8]| panic!("a civilization saved");
+        let failed = Err(Error::Failed);
         for name in [&b"..\\..\\x"[..], b"a/b", b"C:x"] {
-            let mut progress = EeCampaignProgress { count: 1, completed: vec![b"One".to_vec()], ..Default::default() };
-            assert_eq!(progress.save_completed_scenario(b"default", b"Camp", name, 1, world), failed);
-            assert_eq!(progress.save_completed_scenario(b"default", name, b"Two", 1, world), failed);
-            assert_eq!((progress.count, progress.completed.len()), (1, 1));
-            assert_eq!(progress.load(b"default", name, 1, true, world), failed);
-            assert_eq!((progress.count, progress.completed.len()), (0, 0));
+            let one = CompletedScenario { name: b"One".to_vec(), ..Default::default() };
+            let mut progress = CampaignProgress { completed: vec![one] };
+            assert_eq!(progress.save_completed_scenario(b"Camp", name, 1, 0, unsaved), failed);
+            assert_eq!(progress.save_completed_scenario(name, b"Two", 1, 0, unsaved), failed);
+            assert_eq!(progress.completed.len(), 1);
+            assert_eq!(progress.load(name, 1, true), failed);
+            assert!(progress.completed.is_empty());
         }
         assert!(names_files(b"The Greeks", b"1. Coming Ashore", 0xffff_ffff));
     }
@@ -1244,9 +1090,9 @@ mod tests {
         let mut target = TempSpec::clone_from(&directory.0);
         target.0.file.assign_bytes(b"progress.ssa");
         let mut archive = ArchiveFile::new(Some(&target.0));
-        assert_eq!(create_archive(&mut archive, &directory.0, &[b"start.civ".to_vec()]), ERROR_OK);
+        assert_eq!(create_archive(&mut archive, &directory.0, &[b"start.civ".to_vec()]), Ok(()));
         assert_eq!(archive.open(), Ok(()));
-        assert_eq!(archive_member(&archive, b"missing.civ").err(), Some(ee_base::fs::Error::NotFound.code()));
+        assert_eq!(archive_member(&archive, b"missing.civ").err(), Some(Error::NotFound));
         let member = archive_member(&archive, b"START.CIV").unwrap();
         drop(archive);
         let sum = b"civilization data".iter().map(|&byte| u32::from(byte)).sum();
@@ -1365,7 +1211,16 @@ mod tests {
 
     #[test]
     fn a_new_progress_is_empty() {
-        let p = EeCampaignProgress::default();
-        assert!(p.completed.is_empty() && p.points.is_empty() && p.count == 0);
+        assert!(CampaignProgress::default().completed.is_empty());
+    }
+
+    #[test]
+    fn a_scenario_starts_with_what_the_one_before_it_left() {
+        let completed = |name: &[u8]| CompletedScenario { name: name.to_vec(), ..Default::default() };
+        let progress = CampaignProgress { completed: vec![completed(b"One"), completed(b"Two")] };
+        let before = |name: &[u8]| progress.before(name).map(|scenario| scenario.name.as_slice());
+        assert_eq!(before(b"one"), None);
+        assert_eq!(before(b"Two"), Some(&b"One"[..]));
+        assert_eq!(before(b"Three"), Some(&b"Two"[..]));
     }
 }

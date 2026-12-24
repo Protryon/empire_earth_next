@@ -94,8 +94,8 @@ impl CampaignEditorHost for Editor {
     fn close_screen(&mut self) {
         crate::ui_runtime::ui_objects_ffi::close_form();
     }
-    fn reset(&mut self, world: &mut ee_sim::World) {
-        with_model(|m| m.reset(&mut CampaignFiles(Ffi), world));
+    fn reset(&mut self) {
+        with_model(|m| m.reset(&mut CampaignFiles(Ffi)));
     }
     fn new_campaign(&mut self) -> i32 {
         with_model(|m| m.new_campaign(&mut CampaignFiles(Ffi)))
@@ -147,8 +147,8 @@ impl CampaignEditorHost for Editor {
     fn delete(&mut self, text: &[u8]) -> bool {
         with_model(|m| m.delete(&mut CampaignFiles(Ffi), text))
     }
-    fn load(&mut self, text: &[u8], world: &mut ee_sim::World) -> bool {
-        with_model(|m| m.load(&mut CampaignFiles(Ffi), text, world))
+    fn load(&mut self, text: &[u8]) -> bool {
+        with_model(|m| m.load(&mut CampaignFiles(Ffi), text))
     }
     fn question(&mut self, prompt: CampaignPrompt, text: &[u8]) {
         crate::ui_host::scr_direct::campaign_question(prompt, text);

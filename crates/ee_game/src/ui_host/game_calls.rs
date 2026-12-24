@@ -550,10 +550,6 @@ pub(crate) fn si_post_load<C: Cpp + ?Sized>(c: &mut C) {
     c.rc_si_post_load();
 }
 
-pub(crate) fn campaign_update_checksum<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.rc_campaign_update_checksum(sim_world);
-}
-
 pub(crate) fn le_set_option<C: Cpp + ?Sized>(
     c: &mut C,
     option: LobbyOption,

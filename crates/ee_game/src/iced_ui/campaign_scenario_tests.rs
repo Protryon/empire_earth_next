@@ -26,7 +26,7 @@ impl CampaignView for FakeScenarioHost {
     fn scenarios(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
         Vec::new()
     }
-    fn completed(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+    fn completed(&mut self) -> Vec<Vec<u8>> {
         Vec::new()
     }
     fn progress(&mut self, _: usize, _: usize) -> Vec<u8> {

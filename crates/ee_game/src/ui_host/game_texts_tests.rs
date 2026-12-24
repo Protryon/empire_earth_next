@@ -145,7 +145,7 @@ fn the_rest() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.text("campaign_extension", b".eec").answer("campaign_load", &[1]);
-    assert!(load_campaign(&mut f, b"Mine", sim_world));
+    assert!(load_campaign(&mut f, b"Mine"));
     assert_eq!(f.log[1..], ["campaign_error_reset()", "campaign_load(\"Campaigns\\\\Mine.eec\")"]);
     let mut f = Fake::default();
     start_local_server(&mut f, b"Me", crate::sim_world::cell());

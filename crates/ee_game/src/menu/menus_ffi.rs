@@ -83,14 +83,14 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
             model.list_clear(Control::Campaigns.number());
         });
     }
-    fn files(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+    fn files(&mut self) -> Vec<Vec<u8>> {
         crate::ui_host::texts_calls::campaign_files(&mut Ffi)
     }
-    fn extension(&mut self, _: &mut ee_sim::World) -> Vec<u8> {
+    fn extension(&mut self) -> Vec<u8> {
         game_view::campaign_extension(&mut Ffi)
     }
-    fn built_in(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool {
-        Ffi.tp_campaign_built_in(EeScreensShimText::of(name), world) != 0
+    fn built_in(&mut self, name: &[u8]) -> bool {
+        Ffi.cem_built_in(EeScreensShimText::of(name)) != 0
     }
     fn append(&mut self, name: &[u8]) {
         crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| {
@@ -205,8 +205,8 @@ impl MenuHost for Form {
             CampaignField::FirstScenario => Ffi.tp_campaign_first(text),
         }
     }
-    fn campaign_info(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
-        if !game_texts::load_campaign(&mut Ffi, name, sim_world) {
+    fn campaign_info(&mut self, name: &[u8], _: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
+        if !game_texts::load_campaign(&mut Ffi, name) {
             return None;
         }
         Some((game_view::loaded_campaign_description(&mut Ffi), game_view::loaded_campaign_first(&mut Ffi)))

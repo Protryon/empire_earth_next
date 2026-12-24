@@ -46,8 +46,8 @@ pub(crate) fn campaign_scenarios<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
 }
 
 /// The scenarios of the current campaign the default user has completed, none when the progress does not load.
-pub(crate) fn completed_scenarios<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
-    names(out_text(|o| c.tt_cs_completed(o, sim_world)))
+pub(crate) fn completed_scenarios<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
+    names(out_text(|o| c.tt_cs_completed(o)))
 }
 
 /// The campaign's progress line.
@@ -142,8 +142,8 @@ mod tests {
         let mut f = Fake::default();
         // (an empty name keeps its place)
         f.text("tt_cs_completed", b"First\0\0");
-        assert_eq!(completed_scenarios(&mut f, sim_world), [b"First".to_vec(), Vec::new()]);
-        assert!(completed_scenarios(&mut f, sim_world).is_empty());
+        assert_eq!(completed_scenarios(&mut f), [b"First".to_vec(), Vec::new()]);
+        assert!(completed_scenarios(&mut f).is_empty());
         let mut f = Fake::default();
         f.text("tt_cs_scenarios", b"a\0bc\0").text("tt_cs_progress", b"2 of 5");
         assert_eq!(campaign_scenarios(&mut f), [b"a".to_vec(), b"bc".to_vec()]);

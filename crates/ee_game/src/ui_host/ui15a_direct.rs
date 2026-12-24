@@ -83,13 +83,13 @@ fn error_text(error: &crate::campaign::ErrorText) -> &[u8] {
 }
 
 /// The editor's campaign read from `file`; `why` says what is wrong with it.
-pub(crate) fn cem_load(file: EeScreensShimText, why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> u32 {
+pub(crate) fn cem_load(file: EeScreensShimText, why: EeScreensShimOut) -> bool {
     let mut error = None;
     let mut campaign = with_editor_campaign(|campaign| campaign.clone());
-    let loaded = crate::campaign::campaign_load(&mut campaign, file.bytes(), &mut error, true, sim_world);
+    let loaded = crate::campaign::campaign_load(&mut campaign, file.bytes(), &mut error, true);
     with_editor_campaign(|kept| *kept = campaign);
     why.0.extend_from_slice(error_text(&error));
-    loaded as u32
+    loaded
 }
 
 /// The editor's campaign written to its file; `why` says why it was not.
@@ -283,10 +283,10 @@ pub(crate) fn campaign_error_reset() {
 }
 
 /// The chosen campaign read from `file`. Why it did not load is [`gt_campaign_error`].
-pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
+pub(crate) fn campaign_load(file: EeScreensShimText) -> bool {
     let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
     let mut error = None;
-    let loaded = es_direct::load_active_campaign(file, &mut error, sim_world);
+    let loaded = es_direct::load_active_campaign(file, &mut error);
     if error.is_some() {
         crate::iced_ui::with_campaign_manager(|manager| manager.load_error = error_text(&error).to_vec());
     }
@@ -383,9 +383,9 @@ pub(crate) fn sc_mg_entity_group(
 }
 
 /// Loads the campaign named `campaign` as the active one.
-pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
+pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> bool {
     let name = str_direct::campaign_file_name(campaign.bytes());
-    es_direct::load_active_campaign(&name, &mut None, sim_world) as u32
+    es_direct::load_active_campaign(&name, &mut None)
 }
 
 /// The lobby uses the manifest name through its first NUL.
@@ -1601,16 +1601,16 @@ pub(crate) fn tt_cs_scenarios(out: EeScreensShimOut) {
     put_names(out, es_direct::active_campaign().scenarios());
 }
 /// The scenarios the default user completed in the active campaign; none when the progress does not load.
-pub(crate) fn tt_cs_completed(out: EeScreensShimOut, sim_world: &mut ee_sim::World) {
+pub(crate) fn tt_cs_completed(out: EeScreensShimOut) {
     let mut name = Vec::new();
     es_direct::gt_campaign_name(EeScreensShimOut::of(&mut name));
-    let mut progress = crate::campaign::EeCampaignProgress::default();
-    if progress.load(b"default", &name, es_direct::gv_campaign_checksum(), false, sim_world) != 0 {
+    let mut progress = crate::campaign::CampaignProgress::default();
+    if progress.load(&name, es_direct::gv_campaign_checksum(), false).is_err() {
         return;
     }
     let mut names = Vec::with_capacity(progress.completed.len());
     for scenario in &progress.completed {
-        crate::campaign::list_push(&mut names, scenario);
+        crate::campaign::list_push(&mut names, &scenario.name);
     }
     put_names(out, &names);
 }

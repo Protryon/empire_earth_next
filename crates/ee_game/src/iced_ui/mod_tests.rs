@@ -1025,7 +1025,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn campaign_name(&mut self) -> Vec<u8> {
             Vec::new()
         }
-        fn load_campaign(&mut self, _: &[u8], _: &mut ee_sim::World) -> bool {
+        fn load_campaign(&mut self, _: &[u8]) -> bool {
             false
         }
         fn set_campaign_name(&mut self, _: &[u8]) {}
@@ -1126,7 +1126,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn scenarios(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
             Vec::new()
         }
-        fn completed(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+        fn completed(&mut self) -> Vec<Vec<u8>> {
             Vec::new()
         }
         fn progress(&mut self, _: usize, _: usize) -> Vec<u8> {

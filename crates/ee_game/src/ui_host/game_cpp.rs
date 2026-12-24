@@ -1077,7 +1077,7 @@ shims! {
     @sim_world: &ee_sim::World; fn header_new() -> SaveHeader = fs_direct::header_new;
     @sim_world: &ee_sim::World; fn header_load(header: &mut SaveHeader, file: &mut DataFile) -> i32 = es_direct::header_load;
     fn header_set_versions(header: &mut SaveHeader) = crate::gamecpp::server::set_header_versions;
-    @sim_world: &mut ee_sim::World; fn campaign_update_checksum() = es_direct::campaign_update_checksum;
+    fn campaign_update_checksum() = es_direct::campaign_update_checksum;
     fn intro_media_from_header(header: &SaveHeader) = ui15a_direct::intro_media_from_header;
     fn intro_prefix_media() = crate::menu::scenario_intro::live::prefix_media;
     fn intro_set_scenario(name: EeScreensShimText) = crate::menu::scenario_intro::live::set_scenario;
@@ -1090,7 +1090,7 @@ shims! {
     fn display_message(text: EeScreensShimText, flag: bool) = scr_direct::display_message;
     fn campaign_extension(out: EeScreensShimOut) = str_direct::campaign_extension;
     fn campaign_error_reset() = ui15a_direct::campaign_error_reset;
-    @sim_world: &mut ee_sim::World; fn campaign_load(file: EeScreensShimText) -> bool = ui15a_direct::campaign_load;
+    fn campaign_load(file: EeScreensShimText) -> bool = ui15a_direct::campaign_load;
     fn send_connection_request(name: EeScreensShimText) = ui15a_direct::send_connection_request;
     fn startup_file_opens(directory: EeScreensShimText, name: EeScreensShimText) -> bool = fs_direct::startup_file_opens;
     fn data_file_open(file: &mut DataFile) -> ee_base::fs::Result<()> = fs_direct::data_file_open;
@@ -1478,13 +1478,13 @@ shims! {
     fn cem_set_description(text: EeScreensShimText) = es_direct::cem_set_description;
     fn cem_set_password(text: EeScreensShimText) = es_direct::cem_set_password;
     fn cem_set_scenarios(names: &[Vec<u8>]) = ui15a_direct::cem_set_scenarios;
-    @sim_world: &mut ee_sim::World; fn cem_load(file: EeScreensShimText, why: EeScreensShimOut) -> u32 = ui15a_direct::cem_load;
+    fn cem_load(file: EeScreensShimText, why: EeScreensShimOut) -> bool = ui15a_direct::cem_load;
     @sim_world: &mut ee_sim::World; fn cem_save(why: EeScreensShimOut) -> u32 = ui15a_direct::cem_save;
     @sim_world: &mut ee_sim::World; fn cem_list(lines: &mut Vec<Vec<u8>>, why: EeScreensShimOut) -> u32 = ui15a_direct::cem_list;
     fn cem_delete(name: EeScreensShimText) -> bool = fs_direct::cem_delete;
     fn cem_set_directory() = es_direct::cem_set_directory;
     fn files_in(folder: Directory) -> Vec<Vec<u8>> = str_direct::files_in;
-    @sim_world: &mut ee_sim::World; fn cem_built_in(text: EeScreensShimText) -> u32 = es_direct::cem_built_in;
+    fn cem_built_in(text: EeScreensShimText) -> u32 = es_direct::cem_built_in;
     fn cem_archived_sum(text: EeScreensShimText) -> ee_base::fs::Result<u32> = ui15a_direct::cem_archived_sum;
     fn cem_file_checksum(text: EeScreensShimText) -> u64 = fs_direct::cem_file_checksum;
     fn cem_differs_show(scenario: EeScreensShimText, campaign: EeScreensShimText) = scr_direct::cem_differs_show;
@@ -1609,7 +1609,6 @@ shims! {
     fn tp_player(text: EeScreensShimText) = es_direct::tp_player;
     fn tp_rasterizer_setting(text: EeScreensShimText) = es_direct::tp_rasterizer_setting;
     fn tp_audio_device(text: EeScreensShimText) = es_direct::tp_audio_device;
-    @sim_world: &mut ee_sim::World; fn tp_campaign_built_in(text: EeScreensShimText) -> u32 = es_direct::tp_campaign_built_in;
     fn tp_message_none_found(text: EeScreensShimText) = scr_direct::tp_message_none_found;
     fn tp_message_close_campaign(text: EeScreensShimText) = scr_direct::tp_message_close_campaign;
     fn tp_cs_scenario_name(text: EeScreensShimText) = es_direct::tp_cs_scenario_name;
@@ -1624,12 +1623,12 @@ shims! {
     fn tp_load_scenario_name(text: EeScreensShimText) = es_direct::tp_load_scenario_name;
     @sim_world: &mut ee_sim::World; fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
-    @sim_world: &mut ee_sim::World; fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> u32 = ui15a_direct::tp_pgs_campaign_load;
+    fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> bool = ui15a_direct::tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = es_direct::tp_pgs_campaign_name;
     fn stats_server_of(report: EeScreensShimText) -> Option<StatsServer> = ui15a_direct::stats_server_of;
     fn tt_adapters(out: EeScreensShimOut) = ui15a_direct::tt_adapters;
     fn tt_cs_scenarios(out: EeScreensShimOut) = ui15a_direct::tt_cs_scenarios;
-    @sim_world: &mut ee_sim::World; fn tt_cs_completed(out: EeScreensShimOut) = ui15a_direct::tt_cs_completed;
+    fn tt_cs_completed(out: EeScreensShimOut) = ui15a_direct::tt_cs_completed;
     fn tt_cs_progress(completed: u32, scenarios: u32, out: EeScreensShimOut) = str_direct::tt_cs_progress;
     fn tt_generator_display(index: u32, out: EeScreensShimOut) = es_direct::tt_generator_display;
     fn tt_generator_name(index: u32, out: EeScreensShimOut) = es_direct::tt_generator_name;
@@ -1658,7 +1657,6 @@ shims! {
     fn rc_open_saved_main_form() = crate::menu::scenario_intro::live::open_game_form;
     fn rc_si_get_scenario() -> u32 = es_direct::rc_si_get_scenario;
     fn rc_si_post_load() = ui15a_direct::rc_si_post_load;
-    @sim_world: &mut ee_sim::World; fn rc_campaign_update_checksum() = es_direct::rc_campaign_update_checksum;
     fn rc_le_disconnect() = es_direct::rc_le_disconnect;
     @sim_world: &ee_sim::World; fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
     fn rc_le_rule(rule: LobbyRule) -> u32 = lobby_form::le_rule;

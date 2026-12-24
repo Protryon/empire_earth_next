@@ -217,7 +217,7 @@ impl CampaignEditorHost for Driver {
     fn close_screen(&mut self) {
         self.line(b"closeform null");
     }
-    fn reset(&mut self, _world: &mut ee_sim::World) {
+    fn reset(&mut self) {
         self.line(b"m.reset");
     }
     fn new_campaign(&mut self) -> i32 {
@@ -315,7 +315,7 @@ impl CampaignEditorHost for Driver {
         }
         v
     }
-    fn load(&mut self, text: &[u8], _world: &mut ee_sim::World) -> bool {
+    fn load(&mut self, text: &[u8]) -> bool {
         let v = self.answer(text, "load", "m.load", String::new());
         self.last_error = if v { Vec::new() } else { cat(&[b"load error ", &self.error]) };
         v

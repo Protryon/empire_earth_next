@@ -368,7 +368,7 @@ impl crate::menu::post_game::PostGameHost for RealAuditHost {
     fn campaign_name(&mut self) -> Vec<u8> {
         Vec::new()
     }
-    fn load_campaign(&mut self, _: &[u8], _: &mut ee_sim::World) -> bool {
+    fn load_campaign(&mut self, _: &[u8]) -> bool {
         false
     }
     fn set_campaign_name(&mut self, _: &[u8]) {}
