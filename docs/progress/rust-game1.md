@@ -115,7 +115,7 @@ deadlock, only cost time.
 | (gone) `RECORDS` | `gamecpp/mrecord.rs`, `lle/netrecord.rs` | UI, P, N | done: see "A message is a value" |
 | `SESSIONS` | `gamecpp/session_objs.rs` | UI; N, P | stays: held to copy a handle or a few numbers, with nothing under it. Sessions as values would touch about 120 calls and leave as many locks as before |
 | `SETTINGS`, (gone) `OPTIONS`, `TEXTS` | `gamecpp/global_objects.rs` | UI; P, N, G | a record with a check (a second use on one thread stops the game instead of hanging). The settings' texts and the last game's options are fields of it. A text is a value now: the function that makes a message returns it, and one that fails returns why. No text is found by a number any more |
-| (gone) `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | done: `World::effect_managers`, found by a typed handle. The simulation keeps them without knowing what they are |
+| (gone) `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | done: the renderer's `LiveEffects` keeps them, one table a session, found by a typed handle that the World has. Its lock is held to copy one `Arc` |
 | (gone) `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | done: a field of `GraphicsWorker`, switched by the message `AMBIENT_SOUNDS`; the sounds' records are in `DATABASE` |
 | (gone) `MANAGER` | `gamecpp/music_io.rs` | UI; G and M | done: the signals are `WorldCell::music`, set once; the thread is a value of the shutdown that ends it |
 | (gone) `GAME_VIEWPORT` | `gamecpp/rast.rs` | G wrote each frame; UI and P read | done: the camera had the same value. It has the flat view of the whole map's picture too, and whoever asks for a view is given the camera |

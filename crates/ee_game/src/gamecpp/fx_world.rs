@@ -18,8 +18,9 @@ use ee_sim::world::effect_store::EffectEntry;
 use std::sync::Arc;
 
 use super::effect_host;
+use crate::sim_world::{WorldCell, WorldScope};
 
-use ee_sim::world::game_hooks::GameWorld;
+use ee_sim::world::game_hooks::{GameWorld, SharedWorld};
 
 fn regions(world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
     ee_sim::world::WorldView::from_world(world)?.map()?.as_map().effect_regions()
@@ -89,32 +90,40 @@ fn world() -> EeGfxEffectWorld {
 
 // ---- the manager's world (ee_gfx manager_obj.rs EeGfxManagerWorld)
 
-pub(crate) fn add_manager(manager: EeGfxEffectManager, sim_world: &mut ee_sim::World) -> EffectManagerHandle {
-    sim_world.effect_managers.insert(Arc::new(manager))
+/// An empty manager for a new or a loaded game. The session's live effects keep it.
+pub(super) fn new_manager(owner: &'static WorldCell, session: &SharedWorld) -> EffectManagerHandle {
+    let graphics = owner.graphics();
+    let manager = EeGfxEffectManager::new(owner, graphics.clone(), session.effect_resources().clone());
+    graphics.media().effects.add_manager(manager)
 }
 /// The manager of the world's or the staged game's handle. A caller keeps it across what it calls.
-pub(crate) fn manager_in(manager: EffectManagerHandle, sim_world: &ee_sim::World) -> Option<Arc<EeGfxEffectManager>> {
-    let manager = sim_world.effect_managers.get(manager)?.clone();
-    Some(manager.downcast().expect("the renderer's effect manager"))
-}
-pub(crate) fn free_manager(
-    world: &ee_sim::world::WorldRead,
-    manager: EffectManagerHandle,
-    sim_world: &mut ee_sim::World,
-) {
-    let manager = sim_world.effect_managers.remove(manager).expect("live effect manager");
-    let manager = manager.downcast::<EeGfxEffectManager>().expect("the renderer's effect manager");
-    Arc::into_inner(manager).expect("an effect manager that nobody uses").free(world, sim_world);
+pub(crate) fn manager(owner: &WorldCell, manager: EffectManagerHandle) -> Option<Arc<EeGfxEffectManager>> {
+    owner.graphics().media().effects.manager(manager)
 }
 /// The game's manager (`gWorld.effect_manager`'s; none between games).
-pub(crate) fn current(sim_world: &ee_sim::World) -> Option<Arc<EeGfxEffectManager>> {
-    manager_in(sim_world.world_record.effect_manager?, sim_world)
+pub(crate) fn current(owner: &WorldCell, sim_world: &ee_sim::World) -> Option<Arc<EeGfxEffectManager>> {
+    owner.graphics().media().effects.current_manager(sim_world)
+}
+/// The end of a game's manager and its effects. An effect that something else holds lives on without it.
+pub(super) fn delete_manager(owner: &WorldCell, manager: EffectManagerHandle, sim_world: &mut ee_sim::World) {
+    let manager = owner.graphics().media().effects.take_manager(manager).expect("live effect manager");
+    let manager = Arc::into_inner(manager).expect("an effect manager that nobody uses");
+    WorldScope::outputs(sim_world).apply(|scope| manager.free(scope.token(), sim_world));
+}
+/// The world takes the staged game's manager in place of its own.
+pub(super) fn install_manager(owner: &WorldCell, manager: Option<EffectManagerHandle>, sim_world: &mut ee_sim::World) {
+    if let Some(old) = sim_world.world_record.effect_manager {
+        delete_manager(owner, old, sim_world);
+    }
+    sim_world.world_record.effect_manager = manager;
+    if let Some(active) = current(owner, sim_world) {
+        active.activate();
+    }
 }
 
 fn manager_world() -> EeGfxManagerWorld {
     EeGfxManagerWorld {
         damaged_tick: effect_host::damaged_tick,
-        current,
         goals: &effect_host::Markers,
         save_version: SaveVersion::new(
             super::global_objects::kSaveGameMajorVersion as u32,
@@ -195,7 +204,12 @@ pub enum EffectSite<'a> {
 
 /// The entry for the graphic effect `graphic` at `site` on the game's manager: the new effect's handle, none when none
 /// was made.
-pub fn create(graphic: Option<GraphicEffectId>, site: EffectSite<'_>, sim_world: &mut ee_sim::World) -> Option<u32> {
+pub(crate) fn create(
+    owner: &WorldCell,
+    graphic: Option<GraphicEffectId>,
+    site: EffectSite<'_>,
+    sim_world: &mut ee_sim::World,
+) -> Option<u32> {
     let a = match site {
         EffectSite::Unit { unit, keeps_unit, goal_index } => {
             EeGfxEffectArgs { unit, keeps_unit, goal_index, ..args(EffectEntry::Unit, graphic) }
@@ -209,15 +223,15 @@ pub fn create(graphic: Option<GraphicEffectId>, site: EffectSite<'_>, sim_world:
         EffectSite::Placed(at) => EeGfxEffectArgs { at, ..args(EffectEntry::Placed, graphic) },
         EffectSite::Weather(tiles) => weather_args(tiles, graphic),
     };
-    let m = current(sim_world)?;
+    let m = current(owner, sim_world)?;
     let (_, handle) =
         crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| m.create(scope.token(), &a, None, sim_world));
     handle
 }
 
 /// DestroyEffect: the effect with `handle` (none without a manager).
-pub fn destroy(handle: u32, sim_world: &ee_sim::World) {
-    if let Some(m) = current(sim_world) {
+pub fn destroy(owner: &WorldCell, handle: u32, sim_world: &ee_sim::World) {
+    if let Some(m) = current(owner, sim_world) {
         m.destroy(handle);
     }
 }
@@ -225,11 +239,12 @@ pub fn destroy(handle: u32, sim_world: &ee_sim::World) {
 /// Attach presentation to a slot already reserved by the storm simulation.
 /// A low-detail session leaves the slot without a visual effect.
 pub(super) fn create_storm(
+    owner: &WorldCell,
     shape: &ee_sim::app::storm::StormFootprint,
     graphic: Option<GraphicEffectId>,
     sim_world: &mut ee_sim::World,
 ) -> Option<ee_render::gfx::effect_obj::EffectLink> {
-    let manager = current(sim_world)?;
+    let manager = current(owner, sim_world)?;
     let args = weather_args(&shape.tiles, Some(graphic?));
     let slot = ee_sim::world::effects::EffectHandle(shape.handle);
     let (_, made) = crate::sim_world::WorldScope::outputs(sim_world)
@@ -248,8 +263,8 @@ fn weather_args(tiles: &[[i32; 2]], graphic: Option<GraphicEffectId>) -> EeGfxEf
 }
 
 /// EEEffect::SetLocalTo on the live effect with `handle`: shown only to `player`, not saved.
-pub fn set_local(handle: u32, player: i32, sim_world: &ee_sim::World) {
-    if let Some(manager) = current(sim_world) {
+pub(crate) fn set_local(owner: &WorldCell, handle: u32, player: i32, sim_world: &ee_sim::World) {
+    if let Some(manager) = current(owner, sim_world) {
         manager.set_local(handle, player);
     }
 }

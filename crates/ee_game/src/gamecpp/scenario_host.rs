@@ -339,7 +339,11 @@ fn sound_prefix(options: &ee_sim::app::options::GameOptions) -> Vec<u8> {
     }
 }
 
-pub(crate) fn present_graphic(action: ee_sim::world::outputs::ScenarioGraphic, sim_world: &mut ee_sim::World) {
+pub(crate) fn present_graphic(
+    owner: &crate::sim_world::WorldCell,
+    action: ee_sim::world::outputs::ScenarioGraphic,
+    sim_world: &mut ee_sim::World,
+) {
     use ee_sim::world::outputs::ScenarioGraphic::*;
     let (graphic, site) = match action {
         Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
@@ -347,5 +351,5 @@ pub(crate) fn present_graphic(action: ee_sim::world::outputs::ScenarioGraphic, s
         Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from: Some(from), to: Some(to) }),
         Unit(id, unit) => (id, EffectSite::Unit { unit: Some(unit), keeps_unit: false, goal_index: 0 }),
     };
-    super::fx_world::create(Some(graphic), site, sim_world);
+    super::fx_world::create(owner, Some(graphic), site, sim_world);
 }

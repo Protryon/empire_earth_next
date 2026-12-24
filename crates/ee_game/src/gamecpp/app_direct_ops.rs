@@ -39,8 +39,6 @@ mod stubs {
     ) {
     }
     pub(crate) fn user_interface_delete(_sim_world: &mut ee_sim::World) {}
-    pub(crate) fn st_delete_effects(_: ee_sim::ids::EffectManagerHandle, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn w_set_effect_manager(_: Option<ee_sim::ids::EffectManagerHandle>, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> bool {
         true
@@ -198,23 +196,6 @@ mod imp {
     pub(crate) fn user_interface_delete(sim_world: &mut ee_sim::World) {
         if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
             sys::ui_destroy(&ui, sim_world);
-        }
-    }
-    pub(crate) fn st_delete_effects(manager: ee_sim::ids::EffectManagerHandle, sim_world: &mut ee_sim::World) {
-        crate::sim_world::WorldScope::outputs(sim_world)
-            .apply(|scope| crate::gamecpp::fx_world::free_manager(scope.token(), manager, sim_world));
-    }
-    /// The world takes the staged game's manager in place of its own.
-    pub(crate) fn w_set_effect_manager(
-        manager: Option<ee_sim::ids::EffectManagerHandle>,
-        sim_world: &mut ee_sim::World,
-    ) {
-        if let Some(old) = sim_world.world_record.effect_manager {
-            st_delete_effects(old, sim_world);
-        }
-        sim_world.world_record.effect_manager = manager;
-        if let Some(active) = crate::gamecpp::fx_world::current(sim_world) {
-            active.activate();
         }
     }
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {

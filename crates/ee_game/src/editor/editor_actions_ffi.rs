@@ -130,7 +130,7 @@ impl SeaHost for Host<'_> {
         crate::editor::editor_groups_ffi::store_mouse_tile(world);
     }
     fn elevation_changed(&mut self, r: SeaRect, world: &mut World) {
-        if let Some(fx) = crate::gamecpp::fx_world::current(world) {
+        if let Some(fx) = crate::gamecpp::fx_world::current(self.owner(), world) {
             crate::sim_world::WorldScope::outputs(world).apply(|scope| {
                 fx.elevation_changed(scope.token(), r.left.into(), r.top.into(), r.right.into(), r.bottom.into(), world)
             });

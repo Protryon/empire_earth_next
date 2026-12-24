@@ -133,7 +133,7 @@ pub trait Game: Send + Sync {
     );
     fn capture_storms(
         &self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         shared: &ee_sim::world::game_hooks::SharedWorld,
         sim_world: &mut ee_sim::World,
     );
@@ -146,7 +146,7 @@ pub trait Game: Send + Sync {
     );
     fn end_sweep(
         &self,
-        arena: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         arg: i32,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -348,7 +348,7 @@ impl Game for CppGame {
     }
     fn capture_storms(
         &self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         shared: &ee_sim::world::game_hooks::SharedWorld,
         sim_world: &mut ee_sim::World,
     ) {
@@ -356,13 +356,13 @@ impl Game for CppGame {
     }
     fn end_sweep(
         &self,
-        arena: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         arg: i32,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
         sim_world: &mut ee_sim::World,
     ) {
-        super::sim_host::end_sweep(arena, arg, token, shared, sim_world)
+        super::sim_host::end_sweep(owner, arg, token, shared, sim_world)
     }
     fn close_scenario_dialog(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         super::sim_host::close_scenario_dialog(owner, sim_world)

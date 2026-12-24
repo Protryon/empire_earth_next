@@ -856,7 +856,7 @@ fn restore_object(
                 Restorable::Effects(object),
                 |sim_world| {
                     if let Some(old) = old {
-                        super::app_direct_ops::st_delete_effects(old, sim_world);
+                        super::fx_world::delete_manager(owner, old, sim_world);
                     }
                     sim_world.staged_game.fields.effect_manager = Some(object);
                 },

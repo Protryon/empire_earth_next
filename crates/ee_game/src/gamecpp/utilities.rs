@@ -190,7 +190,7 @@ pub fn order_at_cursor(
 
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.
 pub fn make_click_effect(
-    _owner: &crate::sim_world::WorldCell,
+    owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     location: &Ge3DPoint,
     unit: impl UnitHandleKey,
@@ -215,6 +215,7 @@ pub fn make_click_effect(
         graphic
     };
     let made = super::fx_world::create(
+        owner,
         graphic,
         super::fx_world::EffectSite::UnitToPoint { unit, at, goal_index: 0 },
         sim_world,
@@ -222,7 +223,7 @@ pub fn make_click_effect(
     let local = crate::gamecpp::map::local(sim_world);
     let id = super::records::player_rts(local, sim_world).player_id;
     if let Some(handle) = made {
-        super::fx_world::set_local(handle, id as i32, sim_world);
+        super::fx_world::set_local(owner, handle, id as i32, sim_world);
     }
 }
 

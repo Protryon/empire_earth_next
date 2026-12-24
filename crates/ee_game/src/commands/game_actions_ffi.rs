@@ -203,15 +203,13 @@ impl OrderHost for CommandContext<'_> {
         player: u32,
         world: &mut World,
     ) {
-        use crate::gamecpp::fx_world;
-        let made = WorldScope::outputs(world).apply(|scope| {
-            let effects = fx_world::current(world)?;
-            effects.target_marker(scope.token(), on, Ge3DPoint { x, y, z }, effect as u32, world)
-        });
+        let Some(effects) = self.owner.and_then(|owner| crate::gamecpp::fx_world::current(owner, world)) else {
+            return;
+        };
+        let made = WorldScope::outputs(world)
+            .apply(|scope| effects.target_marker(scope.token(), on, Ge3DPoint { x, y, z }, effect as u32, world));
         // no effect was made: 0 is none's handle
-        if let Some(effects) = fx_world::current(world) {
-            effects.set_local(made.unwrap_or(0), player as i32);
-        }
+        effects.set_local(made.unwrap_or(0), player as i32);
     }
 
     fn player(&mut self, world: &World) -> Option<PlayerHandle> {
