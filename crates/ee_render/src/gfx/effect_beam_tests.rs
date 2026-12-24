@@ -56,7 +56,6 @@ fn facts() -> EeGfxGraphicFacts {
     EeGfxGraphicFacts {
         size: 2.0,
         param1: 3.0,
-        has_object: true,
         alpha_ref: 0.5,
         int_param1: 4,
         int_param2: 10,

@@ -340,7 +340,7 @@ pub fn glow_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, EeGfxEffectGlow>, f
 
 /// Each visible light: a glowing sprite.
 pub(crate) fn draw(r: Shown<'_, EeGfxEffectGlow>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    let alpha_ref = g.alpha_reference();
+    let alpha_ref = g.alpha_ref;
     for s in r.own.spots.iter().flat_map(|s| &s.list).filter(|s| s.draw_visible) {
         x.sprite(SpriteKind::Glow, &s.draw_position, s.color, 0.0, g.size, 1.0, 1.0, alpha_ref);
     }

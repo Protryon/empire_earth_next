@@ -144,7 +144,7 @@ pub(crate) fn draw_decal(r: Shown<'_, EeGfxEffectAmbient>, g: &EeGfxGraphicFacts
     let t = a.transformation;
     let p = t.position();
     let white = EeGfxColor::WHITE;
-    x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, opacity * fade, brightness, g.alpha_reference());
+    x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, opacity * fade, brightness, g.alpha_ref);
 }
 
 /// The particle: in the effect's colour, from the start size to the size, fading with age, glowing with flag 1.
@@ -154,16 +154,7 @@ pub(crate) fn draw_particle(r: Shown<'_, ParticleState>, g: &EeGfxGraphicFacts, 
     let color = EeGfxColor { red, green, blue };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
     let kind = if glows { SpriteKind::Glow } else { SpriteKind::Blended };
-    x.sprite(
-        kind,
-        &p.draw_position,
-        color,
-        p.yaw,
-        size,
-        (1.0 - p.draw_age) * opacity,
-        p.brightness,
-        g.alpha_reference(),
-    );
+    x.sprite(kind, &p.draw_position, color, p.yaw, size, (1.0 - p.draw_age) * opacity, p.brightness, g.alpha_ref);
 }
 
 /// `EEE2DBattlefieldAmbient`'s state (a ground decal: shell holes, blood stains).

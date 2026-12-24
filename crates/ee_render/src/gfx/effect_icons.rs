@@ -72,8 +72,6 @@ impl Default for EeGfxEffectMarching {
 /// What `IsIconShown` reads of the effect's unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxIconUnit {
-    /// the effect has a unit
-    pub has_unit: bool,
     /// its class is a land building, and its tile size
     pub land_building: bool,
     pub tile_size: i32,
@@ -85,7 +83,8 @@ pub struct EeGfxIconUnit {
 
 /// What the marching icons ask.
 pub trait MarchingIconsHost: EffectHost + PlaceHost {
-    fn icon_unit(&mut self) -> EeGfxIconUnit;
+    /// None without a unit
+    fn icon_unit(&mut self) -> Option<EeGfxIconUnit>;
     /// whether `at` is under an area effect of `area_type` of `player` (the unit's own left out)
     fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool;
 }
@@ -108,8 +107,8 @@ fn translation(t: &GeTransformation) -> Ge3DPoint {
 /// `IsIconShown`: the unit has an owner, and the spot is not already under the owner's area effect of the
 /// icons' type (always, with no type).
 fn icon_shown<H: MarchingIconsHost>(area_type: i32, offset: Ge3DPoint, h: &mut H) -> bool {
-    let u = h.icon_unit();
-    let Some(player) = u.player.filter(|_| u.has_unit) else { return false };
+    let Some(u) = h.icon_unit() else { return false };
+    let Some(player) = u.player else { return false };
     let radius = if u.land_building { u.tile_size as f32 * 0.5 } else { 0.0 };
     let at = Ge2DPoint { x: offset.x + (radius + u.x), y: offset.y + (radius + u.y) };
     area_type == 0 || !h.area_effect(area_type, at, player)
@@ -225,8 +224,7 @@ pub(crate) fn draw(g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut
     let mut t = GeTransformation::IDENTITY;
     for ground in pictures.grounds() {
         t.set_orientation(RotationOrder::Ypr, x.camera_yaw() * 0.5, 0.0, 0.0);
-        if ground.has {
-            let mut p = ground.point;
+        if let Some(mut p) = *ground {
             p.z += HEIGHT_OFFSET;
             let value = x.fog_factor(&p);
             x.light(value);

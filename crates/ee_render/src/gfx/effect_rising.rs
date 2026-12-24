@@ -180,7 +180,6 @@ mod tests {
             param2: 8.0,
             flag1: true,
             duration: 1000,
-            has_object: true,
             alpha_ref: 0.25,
             tick_seconds: 0.125,
             tick_time: 125.0,
@@ -273,7 +272,7 @@ mod tests {
                 "draw 1"
             ]
         );
-        let x = draw(&p, &EeGfxGraphicFacts { has_object: false, ..facts() }, &TestPictures::default());
+        let x = draw(&p, &EeGfxGraphicFacts { alpha_ref: 0.0, ..facts() }, &TestPictures::default());
         assert_eq!(x.calls[0], "alpharef 0");
     }
 }

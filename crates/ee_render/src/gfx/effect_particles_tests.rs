@@ -157,14 +157,7 @@ fn a_particle_draws_fading_or_additive_and_restores_the_model() {
     let mut r = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
     own_mut!(r, Particle3d).particle.draw_age = 0.5;
     own_mut!(r, Particle3d).particle.brightness = 0.8;
-    let g = EeGfxGraphicFacts {
-        size: 3.0,
-        start_size: 1.0,
-        param1: 0.5,
-        has_object: true,
-        alpha_ref: 0.1,
-        ..Default::default()
-    };
+    let g = EeGfxGraphicFacts { size: 3.0, start_size: 1.0, param1: 0.5, alpha_ref: 0.1, ..Default::default() };
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     drawn_effect(&mut x, &r, &g, &pictures());
     assert!(x.calls.contains(&"opacity 0.25".to_string()), "{:?}", x.calls);

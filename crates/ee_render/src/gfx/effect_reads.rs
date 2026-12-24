@@ -25,7 +25,6 @@ use crate::gfx::effect_glow::{EeGfxGlowPlace, EeGfxGlowSetUp};
 use crate::gfx::effect_icons::EeGfxIconUnit;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
 use crate::gfx::effect_smoke::EeGfxSmokeUnit;
-use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
@@ -891,35 +890,27 @@ impl Ask<'_> {
         count(graphic.as_ref().and_then(|g| g.tag_points(a, kind)).as_ref()) as u32
     }
     /// Tag point `index` of `kind` at the unit's frame in its scaled location (`EEE2DImpact::UpdatePosition`)
-    pub fn tag_point(&self, kind: TagKind, index: u32, sim_world: &ee_sim::World) -> EeGfx2DPoint {
-        if self.unit.handle.is_none() {
-            return EeGfx2DPoint::default();
-        }
-        let Some((c, p, a)) = self
+    pub fn tag_point(&self, kind: TagKind, index: u32, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
+        self.unit.handle?;
+        let (c, p, a) = self
             .unit
-            .read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (Some(c.key()), physical(&c), animation(&c))))
-        else {
-            return EeGfx2DPoint::default();
-        };
+            .read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (Some(c.key()), physical(&c), animation(&c))))?;
         let graphic = self.graphic_of(c, sim_world);
         let mut t = p.location;
         let list = graphic.as_ref().and_then(|g| g.tag_points(a, kind)).expect("the impact's tag points");
         tags::scale(&mut t, p.scale);
-        EeGfx2DPoint { has: true, point: list.at(index as usize, p.frame, &t, None) }
+        Some(list.at(index as usize, p.frame, &t, None))
     }
     /// `mUnit->GetModel()->mDefaultPoint`
     pub fn default_point(&self, sim_world: &ee_sim::World) -> Ge3DPoint {
         self.graphic_of(self.unit.handle, sim_world).map(|g| g.default_point()).unwrap_or_default()
     }
     /// The marching icons' unit (`EEE2DMarchingIcons`)
-    pub fn icon_unit(&self, sim_world: &ee_sim::World) -> EeGfxIconUnit {
-        if self.unit.handle.is_none() {
-            return EeGfxIconUnit::default();
-        }
-        self.unit.read(sim_world, |w, u| {
+    pub fn icon_unit(&self, sim_world: &ee_sim::World) -> Option<EeGfxIconUnit> {
+        self.unit.handle?;
+        Some(self.unit.read(sim_world, |w, u| {
             let class = u.class_in(w).expect("the unit's class");
             let mut facts = EeGfxIconUnit {
-                has_unit: true,
                 land_building: class.land_building(),
                 tile_size: class.unit_class().fields.tile_size as i32,
                 ..Default::default()
@@ -932,7 +923,7 @@ impl Ask<'_> {
                 facts.y = m[1][3];
             }
             facts
-        })
+        }))
     }
 
     /// The light glows' unit: its light tags (kind 0xd) at its animation (at 0 without a complex unit) and where it

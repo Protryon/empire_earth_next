@@ -39,7 +39,7 @@ use crate::gfx::effect_live::{self, LiveHost};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectTask};
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
 use crate::gfx::effect_record::{IconState, ParticleState};
-use crate::gfx::effect_sprite::{self, EeGfx2DPoint};
+use crate::gfx::effect_sprite;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::effect_world::{self, Silhouette};
 use crate::gfx::gobj_media::GraphicMedia;
@@ -1235,11 +1235,11 @@ pub(super) fn part_follow(
     ask: &EeGfxEffectAsk,
     index: u32,
     sim_world: &ee_sim::World,
-) -> EeGfx2DPoint {
+) -> Option<Ge3DPoint> {
     let unit = attached_unit(token, &ask.head());
     let physical =
         unit.read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (Some(c.key()), effect_reads::physical(&c))));
-    let Some((complex, p)) = physical else { return EeGfx2DPoint::default() };
+    let (complex, p) = physical?;
     let tag = ask.parts.borrow()[index as usize].tag;
     let mut offset = Ge3DPoint::default();
     if tag != OWN_POSITION {
@@ -1247,7 +1247,7 @@ pub(super) fn part_follow(
             .and_then(|g| g.shared_info()?.tag_point(tag as usize, p.frame as usize))
             .unwrap_or_default();
     }
-    EeGfx2DPoint { has: true, point: p.location.apply_point(offset) }
+    Some(p.location.apply_point(offset))
 }
 
 // ---- one operation by the kind's class
@@ -1329,9 +1329,7 @@ fn facts_at(
         });
         // Only the draws read the object's alpha.
         if op != EffectOp::Step {
-            let object = ge.object_at(object);
-            f.has_object = object.is_some();
-            f.alpha_ref = object.map_or(0.0, |o| o.alpha_reference());
+            f.alpha_ref = ge.object_at(object).map_or(0.0, |o| o.alpha_reference());
         }
     }
     f
@@ -1580,7 +1578,7 @@ struct QueuedEffect {
     record: EeGfxEffectRecord,
     facts: EeGfxGraphicFacts,
     parts: Vec<(Part, Option<Gobj>)>,
-    marching_grounds: Vec<EeGfx2DPoint>,
+    marching_grounds: Vec<Option<Ge3DPoint>>,
 }
 
 impl QueuedEffect {
@@ -1820,7 +1818,7 @@ impl EffectPictures for QueuedPictures<'_> {
     fn part_texture(&self, index: u32) -> EeGfxTexture {
         EeGfxTexture::loaded(self.queued.parts[index as usize].1.as_ref().and_then(|o| o.texture(0)))
     }
-    fn grounds(&self) -> &[EeGfx2DPoint] {
+    fn grounds(&self) -> &[Option<Ge3DPoint>] {
         &self.queued.marching_grounds
     }
     fn blood(&self) -> bool {

@@ -63,7 +63,6 @@ fn facts() -> EeGfxGraphicFacts {
         param6: 0.0,
         param7: 0.25,
         duration: 1000,
-        has_object: true,
         alpha_ref: 0.75,
         tick_time: 100.0,
         has_linked1: true,
@@ -173,7 +172,7 @@ fn the_draw_stretches_the_model() {
         ]
     );
     // additive under flag 2, with the fog factor at the beam; without a graphic object the alpha reference is 0
-    let g = EeGfxGraphicFacts { flag2: true, has_object: false, ..facts() };
+    let g = EeGfxGraphicFacts { flag2: true, alpha_ref: 0.0, ..facts() };
     let x = draw(&r, &g, &TestPictures::default());
     assert_eq!(
         &x.calls[..7],

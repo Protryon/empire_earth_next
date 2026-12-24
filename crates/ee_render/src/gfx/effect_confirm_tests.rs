@@ -90,7 +90,6 @@ fn facts() -> EeGfxGraphicFacts {
         speed: 0.1,
         tick_time: 100.0,
         has_unit: true,
-        has_object: true,
         alpha_ref: 0.25,
         ..Default::default()
     }

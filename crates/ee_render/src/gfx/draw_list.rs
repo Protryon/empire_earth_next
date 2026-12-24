@@ -558,7 +558,7 @@ impl DrawList<'_> {
 
     /// The states of `look`, and the alpha reference of the graphic object of `g`.
     pub fn look(&mut self, look: Look, g: &EeGfxGraphicFacts) {
-        self.set_alpha_ref(g.alpha_reference());
+        self.set_alpha_ref(g.alpha_ref);
         self.set_zbuffer(look.depth);
         self.set_blending(look.blending.0, look.blending.1);
         self.set_shading_source(look.shading);

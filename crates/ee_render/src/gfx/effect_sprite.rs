@@ -66,17 +66,11 @@ pub struct EeGfxEffectSprite {
     pub fade: f32,
 }
 
-/// A point the host may not have (`has` false: no complex unit).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfx2DPoint {
-    pub has: bool,
-    pub point: Ge3DPoint,
-}
-
 /// What the sprites ask.
 pub trait SpriteHost: EffectHost + RandomHost + PlaceHost + FramesHost + WindHost {
     fn tag_count(&mut self, kind: TagKind) -> u32;
-    fn tag_point(&mut self, kind: TagKind, index: u32) -> EeGfx2DPoint;
+    /// None without a complex unit
+    fn tag_point(&mut self, kind: TagKind, index: u32) -> Option<Ge3DPoint>;
     fn weapon_point(&mut self) -> Ge3DPoint;
     fn has_complex(&mut self) -> bool;
     fn default_point(&mut self) -> Ge3DPoint;
@@ -243,12 +237,9 @@ fn impact_follow<H: SpriteHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeG
         return;
     }
     let index = r.own.tag_index;
-    let p = h.tag_point(TagKind::IMPACT, index);
-    if p.has {
-        {
-            r.own.start = p.point;
-            h.set_position(r.base, p.point);
-        }
+    if let Some(point) = h.tag_point(TagKind::IMPACT, index) {
+        r.own.start = point;
+        h.set_position(r.base, point);
     }
 }
 
@@ -760,7 +751,7 @@ fn draw_fire_trail(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &m
     let s = *r.own;
     let size = (g.size - g.start_size) * s.draw_age + g.start_size;
     let white = EeGfxColor::WHITE;
-    x.sprite(SpriteKind::Glow, &s.draw_position, white, s.rotation, size, 1.0 - s.draw_age, 1.0, g.alpha_reference());
+    x.sprite(SpriteKind::Glow, &s.draw_position, white, s.rotation, size, 1.0 - s.draw_age, 1.0, g.alpha_ref);
 }
 
 /// The lightning: additive and lit by the fog, on frames 0 and 2 only, a flicker.
@@ -840,7 +831,7 @@ pub(crate) fn draw_ripple(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, 
     let alpha = if age < 0.5 { 1.0 } else { (1.0 - age) * 2.0 };
     let size = (g.size - g.start_size) * age + g.start_size;
     let white = EeGfxColor::WHITE;
-    x.sprite(SpriteKind::Ground, &p, white, 0.0, size, alpha, 1.0, g.alpha_reference());
+    x.sprite(SpriteKind::Ground, &p, white, 0.0, size, alpha, 1.0, g.alpha_ref);
 }
 
 /// The sprite of the effect's kind.

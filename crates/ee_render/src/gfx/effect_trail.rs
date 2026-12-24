@@ -182,7 +182,7 @@ fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut D
     let delay = s.draw_age - puff_delay as f32;
     let delay2 = s.draw_age - puff_delay.wrapping_mul(2) as f32;
     let offset = -puff_distance;
-    let reference = g.alpha_reference();
+    let reference = g.alpha_ref;
     x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
     if !(delay >= 0.0) {
         return;

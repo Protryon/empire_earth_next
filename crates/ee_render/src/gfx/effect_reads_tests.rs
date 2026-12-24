@@ -406,8 +406,8 @@ fn the_icons_and_glows_read_the_owner_and_the_tile() {
     let w = world(&owner, GraphicKind::MARCHING_LINE);
     let r = refs(&w);
     let sim_world = &mut *owner.0.lock().unwrap();
-    let icon = ask(&w, &r, 0).icon_unit(sim_world);
-    assert!(icon.has_unit && icon.land_building);
+    let icon = ask(&w, &r, 0).icon_unit(sim_world).unwrap();
+    assert!(icon.land_building);
     assert_eq!((icon.tile_size, icon.player, icon.x, icon.y), (2, PlayerId::new(3), 10.0, 20.0));
     let z = |x: f32, y: f32| x + y;
     let set_up = ask(&w, &r, 1).glow_set_up(&z, sim_world);

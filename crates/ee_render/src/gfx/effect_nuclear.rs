@@ -301,7 +301,7 @@ fn draw_wave(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, x: &mut DrawList) 
         return;
     }
     let center = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: raised + t.m[2][3] };
-    let reference = g.alpha_reference();
+    let reference = g.alpha_ref;
     let white = EeGfxColor::WHITE;
     x.ground_quad(&center, white, 0.0, g.size * draw_phase * 2.0, &heights, brightness, reference);
 }

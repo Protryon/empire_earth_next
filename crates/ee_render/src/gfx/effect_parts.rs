@@ -4,7 +4,7 @@
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, RandomHost, WindHost};
 use crate::gfx::effect_record::PlumeState;
-use crate::gfx::effect_sprite::{EeGfx2DPoint, EeGfxEffectSprite};
+use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_vent::EeGfxFrames;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
@@ -29,7 +29,8 @@ pub trait PartsHost: EffectHost + RandomHost + WindHost {
     fn set_part(&mut self, index: u32, part: &EeGfx2DPart);
     fn part_frames(&mut self, index: u32) -> EeGfxFrames;
     fn parts_snapshot(&mut self);
-    fn part_follow(&mut self, index: u32) -> EeGfx2DPoint;
+    /// None without a complex unit
+    fn part_follow(&mut self, index: u32) -> Option<Ge3DPoint>;
     fn max_hit_points(&mut self) -> i32;
     fn unit_point(&mut self) -> Ge3DPoint;
     fn part_sound(&mut self, location: Ge3DPoint, frame: u32, changed: bool, part0: bool);
@@ -276,9 +277,8 @@ fn fire_part<H: PartsHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, i: u32, g: &
     let (time, old) = (part.time, part.frame);
     let frames = h.part_frames(i);
     let start = part.frame == frames.start && time == 0.0;
-    let placed = h.part_follow(i);
-    if placed.has {
-        part.position = placed.point;
+    if let Some(point) = h.part_follow(i) {
+        part.position = point;
         half += part.position.z;
         part.position.z = half;
     }
@@ -555,7 +555,7 @@ fn draw_blast(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut Dr
     let delay2 = s.draw_age - puff_delay as f32 * 2.0;
     let alpha = 1.0 - (fading * age + (1.0 - fading));
     let offset = -puff_distance;
-    let reference = g.alpha_reference();
+    let reference = g.alpha_ref;
     x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
     if !(delay >= 0.0) {
         return;
@@ -587,7 +587,7 @@ pub(crate) fn draw_plume(r: Shown<'_, PlumeState>, g: &EeGfxGraphicFacts, x: &mu
         size,
         (1.0 - s.draw_age) * g.alpha,
         p.brightness,
-        g.alpha_reference(),
+        g.alpha_ref,
     );
 }
 

@@ -84,7 +84,6 @@ fn facts() -> EeGfxGraphicFacts {
         tick_time: 250.0,
         has_unit: true,
         unit_hit_points: 10,
-        has_object: true,
         alpha_ref: 0.5,
         ..Default::default()
     }

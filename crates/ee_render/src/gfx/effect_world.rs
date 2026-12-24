@@ -18,7 +18,6 @@ use crate::gfx::effect_damage::EeGfxDamagedTick;
 use crate::gfx::effect_glow::EeGfxGlowArea;
 use crate::gfx::effect_obj::{EeGfxEffectAsk, EeGfxEffectTick, EffectRegionsId};
 use crate::gfx::effect_reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagKind};
-use crate::gfx::effect_sprite::EeGfx2DPoint;
 
 /// `kUnitTypeWallSpace`, `kUnitTypeGateSpace`.
 const TYPE_WALL_SPACE: u32 = ee_data::known::unit::B_WALL_SPACE as u32;
@@ -82,8 +81,8 @@ pub(crate) fn ground(world: &ee_sim::World, at: &Ge3DPoint) -> Ge3DPoint {
 }
 
 /// [`ground_at`] as the 2D kinds take it.
-pub(crate) fn sprite_ground(world: &ee_sim::World, at: Ge3DPoint) -> EeGfx2DPoint {
-    ground_at(world, &at).map_or_else(EeGfx2DPoint::default, |point| EeGfx2DPoint { point, has: true })
+pub(crate) fn sprite_ground(world: &ee_sim::World, at: Ge3DPoint) -> Option<Ge3DPoint> {
+    ground_at(world, &at)
 }
 
 /// Whether the current player sees the tile (none off the map, which even a free camera does not show).

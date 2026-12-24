@@ -46,7 +46,6 @@ fn facts() -> EeGfxGraphicFacts {
         start_size: 1.0,
         duration: 1000,
         tick_seconds: 0.25,
-        has_object: true,
         alpha_ref: 0.5,
         ..Default::default()
     }
@@ -119,7 +118,7 @@ fn the_splash_draw_eases_flattens_and_fades() {
     );
     // the last tenth fades; a zero size draws at the smallest scale
     own_mut!(s, Aged).draw_age = 0.8;
-    let g = EeGfxGraphicFacts { size: 0.0, start_size: 0.0, has_object: false, ..facts() };
+    let g = EeGfxGraphicFacts { size: 0.0, start_size: 0.0, alpha_ref: 0.0, ..facts() };
     let x = draw(&s, &g, &TestPictures::default());
     let eased = 1.0 - (1.0f32 - 0.8) * (1.0 - 0.8);
     assert_eq!(x.calls[0], "alpharef 0");
