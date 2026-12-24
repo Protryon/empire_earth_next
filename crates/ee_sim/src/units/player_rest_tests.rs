@@ -473,7 +473,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
             store.fields_mut(epoch).current_sol = 10 + key as i32;
             let node = store.prepare_node(epoch);
             let data = &mut store.node_data_mut(node).unwrap().fields;
-            data.unit_class = class;
+            data.unit_class = Some(crate::ids::ClassId::new(class));
             data.id = TechnologyId::new(1000 + key as i32);
             store.index_database_node(epoch, key as i32, node);
         }

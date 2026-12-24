@@ -45,7 +45,7 @@ fn technology_rows<'a>(
     node_ids: impl FnOnce() -> Vec<TechnologyId>,
     epochs: i32,
     mut node: impl FnMut(TechnologyId) -> Option<ee_sim::tech::nodes::EeTechNodeDataFields>,
-    class_name: impl Fn(i32) -> Option<i32>,
+    class_name: impl Fn(ee_sim::ids::ClassId) -> Option<i32>,
     resource: impl Fn(i32) -> &'a [u8],
 ) -> Vec<(i32, Vec<u8>)> {
     let first = kept.is_empty();
@@ -66,7 +66,7 @@ fn technology_rows<'a>(
         if first && (!data.show_in_editor || (condition && data.makes_unit)) {
             continue;
         }
-        let label = class_name(data.unit_class).unwrap_or(data.name_id);
+        let label = data.unit_class.and_then(&class_name).unwrap_or(data.name_id);
         rows.push((id, Some(data.id), resource(label)));
     }
     if first {
@@ -184,12 +184,12 @@ mod tests {
                         id,
                         show_in_editor: id.raw() != 11,
                         makes_unit: id.raw() == 12,
-                        unit_class: if id.raw() == 12 { 4 } else { -1 },
+                        unit_class: (id.raw() == 12).then_some(ee_sim::ids::ClassId::new(4)),
                         name_id: id.raw(),
                         ..Default::default()
                     })
                 },
-                |slot| (slot == 4).then_some(77),
+                |slot| (slot.raw() == 4).then_some(77),
                 |id| match id {
                     0 => b"Epoch A",
                     1 => b"Epoch B",
@@ -217,7 +217,7 @@ mod tests {
                 |id| {
                     (id.raw() != 2).then_some(ee_sim::tech::nodes::EeTechNodeDataFields {
                         id: TechnologyId::new(42),
-                        unit_class: 5,
+                        unit_class: Some(ee_sim::ids::ClassId::new(5)),
                         name_id: id.raw(),
                         ..Default::default()
                     })

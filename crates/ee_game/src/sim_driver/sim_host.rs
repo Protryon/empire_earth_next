@@ -13,6 +13,7 @@ use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::iced_ui::ScreenId;
+use crate::lobby::lobby_form::Control as LobbyControl;
 use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
@@ -34,17 +35,11 @@ fn capture_only(recording: &cap::Recording, tag: i64) {
     }
 }
 
-const FORM_LOBBY: u32 = 26;
 const CAMPAIGN_SCENARIO_LIST: u32 = 2; // the campaign scenario select form's scenario list
 
 /// The visible screen, including model-backed dialogs over the game or editor.
-pub fn top_form() -> u32 {
-    crate::iced_ui::fixture_navigation().last().copied().unwrap_or_default()
-}
-
-/// The driver's timeout diagnostic identifies the same screen as top_form.
-pub fn top_form_class() -> String {
-    ScreenId::from_form(top_form()).map_or_else(|| "none".to_owned(), |id| format!("{id:?}"))
+pub fn top_form() -> Option<ScreenId> {
+    crate::iced_ui::fixture_navigation().last().copied()
 }
 
 /// The text of the message box on top that waits for its OK. A question or the box of a connection being made is none.
@@ -60,14 +55,15 @@ pub fn message() -> Option<String> {
 }
 
 /// UI thread. The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
-pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
+pub fn click(screen: ScreenId, index: u32, sim_world: &mut ee_sim::World) -> i32 {
     // the model-backed lobby's button: released on its model, its event run
     #[cfg(not(test))]
-    if form == FORM_LOBBY && crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
-        crate::lobby::lobby_form_ffi::act(index, crate::lobby::setup_model::LobbyAct::Click, sim_world);
+    if screen == ScreenId::RandomMap && crate::iced_ui::nav_top() == Some(ScreenId::RandomMap) {
+        let Some(control) = LobbyControl::from_number(index) else { return 1 };
+        crate::lobby::lobby_form_ffi::act(control, crate::lobby::setup_model::LobbyAct::Click, sim_world);
         return 0;
     }
-    match crate::iced_ui::nav_click(form, index, sim_world) {
+    match crate::iced_ui::nav_click(screen, index, sim_world) {
         Some(true) => 0,
         Some(false) => 2,
         None => 1,
@@ -77,22 +73,21 @@ pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby. The lobby's form is
 /// model-backed (`lobby::setup_model`): its combos are the model's while its screen tops the screen stack.
 pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
-    if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
+    if crate::iced_ui::nav_top() != Some(ScreenId::RandomMap) {
         return None;
     }
-    let control = u32::try_from(index).ok()?;
+    let control = LobbyControl::from_number(u32::try_from(index).ok()?)?;
     crate::iced_ui::with_lobby(|m| {
         let c = m.control(control);
         let lines = c.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
-        let (ok, selection) = c.current();
-        Some((lines, if ok { selection as i32 } else { -1 }))
+        Some((lines, c.current().map_or(-1, |line| line as i32)))
     })
 }
 
 /// The lobby on top has had its last update from the host's joining (`LobbyControls::updated`). The local server
 /// drops the echoes of the host's own changes, so from here on only the picks change it, each at once.
 pub fn lobby_ready() -> bool {
-    crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) && crate::iced_ui::with_lobby(|m| m.updated)
+    crate::iced_ui::nav_top() == Some(ScreenId::RandomMap) && crate::iced_ui::with_lobby(|m| m.updated)
 }
 
 /// Twice through the interface's queue: the second time takes what handling the first posted.
@@ -116,8 +111,8 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
 
 /// UI thread. Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
-    let Ok(control) = u32::try_from(index) else { return false };
-    if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
+    let Some(control) = u32::try_from(index).ok().and_then(LobbyControl::from_number) else { return false };
+    if crate::iced_ui::nav_top() != Some(ScreenId::RandomMap) {
         return false;
     }
     #[cfg(not(test))]
@@ -154,8 +149,8 @@ pub fn list_select(which: i32, line: u32) -> bool {
 }
 
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
-pub fn control_with_event(form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
-    crate::iced_ui::nav_event_control(form, event, sim_world).map_or(-1, |control| control as i32)
+pub fn control_with_event(screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
+    crate::iced_ui::nav_event_control(screen, event, sim_world).map_or(-1, |control| control as i32)
 }
 
 pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::PhysicsStatus) -> EeSimDriverPhysics {
@@ -178,8 +173,7 @@ pub(super) fn wait_stopped(owner: &crate::sim_world::WorldCell, limit: std::time
 
 /// The scenario editor on top with a map.
 pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
-    crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
-        && owner.status.latest().has_map
+    crate::iced_ui::fixture_navigation().last() == Some(&ScreenId::ScenarioEditor) && owner.status.latest().has_map
 }
 
 /// Buy the same upgrades as a local player before the first AI turn.
@@ -327,7 +321,7 @@ pub fn request_save(name: &str) {
         V::integer(0),
         V::string(name.as_bytes()),
     ];
-    let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+    let message = new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &values);
     if let Some(server) = gc::net::global().server {
         server.send_to_all_and_wait(message, 15000, 12).ok();
     }

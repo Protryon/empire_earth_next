@@ -3,7 +3,6 @@
 use super::events::*;
 use super::fields::EeCpFields;
 use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile};
-use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS};
 use super::placement_tests::{era, Fake};
 use super::player_ops::Domain;
 use crate::ai::switches::AiCheats;
@@ -11,6 +10,7 @@ use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 
@@ -180,7 +180,7 @@ fn group_resources_uses_ring_majority_and_counts_only_productive_fish() {
 fn regroup_uses_the_scanned_fishing_threshold_even_if_the_roster_changed() {
     let mut h = Fake { town: Some([1, 1]), ..Default::default() };
     let mut layout = h.layout();
-    layout.map_flags = Some(CP_MAP_ISLANDS);
+    layout.map_flags = Some(MapCharacteristics::ISLANDS);
     for (fish, expected) in [(10, true), (9, false)] {
         regroup(&mut h, Resources { layout, town: [1, 1], units: vec![], fish });
         assert_eq!(h.rec.uses_fishing, expected);
@@ -205,7 +205,7 @@ fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
     .unwrap();
     assert_eq!(seen, [seven, two]);
     assert_eq!(units, [two]);
-    for flags in [CP_MAP_ISLANDS, CP_MAP_PLANETS] {
+    for flags in [MapCharacteristics::ISLANDS, MapCharacteristics::PLANETS] {
         layout.map_flags = Some(flags);
         let Resources { units, .. } = resources_near_town(layout, resources, |_, _, _| panic!("water map")).unwrap();
         assert_eq!(units, [seven, two]);

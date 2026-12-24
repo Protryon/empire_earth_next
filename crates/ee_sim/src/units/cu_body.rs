@@ -1933,7 +1933,7 @@ impl RecordQuery for FemaleCitizen {
         mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
     ) -> Self::Value {
         use super::cu_records::Trace;
-        let other = Query::LookupClass(known::unit::FEMALE_CITIZEN.raw().into()).recorded(peer, &mut read) as u64;
+        let other = Query::LookupClass(Some(known::unit::FEMALE_CITIZEN)).recorded(peer, &mut read) as u64;
         let other = UnitClassHandle::from_u64(other)?;
         let field = Query::SelectedClass(Some(other), ClassField::Technology);
         let technology = field.recorded(peer, &mut read);
@@ -1950,9 +1950,9 @@ impl RecordQuery for FemaleCitizen {
 }
 
 #[cfg(not(test))]
-fn producer(world: &crate::World, handle: Option<UnitHandle>) -> (Option<PlayerHandle>, i32) {
-    let Some((unit, class)) = super::rec::unit_and_class_in(world, handle) else { return (None, 0) };
-    (unit.rts.player.and_then(|id| world.player_key(id)), class.map_or(0, |c| i32::from(c.fields.unit_type.raw())))
+fn producer(world: &crate::World, handle: Option<UnitHandle>) -> (Option<PlayerHandle>, Option<crate::ids::ClassId>) {
+    let Some((unit, class)) = super::rec::unit_and_class_in(world, handle) else { return (None, None) };
+    (unit.rts.player.and_then(|id| world.player_key(id)), class.map(|c| c.fields.unit_type))
 }
 
 #[cfg(not(test))]
@@ -1990,7 +1990,7 @@ impl ProductionRecords for super::step::UnitStep<'_> {
     }
     fn edit(&mut self, node: TechNodeId, field: Field) -> Option<ProductionNotice> {
         self.change(Change::Field(field));
-        (super::tech_cases::node_class(self.world, Some(node)) <= 0).then(ProductionNotice::new)
+        super::tech_cases::node_class(self.world, Some(node)).is_none().then(ProductionNotice::new)
     }
     fn refund(&mut self, node: TechNodeId) {
         refund_order(self.world, self.handle, Some(node), 1.);

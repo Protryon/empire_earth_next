@@ -1,7 +1,7 @@
 //! Read database epochs, node data and unit-class costs. Player tree ownership
 //! and save streams are handled by ee_sim::tech.
 
-use ee_sim::ids::{ButtonHandle, TechTreeId};
+use ee_sim::ids::{ButtonHandle, ClassId, TechTreeId};
 use ee_sim::tech::nodes::EeTechTreeRecord;
 use ee_sim::tech::tech_ids::DatabaseEntry;
 
@@ -20,11 +20,14 @@ fn read_record(data: &ee_data::tables::SimulationData, f: &mut GameFile) -> (Dat
     let record = EeTechTreeRecord::from_db_bytes(&bytes);
     let mut count: u32 = 0;
     let result = i64::from(f.read_u32().store_in(&mut count));
-    // each class read in place (its read's result ignored, as the original's)
-    let mut classes: Vec<u32> = vec![0; count as usize];
-    for class in classes.iter_mut() {
-        f.read_u32().store_in(class);
-    }
+    // Each class keeps its place, on which its price depends. The compiled table names only rows that are there.
+    let classes = (0..count)
+        .map(|_| {
+            let mut class = 0;
+            f.read_u32().store_in(&mut class);
+            ClassId::from_record(class as i32).unwrap_or_default()
+        })
+        .collect();
     let button = ButtonHandle::from_index(data, record.button);
     (DatabaseEntry { record, classes, button }, result)
 }

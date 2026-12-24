@@ -1,5 +1,6 @@
 //! Replay one admitted physics tick. The host reads each packet only
 //! when its turn arrives, so callbacks may change later queued messages.
+use crate::message_ids::{EngineMessageKind, GameMessageKind, MessageKind};
 use crate::units::physics_save::EeUnitsPhysicsSaved;
 
 #[path = "fast_selection.rs"]
@@ -118,16 +119,36 @@ impl Input {
 
     /// Sample the message kind after the pre-execution hook. Selections
     /// log the resulting group. Commands log the group receiving the order.
-    pub fn steps(self, kind: u8) -> impl Iterator<Item = Step> {
+    pub fn steps(self, kind: MessageKind) -> impl Iterator<Item = Step> {
         use Framing::{Command, Selection};
         use Step::{Execute, Log, RemovePlayer};
         let steps = match kind {
-            0x2b => [Some(RemovePlayer), None],
-            0x48..=0x4b | 0x4e..=0x50 | 0x76 | 0x82 | 0x84 | 0x96 => [Some(Execute(Selection)), Some(Log(Selection))],
+            MessageKind::Engine(EngineMessageKind::RemovePlayer) => [Some(RemovePlayer), None],
+            MessageKind::Game(kind) if selects(kind) => [Some(Execute(Selection)), Some(Log(Selection))],
             _ => [Some(Log(Command)), Some(Execute(Command))],
         };
         steps.into_iter().flatten()
     }
+}
+
+/// Whether a message changes the sender's selection: it takes a new selection id and runs at once
+/// (`PrepareLocalInput`, `HandleUserInput`).
+pub(super) fn selects(kind: GameMessageKind) -> bool {
+    use GameMessageKind::*;
+    matches!(
+        kind,
+        SelectUnit
+            | AddUnitToSelectedGroup
+            | RemoveUnitFromSelectedGroup
+            | UnselectAllUnits
+            | SelectUnits
+            | AddUnitsToSelectedGroup
+            | AddAndRemoveUnitsFromSelectedGroup
+            | AlwaysAddUnitToSelectedGroup
+            | SavedGroupAddSelection
+            | SavedGroupSelect
+            | SelectTheseUnits
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,16 +232,19 @@ mod tests {
         use Step::{Execute, Log, RemovePlayer};
         let input = Input { index: 0 };
         let mut selections = Vec::new();
-        for kind in 0..=u8::MAX {
+        for kind in (0..=u8::MAX).filter_map(MessageKind::from_byte) {
             let steps = input.steps(kind).collect::<Vec<_>>();
             match steps.as_slice() {
-                [Execute(Selection), Log(Selection)] => selections.push(kind),
-                [RemovePlayer] => assert_eq!(kind, 0x2b),
+                [Execute(Selection), Log(Selection)] => selections.push(kind.byte()),
+                [RemovePlayer] => assert_eq!(kind.byte(), 0x2b),
                 _ => assert_eq!(steps, [Log(Command), Execute(Command)]),
             }
         }
         assert_eq!(selections, [0x48, 0x49, 0x4a, 0x4b, 0x4e, 0x4f, 0x50, 0x76, 0x82, 0x84, 0x96]);
-        assert_eq!(input.steps(0x2b).collect::<Vec<_>>(), [RemovePlayer]);
+        assert_eq!(
+            input.steps(MessageKind::Engine(EngineMessageKind::RemovePlayer)).collect::<Vec<_>>(),
+            [RemovePlayer]
+        );
     }
 
     #[test]

@@ -1350,7 +1350,7 @@ pub mod game {
                     crate::units::player_kind::can_produce_in(
                         world,
                         player,
-                        (Some(technology), known::unit::CITIZEN.raw().into(), 1),
+                        (Some(technology), Some(known::unit::CITIZEN), 1),
                         true,
                         3,
                         None,

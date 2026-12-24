@@ -296,7 +296,7 @@ pub struct World {
     /// Loaded unit AI scripts and action lookup cache (`EEUnitAction`; moved from `units::script::SCRIPTS`).
     pub(crate) scripts: crate::units::script::Scripts,
     /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `world::unit_class::TECH_CLASS_INFO`).
-    pub(crate) tech_class_info: std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>,
+    pub(crate) tech_class_info: std::collections::BTreeMap<ClassId, crate::tech::nodes::UnitClassInfo>,
 }
 
 impl Default for World {

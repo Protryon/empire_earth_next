@@ -859,7 +859,7 @@ fn missing_player_cannot_receive_a_scenario_tree_effect() {
     assert_eq!(PlayerTechnology(TechnologyId::new(1001)).read(&world, None), None);
     assert!(!LatestEffect {
         id: TechnologyId::new(1000),
-        unit_type: 50,
+        unit_type: ClassId::new(50),
         kind: Some(EETechEffectKind::kTechEffectUnitModel)
     }
     .read(&world, None));
@@ -877,7 +877,7 @@ fn the_media_table_files_effects_by_unit_type() {
         world.unit_classes_mut().insert(crate::ids::ClassId::new(slot), class);
     }
     w.with_tree_mut(|t| t.start_epoch = 1);
-    w.rec(2000, sim_world).d.unit_class = 6;
+    w.rec(2000, sim_world).d.unit_class = Some(ClassId::new(6));
     w.rec(1000, sim_world).d.researched_event = 1;
     w.rec(1001, sim_world).d.researched_event = 2;
     // Include a missing class, an invalid effect index and a truncated event.
@@ -890,7 +890,7 @@ fn the_media_table_files_effects_by_unit_type() {
         [[6, 5, 0], [0x11, 5, 0], [9, 0, 2000], [6, 9, 0]]
             .map(|[kind, class, technology]| EeScenarioEvEffect {
                 kind,
-                unit_class: class,
+                unit_class: ClassId::from_record(class),
                 technology,
                 ..Default::default()
             })
@@ -898,11 +898,12 @@ fn the_media_table_files_effects_by_unit_type() {
     );
     let effects = |t| store::with(|s, _| class_effects(s, t, world.unit_classes(), &events));
     let mut table = UnitClassTable::new();
+    let soldier = ClassId::new(50);
     apply_class_effects(&mut table, effects(w.tree));
-    assert_eq!(table[&50].techs[0], [1000, 1001].map(TechnologyId::new));
-    assert_eq!(table[&50].techs[3], [1000].map(TechnologyId::new));
-    assert_eq!(table[&60].technology, Some(TechnologyId::new(1000)));
-    assert_eq!(table[&50].technology, None);
+    assert_eq!(table[&soldier].techs[0], [1000, 1001].map(TechnologyId::new));
+    assert_eq!(table[&soldier].techs[3], [1000].map(TechnologyId::new));
+    assert_eq!(table[&ClassId::new(60)].technology, Some(TechnologyId::new(1000)));
+    assert_eq!(table[&soldier].technology, None);
     // 1001 comes later and is used (its epoch 0 before the start): 1000's model is not the latest
     let latest = |w: &mut World, id, unit_type| {
         store::with(|s, _| {
@@ -910,17 +911,17 @@ fn the_media_table_files_effects_by_unit_type() {
                 .in_tree(s, w.tree, &table)
         })
     };
-    assert!(!latest(&mut w, TechnologyId::new(1000), 50));
-    assert!(latest(&mut w, TechnologyId::new(1001), 50));
+    assert!(!latest(&mut w, TechnologyId::new(1000), soldier));
+    assert!(latest(&mut w, TechnologyId::new(1001), soldier));
     w.rec(1001, sim_world).f.scen_editor_obsoleted = true;
-    assert!(latest(&mut w, TechnologyId::new(1000), 50));
-    assert!(latest(&mut w, TechnologyId::new(1000), 51));
-    assert!(later_effects(&table, TechnologyId::new(1000), 50, EETechEffectKind::kTechEffectButton).is_none());
+    assert!(latest(&mut w, TechnologyId::new(1000), soldier));
+    assert!(latest(&mut w, TechnologyId::new(1000), ClassId::new(51)));
+    assert!(later_effects(&table, TechnologyId::new(1000), soldier, EETechEffectKind::kTechEffectButton).is_none());
     // Rebuilding appends to existing media lists without clearing unrelated upgrades.
-    table.get_mut(&50).unwrap().technology = Some(TechnologyId::new(999));
+    table.get_mut(&soldier).unwrap().technology = Some(TechnologyId::new(999));
     apply_class_effects(&mut table, effects(w.tree));
-    assert_eq!(table[&50].techs[0], [1000, 1001, 1000, 1001].map(TechnologyId::new));
-    assert_eq!(table[&50].technology, Some(TechnologyId::new(999)));
+    assert_eq!(table[&soldier].techs[0], [1000, 1001, 1000, 1001].map(TechnologyId::new));
+    assert_eq!(table[&soldier].technology, Some(TechnologyId::new(999)));
 }
 
 #[test]
@@ -1064,7 +1065,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
                             prerequisite4: -1,
                             ..Default::default()
                         },
-                        classes: vec![1, 2],
+                        classes: vec![ClassId::new(1), ClassId::new(2)],
                         button: None,
                     },
                 );
@@ -1150,10 +1151,19 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert!(!w.tech().fields(staged_node).is_researched);
         assert_eq!(w.tech().epoch_title_id(0), 42000);
         // Live player scales reloaded food cost 100 by 1.5 (= 150) for class 1, and class-2 table 50 by 1.5 (= 75).
-        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, ResourceType::FOOD, 1.0), 150);
-        assert_eq!(PreparedCost::in_world(w, live_node, 2).resource(w, ResourceType::FOOD, 1.0), 75);
+        assert_eq!(
+            PreparedCost::in_world(w, live_node, Some(ClassId::new(1))).resource(w, ResourceType::FOOD, 1.0),
+            150
+        );
+        assert_eq!(
+            PreparedCost::in_world(w, live_node, Some(ClassId::new(2))).resource(w, ResourceType::FOOD, 1.0),
+            75
+        );
         // Staged player in the same slot index uses its own upgrade scale (2.0 -> 200), not the live player's.
-        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(w, ResourceType::FOOD, 1.0), 200);
+        assert_eq!(
+            PreparedCost::in_world(w, staged_node, Some(ClassId::new(1))).resource(w, ResourceType::FOOD, 1.0),
+            200
+        );
         assert_eq!(UpgradeBudget::snapshot_in(w, first_live).unwrap().quote(1, true), (true, 35));
         assert_eq!(UpgradeBudget::snapshot_in(w, first_staged).unwrap().quote(1, true), (true, 35));
         assert!(UpgradePlan::in_world(w, 1).targets.is_some());
@@ -1167,8 +1177,14 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert!(!w.tech().fields(staged_node).is_researched);
         assert_eq!(w.tech().epoch_title_id(0), 43000);
         // `second` uses its own catalog (240) and its own live (0.5 -> 120) vs staged (3.0 -> 720) scales.
-        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, ResourceType::FOOD, 1.0), 120);
-        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(w, ResourceType::FOOD, 1.0), 720);
+        assert_eq!(
+            PreparedCost::in_world(w, live_node, Some(ClassId::new(1))).resource(w, ResourceType::FOOD, 1.0),
+            120
+        );
+        assert_eq!(
+            PreparedCost::in_world(w, staged_node, Some(ClassId::new(1))).resource(w, ResourceType::FOOD, 1.0),
+            720
+        );
         assert_eq!(UpgradeBudget::snapshot_in(w, second_live).unwrap().quote(1, true), (true, 25));
         assert_eq!(UpgradeBudget::snapshot_in(w, second_staged).unwrap().quote(1, true), (true, 25));
     });
@@ -1269,7 +1285,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                                 prerequisite1: prereq1,
                                 ..Default::default()
                             },
-                            classes: vec![1],
+                            classes: vec![ClassId::new(1)],
                             button: None,
                         },
                     );
@@ -1292,7 +1308,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                             prerequisite4: -1,
                             ..Default::default()
                         },
-                        classes: vec![1],
+                        classes: vec![ClassId::new(1)],
                         button: None,
                     },
                 );
@@ -1424,10 +1440,10 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
             fields.build_time = 37;
             store.events = EvTable::from_records(
                 vec![EeScenarioEvent::default(), EeScenarioEvent { id: 1, num_effects: 1, effects: vec![0] }],
-                vec![EeScenarioEvEffect { new_unit_class: 1, ..Default::default() }],
+                vec![EeScenarioEvEffect { new_unit_class: Some(ClassId::new(1)), ..Default::default() }],
             );
             assert_eq!(node_info(w, id), (TechnologyId::new(1074), 2, 37));
-            assert_eq!(garrison_upgrade(w, unit, TechnologyId::new(1074)), Some((1, available)));
+            assert_eq!(garrison_upgrade(w, unit, TechnologyId::new(1074)), Some((Some(ClassId::new(1)), available)));
             assert_eq!(garrison_upgrade(w, unit, TechnologyId::new(9999)), None);
             w.tech_mut().node_data_mut(id).unwrap().fields.researched_event = 0;
             w.tech_mut().events = Default::default();

@@ -796,7 +796,7 @@ fn fill_live(
             let own = graphic.texture(filled.animation as usize);
             let player = usize::try_from(filled.player_id).ok().and_then(PlayerId::from_index);
             let class = filled.unit_class_index;
-            let drawn = info.unit_textures.drawn(sim_world, player, class.raw().into(), &graphic, own);
+            let drawn = info.unit_textures.drawn(sim_world, player, class, &graphic, own);
             let (opacity, transformation) = (filled.opacity, filled.transformation);
             super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
             lists.insert_unit_model(layer, own, drawn, slot);
@@ -933,8 +933,7 @@ fn fill_doppelganger_unit(
     let transformation = entry.transformation;
     super::picker::add_unit(owner, unit, &transformation, 1.0, sim_world);
     let own = graphic.texture(image.animation() as usize);
-    let drawn =
-        info.unit_textures.drawn(sim_world, seat_of(image.owner, sim_world), class.kind.raw().into(), &graphic, own);
+    let drawn = info.unit_textures.drawn(sim_world, seat_of(image.owner, sim_world), class.kind, &graphic, own);
     let slot = lists.add_unit(entry);
     lists.insert_unit_model(layer, graphic.texture(0), drawn, slot);
     lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
@@ -1011,7 +1010,7 @@ fn fill_ghost_records(
         }
         let texture = graphic.as_ref().and_then(|graphic| {
             let own = graphic.texture(g.animation as usize);
-            textures.drawn(sim_world, seat_of(g.player, sim_world), uc.unit_type.raw().into(), graphic, own)
+            textures.drawn(sim_world, seat_of(g.player, sim_world), uc.unit_type, graphic, own)
         });
         let unit = RenderUnit {
             transformation: t,

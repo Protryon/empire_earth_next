@@ -2,6 +2,7 @@
 //! Keep the index, never a borrow of the group, across that boundary.
 use super::*;
 use crate::ids::{GroupId, PlayerHandle, UnitHandle};
+use crate::message_ids::GameMessageKind as Kind;
 
 /// Copy wire values only. Resolve actor, group and units together under
 /// the admitting borrow, even when a slot changes between commands.
@@ -19,13 +20,13 @@ pub(super) enum Input {
 impl Input {
     fn decode(record: &Record<'_>) -> Option<Self> {
         Some(match record.message_type {
-            t::SCRAMBLE_AIRCRAFT => Self::Scramble { aircraft: record.u32(3), x: record.i32(1), y: record.i32(2) },
-            t::RETURN_TO_BASE => Self::Return { base: record.u32(1), keep: record.bool(2) },
-            t::JIT_MANUFACTURING => Self::Jit,
-            t::DISBAND => Self::Disband,
-            t::GO_FANATIC => Self::Fanatic,
-            t::HALT_SELECTED_GROUP => Self::Halt,
-            t::SELF_DESTRUCT => Self::Destruct,
+            Kind::ScrambleAircraft => Self::Scramble { aircraft: record.u32(3), x: record.i32(1), y: record.i32(2) },
+            Kind::ReturnToBase => Self::Return { base: record.u32(1), keep: record.bool(2) },
+            Kind::JitManufacturing => Self::Jit,
+            Kind::Disband => Self::Disband,
+            Kind::GoFanatic => Self::Fanatic,
+            Kind::HaltSelectedGroup => Self::Halt,
+            Kind::SelfDestruct => Self::Destruct,
             _ => Self::Selection(SelectedInput::decode(record)?),
         })
     }
@@ -285,7 +286,7 @@ impl Members {
             quote.credit(world);
         }
         if let Some(UnitCommand::Disband { player, source, fraction }) = step.command {
-            crate::units::player_econ::game::refund_in(world, player, source.technology, source.kind, fraction);
+            crate::units::player_econ::game::refund_in(world, player, source.technology, source.class, fraction);
             const DISBAND_EMITTER: u32 = 0xbc;
             let effect = world.shared.graphic_effects.id(DISBAND_EMITTER);
             world.emit_effect(crate::units::host_fwd::unit_request(step.unit, effect, true));

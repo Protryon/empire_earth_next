@@ -1431,10 +1431,7 @@ impl ScenarioEdit<'_, '_> {
                 let Some(player) = self.recipient(slot) else {
                     return Complete;
                 };
-                let Ok(index) = u16::try_from(class) else {
-                    return Complete;
-                };
-                let Some(kind) = self.world.class(crate::ids::ClassId::new(index)) else {
+                let Some(kind) = self.world.class(class) else {
                     return Complete;
                 };
                 let stats = self
@@ -1854,22 +1851,19 @@ impl ScenarioRecords<'_> {
             index = filter.parent;
         }
         // A cycle in malformed input cannot resolve to a class.
-        ClassPick::Fixed(-1)
+        ClassPick::Fixed(None)
     }
 
-    fn first_unit_type(&self, object: &super::elements::EESMObject) -> i32 {
-        let Some(id) = super::read_compose::first_unit_id(Some(object)) else { return -1 };
+    fn first_unit_type(&self, object: &super::elements::EESMObject) -> Option<ClassId> {
+        let id = super::read_compose::first_unit_id(Some(object))?;
         let handle = if self.offline.is_some() {
             self.saved(id).handle
         } else {
             crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id)
         };
-        if handle.is_none() {
-            return -1;
-        }
-        UnitView::from_world_handle(self.world, handle)
-            .and_then(|unit| unit.class_in(self.world))
-            .map_or(0, |class| class.unit_type().raw().into())
+        handle?;
+        let class = UnitView::from_world_handle(self.world, handle).and_then(|unit| unit.class_in(self.world));
+        Some(class.map_or(ClassId::default(), |class| class.unit_type()))
     }
 }
 
@@ -2003,11 +1997,11 @@ impl<'w> ScenarioContext<'w> {
         world.draw_int(low, high)
     }
 
-    pub(super) fn choose_class(self, pick: super::object::ClassPick, world: &mut crate::World) -> i32 {
+    pub(super) fn choose_class(self, pick: super::object::ClassPick, world: &mut crate::World) -> Option<ClassId> {
         use super::object::ClassPick;
         match pick {
             ClassPick::Fixed(class) => class,
-            ClassPick::Draw(classes) => classes[self.draw(0, classes.len() as i32 - 1, world) as usize],
+            ClassPick::Draw(classes) => Some(classes[self.draw(0, classes.len() as i32 - 1, world) as usize]),
         }
     }
 

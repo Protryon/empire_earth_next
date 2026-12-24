@@ -10,97 +10,71 @@ pub(super) fn check_start<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_s
     let o = h.options(LobbySource::Lobby, sim_world);
     let mut load_ok = true;
     if o.load_type != 0 {
-        let directory: &[u8] = if o.load_type == 2 { b"Saved Games\\" } else { b"Scenarios\\" };
-        let file = h.text(LE_FORM_LOBBY, LobbyText::MapType, sim_world);
-        let outcome = h.check_file(LobbyLoad::Start, &file, directory, sim_world);
-        load_problem(h, outcome, sim_world);
+        let kind = if o.load_type == 2 { FileKind::SavedGame } else { FileKind::Scenario };
+        let file = h.map_type(sim_world);
+        let outcome = h.check_file(LobbyLoad::Start, &file, kind.directory().as_bytes(), sim_world);
+        load_problem(h, outcome);
         load_ok = outcome == LoadOutcome::Loaded;
     }
-    let mut slots = [EeScreensLobbyStartSlot::default(); 16];
-    for (i, slot) in slots.iter_mut().enumerate() {
-        let p = lobby_player(h, i as u32, sim_world);
+    let mut slots = [EeScreensLobbyStartSlot::default(); LobbySeat::COUNT];
+    for (slot, seat) in slots.iter_mut().zip(LobbySeat::all()) {
+        let p = lobby_player(h, seat, sim_world);
         *slot = EeScreensLobbyStartSlot { kind: p.r.kind, color: p.r.color, team: p.r.team, ready: p.r.is_ready };
     }
     let start = options::start_check(o.load_type, load_ok, o.multiplayer, &slots);
     for problem in start.problems {
-        let text = h.string(match problem {
-            StartProblem::NeedHuman => 10058,
-            StartProblem::OnePlayerMultiplayer => 10009,
-            StartProblem::OnePlayer => 10063,
-            StartProblem::SameColour => 10016,
-            StartProblem::SameTeam => 30411,
-            StartProblem::NotReady => 10041,
-        });
-        message(h, &text, sim_world);
+        message_string(
+            h,
+            match problem {
+                StartProblem::NeedHuman => string_ids::IDS_YOU_NEED_AT_LEAST_1_HUMAN,
+                StartProblem::OnePlayerMultiplayer => string_ids::IDS_YOU_CANT_PLAY_GAME_WITH_ONLY_ONE_PLAYER,
+                StartProblem::OnePlayer => string_ids::IDS_YOU_CANT_PLAY_GAME_WITH_ONLY_ONE_PLAYER_274F,
+                StartProblem::SameColour => string_ids::IDS_ONE_OR_MORE_PLAYERS_HAVE_SAME,
+                StartProblem::SameTeam => string_ids::IDS_ALL_PLAYERS_CANT_BE_ON_SAME,
+                StartProblem::NotReady => string_ids::IDS_CANT_START_GAME_UNTIL_ALL_PLAYERS,
+            },
+        );
     }
     start.result
 }
 
 /// A load check's or header's problem shown: the file not found, a read error, the options' missing lines.
-fn load_problem<H: LobbyHost + ?Sized>(h: &mut H, outcome: LoadOutcome, sim_world: &mut ee_sim::World) {
-    let text = match outcome {
-        LoadOutcome::NotFound => h.string(LE_IDS_NOT_FOUND),
-        LoadOutcome::ReadError => h.string(LE_IDS_READ_ERROR),
-        LoadOutcome::Mismatch => h.text(LE_FORM_LOBBY, LobbyText::MissingFiles, sim_world),
-        LoadOutcome::Loaded => return,
-    };
-    message(h, &text, sim_world);
+fn load_problem<H: LobbyHost + ?Sized>(h: &mut H, outcome: LoadOutcome) {
+    match outcome {
+        LoadOutcome::NotFound => message_string(h, string_ids::IDS_FILE_NAME_NOT_FOUND),
+        LoadOutcome::ReadError => message_string(h, string_ids::IDS_THERE_WAS_ERROR_READING_FILE),
+        LoadOutcome::Mismatch => {
+            let text = h.missing_files();
+            h.message(&text);
+        }
+        LoadOutcome::Loaded => {}
+    }
 }
 
 /// `LobbyFindFile`: the load screen's Load: the picked file's header checked against the lobby's options, its
-/// options and players applied; the load screen closed. `kErrorOK` (0) with its name.
+/// options and players applied; the load screen closed. The name is kept as the last when its players fit.
 pub(super) fn find_file<H: LobbyHost + ?Sized>(
     h: &mut H,
     s: &RefCell<LobbyForm>,
-    directory: &[u8],
-    extension: &[u8],
-    load_type: u32,
+    kind: FileKind,
     sim_world: &mut ee_sim::World,
-) -> Option<Vec<u8>> {
-    let mut done = false;
-    let mut result: i32 = 1;
-    let mut name = Vec::new();
-    let selection = h.call(
-        LE_FORM_LOAD,
-        LobbyCall::FormListSelected { list_form: LE_FORM_LOAD + 1, control: LE_LOAD_LIST },
-        sim_world,
-    );
-    if selection != u32::MAX {
-        let picked = h.text(LE_FORM_LOAD, LobbyText::SelectedFile(selection), sim_world);
-        let file = [&picked[..], extension].concat();
-        let outcome = h.check_file(LobbyLoad::Lobby(load_type), &file, directory, sim_world);
-        match outcome {
-            LoadOutcome::Loaded => {
-                name = picked;
-                h.call(
-                    LE_FORM_LOBBY,
-                    LobbyCall::SetOption { option: LobbyOption::LoadType, value: load_type },
-                    sim_world,
-                );
-                h.put_text(LE_FORM_LOBBY, TextTarget::MapType, &file, sim_world);
-                apply_saved_game_options(h, sim_world);
-                result = rebuild_players(h, s, sim_world);
-                done = true;
-            }
-            LoadOutcome::Mismatch => {
-                load_problem(h, outcome, sim_world);
-                result = LE_LOAD_ERROR;
-            }
-            LoadOutcome::NotFound | LoadOutcome::ReadError => load_problem(h, outcome, sim_world),
-        }
+) {
+    let Some(name) = h.picked_file() else { return };
+    let file = [&name[..], &h.extension(kind)].concat();
+    let load_type = kind.load_type();
+    let outcome = h.check_file(LobbyLoad::Lobby(load_type), &file, kind.directory().as_bytes(), sim_world);
+    if outcome != LoadOutcome::Loaded {
+        return load_problem(h, outcome);
     }
-    if done {
-        h.call(LE_FORM_LOAD, LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: None }, sim_world);
-        h.call(LE_FORM_LOAD, LobbyCall::Pop, sim_world);
-        refresh(h, s, sim_world);
+    h.call(LobbyCall::SetOption { option: LobbyOption::LoadType, value: load_type }, sim_world);
+    h.set_map_type(&file, sim_world);
+    h.call(LobbyCall::ApplySaved, sim_world);
+    let fits = rebuild_players(h, s, sim_world);
+    h.close_load_screen(sim_world);
+    refresh(h, s, sim_world);
+    if fits {
+        h.set_last_name(kind, &name);
     }
-    (result == 0).then_some(name)
-}
-
-/// `LobbyApplySavedGameOptions`: the loaded header's options (a copy: `EEGameOptions`' assignment checks each value)
-/// into the lobby options, sent.
-fn apply_saved_game_options<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    h.call(LE_FORM_LOBBY, LobbyCall::ApplySaved, sim_world);
 }
 
 /// One saved slot's fields into a slot taking it.
@@ -126,13 +100,14 @@ fn keep_human(p: &mut LobbyPlayer, saved: &LobbyPlayer) {
 }
 
 /// `LobbyRebuildPlayers`: the slots rebuilt from the loaded header and sent: joined humans keep their slots (matched
-/// by name in saved games), the others become computer, open or closed; 9 when the humans don't fit. (The fix of
+/// by name in saved games), the others become computer, open or closed; whether the humans fit. (The fix of
 /// the original's: running out of free slots stops the rebuild, which then fails.)
-fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) -> i32 {
+fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) -> bool {
     let mut others: Vec<LobbyPlayer> = Vec::new();
     let mut humans: Vec<LobbyPlayer> = Vec::new();
-    for i in 0..16 {
-        let mut p = lobby_player(h, 15 - i, sim_world);
+    let seats: Vec<LobbySeat> = LobbySeat::all().collect();
+    for &seat in seats.iter().rev() {
+        let mut p = lobby_player(h, seat, sim_world);
         if p.r.kind.is_person() {
             humans.push(p);
         } else {
@@ -144,8 +119,8 @@ fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim
     let saved_game = h.options(LobbySource::Lobby, sim_world).load_type == 2;
     if !humans.is_empty() {
         if saved_game {
-            for j in 0..16 {
-                let saved = h.player(LobbySource::Header, j, sim_world);
+            for &seat in &seats {
+                let saved = h.player(LobbySource::Header, seat, sim_world);
                 let human = saved.r.kind.is_person();
                 if human {
                     if let Some(k) = humans.iter().position(|p| name_eq(&p.name, &saved.name)) {
@@ -154,7 +129,7 @@ fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim
                         p.r.loaded_type = saved.r.loaded_type;
                         keep_human(p, &saved);
                         let p = humans.remove(k);
-                        put_lobby_player(h, p.r.slot, &p, sim_world);
+                        h.put_player(&p, sim_world);
                         continue;
                     }
                 }
@@ -170,34 +145,34 @@ fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim
                     PlayerKind::Computer
                 };
                 take_saved(&mut p, &saved, kind, true);
-                put_lobby_player(h, p.r.slot, &p, sim_world);
+                h.put_player(&p, sim_world);
             }
         } else {
-            let saved = h.player(LobbySource::Header, 0, sim_world);
+            let saved = h.player(LobbySource::Header, LobbySeat::HOST, sim_world);
             let mut p = humans.pop().unwrap();
             keep_human(&mut p, &saved);
-            put_lobby_player(h, p.r.slot, &p, sim_world);
-            let count = h.call(LE_FORM_LOBBY, LobbyCall::HeaderPlayers, sim_world) as i32;
-            for j in 1..16i32 {
-                if j < count.wrapping_sub(1) {
-                    let saved = h.player(LobbySource::Header, j as u32, sim_world);
+            h.put_player(&p, sim_world);
+            let count = h.header_players() as i32;
+            for &seat in &seats[1..] {
+                if i32::from(seat.raw()) < count.wrapping_sub(1) {
+                    let saved = h.player(LobbySource::Header, seat, sim_world);
                     if saved.r.b36 {
                         let Some(mut p) = others.pop() else {
                             out_of_slots = true;
                             break;
                         };
                         take_saved(&mut p, &saved, PlayerKind::Computer, true);
-                        put_lobby_player(h, p.r.slot, &p, sim_world);
+                        h.put_player(&p, sim_world);
                     } else if let Some(mut p) = humans.pop() {
                         keep_human(&mut p, &saved);
-                        put_lobby_player(h, p.r.slot, &p, sim_world);
+                        h.put_player(&p, sim_world);
                     } else {
                         let Some(mut p) = others.pop() else {
                             out_of_slots = true;
                             break;
                         };
                         take_saved(&mut p, &saved, PlayerKind::Open, false);
-                        put_lobby_player(h, p.r.slot, &p, sim_world);
+                        h.put_player(&p, sim_world);
                     }
                 } else {
                     let Some(mut p) = others.pop() else {
@@ -207,21 +182,19 @@ fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim
                     p.r.kind = PlayerKind::Closed;
                     p.r.loaded_type = PlayerKind::Closed as i32;
                     p.r.b36 = false;
-                    put_lobby_player(h, p.r.slot, &p, sim_world);
+                    h.put_player(&p, sim_world);
                 }
             }
         }
     }
-    let result = if !humans.is_empty() || out_of_slots { LE_LOAD_ERROR } else { 0 };
-    if result == 0 {
-        for j in 0..16 {
-            h.call(LE_FORM_LOBBY, LobbyCall::FullPlayer(j), sim_world);
-            let p = lobby_player(h, j as u32, sim_world);
-            let host = lobby_player(h, 0, sim_world);
-            show_player(h, s, &p, &host, None, sim_world);
+    let fits = humans.is_empty() && !out_of_slots;
+    if fits {
+        for seat in seats {
+            h.call(LobbyCall::FullPlayer(seat), sim_world);
+            update_player(h, s, seat, None, sim_world);
         }
     }
-    result
+    fits
 }
 
 /// `operator==` of two `UWideString`s (a multibyte compare of two C strings: their bytes up to a 0).
@@ -234,8 +207,8 @@ pub(super) fn name_eq(a: &[u8], b: &[u8]) -> bool {
 pub(super) fn is_color_unique<H: LobbyHost + ?Sized>(h: &mut H, colour: u32, sim_world: &ee_sim::World) -> bool {
     let mut count = 0;
     if h.options(LobbySource::Lobby, sim_world).load_type == 0 {
-        for i in 0..16 {
-            let p = lobby_player(h, i, sim_world);
+        for seat in LobbySeat::all() {
+            let p = lobby_player(h, seat, sim_world);
             if p.r.color == colour && p.r.kind == PlayerKind::Human {
                 count += 1;
             }

@@ -10,6 +10,7 @@ use ee_sim::world::Header;
 
 use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
+use crate::iced_ui::ScreenId;
 use crate::sim_driver::sed_run::EditorScript;
 
 // the renderer's TEST ONLY frame hook and read-back
@@ -346,8 +347,8 @@ fn mouse_line(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) ->
 const PUMP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Only a HUD at the top of the published stack may report a HUD hit.
-fn mouseover(form: u32, hit: impl FnOnce() -> Option<i64>) -> i64 {
-    if form == crate::iced_ui::FORM_MAIN_GAME {
+fn mouseover(top: Option<ScreenId>, hit: impl FnOnce() -> Option<i64>) -> i64 {
+    if top == Some(ScreenId::Hud) {
         hit().unwrap_or(-1)
     } else {
         -1
@@ -395,11 +396,11 @@ fn poll(
     selection.push_str(&super::orders::snapshot());
     let stack = crate::iced_ui::fixture_navigation();
     let top = stack.last().copied();
-    let form_id = top.unwrap_or_default();
-    let mouseover = mouseover(form_id, || crate::iced_ui::fixture_mouseover(worker));
+    let form_id = top.map_or(0, ScreenId::number);
+    let mouseover = mouseover(top, || crate::iced_ui::fixture_mouseover(worker));
     let mut out = format!("form {form_id}\ncommand {}\npid {}\nstack", done.last, std::process::id());
-    for id in stack {
-        out.push_str(&format!(" {id}"));
+    for screen in stack {
+        out.push_str(&format!(" {}", screen.number()));
     }
     out.push_str(&format!("\nmouseover {mouseover}\n"));
     let window = Call::new(Op::Window).run(worker, sim_world);
@@ -407,7 +408,7 @@ fn poll(
         out.push_str(&format!("window {} {}\n", window.i(0), window.i(1)));
     }
     // Publish only the visible screen's own model. HUD controls are exposed by widget probes.
-    if let Some((combos, checks)) = crate::iced_ui::fixture_lobby_view(form_id) {
+    if let Some((combos, checks)) = crate::iced_ui::fixture_lobby_view() {
         for (i, sel, lines) in combos {
             out.push_str(&format!("combo {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
             out.push_str(&text::lines(&lines));
@@ -417,12 +418,12 @@ fn poll(
         }
     }
     // Publish the campaign and file picker lists in the fixture's original wire format.
-    for (i, sel, lines) in crate::iced_ui::fixture_nav_lists(form_id).unwrap_or_default() {
+    for (i, sel, lines) in crate::iced_ui::fixture_nav_lists().unwrap_or_default() {
         out.push_str(&format!("list {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
         out.push_str(&text::lines(&lines));
     }
     // the settings form's too (iced_ui::fixture_settings_view), and its sliders' values
-    if let Some(view) = crate::iced_ui::fixture_settings_view(form_id) {
+    if let Some(view) = crate::iced_ui::fixture_settings_view() {
         for (i, sel, lines) in view.combos {
             out.push_str(&format!("combo {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
             out.push_str(&text::lines(&lines));
@@ -435,7 +436,7 @@ fn poll(
         }
     }
     #[cfg(not(test))]
-    if form_id == crate::iced_ui::FORM_SCENARIO_EDITOR {
+    if top == Some(ScreenId::ScenarioEditor) {
         let state = crate::iced_ui::editor_view().unwrap_or_default();
         let tab = state.tab.index();
         let sub = state.trigger_screen.map_or(-1, |page| page as i32);
@@ -447,7 +448,7 @@ fn poll(
         ));
     }
     #[cfg(not(test))]
-    if form_id == crate::iced_ui::FORM_MODAL_DIALOG {
+    if top == Some(ScreenId::ModalDialog) {
         if let Some(mode) = crate::iced_ui::fixture_modal_dialog_mode() {
             out.push_str(&super::force::modal_dialog_line(mode));
         }
@@ -456,7 +457,7 @@ fn poll(
         }
     }
     #[cfg(not(test))]
-    if form_id == crate::iced_ui::FORM_SPLASH {
+    if top == Some(ScreenId::Splash) {
         out.push_str(&crate::iced_ui::fixture_splash_line());
     }
     #[cfg(not(test))]
@@ -551,12 +552,12 @@ fn mod_command(line: &[u8], sim_world: &ee_sim::World) -> &'static str {
 /// screens should be synced with it (a pump of the UI thread awaited).
 fn execute(
     command: &[u8],
-    screen: u32,
+    screen: ScreenId,
     done: &mut Done,
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let form_id = u64::from(screen);
+    let form_id = u64::from(screen.number());
     let line = text::first_line(command);
     if line.is_empty() {
         return false;
@@ -575,6 +576,8 @@ fn execute(
         return false;
     }
     let on_form = a == form_id;
+    // (a widget's screen, over the lobby another than the top one)
+    let named = u32::try_from(a).ok().and_then(ScreenId::from_form);
     let mouse = host::state(worker, sim_world) & host::EE_FIXTURE_STATE_MOUSE != 0;
     let mut result = "rejected";
     if on_form && op == "click" {
@@ -635,17 +638,19 @@ fn execute(
         });
         result = "wheeled";
     } else if let Some(act) = (on_form && five).then(|| model_action(op, c)).flatten() {
-        if crate::iced_ui::fixture_model_act(a as u32, b as u32, act) {
+        if crate::iced_ui::fixture_model_act(screen, b as u32, act) {
             result = "model-queued";
         }
     } else if op == "iclick" && (on_form || crate::iced_ui::lobby_covered()) {
         // Lobby windows have their own visible widget stack.
-        if crate::iced_ui::fixture_click(a as u32, b as usize) {
+        if named.is_some_and(|screen| crate::iced_ui::fixture_click(screen, b as usize)) {
             result = "iced-clicked";
         }
     } else if op == "itype" && (on_form || crate::iced_ui::lobby_covered()) {
         // one character typed into the focused iced input (0: its text deleted)
-        if crate::iced_ui::fixture_type(a as u32, char::from_u32(b as u32).filter(|&c| c != '\0')) {
+        if named
+            .is_some_and(|screen| crate::iced_ui::fixture_type(screen, char::from_u32(b as u32).filter(|&c| c != '\0')))
+        {
             result = "iced-typed";
         }
     } else if op == "chat" && on_form && host::state(worker, sim_world) & host::EE_FIXTURE_STATE_UI != 0 {
@@ -721,8 +726,8 @@ fn execute(
     } else if op == "lselect"
         && five
         && on_form
-        && crate::iced_ui::nav::model_backed(a as u32)
-            .is_some_and(|screen| crate::iced_ui::fixture_nav_list_select(screen, b as u32, c as u32))
+        && screen.is_model_backed()
+        && crate::iced_ui::fixture_nav_list_select(screen, b as u32, c as u32)
     {
         // a model-backed screen's list (its model's), its selection changed as its keys change it
         result = "list-selected";
@@ -744,14 +749,14 @@ fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::iced_ui::{FixtureAct, FORM_SETTINGS};
+    use crate::iced_ui::FixtureAct;
 
     #[test]
     fn model_does_not_inherit_the_covered_hud() {
-        assert_eq!(mouseover(crate::iced_ui::FORM_MAIN_GAME, || Some(3)), 3);
-        assert_eq!(mouseover(FORM_SETTINGS, || panic!("queried covered HUD")), -1);
-        assert!(!super::super::boxsel::supports(FORM_SETTINGS));
-        assert!(super::super::boxsel::supports(crate::iced_ui::FORM_SCENARIO_EDITOR));
+        assert_eq!(mouseover(Some(ScreenId::Hud), || Some(3)), 3);
+        assert_eq!(mouseover(Some(ScreenId::Settings), || panic!("queried covered HUD")), -1);
+        assert!(!super::super::boxsel::supports(ScreenId::Settings));
+        assert!(super::super::boxsel::supports(ScreenId::ScenarioEditor));
     }
 
     /// A state file that nobody reads yet stands for a slow disk: the pass hangs in it. The UI thread must get the World.

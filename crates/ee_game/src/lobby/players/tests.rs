@@ -1,14 +1,8 @@
-use super::RowControl::{Edit, Label, Neither};
 use super::*;
 use PlayerKind::{Closed, Computer, Human, Observer, Open};
 
-fn slot(kind: PlayerKind, n: u32, local: bool) -> EeScreensLobbySlot {
-    EeScreensLobbySlot { kind, slot: n, is_local: local, ..Default::default() }
-}
-
-/// The random map setup of a single-player game: the host's own human (slot 0, ready) and a computer (slot 1).
-fn single_player() -> EeScreensLobbyContext {
-    EeScreensLobbyContext { server: true, multiplayer: false, load_type: 0, host_ready: false }
+fn slot(kind: PlayerKind, n: u32, local: bool) -> EeScreensLobbyPlayerRecord {
+    EeScreensLobbyPlayerRecord { kind, slot: n, is_local: local, ..Default::default() }
 }
 
 #[test]
@@ -41,74 +35,28 @@ fn every_selected_line_exists_and_open_and_computer_map_back() {
 }
 
 #[test]
-fn the_single_player_setup() {
-    let c = single_player();
-    let mut human = slot(Human, 0, true);
-    human.is_ready = true;
-    let r = host_row(&human, &c);
-    assert_eq!((r.menu, r.text, r.controls), (TypeMenu::Own, SlotText::Name, [Edit, Edit, Edit, Edit]));
-    let computer = slot(Computer, 1, false);
-    let r = host_row(&computer, &c);
-    assert_eq!((r.menu, r.text, r.controls), (TypeMenu::Free, SlotText::Computer, [Neither, Edit, Neither, Edit]));
-    // the host edits the computer's team, citizens and engine; nobody's ready box shows in a single-player game
-    let p = player_plan(&computer, &c);
-    assert_eq!((p.ready, p.team, p.citizens, p.engine), (Shown::NEITHER, Shown::EDIT, Shown::EDIT, Shown::EDIT));
-    let p = player_plan(&human, &c);
-    assert_eq!((p.ready, p.colour, p.team), (Shown::NEITHER, Shown::LABEL, Shown::LABEL));
-    // the computer's type box is the host's to change
-    let n = name_plan(&computer, &c);
-    assert_eq!((n.box_shown, n.label_shown), (true, false));
-    let closed = slot(Closed, 5, false);
-    assert_eq!(host_row(&closed, &c).text, SlotText::Closed);
+fn the_host_changes_the_teams_of_the_computers_and_its_own() {
+    let own = Row { menu: TypeMenu::Own, edits_team: true };
+    assert_eq!(host_row(&slot(Human, 0, true), 0), own);
+    assert_eq!(host_row(&slot(Computer, 1, false), 0), Row { menu: TypeMenu::Free, edits_team: true });
+    assert_eq!(host_row(&slot(Human, 1, false), 0), Row { menu: TypeMenu::Taken, edits_team: false });
+    assert_eq!(host_row(&slot(Closed, 5, false), 0), Row { menu: TypeMenu::Free, edits_team: false });
 }
 
 #[test]
-fn rows_past_eight_never_show() {
-    let c = single_player();
-    let computer = slot(Computer, 9, false);
-    let p = player_plan(&computer, &c);
-    assert_eq!((p.team, p.citizens, p.engine), (Shown::NEITHER, Shown::NEITHER, Shown::NEITHER));
-    assert!(!name_plan(&computer, &c).box_shown);
-}
-
-#[test]
-fn saved_games_show_open_slot_names_without_a_type_menu() {
-    let c = EeScreensLobbyContext { load_type: 2, ..single_player() };
-    let open = slot(Open, 2, false);
-    let n = name_plan(&open, &c);
-    assert_eq!((n.box_shown, n.label_shown), (false, true));
-    assert_eq!(host_row(&open, &c).text, SlotText::Name);
-}
-
-#[test]
-fn a_scenarios_rows() {
-    let c = EeScreensLobbyContext { load_type: 1, host_ready: true, ..single_player() };
-    let open = slot(Open, 4, false);
-    let r = host_row(&open, &c);
-    assert_eq!(
-        (r.menu, r.text, r.controls),
-        (TypeMenu::ScenarioFree, SlotText::Computer, [Neither, Neither, Neither, Neither])
-    );
+fn a_scenario_sets_the_teams_and_says_who_may_play() {
+    let row = |menu| Row { menu, edits_team: false };
+    assert_eq!(host_row(&slot(Open, 4, false), 1), row(TypeMenu::ScenarioFree));
     let mut human = slot(Human, 2, false);
-    assert_eq!(host_row(&human, &c).menu, TypeMenu::ScenarioTaken);
+    assert_eq!(host_row(&human, 1), row(TypeMenu::ScenarioTaken));
     human.b36 = true;
-    assert_eq!(host_row(&human, &c).menu, TypeMenu::Free);
-    // a ready scenario host's open slot plays as a computer: its team and citizens show as labels
-    let p = player_plan(&open, &c);
-    assert_eq!((p.team, p.citizens), (Shown::LABEL, Shown::LABEL));
+    assert_eq!(host_row(&human, 1), row(TypeMenu::Free));
 }
 
 #[test]
-fn a_clients_rows() {
-    let c = EeScreensLobbyContext { server: false, multiplayer: true, load_type: 0, host_ready: false };
-    let me = slot(Human, 3, true);
-    let r = client_row(&me, &c);
-    assert_eq!((r.menu, r.controls), (TypeMenu::Own, [Edit, Edit, Edit, Label]));
-    let other = slot(Human, 4, false);
-    assert_eq!(client_row(&other, &c).controls, [Label; 4]);
-    assert!(name_plan(&me, &c).box_shown); // not ready yet: the own type box
-    assert!(!name_plan(&other, &c).box_shown);
-    assert_eq!(player_plan(&me, &c).ready, Shown::EDIT);
+fn a_client_changes_only_its_own_row() {
+    assert_eq!(client_row(&slot(Human, 3, true), 0), Row { menu: TypeMenu::Own, edits_team: true });
+    assert_eq!(client_row(&slot(Human, 4, false), 0), Row { menu: TypeMenu::Free, edits_team: false });
 }
 
 #[test]

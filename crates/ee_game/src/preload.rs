@@ -5,6 +5,7 @@ use crate::preload_queue::{
     PreloadQueue, Worker, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE, MESSAGE_QUIT,
 };
 use crate::sim_world::ReleasedWorld;
+use ee_base::string_ids;
 use ee_sim::ids::NetSlot;
 use ee_sim::units::graphics_needed::GraphicsNeeded;
 
@@ -22,14 +23,6 @@ pub(crate) fn shutdown(preload: &PreloadQueue) {
         loader.done.wait();
     }
 }
-
-/// The load's texts (ee/EEStringIDs.h): IDS_LOADING_GLOBAL_MEDIA, IDS_POPULATING_WORLD, IDS_LOADING_COMPLETE,
-/// IDS_WAITING_FOR_PLAYERS, IDS_NO_NETWORK_PORT.
-const IDS_LOADING_GLOBAL_MEDIA: i32 = 30291;
-const IDS_POPULATING_WORLD: i32 = 30294;
-const IDS_LOADING_COMPLETE: i32 = 30296;
-const IDS_WAITING_FOR_PLAYERS: i32 = 30606;
-const IDS_NO_NETWORK_PORT: u16 = 33186;
 
 /// `EEDataPreLoading::LoadGameErrorDone`: tells the user interface that loading the game failed once the error box is closed.
 fn load_game_error_done(_: &[u8]) {
@@ -76,7 +69,7 @@ fn load_game(
     #[cfg(feature = "test_profile")]
     crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Start);
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.0);
-    crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_GLOBAL_MEDIA);
+    crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_LOADING_GLOBAL_MEDIA);
     if !skip_game_media {
         crate::gamecpp::with_world_read_lock(|| crate::gamecpp::startup::load_media(&owner.graphics()));
     }
@@ -87,7 +80,7 @@ fn load_game(
     }
     let created = if crate::gamecpp::net::global().is_unpublished_server() {
         // Nobody would answer the loaded game: it would wait on its loading screen for ever.
-        let text = ee_base::util::strings::resource_string(IDS_NO_NETWORK_PORT).unwrap_or_default();
+        let text = ee_base::util::strings::resource_string(string_ids::IDS_NO_NETWORK_PORT as u16).unwrap_or_default();
         Err(text.as_bytes().to_vec())
     } else {
         owner.command(|sim_world| crate::gamecpp::state::create(owner, &mut options, sim_world))
@@ -112,7 +105,7 @@ fn load_game(
                 owner.physics().clear_server_messages();
             }
             crate::ui_runtime::ui_objects::ui_set_load_progress(0.6);
-            crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
+            crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_POPULATING_WORLD);
             owner.command(|sim_world| crate::gamecpp::world::start_game(owner, launch, sim_world));
             load_start_graphics(owner);
             owner.graphics_thread.resume();
@@ -135,15 +128,15 @@ fn load_game(
     } else {
         let net = crate::gamecpp::net::global();
         if !net.is_multiplayer() {
-            crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_COMPLETE);
+            crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_LOADING_COMPLETE);
         } else {
-            crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_WAITING_FOR_PLAYERS);
+            crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_WAITING_FOR_PLAYERS);
         }
         crate::ui_runtime::ui_objects::ui_set_load_progress(1.0);
         // TEST ONLY: the fixture's load hold (every end on its loading screen, loaded, before it tells the server)
         #[cfg(feature = "test_profile")]
         crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Loaded);
-        // kMessageStartLoadingResponse {the client's send-to slot (the server's own), the local player's id, 0}
+        // StartLoadingResponse {the client's send-to slot (the server's own), the local player's id, 0}
         let slot = if net.is_client() {
             // (with a client that is gone the response has no session to go through anyway)
             net.client.as_ref().map_or(0, |c| NetSlot::to_wire(c.my_send_to_slot()))
@@ -155,10 +148,8 @@ fn load_game(
             crate::gamecpp::player_id(player, sim_world)
         });
         let values = [slot.into(), id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
-        let response = crate::gamecpp::mrecord::new_record(
-            ee_sim::message_ids::EEMessageID::kMessageStartLoadingResponse as u8,
-            &values,
-        );
+        let response =
+            crate::gamecpp::mrecord::new_record(ee_sim::message_ids::GameMessageKind::StartLoadingResponse, &values);
         net.local_input(response, None).ok();
         if net.is_client() {
             crate::gamecpp::session_objs::with_current_client(|t| t.has_loaded = true);
@@ -322,12 +313,12 @@ mod tests {
 
     #[test]
     fn the_load_texts_are_the_resource_strings() {
-        let text = |id: i32| ee_base::util::strings::resource_string(id as u16).unwrap();
-        assert!(text(IDS_LOADING_GLOBAL_MEDIA).starts_with("Loading Global Media"));
-        assert!(text(IDS_POPULATING_WORLD).starts_with("Populating World"));
-        assert!(text(IDS_LOADING_COMPLETE).starts_with("Loading Complete"));
-        assert!(text(IDS_WAITING_FOR_PLAYERS).starts_with("Waiting for players"));
-        assert!(text(i32::from(IDS_NO_NETWORK_PORT)).starts_with("The game could not open its network port"));
+        let text = |id: u32| ee_base::util::strings::resource_string(id as u16).unwrap();
+        assert!(text(string_ids::IDS_LOADING_GLOBAL_MEDIA).starts_with("Loading Global Media"));
+        assert!(text(string_ids::IDS_POPULATING_WORLD).starts_with("Populating World"));
+        assert!(text(string_ids::IDS_LOADING_COMPLETE).starts_with("Loading Complete"));
+        assert!(text(string_ids::IDS_WAITING_FOR_PLAYERS).starts_with("Waiting for players"));
+        assert!(text(string_ids::IDS_NO_NETWORK_PORT).starts_with("The game could not open its network port"));
     }
 
     /// The worker of each session ends by its own quit, after what was posted before it.

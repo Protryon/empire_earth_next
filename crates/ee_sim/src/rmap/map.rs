@@ -2,6 +2,7 @@
 //! long` is `u32` and `long` is `i32` here on every target: the width the Windows build, the recorded gate and the
 //! original 32-bit generator have.
 
+use crate::rmap::kinds::{LandTeam, MapCharacteristics, MapObject};
 use crate::rmap::math::Point;
 use ee_base::random::URandom;
 
@@ -68,10 +69,10 @@ impl Circle {
 }
 
 /// `EERMObject`. `object_type` is meaningful for trees only (the C++ leaves it unset on the other kinds).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Object {
     pub location: Point,
-    pub kind: i32,
+    pub kind: MapObject,
     pub object_type: i32,
 }
 
@@ -106,9 +107,9 @@ pub struct ResourceSlot {
 }
 
 /// `EERMSpacingRule`.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct SpacingRule {
-    pub kind: i32,
+    pub kind: MapObject,
     pub minimum: i32,
     pub maximum: i32,
 }
@@ -121,7 +122,7 @@ pub struct Player {
     pub position: Point,
     pub radius: f32,
     pub index: u32,
-    pub team: i32,
+    pub team: LandTeam,
     pub tile_count: i32,
     pub is_neutral: bool,
     pub is_outer: bool,
@@ -136,20 +137,6 @@ pub struct Team {
     pub positions: Vec<Point>,
 }
 
-pub const OBJECT_STONE: i32 = 0;
-pub const OBJECT_GOLD: i32 = 1;
-pub const OBJECT_TREE: i32 = 2;
-pub const OBJECT_FISH: i32 = 5;
-pub const OBJECT_IRON: i32 = 6;
-pub const OBJECT_COUNT: u32 = 7;
-
-pub const CHARACTERISTIC_PLANETS: u32 = 4;
-pub const CHARACTERISTIC_EARTH_OR_MARS: u32 = 8 | 0x10;
-
-pub const TEAM_INNER_NEUTRAL: i32 = -16;
-pub const TEAM_OUTER_NEUTRAL: i32 = -15;
-pub const TEAM_MOON: i32 = -14;
-
 /// Every scalar the generator reads or writes (`EERandomMap`'s members).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Settings {
@@ -161,7 +148,7 @@ pub struct Settings {
     pub maximum_y: u32,
     pub grid_size: u32,
     pub tile_count: u32,
-    pub map_characteristics: u32,
+    pub map_characteristics: MapCharacteristics,
     pub river_width: u32,
     pub num_team_players: u32,
     pub num_moons: u32,

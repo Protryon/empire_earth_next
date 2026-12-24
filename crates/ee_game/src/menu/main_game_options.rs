@@ -8,7 +8,6 @@ use std::cell::RefCell;
 
 use crate::menu::menu_event::{screen_events, MenuEvent};
 use crate::menu::save_load::{FileKind, SaveLoadEvent};
-use ee_base::lle_enums::KeyCode;
 
 screen_events! {
     /// The events of the menu and of its questions, answered yes, and the briefing of the main game form.
@@ -43,18 +42,6 @@ screen_events! {
 // The numbers of the shared view's reads (`ui_host::game_view`).
 
 // The retired game effects, which `ui_host`'s replay still names.
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_TO_EDITOR: u32 = 0x202; // the physics' 0x402, PostEnterScenarioEditor, PostPauseInformation
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_USER_PAUSE: u32 = 0x203; // PostAction(new EEAUserPauseGame)
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_REQUEST_PAUSE: u32 = 0x204; // NEMClientRequestPause to the local input
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD: u32 = 0x206; // the scenario load form swapped in, the game paused
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_BRIEFING: u32 = 0x207; // EEDisplayScenarioIntro
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_EXIT: u32 = 0x209; // EEExitGame
 
 /// The menu's buttons, by their control (`dbuicontrols`, form 28).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -130,9 +117,8 @@ pub trait OptionsHost {
 
     /// The main game's options button stops blinking.
     fn stop_options_blinking(&mut self);
-    fn clear_hot_keys(&mut self);
-    /// `key` without a modifier fires `event`.
-    fn add_hot_key(&mut self, key: u32, event: OptionsEvent);
+    /// Escape fires `event`, and no other key anything.
+    fn set_escape_event(&mut self, event: OptionsEvent);
     /// `button`'s release fires `event`.
     fn set_button_event(&mut self, button: Button, event: OptionsEvent);
     fn show_button(&mut self, button: Button, shown: bool);
@@ -164,8 +150,7 @@ fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &RefCell<MainGameOptions>, sim_wo
     }
     // divergence: Escape closes the menu (the other half of the main game's Escape toggle); the form keeps its hot
     // keys between openings, so the previous opening's go first
-    h.clear_hot_keys();
-    h.add_hot_key(KeyCode::Escape as u32, OptionsEvent::ReturnToGame);
+    h.set_escape_event(OptionsEvent::ReturnToGame);
     h.set_button_event(Button::ReturnToGame, OptionsEvent::ReturnToGame);
     h.set_button_event(Button::Resign, OptionsEvent::Resign);
     h.set_button_event(Button::Pause, OptionsEvent::Pause);

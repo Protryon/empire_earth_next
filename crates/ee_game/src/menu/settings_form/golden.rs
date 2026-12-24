@@ -10,6 +10,7 @@
 //! The driver relinked over `EEScreens.cpp` and this crate prints the same file, and the same on seeds 2-4 at ten
 //! times the size.
 
+use crate::ui_host::screen_numbers::*;
 use std::collections::HashMap;
 
 use super::*;

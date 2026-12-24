@@ -17,6 +17,7 @@ mod scrolling;
 mod snapshot;
 mod widgets;
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::probe::ProbeTag;
 use ee_iced::{ButtonSkin, Element, FlatButton, PanelSkin, ProbeWrap, Rgba, SkinnedButton, SkinnedPanel, UiRenderer};
@@ -50,12 +51,6 @@ use widgets::{clip_text, ModalLayer, ScrollListViewport, ToolkitScrollbar};
 
 /// The help banner's delay (`dbuiforms.csv` civbuilder_main_form and its dialogs: `mHelpTextTimeDelay` 800).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(800);
-
-/// Form IDs (`dbuiforms.csv`), which name the fonts of a form's controls.
-pub const FORM_CIV_BUILDER: u32 = 7;
-pub const FORM_CIV_NAME: u32 = 15;
-pub const FORM_CIV_SAVE: u32 = 16;
-pub const FORM_CIV_LOAD: u32 = 17;
 
 /// Which medallion button on Form 7 is hovered (for the tooltip banner).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,9 +159,9 @@ impl CivBuilderScreen {
         self.fonts.set_render_scale(scale);
     }
 
-    /// The font of form `form`'s control `control` (its `dbuicontrols` record).
-    fn font(&self, form: u32, control: u32) -> ControlFont {
-        self.assets.fonts.of(form, control)
+    /// The font of the control `control` of the screen (its `dbuicontrols` record).
+    fn font(&self, screen: ScreenId, control: u32) -> ControlFont {
+        self.assets.fonts.of(screen, control)
     }
 
     /// The screen's pictures to upload before its first frame ([`Assets::preload_images`]).

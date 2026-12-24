@@ -1,6 +1,7 @@
 //! A scenario object's unit class filter (`EESMObject::AcceptsClass`) and its choice of a class to create
 //! (`PickUnitType`) over the host's reads of the unit class table and the unit sets.
 
+use crate::ids::ClassId;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::unit_ids::EEUnitCategory;
@@ -91,8 +92,8 @@ pub fn accepts_class<H: ClassQuery>(
 /// consumes a sample, even when it contains just one class.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum ClassPick {
-    Fixed(i32),
-    Draw(Vec<i32>),
+    Fixed(Option<ClassId>),
+    Draw(Vec<ClassId>),
 }
 
 impl ClassPick {
@@ -102,20 +103,20 @@ impl ClassPick {
         sim_world: &crate::World,
     ) -> Self {
         if filter.class != 0 {
-            return Self::Fixed(filter.class as i32);
+            return Self::Fixed(ClassId::from_record(filter.class as i32));
         }
         let classes = eligible_classes(host, filter.family, sim_world);
         if classes.is_empty() {
-            Self::Fixed(-1)
+            Self::Fixed(None)
         } else {
             Self::Draw(classes)
         }
     }
 }
 
-/// Collect type numbers in table order. Keep duplicates and signed values so
-/// the subsequent random draw has the original bounds and weighting.
-pub(super) fn eligible_classes<H: ClassQuery>(host: &mut H, family: u32, sim_world: &crate::World) -> Vec<i32> {
+/// Collect the unit types in table order. Keep duplicates, so the subsequent random draw has the original bounds and
+/// weighting.
+pub(super) fn eligible_classes<H: ClassQuery>(host: &mut H, family: u32, sim_world: &crate::World) -> Vec<ClassId> {
     let mut classes = Vec::new();
     let count = host.read_class(ScenarioRead::ClassCount, sim_world) as i32;
     for i in 0..count {
@@ -128,7 +129,7 @@ pub(super) fn eligible_classes<H: ClassQuery>(host: &mut H, family: u32, sim_wor
         }
         let kind = host.read_class(ScenarioRead::ClassType(i), sim_world) as i32;
         if family_matches(host, family, i, kind, sim_world) == Some(true) {
-            classes.push(kind);
+            classes.extend(ClassId::from_record(kind));
         }
     }
     classes
@@ -221,16 +222,20 @@ mod tests {
         let mut w = world();
         use crate::scenario::world_views::ScenarioContext;
         let empty = ScenarioContext::default();
-        assert_eq!(empty.choose_class(ClassPick::filtered(&mut w, f(9, 0, 0), sim_world), sim_world), 9);
-        assert_eq!(empty.choose_class(ClassPick::filtered(&mut w, f(0, 0x30, 0), sim_world), sim_world), -1);
+        assert_eq!(
+            empty.choose_class(ClassPick::filtered(&mut w, f(9, 0, 0), sim_world), sim_world),
+            Some(ClassId::new(9))
+        );
+        assert_eq!(empty.choose_class(ClassPick::filtered(&mut w, f(0, 0x30, 0), sim_world), sim_world), None);
         let shared = sim_world.shared.clone();
         let scene = ScenarioContext { shared: Some(&shared), ..empty };
         let mut reference = ee_base::random::RandomStream::default();
         for (family, choices) in [(0, vec![0, 1, 3, 5]), (0x75, vec![3, 5]), (6, vec![5])] {
             let pick = ClassPick::filtered(&mut w, f(0, family, 0), sim_world);
+            let choices: Vec<ClassId> = choices.into_iter().map(ClassId::new).collect();
             let expected = choices[reference.generate_int(0, choices.len() as i32 - 1) as usize];
             assert_eq!(pick, ClassPick::Draw(choices));
-            assert_eq!(scene.choose_class(pick, sim_world), expected);
+            assert_eq!(scene.choose_class(pick, sim_world), Some(expected));
             assert_eq!(scene.seed(sim_world), reference.seed());
         }
     }

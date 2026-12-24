@@ -1,6 +1,7 @@
 //! Validate current saved technology IDs and epoch counters before any
 //! catalog is published. Each compiled epoch owns a row and a node list,
 //! and every row in turn carries a class list.
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::{
     ids::{ButtonHandle, TechTreeId},
@@ -24,7 +25,7 @@ struct Epoch {
 
 struct Entry {
     record: EeTechTreeRecord,
-    classes: Vec<u32>,
+    classes: Vec<ClassId>,
 }
 
 impl Entry {
@@ -33,7 +34,7 @@ impl Entry {
         let record = EeTechTreeRecord::from_db_bytes(&bytes);
         let mut classes = Vec::new();
         for _ in 0..file.number()? {
-            classes.push(file.number()?);
+            classes.push(ClassId::from_record(file.number()? as i32).ok_or("a technology's unit type")?);
         }
         Ok(Self { record, classes })
     }
@@ -190,7 +191,7 @@ mod tests {
         let mut world = crate::World::new();
         let tree = db.install(&mut world).unwrap();
         let node = world.tech().tree_get(tree, TechnologyId::new(1023)).unwrap();
-        assert_eq!(world.tech().node_data(node).unwrap().unit_classes(), &[88]);
+        assert_eq!(world.tech().node_data(node).unwrap().unit_classes(), &[ClassId::new(88)]);
         assert_eq!(world.tech().fields(node).epoch, 0);
         assert_eq!((world.tech().node_count(), world.tech().data_count()), (2, 2));
         assert!(db.install(&mut world).is_err());

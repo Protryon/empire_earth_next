@@ -171,7 +171,7 @@ What `OnceLock` and `LazyLock` hold in `ee_game` and `ee_render`:
 |---|---|---|
 | `OWNER`, twice | `lib.rs` | stays: the root, from which everything else is passed down |
 | `ACTIVE`, `NONE`, `LIMITS` | `mods.rs` | stay: the mods of this run of the program, which nothing changes |
-| `PRESENTATION` | `mods/presentation.rs` | stays for now: the mods' handlers of this machine, alive in the menus and through every game |
+| `PRESENTATION` | `mods/presentation.rs` | stays: the handlers of the mods in `ACTIVE`, made once from them and alive in the menus and through every game |
 | `DIR`, `AIS`, `MENU`, `HASH`, `CHOICES` | `cp_engine.rs` | stay: read once from the computer players' files |
 | `STRINGS`, `MOD_EPOCHS`, `MOD_MAP_SIZES`, `THEME`, `HEIGHTS` | `lobby/strings.rs`, `iced_ui/theme.rs`, `startup.rs` | stay: texts, colours and font sizes, the same for the whole run |
 | `DATABASE`, `SETTINGS` | `database.rs`, `global_objects.rs` | not values made once: a table and the settings behind their locks, see above |
@@ -182,8 +182,14 @@ What `OnceLock` and `LazyLock` hold in `ee_game` and `ee_render`:
 
 Gone: the fixture's `MESSAGE_HOOK` (a field of the `WorldCell`, beside the tick's), the minimap's `LIGHT` (computed when the
 terrain is drawn), the mods' `ANY` (asked of the mods at each frame), the graphics thread's `THREAD`
-(`WorldCell::graphics_thread`, beside the graphics system it draws with; `rts/graphics.rs` `GraphicsLink`), and the
-game's `MOUSE` (`WorldCell::mouse`; `rts/mouse.rs` `GameMouse`).
+(`WorldCell::graphics_thread`, beside the graphics system it draws with; `rts/graphics.rs` `GraphicsLink`), the
+game's `MOUSE` (`WorldCell::mouse`; `rts/mouse.rs` `GameMouse`), its `GAME_WINDOW` (`WorldCell::window`; `ee_render`
+`window.rs` `GameWindow`) and the window's `REDRAW` (with the graphics thread's state). The window was behind a mutex, and a
+second one inside held it through each of the platform's calls. It is opened once and never replaced, so the value needs
+no lock: the window's number is set once, and the size stands beside it in one atomic.
+
+Stays: `DATA_PATH` (`startup.rs`), the folders and archives that this run of the program reads. The loaders ask for it on
+their own threads, before there is a game. Its lock is held while one `Arc` is copied.
 
 ## The locks of `ee_render`
 
@@ -231,3 +237,29 @@ process was gone.
 ## Open
 
 Nothing.
+
+## The locks of `ee_audio` and `ee_net`
+
+Read on 24 December on `62116d0581`, for the same question. By reading, not by a run. I found no pair that waits for each
+other. In `ee_net` three queues had two locks each, one inside the other; they have one each now.
+
+`ee_audio`, in the order in which they are taken:
+
+| Lock | Where | Under it | Verdict |
+|---|---|---|---|
+| the screens' music | `sound/managerobj.rs` `menu_music` | the manager | stays. The track is decoded outside it |
+| the manager | `sound/managerobj.rs` `state` | the path, the nodes, the mixer's channels | stays. A sound that is loaded (`load`) is read and decoded under it, so a sound that starts meanwhile waits for the disk. It ends, but the waiter can be a physics tick with the World in hand. The screens' music shows the way out: decode first |
+| the conductor | `sound/conductorobj.rs` `playback` | the mixer's music source, the performance | stays |
+| the mixer's `sources`, then the performance; its `state`, `stats` | `mixer/mixer.rs`, `dmusic/seam.rs` | nothing else | stay: the device's thread takes them for each buffer |
+| the mixers, managers and nodes of the engine; the path; the device | `sound/engine.rs`, `managerobj.rs`, `mixer/plugin.rs` | nothing | stay. The device's thread is waited for outside all of them |
+
+`ee_net`:
+
+| Lock | Where | Under it | Verdict |
+|---|---|---|---|
+| the server's tick | `net/server.rs` `sct_lock` | the World, and all the locks below | stays: tick first, then the World (rust-game1.md, "Nested, in one order") |
+| the server's inputs | `net/server.rs` `inputs` | nothing | one lock now. The second was held while the first playable tick took in a saved game's orders, and an input's filter can wait for the World. A save asks for the waiting orders with the World in hand. The orders that can wait there need no World, so nothing hung |
+| the sent messages | `net/msgmgr.rs` `s` | nothing | one lock now |
+| the client's incoming messages | `net/client.rs` `incoming` | nothing | one lock now. The second was held while a message was handled, with its wait for the World; the receiving thread waits for the end of that by an event anyway |
+| the client's connection, answer, throttle and waiting inputs; the server's checks, reconnections, slots and waited-for messages; the tuning | `net/client.rs`, `net/server.rs`, `net/tune.rs` | nothing | stay: each for one read or one write |
+| the protocol's session, the sockets, the relay's state, the clients of the TCP plug-in | `net/protocol.rs`, `net/tokio_host.rs`, `net/relay_host.rs`, `ee_net_tcp` | nothing | stay. Sockets are opened, waited for and closed outside them |

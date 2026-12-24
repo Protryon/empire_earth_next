@@ -582,7 +582,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
             scene.choose_class(pick, sim_world)
         })
     };
-    assert_eq!(pick(0), 9); // parent missing from retained manager
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(9))); // parent missing from retained manager
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));
     assert_eq!(read(ScenarioRead::ObjectExists(1)), Some(0));
     write_world(|world| {
@@ -596,8 +596,8 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         fields.is_select_on_map = true;
         fields.selected_by_check = 3;
     });
-    assert_eq!(pick(0), 17); // parent filter comes from installed manager
-    assert_eq!(pick(2), -1); // cycle in the installed list
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(17))); // parent filter comes from installed manager
+    assert_eq!(pick(2), None); // cycle in the installed list
     assert_eq!(read(ScenarioRead::ObjectSelectedByCheck(0)), Some(3));
     let parent = write_world(|world| {
         let store = world.scenario_mut();
@@ -605,13 +605,13 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         store.element_mut(parent).unwrap().as_object_mut().unwrap().fields.is_select_on_map = true;
         parent
     });
-    assert_eq!(pick(0), -1);
+    assert_eq!(pick(0), None);
     write_world(|world| {
         for target in [id, parent] {
             world.scenario_mut().element_mut(target).unwrap().as_object_mut().unwrap().units.items.push(SOLDIER as u32)
         }
     });
-    assert_eq!(pick(0), 0x2e7);
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(0x2e7)));
     assert!(!fixture_scene(None)
         .owner()
         .update(|sim_world| fixture_scene(Some(header))
@@ -648,7 +648,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     write_world(|world| world.scenario_mut().remove_manager(manager));
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
-    assert_eq!(pick(0), 9);
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(9)));
 }
 
 #[test]

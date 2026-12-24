@@ -114,8 +114,8 @@ pub(crate) fn present_camera(
     }
 }
 
-fn window_size(height: bool) -> u32 {
-    let (w, h) = super::published_window_size().expect("the game window");
+fn window_size(owner: &crate::sim_world::WorldCell, height: bool) -> u32 {
+    let (w, h) = owner.window.client_size().expect("the game window");
     if height {
         h
     } else {
@@ -164,8 +164,8 @@ pub(crate) fn present_cinematic(owner: &crate::sim_world::WorldCell, cue: Cinema
             crate::ui_runtime::ui_objects::UiSignal::HudMode { mode, cursor_locked: Some(entering) }.post();
             owner.mouse.set_pointer(if entering { PointerShape::Hidden } else { PointerShape::Normal });
             if !entering {
-                let x = (window_size(false) / 2) as f32;
-                let y = (window_size(true) / 2) as f32;
+                let x = (window_size(owner, false) / 2) as f32;
+                let y = (window_size(owner, true) / 2) as f32;
                 owner.mouse.set_position(ee_base::math::types::Ge2DPoint { x, y });
             }
         }

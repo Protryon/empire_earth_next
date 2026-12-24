@@ -24,7 +24,6 @@ pub mod editor_actions_host;
 pub mod game_actions_cpp_host;
 pub(crate) mod gameops_direct;
 mod gfxops_direct;
-pub(crate) use gfxops_direct::window_size as game_window_size;
 pub(crate) mod ghost_preview;
 pub mod graphics;
 pub mod message;
@@ -358,13 +357,10 @@ pub(crate) fn viewport_set_view_rect(camera: &ee_render::camera::GameCamera, rec
 }
 
 /// OS window actions on the game window: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
-pub(crate) fn window_os_op(op: u8) {
+pub(crate) fn window_os_op(owner: &crate::sim_world::WorldCell, op: u8) {
     #[cfg(not(test))]
     {
-        let Some(os) = ee_base::plat_winit::GameWindow::current() else { return };
-        if game_window().is_none() {
-            return;
-        }
+        let Some(os) = owner.window.platform_window() else { return };
         match op {
             0 => os.show(false),
             1 => os.raise(),
@@ -374,30 +370,7 @@ pub(crate) fn window_os_op(op: u8) {
         }
     }
     #[cfg(test)]
-    let _ = op;
-}
-
-/// The game window: None before it is made and after it is deleted. Its lock stays: any thread may ask, and it is held
-/// while one handle is copied.
-static GAME_WINDOW: std::sync::Mutex<Option<ee_render::window::SharedWindow>> = std::sync::Mutex::new(None);
-
-/// The game window, or None before the window is made and after it is deleted.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn game_window() -> Option<ee_render::window::SharedWindow> {
-    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).clone()
-}
-
-/// Read both published dimensions without borrowing the window during a platform call.
-pub(crate) fn published_window_size() -> Option<(u32, u32)> {
-    Some(game_window()?.client_size())
-}
-
-/// The previous window is returned to the caller for teardown.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn set_game_window(
-    window: Option<ee_render::window::SharedWindow>,
-) -> Option<ee_render::window::SharedWindow> {
-    std::mem::replace(&mut *GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()), window)
+    let _ = (owner, op);
 }
 
 /// Draws the effects of `queue` in the graphics system the caller holds, in the effects' scene block.

@@ -1,5 +1,6 @@
 //! The selected unit's debug sound controls (form 22). The form has no background record.
 
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, SkinnedSlider, SliderSkin, UiRenderer};
 use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::Stack;
@@ -7,7 +8,7 @@ use iced_widget::Stack;
 use super::theme::{self, place, scale_frac_rect};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use super::FORM_DEBUG_SOUND as FORM;
+use super::ScreenId;
 use crate::menu::{
     debug_sound::{Command, Slider},
     menus::MenuHost,
@@ -97,8 +98,8 @@ impl Texts {
         let mut string =
             |id, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         Self {
-            close: string(30228, sim_world),
-            names: std::array::from_fn(|slot| string(29800 + slot as u32, sim_world)),
+            close: string(string_ids::IDS_LOBBY_OK, sim_world),
+            names: std::array::from_fn(|slot| string(string_ids::IDS_COMMAND_1 + slot as u32, sim_world)),
         }
     }
 }
@@ -119,7 +120,7 @@ impl Panel {
 
     fn new(db: &UiDb, texts: Texts, skin: SliderSkin) -> Result<Self, String> {
         let labels: Vec<_> = (0..31).filter(|i| i % 3 != 1).collect();
-        let fonts = db.screen_fonts(&[(FORM, &labels)])?;
+        let fonts = db.screen_fonts(&[(ScreenId::DebugSound, &labels)])?;
         Ok(Self { texts, skin, fonts, cache: FontCache::default(), ranges: [0; 10], values: Default::default() })
     }
 
@@ -148,7 +149,7 @@ impl Panel {
 
     // Some localized names are wider than a column at the table font size.
     fn label_font(&self, index: usize, text: &str, layout: &TextLayout, rect: Rectangle) -> ControlFont {
-        let mut font = self.fonts.of(FORM, index as u32);
+        let mut font = self.fonts.of(ScreenId::DebugSound, index as u32);
         let width = rect.width - 3.0;
         while font.px > 6 && layout.font(font, rect, 0.0).is_some_and(|f| f.measure(text) as f32 > width) {
             font.px -= 1;
@@ -160,7 +161,7 @@ impl Panel {
         let layout = TextLayout {
             fonts: &self.cache,
             window_height: size.height,
-            designed_height: self.fonts.designed_height(FORM),
+            designed_height: self.fonts.designed_height(ScreenId::DebugSound),
         };
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
         for (slot, key) in SLIDERS.iter().enumerate() {
@@ -182,9 +183,15 @@ impl Panel {
             }
         }
         let r = scale_frac_rect(RECTS[0], size);
-        let skin = theme::flat_button_skin(0.0, 12.0 * size.height / self.fonts.designed_height(FORM));
+        let skin = theme::flat_button_skin(0.0, 12.0 * size.height / self.fonts.designed_height(ScreenId::DebugSound));
         let close = FlatButton::new(skin, "ds_ok_debug_sound_panel", self.texts.close.clone())
-            .placed_label(layout.button(&self.texts.close, r, self.fonts.of(FORM, 0), 0.0, Color::BLACK))
+            .placed_label(layout.button(
+                &self.texts.close,
+                r,
+                self.fonts.of(ScreenId::DebugSound, 0),
+                0.0,
+                Color::BLACK,
+            ))
             .on_press(Message::Close);
         layers.push(place(close, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()

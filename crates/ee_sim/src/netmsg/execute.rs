@@ -10,11 +10,7 @@
 //! `long`s travel as i64 (Windows' are 32 bits, LP64's 64: the values here stay far inside both).
 
 use crate::game_ids::ResourceType;
-
-/// `EEMGameRestarting`: always runs.
-pub const TYPE_GAME_RESTARTING: u8 = 0x91;
-/// `EEMMigrationSlotInfo`: runs on a client whatever its selection id.
-pub const TYPE_MIGRATION_SLOT_INFO: u8 = 0x7c;
+use crate::message_ids::{GameMessageKind, MessageKind};
 
 /// `EEGetTradePrice`'s low limit (the `kHeightEpsilon` word, 0.01) and the curve's two words (0x449af8, 0x449afc).
 const TRADE_LIMIT_LOW: f32 = 0.01;
@@ -47,13 +43,19 @@ pub fn selection_copies(is_local: bool, message_id: u8, current_id: u8) -> bool 
     is_local && message_id == current_id
 }
 
-/// `ExecuteMessage`: a command runs when its selection id is the sender's last one; Game Restarting always, and on a
-/// client Migration Slot Info too. Otherwise the sender's active group is reset to its selection.
-pub fn command_runs(is_server: bool, message_type: u8, message_id: u8, last_id: u8) -> bool {
-    if message_id == last_id || message_type == TYPE_GAME_RESTARTING {
-        return true;
+/// `ExecuteMessage`: a command runs when its selection id is the sender's last one, or whatever its selection id is.
+/// Otherwise the sender's active group is reset to its selection.
+pub fn command_runs(is_server: bool, kind: MessageKind, message_id: u8, last_id: u8) -> bool {
+    message_id == last_id || runs_for_any_selection(is_server, kind)
+}
+
+/// The commands of a change of host: Game Restarting, and on a client Migration Slot Info.
+pub fn runs_for_any_selection(is_server: bool, kind: MessageKind) -> bool {
+    match kind {
+        MessageKind::Game(GameMessageKind::GameRestarting) => true,
+        MessageKind::Game(GameMessageKind::MigrationSlotInfo) => !is_server,
+        _ => false,
     }
-    !is_server && message_type == TYPE_MIGRATION_SLOT_INFO
 }
 
 /// The selection toggles (`EEMAddUnitToSelectedGroup`, `EEMAddAndRemoveUnitsFromSelectedGroup`) run twice while the
@@ -185,10 +187,6 @@ pub mod ffi {
         selection_copies(is_local != 0, message_id, current_id) as u8
     }
 
-    pub fn netmsg_command_runs(is_server: u8, message_type: u8, message_id: u8, last_id: u8) -> u8 {
-        command_runs(is_server != 0, message_type, message_id, last_id) as u8
-    }
-
     pub fn netmsg_selection_passes(executing_selection: u8) -> u32 {
         selection_passes(executing_selection != 0)
     }
@@ -248,8 +246,9 @@ mod tests {
         assert!(!selection_copies(false, 7, 7));
         for server in [false, true] {
             for t in 0..=255u8 {
-                assert!(command_runs(server, t, 3, 3));
-                let late = command_runs(server, t, 3, 4);
+                let Some(kind) = MessageKind::from_byte(t) else { continue };
+                assert!(command_runs(server, kind, 3, 3));
+                let late = command_runs(server, kind, 3, 4);
                 let want = t == 0x91 || (!server && t == 0x7c);
                 assert_eq!(late, want, "server {server} type {t:#x}");
             }

@@ -434,7 +434,7 @@ impl EeScenarioManagerData {
 /// constructs, copies and destroys them), read in place by the scenario manager, the save game header, the
 /// scenario briefing form and the editor's instructions tab.
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct EESMMediaStrings {
     pub aftermath: WideText,
     pub hints: WideText,

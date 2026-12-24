@@ -782,7 +782,8 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
         SiteInputs { unit: Some(replacement), class: Some(class), player: Some(handle), at: [6, 9], force: false }
     );
     assert_eq!(
-        ClearanceSite::Volcano { caster: Some(replacement), kind: 4, at: [8, 7] }.resolve(&world),
+        ClearanceSite::Volcano { caster: Some(replacement), class: crate::ids::ClassId::new(4), at: [8, 7] }
+            .resolve(&world),
         SiteInputs { unit: None, class: Some(class), player: Some(handle), at: [8, 7], force: true }
     );
 }

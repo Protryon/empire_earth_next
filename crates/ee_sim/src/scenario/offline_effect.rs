@@ -182,13 +182,12 @@ fn installed_classes(
     // The final predicates may reject every candidate. Validate the class
     // name fallback as well, without making its optional random draw.
     let classes = match records.class_pick(&records.current_lists(), e.object, sim_world) {
-        ClassPick::Fixed(id) if id >= 0 => vec![id],
-        ClassPick::Fixed(_) => return false,
+        ClassPick::Fixed(Some(class)) => vec![class],
+        ClassPick::Fixed(None) => return false,
         ClassPick::Draw(ids) => ids,
     };
     PlayerChoice::installed_players(world, (fields.owner as i32).into()).all(|player| {
         classes.iter().all(|&ty| {
-            let Some(ty) = ClassId::from_record(ty) else { return false };
             if rename {
                 let Some(class) = world.class(ty) else { return false };
                 player.objects.upgrades.get(class.fields.unit_type.index()).is_some_and(|&h| world.upgrade(h).is_some())

@@ -975,7 +975,7 @@ fn unit_status_control(
     group: &str,
     status: &crate::editor::editor_unit::status::UnitStatus,
 ) -> String {
-    use crate::editor::editor_unit::status::{UnitStatus, ARMOR};
+    use crate::editor::editor_unit::status::UnitStatus;
     let id = 0x41a + slot;
     let head = |kind: &str| format!("  c{i} {kind} id=0x{id:x} ix={i} g={group}");
     let shown = u8::from(status.shown);
@@ -1013,7 +1013,7 @@ fn unit_status_control(
         _ => format!(
             "{} r=156,634,240,650 m=0 bg=0,0,0,0 b=0 h=0 fg=0,0,0 tr=1 fh=14 '' lines=1 '{}'",
             head("UITextLabel"),
-            editor_string(ARMOR)
+            editor_string(string_ids::IDS_GAME_ARMOR)
         ),
     }
 }
