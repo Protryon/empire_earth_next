@@ -850,11 +850,14 @@ mod tests {
         let grant = Civilization { name: b"Local".to_vec(), upgrades: vec![] };
         let mut app = owner.update(|sim_world| grant.accept(owner, slot, rules, sim_world)).unwrap();
         let session = Session { owner };
-        assert!(session.owner.update(|sim_world| session.edit(2, PlayerChange::MiningLimit(19), sim_world)).is_none());
+        assert!(session
+            .owner
+            .update(|sim_world| session.edit(seat(2), PlayerChange::MiningLimit(19), sim_world))
+            .is_none());
         app.advance(ChoiceStep::AfterEffects(None), sim_world).unwrap();
         assert_eq!(
             session.owner.update(|sim_world| session.read(
-                2,
+                seat(2),
                 |w, p| w.player_by_handle(p).unwrap().fields.mining_limit,
                 sim_world
             )),
@@ -948,7 +951,7 @@ mod tests {
         assert!(host
             .owner
             .update(|sim_world| host.read(
-                2,
+                seat(2),
                 |w, p| research_target(w, p, TechnologyId::new(7), TechnologyId::new(7)),
                 sim_world
             ))
@@ -968,7 +971,7 @@ mod tests {
         assert!(host
             .owner
             .update(|sim_world| host.read(
-                2,
+                seat(2),
                 |w, p| research_target(w, p, TechnologyId::new(7), TechnologyId::new(7)),
                 sim_world
             ))
@@ -977,7 +980,7 @@ mod tests {
         assert_eq!(
             host.owner
                 .update(|sim_world| host.read(
-                    2,
+                    seat(2),
                     |w, p| research_target(w, p, TechnologyId::new(7), TechnologyId::new(7)),
                     sim_world
                 ))
@@ -987,28 +990,31 @@ mod tests {
         assert!(Session { owner: &other }
             .owner
             .update(|sim_world| Session { owner: &other }.read(
-                2,
+                seat(2),
                 |w, p| research_target(w, p, TechnologyId::new(7), TechnologyId::new(7)),
                 sim_world
             ))
             .is_none());
         let allow = |allow| PlayerChange::Technology { technology: TechnologyId::new(7), allow };
-        assert!(host.owner.update(|sim_world| host.edit(2, allow(true), sim_world)).is_none());
+        assert!(host.owner.update(|sim_world| host.edit(seat(2), allow(true), sim_world)).is_none());
         assert!(host.owner.inspect(|w| w.tech().fields(node).is_allowed));
-        assert_eq!(host.owner.update(|sim_world| host.edit(2, allow(false), sim_world)).map(|(_, id)| id), Some(node));
+        assert_eq!(
+            host.owner.update(|sim_world| host.edit(seat(2), allow(false), sim_world)).map(|(_, id)| id),
+            Some(node)
+        );
         assert!(!host.owner.inspect(|w| w.tech().fields(node).is_allowed));
         assert_eq!(
             host.owner.update(|sim_world| host.read(
-                5,
+                seat(5),
                 |w, p| w.player_by_handle(p).map_or(0, |p| p.fields.share_bonus),
                 sim_world
             )),
             0
         );
-        assert!(host.owner.update(|sim_world| host.edit(2, PlayerChange::MiningLimit(12), sim_world)).is_none());
+        assert!(host.owner.update(|sim_world| host.edit(seat(2), PlayerChange::MiningLimit(12), sim_world)).is_none());
         assert_eq!(
             host.owner.update(|sim_world| host.read(
-                2,
+                seat(2),
                 |w, p| w.player_by_handle(p).unwrap().saved.high_ground_bonus,
                 sim_world
             )),
@@ -1016,11 +1022,11 @@ mod tests {
         );
         assert!(Session { owner: &other }
             .owner
-            .update(|sim_world| Session { owner: &other }.edit(2, PlayerChange::MiningLimit(55), sim_world))
+            .update(|sim_world| Session { owner: &other }.edit(seat(2), PlayerChange::MiningLimit(55), sim_world))
             .is_none());
         assert_eq!(
             host.owner.update(|sim_world| host.read(
-                2,
+                seat(2),
                 |w, p| w.player_by_handle(p).unwrap().fields.mining_limit,
                 sim_world
             )),

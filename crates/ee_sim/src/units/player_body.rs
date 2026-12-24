@@ -2358,7 +2358,7 @@ mod selection_transaction_tests {
             player: PlayerHandle,
         }
         impl TownSplitHost for OwnerSplit<'_> {
-            fn player(&self, _: u32) -> Option<PlayerHandle> {
+            fn player(&self, _: PlayerId) -> Option<PlayerHandle> {
                 Some(self.player)
             }
             fn counter(&self) -> i32 {
@@ -2511,7 +2511,7 @@ mod selection_transaction_tests {
         );
 
         let mut split = TownSplit::new(OwnerSplit { owner: owner1, player: p1 });
-        split.reorder(0, &[1, 0]);
+        split.reorder(PlayerId::GAIA, &[1, 0]);
         let saved = crate::units::town_save::SavedTown {
             id: 99,
             hull: Vec::new(),
@@ -2521,8 +2521,8 @@ mod selection_transaction_tests {
             continent: 3,
             area: vec![1],
         };
-        assert!(split.stage(0, &saved));
-        split.commit(0);
+        assert!(split.stage(PlayerId::GAIA, &saved));
+        split.commit(PlayerId::GAIA);
 
         // Illegal nested borrow inside an active `inspect` still traps and releases cleanly.
         let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

@@ -218,7 +218,11 @@ pub(super) fn stage_native(
     towns: &[SavedTown],
 ) -> Result<(), &'static str> {
     let mut repair = TownRepair::new(world, owner);
-    let player = repair.world.player_by_handle(owner).ok_or("missing native town owner")?.raw_id();
+    let player = repair
+        .world
+        .player_by_handle(owner)
+        .and_then(crate::world::Player::player_id)
+        .ok_or("missing native town owner")?;
     for town in towns {
         if !repair.stage(player, town) {
             repair.discard();
