@@ -465,7 +465,7 @@ mod tests {
             hit_points: 40,
             tile_x: 3,
             tile_y: 4,
-            category: Some(EEUnitCategory::kUnitCategoryAirplane),
+            category: Some(EEUnitCategory::kUnitCategoryLand),
             unit_type: 42,
             domains: Domains::LAND,
             can_attack_ground: true,

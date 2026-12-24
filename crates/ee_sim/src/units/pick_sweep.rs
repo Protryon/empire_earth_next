@@ -191,6 +191,8 @@ mod tests {
                 object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
                 complex: true,
                 goal_kind: -1,
+                // of the class that a staged unit gets
+                category: Some(crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient),
                 ..Default::default()
             };
             crate::units::store::stage(&mut world, row);
