@@ -6,6 +6,7 @@ use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD};
 use super::placement_tests::{era, Fake};
 use super::player_ops::Domain;
+use crate::ai::switches::AiCheats;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
@@ -93,7 +94,7 @@ fn work_out_population(h: &mut Fake) {
         &h.rec,
         [1.0, 1.0],
         |player| h.players[player.raw() - 0x500].1,
-        || h.cheats & CP_CHEAT_POP_BAND != 0,
+        || h.cheats.has(AiCheats::POPULATION_BAND),
     );
     if let Some(cap) = cap {
         h.rec.mPopulationCap = cap;
@@ -134,7 +135,7 @@ fn population_cap_scales_and_respects_exemptions() {
     // without the band cheat no pull toward the human population
     work_out_population(&mut h);
     assert_eq!(h.rec.mPopulationCap, 100);
-    h.cheats = CP_CHEAT_POP_BAND;
+    h.cheats = AiCheats::POPULATION_BAND;
     work_out_population(&mut h);
     assert_eq!(h.rec.mPopulationCap, 80);
     // the difficulty's scale, capped by the own limit
@@ -313,7 +314,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     let mut data = ee_data::tables::SimulationData::default();
     data.rules.game_options.difficulties.resize(2, Default::default());
     data.rules.game_options.difficulties[0].ai_cheats = 0;
-    data.rules.game_options.difficulties[1].ai_cheats = CP_CHEAT_RETIRE;
+    data.rules.game_options.difficulties[1].ai_cheats = 64;
     world.install_data(data.into());
     world.install_map(Box::new(Map::new(1.)));
     let slot = PlayerId::new(1).unwrap();

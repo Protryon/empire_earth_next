@@ -570,10 +570,6 @@ pub(crate) const TRIGGER_AT_RENDEZVOUS: i64 = 12011;
 pub(crate) const RESOURCE_FOOD: i32 = 2;
 pub(crate) const RESOURCE_GOLD: usize = 5;
 pub(crate) const RESOURCE_IRON: usize = 6;
-pub(crate) const CHEAT_COST: i64 = 1;
-pub(crate) const CHEAT_REVEAL: i64 = 2;
-pub(crate) const CHEAT_EPOCHS: i64 = 4;
-pub(crate) const CHEAT_EXTRA: i64 = 8;
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 pub(crate) const MAP_WATERLESS: i64 = 2;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.

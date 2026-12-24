@@ -540,7 +540,9 @@ December 24, on `rust-units-small`.
 | Six yes-or-no fields of the commands' copy of a unit (`EeUnitRecord`) as `u8`, one with its own constants for 0 and 1 | `bool` |
 | The kinds of a unit's class and of a group (`mKindFlags`, `kind_flags`), as `i32`, `i64` and `u32`, with an enum of 18 bits, a copy of it as constants and a second copy in the pointer's code | `UnitKinds` (`unit_ids.rs`) |
 | The line of a class for the computer players (`mAIKind`, `mCounterKind1..3`), as `u32`, `i32`, `i64` and `u64`, with six copies of the hero's 0x1b | `AiKind` (`unit_ids.rs`), a number of the table with names for the lines the code asks for: a mod may add lines, so it is no enum |
+| What a difficulty lets the computer players do (`ai_cheats`), as constants in two files, a list of names by position and an array of seven `bool` | `AiCheats` (`ai/switches.rs`), with its names beside its bits |
 
 - `the_flags_keep_their_bits` pins the bits of `HiddenFlags`: the checksum of the state and the drawing's recordings hold them.
 - `the_unit_kinds_keep_their_bits` pins `UnitKinds`: saved groups and selections write the number, and the recorded pointers and clicks hold it.
 - `the_ai_kinds_keep_their_numbers` pins `AiKind`.
+- `the_cheats_keep_their_bits_and_names` pins `AiCheats`: gameoptions.yaml's list becomes the number.

@@ -188,10 +188,7 @@ pub(super) fn tuning(
     t.population_limit = crate::units::player_econ::base_population_limit(w, me.player());
     let id = me.id() as u64;
     let settings = me.player().ai_session().switches_for(w.data().clone());
-    let cheats = settings.cheats(id, difficulty);
-    for k in 0..7 {
-        t.cheats[k] = cheats & (1 << k) != 0;
-    }
+    t.cheats = settings.cheats(id, difficulty);
     let p = settings.rule(id);
     let n = p.id.len().min(127);
     for (slot, &c) in t.id.iter_mut().zip(&p.id[..n]) {

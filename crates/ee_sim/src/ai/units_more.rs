@@ -20,6 +20,7 @@ use std::ffi::{c_int, CStr};
 
 use super::*;
 use crate::ai::next_state::LiveNext;
+use crate::ai::switches::AiCheats;
 use crate::cp::{placement::PlacementMode, Selection as _};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -53,7 +54,7 @@ pub struct EeAiUnitsTuning {
     pub fills_garrison: bool,
     pub sees_all: bool,
     pub population_limit: i32,
-    pub cheats: [bool; 7],
+    pub cheats: AiCheats,
     /// the personality's id (NUL-terminated)
     pub id: [u8; 128],
     pub epoch_pressure_start: f32,
@@ -108,7 +109,7 @@ impl Default for EeAiUnitsTuning {
             fills_garrison: false,
             sees_all: false,
             population_limit: 0,
-            cheats: [false; 7],
+            cheats: AiCheats::NONE,
             id: [0; 128],
             epoch_pressure_start: 0.0,
             epoch_pressure_full: 0.0,
@@ -810,9 +811,17 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_bool(l, c"sees_all", tu.sees_all);
     set_int(l, c"population_limit", tu.population_limit);
     l.create_table(0, 7);
-    const CHEATS: [&CStr; 7] = [c"cost", c"reveal", c"epochs", c"extra", c"popband", c"catchup", c"retire"];
-    for (k, name) in CHEATS.iter().enumerate() {
-        set_bool(l, name, tu.cheats[k]);
+    const CHEATS: [(&CStr, AiCheats); 7] = [
+        (c"cost", AiCheats::COST),
+        (c"reveal", AiCheats::REVEAL),
+        (c"epochs", AiCheats::EPOCHS),
+        (c"extra", AiCheats::EXTRA),
+        (c"popband", AiCheats::POPULATION_BAND),
+        (c"catchup", AiCheats::CATCH_UP),
+        (c"retire", AiCheats::RETIRE),
+    ];
+    for (name, cheat) in CHEATS {
+        set_bool(l, name, tu.cheats.has(cheat));
     }
     l.set_field(-2, c"cheats");
     l.create_table(0, 32);

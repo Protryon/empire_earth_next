@@ -43,7 +43,7 @@ pub(crate) struct Fake {
     pub rec: Box<super::fields::EeCpFields>,
     pub players: Vec<(bool, i32)>,
     pub wonder_teams: Vec<bool>,
-    pub cheats: i32,
+    pub cheats: crate::ai::switches::AiCheats,
 }
 
 impl Default for Fake {
@@ -66,7 +66,7 @@ impl Default for Fake {
             rec: Box::default(),
             players: Vec::new(),
             wonder_teams: Vec::new(),
-            cheats: 0,
+            cheats: crate::ai::switches::AiCheats::NONE,
         }
     }
 }

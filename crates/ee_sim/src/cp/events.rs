@@ -11,6 +11,7 @@
 // `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts of the favourites are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ai::switches::AiCheats;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
@@ -29,8 +30,6 @@ pub(crate) mod names {
     pub(crate) const CP_TYPE_FORAGE: i32 = ee_data::known::unit::RES_FORAGE_BUSH;
     pub(crate) const CP_TYPE_FISH: i32 = ee_data::known::unit::RES_FISH;
     pub(crate) const CP_TECH_NONE: i32 = 100000;
-    pub(crate) const CP_CHEAT_POP_BAND: i32 = 16;
-    pub(crate) const CP_CHEAT_RETIRE: i32 = 64;
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
     #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OTHER: i32 = 92;
@@ -481,7 +480,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
         }
     };
     let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
-    if !player.ai_session().switches_for(world.data().clone()).cheat_on(u64::from(seat), difficulty, CP_CHEAT_RETIRE)
+    if !player.ai_session().switches_for(world.data().clone()).cheat_on(u64::from(seat), difficulty, AiCheats::RETIRE)
         || world.tech().era(epoch) < Some(Era::AtomicWw1)
     {
         return Vec::new();

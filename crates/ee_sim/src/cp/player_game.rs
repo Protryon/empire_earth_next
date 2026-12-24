@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 #[cfg(not(test))]
+use crate::ai::switches::AiCheats;
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
@@ -276,8 +277,7 @@ pub(crate) fn construct_at_difficulty(
     let session = pl.ai_session();
     let level = super::init::ai_level(&data.rules, difficulty);
     crate::ai::personality::initialize_trace(session);
-    let cheat =
-        session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
+    let cheat = session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, AiCheats::COST);
     let mut computer = Box::new(crate::world::player::ComputerPlayer::new());
     super::init::init(&mut computer.fields, &data.cp_behaviors, level, player_id, cheat);
     computer.fields.mLists = Some(Box::default());
@@ -408,7 +408,7 @@ impl PlayerMutation for RecountPopulation<'_> {
                     super::difficulty::own(player)
                         .map(u32::from)
                         .unwrap_or_else(|| rules.map_or_else(|| lobby_difficulty(world), |r| r.lobby_difficulty)),
-                    ev::CP_CHEAT_POP_BAND,
+                    AiCheats::POPULATION_BAND,
                 )
             },
         );
@@ -576,7 +576,7 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
     player.ai_session().switches_for(world.data().clone()).cheat_on(
         player.raw_id() as u64,
         difficulty,
-        ops::CHEAT_EPOCHS as i32,
+        AiCheats::EPOCHS,
     )
 }
 
@@ -1071,7 +1071,7 @@ pub(crate) fn pay_in(
             && session.switches_for(world.data().clone()).cheat_on(
                 u64::from(id),
                 rules_difficulty(world, buyer),
-                ops::CHEAT_EPOCHS as i32,
+                AiCheats::EPOCHS,
             )
         {
             return;
@@ -1460,7 +1460,7 @@ fn trace_start(
     };
     let settings = ctx.session.switches_for(world.data().clone());
     let cheats = settings.cheats(id, rules_difficulty(world, player));
-    let extra = if cheats & ops::CHEAT_EXTRA as i32 != 0 { extra } else { 0 };
+    let extra = if cheats.has(AiCheats::EXTRA) { extra } else { 0 };
     let engine = crate::ai::next_game::engine_name_of(player);
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
     let sees_all = entry.is_some_and(|e| e.sees_all);
@@ -1471,7 +1471,7 @@ fn trace_start(
     let mut text = format!(
         "difficulty={difficulty} personality={} cheats={} cheating={cheating} cost100={cost100} extra={extra} aggression={aggression} demand={} exp={} engine=",
         String::from_utf8_lossy(&settings.rule(id).id),
-        crate::ai::switches::cheat_names(cheats),
+        cheats.names(),
         i32::from(settings.demand_split_on(id)),
         exp.to_string_lossy(),
     )
@@ -1557,15 +1557,15 @@ impl<'t> Update<'t> {
         scripts: crate::ai::next_game::ScriptInputs<'t>,
     ) -> Option<ops::TurnAction> {
         let player = self.cp.me();
-        let cheat = |world: &crate::World, mask: i64| {
+        let cheat = |world: &crate::World, cheat: AiCheats| {
             self.cp.session().switches_for(world.data().clone()).cheat_on(
                 u64::from(self.cp.ctx.player_id),
                 world.player_by_handle(player).map_or_else(|| lobby_difficulty(world), |p| rules_difficulty(world, p)),
-                mask as i32,
+                cheat,
             )
         };
         if self.start == ops::Start::Islands {
-            if cheat(world, ops::CHEAT_REVEAL) {
+            if cheat(world, AiCheats::REVEAL) {
                 crate::units::tile_sight_host::explore_unseen(world, player);
             }
             let p = world.player_by_handle(player).expect("registered player");
@@ -1601,7 +1601,7 @@ impl<'t> Update<'t> {
             scope.i(i64::from(ops::commit_civilization(p, file.as_deref()) as i32));
             scope.finish_event(world);
         }
-        let bonus = self.start.take_bonus().then(|| cheat(world, ops::CHEAT_EXTRA));
+        let bonus = self.start.take_bonus().then(|| cheat(world, AiCheats::EXTRA));
         if let Some(p) = self.cursor.begin_in(world, player, bonus) {
             crate::ai::next_game::ensure_next_state(p);
             self.strategy_scope = Some(scope(world, "next"));
