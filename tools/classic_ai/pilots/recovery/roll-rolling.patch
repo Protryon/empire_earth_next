@@ -1,0 +1,125 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -368,8 +368,61 @@
+     end
+ end
+
++-- Timestamp deliveries in game time. A 60-step income window need not
++-- represent a minute. Average the last three complete minutes after a two-minute warmup.
++local function observe_deliveries(view, um)
++    if view.era < ERA.stone or not view.income_total then return end
++    local prev = um.deliveries
++    if prev and view.time - prev.t < 60000 then return end
++    local now = {t = view.time, total = {}, rate = {}, last = {}}
++    for _, r in ipairs(RES) do
++        local value = view.income_total[r]
++        now.total[r] = value
++        if prev then
++            local gain = math.max(0, value - prev.total[r])
++            now.last[r] = gain * 60000 // (view.time - prev.t)
++            if prev.last[r] then
++                local n = prev.older and 3 or 2
++                now.rate[r] = (now.last[r] + prev.last[r] + (prev.older and prev.older[r] or 0)) // n
++            end
++        end
++    end
++    if prev and prev.last.food then now.older = prev.last end
++    um.deliveries = now
++end
++
++-- Recalculate the time to afford the advance. Keep the slowest
++-- resource intact and spend the others only if they can keep up.
++local function advance_floor(view, memory, reserved)
++    local um = M.state(memory)
++    local recent = um.deliveries
++    if not recent or recent.rate.food == nil then return end
++    local left, slow = 0, "-"
++    for _, r in ipairs(RES) do
++        local need = (reserved[r] or 0) - view.stock[r]
++        if need > 0 then
++            local rate = recent.rate[r]
++            if rate == 0 then return end
++            local ms = (need * 60000 + rate - 1) // rate
++            if ms > left then left, slow = ms, r end
++        end
++    end
++    if left <= 0 then return end
++    if um.limit_epoch ~= view.epoch or um.limit_resource ~= slow then
++        um.limit_epoch, um.limit_resource = view.epoch, slow
++        print(string.format("classic_lua budget.target from=%d due=%d slow=%s wait=%d rates=%d/%d/%d cost=%d/%d/%d",
++            view.epoch, view.time + left, slow, left, recent.rate.food, recent.rate.gold, recent.rate.iron,
++            reserved.food or 0, reserved.gold or 0, reserved.iron or 0))
++    end
++    local floor = {}
++    for _, r in ipairs(RES) do
++        floor[r] = math.max(0, (reserved[r] or 0) - recent.rate[r] * left // 60000)
++    end
++    return floor
++end
++
+ -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
+-function M.can_afford(view, memory, cost, n, class, is_epoch)
++function M.can_afford(view, memory, cost, n, class, is_epoch, training)
+     if is_epoch and T.cheat(memory, "epochs") then
+         return true
+     end
+@@ -462,7 +515,29 @@
+             end
+         end
+     end
+-    return not draws_on(view.stock, cost, n, reserved, share)
++    local draw = draws_on(view.stock, cost, n, reserved, share)
++    if not draw then return true end
++    if not training or n ~= 1 or share ~= 1000 or view.era < ERA.copper or not memory.civ or not memory.civ.advancing
++        or memory.t.deathmatch or memory.t.island or memory.t.planets then return false end
++    if not citizen and R.class_of(class).category ~= "soldier" then return false end
++    -- Only the training pass can use this allowance, once per step.
++    -- A price check for a building or a technology must not consume it.
++    local forecast = R.memo("training_floor", function()
++        return {keep = advance_floor(view, memory, reserved)}
++    end)
++    if forecast.used or not forecast.keep or draws_on(view.stock, cost, 1, forecast.keep, 1000) then
++        return false
++    end
++    for _, u in ipairs(M.producers(view, class, true)) do
++        if u.queue == 0 then
++            forecast.used = true
++            local keep = forecast.keep
++            print(string.format("classic_lua budget.offer class=%s n=1 draw=%s floor=%d/%d/%d",
++                class, draw, keep.food, keep.gold, keep.iron))
++            return true
++        end
++    end
++    return false
+ end
+
+ -- ---------------------------------------------------------------------------------------------------------------
+@@ -752,6 +827,10 @@
+ -- requests of each epoch to the current one while there is room
+ function M.update(view, memory)
+     local um = M.state(memory)
++    observe_deliveries(view, um)
++    local function can_train(q, cost, n)
++        return M.can_afford(view, memory, cost, n, q.class, false, true)
++    end
+     local inprod = in_production_count()
+     local room = view.population_cap - inprod - view.population
+     -- A ten-citizen request may outlive the jobs that prompted it.
+@@ -810,14 +889,14 @@
+                 local cost = M.cost(q.class)
+                 local all = room >= q.n * size
+                 if not all then
+-                    if size < room and M.can_afford(view, memory, cost, 1, q.class) then
++                    if size < room and can_train(q, cost, 1) then
+                         local made = start_production(view, memory, q, 1)
+                         room = room - size * made
+                         q.n = q.n - made
+                     end
+                     k = k + 1
+-                elseif not M.can_afford(view, memory, cost, q.n, q.class) then
+-                    if M.can_afford(view, memory, cost, 1, q.class) then
++                elseif not can_train(q, cost, q.n) then
++                    if can_train(q, cost, 1) then
+                         local skip = false
+                         if q.class ~= C.citizen and q.class ~= C.female_citizen then
+                             if workers < view.population - workers and requested then

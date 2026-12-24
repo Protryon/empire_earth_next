@@ -1,0 +1,54 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -444,4 +444,51 @@
+             end
+             retreat(memory, ids, hx, hy, time, "militia")
++            if targeted and #citizens > 0 and #raiders > DEFENDERS then
++                -- Count the possible destinations without changing this group's order.
++                local rx, ry, n = 0, 0, #raiders
++                for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
++                local sx, sy, count = 0, 0, #citizens
++                for _, c in ipairs(citizens) do sx, sy = sx + c.x, sy + c.y end
++                local dx, dy = sx * n - rx * count, sy * n - ry * count
++                local function direction(a, b)
++                    return (a * count - sx) * dx + (b * count - sy) * dy
++                end
++                local function clear(a, b)
++                    return not R.danger_at(memory, a, b) and ai.reach(x, y, a, b)
++                        and #ai.seen{enemy=true, armed=true, near={a, b, 8}, limit=1} == 0
++                end
++                local kind = fallback and "fallback" or
++                    (tower and tower.x == hx and tower.y == hy and "tower" or "town")
++                local toward = direction(hx, hy) < 0
++                local keep, farther, field, danger, close, guard = 0, 0, 0, 0, 0, 0
++                if not remote and kind ~= "tower" and toward then
++                    local plain = {}
++                    for _, d in ipairs(R.drops(false)) do plain[d.id] = true end
++                    for _, d in ipairs(R.drops(true)) do
++                        if d.built and (d.x ~= hx or d.y ~= hy) and direction(d.x, d.y) > 0 then
++                            local dd = R.d2(d.x, d.y, x, y)
++                            if not clear(d.x, d.y) then
++                                danger = danger + 1
++                            elseif dd <= MILITIA_RANGE * MILITIA_RANGE then
++                                close = close + 1
++                            elseif dd > 4 * HOME_RANGE * HOME_RANGE then
++                                farther = farther + 1
++                            elseif plain[d.id] then
++                                keep = keep + 1
++                            else
++                                field = field + 1
++                            end
++                        end
++                    end
++                    for _, id in ipairs(ai.units{category="building", built=true, near={x, y, 2 * HOME_RANGE}}) do
++                        local u = ai.unit(id)
++                        if u and (u.attack or 0) > 0 and u.type:find("tower") and not remote_raid(memory, u)
++                            and not near(u, x, y, MILITIA_RANGE) and direction(u.x, u.y) > 0
++                            and clear(u.x, u.y) then guard = guard + 1 end
++                    end
++                end
++                print(string.format("classic_lua militia.route count=%d remote=%d kind=%s toward=%d keep=%d far=%d field=%d danger=%d close=%d guard=%d",
++                    count, remote and 1 or 0, kind, toward and 1 or 0, keep, farther, field, danger, close, guard))
++            end
+         end
+         if hx ~= nil and nearby > 0 then

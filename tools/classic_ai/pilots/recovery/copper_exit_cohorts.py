@@ -85,10 +85,20 @@ def check_prefix(root, a, b, stop):
     return count
 
 
-def first(root, a, b):
-    seat, end = int(b["seat"]), int(b["sample_ms"])
+def common_end(a, b, pair_end):
     if a["sample_ms"] != b["sample_ms"] or any(a[k] != b[k] for k in ("draws", "roll_ms")):
         raise ValueError("different clock or draws")
+    end = int(b["sample_ms"])
+    if not pair_end:
+        return end
+    stop = min(int(a["end_ms"]), int(b["end_ms"]))
+    if stop < end:
+        raise ValueError("sample after game ended")
+    return stop
+
+
+def first(root, a, b, *, pair_end=False):
+    seat, end = int(b["seat"]), common_end(a, b, pair_end)
     def load(r):
         return list(log.path_lines(panel.folder_for(root, r)/"game.log"))
     trial = load(b)
@@ -111,19 +121,21 @@ def first(root, a, b):
         raise ValueError("workers changed")
     prefix = check_prefix(root, a, b, t)
     identity = {k: b[k] for k in ("seed", "seat", "offset", "sample_ms")}
+    if pair_end:
+        identity["pair_end_ms"] = end
     for r, lines in ((a, base), (b, trial)):
         yield dict(identity, trial=b["policy"], policy=r["policy"], ms=t, prefix_events=prefix, orders=len(changes),
                    from_x=old[0], from_y=old[1], to_x=new[0], to_y=new[1], total=total, sent=sent,
                    **follow(lines, seat, t, end, group, rest))
 
 
-def report(root, games, baseline="mining"):
+def report(root, games, baseline="mining", *, pair_end=False):
     def key(r):
         return r["seed"], r["seat"], r["offset"]
     base = {key(r): r for r in games if r["policy"] == baseline}
     for r in games:
         if r["policy"] != baseline:
-            yield from first(root, base[key(r)], r)
+            yield from first(root, base[key(r)], r, pair_end=pair_end)
 
 
 if __name__ == "__main__":
@@ -131,7 +143,12 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--base", default="mining")
+    parser.add_argument("--pair-end", action="store_true",
+                        help="Also follow each roster to the earlier finish in its own pair")
     args = parser.parse_args()
     games = list(panel.stats.read([args.out/"games.csv"]))
     panel.write(args.out/"groups.csv", list(report(args.root, games, args.base)),
                 ["seed", "seat", "offset", "sample_ms", "trial", "policy", "ms", "sent"])
+    if args.pair_end:
+        panel.write(args.out/"follow.csv", list(report(args.root, games, args.base, pair_end=True)),
+                    ["seed", "seat", "offset", "sample_ms", "pair_end_ms", "trial", "policy", "ms", "sent"])

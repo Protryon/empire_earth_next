@@ -1268,6 +1268,18 @@ fn resource_of(g: &CommandSeat<'_>, k: i32) -> i32 {
     g.me.caps[k as usize]
 }
 
+/// `ai.stock()` returns the calling player's five balances after any earlier
+/// commands in this turn. The strategy's view still describes turn start.
+pub(super) fn lua_stock(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    let _state = StateRef::charged(l, input.player, COST_RECORD);
+    let Some(g) = input.command_seat(l) else { return 0 };
+    l.create_table(0, RESOURCE_NAMES.len() as i32);
+    for (i, name) in RESOURCE_NAMES.iter().enumerate() {
+        set_int(l, name, resource_of(&g, RESOURCE_FOOD as i32 + i as i32));
+    }
+    1
+}
+
 /// A live seat uses the published computer link. An admitted replay
 /// resolves the same slot in its own arena without a game header.
 fn recipient(input: BindingWorld<'_>, s: StateRef<'_>, slot: i32) -> Option<(PlayerHandle, Option<CpHandle>)> {

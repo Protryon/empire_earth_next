@@ -300,7 +300,7 @@ mod tests {
 
     #[test]
     fn every_type_has_a_class() {
-        assert_eq!(TYPES.len(), 109);
+        assert_eq!(TYPES.len(), 104);
         for &(t, c) in &TYPES {
             assert_eq!(ee_netmsg_class_of_type(t), c);
             assert!((c as usize) < CLASS_COUNT);

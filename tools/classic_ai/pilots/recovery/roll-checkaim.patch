@@ -1,0 +1,15 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -621,6 +621,12 @@
+             keep = best
+         end
+         if keep ~= nil then
++            if check and not ai.can_hurt(u.type, keep.u.type) then
++                print(string.format("classic_lua attack.immune id=%d class=%s at=%d,%d target=%d enemy=%s"
++                    .. " kind=%s task=%s role=%s aim=%d send=%d",
++                    u.id, u.type, u.x, u.y, keep.u.id, keep.u.type, keep.kind, g.task, g.role or "-",
++                    aim or -1, (aim ~= keep.u.id or u.action ~= "attack") and 1 or 0))
++            end
+             taken[keep.u.id] = (taken[keep.u.id] or 0) + 15
+             fire[keep.u.id] = (fire[keep.u.id] or 0) + (u.attack or 0)
+             if g.aims[u.id] ~= keep.u.id or u.action ~= "attack" then
