@@ -415,8 +415,13 @@ pub struct ModelDraws {
 impl ModelDraws {
     /// The index of `state` in the list (added when it differs from the last one).
     pub fn state(&mut self, state: ModelState) -> u32 {
-        if self.states.last() != Some(&state) {
-            self.states.push(state);
+        self.state_of(&state)
+    }
+
+    /// [`Self::state`] of a state that is copied only when it is added.
+    pub fn state_of(&mut self, state: &ModelState) -> u32 {
+        if self.states.last() != Some(state) {
+            self.states.push(state.clone());
         }
         (self.states.len() - 1) as u32
     }
@@ -695,6 +700,11 @@ pub(super) struct Run {
 }
 
 impl Run {
+    /// The index of its first piece.
+    pub fn first(&self) -> usize {
+        self.pieces.start as usize
+    }
+
     /// The same run of a slice that begins `by` pieces earlier.
     pub fn moved(self, by: u32) -> Run {
         Run { pieces: self.pieces.start + by..self.pieces.end + by, ..self }

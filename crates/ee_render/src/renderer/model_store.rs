@@ -18,7 +18,7 @@ use super::gltf_mesh::{LoadedModel, LoadedNode, ModelBounds};
 use super::ids::{Id, Table};
 use super::models::{level_of_detail, MeshId, MeshKey, MeshTable, ModelDraws, ModelPiece, ModelState, StageOp};
 use super::terrain::multiply;
-use super::textures::{AnimatedTextures, MaterialTexture, TextureStage};
+use super::textures::{AnimatedTextureId, AnimatedTextures, MaterialTexture, TextureStage};
 
 /// Typed id of a [`LoadedModel`] inside [`ModelStore`].
 pub type ModelId = Id<LoadedModel>;
@@ -314,6 +314,9 @@ pub struct ModelDrawState {
     /// Frame 0's vertices as the draws edited them (the effects' texture-coordinate scrolls, the tracer beam's
     /// stretch), by node (the root's path `[]` included); empty for every model the draws leave as loaded.
     pub vertex_edits: Vec<VertexEdit>,
+    /// The texture whose frames every material of the hierarchy has ([`Self::set_framed`]; None: not known). Any other
+    /// texture set takes it away.
+    pub framed: Option<AnimatedTextureId>,
 }
 
 /// A node's frame-0 vertices as the draws edited them: its points and texture coordinates in place of the loaded
@@ -355,6 +358,7 @@ impl Default for ModelDrawState {
             materials: Vec::new(),
             node_overrides: Vec::new(),
             vertex_edits: Vec::new(),
+            framed: None,
         }
     }
 }
@@ -459,7 +463,7 @@ impl ModelDrawState {
     }
 
     /// Material `index`'s override at `path` (made, with every material before it, when missing).
-    pub fn material_mut(&mut self, path: &[u32], index: usize) -> &mut MaterialDrawOverride {
+    fn material_mut(&mut self, path: &[u32], index: usize) -> &mut MaterialDrawOverride {
         let materials = if path.is_empty() { &mut self.materials } else { &mut self.node_mut(path).materials };
         if materials.len() <= index {
             materials.resize(index + 1, MaterialDrawOverride::default());
@@ -479,7 +483,18 @@ impl ModelDrawState {
 
     /// `GetMaterial(index)->SetTexture(texture)` (None: untextured).
     pub fn set_material_texture(&mut self, path: &[u32], index: usize, texture: Option<MaterialTexture>) {
+        self.framed = None;
         self.material_mut(path, index).texture = Some(texture);
+    }
+
+    /// `set` puts `texture`'s frames on every material below the root, always the same ones: a loaded model's materials
+    /// and a texture's number of frames never change. So it is not asked when they are there already, as for the next
+    /// unit of a kind and a player.
+    pub fn set_framed(&mut self, texture: AnimatedTextureId, set: impl FnOnce(&mut Self)) {
+        if self.framed != Some(texture) {
+            set(self);
+            self.framed = Some(texture);
+        }
     }
 
     /// Frame 0's internal transform of the sub-model at `path` (not empty) replaced (`Some`) or given back (`None`).
@@ -611,17 +626,17 @@ impl ModelStore {
         let Some(loaded) = self.models.get(id) else {
             return false;
         };
+        // (a model of one node, most effects', needs no room for a queue)
         let mut queue = VecDeque::new();
-        queue.push_back(&loaded.root);
+        let mut next = Some(&loaded.root);
         let mut idx = 0;
-        while let Some(node) = queue.pop_front() {
+        while let Some(node) = next {
             if keys.get(idx) != Some(&node.key) {
                 return false;
             }
             idx += 1;
-            for sub in &node.sub_models {
-                queue.push_back(sub);
-            }
+            queue.extend(&node.sub_models);
+            next = queue.pop_front();
         }
         idx == keys.len()
     }
@@ -692,7 +707,7 @@ impl ModelStore {
         draw: &ModelDrawState,
         view: &ModelView,
         detail: f32,
-        state: ModelState,
+        state: &ModelState,
         meshes: &MeshTable,
         textures: &AnimatedTextures,
         dest: &mut ModelDraws,
@@ -701,7 +716,7 @@ impl ModelStore {
         let before = dest.pieces.len();
         let mut state_slot: Option<u32> = None;
         let mut path = Vec::new();
-        let walk = Walk { draw, view, detail, state: &state, meshes, textures };
+        let walk = Walk { draw, view, detail, state, meshes, textures };
         walk_node(&loaded.root, &walk, &mut path, None, &mut state_slot, dest);
         Some(dest.pieces.len() - before)
     }
@@ -819,7 +834,7 @@ fn walk_node(
                     let mat_opacity = ov.and_then(|o| o.opacity).unwrap_or(mat.opacity);
                     let specular = ov.and_then(|o| o.specular).unwrap_or(mat.specular);
                     let specular_power = ov.and_then(|o| o.specular_power).unwrap_or(mat.specular_power);
-                    let state_idx = *state_slot.get_or_insert_with(|| dest.state(state.clone()));
+                    let state_idx = *state_slot.get_or_insert_with(|| dest.state_of(state));
                     dest.pieces.push(ModelPiece {
                         mesh: node.mesh,
                         indices: first..end,

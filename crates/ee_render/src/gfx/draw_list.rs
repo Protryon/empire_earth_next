@@ -14,6 +14,8 @@
 //!
 //! Drawn only (the renderer's thread).
 
+use std::num::NonZeroUsize;
+
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
@@ -353,6 +355,36 @@ pub enum DrawItem {
     },
 }
 
+impl DrawItem {
+    /// Whether it only sets something for a model's next draws ([`RasterTables::set_models`]).
+    pub(crate) fn sets_model(&self) -> bool {
+        let DrawItem::Model(_, op) = self else { return false };
+        match op {
+            ModelOp::Opacity(_)
+            | ModelOp::Transform(_)
+            | ModelOp::TransformScaled(..)
+            | ModelOp::PreTransform(_)
+            | ModelOp::Scale(_)
+            | ModelOp::Texture(_)
+            | ModelOp::OwnTexture(_)
+            | ModelOp::Color(_)
+            | ModelOp::MaterialOpacity(_)
+            | ModelOp::Frame(_)
+            | ModelOp::Tween { .. }
+            | ModelOp::FrameTextures(_) => true,
+            // these read the model's vertices or draw it
+            ModelOp::ScrollU(_)
+            | ModelOp::RestoreU
+            | ModelOp::ScrollV(_)
+            | ModelOp::RestoreV
+            | ModelOp::ShiftV(_)
+            | ModelOp::Stretch { .. }
+            | ModelOp::Unstretch
+            | ModelOp::Draw { .. } => false,
+        }
+    }
+}
+
 /// An effect's draw: its items in order and the reads it answers. Only a list made in a held graphics system
 /// ([`DrawList::held`]) builds and reads models: none locks the system.
 #[derive(Debug)]
@@ -377,7 +409,7 @@ impl std::fmt::Debug for Held<'_> {
 #[derive(Debug)]
 pub(crate) struct ListMemory {
     pub(crate) reads: Option<SceneReads>,
-    items: Vec<DrawItem>,
+    pub(crate) items: Vec<DrawItem>,
 }
 
 impl ListMemory {
@@ -402,12 +434,14 @@ impl<'s> DrawList<'s> {
     /// A list made in the graphics system the caller holds (`reads`: a draw's answers, none for an operation that
     /// draws nothing): its builds and reads go to the system's renderer, and [`DrawList::replay_held`] replays it there.
     pub fn held(resources: Resources, reads: Option<SceneReads>, system: &'s mut System) -> DrawList<'s> {
-        DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
+        let items = std::mem::take(&mut system.renderer().draw_items);
+        DrawList { resources, reads, items, held: Some(Held(std::cell::RefCell::new(system))) }
     }
 
     /// [`DrawList::held`] in memory an earlier list left.
     pub(crate) fn held_again(resources: Resources, memory: ListMemory, system: &'s mut System) -> DrawList<'s> {
-        DrawList { items: memory.items, ..DrawList::held(resources, memory.reads, system) }
+        let held = Some(Held(std::cell::RefCell::new(system)));
+        DrawList { resources, reads: memory.reads, items: memory.items, held }
     }
 
     /// Consume the same borrow used for the list's reads and builds.
@@ -568,16 +602,20 @@ impl DrawList<'_> {
     }
 
     fn replay_items(&self, table: &EeGfxRaster, system: &mut System) {
-        let mut items = self.items.iter().peekable();
+        let mut items = &self.items[..];
         let lighting = self.reads.as_ref().map(|reads| &reads.lighting);
-        while let Some(item) = items.next() {
+        while let Some(item) = items.first() {
             if replay_on_system(table, system, lighting, item) {
+                items = &items[1..];
                 continue;
             }
             // The tables take a lock and apply the queued reference counts: opened once for a run of items.
-            live(system, |r| {
-                replay_on_tables(r, item);
-                while items.next_if(|item| replay_on_tables(r, item)).is_some() {}
+            items = live(system, |r| {
+                let mut rest = items;
+                while let Some(done) = replay_on_tables(r, rest) {
+                    rest = &rest[done.get()..];
+                }
+                rest
             });
         }
     }
@@ -1038,8 +1076,13 @@ fn replay_on_system(
     true
 }
 
-/// An item that changes the renderer's tables alone made there; false for the system's ([`replay_on_system`]).
-fn replay_on_tables(r: &mut RasterTables<'_>, item: &DrawItem) -> bool {
+/// The first of `items`, with the model setters that follow one, made in the renderer's tables; how many. None for an
+/// item of the system's ([`replay_on_system`]) and at the end.
+fn replay_on_tables(r: &mut RasterTables<'_>, items: &[DrawItem]) -> Option<NonZeroUsize> {
+    let item = items.first()?;
+    if item.sets_model() {
+        return NonZeroUsize::new(r.set_models(items));
+    }
     match *item {
         DrawItem::AlphaRef(v) => r.scene.alpha_ref = v,
         DrawItem::Fog(v) => r.scene.fog_on = v,
@@ -1057,17 +1100,6 @@ fn replay_on_tables(r: &mut RasterTables<'_>, item: &DrawItem) -> bool {
             }
         }
         DrawItem::Model(m, ref op) => match *op {
-            ModelOp::Opacity(v) => r.opacity(m, v),
-            ModelOp::Transform(ref t) => r.transform(m, t),
-            ModelOp::TransformScaled(ref t, [sx, sy, sz]) => r.transform_scaled(m, t, sx, sy, sz),
-            ModelOp::PreTransform(ref t) => r.pre_transform(m, t),
-            ModelOp::Scale(v) => r.scale(m, v),
-            ModelOp::Texture(t) => r.material_texture(m, t),
-            ModelOp::OwnTexture(t) => r.own_texture(m, t),
-            ModelOp::Color(c) => r.color(m, c),
-            ModelOp::MaterialOpacity(v) => r.material_opacity(m, v),
-            ModelOp::Frame(f) => r.frame(m, f),
-            ModelOp::Tween { next, fraction } => r.tween(m, next, fraction),
             ModelOp::ScrollU(d) => r.scroll_u(m, d),
             ModelOp::RestoreU => r.restore_u(m),
             ModelOp::ScrollV(d) => r.scroll_v(m, d),
@@ -1075,8 +1107,8 @@ fn replay_on_tables(r: &mut RasterTables<'_>, item: &DrawItem) -> bool {
             ModelOp::ShiftV(d) => r.shift_v(m, d),
             ModelOp::Stretch { length, width, scroll } => r.stretch(m, length, width, scroll),
             ModelOp::Unstretch => r.unstretch(m),
-            ModelOp::FrameTextures(t) => r.frame_textures(m, t),
-            ModelOp::Draw { .. } => return false,
+            // a draw (the setters are done above)
+            _ => return None,
         },
         DrawItem::TextureFrame(t, f) => r.texture_frame(t, f),
         DrawItem::TextureWrap(t) => r.texture_wrap(t),
@@ -1098,9 +1130,9 @@ fn replay_on_tables(r: &mut RasterTables<'_>, item: &DrawItem) -> bool {
         | DrawItem::Label { .. }
         | DrawItem::Sprite(_)
         | DrawItem::GroundQuad(_)
-        | DrawItem::GroundStrip(_) => return false,
+        | DrawItem::GroundStrip(_) => return None,
     }
-    true
+    Some(NonZeroUsize::MIN)
 }
 
 #[cfg(test)]

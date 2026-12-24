@@ -161,10 +161,59 @@ pub struct Renderer {
     minimap: minimap::MinimapGpu,
     /// the pointer sprite pass (R3.9: drawn last, over the iced overlay)
     pointer: pointer::PointerPass,
+    /// the room of the last draw list, for the next one
+    pub(crate) draw_items: Vec<crate::gfx::draw_list::DrawItem>,
     /// which scene is currently recording draws for the new renderer (between its begin and flush)
     recording: RecordTarget,
     /// the frame's size in game pixels at the last pass (the next frame's until a pass says otherwise)
     last_size: (u32, u32),
+}
+
+/// What a model's draw is recorded with: the parts of the renderer besides the one that holds the draw state.
+struct Recorder<'a> {
+    frame: Option<&'a mut FrameDesc>,
+    stats: &'a mut FrameStats,
+    store: &'a model_store::ModelStore,
+    meshes: &'a models::MeshTable,
+    textures: &'a textures::TextureLibrary,
+}
+
+impl Recorder<'_> {
+    /// [`Renderer::record_model_for`].
+    fn record(
+        &mut self,
+        target: RecordTarget,
+        model: model_store::ModelId,
+        draw: &model_store::ModelDrawState,
+        view: &model_store::ModelView,
+        detail: f32,
+        state: &models::ModelState,
+    ) -> usize {
+        let Some(frame) = self.frame.as_mut() else { return 0 };
+        let dest = match target {
+            RecordTarget::Shadows => &mut frame.shadows.draws,
+            RecordTarget::Models => &mut frame.models,
+            RecordTarget::Effects => &mut frame.effects.models,
+            RecordTarget::None => return 0,
+        };
+        let start = dest.pieces.len();
+        let count = self
+            .store
+            .record_model(model, draw, view, detail, state, self.meshes, &self.textures.animated(), dest)
+            .unwrap_or(0);
+        let end = dest.pieces.len();
+        if count > 0 {
+            if self.store.is_static(model) {
+                self.stats.static_draws += 1;
+            } else if self.store.is_dynamic(model) {
+                self.stats.dynamic_draws += 1;
+            }
+        }
+        if target == RecordTarget::Effects && end > start {
+            frame.effects.record_models(start, end);
+        }
+        count
+    }
 }
 
 impl Renderer {
@@ -186,6 +235,7 @@ impl Renderer {
     /// static (glTF/CEM) models and their preloaded meshes intact across games in the same session.
     pub fn clear_dynamic_meshes(&mut self) {
         self.model_store.clear_dynamic();
+        self.draw_items = Vec::new();
         let keep = self.model_store.static_mesh_ids();
         self.meshes.retain_static(&keep);
         self.models.retain_meshes(&keep);
@@ -224,7 +274,7 @@ impl Renderer {
         }
         crate::gfx::raster_direct::RasterTables {
             built: &mut self.built,
-            animated: self.media.textures.animated(),
+            textures: &self.media.textures,
             scene: &mut self.scene_state,
             model_store: Some(&mut self.model_store),
             media: &mut self.ro_media,
@@ -253,8 +303,39 @@ impl Renderer {
                 model
             }
         };
-        let Some(draw) = self.built.draw_state(id).cloned() else { return 0 };
-        self.record_model_for(target, model, &draw, view, detail, state)
+        let Some(draw) = self.built.draw_state(id) else { return 0 };
+        let mut recorder = Recorder {
+            frame: self.frame.as_mut(),
+            stats: &mut self.current,
+            store: &self.model_store,
+            meshes: &self.meshes,
+            textures: &self.media.textures,
+        };
+        recorder.record(target, model, draw, view, detail, &state)
+    }
+
+    /// A loaded model's draw recorded into `target` from its static entry, with its draw state as it stands; whether it
+    /// has one (else the caller makes its entry first).
+    pub fn record_static_for(
+        &mut self,
+        target: RecordTarget,
+        model: ee_sim::geom::model_handle::ModelHandle,
+        view: &model_store::ModelView,
+        detail: f32,
+        state: &models::ModelState,
+    ) -> bool {
+        let mut recorder = Recorder {
+            frame: self.frame.as_mut(),
+            stats: &mut self.current,
+            store: &self.model_store,
+            meshes: &self.meshes,
+            textures: &self.media.textures,
+        };
+        let recorded = self.media.models.with_root(model, |draw, entries, _| {
+            let id = entries.static_id.filter(|&id| recorder.store.is_static(id))?;
+            Some(recorder.record(target, id, draw, view, detail, state))
+        });
+        recorded.flatten().is_some()
     }
 
     /// Loads a decoded [`ee_sim::geom::model_store::CemModel`] into [`models::MeshTable`] and registers its hierarchy in
@@ -312,30 +393,14 @@ impl Renderer {
         detail: f32,
         state: models::ModelState,
     ) -> usize {
-        let Some(frame) = self.frame.as_mut() else { return 0 };
-        let dest = match target {
-            RecordTarget::Shadows => &mut frame.shadows.draws,
-            RecordTarget::Models => &mut frame.models,
-            RecordTarget::Effects => &mut frame.effects.models,
-            RecordTarget::None => return 0,
+        let mut recorder = Recorder {
+            frame: self.frame.as_mut(),
+            stats: &mut self.current,
+            store: &self.model_store,
+            meshes: &self.meshes,
+            textures: &self.media.textures,
         };
-        let start = dest.pieces.len();
-        let count = self
-            .model_store
-            .record_model(model, draw, view, detail, state, &self.meshes, &self.media.textures.animated(), dest)
-            .unwrap_or(0);
-        let end = dest.pieces.len();
-        if count > 0 {
-            if self.model_store.is_static(model) {
-                self.current.static_draws += 1;
-            } else if self.model_store.is_dynamic(model) {
-                self.current.dynamic_draws += 1;
-            }
-        }
-        if target == RecordTarget::Effects && end > start {
-            frame.effects.record_models(start, end);
-        }
-        count
+        recorder.record(target, model, draw, view, detail, &state)
     }
 
     /// Preloads a decoded glTF model straight into [`models::MeshTable`].
@@ -514,7 +579,11 @@ impl Renderer {
         let sampler = frame.model_sampler;
         let calls = self.models.draw(&draws, sampler, &mut self.meshes, &self.media.textures, targets);
         if let Some(frame) = self.frame.as_mut() {
-            frame.models = models::ModelDraws { pieces: Vec::new(), states: Vec::new(), ..draws };
+            // (the lists keep their room for the next models)
+            let models::ModelDraws { mut pieces, mut states, .. } = draws;
+            pieces.clear();
+            states.clear();
+            frame.models = models::ModelDraws { pieces, states, ..draws };
         }
         calls
     }

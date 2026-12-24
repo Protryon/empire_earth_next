@@ -41,7 +41,12 @@ enum CountChange {
 ///
 /// The effects' shared plane models are here too: an effect takes its plane and references it in one step.
 #[derive(Debug, Default)]
-pub struct BuiltCounts(parking_lot::Mutex<SharedBuilt>);
+pub struct BuiltCounts {
+    shared: parking_lot::Mutex<SharedBuilt>,
+    /// Whether changes wait: set with the lock held, so that the renderer, which looks before each of its uses, locks
+    /// only for a change.
+    waiting: std::sync::atomic::AtomicBool,
+}
 
 #[derive(Debug, Default)]
 struct SharedBuilt {
@@ -73,36 +78,50 @@ impl SharedBuilt {
 }
 
 impl BuiltCounts {
+    fn add(&self, shared: &mut SharedBuilt, id: BuiltModelId, change: CountChange) {
+        shared.changes.push((id, change));
+        self.waiting.store(true, std::sync::atomic::Ordering::Release);
+    }
+
     pub fn reference(&self, id: BuiltModelId) {
-        self.0.lock().changes.push((id, CountChange::Reference));
+        self.add(&mut self.shared.lock(), id, CountChange::Reference);
     }
 
     pub fn dereference(&self, id: BuiltModelId) {
-        self.0.lock().changes.push((id, CountChange::Dereference));
+        self.add(&mut self.shared.lock(), id, CountChange::Dereference);
     }
 
     /// An effects' plane model (none before it is made).
     pub fn effect_plane(&self, plane: EffectPlane) -> Option<BuiltModelId> {
-        *self.0.lock().plane(plane)
+        *self.shared.lock().plane(plane)
     }
 
     /// The plane model replaced; returns the last one.
     pub fn set_effect_plane(&self, plane: EffectPlane, model: Option<BuiltModelId>) -> Option<BuiltModelId> {
-        std::mem::replace(self.0.lock().plane(plane), model)
+        std::mem::replace(self.shared.lock().plane(plane), model)
     }
 
     /// An effects' plane model with a reference for the caller.
     pub fn reference_effect_plane(&self, plane: EffectPlane) -> Option<BuiltModelId> {
-        let mut shared = self.0.lock();
+        let mut shared = self.shared.lock();
         let model = *shared.plane(plane);
-        shared.changes.extend(model.map(|id| (id, CountChange::Reference)));
+        if let Some(id) = model {
+            self.add(&mut shared, id, CountChange::Reference);
+        }
         model
     }
 
     /// Applies the changes to `built`: the store entries of the models that went, to drop.
     #[must_use]
     pub(crate) fn apply(&self, built: &mut BuiltModels) -> Vec<ModelId> {
-        let changes = std::mem::take(&mut self.0.lock().changes);
+        if !self.waiting.load(std::sync::atomic::Ordering::Acquire) {
+            return Vec::new();
+        }
+        let changes = {
+            let mut shared = self.shared.lock();
+            self.waiting.store(false, std::sync::atomic::Ordering::Relaxed);
+            std::mem::take(&mut shared.changes)
+        };
         let mut gone = Vec::new();
         for (id, change) in changes {
             match change {
@@ -146,6 +165,15 @@ struct BuiltVertex {
     uv: [f32; 2],
     /// the packed ARGB colour (`GXVERTEX_STD_COLOR`'s; 0 as made, as the GE array's)
     color: u32,
+}
+
+impl BuiltVertex {
+    fn bits(&self) -> [u32; 9] {
+        let [x, y, z] = self.point.map(f32::to_bits);
+        let [nx, ny, nz] = self.normal.map(f32::to_bits);
+        let [u, v] = self.uv.map(f32::to_bits);
+        [x, y, z, nx, ny, nz, u, v, self.color]
+    }
 }
 
 /// Material 0's ranges (`GEMaterial`'s, LOD 0): white, opaque, untextured unless a draw sets otherwise.
@@ -298,11 +326,15 @@ impl BuiltModels {
 
     /// `EEEffectMesh::Store`: a built mesh's set values into the vertices (colours and opacities only where the
     /// vertices have them, packed as `GEVertexArray` packs them) and the triangles (16-bit, as the polygon array's);
-    /// a value past the arrays is dropped.
+    /// a value past the arrays is dropped. A store of what the model has already is no change: the units' area rings
+    /// are stored again for every unit, most of them alike.
     pub fn store_mesh(&mut self, id: BuiltModelId, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
         let Some(m) = self.models.get_mut(id) else { return };
         let colored = m.colored;
-        for (v, out) in vertices.iter().zip(m.vertices.iter_mut()) {
+        let mut changed = false;
+        for (v, stored) in vertices.iter().zip(m.vertices.iter_mut()) {
+            let mut new = *stored;
+            let out = &mut new;
             if v.set & EE_GFX_MESH_POINT != 0 {
                 out.point = [v.point.x, v.point.y, v.point.z];
             }
@@ -318,15 +350,22 @@ impl BuiltModels {
             if colored && v.set & EE_GFX_MESH_OPACITY != 0 {
                 out.color = with_alpha(out.color, unit_to_byte(v.opacity));
             }
+            // (by its bits: a NaN is not another value each time, and 0 and -0 are two)
+            if new.bits() != stored.bits() {
+                *stored = new;
+                changed = true;
+            }
         }
         for (t, out) in triangles.iter().zip(m.indices.as_chunks_mut::<3>().0) {
             if t.set != 0 {
-                for (o, &i) in out.iter_mut().zip(&t.v) {
-                    *o = i as u16;
-                }
+                let new = t.v.map(|i| i as u16);
+                changed |= *out != new;
+                *out = new;
             }
         }
-        self.changed(id);
+        if changed {
+            self.changed(id);
+        }
     }
 
     /// Material 0's ranges: polygons from 0, vertices from 0.

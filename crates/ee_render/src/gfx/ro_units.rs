@@ -381,6 +381,8 @@ fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
     x.lighting(EeGfxLighting::White);
     let mut t = turned(camera_yaw, 0.0);
     let ring = get(x, RING_MODEL);
+    // the strength the ring is coloured for: its colours are all that is stored, and they come from nothing else
+    let mut stored = None;
     for &i in l.units0 {
         let u = &l.units[i as usize];
         if u.area_effect_strength > 0 && u.selection_size > 0.0 {
@@ -388,11 +390,13 @@ fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
             t.m[0][3] = p.x;
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
-            let s = ring_segments(u.area_effect_strength);
-            let colored = |color| EeGfxMeshVertex { color, ..vertex(EE_GFX_MESH_COLOR) };
-            let mut vertices = vec![colored(RING_COLOR); s.ring as usize * 3];
-            vertices.extend(std::iter::repeat_n(colored(RING_HIGHLIGHT_COLOR), s.highlight as usize * 3));
-            x.refill_mesh(ring, &vertices, &[]);
+            if stored.replace(u.area_effect_strength) != Some(u.area_effect_strength) {
+                let s = ring_segments(u.area_effect_strength);
+                let colored = |color| EeGfxMeshVertex { color, ..vertex(EE_GFX_MESH_COLOR) };
+                let mut vertices = vec![colored(RING_COLOR); s.ring as usize * 3];
+                vertices.extend(std::iter::repeat_n(colored(RING_HIGHLIGHT_COLOR), s.highlight as usize * 3));
+                x.refill_mesh(ring, &vertices, &[]);
+            }
             draw_ring(x, ring, &t, u.selection_size);
         }
     }

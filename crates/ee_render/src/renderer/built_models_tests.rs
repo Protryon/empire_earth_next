@@ -127,6 +127,49 @@ fn a_draw_builds_its_store_entry_again_only_after_a_change() {
     assert_eq!(builds, 3);
 }
 
+/// A mesh stored again as it is keeps its entry; any other value of any part makes it anew.
+#[test]
+fn a_store_of_what_the_model_has_is_no_change() {
+    let mut b = BuiltModels::default();
+    let mut store = ModelStore::default();
+    let mut meshes = MeshTable::default();
+    let ring = b.create(counts(1, 3), "area ring", true);
+    let first = EeGfxMeshVertex {
+        set: EE_GFX_MESH_POINT | EE_GFX_MESH_NORMAL | EE_GFX_MESH_COORD | EE_GFX_MESH_COLOR | EE_GFX_MESH_OPACITY,
+        point: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
+        normal: GeVector::new(0.0, 0.0, 1.0),
+        coord: EeGfxTexCoord { u: 0.25, v: 0.5 },
+        color: EeGfxColor { red: 1.0, green: 0.5, blue: 0.0 },
+        opacity: 0.25,
+    };
+    let mut same_after = |b: &mut BuiltModels, vertex: EeGfxMeshVertex, corners: EeGfxMeshTriangle| {
+        let loaded = b.loaded(ring, &mut meshes).unwrap();
+        let model = store.update_dynamic(b.entry(ring), loaded);
+        b.set_entry(ring, model);
+        b.store_mesh(ring, &[vertex], &[corners]);
+        b.current_entry(ring) == Some(model)
+    };
+    assert!(!same_after(&mut b, first, triangle(0, 1, 2)));
+    assert!(same_after(&mut b, first, triangle(0, 1, 2)));
+    let point = |x, y, z| EeGfxMeshVertex { point: Ge3DPoint { x, y, z }, ..first };
+    let others = [
+        point(0.0, 2.0, 3.0),
+        point(1.0, 0.0, 3.0),
+        point(1.0, 2.0, 0.0),
+        EeGfxMeshVertex { normal: GeVector::new(0.0, 1.0, 1.0), ..first },
+        EeGfxMeshVertex { coord: EeGfxTexCoord { u: 0.5, v: 0.5 }, ..first },
+        EeGfxMeshVertex { coord: EeGfxTexCoord { u: 0.25, v: 0.25 }, ..first },
+        EeGfxMeshVertex { color: EeGfxColor { red: 1.0, green: 0.5, blue: 1.0 }, ..first },
+        EeGfxMeshVertex { opacity: 1.0, ..first },
+    ];
+    for other in others {
+        assert!(!same_after(&mut b, other, triangle(0, 1, 2)), "{other:?}");
+        assert!(same_after(&mut b, other, triangle(0, 1, 2)), "{other:?}");
+        assert!(!same_after(&mut b, first, triangle(0, 1, 2)), "back from {other:?}");
+    }
+    assert!(!same_after(&mut b, first, triangle(0, 2, 1)));
+}
+
 #[test]
 fn scrolls_and_stale_ids() {
     let mut b = BuiltModels::default();

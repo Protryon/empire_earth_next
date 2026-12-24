@@ -279,7 +279,8 @@ impl EeGfxRaster {
         let reads = draws.then(|| self.scene_reads_from(system.renderer()));
         let mut list = DrawList::held(self.resources(), reads, system);
         let result = f(&mut list);
-        list.replay_held(self);
+        let items = list.replay_held(self).items;
+        system.renderer().draw_items = items;
         result
     }
 
