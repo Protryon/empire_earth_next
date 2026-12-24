@@ -1,0 +1,18 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1410,6 +1410,7 @@
+ -- The sub-groups
+
+ local function set_place(g, task, x, y, radius, target)
++    g.farm_guard = nil
+     g.patrol_left = nil
+     g.task = task
+     g.x, g.y = x, y
+@@ -3319,6 +3320,7 @@
+     end
+     if force then
+         set_place(force, "defend", site.x, site.y, GUARD_RADIUS, 0)
++        force.farm_guard = true
+         print(string.format("classic_lua aid.farms id=%d units=%d x=%d y=%d enemies=%d",
+             force.id, #force.units, site.x, site.y, count))
+     end
