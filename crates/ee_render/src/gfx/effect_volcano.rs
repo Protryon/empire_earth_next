@@ -162,7 +162,7 @@ pub fn volcano<H: Effect3DHost>(
         // 0x50068a: the mesh morphed to the growth (jittered every time 2 while rising), render queue 2
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
-            if !store(&mut r.own, h, x) {
+            if !store(r.own, h, x) {
                 return Err(Stop::Unseen);
             }
             if !r.own.done {

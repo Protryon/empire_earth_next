@@ -304,7 +304,7 @@ mod effect_tests;
 mod tests {
     use super::*;
     use crate::gfx::effect_file_mock::TypedFile;
-    use crate::gfx::effect_record::{of, own, own_mut};
+    use crate::gfx::effect_record::{of, own, own_mut, seen};
     use crate::gfx::effect_state::EeGfxEffectRecord;
     use ee_base::fs::Error;
     use ee_base::math::types::Ge3DPoint;
@@ -379,7 +379,7 @@ mod tests {
         own_mut!(r, Wall).state.segments = 0b1010;
         own_mut!(r, Wall).state.timer = 123;
         let mut m = TypedFile::default();
-        assert_eq!(save_wall(of!(r, Wall), &mut m), Ok(()));
+        assert_eq!(save_wall(seen!(r, Wall), &mut m), Ok(()));
         assert_eq!(m.items.len(), 1 + 30 + 3);
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
         assert_eq!(load_wall(of!(back, Wall), &mut m), Ok(()));

@@ -387,5 +387,15 @@ macro_rules! of {
         }
     };
 }
+/// The same, only to be read.
 #[cfg(test)]
-pub(crate) use {of, own, own_mut};
+macro_rules! seen {
+    ($record:expr, $family:ident) => {
+        &$crate::gfx::effect_record::EffectOf {
+            base: &mut $record.base,
+            own: $crate::gfx::effect_record::own_mut!($record, $family),
+        }
+    };
+}
+#[cfg(test)]
+pub(crate) use {of, own, own_mut, seen};

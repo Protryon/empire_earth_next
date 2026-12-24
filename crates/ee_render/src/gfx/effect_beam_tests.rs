@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_record::{of, own, own_mut, seen};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EffectBase;
@@ -180,7 +180,7 @@ fn it_saves_and_loads_its_end_line_middle_and_flag() {
     let mut r = made(&mut h);
     let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
     let mut m = WordFile::default();
-    assert_eq!(save_beam(of!(r, Beam), &mut m), Ok(()));
+    assert_eq!(save_beam(seen!(r, Beam), &mut m), Ok(()));
     assert_eq!(m.items.len(), 1 + 3 + 6 + 3 + 1);
     // the base's error stops the save
     let mut none = WordFile::default();

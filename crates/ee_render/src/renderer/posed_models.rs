@@ -119,6 +119,9 @@ impl<'a> Pose<'a> {
     }
 }
 
+/// The points and the texture coordinates of a mesh.
+type PointsAndCoords = (Vec<[f32; 3]>, Vec<[f32; 2]>);
+
 /// A node of a model in the pose that a draw list makes of the model.
 pub(crate) struct PosedPart<'a> {
     pub models: &'a ModelCache,
@@ -150,7 +153,7 @@ impl PosedPart<'_> {
 
     /// The node's frame-0 points and texture coordinates as the pose shows them. None but for a loaded model: only
     /// these are edited.
-    fn vertices(&self) -> Option<(Vec<[f32; 3]>, Vec<[f32; 2]>)> {
+    fn vertices(&self) -> Option<PointsAndCoords> {
         let EeGfxModel::Loaded(h) = self.model else { return None };
         let (mut points, mut uvs) = self.models.mesh(h).map(|mesh| mesh.frame0_vertices()).unwrap_or_default();
         if let Some(edit) = self.pose.vertex_edit(self.path) {

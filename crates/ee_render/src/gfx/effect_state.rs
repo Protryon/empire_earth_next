@@ -1035,7 +1035,7 @@ pub fn save_aged<F: FileIo>(r: &EffectOf<'_, EeGfxEffectAged>, f: &mut F) -> Res
 mod tests {
     use super::*;
     use crate::gfx::effect_file_mock::TypedFile;
-    use crate::gfx::effect_record::{of, own, own_mut};
+    use crate::gfx::effect_record::{of, own, own_mut, seen};
     use ee_base::fs::FsWrite;
     use ee_base::random::URandom;
 
@@ -1099,7 +1099,7 @@ mod tests {
         let mut f = TypedFile::default();
         assert_eq!(save_base(&r.base, &mut f, 41, u32::MAX), Ok(()));
         assert_eq!(save_3d(&r.base, &mut f), Ok(()));
-        assert_eq!(save_smoke(of!(r, Smoke), &mut f), Ok(()));
+        assert_eq!(save_smoke(seen!(r, Smoke), &mut f), Ok(()));
         let types: String = f.items.iter().map(|i| i.0).collect();
         assert_eq!(types, "iiiuub".to_owned() + &"f".repeat(17) + "ff");
         assert_eq!(f.items[0].1, 41);
@@ -1203,7 +1203,7 @@ mod tests {
             velocity: Ge3DPoint { x: 0.5, y: -0.5, z: 0.125 },
         };
         let mut f = TypedFile::default();
-        assert_eq!(save_plume(of!(r, Plume), &mut f), Ok(()));
+        assert_eq!(save_plume(seen!(r, Plume), &mut f), Ok(()));
         let types: String = f.items.iter().map(|i| i.0).collect();
         assert_eq!(types, "ffffffff".to_owned() + "f");
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE);
@@ -1373,7 +1373,7 @@ mod tests {
             ..Default::default()
         };
         let mut f = TypedFile::default();
-        assert_eq!(save_particle(of!(s, Particle3d), &mut f), Ok(()));
+        assert_eq!(save_particle(seen!(s, Particle3d), &mut f), Ok(()));
         assert_eq!(f.items.len(), 3 + 6);
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
         let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
@@ -1388,7 +1388,7 @@ mod tests {
         let mut two = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
         own_mut!(two, Particle2d).particle = own!(s, Particle3d).particle;
         let mut f2 = TypedFile::default();
-        assert_eq!(save_particle(of!(two, Particle2d), &mut f2), Ok(()));
+        assert_eq!(save_particle(seen!(two, Particle2d), &mut f2), Ok(()));
         assert_eq!(f2.items.len(), 3 + 4);
     }
 
@@ -1418,7 +1418,7 @@ mod tests {
         assert_eq!(ambient_step(of!(r, Decal), 0.6, 1000), Err(Stop::Ended));
         // save and load
         let mut f = TypedFile::default();
-        assert_eq!(save_ambient(of!(r, Decal), &mut f), Ok(()));
+        assert_eq!(save_ambient(seen!(r, Decal), &mut f), Ok(()));
         assert_eq!(f.items.len(), 16 + 1 + 3 + 1 + 1 + 1 + 1 + 12);
         let mut back = EeGfxEffectRecord::new(EffectKind(0x32));
         let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
@@ -1572,7 +1572,7 @@ mod tests {
         assert_eq!(rng.random_seed(), check.seed);
         // save and load
         let mut f = TypedFile::default();
-        assert_eq!(save_emitter(of!(r, Emitter), &mut f), Ok(()));
+        assert_eq!(save_emitter(seen!(r, Emitter), &mut f), Ok(()));
         let mut back = EeGfxEffectRecord::new(EffectKind(0x3a));
         let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
         assert_eq!(load_emitter(of!(back, Emitter), &mut g), Ok(()));
@@ -1596,14 +1596,14 @@ mod tests {
         assert_eq!(own!(w, Ripple).transformation.m[2][3], 0.0);
         assert_eq!(aged_step(of!(w, Ripple), 0.6, 1000), AgeStep::Finished);
         let mut m = TypedFile::default();
-        assert_eq!(save_aged(of!(w, Ripple), &mut m), Ok(()));
+        assert_eq!(save_aged(seen!(w, Ripple), &mut m), Ok(()));
         assert_eq!(m.items.len(), 17);
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WATER_RIPPLE);
         let mut g = TypedFile { items: m.items.clone(), ..Default::default() };
         assert_eq!(load_aged(of!(back, Ripple), &mut g), Ok(()));
         assert_eq!(*own!(back, Ripple), *own!(w, Ripple));
         let mut m2 = TypedFile::default();
-        assert_eq!(save_aged(of!(s, Aged), &mut m2), Ok(()));
+        assert_eq!(save_aged(seen!(s, Aged), &mut m2), Ok(()));
         assert_eq!(m2.items.len(), 1);
     }
 
@@ -1634,7 +1634,7 @@ mod tests {
         assert_eq!(own!(b, Follow).aged.age, 1.0);
         assert_eq!(timed(&mut b, &t), Err(Stop::Ended));
         let mut m = TypedFile::default();
-        assert_eq!(save_aged(&mut aged_of(&mut b), &mut m), Ok(()));
+        assert_eq!(save_aged(&aged_of(&mut b), &mut m), Ok(()));
         assert_eq!(m.items.len(), 2);
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_BLAST_WAVE);
         let mut g = TypedFile { items: m.items.clone(), ..Default::default() };
@@ -1652,7 +1652,7 @@ mod tests {
         assert_eq!(timed(&mut w, &EeGfxTimedTick { sinking: true, ..t }), Ok(true));
         assert_eq!(w.base.transformation.m[2][3], -0.5);
         let mut m = TypedFile::default();
-        assert_eq!(save_aged(of!(w, Rising), &mut m), Ok(()));
+        assert_eq!(save_aged(seen!(w, Rising), &mut m), Ok(()));
         assert_eq!(m.items.len(), 1);
     }
 
@@ -1814,7 +1814,7 @@ mod tests {
         e.base.transformation.m[0][3] = 4.0;
         e.base.transformation.m[2][3] = 1.5;
         let su = EeGfxSmokeSetUp { param1: 1.0, param2: 3.0, int_param1: 2 };
-        assert_eq!(smoke_set_up(&rng, of!(e, Smoke), &su, &mut h), Ok(()));
+        assert_eq!(smoke_set_up(&rng, seen!(e, Smoke), &su, &mut h), Ok(()));
         assert_eq!(h.lines.len(), 4);
         let mut turn = identity();
         for (s, d) in &h.lines {
@@ -1827,7 +1827,7 @@ mod tests {
             assert_eq!(*d, Ge3DPoint { x: rot.x * 3.0, y: rot.y * 3.0, z: 0.0 });
         }
         let mut damage = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_SMOKE);
-        assert_eq!(smoke_set_up(&rng, of!(damage, Smoke), &su, &mut h), Ok(()));
+        assert_eq!(smoke_set_up(&rng, seen!(damage, Smoke), &su, &mut h), Ok(()));
         assert_eq!(h.lines.len(), 4);
         // GetEffectRandomLong clamps to the maximum
         let v = rng.random_long(2, 5);

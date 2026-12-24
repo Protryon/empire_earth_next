@@ -259,10 +259,10 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_others_in_the_scenes_fog() {
         assert_eq!(*d.scene(), before, "the units leave the scene's states as they are");
         scene = Some(before);
     });
-    let fogs: Vec<_> = draws.iter().map(|d| d.state.fog.clone().expect("fog")).collect();
+    let fogs: Vec<_> = draws.iter().map(|d| d.state.fog.expect("fog")).collect();
     // the band starts 0.6 fog depths before the unit's centre (20 from the camera) and is one deep
     assert_eq!((fogs[0].start, fogs[0].end, fogs[0].color), (-280.0, 220.0, [0, 127, 255]));
-    assert_eq!(Some(fogs[1].clone()), scene.unwrap().model_state().fog);
+    assert_eq!(Some(fogs[1]), scene.unwrap().model_state().fog);
     assert!(draws.iter().all(|d| d.state.culling == CullMode::Cw));
 }
 

@@ -417,7 +417,7 @@ mod virtual_tests;
 mod tests {
     use super::*;
     use crate::gfx::effect_file_mock::TypedFile;
-    use crate::gfx::effect_record::{of, own, own_mut};
+    use crate::gfx::effect_record::{of, own, own_mut, seen};
     use crate::gfx::effect_state::EeGfxEffectRecord;
     use ee_base::fs::Error;
 
@@ -537,7 +537,7 @@ mod tests {
         own_mut!(r, Icon).icon.age = 12.5;
         own_mut!(r, Icon).icon.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         let mut m = TypedFile::default();
-        assert_eq!(save_icon(of!(r, Icon), &mut m), Ok(()));
+        assert_eq!(save_icon(seen!(r, Icon), &mut m), Ok(()));
         assert_eq!(m.items.len(), 5);
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
         assert_eq!(load_icon(of!(back, Icon), &mut m), Ok(()));
@@ -547,7 +547,7 @@ mod tests {
         );
         own_mut!(r, Icon).icon.follow_unit = true;
         let mut m = TypedFile::default();
-        assert_eq!(save_icon(of!(r, Icon), &mut m), Ok(()));
+        assert_eq!(save_icon(seen!(r, Icon), &mut m), Ok(()));
         assert_eq!(m.items.len(), 2);
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
         assert_eq!(load_icon(of!(back, Icon), &mut m), Ok(()));

@@ -1828,7 +1828,6 @@ fn call_at(
 }
 
 /// [`call_at`] on the borrowed effect.
-#[expect(clippy::too_many_arguments, reason = "an operation's inputs")]
 fn call_in(
     token: EffectScope<'_>,
     e: EffectRef<'_>,

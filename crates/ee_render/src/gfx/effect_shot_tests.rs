@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_record::{of, own, own_mut, seen};
 use crate::gfx::effect_rising::effect3d;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EffectBase;
@@ -328,7 +328,7 @@ fn they_save_and_load_the_path_and_the_balls_scales() {
     own_mut!(b, Shot).scale = 4.0;
     own_mut!(b, Shot).glow_scale = 1.5;
     let mut m = WordFile::default();
-    assert_eq!(save_shot(of!(b, Shot), &mut m), Ok(()));
+    assert_eq!(save_shot(seen!(b, Shot), &mut m), Ok(()));
     assert_eq!(m.items.len(), 2 + 6 + 2);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL);
     assert_eq!(load_shot(of!(back, Shot), &mut WordFile::new(m.items.clone())), Ok(()));
@@ -338,7 +338,7 @@ fn they_save_and_load_the_path_and_the_balls_scales() {
     let mut r = made(EE_GFX_EFFECT_KIND_TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     own_mut!(r, Shot).scale = 4.0;
     let mut m = WordFile::default();
-    assert_eq!(save_shot(of!(r, Shot), &mut m), Ok(()));
+    assert_eq!(save_shot(seen!(r, Shot), &mut m), Ok(()));
     assert_eq!(m.items.len(), 8);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACERS);
     assert_eq!(load_shot(of!(back, Shot), &mut WordFile::new(m.items[..5].to_vec())), Err(Error::EndOfFile));

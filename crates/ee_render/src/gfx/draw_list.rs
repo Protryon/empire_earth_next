@@ -981,18 +981,15 @@ impl DrawList<'_> {
     pub fn log_lines(self, x: &mut crate::gfx::raster::LogRaster) -> Vec<String> {
         let mut lines = Vec::new();
         for item in self.items {
-            match &item {
-                DrawItem::Built(op) => {
-                    // a loaded model's vertex is the log's own (a built one's is in the shared table already)
-                    if let BuildOp::Point { model: EeGfxModel::None | EeGfxModel::Loaded(_), index, point } = op {
-                        x.vertices[*index as usize] = *point;
-                    }
-                    // the models made (only the ones made, as a sub-model of a built one)
-                    if let BuildOp::Create { model, .. } = op {
-                        x.made.push(*model);
-                    }
+            if let DrawItem::Built(op) = &item {
+                // a loaded model's vertex is the log's own (a built one's is in the shared table already)
+                if let BuildOp::Point { model: EeGfxModel::None | EeGfxModel::Loaded(_), index, point } = op {
+                    x.vertices[*index as usize] = *point;
                 }
-                _ => {}
+                // the models made (only the ones made, as a sub-model of a built one)
+                if let BuildOp::Create { model, .. } = op {
+                    x.made.push(*model);
+                }
             }
             item.log(&mut lines);
         }

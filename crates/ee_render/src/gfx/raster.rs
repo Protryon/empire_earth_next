@@ -233,15 +233,17 @@ impl LogRaster {
     /// The log's fixed answers as a draw list's (they do not follow the list's changes here either: a getter after a
     /// change answers the list's tracked value, which a pin would show).
     pub fn scene_reads(&self) -> SceneReads {
-        let mut state = crate::renderer::scene_state::SceneState::default();
-        state.fog_on = self.fog;
+        let mut state = crate::renderer::scene_state::SceneState {
+            fog_on: self.fog,
+            culling: self.culling,
+            alpha_ref: self.alpha_ref,
+            alpha_testing: self.alpha_testing,
+            blending: (BlendFactor::InvDestAlpha, BlendFactor::DestColor),
+            z_buffer: ZBufferMode::Disabled,
+            z_compare: CompareFunction::Never,
+            ..Default::default()
+        };
         state.set_ambient_color([self.ambient.red, self.ambient.green, self.ambient.blue]);
-        state.culling = self.culling;
-        state.alpha_ref = self.alpha_ref;
-        state.alpha_testing = self.alpha_testing;
-        state.blending = (BlendFactor::InvDestAlpha, BlendFactor::DestColor);
-        state.z_buffer = ZBufferMode::Disabled;
-        state.z_compare = CompareFunction::Never;
         SceneReads {
             state,
             camera: crate::renderer::scene_state::SceneCamera { transformation: self.camera, yaw: 0.25, pitch: 0.0 },

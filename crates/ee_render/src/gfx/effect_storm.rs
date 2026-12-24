@@ -457,7 +457,7 @@ impl ArchivedStorm {
 mod tests {
     use super::*;
     use crate::gfx::effect_file_mock::TypedFile;
-    use crate::gfx::effect_record::{of, own, own_mut};
+    use crate::gfx::effect_record::{of, own, own_mut, seen};
     use crate::gfx::effect_state::EeGfxEffectRecord;
     use ee_base::fs::Error;
     use ee_base::random::URandom;
@@ -620,7 +620,7 @@ mod tests {
         own_mut!(r, Storm).fall_speed = -1.0;
         let mut w = World::default();
         let mut g = URandom { seed: 5 };
-        add_drop(&rng, of!(r, Storm), &mut l, &mut w);
+        add_drop(&rng, seen!(r, Storm), &mut l, &mut w);
         let i = long(&mut g, 0, 0);
         assert_eq!(i, 0);
         let rx = g.generate_range(0.0, 1.0);
@@ -718,7 +718,7 @@ mod tests {
             r.base.bounding_radius = 1.25;
             l.drops.resize(5, EeGfxStormDrop::default());
             let mut m = TypedFile::default();
-            assert_eq!(save_storm(of!(r, Storm), &l, &mut m), Ok(()));
+            assert_eq!(save_storm(seen!(r, Storm), &l, &mut m), Ok(()));
             let types: String = m.items.iter().map(|x| x.0).collect();
             let rain = if kind == EE_GFX_EFFECT_KIND_RAIN { "f" } else { "" };
             assert_eq!(types, format!("fuiiiiiifbu{rain}ffffu"));
@@ -737,7 +737,7 @@ mod tests {
             assert_eq!(own!(back, Storm).loaded, 5);
             // a failed write stops there; a failed read too, the tiles read so far kept
             let mut f = TypedFile { fail_at: Some(3), ..TypedFile::default() };
-            assert_eq!(save_storm(of!(r, Storm), &l, &mut f), Err(Error::Failed));
+            assert_eq!(save_storm(seen!(r, Storm), &l, &mut f), Err(Error::Failed));
             assert_eq!(f.items.len(), 3);
             let mut g = TypedFile { items: m.items.clone(), fail_at: Some(4), ..TypedFile::default() };
             let mut gl = EeGfxStormLists::default();

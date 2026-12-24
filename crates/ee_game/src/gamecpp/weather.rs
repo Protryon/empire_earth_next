@@ -69,9 +69,10 @@ impl StormVisual for StormEffect {
 }
 
 fn with_visual(e: EffectRef<'_>, edit: impl FnOnce(&mut EeGfxEffectStorm)) {
-    effect_obj::with_record(e, |record| match &mut record.own {
-        EffectState::Storm(storm) => edit(storm),
-        _ => {}
+    effect_obj::with_record(e, |record| {
+        if let EffectState::Storm(storm) = &mut record.own {
+            edit(storm)
+        }
     })
     .expect("a referenced storm visual");
 }

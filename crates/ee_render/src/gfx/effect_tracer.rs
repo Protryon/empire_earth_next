@@ -201,7 +201,7 @@ mod virtual_tests;
 mod tests {
     use super::*;
     use crate::gfx::effect_file_mock::TypedFile;
-    use crate::gfx::effect_record::{of, own, own_mut};
+    use crate::gfx::effect_record::{of, own, own_mut, seen};
     use crate::gfx::effect_state::EeGfxEffectRecord;
     use ee_base::fs::{Error, FsFile};
 
@@ -219,7 +219,7 @@ mod tests {
             weapon_tag_point: 3,
         };
         let mut m = TypedFile::default();
-        assert_eq!(save_tracer(of!(r, Tracer), &mut m, 0xffff_ffff), Ok(()));
+        assert_eq!(save_tracer(seen!(r, Tracer), &mut m, 0xffff_ffff), Ok(()));
         let types: String = m.items.iter().map(|x| x.0).collect();
         assert_eq!(types, "ufbffffffi");
         let mut back = EeGfxEffectRecord::new(EffectKind(0x40));

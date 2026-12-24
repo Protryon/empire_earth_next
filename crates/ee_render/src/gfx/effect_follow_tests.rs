@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_record::{of, own, own_mut, seen};
 use crate::gfx::effect_rising::effect3d;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EeGfxEffectShield;
@@ -161,7 +161,7 @@ fn the_shield_saves_and_loads_by_version() {
     own_mut!(s, Follow).shield =
         EeGfxEffectShield { scroll: 0.25, opacity: 0.75, hit_points: 9, scrolling_down: true, ..Default::default() };
     let mut m = WordFile::default();
-    assert_eq!(save_shield(of!(s, Follow), &mut m), Ok(()));
+    assert_eq!(save_shield(seen!(s, Follow), &mut m), Ok(()));
     assert_eq!(m.items.len(), 5);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
     assert_eq!(load_shield(of!(back, Follow), &mut WordFile::new(m.items.clone()), SaveVersion::minor(0xb4)), Ok(()));
