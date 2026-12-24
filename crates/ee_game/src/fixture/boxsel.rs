@@ -130,7 +130,7 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
         return String::new();
     }
     let text = (|| {
-        let player = ee_sim::world::WorldView::from_world(sim_world)?.current_player()?.handle();
+        let player = ee_sim::world::WorldView::from_world(sim_world)?.current_player()?.key().raw_u64();
         let handles = active_group(fixture_owner, sim_world)?;
         let mut group = Vec::new();
         let mut kinds = String::new();

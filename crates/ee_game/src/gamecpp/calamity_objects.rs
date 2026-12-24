@@ -204,8 +204,7 @@ pub(super) fn install_classes(rows: Vec<Option<CalamityClassRecord>>, sim_world:
         let has_contagions = record.functor.is_some();
         let handle = sim_world.calamity_class_records.insert(record);
         let fields = &mut sim_world.calamity_class_records.get_mut(handle).expect("the class just stored").fields;
-        // A class's contagions find their numbers under its own handle.
-        fields.functor = if has_contagions { handle.raw() } else { 0 };
+        fields.functor = has_contagions.then_some(handle);
         cc::ClassSnapshot::read(Some(handle), fields)
     };
     let snapshots = rows.into_iter().map(|row| row.map(&mut install)).collect();
@@ -719,7 +718,7 @@ mod tests {
         let [handle] = class_handles(&first)[..] else { panic!("one class") };
         let row = first.calamity_classes.class(cc::ClassKey::Handle(Some(handle))).unwrap();
         assert_eq!(first.calamity_classes.class_index(row.handle), Some(1));
-        assert_eq!(row.functor_handle.map(|functor| functor.raw()), Some(handle.raw()));
+        assert_eq!(row.functor_handle, Some(handle));
         // Another load of the same table: new handles, and nothing of the old one is left.
         install_classes(vec![None, Some(plague)], &mut first);
         assert!(first.calamity_class_records.get(handle).is_none());

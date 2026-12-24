@@ -38,7 +38,7 @@ impl IconBarHost for Bar {
         unit.cargo(index, world)
     }
 
-    fn icon(&mut self, unit: IconUnit, world: &World) -> (i64, f32) {
+    fn icon(&mut self, unit: IconUnit, world: &World) -> (Option<ee_sim::ids::ButtonHandle>, f32) {
         unit.icon(world)
     }
 

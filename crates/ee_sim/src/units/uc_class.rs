@@ -314,7 +314,7 @@ pub mod game {
             let tree = world.tech_mut().global_tree();
             let tech = world.tech();
             let epoch = row.technology().and_then(|id| tech.tree_get(tree, id)).map(|node| tech.fields(node).epoch);
-            let upgrade = world.data.upgrade_handle(row.integer(offset_of!(D, upgrade_table_index)) as usize);
+            let upgrade = row.integer(offset_of!(D, upgrade_table_index));
             let sound = |id| world.shared.sounds.handle(id);
             let mut links = crate::world::unit_class_fields::EeUnitsUnitClassLinks {
                 button: ButtonHandle::from_index(&world.data, media.button),
@@ -324,7 +324,7 @@ pub mod game {
                 selection_sounds: media.selection.map(sound),
                 death_sound: sound(media.death),
                 physics_model: crate::units::pm::Kind::from_index(i32::from(model_id)),
-                improvements: UpgradeDataHandle::from_raw(upgrade),
+                improvements: UpgradeDataHandle::from_index(&world.data, upgrade),
                 ..Default::default()
             };
             let catalog = &world.shared.graphic_effects;
@@ -362,7 +362,7 @@ pub mod game {
                     return Err("unresolved class behavior");
                 }
                 let upgrade = spec.row.integer(offset_of!(D, upgrade_table_index));
-                if upgrade > 0 && world.data().upgrade_handle(upgrade as usize) == 0 {
+                if upgrade > 0 && UpgradeDataHandle::from_index(world.data(), upgrade).is_none() {
                     return Err("unresolved class upgrade");
                 }
                 if spec.row.technology().is_some_and(|id| world.tech().tree_get(tree, id).is_none()) {

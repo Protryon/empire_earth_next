@@ -523,10 +523,6 @@ impl<'t> UnitView<'t> {
         );
     }
 
-    /// The unit's handle, as the integer of code not yet converted.
-    pub fn handle(&self) -> u64 {
-        self.object.raw_u64()
-    }
     /// The unit's handle.
     pub fn key(&self) -> crate::ids::UnitHandle {
         self.object
@@ -1201,10 +1197,6 @@ impl<'t> PlayerView<'t> {
     pub fn from_world_handle(world: &'t crate::World, handle: impl crate::ids::PlayerKey) -> Option<Self> {
         world.player_by_handle(handle).map(Self::from_player)
     }
-    /// [`Self::key`] as an integer, for the callers that still pass one.
-    pub fn handle(&self) -> u64 {
-        self.player.handle().raw_u64()
-    }
     pub fn key(&self) -> PlayerHandle {
         self.player.handle()
     }
@@ -1420,16 +1412,8 @@ impl<'t> WorldView<'t> {
     pub fn player_key(&self, index: usize) -> Option<PlayerHandle> {
         *self.records.rts().players.get(index)?
     }
-    /// [`Self::player_key`] as an integer, for the callers that still pass one.
-    pub fn player_handle(&self, index: usize) -> Option<u64> {
-        self.player_key(index).map(PlayerHandle::raw_u64)
-    }
     pub fn current_player_key(&self) -> Option<PlayerHandle> {
         self.player_key(usize::try_from(self.current_player_index()).ok()?)
-    }
-    /// [`Self::current_player_key`] as an integer, for the callers that still pass one.
-    pub fn current_player_handle(&self) -> Option<u64> {
-        self.current_player_key().map(PlayerHandle::raw_u64)
     }
     pub fn map_handle(&self) -> Option<MapHandle> {
         self.records.rts().map

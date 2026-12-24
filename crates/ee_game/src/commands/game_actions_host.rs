@@ -406,8 +406,11 @@ pub(super) fn follow_steps(unit: UnitHandle) -> [FollowStep; 6] {
 }
 
 /// A player's part in the migration. An empty slot is the current player's when that one is empty too.
-pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, current: Option<u64>) -> MigrationPlayer {
-    let current = player.map(|p| p.handle()) == current;
+pub(super) fn migration_player(
+    player: Option<ee_sim::world::PlayerView<'_>>,
+    current: Option<PlayerHandle>,
+) -> MigrationPlayer {
+    let current = player.map(|p| p.key()) == current;
     let Some(player) = player else { return MigrationPlayer { current, ..Default::default() } };
     let p = player.player();
     MigrationPlayer {
@@ -501,15 +504,16 @@ mod tests {
     fn migration_keeps_slot_flags_and_compares_handles_even_for_an_empty_slot() {
         use ee_sim::world::{player::Player, PlayerView};
         assert_eq!(migration_player(None, None), MigrationPlayer { current: true, ..Default::default() });
-        assert_eq!(migration_player(None, Some(4)), MigrationPlayer::default());
-        let mut p = Player::default();
+        let (mut world, mut other, mut p) = (World::new(), Player::default(), Player::default());
+        world.name_player(&mut other);
+        assert_eq!(migration_player(None, Some(other.handle())), MigrationPlayer::default());
         p.rts.slot = 0xfe;
         p.fields.behind_firewall = true;
-        World::new().name_player(&mut p);
+        world.name_player(&mut p);
         let view = PlayerView::from_player(&p);
         let expected =
             MigrationPlayer { slot: MigrationSlot::Server, behind_firewall: true, human: false, current: true };
-        assert_eq!(migration_player(Some(view), Some(view.handle())), expected);
+        assert_eq!(migration_player(Some(view), Some(view.key())), expected);
     }
 
     #[test]

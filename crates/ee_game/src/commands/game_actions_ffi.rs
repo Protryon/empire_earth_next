@@ -272,7 +272,7 @@ impl OrderHost for CommandContext<'_> {
         map::unit_by_id(id as u32, world)
     }
     fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(unit_view(unit, world)?.player()?.handle())
+        Some(unit_view(unit, world)?.player()?.key())
     }
     fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> PlayerId {
         unit_view(unit, world).and_then(|unit| unit.player()?.player_id()).unwrap_or(PlayerId::GAIA)
@@ -647,8 +647,8 @@ impl game_actions_host::Promotion for Promoted<'_> {
             let player = self.world.world_record.current_player as u8;
             server.set_send_to_slot_for_player(player, NetSlot::Host).ok();
         }
-        if let Some(player) = current_player(self.world).map(|player| player.handle()) {
-            records::with_player_mut(player as usize, |p| p.rts.slot = NetSlot::Host.raw(), self.world);
+        if let Some(player) = current_player(self.world).map(|player| player.key()) {
+            records::with_player_mut(player, |p| p.rts.slot = NetSlot::Host.raw(), self.world);
         }
         session_objs::with_current_server(|server| {
             server.fast_selection_id = state.selection;
@@ -748,7 +748,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn migration_player(&mut self, index: usize, world: &World) -> MigrationPlayer {
         let player = WorldView::from_world(world).and_then(|world| world.player(index));
-        game_actions_host::migration_player(player, current_player(world).map(|player| player.handle()))
+        game_actions_host::migration_player(player, current_player(world).map(|player| player.key()))
     }
     fn loading_saved_game(&mut self, world: &World) -> bool {
         WorldView::from_world(world).is_some_and(|world| world.loading_saved_game())
@@ -770,9 +770,9 @@ impl SessionHost for CommandContext<'_> {
         session_objs::reset_client_fast_selection();
     }
     fn set_player_slot(&mut self, index: usize, slot: Option<NetSlot>, world: &mut World) {
-        let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.handle());
+        let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.key());
         if let Some(player) = player {
-            records::with_player_mut(player as usize, |player| player.rts.slot = NetSlot::to_wire(slot), world);
+            records::with_player_mut(player, |player| player.rts.slot = NetSlot::to_wire(slot), world);
         }
     }
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8> {

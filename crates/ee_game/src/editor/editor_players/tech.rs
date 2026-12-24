@@ -214,7 +214,7 @@ pub(crate) mod live {
         rebuild(owner, ids, filter, by_epoch, sim_world)
     }
 
-    fn tree_of(player: PlayerId, sim_world: &ee_sim::World) -> usize {
+    fn tree_of(player: PlayerId, sim_world: &ee_sim::World) -> Option<ee_sim::ids::TechTreeId> {
         player_tree(published_player(player.raw().into(), sim_world), sim_world)
     }
 
@@ -222,7 +222,7 @@ pub(crate) mod live {
         if list.selected.is_none() {
             return Vec::new();
         }
-        let tree = tree_of(player, sim_world);
+        let Some(tree) = tree_of(player, sim_world) else { return Vec::new() };
         list.marks(|t, s| match side {
             Side::Enabled => tree::sh_tree_depends(tree, t, s, sim_world),
             Side::Disabled => tree::sh_tree_depends(tree, s, tech::sh_tree_data_id(tree, t, sim_world), sim_world),
@@ -242,7 +242,7 @@ pub(crate) mod live {
         let (_, owner, _) = form::building_tab(shell);
         let source = &lists[side as usize];
         let Some(moving) = source.ids.get(range.clone()).filter(|ids| !ids.is_empty()) else { return };
-        let tree = tree_of(player, sim_world);
+        let Some(tree) = tree_of(player, sim_world) else { return };
         let disable = side == Side::Enabled;
         let mut reached = false;
         for &id in moving {

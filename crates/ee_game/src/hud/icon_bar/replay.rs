@@ -112,12 +112,12 @@ impl<T: ReplayHost + ?Sized> IconBarHost for T {
     fn cargo(&mut self, unit: IconUnit, index: usize, _: &ee_sim::World) -> Option<IconUnit> {
         UnitHandle::from_u64(self.op(EE_SCREENS_IB_OP_CARGO, trace(unit), index as i64, &mut []) as u64).map(IconUnit)
     }
-    fn icon(&mut self, unit: IconUnit, _: &ee_sim::World) -> (i64, f32) {
+    fn icon(&mut self, unit: IconUnit, _: &ee_sim::World) -> (Option<ButtonHandle>, f32) {
         let read = |h: &mut Self, key| h.op(key, trace(unit), 0, &mut []);
         let button = read(self, EE_SCREENS_IB_OP_BUTTON);
         let hit_points = read(self, EE_SCREENS_IB_OP_HIT_POINTS) as i32;
         let max = read(self, EE_SCREENS_IB_OP_MAX_HIT_POINTS) as i32;
-        (button, hit_points as f32 / max as f32)
+        (ButtonHandle::from_raw(button as usize), hit_points as f32 / max as f32)
     }
     fn id(&mut self, unit: IconUnit, _: &ee_sim::World) -> SavedUnitId {
         SavedUnitId::new(self.op(EE_SCREENS_IB_OP_UNIT_ID, trace(unit), 0, &mut []) as u32)
@@ -191,7 +191,7 @@ impl IconBar {
     /// The destructor's work: releases the snapshot's buttons.
     pub(super) fn release<H: ReplayHost + ?Sized>(&mut self, h: &mut H, _sim_world: &ee_sim::World) {
         for &b in &self.copied_buttons {
-            h.op(EE_SCREENS_IB_OP_RELEASE, b, 0, &mut []);
+            h.op(EE_SCREENS_IB_OP_RELEASE, ButtonHandle::opt_raw(b) as i64, 0, &mut []);
         }
         self.copied_buttons.clear();
     }
@@ -199,14 +199,14 @@ impl IconBar {
     /// `CopyData`: the snapshot (the old buttons released, the new acquired), then the control's.
     pub(super) fn copy_data<H: ReplayHost + ?Sized>(&mut self, h: &mut H, _sim_world: &ee_sim::World) -> i64 {
         for &b in &self.copied_buttons {
-            h.op(EE_SCREENS_IB_OP_RELEASE, b, 0, &mut []);
+            h.op(EE_SCREENS_IB_OP_RELEASE, ButtonHandle::opt_raw(b) as i64, 0, &mut []);
         }
         self.copied_buttons.clear();
         self.copied_health.clear();
         self.copied_select_icons.clear();
         for &b in &self.buttons {
             self.copied_buttons.push(b);
-            h.op(EE_SCREENS_IB_OP_ACQUIRE, b, 0, &mut []);
+            h.op(EE_SCREENS_IB_OP_ACQUIRE, ButtonHandle::opt_raw(b) as i64, 0, &mut []);
         }
         self.copied_health.extend_from_slice(&self.health);
         self.copied_select_icons.extend_from_slice(&self.selection.select_icons);
@@ -245,7 +245,12 @@ impl IconBar {
                 Rect { left, top: bar_top, right: width * 0.8 * self.copied_health[i] + left, bottom: bar_bottom };
             let red = Rect { left: green.right, top: bar_top, right: width * 0.9 + x, bottom: bar_bottom };
             let r = icon.floats();
-            h.op(EE_SCREENS_IB_OP_ICON, self.copied_buttons[i], 0, &mut [x, icon_y, r[0], r[1], r[2], r[3]]);
+            h.op(
+                EE_SCREENS_IB_OP_ICON,
+                ButtonHandle::opt_raw(self.copied_buttons[i]) as i64,
+                0,
+                &mut [x, icon_y, r[0], r[1], r[2], r[3]],
+            );
             h.op(EE_SCREENS_IB_OP_RHOMBUS, RHOMBUS_BLACK, 0, &mut black.floats());
             h.op(EE_SCREENS_IB_OP_RHOMBUS, RHOMBUS_RED, 0, &mut red.floats());
             h.op(EE_SCREENS_IB_OP_RHOMBUS, RHOMBUS_GREEN, 0, &mut green.floats());
