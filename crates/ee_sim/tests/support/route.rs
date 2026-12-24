@@ -1,3 +1,4 @@
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::world::game_hooks::WorldStore;
 pub fn install(store: &WorldStore, changed: bool) {
     use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
@@ -11,13 +12,13 @@ pub fn install(store: &WorldStore, changed: bool) {
             StormSector {
                 center: point,
                 location: point,
-                kind: if changed && index == 12 { 2 } else { 1 },
+                kind: if changed && index == 12 { TileKind::Water } else { TileKind::Land },
                 neighbors: if index == 143 { &[] } else { next },
             }
         })
         .collect();
     let input = StormTerrain {
-        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 11, y: 11 }] }],
+        continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 11, y: 11 }] }],
         sectors: &sectors,
         grid: &(1..=144).collect::<Vec<_>>(),
     };

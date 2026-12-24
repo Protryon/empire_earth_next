@@ -661,6 +661,8 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
 
 #[test]
 fn single_conversions_delay_research_and_mass_conversions_move_queued_improvements() {
+    use crate::game_ids::EEImprovementKind::*;
+    use crate::ids::ClassId;
     use crate::world::{Player, UnitClass};
     let mut world = crate::World::new();
     let mut class = UnitClass::new();
@@ -676,19 +678,22 @@ fn single_conversions_delay_research_and_mass_conversions_move_queued_improvemen
     store.tree_fields_mut(tree).epochs = Some(Box::new(vec![epoch]));
     let mut p = Box::new(Player::new());
     p.objects.technologies = Some(tree);
-    *p.fields.queued.entry(1) = (4.0, vec![7, 8]);
+    *p.fields.queued.entry(ClassId::new(1)) = (4.0, vec![kImprovementShockArmor, kImprovementFlightTimeOrPower]);
     let player = world.register_unplaced_player(p);
     let single = effects::conversion(true, true, true, TechnologyId::new(0));
     assert_eq!(prepare_conversion(&mut world, (Some(player), 1), 2, single), Some(handle));
     assert_eq!(world.tech().fields(epoch).research_delay, i32::MIN);
-    assert_eq!(world.player_by_handle(player).unwrap().fields.queued.first_improvement(1), 7);
+    assert_eq!(
+        world.player_by_handle(player).unwrap().fields.queued.first_improvement(ClassId::new(1)),
+        Some(kImprovementShockArmor)
+    );
     let mass = effects::conversion(false, false, true, TechnologyId::new(0));
     assert_eq!(prepare_conversion(&mut world, (Some(player), 1), 2, mass), Some(handle));
     assert_eq!(world.tech().fields(epoch).research_delay, i32::MIN);
     assert_eq!(prepare_conversion(&mut world, (Some(player), 2), 3, mass), None);
     let queue = &world.player_by_handle(player).unwrap().fields.queued;
     assert_eq!(queue.map.len(), 1);
-    assert_eq!(queue.map[&3], (4.0, vec![7, 8]));
+    assert_eq!(queue.map[&ClassId::new(3)], (4.0, vec![kImprovementShockArmor, kImprovementFlightTimeOrPower]));
 }
 
 #[test]

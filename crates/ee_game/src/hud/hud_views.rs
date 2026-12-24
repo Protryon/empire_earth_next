@@ -13,7 +13,7 @@
 
 use crate::hud::resource::Resource;
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{GroupId, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{ClassId, GroupId, PlayerId, TechnologyId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::unit_ids::EEUnitCategory;
@@ -178,9 +178,9 @@ pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (
     unit_owner(
         crate::gamecpp::records::UnitKey::of(handle),
         |world, unit, owner| {
-            let key = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type as u32);
-            let (timer, items) = owner.player().fields.queued.map.get(&key)?;
-            Some((items.first().and_then(|&improvement| EEImprovementKind::from_id(improvement)), *timer))
+            let key = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type as i32);
+            let (timer, items) = owner.player().fields.queued.map.get(&ClassId::from_record(key)?)?;
+            Some((items.first().copied(), *timer))
         },
         sim_world,
     )

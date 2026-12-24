@@ -164,6 +164,11 @@ pub(crate) fn ui() -> Option<&'static EeScreensUserInterfaceFields> {
     UI.get()
 }
 
+/// The network protocol of the game that the UI belongs to (`WorldCell::network`).
+pub(crate) fn network() -> Option<Arc<ee_net::net::protocol::Protocol>> {
+    ui()?.owner.network().cloned()
+}
+
 /// Says in the game's log that `what`, which only the UI thread has, was used on another thread: that thread finds
 /// it empty.
 pub(crate) fn check_ui_thread(what: &str) {

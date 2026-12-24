@@ -1,7 +1,8 @@
 use super::*;
+use crate::game_ids::EEImprovementKind::*;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
-use crate::units::player::Node;
+use crate::units::player::{ImprovementOrder, Node};
 use crate::units::player_stats::EeUnitsPlayerStats;
 use ee_data::known;
 
@@ -198,7 +199,7 @@ impl PlayerHost for World {
     fn class(&mut self, t: i64) -> Option<crate::units::player::Class> {
         Some(crate::units::player::Class { hero: self.heroes.contains(&t), ..Default::default() })
     }
-    fn upgrade_values(&mut self, _: i32) -> Option<[i32; 4]> {
+    fn upgrade_values(&mut self, _: ClassId) -> Option<[i32; 4]> {
         self.upgrade
     }
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
@@ -226,7 +227,8 @@ impl PlayerHost for World {
     fn upgrade_hit_points(&mut self, i: usize, value: f32) {
         self.log.push(format!("hp {i} {value}"));
     }
-    fn change_level(&mut self, kind: i32, improvement: i32, delta: i32) -> Option<(i32, i32)> {
+    fn change_level(&mut self, order: ImprovementOrder, delta: i32) -> Option<(i32, i32)> {
+        let [kind, improvement] = order.words();
         let [base, flight, power, hp] = self.upgrade?;
         let capacity = (improvement == 8).then_some(if base > 0 { flight } else { power });
         self.log.push(format!("level {kind} {improvement} {delta}"));
@@ -237,7 +239,7 @@ impl PlayerHost for World {
                 Capacity::Flight(_) => ("flight", self.values.0),
                 Capacity::Power(_) => ("power", self.values.1),
             };
-            for (_, u) in self.improved_units(kind as u32) {
+            for (_, u) in self.improved_units(order.unit_type) {
                 if let Some(complex) = u.complex {
                     self.log.push(format!("{key} {complex} {}", target.scale(value, old)));
                 }
@@ -662,26 +664,33 @@ fn an_improvement_rescales_the_units_of_its_type() {
     w.units = vec![a, unbuilt, other];
     w.order = vec![1, 2, 3];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false, sim_world));
+    let order = |kind| ImprovementOrder { unit_type: ClassId::new(0x90), kind };
+    r.run(&mut w, |p| {
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementHitPoints), false, sim_world)
+    });
     // 50 / 100 * 120 = 60; the unbuilt unit keeps its hit points
     assert_eq!(w.log, ["level 144 9 1", "hit_points 1 60"]);
     // the power (a class that does not fly): 30 / 40 * 50 = 37.5, truncated
     w.log.clear();
     w.upgrade = Some([0, 0, 40, 100]);
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, true, sim_world));
+    r.run(&mut w, |p| {
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementFlightTimeOrPower), true, sim_world)
+    });
     assert_eq!(w.log, ["level 144 8 -1", "power 1 37", "power 2 37"]);
     // A flying class rescales the remaining flight time and leaves power alone.
     w.log.clear();
     w.values = (8, 30);
     w.upgrade = Some([1, 12, 40, 100]);
     w.changed = Some([1, 20, 50, 120]);
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, false, sim_world));
+    r.run(&mut w, |p| {
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementFlightTimeOrPower), false, sim_world)
+    });
     assert_eq!(w.log, ["level 144 8 1", "flight 1 13", "flight 2 13"]);
     // the sight: off before, on after; another improvement only changes the level
     w.log.clear();
     r.run(&mut w, |p| {
-        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 11, false, sim_world);
-        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 3, false, sim_world);
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementRange), false, sim_world);
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementGunArmor), false, sim_world);
     });
     assert_eq!(
         w.log,
@@ -690,7 +699,9 @@ fn an_improvement_rescales_the_units_of_its_type() {
     // no upgrade: nothing
     w.log.clear();
     w.upgrade = None;
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false, sim_world));
+    r.run(&mut w, |p| {
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementHitPoints), false, sim_world)
+    });
     assert!(w.log.is_empty());
 }
 
@@ -1290,9 +1301,9 @@ fn capacity_changes_touch_only_matching_complex_units_in_the_supplied_roster() {
     player.objects.first_unit = Some(a.1);
     player.objects.last_unit = Some(b.1);
     let handle = world.register_unplaced_player(player);
-    Capacity::Flight(20).rescale(&mut world, handle, ImprovedUnits(7), 12);
-    Capacity::Power(50).rescale(&mut world, handle, ImprovedUnits(7), 40);
-    Capacity::Power(0).rescale(&mut world, handle, ImprovedUnits(7), 0);
+    Capacity::Flight(20).rescale(&mut world, handle, ImprovedUnits(ClassId::new(7)), 12);
+    Capacity::Power(50).rescale(&mut world, handle, ImprovedUnits(ClassId::new(7)), 40);
+    Capacity::Power(0).rescale(&mut world, handle, ImprovedUnits(ClassId::new(7)), 0);
     assert_eq!(
         [a, b, c].map(|(id, _)| {
             let record = &world.units().get(id).unwrap().complex;

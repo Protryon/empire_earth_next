@@ -828,28 +828,28 @@ fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
 fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    world.player_by_handle_mut(player).unwrap().fields.queued.entry(7).0 = 1.0;
+    world.player_by_handle_mut(player).unwrap().fields.queued.entry(crate::ids::ClassId::new(7)).0 = 1.0;
     let mut queued = None;
     let status = record_section(&mut world, player, &mut queued, QueueCommit::Detached, |_, saved, queue| {
         saved.population_count = 23;
-        assert_eq!(queue.entry(7).0, 1.0);
-        queue.entry(7).0 = 2.0;
+        assert_eq!(queue.entry(crate::ids::ClassId::new(7)).0, 1.0);
+        queue.entry(crate::ids::ClassId::new(7)).0 = 2.0;
         5
     });
     assert_eq!(status, 5);
     let pl = world.player_by_handle_mut(player).unwrap();
     assert_eq!(pl.saved.population_count, 23);
-    assert_eq!(pl.fields.queued.entry(7).0, 1.0);
+    assert_eq!(pl.fields.queued.entry(crate::ids::ClassId::new(7)).0, 1.0);
     pl.saved.population_count = 51;
-    pl.fields.queued.entry(7).0 = 3.0;
+    pl.fields.queued.entry(crate::ids::ClassId::new(7)).0 = 3.0;
     record_section(&mut world, player, &mut queued, QueueCommit::Publish, |_, saved, queue| {
         assert_eq!(saved.population_count, 51);
-        assert_eq!(queue.entry(7).0, 2.0);
+        assert_eq!(queue.entry(crate::ids::ClassId::new(7)).0, 2.0);
         saved.population_count = 63;
     });
     let pl = world.player_by_handle_mut(player).unwrap();
     assert_eq!(pl.saved.population_count, 63);
-    assert_eq!(pl.fields.queued.entry(7).0, 2.0);
+    assert_eq!(pl.fields.queued.entry(crate::ids::ClassId::new(7)).0, 2.0);
 }
 
 #[test]

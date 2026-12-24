@@ -2,7 +2,7 @@
 //! after releasing the World. A bounded phase may collect owned notifications.
 
 use super::effects::{EffectHandle, EffectRequest};
-use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey, UnitId};
+use crate::ids::{PlayerHandle, PlayerId, UnitHandle, UnitHandleKey, UnitId};
 use crate::units::ag::GroupMarker;
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -65,7 +65,7 @@ pub enum Acquired {
 /// seat options. A departure is announced only after the result commits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScenarioNotice {
-    SeatOut(u32),
+    SeatOut(PlayerId),
     LocalPlayerOut,
     PrepareBriefing,
     BlinkBriefing,
@@ -127,7 +127,7 @@ pub enum Output {
     /// The simulation removed this seat; mirror the departure before its
     /// result announcement. This is presentation only, never a network order.
     PlayerDeparture {
-        slot: u32,
+        id: PlayerId,
         player: PlayerHandle,
     },
     /// Deliver before the corresponding saved result is committed.
@@ -305,8 +305,8 @@ impl crate::World {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn announce_departure(&mut self, slot: u32, player: PlayerHandle) {
-        self.outputs.push(Output::PlayerDeparture { slot, player });
+    pub(crate) fn announce_departure(&mut self, id: PlayerId, player: PlayerHandle) {
+        self.outputs.push(Output::PlayerDeparture { id, player });
     }
 
     pub(crate) fn announce_result(&mut self, won: bool, name: Vec<u8>) {

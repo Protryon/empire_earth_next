@@ -7,6 +7,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::astar::continent::EeAStarContinentList as List;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::ContinentCategory;
 use crate::astar::{area_ops, cm_queries, objects};
 use crate::ids::{AreaHandle, MapHandle};
 
@@ -18,7 +19,7 @@ pub(super) struct Areas<'w> {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct AreaInfo {
     pub id: i32,
-    pub category: i32,
+    pub category: Option<ContinentCategory>,
     pub tiles: i32,
 }
 
@@ -164,14 +165,17 @@ impl<'w> Areas<'w> {
         let (id, category) =
             objects::inspect_continent_in(self.world, area, |c| (c.id, c.category)).unwrap_or_default();
         let tiles = objects::inspect_area_in(self.world, area, |_, t| t.set.size()).unwrap_or(0);
-        Some(AreaInfo { id: i32::from(id), category: i32::from(category), tiles })
+        Some(AreaInfo { id: i32::from(id), category, tiles })
     }
 
     /// A missing land mass behaves as water. The forest query emits its CNTQ
     /// record even on a tile which later fails the continent test.
     pub fn blocks_wall(&self, x: i32, y: i32) -> bool {
         self.cm.area_at_in(self.world, cm_queries::CmArea::Forest, TilePoint { x, y }).is_some()
-            || self.info_at(x, y).is_none_or(|a| matches!(a.category, 2..=4))
+            || self.info_at(x, y).is_none_or(|a| {
+                use ContinentCategory::*;
+                matches!(a.category, Some(Water | Cliff | Space))
+            })
     }
 
     pub fn point(&self, id: i64, seed: i64) -> Option<(i32, i32)> {
@@ -258,9 +262,8 @@ impl<'w> Areas<'w> {
     /// Return the largest sea's shore in reverse list order. Missing or
     /// disconnected continents differ from an adjacent but empty shore.
     pub fn water_shore(&self, x: i32, y: i32, tiles: &mut Vec<(i32, i32)>) -> Option<usize> {
-        const WATER: i32 = 2;
         tiles.clear();
-        let water_id = self.cm.largest_continent_in(self.world, WATER);
+        let water_id = self.cm.largest_continent_in(self.world, Some(ContinentCategory::Water));
         let water = self.continent(i64::from(water_id));
         let land = self.at(x, y);
         if water.is_none() || land.is_none() {
@@ -368,7 +371,7 @@ mod tests {
         cm.tables_mut().tables[Table::Continents as usize] = vec![None, Some(LAND), Some(SEA)];
         let mut land = Box::<objects::EeAStarContinentObj>::default();
         land.rec.id = 1;
-        land.rec.category = 1;
+        land.rec.category = Some(ContinentCategory::Land);
         land.base.tiles.set.create(&[TilePoint { x, y: 1 }]);
         land.rec.lists_mut().add_choke_point(1);
         land.rec.lists_mut().add_choke_point(2);
@@ -377,7 +380,7 @@ mod tests {
         world.areas_mut().insert_continent_for_test(LAND, land);
         let mut water = Box::<objects::EeAStarContinentObj>::default();
         water.rec.id = 2;
-        water.rec.category = 2;
+        water.rec.category = Some(ContinentCategory::Water);
         water.base.tiles.set.create(&[TilePoint { x: 1, y: 1 }]);
         water.rec.lists_mut().add_shore_tile(EeHullPoint { x: 1, y: 0 });
         water.rec.lists_mut().add_shore_tile(EeHullPoint { x: 1, y: 1 });
@@ -400,8 +403,8 @@ mod tests {
         assert!(Areas::in_world(&first).is_none());
         let a = Areas { world: &first, cm: &cm1 };
         let b = Areas { world: &second, cm: &cm2 };
-        assert_eq!(a.info(1), Some(AreaInfo { id: 1, category: 1, tiles: 1 }));
-        assert_eq!(a.info_at(1, 0), Some(AreaInfo { id: 2, category: 2, tiles: 1 }));
+        assert_eq!(a.info(1), Some(AreaInfo { id: 1, category: Some(ContinentCategory::Land), tiles: 1 }));
+        assert_eq!(a.info_at(1, 0), Some(AreaInfo { id: 2, category: Some(ContinentCategory::Water), tiles: 1 }));
         assert_eq!(a.info_at(-1, 0), None);
         assert_eq!(a.point(1, 5), Some((6, 1)));
         assert_eq!(b.point(1, 5), Some((8, 1)));

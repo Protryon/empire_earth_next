@@ -2,6 +2,7 @@
 //! capture write can change the area consulted by the next read.
 
 use super::{is_rain, is_snow};
+use crate::astar::kinds::ContinentCategory;
 use crate::astar::{
     cm::{EeAStarCmRecord, EeAStarCmTable},
     cm_inline::{AreaResult, AreaSample, TerrainRegion},
@@ -112,11 +113,11 @@ impl Choice {
                 if let Some(towns) = player.and_then(|player| StormTowns::read(world, player)) {
                     return Draw::Town(towns);
                 }
-                largest(1)
+                largest(Some(ContinentCategory::Land))
             }
-            Self::Destination(None) => largest(1),
+            Self::Destination(None) => largest(Some(ContinentCategory::Land)),
             Self::Destination(town) => town.map(AreaRef::Town),
-            Self::Origin => largest(2),
+            Self::Origin => largest(Some(ContinentCategory::Water)),
             Self::Fallback => None,
             Self::Sample(next) => {
                 let point = next.read_with_terrain(world, terrain);
@@ -128,7 +129,7 @@ impl Choice {
                     Some(AreaResult::Hit(at)) if goal.is_none() && climate != Precipitation::Snow => {
                         *goal = Some(at);
                         if climate == Precipitation::Rain {
-                            largest(2)
+                            largest(Some(ContinentCategory::Water))
                         } else {
                             None
                         }
@@ -137,7 +138,7 @@ impl Choice {
                 }
             }
         };
-        let area = area.or_else(|| largest(0));
+        let area = area.or_else(|| largest(None));
         Draw::Point(AreaSample::at(area).read(world))
     }
 }
@@ -412,12 +413,12 @@ fn footprint_bounds_follow_the_last_draw_and_share_an_empty_origin_read() {
         let table = EeAStarCmTable::Continents;
         let continents = &mut terrain.tables_mut().tables[table as usize];
         continents.push(None);
-        for category in [1, 2] {
+        for category in [ContinentCategory::Land, ContinentCategory::Water] {
             let (_, handle) = world.areas_mut().alloc(table);
             let obj = world.areas_mut().continent_mut(handle).unwrap();
-            obj.rec.id = u16::from(category);
-            obj.rec.category = category;
-            if category == 1 || populated {
+            obj.rec.id = category as u16;
+            obj.rec.category = Some(category);
+            if category == ContinentCategory::Land || populated {
                 obj.base.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);
             }
             continents.push(Some(handle));
@@ -457,12 +458,12 @@ fn replacing_the_session_during_slot_and_tile_draws_keeps_the_worlds_generator()
     let table = EeAStarCmTable::Continents;
     let continents = &mut terrain.tables_mut().tables[table as usize];
     continents.push(None);
-    for category in [1, 2] {
+    for category in [ContinentCategory::Land, ContinentCategory::Water] {
         let (_, handle) = world.areas_mut().alloc(table);
         let obj = world.areas_mut().continent_mut(handle).unwrap();
-        obj.rec.id = u16::from(category);
-        obj.rec.category = category;
-        obj.base.tiles.set.create(&[TilePoint { x: i32::from(category), y: 6 }]);
+        obj.rec.id = category as u16;
+        obj.rec.category = Some(category);
+        obj.base.tiles.set.create(&[TilePoint { x: category as i32, y: 6 }]);
         continents.push(Some(handle));
     }
     world.restore_gameplay_seed(27);
@@ -506,10 +507,10 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
     header.rts.num_players = 3;
     let mut world = crate::World::new();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-    for (id, category, x, y) in [(1u16, 1, 3, 7), (2, 2, 8, 5)] {
+    for (id, category, x, y) in [(1u16, ContinentCategory::Land, 3, 7), (2, ContinentCategory::Water, 8, 5)] {
         let mut obj = Box::<EeAStarContinentObj>::default();
         obj.rec.id = id;
-        obj.rec.category = category;
+        obj.rec.category = Some(category);
         obj.base.tiles.set.create(&[TilePoint { x, y }]);
         world.areas_mut().insert_continent_for_test(AreaHandle::from_raw(100 + usize::from(id)).unwrap(), obj);
     }
@@ -559,11 +560,11 @@ fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registr
     let table = EeAStarCmTable::Continents;
     let continents = &mut terrain.tables_mut().tables[table as usize];
     continents.push(None);
-    for (id, category, x, y) in [(1u16, 1, 3, 7), (2, 2, 8, 5)] {
+    for (id, category, x, y) in [(1u16, ContinentCategory::Land, 3, 7), (2, ContinentCategory::Water, 8, 5)] {
         let (_, handle) = world.areas_mut().alloc(table);
         let obj = world.areas_mut().continent_mut(handle).unwrap();
         obj.rec.id = id;
-        obj.rec.category = category;
+        obj.rec.category = Some(category);
         obj.base.tiles.set.create(&[TilePoint { x, y }]);
         continents.push(Some(handle));
     }

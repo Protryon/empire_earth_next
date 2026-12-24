@@ -807,8 +807,8 @@ pub mod game {
                 let tile = map.and_then(|m| m.tile(x.into(), y.into()));
                 let usable = continent.is_some()
                     && tile.is_some_and(|tile| {
-                        crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
-                            == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
+                        crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).flatten()
+                            == Some(crate::astar::kinds::ContinentCategory::Land)
                             && tile.terrain_type() != TerrainType::CLIFF
                     });
                 (continent, usable)

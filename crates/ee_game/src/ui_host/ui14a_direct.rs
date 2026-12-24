@@ -15,6 +15,7 @@ use ee_sim::ids::{
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
 use ee_sim::message_ids::EEMessageID as M;
+use ee_sim::units::player::ImprovementOrder;
 use ee_sim::units::uc_is;
 
 use crate::editor::es_direct;
@@ -247,28 +248,28 @@ pub(crate) fn md_in_game_view(_rec: &FormCallHead, x: f32, y: f32) -> bool {
 
 // ---- the unit hack's (EEUIFMGUnitHack.cpp)
 
-pub(crate) fn uh_send_place(unit_type: i32, x: f32, y: f32, player: PlayerId) {
-    send(M::kMessageHackANewUnit, &[V::integer(unit_type as i64), point(x, y), V::integer(player.raw().into())]);
+pub(crate) fn uh_send_place(unit_type: ClassId, x: f32, y: f32, player: PlayerId) {
+    send(M::kMessageHackANewUnit, &[V::integer(unit_type.raw().into()), point(x, y), V::integer(player.raw().into())]);
 }
-pub(crate) fn uh_send_load(unit_type: i32) {
-    send(M::kMessageLoadUnitData, &[V::integer(unit_type as i64), V::integer(1)]);
+pub(crate) fn uh_send_load(unit_type: ClassId) {
+    send(M::kMessageLoadUnitData, &[V::integer(unit_type.raw().into()), V::integer(1)]);
 }
 // ---- the improvement button's (EEUIBUpgrade.cpp)
 
-/// `unit->mUnitClass->GetUnitType()` (a `long`).
-pub(crate) fn up_unit_type(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
-    class_read(unit, |class| class.unit_type, sim_world) as i32 as i64
+/// The unit's type.
+pub(crate) fn up_unit_type(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<ClassId> {
+    ClassId::from_record(class_read(unit, |class| class.unit_type, sim_world) as i32)
 }
 /// The class of a unit type in the table.
-fn class_at(unit_type: i64, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
-    r::with_class_at_in(sim_world, unit_type as i32 as usize, |class| class.handle())
+fn class_at(unit_type: ClassId, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
+    r::with_class_at_in(sim_world, unit_type.index(), |class| class.handle())
 }
-pub(crate) fn up_class_exists(unit_type: i64, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn up_class_exists(unit_type: ClassId, sim_world: &ee_sim::World) -> bool {
     class_at(unit_type, sim_world).is_some()
 }
 /// `gUnitClassTable[unit_type]->GetTechnology()`, or the current player's technology of the unit that this one
 /// replaces.
-pub(crate) fn up_class_technology(unit_type: i64, sim_world: &ee_sim::World) -> Option<TechnologyId> {
+pub(crate) fn up_class_technology(unit_type: ClassId, sim_world: &ee_sim::World) -> Option<TechnologyId> {
     let player = sim_world.player_by_handle(crate::gamecpp::map::local(sim_world));
     crate::gamecpp::records::with_class(
         class_at(unit_type, sim_world),
@@ -483,7 +484,7 @@ pub(crate) fn sb_count_queued(
     sim_world: &ee_sim::World,
 ) -> i64 {
     let player = r::owner_of(unit_of(call.o.complex, sim_world), sim_world);
-    i64::from(player_economy(player, |e| e.queued(unit_type.raw().into(), improvement as i32), sim_world))
+    i64::from(player_economy(player, |e| e.queued(ImprovementOrder { unit_type, kind: improvement }), sim_world))
 }
 
 // ---- the button objects (`EEButtonObject`: a view of gamecpp db_media.rs `EeGameButton`)
@@ -773,8 +774,15 @@ fn class_read<R>(
 ) -> R {
     r::try_with_unit_class_in(unit, |class| read(&class.fields), sim_world).expect("live unit class")
 }
-fn upgrade_owner(unit: UnitHandle, sim_world: &ee_sim::World) -> (Option<PlayerHandle>, u32) {
-    (r::owner_of(unit, sim_world), class_read(unit, |class| class.unit_type, sim_world))
+/// The unit's owner and the order for one more level of its type's improvement.
+fn improvement_order(
+    unit: UnitHandle,
+    kind: EEImprovementKind,
+    sim_world: &ee_sim::World,
+) -> (Option<PlayerHandle>, ImprovementOrder) {
+    let unit_type = up_unit_type(unit, sim_world).expect("a unit's type is a row of the table");
+    let order = ImprovementOrder { unit_type, kind };
+    (r::owner_of(unit, sim_world), order)
 }
 pub(crate) fn can_buy_improvement(
     unit: UnitHandle,
@@ -782,16 +790,16 @@ pub(crate) fn can_buy_improvement(
     reason: &mut ByteText,
     sim_world: &ee_sim::World,
 ) -> bool {
-    let (player, ty) = upgrade_owner(unit, sim_world);
-    player_economy(player, |e| e.can_buy(ty, attribute as i32, Some(reason), sim_world), sim_world)
+    let (player, order) = improvement_order(unit, attribute, sim_world);
+    player_economy(player, |e| e.can_buy(order, Some(reason), sim_world), sim_world)
 }
 pub(crate) fn improvement_maxed(unit: UnitHandle, attribute: EEImprovementKind, sim_world: &ee_sim::World) -> bool {
-    let (player, ty) = upgrade_owner(unit, sim_world);
-    player_economy(player, |e| e.maxed(ty, attribute as i32, sim_world), sim_world)
+    let (player, order) = improvement_order(unit, attribute, sim_world);
+    player_economy(player, |e| e.maxed(order, sim_world), sim_world)
 }
 pub(crate) fn improvement_level(unit: UnitHandle, attribute: EEImprovementKind, sim_world: &ee_sim::World) -> i32 {
-    let (player, ty) = upgrade_owner(unit, sim_world);
-    player_economy(player, |e| e.level(ty, attribute as i32), sim_world) as i32
+    let (player, order) = improvement_order(unit, attribute, sim_world);
+    player_economy(player, |e| e.level(order), sim_world) as i32
 }
 
 // ---- the command buttons' production and calamity reads

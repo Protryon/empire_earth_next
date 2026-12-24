@@ -4,8 +4,7 @@
 
 use super::host::OrderMember;
 use crate::game_ids::EECalamityEnum;
-use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, SavedUnitId};
+use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::group::{unit_type, world_complex_unit, world_unit};

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use std::collections::VecDeque;

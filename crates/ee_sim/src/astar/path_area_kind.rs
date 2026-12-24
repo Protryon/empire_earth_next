@@ -3,18 +3,12 @@
 //! region or surface region fill (by its terrain, its place against the map's diagonal edges, its path area's kind
 //! and region ids and, for an obstacle area, a live dock or space dock on it), and whether a fill checks corners.
 //!
-//! Part of the deterministic game (RUST_PLAN 2.1): wrapping `long` arithmetic as `i32`, the C++'s tests in order
-//! (its `theFlag` carries from one tile to the next, as the C++'s did, though only kinds 1..4 come here).
+//! Part of the deterministic game (RUST_PLAN 2.1): wrapping `long` arithmetic as `i32`, the C++'s tests in order.
 
-use crate::astar::area_goals::{KIND_FOREST, KIND_MAP_EDGE, KIND_SPACE, KIND_UNIT_OBSTACLE, KIND_WATER};
+use crate::astar::cm_query::PathRegion;
+use crate::astar::kinds::TileKind;
 use crate::astar::tile_kind::EeTileUnit;
 use crate::game_ids::TerrainType;
-
-/// `kAIPathWaterBody`, `kAIPathLandMass`, `kAIPathSpaceRegion`, `kAIPathNonSpace` (ee/EEAIKindIDs.h).
-pub const PATH_WATER_BODY: i32 = 1;
-pub const PATH_LAND_MASS: i32 = 2;
-pub const PATH_SPACE_REGION: i32 = 3;
-pub const PATH_NON_SPACE: i32 = 4;
 
 /// The map's diagonal edge lines (`EEMap::mL195608`, `l195610`, `l19560c`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -45,98 +39,69 @@ pub fn check_corners(terrain: TerrainType, no_corners: TerrainType, x: i32, y: i
 pub struct EePathAreaIDs {
     /// the area exists
     pub present: bool,
-    pub kind: i32,
+    pub kind: Option<TileKind>,
     pub land_mass: u16,
     pub water_body: u16,
     pub space_region: u16,
     pub surface_region: u16,
 }
 
-/// One tile of `CreatePathAreaKind`'s loop: whether a fill of `kind` starts there. `flag` is the C++'s `theFlag`,
-/// carried from the previous tile and updated here.
+/// One tile of `CreatePathAreaKind`'s loop: whether a fill of `kind` starts there.
 #[allow(clippy::too_many_arguments)]
 pub fn starts_fill(
-    kind: i32,
+    kind: PathRegion,
     terrain: TerrainType,
     x: i32,
     y: i32,
     edges: &EeMapEdges,
     area: &EePathAreaIDs,
     units: &[EeTileUnit],
-    flag: &mut bool,
 ) -> bool {
-    if kind == PATH_WATER_BODY {
-        if terrain != TerrainType::DEEP_WATER && terrain != TerrainType::SHALLOW_WATER {
-            return false;
-        }
-        *flag = true;
-    } else if kind == PATH_SPACE_REGION {
-        *flag = terrain == TerrainType::SPACE;
-        if !*flag {
-            return false;
-        }
-    } else if kind == PATH_LAND_MASS {
-        if terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SPACE {
-            return false;
-        }
-        *flag = true;
-    } else {
-        if kind == PATH_NON_SPACE {
-            *flag = terrain != TerrainType::SPACE && edges.off_edges(x, y);
-        }
-        if !*flag {
-            return false;
-        }
-    }
-    if !area.present {
+    let starts = match kind {
+        PathRegion::WaterBody => terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SHALLOW_WATER,
+        PathRegion::LandMass => terrain != TerrainType::DEEP_WATER && terrain != TerrainType::SPACE,
+        PathRegion::Space => terrain == TerrainType::SPACE,
+        PathRegion::Surface => terrain != TerrainType::SPACE && edges.off_edges(x, y),
+    };
+    if !starts || !area.present {
         return false;
     }
     let live = |u: &&EeTileUnit| u.alive && !u.foundation;
     match kind {
-        PATH_WATER_BODY => {
-            if area.kind == KIND_FOREST || area.water_body != 0 {
-                false
-            } else if area.kind == KIND_WATER {
-                true
-            } else if area.kind <= KIND_MAP_EDGE {
-                false
-            } else if area.kind < KIND_UNIT_OBSTACLE {
-                true
-            } else if area.kind == KIND_UNIT_OBSTACLE {
-                units.iter().filter(live).any(|u| u.dock)
-            } else {
-                false
-            }
+        PathRegion::WaterBody => {
+            area.water_body == 0
+                && match area.kind {
+                    Some(TileKind::Water) => true,
+                    Some(TileKind::UnitObstacle) => units.iter().filter(live).any(|u| u.dock),
+                    kind => kind.is_some_and(TileKind::is_shallows_or_shore),
+                }
         }
-        PATH_LAND_MASS => area.kind != KIND_FOREST && area.land_mass == 0,
-        PATH_SPACE_REGION => {
-            if area.kind == KIND_FOREST || area.space_region != 0 {
+        PathRegion::LandMass => area.kind != Some(TileKind::Forest) && area.land_mass == 0,
+        PathRegion::Space => {
+            if area.kind == Some(TileKind::Forest) || area.space_region != 0 {
                 false
-            } else if area.kind == KIND_UNIT_OBSTACLE {
+            } else if area.kind == Some(TileKind::UnitObstacle) {
                 units.iter().filter(live).any(|u| u.space_dock)
             } else {
-                area.kind == KIND_SPACE
+                area.kind == Some(TileKind::Space)
             }
         }
-        PATH_NON_SPACE => area.surface_region == 0,
-        _ => false,
+        PathRegion::Surface => area.surface_region == 0,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::astar::area_goals::{KIND_CLIFF, KIND_LAND, KIND_NEAR_SHORE, KIND_SHORE, KIND_WALL};
 
     const EDGES: EeMapEdges = EeMapEdges { sum_low: 10, half: 10, sum_high: 30 };
 
-    fn area(kind: i32) -> EePathAreaIDs {
+    fn area(kind: Option<TileKind>) -> EePathAreaIDs {
         EePathAreaIDs { present: true, kind, ..Default::default() }
     }
 
-    fn run(kind: i32, terrain: TerrainType, area: &EePathAreaIDs, units: &[EeTileUnit]) -> bool {
-        let mut flag = false;
-        starts_fill(kind, terrain, 8, 9, &EDGES, area, units, &mut flag)
+    fn run(kind: PathRegion, terrain: TerrainType, area: &EePathAreaIDs, units: &[EeTileUnit]) -> bool {
+        starts_fill(kind, terrain, 8, 9, &EDGES, area, units)
     }
 
     #[test]
@@ -155,74 +120,72 @@ mod tests {
 
     #[test]
     fn water_bodies() {
-        assert!(run(PATH_WATER_BODY, TerrainType::DEEP_WATER, &area(KIND_WATER), &[]));
-        assert!(run(PATH_WATER_BODY, TerrainType::SHALLOW_WATER, &area(KIND_SHORE), &[]));
-        assert!(run(PATH_WATER_BODY, TerrainType::SHALLOW_WATER, &area(KIND_NEAR_SHORE), &[]));
-        assert!(!run(PATH_WATER_BODY, TerrainType::LAND, &area(KIND_WATER), &[]));
-        assert!(!run(PATH_WATER_BODY, TerrainType::DEEP_WATER, &area(KIND_FOREST), &[]));
-        assert!(!run(PATH_WATER_BODY, TerrainType::DEEP_WATER, &area(KIND_CLIFF), &[]));
-        assert!(!run(PATH_WATER_BODY, TerrainType::DEEP_WATER, &area(KIND_WALL), &[]));
+        assert!(run(PathRegion::WaterBody, TerrainType::DEEP_WATER, &area(Some(TileKind::Water)), &[]));
+        assert!(run(PathRegion::WaterBody, TerrainType::SHALLOW_WATER, &area(Some(TileKind::Shore)), &[]));
+        assert!(run(PathRegion::WaterBody, TerrainType::SHALLOW_WATER, &area(Some(TileKind::NearShore)), &[]));
+        assert!(!run(PathRegion::WaterBody, TerrainType::LAND, &area(Some(TileKind::Water)), &[]));
+        assert!(!run(PathRegion::WaterBody, TerrainType::DEEP_WATER, &area(Some(TileKind::Forest)), &[]));
+        assert!(!run(PathRegion::WaterBody, TerrainType::DEEP_WATER, &area(Some(TileKind::Cliff)), &[]));
+        assert!(!run(PathRegion::WaterBody, TerrainType::DEEP_WATER, &area(Some(TileKind::Wall)), &[]));
         assert!(!run(
-            PATH_WATER_BODY,
+            PathRegion::WaterBody,
             TerrainType::DEEP_WATER,
-            &EePathAreaIDs { water_body: 3, ..area(KIND_WATER) },
+            &EePathAreaIDs { water_body: 3, ..area(Some(TileKind::Water)) },
             &[]
         ));
         assert!(!run(
-            PATH_WATER_BODY,
+            PathRegion::WaterBody,
             TerrainType::DEEP_WATER,
-            &EePathAreaIDs { present: false, ..area(KIND_WATER) },
+            &EePathAreaIDs { present: false, ..area(Some(TileKind::Water)) },
             &[]
         ));
         let dock = EeTileUnit { dock: true, alive: true, ..Default::default() };
-        assert!(run(PATH_WATER_BODY, TerrainType::SHALLOW_WATER, &area(KIND_UNIT_OBSTACLE), &[dock]));
+        assert!(run(PathRegion::WaterBody, TerrainType::SHALLOW_WATER, &area(Some(TileKind::UnitObstacle)), &[dock]));
         assert!(!run(
-            PATH_WATER_BODY,
+            PathRegion::WaterBody,
             TerrainType::SHALLOW_WATER,
-            &area(KIND_UNIT_OBSTACLE),
+            &area(Some(TileKind::UnitObstacle)),
             &[EeTileUnit { foundation: true, ..dock }]
         ));
         assert!(!run(
-            PATH_WATER_BODY,
+            PathRegion::WaterBody,
             TerrainType::SHALLOW_WATER,
-            &area(KIND_UNIT_OBSTACLE),
+            &area(Some(TileKind::UnitObstacle)),
             &[EeTileUnit { alive: false, ..dock }]
         ));
     }
 
     #[test]
     fn land_space_and_surface() {
-        assert!(run(PATH_LAND_MASS, TerrainType::LAND, &area(KIND_LAND), &[]));
-        assert!(run(PATH_LAND_MASS, TerrainType::SHALLOW_WATER, &area(KIND_CLIFF), &[]));
-        assert!(!run(PATH_LAND_MASS, TerrainType::DEEP_WATER, &area(KIND_LAND), &[]));
-        assert!(!run(PATH_LAND_MASS, TerrainType::SPACE, &area(KIND_LAND), &[]));
-        assert!(!run(PATH_LAND_MASS, TerrainType::LAND, &area(KIND_FOREST), &[]));
-        assert!(!run(PATH_LAND_MASS, TerrainType::LAND, &EePathAreaIDs { land_mass: 1, ..area(KIND_LAND) }, &[]));
-        assert!(run(PATH_SPACE_REGION, TerrainType::SPACE, &area(KIND_SPACE), &[]));
-        assert!(!run(PATH_SPACE_REGION, TerrainType::SPACE, &area(KIND_SHORE), &[]));
-        assert!(!run(PATH_SPACE_REGION, TerrainType::LAND, &area(KIND_SPACE), &[]));
+        assert!(run(PathRegion::LandMass, TerrainType::LAND, &area(Some(TileKind::Land)), &[]));
+        assert!(run(PathRegion::LandMass, TerrainType::SHALLOW_WATER, &area(Some(TileKind::Cliff)), &[]));
+        assert!(!run(PathRegion::LandMass, TerrainType::DEEP_WATER, &area(Some(TileKind::Land)), &[]));
+        assert!(!run(PathRegion::LandMass, TerrainType::SPACE, &area(Some(TileKind::Land)), &[]));
+        assert!(!run(PathRegion::LandMass, TerrainType::LAND, &area(Some(TileKind::Forest)), &[]));
+        assert!(!run(
+            PathRegion::LandMass,
+            TerrainType::LAND,
+            &EePathAreaIDs { land_mass: 1, ..area(Some(TileKind::Land)) },
+            &[]
+        ));
+        assert!(run(PathRegion::Space, TerrainType::SPACE, &area(Some(TileKind::Space)), &[]));
+        assert!(!run(PathRegion::Space, TerrainType::SPACE, &area(Some(TileKind::Shore)), &[]));
+        assert!(!run(PathRegion::Space, TerrainType::LAND, &area(Some(TileKind::Space)), &[]));
         let station = EeTileUnit { space_dock: true, alive: true, ..Default::default() };
         assert!(run(
-            PATH_SPACE_REGION,
+            PathRegion::Space,
             TerrainType::SPACE,
-            &area(KIND_UNIT_OBSTACLE),
+            &area(Some(TileKind::UnitObstacle)),
             &[EeTileUnit::default(), station]
         ));
-        assert!(run(PATH_NON_SPACE, TerrainType::LAND, &area(KIND_FOREST), &[]));
-        assert!(!run(PATH_NON_SPACE, TerrainType::SPACE, &area(KIND_LAND), &[]));
-        assert!(!run(PATH_NON_SPACE, TerrainType::LAND, &EePathAreaIDs { surface_region: 2, ..area(KIND_LAND) }, &[]));
-        let mut flag = true;
-        assert!(!starts_fill(PATH_NON_SPACE, TerrainType::LAND, 4, 6, &EDGES, &area(KIND_LAND), &[], &mut flag));
-        assert!(!flag);
-    }
-
-    #[test]
-    fn the_flag_carries() {
-        // a kind outside 1..4 keeps the previous tile's flag
-        let mut flag = false;
-        assert!(!starts_fill(5, TerrainType::LAND, 8, 9, &EDGES, &area(KIND_LAND), &[], &mut flag));
-        flag = true;
-        assert!(!starts_fill(5, TerrainType::LAND, 8, 9, &EDGES, &area(KIND_LAND), &[], &mut flag));
-        assert!(flag);
+        assert!(run(PathRegion::Surface, TerrainType::LAND, &area(Some(TileKind::Forest)), &[]));
+        assert!(!run(PathRegion::Surface, TerrainType::SPACE, &area(Some(TileKind::Land)), &[]));
+        assert!(!run(
+            PathRegion::Surface,
+            TerrainType::LAND,
+            &EePathAreaIDs { surface_region: 2, ..area(Some(TileKind::Land)) },
+            &[]
+        ));
+        assert!(!starts_fill(PathRegion::Surface, TerrainType::LAND, 4, 6, &EDGES, &area(Some(TileKind::Land)), &[]));
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::EEImprovementKind::{self, *};
 use crate::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
 use crate::world::Player;
 use crate::World;
@@ -73,7 +74,7 @@ fn selected_view_is_checked_again_after_unview() {
 #[test]
 fn timers_finish_before_the_next_live_slot_is_captured() {
     let sim_world = &mut crate::World::new();
-    let (mut world, player) = queued(&[(4, 0.0, vec![1])]);
+    let (mut world, player) = queued(&[(4, 0.0, vec![kImprovementAttack])]);
     init_groups(&mut world, player);
     let old = install(&mut world, 3);
     let mut sweep = PlayerSweep::new(TICK, None, &world);
@@ -81,11 +82,12 @@ fn timers_finish_before_the_next_live_slot_is_captured() {
     // An earlier output may replace the following player before we
     // advance the queue. Only this boundary should suspend the walk.
     world.improvement_rejected(vec![1]);
-    let Some((_, PlayerAction::Timer(timer @ TimerAction::Advance(4)))) =
+    let Some((_, PlayerAction::Timer(timer @ TimerAction::Advance(ty)))) =
         sweep.advance(&mut world, PlayerResume::Events(player))
     else {
         panic!("expected output boundary")
     };
+    assert_eq!(ty, ClassId::new(4));
     assert_eq!(world.take_outputs().unwrap().len(), 1);
     let replacement = install(&mut world, 3);
     assert_ne!(old, replacement);
@@ -104,7 +106,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         let mut world = World::new();
         let player = install(&mut world, 1);
         let mut herd = |next, active, state| {
-            let (_, handle) = world.areas_mut().alloc_herd(9);
+            let (_, handle) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
             let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
             fields.next_update_time = next;
             fields.is_active = active;
@@ -154,11 +156,23 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
 
 const TICK: PlayerTick = PlayerTick { game_time: 500, tick_ms: 100, elapsed: 1.0 };
 
-fn queued(entries: &[(u32, f32, Vec<u32>)]) -> (World, PlayerHandle) {
+fn order(unit_type: u16, kind: EEImprovementKind) -> ImprovementOrder {
+    ImprovementOrder { unit_type: ClassId::new(unit_type), kind }
+}
+
+fn applies(action: Option<TimerAction>, unit_type: u16, kind: EEImprovementKind) -> bool {
+    matches!(action, Some(TimerAction::Apply(found)) if found == order(unit_type, kind))
+}
+
+fn advances(action: Option<TimerAction>, unit_type: u16) -> bool {
+    matches!(action, Some(TimerAction::Advance(found)) if found == ClassId::new(unit_type))
+}
+
+fn queued(entries: &[(u16, f32, Vec<EEImprovementKind>)]) -> (World, PlayerHandle) {
     let mut world = World::new();
     let mut p = Box::new(Player::new());
     for (k, t, list) in entries {
-        p.fields.queued.map.insert(*k, (*t, list.clone()));
+        p.fields.queued.map.insert(ClassId::new(*k), (*t, list.clone()));
     }
     let handle = world.name_player(&mut p);
     world.set_player(PlayerId::new(1).unwrap(), p);
@@ -168,67 +182,92 @@ fn queued(entries: &[(u32, f32, Vec<u32>)]) -> (World, PlayerHandle) {
 #[test]
 fn retained_standalone_outputs_do_not_restart_the_same_timer() {
     let sim_world = &mut crate::World::new();
-    let (mut world, player) = queued(&[(1, 3., vec![1]), (2, 0., vec![]), (3, 0., vec![]), (4, 0.5, vec![7])]);
+    let (mut world, player) = queued(&[
+        (1, 3., vec![kImprovementAttack]),
+        (2, 0., vec![]),
+        (3, 0., vec![]),
+        (4, 0.5, vec![kImprovementShockArmor]),
+    ]);
     let mut sweep = PlayerSweep::new(TICK, None, &world);
     world.improvement_rejected(vec![7]);
-    let Some((_, PlayerAction::Timer(timer @ TimerAction::Advance(2)))) =
+    let Some((_, PlayerAction::Timer(timer @ TimerAction::Advance(ty)))) =
         sweep.advance(&mut world, PlayerResume::Timers(player, Resume::Start))
     else {
         panic!("missing output boundary")
     };
+    assert_eq!(ty, ClassId::new(2));
     let next = timer.deliver(&crate::world::game_hooks::TestOwner(Default::default()), player, sim_world);
     let result = sweep.advance(&mut world, PlayerResume::Timers(player, next));
-    assert!(matches!(result, Some((_, PlayerAction::Timer(TimerAction::Apply { key: 4, improvement: 7 })))));
-    assert_eq!(world.player_by_handle(player).unwrap().fields.queued.map[&1].0, 2.);
+    assert!(
+        matches!(result, Some((_, PlayerAction::Timer(TimerAction::Apply(found)))) if found == order(4, kImprovementShockArmor))
+    );
+    assert_eq!(world.player_by_handle(player).unwrap().fields.queued.map[&ClassId::new(1)].0, 2.);
     assert_eq!(world.take_outputs().unwrap().len(), 1);
 }
 
 #[test]
 fn advancement_drains_unstartable_entries_before_the_next_expired_order() {
-    let (mut world, player) = queued(&[(1, 3., vec![1]), (2, 0., vec![]), (3, 0., vec![1]), (4, 0.5, vec![7])]);
+    let (mut world, player) = queued(&[
+        (1, 3., vec![kImprovementAttack]),
+        (2, 0., vec![]),
+        (3, 0., vec![kImprovementAttack]),
+        (4, 0.5, vec![kImprovementShockArmor]),
+    ]);
     let mut sweep = PlayerSweep::new(TICK, None, &world);
     let result = sweep.advance(&mut world, PlayerResume::Timers(player, Resume::Start));
-    assert!(matches!(result, Some((_, PlayerAction::Timer(TimerAction::Apply { key: 4, improvement: 7 })))));
+    assert!(
+        matches!(result, Some((_, PlayerAction::Timer(TimerAction::Apply(found)))) if found == order(4, kImprovementShockArmor))
+    );
     let entries = &world.player_by_handle(player).unwrap().fields.queued.map;
-    assert_eq!(entries[&1].0, 2.);
-    assert!(!entries.contains_key(&2) && !entries.contains_key(&3));
-    assert_eq!(entries[&4].0, -0.5);
+    assert_eq!(entries[&ClassId::new(1)].0, 2.);
+    assert!(!entries.contains_key(&ClassId::new(2)) && !entries.contains_key(&ClassId::new(3)));
+    assert_eq!(entries[&ClassId::new(4)].0, -0.5);
 }
 
 #[test]
 fn queued_timers_count_down_apply_and_erase() {
-    let (mut w, p) = queued(&[(3, 2.0, vec![7, 8]), (5, 0.5, vec![9]), (6, 0.0, vec![]), (9, 0.0, vec![4])]);
-    assert!(matches!(TICK.timers(&mut w, p, Resume::Start), Some(TimerAction::Apply { key: 5, improvement: 9 })));
-    assert!(matches!(TICK.timers(&mut w, p, Resume::Applied(5)), Some(TimerAction::Advance(5))));
-    assert_eq!(w.player_by_handle(p).unwrap().fields.queued.map[&5], (0.0, vec![]));
-    assert!(matches!(TICK.timers(&mut w, p, Resume::Advanced { key: 5, remove: true }), Some(TimerAction::Advance(6))));
-    assert!(matches!(TICK.timers(&mut w, p, Resume::Advanced { key: 6, remove: true }), Some(TimerAction::Advance(9))));
-    w.player_by_handle_mut(p).unwrap().fields.queued.map.get_mut(&9).unwrap().0 = 30.0;
-    assert!(TICK.timers(&mut w, p, Resume::Advanced { key: 9, remove: false }).is_none());
+    let (mut w, p) = queued(&[
+        (3, 2.0, vec![kImprovementShockArmor, kImprovementFlightTimeOrPower]),
+        (5, 0.5, vec![kImprovementHitPoints]),
+        (6, 0.0, vec![]),
+        (9, 0.0, vec![kImprovementLaserArmor]),
+    ]);
+    assert!(applies(TICK.timers(&mut w, p, Resume::Start), 5, kImprovementHitPoints));
+    assert!(advances(TICK.timers(&mut w, p, Resume::Applied(ClassId::new(5))), 5));
+    assert_eq!(w.player_by_handle(p).unwrap().fields.queued.map[&ClassId::new(5)], (0.0, vec![]));
+    assert!(advances(TICK.timers(&mut w, p, Resume::Advanced { key: ClassId::new(5), remove: true }), 6));
+    assert!(advances(TICK.timers(&mut w, p, Resume::Advanced { key: ClassId::new(6), remove: true }), 9));
+    w.player_by_handle_mut(p).unwrap().fields.queued.map.get_mut(&ClassId::new(9)).unwrap().0 = 30.0;
+    assert!(TICK.timers(&mut w, p, Resume::Advanced { key: ClassId::new(9), remove: false }).is_none());
     let queue = &w.player_by_handle(p).unwrap().fields.queued.map;
     assert_eq!(queue.len(), 2);
-    assert_eq!(queue[&3], (1.0, vec![7, 8]));
-    assert_eq!(queue[&9], (30.0, vec![4]));
+    assert_eq!(queue[&ClassId::new(3)], (1.0, vec![kImprovementShockArmor, kImprovementFlightTimeOrPower]));
+    assert_eq!(queue[&ClassId::new(9)], (30.0, vec![kImprovementLaserArmor]));
 }
 
 #[test]
 fn queued_timers_resume_after_the_callback_with_current_keys_and_build_mode() {
-    let (mut w, p) = queued(&[(1, 10.0, vec![1]), (2, 1.0, vec![2]), (4, 10.0, vec![4])]);
-    assert!(matches!(TICK.timers(&mut w, p, Resume::Start), Some(TimerAction::Apply { key: 2, improvement: 2 })));
+    let (mut w, p) = queued(&[
+        (1, 10.0, vec![kImprovementAttack]),
+        (2, 1.0, vec![kImprovementArrowArmor]),
+        (4, 10.0, vec![kImprovementLaserArmor]),
+    ]);
+    assert!(applies(TICK.timers(&mut w, p, Resume::Start), 2, kImprovementArrowArmor));
     let fields = &mut w.player_by_handle_mut(p).unwrap().fields;
-    fields.queued.map.insert(3, (1.0, vec![5]));
+    fields.queued.map.insert(ClassId::new(3), (1.0, vec![kImprovementMissileArmor]));
     fields.instant_build = true;
-    assert!(matches!(TICK.timers(&mut w, p, Resume::Applied(2)), Some(TimerAction::Advance(2))));
-    assert!(matches!(
-        TICK.timers(&mut w, p, Resume::Advanced { key: 2, remove: true }),
-        Some(TimerAction::Apply { key: 3, improvement: 5 })
+    assert!(advances(TICK.timers(&mut w, p, Resume::Applied(ClassId::new(2))), 2));
+    assert!(applies(
+        TICK.timers(&mut w, p, Resume::Advanced { key: ClassId::new(2), remove: true }),
+        3,
+        kImprovementMissileArmor
     ));
-    assert!(matches!(TICK.timers(&mut w, p, Resume::Applied(3)), Some(TimerAction::Advance(3))));
-    assert!(TICK.timers(&mut w, p, Resume::Advanced { key: 3, remove: true }).is_none());
+    assert!(advances(TICK.timers(&mut w, p, Resume::Applied(ClassId::new(3))), 3));
+    assert!(TICK.timers(&mut w, p, Resume::Advanced { key: ClassId::new(3), remove: true }).is_none());
     let queue = &w.player_by_handle(p).unwrap().fields.queued.map;
-    assert_eq!(queue[&1].0, 9.0);
-    assert_eq!(queue[&4].0, 1.0);
-    assert!(matches!(TICK.timers(&mut w, p, Resume::Start), Some(TimerAction::Apply { key: 4, improvement: 4 })));
+    assert_eq!(queue[&ClassId::new(1)].0, 9.0);
+    assert_eq!(queue[&ClassId::new(4)].0, 1.0);
+    assert!(applies(TICK.timers(&mut w, p, Resume::Start), 4, kImprovementLaserArmor));
 }
 
 fn healing(amount: i32) -> (World, PlayerHandle, [UnitId; 4]) {
@@ -392,7 +431,7 @@ fn scheduling_begins_even_without_a_player() {
 fn expired_sight_precedes_the_live_improvement_queue() {
     let sim_world = &mut crate::World::new();
     use super::super::player_events::EeUnitsPlayerEvent;
-    let (mut world, player) = queued(&[(4, 0.0, vec![1])]);
+    let (mut world, player) = queued(&[(4, 0.0, vec![kImprovementAttack])]);
     let events = world.player_by_handle_mut(player).unwrap().events.events.get_or_insert_with(Default::default);
     events
         .events
@@ -403,11 +442,11 @@ fn expired_sight_precedes_the_live_improvement_queue() {
     };
     let live = world.player_by_handle_mut(player).unwrap();
     assert!(live.events.deferred.is_some());
-    live.fields.queued.map.insert(2, (0.5, vec![7]));
+    live.fields.queued.map.insert(ClassId::new(2), (0.5, vec![kImprovementShockArmor]));
     boundary.deliver(&crate::world::game_hooks::TestOwner(Default::default()), sim_world);
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Events(player)),
-        Some((_, PlayerAction::Timer(TimerAction::Apply { key: 2, improvement: 7 })))
+        Some((_, PlayerAction::Timer(TimerAction::Apply(found)))) if found == order(2, kImprovementShockArmor)
     ));
     let events = &world.player_by_handle(player).unwrap().events;
     assert!(events.deferred.is_none());
@@ -425,7 +464,7 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     data.animals
         .push((ee_data::tables::EeDataAnimalFields { growth_step: 0.25, grow_interval: 50, ..Default::default() }, 0));
     world.install_data(std::sync::Arc::new(data));
-    let (_, handle) = world.areas_mut().alloc_herd(9);
+    let (_, handle) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
     let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
     fields.is_active = true;
     fields.next_update_time = 0;
@@ -480,7 +519,7 @@ fn installed_herd_growth_waits_for_the_simulation_deadline() {
         0,
     ));
     world.install_data(std::sync::Arc::new(data));
-    let (_, handle) = world.areas_mut().alloc_herd(9);
+    let (_, handle) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
     let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
     fields.is_active = true;
     fields.next_update_time = 0;

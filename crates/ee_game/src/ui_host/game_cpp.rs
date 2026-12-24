@@ -488,6 +488,14 @@ impl ShimRet for Option<FormKey> {
     }
 }
 
+/// The fake's answer is the player's number.
+#[cfg(test)]
+impl ShimRet for PlayerId {
+    fn from_fake(v: i64) -> Self {
+        Self::from_index(v as usize).expect("a player's number")
+    }
+}
+
 /// The fake's answer is the category's number.
 #[cfg(test)]
 impl ShimRet for ee_sim::unit_ids::EEUnitCategory {
@@ -1097,8 +1105,8 @@ shims! {
     fn pgs_campaign_set_name(name: EeScreensShimText) = es_direct::pgs_campaign_set_name;
     fn pgs_campaign_set_first(name: EeScreensShimText) = es_direct::pgs_campaign_set_first;
     fn pgs_campaign_set_description(text: EeScreensShimText) = es_direct::pgs_campaign_set_description;
-    fn civ_request_send(player: u8, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_send;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_run(player: u8, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_run;
+    fn civ_request_send(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_send;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_run(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_run;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
     @sim_world: &mut ee_sim::World; fn random_map_options() = lobby_form_ffi::random_map_options;
     // EEUserInterface.cpp's (ui_calls.rs)
@@ -1111,10 +1119,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn change_game_screen(width: u32, height: u32, flag: bool) = crate::ui_runtime::ui_manager_ffi::change_game_screen;
     fn manager_relayout_all() = input_direct::manager_relayout_all;
     @sim_world: &ee_sim::World; fn mini_map() -> bool = crate::rts::minimap::installed;
-    fn world_write_lock() = input_direct::world_write_lock;
-    fn world_write_unlock() = input_direct::world_write_unlock;
-    fn world_read_lock() = input_direct::world_read_lock;
-    fn world_read_unlock() = input_direct::world_read_unlock;
     @sim_world: &mut ee_sim::World; fn mini_map_redraw_all() = crate::gamecpp::minimap::minimap_redraw_all;
     fn menu_width() -> u32 = obj_direct::menu_width;
     fn menu_height() -> u32 = ui14a_direct::menu_height;
@@ -1531,7 +1535,7 @@ shims! {
     fn gt_intro_briefing(out: EeScreensShimOut) = crate::menu::scenario_intro::live::briefing;
     fn gt_intro_hints(out: EeScreensShimOut) = crate::menu::scenario_intro::live::hints;
     fn gt_intro_history(out: EeScreensShimOut) = crate::menu::scenario_intro::live::history;
-    @sim_world: &ee_sim::World; fn gt_player(index: u32) -> Option<PlayerHandle> = es_direct::gt_player;
+    @sim_world: &ee_sim::World; fn gt_player(player: PlayerId) -> Option<PlayerHandle> = es_direct::gt_player;
     @sim_world: &ee_sim::World; fn gt_player_name_of(player: PlayerHandle, out: EeScreensShimOut) = es_direct::gt_player_name_of;
     @sim_world: &ee_sim::World; fn gt_player_civilization(player: PlayerHandle, out: EeScreensShimOut) = es_direct::gt_player_civilization;
     @sim_world: &ee_sim::World; fn gt_map_type(source: LobbySource, out: EeScreensShimOut) = lobby_form_ffi::map_type;
@@ -1723,17 +1727,17 @@ shims! {
     fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
     fn sci_set_info_blinking(form: Option<FormKey>, blinking: bool) = scr_rec::sci_set_info_blinking;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
-    @sim_world: &ee_sim::World; fn up_unit_type(unit: UnitHandle) -> i64 = ui14a_direct::up_unit_type;
-    @sim_world: &ee_sim::World; fn up_class_exists(unit_type: i64) -> bool = ui14a_direct::up_class_exists;
-    @sim_world: &ee_sim::World; fn up_class_technology(unit_type: i64) -> Option<TechnologyId> = ui14a_direct::up_class_technology;
+    @sim_world: &ee_sim::World; fn up_unit_type(unit: UnitHandle) -> Option<ClassId> = ui14a_direct::up_unit_type;
+    @sim_world: &ee_sim::World; fn up_class_exists(unit_type: ClassId) -> bool = ui14a_direct::up_class_exists;
+    @sim_world: &ee_sim::World; fn up_class_technology(unit_type: ClassId) -> Option<TechnologyId> = ui14a_direct::up_class_technology;
     @sim_world: &ee_sim::World; fn up_node(technology: TechnologyId) -> Option<TechNodeId> = tech_direct::up_node;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
-    fn uh_send_place(unit_type: i32, x: f32, y: f32, player: PlayerId) = ui14a_direct::uh_send_place;
+    fn uh_send_place(unit_type: ClassId, x: f32, y: f32, player: PlayerId) = ui14a_direct::uh_send_place;
     @sim_world: &ee_sim::World; fn uh_point(x: f32, y: f32) -> Option<Ge2DPoint> = ui15a_direct::uh_point;
     @sim_world: &ee_sim::World; fn uh_tile(x: f32, y: f32) -> bool = ui14a_direct::uh_tile;
     @sim_world: &ee_sim::World; fn uh_player_skipped(player: PlayerId) -> bool = uit_world::uh_player_skipped;
-    fn uh_send_load(unit_type: i32) = ui14a_direct::uh_send_load;
+    fn uh_send_load(unit_type: ClassId) = ui14a_direct::uh_send_load;
     fn uh_in_view(x: f32, y: f32) -> bool = obj_direct::uh_in_view;
     // EEUIFMainGame.cpp's cursor (cursor_calls.rs)
     fn cursor_on_map() -> bool = crate::iced_ui::cursor_on_map;
@@ -1781,7 +1785,7 @@ shims! {
     fn cbh_pause() -> i32 = civ_direct::cbh_pause;
     fn cbh_unpause() -> i32 = civ_direct::cbh_unpause;
     @sim_world: &ee_sim::World; fn cbh_current_player() -> Option<PlayerHandle> = civ_direct::cbh_current_player;
-    @sim_world: &ee_sim::World; fn cbh_player_id() -> u8 = civ_direct::cbh_player_id;
+    @sim_world: &ee_sim::World; fn cbh_player_id() -> PlayerId = civ_direct::cbh_player_id;
     @sim_world: &ee_sim::World; fn cbh_civ_chosen() -> bool = civ_direct::cbh_civ_chosen;
     @sim_world: &ee_sim::World; fn cbh_civ_locked() -> bool = civ_direct::cbh_civ_locked;
     @sim_world: &mut ee_sim::World; fn cbh_set_civ_chosen(value: bool) = civ_direct::cbh_set_civ_chosen;
@@ -1796,7 +1800,7 @@ shims! {
     fn cbh_question(text: EeScreensShimText, question: CivQuestion) = civ_direct2::cbh_question;
     fn cbh_set_blink_flag(value: bool) = civ_direct2::cbh_set_blink_flag;
     @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
-    @sim_world: &ee_sim::World; fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool = civ_direct2::cbh_player_civ_file_is;
+    @sim_world: &ee_sim::World; fn cbh_player_civ_file_is(player: PlayerId, file: EeScreensShimText) -> bool = civ_direct2::cbh_player_civ_file_is;
     fn cbh_reset_players(players: &[PlayerId]) = civ_direct2::cbh_reset_players;
     // EEUIShell.cpp's icon bar (icon_bar_ops.rs)
     @sim_world: &ee_sim::World; fn ib_class_transport(unit: UnitHandle) -> bool = ui14a_direct::ib_class_transport;

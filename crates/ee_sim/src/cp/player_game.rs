@@ -1043,14 +1043,14 @@ pub(crate) fn improvement_scope(
     world: &crate::World,
     player: PlayerHandle,
     class: UnitClassHandle,
-    index: i32,
+    kind: crate::game_ids::EEImprovementKind,
 ) -> Option<ImprovementPayment> {
     let buyer = world.player_by_handle(player).filter(|p| p.is_computer())?;
     let mut capture = pc::event_in(world, &buyer.ai_session().recording, player, cpev::PAY_IMPROVEMENT);
     if let Some(scope) = &mut capture {
         let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
         scope.word(unit_type as u32);
-        scope.word(index as u32);
+        scope.word(kind as u32);
     }
     Some(ImprovementPayment { capture, spending: Spending::start(world, buyer) })
 }

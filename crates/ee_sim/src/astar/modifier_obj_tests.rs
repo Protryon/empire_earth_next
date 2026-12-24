@@ -170,7 +170,7 @@ fn sector_costs_and_corner_links_use_the_same_area_table() {
 
     let mut flags = [false; 17];
     areas.sub_mut(from).unwrap().rec.id = 7;
-    areas.sub_mut(from).unwrap().rec.kind = 3;
+    areas.sub_mut(from).unwrap().rec.kind = Some(TileKind::Cliff);
     assert!(has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));
     areas.sub_mut(to).unwrap().rec.lists.insert_link(EeAStarSubSectorLink { id: 7, first: None, second: from });
     assert!(!has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));
@@ -195,7 +195,7 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     let view = WorldView::fixture(&world).in_arena(&arena);
     let mut table = crate::cp::influence::EeCpInfluence::new(90, 9, 3);
     let step =
-        SectorStep { location: crate::astar::hull::EeHullPoint::new(18, 18), kind: 0, straight: false, other: true };
+        SectorStep { location: crate::astar::hull::EeHullPoint::new(18, 18), kind: None, straight: false, other: true };
     let cost = |table: &crate::cp::influence::EeCpInfluence, size, player| {
         step.avoidance_cost(size, |rect| crate::cp::ffi::influence_enemies(table, &view, player, rect, true, true))
     };

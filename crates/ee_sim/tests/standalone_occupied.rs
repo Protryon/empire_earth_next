@@ -1,5 +1,6 @@
 //! Restore a complete match on fresh terrain. The owner lists, x chain,
 //! tile lists and region lists must all refer to destination allocations.
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::{
     app::storm::{StormContinent, StormSector, StormTerrain},
     astar::continent_grid::TilePoint,
@@ -43,8 +44,8 @@ fn generated(occupied: bool) -> WorldStore {
     map.init_unit_regions(2, 2);
     world.install_map(map);
     StormTerrain {
-        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 1 }] }],
-        sectors: &[StormSector { center: [2, 1], location: [2, 1], kind: 1, neighbors: &[] }],
+        continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 2, y: 1 }] }],
+        sectors: &[StormSector { center: [2, 1], location: [2, 1], kind: TileKind::Land, neighbors: &[] }],
         grid: &[1; 16],
     }
     .install(&mut world)

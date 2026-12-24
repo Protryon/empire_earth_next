@@ -459,13 +459,17 @@ fn reconciliation_and_departure_use_the_borrowed_roster_and_leave_other_seats_li
     w.player_by_handle_mut(b).unwrap().saved.enemies[1] = 0;
     assert!(join().apply_in(&mut w));
     assert_eq!(all_in(&w), &[vec![1, 2]]);
-    Departure::Finished { local: false, won: true, scenario: true, time: 93 }.record(&mut w, a, 1);
+    Departure::Finished { local: false, won: true, scenario: true, time: 93 }.record(
+        &mut w,
+        a,
+        crate::ids::PlayerId::new(1).unwrap(),
+    );
     assert_eq!(all_in(&w), &[vec![2]]);
     let former = w.player_by_handle(a).unwrap();
     assert!(former.rts.sees_all);
     assert_eq!(former.statistics.end_time, 93);
     assert!(!former.saved.disconnected);
-    Departure::Disconnected.record(&mut w, b, 2);
+    Departure::Disconnected.record(&mut w, b, crate::ids::PlayerId::new(2).unwrap());
     assert!(w.player_by_handle(b).unwrap().saved.disconnected);
     // Removing the final player keeps an empty team in the retail list.
     assert_eq!(all_in(&w), &[Vec::<u32>::new()]);
@@ -487,7 +491,7 @@ fn disconnect_checks_observer_status_before_marking_out() {
     let mut p = Box::new(crate::world::Player::new());
     p.rts.observer_mode = true;
     let pl = w.register_unplaced_player(p);
-    Departure::Disconnected.record(&mut w, pl, 1);
+    Departure::Disconnected.record(&mut w, pl, crate::ids::PlayerId::new(1).unwrap());
     assert!(!w.player_by_handle(pl).unwrap().saved.disconnected);
 }
 
@@ -503,10 +507,10 @@ fn guard_blocks_only_a_local_loss_and_finishing_keeps_the_network_slot() {
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), seat);
     crate::app::teams_ffi::append_in(&mut world, vec![vec![1]]);
     let finish = |local| Departure::Finished { won: false, scenario: true, local, time: 731 };
-    assert!(!finish(true).record(&mut world, player, 1));
+    assert!(!finish(true).record(&mut world, player, crate::ids::PlayerId::new(1).unwrap()));
     assert!(crate::app::teams_ffi::contains_in(&world, 0, 1));
     assert!(!world.player_by_handle(player).unwrap().rts.observer_mode);
-    assert!(finish(false).record(&mut world, player, 1));
+    assert!(finish(false).record(&mut world, player, crate::ids::PlayerId::new(1).unwrap()));
     assert!(!crate::app::teams_ffi::contains_in(&world, 0, 1));
     let seat = world.player_by_handle(player).unwrap();
     assert!(seat.rts.observer_mode);

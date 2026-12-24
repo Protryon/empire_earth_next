@@ -57,8 +57,8 @@ pub(super) fn install(
     } else {
         teams_ffi::append_in(world, teams.to_vec());
         // Removing a departed slot can merge teams and change their order.
-        for slot in seats.len()..PlayerId::MAX_SLOTS {
-            teams_ffi::remove_player_in(world, slot as u32);
+        for id in (seats.len()..PlayerId::MAX_SLOTS).filter_map(PlayerId::from_index) {
+            teams_ffi::remove_player_in(world, id);
         }
     }
     Ok(())
