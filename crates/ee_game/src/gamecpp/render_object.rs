@@ -57,6 +57,12 @@ fn player_color(player: P, sim_world: &ee_sim::World) -> [f32; 3] {
     super::pcolor(player, sim_world)
 }
 
+/// The number of the player with this handle. The mods' textures go by it; a handle also counts the players that were
+/// made before.
+fn seat_of(player: impl ee_sim::ids::PlayerKey, sim_world: &ee_sim::World) -> Option<PlayerId> {
+    sim_world.player_id_of_addr(player)
+}
+
 /// The class's scaffolding as a player has it (its upgrade of the scaffolding class), none for a class without one.
 fn scaffolding_graphic(
     class: UnitClassHandle,
