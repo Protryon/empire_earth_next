@@ -185,7 +185,6 @@ fn research_technology(
     five: bool,
     sim_world: &mut crate::World,
 ) {
-    let technology = TechnologyId::new(technology);
     let mut order = Research::new(player, Selection::Group(selection), SavedUnitId::new(building), technology, five);
     while let Some(queue) = order.next(host, |_, _| {}) {
         queue.issue(host, technology, sim_world);
