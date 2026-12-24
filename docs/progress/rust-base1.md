@@ -216,6 +216,9 @@ Open, found while the large selections were fixed:
 - **The client's queue of guaranteed messages stops at one that does not fit into its answer to a tick**, as the server's
   queue did. Only lobby settings, player names and the start of loading go that way, and none was seen to be that long.
   To be fixed as the server's was, once the messages are values.
+- **A joining client repeats its request late.** It asks again only after ten seconds in which no packet came, then every
+  five (`Client::main_thread`). A request lost on the LAN's datagrams costs a player those ten seconds; over the lobby's
+  relay, which loses nothing, it does not matter.
 
 Proposed order:
 
