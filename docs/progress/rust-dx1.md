@@ -463,6 +463,24 @@ Paced, the same scripts and data, both programs on the same base (753d0f9e15), c
     keeps its own look. The old program without a confirmation in the script gives the new pictures, byte for byte.
   - `fx-nuclear-30`: 5 pixels by 1 level. The cloud's texture has moved by a sum that the effect keeps; before, each draw
     moved the model's vertices a little further. It is taken for rounding.
-- `placing` (a building being placed, 3 pictures) and `remembered` (what is only remembered, 3 pictures): the same. Both
-  scenes miss what they were made for: no water or effect stands behind the outline, and trees hide the buildings. So the
-  repairs of the fog and of the turret's turn rest on their unit tests, not on a picture.
+- `core`: 23 of 27 pictures are the same. `stone-volcano-later` stays within its own spread (above, "The volcano's puffs").
+  The three pictures of water in the revealed map (`map-coast`, `map-water`, `map-island`) showed a fault, see below.
+- `buildings` (walls with a gate, an airport, 6 pictures): the same.
+- `placing` (a building being placed, 3 pictures): only the edges of fish out of sight differ, see below. The repair of
+  the fog (the rings of aircraft beside a building being placed) does not show there and rests on its unit test. So does
+  the slide of a gate's door: the gate stays shut in `buildings`.
+- `remembered` (buildings that are only remembered, 4 pictures): only the radar dish of the remembered building differs.
+
+**The fish.** Food of nature is drawn out of sight too, and its remembered copy stood in the same place: a school was
+drawn twice, in the original as well. The copy took the turning of the school drawn just before it and so lay in it
+unseen. With a pose of its own for each draw it stood in the model's rest position, a second school. The fill now leaves
+a copy out where the unit itself is drawn (`picker::draws`). The proof: the old program with only this repair gives all
+eight pictures of the revealed map byte for byte as the new one. Against the old program without it up to 732 pixels
+differ by up to 16 levels, the fish's half-transparent edges, which were blended twice.
+
+**The turning of what is remembered.** A copy of a unit held its frame but not the angles of its turrets, wheels and
+turning parts. It was drawn with what the last unit of the same model had left there: a remembered radar dish turned
+along with one in sight. The copy now takes the unit's angles when it is made (`PartAngles` in `ee_sim`), and saves
+carry them from version 0.303 on. In an older save it stands in the rest position until the building is seen again. The
+angles are the simulation's own, the same on every machine. The checksums compare which units a tile remembers, not how
+they look.
