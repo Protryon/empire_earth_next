@@ -17,6 +17,7 @@ EE-GAME lines) is the second source. The lobby options, the dismiss table and th
   game_log(directory)              the newest EE-GAME log there, summarised
 """
 import json
+import math
 import os
 import pathlib
 import re
@@ -852,7 +853,8 @@ ORDER_REQUIRED = ('gather', 'repair', 'repair-queued')
 def order_state(text):
     """The fixture's order lines (rust/crates/ee_game/src/fixture/orders.rs) -> dict(order=dict(seq, kind, phase, type, target, point,
     queued, units, ok, bad, skip, note) or None, units=[dict(seq, id, verdict, expected, found)], attacking=(seq, the
-    units seen firing or reloading at the ordered point, the shots seen on their way to it) or None, watch=[dict(id, at, action)])."""
+    units seen firing or reloading at the ordered point, the shots seen on their way to it) or None, watch=[dict(seq, id,
+    at, action)], the units of a move or an attack-ground order by now)."""
     out = dict(order=None, units=[], attacking=None, watch=[])
     for line in text.splitlines():
         p = line.split()
@@ -866,7 +868,7 @@ def order_state(text):
             elif p[:1] == ['orderattacking'] and len(p) == 4:
                 out['attacking'] = (int(p[1]), int(p[2]), int(p[3]))
             elif p[:1] == ['orderwatch'] and len(p) == 6:
-                out['watch'].append(dict(id=int(p[2]), at=(float(p[3]), float(p[4])), action=p[5]))
+                out['watch'].append(dict(seq=int(p[1]), id=int(p[2]), at=(float(p[3]), float(p[4])), action=p[5]))
         except (IndexError, ValueError):
             pass
     return out
@@ -915,7 +917,28 @@ def order_step(g, form, name, timeout=None):
         raise RuntimeError(f'order {name}: {row["bad"]} units differ from the original rule, {row["ok"]} agree: {row}')
     if name == 'attack-ground':
         row['attacking'] = attack_seen(g, seq, row['ok'])
+    if name == 'move':
+        row['moved'] = moved_seen(g, seq, [u['id'] for u in units if u['verdict'] == 'ok'])
     return row
+
+
+def moved_seen(g, seq, ids, timeout=30, least=0.5):
+    """The units of a move order leave their places: a unit can have its goal and its path and still never be stepped.
+    -> the ids seen at least `least` tiles from where the first poll had them (all of `ids`, or those by `timeout`
+    seconds); raises when nobody moved."""
+    first, moved = {}, set()
+    end = time.monotonic() + timeout
+    while time.monotonic() < end and not moved.issuperset(ids):
+        g.check_alive()
+        for u in order_state(g.raw())['watch']:
+            if u['seq'] == seq and u['id'] in ids:
+                if math.dist(first.setdefault(u['id'], u['at']), u['at']) >= least:
+                    moved.add(u['id'])
+        time.sleep(0.25)
+    g.note(f'ORDER move: {len(moved)} of {len(ids)} units moved')
+    if not moved:
+        raise RuntimeError(f'order move: none of the units {ids} moved within {timeout} s; they stand at {first}')
+    return sorted(moved)
 
 
 def attack_seen(g, seq, units, timeout=120):

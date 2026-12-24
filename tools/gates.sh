@@ -5,7 +5,7 @@
 #              its hot key and a barracks by its button, the camera scrolled and zoomed
 #   screens    the way through a single player game's screens, in three parts: menus (pause menu, settings, chat log),
 #              save (saved, overwritten, loaded, listed), second (exit, summary, a second game, resign)
-#   editor     the scenario editor, with a test game (an army's patrol and attack ground orders), and the campaign editor
+#   editor     the scenario editor, with a test game (an army's move, patrol and attack ground orders), and the campaign editor
 #   ai game    a seeded 2-AI Hard game to the time cap; both computers play the lobby's Classic (classic_lua, the AI
 #              that the manifest marks "classic")
 #   lan game   two instances through the LAN page (tools/harness/lan_game.py)
