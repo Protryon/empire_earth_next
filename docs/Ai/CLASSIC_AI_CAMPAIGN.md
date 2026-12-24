@@ -2,6 +2,11 @@
 
 ## Retesting close decisions
 
+On the [third playtest map](CLASSIC_MINING_HIGH.md),
+faster mining coincided with 77 more citizen deaths.
+Most of that difference came later, among workers who
+were moving. Check repeated orders to unfinished farms.
+
 On [16 development maps](CLASSIC_MINING_FULL.md), buying
 mining upgrades when the town can afford them increased
 gold and iron delivered by 11.1% combined. The adjusted
