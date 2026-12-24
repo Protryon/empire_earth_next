@@ -535,6 +535,9 @@ pub(super) fn execute(
     sim_world: &mut ee_sim::World,
 ) -> Step {
     with_command(w, Some((owner, session)), |code| {
+        // The units placed by the steps before are in the world, as a person finds them: the physics thread puts them
+        // there on its own clock.
+        ee_sim::app::active::flush_world(owner, sim_world);
         let mut out = Vec::new();
         code(&mut out, sim_world);
         Step::Done(out)
@@ -674,7 +677,6 @@ fn with_command(
         }),
         "units" => Box::new(|out, sim_world| {
             // every unit's id, type, player and tile (no hit points: they follow the epochs)
-            ee_sim::app::active::flush_world(target().0, sim_world);
             for i in 0..gc::map::num_players(sim_world) {
                 let Some(p) = crate::gamecpp::records::player_in(sim_world, i as usize) else { continue };
                 let mut next = crate::gamecpp::records::first_unit(p, sim_world);
@@ -810,7 +812,6 @@ fn with_command(
         }),
         "placeghost" | "drop" => Box::new(|out, sim_world| {
             // placeghost PLAYER [UNIT] | drop [UNIT]
-            ee_sim::app::active::flush_world(target().0, sim_world); // the units placed before are in the world, as a person finds them
             let word = if c == "drop" { 1 } else { 2 };
             let under = (w.len() > word).then(|| unit_ref(&w[word], sim_world));
             sim_world.editor.unit_under_mouse = under.filter(|&unit| unit != u32::MAX).map(SavedUnitId::new);
@@ -2083,11 +2084,7 @@ fn with_command(
             }
         }),
         "techstate" => Box::new(|out, sim_world| d::tech_digest(out, sim_world)),
-        "digest" => Box::new(|out, sim_world| {
-            // the world flushed first: the physics thread flushes it on its own clock otherwise
-            ee_sim::app::active::flush_world(target().0, sim_world);
-            d::digest(target().0, w1, out, sim_world);
-        }),
+        "digest" => Box::new(|out, sim_world| d::digest(target().0, w1, out, sim_world)),
         _ => return Step::Unknown,
     };
     run(code)
