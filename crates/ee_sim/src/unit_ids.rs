@@ -1581,7 +1581,7 @@ mod tests {
     /// The db tables, the saved scenarios' units, the checksums and the recordings hold them.
     #[test]
     fn the_categories_keep_their_numbers() {
-        use EEUnitCategory::*;
+        use super::EEUnitCategory::*;
         let some = [kUnitCategoryAmbient, kUnitCategoryLandCitizen, kUnitCategoryNavalCitizen, kUnitCategoryGate];
         assert_eq!(some.map(|c| c as u32), [0, 6, 0x16, 0x19]);
         for number in 0..0x23 {
