@@ -1,0 +1,32 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -762,9 +762,11 @@
+     end
+     if not wall then return end
+     local guns = require("lib.tactics").SIEGE
+-    local best
++    local limit = view.army_count >= 64 and 2 or 1
++    local best, owned = nil, 0
+     for _, class in ipairs(ai.keys(guns)) do
+-        if #ai.units{type = class, limit = 1} > 0 or M.in_production(view, class) then return end
++        owned = owned + #ai.units{type = class, limit = limit}
++        if owned >= limit or M.in_production(view, class) then return end
+         local t = M.class_tech(view, class)
+         if t and t.producible and not t.obsolete and (not best or t.epoch > best.epoch) then best = t end
+     end
+@@ -813,13 +815,13 @@
+     if delayed then um.gun_age = memory.rs.pending end
+     um.gun_next = view.time + 300000
+     print(string.format("classic_lua fort.battery class=%s tech=%d army=%d wall=%d at=%d,%d"
+-        .. " stock=%d/%d/%d/%d/%d share=%d pending=%d req=%d rates=%d/%d/%d/%d/%d cost=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d",
++        .. " stock=%d/%d/%d/%d/%d share=%d pending=%d req=%d rates=%d/%d/%d/%d/%d cost=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d owned=%d",
+         class, live.id, view.army_count, wall.id, wall.x, wall.y, stock.food, stock.wood, stock.stone, stock.gold, stock.iron,
+         share, delayed and um.gun_age or 0, queue and 1 or 0,
+         view.income.food, view.income.wood, view.income.stone, view.income.gold, view.income.iron,
+         cost.food or 0, cost.wood or 0, cost.stone or 0, cost.gold or 0, cost.iron or 0,
+         goal and goal.food or 0, goal and goal.wood or 0, goal and goal.stone or 0, goal and goal.gold or 0,
+-        goal and goal.iron or 0))
++        goal and goal.iron or 0, owned))
+ end
+
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the

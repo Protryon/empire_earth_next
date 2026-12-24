@@ -1,0 +1,92 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -503,7 +503,7 @@
+ end
+
+ -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
+--- never take a ship or boat. Returns the members fighting, and whether a land target exists
++-- never take a ship or boat. Return the fighter count, the first land target and any unassigned unit IDs.
+ local function fight(g, recs, cands)
+     -- A target running into cover can still have a live attack order.
+     -- Only cancel the raid's own pursuit, using the soldier's current id.
+@@ -523,7 +523,7 @@
+         return 0, nil
+     end
+     local by_target = {}
+-    local fighting = 0
++    local fighting, unassigned = 0, nil
+     local land = nil
+     for _, c in ipairs(cands) do
+         if land == nil and c.kind ~= "ship" and c.kind ~= "boat" then
+@@ -618,13 +618,15 @@
+             fighting = fighting + 1
+         else
+             g.aims[u.id] = nil
++            unassigned = unassigned or {}
++            unassigned[#unassigned+1] = u.id
+         end
+       end
+     end
+     for _, tid in ipairs(ai.keys(by_target)) do
+         ai.attack(by_target[tid], tid)
+     end
+-    return fighting, land
++    return fighting, land, unassigned
+ end
+
+ -- the units not fighting that stand within SHIP_AVOID of a seen warship walk out of its reach
+@@ -640,7 +642,7 @@
+     end
+     local moves = {}
+     for _, u in ipairs(recs) do
+-        if g.aims[u.id] == nil then
++        if not M.committed[u.id] and g.aims[u.id] == nil then
+             local best, bd = nil, nil
+             for _, sh in ipairs(ships) do
+                 local d = d2(u.x, u.y, sh.x, sh.y)
+@@ -707,7 +709,7 @@
+ end
+
+ -- a leg of LEG tiles from the centre towards (x, y), given again when the leg moved 4 tiles or after MOVE_MS
+-local function move(g, cx, cy, x, y, forced, through)
++local function move(g, cx, cy, x, y, forced, through, members)
+     local now = ai.time()
+     -- A stalled group can keep choosing reachable waypoints
+     -- that leave it no closer to home. Give the engine the rally
+@@ -729,7 +731,7 @@
+     end
+     g.way_x, g.way_y, g.way_t = lx, ly, now
+     local idle = {}
+-    for _, id in ipairs(g.units) do
++    for _, id in ipairs(members or g.units) do
+         if not M.committed[id] then
+             idle[#idle + 1] = id
+         end
+@@ -990,22 +992,18 @@
+         end
+     end
+     if siege and follow_order(g, siege.escort(g, recs, mem, cands, view)) then return end
+-    local fighting, land = fight(g, recs, cands)
++    local fighting, land, unassigned = fight(g, recs, cands)
+     if fighting > 0 then
+         set_state(g, "fighting")
+-        local others = false
+-        for _, u in ipairs(recs) do
+-            if g.aims[u.id] == nil then
+-                others = true
+-            end
+-        end
+-        if others then
++        if unassigned then
+             -- A fleet can fire at a shore target. Sending its members
+             -- to the target's land tile cancels their attacks.
+             if land == nil then
+                 avoid_ships(g, recs, cands)
+             elseif not g.sea then
+-                move(g, cx, cy, land.u.x, land.u.y, false)
++                -- A second order here would cancel the targets just assigned,
++                -- even if only one escort was waiting or unable to attack.
++                move(g, cx, cy, land.u.x, land.u.y, false, nil, unassigned)
+             end
+         end
+         return

@@ -116,7 +116,12 @@ So the simulation has none. The others:
 | `RUNTIME` | `iced_ui/runtime.rs` | the graphics thread | stays: the overlay, which must be dropped on that thread |
 | `THREAD` | `ui_host/sgvw.rs` | a trace, off by default | stays: the number of the thread |
 | `PANIC` | `ee_fuzz` `runner.rs` | the fuzzer's runs | stays: a test tool |
-| `EDITORS`, `FORMS`, `HOT_KEYS`, `GRABS`, `LOBBY`, `SHELL`, `MODEL`, `MENUS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `SETTINGS`, `MAIN_GAME_OPTIONS`, `LAUNCH`, `LIVE`, `SERVICE` | `editor`, `ui_runtime`, `input`, `lobby`, `menu`, `iced_ui` | the UI thread | the state of the screens. No other thread can reach it, so nothing waits. One owner for all of them, made with the UI, would replace them; that is the UI lanes' work |
+| `EDITORS`, `FORMS`, `HOT_KEYS`, `GRABS`, `LOBBY`, `SHELL`, `MODEL`, `MENUS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `SETTINGS`, `MAIN_GAME_OPTIONS`, `LAUNCH`, `LIVE`, `SERVICE` | `editor`, `ui_runtime`, `input`, `lobby`, `menu`, `iced_ui` | the UI thread | stay: the state of the screens. No other thread can reach it, so nothing waits. See below why they are not one value |
+
+Why the screens' state is not one value that the UI thread hands down: one event starts another inside it. A menu pushes a
+screen, and the screen's opening event runs while the first event still has its own state. So the value would have to
+go through every host function that takes the World today, some hundred of them. It would free no lock and end no wait,
+because there is none.
 
 Gone too: the time of the editor's scripted steps and the actions they keep (`CLOCK`, `KEPT`). They are the script's
 (`sed_run.rs` `EditorScript`), which its thread owns: a step takes them to the UI thread, and its answer brings them back.
@@ -179,6 +184,22 @@ Gone: the fixture's `MESSAGE_HOOK` (a field of the `WorldCell`, beside the tick'
 terrain is drawn), the mods' `ANY` (asked of the mods at each frame), the graphics thread's `THREAD`
 (`WorldCell::graphics_thread`, beside the graphics system it draws with; `rts/graphics.rs` `GraphicsLink`), and the
 game's `MOUSE` (`WorldCell::mouse`; `rts/mouse.rs` `GameMouse`).
+
+## The locks of `ee_render`
+
+Read on 24 December on `b72c058319`, for one question: can two threads each wait for a lock the other has? By reading,
+not by a run. I found no such pair.
+
+| Lock | Where | Who, and in what order | Verdict |
+|---|---|---|---|
+| the graphics system | `renderer/system.rs` | the graphics thread for a whole frame; the UI thread at the start, the end, a display change and for a picture | stays. A second use on one thread, or one in a tick, stops the game with a message instead of hanging |
+| the textures | `renderer/textures.rs` | the graphics thread inside the system; a loader alone. Files are read and pictures made outside it | stays, with the same two checks |
+| the models: `loading`, `table`, `draws`, `released_entries` | `model_cache.rs` | always in this order | stay. `loading` is held while a file is read, so that two threads don't read one model twice; it can make a loader wait, not hang |
+| a graphic's `loader`, `loaded` | `gfx/gobj_media.rs` | the loader puts the media in, a drawing looks at it. The load runs outside both | stay |
+| the effects' `arena`, `managers`, `regions`, `queues`, a manager's `containers` | `gfx/effect_arena.rs`, `effect_obj.rs`, `manager_obj.rs` | the physics and the graphics thread, one at a time: whoever runs or draws the effects has the World | stay. Each is held for one look into a table. Only the test capture holds one (`containers`) while it takes another |
+| one effect's own lock | `gfx/effect_arena.rs` | as above | stays: it is what lends an effect out once at a time. An effect changes the World and makes other effects while it runs, so it cannot be a plain field of the World |
+| the camera's record | `camera.rs` | all; held for one copy or one change | stays |
+| the pointer's motion, the window, the screen's settings, the capture hook, the counts of the built models, the pack that is in use, the messages already given | `view/cursor.rs`, `window.rs`, `renderer/settings.rs`, `renderer/built_models.rs`, `renderer/texture_pack_log.rs` | two or more threads; held for one copy or one change | stay |
 
 ## Waiting for the main thread
 
