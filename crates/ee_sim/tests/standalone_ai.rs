@@ -5,9 +5,9 @@ use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
-use ee_sim::ids::ClassId;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
+use ee_sim::ids::{CalamityId, ClassId};
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
@@ -2606,7 +2606,8 @@ fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: UnitHand
     let node = world.tech_mut().prepare_node(epoch);
     let data = world.tech_mut().node_data_mut(node).unwrap();
     data.fields.id = TechnologyId::new(1700);
-    data.fields.calamity = None;
+    // Row 1: a technology with 0 has no calamity.
+    data.fields.calamity = CalamityId::from_record(1);
     data.classes.classes.push(17);
     world.tech_mut().index_database_node(epoch, 0, node);
     if installed {
@@ -2620,7 +2621,7 @@ fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: UnitHand
         };
         world
             .calamity_classes
-            .replace_classes(vec![Some(ClassSnapshot::read(CalamityClassHandle::from_u64(1), &fields))]);
+            .replace_classes(vec![None, Some(ClassSnapshot::read(CalamityClassHandle::from_u64(1), &fields))]);
     }
     world.units_mut().get_by_handle_mut(worker).unwrap().complex.power = 5;
 }
@@ -4548,7 +4549,7 @@ fn cast_on_a_unit(ready: impl Fn(&mut World, PlayerHandle, UnitHandle)) -> (bool
             ..Default::default()
         };
         let class = ClassSnapshot::read(CalamityClassHandle::from_u64(1), &morale);
-        world.calamity_classes.replace_classes(vec![Some(class)]);
+        world.calamity_classes.replace_classes(vec![None, Some(class)]);
         // The wait leaves room for `ready` between the order and the cast.
         let asked: [&[u8]; 2] = [b"OneAndAHalfSecondsElapsed", b"CalamityTargetStillValid"];
         install_worker_action_after(world, &asked, b"CastCalamity");
