@@ -832,7 +832,7 @@ impl EditorHost for CommandContext<'_> {
 
     fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> bool {
         let time = current_time() as u32;
-        persist_save::save_game(self.action_owner(), save.file, time, save.description, world) == 0
+        persist_save::save_game(self.action_owner(), save.file, time, save.description, world).is_ok()
     }
     fn close_form(&mut self) {
         msg_direct::ui_close_form();
@@ -842,7 +842,7 @@ impl EditorHost for CommandContext<'_> {
     }
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>) {
         let mut spec = scenario_file(file);
-        let failed = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner()) != 0;
+        let failed = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner()).is_err();
         crate::gamecpp::gfx_resume_pause(true);
         if failed {
             msg_direct::ui_show_load_save_error();
@@ -850,7 +850,7 @@ impl EditorHost for CommandContext<'_> {
     }
     fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<MemFile> {
         let mut saved = MemFile::new(0x400, 1000);
-        persist_save::write_save(self.action_owner(), file, current_time() as u32, saved.file(), world);
+        let _ = persist_save::write_save(self.action_owner(), file, current_time() as u32, saved.file(), world);
         Some(saved)
     }
     fn write_quick_save(&mut self, saved: &mut MemFile, file: &[u8]) {

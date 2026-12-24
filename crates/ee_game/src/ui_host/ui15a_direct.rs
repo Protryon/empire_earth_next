@@ -1420,13 +1420,14 @@ const DEFAULT_SCENARIO: &[u8] = b"ScenDefault";
 /// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), UString("data\\Scenarios\\"))`.
 pub(crate) fn ug_save_scenario(sim_world: &mut ee_sim::World) -> i64 {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
-    persist_save::save_game(
+    let saved = persist_save::save_game(
         owner,
         DEFAULT_SCENARIO,
         ee_base::time::current_time() as u32,
         b"data\\Scenarios\\",
         sim_world,
-    ) as i64
+    );
+    i64::from(ee_base::fs::status_code(&saved))
 }
 
 /// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true)`.
@@ -1451,7 +1452,8 @@ pub(crate) fn ug_load_scendefault(
     world: &mut crate::sim_world::ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
 ) -> i64 {
-    persist_save::reload_from_directory(DEFAULT_SCENARIO, true, b"data\\Scenarios\\", world, owner) as i64
+    let loaded = persist_save::reload_from_directory(DEFAULT_SCENARIO, true, b"data\\Scenarios\\", world, owner);
+    i64::from(ee_base::fs::status_code(&loaded))
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)

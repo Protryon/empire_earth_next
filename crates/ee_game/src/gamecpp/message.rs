@@ -108,8 +108,8 @@ fn new_str() -> WStr {
     WStr::new()
 }
 
-fn res(s: &WStr, id: impl Into<i64>) -> i64 {
-    wstr::resource(s.0, id)
+fn res(s: &WStr, id: impl Into<i64>) {
+    wstr::resource(s.0, id);
 }
 
 /// `gUserInterface->AddChatLogEntry(text, kind)` (the kind unused: ee/EEUserInterface.h).
@@ -554,7 +554,8 @@ pub(crate) fn execute_save_request(
     let position = md::mouse_position();
     md::system_mouse_buffered(false);
     let result = with_save_names(m, |name, directory| {
-        super::persist_save::save_game(owner, name, get_i32(m, 4) as u32, directory, sim_world)
+        let saved = super::persist_save::save_game(owner, name, get_i32(m, 4) as u32, directory, sim_world);
+        ee_base::fs::status_code(&saved)
     });
     if result == 0 {
         if let Some(tape) = crate::sim_driver::input_tape::current() {

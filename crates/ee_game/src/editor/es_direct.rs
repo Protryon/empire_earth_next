@@ -1137,7 +1137,7 @@ pub(crate) fn header_load(
     file: &mut DataFile,
     sim_world: &ee_sim::World,
 ) -> i32 {
-    crate::gamecpp::persist_parts::load_header_file(header, file.file(), sim_world)
+    crate::gamecpp::persist_parts::load_header_file(header, file.file(), sim_world).code()
 }
 
 /// Whether the saved game can be loaded; the shims' message says why not.

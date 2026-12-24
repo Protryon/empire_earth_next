@@ -11,13 +11,12 @@
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
 use super::database;
-use super::persistent::PF_OK;
 use crate::civilization::civ_manager_obj::CivFile;
 use crate::sim_world::ReleasedWorld;
 use ee_audio::sound::categories::INTERFACE;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::spec::{MemoryFile, TempSpec};
-use ee_base::fs::GameFile;
+use ee_base::fs::{Error, GameFile, ResultCode as _};
 use ee_base::string_ids;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::ids::GraphicObjectHandle;
@@ -707,20 +706,20 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
         (s.mGameWindowWidth, s.mGameWindowHeight) = crate::app::settings::game_size(s, s.mUIScale, windowed, &display);
     });
     super::preferences::save_g_prefs();
-    let r = if !super::global_objects::with_settings(|p| p.mFullScreen) {
+    let opened = if !super::global_objects::with_settings(|p| p.mFullScreen) {
         let size =
             super::global_objects::with_settings(|s| crate::app::settings::window_client_size(s, display.logical));
         let (ww, wh) = size.unwrap_or((800, 600));
-        let r = super::app_direct_ops::create_game_window(0.0, 0.0, ww, wh, 1, sim_world);
-        if r == PF_OK {
+        let opened = super::app_direct_ops::create_game_window(0.0, 0.0, ww, wh, 1, sim_world);
+        if opened {
             super::window_os_op(2);
         }
-        r
+        opened
     } else {
         let (dw, dh) = ee_render::renderer::modes::desktop_size(&display);
         super::app_direct_ops::create_game_window(0.0, 0.0, dw, dh, 0, sim_world)
     };
-    verify(r == PF_OK, 3523);
+    verify(opened, 3523);
     // typed text always arrives (WM_CHAR did): the window's text input is on from the start
     super::window_os_op(3);
     attach_window(&graphics);
@@ -802,8 +801,8 @@ fn load_table(
     sim_world: &mut ee_sim::World,
 ) {
     let mut file = find_table(super::db_text::DB_TABLE_FILES[k], line, sim_world);
-    let r = i64::from(load(GameFile::of_memory(&mut file), sim_world));
-    verify(r == PF_OK, line + 3);
+    let status = load(GameFile::of_memory(&mut file), sim_world);
+    verify(Error::check(status).is_ok(), line + 3);
 }
 
 /// A db table found; the game stops at `line` without it.
@@ -819,7 +818,7 @@ fn read_rows<T>(file: &mut GameFile, size: usize, stop_on_error: bool, row: impl
     let mut rows = Vec::new();
     let mut each = |_, record: &[u8]| rows.push(row(record));
     let status = super::db_media::read_records(file, size, &mut |_| true, &mut |_, _| {}, &mut each, stop_on_error);
-    (status as i32, rows)
+    (status.code(), rows)
 }
 
 fn load_starting_resources(f: &mut GameFile) -> i32 {
@@ -912,7 +911,7 @@ fn load_family(
             tables.apply_in(world)
         });
     }
-    res as i32
+    res.code()
 }
 fn load_ai_targeting(f: &mut GameFile) -> i32 {
     let (status, rows) = read_rows(f, DbAiTargeting::SIZE, false, DbAiTargeting::from_bytes);
@@ -941,24 +940,24 @@ fn load_unit_set(_cell: &crate::sim_world::WorldCell, f: &mut GameFile, sim_worl
         let world = &mut *sim_world;
         unit_sets::ReplaceSets(&records).apply_in(world)
     });
-    res as i32
+    res.code()
 }
 /// Decode one row at a time. Even a short read contributes its zero-filled
 /// remainder and the last read determines the result, as in EEAEManager::Load.
 fn load_area_effect(cell: &crate::sim_world::WorldCell, file: &mut GameFile, sim_world: &mut ee_sim::World) -> i32 {
-    use ee_base::fs::{FsFile as _, ResultCode as _};
+    use ee_base::fs::FsFile as _;
     use ee_sim::ids::AreaMediaHandle;
     use ee_sim::tech::area_effect::EeAreaEffectData;
 
     let areas = &cell.shared().areas;
     let mut slots = Vec::new();
     let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
-    let mut count = 0;
-    let mut result = i64::from(file.read_u32().store_in(&mut count));
-    if result == PF_OK {
+    let count = file.read_u32();
+    let mut result = count.map(drop);
+    if let Ok(count) = count {
         for _ in 0..count {
             let mut bytes = [0; std::mem::size_of::<EeAreaEffectData>()];
-            result = i64::from(file.read_text(&mut bytes).code());
+            result = file.read_text(&mut bytes).map(drop);
             let data = EeAreaEffectData::from_db_bytes(&bytes);
             let media = data
                 .media_index()
@@ -971,7 +970,7 @@ fn load_area_effect(cell: &crate::sim_world::WorldCell, file: &mut GameFile, sim
         });
     }
     let _ = file.as_file_mut().close();
-    result as i32
+    result.code()
 }
 
 #[test]
@@ -1124,8 +1123,7 @@ fn load_database(
     }
     load_table(k, |file, _| super::db_media::terrain_load(file, &cell.graphics().media().textures), 1030, sim_world);
     k += 1;
-    let r = i64::from(super::db_media::colors_load());
-    verify(r == PF_OK, 0x40e);
+    verify(Error::check(super::db_media::colors_load()).is_ok(), 0x40e);
     for (load, line) in TABLES_3 {
         load_table(k, |file, _| load(file), line, sim_world);
         k += 1;
@@ -1159,8 +1157,7 @@ fn load_database(
         ensure_directory(folder.to_bytes());
     }
     let user = super::OwnedPtr::new(super::str_new(), super::str_free);
-    let r = super::wstr::resource(user.0, string_ids::IDS_CIVILIZATIONS);
-    verify(r == PF_OK, 0x4a8);
+    verify(super::wstr::resource(user.0, string_ids::IDS_CIVILIZATIONS), 0x4a8);
     {
         let mut tail = b"Users\\default\\".to_vec();
         tail.extend_from_slice(&super::wstr::bytes(user.0));
