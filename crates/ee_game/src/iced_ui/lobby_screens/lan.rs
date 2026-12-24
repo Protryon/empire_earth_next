@@ -1,6 +1,6 @@
 //! The LAN page's live host before the LAN lobby service has started (`lan_protocol_live` has the page's games,
 //! Host and Join): the lobby shell's tabs, Options and Help, the texts through `crate::lobby::strings`; and the
-//! page's own actions (its tabs, Options, Help, the name, Exit), run on the shell (UI thread).
+//! page's own actions (its tabs, Options, Help, the name), run on the shell (UI thread).
 
 use crate::lobby::types::{GameOption, GameOptions, HelpBrowserState, LanTab, LobbyOptionsState};
 use crate::lobby::{filters, prefs, shell, strings};
@@ -70,14 +70,16 @@ pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
 }
 
 pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
-    if super::lan_protocol_live::active() {
+    if matches!(action, lan_lobby::Action::ExitLobby) {
+        super::live::request_log_out();
+    } else if super::lan_protocol_live::active() {
         super::lan_protocol_live::dispatch(action);
     } else {
         dispatch_page_action(action);
     }
 }
 
-/// A LAN page action of the shell's (its tabs, Options, Help, the LAN name, Exit).
+/// A LAN page action of the shell's (its tabs, Options, Help, the LAN name).
 pub(super) fn dispatch_page_action(action: lan_lobby::Action) {
     use lan_lobby::Action as A;
     match action {
@@ -92,9 +94,9 @@ pub(super) fn dispatch_page_action(action: lan_lobby::Action) {
         A::ResetFilters => filters::reset(),
         A::RestoreDefaults => prefs::restore_defaults(),
         A::HelpAction(act) => shell::help_action(act),
-        A::ExitLobby => shell::exit(),
-        // the browser's own (the lobby protocol's LAN page)
-        A::AddDirectConnect
+        // Logout is `live`'s; the others are the browser's own (the lobby protocol's LAN page)
+        A::ExitLobby
+        | A::AddDirectConnect
         | A::RemoveDirectConnect(_)
         | A::Inspect(..)
         | A::StopRefresh

@@ -27,6 +27,8 @@ enum Op {
     Minimize = 20,
     /// `gUIManager->UpdateTranslatedKey(a, 1)` (a: one character's bytes, zero-padded to 8).
     TranslatedKey = 25,
+    /// (not the original's, whose pointer was its own alone)
+    PlaceMouse = 26,
 }
 
 /// The globals [`Op::Has`] asks for.
@@ -127,6 +129,9 @@ impl<T: Trace> WindowHost for Numbered<'_, T> {
     fn has_window_and_mouse(&mut self) -> bool {
         self.has(WINDOW_AND_MOUSE)
     }
+    fn place_mouse(&mut self, at: [i32; 2]) -> bool {
+        self.trace.op(Op::PlaceMouse, i64::from(at[0]) << 32 | i64::from(at[1])) != 0
+    }
     fn center_mouse(&mut self) {
         self.o(Op::CenterMouse);
     }
@@ -160,7 +165,7 @@ impl Recorded<'_> {
             // (the quit event, which the window no longer has, did what closing does)
             QUIT | 2 => Event::Close,
             3 => Event::Resized { width: 640, height: 480 },
-            4 => Event::FocusGained,
+            4 => Event::FocusGained { pointer: None },
             5 => Event::FocusLost,
             6 => Event::Minimized,
             7 => Event::Restored,
@@ -292,7 +297,16 @@ fn golden_window_events() {
             .collect();
         let text = unhex(head[5]);
         let event = Recorded { kind: head[1].parse().unwrap(), virtual_key: head[2].parse().unwrap(), text: &text };
-        let mut h = Replay { ops: still_asked(recorded), at: 0, line: k + 1 };
+        let mut ops = still_asked(recorded);
+        // The original centred the pointer when the focus went. It stays where it is now: these are the last calls.
+        if let (Event::FocusLost, Some(at)) =
+            (event.event(), ops.iter().position(|op| op[..2] == [1, WINDOW_AND_MOUSE]))
+        {
+            let centred = ops.split_off(at);
+            assert_eq!(centred.len(), 1 + usize::from(centred[0][4] != 0), "line {}", k + 1);
+            assert!(centred.get(1).is_none_or(|op| op[0] == Op::CenterMouse as i64), "line {}", k + 1);
+        }
+        let mut h = Replay { ops, at: 0, line: k + 1 };
         handle(&mut h, &state, &mut keys, &event);
         assert_eq!(h.at, h.ops.len(), "line {}: calls missing", k + 1);
         events += 1;
@@ -315,6 +329,52 @@ impl Log {
     fn keys(&self) -> usize {
         self.0.iter().filter(|op| **op == Op::TranslatedKey).count()
     }
+}
+
+/// The game's window with a pointer of its own.
+#[derive(Default)]
+struct Pointer {
+    at: [i32; 2],
+    asked: Vec<Op>,
+}
+
+impl Trace for Pointer {
+    fn op(&mut self, op: Op, a: i64) -> i64 {
+        self.asked.push(op);
+        match op {
+            Op::PlaceMouse => {
+                let at = [(a >> 32) as i32, a as i32];
+                let inside = (0..800).contains(&at[0]) && (0..600).contains(&at[1]);
+                if inside {
+                    self.at = at;
+                }
+                inside.into()
+            }
+            Op::CenterMouse => {
+                self.at = [400, 300];
+                0
+            }
+            Op::Has => 1,
+            _ => 0,
+        }
+    }
+}
+
+#[test]
+fn the_focus_brings_the_pointer_back_to_the_systems_place() {
+    let state = WindowState::default();
+    let mut game = Pointer { at: [700, 20], ..Default::default() };
+    let mut run = |event: Event| {
+        handle_event(&mut Numbered { trace: &mut game, shown: false }, &state, &event);
+        (game.at, game.asked.drain(..).filter(|op| matches!(op, Op::CenterMouse | Op::PlaceMouse)).count())
+    };
+    assert_eq!(run(Event::FocusLost), ([700, 20], 0), "it stays when the focus goes");
+    assert_eq!(run(Event::FocusGained { pointer: Some([31, 45]) }), ([31, 45], 1));
+    assert_eq!(run(Event::PointerPlaced([32, 46])), ([32, 46], 1));
+    assert_eq!(run(Event::PointerPlaced([-3, 46])), ([32, 46], 1), "outside the window");
+    run(Event::FocusLost);
+    assert_eq!(run(Event::FocusGained { pointer: None }), ([400, 300], 1), "the middle when nobody knows");
+    assert_eq!(run(Event::FocusGained { pointer: Some([900, 5]) }), ([400, 300], 2), "the middle for one outside");
 }
 
 #[test]

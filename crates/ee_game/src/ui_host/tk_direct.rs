@@ -101,6 +101,12 @@ pub(crate) fn ui_minimize() {
 pub(crate) fn ui_mute(muted: bool) {
     ee_audio::sound::engine::set_output_muted(muted);
 }
+/// The game's pointer to the system's place, in the window's client pixels: false for one outside the window.
+pub(crate) fn ui_place_mouse(x: i32, y: i32) -> bool {
+    let client = ee_base::plat_winit::GameWindow::current().map_or((0, 0), |window| window.client_size()).into();
+    let frame = [false, true].map(|height| crate::ui_host::obj_direct::window_size(height) as i32);
+    crate::rts::mouse::with(|m| crate::rts::mouse::place(m, [x, y], client, frame)).unwrap_or(false)
+}
 /// `gMouse->SetPosition(the game window's centre)`.
 pub(crate) fn ui_center_mouse() {
     let w = |height: bool| (crate::ui_host::obj_direct::window_size(height) >> 1) as f32;

@@ -533,6 +533,50 @@ fn a_joiner_is_not_host_and_removal_shows_the_lobbys_message() {
 }
 
 #[test]
+fn logout_in_a_game_asks_first_and_then_leaves_the_game_and_the_lobby() {
+    use crate::iced_ui::lobby_dialogs::{self as dialogs, Action as Answer, ConfirmDialog, LobbyDialog};
+    let asked = |l: &ProtocolLobby<FakeBackend>| l.dialogs_snapshot(dialogs::Texts::default()).map(|s| s.dialog);
+    for (host, title, text) in
+        [("Max", "DissolveGame", "DissolveGameConfirm"), ("Ann", "LeaveGame", "LeaveGameConfirm")]
+    {
+        let mut b = signed_in();
+        staging(&mut b, &user(host));
+        let mut l = lobby(b);
+        assert!(l.ask_log_out());
+        assert_eq!(asked(&l), Some(LobbyDialog::Confirm(ConfirmDialog::ok_cancel(title, text))));
+        assert_eq!(l.dialogs_action(Answer::DismissDialog), DialogCommand::None);
+        l.poll();
+        assert!(l.dialog().is_none() && l.in_staging() && l.backend().sent.is_empty(), "Cancel stays in the game");
+        assert!(l.ask_log_out());
+        assert_eq!(l.dialogs_action(Answer::ConfirmAccepted), DialogCommand::LogOut);
+        l.log_out();
+        assert_eq!(l.backend().sent, [LobbyAction::SignOut]);
+        assert_eq!(l.view(), wi::LobbySubView::Login);
+        // the question goes with its game
+        assert!(l.ask_log_out());
+        l.backend_mut().state.staging = None;
+        l.poll();
+        assert!(l.dialog().is_none());
+        assert!(!l.ask_log_out(), "nothing to ask outside a game");
+    }
+}
+
+#[test]
+fn logout_from_the_tabs_of_a_game_leaves_the_screens_to_the_answer() {
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let mut l = lobby(b);
+    let room = l.staging_snapshot(ws::Texts::default(), Vec::new(), Vec::new()).unwrap();
+    let mut game = ws::LobbyStagingScreen::new(ws::Assets::synthetic(), room);
+    assert_eq!(game.update(ws::Message::Logout), [ws::Action::Logout]);
+    let mut s = screen(&mut l);
+    s.update(wi::Message::ChatInputChanged("half a line".into()));
+    assert_eq!(s.update(wi::Message::Logout), [wi::Action::Logout]);
+    assert!(s.snapshot().is_logged_in, "the question may be answered with Cancel");
+    assert_eq!(s.snapshot().sub_view, wi::LobbySubView::InternetLobby);
+}
+
+#[test]
 fn passwords_stay_out_of_debug() {
     let a = LobbyAction::SignIn { name: "Max".into(), password: "hunter22".into(), remember: false };
     let j = LobbyAction::JoinGame { game: id("game_0001"), password: Some("hunter22".into()) };

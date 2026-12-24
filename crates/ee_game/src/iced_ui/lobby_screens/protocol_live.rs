@@ -177,6 +177,9 @@ pub(in super::super) fn staging_action(action: super::super::lobby_staging::Acti
 /// An action on the Internet page's dialog.
 pub(in super::super) fn dialogs_action(action: super::super::lobby_dialogs::Action, sim_world: &ee_sim::World) {
     let command = with(|l| l.dialogs_action(action));
+    if command == DialogCommand::LogOut {
+        return super::live::log_out();
+    }
     if let Some(work) = FileWork::of_dialog(command, sim_world) {
         with(|l| work.hand_to(l));
     }

@@ -1900,6 +1900,8 @@ impl LobbyRootScreen {
                     }
                 }
             }
+            // in a game the lobby may ask first: the screen follows once this player is signed out
+            Message::Logout if self.snapshot.in_staging => vec![LobbyInternetAction::Logout],
             Message::Logout => {
                 self.chat_input = ChatInput::default();
                 self.split = Split::default();

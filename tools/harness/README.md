@@ -277,7 +277,8 @@ build/rust/debug/ee-lobby-bot --help                     # the bot (also against
     Linux under `xvfb-run`): the session is made from the service's staging room and runs over the relay. Then
     (unless `--no-return`) `game-return` (the joiner, then the host, leave through the pause menu and the post-game
     summary: both back in the lobby, signed in, in the room, out of staging, `away 0`) and `game-again` (a second
-    game hosted, joined, launched, `--again-seconds` of play). `game-launch` fails when a player starts as an observer
+    game hosted, joined, launched, `--again-seconds` of play), and `game-logout` (in a third game's room the joiner,
+    then the host from the Lobby tab, press Logout and OK). `game-launch` fails when a player starts as an observer
     (dropped at the start).
   - `--share-file saved` (with `--with-game`, not with `--no-return`; the default run is unchanged): `game-save`
     (the host saves the first game from the pause menu as `GateShare`), then in `game-again` before its launch
