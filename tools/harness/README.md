@@ -147,7 +147,7 @@ the discovery browser, the Internet's staging room, and the launch over the LAN 
 offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>[-s<K>]/`.
 
 ```
-python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--leave-launch back|dissolve|tab|close] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-screen] [--mod-map] [--computer ENTRY=AI]
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--leave-launch back|dissolve|tab|close] [--leave-room] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-screen] [--mod-map] [--computer ENTRY=AI]
 ```
 
 - The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name
@@ -156,6 +156,8 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   readies, the host starts, both play `--play-seconds` (physics advancing, the same players, multiplayer).
   `--leave-launch back|dissolve|tab|close`: the host leaves the lobby, its game or the program while its launch waits for a
   joiner that does not answer; the launch must be given up for good (POSIX only).
+  `--leave-room`: no match. Leave Game and Dissolve Game ask first: the run answers with Escape, Cancel and OK, and has
+  the question open while the host kicks the player and while the host ends the game.
   `--return-via-summary`: the joiner quits through the pause menu and the post-game summary and is back on the LAN
   page, out of the game (its LAN session ended). `--chat-smoke`: a staging chat line each way.
   `--password-join`: a wrong password first (the refusal's message box), then the right one.

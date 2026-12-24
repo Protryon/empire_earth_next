@@ -651,7 +651,9 @@ from another tab it logged out without the question. It does the original's now,
 the LAN page has no login screen, so its Logout goes to the main menu.
 
 - Cancel changes nothing. The question goes away when its game ends.
-- In the original, Leave Game and Dissolve Game ask the same question. The port's do not.
+- Leave Game and Dissolve Game ask the same question, as in the original (WON 0x007f0c60). A game that is being launched
+  is left at once, and a question still open when the launch begins goes away. `lan_game.py --leave-room` plays it.
+- Escape answers a question of the lobby's with no.
 
 ## The players and the gate of the main form
 

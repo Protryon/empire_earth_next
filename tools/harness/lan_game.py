@@ -777,15 +777,66 @@ def net_refused_join(g, timeout):
     g.wait_net(lambda s: s.get('dialog') == 0 and s['ingame'] == 0, 'the join ended', 60)
 
 
-def cancel_logout(g, name):
-    """Logout in a game's room asks whether to leave the game; Cancel stays in it. `name`: the picture's."""
-    g.iclick('ws_logout', 'Logout in the game room')
+def ask_leaving(g, button):
+    """Leave Game (the host's Dissolve Game) or Logout pressed in a game's room: it asks whether to leave the game."""
+    g.iclick(button, f'{button} in the game room')
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'yes_no', 'the question whether to leave the game', 30)
     g.iced_widget('lobby_confirm_cancel', 'the question')
-    time.sleep(1)
-    g.capture(name)
-    g.iclick('lobby_confirm_cancel', 'Cancel')
+
+
+def stay_in_room(g, button, name=None, escape=False):
+    """The question answered with Cancel, or with the Escape key. `name`: a picture's."""
+    ask_leaving(g, button)
+    if name:
+        time.sleep(1)
+        g.capture(name)
+    if escape:
+        fixture_driver.press_key(g, 'Escape')
+    else:
+        g.iclick('lobby_confirm_cancel', 'Cancel')
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None, 'the question answered', 30)
+
+
+def leave_room(a, host, joiner, summary):
+    """--leave-room: Leave Game and Dissolve Game ask first. No stays, yes leaves (and the player can join again), and
+    the question goes with the room when the host ends the game or kicks the player."""
+    stay_in_room(joiner, 'ws_leave', 'leave-question', escape=True)
+    stay_in_room(joiner, 'ws_leave')
+    time.sleep(2)
+    host.wait_net(lambda s: s['staging'] == 2, 'the joiner still in the game', 5)
+    ask_leaving(joiner, 'ws_leave')
+    joiner.iclick('lobby_confirm_ok', 'OK (leave the game)')
+    joiner.wait_net(lambda s: s['ingame'] == 0, 'out of the game', 30)
+    host.wait_net(lambda s: s['ingame'] == 1 and s['staging'] == 1, 'the joiner gone', 30)
+
+    net_join_game(joiner, a.discovery_timeout)
+    host.wait_net(lambda s: s['staging'] == 2, 'the joiner again', 30)
+    stay_in_room(host, 'ws_leave', 'dissolve-question', escape=True)
+    stay_in_room(host, 'ws_leave')
+    time.sleep(2)
+    joiner.wait_net(lambda s: s['ingame'] == 1 and s['staging'] == 2, 'the game still there', 5)
+    ask_leaving(joiner, 'ws_leave')
+    ask_leaving(host, 'ws_leave')
+    host.iclick('lobby_confirm_ok', 'OK (dissolve the game)')
+    host.wait_net(lambda s: s['ingame'] == 0 and s['hosting'] == 0, 'the game dissolved', 30)
+    joiner.wait_net(lambda s: s['ingame'] == 0, 'the game gone', 30)
+    joiner.wait_lobby(lambda s: lobby_dialog(joiner.raw()) != 'yes_no', 'the question gone with the game', 30)
+    after = summary['after_dissolve'] = lobby_dialog(joiner.raw())
+    joiner.capture('dissolved')
+    if after == 'message_box':
+        joiner.iclick('lobby_error_back', 'OK')
+        joiner.wait_lobby(lambda s: lobby_dialog(joiner.raw()) is None, 'the message closed', 30)
+
+    # (a LAN game does not take a kicked player back, so this comes last)
+    net_host_game(host, a.game_name + 'b')
+    net_join_game(joiner, a.discovery_timeout)
+    ask_leaving(joiner, 'ws_leave')
+    host.iclick('ws_slot_kick_1', 'Kick the joiner')
+    joiner.wait_net(lambda s: s['ingame'] == 0, 'kicked', 30)
+    joiner.wait_lobby(lambda s: lobby_dialog(joiner.raw()) == 'message_box', 'the kick\'s message, not the question', 30)
+    joiner.iclick('lobby_error_back', 'OK')
+    joiner.wait_lobby(lambda s: lobby_dialog(joiner.raw()) is None, 'no question left', 30)
+    host.note(f'LEAVE ROOM asked and answered; the joiner\'s dialog after the end: {after}')
 
 
 def net_staging_tabs(g, host):
@@ -801,7 +852,8 @@ def net_staging_tabs(g, host):
         g.iclick('lan_tab_game', 'back to the Game tab')
         g.iced_widget('ws_launch' if host else 'ws_ready', 'the same game room')
         g.wait_net(same_game, 'still in the game', 30)
-    cancel_logout(g, 'lan-room-logout')
+    stay_in_room(g, 'ws_logout', 'lan-room-logout')
+    stay_in_room(g, 'ws_leave')
     g.iced_widget('ws_launch' if host else 'ws_ready', 'the same game room')
     g.wait_net(same_game, 'still in the game', 30)
     g.note('LOBBY the tabs over the game room')
@@ -1101,6 +1153,7 @@ def leave_launch(a, host, joiner, summary):
         if a.leave_launch == 'tab':
             host.iclick('ws_lan', 'the LAN tab over the game')
         else:
+            # not asked while the game starts
             host.iclick('ws_leave', 'Dissolve Game')
             host.wait_net(lambda s: s['ingame'] == 0, 'the host out of its game', 30)
         if a.leave_launch != 'dissolve':
@@ -1510,6 +1563,10 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         for g in (host, joiner):
             net_staging_tabs(g, g is host)
         summary['staging_tabs'] = True
+    if a.leave_room:
+        leave_room(a, host, joiner, summary)
+        summary['result'] = 'PASS'
+        return
     # (the observer seats are WON's: the lobby protocol's staging room has observer slots instead)
     if a.chat_smoke:
         net_staging_chat(host, joiner)
@@ -1764,6 +1821,9 @@ def main():
                     help='after play the joiner exits via the summary and verifies that the LAN lobby resumes')
     ap.add_argument('--leave-launch', choices=('back', 'dissolve', 'tab', 'close'),
                     help='the host leaves while its launch waits for a joiner that does not answer (POSIX)')
+    ap.add_argument('--leave-room', action='store_true',
+                    help='no match: Leave Game and Dissolve Game ask first; answered with no and with yes, and the '
+                         'question open when the player is kicked and when the host ends the game')
     ap.add_argument('--lost-client', choices=('silent', 'leaves', 'kicked'),
                     help='two more players join, and the joiner stops answering or leaves while the host waits for '
                          'the last, or is kicked before the launch (POSIX)')
@@ -1792,6 +1852,8 @@ def main():
         ap.error('--return-via-summary requires a played LAN match')
     if a.leave_launch and (a.lobby_only or a.share_file or a.return_via_summary):
         ap.error('--leave-launch plays no LAN match')
+    if a.leave_room and (a.lobby_only or a.leave_launch or a.lost_client or a.share_file or a.return_via_summary):
+        ap.error('--leave-room is a run of its own')
     if a.lost_client and (a.lobby_only or a.leave_launch or a.share_file or a.return_via_summary):
         ap.error('--lost-client is a run of its own')
     if (a.leave_launch or a.lost_client) and not hasattr(signal, 'SIGSTOP'):
