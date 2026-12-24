@@ -29,7 +29,7 @@ use crate::editor::{
 };
 use crate::gamecpp::camera_io::CameraIoHost;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
-use crate::gamecpp::global_objects::{self, NetworkName};
+use crate::gamecpp::global_objects;
 use crate::gamecpp::{map, msg_direct, net, persist_save, records, session_objs, wstr::add_chat_text};
 use crate::hud::hud_direct::resource_string;
 use crate::lle::nemsg::NetMessage;
@@ -714,11 +714,11 @@ impl SessionHost for CommandContext<'_> {
         net::global().is_published()
     }
     fn remember_host(&mut self, player: &[u8], game: &[u8]) {
-        global_objects::set_network_name(NetworkName::Player, player);
-        global_objects::set_network_name(NetworkName::Host, game);
+        global_objects::set_settings_text(|texts| &mut texts.player_name, player);
+        global_objects::set_settings_text(|texts| &mut texts.host_game_name, game);
     }
     fn remember_player(&mut self, name: &[u8]) {
-        global_objects::set_network_name(NetworkName::Player, name);
+        global_objects::set_settings_text(|texts| &mut texts.player_name, name);
     }
     fn reset_options(&mut self, world: &mut World) {
         let options = records::lobby_options_ptr(&world.shared);

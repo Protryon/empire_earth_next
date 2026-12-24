@@ -843,16 +843,16 @@ mod tests {
     fn path_unit_resolution_keeps_held_entries_only_in_their_own_world() {
         let mut a = crate::World::new();
         let mut b = crate::World::new();
-        a.unit_ids.register(7, UnitHandle::from_raw(0x1100));
-        b.unit_ids.register(7, UnitHandle::from_raw(0x2200));
+        a.unit_ids.register(7, Some(UnitHandle::fixture(0x1100)));
+        b.unit_ids.register(7, Some(UnitHandle::fixture(0x2200)));
         assert_eq!(resolve(&a, u32::MAX), None);
         assert_eq!(resolve(&a, 7), tag(0x1100));
         assert_eq!(resolve(&b, 7), tag(0x2200));
-        assert!(a.unit_ids.unregister(7, UnitHandle::from_raw(0x1100)));
+        assert!(a.unit_ids.unregister(7, Some(UnitHandle::fixture(0x1100))));
         assert_eq!(saved_unit(&a, 7), None);
         assert_eq!(resolve(&a, 7), tag(0x1100));
         assert_eq!(resolve(&b, 7), tag(0x2200));
-        assert!(!a.unit_ids.unregister(7, UnitHandle::from_raw(0x1100)));
+        assert!(!a.unit_ids.unregister(7, Some(UnitHandle::fixture(0x1100))));
         assert_eq!(resolve(&a, 7), None);
         assert_eq!(resolve(&b, 7), tag(0x2200));
     }

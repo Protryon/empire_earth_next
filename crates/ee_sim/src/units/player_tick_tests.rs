@@ -116,7 +116,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         let ended = herd(TICK.game_time + 1, true, 0xb);
         let inactive = herd(0, false, 0);
         let replacement = herd(0, true, after);
-        world.unit_ids.register(17, UnitHandle::from_raw(91));
+        world.unit_ids.register(17, Some(UnitHandle::fixture(91)));
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds =
             vec![Some(due), Some(ended), Some(inactive), None];
         let mut sweep = PlayerSweep::new(TICK, None, &world);

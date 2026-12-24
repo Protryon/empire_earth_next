@@ -1367,7 +1367,7 @@ mod tests {
         let mut units = Units::new();
         let (id, _) = units.insert(Box::new(Unit::new(false)), false);
         assert_eq!(units.get(id).unwrap().tile_node, None);
-        let link = RtsUnitLink { next: UnitHandle::from_raw(0x100), prev: Some(Before::Head) };
+        let link = RtsUnitLink { next: Some(UnitHandle::fixture(0x100)), prev: Some(Before::Head) };
         units.get_mut(id).unwrap().tile_node = Some(link);
         assert_eq!(units.get(id).unwrap().tile_node, Some(link));
         units.get_mut(id).unwrap().tile_node = None;

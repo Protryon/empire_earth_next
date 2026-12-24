@@ -147,8 +147,8 @@ impl WorldHost for World {
     }
 }
 
-const UNIT: Option<UnitHandle> = UnitHandle::from_raw(0x100);
-const TARGET: Option<UnitHandle> = UnitHandle::from_raw(0x200);
+const UNIT: Option<UnitHandle> = Some(UnitHandle::fixture(0x100));
+const TARGET: Option<UnitHandle> = Some(UnitHandle::fixture(0x200));
 
 fn entry(tile: (i32, i32), from: (i32, i32), unit_id: u32, time: u32) -> Ignored {
     Ignored { tile_x: tile.0, tile_y: tile.1, from_x: from.0, from_y: from.1, unit_id, time }
@@ -490,8 +490,8 @@ const PLAYER: Option<PlayerHandle> = PlayerHandle::from_raw(0x1);
 const ENEMY: Option<PlayerHandle> = PlayerHandle::from_raw(0x2);
 // ---- FireShot
 
-const DROP: Option<UnitHandle> = UnitHandle::from_raw(0x500);
-const BLOCKER: Option<UnitHandle> = UnitHandle::from_raw(0x600);
+const DROP: Option<UnitHandle> = Some(UnitHandle::fixture(0x500));
+const BLOCKER: Option<UnitHandle> = Some(UnitHandle::fixture(0x600));
 
 impl World {
     fn begin_shot(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> Option<u32> {
@@ -1071,8 +1071,8 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     tile.add_unit_raw(crate::ids::UnitHandle::fixture(13));
     map.init_unit_regions(2, 2);
     let regions = map.unit_regions_mut().unwrap();
-    regions.add(1, 0, UnitHandle::from_raw(12));
-    regions.add(1, 0, UnitHandle::from_raw(13));
+    regions.add(1, 0, Some(UnitHandle::fixture(12)));
+    regions.add(1, 0, Some(UnitHandle::fixture(13)));
     world.install_map(map);
 
     let mut fallback = World::default();
