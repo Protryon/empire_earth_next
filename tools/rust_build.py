@@ -1,7 +1,7 @@
 """The Rust workspace gates and cargo helpers.
 
   python -I tools/rust_build.py sim-deps               check ee_sim production dependencies
-  python -I tools/rust_build.py gate                   language catalogs, sim-deps, sim-locks, iced views, cargo test, clippy -D warnings, rustfmt --check
+  python -I tools/rust_build.py gate                   language catalogs, sim-deps, sim-locks, silent tests, iced views, cargo test, clippy -D warnings, rustfmt --check
 
 Outputs stay under this checkout's build/rust, so worktrees do not share them.
 """
@@ -181,6 +181,9 @@ def gate():
     print("== sim-globals", flush=True)
     if subprocess.run([sys.executable, "-I", ROOT / "tools" / "port" / "test_sim_globals.py"]).returncode:
         sys.exit("rust gate: sim-globals failed")
+    print("== silent tests", flush=True)
+    if subprocess.run([sys.executable, "-I", ROOT / "tools" / "port" / "silent_tests.py"]).returncode:
+        sys.exit("rust gate: silent tests failed")
     print("== iced views", flush=True)
     if subprocess.run([sys.executable, "-I", ROOT / "tools" / "iced_view_coverage.py", "--check"]).returncode:
         sys.exit("rust gate: iced views failed")

@@ -371,7 +371,8 @@ These are the ones that keep coming back:
 | `tools/port/vtable_census.py`, `records_census/census.py`, `cbindgen_union.py`, `tools/rust_includes.py` | C++-era tools with no input left: they read C++ classes, headers and `rust/cbindgen.toml`. |
 | `tools/port/sim_globals.py --ratchet BASE` | The simulation's global state; pull requests run it (ci.yml). `test_sim_globals.py` allows none at all; the Rust gate runs it. |
 | `tools/port/sim_locks.py` | No lock in `ee_sim` outside tests ([progress/sim-no-locks.md](progress/sim-no-locks.md)). Part of the gate. |
+| `tools/port/silent_tests.py` | Every `#[test]` is compiled by some test build: none under `#[cfg(not(test))]`, in an example or bench without `test = true`, or in a file no module names. `--list` prints the tests under other conditions. Part of the gate. |
 | `tools/port/pl_union.py FILE` | A PORT_LEARNINGS conflict, resolved by union. |
-| `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, `iced_view_coverage.py --check`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
+| `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, `silent_tests.py`, `iced_view_coverage.py --check`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
 | `tools/build_game.py`, `tools/xbuild.py` | Cargo build wrappers (`build/game/`, `build/game-test/`, and macOS `.app` bundling). |
 | `tools/ge_census.py`, `winapi_census.py` | Censuses: the Graphics Engine, Win32 API use. |
