@@ -23,8 +23,8 @@ pub struct Mock {
     pub computer: bool,
     pub flying: Option<f32>,
     pub launches: Vec<(usize, u64, u64, [f32; 3])>,
-    pub next_parts: BTreeMap<u64, u64>,
-    pub previous_parts: BTreeMap<u64, u64>,
+    pub next_parts: BTreeMap<UnitHandle, UnitHandle>,
+    pub previous_parts: BTreeMap<UnitHandle, UnitHandle>,
     pub group_inverse: Option<f32>,
     pub assigned: Vec<(u64, GoalId)>,
     pub owners: Vec<(u64, u64)>,
@@ -116,7 +116,7 @@ pub struct Mock {
     pub goal_kind: Option<EEUnitGoalKind>,
     pub goal_handle: Option<GoalId>,
     pub goal_queries: Vec<Option<GoalId>>,
-    pub linked_unit: u64,
+    pub linked_unit: Option<UnitHandle>,
     pub complex_reads: Vec<u64>,
     pub animation_models: BTreeMap<u32, crate::units::animate::EeUnitsAnimateIn>,
     pub model_reads: Vec<(u64, u32)>,
@@ -142,7 +142,7 @@ pub struct Mock {
     pub attack_frame: u32,
     pub fired_shots: Vec<(u64, u64)>,
     pub restored: Vec<u64>,
-    pub new_unit: u64,
+    pub new_unit: Option<UnitHandle>,
     pub notices: Vec<CreationEvent>,
     pub projections: Vec<[f32; 3]>,
     pub projected: Option<[f32; 3]>,
@@ -156,7 +156,7 @@ pub struct Mock {
     pub weapon_count: Option<usize>,
     pub turret: Option<u32>,
     pub planet_units: Vec<u64>,
-    pub class_by_unit: BTreeMap<u64, u64>,
+    pub class_by_unit: BTreeMap<UnitHandle, UnitClassHandle>,
     pub class_queries: Vec<u32>,
     pub passengers: u32,
     pub elevation: f32,
@@ -229,7 +229,7 @@ impl Mock {
         self
     }
     pub fn allocating(mut self, unit: Option<UnitHandle>) -> Self {
-        self.new_unit = UnitHandle::opt_u64(unit);
+        self.new_unit = unit;
         self
     }
     pub fn with_physical(mut self, point: [f32; 3]) -> Self {
@@ -273,7 +273,7 @@ impl Mock {
         self
     }
     pub fn with_complex(mut self, unit: Option<UnitHandle>) -> Self {
-        self.linked_unit = UnitHandle::opt_u64(unit);
+        self.linked_unit = unit;
         self
     }
     pub fn tile_size(mut self, size: i32) -> Self {
@@ -359,7 +359,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         self.spawn_points.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), m, player));
-        UnitHandle::from_u64(self.new_unit)
+        self.new_unit
     }
     fn allocate_unit(
         &mut self,
@@ -369,7 +369,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         self.allocations.push((UnitClassHandle::opt_u64(class), PlayerHandle::opt_u64(player), placement));
-        UnitHandle::from_u64(self.new_unit)
+        self.new_unit
     }
     fn move_unit_to(
         &mut self,
@@ -378,7 +378,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
         _sim_world: &mut crate::World,
     ) -> Option<UnitClassHandle> {
         self.moves.push((UnitHandle::opt_u64(unit), xy));
-        UnitClassHandle::from_u64(self.class_by_unit.get(&UnitHandle::opt_u64(unit)).copied().unwrap_or_default())
+        self.class_by_unit.get(&unit?).copied()
     }
     fn update_unit_tile(&mut self, unit: Option<UnitHandle>, m: &[[f32; 4]; 4], _sim_world: &mut crate::World) {
         self.tile_updates.push((UnitHandle::opt_u64(unit), self.edits.len(), [m[0][3], m[1][3], m[2][3]]));
@@ -471,7 +471,7 @@ impl crate::units::uc_body::TileSpawn for Mock {
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         self.spawn_tiles.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), tile, player));
-        UnitHandle::from_u64(self.new_unit)
+        self.new_unit
     }
 }
 impl crate::units::uc_body::UnitActionHost for Mock {
@@ -559,10 +559,10 @@ impl UcHost for Mock {
     }
 
     fn next_part(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self.next_parts.get(&UnitHandle::opt_u64(unit)).copied().unwrap_or_default())
+        self.next_parts.get(&unit?).copied()
     }
     fn previous_part(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self.previous_parts.get(&UnitHandle::opt_u64(unit)).copied().unwrap_or_default())
+        self.previous_parts.get(&unit?).copied()
     }
     fn set_projectile_owner(&mut self, shot: Option<UnitHandle>, owner: Option<UnitHandle>) {
         self.owners.push((UnitHandle::opt_u64(shot), UnitHandle::opt_u64(owner)));
@@ -851,7 +851,7 @@ impl UcHost for Mock {
         (None, self.creation)
     }
     fn class_of_unit(&mut self, unit: Option<UnitHandle>) -> Option<UnitClassHandle> {
-        UnitClassHandle::from_u64(self.class_by_unit.get(&UnitHandle::opt_u64(unit)).copied().unwrap_or_default())
+        self.class_by_unit.get(&unit?).copied()
     }
     fn passenger_count(&self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
         self.passengers
@@ -954,7 +954,7 @@ impl UcHost for Mock {
     }
     fn complex_handle(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<UnitHandle> {
         self.complex_reads.push(UnitHandle::opt_u64(unit));
-        UnitHandle::from_u64(self.linked_unit)
+        self.linked_unit
     }
     fn current_goal(&mut self, _unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<GoalId> {
         self.shots.events.push(crate::units::ucs_shots::fixture::Event::Goal);
