@@ -16,6 +16,7 @@ use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use crate::gfx::raster::EeGfxTextureLoad;
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
+use crate::renderer::posed_models::Pose;
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::AnimatedTextureId;
 use crate::renderer::textures::TextureStage;
@@ -379,10 +380,10 @@ impl LoadedGraphic {
         }
     }
 
-    /// `SetGroupColor(color, part)`: the player's colour for the model of animation `part`.
-    pub fn set_color(&self, models: &ModelCache, part: usize, color: [f32; 3]) {
+    /// `SetGroupColor(color, part)`: the player's colour on the model of animation `part`, in the pose of its draw.
+    pub fn set_color(&self, pose: &mut Pose<'_>, part: usize, color: [f32; 3]) {
         for &PlayerMaterial { model, material } in &self.colors[part] {
-            models.with_root_draw(model, |draw, path| draw.set_material_color(path, material, color));
+            pose.color(model, material, color);
         }
     }
 }

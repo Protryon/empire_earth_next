@@ -52,6 +52,12 @@ pub fn contains(owner: &crate::sim_world::WorldCell, id: u32) -> bool {
     picker.entries[..picker.count as usize].iter().rev().any(|entry| entry.unit_id == id)
 }
 
+/// Whether the frame already draws `unit`: every drawn unit and every remembered copy is in the picker.
+pub(crate) fn draws(owner: &crate::sim_world::WorldCell, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> bool {
+    let id = super::records::try_with_unit_in(unit, |u| u.rts.unit_id, sim_world);
+    id.is_some_and(|id| contains(owner, id))
+}
+
 /// Picks a unit from `gUnitPicker` at screen point `at`.
 pub(crate) fn pick_default_at(
     owner: &crate::sim_world::WorldCell,
@@ -79,7 +85,7 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
     k.count = 0;
     k.models = Weak::new();
     k.viewport = owner.camera.frame.snapshot();
-    k.orthographic = super::orthographic();
+    k.orthographic = owner.camera.orthographic();
     k.show_hidden = super::global_objects::with_settings(|p| p.l5bc);
 }
 
@@ -358,7 +364,7 @@ pub fn pick_ids(
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
     let (mut host, entries) = picker.walk(models.clone());
     if !entries.is_empty() {
-        let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
+        let planes = host.viewport.frustum_world_planes(rectangle, owner.camera.orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
         let unit_type = class.map(|class| u32::from(class.raw()));
         match scope {
@@ -394,6 +400,25 @@ mod tests {
         assert!(!contains(&played, 31));
     }
     use ee_sim::world::unit::{Unit, Units};
+
+    /// The fish out of sight and their remembered copy used to be drawn both, one school in the other.
+    #[test]
+    fn a_unit_in_the_picker_is_drawn_already() {
+        let owner = WorldCell::isolated();
+        let mut world = ee_sim::World::new();
+        let [drawn, other] = [31, 32].map(|id| {
+            let mut unit = Box::new(Unit::new(false));
+            unit.rts.unit_id = id;
+            Some(world.units_mut().insert(unit, false).1)
+        });
+        assert!(!draws(&owner, drawn, &world));
+        {
+            let mut picker = owner.picker.lock();
+            picker.entries[0].unit_id = 31;
+            picker.count = 1;
+        }
+        assert_eq!([drawn, other, None].map(|unit| draws(&owner, unit, &world)), [true, false, false]);
+    }
 
     #[test]
     fn a_ranked_pick_cannot_follow_a_recycled_slot() {

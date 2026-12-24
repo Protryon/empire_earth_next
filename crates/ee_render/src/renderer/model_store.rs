@@ -316,16 +316,14 @@ pub struct ModelDrawState {
     pub vertex_edits: Vec<VertexEdit>,
 }
 
-/// A node's frame-0 vertices as the draws edited them: its points and texture coordinates in place of the loaded
-/// mesh's (`None`: the loaded ones), and what an edit made with [`ModelDrawState::push_vertex_edit`] replaced, which
-/// [`ModelDrawState::pop_vertex_edit`] gives back. The original wrote these into the model's vertex array; a mesh
-/// built from the model applies them to frame 0 and to every frame that shares frame 0's vertices.
+/// A node's frame-0 vertices as a draw shows them: its points and texture coordinates in place of the loaded mesh's
+/// (`None`: the loaded ones). A mesh built from the model applies them to frame 0 and to every frame that shares frame
+/// 0's vertices.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VertexEdit {
     pub path: Vec<u32>,
     /// What a mesh built from the node shows.
     pub shown: EditedVertices,
-    saved: Option<EditedVertices>,
 }
 
 /// Frame-0 points and texture coordinates in place of the loaded mesh's (`None`: the loaded ones).
@@ -333,12 +331,6 @@ pub struct VertexEdit {
 pub struct EditedVertices {
     pub points: Option<Vec<[f32; 3]>>,
     pub uvs: Option<Vec<[f32; 2]>>,
-}
-
-impl EditedVertices {
-    fn is_empty(&self) -> bool {
-        self.points.is_none() && self.uvs.is_none()
-    }
 }
 
 impl Default for ModelDrawState {
@@ -364,9 +356,8 @@ fn unless_identity(t: [[f32; 4]; 4]) -> Option<[[f32; 4]; 4]> {
     (t != super::gltf_mesh::IDENTITY_TRANSFORM).then_some(t)
 }
 
-/// The per-frame setters of a model's draw (the raster table's `model_transform`, `model_frame`, ...), each on the
-/// node at `path` (`[]`: the root). They keep the original's semantics: a value set stays until it is set again, and
-/// the opacity, frames and fraction set on a node reach its sub-models (dropping what was set on one of them before).
+/// The setters of a model's draw (a draw list's `model_transform`, `model_frame`, ...), each on the node at `path`
+/// (`[]`: the root). The opacity, frames and fraction set on a node reach its sub-models (dropping what was set on one of them before).
 impl ModelDrawState {
     /// The node override at `path` (made when missing). `path` is not empty.
     pub fn node_mut(&mut self, path: &[u32]) -> &mut NodeOverride {
@@ -482,12 +473,9 @@ impl ModelDrawState {
         self.material_mut(path, index).texture = Some(texture);
     }
 
-    /// Frame 0's internal transform of the sub-model at `path` (not empty) replaced (`Some`) or given back (`None`).
-    pub fn set_internal_frame0(&mut self, path: &[u32], t: Option<[[f32; 4]; 4]>) {
-        if t.is_none() && self.node(path).is_none() {
-            return;
-        }
-        self.node_mut(path).internal_frame0 = t;
+    /// Frame 0's internal transform of the sub-model at `path` (not empty) replaced.
+    pub fn set_internal_frame0(&mut self, path: &[u32], t: [[f32; 4]; 4]) {
+        self.node_mut(path).internal_frame0 = Some(t);
     }
 
     /// The vertex edit of the node at `path` (`[]`: the root), when it has one.
@@ -495,9 +483,8 @@ impl ModelDrawState {
         self.vertex_edits.iter().find(|e| e.path == path)
     }
 
-    /// `f` on the vertex edit at `path` (made when missing); an edit left showing and saving nothing is dropped, so
-    /// a node given back its loaded vertices draws as one never edited.
-    fn edit_vertices<R>(&mut self, path: &[u32], f: impl FnOnce(&mut VertexEdit) -> R) -> R {
+    /// The frame-0 texture coordinates of the node at `path`, and its points when given, in place of the loaded ones.
+    pub fn edit_vertices(&mut self, path: &[u32], points: Option<Vec<[f32; 3]>>, uvs: Vec<[f32; 2]>) {
         let at = match self.vertex_edits.iter().position(|e| e.path == path) {
             Some(at) => at,
             None => {
@@ -505,41 +492,11 @@ impl ModelDrawState {
                 self.vertex_edits.len() - 1
             }
         };
-        let result = f(&mut self.vertex_edits[at]);
-        let e = &self.vertex_edits[at];
-        if e.shown.is_empty() && e.saved.is_none() {
-            self.vertex_edits.swap_remove(at);
+        let shown = &mut self.vertex_edits[at].shown;
+        if points.is_some() {
+            shown.points = points;
         }
-        result
-    }
-
-    /// The node's frame-0 texture coordinates set to `uvs`, nothing saved (`EENuclear`'s scroll, which stays).
-    pub fn set_vertex_uvs(&mut self, path: &[u32], uvs: Vec<[f32; 2]>) {
-        self.edit_vertices(path, |e| e.shown.uvs = Some(uvs));
-    }
-
-    /// The node's frame-0 points (when given) and texture coordinates set, what they replaced saved for
-    /// [`Self::pop_vertex_edit`] (a scroll or the beam's stretch, given back after the draw).
-    pub fn push_vertex_edit(&mut self, path: &[u32], points: Option<Vec<[f32; 3]>>, uvs: Vec<[f32; 2]>) {
-        self.edit_vertices(path, |e| {
-            e.saved = Some(e.shown.clone());
-            if points.is_some() {
-                e.shown.points = points;
-            }
-            e.shown.uvs = Some(uvs);
-        });
-    }
-
-    /// The vertices a [`Self::push_vertex_edit`] replaced given back (nothing without one).
-    pub fn pop_vertex_edit(&mut self, path: &[u32]) {
-        if self.vertex_edit(path).is_none() {
-            return;
-        }
-        self.edit_vertices(path, |e| {
-            if let Some(saved) = e.saved.take() {
-                e.shown = saved;
-            }
-        });
+        shown.uvs = Some(uvs);
     }
 }
 

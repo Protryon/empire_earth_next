@@ -808,7 +808,7 @@ mod tests {
         let mut valid = crate::World::new();
         for world in [&mut failed, &mut valid] {
             world.fixups.restore_tick(7, 11);
-            world.restorables.push(Restorable::Effects(12));
+            world.restorables.push(Restorable::Effects(crate::ids::EffectManagerHandle::fixture(12)));
             world.set_loaded_seed(Some(77));
             world.restore_gameplay_seed(42);
         }
@@ -820,7 +820,7 @@ mod tests {
         assert!(failed.restorables.is_empty());
         assert_eq!(valid.gameplay_seed(), 77);
         assert!(!valid.fixups.is_empty());
-        assert_eq!(valid.restorables.at(0), Some(Restorable::Effects(12)));
+        assert_eq!(valid.restorables.at(0), Some(Restorable::Effects(crate::ids::EffectManagerHandle::fixture(12))));
         valid.clear();
         assert!(valid.restorables.is_empty());
         assert!(valid.fixups.is_empty());

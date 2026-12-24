@@ -21,17 +21,18 @@ use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 pub use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
 use ee_sim::world::effect_store::emitter::Path;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::Ground;
+use crate::gfx::effect_record::ParticleState;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, LineEnd};
 use crate::gfx::effect_state::{
-    emitter_begin, emitter_burst, emitter_move, identity, load_emitter, load_particle, particle_set_up, particle_step,
-    particle_update, save_emitter, save_particle, EeGfxEffectRecord, EeGfxEmitterBurst, EeGfxEmitterMove,
-    EeGfxParticleSetUp, EmitterHost, EE_GFX_EFFECT_KIND_PARTICLE_3D,
+    emitter_begin, emitter_burst, emitter_move, identity, load_particle, particle_set_up, particle_step,
+    particle_update, save_particle, EeGfxEffectEmitter, EeGfxEmitterBurst, EeGfxEmitterMove, EeGfxParticleSetUp,
+    EffectBase, EffectOf, EmitterHost,
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -40,13 +41,6 @@ use crate::gfx::lighting::EeGfxLighting;
 pub const EE_GFX_EFFECT_KIND_EMITTER: EffectKind = EffectKind(0x3a);
 /// The marching line (`EEE3DMarchingLine`).
 pub const EE_GFX_EFFECT_KIND_MARCHING_LINE: EffectKind = EffectKind(0x2d);
-
-/// Whether `kind` is one of this module's.
-pub fn is_particle(kind: EffectKind) -> bool {
-    kind == EE_GFX_EFFECT_KIND_PARTICLE_3D
-        || kind == EE_GFX_EFFECT_KIND_EMITTER
-        || kind == EE_GFX_EFFECT_KIND_MARCHING_LINE
-}
 
 /// A marching line's state (`EEE3DMarchingLine`'s plain members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -68,25 +62,17 @@ fn ground<H: Effect3DHost>(h: &mut H) -> crate::gfx::effect_common::EeGfxParticl
 }
 
 /// The record's position.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-fn position(r: &EeGfxEffectRecord) -> Ge3DPoint {
-    // SAFETY: the function's contract
+fn position(r: &EffectBase) -> Ge3DPoint {
     let t = r.transformation;
     Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] }
 }
 
 /// The effect moved to a fresh transformation at `p` (`SetTransformation`).
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, p: Ge3DPoint) {
+fn place<H: Effect3DHost>(r: &mut EffectBase, h: &mut H, p: Ge3DPoint) {
     let mut t = identity();
     t.m[0][3] = p.x;
     t.m[1][3] = p.y;
     t.m[2][3] = p.z;
-    // SAFETY: the function's contract
     r.transformation = t;
     h.move_to_transformation(r);
 }
@@ -101,26 +87,23 @@ impl<H: Effect3DHost> EmitterHost for Lines<'_, H> {
 }
 
 /// The 3D particle's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-fn particle<H: Effect3DHost>(
+pub(crate) fn particle<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, ParticleState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
-        // 0x4f4d77 / 0x4f4e27: at the point or the line's start (the C++ put it in the record's `aged.location`, the
-        // line's direction in the velocity), the game clock, the graphic effect's duration
-        EeGfxEffect3DOp::CreateAt | EeGfxEffect3DOp::CreateLine => {
-            let p = r.aged.location;
-            place(r, h, p);
+        // 0x4f4d77 / 0x4f4e27: at the point or along the line, the game clock, the graphic effect's duration
+        EeGfxEffect3DOp::CreateAt(p) | EeGfxEffect3DOp::CreateLine(Ge3DLine { start: p, .. }) => {
+            if let EeGfxEffect3DOp::CreateLine(Ge3DLine { direction: d, .. }) = op {
+                r.own.particle.velocity = Ge3DPoint { x: d.x, y: d.y, z: d.z };
+            }
+            place(r.base, h, p);
             let now = h.particle_tick(&p).now;
             {
-                let s = &mut r.particle;
+                let s = &mut r.own.particle;
                 s.draw_position = p;
                 s.last_time = now;
                 s.duration = g.duration as f32;
@@ -132,14 +115,14 @@ fn particle<H: Effect3DHost>(
             let s = EeGfxParticleSetUp { int_param1: g.int_param1, param2: g.param2, param3: g.param3 };
             {
                 particle_set_up(&h.effect_random(), r, &s);
-                r.bounding_radius = g.size;
+                r.base.bounding_radius = g.size;
             }
             Ok(h.load_media()?)
         }
         // 0x4f4d0f: the base's, the move (0x4f50b2), render queue 4
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
-            let p = r.display_position(position(r));
+            h.base_queue(r.base)?;
+            let p = r.base.display_position(position(r.base));
             let tick = h.particle_tick(&p);
             let table = ground(h);
             particle_update(r, &tick, &mut Ground(&table))?;
@@ -149,10 +132,10 @@ fn particle<H: Effect3DHost>(
         EeGfxEffect3DOp::DrawPass6 => particle_draw(r, g, h, x),
         // 0x4f588d: 7 once outlived; the moved position applied
         EeGfxEffect3DOp::Step => {
-            let p = position(r);
+            let p = position(r.base);
             let now = h.particle_tick(&p).now;
             if let Some(at) = particle_step(r, now)? {
-                h.move_to(r, at);
+                h.move_to(r.base, at);
             }
             Ok(())
         }
@@ -163,17 +146,13 @@ fn particle<H: Effect3DHost>(
 /// `EEE3DParticle::DrawPass6` (0x4f556b): the model in the effect's colour growing from the start size, alpha blended
 /// and fading with age (or additive and lit by the fog factor with the effect's flag 1), at the particle's turn and
 /// position; the model's colour, opacity and the fog restored.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 fn particle_draw<H: Effect3DHost>(
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, ParticleState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY: the function's contract
-    let p = r.display_particle();
+    let p = r.own.display();
     let model = h.model();
     let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
@@ -206,40 +185,36 @@ fn particle_draw<H: Effect3DHost>(
     x.model_transform(model, &t);
     x.model_scale(model, size);
     x.model_draw(model, 1.0);
-    x.model_color(model, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
-    x.model_opacity(model, 1.0);
     x.set_fog(fog);
     Ok(())
 }
 
 /// The emitter's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-fn emitter<H: Effect3DHost>(
+pub(crate) fn emitter<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectEmitter>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
-        // 0x4f5dd7 / 0x4f5e82: at the point or the line's start (the C++ put the line's direction in the velocity)
-        EeGfxEffect3DOp::CreateAt | EeGfxEffect3DOp::CreateLine => {
-            let p = r.aged.location;
-            place(r, h, p);
+        // 0x4f5dd7 / 0x4f5e82: at the point or along the line
+        EeGfxEffect3DOp::CreateAt(p) | EeGfxEffect3DOp::CreateLine(Ge3DLine { start: p, .. }) => {
+            if let EeGfxEffect3DOp::CreateLine(Ge3DLine { direction: d, .. }) = op {
+                r.own.velocity = Ge3DPoint { x: d.x, y: d.y, z: d.z };
+            }
+            place(r.base, h, p);
             Ok(())
         }
         // 0x4f5f23: on the unit (the C++ places it)
-        EeGfxEffect3DOp::Create => {
-            h.emitter_place(r);
+        EeGfxEffect3DOp::Create(_) => {
+            h.emitter_place(r.base);
             Ok(())
         }
         // 0x4f634b: the timers
         EeGfxEffect3DOp::SetUp => {
             {
-                r.emitter.time = 0.0;
-                r.emitter.emit_time = 0.0;
+                r.own.time = 0.0;
+                r.own.emit_time = 0.0;
             }
             Ok(())
         }
@@ -252,18 +227,18 @@ fn emitter<H: Effect3DHost>(
 
 /// `EEE3DParticleEmitter::Step` (0x4f6417): the place (the unit's tag point, else its own move), the end (its unit's
 /// death or hit points, its duration), the transformation there, the animation sound, the burst.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-fn emitter_step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
-    // SAFETY (every access below): the function's contract
+fn emitter_step<H: Effect3DHost>(
+    r: &mut EffectOf<'_, EeGfxEffectEmitter>,
+    g: &EeGfxGraphicFacts,
+    h: &mut H,
+) -> OpResult {
     let delta = emitter_begin(r, g.tick_seconds);
     let seconds = delta / 1000.0;
     let mut location = Ge3DPoint::default();
     let mut transformation = identity();
-    let unit = h.emitter_unit(r.emitter.tag_point);
+    let unit = h.emitter_unit(r.own.tag_point);
     // `Move` (0x4f60f5): drag, gravity, wind and rise; a bounce off the terrain (7 off the map with it)
-    let step = |r: &mut EeGfxEffectRecord, h: &mut H, out: &mut Ge3DPoint| {
+    let step = |r: &mut EffectOf<'_, EeGfxEffectEmitter>, h: &mut H, out: &mut Ge3DPoint| {
         let wind = h.particle_tick(out).wind;
         let m = EeGfxEmitterMove {
             wind,
@@ -288,27 +263,27 @@ fn emitter_step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFact
             }
         }
         Path::Fixed => {
-            location = position(r);
+            location = position(r.base);
             Ok(())
         }
         Path::Drift { keep_orientation } => {
             let moved = step(r, h, &mut location);
             if keep_orientation {
-                transformation = r.transformation;
+                transformation = r.base.transformation;
             }
             moved
         }
     };
-    if unit.expired(r.emitter.time, g.duration, g.flag2, g.ends_with_unit) {
+    if unit.expired(r.own.time, g.duration, g.flag2, g.ends_with_unit) {
         res = Err(Stop::Ended);
     }
     if res != Err(Stop::Ended) {
         transformation.m[0][3] = location.x;
         transformation.m[1][3] = location.y;
         transformation.m[2][3] = location.z;
-        r.transformation = transformation;
-        h.move_to_transformation(r);
-        let first = !r.emitter.stepped;
+        r.base.transformation = transformation;
+        h.move_to_transformation(r.base);
+        let first = !r.own.stepped;
         h.emitter_sound(&location, first);
         let b = EeGfxEmitterBurst {
             count: g.int_param3 as u32,
@@ -325,16 +300,13 @@ fn emitter_step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFact
         };
         res = on_burst(r, delta, location, &transformation, &b, res, h);
     }
-    r.emitter.stepped = true;
+    r.own.stepped = true;
     res
 }
 
 /// The burst over a copy of the record (the lines it launches make other effects, not this one).
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 fn on_burst<H: Effect3DHost>(
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectEmitter>,
     delta: f32,
     location: Ge3DPoint,
     transformation: &GeTransformation,
@@ -346,23 +318,19 @@ fn on_burst<H: Effect3DHost>(
 }
 
 /// The marching line's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-fn march<H: Effect3DHost>(
+pub(crate) fn march<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectMarch>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // 0x4f38a4: the timers, the graphic object's media
         EeGfxEffect3DOp::SetUp => {
             {
-                r.march.cc = 0.0;
-                r.march.time = 0.0;
+                r.own.cc = 0.0;
+                r.own.time = 0.0;
             }
             h.march_media();
             Ok(())
@@ -374,16 +342,16 @@ fn march<H: Effect3DHost>(
         }
         // 0x4f3793: the base effect's (not the 3D one's), the ends for the draw, render queue 2
         EeGfxEffect3DOp::Queue => {
-            h.effect_queue(r)?;
-            let (from, to) = (r.march.from, r.march.to);
-            [r.march.draw_from, r.march.draw_to] = h.march_ends(&from, &to);
+            h.effect_queue(r.base)?;
+            let (from, to) = (r.own.from, r.own.to);
+            [r.own.draw_from, r.own.draw_to] = h.march_ends(&from, &to);
             h.queue(2);
             Ok(())
         }
         // 0x4f3c68: a screen line between the projected ends, opaque to 0.3, without fog, depth test only
         EeGfxEffect3DOp::DrawPass4 => {
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            let (from, to) = (r.march.draw_from, r.march.draw_to);
+            let (from, to) = (r.own.draw_from, r.own.draw_to);
             let start = x.screen_point(&from);
             let end = x.screen_point(&to);
             let fog = x.get_fog();
@@ -404,8 +372,8 @@ fn march<H: Effect3DHost>(
         // 0x4f4068: 7 once a set duration is up
         EeGfxEffect3DOp::Step => {
             let time = {
-                r.march.time += g.tick_time;
-                r.march.time
+                r.own.time += g.tick_time;
+                r.own.time
             };
             if time >= g.duration as f32 && g.duration != 0 {
                 Err(Stop::Ended)
@@ -417,74 +385,50 @@ fn march<H: Effect3DHost>(
     }
 }
 
-/// The virtuals of this module's kinds.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-pub fn particles<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut DrawList,
-) -> OpResult {
-    // SAFETY: the function's contract
-    match r.kind {
-        EE_GFX_EFFECT_KIND_PARTICLE_3D => particle(op, r, g, h, x),
-        EE_GFX_EFFECT_KIND_EMITTER => emitter(op, r, g, h),
-        _ => march(op, r, g, h, x),
-    }
-}
-
-/// The `Load` and `Save` of this module's kinds after `EEEffect3D`'s (result `base`).
-pub fn particles_file<H: Effect3DHost, F: FileIo>(
+/// `Load` or `Save` of the 3D particle after `EEEffect3D`'s (0x4f53bc / 0x4f57fc: its result is ignored, the media's
+/// too).
+pub(crate) fn particle_file<H: Effect3DHost, F: FileIo>(
     load: bool,
-    base: Result<()>,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, ParticleState>,
     f: &mut F,
     version: SaveVersion,
     h: &mut H,
 ) -> Result<()> {
-    match r.kind {
-        // 0x4f53bc / 0x4f57fc: the base's result is ignored; the media's too
-        EE_GFX_EFFECT_KIND_PARTICLE_3D => {
-            if !load {
-                return save_particle(r, f);
-            }
-            let _ = h.load_media();
-            let mut loaded = false;
-            let result = load_particle(r, f, version, &mut loaded);
-            if loaded {
-                let t = r.transformation;
-                r.particle.draw_position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-                r.particle.duration = h.effect_duration() as f32;
-            }
-            result
-        }
-        // 0x4f635e / 0x4f63b9: the base's result is ignored
-        EE_GFX_EFFECT_KIND_EMITTER => {
-            if load {
-                load_emitter(r, f)
-            } else {
-                save_emitter(r, f)
-            }
-        }
-        // 0x4f3b66 / 0x4f3f56: the time, mCC, then each end's unit (a flag and its id)
-        _ => {
-            base?;
-            if load {
-                load_march(r, f, h)
-            } else {
-                save_march(r, f, h)
-            }
-        }
+    if !load {
+        return save_particle(r, f);
+    }
+    let _ = h.load_media();
+    let mut loaded = false;
+    let result = load_particle(r, f, version, &mut loaded);
+    if loaded {
+        r.own.particle.draw_position = position(r.base);
+        r.own.particle.duration = h.effect_duration() as f32;
+    }
+    result
+}
+
+/// `Load` or `Save` of the marching line after `EEEffect3D`'s, whose result is `base` (0x4f3b66 / 0x4f3f56: the time,
+/// mCC, then each end's unit: a flag and its id).
+pub(crate) fn march_file<H: Effect3DHost, F: FileIo>(
+    load: bool,
+    base: Result<()>,
+    r: &mut EffectOf<'_, EeGfxEffectMarch>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    base?;
+    if load {
+        load_march(r, f, h)
+    } else {
+        save_march(r, f, h)
     }
 }
 
-/// The marching line's reads after the base's: the time, mCC and the two units' ids (kept until `RepairPointers`).
-fn load_march<H: Effect3DHost, F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
-    r.march.time = f.read_f32()?;
-    r.march.cc = f.read_f32()?;
+/// The marching line's reads after the base's: the time, mCC and the two units' ids (kept until
+/// `RepairPointers`).
+fn load_march<H: Effect3DHost, F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectMarch>, f: &mut F, h: &mut H) -> Result<()> {
+    r.own.time = f.read_f32()?;
+    r.own.cc = f.read_f32()?;
     for end in LineEnd::BOTH {
         if f.read_bool()? {
             h.march_set_unit(end, f.read_u32()?);
@@ -494,9 +438,9 @@ fn load_march<H: Effect3DHost, F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, 
 }
 
 /// The marching line's writes after the base's: the time, mCC and each end unit's flag and id.
-fn save_march<H: Effect3DHost, F: FileIo>(r: &EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
-    f.write_f32(r.march.time)?;
-    f.write_f32(r.march.cc)?;
+fn save_march<H: Effect3DHost, F: FileIo>(r: &EffectOf<'_, EeGfxEffectMarch>, f: &mut F, h: &mut H) -> Result<()> {
+    f.write_f32(r.own.time)?;
+    f.write_f32(r.own.cc)?;
     for end in LineEnd::BOTH {
         let id = h.march_unit_id(end);
         f.write_bool(id.is_some())?;

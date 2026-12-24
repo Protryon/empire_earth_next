@@ -4,6 +4,8 @@ use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_2d_mock::Host;
 use crate::gfx::effect_file_mock::TypedFile;
+use crate::gfx::effect_record::{own, own_mut};
+use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EeGfxParticleTick;
 use crate::gfx::effect_state::Stop;
 use crate::gfx::raster::LogRaster;
@@ -12,12 +14,12 @@ use ee_base::fs::Error;
 #[test]
 fn the_decal_sets_up_grows_fades_and_ages() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DECAL);
-    r.ambient.transformation.m[0][3] = 4.0;
-    r.ambient.transformation.m[1][3] = 5.0;
-    r.ambient.transformation.m[2][3] = 6.0;
-    r.ambient.size = 2.0;
-    r.ambient.age = 0.05;
-    r.ambient.rotation = 0.5;
+    own_mut!(r, Decal).transformation.m[0][3] = 4.0;
+    own_mut!(r, Decal).transformation.m[1][3] = 5.0;
+    own_mut!(r, Decal).transformation.m[2][3] = 6.0;
+    own_mut!(r, Decal).size = 2.0;
+    own_mut!(r, Decal).age = 0.05;
+    own_mut!(r, Decal).rotation = 0.5;
     let mut h = Host::default();
     let mut x = LogRaster::default();
     let g = EeGfxGraphicFacts {
@@ -35,22 +37,22 @@ fn the_decal_sets_up_grows_fades_and_ages() {
             x.drawn(EeGfxEffect3DOp::SetUp.draws(), |l| effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, l)),
             Ok(())
         );
-        assert_eq!((r.position, r.bounding_radius), (Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 }, 3.0));
+        assert_eq!((r.base.position, r.base.bounding_radius), (Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 }, 3.0));
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
             Ok(())
         );
-        assert_eq!((r.ambient.draw_age, r.ambient.draw_size), (0.05, (0.05f32 * 10.0) * 2.0));
+        assert_eq!((own!(r, Decal).draw_age, own!(r, Decal).draw_size), (0.05, (0.05f32 * 10.0) * 2.0));
         let _ = x
             .drawn(EeGfxEffect3DOp::DrawPass2.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass2, &mut r, &g, &mut h, l));
         assert_eq!(x.calls[0], format!("sprite 1 4 5 6 color 1 1 1 rotation 0.5 size {} 0.5 0.75 0", 1.0f32));
-        r.ambient.age = 0.9;
+        own_mut!(r, Decal).age = 0.9;
         let _ = x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l));
-        assert_eq!(r.ambient.draw_size, 2.0);
+        assert_eq!(own!(r, Decal).draw_size, 2.0);
         let _ = x
             .drawn(EeGfxEffect3DOp::DrawPass2.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass2, &mut r, &g, &mut h, l));
         assert!(x.calls[1].ends_with(&format!(" {} 0.75 0", 0.5f32 * ((1.0f32 - 0.9) * 5.0))));
-        r.ambient.hidden = 1.0;
+        own_mut!(r, Decal).hidden = 1.0;
         let _ = x
             .drawn(EeGfxEffect3DOp::DrawPass2.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass2, &mut r, &g, &mut h, l));
         assert_eq!(x.calls.len(), 2);
@@ -70,14 +72,17 @@ fn the_decal_sets_up_grows_fades_and_ages() {
     h.media = Some(Error::Failed);
     // the media's result is ignored
     assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), Ok(()));
-    assert_eq!((back.ambient.size, back.ambient.age, back.ambient.hidden), (2.0, r.ambient.age, 0.0));
+    assert_eq!(
+        (own!(back, Decal).size, own!(back, Decal).age, own!(back, Decal).hidden),
+        (2.0, own!(r, Decal).age, 0.0)
+    );
 }
 
 #[test]
 fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
-    r.particle.velocity = Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 };
-    r.particle.duration = 1000.0;
+    own_mut!(r, Particle2d).particle.velocity = Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 };
+    own_mut!(r, Particle2d).particle.duration = 1000.0;
     let mut h =
         Host { tick: EeGfxParticleTick { now: 100.0, duration: 1000, ..Default::default() }, ..Default::default() };
     let mut x = LogRaster::default();
@@ -102,14 +107,17 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
         let mut expected = ee_base::random::URandom::new(1);
         expected.generate();
         assert_eq!(h.random.random_seed(), expected.seed);
-        assert_eq!((r.bounding_radius, r.particle.yaw, r.particle.brightness), (3.0, 0.0, 0.5));
+        assert_eq!(
+            (r.base.bounding_radius, own!(r, Particle2d).particle.yaw, own!(r, Particle2d).particle.brightness),
+            (3.0, 0.0, 0.5)
+        );
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
             Ok(())
         );
-        assert!(r.display_particle().moved);
-        assert_eq!(r.display_particle().draw_position.x, 0.1);
-        assert_eq!((r.particle.age, r.particle.last_time), (0.0, 0.0));
+        assert!(own!(r, Particle2d).display().moved);
+        assert_eq!(own!(r, Particle2d).display().draw_position.x, 0.1);
+        assert_eq!((own!(r, Particle2d).particle.age, own!(r, Particle2d).particle.last_time), (0.0, 0.0));
         let _ = x
             .drawn(EeGfxEffect3DOp::DrawPass6.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, l));
         assert_eq!(
@@ -129,9 +137,9 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
             Ok(())
         );
-        assert_eq!(r.display_position(r.position).x, 0.1);
-        assert_eq!(r.position.x, 0.0);
-        assert!(!r.display_particle().moved);
+        assert_eq!(r.base.display_position(r.base.position).x, 0.1);
+        assert_eq!(r.base.position.x, 0.0);
+        assert!(!own!(r, Particle2d).display().moved);
         h.tick.now = 2000.0;
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
@@ -142,11 +150,14 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
     let mut f = TypedFile::default();
     assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), Ok(()));
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
-    back.position = Ge3DPoint { x: 9.0, y: 8.0, z: 7.0 };
+    back.base.position = Ge3DPoint { x: 9.0, y: 8.0, z: 7.0 };
     h.tick.duration = 1500;
     assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
-    assert_eq!((back.particle.draw_position, back.particle.duration), (back.position, 1500.0));
-    assert_eq!(back.particle.velocity, r.particle.velocity);
+    assert_eq!(
+        (own!(back, Particle2d).particle.draw_position, own!(back, Particle2d).particle.duration),
+        (back.base.position, 1500.0)
+    );
+    assert_eq!(own!(back, Particle2d).particle.velocity, own!(r, Particle2d).particle.velocity);
 }
 
 #[test]
@@ -158,7 +169,13 @@ fn the_damage_controller_draws_and_sets_up_nothing() {
     // SAFETY (each call): the record is live and only reached through this pointer during the call
     {
         assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, l)),
+            x.drawn(EeGfxEffect3DOp::Create(None).draws(), |l| effect2d(
+                EeGfxEffect3DOp::Create(None),
+                &mut r,
+                &g,
+                &mut h,
+                l
+            )),
             Ok(())
         );
         assert_eq!(

@@ -25,10 +25,21 @@ DEAD = "EE-AI 300 p1 cp unit.death unit=domestic_wolf x=2 y=1 goal=explore kille
 
 class Scouts(unittest.TestCase):
     def test_survey_selects_the_same_route(self):
+        self.assertEqual(scout.survey_arm("surveytime"), "timemap")
         self.assertEqual([scout.survey_arm(k) for k in ("roster", "home", "draft", "ring")],
                          ["sight", "sight", "trail", "track"])
         with self.assertRaises(ValueError):
             scout.survey_arm("absent")
+
+    def test_match_survey_to_successful_order_for_this_dog_and_tile(self):
+        receipt = note(101, "scout.survey id=10 class=domestic_wolf from=4,5 to=0,0")
+        move = order(101, "move")
+        observed = scout.commands([DOG, move, receipt], 1, 102)
+        self.assertEqual((observed["survey_moves"], observed["first_survey_ms"]), (1, 101))
+        for bad in ([], [order(101, "move", n=2)], [order(101, "move", unit=11)],
+                    [move, receipt], [move.replace("a=0", "a=3")]):
+            with self.assertRaises(ValueError):
+                scout.commands([DOG, *bad, receipt], 1, 102)
 
     def test_multiple_observer_receipts(self):
         keep = [note(1, "dock.queue x", 2), note(1, "dock.active x"), note(2, "scout.shoreline x")]

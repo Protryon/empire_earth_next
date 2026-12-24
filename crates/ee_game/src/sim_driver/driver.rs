@@ -544,7 +544,7 @@ impl Driver {
     /// The end of a game in the tick hook (the physics thread): the capture's end sweeps first, once.
     fn finish_game(
         &self,
-        arena: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
         outcome: &str,
@@ -565,7 +565,7 @@ impl Driver {
         } else {
             0
         };
-        self.game.end_sweep(arena, arg, token, shared, sim_world);
+        self.game.end_sweep(owner, arg, token, shared, sim_world);
         self.finish(outcome);
     }
 

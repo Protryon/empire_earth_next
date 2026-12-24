@@ -20,7 +20,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect3DDamageVent`
@@ -126,11 +126,8 @@ pub struct EeGfxFrames {
 }
 
 /// The record's jets (made on first use).
-///
-/// # Safety
-/// `r` is a live record; no other reference to its jets lives.
-pub(crate) fn parts(r: &mut EeGfxEffectRecord) -> &mut Vec<EeGfxVentPart> {
-    &mut r.vent.parts.get_or_insert_with(Box::default).list
+pub(crate) fn parts<'a>(r: &'a mut EffectOf<'_, EeGfxEffectVent>) -> &'a mut Vec<EeGfxVentPart> {
+    &mut r.own.parts.get_or_insert_with(Box::default).list
 }
 
 /// `Aim`: the jet's orientation from its vent's offset towards its aim's, turned to the jet axis.
@@ -143,10 +140,12 @@ fn aim<H: Effect3DHost>(tag: i32, h: &mut H) -> GeTransformation {
 }
 
 /// `Step` while the unit lives damaged: follows the unit, matches the jets to the damage every 2 s, moves them.
-///
-/// # Safety
-/// As `damage_vent`.
-fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, health: f32, h: &mut H) -> OpResult {
+fn step<H: Effect3DHost>(
+    r: &mut EffectOf<'_, EeGfxEffectVent>,
+    g: &EeGfxGraphicFacts,
+    health: f32,
+    h: &mut H,
+) -> OpResult {
     let rng = h.effect_random();
     let position = h.unit_position();
     let mut t = identity();
@@ -155,16 +154,15 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
     t.m[2][3] = position.z;
     t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, 0.0, 0.0, 0.0);
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
-    // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
-    r.transformation = t;
-    h.move_to_transformation(r);
+    r.base.transformation = t;
+    h.move_to_transformation(r.base);
     let elapsed = g.tick_time;
     let due = {
-        r.vent.next_count_time -= elapsed;
-        r.vent.next_count_time <= 0.0
+        r.own.next_count_time -= elapsed;
+        r.own.next_count_time <= 0.0
     };
     if due {
-        r.vent.next_count_time = COUNT_CHECK_TIME;
+        r.own.next_count_time = COUNT_CHECK_TIME;
         let count = h.vent_count();
         let have = parts(r).len() as u32;
         let mut wanted = um::floor((g.param2 - health) * count as f32 / g.param2).wrapping_add(1) as u32;
@@ -275,12 +273,9 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
 }
 
 /// The damage vent's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub fn damage_vent<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectVent>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
@@ -289,13 +284,11 @@ pub fn damage_vent<H: Effect3DHost>(
         EeGfxEffect3DOp::SetUp => {
             let media = h.load_media();
             let radius = h.unit_class_scale() + g.size;
-            // SAFETY: the function's contract
-            r.bounding_radius = radius;
+            r.base.bounding_radius = radius;
             Ok(media?)
         }
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
-            // SAFETY: the function's contract; the list is the record's
+            h.base_queue(r.base)?;
             let list = parts(r);
             for p in list.iter_mut() {
                 p.draw_length = p.length;
@@ -304,7 +297,7 @@ pub fn damage_vent<H: Effect3DHost>(
                 p.draw_orientation = p.orientation;
             }
             let n = list.len() as u32;
-            r.vent.draw_count = n;
+            r.own.draw_count = n;
             h.queue(4);
             Ok(())
         }
@@ -321,13 +314,11 @@ pub fn damage_vent<H: Effect3DHost>(
                 x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             }
             x.lighting(EeGfxLighting::White);
-            x.model_own_texture(model, texture);
             if g.flag2 {
-                // SAFETY: the function's contract
-                let t = r.transformation;
+                let t = r.base.transformation;
                 x.fog_factor(&Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] }, fog);
             }
-            let count = r.vent.draw_count as usize;
+            let count = r.own.draw_count as usize;
             let mut i = 0;
             while i < count && i < parts(r).len() {
                 let p = parts(r)[i];
@@ -335,7 +326,7 @@ pub fn damage_vent<H: Effect3DHost>(
                 let mut scale = GeTransformation::default();
                 scale.set_scale(p.draw_length, p.draw_length, p.draw_length);
                 x.model_transform(model, &p.draw_transformation.compose(&scale));
-                x.texture_frame(texture, p.draw_frame);
+                x.model_own_texture(model, texture.at(p.draw_frame));
                 x.model_draw(model, 1.0);
                 i += 1;
             }
@@ -351,7 +342,6 @@ pub fn damage_vent<H: Effect3DHost>(
             let mut health = g.unit_hit_points as f32;
             health /= unit.max_hit_points;
             if !unit.dead && health < g.param2 {
-                // SAFETY: the function's contract
                 step(r, g, health, h)
             } else {
                 Err(Stop::Ended)

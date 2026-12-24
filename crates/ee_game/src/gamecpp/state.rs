@@ -96,7 +96,7 @@ pub(crate) fn initialize(sim_world: &mut ee_sim::World) {
     staged.zoom = 1.0;
     staged.scenario_manager = None;
     staged.environment_manager = None;
-    staged.effect_manager = 0;
+    staged.effect_manager = None;
     staged.calamity_helper = None;
     staged.local_player = 0;
     staged.random_seed = 0;
@@ -126,7 +126,7 @@ pub(crate) fn reset(sim_world: &mut ee_sim::World) {
     staged.map = None;
     staged.scenario_manager = None;
     staged.environment_manager = None;
-    staged.effect_manager = 0;
+    staged.effect_manager = None;
     staged.calamity_helper = None;
     sim_world.staged_game.players.clear();
 }
@@ -141,8 +141,9 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
     if let Some(manager) = sim_world.staged_game.fields.scenario_manager.take() {
         super::delete_scenario(manager, sim_world);
     }
-    super::app_direct_ops::st_delete_effects(sim_world.staged_game.fields.effect_manager as P, sim_world);
-    sim_world.staged_game.fields.effect_manager = 0;
+    if let Some(manager) = sim_world.staged_game.fields.effect_manager.take() {
+        super::fx_world::delete_manager(owner, manager, sim_world);
+    }
     if let Some(helper) = sim_world.staged_game.fields.calamity_helper.take() {
         sim_world.calamity_helpers.remove(helper);
     }
@@ -175,9 +176,8 @@ pub fn state_repair_restorables(owner: &crate::sim_world::WorldCell, sim_world: 
     } {
         match r {
             Restorable::Effects(m) => {
-                // a loaded EEEffectManager: its one member, rust, at offset 0 (no vtable)
-                if let Some(rust) = super::fx_world::manager_in(m as usize) {
-                    let _ = rust.repair(&ee_sim::world::WorldRead::for_outputs(sim_world), sim_world);
+                if let Some(manager) = super::fx_world::manager(owner, m) {
+                    let _ = manager.repair(&ee_sim::world::WorldRead::for_outputs(sim_world), sim_world);
                 }
             }
             Restorable::Environment(m) => {
@@ -568,7 +568,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
     sim_world.staged_game.fields.map_center = Ge3DPoint::new(middle, middle, 0.0);
     sim_world.staged_game.fields.scenario_manager = Some(ee_sim::scenario::entry::create_manager(sim_world));
     let environment = session.environment.clone();
-    sim_world.staged_game.fields.effect_manager = super::persistent::new_effect_manager(owner, &session);
+    sim_world.staged_game.fields.effect_manager = Some(super::fx_world::new_manager(owner, &session));
     sim_world.staged_game.fields.calamity_helper = Some(sim_world.calamity_helpers.insert(CalamityHelper::new(None)));
     sim_world.staged_game.fields.environment_manager = Some(super::weather::new_manager(environment, sim_world));
     let mut i: u32 = 0;

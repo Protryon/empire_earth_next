@@ -32,7 +32,6 @@ mod stubs {
         0
     }
     pub(crate) fn draw_unit_lists(
-        _: &ee_render::gfx::raster::EeGfxRaster,
         _: &mut ee_render::renderer::system::System,
         _: &ee_render::gfx::render_lists::RenderLists<'_>,
         _: ee_render::gfx::ro_units::EeGfxUnitsScene<'_>,
@@ -43,15 +42,10 @@ mod stubs {
 
 #[cfg(not(test))]
 mod imp {
-    use super::super::rast;
     use ee_base::math::types::GeRectangle;
 
     pub(crate) fn set_viewport_ortho_rect(camera: &ee_render::camera::GameCamera, rect: &GeRectangle) {
-        let vp = rast::update_game_viewport(|vp| {
-            vp.set_orthographic_rectangle(rect);
-            *vp
-        });
-        rast::publish_projection(camera, &vp);
+        camera.edit_viewport(|vp| vp.set_orthographic_rectangle(rect));
     }
 
     pub(crate) fn window_size(height: bool) -> u32 {
@@ -66,12 +60,11 @@ mod imp {
         graphics.models().frame(graphics.model(gobj, idx), 0).count
     }
     pub(crate) fn draw_unit_lists(
-        raster: &ee_render::gfx::raster::EeGfxRaster,
         system: &mut ee_render::renderer::system::System,
         frame: &ee_render::gfx::render_lists::RenderLists<'_>,
         scene: ee_render::gfx::ro_units::EeGfxUnitsScene<'_>,
         labels: bool,
     ) {
-        ee_render::gfx::units_lists::draw_lists(raster, system, frame, scene, labels);
+        ee_render::gfx::units_lists::draw_lists(system, frame, scene, labels);
     }
 }

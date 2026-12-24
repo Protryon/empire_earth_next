@@ -9,9 +9,8 @@
 use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{
-    aged_step, identity, EeGfxEffectRecord, OpResult, Stop, EE_GFX_EFFECT_KIND_SCREEN_FLASH,
-};
+use crate::gfx::effect_state::EeGfxEffectAged;
+use crate::gfx::effect_state::{aged_step, identity, EffectOf, OpResult, Stop, EE_GFX_EFFECT_KIND_SCREEN_FLASH};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::renderer::scene_state::ShadingSource;
@@ -21,33 +20,28 @@ use ee_sim::world::effect_store::lifetime::AgeStep;
 const SPLASH_MIN_SCALE: f32 = 0.00001;
 
 /// The water splash's and the screen flash's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub(crate) fn aged<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept
-    let flash = r.kind == EE_GFX_EFFECT_KIND_SCREEN_FLASH;
+    let flash = r.base.kind == EE_GFX_EFFECT_KIND_SCREEN_FLASH;
     match op {
         // the flash on its unit: its age starts at zero
-        EeGfxEffect3DOp::Create => {
-            r.aged.age = 0.0;
+        EeGfxEffect3DOp::Create(_) => {
+            r.own.age = 0.0;
             Ok(())
         }
-        // the splash at a point (in `aged.location`)
-        EeGfxEffect3DOp::CreateAt => {
-            let p = r.aged.location;
+        // the splash at a point
+        EeGfxEffect3DOp::CreateAt(p) => {
             let mut t = identity();
             t.m[0][3] = p.x;
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
-            r.transformation = t;
-            h.move_to_transformation(r);
+            r.base.transformation = t;
+            h.move_to_transformation(r.base);
             Ok(())
         }
         EeGfxEffect3DOp::SetUp => {
@@ -57,15 +51,15 @@ pub(crate) fn aged<H: Effect3DHost>(
                 t.m[0][3] = p.x;
                 t.m[1][3] = p.y;
                 t.m[2][3] = p.z;
-                r.transformation = t;
-                h.move_to_transformation(r);
-                r.bounding_radius = g.size;
+                r.base.transformation = t;
+                h.move_to_transformation(r.base);
+                r.base.bounding_radius = g.size;
             }
             Ok(h.load_media()?)
         }
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
-            r.aged.draw_age = r.aged.age;
+            h.base_queue(r.base)?;
+            r.own.draw_age = r.own.age;
             h.queue(4);
             Ok(())
         }
@@ -82,17 +76,13 @@ pub(crate) fn aged<H: Effect3DHost>(
 }
 
 /// The splash's pass 6.
-///
-/// # Safety
-/// As `aged`.
 fn draw_splash<H: Effect3DHost>(
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract
-    let (t, draw_age) = (r.transformation, r.aged.draw_age);
+    let (t, draw_age) = (r.base.transformation, r.own.draw_age);
     let flatness = 1.0 - draw_age * draw_age;
     let model = h.model();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
@@ -104,7 +94,7 @@ fn draw_splash<H: Effect3DHost>(
     x.model_texture(model, texture);
     let left = 1.0 - draw_age;
     let eased = 1.0 - left * left;
-    r.aged.draw_age = eased;
+    r.own.draw_age = eased;
     let scale = (g.size - g.start_size) * eased + g.start_size;
     x.model_scale(model, if scale != 0.0 { scale } else { SPLASH_MIN_SCALE });
     x.model_transform_scaled(model, &t, 1.0, 1.0, flatness);
@@ -114,21 +104,17 @@ fn draw_splash<H: Effect3DHost>(
 }
 
 /// The flash's pass 6.
-///
-/// # Safety
-/// As `aged`.
 fn draw_flash<H: Effect3DHost>(
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract
     let mut camera = x.camera();
     let model = x.standing_plane();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     let fog = x.get_fog();
-    let (t, draw_age) = (r.transformation, r.aged.draw_age);
+    let (t, draw_age) = (r.base.transformation, r.own.draw_age);
     let location = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
     x.lighting(EeGfxLighting::White);
     let mut value = x.fog_factor(&location, fog);

@@ -12,7 +12,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, OpResult, SaveVersion, Stop};
+use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use crate::gfx::effect_volcano::{load_area, save_area};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
@@ -85,6 +85,7 @@ impl Layer {
         x.model_scale(*model, self.size);
         let texture = h.texture_at(self.texture);
         x.model_texture(*model, texture);
+        x.keep_look(*model);
         self.stored = true;
     }
 }
@@ -175,11 +176,8 @@ impl crate::gfx::farm::FarmTerrain for FlatTerrain {
 }
 
 /// The record's farm.
-///
-/// # Safety
-/// `r` is a live record; no other reference to it lives during the use.
-fn f(r: &mut EeGfxEffectRecord) -> &mut EeGfxEffectFarm {
-    &mut r.farm
+fn f<'a>(r: &'a mut EffectOf<'_, EeGfxEffectFarm>) -> &'a mut EeGfxEffectFarm {
+    r.own
 }
 
 /// The crop frame of the unit's variant (`GetCropFrame`; its `cloaked`, 0..4 as the farm sets it: the original read
@@ -233,7 +231,11 @@ fn at(p: Ge3DPoint) -> GeTransformation {
 
 /// `BuildGroundModel` (0x4ee7cd): the ground mesh over the field's tiles, also for the display, placed; the farm's
 /// crop variant from its first drop site's tile.
-fn build_ground<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, saved_variant: Option<i32>) -> OpResult {
+fn build_ground<H: Effect3DHost>(
+    r: &mut EffectOf<'_, EeGfxEffectFarm>,
+    h: &mut H,
+    saved_variant: Option<i32>,
+) -> OpResult {
     let u = h.farm_unit();
     let kind = saved_variant.filter(|&k| (k as usize) < CROP_KIND.len()).unwrap_or_else(|| match h.farm_drop_site() {
         Some((tx, ty)) => TILE_VARIANT[((tx >> 1) & 3) as usize][((ty >> 1) & 3) as usize],
@@ -256,17 +258,17 @@ fn build_ground<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, saved_var
     // The unit has no field from here until the next one is installed.
     h.end_farm();
     h.with_farm(|farm, _| *farm = Some(Box::new(farm::FarmGeometry::new(surface))));
-    r.transformation = ground.place;
+    r.base.transformation = ground.place;
     f(r).mesh = Some(Box::new(EeGfxFarmMesh { ground, crops: None }));
-    h.move_to_transformation(r);
-    r.bounding_radius = radius;
+    h.move_to_transformation(r.base);
+    r.base.bounding_radius = radius;
     h.farm_set_variant(kind);
     Ok(())
 }
 
 /// `BuildCrops` (0x4ef5fa): the crop rows on the ground (as many rows a tile row as the effect's first int
 /// parameter), also for the display, textured with the variant's crop frame.
-fn build_crops<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
+fn build_crops<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, h: &mut H) {
     let u = h.farm_unit();
     let a = f(r);
     let field = field(a, &u);
@@ -292,10 +294,9 @@ fn build_crops<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
 }
 
 /// `SetUp` (0x4f0c04): the graphic, the ground, the sway reset; crops once the farm is built.
-fn set_up<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) -> OpResult {
+fn set_up<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, h: &mut H) -> OpResult {
     let made = h.load_media().map_err(Stop::from).and_then(|()| build_ground(r, h, None));
     let built = h.farm_unit().built;
-    // SAFETY: the caller's contract
     let a = f(r);
     a.has_crops = built;
     a.sway = Default::default();
@@ -332,6 +333,7 @@ fn preview_move(
     for model in [a.ground, a.crops] {
         x.model_transform(model, &ground.place);
         x.model_scale(model, field.tile_size);
+        x.keep_look(model);
     }
     a.preview = Some(tile);
 }
@@ -361,9 +363,8 @@ fn show_sway<H: Effect3DHost>(a: &mut EeGfxEffectFarm, h: &mut H, x: &mut DrawLi
 }
 
 /// `ElevationChanged` rebuilds the field and reloads its media.
-fn rebuild<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
+fn rebuild<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, h: &mut H) {
     let u = h.farm_unit();
-    // SAFETY: the caller's contract
     place_area(f(r), &u);
     let _ = set_up(r, h);
     if h.farm_unit().built {
@@ -372,20 +373,16 @@ fn rebuild<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
 }
 
 /// The farm's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub fn farm_effect<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectFarm>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // 0x4ee64c: the area, the flags
-        EeGfxEffect3DOp::Create => {
+        EeGfxEffect3DOp::Create(_) => {
             let u = h.farm_unit();
             let a = f(r);
             place_area(a, &u);
@@ -458,7 +455,7 @@ pub fn farm_effect<H: Effect3DHost>(
         }
         // 0x4f02e7: the drawn models refreshed, queue 0, the draw's reads of the unit
         EeGfxEffect3DOp::Queue => {
-            let seen = h.base_queue(r).is_ok();
+            let seen = h.base_queue(r.base).is_ok();
             if !seen || f(r).mesh.is_none() || !h.media_loaded() {
                 return Err(Stop::Unseen);
             }
@@ -499,7 +496,7 @@ pub fn farm_effect<H: Effect3DHost>(
         }
         // 0x4f0ce2: the ground and the crops at the unit's opacity
         EeGfxEffect3DOp::DrawPass2 => {
-            let a = &r.farm;
+            let a = &*r.own;
             if !a.draw_shown {
                 return Ok(());
             }
@@ -541,7 +538,7 @@ pub fn farm_effect<H: Effect3DHost>(
             // and collision at the same tick even if the field was never visible.
             let u = if u.tile_x != OFF_MAP
                 && u.tile_y != OFF_MAP
-                && has_moved(&r.farm, &u)
+                && has_moved(r.own, &u)
                 && h.with_farm(|geometry, _| geometry.is_some())
             {
                 place_area(f(r), &u);
@@ -612,12 +609,12 @@ fn write_surface(f: &mut impl FileIo, surface: Option<&farm::SurfaceHeights>) ->
 /// the base's, whose result both ignore.
 pub fn farm_file<H: Effect3DHost, F: FileIo>(
     load: bool,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectFarm>,
     f: &mut F,
     version: SaveVersion,
     h: &mut H,
 ) -> Result<()> {
-    let a = &mut r.farm;
+    let a = &mut *r.own;
     let has_sway = ee_sim::save_versions::EESaveHasFarmSway(version.major, version.minor);
     let has_heights = ee_sim::save_versions::EESaveHasFarmHeights(version.major, version.minor);
     if load {

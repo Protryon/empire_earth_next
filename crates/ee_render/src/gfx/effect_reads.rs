@@ -4,9 +4,7 @@
 //! units' `mPhysicalModel` (location, scale, frame) and turret angles. The FFI hosts (effect_rising.rs,
 //! effect_2d.rs) answer them here; the tests' hosts answer their own.
 //!
-//! A graphic object is read as its record ([`Gobj`]), the units through `ee_sim::world`'s views. One call stays the
-//! game's: a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic), asked through
-//! the host before the views are opened.
+//! A graphic object is read as its record ([`Gobj`]), the units through `ee_sim::world`'s views.
 
 // the C long widths differ by target (LP64): the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -30,9 +28,10 @@ use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
 use crate::gfx::effect_particles::EeGfxEmitterUnit;
 use crate::gfx::effect_smoke::EeGfxSmokeUnit;
 use crate::gfx::effect_sprite::EeGfx2DPoint;
-use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
+use crate::gfx::effect_world::unit_object;
 use crate::gfx::gobj_media::{GraphicMedia, GraphicParts, LoadedGraphic};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::tags::{self, TagPoints};
@@ -297,30 +296,11 @@ fn count(list: Option<&TagPoints>) -> usize {
 
 // ---- the effect
 
-/// A unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic).
-pub type UnitGraphic = fn(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    unit: Option<UnitHandle>,
-    sim_world: &ee_sim::World,
-) -> Option<GraphicObjectHandle>;
-
-/// The effect's members the answers read (in both hosts): its graphic effect, the addresses of its kept graphic object,
-/// its unit's model and its target (members the answers may change during the call), and the one call, a unit's
-/// graphic.
-#[derive(Clone, Copy)]
-pub struct EeGfxEffectRefs<'a> {
-    /// the effect's head as the operation lent it (`graphic_effect`, `mGraphicObject`, `mUnitModel`, `target`,
-    /// `mFromUnit`, `mToUnit`, `model`, `mVolcanoModel`), read as the call left it
-    pub head: &'a std::cell::RefCell<crate::gfx::effect_obj::EeGfxEffectHead>,
-    /// `((EEUnit*)unit)->GetModel()`
-    pub unit_graphic: UnitGraphic,
-}
-
 /// The live session's effect resources. The library stays readable
 /// during teardown and reentrant callbacks, independently of arena reads.
 #[derive(Clone, Copy)]
 pub struct EffectScope<'a> {
-    pub graphics: &'a std::sync::Arc<crate::gfx::raster::Graphics>,
+    pub graphics: &'a std::sync::Arc<crate::renderer::system::Graphics>,
     pub world: &'a ee_sim::world::WorldRead<'a>,
     pub session: &'a ee_sim::world::game_hooks::EffectResources,
 }
@@ -342,10 +322,11 @@ impl<'a> EffectScope<'a> {
     }
 }
 
-/// One answer's view of the effect: the host's context and refs, and its unit.
+/// One answer's view of the effect: its members and its unit.
 pub struct Ask<'a> {
-    pub owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
-    pub refs: EeGfxEffectRefs<'a>,
+    /// the effect's head as the operation lent it (`graphic_effect`, `mGraphicObject`, `mUnitModel`, `target`,
+    /// `mFromUnit`, `mToUnit`, `model`, `mVolcanoModel`), read as the call left it
+    pub head: &'a std::cell::RefCell<crate::gfx::effect_obj::EeGfxEffectHead>,
     pub unit: EffectUnit<'a>,
 }
 
@@ -395,7 +376,7 @@ impl<'w> EffectViews<'w> {
 
 impl Ask<'_> {
     fn head<R>(&self, f: impl FnOnce(&crate::gfx::effect_obj::EeGfxEffectHead) -> R) -> R {
-        f(&self.refs.head.borrow())
+        f(&self.head.borrow())
     }
     fn graphic_effect(&self) -> GraphicEffect<'_> {
         self.unit.token.graphic(self.head(|h| h.graphic_effect))
@@ -414,7 +395,7 @@ impl Ask<'_> {
     }
     /// `((EEUnit*)unit)->GetModel()`
     fn graphic_of(&self, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> Option<Gobj> {
-        Gobj::of(self.unit.token.session.graphics.active(), (self.refs.unit_graphic)(self.owner, unit, sim_world))
+        unit_object(self.unit.token, unit, sim_world)
     }
     /// `f` over the view of `self.unit`'s complex unit in a single world read.
     fn view_complex<R>(&self, f: impl FnOnce(UnitView<'_>) -> R, sim_world: &ee_sim::World) -> R {
@@ -641,8 +622,8 @@ impl Ask<'_> {
     /// `move_to`
     pub fn follow(
         &self,
-        r: &mut EeGfxEffectRecord,
-        move_to: impl FnOnce(&mut EeGfxEffectRecord, Ge3DPoint),
+        r: &mut EffectBase,
+        move_to: impl FnOnce(&mut EffectBase, Ge3DPoint),
         sim_world: &ee_sim::World,
     ) {
         let (handle, p, a) = self.view_complex(|c| (Some(c.key()), physical(&c), animation(&c)), sim_world);

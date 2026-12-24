@@ -118,7 +118,7 @@ fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
     target.fixups.restore_tick(100, 200);
     rejected(&mut target);
     target.abandon_load();
-    target.restorables.push(Restorable::Effects(7));
+    target.restorables.push(Restorable::Effects(ee_sim::ids::EffectManagerHandle::from_raw(7).unwrap()));
     rejected(&mut target);
     target.abandon_load();
     assert_eq!(target.checkpoint_clock().unwrap(), before);
