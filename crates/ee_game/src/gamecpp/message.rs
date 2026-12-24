@@ -270,7 +270,7 @@ fn load_main_screen(
                 super::mrecord::EeGamecppMrValue::integer(sim_world.world_record.current_player as i64),
             ],
         );
-        super::net::global().local_input(response, Some(NetSlot::HOST)).ok();
+        super::net::global().local_input(response, Some(NetSlot::Host)).ok();
     }
 }
 
@@ -300,7 +300,7 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_
     let migration = ee_sim::units::game_over::Migration { seat: index as u8, slot: get_byte(m, 2) };
     if NetSlot::from_wire(migration.slot).is_none() {
         let slot = super::records::player_rts(world_player(index, sim_world), sim_world).slot;
-        if NetSlot::from_wire(slot).is_some_and(|slot| slot != NetSlot::HOST) {
+        if NetSlot::from_wire(slot).is_some_and(|slot| slot != NetSlot::Host) {
             res(&format, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME);
             format_into(
                 text.0,
@@ -424,7 +424,7 @@ fn apply_start_seed(
 /// the host (the server's slot: the server stamps its clients' messages with their own), so every machine decides
 /// alike from the message and the world's options.
 fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &mut ee_sim::World) {
-    let from_host = crate::lle::nemsg::originating_slot(m) == Some(NetSlot::HOST);
+    let from_host = crate::lle::nemsg::originating_slot(m) == Some(NetSlot::Host);
     let multiplayer = super::records::world_options(world(sim_world)).is_multiplayer;
     if crate::computer_menu::difficulty_locked(sim_world) || (multiplayer && !from_host) {
         crate::cp_engine::log(&sim_world.shared.log, b"computer change ignored: Lock Difficulty, or not the host's");

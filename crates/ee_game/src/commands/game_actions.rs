@@ -1551,7 +1551,7 @@ impl<H: SessionHost> Ga<'_, H> {
                     if hosts {
                         is_host = true;
                         found = true;
-                        self.h.set_player_slot(k, Some(NetSlot::HOST), world);
+                        self.h.set_player_slot(k, Some(NetSlot::Host), world);
                     }
                     count += 1;
                 } else if p.slot == MigrationSlot::Client {
@@ -1559,7 +1559,7 @@ impl<H: SessionHost> Ga<'_, H> {
                         is_host = false;
                         found = true;
                         new_host = self.h.new_host(k, world);
-                        self.h.set_player_slot(k, Some(NetSlot::HOST), world);
+                        self.h.set_player_slot(k, Some(NetSlot::Host), world);
                     } else {
                         self.h.set_player_slot(k, None, world);
                     }

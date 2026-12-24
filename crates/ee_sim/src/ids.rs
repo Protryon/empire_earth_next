@@ -14,6 +14,7 @@
 //! Ids are `Copy`, `Clone`, `Eq`, `PartialEq`, `Ord`, `PartialOrd`, `Hash`, `Debug`, and never convert to or from raw
 //! pointers.
 
+pub use ee_base::net_slot::NetSlot;
 pub use ee_data::ids::{CalamityId, ClassId, TechnologyId};
 pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};
 
@@ -92,39 +93,6 @@ impl PlayerId {
     }
 
     /// Returns the raw `u8` slot index.
-    pub const fn raw(self) -> u8 {
-        self.0
-    }
-}
-
-/// A machine of a network game: the host, or a client's connection. "None" is no machine: a seat or a player without
-/// a connection, and as a message's destination every machine.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
-pub struct NetSlot(u8);
-
-impl NetSlot {
-    /// The machine that runs the server (`kSlotServer`).
-    pub const HOST: Self = Self(0xfe);
-    /// How messages and records write "none" (`kSlotNone`).
-    const NO_SLOT: u8 = 0xff;
-
-    /// Reads the number of a message or a record.
-    pub const fn from_wire(number: u8) -> Option<Self> {
-        if number == Self::NO_SLOT {
-            None
-        } else {
-            Some(Self(number))
-        }
-    }
-
-    /// The number that a message or a record holds for `slot`.
-    pub const fn to_wire(slot: Option<Self>) -> u8 {
-        match slot {
-            Some(slot) => slot.0,
-            None => Self::NO_SLOT,
-        }
-    }
-
     pub const fn raw(self) -> u8 {
         self.0
     }

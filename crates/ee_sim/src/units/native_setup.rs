@@ -350,7 +350,7 @@ impl NativePlayers {
         // directed order for another player's granary passes through the
         // sender's fast-selection state before resolving its target ID.
         let local = world.player_mut(self.seats.local).ok_or("missing native local player")?;
-        local.rts.slot = crate::ids::NetSlot::HOST.raw();
+        local.rts.slot = crate::ids::NetSlot::Host.raw();
         // Each new seat opens an alert channel for the connected UI. There is
         // no display during private setup. Preserve the channel IDs for events.
         use crate::world::outputs::{Output, PlayerAlert};

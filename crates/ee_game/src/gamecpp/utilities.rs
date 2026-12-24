@@ -310,7 +310,7 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
     } else {
         let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as u8;
         if matches!(state, STATE_OPEN | STATE_RUNNING | STATE_PAUSED) {
-            super::post_action(super::app_direct::remove_player_action(NetSlot::HOST, true));
+            super::post_action(super::app_direct::remove_player_action(NetSlot::Host, true));
         }
     }
 }

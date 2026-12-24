@@ -140,7 +140,7 @@ fn load_game(
             // (a freed client: slot 0; the response below has no session to go through anyway)
             net.client.as_ref().and_then(|c| c.my_send_to_slot()).unwrap_or(0) as i64
         } else {
-            NetSlot::HOST.raw().into()
+            NetSlot::Host.raw().into()
         };
         let id = owner.command(|sim_world| {
             let player = crate::gamecpp::map::local(sim_world);

@@ -1482,7 +1482,7 @@ fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_wo
     if let Some(server) = net.server {
         server.log_response(&response).ok();
     } else {
-        net.local_input(response, Some(NetSlot::HOST)).ok();
+        net.local_input(response, Some(NetSlot::Host)).ok();
     }
 }
 

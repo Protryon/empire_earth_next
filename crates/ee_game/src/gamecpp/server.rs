@@ -213,7 +213,7 @@ impl SessHost for session_objs::Frame {
     fn send_player(&mut self, player: &LobbyPlayer, to: Option<NetSlot>, from_server: bool) {
         let mut info = super::mrecord::new_full_player(&player.fields, &player.name);
         if from_server {
-            nemsg::set_originating_slot(&mut info, Some(NetSlot::HOST));
+            nemsg::set_originating_slot(&mut info, Some(NetSlot::Host));
         }
         n(self).local_input(info, to).ok();
     }
@@ -252,7 +252,7 @@ impl SessHost for session_objs::Frame {
     }
     fn slot_info(&mut self, player: PlayerId, send_to: Option<NetSlot>) {
         let address = match send_to {
-            Some(NetSlot::HOST) => sd::local_address(),
+            Some(NetSlot::Host) => sd::local_address(),
             Some(client) => sd::client_address(self.comms, client).unwrap_or_default(),
             None => Vec::new(),
         };
@@ -307,13 +307,13 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn broadcast(&mut self, m: &mut NetMessage) {
-        nemsg::set_originating_slot(m, Some(NetSlot::HOST));
+        nemsg::set_originating_slot(m, Some(NetSlot::Host));
         if let Some(s) = n(self).server {
             s.broadcast_message(m).ok();
         }
     }
     fn send_all(&mut self, mut m: NetMessage) {
-        nemsg::set_originating_slot(&mut m, Some(NetSlot::HOST));
+        nemsg::set_originating_slot(&mut m, Some(NetSlot::Host));
         if let Some(s) = n(self).server {
             super::net::lag_status(s, m);
         }
@@ -458,8 +458,8 @@ impl SessHost for session_objs::Frame {
         // the host removed: the server deleted, a client in its place
         net::global().sv_set(EeNetSvSet::Ping, 0);
         if let Some(s) = n(self).server {
-            s.unregister_slot(NetSlot::HOST.raw()).ok();
-            s.register_slot(NetSlot::HOST.raw()).ok();
+            s.unregister_slot(NetSlot::Host.raw()).ok();
+            s.register_slot(NetSlot::Host.raw()).ok();
         }
         if net::present() {
             super::comm_delete(false);

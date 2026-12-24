@@ -347,7 +347,7 @@ pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind
         };
         make_fixed(t as u8, &[sent])
     };
-    set_originating_slot(&mut response, Some(NetSlot::HOST));
+    set_originating_slot(&mut response, Some(NetSlot::Host));
     response
 }
 

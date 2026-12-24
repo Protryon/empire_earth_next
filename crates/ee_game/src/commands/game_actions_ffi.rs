@@ -645,10 +645,10 @@ impl game_actions_host::Promotion for Promoted<'_> {
         net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
         if let Some(server) = net::global().server {
             let player = self.world.world_record.current_player as u8;
-            server.set_send_to_slot_for_player(player, NetSlot::HOST.raw()).ok();
+            server.set_send_to_slot_for_player(player, NetSlot::Host.raw()).ok();
         }
         if let Some(player) = current_player(self.world).map(|player| player.handle()) {
-            records::with_player_mut(player as usize, |p| p.rts.slot = NetSlot::HOST.raw(), self.world);
+            records::with_player_mut(player as usize, |p| p.rts.slot = NetSlot::Host.raw(), self.world);
         }
         session_objs::with_current_server(|server| {
             server.fast_selection_id = state.selection;

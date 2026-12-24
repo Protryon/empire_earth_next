@@ -255,7 +255,7 @@ pub fn gv_humans() -> u32 {
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotServer)`.
 pub fn send_to_server(message: NetMessage) {
-    net::global().local_input(message, Some(NetSlot::HOST)).ok();
+    net::global().local_input(message, Some(NetSlot::Host)).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.

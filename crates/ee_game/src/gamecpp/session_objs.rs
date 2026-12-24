@@ -134,7 +134,7 @@ impl FarmTransport {
     /// Whether this machine sends the order for the finished granary. Each sends only what the others accept from it.
     pub(crate) fn asks_for_fields(&self, unit_id: ee_sim::ids::SavedUnitId, world: &ee_sim::World) -> bool {
         let slot = match self {
-            Self::Server(_) => Some(NetSlot::HOST.raw()),
+            Self::Server(_) => Some(NetSlot::Host.raw()),
             Self::Client(weak) => weak.upgrade().map(|client| client.my_send_to_slot()),
             #[cfg(test)]
             Self::Probe { slot, .. } => Some(*slot),
@@ -603,7 +603,7 @@ pub(super) fn send_connection_response(
     unregister: bool,
 ) {
     let mut response = sd::new_connection_response(server, error, send_to, seat);
-    nemsg::set_originating_slot(&mut response, Some(NetSlot::HOST));
+    nemsg::set_originating_slot(&mut response, Some(NetSlot::Host));
     if let Some(engine) = handles(server).server {
         super::net::connection_response(engine, response, slot, unregister);
     }
@@ -1307,7 +1307,7 @@ mod tests {
     #[test]
     fn the_slot_numbers_are_the_engine_s() {
         use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
-        assert_eq!((NetSlot::HOST.raw(), NetSlot::to_wire(None)), (SLOT_SERVER, SLOT_NONE));
+        assert_eq!((NetSlot::Host.raw(), NetSlot::to_wire(None)), (SLOT_SERVER, SLOT_NONE));
         assert_eq!(CONNECTION_REMOVED_BY_HOST, 5);
     }
 }

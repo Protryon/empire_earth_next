@@ -11,7 +11,7 @@ use crate::world::Player;
 use crate::World;
 
 /// The host's machine, as the messages and the players' records write it.
-const SLOT_SERVER: u8 = NetSlot::HOST.raw();
+const SLOT_SERVER: u8 = NetSlot::Host.raw();
 
 /// What the check of the sender says to an order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

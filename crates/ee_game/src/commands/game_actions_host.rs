@@ -299,7 +299,7 @@ pub enum MigrationSlot {
 impl MigrationSlot {
     pub(super) fn of(slot: Option<NetSlot>) -> Self {
         match slot {
-            Some(NetSlot::HOST) => Self::Server,
+            Some(NetSlot::Host) => Self::Server,
             None => Self::Free,
             Some(_) => Self::Client,
         }

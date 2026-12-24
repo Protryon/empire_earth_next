@@ -179,7 +179,7 @@ pub(crate) fn post_player_event() {
 
 /// The host leaves its own lobby: the player in the server's slot is removed.
 pub(crate) fn post_remove_host() {
-    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.slot = Some(NetSlot::HOST)));
+    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.slot = Some(NetSlot::Host)));
 }
 
 /// This client leaves the game, with a string resource as the reason.
@@ -293,7 +293,7 @@ pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShi
 pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     let slot = crate::gamecpp::records::player_rts(r::current_player_in(sim_world), sim_world).slot;
-    let (host, slot) = (Some(NetSlot::HOST), NetSlot::from_wire(slot));
+    let (host, slot) = (Some(NetSlot::Host), NetSlot::from_wire(slot));
     crate::gamecpp::world::move_to_slot(owner, host, slot, 1, &server_direct::local_address(), sim_world);
 }
 

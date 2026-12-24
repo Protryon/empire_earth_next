@@ -624,7 +624,7 @@ The places themselves stay numbers: the selection, `ListEdit`, and the condition
 
 Three small numbers were easily taken for one another, all of them `u8` or `i64` and all called a slot:
 
-- `NetSlot` is a machine: the host, or a client's connection. "None" (`kSlotNone`, 0xff) is `None`: a player or a seat without a connection, and as a message's destination every machine. `NetSlot::from_wire` and `to_wire` stand at the records and at `ee_net`, which keeps its numbers.
+- `NetSlot` (in `ee_base`, for the network engine too) is a machine: the host, or a client's connection. "None" (`kSlotNone`, 0xff) is `None`: a player or a seat without a connection, and as a message's destination every machine. `NetSlot::from_wire` and `to_wire` stand at the records and at `ee_net`, which keeps its numbers.
 - `LobbySeat` is a line of the lobby, 0 to 15, from before the players exist. The host sits in the first.
 - `PlayerId` is a player of the world. Player 0 is Gaia.
 
