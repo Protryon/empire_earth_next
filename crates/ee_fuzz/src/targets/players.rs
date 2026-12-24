@@ -48,6 +48,8 @@ fn load(store: &WorldStore, world: &mut World, computer: bool, minor: u32, data:
     let player = player_alloc::new(store, kind(computer), 0, 0, world);
     let mut file = MemoryFile::new(MemoryBuffer::over(data.into(), 1024, true));
     file.state_mut().rewind();
+    // as a saved game is once it is decompressed
+    file.state_mut().close().expect("an open file");
     let file = SaveFile { source: LoadSource::SavedGame, file: file.as_mut(), major: CURRENT.0, minor };
     player_archive::load_player(store, player, file, world)
 }
