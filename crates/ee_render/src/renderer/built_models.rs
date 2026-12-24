@@ -148,6 +148,15 @@ struct BuiltVertex {
     color: u32,
 }
 
+impl BuiltVertex {
+    fn bits(&self) -> [u32; 9] {
+        let [x, y, z] = self.point.map(f32::to_bits);
+        let [nx, ny, nz] = self.normal.map(f32::to_bits);
+        let [u, v] = self.uv.map(f32::to_bits);
+        [x, y, z, nx, ny, nz, u, v, self.color]
+    }
+}
+
 /// Material 0's ranges (`GEMaterial`'s, LOD 0): white, opaque, untextured unless a draw sets otherwise.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct BuiltMaterial {
@@ -298,11 +307,15 @@ impl BuiltModels {
 
     /// `EEEffectMesh::Store`: a built mesh's set values into the vertices (colours and opacities only where the
     /// vertices have them, packed as `GEVertexArray` packs them) and the triangles (16-bit, as the polygon array's);
-    /// a value past the arrays is dropped.
+    /// a value past the arrays is dropped. A store of what the model has already is no change: the units' area rings
+    /// are stored again for every unit, most of them alike.
     pub fn store_mesh(&mut self, id: BuiltModelId, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
         let Some(m) = self.models.get_mut(id) else { return };
         let colored = m.colored;
-        for (v, out) in vertices.iter().zip(m.vertices.iter_mut()) {
+        let mut changed = false;
+        for (v, stored) in vertices.iter().zip(m.vertices.iter_mut()) {
+            let mut new = *stored;
+            let out = &mut new;
             if v.set & EE_GFX_MESH_POINT != 0 {
                 out.point = [v.point.x, v.point.y, v.point.z];
             }
@@ -318,15 +331,22 @@ impl BuiltModels {
             if colored && v.set & EE_GFX_MESH_OPACITY != 0 {
                 out.color = with_alpha(out.color, unit_to_byte(v.opacity));
             }
+            // (by its bits: a NaN is not another value each time, and 0 and -0 are two)
+            if new.bits() != stored.bits() {
+                *stored = new;
+                changed = true;
+            }
         }
         for (t, out) in triangles.iter().zip(m.indices.as_chunks_mut::<3>().0) {
             if t.set != 0 {
-                for (o, &i) in out.iter_mut().zip(&t.v) {
-                    *o = i as u16;
-                }
+                let new = t.v.map(|i| i as u16);
+                changed |= *out != new;
+                *out = new;
             }
         }
-        self.changed(id);
+        if changed {
+            self.changed(id);
+        }
     }
 
     /// Material 0's ranges: polygons from 0, vertices from 0.
