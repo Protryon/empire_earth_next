@@ -59,7 +59,7 @@ The read/write lock of `ts/sync.rs` had one user left, the lock of the lobby's o
 
 Kept: `ts/sync.rs`'s event, which is the primitive itself; `plat_core/time.rs` `SystemTimer`, because the timer's thread
 and its owner share whether it still runs.
-plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is an `Arc` of a
+`plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is an `Arc` of a
 path that never changes, no lock.
 
 ## The lock of the lobby's options
