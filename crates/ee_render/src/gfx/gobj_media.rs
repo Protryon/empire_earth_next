@@ -383,8 +383,13 @@ impl LoadedGraphic {
 
     /// `SetGroupColor(color, part)`: the player's colour for the model of animation `part`.
     pub fn set_color(&self, models: &ModelCache, part: usize, color: [f32; 3]) {
-        for &PlayerMaterial { model, material } in &self.colors[part] {
-            models.with_root_draw(model, |draw, path| draw.set_material_color(path, material, color));
+        let colors = &self.colors[part];
+        if colors.is_empty() {
+            return;
+        }
+        let mut draws = models.hold_draws();
+        for &PlayerMaterial { model, material } in colors {
+            draws.edit(model, |draw, path, _| draw.set_material_color(path, material, color));
         }
     }
 }

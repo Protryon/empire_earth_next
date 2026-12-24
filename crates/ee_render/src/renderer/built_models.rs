@@ -41,7 +41,12 @@ enum CountChange {
 ///
 /// The effects' shared plane models are here too: an effect takes its plane and references it in one step.
 #[derive(Debug, Default)]
-pub struct BuiltCounts(parking_lot::Mutex<SharedBuilt>);
+pub struct BuiltCounts {
+    shared: parking_lot::Mutex<SharedBuilt>,
+    /// Whether changes wait: set with the lock held, so that the renderer, which looks before each of its uses, locks
+    /// only for a change.
+    waiting: std::sync::atomic::AtomicBool,
+}
 
 #[derive(Debug, Default)]
 struct SharedBuilt {
@@ -73,36 +78,50 @@ impl SharedBuilt {
 }
 
 impl BuiltCounts {
+    fn add(&self, shared: &mut SharedBuilt, id: BuiltModelId, change: CountChange) {
+        shared.changes.push((id, change));
+        self.waiting.store(true, std::sync::atomic::Ordering::Release);
+    }
+
     pub fn reference(&self, id: BuiltModelId) {
-        self.0.lock().changes.push((id, CountChange::Reference));
+        self.add(&mut self.shared.lock(), id, CountChange::Reference);
     }
 
     pub fn dereference(&self, id: BuiltModelId) {
-        self.0.lock().changes.push((id, CountChange::Dereference));
+        self.add(&mut self.shared.lock(), id, CountChange::Dereference);
     }
 
     /// An effects' plane model (none before it is made).
     pub fn effect_plane(&self, plane: EffectPlane) -> Option<BuiltModelId> {
-        *self.0.lock().plane(plane)
+        *self.shared.lock().plane(plane)
     }
 
     /// The plane model replaced; returns the last one.
     pub fn set_effect_plane(&self, plane: EffectPlane, model: Option<BuiltModelId>) -> Option<BuiltModelId> {
-        std::mem::replace(self.0.lock().plane(plane), model)
+        std::mem::replace(self.shared.lock().plane(plane), model)
     }
 
     /// An effects' plane model with a reference for the caller.
     pub fn reference_effect_plane(&self, plane: EffectPlane) -> Option<BuiltModelId> {
-        let mut shared = self.0.lock();
+        let mut shared = self.shared.lock();
         let model = *shared.plane(plane);
-        shared.changes.extend(model.map(|id| (id, CountChange::Reference)));
+        if let Some(id) = model {
+            self.add(&mut shared, id, CountChange::Reference);
+        }
         model
     }
 
     /// Applies the changes to `built`: the store entries of the models that went, to drop.
     #[must_use]
     pub(crate) fn apply(&self, built: &mut BuiltModels) -> Vec<ModelId> {
-        let changes = std::mem::take(&mut self.0.lock().changes);
+        if !self.waiting.load(std::sync::atomic::Ordering::Acquire) {
+            return Vec::new();
+        }
+        let changes = {
+            let mut shared = self.shared.lock();
+            self.waiting.store(false, std::sync::atomic::Ordering::Relaxed);
+            std::mem::take(&mut shared.changes)
+        };
         let mut gone = Vec::new();
         for (id, change) in changes {
             match change {

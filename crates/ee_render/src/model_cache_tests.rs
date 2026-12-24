@@ -8,7 +8,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemPolygons, ModelError};
 
 /// A two-level model with two frames and a second level of detail, and its one sub-model with two frames.
-fn tank() -> CemModel {
+pub(crate) fn tank() -> CemModel {
     let child_cem = CemModel {
         result: Ok(()),
         counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 2, sub_model: 0, lod: 1 }),

@@ -213,7 +213,7 @@ impl Renderer {
         }
         crate::gfx::raster_direct::RasterTables {
             built: &mut self.built,
-            animated: self.media.textures.animated(),
+            textures: &self.media.textures,
             scene: &mut self.scene_state,
             model_store: Some(&mut self.model_store),
             media: &mut self.ro_media,

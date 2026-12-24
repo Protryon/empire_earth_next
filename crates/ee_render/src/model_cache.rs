@@ -9,17 +9,17 @@
 //!
 //! The models a unit is hit by are the simulation's own ([`ee_sim::geom::catalog`]); nothing here reaches them.
 //!
-//! **Locks.** Acquire the model table before the draw map when both are needed.
+//! **Locks.** Acquire the model table before the draw map when both are needed, and either before the texture library's.
 //! Release both before calling the graphics system. Loads have their own lock.
 
 use crate::model_table::ModelTable;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::graphic::ModelKey;
 use ee_sim::geom::model_handle::ModelHandle;
 use parking_lot::{Mutex, RwLock};
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedNode, ModelBounds};
@@ -283,7 +283,27 @@ struct Node {
     key: Option<CachedKey>,
 }
 
-type DrawNodes = BTreeMap<ModelHandle, Box<Node>>;
+type DrawNodes = FxHashMap<ModelHandle, Box<Node>>;
+
+/// The models' draw states held for a run of setters ([`ModelCache::hold_draws`]).
+pub struct HeldDraws<'a> {
+    table: parking_lot::RwLockReadGuard<'a, ModelTable>,
+    draws: parking_lot::MutexGuard<'a, DrawNodes>,
+}
+
+impl HeldDraws<'_> {
+    /// `f` on the draw state a setter on `h` writes: its root's, with `h`'s sub-model path from it (empty for a root)
+    /// and `h`'s record; None for a stale handle.
+    pub fn edit<R>(
+        &mut self,
+        h: ModelHandle,
+        f: impl FnOnce(&mut ModelDrawState, &[u32], &ModelInfo) -> R,
+    ) -> Option<R> {
+        let (root, path) = root_path(&self.table, h)?;
+        let info = &self.table.get(h)?.info;
+        Some(f(&mut self.draws.get_mut(&root)?.draw, &path, info))
+    }
+}
 
 /// `h`'s root and `h`'s sub-model path from it (empty for a root). A parent that does not list its child ends
 /// the walk there.
@@ -341,7 +361,7 @@ impl ModelCache {
         ModelCache {
             loading: Mutex::new(()),
             table: RwLock::new(ModelTable::new()),
-            draws: Mutex::new(BTreeMap::new()),
+            draws: Mutex::new(FxHashMap::with_hasher(FxBuildHasher)),
             released_entries: Mutex::new(Vec::new()),
         }
     }
@@ -523,8 +543,12 @@ impl ModelCache {
     /// `f` on the draw state a setter on `h` writes: its root's, with `h`'s sub-model path from it (empty for a
     /// root); None for a stale handle.
     pub fn with_root_draw<R>(&self, h: ModelHandle, f: impl FnOnce(&mut ModelDrawState, &[u32]) -> R) -> Option<R> {
-        let (root, path) = root_path(&self.nodes(), h)?;
-        Some(f(&mut self.draws().get_mut(&root)?.draw, &path))
+        self.hold_draws().edit(h, |draw, path, _| f(draw, path))
+    }
+
+    /// The draw states held for several setters, so that a unit's draw locks once and not for each of them.
+    pub fn hold_draws(&self) -> HeldDraws<'_> {
+        HeldDraws { table: self.nodes(), draws: self.draws() }
     }
 
     /// The root's renderer entries; None for a stale handle.
