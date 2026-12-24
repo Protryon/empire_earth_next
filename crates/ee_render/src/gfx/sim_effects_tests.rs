@@ -2,24 +2,23 @@
 //! `EEEffectManager`'s `Create*` method builds (ee/EEEffectManager.h), every other member at its default.
 
 use super::sim_effects::args_of;
+use crate::gfx::effect_reads::GraphicEffectId;
 use crate::gfx::manager_obj::EeGfxEffectArgs;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::UnitHandle;
 use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::effects::{EffectPlace, EffectRequest};
 
-const G: u64 = 0x1234_5678;
+fn graphic() -> Option<GraphicEffectId> {
+    GraphicEffectId::from_handle(0x1234_5678)
+}
 
 fn args(place: EffectPlace) -> EeGfxEffectArgs {
-    args_of(&EffectRequest { graphic_effect: G, place }).unwrap()
+    args_of(&EffectRequest { graphic_effect: graphic(), place }).unwrap()
 }
 
 fn base(entry: EffectEntry) -> EeGfxEffectArgs<'static> {
-    EeGfxEffectArgs {
-        entry,
-        graphic_effect: crate::gfx::effect_reads::GraphicEffectId::from_handle(G as usize),
-        ..EeGfxEffectArgs::default()
-    }
+    EeGfxEffectArgs { entry, graphic_effect: graphic(), ..EeGfxEffectArgs::default() }
 }
 
 fn same(a: &EeGfxEffectArgs, b: &EeGfxEffectArgs) {
@@ -109,7 +108,7 @@ fn decals_use_the_ambient_placement_path_and_specific_animal_offsets() {
     let at = Ge3DPoint::default();
     for place in [EffectPlace::ImpactDecal { at }, EffectPlace::TrackDecal { at, unit_type: 0x124, heading: [1., 0.] }]
     {
-        assert!(args_of(&EffectRequest { graphic_effect: G, place }).is_none());
+        assert!(args_of(&EffectRequest { graphic_effect: graphic(), place }).is_none());
     }
     assert_eq!(TrackAnimal::of(0x124), TrackAnimal::Giraffe);
     assert_eq!(TrackAnimal::of(0x175), TrackAnimal::Horse);

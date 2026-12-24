@@ -275,7 +275,7 @@ fn completion_runs_after_placement_and_before_grounding() {
             {
                 let w = &mut *sim_world;
                 let u = w.units_mut().get_by_handle_mut(self.unit).unwrap();
-                u.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(u64::from(self.placed));
+                u.rts.mTileNode = self.placed.then(|| ee_sim::ids::UnitId::from_parts(1, u32::MAX));
             }
         }
         fn finish(&mut self, complex: Option<UnitHandle>, sim_world: &mut ee_sim::World) {

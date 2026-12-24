@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
+use ee_sim::ids::GraphicObjectHandle;
 
 use crate::gfx::effect_obj::SoundNode;
 use crate::gfx::effects::EeGfxColor;
@@ -29,7 +29,7 @@ pub trait EffectGame: Send + Sync {
     fn play_animation(
         &self,
         at: &Ge3DPoint,
-        object: GraphicObjectHandle,
+        object: Option<GraphicObjectHandle>,
         held: Option<SoundNode>,
         frame: u32,
         start: bool,

@@ -175,6 +175,7 @@ fn prepare(step: UnitStep<'_>, cost: i32) -> Option<[i32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::graphic_effects::GraphicEffectId;
     fn capitol(world: &mut World, [x, y]: [i32; 2]) -> UnitHandle {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
@@ -232,7 +233,7 @@ mod tests {
             crate::units::goals::grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 1);
         }
         let visual = EffectRequest {
-            graphic_effect: 39,
+            graphic_effect: GraphicEffectId::from_handle(39),
             place: EffectPlace::Unit { unit: Some(caster), keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));

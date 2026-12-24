@@ -1,6 +1,6 @@
 //! Adapt typed service calls to the test fixtures' ordered traces and scripted answers.
 use super::{CuHost, UnitActions, UnitProperties, UnitServices};
-use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::units::cu_records::Trace;
 
 impl<H: CuHost + ?Sized> UnitProperties for H {
@@ -195,25 +195,81 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
         ) as i32 as i64)
     }
     fn model_start_frame(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> i32 {
-        self.record(Trace::ModelStartFrame, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as i32
+        self.record(
+            Trace::ModelStartFrame,
+            None,
+            GraphicObjectHandle::opt_u64(graphic.handle),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as i32
     }
     fn model_last_frame(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> i32 {
-        self.record(Trace::ModelLastFrame, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as i32
+        self.record(
+            Trace::ModelLastFrame,
+            None,
+            GraphicObjectHandle::opt_u64(graphic.handle),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as i32
     }
     fn model_sound1_frame(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> u32 {
-        self.record(Trace::ModelSound1Frame, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as u32
+        self.record(
+            Trace::ModelSound1Frame,
+            None,
+            GraphicObjectHandle::opt_u64(graphic.handle),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as u32
     }
     fn model_sound2_frame(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> u32 {
-        self.record(Trace::ModelSound2Frame, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as u32
+        self.record(
+            Trace::ModelSound2Frame,
+            None,
+            GraphicObjectHandle::opt_u64(graphic.handle),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as u32
     }
     fn graphic_start_frame(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> u32 {
-        self.record(Trace::GraphicStartFrame, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as u32
+        self.record(
+            Trace::GraphicStartFrame,
+            None,
+            GraphicObjectHandle::opt_u64(graphic.handle),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as u32
     }
     fn graphic_frame_count(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> u32 {
-        self.record(Trace::GraphicFrameCount, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as u32
+        self.record(
+            Trace::GraphicFrameCount,
+            None,
+            GraphicObjectHandle::opt_u64(graphic.handle),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as u32
     }
     fn graphic_last_frame(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> u32 {
-        self.record(Trace::GraphicLastFrame, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as u32
+        self.record(
+            Trace::GraphicLastFrame,
+            None,
+            GraphicObjectHandle::opt_u64(graphic.handle),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as u32
     }
     fn replace_cargo_with_this(
         &mut self,
@@ -560,15 +616,33 @@ impl<H: CuHost + ?Sized> UnitServices for H {
             sim_world,
         );
     }
-    fn player_update_selection(&mut self, part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World) {
-        self.record(Trace::PlayerUpdateSelection, None, UnitHandle::opt_u64(part), player, 0, &mut [0.0; 4], sim_world);
+    fn player_update_selection(
+        &mut self,
+        part: Option<UnitHandle>,
+        player: PlayerHandle,
+        sim_world: &mut crate::World,
+    ) {
+        self.record(
+            Trace::PlayerUpdateSelection,
+            None,
+            UnitHandle::opt_u64(part),
+            player.raw_u64() as i64,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
-    fn player_clear_selected_viewed(&mut self, part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World) {
+    fn player_clear_selected_viewed(
+        &mut self,
+        part: Option<UnitHandle>,
+        player: PlayerHandle,
+        sim_world: &mut crate::World,
+    ) {
         self.record(
             Trace::PlayerClearSelectedViewed,
             None,
             UnitHandle::opt_u64(part),
-            player,
+            player.raw_u64() as i64,
             0,
             &mut [0.0; 4],
             sim_world,
@@ -662,11 +736,11 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn sound_parameters(
         &mut self,
         unit: Option<UnitHandle>,
-        sound: u64,
+        sound: crate::ids::SoundObjectHandle,
         parameters: &mut [f32; 4],
         sim_world: &mut crate::World,
     ) {
-        self.record(Trace::SoundParameters, unit, sound, 0, 0, parameters, sim_world);
+        self.record(Trace::SoundParameters, unit, sound.raw_u64(), 0, 0, parameters, sim_world);
     }
     fn swim_animation(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<(bool, i64)> {
         if self.record(Trace::HasSwimAnimation, unit, 0, 0, 0, &mut [0.0; 4], sim_world) == 0 {
@@ -813,7 +887,13 @@ impl<H: CuHost + ?Sized> UnitServices for H {
 }
 
 impl<H: CuHost + ?Sized> UnitActions for H {
-    fn set_scaled_model(&mut self, unit: Option<UnitHandle>, model: u64, sim_world: &mut crate::World) {
+    fn set_scaled_model(
+        &mut self,
+        unit: Option<UnitHandle>,
+        model: Option<crate::geom::catalog::ModelId>,
+        sim_world: &mut crate::World,
+    ) {
+        let model = model.map_or(0, |model| model.to_raw());
         self.record(Trace::SetPlacedModel, unit, model, 0, 0, &mut [0.0; 4], sim_world);
         self.record(Trace::SetTileScale, unit, 0, 0, 0, &mut [0.; 4], sim_world);
     }
@@ -829,11 +909,11 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn play_frame_sound(
         &mut self,
         unit: Option<UnitHandle>,
-        sound: u64,
+        sound: crate::ids::SoundObjectHandle,
         parameters: &mut [f32; 4],
         sim_world: &mut crate::World,
     ) {
-        self.record(Trace::PlayFrameSound, unit, sound, 0, 0, parameters, sim_world);
+        self.record(Trace::PlayFrameSound, unit, sound.raw_u64(), 0, 0, parameters, sim_world);
     }
     fn clear_model(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.record(Trace::ClearModel, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
@@ -950,23 +1030,57 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn set_part_model(
         &mut self,
         unit: Option<UnitHandle>,
-        graphic_part: (u64, i64),
+        graphic_part: (Option<GraphicObjectHandle>, i64),
         frame: u32,
         paused: bool,
         sim_world: &mut crate::World,
     ) {
         let (graphic, part) = graphic_part;
-        self.record(Trace::SetPartModel, unit, graphic, part, 0, &mut [0.0; 4], sim_world);
+        self.record(
+            Trace::SetPartModel,
+            unit,
+            GraphicObjectHandle::opt_u64(graphic),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        );
         self.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame), sim_world);
         use crate::units::cu_records::{Change, Field};
         self.write_record(unit, Change::Field(Field::ClearAnimationTime), sim_world);
         self.write_record(unit, Change::Field(Field::PauseAnimation(paused)), sim_world);
     }
-    fn model_sound1(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> u64 {
-        self.record(Trace::ModelSound1, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as u64
+    fn model_sound1(
+        &mut self,
+        graphic: &super::AnimationModel,
+        part: i64,
+        sim_world: &mut crate::World,
+    ) -> Option<crate::ids::SoundObjectHandle> {
+        crate::ids::SoundObjectHandle::from_u64(self.record(
+            Trace::ModelSound1,
+            None,
+            GraphicObjectHandle::opt_u64(graphic.handle),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as u64)
     }
-    fn model_sound2(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> u64 {
-        self.record(Trace::ModelSound2, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as u64
+    fn model_sound2(
+        &mut self,
+        graphic: &super::AnimationModel,
+        part: i64,
+        sim_world: &mut crate::World,
+    ) -> Option<crate::ids::SoundObjectHandle> {
+        crate::ids::SoundObjectHandle::from_u64(self.record(
+            Trace::ModelSound2,
+            None,
+            GraphicObjectHandle::opt_u64(graphic.handle),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as u64)
     }
     fn set_foundation_model(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.record(Trace::SetFoundationModel, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
@@ -977,7 +1091,15 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         sim_world: &mut crate::World,
     ) -> Option<super::AnimationModel> {
         let model = self.model(unit, sim_world);
-        self.record(Trace::SetGraphicModel, unit, model.handle, 0, 0, &mut [0.; 4], sim_world);
+        self.record(
+            Trace::SetGraphicModel,
+            unit,
+            GraphicObjectHandle::opt_u64(model.handle),
+            0,
+            0,
+            &mut [0.; 4],
+            sim_world,
+        );
         Some(model)
     }
 
@@ -1029,7 +1151,11 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
 
     fn model(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> super::AnimationModel {
-        super::AnimationModel { handle: self.record(Trace::Model, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as u64 }
+        super::AnimationModel {
+            handle: GraphicObjectHandle::from_u64(
+                self.record(Trace::Model, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as u64
+            ),
+        }
     }
     fn notice_if_selected(
         &mut self,
@@ -1163,6 +1289,14 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         other: &super::AnimationModel,
         sim_world: &mut crate::World,
     ) -> usize {
-        self.record(Trace::GraphicNumParts, unit, other.handle, 0, 0, &mut [0.0; 4], sim_world) as usize
+        self.record(
+            Trace::GraphicNumParts,
+            unit,
+            GraphicObjectHandle::opt_u64(other.handle),
+            0,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as usize
     }
 }

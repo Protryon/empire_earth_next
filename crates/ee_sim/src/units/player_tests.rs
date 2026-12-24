@@ -650,7 +650,7 @@ fn improvement_progress_reads_the_current_queue_and_upgrade() {
     up.levels[1] = 3;
     let upgrade = w.register_upgrade(up);
     let mut p = Box::new(crate::world::Player::new());
-    p.objects.upgrades = vec![0, 0, upgrade.raw_u64()];
+    p.objects.upgrades = vec![None, None, Some(upgrade)];
     p.fields.mQueued.map.insert(2, (0., vec![1, 2, 1]));
     let player = w.register_unplaced_player(p);
     let order = Order { unit_type: 2, index: 1 };

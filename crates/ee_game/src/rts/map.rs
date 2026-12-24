@@ -76,7 +76,7 @@ mod tests {
             for x in 0..5 {
                 assert_eq!(m.tile(x, y).is_some(), m.terrain.is_valid_tile(x as u32, y as u32));
                 if let Some(tile) = m.tile(x, y) {
-                    assert_eq!(m.array_index_of_handle(tile.as_handle()), Some(dense));
+                    assert_eq!(m.array_index_of_handle(tile.key()), Some(dense));
                     dense += 1;
                 }
             }

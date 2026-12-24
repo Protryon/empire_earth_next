@@ -19,7 +19,32 @@ def catalog(path):
         return {int(r["mID"]): r["mUnitClass"] for r in rows if r["mMakesUnit"] == "1"}
 
 
-def inspect_order(command, message, classes, measured):
+def citizen_price(lines, seat, end):
+    """Observe one-citizen debits between consecutive same-player snapshots on the same step."""
+    prices = set()
+    previous = None
+    for line in lines:
+        if not line.startswith("EE-AI ") or f" p{seat} " not in line:
+            continue
+        _, ms, player, body = line.split(" ", 3)
+        if player != f"p{seat}" or not 30_000 <= int(ms) <= end:
+            continue
+        match = orders.STOCK.search(body)
+        if not match:
+            previous = None
+            continue
+        stock = tuple(map(int, match.groups()))
+        if previous and ms == previous[0] and previous[1][1:] == stock[1:]:
+            command = orders.TRAIN.match(body)
+            if command and command.groups() == ("1", "1074", "1", "ok", "none"):
+                prices.add(previous[1][0]-stock[0])
+        previous = ms, stock
+    if len(prices) != 1 or min(prices) <= 0:
+        raise ValueError(f"missing or conflicting citizen food prices for player {seat}: {sorted(prices)}")
+    return prices.pop()
+
+
+def inspect_order(command, message, classes, measured, *, limit=None, food=50):
     train = orders.TRAIN.match(command)
     paid = orders.STOCK.search(command)
     printed = orders.STOCK.search(message)
@@ -33,7 +58,7 @@ def inspect_order(command, message, classes, measured):
     values = {k: supply.force_supply.amounts(data[k]) for k in ("stock", "cost", "goal", "rate")}
     stock, cost, goal, rate = (values[k] for k in ("stock", "cost", "goal", "rate"))
     def permitted(before):
-        if before[0] - cost[0] < 100 or not supply.spare(dict(values, stock=before, share=1000), cost):
+        if before[0] - cost[0] < 2*food or not supply.spare(dict(values, stock=before, share=1000), cost):
             return False
         return not measured or all(x - c >= g or 2*c <= r
                                    for x, c, g, r in zip(before, cost, goal, rate, strict=True))
@@ -43,13 +68,22 @@ def inspect_order(command, message, classes, measured):
     # what was left after this order. Also check the forecast with earlier spending.
     after = tuple(map(int, paid.groups()))
     before = tuple(x + c for x, c in zip(after, cost, strict=True))
-    return dict(age=int(data["age"]), army=int(data["army"]), unit=data["class"], tech=tech,
+    guard = {}
+    if limit is not None:
+        if limit not in ("eight", "pressure") or not {"threat", "strength"} <= data.keys():
+            raise ValueError("missing reinforcement condition")
+        guard = dict(threat=int(data["threat"]), strength=int(data["strength"]), citizen_food=food)
+        if limit == "eight" and int(data["army"]) >= 8:
+            raise ValueError("buy above the defender limit")
+        if limit == "pressure" and guard["threat"] <= guard["strength"]:
+            raise ValueError("buy without a stronger enemy")
+    return dict(age=int(data["age"]), army=int(data["army"]), unit=data["class"], tech=tech, **guard,
                 **{k: data[k] for k in values}, wait=str(supply.time_left(goal, stock, rate)),
                 after="/".join(map(str, after)), changed_stock=int(stock != before),
                 permitted_at_purchase=int(permitted(before)))
 
 
-def payments(lines, seat, end, classes, measured):
+def payments(lines, seat, end, classes, measured, *, limit=None, food=50):
     previous, last = None, -1
     for line in lines:
         if not line.startswith("EE-AI ") or f" p{seat} " not in line:
@@ -60,7 +94,7 @@ def payments(lines, seat, end, classes, measured):
         if body.startswith(PREFIX):
             if not previous or ms != previous[0] or int(ms) <= last:
                 raise ValueError("missing or repeated payment")
-            yield dict(ms=int(ms), **inspect_order(previous[1], body, classes, measured))
+            yield dict(ms=int(ms), **inspect_order(previous[1], body, classes, measured, limit=limit, food=food))
             last = int(ms)
         previous = (ms, body)
 
@@ -76,7 +110,9 @@ def report(root, rows, classes):
         path = root / f"rng{arm}{offset:02d}" / str(seed) / "game.log"
         lines = list(panel.audit.LOG.path_lines(path))
         key = {k: row[k] for k in ("seed", "seat", "policy", "offset", "sample_ms")}
-        buys = list(payments(lines, seat, end, classes, arm.endswith("measured")))
+        limit = arm if arm in ("eight", "pressure") else None
+        food = citizen_price(lines, seat, end) if any(PREFIX in line for line in lines) else None
+        buys = list(payments(lines, seat, end, classes, arm.endswith("measured"), limit=limit, food=food))
         if arm in ("home", "late") and buys:
             raise ValueError("unexpected purchase on the control")
         if arm not in ("home", "late"):

@@ -16,7 +16,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_arena::{self as arena, LiveEffects};
-use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
+use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -24,9 +24,8 @@ use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
-use ee_sim::ids::{UnitHandle, UnitId};
+use ee_sim::ids::{GraphicObjectHandle, UnitHandle, UnitId};
 use ee_sim::world::graphic_effects::EffectMediaSetup;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
 use crate::gfx::draw_list::{DrawList, Resources};
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
@@ -144,8 +143,8 @@ pub struct EeGfxEffectHead {
     /// the 2D kinds' shared plane model (built in Rust, referenced)
     pub model: EeGfxModel,
     /// the kept graphic object (an `EEGraphicObject*`, its media loaded) and the additive pass's unit model
-    pub graphic_object: GraphicObjectHandle,
-    pub unit_model: GraphicObjectHandle,
+    pub graphic_object: Option<GraphicObjectHandle>,
+    pub unit_model: Option<GraphicObjectHandle>,
     /// the animation sound (the rain's loop) and the rain's thunder, both referenced
     pub sound: Option<SoundNode>,
     pub rumble: Option<SoundNode>,
@@ -178,7 +177,7 @@ impl std::ops::Deref for HeadNow {
 pub(crate) struct Part {
     pub position: Ge3DPoint,
     /// its graphic object (`LoadMedia` when made, `UnloadMedia` by the effect)
-    pub object: GraphicObjectHandle,
+    pub object: Option<GraphicObjectHandle>,
     /// the tag point's index ([`OWN_POSITION`] for the effect's own position)
     pub tag: u32,
     pub frame: u32,
@@ -190,7 +189,7 @@ pub(crate) struct Part {
 /// Ask for the graphics that an effect shows, before its first drawing does.
 fn ask_graphics(token: EffectScope<'_>, effect: GraphicEffectId) {
     let graphics = token.session.graphics.active();
-    for row in token.session.graphic_effects.media_rows(graphics, effect.handle()) {
+    for row in token.session.graphic_effects.media_rows(graphics, effect) {
         if let Some(media) = GraphicMedia::of(&row) {
             media.ask(&row);
         }
@@ -239,7 +238,7 @@ impl EeGfxEffectAsk<'_> {
             return None;
         }
         let graphic = self.head().graphic_effect;
-        token.world.effect_media_setup(token.session, graphic_handle(graphic))
+        token.world.effect_media_setup(token.session, graphic)
     }
 
     /// The effect's head as it is now. A copy: an answer reads the head several times, also while it holds what an
@@ -254,7 +253,7 @@ impl EeGfxEffectAsk<'_> {
     }
 
     /// The graphic object of the 2D part `index` (the impact's sound reads the first one's).
-    pub fn part_object(&self, index: u32) -> GraphicObjectHandle {
+    pub fn part_object(&self, index: u32) -> Option<GraphicObjectHandle> {
         self.parts.borrow()[index as usize].object
     }
 }
@@ -473,8 +472,8 @@ fn destroy(e: EffectRef<'_>, fx: &mut Effect, mut system: Option<&mut System>, s
         EffectState::Volcano(volcano) => [volcano.model, EeGfxModel::NULL],
         _ => [EeGfxModel::NULL; 2],
     };
-    fx.head.graphic_object = GraphicObjectHandle::NONE;
-    fx.head.unit_model = GraphicObjectHandle::NONE;
+    fx.head.graphic_object = None;
+    fx.head.unit_model = None;
     let h = &mut fx.head;
     release_targets(units, h, sim_world);
     for m in models {
@@ -536,7 +535,7 @@ impl EffectRef<'_> {
         self.with(|fx| {
             let k = fx.record.base.kind;
             if k == kind::PARTICLE_3D || k == kind::PARTICLE_2D {
-                fx.head.graphic_object = GraphicObjectHandle::NONE;
+                fx.head.graphic_object = None;
             }
             if k == kind::MARCHING_LINE {
                 remove_regions(self, fx);
@@ -942,7 +941,7 @@ struct LoadParts<'a> {
 impl EffectParts for LoadParts<'_> {
     fn push(&mut self, p: &EeGfxEffectPart) -> Result<()> {
         let Some((media, sim_world)) = &mut self.media else { return Err(Error::BeyondEnd) };
-        let object = GraphicObjectHandle::from_raw(media.select(sim_world));
+        let object = media.select(sim_world);
         self.parts.push(Part {
             position: p.position,
             object,
@@ -1004,7 +1003,7 @@ impl EffectRef<'_> {
             return file_op(token, self, EeGfxEffect3DOp::Load, f, base, version, sim_world);
         }
         let base = self.with(|fx| {
-            let media = token.world.effect_media_setup(token.session, graphic_handle(fx.head.graphic_effect));
+            let media = token.world.effect_media_setup(token.session, fx.head.graphic_effect);
             let mut parts = LoadParts { media: media.map(|media| (media, &mut *sim_world)), parts: &mut fx.parts };
             effect_state::load_2d(&mut fx.record.base, f, &mut parts)
         });
@@ -1209,7 +1208,7 @@ fn create_parts(
                 crate::gfx::tags::scale(&mut t, scale);
                 let mut maximum = 0.0f32;
                 for i in 0..list.len() {
-                    let object = GraphicObjectHandle::from_raw(media.select(sim_world));
+                    let object = media.select(sim_world);
                     let point = list.at(i, frame, &t, None);
                     let start = Gobj::of(token.session.graphics.active(), object)
                         .as_ref()
@@ -1231,7 +1230,7 @@ fn create_parts(
                 height = (f64::from(maximum)).sqrt() as f32 + size;
             }
             None => {
-                let object = GraphicObjectHandle::from_raw(media.select(sim_world));
+                let object = media.select(sim_world);
                 let start = Gobj::of(token.session.graphics.active(), object)
                     .as_ref()
                     .map(|g| g.frames(0))
@@ -1255,9 +1254,8 @@ fn create_parts(
 /// location (`EEE2DFire::UpdatePart`; nothing without a complex unit).
 fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_world: &ee_sim::World) -> EeGfx2DPoint {
     let unit = attached_unit(token, &ask.head());
-    let physical = unit.read(sim_world, |w, u| {
-        u.complex_unit_in(w).map(|c| (UnitHandle::from_u64(c.handle()), effect_reads::physical(&c)))
-    });
+    let physical =
+        unit.read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (Some(c.key()), effect_reads::physical(&c))));
     let Some((complex, p)) = physical else { return EeGfx2DPoint::default() };
     let tag = ask.parts.borrow()[index as usize].tag;
     let mut offset = Ge3DPoint::default();
@@ -1332,8 +1330,8 @@ fn facts_at(
             f.int_param1 = r.mIntParam1 as i32;
             f.int_param2 = r.mIntParam2 as i32;
             f.int_param3 = r.mIntParam3 as i32;
-            f.has_linked1 = row.linked[0] != 0;
-            f.has_linked3 = row.linked[2] != 0;
+            f.has_linked1 = row.linked[0].is_some();
+            f.has_linked3 = row.linked[2].is_some();
             f.alpha = r.mAlpha;
             f.param9 = r.mParam9;
             f.param10 = r.mParam10;
@@ -1348,7 +1346,7 @@ fn facts_at(
         });
         // Only the draws read the object's alpha.
         if op != EeGfxEffect3DOp::Step {
-            let object = ge.object_at(GraphicObjectHandle::from_raw(object));
+            let object = ge.object_at(object);
             f.has_object = object.is_some();
             f.alpha_ref = object.map_or(0.0, |o| o.alpha_reference());
         }
@@ -1390,14 +1388,14 @@ pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index
 /// the graphic object is `GetGraphicObject()`
 pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> Result<()> {
     let Some(media) = ask.media_setup(token) else { return Err(Error::BeyondEnd) };
-    let object = GraphicObjectHandle::from_raw(media.select(sim_world));
+    let object = media.select(sim_world);
     ask.edit_head(|head| head.graphic_object = object);
     Ok(())
 }
 /// the graphic object is the graphic effect's own (not `GetGraphicObject`)
 pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) {
     let g = ask.head().graphic_effect;
-    let object = token.graphic(g).object().map_or(GraphicObjectHandle::NONE, |o| o.handle());
+    let object = token.graphic(g).object().map(|o| o.handle());
     ask.edit_head(|head| head.graphic_object = object);
 }
 /// the additive pass's unit model (`mUnit->GetModel()`)
@@ -2027,9 +2025,9 @@ fn queue_snapshot(
     // A zero handle is intentional for effects without a model. A nonzero
     // handle that failed to resolve belongs to a retired catalog. Discard
     // that draw before acquiring any queue references.
-    if (!fx.head.graphic_object.is_null() && snapshot.graphic_object.is_none())
-        || (!fx.head.unit_model.is_null() && snapshot.unit_model.is_none())
-        || snapshot.parts.iter().any(|(part, object)| !part.object.is_null() && object.is_none())
+    if (fx.head.graphic_object.is_some() && snapshot.graphic_object.is_none())
+        || (fx.head.unit_model.is_some() && snapshot.unit_model.is_none())
+        || snapshot.parts.iter().any(|(part, object)| part.object.is_some() && object.is_none())
     {
         return;
     }

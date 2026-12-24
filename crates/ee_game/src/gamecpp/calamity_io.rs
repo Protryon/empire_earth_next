@@ -119,7 +119,7 @@ fn point_io(p: &mut ee_base::math::types::Ge3DPoint, mut file: FileHandle, loadi
 
 /// `unit != NULL ? unit->GetUnitID() : -1` (an id as unsigned long).
 fn unit_id_or_none(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
-    unit.map_or(u32::MAX, |unit| crate::gamecpp::records::with_unit(unit.raw(), |rec| rec.rts.mUnitID, sim_world))
+    unit.map_or(u32::MAX, |unit| crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID, sim_world))
 }
 
 /// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then

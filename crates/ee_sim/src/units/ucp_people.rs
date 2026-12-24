@@ -65,7 +65,7 @@ use crate::world::graphic_effects::GraphicEffects;
 use std::sync::Arc;
 
 struct RemovalMedia {
-    sound: crate::units::audio::Cue,
+    sound: Option<crate::units::audio::Cue>,
     media: ee_data::generated::rules_gen::EpochMedia,
     effects: Arc<GraphicEffects>,
 }
@@ -141,9 +141,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(
     for effect in media.removal_effects {
         h.place_effect(&effects, effect as u32, position, sim_world);
     }
-    if sound.handle == 0 {
-        return;
-    }
+    let Some(sound) = sound else { return };
     let mut params = h.sound_at(position, sim_world);
     if media.removal_pitch_offset != 0.0 {
         let pitch = params[2] + media.removal_pitch_offset;
@@ -154,8 +152,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(
     if every == 0 {
         return;
     }
-    let Some(thunder) = h.thunder_sound(unit, every, sim_world) else { return };
-    if thunder.handle != 0 {
+    if let Some(thunder) = h.thunder_sound(unit, every, sim_world) {
         let params = h.sound_at(position, sim_world);
         h.play_sound(thunder, params, sim_world);
     }
@@ -710,7 +707,7 @@ impl ConversionEffects {
     fn create(&self, world: &mut crate::World, unit: Option<UnitHandle>, effect: u32, handle: &mut u32) -> bool {
         use crate::world::effects::{EffectPlace, EffectRequest};
         let created = world.create_effect(EffectRequest {
-            graphic_effect: self.effects.get(effect) as u64,
+            graphic_effect: self.effects.id(effect),
             place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
         });
         if !created.handle.is_none() {
@@ -978,12 +975,12 @@ pub mod game {
         }
 
         /// A missing tree uses epoch zero for audio, but does not play that epoch's effects.
-        fn sound(&self, select: impl FnOnce(&ee_data::generated::rules_gen::EpochMedia) -> i32) -> audio::Cue {
+        fn sound(&self, select: impl FnOnce(&ee_data::generated::rules_gen::EpochMedia) -> i32) -> Option<audio::Cue> {
             let epoch = self.data.rules.epoch(self.epoch.unwrap_or_default());
             let id = select(epoch.unwrap_or(&Default::default()));
             let catalog = self.assets.sounds.clone();
-            let handle = catalog.handle(id as u32) as u64;
-            audio::Cue { catalog, handle }
+            let handle = catalog.handle(id as u32)?;
+            Some(audio::Cue { catalog, handle })
         }
     }
 
@@ -991,10 +988,7 @@ pub mod game {
         fn sound(self, world: &crate::World, unit: Option<UnitHandle>) -> Option<audio::Cue> {
             // Use the stats saved before area conversions. The target itself
             // may no longer exist by the time the priest has spent faith.
-            let link = world.upgrade(self.stats)?.links.mCreationSound.raw() as u64;
-            if link == 0 {
-                return None;
-            }
+            let link = world.upgrade(self.stats)?.links.mCreationSound?;
             let owner = rec::player_key_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
             let current = crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map(|p| p.key());
             (owner == current || self.old_player == current).then(|| audio::Cue::new(world, link))
@@ -1035,7 +1029,7 @@ pub mod game {
                 },
                 sim_world,
             )?;
-            Some(source.sound(|media| media.removal_thunder))
+            source.sound(|media| media.removal_thunder)
         }
         fn place_effect(
             &mut self,
@@ -1046,7 +1040,7 @@ pub mod game {
         ) {
             use crate::world::effects::{EffectPlace, EffectRequest};
             crate::world::outputs::MediaRequest::effect(EffectRequest {
-                graphic_effect: effects.get(id) as u64,
+                graphic_effect: effects.id(id),
                 place: EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } },
             })
             .submit(self.records.owner, sim_world);
@@ -1170,8 +1164,10 @@ pub mod game {
             sound.play(self.records.owner, audio::Playback::Once([1., 0., 1.]), sim_world);
         }
         fn play_tower(&mut self, at: [f32; 3], catalog: &audio::Sounds, sim_world: &mut crate::World) {
-            let sound = catalog.handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32);
-            let params = crate::units::uu_ffi::compute_sound_in(catalog.volume(sound as u64), at, sim_world);
+            let Some(sound) = catalog.handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) else {
+                return;
+            };
+            let params = crate::units::uu_ffi::compute_sound_in(catalog.volume(sound), at, sim_world);
             catalog.play(self.records.owner, sound, audio::Playback::Once(params), sim_world);
         }
         fn conversion_input(

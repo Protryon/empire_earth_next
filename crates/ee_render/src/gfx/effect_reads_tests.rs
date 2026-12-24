@@ -57,10 +57,10 @@ struct World<'a> {
     unit_ids: Vec<ee_sim::ids::UnitId>,
     unit_handles: Vec<Option<UnitHandle>>,
     stats: Option<ee_sim::ids::StatsHandle>,
-    graphic: GraphicObjectHandle,
+    graphic: Option<GraphicObjectHandle>,
     effect: TestEffect,
-    kept: GraphicObjectHandle,
-    unit_model: GraphicObjectHandle,
+    kept: Option<GraphicObjectHandle>,
+    unit_model: Option<GraphicObjectHandle>,
     target: Option<UnitHandle>,
     none: Option<UnitHandle>,
     plane: u64,
@@ -85,7 +85,11 @@ fn moved(x: f32, y: f32, z: f32) -> [[f32; 4]; 4] {
 }
 
 /// A row whose media is loaded.
-pub(crate) fn push_loaded(table: &mut GraphicTable, mut row: GraphicDefinition, loaded: LoadedGraphic) -> usize {
+pub(crate) fn push_loaded(
+    table: &mut GraphicTable,
+    mut row: GraphicDefinition,
+    loaded: LoadedGraphic,
+) -> Option<GraphicObjectHandle> {
     row.fields.mMediaIndex = 1;
     table.push_with_media(row, Default::default(), Some(GraphicMedia::with_loaded(loaded)))
 }
@@ -160,7 +164,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         &[],
     ));
     let media: Box<dyn ee_sim::geom::graphic_store::RowMedia> = GraphicMedia::with_loaded(loaded);
-    let graphic = GraphicObjectHandle::from_raw(table.push_with_media(graphic, geometry, Some(media)));
+    let graphic = table.push_with_media(graphic, geometry, Some(media));
     let plane = LoadedGraphic { mModel: h(0x7400), ..Default::default() };
     let effect_object = push_loaded(&mut table, Default::default(), plane);
     table.install_models(turret_models(&graphic_fields));
@@ -267,7 +271,7 @@ fn the_kept_objects_members_and_records() {
     assert_eq!(a.orbital_model(0), ge(0x9100));
     // An effect copies the orbiting parts when it is made, which can be before the graphic is loaded.
     let graphics = w.session.graphics.active();
-    let media = GraphicMedia::of(graphics.lookup(w.graphic.raw()).unwrap()).unwrap();
+    let media = GraphicMedia::of(graphics.lookup(w.graphic).unwrap()).unwrap();
     let loaded = media.loaded().take();
     assert_eq!((a.orbital_count(), a.orbital_model(0)), (1, EeGfxModel::NULL));
     *media.loaded() = loaded;
@@ -280,7 +284,7 @@ fn the_kept_objects_members_and_records() {
     };
     assert_eq!(graphic.turret_part(&on(models.turrets[1]), 0), Some(Some(1)));
     assert_eq!(graphic.turret_part(&on(models.shared.unwrap()), 0), Some(None));
-    assert!(Gobj::of(graphics, GraphicObjectHandle::NONE).is_none());
+    assert!(Gobj::of(graphics, None).is_none());
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.default_point(sim_world), Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });
 }
@@ -572,7 +576,7 @@ fn the_first_drawing_of_an_unloaded_graphic_asks_for_its_media_once_and_does_not
     let mut row = GraphicDefinition::default();
     row.fields.mMediaIndex = 1;
     let handle = table.push_with_media(row, Default::default(), Some(Box::new(GraphicMedia::new(loader.clone()))));
-    let graphic = Gobj::of(&table, GraphicObjectHandle::from_raw(handle)).unwrap();
+    let graphic = Gobj::of(&table, handle).unwrap();
     assert!(!graphic.is_loaded());
     assert_eq!(graphic.shared_model(), None);
     assert_eq!(graphic.texture(0), None);

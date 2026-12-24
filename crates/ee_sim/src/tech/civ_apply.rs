@@ -553,7 +553,7 @@ mod class_upgrade_tests {
     use crate::ids::ClassId;
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
 
-    fn fixture() -> (crate::World, crate::ids::PlayerHandle, u64) {
+    fn fixture() -> (crate::World, crate::ids::PlayerHandle, crate::ids::StatsHandle) {
         let mut w = crate::World::new();
         // Slot 7's upgrade is linked to class 1, not the requested slot.
         w.unit_classes_mut().insert(ClassId::new(7), UnitClass::new());
@@ -572,10 +572,10 @@ mod class_upgrade_tests {
         upgrade.fields.mArmor[2] = 4.0;
         let handle = w.register_upgrade(upgrade);
         let mut player = Box::new(Player::new());
-        player.objects.upgrades = vec![0; 8];
-        player.objects.upgrades[7] = handle.raw_u64();
+        player.objects.upgrades = vec![None; 8];
+        player.objects.upgrades[7] = Some(handle);
         let player = w.register_unplaced_player(player);
-        (w, player, handle.raw_u64())
+        (w, player, handle)
     }
 
     #[test]
@@ -590,7 +590,7 @@ mod class_upgrade_tests {
     fn a_class_without_an_upgrade_or_an_unlisted_class_returns_nothing() {
         let (mut w, player, handle) = fixture();
         assert_eq!(ClassStats(ClassId::new(1)).read(&w, Some(player)), None);
-        w.player_by_handle_mut(player).unwrap().objects.upgrades[6] = handle;
+        w.player_by_handle_mut(player).unwrap().objects.upgrades[6] = Some(handle);
         assert_eq!(ClassStats(ClassId::new(6)).read(&w, Some(player)), None);
         drop(w.remove_upgrade(handle));
         assert_eq!(ClassStats(ClassId::new(7)).read(&w, Some(player)), None);
@@ -604,7 +604,7 @@ mod class_upgrade_tests {
         let mut replacement = UnitClassUpgrade::new(Some(ClassId::new(1)));
         replacement.fields.mAttack = 7.;
         let new = w.register_upgrade(replacement);
-        w.player_by_handle_mut(player).unwrap().objects.upgrades[7] = new.raw_u64();
+        w.player_by_handle_mut(player).unwrap().objects.upgrades[7] = Some(new);
         update.apply_in(&mut w);
         let up = &w.upgrade(new).unwrap().fields;
         assert_eq!((up.mGatherTimes[6], up.mGatherTimes[5]), (12, 0));

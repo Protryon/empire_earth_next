@@ -15,8 +15,6 @@ use ee_sim::app::capture_record::Record;
 
 use crate::app::camera::{self, EeAppCameraFields, EE_APP_CAMERA_UPDATE_DONE, EE_APP_CAMERA_UPDATE_ORTHO};
 
-use super::P;
-
 /// The camera's field of view, 30 degrees in radians (was EECameraControl.cpp's `sCameraFieldOfView`, computed in
 /// float as the C++ did).
 const CAMERA_FIELD_OF_VIEW: f32 = 0.017453292f32 * 30.0f32;
@@ -91,8 +89,7 @@ fn set_world_camera(
     view: &ee_base::math::types::GeTransformation,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let manager = sim_world.world_record.mScenarioManager as P;
-    if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(manager as u64) {
+    if let Some(mid) = sim_world.world_record.mScenarioManager {
         if sim_world.scenario().manager(mid).map(|mgr| mgr.fields.mIsMovingCamera).unwrap_or(false) {
             return false;
         }

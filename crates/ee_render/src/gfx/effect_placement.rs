@@ -275,7 +275,7 @@ mod tests {
             &self.rng
         }
         fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect {
-            self.effects[crate::gfx::effect_reads::graphic_handle(effect) - 1]
+            self.effects[effect.unwrap().handle() - 1]
         }
         fn next(&mut self, effect: Option<EffectId>, _: &ee_sim::World) -> Option<EffectId> {
             let next = effect.map_or(0, |e| e.index() + 1);
@@ -291,7 +291,7 @@ mod tests {
             world.map().map_or(7.0, |map| map.tile_by_array_index(0).unwrap().height())
         }
         fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, _sim_world: &mut ee_sim::World) {
-            self.placed.push((crate::gfx::effect_reads::graphic_handle(effect), *point));
+            self.placed.push((effect.unwrap().handle(), *point));
         }
     }
 

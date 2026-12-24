@@ -9,7 +9,7 @@ use ee_render::gfx::effect_game::{EffectGame, EffectVisibility, NoMedia};
 use ee_render::gfx::effect_obj::SoundNode;
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::manager_obj::EeGfxEffectManager;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
+use ee_sim::ids::GraphicObjectHandle;
 
 use super::{db_media, global_objects, rast};
 
@@ -29,18 +29,17 @@ impl EffectGame for GameAroundEffects {
     fn play_animation(
         &self,
         at: &Ge3DPoint,
-        object: GraphicObjectHandle,
+        object: Option<GraphicObjectHandle>,
         held: Option<SoundNode>,
         frame: u32,
         start: bool,
         world: &ee_sim::World,
     ) -> Option<SoundNode> {
-        super::utilities::play_animation_sound(at, object.raw(), 0, held.map(node), frame, start, world)
-            .map(held_by_effect)
+        super::utilities::play_animation_sound(at, object, 0, held.map(node), frame, start, world).map(held_by_effect)
     }
 
     fn play_sound(&self, id: u32) -> Result<Option<SoundNode>, NoMedia> {
-        let row = crate::preload_media::sound_obj(crate::preload_media::sound_get(id)).ok_or(NoMedia)?;
+        let row = crate::preload_media::sound_get(id).and_then(crate::preload_media::sound_obj).ok_or(NoMedia)?;
         let fields = row.fields();
         let node = sound_manager::current()
             .zip(row.sample())
@@ -131,7 +130,6 @@ mod tests {
     fn step_through_the_games_answers(kind: i32) {
         use crate::gamecpp::fx_world::{self, EffectSite};
         use ee_data::tables::EeDataGraphicEffectFields;
-        use ee_render::gfx::effect_reads::GraphicEffectId;
         use ee_render::gfx::gobj_media::{GraphicMedia, GraphicMediaLoader, LoadedGraphic};
         use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, GraphicTable};
         use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld};
@@ -170,7 +168,7 @@ mod tests {
             let slot = super::super::persistent::new_effect_manager(cell, &session);
             world.world_record.mEffectManager = slot as _;
             let fields = EeDataGraphicEffectFields { mKind: kind, mDuration: 5000, ..Default::default() };
-            let graphic = GraphicEffectId::from_handle(session.graphic_effects.fixture(fields, object));
+            let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);
             let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
             let made = fx_world::create(graphic, site, world).expect("an effect");

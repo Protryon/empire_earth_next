@@ -119,8 +119,8 @@ impl Launch {
                 let key = step.key?;
                 let actor = step.handle?;
                 if retained.is_none() {
-                    let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;
-                    if graphic_effect != 0 {
+                    let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect;
+                    if graphic_effect.is_some() {
                         let place =
                             EffectPlace::Unit { unit: Some(actor), keeps_unit: false, tag_point: 0, goal_index: 0 };
                         step.world.emit_effect(EffectRequest { graphic_effect, place });

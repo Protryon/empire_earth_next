@@ -1,7 +1,7 @@
 //! Plain screen state of the UI thread.
 //! Handle lifetimes still belong to the UI flow that created the object.
 use ee_base::fs::path_obj::FsPath;
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
+use ee_sim::ids::SoundObjectHandle;
 use std::cell::Cell;
 
 /// What the screens keep between calls. Each part is used by one sequence of screen calls.
@@ -12,11 +12,11 @@ pub(crate) struct Kept {
     /// The unit the debug sound panel has selected, 0 for none.
     pub(crate) debug_unit: Option<ee_sim::ids::UnitHandle>,
     /// The sound of that unit's class or model.
-    pub(crate) debug_sound: SoundObjectHandle,
+    pub(crate) debug_sound: Option<SoundObjectHandle>,
 }
 
 impl Kept {
-    const NONE: Kept = Kept { lobby_copy: 0, debug_unit: None, debug_sound: SoundObjectHandle::NONE };
+    const NONE: Kept = Kept { lobby_copy: 0, debug_unit: None, debug_sound: None };
 }
 
 thread_local! {
@@ -73,6 +73,6 @@ mod tests {
         assert_eq!((kept().lobby_copy, kept().debug_unit), (10, ee_sim::ids::UnitHandle::from_raw(11)));
         keep(|k| k.lobby_copy = 0);
         assert_eq!((kept().lobby_copy, kept().debug_unit), (0, ee_sim::ids::UnitHandle::from_raw(11)));
-        assert!(kept().debug_sound.is_null());
+        assert!(kept().debug_sound.is_none());
     }
 }

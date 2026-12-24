@@ -157,7 +157,7 @@ fn launch_projectile(
         EffectEntry::UnitToPoint => EffectPlace::UnitToPoint { unit: from, at: args.at, goal_index: args.goal_index },
         _ => unreachable!("projectile entry"),
     };
-    let request = EffectRequest { graphic_effect: effect_reads::graphic_handle(g) as u64, place };
+    let request = EffectRequest { graphic_effect: g, place };
     let (projectile, view) = effect_reads::EffectUnit { token, handle: from, id: None }
         .with_views(sim_world, |views| launch.resolve(views.world, request))
         .expect("admitted projectile");

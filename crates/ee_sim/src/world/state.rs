@@ -85,7 +85,7 @@ pub struct World {
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by the handle each got when it was registered.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
-    upgrades: HandleMap<Box<UnitClassUpgrade>>,
+    upgrades: HandleMap<StatsHandle, Box<UnitClassUpgrade>>,
     upgrade_keys: crate::ids::KeyIssuer<crate::ids::StatsHandle>,
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
@@ -589,23 +589,23 @@ impl World {
     pub fn register_upgrade(&mut self, mut obj: Box<UnitClassUpgrade>) -> StatsHandle {
         let key = self.upgrade_keys.issue();
         obj.key = Some(key);
-        self.upgrades.insert(key.raw_u64(), obj);
+        self.upgrades.insert(key, obj);
         key
     }
 
     /// Returns `true` if `handle` names a live [`UnitClassUpgrade`] owned by this world.
     pub fn is_live_upgrade(&self, handle: impl HandleKey<StatsHandle>) -> bool {
-        handle.key().is_some_and(|handle| self.upgrades.contains(handle.raw_u64()))
+        handle.key().is_some_and(|handle| self.upgrades.contains(handle))
     }
 
     /// Shared checked access to a live [`UnitClassUpgrade`] by handle.
     pub fn upgrade(&self, handle: impl HandleKey<StatsHandle>) -> Option<&UnitClassUpgrade> {
-        self.upgrades.get(handle.key()?.raw_u64()).map(Box::as_ref)
+        self.upgrades.get(handle.key()?).map(Box::as_ref)
     }
 
     /// Mutable checked access to a live [`UnitClassUpgrade`] by handle.
     pub fn upgrade_mut(&mut self, handle: impl HandleKey<StatsHandle>) -> Option<&mut UnitClassUpgrade> {
-        self.upgrades.get_mut(handle.key()?.raw_u64()).map(Box::as_mut)
+        self.upgrades.get_mut(handle.key()?).map(Box::as_mut)
     }
 
     /// Borrow the disjoint parts used during an upgrade without resolving class pointers.
@@ -621,13 +621,13 @@ impl World {
         &mut self,
         handle: impl HandleKey<StatsHandle>,
     ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable, &ee_data::tables::SimulationData)> {
-        let upgrade = self.upgrades.get_mut(handle.key()?.raw_u64())?;
+        let upgrade = self.upgrades.get_mut(handle.key()?)?;
         Some((upgrade.as_mut(), &self.unit_classes, &self.data))
     }
 
     /// Removes a live [`UnitClassUpgrade`] from this world and returns ownership to the caller.
     pub fn remove_upgrade(&mut self, handle: impl HandleKey<StatsHandle>) -> Option<Box<UnitClassUpgrade>> {
-        self.upgrades.remove(handle.key()?.raw_u64())
+        self.upgrades.remove(handle.key()?)
     }
 
     // ---- WP-B: Players and computer players ----

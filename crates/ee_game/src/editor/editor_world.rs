@@ -18,8 +18,7 @@ use ee_sim::unit_ids::EEUnitMovementFlag::{kMovementAir, kMovementLand, kMovemen
 /// across a callback that may replace it.
 #[cfg(not(test))]
 pub(super) fn current_manager(sim_world: &ee_sim::World) -> Option<ee_sim::ids::ScenarioManagerId> {
-    let view = ee_sim::world::WorldView::from_world(sim_world)?;
-    ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as u64)
+    ee_sim::world::WorldView::from_world(sim_world)?.fields().get().mScenarioManager
 }
 
 /// The editor asks about one enemy at a time. Borrow the table only for that op.

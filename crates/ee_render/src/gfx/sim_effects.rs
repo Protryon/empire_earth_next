@@ -10,7 +10,7 @@ use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.
 pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
-    let mut a = EeGfxEffectArgs { graphic_effect: request.graphic_id(), ..EeGfxEffectArgs::default() };
+    let mut a = EeGfxEffectArgs { graphic_effect: request.graphic_effect, ..EeGfxEffectArgs::default() };
     match request.place {
         EffectPlace::Unit { unit, keeps_unit, tag_point, goal_index } => {
             a.entry = EffectEntry::Unit;
@@ -61,7 +61,7 @@ pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
 fn place_decal(token: EffectScope<'_>, request: &EffectRequest, sim_world: &mut ee_sim::World) {
     use crate::gfx::effect_obj;
     let visibility = token.effects().game().visibility();
-    let Some(effect) = request.graphic_id() else { return };
+    let Some(effect) = request.graphic_effect else { return };
     if !visibility.battlefield {
         return;
     }

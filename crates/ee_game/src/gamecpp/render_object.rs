@@ -38,8 +38,7 @@ use crate::mods::presentation;
 use crate::mods::textures::UnitTextures;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
+use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 
 /// `gMouse->mPosition`.
 #[cfg(not(test))]
@@ -59,15 +58,11 @@ fn player_color(player: P, sim_world: &ee_sim::World) -> [f32; 3] {
 
 /// The class's scaffolding model for player `player` (`gWorld.mPlayers[player]`'s upgrade of the scaffolding class),
 /// none for a class without one.
-fn scaffolding_model(class: UnitClassHandle, player: usize, sim_world: &ee_sim::World) -> GraphicObjectHandle {
-    let Some(scaffolding) = sim_world.unit_classes().by_handle(class).and_then(|c| c.links.mScaffoldingClass) else {
-        return GraphicObjectHandle::NONE;
-    };
-    let Some(owner) = ee_sim::world::WorldView::from_world(sim_world).and_then(|v| v.player(player)) else {
-        return GraphicObjectHandle::NONE;
-    };
+fn scaffolding_model(class: UnitClassHandle, player: usize, sim_world: &ee_sim::World) -> Option<GraphicObjectHandle> {
+    let scaffolding = sim_world.unit_classes().by_handle(class)?.links.mScaffoldingClass?;
+    let owner = ee_sim::world::WorldView::from_world(sim_world)?.player(player)?;
     let upgrade = ee_sim::units::player_upgrades::at(sim_world, Some(owner.key()), usize::from(scaffolding.raw()));
-    sim_world.upgrade(upgrade).map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+    sim_world.upgrade(upgrade)?.links.mModel
 }
 
 /// `gMusicFollowsBattle` (a reference into the preferences).
@@ -535,7 +530,7 @@ impl FillHost for GameFill<'_> {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         terrain_in(self.world).mesh_z(x, y)
     }
-    fn model_frames(&mut self, object: GraphicObjectHandle, index: usize) -> u32 {
+    fn model_frames(&mut self, object: Option<GraphicObjectHandle>, index: usize) -> u32 {
         super::gfxops_direct::gobj_frame_count(&self.world.shared, object, index)
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
@@ -585,10 +580,10 @@ impl FillHost for GameFill<'_> {
     fn group_contains(&mut self, player: PlayerHandle, unit: UnitId) -> bool {
         let complex = self.complex_handle(unit);
         let Some(p) = self.player_rec(player) else { return false };
-        let g = p.objects.mSelectedGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
+        let g = p.objects.mSelectedGroup;
         self.world
             .groups()
-            .get_raw(g)
+            .get(g)
             .is_some_and(|gr| ee_sim::ids::UnitHandle::from_u64(complex).is_some_and(|unit| gr.units.contains(&unit)))
     }
     fn parts(&mut self, ru: &mut ListUnit, unit: UnitId) {
@@ -645,16 +640,11 @@ impl FillHost for GameFill<'_> {
             RO_AE_MORALE.contains(&i64::from(snapshot.template.mKind)).then(|| snapshot.strength_in(self.world))
         })
     }
-    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> GraphicObjectHandle {
-        const NONE: GraphicObjectHandle = GraphicObjectHandle::NONE;
-        let Some(cls) = self.world.unit_classes().by_handle(class) else {
-            return NONE;
-        };
-        let Some(scaffolding) = cls.links.mScaffoldingClass else { return NONE };
-        let Some(pid) = ee_sim::ids::PlayerId::from_index(player as usize) else { return NONE };
-        let Some(p) = self.world.player(pid) else { return NONE };
-        let upgrade = p.objects.upgrades.get(usize::from(scaffolding.raw())).copied().unwrap_or(0);
-        self.world.upgrade(upgrade).map_or(NONE, |u| u.links.mModel)
+    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<GraphicObjectHandle> {
+        let scaffolding = self.world.unit_classes().by_handle(class)?.links.mScaffoldingClass?;
+        let p = self.world.player(ee_sim::ids::PlayerId::from_index(player as usize)?)?;
+        let upgrade = *p.objects.upgrades.get(usize::from(scaffolding.raw()))?;
+        self.world.upgrade(upgrade)?.links.mModel
     }
     fn unit(&mut self, world: &ee_sim::World, id: i32) -> Option<UnitId> {
         world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(u32::try_from(id).ok()?))
@@ -875,7 +865,7 @@ fn fill_doppelganger_object(
     if !graphic.is_loaded() {
         return;
     }
-    let model = owner.shared().graphics.active().model(image.model.raw() as u64, image.animation() as usize);
+    let model = owner.shared().graphics.active().model(image.model, image.animation() as usize);
     if lists.object_count >= RO_OBJECT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
@@ -962,7 +952,7 @@ fn fill_doppelganger_unit(
     if !graphic.is_loaded() {
         return;
     }
-    let model = owner.shared().graphics.active().model(image.model.raw() as u64, image.animation() as usize);
+    let model = owner.shared().graphics.active().model(image.model, image.animation() as usize);
     if lists.unit_count >= RO_UNIT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
@@ -983,7 +973,7 @@ fn fill_doppelganger_unit(
     let player_color = player_color(image.owner, sim_world);
     let source = image.model;
     let head = &mut lists.units[lists.unit_count as usize].head;
-    head.source2 = GraphicObjectHandle::NONE;
+    head.source2 = None;
     head.player_color = player_color;
     head.area_effect_strength = 0;
     head.scale = scale;
@@ -1040,10 +1030,10 @@ fn fill_ghost_records(
     } {
         let g = &obj.fields;
         let class = obj.class.handle;
-        let upgrade = obj.upgrade as P;
-        let source = sim_world.upgrade(upgrade as u64).expect("ghost stats").links.mModel;
+        let upgrade = obj.upgrade;
+        let source = sim_world.upgrade(upgrade).expect("ghost stats").links.mModel;
         record.unit.head.source = source;
-        let player_color = player_color(g.mPlayer.raw(), sim_world);
+        let player_color = super::pcolor(g.mPlayer, sim_world);
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;
         let unit_type = sim_world.unit_classes().by_handle(class).expect("ghost class").fields.mUnitType as i32 as i64;
@@ -1059,11 +1049,17 @@ fn fill_ghost_records(
         record.unit.head.animation = (g.mAnimation as i64) as i32;
         record.unit.head.texture = Gobj::of(owner.shared().graphics.active(), source).and_then(|graphic| {
             let own = graphic.texture(record.unit.head.animation as usize);
-            textures.drawn(sim_world, g.mPlayer.raw() as i32, unit_type as i32, &graphic, own)
+            textures.drawn(
+                sim_world,
+                ee_sim::ids::PlayerHandle::opt_raw(g.mPlayer) as i32,
+                unit_type as i32,
+                &graphic,
+                own,
+            )
         });
-        record.unit.head.source2 = GraphicObjectHandle::NONE;
+        record.unit.head.source2 = None;
         record.unit.head.is_fogged = false;
-        record.unit.head.scale = sim_world.upgrade(upgrade as u64).expect("ghost stats").fields.mScale;
+        record.unit.head.scale = sim_world.upgrade(upgrade).expect("ghost stats").fields.mScale;
         record.unit.head.can_place = (g.mCanPlace as i64) != 0;
         let uc = &sim_world.unit_classes().by_handle(class).expect("ghost class").fields;
         record.unit.head.grid_size = (uc.mTileSize as i64) as i32;
@@ -1125,7 +1121,7 @@ impl DrawnHost for DrawnAsk<'_> {
         let z = terrain_in(sim_world).mesh_z(x, y);
         let t = placed(self.camera_yaw, x, y, z);
         let graphic = ee_sim::units::uu_body::unit_graphic(sim_world, UnitHandle::from_raw(self.unit));
-        let model = self.owner.shared().graphics.active().model(graphic.raw() as u64, 0);
+        let model = self.owner.shared().graphics.active().model(graphic, 0);
         model_in_view(self.owner, model, &t, self.scale)
     }
 }

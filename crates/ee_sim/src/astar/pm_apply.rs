@@ -183,7 +183,7 @@ impl RouteAction {
     ) {
         match self {
             Self::Insert(entry) => goals::add_goal_in(owner, unit, entry, 1, sim_world),
-            Self::Set(entry) => goals::unit_set_goal_in(owner, unit.raw_u64(), entry, true, sim_world),
+            Self::Set(entry) => goals::unit_set_goal_in(owner, unit, entry, true, sim_world),
             Self::PrepareMove => {
                 #[cfg(not(test))]
                 crate::units::cu_body::prepare_to_move_in(owner, Some(unit), sim_world);

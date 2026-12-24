@@ -339,12 +339,12 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     assert!(matches!(start, Some(DepartureStart::OffMap { tile: None, player: None })));
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 5);
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
+    stats.links.mDeathSound = crate::ids::SoundObjectHandle::from_raw(55);
     let stats = world.register_upgrade(stats);
     world.units_mut().get_mut(id).unwrap().unit.mStats = Some(stats);
     assert!(matches!(
         UnitStep::new(&mut world, unit, false).mark_dead(true),
-        DeathPhase::Sound { link: 55, class: None }
+        DeathPhase::Sound { link, class: None } if link.raw() == 55
     ));
     let u = world.units_mut().get_mut(id).unwrap();
     assert_eq!((u.unit.mHitPoints, u.unit.mResourceAmount), (0, 42));
@@ -646,7 +646,7 @@ fn death_effect_keeps_resources_until_the_sound_decision() {
     let cls = crate::ids::ClassId::new(2);
     let mut c = crate::world::UnitClass::new();
     c.fields.mUnitType = UNIT_TYPE_FARM;
-    c.links.mDeathEffect = crate::world::unit_class_fields::GraphicEffectHandle::from_raw(41);
+    c.links.mDeathEffect = crate::world::graphic_effects::GraphicEffectId::from_handle(41);
     world.unit_classes_mut().insert(cls, c);
     let mut u = Box::new(crate::world::Unit::new(false));
     u.unit.mUnitClass = Some(cls);
@@ -654,7 +654,7 @@ fn death_effect_keeps_resources_until_the_sound_decision() {
     u.rts.mTileX = OFF_MAP as i32;
     let (id, unit) = world.units_mut().insert_unit(u, false);
     let mut step = crate::units::step::UnitStep::for_tick(&mut world, unit);
-    assert!(matches!(step.mark_dead(true), DeathPhase::Effect(41)));
+    assert!(matches!(step.mark_dead(true), DeathPhase::Effect(effect) if effect.handle() == 41));
     assert_eq!(step.world.units().get(id).unwrap().unit.mResourceAmount, 8);
     assert!(matches!(step.death_sound(), DeathPhase::Ready { complex: false, sight: None }));
     assert_eq!(step.world.units().get(id).unwrap().unit.mResourceAmount, 0);

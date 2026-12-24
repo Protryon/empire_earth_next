@@ -78,12 +78,6 @@ impl UnitClass {
         self.key.expect("a class has no handle before a table takes it in")
     }
 
-    /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, `i < 29`; 0: none).
-    #[inline]
-    pub fn effect_handle(&self, i: usize) -> u64 {
-        self.links.effect_member(i).raw() as u64
-    }
-
     /// Typed class id (`ClassId`).
     pub fn id(&self) -> ClassId {
         self.id
@@ -164,7 +158,7 @@ pub struct UnitClassTable {
     /// Lives as long as the table, so no class gets the handle of an earlier one.
     pub(super) keys: KeyIssuer<UnitClassHandle>,
     /// O(1) reverse map from a class's handle to its registered [`ClassId`].
-    handle_to_id: HandleMap<ClassId>,
+    handle_to_id: HandleMap<UnitClassHandle, ClassId>,
     /// Newly allocated classes awaiting `register` during `CreateUnitClasses`.
     #[allow(clippy::vec_box)]
     pending: Vec<Box<UnitClass>>,
@@ -224,7 +218,7 @@ impl UnitClassTable {
         }
         let Some(handle) = handle else {
             if let Some(old) = self.slots[idx].take() {
-                self.handle_to_id.remove(old.as_handle().raw_u64());
+                self.handle_to_id.remove(old.as_handle());
             }
             return;
         };
@@ -232,9 +226,9 @@ impl UnitClassTable {
             let mut cls = self.pending.swap_remove(pos);
             cls.id = id;
             if let Some(old) = self.slots[idx].replace(cls) {
-                self.handle_to_id.remove(old.as_handle().raw_u64());
+                self.handle_to_id.remove(old.as_handle());
             }
-            self.handle_to_id.insert(handle.raw_u64(), id);
+            self.handle_to_id.insert(handle, id);
         }
     }
 
@@ -245,15 +239,14 @@ impl UnitClassTable {
             self.slots.resize_with(idx + 1, || None);
         }
         cls.id = id;
-        let taken = |key: UnitClassHandle| {
-            self.handle_to_id.contains(key.raw_u64()) || self.pending.iter().any(|c| c.key == Some(key))
-        };
+        let taken =
+            |key: UnitClassHandle| self.handle_to_id.contains(key) || self.pending.iter().any(|c| c.key == Some(key));
         cls.key = Some(self.keys.admit(cls.key, taken));
         let handle = cls.as_handle();
         if let Some(old) = self.slots[idx].replace(cls) {
-            self.handle_to_id.remove(old.as_handle().raw_u64());
+            self.handle_to_id.remove(old.as_handle());
         }
-        self.handle_to_id.insert(handle.raw_u64(), id);
+        self.handle_to_id.insert(handle, id);
         handle
     }
 
@@ -309,7 +302,7 @@ impl UnitClassTable {
 
     /// Looks up the [`ClassId`] of a registered class by its handle in O(1).
     pub fn id_of_handle(&self, handle: impl Into<Option<UnitClassHandle>>) -> Option<ClassId> {
-        self.handle_to_id.get(handle.into()?.raw_u64()).copied()
+        self.handle_to_id.get(handle.into()?).copied()
     }
 
     /// Iterates over every occupied `(ClassId, &UnitClass)` slot in index order.

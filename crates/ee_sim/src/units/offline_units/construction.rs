@@ -57,7 +57,7 @@ impl Construction {
 
     pub fn capture(w: &World, ids: &UnitsById, owner: SavedUnitId, g: Build) -> Result<Self, &'static str> {
         let Held::Object(handle) = g.target else { return Err("missing building") };
-        let target = ids.saved(w, handle.raw_u64()).map_err(|_| "unresolved building")?;
+        let target = ids.saved(w, handle).map_err(|_| "unresolved building")?;
         let id = w.units().get_by_handle(handle).and_then(|u| u.unit.mUnitClass).ok_or("classless building")?;
         let mut order = Self {
             target,

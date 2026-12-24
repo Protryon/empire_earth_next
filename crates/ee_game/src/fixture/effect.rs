@@ -66,7 +66,7 @@ pub(super) fn run(line: &[u8], owner: &'static crate::sim_world::WorldCell, sim_
         }),
         _ => return "rejected",
     };
-    let request = EffectRequest { graphic_effect: graphic.handle() as u64, place };
+    let request = EffectRequest { graphic_effect: Some(graphic), place };
     let made = make(&request, kind, sim_world);
     host::stderr(&format!("TEST UI effect {row} site {site} handle {}\n", made.unwrap_or(0)));
     if made.is_some() {
@@ -109,7 +109,8 @@ fn on_ground(x: f32, y: f32, sim_world: &World) -> Option<Ge3DPoint> {
 fn make(request: &EffectRequest<'_>, kind: Option<GraphicKind>, sim_world: &mut World) -> Option<u32> {
     let args = args_of(request)?;
     let manager = fx_world::current(sim_world)?;
-    let lend = |kind, world: &World| world.shared.graphic_effects.lend_kind(request.graphic_effect as usize, kind);
+    let effect = request.graphic_effect?;
+    let lend = |kind, world: &World| world.shared.graphic_effects.lend_kind(effect, kind);
     if kind.is_some() {
         lend(kind, sim_world);
     }

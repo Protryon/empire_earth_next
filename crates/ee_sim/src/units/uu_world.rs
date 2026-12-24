@@ -746,7 +746,7 @@ impl ClearanceSite {
                 SiteInputs {
                     unit,
                     class: u.class_in(world).map(|c| c.handle()),
-                    player: u.player_in(world).and_then(|p| PlayerHandle::from_u64(p.handle())),
+                    player: u.player_in(world).map(|p| p.key()),
                     at: [x as i32, y as i32],
                     force: false,
                 }

@@ -21,28 +21,28 @@ use ee_data::era::Era;
 use ee_sim::ids::UnitHandleKey;
 
 use ee_base::fs::ResultCode as _;
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
+use ee_sim::ids::SoundObjectHandle;
 
 /// An ambient sound (was the C++ class `EEAmbientSound`, ee/EEAmbientSound.h; game core round 25): its record, the
 /// sound object and its playing instance. A dropped sound unloads its sound object's media (the C++ destructor).
 #[allow(non_snake_case)]
 struct SoundM {
     fields: EeAppAmbientSoundFields,
-    mSound: SoundObjectHandle,
+    mSound: Option<SoundObjectHandle>,
     mInstance: Option<Node>,
 }
 
 impl SoundM {
     /// `EEAmbientSound()`: silent, no sound object, full probability, normal pitch.
     fn new() -> SoundM {
-        SoundM { fields: EeAppAmbientSoundFields::default(), mSound: SoundObjectHandle::NONE, mInstance: None }
+        SoundM { fields: EeAppAmbientSoundFields::default(), mSound: None, mInstance: None }
     }
 }
 
 impl Drop for SoundM {
     fn drop(&mut self) {
-        if !self.mSound.is_null() {
-            crate::preload_media::sound_unload_media(self.mSound);
+        if let Some(sound) = self.mSound {
+            crate::preload_media::sound_unload_media(sound);
         }
     }
 }
@@ -106,7 +106,7 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
     fn play(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
         let s = &mut self.0.mSounds[slot];
-        if let (Some(m), Some(id)) = (sound_manager(), sample_id(s.mSound)) {
+        if let (Some(m), Some(id)) = (sound_manager(), s.mSound.and_then(sample_id)) {
             m.play(id, volume, pan, pitch, false);
         }
     }
@@ -115,8 +115,9 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
     fn start(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32, looping: bool) {
         let s = &mut self.0.mSounds[slot];
-        s.mInstance =
-            sound_manager().zip(sample_id(s.mSound)).and_then(|(m, id)| m.play_node(id, volume, pan, pitch, looping));
+        s.mInstance = sound_manager()
+            .zip(s.mSound.and_then(sample_id))
+            .and_then(|(m, id)| m.play_node(id, volume, pan, pitch, looping));
     }
     fn set_parameters(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
         if let Some((m, n)) = sound_manager().zip(self.0.mSounds[slot].mInstance) {
@@ -133,25 +134,24 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
     fn load_sound(&mut self, slot: usize) -> (bool, Option<bool>) {
         let s = &mut self.0.mSounds[slot];
-        let mut loaded = !s.mSound.is_null();
+        let mut loaded = s.mSound.is_some();
         let mut looping = None;
         if !loaded {
             let index = s.fields.mSoundIndex as u32;
             s.mSound = crate::preload_media::sound_get(index);
-            if !s.mSound.is_null() {
+            if let Some(sound) = s.mSound {
                 loaded = true;
-                let _ = crate::preload_media::sound_load_media(s.mSound);
-                looping = Some(crate::preload_media::sound_fields(s.mSound).mLooping);
+                let _ = crate::preload_media::sound_load_media(sound);
+                looping = Some(crate::preload_media::sound_fields(sound).mLooping);
             }
         }
         (loaded, looping)
     }
     fn unload_sound(&mut self, slot: usize) {
         let s = &mut self.0.mSounds[slot];
-        if !s.mSound.is_null() {
-            crate::preload_media::sound_unload_media(s.mSound);
+        if let Some(sound) = s.mSound.take() {
+            crate::preload_media::sound_unload_media(sound);
         }
-        s.mSound = SoundObjectHandle::NONE;
     }
     fn time_of_day(&mut self) -> f32 {
         self.2
@@ -195,7 +195,7 @@ fn load_sounds(m: &mut AmbientHead, file: FileHandle) -> i32 {
             let slot = i32_at(&record, RECORD_INDEX);
             if slot >= 0 {
                 let Some(s) = m.mSounds.get_mut(slot as usize) else { continue };
-                s.mSound = SoundObjectHandle::NONE;
+                s.mSound = None;
                 let r = record_of(&record);
                 ambient::init(&mut s.fields, &r);
             }

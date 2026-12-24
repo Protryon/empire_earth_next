@@ -82,7 +82,7 @@ fn object() -> Gobj {
     let loaded = LoadedGraphic { mModel: model, mModels: [model; EE_DATA_GRAPHIC_STATES], ..Default::default() };
     let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = crate::gfx::effect_reads::tests::push_loaded(&mut table, Default::default(), loaded);
-    Gobj::of(&table, GraphicObjectHandle::from_raw(handle)).expect("the pushed object")
+    Gobj::of(&table, handle).expect("the pushed object")
 }
 
 /// An effect of `kind` as the queue holds it: two parts, a model for each it can draw (a texture none is drawn all the

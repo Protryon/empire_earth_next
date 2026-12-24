@@ -3,7 +3,7 @@
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::UnitHandle;
 use ee_sim::units::uu_ffi::compute_sound_in;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
+use ee_sim::ids::GraphicObjectHandle;
 use ee_sim::world::UnitView;
 
 use crate::gfx::effect_game::EffectGame;
@@ -40,7 +40,7 @@ fn keep_sound(ask: &EeGfxEffectAsk, sound: Option<SoundNode>) {
 fn play(
     ask: &EeGfxEffectAsk,
     at: &Ge3DPoint,
-    object: GraphicObjectHandle,
+    object: Option<GraphicObjectHandle>,
     frame: u32,
     start: bool,
     world: &ee_sim::World,
@@ -67,7 +67,7 @@ pub(super) fn emitter(
     world: &ee_sim::World,
 ) {
     if let Some(object) = token.graphic(ask.head().graphic_effect).object() {
-        play(ask, location, object.handle(), 0, first, world);
+        play(ask, location, Some(object.handle()), 0, first, world);
     }
 }
 

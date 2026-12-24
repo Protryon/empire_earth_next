@@ -1027,7 +1027,10 @@ local function assign_gatherers(view, memory)
             local u = records[id]
             if u ~= nil and u.inside == nil then
                 if u.category == "boat" then
-                    if key == "idle" and not (memory.boat_escape and memory.boat_escape[id]) then
+                    -- Give the first boat time to clear the launch.
+                    local launch = memory.spears and memory.spears.launch
+                    local leaving = launch and launch.boat == id and view.time < (launch.resume or 0)
+                    if key == "idle" and not leaving and not (memory.boat_escape and memory.boat_escape[id]) then
                         boats[#boats + 1] = u
                     end
                 elseif F().busy(memory, u.id) then

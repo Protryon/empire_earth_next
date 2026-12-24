@@ -701,12 +701,16 @@ pub struct UpgradeCursor {
     end: Option<usize>,
 }
 impl UpgradeCursor {
-    pub(crate) fn advance(&mut self, count: usize, slots: &[u64]) -> Option<crate::ids::StatsHandle> {
+    pub(crate) fn advance(
+        &mut self,
+        count: usize,
+        slots: &[Option<crate::ids::StatsHandle>],
+    ) -> Option<crate::ids::StatsHandle> {
         let end = *self.end.get_or_insert(count);
         while self.next < end {
             let index = self.next;
             self.next += 1;
-            if let Some(handle) = slots.get(index).and_then(|&h| crate::ids::StatsHandle::from_u64(h)) {
+            if let Some(handle) = slots.get(index).copied().flatten() {
                 return Some(handle);
             }
         }
@@ -888,7 +892,7 @@ fn installing_a_view_publishes_the_same_unit_it_retains() {
 
 #[test]
 fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effects() {
-    use crate::ids::{ClassId, PlayerId, TileNodeHandle};
+    use crate::ids::{ClassId, PlayerId, UnitId};
     use crate::world::{game_hooks::GameSession, group::GroupKind, view_tests::FakeWorld, WorldView};
 
     let mut world = crate::World::new();
@@ -905,7 +909,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
         unit.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.rts.mUnitID = id;
         unit.rts.mPlayer = Some(slot);
-        unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         unit.unit.mUnitClass = Some(class);
         unit.unit.mStats = stats;
         unit.unit.mHitPoints = 7;

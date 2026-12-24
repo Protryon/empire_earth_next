@@ -62,7 +62,7 @@ mod tests {
     use super::*;
     use crate::{
         ids::{ClassId, PlayerId},
-        units::{player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle},
+        units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo},
         world::{game_hooks::TestOwner, Player, Unit, UnitClass},
     };
     #[test]
@@ -102,7 +102,7 @@ mod tests {
             let mut p = Box::<Player>::default();
             p.lists.get_or_insert_with(Default::default).off_map.push(EeUnitsOffMapInfo {
                 mLocation: [7, 8],
-                mUnit: RtsUnitHandle::from_raw(unit.raw()),
+                mUnit: ImageLink::Live(unit),
                 mTime: 52,
                 mReason: 1,
             });

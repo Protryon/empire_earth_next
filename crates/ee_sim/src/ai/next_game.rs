@@ -2697,9 +2697,7 @@ pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [
             let player = PlayerView::from_world_handle(world, me.0);
             WorldPublication::for_player(player).view_in(world).is_some()
         }
-        crate::ai::MatchRoster::Installed(_) => {
-            roster.player(slot as usize).is_some_and(|p| p.handle() == me.0.raw_u64())
-        }
+        crate::ai::MatchRoster::Installed(_) => roster.player(slot as usize).is_some_and(|p| p.key() == me.0),
     };
     admitted && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
 }

@@ -26,7 +26,7 @@ mod stubs {
     pub(crate) fn set_viewport_ortho_rect(_: &ee_render::camera::GameCamera, _: &GeRectangle) {}
     pub(crate) fn gobj_frame_count(
         _: &ee_sim::world::game_hooks::SharedWorld,
-        _: ee_sim::world::unit_class_fields::GraphicObjectHandle,
+        _: Option<ee_sim::ids::GraphicObjectHandle>,
         _: usize,
     ) -> u32 {
         0
@@ -59,11 +59,11 @@ mod imp {
     }
     pub(crate) fn gobj_frame_count(
         session: &ee_sim::world::game_hooks::SharedWorld,
-        gobj: ee_sim::world::unit_class_fields::GraphicObjectHandle,
+        gobj: Option<ee_sim::ids::GraphicObjectHandle>,
         idx: usize,
     ) -> u32 {
         let graphics = session.graphics.active();
-        graphics.models().frame(graphics.model(gobj.raw() as u64, idx), 0).count
+        graphics.models().frame(graphics.model(gobj, idx), 0).count
     }
     pub(crate) fn draw_unit_lists(
         system: &mut ee_render::renderer::system::System,

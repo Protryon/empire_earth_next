@@ -878,7 +878,7 @@ pub mod dop {
         pub owner: P,
         pub class: Option<ImageClass>,
         pub live_foundation: bool,
-        pub model: ee_sim::world::unit_class_fields::GraphicObjectHandle,
+        pub model: Option<ee_sim::ids::GraphicObjectHandle>,
         pub maximum: Option<i32>,
     }
 
@@ -905,9 +905,8 @@ pub mod dop {
             let upgrades = &world.player_by_handle(owner)?.objects.upgrades;
             world.upgrade(*upgrades.get(c.fields.mUnitType as usize)?)
         });
-        let model = object
-            .complex_fields()
-            .map_or_else(|| upgrade.map_or(Default::default(), |up| up.links.mModel), |cx| cx.mModel);
+        let model =
+            object.complex_fields().map_or_else(|| upgrade.and_then(|up| up.links.mModel), |cx| cx.mModel.live());
         Image {
             object,
             owner: owner as P,

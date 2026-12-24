@@ -25,7 +25,7 @@ pub(super) fn selected_by(
         .and_then(|u| world.units().key_of(u.unit.mComplexUnit?));
     world
         .groups()
-        .get_raw(p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+        .get(p.objects.mActiveGroup)
         .zip(complex)
         .is_some_and(|(group, complex)| group.units.contains(&complex))
         || p.objects.mViewedUnit == unit

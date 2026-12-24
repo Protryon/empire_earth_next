@@ -10,7 +10,7 @@ fn no_effects(_: &mut System) {}
 fn test_object() -> Gobj {
     let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = crate::gfx::effect_reads::tests::push_loaded(&mut table, Default::default(), Default::default());
-    Gobj::of(&table, ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(handle)).unwrap()
+    Gobj::of(&table, handle).unwrap()
 }
 
 fn unit() -> EeGfxRenderUnit<'static> {
