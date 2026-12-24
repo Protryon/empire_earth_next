@@ -569,7 +569,7 @@ impl EeGfxUnitOpacityFacts {
     pub fn of(world: &World, unit: &ee_sim::world::Unit, show_hidden: i32, stats_scale: f32) -> Self {
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).expect("a unit's class");
         let obstacle = class.fields.mIsObstacle;
-        let unit_handle = unit.as_handle();
+        let unit_handle = unit.key();
         let translucent = match show_hidden {
             1 => {
                 (obstacle || unit.hidden_flags.get().moved())
