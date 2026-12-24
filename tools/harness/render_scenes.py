@@ -260,25 +260,26 @@ SETS = {
                  + [(13, PLACED, 4, dy) for dy in (-6, -3, 3, 6, 9, 12, 16, 20)]
                  + [(62, BETWEEN_UNITS, 0, 12), (200, BETWEEN_UNITS, 4, 12)]),
             dict(halt=1004),
-            dict(shot='placing-nearest', at=(0, 0), zoom=5, pointer=(0.55, 0.45)),
-            dict(shot='placing-near', at=(0, 0), zoom=NEAR, pointer=(0.55, 0.45)),
-            dict(shot='placing-far', at=(0, 0), zoom=FAR, pointer=(0.55, 0.45)),
+            dict(shot='placing-nearest', at=(-8, 0), zoom=5, pointer=(0.55, 0.45)),
+            dict(shot='placing-near', at=(-8, 0), zoom=NEAR, pointer=(0.55, 0.45)),
+            dict(shot='placing-far', at=(-8, 0), zoom=FAR, pointer=(0.55, 0.45)),
         ]),
     ],
     # buildings of the other player that are only remembered, once the citizens that saw them are gone: a house, one that
-    # is half built, and an anti-aircraft gun, beside a gun that is still seen and has turned to the player's balloon
+    # is half built, and a radar centre whose dish was turning, beside one that is still seen and turns on
     'remembered': [
         dict(name='remembered', lobby={183: 'Atomic Age - WW1'}, ai_players=1, steps=[
             dict(halt=60),
-            dict(units=[(32, 24, 2), (32, 24, 8), (37, 22, 0, 2), (37, 25, 5, 2, 50), (145, 22, 6, 2)]),
+            dict(units=[(32, 25, -2), (32, 28, 1), (37, 24, -3, 2), (37, 26, -1, 2, 50), (384, 26, 2, 2)]),
             dict(halt=80),
-            dict(shot='seen', at=(23, 4), zoom=MID),
-            dict(remove=[(24, 2), (24, 8)]),
+            dict(shot='seen', at=(26, -1), zoom=MID),
+            dict(remove=[(25, -2), (28, 1)]),
             dict(halt=100),
-            dict(units=[(145, 12, 4, 2), (90, 9, 4)]),
+            dict(units=[(32, 33, 7), (384, 31, 5, 2)]),
             dict(halt=160),
-            dict(shot='remembered-near', at=(23, 4), zoom=NEAR),
-            dict(shot='remembered-mid', at=(18, 4), zoom=MID),
+            dict(shot='remembered-near', at=(26, -1), zoom=NEAR),
+            dict(shot='remembered-mid', at=(26, -1), zoom=MID),
+            dict(shot='remembered-far', at=(29, 2), zoom=FAR),
         ]),
     ],
     # a first look: where things are (the home, the zooms) for a new seed or map type
