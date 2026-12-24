@@ -108,7 +108,7 @@ impl MainGameHost for Form {
         Ffi.tp_mg_chat_log(crate::ui_host::game_cpp::EeScreensShimText::of(text));
     }
     fn send(&mut self, message: MainGameMessage, world: &mut ee_sim::World) -> i32 {
-        let player = WorldView::from_world(world).map_or(0, |w| w.current_player_index());
+        let player = WorldView::from_world(world).and_then(|w| w.current_player_id());
         hud_sends::send(&hud_sends::main_game(message, player)) as i32
     }
     fn quick_load(&mut self, save: QuickSave, not_found: &[u8]) {

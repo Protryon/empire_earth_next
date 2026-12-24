@@ -659,7 +659,8 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
-            crate::game_log::log_chat(sim_world, super::records::player_rts(sender, sim_world).player_id as u32, text);
+            let player = PlayerId::from_index(super::records::player_rts(sender, sim_world).player_id as usize);
+            crate::game_log::log_chat(sim_world, player.unwrap_or(PlayerId::GAIA), text);
         }
         WorldCommand::ShowChat { sender, local, text, observers } => {
             // the sender's chat target's text (an observer's: the observers'), the line

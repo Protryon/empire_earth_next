@@ -3,6 +3,7 @@
 //! process. The game is reached only through [`Game`] (host.rs); the world's reads are its views.
 
 use ee_sim::app::capture::TraceWriter;
+use ee_sim::ids::PlayerId;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
@@ -716,8 +717,8 @@ impl Driver {
                 }
                 if result != run.results[i] {
                     run.results[i] = result;
-                    if result == 2 {
-                        run.defeats.push(Defeat { player: i as u32, game_ms: time, pt: physics.pt });
+                    if let Some(player) = PlayerId::from_index(i).filter(|_| result == 2) {
+                        run.defeats.push(Defeat { player, game_ms: time, pt: physics.pt });
                     }
                     let what = match result {
                         1 => "victorious",
@@ -795,11 +796,8 @@ impl Driver {
         // --flare: once, the idle human's flare at the player's first building, told to its allies
         if options.flare_ms >= 0 && time >= options.flare_ms {
             self.opt().flare_ms = -1;
-            let s = if (options.flare_player as usize) < count {
-                self.game.flare(owner, options.flare_player, sim_world)
-            } else {
-                EeSimDriverSpot::default()
-            };
+            let player = PlayerId::from_index(options.flare_player as usize).filter(|player| player.index() < count);
+            let s = player.map_or_else(EeSimDriverSpot::default, |player| self.game.flare(owner, player, sim_world));
             if s.found {
                 self.note(&format!(
                     "FLARE at {},{} (player {}) to {} allies at game ms {time}",
@@ -812,11 +810,8 @@ impl Driver {
         // --volcano: once, a volcano 6 tiles off the player's first building; then every game second the boulders
         if options.volcano_ms >= 0 && time >= options.volcano_ms {
             self.opt().volcano_ms = -1;
-            let s = if (options.volcano_player as usize) < count {
-                self.game.volcano(owner, options.volcano_player, sim_world)
-            } else {
-                EeSimDriverSpot::default()
-            };
+            let player = PlayerId::from_index(options.volcano_player as usize).filter(|player| player.index() < count);
+            let s = player.map_or_else(EeSimDriverSpot::default, |player| self.game.volcano(owner, player, sim_world));
             if s.found {
                 self.note(&format!(
                     "VOLCANO cast {} at {},{} (player {}) at game ms {time}",

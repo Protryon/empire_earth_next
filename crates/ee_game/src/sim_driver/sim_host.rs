@@ -8,7 +8,7 @@
 
 use crate::gamecpp as gc;
 
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 use crate::iced_ui::ScreenId;
@@ -372,8 +372,8 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 }
 
 /// The player's first living building.
-fn first_building(player: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
-    let p = crate::tech_tree::objects::published_player(player as i64, sim_world);
+fn first_building(player: PlayerId, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
+    let p = crate::tech_tree::objects::published_player(player.raw().into(), sim_world);
     let mut next = crate::gamecpp::records::first_unit(p, sim_world);
     while let Some(u) = next {
         if crate::gamecpp::records::with_unit(u, |rec| rec.unit.complex_unit.is_some(), sim_world)
@@ -394,7 +394,7 @@ fn first_building(player: u32, sim_world: &mut ee_sim::World) -> Option<UnitHand
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
 pub fn flare(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u32,
+    player: PlayerId,
     sim_world: &mut ee_sim::World,
 ) -> EeSimDriverSpot {
     let human = crate::gamecpp::map::local(sim_world);
@@ -414,7 +414,7 @@ pub fn flare(
 
 /// --volcano: a volcano (the calamity class 9, no caster) cast 6 tiles off the building for that player.
 pub fn volcano(
-    player: u32,
+    player: PlayerId,
     sim_world: &mut ee_sim::World,
     world_cell: &dyn ee_sim::world::game_hooks::GameWorld,
 ) -> EeSimDriverSpot {
@@ -430,7 +430,12 @@ pub fn volcano(
         |_, unit| {
             let x = unit.rts.tile_x + 6;
             let y = unit.rts.tile_y + 6;
-            let order = CastOrder { class: 9, caster: u32::MAX, player, target: CastTarget::Location(x, y) };
+            let order = CastOrder {
+                class: 9,
+                caster: u32::MAX,
+                player: player.raw().into(),
+                target: CastTarget::Location(x, y),
+            };
             Some((x, y, order))
         },
         sim_world,

@@ -1078,7 +1078,9 @@ pub(crate) fn md_point_xy(
 pub(crate) fn md_tile_seen(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     let pl = r::current_player_in(sim_world);
     let player = r::player_rts(pl, sim_world);
-    player.sees_all || crate::gamecpp::map::tile_visibility(call.o.tile, player.player_id as usize, sim_world) > 1
+    player.sees_all
+        || PlayerId::from_index(player.player_id as usize)
+            .is_some_and(|id| crate::gamecpp::map::tile_visibility(call.o.tile, id, sim_world) > 1)
 }
 
 /// Whether the unit converts the picked one, and whether that is in its range when it was asked.

@@ -3,7 +3,7 @@ use crate::hud::hud_views::with_test_world;
 use crate::lobby::lobby_form::{EeScreensLobbyPlayerRecord, LobbyPlayer};
 use crate::ui_host::game_cpp::Fake;
 use ee_sim::app::options_fields::PlayerKind;
-use ee_sim::ids::LobbySeat;
+use ee_sim::ids::{LobbySeat, PlayerId};
 
 fn rasterizers() -> Fake {
     let mut f = Fake::default();
@@ -107,10 +107,11 @@ fn a_slot_shows_its_own_colour() {
 #[test]
 fn a_missing_player_has_no_name() {
     let world = &World::new();
+    let player = |number| PlayerId::new(number).unwrap();
     let mut f = Fake::default();
-    assert!(player_name(&mut f, 3, world).is_empty() && civilization_name(&mut f, 4, world).is_empty());
+    assert!(player_name(&mut f, player(3), world).is_empty() && civilization_name(&mut f, player(4), world).is_empty());
     assert!(current_player_name(&mut f, world).is_empty());
-    assert_eq!(f.calls(), "gt_player(3)\ngt_player(4)\ncurrent_player()");
+    assert_eq!(f.calls(), "gt_player(PlayerId(3))\ngt_player(PlayerId(4))\ncurrent_player()");
 }
 
 #[test]

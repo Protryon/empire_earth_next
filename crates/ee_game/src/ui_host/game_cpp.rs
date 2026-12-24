@@ -1544,7 +1544,7 @@ shims! {
     fn gt_intro_briefing(out: EeScreensShimOut) = crate::menu::scenario_intro::live::briefing;
     fn gt_intro_hints(out: EeScreensShimOut) = crate::menu::scenario_intro::live::hints;
     fn gt_intro_history(out: EeScreensShimOut) = crate::menu::scenario_intro::live::history;
-    @sim_world: &ee_sim::World; fn gt_player(index: u32) -> Option<PlayerHandle> = es_direct::gt_player;
+    @sim_world: &ee_sim::World; fn gt_player(player: PlayerId) -> Option<PlayerHandle> = es_direct::gt_player;
     @sim_world: &ee_sim::World; fn gt_player_name_of(player: PlayerHandle, out: EeScreensShimOut) = es_direct::gt_player_name_of;
     @sim_world: &ee_sim::World; fn gt_player_civilization(player: PlayerHandle, out: EeScreensShimOut) = es_direct::gt_player_civilization;
     fn gt_map_type(options: usize, out: EeScreensShimOut) = es_direct::gt_map_type;
