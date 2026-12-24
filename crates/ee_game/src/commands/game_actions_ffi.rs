@@ -7,7 +7,6 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
@@ -627,7 +626,7 @@ impl game_actions_host::Promotion for Promoted<'_> {
     fn client_state(&mut self) -> ClientState {
         let physics = WorldView::from_world(self.world).and_then(|world| world.physics());
         ClientState {
-            turns: net::global().get(EeNetCommsField::CtsProcessed),
+            turns: net::global().cts_processed(),
             tick: physics.map_or(0, |physics| physics.current_tick),
             selection: session_objs::with_current_client(|client| client.fast_selection_id),
         }
@@ -641,10 +640,10 @@ impl game_actions_host::Promotion for Promoted<'_> {
         session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
-        net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
+        net::global().set_multiplayer(true);
         if let Some(server) = net::global().server {
             let player = self.world.world_record.current_player as u8;
-            server.set_send_to_slot_for_player(player, NetSlot::Host.raw()).ok();
+            server.set_send_to_slot_for_player(player, NetSlot::Host).ok();
         }
         if let Some(player) = current_player(self.world).map(|player| player.handle()) {
             records::with_player_mut(player as usize, |p| p.rts.slot = NetSlot::Host.raw(), self.world);
@@ -672,11 +671,12 @@ impl SessionHost for CommandContext<'_> {
     fn is_server(&mut self) -> bool {
         net::global().is_server()
     }
-    fn boot_player(&mut self, slot: NetSlot, booted: bool, exiting: bool) {
-        session_objs::boot(session_objs::current().expect("a current session"), slot, booted, exiting);
+    fn boot_player(&mut self, slot: NetSlot, booted: bool, exiting: bool, world: &mut World) {
+        let session = session_objs::current().expect("a current session");
+        session_objs::boot(session, slot, booted, exiting, Some(world));
     }
     fn turns_processed(&mut self) -> bool {
-        net::global().get(EeNetCommsField::CtsProcessed) > 0
+        net::global().cts_processed() > 0
     }
     fn user_paused(&mut self, world: &World) -> bool {
         WorldView::from_world(world).is_some_and(|world| world.user_paused())
@@ -708,9 +708,7 @@ impl SessionHost for CommandContext<'_> {
         start_server_threads();
     }
     fn is_published(&mut self) -> bool {
-        use ee_net::net::ffi_server::EeNetSvGet;
-        let published = net::global().server.and_then(|server| server.get(EeNetSvGet::GameWasPublished));
-        published.is_some_and(|published| published != 0)
+        net::global().is_published()
     }
     fn remember_host(&mut self, player: &[u8], game: &[u8]) {
         global_objects::set_settings_text(|texts| &mut texts.player_name, player);
@@ -720,13 +718,10 @@ impl SessionHost for CommandContext<'_> {
         global_objects::set_settings_text(|texts| &mut texts.player_name, name);
     }
     fn reset_options(&mut self, world: &mut World) {
-        let options = records::lobby_options_ptr(&world.shared);
-        let last = global_objects::prefs() + global_objects::SET_OPTIONS;
-        crate::gamecpp::options::assign(self.action_owner(), options, last, world);
-        records::edit_lobby_options(&world.shared, |options| {
-            options.is_multiplayer = true;
-            options.cheat_codes = false;
-        });
+        let epochs = world.tech().epoch_count();
+        crate::gamecpp::options::assign(&mut world.lobby_options, &global_objects::last_options(), epochs);
+        world.lobby_options.fields.is_multiplayer = true;
+        world.lobby_options.fields.cheat_codes = false;
     }
     fn connect(&mut self, address: &[u8]) -> bool {
         connect_to(address)
@@ -803,11 +798,11 @@ impl SessionHost for CommandContext<'_> {
     }
     fn request_reconnection(&mut self, world: &World) {
         let session = net::global();
-        session.set(EeNetCommsField::LastTickReceived, -2i32 as u32);
+        session.set_next_tick(None);
         if let Some(client) = &session.client {
-            client.set_my_send_to_slot(NetSlot::to_wire(None)).ok();
+            client.set_my_send_to_slot(None).ok();
         }
-        let turns = i64::from(session.get(EeNetCommsField::CtsProcessed));
+        let turns = i64::from(session.cts_processed());
         let player = i64::from(world.world_record.current_player);
         let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
@@ -825,7 +820,7 @@ fn scenario_file(file: &[u8]) -> TempSpec {
 
 impl EditorHost for CommandContext<'_> {
     fn game_paused(&mut self) -> bool {
-        net::global().get(EeNetCommsField::IsGamePaused) != 0
+        net::global().is_paused()
     }
     fn pause_server(&mut self, paused: bool) {
         pause_server_game(paused);
@@ -844,22 +839,23 @@ impl EditorHost for CommandContext<'_> {
         self.action_owner().physics().worker().rts.clear_ticks_owed();
     }
 
-    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> bool {
+    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> Result<(), Vec<u8>> {
         let time = current_time() as u32;
-        persist_save::save_game(self.action_owner(), save.file, time, save.description, world).is_ok()
+        persist_save::save_game(self.action_owner(), save.file, time, save.description, world)
+            .map_err(|failure| failure.message)
     }
     fn close_form(&mut self) {
         msg_direct::ui_close_form();
     }
-    fn show_save_error(&mut self) {
-        msg_direct::ui_show_load_save_error();
+    fn show_save_error(&mut self, why: &[u8]) {
+        msg_direct::ui_show_load_save_error(why);
     }
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>) {
         let mut spec = scenario_file(file);
-        let failed = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner()).is_err();
+        let loaded = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner());
         crate::gamecpp::gfx_resume_pause(true);
-        if failed {
-            msg_direct::ui_show_load_save_error();
+        if let Err(failure) = loaded {
+            msg_direct::ui_show_load_save_error(&failure.message);
         }
     }
     fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<MemFile> {

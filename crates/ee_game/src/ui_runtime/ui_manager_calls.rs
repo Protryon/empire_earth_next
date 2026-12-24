@@ -75,7 +75,7 @@ impl<C: Cpp> ManagerHost for ManagerCall<'_, C> {
 impl<C: Cpp> EditorHost for ManagerCall<'_, C> {
     fn enter_editor(&mut self, world: &mut World) {
         self.c.um_set_in_editor(self.manager, world);
-        self.c.um_clear_multiplayer();
+        self.c.um_clear_multiplayer(world);
     }
     fn replace_server(&mut self) {
         if self.c.comms_present() {
@@ -104,7 +104,7 @@ impl<C: Cpp> EditorHost for ManagerCall<'_, C> {
     fn starting_citizens(&mut self) -> u32 {
         self.c.sbt_world_long(EEWorldConstant::kWorldStartingCitizensDefault as i64) as u32
     }
-    fn set_player(&mut self, player: EditorPlayer, world: &World) {
+    fn set_player(&mut self, player: EditorPlayer, world: &mut World) {
         let EditorPlayer { seat, human, starting_citizens } = player;
         let name = if human { EditorName::Human } else { EditorName::Computer };
         self.c.lobby_player_reset(seat, world);

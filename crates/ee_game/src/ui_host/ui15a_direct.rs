@@ -27,11 +27,10 @@ use crate::editor::es_direct;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::global_objects::{self as gobj};
 use crate::gamecpp::map::tile_height;
-use crate::gamecpp::{cheats, options, persist_save, records as r, server_direct, startup, wstr};
+use crate::gamecpp::{cheats, options, persist_save, records as r, server_direct, startup};
 use crate::hud::main_form_ffi;
 use crate::preload_media;
 use crate::ui_host::game_cpp::{EditorKey, EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText};
-use crate::ui_host::scratch::WideSlot as S;
 use crate::ui_host::str_direct;
 
 mod sys {
@@ -77,22 +76,28 @@ pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_w
 
 // ---- campaign editor (EEScreens.cpp)
 
-/// `CEC.Load(EEShimText(file), kScratchCampaignEditorKept, true)`.
-pub(crate) fn cem_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
-    let err = str_direct::scratch(S::kScratchCampaignEditorKept);
+/// The error text a campaign operation left.
+fn error_text(error: &crate::campaign::ErrorText) -> &[u8] {
+    until_nul(error.as_deref().unwrap_or_default())
+}
+
+/// The editor's campaign read from `file`; `why` says what is wrong with it.
+pub(crate) fn cem_load(file: EeScreensShimText, why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> u32 {
+    let mut error = None;
     let mut campaign = with_editor_campaign(|campaign| campaign.clone());
-    let loaded = crate::campaign::with_error(err, |error| {
-        crate::campaign::campaign_load(&mut campaign, file.bytes(), error, true, sim_world)
-    });
+    let loaded = crate::campaign::campaign_load(&mut campaign, file.bytes(), &mut error, true, sim_world);
     with_editor_campaign(|kept| *kept = campaign);
+    why.0.extend_from_slice(error_text(&error));
     loaded as u32
 }
 
-/// `CEC.Save(kScratchCampaignEditorKept)`.
-pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
-    let err = str_direct::scratch(S::kScratchCampaignEditorKept);
+/// The editor's campaign written to its file; `why` says why it was not.
+pub(crate) fn cem_save(why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> u32 {
+    let mut error = None;
     let campaign = with_editor_campaign(|campaign| campaign.clone());
-    crate::campaign::with_error(err, |error| crate::campaign::campaign_save(&campaign, error, sim_world)) as u32
+    let saved = crate::campaign::campaign_save(&campaign, &mut error, sim_world);
+    why.0.extend_from_slice(error_text(&error));
+    saved as u32
 }
 
 /// The byte sum of the scenario `text` in the editor's campaign file.
@@ -154,10 +159,9 @@ pub(crate) fn open_civ_builder() {
 // ---- options, sound load, communications, actions, media, cheats, campaign, network
 
 /// `gWorld.lobby_options = gGamePreferences.GetLastGameOptions()`.
-pub(crate) fn options_from_last_game(sim_world: &ee_sim::World) {
-    let dst = r::lobby_options_ptr(&sim_world.shared);
-    let src = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
-    options::assign(r::user_interface().owner, dst, src, sim_world);
+pub(crate) fn options_from_last_game(sim_world: &mut ee_sim::World) {
+    let epochs = sim_world.tech().epoch_count();
+    options::assign(&mut sim_world.lobby_options, &gobj::last_options(), epochs);
 }
 
 /// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 1)`: the sound file played once.
@@ -245,7 +249,7 @@ pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_w
 
 /// The header's media strings, for the introduction.
 pub(crate) fn intro_media_from_header(header: &crate::gamecpp::persist_parts::Header) {
-    let media = header.media(|media| media.each_ref().map(|s| s.bytes().to_vec()));
+    let media = header.media.each_ref().map(|s| s.bytes().to_vec());
     crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
 }
 
@@ -270,14 +274,26 @@ pub(crate) fn rc_si_post_load() {
     UiSignal::LoadSavedGame(crate::menu::scenario_intro::live::found_scenario()).post();
 }
 
-/// `EECampaignOf(EECampaignForm()).Load(EEShimText(file), kScratchCampaignError, false)`.
-pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
-    let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
-    let err = str_direct::scratch(S::kScratchCampaignError);
-    crate::campaign::with_error(err, |error| es_direct::load_active_campaign(file, error, sim_world))
+/// Why the last campaign did not load.
+pub(crate) fn gt_campaign_error(o: EeScreensShimOut) {
+    crate::iced_ui::with_campaign_manager(|manager| o.0.extend_from_slice(&manager.load_error));
+}
+pub(crate) fn campaign_error_reset() {
+    crate::iced_ui::with_campaign_manager(|manager| manager.load_error.clear());
 }
 
-/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
+/// The chosen campaign read from `file`. Why it did not load is [`gt_campaign_error`].
+pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
+    let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
+    let mut error = None;
+    let loaded = es_direct::load_active_campaign(file, &mut error, sim_world);
+    if error.is_some() {
+        crate::iced_ui::with_campaign_manager(|manager| manager.load_error = error_text(&error).to_vec());
+    }
+    loaded
+}
+
+/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}))`.
 pub(crate) fn send_connection_request(name: EeScreensShimText) {
     let m = server_direct::connection_request(false, shim_bytes(name));
     es_direct::send_local(m);
@@ -315,30 +331,7 @@ pub(crate) fn selected_group_take_formation(
     set_player_formation_in(player, FormationOrder::Menu(formation), sim_world);
 }
 
-// ---- the random map's copy of the lobby options
-
-fn new_options(sim_world: &ee_sim::World) -> usize {
-    let key = gobj::new_options();
-    options::init(sim_world.tech().epoch_count(), key);
-    key
-}
-pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) -> usize {
-    let copy = new_options(sim_world);
-    crate::lobby::lobby_form_ffi::keep_random_map_options(copy);
-    copy
-}
-
-pub(crate) fn lobby_copy_from_options(copy: usize, sim_world: &ee_sim::World) {
-    options::assign(r::user_interface().owner, copy, r::lobby_options_ptr(&sim_world.shared), sim_world);
-}
-
-pub(crate) fn lobby_copy_clear_load_type(copy: usize) {
-    crate::gamecpp::records::edit_options(copy, |r| r.load_type = 0);
-}
-
-pub(crate) fn options_from_lobby_copy(copy: usize, sim_world: &ee_sim::World) {
-    options::assign(r::user_interface().owner, r::lobby_options_ptr(&sim_world.shared), copy, sim_world);
-}
+// ---- a save's options against the lobby's
 
 /// What keeps a save's players from the lobby's: against the lobby options with `load_type`, or as they are for the
 /// start's check.
@@ -348,8 +341,8 @@ pub(crate) fn ll_problems(
     lines: &mut Vec<Vec<u8>>,
     sim_world: &ee_sim::World,
 ) {
-    let (options, players) = (header.options(), header.read(|f| f.num_players));
-    let mut current = persist_save::Roster::read(r::lobby_options_ptr(&sim_world.shared));
+    let (options, players) = (header.options(), header.fields.num_players);
+    let mut current = persist_save::Roster::read(&sim_world.lobby_options);
     if let Some(load_type) = load_type {
         current.set_load_type(load_type);
     }
@@ -392,8 +385,7 @@ pub(crate) fn sc_mg_entity_group(
 /// Loads the campaign named `campaign` as the active one.
 pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
     let name = str_direct::campaign_file_name(campaign.bytes());
-    let err = str_direct::scratch(S::kScratchPgsError);
-    crate::campaign::with_error(err, |error| es_direct::load_active_campaign(&name, error, sim_world)) as u32
+    es_direct::load_active_campaign(&name, &mut None, sim_world) as u32
 }
 
 /// The lobby uses the manifest name through its first NUL.
@@ -1409,10 +1401,8 @@ pub(crate) fn um_player_name(id: u32, out: EeScreensShimOut) {
 }
 
 /// `gWorld.GetLobbyOptions().players[slot] = EEGameOptionsPlayer()`.
-pub(crate) fn lobby_player_reset(seat: LobbySeat, sim_world: &ee_sim::World) {
-    let player = crate::gamecpp::global_objects::opt_slot(r::lobby_options_ptr(&sim_world.shared), seat);
-    crate::gamecpp::records::edit_options_player(player, |r| *r = crate::app::game_options::player_default());
-    es_direct::lp_set_name(player, EeScreensShimText::of(&[]));
+pub(crate) fn lobby_player_reset(seat: LobbySeat, sim_world: &mut ee_sim::World) {
+    *sim_world.lobby_options.seat_mut(seat) = Default::default();
 }
 
 /// Only the HUD and editor have world records.
@@ -1430,8 +1420,9 @@ pub(crate) fn ug_path_reset(sim_world: &mut ee_sim::World, world_cell: &crate::s
 // The original fixed-capacity append had no space for an extension.
 const DEFAULT_SCENARIO: &[u8] = b"ScenDefault";
 
-/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), UString("data\\Scenarios\\"))`.
-pub(crate) fn ug_save_scenario(sim_world: &mut ee_sim::World) -> i64 {
+/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), UString("data\\Scenarios\\"))`; `why`: what the player is told
+/// of a failure.
+pub(crate) fn ug_save_scenario(why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> i64 {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     let saved = persist_save::save_game(
         owner,
@@ -1440,13 +1431,15 @@ pub(crate) fn ug_save_scenario(sim_world: &mut ee_sim::World) -> i64 {
         b"data\\Scenarios\\",
         sim_world,
     );
-    i64::from(ee_base::fs::status_code(&saved))
+    i64::from(ee_base::fs::status_code(&saved.map_err(|failure| {
+        why.0.extend_from_slice(&failure.message);
+        failure.error
+    })))
 }
 
-/// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true)`.
-pub(crate) fn ug_save_error() {
-    let message = wstr::bytes(persist_save::error_message());
-    crate::gamecpp::server_direct::display_message(&message, false, true);
+/// Shows why the game was not saved.
+pub(crate) fn ug_save_error(why: EeScreensShimText) {
+    crate::gamecpp::server_direct::display_message(why.bytes(), false, true);
 }
 
 /// Whether the file's name holds the scenario extension.
@@ -1466,7 +1459,7 @@ pub(crate) fn ug_load_scendefault(
     owner: &'static crate::sim_world::WorldCell,
 ) -> i64 {
     let loaded = persist_save::reload_from_directory(DEFAULT_SCENARIO, true, b"data\\Scenarios\\", world, owner);
-    i64::from(ee_base::fs::status_code(&loaded))
+    i64::from(ee_base::fs::status_code(&loaded.map_err(|failure| failure.error)))
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)
@@ -1548,13 +1541,13 @@ pub(crate) fn cem_set_scenarios(lines: &[Vec<u8>]) {
     }
     with_editor_campaign(|campaign| campaign.set_scenarios(names));
 }
-/// Appends to `lines`, even if a later file fails.
-pub(crate) fn cem_list(lines: &mut Vec<Vec<u8>>, sim_world: &mut ee_sim::World) -> u32 {
-    let err = str_direct::scratch(S::kScratchCampaignEditorKept);
+/// Appends to `lines`, even if a later file fails; `why` says why it did.
+pub(crate) fn cem_list(lines: &mut Vec<Vec<u8>>, why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> u32 {
+    let mut error = None;
     let campaign = with_editor_campaign(|campaign| campaign.clone());
-    crate::campaign::with_error(err, |error| {
-        crate::campaign::list_scenario_files(&campaign, lines, error, false, false, sim_world)
-    }) as u32
+    let listed = crate::campaign::list_scenario_files(&campaign, lines, &mut error, false, false, sim_world);
+    why.0.extend_from_slice(error_text(&error));
+    listed as u32
 }
 pub(crate) fn cem_scenario_count() -> u32 {
     with_editor_campaign(|campaign| campaign.scenarios().len()) as u32

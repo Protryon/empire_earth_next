@@ -91,7 +91,6 @@ fn the_sounds_do_nothing_without_their_objects() {
 fn a_slot_shows_its_own_colour() {
     let world = &World::new();
     let mut f = Fake::default();
-    f.answer("options_player", &[9]);
     let r = EeScreensLobbyPlayerRecord { color: 5, ..Default::default() };
     f.players.push_back(LobbyPlayer { r, ..Default::default() });
     f.answer("gv_red", &[1]).answer("gv_green", &[2]).answer("gv_blue", &[3]);

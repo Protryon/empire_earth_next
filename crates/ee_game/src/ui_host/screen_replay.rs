@@ -223,11 +223,11 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_SINGLE => {
-            c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI);
+            c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI, sim_world);
             0
         }
         EE_SCREENS_GAME_MULTI => {
-            c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI);
+            c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI, sim_world);
             0
         }
         EE_SCREENS_GAME_DELETE_WON => 0,

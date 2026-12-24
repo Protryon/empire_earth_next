@@ -15,7 +15,6 @@ use std::io::Write;
 use std::sync::Arc;
 
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::P;
 
 /// Match C text mode for the game file only. On Windows every LF is
 /// expanded, including an LF preceded by an explicit CR.
@@ -109,11 +108,6 @@ impl Drop for Writer<'_> {
     fn drop(&mut self) {
         self.send();
     }
-}
-
-/// A `UWideString` member's text (its UTF-8 bytes).
-fn wide_text(member: P) -> String {
-    String::from_utf8_lossy(&crate::gamecpp::wstr::bytes(member)).into_owned()
 }
 
 /// The log's file name in local time, without its ".log": "game-%Y%m%d-%H%M%S".
@@ -266,11 +260,11 @@ fn write_header(
     data: &std::sync::Arc<ee_data::tables::SimulationData>,
     sim_world: &ee_sim::World,
 ) {
-    let lobby = crate::gamecpp::records::lobby_options_ptr(&sim_world.shared);
-    let o = crate::gamecpp::records::lobby_options(&sim_world.shared);
+    let lobby = &sim_world.lobby_options;
+    let o = &lobby.fields;
     l.write(&format!(
         "EE-GAME 0 p0 start map={} size={} difficulty={} players={} seed={} local={}\n",
-        narrow(&wide_text(lobby + gobj::OPT_MAP_TYPE)),
+        narrow(&String::from_utf8_lossy(lobby.map_type.bytes())),
         o.map_size,
         o.difficulty,
         world.num_players() as u32,

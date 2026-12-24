@@ -330,11 +330,9 @@ impl EeGamecppMrValue<'_> {
     }
 }
 
-/// Copy the options before allocating a message or calling any host code.
-pub(crate) fn new_full_options(shared: &ee_sim::world::game_hooks::SharedWorld) -> NetMessage {
-    let o = crate::gamecpp::records::lobby_options(shared);
-    let map_type = super::records::lobby_options_ptr(shared) + super::global_objects::OPT_MAP_TYPE;
-    let map_name = super::wstr::bytes(map_type);
+/// The lobby's options, whole.
+pub(crate) fn new_full_options(options: &ee_sim::app::options::GameOptions) -> NetMessage {
+    let o = &options.fields;
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
         i(o.allow_custom_civs as i64),
@@ -355,7 +353,7 @@ pub(crate) fn new_full_options(shared: &ee_sim::world::game_hooks::SharedWorld) 
         i(o.unit_limit as i32 as i64),
         i(o.victory as i64),
         i(o.wonders_for_victory as i32 as i64),
-        EeGamecppMrValue::string(&map_name),
+        EeGamecppMrValue::string(options.map_type.bytes()),
         i(o.lock_difficulty as i64), // port
     ];
     new_record(EEMessageID::kMessageFullGameOptions as u8, &values)
@@ -426,7 +424,7 @@ pub fn is_response(m: &NetMessage, other: &NetMessage) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
+    use ee_sim::ids::NetSlot;
     use ee_sim::netmsg::records::{
         EE_NETMSG_RECORD_FIELD_BOOL, EE_NETMSG_RECORD_FIELD_FLOAT, EE_NETMSG_RECORD_FIELD_INTEGER,
     };
@@ -465,7 +463,6 @@ mod tests {
     #[test]
     fn a_tick_sent_again_after_its_orders_ran_has_the_same_bytes() {
         use crate::lle::{nemsg, netrecord};
-        use ee_sim::ids::NetSlot;
         for &(kind, _) in &ee_sim::netmsg::classes::TYPES {
             let mut tick = netrecord::new_filled(0x26, &[], &[]);
             let mut order = new_record(kind, &[]);
@@ -592,8 +589,8 @@ mod tests {
                 })
                 .collect();
             let mut m = new_record(kind, &values);
-            nemsg::set_slot(&mut m, true, 4);
-            nemsg::set_slot(&mut m, false, 3);
+            nemsg::set_originating_slot(&mut m, Some(NetSlot::Client(4)));
+            nemsg::set_for_specific_slot(&mut m, Some(NetSlot::Client(3)));
             m
         };
         for &(kind, _) in &ee_sim::netmsg::classes::TYPES {
@@ -621,7 +618,7 @@ mod tests {
                 }
                 assert!(netrecord::add_player_input(&mut m, &netrecord::new_filled(0x22, &[1, 42], &[b"one", b"two"])));
             }
-            nemsg::set_slot(&mut m, true, 2);
+            nemsg::set_originating_slot(&mut m, Some(NetSlot::Client(2)));
             add(nemsg::export_msg_bytes(&m));
         }
         assert_eq!((count, digest), (130, 0xf78c_b3a4_d185_a0f0));

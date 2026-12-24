@@ -222,6 +222,7 @@ impl Extra {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::ids::NetSlot;
     use ee_sim::units::tick_driver::offline::RestoredBatch;
 
     #[test]
@@ -231,7 +232,7 @@ mod tests {
         let snapshot = |kind: Kind, values: &[V<'_>]| {
             let mut m = mrecord::new_record(kind as u8, values);
             nemsg::set_originating_slot(&mut m, NetSlot::from_wire(8));
-            nemsg::set_slot(&mut m, false, 4);
+            nemsg::set_for_specific_slot(&mut m, Some(NetSlot::Client(4)));
             mrecord::set_fast_id(&mut m, 0xf1);
             let target = NetSlot::to_wire(nemsg::for_specific_slot(&m));
             Input::snapshot(&m, target, nemsg::message_type(&m), sim_world)

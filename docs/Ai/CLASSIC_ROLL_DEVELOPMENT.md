@@ -3398,3 +3398,198 @@ make_arm pausehome roll-pauseforest roll-idleforest
 make_arm pausepost roll-postgoal roll-pauseforest roll-idleforest
 make_arm pausefarm roll-postgoal roll-farmguard roll-pauseforest roll-idleforest
 ```
+
+### A limited exception to the age forecast
+
+The [replacement comparisons](CLASSIC_REARM.md) use the same
+deposit history for a third policy. Keep the cumulative third
+of each resource deposited since the advance was requested.
+Allow `bridge` to spend up to one measured income window per
+resource on purchases that `pace` would postpone. Carry these
+charges forward for the entire request. Use the eight selected
+maps and eight fresh maps specified there.
+
+```bash
+make_arm bridge roll-rearm roll-pace roll-bridge
+```
+
+Compare `bridge` and the forward tower placement policy to
+the same `home` controls on 1793–1808 in both seats with zero,
+one, five and ten additional Copper draws. Keep the same
+Prehistoric starts, mining release and 150-minute limit.
+Compare the two policies separately to the unchanged opponent.
+Keep inactive games and verify the ordinary controls in both
+seats. Use the standard continuation for one-sided time caps.
+
+## Gate and factory observations
+
+See [forward towers](CLASSIC_FORWARD_TOWERS.md) and
+[siege production](CLASSIC_SIEGE_PRODUCTION.md). Use the
+`d0bfe824d1` Prehistoric protocol and the same mining opponent as
+the replacement pilots. Apply the following with the existing
+`make_arm` function. An overlay name without `roll-` is a trial
+directory name. Rebuild all four offsets even if the first screen
+only needs zero.
+
+```bash
+make_arm fortwatch roll-fortwatch roll-fortorders
+make_arm frontgate roll-fortwatch roll-fortorders roll-frontgate
+make_arm outerpost roll-fortwatch roll-fortorders roll-frontgate roll-outerpost
+make_arm mend roll-fortwatch roll-fortorders roll-frontgate roll-outerpost roll-mend
+make_arm wing roll-fortwatch roll-fortorders roll-frontgate roll-outerpost roll-wing
+make_arm screenwall roll-screenwall
+make_arm firstgun roll-fortwatch roll-fortorders roll-firstgun
+make_arm fundgun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun
+make_arm sparegun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-sparegun
+make_arm gunview roll-fortwatch roll-fortorders roll-firstgun roll-guntrack
+make_arm fundview roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack
+make_arm shoot roll-fortwatch roll-fortorders roll-firstgun roll-guntrack roll-shell
+make_arm shell roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-shell
+make_arm opengap roll-fortwatch roll-fortorders roll-firstgun roll-guntrack roll-shell roll-gap
+make_arm gap roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-shell roll-gap
+make_arm lineview roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-lineview
+make_arm twingun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-sparegun roll-twins roll-guntrack
+```
+
+Use the usual 150-minute game limit, zero extra Copper draws and
+the ordinary alternating seat (one plus seed modulo two). Run
+`home`, `fortwatch` and `outerpost` on 1713, 1714, 1716, 1718,
+1720, 1723, 1724 and 1728. Repeat at offset 5. Take 1777–1784 as
+new maps at zero. Use `frontgate` as a site-only check on 1716.
+Compare each of `mend` and `wing` to `outerpost` at zero on 1714,
+1716, 1720, 1723, 1724, 1777 and 1778. Keep `screenwall` for the
+longer confirmation.
+
+```bash
+p=tools/classic_ai/pilots/recovery
+original=(1713 1714 1716 1718 1720 1723 1724 1728)
+gates=(1714 1716 1720 1723 1724 1777 1778)
+python3 -I "$p/copper_fort.py" "$bank" "$out/draws" "${original[@]}" --arm outerpost --offsets 0 5
+python3 -I "$p/copper_fort.py" "$bank" "$out/fresh" {1777..1784} --arm outerpost
+for arm in mend wing; do
+    python3 -I "$p/copper_fort.py" "$bank" "$out/$arm" "${gates[@]}" --arm "$arm"
+done
+```
+
+Use `firstgun`, `fundgun` and `sparegun` at zero on the observer's
+four original opportunities (1713, 1716, 1724, 1728) and five new
+ones (1777, 1779, 1780, 1782, 1784). The passive versions `gunview`
+and `fundview` need only run on maps with an actual purchase. Check
+replay before attributing kills. For `shoot` and `opengap` compare
+to `gunview` on 1713 and 1728. For `shell` use `fundview` on
+1713, 1724 and 1728. For `gap` use `fundview` on 1724 and 1713.
+
+To reconstruct the opposite seat, make a separate bank `reverse`
+with the same seed and civilizations and invert only the candidate
+seat. Use the pinned Classic opponent with `screenwall`'s
+`build.lua`. Keep the candidate on the pinned stock builder with
+diagnostics. Run `fortwatch` on the seven activated gates. Require
+a match against `outerpost` in the original bank after removing
+observer prints. Run `firstgun` and `fundgun` on all but 1723.
+Repeat the purchase replays as above. Run `lineview` in the original
+bank on 1713, 1724, 1777 and 1780 and in the reverse bank on 1716
+and 1778.
+
+```bash
+python3 -I "$p/copper_fort.py" "$reverse" "$out/observer" "${gates[@]}" --reverse "$bank"
+python3 -I "$p/copper_fort.py" "$reverse" "$out/reverse" 1714 1716 1720 1724 1777 1778 --arm fundgun --reverse "$bank"
+python3 -I "$p/copper_guns.py" "$reverse" "$out/guns.csv" 1716 1720 1724 1777 1778 --arm fundgun
+python3 -I "$p/copper_guns.py" "$bank" "$out/gap" 1724 1713 --arm gap
+python3 -I "$p/copper_guns.py" "$bank" "$out/basic.csv" 1713 1724 1777 1780 --arm fundgun --spacing
+python3 -I "$p/copper_guns.py" "$reverse" "$out/reversed.csv" 1716 1778 --arm fundgun --spacing
+```
+
+Use the ordinary after-order and force windows on `games.csv`,
+including the 20-minute clip. Check each emitted `plan` and continue
+one-sided caps. For the opposite seat the primary control is
+`fortwatch`. For the single-gun shot tests use the corresponding
+passive replay as the control. Keep an exact gate target and hits
+within two tiles of it separate. Only a building loss with the
+correct owner and ID counts as that gate falling.
+
+## Escort and firing position
+
+For the [escort study](CLASSIC_ESCORT.md) keep the pinned scripts and
+gate opponent of the preceding section. In the private trial tree run
+
+```bash
+make_arm waved roll-escort
+make_arm wavee roll-escort roll-withdrawguns
+make_arm wavef roll-escort roll-withdrawguns roll-hitgun
+make_arm waveh roll-escort roll-linkguns
+make_arm wavei roll-escort roll-linkguns roll-sharehole
+make_arm wavep roll-escort roll-linkguns roll-sharehole roll-deploygun
+make_arm waveu roll-escort roll-linkguns roll-sharehole roll-deploygun roll-stagegun
+make_arm covergun roll-fortwatch roll-fortorders roll-firstgun roll-guntrack roll-escort
+make_arm bringgun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort
+make_arm screengun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort roll-linkguns
+make_arm battery roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort roll-linkguns roll-sharehole roll-deploygun roll-finishgun
+make_arm crossgun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort roll-linkguns roll-sharehole roll-deploygun roll-stagegun roll-finishgun
+```
+
+Use the same opening checks, seat reversal and after-order clip.
+`covergun` compares to `gunview`. The other group changes compare
+to `fundview`. The harness installs a private `trial_groups.lua`
+per seat. Do not edit the shared group module in a paired run.
+
+For the fixture, `sim` is the path to the benchmark executable,
+`out` a new working directory and `p` this pilot directory. The
+default map set is 1716, 1724, 1778 and 1627443. All expected
+positions must be dry and reachable. Incomplete or shifted formations
+fail the comparison. Use the same version of the fixture in both arms.
+
+```bash
+cases=(outside sortie two raid pair one foot solo inside open push lead follow)
+probe() {
+    local name=$1 source=$2
+    shift 2
+    python3 -I "$p/breach_probe.py" "$out/$name" --exe "$sim" --groups "$source" "$@"
+}
+probe control "$work/classic/lib/groups.lua" --cases "${cases[@]}"
+probe staged "$work/arms/rngwaveu00/lib/groups.lua" --cases "${cases[@]}" --reference "$out/control"
+probe layers "$work/classic/lib/groups.lua" --seeds 1716 1724 --seconds 420 --cases rush layer second double
+probe posts "$work/arms/rngwavep00/lib/groups.lua" --seeds 1716 1724 --seconds 420 --cases rush layer second double --reference "$out/layers"
+probe peek "$work/arms/rngwaveu00/lib/groups.lua" --seeds 1716 1724 --seconds 420 --cases rush layer second double --reference "$out/layers"
+```
+
+The first eleven cases also compare `waved` with the control.
+On `sortie` try `wavee` and `wavef`. On `lead follow` compare
+`waveh` and `wavei` to `waved`, with the same group and starting
+positions in each half. Use `--score` to repeat the measurements in
+place. Keep the same list of cases and seeds or write the shorter
+table elsewhere first. Log and checksum files are read-only inputs.
+
+The natural checkpoint was taken with the second seat on
+`screengun` and the first on `screenwall`, no extra draws. Keep the
+pinned `tools/classic_ai` path in `harness`, the same data overlay
+and the same executable. For a fresh game use
+
+```bash
+export EE_AI_EXP=deposits,spending
+cp -R "$work/classic" "$out/gate"
+cp "$work/arms/rngscreenwall00/build.lua" "$out/gate/"
+python3 -I "$harness/local_duel.py" "$out/saved" --exe "$sim" --seed 1724 --seconds 9000 --random-civ \
+    --incumbent "$out/gate" --candidate "$work/arms/rngscreengun00" --candidate-seat 2 \
+    --verify-save-at-ms 8598000 8650000
+branch() {
+    local ms=$1 name=$2
+    shift 2
+    python3 -I "$p/breach_resume.py" "$out/saved" "$ms" "$out/$name" --exe "$sim" --harness "$harness" "$@"
+}
+branch 8598000 baseline1724
+branch 8598000 postP --groups "$work/arms/rngwavep00/lib/groups.lua"
+branch 8598000 longP --groups "$work/arms/rngwavep00/lib/groups.lua" --raid-patch "$p/roll-finishgun.patch"
+branch 8598000 longU --groups "$work/arms/rngwaveu00/lib/groups.lua" --raid-patch "$p/roll-finishgun.patch"
+branch 8650000 lateRef
+branch 8650000 lateU --groups "$work/arms/rngwaveu00/lib/groups.lua" --raid-patch "$p/roll-finishgun.patch"
+ids=(--gun 33563528 --tower 16784045 --wall 16784036)
+python3 -I "$p/breach_resume.py" impacts "$out/early.csv" "$out"/{baseline1724,postP,longP,longU} "${ids[@]}"
+python3 -I "$p/breach_resume.py" impacts "$out/late.csv" "$out"/{lateRef,lateU} "${ids[@]}"
+```
+
+Check the IDs again if using a different position. Each row uses the
+whole remaining game, with damage restricted to the specified gun.
+The raid's returned count is the first completion message. Blank
+means the raid had no such message in this window. Replay changes
+take effect at load, so neither branch counts as another start from
+Prehistoric.

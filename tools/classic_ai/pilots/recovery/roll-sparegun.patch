@@ -1,0 +1,50 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -753,7 +753,8 @@
+ -- ordinary requests and the current advance ahead of this purchase.
+ local function wall_gun(view, memory, um, room)
+     if view.era < ERA.bronze or view.time % 15000 >= 1050 or view.time < (um.gun_next or 0)
+-        or room < 3 or not M.hire_for_jobs(memory) or view.army_count < 16
++        or room < 3 or not M.hire_for_jobs(memory) or view.army_count < 32
++        or view.army_strength <= view.threat_strength*2
+         or M.workers(view, memory) < RECOVERY then return end
+     if #ai.units{type = C.siege_factory, built = true, limit = 1} == 0 then return end
+     local wall
+@@ -783,15 +784,19 @@
+     if delayed then
+         local pending = memory.rs and memory.rs.pending
+         if not pending or um.gun_age == pending or share ~= 1000 then return end
+-        local distant = false
+-        for _, res in ipairs(RES) do
+-            local rate = view.income[res] or 0
+-            local price = cost[res] or 0
+-            local target = goal[res] or 0
+-            if target > stock[res] + 2 * rate then distant = true end
+-            if price > 0 and stock[res]-price < target and price > rate then return end
+-        end
+-        if not distant then return end
++        local lag = 0
++        for _, r in ipairs(RES) do
++            local need, income = (goal[r] or 0) - stock[r], view.income[r] or 0
++            if need > 0 then
++                lag = math.max(lag, math.min(5000, income > 0 and need*1000//income or 5000))
++            end
++        end
++        if lag <= 2000 then return end
++        for _, r in ipairs(RES) do
++            local price, income = cost[r] or 0, view.income[r] or 0
++            local short = (goal[r] or 0) - stock[r] + price
++            if price > 0 and short > 0 and (price > income or short*1000 > (lag-1000)*income) then return end
++        end
+     elseif not M.can_afford(view, memory, cost, 1, class) then
+         return
+     end
+@@ -813,7 +818,7 @@
+     if delayed then um.gun_age = memory.rs.pending end
+     um.gun_next = view.time + 300000
+     print(string.format("classic_lua fort.battery class=%s tech=%d army=%d wall=%d at=%d,%d"
+-        .. " stock=%d/%d/%d/%d/%d share=%d pending=%d req=%d rates=%d/%d/%d/%d/%d cost=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d",
++        .. " spare=1 stock=%d/%d/%d/%d/%d share=%d pending=%d req=%d rates=%d/%d/%d/%d/%d cost=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d",
+         class, live.id, view.army_count, wall.id, wall.x, wall.y, stock.food, stock.wood, stock.stone, stock.gold, stock.iron,
+         share, delayed and um.gun_age or 0, queue and 1 or 0,
+         view.income.food, view.income.wood, view.income.stone, view.income.gold, view.income.iron,

@@ -266,6 +266,7 @@ impl<R: RecordHost> MessageHost for R {
             }
             LobbyUpdate::Options => [1, 0, 0],
             LobbyUpdate::Form => [3, 0, 0],
+            LobbyUpdate::Client(..) => unreachable!("no recorded signal is a client's"),
         };
         self.ask(Op::Lobby, &args);
     }
