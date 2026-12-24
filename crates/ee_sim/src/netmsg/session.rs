@@ -14,7 +14,6 @@ use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lock {
     CommunicationsTick,
-    WriteWorld,
     Ping,
 }
 
@@ -1067,7 +1066,6 @@ pub fn client_start_game<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &m
 /// The player slot info (the player, its send-to slot, its firewall flag, its address) applied to the world's player
 fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &mut crate::World) {
     let r = s.record(m);
-    let world_write = s.h.acquire(Lock::WriteWorld);
     let player = PlayerId::new(r.u8(1));
     if let Some(p) = player.and_then(|player| s.h.player(player, sim_world)) {
         s.h.set_slot(p, NetSlot::from_wire(r.u8(2)), sim_world);
@@ -1076,7 +1074,6 @@ fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &m
             s.h.set_firewall(p, r.bool(3), sim_world);
         }
     }
-    drop(world_write);
 }
 
 /// `EEServer::HandleLobbyInput`, `EEClient::HandleLobbyInput`: player info (the server also refreshes WON's game

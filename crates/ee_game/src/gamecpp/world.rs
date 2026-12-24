@@ -26,7 +26,7 @@ use ee_base::math::{
     types::{GeTransformation, GeVector},
 };
 use ee_sim::app::options_fields::PlayerKind;
-use ee_sim::ids::{CalamityHelperHandle, NetSlot, PlayerHandle};
+use ee_sim::ids::{CalamityHelperHandle, NetSlot, PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 use ee_sim::wide_text::WideText;
@@ -243,7 +243,7 @@ pub fn clear_g_world(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
 fn world_clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     sim_world.world_record.clearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
-    let (session, class_count) = {
+    let (session, _) = {
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, true)
     };
@@ -274,11 +274,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Worl
     let n = num_players(sim_world);
     for i in 1..n {
         let Some(pi) = player(i, sim_world) else { continue };
-        if super::records::with_player(pi, |p| p.fields.hack_unit_class, sim_world) as usize >= class_count {
-            continue;
-        }
-        // kNoUnitClass
-        super::records::with_player_mut(pi, |p| p.fields.hack_unit_class = 0xffff_ffff, sim_world);
+        super::records::with_player_mut(pi, |p| p.fields.hack_unit_class = None, sim_world);
     }
     rts::clear(owner, sim_world);
     super::startup::stop_sounds(owner);
@@ -474,14 +470,19 @@ pub fn dump_media(
 /// scenario, its end time, any cinematic ended; the local player's minimap redrawn).
 /// The legacy harness's --no-human-defeat guard breaks at its entry (tools/harness/no_human_defeat.py OUT_SYMBOL).
 #[inline(never)]
-pub fn world_remove_player(owner: &crate::sim_world::WorldCell, won: bool, id: u32, sim_world: &mut ee_sim::World) {
+pub fn world_remove_player(
+    owner: &crate::sim_world::WorldCell,
+    won: bool,
+    id: PlayerId,
+    sim_world: &mut ee_sim::World,
+) {
     let scenario = sim_world.game_options.fields.is_scenario_game;
     let removed = {
         let arena = &mut *sim_world;
-        let pl = player(id, arena);
+        let pl = super::records::player_in(arena, id.index());
         let departure = ee_sim::units::player_diplomacy::Departure::Finished {
             won,
-            local: id as i32 == current(arena),
+            local: i32::from(id.raw()) == current(arena),
             scenario,
             time: if owner.try_physics().is_none() { 0 } else { arena.saved_physics().game_time as u32 },
         };
@@ -497,7 +498,7 @@ pub fn world_remove_player(owner: &crate::sim_world::WorldCell, won: bool, id: u
 /// game's saved options before any cinematic or minimap callbacks.
 pub(crate) fn publish_departure(
     owner: &crate::sim_world::WorldCell,
-    id: u32,
+    id: PlayerId,
     player: PlayerHandle,
     sim_world: &mut ee_sim::World,
 ) {
@@ -591,15 +592,10 @@ pub(crate) fn apply_engines(
 fn start_teams(owner: &crate::sim_world::WorldCell, teams: ee_sim::app::teams::Teams, sim_world: &mut ee_sim::World) {
     if !teams.is_empty() {
         ee_sim::app::teams_ffi::append_in(sim_world, teams);
-        let mut i = num_players(sim_world);
-        while i <= 16 {
-            if player(i, sim_world).is_none() {
-                ({
-                    let world = &mut *sim_world;
-                    ee_sim::app::teams_ffi::remove_player_in(world, i)
-                });
+        for id in (num_players(sim_world) as usize..PlayerId::MAX_SLOTS).filter_map(PlayerId::from_index) {
+            if super::records::player_in(sim_world, id.index()).is_none() {
+                ee_sim::app::teams_ffi::remove_player_in(sim_world, id);
             }
-            i += 1;
         }
     } else {
         let players = num_players(sim_world);
@@ -735,9 +731,9 @@ pub(crate) fn start_game(
     ee_sim::units::uu_cases::set_sight_updates_in(owner, true, sim_world);
     if loaded {
         let checksum = sim_world.staged_game.checksum.clone();
-        super::utilities::report_load_failure(c"Game loaded.", false, Some(&checksum), sim_world);
+        super::utilities::report_load_failure(c"Game loaded.", Some(&checksum), sim_world);
     } else {
-        super::utilities::report_load_failure(c"Game initialized.", false, None, sim_world);
+        super::utilities::report_load_failure(c"Game initialized.", None, sim_world);
     }
     if num_players(sim_world) as i64 != map_players(map(sim_world), sim_world) {
         super::map::map_set_player_count(
@@ -1126,8 +1122,8 @@ fn install_roster_size(owner: &crate::sim_world::WorldCell, world: &mut ee_sim::
 }
 
 /// Mirror the departed seat in the game's saved options.
-pub(super) fn mark_options_out(id: u32, sim_world: &mut ee_sim::World) {
-    if let Some(slot) = sim_world.game_options.player_mut(id as usize) {
+pub(super) fn mark_options_out(id: PlayerId, sim_world: &mut ee_sim::World) {
+    if let Some(slot) = sim_world.game_options.player_mut(id.index()) {
         slot.fields.set_kind(PlayerKind::Observer);
     }
 }

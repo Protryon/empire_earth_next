@@ -62,7 +62,7 @@ fn put_hash(out: &mut Vec<u8>, h: u64) {
 fn fields_digest(p: &Player) -> u64 {
     let f = &p.fields;
     let mut d = Digest::default();
-    d.u32(f.hack_unit_class as u32);
+    d.u32(f.hack_unit_class.map_or(u32::MAX, |class| class.raw().into()));
     d.f32(f.conversion_factor);
     d.f32(f.tribute_fee);
     d.u32(f.max_starting_citizens as u32);

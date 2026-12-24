@@ -1,23 +1,11 @@
 //! The gather goal's spot search, tile ordering and accessibility test
 //! (EEGatherFindSpot, EEGatherTileFarther, EEGatherAccessible).
 
+use crate::astar::kinds::{mask_index, TileKind};
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::msvc_sort::sort_by;
-
-/// `kAITile*` (ee/EEAIKindIDs.h)
-const TILE_LAND: usize = 1;
-const TILE_WATER: usize = 2;
-const TILE_CLIFF: usize = 3;
-pub const TILE_FOREST: usize = 4;
-const TILE_SHALLOWS: usize = 7;
-const TILE_SHALLOWS_SHORE: usize = 8;
-const TILE_SHALLOWS_NEAR_SHORE: usize = 9;
-const TILE_SHORE: usize = 10;
-const TILE_NEAR_SHORE: usize = 11;
-const TILE_GATE: usize = 0xe;
-const TILE_SPACE: usize = 0xf;
 
 /// The class's numbers `GetTerrainFlags` reads.
 #[derive(Clone, Copy, Debug, Default)]
@@ -41,30 +29,30 @@ pub fn terrain_flags(
     let mut f = [false; 17];
     if !c.domains.has(Domains::AIR) {
         let water = can(TerrainType::SHALLOW_WATER);
-        f[TILE_LAND] = can(TerrainType::LAND);
-        f[TILE_SHALLOWS_SHORE] = water;
-        f[TILE_SHALLOWS_NEAR_SHORE] = water;
-        f[TILE_SHALLOWS] = water;
-        f[TILE_CLIFF] = can(TerrainType::CLIFF);
-        f[TILE_WATER] = can(TerrainType::DEEP_WATER);
+        f[TileKind::Land as usize] = can(TerrainType::LAND);
+        f[TileKind::ShallowsShore as usize] = water;
+        f[TileKind::ShallowsNearShore as usize] = water;
+        f[TileKind::Shallows as usize] = water;
+        f[TileKind::Cliff as usize] = can(TerrainType::CLIFF);
+        f[TileKind::Water as usize] = can(TerrainType::DEEP_WATER);
         if can(TerrainType::DEEP_WATER) {
-            f[TILE_SHORE] = c.water_kind != 1 && c.water_kind != 2;
-            f[TILE_SHALLOWS_SHORE] = water && c.water_kind != 1 && c.water_kind != 2;
-            f[TILE_NEAR_SHORE] = c.water_kind != 2;
-            f[TILE_SHALLOWS_NEAR_SHORE] = water && c.water_kind != 2;
+            f[TileKind::Shore as usize] = c.water_kind != 1 && c.water_kind != 2;
+            f[TileKind::ShallowsShore as usize] = water && c.water_kind != 1 && c.water_kind != 2;
+            f[TileKind::NearShore as usize] = c.water_kind != 2;
+            f[TileKind::ShallowsNearShore as usize] = water && c.water_kind != 2;
         }
         if unit.is_some() {
-            f[TILE_FOREST] = (terrain_mask >> 14) & 1 != 0;
+            f[TileKind::Forest as usize] = (terrain_mask >> 14) & 1 != 0;
         } else if c.can_cross_forest {
-            f[TILE_FOREST] = true;
+            f[TileKind::Forest as usize] = true;
         }
         if gates(c.unit_type) {
-            f[TILE_GATE] = true;
+            f[TileKind::Gate as usize] = true;
         }
     } else {
         f = [true; 17];
     }
-    f[TILE_SPACE] = can(TerrainType::SPACE);
+    f[TileKind::Space as usize] = can(TerrainType::SPACE);
     f
 }
 
@@ -85,7 +73,7 @@ pub trait SpotMap {
     /// `start->IsNeighbor(other)` (false without a start)
     fn is_neighbor(&mut self, start: Option<AreaHandle>, other: Option<AreaHandle>) -> bool;
     /// the sub sector's `GetKind()`
-    fn kind(&mut self, sub: Option<AreaHandle>) -> i64;
+    fn kind(&mut self, sub: Option<AreaHandle>) -> Option<TileKind>;
     /// the gatherer's class's `GetTerrainFlags(unit)`
     fn terrain_flags(&mut self, unit: UnitHandle) -> [bool; 17];
     fn placement(&mut self, unit: UnitHandle, tile: [i32; 2]) -> Option<Placement>;
@@ -125,7 +113,7 @@ pub fn find_spot(w: &mut impl SpotWorld, unit: UnitHandle, resource: Option<Unit
                 || tile == unit_tile
                 || (map.is_neighbor(start, sub) && {
                     let f = flags.get_or_insert_with(|| map.terrain_flags(unit));
-                    usize::try_from(map.kind(sub)).ok().and_then(|k| f.get(k)).copied().unwrap_or(false)
+                    f[mask_index(map.kind(sub))]
                 });
             if !reachable {
                 others.push_back(tile);
@@ -201,9 +189,9 @@ mod game {
                 })
                 .unwrap_or(false)
         }
-        fn kind(&mut self, sub: Option<AreaHandle>) -> i64 {
-            let kind = |sub: AreaHandle| crate::astar::objects::inspect_sub_in(self.0, sub, |s, _| s.kind as i64);
-            sub.and_then(kind).unwrap_or(0)
+        fn kind(&mut self, sub: Option<AreaHandle>) -> Option<TileKind> {
+            let kind = |sub: AreaHandle| crate::astar::objects::inspect_sub_in(self.0, sub, |s, _| s.kind);
+            sub.and_then(kind).flatten()
         }
         fn terrain_flags(&mut self, unit: UnitHandle) -> [bool; 17] {
             unit_terrain_flags_in(self.0, unit)

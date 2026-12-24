@@ -287,9 +287,12 @@ fn neutral_seat_and_all_playable_seats_round_trip_in_id_order() {
 
 #[test]
 fn improvements_reject_bad_order_ids_and_malformed_lengths() {
+    use ee_sim::game_ids::EEImprovementKind::{kImprovementArrowArmor, kImprovementHitPoints};
+    use ee_sim::ids::ClassId;
     let mut seat = Seat::human(id(1));
-    seat.improvements.map.insert(1, (0., vec![]));
-    seat.improvements.map.insert(3, (9.25, vec![9, 2, 9]));
+    seat.improvements.map.insert(ClassId::new(1), (0., vec![]));
+    let orders = vec![kImprovementHitPoints, kImprovementArrowArmor, kImprovementHitPoints];
+    seat.improvements.map.insert(ClassId::new(3), (9.25, orders));
     let roster = Roster { seats: vec![seat], teams: vec![] };
     let bytes = roster.encode().unwrap();
     assert!(bytes.starts_with(b"EERS\x06"));

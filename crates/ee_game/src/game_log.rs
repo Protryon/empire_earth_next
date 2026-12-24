@@ -6,7 +6,7 @@
 //! file ([`write_records`]), so nothing in a tick waits for the disk.
 
 use ee_sim::game_ids::ResourceType;
-use ee_sim::ids::{PlayerHandle, TechnologyId, UnitHandle};
+use ee_sim::ids::{PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::unit_ids::EEUnitGoalKind;
 pub use ee_sim::world::game_log::Kind;
@@ -593,24 +593,24 @@ fn chat_text(bytes: &[u8]) -> String {
 }
 
 /// Record an in-game chat message as a single line.
-pub fn log_chat(world: &ee_sim::World, player: u32, bytes: &[u8]) {
+pub fn log_chat(world: &ee_sim::World, player: PlayerId, bytes: &[u8]) {
     message(world, player, "chat", bytes);
 }
 
 /// Local notes bypass cheats, the chat packet and scenario chat triggers.
 pub(crate) fn playtest_note(world: &ee_sim::World, bytes: &[u8]) {
-    let player = WorldView::from_world(world).map_or(0, |view| view.current_player_index().max(0) as u32);
+    let player = WorldView::from_world(world).and_then(|view| view.current_player_id()).unwrap_or(PlayerId::GAIA);
     message(world, player, "note", bytes);
 }
 
-fn message(world: &ee_sim::World, player: u32, kind: &str, bytes: &[u8]) {
+fn message(world: &ee_sim::World, player: PlayerId, kind: &str, bytes: &[u8]) {
     let shared = &world.shared;
     if !shared.log.is_open() {
         return;
     }
     let text = chat_text(bytes);
     let time = crate::gamecpp::records::PhysicsStatus::of(world).game_ms as u32;
-    shared.log.write(format!("EE-GAME {time} p{player} {kind} text={text}\n"));
+    shared.log.write(format!("EE-GAME {time} p{} {kind} text={text}\n", player.raw()));
 }
 
 #[cfg(test)]
@@ -669,8 +669,8 @@ mod tests {
         let path = std::env::temp_dir().join(format!("ee-chat-{}.log", std::process::id()));
         let file = std::fs::File::create_new(&path).unwrap();
         start(&first.shared.log, file);
-        log_chat(&other, 1, b"elsewhere");
-        log_chat(&first, 2, b"here");
+        log_chat(&other, PlayerId::new(1).unwrap(), b"elsewhere");
+        log_chat(&first, PlayerId::new(2).unwrap(), b"here");
         first.shared.log.close();
         first.shared.log.sync();
         let line = std::fs::read_to_string(&path).unwrap();

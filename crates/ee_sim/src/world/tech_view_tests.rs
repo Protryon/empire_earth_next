@@ -111,7 +111,7 @@ fn no_tree_no_data() {
     assert!(p.tech_tree_id().is_none());
     let n = NodeView::from_world(&world, bare);
     assert!(n.data().is_none());
-    assert_eq!(n.id(), Some(TechnologyId::new(-1)));
+    assert_eq!(n.id(), None);
     let d = world.tech().node_data(n.node_id());
     assert_eq!(d.map_or(0, |data| data.unit_classes().len()), 0);
     assert_eq!(d.map_or(0, |data| data.unit_class(0)), 0);

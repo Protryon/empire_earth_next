@@ -24,7 +24,6 @@ pub(crate) fn sh_has_user_interface() -> bool {
     crate::ui_runtime::ui_objects::ui().is_some()
 }
 pub(crate) fn ug_sight_on(sim_world: &mut ee_sim::World) {
-    let _guard = crate::gamecpp::WorldReadGuard::acquire();
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
         ee_sim::units::uu_cases::set_sight_updates_in(ui.owner, true, sim_world);
     }

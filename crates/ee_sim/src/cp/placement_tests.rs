@@ -14,6 +14,7 @@ use super::place_host::{
     SiteAccess, SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
+use crate::astar::kinds::ContinentCategory;
 
 /// The era of an epoch of the game's own.
 pub(crate) fn era(epoch: i32) -> Option<ee_data::era::Era> {
@@ -763,7 +764,7 @@ fn restored_sites_expand_the_original_shore_in_order_before_filtering() {
     collect_site_tiles(
         &mut sites,
         [1, 3],
-        2,
+        ContinentCategory::Water,
         SiteShore::Adjacent(shore.clone()),
         |tile| {
             rings.push(tile);
@@ -774,7 +775,14 @@ fn restored_sites_expand_the_original_shore_in_order_before_filtering() {
     assert_eq!(rings, shore);
     assert_eq!(sites.water_sites, [[2, 3], [4, 3], [5, 3]]);
     assert!(sites.site_tiles_collected);
-    collect_site_tiles(&mut sites, [1, 3], 4, SiteShore::MissingTown, |_| unreachable!(), |_| unreachable!());
+    collect_site_tiles(
+        &mut sites,
+        [1, 3],
+        ContinentCategory::Space,
+        SiteShore::MissingTown,
+        |_| unreachable!(),
+        |_| unreachable!(),
+    );
     assert!(sites.site_tiles_collected);
     assert!(sites.space_sites.is_empty());
 }

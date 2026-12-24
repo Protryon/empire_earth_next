@@ -48,11 +48,6 @@ impl ActionHost for Replay<'_> {
     fn finish(&mut self, action: Action, _: &mut ee_sim::World) {
         self.call(EE_SCREENS_ACTION_DEREFERENCE, action);
     }
-    fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
-        self.call(EE_SCREENS_ACTION_LOCK, 0);
-        run(self);
-        self.call(EE_SCREENS_ACTION_UNLOCK, 0);
-    }
 }
 
 impl Replay<'_> {
@@ -70,7 +65,10 @@ fn replays_the_golden() {
     for line in GOLDEN.lines() {
         if let Some(call) = line.strip_prefix(' ') {
             let v: Vec<u32> = call.split(' ').map(|x| x.parse().unwrap()).collect();
-            cases.last_mut().unwrap().1.push([v[0], v[1], v[2]]);
+            // (the original locked the world around a batch: a batch has it in hand now)
+            if !matches!(v[0], EE_SCREENS_ACTION_LOCK | EE_SCREENS_ACTION_UNLOCK) {
+                cases.last_mut().unwrap().1.push([v[0], v[1], v[2]]);
+            }
         } else {
             cases.push((line, Vec::new()));
         }
@@ -115,11 +113,6 @@ impl ActionHost for Record {
     fn finish(&mut self, action: Action, _: &mut ee_sim::World) {
         self.call(EE_SCREENS_ACTION_DEREFERENCE, action);
     }
-    fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
-        self.call(EE_SCREENS_ACTION_LOCK, 0);
-        run(self);
-        self.call(EE_SCREENS_ACTION_UNLOCK, 0);
-    }
 }
 
 impl Record {
@@ -144,7 +137,7 @@ fn minimap_and_game_actions_read_the_dispatch_session() {
 }
 
 #[test]
-fn nothing_queued_takes_no_lock() {
+fn nothing_queued_asks_nothing_of_the_host() {
     let sim_world = &mut ee_sim::World::new();
     let actions = Actions::new();
     let mut h = Record::default();
@@ -153,7 +146,7 @@ fn nothing_queued_takes_no_lock() {
 }
 
 #[test]
-fn minimap_input_keeps_each_point_in_queue_order_under_the_game_lock() {
+fn minimap_input_keeps_each_point_in_queue_order() {
     let sim_world = &mut ee_sim::World::new();
     let actions = Actions::new();
     let mut h = Record::default();
@@ -164,21 +157,13 @@ fn minimap_input_keeps_each_point_in_queue_order_under_the_game_lock() {
     actions.post_minimap(drag);
     assert_eq!(actions.queue.lock().unwrap().len(), 3);
     actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
-    assert_eq!(
-        h.0,
-        [
-            (EE_SCREENS_ACTION_LOCK, 0),
-            (EE_SCREENS_ACTION_RUN, 9),
-            (EE_SCREENS_ACTION_DEREFERENCE, 9),
-            (EE_SCREENS_ACTION_UNLOCK, 0)
-        ]
-    );
-    assert_eq!(h.1, [(1, order), (3, drag)]);
+    assert_eq!(h.0, [(EE_SCREENS_ACTION_RUN, 9), (EE_SCREENS_ACTION_DEREFERENCE, 9)]);
+    assert_eq!(h.1, [(0, order), (2, drag)]);
     actions.post_minimap(order);
     actions.clear(&mut h, sim_world);
     actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(h.1.len(), 2);
-    assert_eq!(h.0.len(), 4);
+    assert_eq!(h.0.len(), 2);
 }
 
 #[test]
@@ -189,13 +174,13 @@ fn lobby_transitions_run_in_order_and_are_cancellable_without_reference_counts()
     actions.post_lobby(LobbyTransition::Open);
     actions.post_lobby(LobbyTransition::StartHostedGame);
     actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
-    assert_eq!(h.0, [(EE_SCREENS_ACTION_LOCK, 0), (EE_SCREENS_ACTION_UNLOCK, 0)]);
-    assert_eq!(h.2, [(1, LobbyTransition::Open), (1, LobbyTransition::StartHostedGame)]);
+    assert!(h.0.is_empty());
+    assert_eq!(h.2, [(0, LobbyTransition::Open), (0, LobbyTransition::StartHostedGame)]);
     actions.post_lobby(LobbyTransition::ReturnFromGame);
     actions.clear(&mut h, sim_world);
     actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(h.2.len(), 2);
-    assert_eq!(h.0.len(), 2);
+    assert!(h.0.is_empty());
 }
 
 #[test]
@@ -229,9 +214,6 @@ impl ActionHost for Kinds {
     }
     fn finish(&mut self, action: GameAction, sim_world: &mut ee_sim::World) {
         action.finish(sim_world);
-    }
-    fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
-        run(self);
     }
 }
 
@@ -277,10 +259,8 @@ fn a_large_batch_runs_in_order_and_releases_each_action_after_its_run() {
     let queued: Vec<Action> = (1..=12).chain([4]).collect();
     queued.iter().for_each(|&action| actions.post(action));
     actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
-    let mut want = vec![(EE_SCREENS_ACTION_LOCK, 0)];
-    want.extend(queued.iter().flat_map(|&a| [(EE_SCREENS_ACTION_RUN, a), (EE_SCREENS_ACTION_DEREFERENCE, a)]));
-    want.push((EE_SCREENS_ACTION_UNLOCK, 0));
-    assert_eq!(h.0, want);
+    let run_and_release = |&a: &Action| [(EE_SCREENS_ACTION_RUN, a), (EE_SCREENS_ACTION_DEREFERENCE, a)];
+    assert_eq!(h.0, queued.iter().flat_map(run_and_release).collect::<Vec<_>>());
 }
 
 /// A finished migration plays the ticks that are owed before it chooses a host, and each tick takes the World. It
@@ -300,11 +280,6 @@ fn an_action_is_prepared_with_the_world_let_go_and_keeps_its_place() {
         fn finish(&mut self, action: Action, _: &mut ee_sim::World) {
             self.0.push(("finish", action));
         }
-        fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
-            self.0.push(("lock", 0));
-            run(self);
-            self.0.push(("unlock", 0));
-        }
         fn needs_preparation(&mut self, action: &Action) -> bool {
             *action == WAITS
         }
@@ -321,19 +296,7 @@ fn an_action_is_prepared_with_the_world_let_go_and_keeps_its_place() {
     actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(
         h.0,
-        [
-            ("lock", 0),
-            ("run", 5),
-            ("finish", 5),
-            ("unlock", 0),
-            ("prepare", WAITS),
-            ("lock", 0),
-            ("run", WAITS),
-            ("finish", WAITS),
-            ("run", 7),
-            ("finish", 7),
-            ("unlock", 0)
-        ]
+        [("run", 5), ("finish", 5), ("prepare", WAITS), ("run", WAITS), ("finish", WAITS), ("run", 7), ("finish", 7)]
     );
 }
 

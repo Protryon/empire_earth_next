@@ -2,8 +2,7 @@
 //! The shortest queue wins for kinds 0, 2, 7, 8 and non-scenario heroes.
 //! Other orders visit every eligible building and may enqueue five times.
 
-use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, SavedUnitId};
+use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::host::{GroupRef, Host, EE_UNIT_ID_NONE};
 
@@ -166,10 +165,11 @@ impl Research {
         }
         let interrupt = self.power && {
             let (_, current, disabled) = view.unit_research_state(unit);
-            current.is_some()
-                && view.alive(other)
-                && !disabled
-                && current.and_then(|id| view.research_node(self.player, id)).is_some_and(|node| node.makes_unit)
+            current.is_some_and(|current| {
+                view.alive(other)
+                    && !disabled
+                    && view.research_node(self.player, current).is_some_and(|node| node.makes_unit)
+            })
         };
         Some(Queue { unit, front: self.front, interrupt })
     }

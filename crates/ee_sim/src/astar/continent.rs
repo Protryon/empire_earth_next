@@ -8,6 +8,7 @@
 //! gives the same list), `binary_search`/`lower_bound` over the sorted lists, `std::find` from the front.
 
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::ContinentCategory;
 use crate::ids::AreaHandle;
 
 /// The id lists, by `EeAStarContinentList`'s numbers.
@@ -46,8 +47,8 @@ pub struct EeAStarContinentRecord {
     pub lists: Option<Box<EeAStarContinentLists>>,
     /// `mCounts`: the continental chain numbers by chain kind (`NumberContinentChains`)
     pub counts: [u16; 7],
-    /// `category`: land, water, space, cliff, map edge (`kContinentCategory*`)
-    pub category: u8,
+    /// `category`: land, water, space, cliff, map edge
+    pub category: Option<ContinentCategory>,
     /// `id`: the index in the manager's `mContinents`
     pub id: u16,
 }
@@ -156,9 +157,9 @@ impl EeAStarContinentRecord {
 // ---- the C interface (EEAIContinent's ctor, dtor, list upkeep and views) ----
 
 impl EeAStarContinentRecord {
-    /// The record of a new continent: no lists, counts zero, category 0, id 0 (the ctor 0x41d846).
+    /// The record of a new continent: no lists, counts zero, no category, id 0 (the ctor 0x41d846).
     pub fn new() -> Self {
-        Self { lists: None, counts: [0; 7], category: 0, id: 0 }
+        Self { lists: None, counts: [0; 7], category: None, id: 0 }
     }
 }
 
@@ -180,7 +181,7 @@ mod tests {
     #[test]
     fn a_new_continent_has_no_lists() {
         let mut r = EeAStarContinentRecord::new();
-        assert!(r.lists.is_none() && r.counts == [0; 7] && r.category == 0 && r.id == 0);
+        assert!(r.lists.is_none() && r.counts == [0; 7] && r.category.is_none() && r.id == 0);
         assert!(r.lists().is_none());
         assert!(ids(&r, L::Hills).is_empty());
         r.free();

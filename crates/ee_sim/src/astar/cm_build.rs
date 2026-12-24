@@ -15,13 +15,10 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::cm_host;
 use crate::astar::continent_grid::{ContinentGrid, TilePoint};
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::ContinentCategory;
 use crate::astar::objects;
 use crate::astar::tile_values;
 use crate::ids::AreaHandle;
-
-const CATEGORY_LAND: u8 = 1;
-const CATEGORY_WATER: u8 = 2;
-const CATEGORY_SPACE: u8 = 4;
 
 fn hull_point(p: TilePoint) -> EeHullPoint {
     EeHullPoint { x: p.x as i32, y: p.y as i32 }
@@ -126,9 +123,9 @@ impl EeAStarCmRecord {
                     let c = self.continent_of_id(id);
                     if let Some((cat, cid)) = objects::inspect_continent_in(w, c, |cr| (cr.category, cr.id)) {
                         match cat {
-                            CATEGORY_LAND => land += 1,
-                            CATEGORY_WATER => water += 1,
-                            CATEGORY_SPACE => space += 1,
+                            Some(ContinentCategory::Land) => land += 1,
+                            Some(ContinentCategory::Water) => water += 1,
+                            Some(ContinentCategory::Space) => space += 1,
                             _ => {}
                         }
                         *counts.entry(cid).or_insert(0) += 1;

@@ -12,9 +12,8 @@
 //! data (the personality, the cheats, the behaviour table) are host ops. Area queries run on the borrowed world.
 #![allow(clippy::missing_safety_doc)]
 
-use crate::game_ids::ResourceType;
-use crate::ids::TechnologyId;
-use crate::ids::{MapHandle, PlayerHandle, TechNodeId, TechTreeId, UnitHandle};
+use crate::game_ids::{EEImprovementKind, ResourceType};
+use crate::ids::{ClassId, MapHandle, PlayerHandle, TechNodeId, TechTreeId, TechnologyId, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, Domains};
 use ee_data::known;
@@ -733,23 +732,22 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_CALL);
     let unit_type = class_arg(l, s, 1);
-    let mut what: i32 = -1;
-    if is_int(l, 2) {
-        what = int_at(l, 2);
+    let kind = if is_int(l, 2) {
+        EEImprovementKind::from_id(int_at(l, 2) as u32)
     } else if l.type_of(2) == LUA_TSTRING {
-        what = match l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) {
-            b"range" => 11,
-            b"attack" => 1,
-            b"hit_points" => 9,
-            b"speed" => 14,
-            _ => -1,
-        };
-    }
-    if unit_type < 0 || !(0..16).contains(&what) {
-        return 0;
-    }
+        match l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) {
+            b"range" => Some(EEImprovementKind::kImprovementRange),
+            b"attack" => Some(EEImprovementKind::kImprovementAttack),
+            b"hit_points" => Some(EEImprovementKind::kImprovementHitPoints),
+            b"speed" => Some(EEImprovementKind::kImprovementSpeed),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let Some((unit_type, kind)) = ClassId::from_record(unit_type).zip(kind) else { return 0 };
     let Some(g) = input.command_seat(l) else { return 0 };
-    let order = crate::units::player::ImprovementOrder { unit_type: unit_type as u32, index: what };
+    let order = crate::units::player::ImprovementOrder { unit_type, kind };
     let Some(c) = s.read(|world, _| case_ops::improve_cost(world, g.me_handle.0, order)) else { return 0 };
     l.create_table(0, 7);
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
@@ -1194,27 +1192,20 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::charged(l, me_handle, COST_COMMAND);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let id = if is_int(l, 1) { int_at(l, 1) } else { 0 };
-    if !is_int(l, 2) || !(0..=15).contains(&l.to_integer(2)) {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    let improvement = int_at(l, 2);
+    let kind =
+        if is_int(l, 2) { u32::try_from(l.to_integer(2)).ok().and_then(EEImprovementKind::from_id) } else { None };
+    let Some(kind) = kind else { return result(l, BAD_ARGUMENT, 0, 0) };
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
-        let unit_type = unit.class_in(world)?.unit_type() as u32;
+        let unit_type = ClassId::from_record(unit.class_in(world)?.unit_type() as i32)?;
         let economy = crate::units::player_econ::game::EconomyView { world, player: Some(me_handle.0) };
-        Some((unit.id(), economy.can_buy(unit_type, improvement, None, world)))
+        Some((unit.id(), economy.can_buy(crate::units::player::ImprovementOrder { unit_type, kind }, None, world)))
     });
     let Some((unit_id, affordable)) = unit else { return result(l, BAD_ARGUMENT, 0, 0) };
     if !affordable {
         return result(l, CANNOT_AFFORD, 0, 0);
     }
-    exec(
-        &g,
-        s,
-        Execution::Borrowed,
-        EEMessageID::kMessageImproveUnit,
-        &[V::I(i64::from(unit_id)), V::I(improvement as i64)],
-    );
+    exec(&g, s, Execution::Borrowed, EEMessageID::kMessageImproveUnit, &[V::I(i64::from(unit_id)), V::I(kind as i64)]);
     result(l, OK, 1, 0)
 }
 
@@ -1454,8 +1445,8 @@ pub(super) fn lua_resign(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let command = s.command();
     let pending = command.execute(|world| {
         let pending = crate::units::game_over::Resignation::computer(world, input.player.0)?;
-        if let Some((slot, player)) = pending.departed {
-            world.announce_departure(slot, player);
+        if let Some((id, player)) = pending.departed {
+            world.announce_departure(id, player);
         }
         command.state().owner.flush_outputs_in(world);
         Some(pending)
@@ -1850,7 +1841,7 @@ pub(super) fn lua_area(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some(a) = info else { return 0 };
     l.create_table(0, 3);
     set_int(l, c"id", a.id);
-    set_int(l, c"category", a.category);
+    set_int(l, c"category", a.category.map_or(0, |c| c as i32));
     set_int(l, c"tiles", a.tiles);
     1
 }

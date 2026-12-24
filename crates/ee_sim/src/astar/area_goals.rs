@@ -4,45 +4,19 @@
 // the C++'s shape (its nested tests and late results) is kept line by line
 #![allow(clippy::collapsible_if, clippy::collapsible_match, clippy::needless_late_init)]
 
+use crate::astar::cm_query::PathRegion;
 use crate::astar::flood::EeAStarFlood;
+use crate::astar::kinds::{ContinentCategory, TileKind};
 use crate::astar::modifiers::{contains, ModView};
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
 use std::sync::Arc;
 
-/// `EEAIContinentCategory`.
-const CATEGORY_LAND: u8 = 1;
-const CATEGORY_WATER: u8 = 2;
-const CATEGORY_CLIFF: u8 = 3;
-const CATEGORY_SPACE: u8 = 4;
-const CATEGORY_MAP_EDGE: u8 = 5;
-
-/// `EEAITileKind` (`ee/EEAIKindIDs.h`).
-pub(crate) const KIND_LAND: i32 = 1;
-pub(crate) const KIND_WATER: i32 = 2;
-pub(crate) const KIND_CLIFF: i32 = 3;
-pub(crate) const KIND_FOREST: i32 = 4;
-pub(crate) const KIND_GAIA_OBSTACLE: i32 = 5;
-pub(crate) const KIND_MAP_EDGE: i32 = 6;
-pub(crate) const KIND_SHALLOWS: i32 = 7;
-pub(crate) const KIND_SHALLOWS_SHORE: i32 = 8;
-pub(crate) const KIND_SHALLOWS_NEAR_SHORE: i32 = 9;
-pub(crate) const KIND_SHORE: i32 = 10;
-pub(crate) const KIND_NEAR_SHORE: i32 = 11;
-pub(crate) const KIND_UNIT_OBSTACLE: i32 = 0xc;
-pub(crate) const KIND_WALL: i32 = 0xd;
-pub(crate) const KIND_GATE: i32 = 0xe;
-pub(crate) const KIND_SPACE: i32 = 0xf;
-
-/// `EEAIPathKind`: the path area fill's passes.
-pub(crate) const PATH_NONE: i32 = 0;
-pub(crate) const PATH_NON_SPACE: i32 = 4;
-
 /// A continent at a tile (`EEAIAStarContinentInfo`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarContinentInfo {
     pub id: u16,
-    pub category: u8,
+    pub category: Option<ContinentCategory>,
 }
 
 /// A path area at a tile or by id (`EEAIAStarPathAreaInfo`).
@@ -51,7 +25,7 @@ pub struct EeAStarPathAreaInfo {
     pub found: bool,
     pub id: u16,
     pub continent_id: u16,
-    pub kind: i32,
+    pub kind: Option<TileKind>,
 }
 
 /// The first blocking unit of a tile (`EEAIAStarBlocker`).
@@ -99,7 +73,7 @@ fn count_resource(resources: &mut [i32; 3], kind: i32) {
 }
 
 /// The shore kinds of a tile value: below 0 `shore`, above 0 `near`, else `flat`.
-fn by_value(value: i32, shore: i32, near: i32, flat: i32) -> i32 {
+fn by_value(value: i32, shore: TileKind, near: TileKind, flat: TileKind) -> TileKind {
     if value < 0 {
         shore
     } else if value > 0 {
@@ -112,13 +86,13 @@ fn by_value(value: i32, shore: i32, near: i32, flat: i32) -> i32 {
 /// `EEAIAStarPathAreaGoal`'s fill state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarPathAreaFill {
-    /// `mode` (`EEAIPathKind`: 0 the path area pass, 1..4 a kind pass)
-    pub mode: i32,
+    /// `mode`: the region of a kind pass, `None` in the path area pass
+    pub mode: Option<PathRegion>,
     /// `mContinentID`, `mContinentKind` (the first tile's continent; 0 between areas)
     pub continent_id: u16,
-    pub continent_kind: u8,
-    /// `kind` (`EEAITileKind`)
-    pub kind: i32,
+    pub continent_kind: Option<ContinentCategory>,
+    /// `kind`
+    pub kind: Option<TileKind>,
     /// `mOwnerID`, `player_id` (the first tile's blocking unit)
     pub owner_id: i32,
     pub player_id: i32,
@@ -135,45 +109,43 @@ pub struct EeAStarPathAreaFill {
     pub check_corners: i32,
 }
 
-/// 0x4176c7 (`ClassifyTile`): whether a kind pass takes the tile; kind 0 (`*kind`) picks the kind from the first tile.
+/// 0x4176c7 (`ClassifyTile`): whether a kind pass takes the tile; no kind (`*kind`) picks the kind from the first tile.
 /// Water and space tiles under units pass only for working docks and space docks.
 pub fn path_area_classify<V: AreaView + ?Sized>(
     fill: &EeAStarPathAreaFill,
     view: &mut V,
     x: i32,
     y: i32,
-    kind: &mut u8,
+    kind: &mut Option<ContinentCategory>,
     shallows_are_water: bool,
 ) -> bool {
     let terrain = view.terrain(x, y);
     match *kind {
-        0 => {
-            *kind = match terrain {
+        None => {
+            let picked = match terrain {
                 TerrainType::DEEP_WATER => {
-                    if fill.mode != PATH_NON_SPACE {
-                        2
+                    if fill.mode != Some(PathRegion::Surface) {
+                        ContinentCategory::Water
                     } else {
-                        1
+                        ContinentCategory::Land
                     }
                 }
-                TerrainType::CLIFF => 3,
+                TerrainType::CLIFF => ContinentCategory::Cliff,
                 TerrainType::SHALLOW_WATER => {
-                    if fill.mode != PATH_NON_SPACE && shallows_are_water {
-                        2
+                    if fill.mode != Some(PathRegion::Surface) && shallows_are_water {
+                        ContinentCategory::Water
                     } else {
-                        1
+                        ContinentCategory::Land
                     }
                 }
-                TerrainType::SPACE => 4,
-                _ => 1,
+                TerrainType::SPACE => ContinentCategory::Space,
+                _ => ContinentCategory::Land,
             };
-            if view.is_edge(x, y) {
-                *kind = 5;
-            }
+            *kind = Some(if view.is_edge(x, y) { ContinentCategory::MapEdge } else { picked });
             true
         }
-        1 => {
-            if fill.mode == PATH_NON_SPACE {
+        Some(ContinentCategory::Land) => {
+            if fill.mode == Some(PathRegion::Surface) {
                 terrain != TerrainType::SPACE && !view.is_edge(x, y)
             } else if terrain != TerrainType::DEEP_WATER
                 && terrain != TerrainType::CLIFF
@@ -185,17 +157,17 @@ pub fn path_area_classify<V: AreaView + ?Sized>(
                 false
             }
         }
-        2 => {
+        Some(ContinentCategory::Water) => {
             if (terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SHALLOW_WATER) && !view.is_edge(x, y) {
                 let mut result = true;
                 if terrain == TerrainType::SHALLOW_WATER && view.has_units(x, y) {
                     let area = view.path_area_at(x, y);
-                    if area.found && area.kind != KIND_WATER {
-                        if area.kind <= KIND_MAP_EDGE {
-                            result = false;
-                        } else if area.kind > KIND_NEAR_SHORE {
-                            result = area.kind == KIND_UNIT_OBSTACLE && view.live_dock(x, y);
-                        }
+                    if area.found {
+                        result = match area.kind {
+                            Some(TileKind::Water) => true,
+                            Some(TileKind::UnitObstacle) => view.live_dock(x, y),
+                            kind => kind.is_some_and(TileKind::is_shallows_or_shore),
+                        };
                     }
                 }
                 result
@@ -203,15 +175,15 @@ pub fn path_area_classify<V: AreaView + ?Sized>(
                 false
             }
         }
-        3 => terrain == TerrainType::CLIFF && !view.is_edge(x, y),
-        4 => {
+        Some(ContinentCategory::Cliff) => terrain == TerrainType::CLIFF && !view.is_edge(x, y),
+        Some(ContinentCategory::Space) => {
             if terrain == TerrainType::SPACE && !view.is_edge(x, y) {
                 let mut result = true;
                 if view.has_units(x, y) {
                     let area = view.path_area_at(x, y);
                     if area.found {
-                        if area.kind != KIND_UNIT_OBSTACLE {
-                            if area.kind != KIND_SPACE {
+                        if area.kind != Some(TileKind::UnitObstacle) {
+                            if area.kind != Some(TileKind::Space) {
                                 result = false;
                             }
                         } else {
@@ -224,8 +196,7 @@ pub fn path_area_classify<V: AreaView + ?Sized>(
                 false
             }
         }
-        5 => view.is_edge(x, y),
-        _ => false,
+        Some(ContinentCategory::MapEdge) => view.is_edge(x, y),
     }
 }
 
@@ -239,7 +210,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
     if !view.has_tile(x, y) {
         return false;
     }
-    if fill.mode == PATH_NONE {
+    if fill.mode.is_none() {
         let continent = view.continent_at(x, y);
         let terrain = view.terrain(x, y);
         if fill.continent_id != 0 {
@@ -247,61 +218,61 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                 // land and the shallows: no resource, then no blocker
                 let open = |view: &mut V| view.resource_kind(x, y) == 0 && !view.has_blocker(x, y);
                 match fill.kind {
-                    KIND_LAND => {
+                    Some(TileKind::Land) => {
                         if terrain != TerrainType::SHALLOW_WATER && terrain != TerrainType::SPACE {
                             result = open(view);
                         }
                     }
-                    KIND_WATER => result = terrain == TerrainType::DEEP_WATER && view.tile_value(x, y) == 0,
-                    KIND_SPACE => result = terrain == TerrainType::SPACE && view.tile_value(x, y) == 0,
-                    KIND_CLIFF => result = terrain == TerrainType::CLIFF,
-                    KIND_FOREST => {
+                    Some(TileKind::Water) => result = terrain == TerrainType::DEEP_WATER && view.tile_value(x, y) == 0,
+                    Some(TileKind::Space) => result = terrain == TerrainType::SPACE && view.tile_value(x, y) == 0,
+                    Some(TileKind::Cliff) => result = terrain == TerrainType::CLIFF,
+                    Some(TileKind::Forest) => {
                         let resource = view.resource_kind(x, y);
                         result = resource != 0;
                         if result {
                             count_resource(&mut fill.resources, resource);
                         }
                     }
-                    KIND_GAIA_OBSTACLE => {
+                    Some(TileKind::GaiaObstacle) => {
                         if view.resource_kind(x, y) == 0 {
                             result = view.first_blocker_id(x, y) == fill.owner_id;
                         }
                     }
-                    KIND_MAP_EDGE => result = true,
-                    KIND_SHALLOWS => {
+                    Some(TileKind::MapEdge) => result = true,
+                    Some(TileKind::Shallows) => {
                         if terrain == TerrainType::SHALLOW_WATER && view.tile_value(x, y) == 0 {
                             result = open(view);
                         }
                     }
-                    KIND_SHALLOWS_SHORE => {
+                    Some(TileKind::ShallowsShore) => {
                         if terrain == TerrainType::SHALLOW_WATER && view.tile_value(x, y) < 0 {
                             result = open(view);
                         }
                     }
-                    KIND_SHALLOWS_NEAR_SHORE => {
+                    Some(TileKind::ShallowsNearShore) => {
                         if terrain == TerrainType::SHALLOW_WATER && view.tile_value(x, y) > 0 {
                             result = open(view);
                         }
                     }
-                    KIND_SHORE => {
+                    Some(TileKind::Shore) => {
                         result = (terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SPACE)
                             && view.tile_value(x, y) < 0
                     }
-                    KIND_NEAR_SHORE => {
+                    Some(TileKind::NearShore) => {
                         result = (terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SPACE)
                             && view.tile_value(x, y) > 0
                     }
-                    KIND_UNIT_OBSTACLE => {
+                    Some(TileKind::UnitObstacle) => {
                         if view.resource_kind(x, y) == 0 {
                             result = view.first_obstacle_id(x, y) == fill.owner_id;
                         }
                     }
-                    KIND_WALL => {
+                    Some(TileKind::Wall) => {
                         if view.resource_kind(x, y) == 0 {
                             result = view.own_wall_first(x, y, fill.player_id);
                         }
                     }
-                    KIND_GATE => {
+                    Some(TileKind::Gate) => {
                         if view.resource_kind(x, y) == 0 {
                             result = view.area_gate_owner(x, y, fill.player_id) == fill.owner_id;
                         }
@@ -315,41 +286,52 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
             fill.continent_id = continent.id;
             fill.continent_kind = continent.category;
             match fill.continent_kind {
-                CATEGORY_LAND => {
-                    fill.kind = if terrain == TerrainType::SHALLOW_WATER {
-                        by_value(view.tile_value(x, y), KIND_SHALLOWS_SHORE, KIND_SHALLOWS_NEAR_SHORE, KIND_SHALLOWS)
+                Some(ContinentCategory::Land) => {
+                    fill.kind = Some(if terrain == TerrainType::SHALLOW_WATER {
+                        by_value(
+                            view.tile_value(x, y),
+                            TileKind::ShallowsShore,
+                            TileKind::ShallowsNearShore,
+                            TileKind::Shallows,
+                        )
                     } else {
-                        KIND_LAND
-                    };
+                        TileKind::Land
+                    });
                     let resource = view.resource_kind(x, y);
                     if resource != 0 {
                         fill.forest_id = fill.next_forest_id;
-                        fill.kind = KIND_FOREST;
+                        fill.kind = Some(TileKind::Forest);
                         fill.check_corners = 0;
                         count_resource(&mut fill.resources, resource);
                     } else {
                         let blocker = view.first_blocker(x, y);
                         if blocker.found {
                             fill.owner_id = blocker.unit_id;
-                            fill.kind = KIND_UNIT_OBSTACLE;
+                            fill.kind = Some(TileKind::UnitObstacle);
                             fill.player_id = blocker.player_id;
                             fill.check_corners = 0;
                             if blocker.is_gate {
-                                fill.kind = KIND_GATE;
+                                fill.kind = Some(TileKind::Gate);
                             } else if blocker.is_wall {
-                                fill.kind = KIND_WALL;
+                                fill.kind = Some(TileKind::Wall);
                             }
                         }
                     }
                 }
-                CATEGORY_WATER => fill.kind = by_value(view.tile_value(x, y), KIND_SHORE, KIND_NEAR_SHORE, KIND_WATER),
-                CATEGORY_SPACE => fill.kind = by_value(view.tile_value(x, y), KIND_SHORE, KIND_NEAR_SHORE, KIND_SPACE),
-                CATEGORY_MAP_EDGE => {
-                    fill.kind = KIND_MAP_EDGE;
+                Some(ContinentCategory::Water) => {
+                    fill.kind =
+                        Some(by_value(view.tile_value(x, y), TileKind::Shore, TileKind::NearShore, TileKind::Water))
+                }
+                Some(ContinentCategory::Space) => {
+                    fill.kind =
+                        Some(by_value(view.tile_value(x, y), TileKind::Shore, TileKind::NearShore, TileKind::Space))
+                }
+                Some(ContinentCategory::MapEdge) => {
+                    fill.kind = Some(TileKind::MapEdge);
                     fill.check_corners = 0;
                 }
-                CATEGORY_CLIFF => {
-                    fill.kind = KIND_CLIFF;
+                Some(ContinentCategory::Cliff) => {
+                    fill.kind = Some(TileKind::Cliff);
                     fill.check_corners = 0;
                 }
                 _ => {}
@@ -357,7 +339,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
             result = true;
         }
         if result {
-            result = view.is_edge(x, y) == (fill.continent_kind == CATEGORY_MAP_EDGE);
+            result = view.is_edge(x, y) == (fill.continent_kind == Some(ContinentCategory::MapEdge));
         }
     } else {
         if fill.tile_count == 0 {
@@ -387,10 +369,10 @@ pub struct EeAStarPathSectorFill {
     pub sector_bounds: AStarRect,
     /// `mPathAreaID`, `mPathAreaKind`, `mContinentID`, `category`, `kind`
     pub path_area_id: u16,
-    pub path_area_kind: i32,
+    pub path_area_kind: Option<TileKind>,
     pub continent_id: u16,
-    pub category: u8,
-    pub kind: i32,
+    pub category: Option<ContinentCategory>,
+    pub kind: Option<TileKind>,
     /// `unit_id`, `player_id`, `mWA0`, `mWA2`
     pub unit_id: i32,
     pub player_id: i32,
@@ -418,40 +400,40 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
         }
         let matched;
         match fill.kind {
-            KIND_LAND => {
+            Some(TileKind::Land) => {
                 if terrain == TerrainType::SHALLOW_WATER || view.resource_kind(x, y) != 0 {
                     return false;
                 }
                 matched = !view.has_blocker(x, y);
             }
-            KIND_WATER => {
+            Some(TileKind::Water) => {
                 if terrain != TerrainType::DEEP_WATER || view.tile_flag(x, y) != 0 {
                     return false;
                 }
                 matched = true;
             }
-            KIND_CLIFF => {
+            Some(TileKind::Cliff) => {
                 if terrain != TerrainType::CLIFF {
                     return false;
                 }
                 matched = true;
             }
-            KIND_FOREST => matched = view.resource_kind(x, y) != 0,
-            KIND_GAIA_OBSTACLE => {
+            Some(TileKind::Forest) => matched = view.resource_kind(x, y) != 0,
+            Some(TileKind::GaiaObstacle) => {
                 if view.resource_kind(x, y) != 0 {
                     return false;
                 }
                 matched = view.first_blocker_id(x, y) == fill.unit_id;
             }
-            KIND_MAP_EDGE => matched = true,
-            KIND_SHALLOWS | KIND_SHALLOWS_SHORE | KIND_SHALLOWS_NEAR_SHORE => {
+            Some(TileKind::MapEdge) => matched = true,
+            Some(TileKind::Shallows) | Some(TileKind::ShallowsShore) | Some(TileKind::ShallowsNearShore) => {
                 if terrain != TerrainType::SHALLOW_WATER {
                     return false;
                 }
                 let flag = view.tile_flag(x, y);
                 let wrong = match fill.kind {
-                    KIND_SHALLOWS => flag != 0,
-                    KIND_SHALLOWS_SHORE => flag >= 0,
+                    Some(TileKind::Shallows) => flag != 0,
+                    Some(TileKind::ShallowsShore) => flag >= 0,
                     _ => flag <= 0,
                 };
                 if wrong || view.resource_kind(x, y) != 0 {
@@ -459,35 +441,37 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 }
                 matched = !view.has_blocker(x, y);
             }
-            KIND_SHORE | KIND_NEAR_SHORE => {
+            Some(TileKind::Shore) | Some(TileKind::NearShore) => {
                 if terrain != TerrainType::DEEP_WATER && terrain != TerrainType::SPACE {
                     return false;
                 }
                 let flag = view.tile_flag(x, y);
-                if (fill.kind == KIND_SHORE && flag >= 0) || (fill.kind == KIND_NEAR_SHORE && flag <= 0) {
+                if (fill.kind == Some(TileKind::Shore) && flag >= 0)
+                    || (fill.kind == Some(TileKind::NearShore) && flag <= 0)
+                {
                     return false;
                 }
                 matched = true;
             }
-            KIND_UNIT_OBSTACLE => {
+            Some(TileKind::UnitObstacle) => {
                 if view.resource_kind(x, y) != 0 {
                     return false;
                 }
                 matched = view.first_obstacle_id(x, y) == fill.unit_id;
             }
-            KIND_WALL => {
+            Some(TileKind::Wall) => {
                 if view.resource_kind(x, y) != 0 || !view.own_wall_first(x, y, fill.player_id) {
                     return false;
                 }
                 matched = true;
             }
-            KIND_GATE => {
+            Some(TileKind::Gate) => {
                 if view.resource_kind(x, y) != 0 {
                     return false;
                 }
                 matched = view.sector_gate_owner(x, y, fill.player_id) == fill.unit_id;
             }
-            KIND_SPACE => {
+            Some(TileKind::Space) => {
                 if terrain != TerrainType::SPACE || view.tile_flag(x, y) != 0 {
                     return false;
                 }
@@ -505,44 +489,53 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
         let area = view.path_area_at(x, y);
         fill.path_area_id = if area.found { area.id } else { 0 };
         match fill.category {
-            CATEGORY_LAND => {
-                fill.kind = if terrain == TerrainType::SHALLOW_WATER {
-                    by_value(view.tile_flag(x, y), KIND_SHALLOWS_SHORE, KIND_SHALLOWS_NEAR_SHORE, KIND_SHALLOWS)
+            Some(ContinentCategory::Land) => {
+                fill.kind = Some(if terrain == TerrainType::SHALLOW_WATER {
+                    by_value(
+                        view.tile_flag(x, y),
+                        TileKind::ShallowsShore,
+                        TileKind::ShallowsNearShore,
+                        TileKind::Shallows,
+                    )
                 } else {
-                    KIND_LAND
-                };
+                    TileKind::Land
+                });
                 if view.resource_kind(x, y) != 0 {
                     fill.wa0 = fill.wa2;
-                    fill.kind = KIND_FOREST;
+                    fill.kind = Some(TileKind::Forest);
                 } else {
                     let blocker = view.first_blocker(x, y);
                     if blocker.found {
                         fill.unit_id = blocker.unit_id;
-                        fill.kind = KIND_UNIT_OBSTACLE;
+                        fill.kind = Some(TileKind::UnitObstacle);
                         fill.player_id = blocker.player_id;
                         fill.check_corners = 0;
                         if blocker.is_gate {
-                            fill.kind = KIND_GATE;
+                            fill.kind = Some(TileKind::Gate);
                         } else if blocker.is_wall {
-                            fill.kind = KIND_WALL;
+                            fill.kind = Some(TileKind::Wall);
                         }
                     }
                 }
             }
-            CATEGORY_WATER => fill.kind = by_value(view.tile_flag(x, y), KIND_SHORE, KIND_NEAR_SHORE, KIND_WATER),
-            CATEGORY_SPACE => fill.kind = by_value(view.tile_flag(x, y), KIND_SHORE, KIND_NEAR_SHORE, KIND_SPACE),
-            CATEGORY_MAP_EDGE => {
-                fill.kind = KIND_MAP_EDGE;
+            Some(ContinentCategory::Water) => {
+                fill.kind = Some(by_value(view.tile_flag(x, y), TileKind::Shore, TileKind::NearShore, TileKind::Water))
+            }
+            Some(ContinentCategory::Space) => {
+                fill.kind = Some(by_value(view.tile_flag(x, y), TileKind::Shore, TileKind::NearShore, TileKind::Space))
+            }
+            Some(ContinentCategory::MapEdge) => {
+                fill.kind = Some(TileKind::MapEdge);
                 fill.check_corners = 0;
             }
-            CATEGORY_CLIFF => {
-                fill.kind = KIND_CLIFF;
+            Some(ContinentCategory::Cliff) => {
+                fill.kind = Some(TileKind::Cliff);
                 fill.check_corners = 0;
             }
             _ => {}
         }
     }
-    if view.is_edge(x, y) != (fill.category == CATEGORY_MAP_EDGE) {
+    if view.is_edge(x, y) != (fill.category == Some(ContinentCategory::MapEdge)) {
         return false;
     }
     let area = view.path_area_at(x, y);
@@ -581,9 +574,17 @@ pub fn path_sector_accept<V: AreaView + ?Sized>(
             let area = view.path_area(fill.path_area_id);
             fill.continent_id = area.continent_id;
             fill.path_area_kind = area.kind;
-            let k = fill.path_area_kind;
-            let no_corners =
-                k == KIND_CLIFF || (k > KIND_FOREST && k <= KIND_MAP_EDGE) || (k > KIND_NEAR_SHORE && k <= KIND_GATE);
+            let no_corners = matches!(
+                fill.path_area_kind,
+                Some(
+                    TileKind::Cliff
+                        | TileKind::GaiaObstacle
+                        | TileKind::MapEdge
+                        | TileKind::UnitObstacle
+                        | TileKind::Wall
+                        | TileKind::Gate
+                )
+            );
             fill.check_corners = if no_corners { 0 } else { 1 };
         }
     } else if !path_sector_classify(fill, view, x, y) {

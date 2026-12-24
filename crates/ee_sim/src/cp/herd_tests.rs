@@ -519,7 +519,7 @@ fn save_and_load_keep_the_record() {
     unit.rts.unit_id = 11;
     let (key, member) = world.units_mut().insert(unit, false);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(11, member)], false);
-    let (_, herd) = world.areas_mut().alloc_herd(9);
+    let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
     *world.areas_mut().herd_fields_mut(herd).unwrap() = f.clone();
     let record_to_write = SavedHerd::read(&world, Some(herd));
     world.units_mut().remove(key);

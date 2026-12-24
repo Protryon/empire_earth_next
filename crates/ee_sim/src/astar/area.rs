@@ -12,6 +12,7 @@
 use crate::astar::area_geom::EeHullRect;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::{self, EeHullPoint};
+use crate::astar::kinds::AreaType;
 use crate::astar::sparse::{PointList, SparseArray};
 
 /// The hull's points.
@@ -35,8 +36,8 @@ pub struct EeAStarAreaRecord {
     pub bounds: EeHullRect,
     /// `mSerial`: `EEAIContinentManager::mLastSerial` when made, the key of its `mAreas`
     pub serial: u32,
-    /// `mAreaType`: the area kind (`kAIArea*`)
-    pub area_type: i32,
+    /// `mAreaType`: what the area is (`None` until its creator says)
+    pub area_type: Option<AreaType>,
 }
 
 impl EeAStarAreaRecord {
@@ -135,7 +136,7 @@ mod tests {
     #[test]
     fn a_new_record_is_empty() {
         let mut r = EeAStarAreaRecord::default();
-        assert!(r.hull.is_empty() && r.serial == 0 && r.area_type == 0 && r.bounds == EeHullRect::default());
+        assert!(r.hull.is_empty() && r.serial == 0 && r.area_type.is_none() && r.bounds == EeHullRect::default());
         assert!(r.hull_points().is_empty());
         r.free();
         r.free();
