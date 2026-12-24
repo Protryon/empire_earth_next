@@ -45,7 +45,7 @@ pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim
     if !shared.recording.active() || sim_world.rts_record.map.is_none() {
         return;
     }
-    super::world_stats::record_statistics(super::records::world_handle(&sim_world.shared), sim_world);
+    super::world_stats::record_statistics(sim_world);
     let history = &sim_world.stats_history;
     let t = history.tail;
     let mut r = Record::for_recording(u32::from_le_bytes(*b"WSTA"), shared.recording.clone());

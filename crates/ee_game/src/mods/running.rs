@@ -257,11 +257,10 @@ fn watching(world: &World) -> Option<&ee_sim::world::Player> {
 impl Game for Seen<'_> {
     fn kind(&self) -> GameKind {
         self.read(|world| {
-            let session = &world.shared;
-            let options = crate::gamecpp::records::world_options_ptr(crate::gamecpp::records::world_handle(session));
-            if !crate::gamecpp::records::options(options).is_scenario_game {
+            let options = &world.game_options;
+            if !options.fields.is_scenario_game {
                 GameKind::RandomMap
-            } else if crate::gamecpp::wstr::len(options + crate::gamecpp::global_objects::OPT_CAMPAIGN_NAME) > 0 {
+            } else if !options.campaign_name.bytes().is_empty() {
                 GameKind::Campaign
             } else {
                 GameKind::Scenario

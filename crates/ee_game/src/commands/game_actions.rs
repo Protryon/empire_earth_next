@@ -404,7 +404,7 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::PlayerEvent => self.player_event(world),
             ActionKind::RemovePlayer => {
                 if self.h.is_server() {
-                    self.h.boot_player(self.r.player, self.r.b0d, self.r.is_exiting);
+                    self.h.boot_player(self.r.player, self.r.b0d, self.r.is_exiting, world);
                 }
             }
             ActionKind::ResetPlayers => self.reset_players(world),

@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Mutex, MutexGuard};
 
+use ee_sim::app::options::GameOptionsPlayer;
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::netmsg::session::{self as logic, client_record, server_record};
 use ee_sim::world::game_hooks::SharedWorld;
@@ -22,8 +23,6 @@ use super::entry::{BuildIdentity, UNSUMMED_IDENTITY};
 use super::net::{ClientHandle, Net, ServerHandle};
 use super::server::SS_SLOT_NONE;
 use super::server_direct as sd;
-use super::wstr;
-use super::P;
 use crate::app::game_options::EeAppOptionsPlayerFields;
 use crate::lle::nemsg::{self, NetMessage};
 use crate::sim_world::{Closing, WorldCell};
@@ -599,7 +598,7 @@ impl Frame {
     }
 
     pub(super) fn new(comms: SessionId, server: bool) -> Self {
-        let incoming = logic::LobbyPlayer { fields: crate::app::game_options::player_default(), name: Vec::new() };
+        let incoming = logic::LobbyPlayer { fields: EeAppOptionsPlayerFields::open(), name: Vec::new() };
         Self { comms, server, incoming, version: Vec::new() }
     }
 }
@@ -607,7 +606,7 @@ impl Frame {
 /// A client's connection request (firewall flag, version, name, binary checksum) on the server: its player (team 0,
 /// human, the default citizens, no ping, not ready), its firewall flag, then the request checked and answered
 /// (ProcessConnectionRequest).
-pub(super) fn take_connection_request(server: SessionId, request: &NetMessage) {
+pub(super) fn take_connection_request(server: SessionId, request: &NetMessage, sim_world: &mut ee_sim::World) {
     let mut frame = Frame::new(server, true);
     let incoming = &mut frame.incoming;
     incoming.name = crate::lle::netrecord::string(request, 2);
@@ -621,7 +620,7 @@ pub(super) fn take_connection_request(server: SessionId, request: &NetMessage) {
     with_seats(server, |seats| seats.set_firewalled(origin, behind_firewall));
     frame.version = crate::lle::netrecord::string(request, 1);
     let checksum = crate::lle::netrecord::value(request, 3) as u32;
-    logic::connection_request(&mut frame.session(), i64::from(origin), i64::from(checksum));
+    logic::connection_request(&mut frame.session(), i64::from(origin), i64::from(checksum), sim_world);
 }
 
 /// The connection response (error, send-to slot, lobby slot) sent to `slot` from the server's, the slot forgotten
@@ -643,8 +642,8 @@ pub(super) fn send_connection_response(
 
 /// A lobby slot's player options sent to everyone (a copy of the plain members and the name; the loaded type, the
 /// local flag as a new player has them), then the slot's line refreshed.
-pub(crate) fn send_full_player_information(server: SessionId, options: P) {
-    let from = crate::gamecpp::records::options_player(options);
+pub(crate) fn send_full_player_information(server: SessionId, slot: &GameOptionsPlayer) {
+    let from = &slot.fields;
     let player = EeAppOptionsPlayerFields {
         kind: from.kind,
         color: from.color,
@@ -656,19 +655,16 @@ pub(crate) fn send_full_player_information(server: SessionId, options: P) {
         b36: from.b36,
         engine: from.engine,
         computer_difficulty: from.computer_difficulty,
-        ..crate::app::game_options::player_default()
+        ..EeAppOptionsPlayerFields::open()
     };
-    let name = wstr::bytes(sd::player_name_of(options));
-    let info = super::mrecord::new_full_player(&player, &name);
+    let info = super::mrecord::new_full_player(&player, slot.name.bytes());
     handles(server).local_input(info, SS_SLOT_NONE as u8).ok();
     super::msg_direct::ui_lobby_update_player(player.slot as i32, None);
 }
 
 /// `EENewFullPlayer(player, player.name)`: a lobby slot player's message.
-pub fn new_player_info(player: P) -> NetMessage {
-    let name = wstr::bytes(sd::player_name_of(player));
-    let fields = crate::gamecpp::records::options_player(player);
-    super::mrecord::new_full_player(&fields, &name)
+pub fn new_player_info(player: &GameOptionsPlayer) -> NetMessage {
+    super::mrecord::new_full_player(&player.fields, player.name.bytes())
 }
 
 /// Send the removal response and unregister the network slot before refreshing the lobby.
@@ -679,14 +675,12 @@ pub(crate) fn refuse_slot(server: SessionId, slot: u8) {
     with_seats(server, |seats| seats.erase(slot));
 }
 
-/// A human slot's connection quality sent to everyone (the caller holds the World).
-pub(super) fn send_ping_stat(server: SessionId, player: i64, ping: f32, owner: &crate::sim_world::WorldCell) {
-    let options = super::records::lobby_options_ptr(&owner.shared());
-    let kind = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, player as u32)).kind();
-    if kind.is_person() {
+/// A human slot's connection quality sent to everyone.
+pub(super) fn send_ping_stat(server: SessionId, player: u8, ping: f32, sim_world: &ee_sim::World) {
+    if sim_world.lobby_options.players[usize::from(player)].fields.kind().is_person() {
         // kMessageUpdatePingStat {(unsigned char) player, the ping (a float)} to the server's local input
         let values = [
-            super::mrecord::EeGamecppMrValue::integer(player as u8 as i64),
+            super::mrecord::EeGamecppMrValue::integer(player.into()),
             super::mrecord::EeGamecppMrValue {
                 floats: [ping, 0.0, 0.0],
                 is_float: true,
@@ -703,8 +697,8 @@ pub(super) fn send_ping_stat(server: SessionId, player: i64, ping: f32, owner: &
 // GameMessageManagerHost<EEServer> and EEClient::Host over EEServer's and EEClient's one-line members)
 
 /// Each entry owns its scratch player registers through nested session calls.
-pub(crate) fn boot(server: SessionId, slot: i64, booted: bool, exiting: bool) {
-    logic::boot(&mut Frame::new(server, true).session(), slot, booted, exiting);
+pub(crate) fn boot(server: SessionId, slot: i64, booted: bool, exiting: bool, sim_world: Option<&mut ee_sim::World>) {
+    logic::boot(&mut Frame::new(server, true).session(), slot, booted, exiting, sim_world);
 }
 pub(crate) fn reconnect_wait_timed_out(server: SessionId, sim_world: &ee_sim::World) {
     logic::reconnect_wait_timed_out(&mut Frame::new(server, true).session(), sim_world);
@@ -813,12 +807,13 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
         nemsg::new_response(self.0, kind, sent)
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
-        let remove = || boot(self.0, i64::from(slot), was_booted, game_is_exiting);
+        let remove =
+            |world: Option<&mut ee_sim::World>| boot(self.0, i64::from(slot), was_booted, game_is_exiting, world);
         // Only in the open lobby does a boot change the options: it empties the player's seat.
         if handles(self.0).sv_get(EeNetSvGet::GameState) == u32::from(STATE_OPEN) {
-            self.edit(|_| remove());
+            self.edit(|world| remove(Some(world)));
         } else {
-            remove();
+            remove(None);
         }
     }
     /// the world has no teams
@@ -883,6 +878,35 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
 /// The client's calls out to the game (were `EEClient`'s members): the session's members and logic, the messages.
 struct GameClient(SessionId, &'static WorldCell, Closing);
 
+/// What a client learns of its connection. Only another machine's host is worth telling the player about, and which
+/// it is stands in the lobby's options. The connection is also started from inside an edit of the World, so the UI
+/// thread looks them up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClientNotice {
+    /// `EEClient::SetConnectionState`'s number.
+    State(i64),
+    /// The host is silent; this many milliseconds are left before it counts as lost.
+    Silent { remaining: u32 },
+}
+
+impl GameClient {
+    fn notice(&self, notice: ClientNotice) {
+        super::msg_direct::ui_client_notice(self.0, notice);
+    }
+}
+
+/// Tell the player what the client of `session` learned, unless the session is over.
+pub(crate) fn client_notice(session: SessionId, notice: ClientNotice, sim_world: &ee_sim::World) {
+    if current() != Some(session) {
+        return;
+    }
+    let mut frame = Frame::new(session, false);
+    match notice {
+        ClientNotice::State(state) => logic::connection_state(&mut frame.session(), state, sim_world),
+        ClientNotice::Silent { remaining } => logic::connection_silent(&mut frame.session(), remaining, sim_world),
+    }
+}
+
 impl ee_net::net::ffi_client::ClientServices<NetMessage> for GameClient {
     fn msg_type(&self, m: &NetMessage) -> u8 {
         nemsg::message_type(m)
@@ -922,7 +946,7 @@ impl ee_net::net::ffi_client::ClientServices<NetMessage> for GameClient {
             ConnectionState::Connecting => 1,
             ConnectionState::Connected => 2,
         };
-        logic::connection_state(&mut Frame::new(self.0, false).session(), state);
+        self.notice(ClientNotice::State(state));
     }
     fn handle_message(&self, m: &NetMessage) {
         self.1.command_until(&self.2, |sim_world| {
@@ -950,7 +974,7 @@ impl ee_net::net::ffi_client::ClientServices<NetMessage> for GameClient {
     }
     fn handle_stop_game(&self) {}
     fn handle_connection_timeout_warning(&self, remaining: u32) {
-        logic::connection_silent(&mut Frame::new(self.0, false).session(), remaining);
+        self.notice(ClientNotice::Silent { remaining });
     }
 }
 

@@ -5,13 +5,6 @@ use super::{EeAppOptionsFields, EeRtsWorldFields, EeWorldFields};
 use crate::world::game_hooks::{ScenarioHeader, SharedWorld};
 use std::sync::Arc;
 
-/// Where a game keeps its options. The host still owns these two records.
-#[derive(Debug)]
-pub struct HeaderReaders {
-    pub game_options: fn(&SharedWorld) -> EeAppOptionsFields,
-    pub lobby_options: fn(&SharedWorld) -> EeAppOptionsFields,
-}
-
 /// A point-in-time copy, independent of any subsequent scenario edit.
 #[derive(Clone, Copy, Debug)]
 pub struct HeaderValue<T>(pub(super) T);
@@ -22,23 +15,24 @@ impl<T> HeaderValue<T> {
     }
 }
 
-#[derive(Clone, Debug)]
-enum Options {
-    Host(&'static HeaderReaders),
-    Owned(Box<[EeAppOptionsFields; 2]>),
-}
-
 /// The records a session is published with ([`crate::world::game_hooks::GameSession::publish`]).
 #[derive(Clone, Debug)]
 pub struct PublishedWorld {
-    records: Option<Box<(EeRtsWorldFields, EeWorldFields)>>,
-    options: Options,
+    records: Option<Box<Standalone>>,
+}
+
+#[derive(Clone, Debug)]
+struct Standalone {
+    rts: EeRtsWorldFields,
+    fields: EeWorldFields,
+    options: EeAppOptionsFields,
+    lobby: EeAppOptionsFields,
 }
 
 impl PublishedWorld {
-    /// A game fills in the records of its World itself. Only its options stay with the host.
-    pub fn host(readers: &'static HeaderReaders) -> Self {
-        Self { records: None, options: Options::Host(readers) }
+    /// The World's records as they are: a game has filled them in itself.
+    pub fn as_it_is() -> Self {
+        Self { records: None }
     }
 
     /// A standalone session starts with all four records.
@@ -48,7 +42,7 @@ impl PublishedWorld {
         options: EeAppOptionsFields,
         lobby: EeAppOptionsFields,
     ) -> Self {
-        Self { records: Some(Box::new((rts, fields))), options: Options::Owned(Box::new([options, lobby])) }
+        Self { records: Some(Box::new(Standalone { rts, fields, options, lobby })) }
     }
 }
 
@@ -57,7 +51,6 @@ impl PublishedWorld {
 pub(crate) struct Publication {
     id: Arc<()>,
     header: Header,
-    options: Options,
 }
 
 impl Publication {
@@ -73,26 +66,16 @@ impl Publication {
 impl crate::World {
     pub(crate) fn publish(&mut self, header: PublishedWorld) {
         if let Some(records) = header.records {
-            (self.rts_record, self.world_record) = *records;
+            let Standalone { rts, fields, options, lobby } = *records;
+            (self.rts_record, self.world_record) = (rts, fields);
+            (self.game_options.fields, self.lobby_options.fields) = (options, lobby);
         }
-        self.publication = Some(Publication {
-            id: Default::default(),
-            header: Header::of_session(&self.shared),
-            options: header.options,
-        });
+        self.publication = Some(Publication { id: Default::default(), header: Header::of_session(&self.shared) });
     }
 
     /// Whether a game has published its header. A standalone match can run without one.
     pub fn published(&self) -> Option<Header> {
         self.publication.as_ref().map(|p| p.header)
-    }
-
-    /// Change the lobby settings of a standalone session. Its publication stays the same.
-    pub fn set_published_lobby_options(&mut self, lobby: EeAppOptionsFields) {
-        match self.publication.as_mut().map(|p| &mut p.options) {
-            Some(Options::Owned(options)) => options[1] = lobby,
-            _ => panic!("expected standalone world records"),
-        }
     }
 
     /// A scenario's change to the header, visible to its next instruction.
@@ -143,12 +126,8 @@ pub(super) enum HeaderRef<'t> {
 impl<'t> HeaderRef<'t> {
     pub(super) fn handle(self) -> usize {
         match self {
-            Self::World(world) => match world.publication.as_ref().map(|p| &p.options) {
-                Some(Options::Host(_)) => world.shared.host_world_id(),
-                // A world publishes one header, so any handle but zero says all of it.
-                Some(Options::Owned(_)) => 1,
-                None => 0,
-            },
+            // A world publishes one header, so any handle but zero says all of it.
+            Self::World(world) => usize::from(world.publication.is_some()),
             #[cfg(test)]
             Self::Fixture(_) => crate::world::view_tests::FAKE_HEADER,
         }
@@ -170,28 +149,24 @@ impl<'t> HeaderRef<'t> {
         }
     }
 
-    fn options(
-        self,
-        host: fn(&HeaderReaders) -> fn(&SharedWorld) -> EeAppOptionsFields,
-        index: usize,
-    ) -> EeAppOptionsFields {
+    /// The defaults of a World without a header.
+    pub(super) fn game_options(self) -> EeAppOptionsFields {
         match self {
-            Self::World(world) => match world.publication.as_ref().map(|p| &p.options) {
-                Some(Options::Host(readers)) => host(readers)(&world.shared),
-                Some(Options::Owned(options)) => options[index],
-                None => Default::default(),
-            },
+            Self::World(world) if world.publication.is_none() => Default::default(),
+            Self::World(world) => world.game_options.fields,
             #[cfg(test)]
-            Self::Fixture(f) => [f.options, f.lobby][index],
+            Self::Fixture(f) => f.options,
         }
     }
 
-    pub(super) fn game_options(self) -> EeAppOptionsFields {
-        self.options(|r| r.game_options, 0)
-    }
-
+    /// As [`Self::game_options`].
     pub(super) fn lobby_options(self) -> EeAppOptionsFields {
-        self.options(|r| r.lobby_options, 1)
+        match self {
+            Self::World(world) if world.publication.is_none() => Default::default(),
+            Self::World(world) => world.lobby_options.fields,
+            #[cfg(test)]
+            Self::Fixture(f) => f.lobby,
+        }
     }
 }
 
@@ -202,28 +177,24 @@ mod tests {
     use crate::World;
 
     #[test]
-    fn a_games_options_come_from_its_own_session_and_its_records_from_its_world() {
-        static READERS: HeaderReaders = HeaderReaders {
-            game_options: |s| EeAppOptionsFields {
-                difficulty: if s.shutting_down() { 1 } else { 3 },
-                ..Default::default()
-            },
-            lobby_options: |_| EeAppOptionsFields { difficulty: 7, ..Default::default() },
-        };
+    fn a_games_options_and_records_come_from_its_own_world() {
         let mut owner = World::new();
         let mut other = World::new();
         owner.rts_record.num_players = 2;
-        owner.publish(PublishedWorld::host(&READERS));
-        other.publish(PublishedWorld::host(&READERS));
+        owner.game_options.fields.difficulty = 3;
+        owner.lobby_options.fields.difficulty = 7;
+        owner.publish(PublishedWorld::as_it_is());
+        other.publish(PublishedWorld::as_it_is());
         assert!(!owner.publication.as_ref().unwrap().same(other.publication.as_ref().unwrap()));
         let header = owner.published().unwrap();
-        other.shared.begin_shutdown();
         assert_eq!(header.of(&owner).num_players(), 2);
         assert_eq!(header.of(&owner).game_options().get().difficulty, 3);
         assert_eq!(header.of(&owner).lobby_options().get().difficulty, 7);
-        owner.shared.begin_shutdown();
-        assert_eq!(header.of(&owner).game_options().get().difficulty, 1);
-        assert_eq!(other.published().unwrap().of(&other).num_players(), 0);
+        let copy = header.of(&owner).game_options();
+        owner.game_options.fields.difficulty = 1;
+        assert_eq!((header.of(&owner).game_options().get().difficulty, copy.get().difficulty), (1, 3));
+        let other = other.published().unwrap().of(&other);
+        assert_eq!((other.num_players(), *other.game_options().get()), (0, Default::default()));
     }
 
     #[test]
@@ -248,7 +219,7 @@ mod tests {
         assert_eq!(header.of(&world).num_players(), 3);
         assert!(header.of(&world).in_cinematic());
         let first = world.publication.clone().unwrap();
-        world.set_published_lobby_options(EeAppOptionsFields { difficulty: 4, ..Default::default() });
+        world.lobby_options.fields.difficulty = 4;
         assert_eq!(header.of(&world).lobby_options().get().difficulty, 4);
         assert!(first.same(world.publication.as_ref().unwrap()));
         world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));

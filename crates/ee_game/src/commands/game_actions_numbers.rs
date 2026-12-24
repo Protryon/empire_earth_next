@@ -560,7 +560,7 @@ impl<T: Numbered> SessionHost for T {
     fn is_server(&mut self) -> bool {
         self.net(&[7]) != 0
     }
-    fn boot_player(&mut self, _: u8, _: bool, _: bool) {
+    fn boot_player(&mut self, _: u8, _: bool, _: bool, _: &mut World) {
         self.net(&[8]);
     }
     fn turns_processed(&mut self) -> bool {

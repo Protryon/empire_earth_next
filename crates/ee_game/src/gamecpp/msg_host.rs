@@ -88,12 +88,11 @@ impl MsgHost for Network<'_> {
     fn world_command(&mut self, command: WorldCommand, sim_world: &mut ee_sim::World) {
         msg_world_act(self.message, command, sim_world);
     }
-    fn option(&mut self, option: LobbyOption, value: i64) {
+    fn option(&mut self, option: LobbyOption, value: i64, sim_world: &mut ee_sim::World) {
         if option == LobbyOption::MapType {
-            let map_type = super::records::lobby_options_ptr(self.shared) + super::global_objects::OPT_MAP_TYPE;
-            super::wstr::assign(map_type, super::mrecord::string(self.message));
+            sim_world.lobby_options.map_type.assign_bytes(super::mrecord::string(self.message));
         } else {
-            super::records::edit_lobby_options(self.shared, |o| option.set(o, value));
+            option.set(&mut sim_world.lobby_options.fields, value);
         }
     }
 }

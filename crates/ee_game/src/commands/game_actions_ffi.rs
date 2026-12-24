@@ -677,8 +677,9 @@ impl SessionHost for CommandContext<'_> {
     fn is_server(&mut self) -> bool {
         net::global().is_server()
     }
-    fn boot_player(&mut self, slot: u8, booted: bool, exiting: bool) {
-        session_objs::boot(session_objs::current().expect("a current session"), slot.into(), booted, exiting);
+    fn boot_player(&mut self, slot: u8, booted: bool, exiting: bool, world: &mut World) {
+        let session = session_objs::current().expect("a current session");
+        session_objs::boot(session, slot.into(), booted, exiting, Some(world));
     }
     fn turns_processed(&mut self) -> bool {
         net::global().get(EeNetCommsField::CtsProcessed) > 0
@@ -725,13 +726,10 @@ impl SessionHost for CommandContext<'_> {
         global_objects::set_network_name(NetworkName::Player, name);
     }
     fn reset_options(&mut self, world: &mut World) {
-        let options = records::lobby_options_ptr(&world.shared);
-        let last = global_objects::prefs() + global_objects::SET_OPTIONS;
-        crate::gamecpp::options::assign(self.action_owner(), options, last, world);
-        records::edit_lobby_options(&world.shared, |options| {
-            options.is_multiplayer = true;
-            options.cheat_codes = false;
-        });
+        let epochs = world.tech().epoch_count();
+        crate::gamecpp::options::assign(&mut world.lobby_options, &global_objects::last_options(), epochs);
+        world.lobby_options.fields.is_multiplayer = true;
+        world.lobby_options.fields.cheat_codes = false;
     }
     fn connect(&mut self, address: &[u8]) -> bool {
         connect_to(address)

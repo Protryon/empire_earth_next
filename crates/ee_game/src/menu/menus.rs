@@ -275,7 +275,7 @@ pub trait MenuHost {
     fn apply(&mut self, effect: MenuEffect, sim_world: &mut ee_sim::World);
     /// The random map's lobby options (after `LOBBY_BEGIN`): not multiplayer, the slots from the table with the
     /// human's and the computer's names; then the write unlock.
-    fn lobby_fill(&mut self, slots: &[StartSlot; 16], human: &[u8], computer: &[u8], sim_world: &ee_sim::World);
+    fn lobby_fill(&mut self, slots: &[StartSlot; 16], human: &[u8], computer: &[u8], sim_world: &mut ee_sim::World);
     /// A new local server (the old communications deleted), its threads, and the human's connection request.
     fn start_local_server(&mut self, human: &[u8], sim_world: &mut ee_sim::World);
 }
@@ -553,7 +553,13 @@ pub(crate) mod fake {
         fn apply(&mut self, effect: MenuEffect, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("{effect:?}"));
         }
-        fn lobby_fill(&mut self, slots: &[StartSlot; 16], human: &[u8], computer: &[u8], _sim_world: &ee_sim::World) {
+        fn lobby_fill(
+            &mut self,
+            slots: &[StartSlot; 16],
+            human: &[u8],
+            computer: &[u8],
+            _sim_world: &mut ee_sim::World,
+        ) {
             assert_eq!(slots, &single_player::RANDOM_MAP_SLOTS);
             self.calls.push(format!("fill {} {}", String::from_utf8_lossy(human), String::from_utf8_lossy(computer)));
         }

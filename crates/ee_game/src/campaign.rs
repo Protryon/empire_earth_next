@@ -909,8 +909,9 @@ fn list_scenario_media(
     let mut result = false;
     let mut media_failed = false;
     if let Some(mut spec) = find_data(file) {
-        let header = crate::gamecpp::persist_parts::Header::new(sim_world);
-        let loaded = crate::gamecpp::persist_parts::load_header_file(&header, GameFile::of_temp(&mut spec), sim_world);
+        let mut header = crate::gamecpp::persist_parts::Header::new(sim_world);
+        let loaded =
+            crate::gamecpp::persist_parts::load_header_file(&mut header, GameFile::of_temp(&mut spec), sim_world);
         if loaded.is_ok() {
             // Copy just the sound and map names, releasing the header before looking up files.
             let names = header.media(|src| [src[4].bytes().to_vec(), src[6].bytes().to_vec()]);

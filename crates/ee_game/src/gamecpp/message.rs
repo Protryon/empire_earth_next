@@ -78,10 +78,6 @@ fn get_bool(m: &NetMessage, index: u32) -> bool {
     get_byte(m, index) != 0
 }
 
-pub(super) fn world(sim_world: &ee_sim::World) -> P {
-    crate::gamecpp::records::world_handle(&sim_world.shared)
-}
-
 fn current(sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     crate::gamecpp::map::local(sim_world)
 }
@@ -431,7 +427,7 @@ fn apply_start_seed(
 /// alike from the message and the world's options.
 fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &mut ee_sim::World) {
     let from_host = crate::lle::nemsg::originating_slot(m) == SLOT_SERVER;
-    let multiplayer = super::records::world_options(world(sim_world)).is_multiplayer;
+    let multiplayer = sim_world.game_options.fields.is_multiplayer;
     if crate::computer_menu::difficulty_locked(sim_world) || (multiplayer && !from_host) {
         crate::cp_engine::log(&sim_world.shared.log, b"computer change ignored: Lock Difficulty, or not the host's");
         return;
@@ -601,26 +597,22 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         WorldCommand::OptionsChanged => md::ui_lobby_update_options(),
         WorldCommand::PlayerInfo { slot_index, field, raw, ping } => {
             // lobby slot i1's field i2 set to i3, the ping f0
-            let slot = super::OwnedPtr::new(super::options_player_new(), super::options_player_delete);
             let value = raw as u32;
-            super::opt_player_assign(slot.0, md::lobby_slot(slot_index, sim_world));
-            crate::gamecpp::records::edit_options_player(slot.0, |s| match field {
+            let slot = usize::try_from(slot_index).ok().and_then(|i| sim_world.lobby_options.players.get_mut(i));
+            let Some(slot) = slot.map(|slot| &mut slot.fields) else { return };
+            match field {
                 SlotField::Engine => {
-                    s.engine = if (value as i64) < crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64 {
-                        value as u32
-                    } else {
-                        crate::cp_engine::CHOICE_CLASSIC as u32
-                    };
+                    let listed = i64::from(value) < crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64;
+                    slot.engine = if listed { value } else { crate::cp_engine::CHOICE_CLASSIC as u32 };
                 }
-                SlotField::Ready => s.is_ready = value > 0,
-                SlotField::Citizens => s.starting_citizens = value,
-                SlotField::Team => s.team = value,
-                SlotField::Colour => s.color = value,
-                SlotField::Ping => s.ping = ping,
+                SlotField::Ready => slot.is_ready = value > 0,
+                SlotField::Citizens => slot.starting_citizens = value,
+                SlotField::Team => slot.team = value,
+                SlotField::Colour => slot.color = value,
+                SlotField::Ping => slot.ping = ping,
                 // (as it comes: a number that names no kind is kept)
-                SlotField::Kind => s.kind = value,
-            });
-            super::opt_player_assign(md::lobby_slot(slot_index, sim_world), slot.0);
+                SlotField::Kind => slot.kind = value,
+            }
             md::ui_lobby_update_player(slot_index as i32, Some(field));
         }
         WorldCommand::TimerExpired => {

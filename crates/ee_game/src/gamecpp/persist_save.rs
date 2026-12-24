@@ -13,6 +13,8 @@ use ee_base::lle_enums::FileAccess;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids;
 use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
+use ee_sim::app::options::GameOptions;
+use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::game_ids::EEPersistentTag;
 use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
@@ -69,7 +71,7 @@ fn player_names_text(names: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// FillSaveGameHeader: name, versions, player names, date, chunk tags, scenario media strings and game options.
-fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveChunk], sim_world: &ee_sim::World) {
+fn fill_header(name: &[u8], header: &mut super::persist_parts::Header, list: &[SaveChunk], sim_world: &ee_sim::World) {
     let players = super::message::num_players(sim_world);
     let names: Vec<Vec<u8>> =
         (1..players).map(|i| super::player_name(super::records::player_in(sim_world, i as usize), sim_world)).collect();
@@ -99,12 +101,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveC
             }
         });
     }
-    super::options::assign(
-        super::records::user_interface().owner,
-        header.options(),
-        super::records::world_options_ptr(super::records::world_handle(&sim_world.shared)),
-        sim_world,
-    );
+    super::options::assign(header.options_mut(), &sim_world.game_options, sim_world.tech().epoch_count());
     let max_players = sim_world.world_record.max_players as u32;
     header.edit(|f| f.num_players = max_players);
 }
@@ -211,9 +208,9 @@ pub(crate) fn write_save(
     // The game goes on as if it had not been saved: the other players' do not know of it.
     let kept = sim_world.mods.before_save();
     sim_world.announce(ee_data::mod_events::SimEvent::GameSaving, &[]);
-    let header = super::persist_parts::Header::new(sim_world);
+    let mut header = super::persist_parts::Header::new(sim_world);
     let list = SaveChunks(build_chunks(owner, sim_world), sim_world);
-    fill_header(name, &header, &list.0, list.1);
+    fill_header(name, &mut header, &list.0, list.1);
     header.edit(|f| f.checksum = time);
     let written = super::persist_parts::save_header(&header, file).and_then(|()| write_chunks(&list.0, file, list.1));
     drop(list);
@@ -493,20 +490,15 @@ enum PlayerSlot {
 }
 
 impl Roster {
-    pub(crate) fn read(options: P) -> Self {
-        let slots = std::array::from_fn(|i| {
-            let i = i as u32;
-            let slot = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, i));
-            let name = || super::wstr::bytes(super::global_objects::opt_slot_name(options, i));
-            match slot.kind {
-                0 => PlayerSlot::Open { optional: slot.b36 },
-                1 => PlayerSlot::Human(name()),
-                2 => PlayerSlot::Computer(name()),
-                _ => PlayerSlot::Closed,
-            }
+    pub(crate) fn read(options: &GameOptions) -> Self {
+        let slots = options.players.each_ref().map(|slot| match slot.fields.kind {
+            0 => PlayerSlot::Open { optional: slot.fields.b36 },
+            1 => PlayerSlot::Human(slot.name.bytes_vec()),
+            2 => PlayerSlot::Computer(slot.name.bytes_vec()),
+            _ => PlayerSlot::Closed,
         });
         let mut roster = Self { scenario: false, slots };
-        roster.set_load_type(crate::gamecpp::records::options(options).load_type);
+        roster.set_load_type(options.fields.load_type);
         roster
     }
 
@@ -603,10 +595,10 @@ fn missing_mods(header: &super::persist_parts::Header, sim_world: &ee_sim::World
 /// player that is in the game. False when it misses none.
 pub(super) fn tell_missing_mods(file: &mut GameFile, message: P, sim_world: &ee_sim::World) -> bool {
     let _ = file.as_file_mut().close();
-    let header = super::persist_parts::Header::new(sim_world);
+    let mut header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let read = file.as_file_mut().open(FileAccess::Read).and_then(|()| memory.load(file));
-    let read = read.and_then(|()| super::persist_parts::load_save_header(&header, &mut memory, sim_world));
+    let read = read.and_then(|()| super::persist_parts::load_save_header(&mut header, &mut memory, sim_world));
     let _ = file.as_file_mut().close();
     let mods = if read.is_ok() { missing_mods(&header, sim_world) } else { Vec::new() };
     if !mods.is_empty() {
@@ -663,10 +655,10 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
     if file.as_file_mut().open(FileAccess::Read).is_err() {
         return Err(SaveError::Open);
     }
-    let header = super::persist_parts::Header::new(sim_world);
+    let mut header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let read = memory.load(file);
-    if read.and_then(|()| super::persist_parts::load_save_header(&header, &mut memory, sim_world)).is_err() {
+    if read.and_then(|()| super::persist_parts::load_save_header(&mut header, &mut memory, sim_world)).is_err() {
         return Err(SaveError::Corrupt);
     }
     let (hmaj, hmin) = header.read(|f| (f.major_version, f.minor_version));
@@ -747,7 +739,7 @@ fn load_game(
     source: LoadSource,
     sim_world: &mut ee_sim::World,
 ) -> Option<super::state::Launch> {
-    let header = super::persist_parts::Header::new(sim_world);
+    let mut header = super::persist_parts::Header::new(sim_world);
     // The destination owns every restored chunk and, on a reload,
     // the subsequent teardown and installation of the new game.
     let mut result = None;
@@ -755,14 +747,15 @@ fn load_game(
     if crate::ui_runtime::ui_objects::in_scenario_editor() {
         sim_world.staged_game.fields.in_scenario_editor = true;
     }
-    if super::persist_parts::load_save_header(&header, memory, sim_world).is_ok()
+    if super::persist_parts::load_save_header(&mut header, memory, sim_world).is_ok()
         && misplaced_rows(&header, sim_world).is_empty()
     {
         // SAFETY: the header's versions
         let (hmaj, hmin) = header.read(|f| (f.major_version, f.minor_version));
         sim_world.staged_game.fields.major_version = hmaj as i32;
         sim_world.staged_game.fields.minor_version = hmin;
-        super::options::assign(owner, super::records::state_options_ptr(), header.options(), sim_world);
+        let epochs = sim_world.tech().epoch_count();
+        super::options::assign(&mut sim_world.staged_game.options, header.options(), epochs);
         let tags = header.tags();
         result = restore_persistents(owner, &tags, memory.file(), source, sim_world).ok();
     }
@@ -952,10 +945,9 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
         staged.closed.push(player);
         let retained: Vec<_> = staged.players.iter().flatten().copied().collect();
         ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
-        let options = crate::gamecpp::records::state_options_ptr();
-        crate::gamecpp::records::edit_options_player(super::global_objects::opt_slot(options, i as u32 - 1), |r| {
-            r.kind = 4
-        });
+        if let Some(slot) = sim_world.staged_game.options.player_mut(i) {
+            slot.fields.set_kind(PlayerKind::Closed);
+        }
     }
     if super::net::present() && crate::gamecpp::net::global().is_server() {
         if players.len() > 1 {
@@ -969,7 +961,7 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
 
 /// The sound file names of a saved scenario file's effects that play a sound or send a dialogue, without allocating a persistent object or touching `World`.
 pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> fs::Result<Vec<Vec<u8>>> {
-    let header = super::persist_parts::Header::new(sim_world);
+    let mut header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let name = if name.contains(&0) { &[] } else { name };
     let found = super::startup::with_data_path(|path| path.find_owned(name)).unwrap_or(Err(Error::NotFound))?;
@@ -977,7 +969,7 @@ pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> fs::Res
     let found = GameFile::of_temp(&mut found);
     found.as_file_mut().open(FileAccess::Read)?;
     let _ = memory.load(found);
-    let read = super::persist_parts::load_save_header(&header, &mut memory, sim_world);
+    let read = super::persist_parts::load_save_header(&mut header, &mut memory, sim_world);
     // (even after a header that was not read to its end)
     for tag in header.tags() {
         let mut chunk = Chunk::new();
@@ -1170,8 +1162,8 @@ mod tests {
             let mut memory = super::super::persistent::MemFile::new(1000, 1);
             assert_eq!(save_header(&header, memory.file()), Ok(()));
             memory.with_state(|file| file.set_position(0, 0)).unwrap();
-            let loaded = Header::new(&world);
-            assert_eq!(load_save_header(&loaded, &mut memory, &world), Ok(()));
+            let mut loaded = Header::new(&world);
+            assert_eq!(load_save_header(&mut loaded, &mut memory, &world), Ok(()));
             loaded
         };
         let loaded = round_trip(minor() as u32);

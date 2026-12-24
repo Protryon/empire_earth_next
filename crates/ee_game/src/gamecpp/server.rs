@@ -124,11 +124,11 @@ impl SessHost for session_objs::Frame {
         SessionGuard::Section { _guard: session_objs::session_lock(self.comms, section) }
     }
 
-    fn multiplayer_game(&self) -> bool {
-        crate::gamecpp::records::lobby_options(&self.owner().expect("live session owner").shared()).is_multiplayer
+    fn multiplayer_game(&self, sim_world: &ee_sim::World) -> bool {
+        sim_world.lobby_options.fields.is_multiplayer
     }
-    fn load_type(&self) -> u32 {
-        crate::gamecpp::records::lobby_options(&self.owner().expect("live session owner").shared()).load_type
+    fn load_type(&self, sim_world: &ee_sim::World) -> u32 {
+        sim_world.lobby_options.fields.load_type
     }
     fn game_state(&self) -> u8 {
         n(self).sv_get(EeNetSvGet::GameState) as u8
@@ -194,23 +194,19 @@ impl SessHost for session_objs::Frame {
         session_objs::player_send_to_slot(slot, sim_world)
     }
     fn default_player(&self) -> LobbyPlayer {
-        LobbyPlayer { fields: crate::app::game_options::player_default(), name: Vec::new() }
+        LobbyPlayer { fields: EeAppOptionsPlayerFields::open(), name: Vec::new() }
     }
     fn incoming(&self) -> &LobbyPlayer {
         &self.incoming
     }
-    fn load_slot(&self, slot: usize) -> LobbyPlayer {
-        super::global_objects::with_lobby_options(&self.owner().expect("live session owner").shared(), |options| {
-            let (fields, name) = options.lobby_slot_mut(slot);
-            LobbyPlayer { fields: *fields, name: name.bytes_vec() }
-        })
+    fn load_slot(&self, slot: usize, sim_world: &ee_sim::World) -> LobbyPlayer {
+        let slot = &sim_world.lobby_options.players[slot];
+        LobbyPlayer { fields: slot.fields, name: slot.name.bytes_vec() }
     }
-    fn store_slot(&mut self, slot: usize, player: &LobbyPlayer) {
-        super::global_objects::with_lobby_options(&self.owner().expect("live session owner").shared(), |options| {
-            let (fields, name) = options.lobby_slot_mut(slot);
-            *fields = player.fields;
-            name.assign_bytes(&player.name);
-        });
+    fn store_slot(&mut self, slot: usize, player: &LobbyPlayer, sim_world: &mut ee_sim::World) {
+        let slot = &mut sim_world.lobby_options.players[slot];
+        slot.fields = player.fields;
+        slot.name.assign_bytes(&player.name);
     }
     fn same_name(&self, a: &[u8], b: &[u8], ignore: bool) -> bool {
         if ignore {
@@ -251,17 +247,15 @@ impl SessHost for session_objs::Frame {
         let response = sd::new_connection_response(self.comms, error, slots.send_to, slots.lobby);
         n(self).local_input(response, slots.origin).ok();
     }
-    fn send_options(&mut self, slot: u8) {
-        net::global()
-            .local_input(super::mrecord::new_full_options(&self.owner().expect("live session owner").shared()), slot)
-            .ok();
+    fn send_options(&mut self, slot: u8, sim_world: &ee_sim::World) {
+        net::global().local_input(super::mrecord::new_full_options(&sim_world.lobby_options), slot).ok();
     }
     fn new_record(&mut self, message_type: u8, values: &[i64]) -> NetMessage {
         let fields: Vec<_> = values.iter().copied().map(super::mrecord::EeGamecppMrValue::integer).collect();
         super::mrecord::new_record(message_type, &fields)
     }
-    fn ping_stat(&mut self, slot: u8, quality: f32) {
-        session_objs::send_ping_stat(self.comms, i64::from(slot), quality, self.owner().expect("live session owner"));
+    fn ping_stat(&mut self, slot: u8, quality: f32, sim_world: &ee_sim::World) {
+        session_objs::send_ping_stat(self.comms, slot, quality, sim_world);
     }
     fn slot_info(&mut self, player: u8, send_to: u8) {
         let address = if send_to == SS_SLOT_SERVER as u8 {
@@ -342,8 +336,8 @@ impl SessHost for session_objs::Frame {
     fn local_input(&mut self, m: NetMessage, slot: u8) {
         n(self).local_input(m, slot).ok();
     }
-    fn take_request(&mut self, m: &NetMessage) {
-        session_objs::take_connection_request(self.comms, m);
+    fn take_request(&mut self, m: &NetMessage, sim_world: &mut ee_sim::World) {
+        session_objs::take_connection_request(self.comms, m, sim_world);
     }
 
     fn player(&mut self, index: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {

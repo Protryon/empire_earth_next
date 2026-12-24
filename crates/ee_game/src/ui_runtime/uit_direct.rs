@@ -300,16 +300,16 @@ pub(crate) fn mg_rally_powers(
     }
 }
 
-pub(crate) fn select_default_scenario(name: crate::ui_host::game_cpp::EeScreensShimText, sim_world: &ee_sim::World) {
-    // The session publishes the address of the static WorldM object.
+pub(crate) fn select_default_scenario(
+    name: crate::ui_host::game_cpp::EeScreensShimText,
+    sim_world: &mut ee_sim::World,
+) {
     let published = ee_sim::world::WorldView::from_world(sim_world).is_some();
-    crate::gamecpp::global_objects::with_world_options(&sim_world.shared, |options| {
-        options.select_default_scenario(published, name.bytes())
-    });
+    sim_world.game_options.select_default_scenario(published, name.bytes());
 }
 /// Clear multiplayer in the game state, separate from the lobby options.
-pub(crate) fn um_clear_multiplayer() {
-    crate::ui_host::scr_rec::sc_game_state_multiplayer(false)
+pub(crate) fn um_clear_multiplayer(sim_world: &mut ee_sim::World) {
+    crate::ui_host::scr_rec::sc_game_state_multiplayer(false, sim_world)
 }
 pub(crate) fn ui_mute_in_background() -> bool {
     crate::gamecpp::preferences::mute_in_background()

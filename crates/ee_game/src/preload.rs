@@ -65,8 +65,12 @@ fn load_game(
     clear_world: bool,
 ) {
     let error = crate::gamecpp::wstr::WStr::new();
-    let options = owner.command(|sim_world| crate::gamecpp::global_objects::copy_lobby_options(owner, sim_world));
-    let options = crate::gamecpp::OwnedPtr::new(options, crate::gamecpp::global_objects::delete_game_options);
+    let (mut options, load_type) = owner.command(|sim_world| {
+        let epochs = sim_world.tech().epoch_count();
+        let mut options = crate::gamecpp::options::constructed(epochs);
+        crate::gamecpp::options::assign(&mut options, &sim_world.lobby_options, epochs);
+        (options, sim_world.lobby_options.fields.load_type)
+    });
     let priority = thread.priority();
     thread.set_priority(ee_base::ts::ThreadPriority::AboveNormal);
     // TEST ONLY: the fixture's start hold (the loading screen as it opens: no progress, no status yet)
@@ -78,7 +82,6 @@ fn load_game(
         crate::gamecpp::with_world_read_lock(|| crate::gamecpp::startup::load_media(&owner.graphics()));
     }
     let scope = crate::sim_world::WorldScope::write_guard();
-    let load_type = crate::gamecpp::records::lobby_options(&owner.shared()).load_type as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
         owner.command(|sim_world| sim_world.world_record.loading_saved_game = true);
@@ -89,7 +92,7 @@ fn load_game(
         crate::gamecpp::wstr::assign(error.0, text.as_bytes());
         None
     } else {
-        owner.command(|sim_world| crate::gamecpp::state::create(owner, options.0, error.0, sim_world))
+        owner.command(|sim_world| crate::gamecpp::state::create(owner, &mut options, error.0, sim_world))
     };
     drop(scope);
     let launched = created.is_some();
@@ -98,9 +101,7 @@ fn load_game(
         matches!(launch.start, crate::gamecpp::state::Start::Loaded(SavedGame))
     });
     if let Some(launch) = created {
-        if matches!(launch.start, crate::gamecpp::state::Start::New)
-            && crate::gamecpp::records::options(options.0).load_type == 3
-        {
+        if matches!(launch.start, crate::gamecpp::state::Start::New) && options.fields.load_type == 3 {
             owner.command(|sim_world| crate::gamecpp::state::set_default_scenario(sim_world));
         }
         if clear_world {

@@ -330,11 +330,9 @@ impl EeGamecppMrValue<'_> {
     }
 }
 
-/// Copy the options before allocating a message or calling any host code.
-pub(crate) fn new_full_options(shared: &ee_sim::world::game_hooks::SharedWorld) -> NetMessage {
-    let o = crate::gamecpp::records::lobby_options(shared);
-    let map_type = super::records::lobby_options_ptr(shared) + super::global_objects::OPT_MAP_TYPE;
-    let map_name = super::wstr::bytes(map_type);
+/// The lobby's options, whole.
+pub(crate) fn new_full_options(options: &ee_sim::app::options::GameOptions) -> NetMessage {
+    let o = &options.fields;
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
         i(o.allow_custom_civs as i64),
@@ -355,7 +353,7 @@ pub(crate) fn new_full_options(shared: &ee_sim::world::game_hooks::SharedWorld) 
         i(o.unit_limit as i32 as i64),
         i(o.victory as i64),
         i(o.wonders_for_victory as i32 as i64),
-        EeGamecppMrValue::string(&map_name),
+        EeGamecppMrValue::string(options.map_type.bytes()),
         i(o.lock_difficulty as i64), // port
     ];
     new_record(EEMessageID::kMessageFullGameOptions as u8, &values)

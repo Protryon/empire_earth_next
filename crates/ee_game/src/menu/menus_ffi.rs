@@ -227,7 +227,7 @@ impl MenuHost for Form {
                     manager.set_in_editor(false, sim_world);
                 }
             }
-            MenuEffect::Multiplayer(enabled) => game.sc_game_state_multiplayer(enabled),
+            MenuEffect::Multiplayer(enabled) => game.sc_game_state_multiplayer(enabled, sim_world),
             MenuEffect::DeleteEditor => {
                 if let Some(manager) = game.tp_ui_manager() {
                     game.rc_delete_editor(manager, sim_world);
@@ -252,7 +252,7 @@ impl MenuHost for Form {
             MenuEffect::UnlockScenarios(all) => game.rc_campaign_all_open(all),
         }
     }
-    fn lobby_fill(&mut self, slots: &[StartSlot; 16], human: &[u8], computer: &[u8], sim_world: &ee_sim::World) {
+    fn lobby_fill(&mut self, slots: &[StartSlot; 16], human: &[u8], computer: &[u8], sim_world: &mut ee_sim::World) {
         crate::lobby::lobby_calls::fill(&mut crate::ui_host::game_cpp::Ffi, slots, human, computer, sim_world)
     }
     fn start_local_server(&mut self, human: &[u8], _: &mut ee_sim::World) {

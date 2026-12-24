@@ -10,11 +10,13 @@ use std::cell::RefCell;
 use crate::lobby::lobby_form::*;
 use crate::lobby::setup_model::{check_label, ControlOp, Fire, LobbyAct, LobbyPage};
 
+use crate::editor::es_direct;
 use crate::iced_ui::nav::Trigger;
 use crate::iced_ui::{nav::model_backed, ScreenId};
 use crate::menu::menus_ffi::{self, Form};
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
-use crate::ui_host::{game_calls, game_texts, game_view, texts_calls};
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut, Ffi};
+use crate::ui_host::{game_calls, game_texts, game_view, scr_rec, texts_calls};
+use ee_sim::app::options::GameOptions;
 use ee_sim::app::options_fields::{LobbyOption, SlotField};
 
 // The lobby's state, the UI thread's: a handler borrows it only around its own reads and writes, because the calls it
@@ -34,21 +36,50 @@ pub(crate) fn keep_save(header: Header) {
     drop(replaced);
 }
 
-pub(crate) fn saved_options() -> Option<usize> {
-    with_form(|s| s.borrow().saved_options())
+/// Whether a save is chosen for the lobby.
+pub(crate) fn has_save() -> bool {
+    with_form(|s| s.borrow().has_save())
 }
 
 pub(crate) fn saved_players() -> u32 {
     with_form(|s| s.borrow().saved_players())
 }
 
-/// The random map's copy of the game options.
-pub(crate) fn random_map_options() -> Option<usize> {
-    with_form(|s| s.borrow().random_map)
+/// The lobby's options kept as the random map's copy, a new game's, and taken over from it.
+pub(crate) fn random_map_options(sim_world: &mut ee_sim::World) {
+    let epochs = sim_world.tech().epoch_count();
+    with_form(|s| s.borrow_mut().random_map_options(&mut sim_world.lobby_options, epochs));
 }
 
-pub(crate) fn keep_random_map_options(options: usize) {
-    with_form(|s| s.borrow_mut().random_map = Some(options));
+/// The options of `source`, over `read`.
+fn with_options<R>(source: LobbySource, read: impl FnOnce(&GameOptions) -> R, sim_world: &ee_sim::World) -> R {
+    with_form(|s| read(s.borrow().options(source, &sim_world.lobby_options)))
+}
+
+/// The options' values of `source`.
+pub(crate) fn read_options(source: LobbySource, sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
+    with_options(source, scr_rec::read_options, sim_world)
+}
+
+/// A slot of `source` and its name; the default for a number past the slots.
+pub(crate) fn read_player(source: LobbySource, slot: u32, sim_world: &ee_sim::World) -> LobbyPlayer {
+    let read = |options: &GameOptions| options.players.get(slot as usize).map(scr_rec::read_player);
+    with_options(source, read, sim_world).unwrap_or_default()
+}
+
+/// The name of the map type of `source`.
+pub(crate) fn map_type(source: LobbySource, out: EeScreensShimOut, sim_world: &ee_sim::World) {
+    with_options(source, |options| out.0.extend_from_slice(options.map_type.bytes()), sim_world);
+}
+
+/// The name shown for the map type of `source`.
+pub(crate) fn map_display(source: LobbySource, out: EeScreensShimOut, sim_world: &ee_sim::World) {
+    with_options(source, |options| es_direct::le_map_display(options.map_type.bytes(), out), sim_world);
+}
+
+/// The random map generator of the map type of `source`: 0 and its line, else an error.
+pub(crate) fn find_generator(source: LobbySource, line: EeScreensShimULongOut, sim_world: &ee_sim::World) -> i32 {
+    with_options(source, |options| es_direct::find_generator(options.map_type.bytes(), line), sim_world)
 }
 
 /// The form's events' runs at most a call (a fired event may fire another).
@@ -321,17 +352,19 @@ impl LobbyHost for LobbyFormHost {
         if source == LobbySource::Boot {
             return self.boot.clone().unwrap_or_default();
         }
-        crate::lobby::lobby_calls::player(&mut Ffi, source, index, sim_world)
+        read_player(source, index, sim_world)
     }
-    fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, sim_world: &ee_sim::World) {
+    fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, sim_world: &mut ee_sim::World) {
         if source == LobbySource::Boot {
             self.boot = Some(player.clone());
             return;
         }
-        crate::lobby::lobby_calls::put_player(&mut Ffi, source, index, player, sim_world)
+        if let Some(slot) = sim_world.lobby_options.players.get_mut(index as usize) {
+            scr_rec::write_player(slot, player);
+        }
     }
     fn options(&mut self, source: LobbySource, sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
-        crate::lobby::lobby_calls::options(&mut Ffi, source, sim_world)
+        read_options(source, sim_world)
     }
 }
 
@@ -358,6 +391,6 @@ pub fn ee_screens_lobby_update_form(sim_world: &mut ee_sim::World) {
 }
 
 /// An option of the lobby's options set.
-pub fn set_option(option: LobbyOption, value: i64, sim_world: &ee_sim::World) {
-    crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |o| option.set(o, value));
+pub fn set_option(option: LobbyOption, value: i64, sim_world: &mut ee_sim::World) {
+    option.set(&mut sim_world.lobby_options.fields, value);
 }

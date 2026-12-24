@@ -227,7 +227,7 @@ pub trait SessionHost {
     /// A message box with the string; `restart_client`: closing it starts the client again.
     fn show_string(&mut self, id: u32, restart_client: bool);
     fn is_server(&mut self) -> bool;
-    fn boot_player(&mut self, slot: u8, booted: bool, exiting: bool);
+    fn boot_player(&mut self, slot: u8, booted: bool, exiting: bool, world: &mut World);
     /// Whether the physics has processed a command turn.
     fn turns_processed(&mut self) -> bool;
     fn user_paused(&mut self, world: &World) -> bool;

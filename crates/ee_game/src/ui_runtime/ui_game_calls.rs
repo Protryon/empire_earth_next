@@ -232,9 +232,9 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.message(string_ids::IDS_THERE_WAS_ERROR_TRYING_TO_LOAD);
     }
     fn header_loads(&mut self, file: &mut DataFile, world: &mut World) -> bool {
-        let header = self.c.header_new(world);
+        let mut header = self.c.header_new(world);
         self.c.header_set_versions(&header);
-        self.c.header_load(&header, file, world) == 0
+        self.c.header_load(&mut header, file, world) == 0
     }
     fn file_is_scenario(&mut self, file: &DataFile) -> bool {
         self.c.ug_file_is_scenario(Text::of(file.name()))

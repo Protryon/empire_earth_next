@@ -1334,7 +1334,7 @@ impl<'t> PlayerView<'t> {
 mod header;
 use header::HeaderRef;
 pub(crate) use header::Publication;
-pub use header::{Header, HeaderReaders, HeaderValue, PublishedWorld};
+pub use header::{Header, HeaderValue, PublishedWorld};
 
 /// Published fields and numeric identities. To follow live links, bind the
 /// header to the borrowed world with [WorldView::in_arena].

@@ -15,6 +15,7 @@ use crate::gamecpp::persist_parts::Header;
 use crate::lobby::setup::{Choice, Command, Flag};
 use crate::lobby::setup_model::Fire;
 use crate::menu::menu_event::screen_events;
+use ee_sim::app::options::GameOptions;
 use std::cell::RefCell;
 
 use crate::lobby::options::{
@@ -432,7 +433,7 @@ pub struct LobbyForm {
     /// The header of the save chosen for the lobby, for its options and its slots.
     save: Option<Header>,
     /// The random map's copy of the game options, made on first use.
-    pub(crate) random_map: Option<usize>,
+    random_map: Option<Box<GameOptions>>,
 }
 
 impl LobbyForm {
@@ -445,9 +446,27 @@ impl LobbyForm {
         self.save.replace(header)
     }
 
-    /// The options in the chosen save.
-    pub(crate) fn saved_options(&self) -> Option<usize> {
-        self.save.as_ref().map(Header::options)
+    /// Whether a save is chosen.
+    pub(crate) fn has_save(&self) -> bool {
+        self.save.is_some()
+    }
+
+    /// The options of `source`: the chosen save's, the random map's copy, or, without them, the lobby's.
+    pub(crate) fn options<'a>(&'a self, source: LobbySource, lobby: &'a GameOptions) -> &'a GameOptions {
+        match source {
+            LobbySource::Header => self.save.as_ref().map_or(lobby, Header::options),
+            LobbySource::Copy => self.random_map.as_deref().unwrap_or(lobby),
+            LobbySource::Lobby | LobbySource::Boot => lobby,
+        }
+    }
+
+    /// The lobby's options kept as the random map's copy, a new game's, and taken over from it.
+    pub(crate) fn random_map_options(&mut self, lobby: &mut GameOptions, epochs: i32) {
+        use crate::gamecpp::options;
+        let copy = self.random_map.get_or_insert_with(|| Box::new(options::constructed(epochs)));
+        options::assign(copy, lobby, epochs);
+        copy.fields.load_type = 0;
+        options::assign(lobby, copy, epochs);
     }
 
     /// The number of players in the chosen save; 0 without one.
@@ -679,7 +698,7 @@ pub trait LobbyHost {
     /// A combo box's `GetCurrentSelection`: whether it has one, and the value it wrote either way.
     fn selection(&mut self, form: u32, control: u32) -> (bool, u32);
     fn player(&mut self, source: LobbySource, index: u32, sim_world: &ee_sim::World) -> LobbyPlayer;
-    fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, sim_world: &ee_sim::World);
+    fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, sim_world: &mut ee_sim::World);
     fn options(&mut self, source: LobbySource, sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord;
 }
 
@@ -750,7 +769,7 @@ fn player_info<H: LobbyHost + ?Sized>(
 fn lobby_player<H: LobbyHost + ?Sized>(h: &mut H, index: u32, sim_world: &ee_sim::World) -> LobbyPlayer {
     h.player(LobbySource::Lobby, index as u32, sim_world)
 }
-fn put_lobby_player<H: LobbyHost + ?Sized>(h: &mut H, index: u32, p: &LobbyPlayer, sim_world: &ee_sim::World) {
+fn put_lobby_player<H: LobbyHost + ?Sized>(h: &mut H, index: u32, p: &LobbyPlayer, sim_world: &mut ee_sim::World) {
     h.put_player(LobbySource::Lobby, index as u32, p, sim_world);
 }
 fn number(value: i64) -> Vec<u8> {
@@ -2197,15 +2216,41 @@ mod tests {
     #[test]
     fn the_lobby_keeps_its_last_save() {
         let mut lobby = LobbyForm::new();
-        assert_eq!((lobby.saved_options(), lobby.saved_players()), (None, 0));
+        assert_eq!((lobby.has_save(), lobby.saved_players()), (false, 0));
         let world = &ee_sim::World::new();
         for (kept, players) in [(false, 5), (true, 3)] {
-            let header = Header::new(world);
-            let options = header.options();
+            let mut header = Header::new(world);
+            header.options_mut().fields.unit_limit = 100 + players;
             header.edit(|f| f.num_players = players);
             assert_eq!(lobby.keep_save(header).is_some(), kept);
-            assert_eq!((lobby.saved_options(), lobby.saved_players()), (Some(options), players));
+            assert_eq!((lobby.has_save(), lobby.saved_players()), (true, players));
+            let saved = lobby.options(LobbySource::Header, &world.lobby_options);
+            assert_eq!(saved.fields.unit_limit, 100 + players);
         }
+    }
+
+    #[test]
+    fn a_source_falls_back_to_the_lobbys_options() {
+        let (form, mut lobby) = (LobbyForm::new(), GameOptions::default());
+        lobby.fields.unit_limit = 7;
+        for source in [LobbySource::Header, LobbySource::Copy, LobbySource::Lobby] {
+            assert_eq!(form.options(source, &lobby).fields.unit_limit, 7, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn the_random_map_keeps_a_copy_of_the_lobbys_options_as_a_new_game() {
+        let (mut form, mut lobby) = (LobbyForm::new(), GameOptions::default());
+        lobby.fields.load_type = 2;
+        lobby.fields.unit_limit = 7;
+        lobby.map_type.assign_bytes(b"Islands");
+        form.random_map_options(&mut lobby, 15);
+        assert_eq!((lobby.fields.load_type, lobby.fields.unit_limit, lobby.map_type.bytes()), (0, 7, &b"Islands"[..]));
+        // the copy stays as the lobby goes on
+        lobby.fields.unit_limit = 9;
+        assert_eq!(form.options(LobbySource::Copy, &lobby).fields.unit_limit, 7);
+        form.random_map_options(&mut lobby, 15);
+        assert_eq!(form.options(LobbySource::Copy, &lobby).fields.unit_limit, 9);
     }
 
     #[test]

@@ -21,18 +21,6 @@ pub(super) fn mbs_equal(a: &[u8], b: &[u8]) -> bool {
     text(a) == text(b)
 }
 
-// ---- the lobby slot players (EEGameOptionsPlayer: the plain members, then the name)
-
-/// `&player->mName` (a lobby slot player's UWideString).
-pub(crate) fn player_name_of(player: P) -> P {
-    super::global_objects::opt_player_name(player)
-}
-
-/// `to.name = from.name`.
-pub(crate) fn player_name_copy(to: P, from: P) {
-    wstr::assign_from(player_name_of(to), player_name_of(from));
-}
-
 // ---- the messages (NEMRecord, EEMRecord)
 
 /// The current session asks its host for a seat. The firewall flag, version, player name and checksum travel in

@@ -2,8 +2,6 @@
 //! texts) and the chat log's lines (`gUserInterface->AddChatLogEntry`, ee/EEUserInterface.h: a 0x418 post of a Rust
 //! chat entry). Game core round 24.
 
-use ee_base::fs::ResultCode as _;
-
 use std::ffi::CString;
 
 use ee_sim::ids::PlayerHandle;
@@ -25,22 +23,6 @@ pub(crate) fn len(s: P) -> i64 {
 /// `(const char*)s`'s bytes up to the terminator.
 pub(crate) fn bytes(s: P) -> Vec<u8> {
     with_handle(s, |value| value.bytes().to_vec())
-}
-
-/// File operations borrow only the string being serialized. A missing
-/// string cannot supply a writable record for a saved game.
-pub(super) fn load(s: P, file: &mut dyn ee_base::fs::FsFile) -> i32 {
-    with_handle(s, |value| match value.is_null() {
-        true => ee_base::fs::Error::Failed.code(),
-        false => value.load(file).code(),
-    })
-}
-
-pub(super) fn save(s: P, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
-    with_handle(s, |value| match value.is_null() {
-        true => ee_base::fs::Error::Failed.code(),
-        false => value.save(file).code(),
-    })
 }
 
 /// Preserve the null/empty distinction and retain the text over game callbacks.
@@ -101,6 +83,7 @@ impl WStr {
         WStr::of(WideText::new())
     }
     /// `text` up to its first NUL.
+    #[cfg(test)]
     pub(crate) fn from_text(text: &[u8]) -> WStr {
         WStr::of(WideText::from_bytes(text))
     }
@@ -196,14 +179,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn null_texts_fail_before_file_access() {
+    fn a_null_text_has_no_c_string() {
         assert_eq!(c_string(0), None);
-        let empty = WStr::of(WideText::null());
-        let address = empty.0;
-        let mut spec = ee_base::fs::spec::MemoryFile::new(ee_base::fs::MemoryBuffer::new(16, true, 1)).into_spec();
-        let file = ee_base::fs::GameFile::of_temp(&mut spec);
-        assert_eq!(load(address, file), ee_base::fs::Error::Failed.code());
-        assert_eq!(save(address, file), ee_base::fs::Error::Failed.code());
+        assert_eq!(c_string(WStr::of(WideText::null()).0), None);
     }
 
     #[test]

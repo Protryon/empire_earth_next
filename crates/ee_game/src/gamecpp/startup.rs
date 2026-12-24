@@ -1185,9 +1185,9 @@ pub fn create_game_objects(
     sim_world: &mut ee_sim::World,
 ) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
-    super::options::set_defaults(cell, super::records::lobby_options_ptr(&sim_world.shared), &generators, sim_world);
-    let world = super::records::world_options_ptr(super::records::world_handle(&sim_world.shared));
-    super::options::set_defaults(cell, world, &generators, sim_world);
+    let epochs = sim_world.tech().epoch_count();
+    super::options::set_defaults(&mut sim_world.lobby_options, &generators, epochs);
+    super::options::set_defaults(&mut sim_world.game_options, &generators, epochs);
     super::mouse_new();
     verify(crate::rts::mouse::present(), 0x4ee);
     super::app_direct_ops::mouse_set_window_bounds(sim_world);

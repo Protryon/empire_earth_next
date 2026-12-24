@@ -151,10 +151,9 @@ pub(crate) fn open_civ_builder() {
 // ---- options, sound load, communications, actions, media, cheats, campaign, network
 
 /// `gWorld.lobby_options = gGamePreferences.GetLastGameOptions()`.
-pub(crate) fn options_from_last_game(sim_world: &ee_sim::World) {
-    let dst = r::lobby_options_ptr(&sim_world.shared);
-    let src = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
-    options::assign(r::user_interface().owner, dst, src, sim_world);
+pub(crate) fn options_from_last_game(sim_world: &mut ee_sim::World) {
+    let epochs = sim_world.tech().epoch_count();
+    options::assign(&mut sim_world.lobby_options, &gobj::last_options(), epochs);
 }
 
 /// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 1)`: the sound file played once.
@@ -312,30 +311,7 @@ pub(crate) fn selected_group_take_formation(
     set_player_formation_in(player, FormationOrder::Menu(formation), sim_world);
 }
 
-// ---- the random map's copy of the lobby options
-
-fn new_options(sim_world: &ee_sim::World) -> usize {
-    let key = gobj::new_options();
-    options::init(sim_world.tech().epoch_count(), key);
-    key
-}
-pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) -> usize {
-    let copy = new_options(sim_world);
-    crate::lobby::lobby_form_ffi::keep_random_map_options(copy);
-    copy
-}
-
-pub(crate) fn lobby_copy_from_options(copy: usize, sim_world: &ee_sim::World) {
-    options::assign(r::user_interface().owner, copy, r::lobby_options_ptr(&sim_world.shared), sim_world);
-}
-
-pub(crate) fn lobby_copy_clear_load_type(copy: usize) {
-    crate::gamecpp::records::edit_options(copy, |r| r.load_type = 0);
-}
-
-pub(crate) fn options_from_lobby_copy(copy: usize, sim_world: &ee_sim::World) {
-    options::assign(r::user_interface().owner, r::lobby_options_ptr(&sim_world.shared), copy, sim_world);
-}
+// ---- a save's options against the lobby's
 
 /// What keeps a save's players from the lobby's: against the lobby options with `load_type`, or as they are for the
 /// start's check.
@@ -346,7 +322,7 @@ pub(crate) fn ll_problems(
     sim_world: &ee_sim::World,
 ) {
     let (options, players) = (header.options(), header.read(|f| f.num_players));
-    let mut current = persist_save::Roster::read(r::lobby_options_ptr(&sim_world.shared));
+    let mut current = persist_save::Roster::read(&sim_world.lobby_options);
     if let Some(load_type) = load_type {
         current.set_load_type(load_type);
     }
@@ -1397,10 +1373,13 @@ pub(crate) fn um_player_name(id: u32, out: EeScreensShimOut) {
 }
 
 /// `gWorld.GetLobbyOptions().players[slot] = EEGameOptionsPlayer()`.
-pub(crate) fn lobby_player_reset(slot: u32, sim_world: &ee_sim::World) {
-    let player = crate::gamecpp::global_objects::opt_slot(r::lobby_options_ptr(&sim_world.shared), slot);
-    crate::gamecpp::records::edit_options_player(player, |r| *r = crate::app::game_options::player_default());
-    es_direct::lp_set_name(player, EeScreensShimText::of(&[]));
+pub(crate) fn lobby_player_reset(slot: u32, sim_world: &mut ee_sim::World) {
+    if let Some(slot) = sim_world.lobby_options.players.get_mut(slot as usize) {
+        *slot = ee_sim::app::options::GameOptionsPlayer {
+            fields: ee_sim::app::options_fields::EeAppOptionsPlayerFields::open(),
+            ..Default::default()
+        };
+    }
 }
 
 /// Only the HUD and editor have world records.
