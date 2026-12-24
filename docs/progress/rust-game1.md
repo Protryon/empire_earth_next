@@ -9,7 +9,7 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 21 | 40 | 32 | 48 |
+| All of ee_game | 21 | 40 | 32 | 31 |
 | `gamecpp` | 9 | 3 | 7 | 4 |
 | The first seven directories below | 3 | 8 | 10 | 25 |
 
