@@ -35,9 +35,7 @@ const RECT_UPPER_PANEL: [f32; 4] = [0.0, 0.0, 1.0, 0.79632723];
 const RECT_LOWER_PANEL: [f32; 4] = [0.0, 0.79799664, 1.0, 1.0];
 const RECT_HELP_PANEL: [f32; 4] = [0.37421778, 0.7462437, 0.62578225, 0.79632723];
 
-/// The page's title (`si_title`) and body (`si_text_label`): their fonts are their `dbuicontrols` records'.
-
-/// The fonts of the title and the body, from their `dbuicontrols` records.
+/// The fonts of the page's title (`si_title`) and body (`si_text_label`), from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     db.screen_fonts(&[(FORM_SCENARIO_INTRO, &[IntroControl::Text.number(), IntroControl::Title.number()])])
 }
