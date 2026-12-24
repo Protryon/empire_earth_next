@@ -1,8 +1,7 @@
 //! The path manager's graph searches whole (`EEAIAStarGraphMachine<EEAIAStarGraphStorage, EEAIAStarPathGraphGoal,
 //! EEAIPathSubSector>`, its `EEGraphPathMachine`): the machine's members, the node storage and the goal (with
-//! `EEAIAStarGraphGoalBase`) as one Rust object over the sub sectors (the C++ objects, by their graph handle:
-//! `EEAIPathSubSector*` is its own `AStarGraphableObjectBase*`). The search owns the goal and the immutable
-//! route planner settings. Host unit and sub-sector handles stay opaque.
+//! `EEAIAStarGraphGoalBase`) as one object over the sub sectors, by their graph handle. The search owns the goal and
+//! the immutable route planner settings. Host unit and sub-sector handles stay opaque.
 //!
 //! Each expansion borrows one world for all topology, terrain and planner reads.
 //! Only final unit releases and path delivery can reenter during a graph edit.

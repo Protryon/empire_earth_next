@@ -1,6 +1,6 @@
 //! The unit utilities for the other Rust modules' game hosts (round 4): the goals' and the AI's hosts call the noted
-//! entry points (uu_ffi.rs) here instead of a C++ host case that called a C++ forwarder that called them, so each
-//! call is noted (UUTL) as before. The game's only: a unit test's fake hosts never reach these (they panic there).
+//! entry points (uu_ffi.rs) here, so each call is noted (UUTL). The game's only: a unit test's fake hosts never reach
+//! these (they panic there).
 
 #![allow(clippy::missing_panics_doc)]
 #![cfg_attr(test, allow(unused_variables, unused_mut, unreachable_code))]

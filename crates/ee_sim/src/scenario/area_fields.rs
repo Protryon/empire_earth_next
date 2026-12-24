@@ -1,9 +1,7 @@
-//! `EESMArea`'s numbers as a record the C++ class derives from (`class EESMArea : public EeScenarioAreaFields`,
-//! ee/EESMArea.h): the anchor, the rectangle, the cached centre tile, the select mode, the tile cache's time, the id
-//! and the two flags keep their C++ names and layouts (`U2DPoint<long>`, `GERectangle`'s bottom, left, right, top),
-//! so the C++ readers are unchanged. The defaults, the copy, the anchor and rectangle setters, `IsUnset`, `IsOffMap`,
-//! the save's copies and the tile cache's test are these functions; the queries' bodies are area.rs over the record
-//! [`EeScenarioAreaFields::record`] makes. The name, the text and the tile list stay members of the C++ class.
+//! `EESMArea`'s numbers as a record: the anchor, the rectangle, the cached centre tile, the select mode, the tile
+//! cache's time, the id and the two flags. The defaults, the copy, the anchor and rectangle setters, `IsUnset`,
+//! `IsOffMap`, the save's copies and the tile cache's test are these functions; the queries' bodies are area.rs over
+//! the record [`EeScenarioAreaFields::record`] makes. The name, the text and the tile list are not in it.
 //!
 //! [`region_input`] is an area's input to the continent manager's `BuildRegions` (the AI's scenario rectangles).
 

@@ -24,8 +24,8 @@ pub fn choice_by_name(name: &[u8], ids: &[&[u8]]) -> i64 {
     }
 }
 
-/// EE_AI_ENGINE's value as `EECPEngineOverrides` reads it: comma-separated names in turn -> the choices, and the
-/// names that are none (each logged by the C++ as "EE_AI_ENGINE: unknown engine '<name>' ignored").
+/// EE_AI_ENGINE's value as `EECPEngineOverrides` reads it: comma-separated names in turn -> the choices, and the names
+/// that are none (each logged as "EE_AI_ENGINE: unknown engine '<name>' ignored").
 pub fn overrides(value: &[u8], ids: &[&[u8]]) -> (Vec<i64>, Vec<Vec<u8>>) {
     let mut choices = Vec::new();
     let mut unknown = Vec::new();

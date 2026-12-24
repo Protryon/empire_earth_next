@@ -1,6 +1,5 @@
-//! The save versions' predicates (were ee/EESaveGameFiles.h's inlines): whether a save of version major.minor holds
-//! a block or field the port added. Exported under their C++ names: the C++ callers keep calling them as before;
-//! the Rust callers call them directly.
+//! The save versions' predicates (were ee/EESaveGameFiles.h's inlines): whether a save of version major.minor holds a
+//! block or field the port added.
 #![allow(non_snake_case)]
 
 /// The archive being restored determines how to interpret pending effects
@@ -12,7 +11,7 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 302);
+pub const CURRENT: (u32, u32) = (0, 303);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -267,6 +266,11 @@ pub fn EESaveHasTextureLayers(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 302
 }
 
+/// From 0.303 a remembered unit keeps how far its turrets, orbiting parts and wheels were turned.
+pub fn EESaveHasRememberedParts(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 303
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,6 +326,9 @@ mod tests {
         );
         assert!(!EESaveHasImprovedStats(0, 299) && EESaveHasImprovedStats(0, 300) && EESaveHasImprovedStats(1, 0));
         assert!(!EESaveHasModState(0, 300) && EESaveHasModState(0, 301) && EESaveHasModState(1, 0));
+        assert!(
+            !EESaveHasRememberedParts(0, 302) && EESaveHasRememberedParts(0, 303) && EESaveHasRememberedParts(1, 0)
+        );
         assert!(!EESaveHasTextureLayers(0, 301) && EESaveHasTextureLayers(0, 302) && EESaveHasTextureLayers(1, 0));
         assert!(!EESaveHasHealGoals(0, 296) && EESaveHasHealGoals(0, 297) && EESaveHasHealGoals(1, 0));
         assert!(!EESaveHasRows(0, 293) && EESaveHasRows(0, 294) && EESaveHasRows(1, 0));

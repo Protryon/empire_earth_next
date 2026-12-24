@@ -1,9 +1,8 @@
-//! The continent manager's path area repair (`EEAIContinentManager::RepairPathArea`, 0x42372b) and its region id
-//! lookup (`GetAdjacentAreaID`, 0x421a18), line by line, over a snapshot of a tile's eight neighbours (the map tile,
-//! its terrain, its path area's id, kind, continent, unit, size and region ids). `RepairPathArea`'s choice is a
-//! plan the C++ applies: the largest same-kind neighbouring area the tile joins (and the others merged into it, in
-//! the C++'s order), the single neighbour's area, or a new area; the objects, their tile lists and the sectors stay
-//! C++.
+//! The continent manager's path area repair (`EEAIContinentManager::RepairPathArea`, 0x42372b) and its region id lookup
+//! (`GetAdjacentAreaID`, 0x421a18), line by line, over a snapshot of a tile's eight neighbours (the map tile, its
+//! terrain, its path area's id, kind, continent, unit, size and region ids). `RepairPathArea`'s choice is a plan the
+//! caller applies: the largest same-kind neighbouring area the tile joins (and the others merged into it, in the C++'s
+//! order), the single neighbour's area, or a new area.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): no arithmetic, the C++'s tests and loop orders, ties broken as
 //! the C++ broke them (the sorted matches walked from the highest id down, the first largest kept), and its `theOK`

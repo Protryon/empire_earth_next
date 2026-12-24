@@ -3,9 +3,9 @@
 //! goal is every move order, the group paths' slots, forced moves, facing on arrival and the automatic waypoints.
 //!
 //! The original's members are the record's fields (`location`, `mYaw`, `mIsForcedMove`, `mShouldFace`,
-//! `mIsAutoWaypoint`, `mUseGroupMovement`, `mGroupPathState`). Its callers read and write them through C++ accessors
-//! over [`ee_units_location_goal_get`] / [`ee_units_location_goal_set`] (no host call: the record is copied out and
-//! back). The bodies: the copy, the out-of-synch dump and checksum, the debug texts, the goal location, the start, the
+//! `mIsAutoWaypoint`, `mUseGroupMovement`, `mGroupPathState`). Its callers read and write them through the
+//! functions of `goal_calls.rs`. The bodies: the copy, the out-of-synch dump and checksum, the debug texts, the goal
+//! location, the start, the
 //! save and load by version, the facing triggers and `FaceYaw` (the transformation's arithmetic over ee_ge, the
 //! C++'s `Apply`, `UMArcTan2` and `SetOrientationYPR` forward there). The rest is the base goal's (`GetDestination`
 //! told to the group, `Step`, `SetOwner`, `Abandon`, `ReplaceUnit`, `Suits` true, three path attempts).
@@ -14,6 +14,7 @@
 //! and write nothing.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalArgs};
 use std::f32::consts::{PI, TAU};
@@ -28,10 +29,6 @@ use crate::world::goal::GoalKind;
 
 /// `kGoalLocation`
 pub const GOAL_LOCATION: u8 = 1;
-/// `kActionPrepareToMove`, `kActionIdle`, `kActionTurnToUnitFacing`
-pub const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-pub const ACTION_IDLE: i64 = 5000;
-pub const ACTION_TURN_TO_UNIT_FACING: i64 = 9006;
 
 /// `kOneDegree` (0x447898)
 const ONE_DEGREE: f32 = 0.017_453_292;
@@ -318,17 +315,18 @@ impl EeUnitsLocationGoal {
     }
 
     /// Aircraft skip the position test and keep their target timer.
-    fn movement(self, position: Option<[f32; 3]>) -> (i64, bool) {
+    fn movement(self, position: Option<[f32; 3]>) -> (EEUnitActionID, bool) {
         match position {
-            None => (ACTION_PREPARE_TO_MOVE, false),
-            Some(p) if p == self.location => {
-                (if self.should_face { ACTION_TURN_TO_UNIT_FACING } else { ACTION_IDLE }, false)
-            }
-            Some(_) => (ACTION_PREPARE_TO_MOVE, !self.forced_move),
+            None => (EEUnitActionID::kActionPrepareToMove, false),
+            Some(p) if p == self.location => (
+                if self.should_face { EEUnitActionID::kActionTurnToUnitFacing } else { EEUnitActionID::kActionIdle },
+                false,
+            ),
+            Some(_) => (EEUnitActionID::kActionPrepareToMove, !self.forced_move),
         }
     }
 
-    pub(super) fn prepare_start(self, world: &mut crate::World, unit: UnitHandle) -> i64 {
+    pub(super) fn prepare_start(self, world: &mut crate::World, unit: UnitHandle) -> EEUnitActionID {
         let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
         let airplane =
             view.class_in(world).is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::Airplane));
@@ -553,7 +551,7 @@ pub fn body(
         (GoalAction::Checksum, _) => return checksum_of(state(host, goal, sim_world)),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::StartAction, _) => return ACTION_PREPARE_TO_MOVE,
+        (GoalAction::StartAction, _) => return EEUnitActionID::kActionPrepareToMove as i64,
         (GoalAction::Save, _) => return i64::from(save(goal, host, sim_world)),
         (GoalAction::Load, _) => return i64::from(load(goal, major, minor, host, sim_world)),
         // the base goal's: RepairPointers 0 (no pointers), Step, SetOwner, Abandon, AddCreatedUnit, Work,
@@ -563,11 +561,11 @@ pub fn body(
     0
 }
 
-// ---- the C ABI: the accessors' record (no host call)
+// ---- the accessors' record (no host call)
 
 /// The goal's record into `out` (zeros for a goal that has none).
 #[cfg(test)]
-pub fn ee_units_location_goal_get(goal: GoalId, out: &mut EeUnitsLocationGoal, sim_world: &crate::World) {
+pub fn location_goal_get(goal: GoalId, out: &mut EeUnitsLocationGoal, sim_world: &crate::World) {
     *out = get(goal, sim_world);
 }
 

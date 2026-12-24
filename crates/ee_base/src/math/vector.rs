@@ -1,6 +1,5 @@
-//! `GEVector` (`GE2DPoint.cpp`'s vector block, `GEVector.cpp`): magnitude, cross product, the header's `Normalize`
-//! and `DotProduct` (re-stated for the Rust algorithms; the C++ inlines stay C++), and the cube-face quantization
-//! (`GetQuantizedVersion`, the table `QuantizedVectorArray` builds).
+//! `GEVector` (`GE2DPoint.cpp`'s vector block, `GEVector.cpp`): magnitude, cross product, the header's `Normalize` and
+//! `DotProduct`, and the cube-face quantization (`GetQuantizedVersion`, the table `QuantizedVectorArray` builds).
 
 use crate::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 use crate::math::um::{lrintf, sqrt};
@@ -16,7 +15,7 @@ const QUANT_SIZE: f32 = 40.0;
 pub const QUANT_ZERO: i32 = -1;
 /// No face was hit (only a NaN component gets here; the C++ returns NULL after its ESVERIFY).
 pub const QUANT_NONE: i32 = -2;
-const _: () = assert!(QUANT_ZERO == -1 && QUANT_NONE == -2); // the C ABI's documented values
+const _: () = assert!(QUANT_ZERO == -1 && QUANT_NONE == -2); // the documented values
 
 impl GeVector {
     /// `GetMagnitudeSquared`.

@@ -285,7 +285,7 @@ impl PathSearch {
         }
     }
 
-    // ---- the goal's members over the C++ (`EEAIAStarPathfindingGoalBase` and the derived goals)
+    // ---- the goal's members (`EEAIAStarPathfindingGoalBase` and the derived goals)
 
     /// Releasing the old walker can destroy it and reenter pathfinding.
     /// Keep this machine detached until the new reference has been retained.

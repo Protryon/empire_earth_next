@@ -4,6 +4,7 @@
 use crate::ids::UnitHandle;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::unit_change::*;
+use crate::unit_ids::EEUnitActionID;
 use crate::units::goal_calls as gc;
 use crate::units::player_kind::resource_taken;
 
@@ -98,7 +99,7 @@ impl ChangeHost for LiveChange<'_> {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             c,
-            ACTION_WAIT_FOR_GARRISON_COST,
+            EEUnitActionID::kActionWaitForGarrisonCost,
             sim_world,
         );
     }

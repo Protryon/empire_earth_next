@@ -1,6 +1,7 @@
-//! The music engine against dmusic: `tests/sound/dm_golden.c` ran dmusic's own performance with its synthesizer
-//! replaced by a logger (every call it made into its synthesizer, at the frame it landed on) over a scenario; here
-//! the same scenario runs on the Rust performance with [`Log`] as its synthesizer, and the lines must be the same.
+//! The music engine against dmusic: `tests/sound/dm_golden.c` (deleted) ran dmusic's own performance with its
+//! synthesizer replaced by a logger (every call it made into its synthesizer, at the frame it landed on) over a
+//! scenario; here the same scenario runs on the Rust performance with [`Log`] as its synthesizer, and the lines must be
+//! the same.
 //!
 //! - `golden_dmusic.txt`: the scenario over the synthetic test songs in `testdata/` (made by
 //!   `tests/sound/dm_testsong.py`; our own content).

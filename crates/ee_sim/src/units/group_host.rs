@@ -502,7 +502,7 @@ mod live {
         // ---- the entry points (the C++ names' members; `g` the group)
 
         /// `EESaveActiveGroups(file)` using the active save file.
-        pub fn ee_units_groups_save_active(
+        pub fn groups_save_active(
             owner: &dyn crate::world::game_hooks::GameWorld,
             file: &mut ee_base::fs::GameFile,
             sim_world: &mut crate::World,
@@ -535,7 +535,7 @@ pub use live::*;
 mod tests {
     use super::GameGroups;
     use crate::ids::{ClassId, PlayerId, UnitHandle};
-    use crate::unit_ids::UnitKinds;
+    use crate::unit_ids::{EEUnitActionID, UnitKinds};
     use crate::units::group_obj;
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::world::game_hooks::GameWorld;
@@ -928,21 +928,25 @@ mod tests {
         assert_eq!(owner_a.inspect(|w| w.units().get(id2_a).unwrap().complex.active_group), Some(act_a));
         assert_eq!(owner_b.inspect(|w| w.units().get(id1_b).unwrap().complex.active_group), Some(act_b));
 
-        owner_a.update(|sim_world| group_obj::order_goal(&mut host_a, act_a, Some(goal_a), true, Some(77), sim_world));
-        owner_b.update(|sim_world| group_obj::order_goal(&mut host_b, act_b, Some(goal_b), false, Some(88), sim_world));
+        owner_a.update(|sim_world| {
+            group_obj::order_goal(&mut host_a, act_a, Some(goal_a), true, Some(EEUnitActionID::kActionIdle), sim_world)
+        });
+        owner_b.update(|sim_world| {
+            group_obj::order_goal(&mut host_b, act_b, Some(goal_b), false, Some(EEUnitActionID::kActionFly), sim_world)
+        });
         assert_eq!(
             owner_a.inspect(|w| {
                 let f = group_obj::active_group_fields(w, act_a);
                 (group_obj::goal_of(w, act_a), f.action, f.is_queued, f.moves_together)
             }),
-            (Some(goal_a), 77, true, true)
+            (Some(goal_a), EEUnitActionID::kActionIdle, true, true)
         );
         assert_eq!(
             owner_b.inspect(|w| {
                 let f = group_obj::active_group_fields(w, act_b);
                 (group_obj::goal_of(w, act_b), f.action, f.is_queued, f.moves_together)
             }),
-            (Some(goal_b), 88, false, false)
+            (Some(goal_b), EEUnitActionID::kActionFly, false, false)
         );
 
         owner_a.update(|sim_world| group_obj::remove_unit(&mut host_a, act_a, u1_a, sim_world));

@@ -702,9 +702,10 @@ pub enum EEUnitMediaFlag {
 
 with_from_id! {
 /// Unit-AI action ids: EEUnitAction::RegisterAll 0x62bd05 registers each name with its id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EEUnitActionID {
     /// EEUnitAction::RegisterAll 0x62bd05 Register("Invalid", 0)
+    #[default]
     kActionInvalid = 0,
     /// EEUnitAction::RegisterAll 0x62bd05 Register("Takeoff", 1000)
     kActionTakeoff = 1000,

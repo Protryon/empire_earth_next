@@ -1,9 +1,4 @@
-//! The plain members of the placement ghost and the complex doppelganger as Rust records the C++ classes derive from
-//! (units round 10): `class EEGhostUnit : public EeUnitsGhostFields` (ee/EEGhostUnit.h) and `class
-//! EEComplexDoppelganger : public EEDoppelganger, public EeUnitsComplexDopFields` (ee/EEComplexDoppelganger.h). The
-//! fields keep their C++ names, types (`c_long`/`c_ulong` are the C++ `long`/`unsigned long`) and order, so no C++
-//! reader changed; the transformations stay C++ members. The pointers are typed `class X*` in C++ (rust/cbindgen.toml's
-//! renames, as for the unit records: ee_sim world unit_fields.rs).
+//! The plain members of the placement ghost and the complex doppelganger as records.
 
 use crate::ids::{ClassId, DoppelgangerId, GhostId, GraphicObjectHandle, PlayerHandle, TileHandle, UnitHandle};
 
@@ -73,9 +68,33 @@ pub struct EeUnitsDopFields {
     pub is_complex: bool,
 }
 
+/// How far the parts of a unit were turned when it was remembered, each list in the order of its graphic's parts.
+/// Empty: as the model has them (a save before 0.303 did not keep them).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartAngles {
+    pub orbitals: Vec<f32>,
+    pub wheels: Vec<f32>,
+    pub turrets: Vec<f32>,
+}
+
+impl PartAngles {
+    pub fn of(unit: &crate::world::Unit) -> Self {
+        let unit = &unit.complex;
+        Self {
+            orbitals: unit.orbitals.iter().map(|part| part.angle).collect(),
+            wheels: unit.wheels.iter().map(|part| part.angle).collect(),
+            turrets: unit.turret_angles.clone(),
+        }
+    }
+
+    pub fn lists(&self) -> [&Vec<f32>; 3] {
+        [&self.orbitals, &self.wheels, &self.turrets]
+    }
+}
+
 /// `EEComplexDoppelganger`'s plain members and its `transformation`, the unit's location.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeUnitsComplexDopFields {
     pub model: ImageLink<GraphicObjectHandle>,
     /// the unit's animation
@@ -91,6 +110,7 @@ pub struct EeUnitsComplexDopFields {
     pub is_foundation: bool,
     /// the unit's location (units round 18: was the class's C++ member; Initialize, GetTransformation)
     pub transformation: ee_base::math::types::GeTransformation,
+    pub parts: PartAngles,
 }
 
 impl Default for EeUnitsGhostFields {
@@ -123,6 +143,7 @@ impl Default for EeUnitsComplexDopFields {
             frame: 0,
             is_foundation: false,
             transformation: ee_base::math::types::GeTransformation { m: [[0.0; 4]; 4] },
+            parts: PartAngles::default(),
         }
     }
 }
@@ -134,7 +155,7 @@ impl Default for EeUnitsDopFields {
 }
 
 /// Rust-owned `EEDoppelganger` / `EEComplexDoppelganger` (its base record, then the complex one's).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DoppelgangerObj {
     pub base: EeUnitsDopFields,
     pub complex: EeUnitsComplexDopFields,
@@ -320,7 +341,7 @@ mod tests {
         assert!(saved.is_built());
         assert_eq!(saved.hit_points(), -1);
         saved.base.is_complex = true;
-        let initial = *DoppelgangerView::new(&world, id).unwrap().object;
+        let initial = DoppelgangerView::new(&world, id).unwrap().object.clone();
         world.doppelganger_mut(id).unwrap().complex.packed_hit_points |= i32::MIN;
         let refreshed = DoppelgangerView::new(&world, id).unwrap();
         assert!(!initial.is_built());

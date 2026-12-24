@@ -17,6 +17,7 @@
 
 use super::player::PlayerMutation;
 use crate::ids::{AtcId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};
+use crate::unit_ids::EEUnitActionID;
 use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::GeTransformation;
 use std::collections::VecDeque;
@@ -162,7 +163,6 @@ const FAMILY_AIRCRAFT: i64 = 5;
 const FAMILY_SPACE_FIGHTER: i64 = 0x39;
 const FAMILY_BOMBER: i64 = 0x14;
 const FAMILY_ATOMIC_BOMBER: i64 = 0x2a;
-const ACTION_IDLE: i64 = 5000;
 
 /// Queue decisions access only the supplied simulation records. The live
 /// implementation must not reenter the controller or invoke a unit action.
@@ -183,7 +183,7 @@ pub trait PlaneRecords {
     fn traffic_type(&self, world: &crate::World, unit: UnitId) -> i64;
     fn cruise_altitude(&self, world: &crate::World, unit: UnitId) -> f32;
     fn hit_points(&self, world: &crate::World, unit: UnitId) -> i32;
-    fn command_type(&self, world: &crate::World, unit: UnitId) -> i64;
+    fn command_type(&self, world: &crate::World, unit: UnitId) -> EEUnitActionID;
     fn family(&self, world: &crate::World, unit: UnitId) -> i64;
     fn is_aircraft(&self, world: &crate::World, unit: UnitId) -> bool;
     fn unit_id(&self, world: &crate::World, unit: UnitId) -> u32;
@@ -691,7 +691,7 @@ impl Phase for Departures {
                     DepartureFilter::AtomicBombers => t.planes.family(t.world, unit) == FAMILY_ATOMIC_BOMBER,
                     DepartureFilter::None => false,
                 };
-                if !matched || t.planes.command_type(t.world, unit) != ACTION_IDLE {
+                if !matched || t.planes.command_type(t.world, unit) != EEUnitActionID::kActionIdle {
                     i += 1;
                     continue;
                 }
@@ -1298,7 +1298,7 @@ impl Airport {
 
     pub(crate) fn remove(self, owner: &dyn GameWorld, world: &mut crate::World) {
         if world.units().contains(self.unit) {
-            ee_units_atc_remove_airport(owner, self.control, self.unit, world);
+            airport_removed(owner, self.control, self.unit, world);
         }
     }
 }
@@ -1458,10 +1458,10 @@ impl PendingTraffic {
     }
 }
 
-// ---- external C ABI entry points
+// ---- the entry points
 
 /// `RemoveAirport(airport)` (the airport is gone)
-pub fn ee_units_atc_remove_airport(owner: &dyn GameWorld, p: AtcId, airport: UnitId, sim_world: &mut crate::World) {
+pub fn airport_removed(owner: &dyn GameWorld, p: AtcId, airport: UnitId, sim_world: &mut crate::World) {
     run(owner, AtcRef(p), Airports { remove: Some(airport), ..Default::default() }, sim_world);
 }
 /// Air traffic in the player's out-of-sync report, in controller slot order.

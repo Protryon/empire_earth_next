@@ -318,7 +318,7 @@ impl EditorStage for Stage {
         camera.set_counts_own_frames(on);
     }
     fn view(&mut self) -> [f32; 4] {
-        let view = crate::gamecpp::rast::game_viewport().view_rectangle;
+        let view = crate::ui_host::obj_direct::view_rect();
         [view.left, view.top, view.right, view.bottom]
     }
     fn set_game_view(&mut self, rectangle: [f32; 4]) {

@@ -1,9 +1,7 @@
 //! The game's lock-step server and client objects' own bodies (were EEServer.cpp's and EEClient.cpp's members): the
-//! constructors' members, the destructors, the fast selection's reset, the session's frame
-//! (`EESession`), a client's connection request, the connection response sent to a slot, a refused client, a slot's
-//! full player information, a ping statistic, the first free player slot, the warning sounds.
-//! The C++ calls and members were one-statement cases of EEServer.cpp's `EECore11OpC2` (the file went in game core
-//! round 24: they are server_direct.rs').
+//! constructors' members, the destructors, the fast selection's reset, the session's frame (`EESession`), a client's
+//! connection request, the connection response sent to a slot, a refused client, a slot's full player information, a
+//! ping statistic, the first free player slot, the warning sounds. Their calls into the game are server_direct.rs'.
 //!
 //! Network code: a single-player game makes a server (the constructor, the destructor) but sends nothing; the rest
 //! only a LAN game (the lead's gates) runs.
@@ -31,7 +29,7 @@ use ee_net::net::ffi_client::ClFfiHost;
 use ee_net::net::ffi_server::{EeNetSvGet, NetworkGame, SvFfiHost};
 use ee_net::net::server::STATE_OPEN;
 
-/// `kConnectionRemovedByHost` (rust/net/msgid.h; EEServer.cpp asserts it).
+/// `kConnectionRemovedByHost` (ee_net msgid.rs).
 const CONNECTION_REMOVED_BY_HOST: i64 = 5;
 
 /// What a server knows of its clients' slots (were EEServer's `mSendToSlots` and `behind_firewall`, `std::map`s).

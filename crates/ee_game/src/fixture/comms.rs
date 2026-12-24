@@ -1,6 +1,6 @@
 //! TEST ONLY: the legacy debugger harness's communications mirror (was EETestFixture.cpp's `gEETestComms` and
 //! `EETestCommsRefresh`). tools/harness/game_state_probe.py reads the numbers from the mirror by its map name: their
-//! state is Rust's (ee_net comms.rs), at no offset of the C++ object. The presentation bridge
+//! state is Rust's (ee_net comms.rs), at no offset of an object. The presentation bridge
 //! (tools/harness/presentation_bridge.c) refreshes it before each present through [`EETestCommsRefresh`].
 #![allow(non_snake_case, non_upper_case_globals)]
 

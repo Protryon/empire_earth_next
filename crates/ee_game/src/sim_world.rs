@@ -529,8 +529,8 @@ pub fn is_lock_ready() -> bool {
     LOCK_READY.load(Ordering::Acquire)
 }
 
-/// Enables or disables debug-build enforcement that every [`with_world`] / [`with_world_mut`] hook
-/// runs on a thread already holding a [`WorldCell`] read or write guard.
+/// Enables or disables debug-build enforcement that every read or write of the world runs on a thread already holding
+/// a [`WorldCell`] read or write guard.
 pub fn set_enforce_guard(owner: &WorldCell, enforce: bool) {
     owner.enforce_guard.store(enforce, Ordering::Release);
 }
@@ -1128,7 +1128,7 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
                     use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
-                    if let Some(effects) = crate::gamecpp::fx_world::current(sim_world) {
+                    if let Some(effects) = crate::gamecpp::fx_world::current(self, sim_world) {
                         match effects.kind(handle.0) {
                             Some(EE_GFX_EFFECT_KIND_DAMAGED) => effects.finish_damaged(handle.0),
                             Some(_) => effects.destroy(handle.0),
@@ -1138,7 +1138,7 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::DestroyEffect(handle) => {
-                    if let Some(effects) = crate::gamecpp::fx_world::current(sim_world) {
+                    if let Some(effects) = crate::gamecpp::fx_world::current(self, sim_world) {
                         effects.destroy(handle.0);
                     }
                 }
@@ -1189,7 +1189,9 @@ impl WorldCell {
                     self.route_dialog(key, id);
                 }
                 #[cfg(not(test))]
-                Output::ScenarioGraphic(action) => crate::gamecpp::scenario_host::present_graphic(action, sim_world),
+                Output::ScenarioGraphic(action) => {
+                    crate::gamecpp::scenario_host::present_graphic(self, action, sim_world)
+                }
                 #[cfg(not(test))]
                 Output::ScenarioCamera(command) => {
                     crate::gamecpp::scenario_host::present_camera(self, command, sim_world)

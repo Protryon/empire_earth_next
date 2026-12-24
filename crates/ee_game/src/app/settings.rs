@@ -1,17 +1,16 @@
 //! The game settings (`EEGameSettings`, `EEGamePreferences`; ee/EEGamePreferences.h, EEPreferences.cpp): the plain
-//! members as [`EeAppSettingsFields`], the base of the C++ class, their defaults (the constructor), and config.yaml's
-//! rows: each setting's block, key, kind and member, read with its default written back for a missing or out-of-range
-//! value, written in the rows' order (the file's order: docs/DATA_FORMATS.md "config.yaml"). The last game's options
-//! are rows over the options' record (game_options.rs). `Load`'s settings that are not stored and its port switches
-//! are [`after_load`].
+//! members as [`EeAppSettingsFields`], their defaults (the constructor), and config.yaml's rows: each setting's block,
+//! key, kind and member, read with its default written back for a missing or out-of-range value, written in the rows'
+//! order (the file's order: docs/DATA_FORMATS.md "config.yaml"). The last game's options are rows over the options'
+//! record (game_options.rs). `Load`'s settings that are not stored and its port switches are [`after_load`].
 //!
-//! The file is ee_plat_core's (`PlatConfig*`, through [`Config`]). The settings that are texts are [`SettingsTexts`].
+//! The file is ee_base's (`PlatConfig*`, through [`Config`]). The settings that are texts are [`SettingsTexts`].
 
 use crate::app::game_options::EeAppOptionsFields;
 use ee_base::ustring::until_nul;
 use std::os::raw::c_char;
 
-/// `EEGameSettings`' plain members (the game options and the strings stay C++), in the class's order.
+/// `EEGameSettings`' plain members (without the game options and the strings), in the class's order.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeAppSettingsFields {
@@ -82,7 +81,6 @@ pub struct EeAppSettingsFields {
     pub show_blood: bool,
     pub music_enabled: bool,
     pub right_hand_mouse_orientation: bool,
-    pub b5d6: bool,
     pub unit_lighting: bool,
     pub use_area_effect_overlays: bool,
     pub use_candidate_window: bool,
@@ -190,7 +188,6 @@ impl Default for EeAppSettingsFields {
             show_blood: true,
             music_enabled: true,
             right_hand_mouse_orientation: true,
-            b5d6: false,
             unit_lighting: true,
             use_area_effect_overlays: true,
             use_candidate_window: false,

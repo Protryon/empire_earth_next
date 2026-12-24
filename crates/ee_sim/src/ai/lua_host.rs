@@ -1,7 +1,6 @@
 //! The computer player's Lua runtime (`ee/EECPLua.h`, `EECPLuaState`'s body): one sandboxed, deterministic Lua 5.5
 //! state per computer player, through `lua_api` (`mlua-sys`'s types and constants, `lua55` + `vendored`: Lua 5.5
-//! compiled unmodified from the `lua-src` crate into the Rust library; the functions declared `extern "C"`, see
-//! there).
+//! compiled unmodified from the `lua-src` crate; the functions declared `extern "C"`, see there).
 //!
 //! Determinism (lockstep: every peer and every run computes the same; docs/progress/lua.md). The Lua is unmodified,
 //! so what its build leaves to chance is fixed here:
@@ -635,8 +634,8 @@ fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
         l.raw_seti(keys, n);
     }
     let count = n as usize;
-    // Reserve the same userdata size the C++ SortEntry array (40 bytes/entry) allocated so Lua's
-    // allocator byte count and GC pacing stay identical to the C++ oracle.
+    // Reserve the same userdata size the C++ SortEntry array (40 bytes/entry) allocated so Lua's allocator byte count
+    // and GC pacing stay the same as in the C++ game.
     l.reserve_userdata(count * 40);
     let entries = l.alloc_slice((0..count).map(|i| {
         let i = i as i64 + 1;
@@ -1098,7 +1097,7 @@ impl LuaHost {
             && token.matches_world(world)
     }
 
-    /// Makes a state (`EECPLuaState::EECPLuaState`): check [`is_open`].
+    /// Makes a state (`EECPLuaState::EECPLuaState`): check [`Self::is_open`].
     pub(crate) fn new(config: Config, owner: Option<&BindingOwner>) -> LuaHost {
         let mut host = Self::allocate(config);
         if !host.is_open() {
@@ -1430,7 +1429,7 @@ impl LuaHost {
         true
     }
 
-    /// `RestoreMemory`: the memory and the RNG state back from [`save_memory`]'s bytes (a loaded game: after the
+    /// `RestoreMemory`: the memory and the RNG state back from [`Self::save_memory`]'s bytes (a loaded game: after the
     /// personality's load, instead of its init).
     pub(crate) fn restore_memory(&mut self, owner: Option<&BindingOwner>, b: &[u8]) -> bool {
         if !self.is_open() {

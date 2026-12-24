@@ -104,7 +104,7 @@ impl Callback {
                     cu_body::start_action(
                         &mut Game::for_owner(owner),
                         Some(head.unit),
-                        crate::unit_ids::EEUnitActionID::kActionOpen as i64,
+                        crate::unit_ids::EEUnitActionID::kActionOpen,
                         sim_world,
                     );
                     uck_kinds::game::current_action(owner, Some(head.unit), false, sim_world);

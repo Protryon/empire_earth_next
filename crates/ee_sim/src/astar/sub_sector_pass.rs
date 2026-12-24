@@ -4,11 +4,9 @@
 //! gate of the tiles before it. No gate (or a dead one) passes; a side part never does; an open gate does, and a
 //! closed one only for its owner or a player at peace with it, while it is unlocked.
 
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::world::view::{MapView, PlayerView, UnitView};
-
-/// `kActionClosed`
-const ACTION_CLOSED: u32 = 15001;
 
 /// What the test reads of a gate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,7 +56,7 @@ impl GateCheck {
         let previous = gate.previous_part_id().and_then(part);
         let next = gate.next_part_id().and_then(part);
         let side_part = previous.is_some() && next.and_then(|n| n.next_part_id()).and_then(part).is_none();
-        let closed = self == Self::Wall || gate.command_type() == ACTION_CLOSED;
+        let closed = self == Self::Wall || gate.command_type() == EEUnitActionID::kActionClosed;
         let friendly = closed
             && match (me, gate.player_in(world)) {
                 (Some(me), Some(owner)) => me.handle() == owner.handle() || owner.enemy(me.id() as usize) == 0,

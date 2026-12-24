@@ -1,10 +1,10 @@
 //! The path sectors' and sub sectors' records (`EEAIPathSector`, `EEAIPathSubSector`): every member but the sub
-//! sector's tile set, the C++ classes' private bases. A sector holds its sub sectors by id (`std::map<unsigned
-//! short, EEAIPathSubSector*>`: an insert of a present id keeps the old one), the continents touching it
-//! (`AddNeighbor`: `std::find`, then `push_back`) and its sorted path area ids (`AddPathAreaID`: `binary_search`,
-//! `push_back`, `std::sort`; `RemovePathAreaID`: `lower_bound`, erase when equal). A sub sector holds its links
-//! (`std::multimap<unsigned short, pair<sub, sub>>`: by id, an insert after the equal ones) and its neighbours. The
-//! objects are handles; the continents' neighbours are `continent`'s.
+//! sector's tile set. A sector holds its sub sectors by id (`std::map<unsigned short, EEAIPathSubSector*>`: an insert
+//! of a present id keeps the old one), the continents touching it (`AddNeighbor`: `std::find`, then `push_back`) and
+//! its sorted path area ids (`AddPathAreaID`: `binary_search`, `push_back`, `std::sort`; `RemovePathAreaID`:
+//! `lower_bound`, erase when equal). A sub sector holds its links (`std::multimap<unsigned short, pair<sub, sub>>`: by
+//! id, an insert after the equal ones) and its neighbours. The objects are handles; the continents' neighbours are
+//! `continent`'s.
 //!
 //! RUST_PLAN 2.1: the containers' orders exactly the C++'s.
 
@@ -28,7 +28,7 @@ pub struct EeAStarSubSectorLink {
     pub second: Option<AreaHandle>,
 }
 
-/// A sector's lists (opaque to C++).
+/// A sector's lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarSectorLists {
     pub sub_sectors: Vec<EeAStarSectorSub>,
@@ -36,7 +36,7 @@ pub struct EeAStarSectorLists {
     pub path_area_ids: Vec<u16>,
 }
 
-/// A sub sector's lists (opaque to C++).
+/// A sub sector's lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarSubSectorLists {
     pub links: Vec<EeAStarSubSectorLink>,

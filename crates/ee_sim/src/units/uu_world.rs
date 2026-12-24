@@ -7,7 +7,7 @@
 //!
 //! The world is the round-1 [`UuHost`] and the [`UuWorld`] questions and writes below (one C++ function each,
 //! `ee_units_uu_host_world`). Determinism (RUST_PLAN 2.1): the C++'s statements and float operations in order, its
-//! sorts as MSVC sorts them ([`crate::msvc_sort`]), every C++ leaf with a record of its own (`EEGetTileLine`'s CBTL)
+//! sorts as MSVC sorts them ([`super::msvc_sort`]), every C++ leaf with a record of its own (`EEGetTileLine`'s CBTL)
 //! called as often and in the same order.
 
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there. The C++'s negated float comparisons
@@ -15,6 +15,7 @@
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use ee_data::known;
 use std::collections::BTreeMap;
@@ -47,14 +48,10 @@ pub enum WallPlacement<'a> {
 }
 
 /// The values the bodies test (the C++ enums').
-/// cbindgen:ignore
 pub mod k2 {
     pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
     pub const UU_GOAL_BUILD_REPAIR: i32 = 4;
-    pub const UU_ACTION_GATHER_RESOURCE: i32 = 4004;
-    pub const UU_ACTION_WAIT_FOR_OPEN_POSITION: i32 = 4026;
-    pub const UU_ACTION_IDLE: i32 = 5000;
     pub const UU_RESOURCE_FOOD: u32 = 2;
     pub const UU_RESOURCE_WOOD: u32 = 3;
     pub const UU_RESOURCE_STONE: u32 = 4;
@@ -826,7 +823,12 @@ impl SiteClearance {
                 {
                     continue;
                 }
-                if !matches!(c.command, UU_ACTION_IDLE | UU_ACTION_WAIT_FOR_OPEN_POSITION | UU_ACTION_GATHER_RESOURCE) {
+                if !matches!(
+                    c.command,
+                    EEUnitActionID::kActionIdle
+                        | EEUnitActionID::kActionWaitForOpenPosition
+                        | EEUnitActionID::kActionGatherResource
+                ) {
                     continue;
                 }
             }

@@ -276,7 +276,7 @@ pub mod game {
     use crate::units::uu_line::game::Game;
 
     /// `EECanHeal`
-    pub fn ee_units_lf_can_heal(
+    pub fn unit_can_heal(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: impl UnitAddress,
         target: impl UnitAddress,

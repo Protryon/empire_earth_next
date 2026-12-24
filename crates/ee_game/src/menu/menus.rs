@@ -212,8 +212,7 @@ pub const EE_SCREENS_TEXT_PLAYER: u32 = 2; // gPlayerName (put: sets it)
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_CAMPAIGN: u32 = 8; // (0..3) gCampaignAOCRoman, ..Pacific, ..Asian, gCampaignEELearning
 
-// ---- the host's C calls (menus_ffi.rs; EEScreens.cpp): ee_screenscpp_call's toolkit ops (the game's are above),
-// ee_screenscpp_text's and ee_screenscpp_put_text's texts
+// ---- the traces' toolkit calls (the game's are above) and texts, by number
 
 #[cfg(test)]
 pub const EE_SCREENS_OP_PUSH: u32 = 0x101; // (form)

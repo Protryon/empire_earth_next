@@ -200,7 +200,7 @@ impl super::step::UnitStep<'_> {
 }
 
 /// `EEUnitClass::LandableReturnToAirport(unit)`.
-pub fn ee_units_cr_return_to_airport(
+pub fn class_return_to_airport(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
@@ -303,7 +303,7 @@ pub(super) fn away_from_goal(world: &crate::World, unit: Option<UnitHandle>) -> 
 }
 
 /// `EEAirplaneCircleSide(class, unit)`.
-pub fn ee_units_cr_circle_side(
+pub fn airplane_circle_side(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -312,7 +312,7 @@ pub fn ee_units_cr_circle_side(
 }
 
 /// `EEAirplaneHoldingPattern(class, unit)`.
-pub fn ee_units_cr_holding_pattern(
+pub fn airplane_holding_pattern(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,

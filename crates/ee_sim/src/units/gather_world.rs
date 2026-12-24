@@ -1,19 +1,16 @@
 //! The gather and build/repair goals' farm and resource searches (the units behaviour lane, round 1): the helpers
-//! EEUGRust.cpp's goal host kept in C++ after round 22 (`EETendNextFarm` 0x61ec58, `EEGatherNearBuilding` 0x61ed5e,
-//! the unit utilities' `EEWorkFarm`, `IsAtResourceSpot` 0x622271, `SendToNextFarm` 0x622593, `HasGatherRoom`
-//! 0x623757), now Rust over the goals' host: the noted unit utilities (farm drop sites, free farms, tile rings,
-//! resource spots, the place on a tile) are the same entry points the C++ forwarders called, so every UUTL note is
-//! as before; the class's resource search (its UCBD note) and the goal calls stay host operations.
+//! EEUGRust.cpp's goal host kept in C++ after round 22 (`EETendNextFarm` 0x61ec58, `EEGatherNearBuilding` 0x61ed5e, the
+//! unit utilities' `EEWorkFarm`, `IsAtResourceSpot` 0x622271, `SendToNextFarm` 0x622593, `HasGatherRoom` 0x623757), now
+//! Rust over the goals' host: the noted unit utilities (farm drop sites, free farms, tile rings, resource spots, the
+//! place on a tile) are the same entry points as the other callers', so every UUTL note is as before; the class's
+//! resource search (its UCBD note) and the goal calls stay host operations.
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::world::WorldHost;
 use ee_data::known;
 
-/// `kActionMoveToWaitingArea`, `kActionMoveToResource`, `kActionMoveToRepairSite`
-const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
-const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
-const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 /// the animal id of a class that is no animal (a mine's)
 /// the squared distance within which a gatherer checks the resource's spots (0x44759c)
 const GATHER_RANGE_SQUARED: f32 = 16.0;
@@ -41,7 +38,7 @@ impl GatherSpace {
 /// The world calls of the searches beyond the build goals' (the FFI adapter; the tests' mock).
 pub trait GatherWorldHost: WorldHost {
     /// the unit's `StartAction(action)` alone (the class told after)
-    fn start_only(&mut self, unit: UnitHandle, action: i64, sim_world: &mut crate::World);
+    fn start_only(&mut self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World);
     /// Select a farm before issuing any goal or class calls.
     fn choose_farm(&mut self, search: FarmChoice, sim_world: &mut crate::World) -> Option<UnitHandle>;
     /// Return a candidate, or the first rejected mine in shuffle order on exhaustion.
@@ -89,11 +86,11 @@ pub fn work_farm(
     let f = h.build_unit(farm, sim_world);
     if f.built && f.hit_points == f.max_hit_points {
         h.assign_gather(unit, farm, None, sim_world);
-        h.start_only(unit, ACTION_MOVE_TO_RESOURCE, sim_world);
+        h.start_only(unit, EEUnitActionID::kActionMoveToResource, sim_world);
     } else {
         let goal = h.new_build_goal(f.player, farm, sim_world);
         h.set_goal(unit, goal, 0, 0, sim_world);
-        h.start_only(unit, ACTION_MOVE_TO_REPAIR_SITE, sim_world);
+        h.start_only(unit, EEUnitActionID::kActionMoveToRepairSite, sim_world);
     }
     h.action_changed(unit, sim_world);
 }
@@ -337,7 +334,7 @@ pub fn gather_near_building(
             break;
         }
     }
-    h.start_action(unit, ACTION_MOVE_TO_WAITING_AREA, sim_world);
+    h.start_action(unit, EEUnitActionID::kActionMoveToWaitingArea, sim_world);
 }
 
 impl ResourceSite for &crate::World {
@@ -452,8 +449,8 @@ mod tests {
     }
 
     impl GatherWorldHost for World {
-        fn start_only(&mut self, u: UnitHandle, a: i64, _sim_world: &mut crate::World) {
-            self.log.push(format!("start only {u:x} {a}"));
+        fn start_only(&mut self, u: UnitHandle, a: EEUnitActionID, _sim_world: &mut crate::World) {
+            self.log.push(format!("start only {u:x} {a:?}"));
         }
         fn choose_farm(&mut self, search: FarmChoice, _sim_world: &mut crate::World) -> Option<UnitHandle> {
             search.select(self)
@@ -540,11 +537,11 @@ mod tests {
             [
                 "new gather f1 0 false",
                 "set goal a 7777 0 0",
-                "start only a 8008",
+                "start only a kActionMoveToResource",
                 "changed a",
                 "build 50 f2",
                 "set goal a 80f2 0 0",
-                "start only a 8017",
+                "start only a kActionMoveToRepairSite",
                 "changed a"
             ]
         );
@@ -596,7 +593,7 @@ mod tests {
         // two first searches (the original's repeat only when the first finds none: here one), each rejection a search
         assert_eq!(w.log.iter().filter(|l| l.starts_with("search")).count(), 3, "{:?}", w.log);
         assert!(w.log.contains(&"new gather 32 b false".to_string()), "{:?}", w.log);
-        assert!(w.log.contains(&"start a 4023".to_string()));
+        assert!(w.log.contains(&"start a kActionMoveToWaitingArea".to_string()));
     }
 
     #[test]

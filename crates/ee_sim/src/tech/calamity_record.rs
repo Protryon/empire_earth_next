@@ -1,8 +1,8 @@
 //! One active calamity's numbers and their saved form (`src/Empire Earth/Calamities/EECalamity.cpp`).
 //!
-//! [`EeCalamityFields`] is the record `EECalamity` derives from: its plain members with their C++ names and types.
-//! The simulation owns construction and release order. CalamityFile streams the links. Scalar fields keep
-//! their original widths, and the first file error terminates either direction of transfer.
+//! [`EeCalamityFields`] holds `EECalamity`'s plain members. The simulation owns construction and release order.
+//! CalamityFile streams the links. Scalar fields keep their original widths, and the first file error terminates either
+//! direction of transfer.
 
 // the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
 #![allow(clippy::unnecessary_cast)]

@@ -3,7 +3,10 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_file_mock::NoFile;
+use crate::gfx::effect_record::{of, own};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
@@ -32,11 +35,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+    fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
     fn queue(&mut self, index: u32) {
@@ -52,9 +55,9 @@ impl Effect3DHost for Host {
     }
     fn texture(&mut self) -> EeGfxTexture {
         self.calls.push("texture".into());
-        EeGfxTexture::NONE
+        EeGfxTexture::for_test(0x31)
     }
-    fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
+    fn follow_unit(&mut self, _r: &mut EffectBase) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
@@ -148,8 +151,7 @@ fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
 }
 
 fn jets(r: &mut EeGfxEffectRecord) -> Vec<EeGfxVentPart> {
-    // SAFETY: a live record
-    { parts(r) }.clone()
+    parts(of!(r, Vent)).clone()
 }
 
 #[test]
@@ -180,9 +182,12 @@ fn the_vent_adds_a_jet_every_two_seconds_up_to_the_damage() {
     let g = EeGfxGraphicFacts { has_linked1: false, ..facts() };
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, Ok(()));
     // follows the unit: its position, no orientation
-    assert_eq!((r.transformation.m[0][3], r.transformation.m[1][3], r.transformation.m[2][3]), (10.0, 20.0, 3.0));
-    assert_eq!(r.transformation.m[0][0], 1.0);
-    assert_eq!(r.vent.next_count_time, 2000.0);
+    assert_eq!(
+        (r.base.transformation.m[0][3], r.base.transformation.m[1][3], r.base.transformation.m[2][3]),
+        (10.0, 20.0, 3.0)
+    );
+    assert_eq!(r.base.transformation.m[0][0], 1.0);
+    assert_eq!(own!(r, Vent).next_count_time, 2000.0);
     let first = jets(&mut r);
     assert_eq!(first.len(), 1);
     let tag = first[0].tag;
@@ -275,20 +280,20 @@ fn the_vent_queues_and_draws_its_jets() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
     let mut h = host();
     assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
-    assert_eq!(r.bounding_radius, 3.5);
+    assert_eq!(r.base.bounding_radius, 3.5);
     let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
     h.queue_stop = Some(Stop::Unseen);
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
-    assert_eq!(r.vent.draw_count, 0);
+    assert_eq!(own!(r, Vent).draw_count, 0);
     h.queue_stop = None;
     h.calls.clear();
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls, ["queue 4"]);
     let jet = jets(&mut r)[0];
-    assert_eq!((jet.draw_length, jet.draw_frame, r.vent.draw_count), (jet.length, jet.frame, 1));
+    assert_eq!((jet.draw_length, jet.draw_frame, own!(r, Vent).draw_count), (jet.length, jet.frame, 1));
     let (_, calls) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
-    assert_eq!(calls[..6], ["alpharef 0.25", "zbuffer 2", "shading 0", "blend 4 5", "lighting White", "own texture"]);
-    assert!(calls.iter().any(|c| c.starts_with("frame")));
+    assert_eq!(calls[..5], ["alpharef 0.25", "zbuffer 2", "shading 0", "blend 4 5", "lighting White"]);
+    assert!(calls.contains(&format!("own texture at {}", jet.draw_frame)));
     assert_eq!(calls.last().unwrap(), "fog 0");
     let (_, additive) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &EeGfxGraphicFacts { flag2: true, ..facts() }, &mut h);
     assert!(additive.contains(&"blend 1 1".to_string()));

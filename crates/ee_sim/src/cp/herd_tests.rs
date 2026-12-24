@@ -580,7 +580,7 @@ fn grazing_tries_the_initial_sample_before_fourteen_more_draws() {
     w.graze_checks = Some(Vec::new());
     f.is_active = true;
     f.breeds = false;
-    w.units.get_mut(&A).unwrap().command = 5000;
+    w.units.get_mut(&A).unwrap().command = crate::unit_ids::EEUnitActionID::kActionIdle;
     Herd::new(&mut w, &mut f).update(5000, sim_world);
     assert_eq!(w.graze_checks.unwrap(), (10..25).collect::<Vec<_>>());
     assert_eq!(w.graze_retries, 14);

@@ -312,7 +312,7 @@ pub(crate) fn um_clear_multiplayer(sim_world: &mut ee_sim::World) {
     crate::ui_host::scr_rec::sc_game_state_multiplayer(false, sim_world)
 }
 pub(crate) fn ui_mute_in_background() -> bool {
-    crate::gamecpp::preferences::mute_in_background()
+    crate::gamecpp::global_objects::with_settings(|settings| settings.mute_in_background)
 }
 
 // ---- the button objects', the dialog messages', the selected groups' and the ghosts' records (`EE_REC` rows)
@@ -466,7 +466,7 @@ pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
 pub(crate) fn mf_has_calamity(rec: &FormCallHead) -> bool {
     rec.o.calamity.is_some()
 }
-/// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
+/// `EEDamageFactor(a, b)`: the damage table's checked read.
 pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64, sim_world: &ee_sim::World) -> f32 {
     rec.owner.map_or(0.0, |_owner| {
         let world = &*sim_world;

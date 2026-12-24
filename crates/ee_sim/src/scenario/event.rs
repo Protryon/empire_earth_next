@@ -927,7 +927,7 @@ pub trait EvHost: EventEffects {
     fn unit_step(&mut self, unit: EventUnit, applies: bool, value: i32);
     /// EVUN: the walk's record (`UnitSteps::commit`).
     fn unit_walk(&mut self, record: WalkRecord);
-    /// EVHP (`ee_tech_capture_rescale`).
+    /// EVHP (`capture_rescale`).
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32);
     /// `ee_units_uu_player_units_of_type(unit_type, index)` into an empty list.
     fn units_of_type(&mut self, unit_type: i32, index: i32, sim_world: &crate::World) -> Vec<UnitHandle>;
@@ -1087,17 +1087,12 @@ impl EventEdits for crate::World {
         let Some((u, classes)) = self.upgrade_and_class_table_mut(upgrade) else { return };
         let Some(own) = u.class_id().and_then(|id| classes.get(id)) else { return };
         let projectile = own.links.projectile_class.and_then(|id| classes.get(id));
-        crate::units::improve::ee_units_upgrade_set_range(
-            &mut u.fields,
-            &own.fields,
-            projectile.map(|p| &p.fields),
-            value,
-        );
+        crate::units::improve::upgrade_set_range(&mut u.fields, &own.fields, projectile.map(|p| &p.fields), value);
     }
     fn set_velocity(&mut self, upgrade: Option<StatsHandle>, value: f32) {
         let Some((u, classes)) = self.upgrade_and_class_table_mut(upgrade) else { return };
         let Some(own) = u.class_id().and_then(|id| classes.get(id)) else { return };
-        crate::units::stats::ee_units_upgrade_set_max_velocity(&mut u.fields, &own.fields, value);
+        crate::units::stats::upgrade_set_max_velocity(&mut u.fields, &own.fields, value);
     }
     fn set_scale(&mut self, player: PlayerHandle, upgrade: StatsHandle, class: UnitClassHandle, scale: f32) {
         if let Some(u) = self.upgrade_mut(upgrade) {
@@ -1693,8 +1688,8 @@ fn apply_class(
 /// `EETechCaptureUpgrade`'s block: its size, then the record's bytes before `is_initialized`, with zeroes for the
 /// two media counts it had.
 pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
-    // Serialize EeUnitsUnitClassUpgradeFields up to is_initialized in the exact C ABI
-    // (32-bit long, little-endian, 0xE4 = 228 bytes) layout expected by golden_cpp.txt.
+    // Serialize EeUnitsUnitClassUpgradeFields up to is_initialized in the original's layout (32-bit long,
+    // little-endian, 0xE4 = 228 bytes) layout expected by golden_cpp.txt.
     let mut out = Vec::with_capacity(4 + 228);
     out.extend_from_slice(&228u32.to_le_bytes());
     for v in [
@@ -2052,7 +2047,7 @@ impl EvHost for EeScenarioEvGame<'_> {
         self.unit_steps.commit(&self.recording, record.fields());
     }
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32) {
-        crate::tech::capture_rec::ee_tech_capture_rescale(&self.recording, what, unit, value, old, new, amount);
+        crate::tech::capture_rec::capture_rescale(&self.recording, what, unit, value, old, new, amount);
     }
     fn units_of_type(&mut self, unit_type: i32, index: i32, sim_world: &crate::World) -> Vec<UnitHandle> {
         crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index, sim_world)

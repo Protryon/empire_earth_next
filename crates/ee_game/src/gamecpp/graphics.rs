@@ -1,7 +1,6 @@
 //! The graphics thread object's own bodies (was EEGraphics.cpp): the frame's start under the World's read lock and its
-//! end, the game's graphics messages and the screenshot's file. The object's
-//! members are the graphics thread's own value (rts graphics.rs `GraphicsWorker`); the engine's
-//! bodies are called directly; each other C++ call is a case of EEGraphics.cpp's `EEGraphicsOp`.
+//! end, the game's graphics messages and the screenshot's file. The object's members are the graphics thread's own
+//! value (rts graphics.rs `GraphicsWorker`); the engine's bodies are called directly.
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 

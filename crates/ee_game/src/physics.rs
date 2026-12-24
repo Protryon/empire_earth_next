@@ -213,7 +213,6 @@ pub(crate) fn new_physics(
     worker
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
     pub(super) fn blink_game_options() {
@@ -314,8 +313,7 @@ fn int_record(kind: ee_sim::message_ids::EEMessageID, values: &[i64]) -> NetMess
     crate::gamecpp::mrecord::new_record(kind as u8, &values)
 }
 
-// ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs over
-// the world layout: no C++ call; were the host's one-statement cases)
+// ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs)
 
 /// The physics thread holds the world for each entry. Only the published
 /// layout is stable across callbacks. Resolve player slots anew on each use.
@@ -385,7 +383,7 @@ fn ne_get(m: &NetMessage, index: u32, size: usize) -> u64 {
     crate::lle::netrecord::integer(m, index, size)
 }
 
-/// A C string the C++ reads for the call.
+/// A C string for the call.
 fn cstr(text: &str) -> Vec<u8> {
     let mut bytes = text.as_bytes().to_vec();
     bytes.push(0);
@@ -961,9 +959,10 @@ fn scenario_id(world: &ee_sim::World) -> ee_sim::ids::ScenarioManagerId {
 
 /// The world's live effect manager (its Rust object is the first member).
 fn effect_manager(
+    owner: &crate::sim_world::WorldCell,
     sim_world: &ee_sim::World,
 ) -> Option<std::sync::Arc<ee_render::gfx::manager_obj::EeGfxEffectManager>> {
-    crate::gamecpp::fx_world::current(sim_world)
+    crate::gamecpp::fx_world::current(owner, sim_world)
 }
 
 /// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
@@ -1070,12 +1069,12 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
             .update(std::panic::Location::caller(), |sim_world| players.update_units(Some(frame.header), sim_world))
     });
     crate::sim_world::check_capture(&shared.recording, result);
-    if let Some(m) = frame.owner.inspect(std::panic::Location::caller(), effect_manager) {
+    if let Some(m) = frame.owner.inspect(std::panic::Location::caller(), |world| effect_manager(frame.owner, world)) {
         frame.owner.update(std::panic::Location::caller(), |sim_world| {
             let scope = WorldScope::outputs(sim_world);
             m.update(
                 scope.token(),
-                crate::gamecpp::fx_world::with_display(units.effect_tick(sim_world), sim_world),
+                ee_render::gfx::effect_world::shown(units.effect_tick(sim_world), sim_world),
                 sim_world,
             )
         });
@@ -1220,7 +1219,7 @@ fn physics_log(
     let kind = nemsg::message_type(message);
     let record = nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
     let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-    let entry = ee_sim::units::order_log::ee_units_order_log(sim_world, player, kind, bytes, time as u32, select);
+    let entry = ee_sim::units::order_log::order_log(sim_world, player, kind, bytes, time as u32, select);
     if let Some(line) = entry.and_then(|entry| entry.finish(sim_world)) {
         log.line(line.split('\0').next().unwrap_or_default().as_bytes());
     }
@@ -1419,7 +1418,7 @@ pub(crate) fn swap_camera(
 
 /// Scenario references have changed, but the swap queue has yet to release its holders.
 pub(crate) fn swap_effects(
-    _owner: &crate::sim_world::WorldCell,
+    owner: &crate::sim_world::WorldCell,
     pair: ee_sim::world::outputs::UnitSwap,
     sim_world: &mut ee_sim::World,
 ) {
@@ -1428,7 +1427,7 @@ pub(crate) fn swap_effects(
         pair.handles(world)
     })
     .expect("held swap units");
-    if let Some(m) = effect_manager(sim_world) {
+    if let Some(m) = effect_manager(owner, sim_world) {
         m.replace_unit(old, new, sim_world);
     }
 }

@@ -4,10 +4,8 @@
 //! texture's use count and reload) and the animal types (their load with their media and
 //! sounds). The records and their copies are ee_data's (tables.rs), the use count pattern is ee_data's media.rs.
 //!
-//! Game core round 27: the objects are Rust allocations ([`EeGameTerrain`], [`EeGameCliff`], [`EeGameButton`],
-//! [`EeGameTerrainColor`]); their C++ classes are views over them (never constructed in C++), and
-//! the C++ calls the bodies made (textures, files, media) are ee_base's and ee_render's functions on the
-//! objects' Rust parts (EEDataTextFile.cpp, which held their cases, is gone). The use counts' lock is one Rust
+//! Game core round 27: the objects are [`EeGameTerrain`], [`EeGameCliff`], [`EeGameButton`] and [`EeGameTerrainColor`];
+//! textures, files and media are ee_base's and ee_render's functions on their parts. The use counts' lock is one Rust
 //! section (was that unit's `sDatabaseLock`).
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
@@ -45,8 +43,7 @@ const DB_PALETTE_SIDE: usize = 16;
 /// The terrain texture file name's room (the original's 256-byte buffer, its NUL included).
 const DB_TEXTURE_NAME_ROOM: usize = 256;
 
-// ---- the objects (Rust allocations; their C++ classes, ee/EEDatabaseTables.h, ee/EEButtonObject.h, ee/EEAnimal.h,
-// ee/EETerrainColorTable.h, derive from these records and are never constructed in C++)
+// ---- the objects
 
 /// `EETerrainTable`'s members after its records.
 pub struct EeGameTerrainMembers {
@@ -404,7 +401,7 @@ pub fn terrain_unload() {
         let row = database::edit_terrains(|tables| tables.terrains[index].take());
         let Some(TerrainRow { terrain, .. }) = row else { continue };
         for texture in textures(&terrain).iter().flatten() {
-            super::ro_models::release_loaded(&terrain.library, *texture);
+            terrain.library.release(*texture);
         }
     }
     database::edit_terrains(|tables| tables.terrains.clear());
@@ -476,7 +473,7 @@ pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: b
                 }
                 let taken = std::mem::take(&mut *textures(terrain));
                 for texture in taken.into_iter().flatten() {
-                    super::ro_models::release_loaded(&terrain.library, texture);
+                    terrain.library.release(texture);
                 }
                 true
             };
@@ -518,7 +515,7 @@ pub fn terrain_texture(terrain: TerrainIndex, name: &str) -> Option<AnimatedText
         },
         stage: TextureStage { mip_map_bias: -1.0, address_mode: AddressMode::Clamp, ..TextureStage::default() },
     };
-    with_terrain(terrain, |row| super::ro_models::load_animated(&row.library, name, &load))
+    with_terrain(terrain, |row| row.library.load(name, &load))
 }
 
 /// A terrain texture's file: the terrain's texture name numbered _n before its extension (the original's 256-byte

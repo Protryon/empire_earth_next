@@ -15,7 +15,6 @@ fn data_present() -> (bool, String) {
     (present, root)
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
 
@@ -217,8 +216,7 @@ pub fn menu_width_for(width: u32, height: u32) -> u32 {
     w.max(1024)
 }
 
-/// EEMenuWidth (was Empire Earth.cpp's): the menus' width at the game window's size (the C++ callers call
-/// [`menu_width_for`] with the window's size).
+/// EEMenuWidth (was Empire Earth.cpp's): the menus' width at the game window's size.
 pub fn menu_width() -> u32 {
     let s = super::records::settings_snapshot();
     menu_width_for(s.game_window_width, s.game_window_height)
@@ -226,7 +224,6 @@ pub fn menu_width() -> u32 {
 
 /// EEMenuHeight (likewise): the menus' height, the game window's up to 768 (the menus' controls are laid out for
 /// 1024x768; they keep its height and take the window's aspect ratio).
-/// cbindgen:ignore
 #[cfg_attr(windows, expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(windows, export_name = "?EEMenuHeight@@YAKXZ")]
 #[cfg_attr(not(windows), expect(unsafe_code, reason = "legacy harness symbol"))]

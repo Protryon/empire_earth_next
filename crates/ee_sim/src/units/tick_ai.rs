@@ -213,6 +213,6 @@ impl<'w, 's> Decisions<'w, 's> {
         let Advance::Profile { player, time } = self.advance(None, sim_world).expect("already admitted") else {
             unreachable!("AI turn did not request a profile")
         };
-        trace::ee_ai_trace_profile(sim_world, player, time, micros);
+        trace::trace_profile(sim_world, player, time, micros);
     }
 }
