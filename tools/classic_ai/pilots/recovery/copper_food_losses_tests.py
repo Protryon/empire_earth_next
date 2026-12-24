@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_food_losses as study
@@ -16,6 +17,16 @@ def stream(stop=25):
 
 
 class Food(unittest.TestCase):
+    def test_same_map_in_both_seats_and_legacy_control(self):
+        game = dict(seed="123", seat="1", offset="5", policy="home", sample_ms=900000)
+        for seat, legacy, expected in (("1", None, "a/rnghome05"), ("2", None, "b/rnghome05"),
+                                       ("2", "old", "b/old")):
+            row = game | dict(seat=seat, policy="control" if legacy else "home")
+            with patch.object(study.LOG, "path_lines", side_effect=FileNotFoundError) as read:
+                with self.assertRaises(FileNotFoundError):
+                    study.analyze(Path("a"), row, legacy, second=Path("b"))
+                read.assert_called_once_with(Path(expected)/"123"/"game.log")
+
     def test_thresholds(self):
         s = [sample(0), sample(1, staffed=7), sample(2, age=1), sample(3, food_5=599),
              sample(4, age=3, stock=199), sample(5, staffed=16, food_5=800)]

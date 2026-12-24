@@ -420,7 +420,11 @@ impl CastCondition {
                 };
                 class.handle.is_some()
                     && crate::tech::calamity_cast_world::Cast::prepare(world, class.handle, [Some(unit), None])
-                        .is_some_and(|cast| cast.check(&[0.; 3], [order.x as u32, order.y as u32], true) == 0)
+                        .is_some_and(|cast| {
+                            // Only the caster and the tile: the order's own check has already judged the target or the
+                            // place, and the pre-cast may just have asked the units there to step aside.
+                            cast.of_any_class().check(&[0.; 3], [order.x as u32, order.y as u32], true) == 0
+                        })
             }
             #[cfg(not(test))]
             CastTrigger::Facing => {

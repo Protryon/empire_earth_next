@@ -1,4 +1,4 @@
-"""Follow the first gathering job left alone by a returning-worker trial."""
+"""Follow the first gathering job kept after a retreat or a repeated tree order."""
 import argparse
 from collections import Counter
 from pathlib import Path
@@ -12,8 +12,9 @@ log = returns.food.LOG
 KEYS = ("seed", "seat", "offset", "sample_ms")
 
 
-def offers(lines, seat, start, stop):
-    prefix = f" p{seat} next next.print classic_lua return.job "
+def offers(lines, seat, start, stop, *, tree=False):
+    label = "return.tree" if tree else "return.job"
+    prefix = f" p{seat} next next.print classic_lua {label} "
     for line in lines:
         if prefix not in line:
             continue
@@ -24,8 +25,9 @@ def offers(lines, seat, start, stop):
         age = int(d["since"])
         if not (start <= when and 0 <= age < returns.WINDOW and int(d["have"]) > int(d["want"])+1):
             raise ValueError("unexpected transfer")
-        yield dict(ms=when, worker=int(d["worker"]), resource=d["resource"], withdrawn=when-age,
-                   have=int(d["have"]), want=int(d["want"]))
+        prior = (dict(resource="wood", repeated_ms=when-age, tree=int(d["tree"])) if tree
+                 else dict(resource=d["resource"], withdrawn=when-age))
+        yield dict(ms=when, worker=int(d["worker"]), **prior, have=int(d["have"]), want=int(d["want"]))
 
 
 def follow(lines, record, case):
@@ -37,9 +39,17 @@ def follow(lines, record, case):
     history = returns.orders.order_summary(lines, seat, history_for={worker}, include_evacuations=True)
     orders = history["histories"][worker]["orders"]
     before = [o for o in orders if o["ms"] < at]
-    selected = [o for o in before if o.get("withdrawal") == "militia"]
-    if not selected or selected[-1]["ms"] != case["withdrawn"]:
-        raise ValueError("did not withdraw this worker")
+    if "repeated_ms" in case:
+        start = case["repeated_ms"]
+        if (len(before) < 2 or before[-1]["ms"] != start or before[-2]["ms"] != start
+                or before[-2]["action"] != "stop" or before[-1]["action"] != "gather"
+                or before[-1]["a"] != case["tree"]):
+            raise ValueError("missing the cutter's previous stop and accepted tree order")
+    else:
+        start = case["withdrawn"]
+        selected = [o for o in before if o.get("withdrawal") == "militia"]
+        if not selected or selected[-1]["ms"] != start:
+            raise ValueError("did not withdraw this worker")
     job = before[-1]
     events = [o for o in orders if at <= o["ms"] <= end]
     stops = [o for o in events if o["action"] == "stop"]
@@ -57,7 +67,7 @@ def follow(lines, record, case):
         if not event or int(event[2]) != seat or event[4] != "deposit":
             continue
         ms = int(event[1])
-        if not case["withdrawn"] < ms <= end:
+        if not start < ms <= end:
             continue
         d = log.kv(line)
         credit, resource = int(d["amount"]), int(d["res"])
@@ -93,7 +103,9 @@ def paired(bank, rows, trial, base="home", second=None):
         seat, end = int(row["seat"]), int(row["sample_ms"])
         changed = int(row["order_ms"] or 0)
         trace = read(row)
-        choices = list(offers(trace, seat, int(row["roll_ms"] or 0), end))
+        choices = list(offers(trace, seat, int(row["roll_ms"] or 0), end, tree=trial == "repeatwood"))
+        if trial == "resumemine" and any(c["resource"] not in ("iron", "gold") or c["want"] <= 0 for c in choices):
+            raise ValueError("protected a worker on the wrong resource")
         if not choices:
             if 0 < changed <= end:
                 raise ValueError("order changed without a skipped stop")
@@ -120,4 +132,5 @@ if __name__ == "__main__":
     parser.add_argument("--second", type=Path)
     args = parser.parse_args()
     games = panel.stats.read([args.folder/"games.csv"])
-    panel.write(args.folder/"first.csv", list(paired(args.bank, list(games), args.trial, second=args.second)))
+    rows = list(paired(args.bank, list(games), args.trial, second=args.second))
+    panel.write(args.folder/"first.csv", rows, [*KEYS, "policy"])

@@ -26,6 +26,7 @@ import collections
 import json
 import os
 import pathlib
+import posixpath
 import re
 import subprocess
 import sys
@@ -167,9 +168,11 @@ def rename_definitions(files, crate):
 
 def names_in_comment(comment, names, rust):
     """The names in a comment that mean a field of ours. A piece quoted from the C++ stays: one with a `->`, or a
-    member of a class that is no struct with this field here (`rust`: the pairs of struct and field)."""
+    member of a class that is no struct with this field here (`rust`: the pairs of struct and field). So does a name
+    beside the name of a db table: that is a column."""
     for m in re.finditer(r'\b' + OLD.pattern, comment):
-        if m[0] not in names:
+        line = comment[comment.rfind('\n', 0, m.start()) + 1:].split('\n', 1)[0]
+        if m[0] not in names or re.search(r'\bdb[a-z]{3,}\b', line):
             continue
         quote = comment.rfind('`', 0, m.start())
         quoted = quote >= 0 and comment.count('`', 0, m.start()) % 2
@@ -238,12 +241,21 @@ class Check:
 
     def messages(self, target):
         """The compiler's messages, and whether all of it compiled."""
-        command = ['cargo', 'check', '--workspace', '--all-targets', '--features', 'ee_sim/test-rng', '--keep-going',
-                   '--message-format', 'json', '-j', str(self.jobs)]
+        crates = ['--workspace']
         if target:   # what of the workspace is built for the other systems
-            crates = ('base', 'sim', 'render', 'audio', 'net', 'game')
-            command = [*command[:2], *sum((['-p', f'ee_{c}'] for c in crates), []),
-                       *command[3:], '--target', target]
+            crates = sum((['-p', f'ee_{c}'] for c in ('base', 'sim', 'render', 'audio', 'net', 'game')), [])
+        found, success = self.run([*crates, '--all-targets', '--features', 'ee_sim/test-rng,ee_game/test_profile',
+                                   *(['--target', target] if target else [])])
+        # ee_game's tests turn ee_sim's test-world on for the whole workspace: ee_sim by itself is without it.
+        for alone in ([], ['--all-targets', '--features', 'test-rng']) if success and not target else ():
+            more, success = self.run(['-p', 'ee_sim', *alone])
+            found += more
+            if not success:
+                break
+        return found, success
+
+    def run(self, what):
+        command = ['cargo', 'check', *what, '--keep-going', '--message-format', 'json', '-j', str(self.jobs)]
         run = subprocess.run(command, cwd=ROOT, env=self.environment, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True)
         found, success = [], None
@@ -263,7 +275,7 @@ def places_in(message):
     """Where a message points in the workspace: its own spans, else where the macro around them was called."""
     for span in message['spans']:
         while span and span['is_primary']:
-            path = span['file_name'].replace('\\', '/')
+            path = posixpath.normpath(span['file_name'].replace('\\', '/'))   # `tests/../examples/` too
             if path.startswith('crates/'):
                 yield path, span['byte_start'], span['byte_end'], span['line_start']
             span = (span.get('expansion') or {}).get('span')

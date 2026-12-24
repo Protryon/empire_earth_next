@@ -4356,6 +4356,11 @@ fn installed_test_spawn_enforces_opt_in_roster_and_terrain() {
 }
 
 fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
+    install_worker_action_after(world, &[condition], action);
+}
+
+/// The worker's script: once it is to move and all `conditions` hold, `action`.
+fn install_worker_action_after(world: &mut World, conditions: &[&[u8]], action: &[u8]) {
     use ee_sim::{
         ids::ClassId,
         units::{pm, script},
@@ -4364,8 +4369,8 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
     let start = script::action_id(b"PrepareToMove");
     let mut approach = script::Action::new(start as u32);
     approach.push_trigger(script::Trigger {
-        conditions: vec![script::trigger_id(condition)],
-        any_of: true,
+        conditions: conditions.iter().map(|name| script::trigger_id(name)).collect(),
+        all_of: true,
         true_id: script::action_id(action),
         ..Default::default()
     });
@@ -4537,6 +4542,78 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
     assert!(spent, "commands {commands:?}");
     assert_eq!(active.len(), 9, "active ticks {active:?}");
     retire(&store, player);
+}
+
+/// A morale spell on the building beside the caster, ordered by the player's script; `ready` prepares the world after
+/// the order was accepted. The script of the caster asks `CalamityTargetStillValid` once more before it casts.
+/// -> whether the spell was cast, and the power left of 5.
+fn cast_on_a_unit(ready: impl Fn(&mut World, PlayerHandle, u64)) -> (bool, i32) {
+    use ee_sim::app::unit_sets::{DbUnitSet, ReplaceSets};
+    use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
+    use ee_sim::units::script;
+    let (store, player, worker) = citizen_with_micro(
+        12,
+        false,
+        Some("if not memory.cast then memory.cast = ai.cast({0x01000001},1700,0x01000002) end"),
+    );
+    let target = add_producer(&store, player, true);
+    store.update(|world| {
+        install_order_routes(world);
+        install_sight_spell(world, player, worker, true);
+        ReplaceSets(&[DbUnitSet { mID: 1, ..Default::default() }]).apply_in(world);
+        let morale = EeCalamityClassFields {
+            mClassEnum: Some(Calamity::kCalamityMorale),
+            mCost: 5,
+            mLifeTime: 1000.,
+            mPositive: true,
+            ..Default::default()
+        };
+        let class = ClassSnapshot::read(CalamityClassHandle::from_u64(1), &morale);
+        world.calamity_classes.replace_classes(vec![Some(class)]);
+        // The wait leaves room for `ready` between the order and the cast.
+        let asked: [&[u8]; 2] = [b"OneAndAHalfSecondsElapsed", b"CalamityTargetStillValid"];
+        install_worker_action_after(world, &asked, b"CastCalamity");
+        world.player_by_handle_mut(player).unwrap().rts.mSeesAll = true;
+        place_actor(world, worker, [5, 5]);
+        place_actor(world, target, [8, 8]);
+        world.set_standalone_rate(10, 1.);
+    });
+    let mut replies = ReplyReplay::default();
+    let waits = script::action_id(b"PrepareToMove") as u32;
+    let ordered = (1..=20).find(|&tick| {
+        play(&store, tick, &mut replies);
+        store.inspect(|world| {
+            let command = world.units().get_by_handle(worker).unwrap().complex.mCommand;
+            script::registered_command(world, command) == Some(waits)
+        })
+    });
+    let ordered = ordered.expect("the order was refused");
+    store.update(|world| ready(world, player, worker));
+    let cast = (ordered + 1..=ordered + 40).any(|tick| {
+        play(&store, tick, &mut replies);
+        store.inspect(|world| world.active_casts.is_active(Calamity::kCalamityMorale))
+    });
+    let power = store.inspect(|world| world.units().get_by_handle(worker).unwrap().complex.mPower);
+    retire(&store, player);
+    (cast, power)
+}
+
+#[test]
+fn installed_cast_on_a_unit_spends_the_power_and_reaches_its_target() {
+    assert_eq!(cast_on_a_unit(|_, _, _| ()), (true, 0));
+}
+
+/// What the last question still refuses: a tile out of sight, too little power.
+#[test]
+fn installed_cast_on_a_unit_is_refused_out_of_sight_or_without_power() {
+    let blind = cast_on_a_unit(|world, player, _| {
+        world.player_by_handle_mut(player).unwrap().rts.mSeesAll = false;
+    });
+    assert_eq!(blind, (false, 5));
+    let tired = cast_on_a_unit(|world, _, worker| {
+        world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 4;
+    });
+    assert_eq!(tired, (false, 4));
 }
 
 #[test]

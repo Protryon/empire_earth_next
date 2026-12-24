@@ -242,6 +242,12 @@ impl<'a> Cast<'a> {
         Some(Self::read(world, class, caster, target, true))
     }
 
+    /// Ask only what every class asks (the caster, its power, the tile), not this class's rule for a target or a place.
+    pub(crate) fn of_any_class(mut self) -> Self {
+        self.class.cast.mode = EeCalamityCastMode::Base;
+        self
+    }
+
     pub fn check(mut self, at: &[f32; 3], [x, y]: [u32; 2], check: bool) -> i32 {
         let outermost = self.world.shared.environment.calamities.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
         let args = EeCalamityCast { x, y, check, has_caster: self.caster.is_some(), ..self.class.cast };

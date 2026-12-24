@@ -1,0 +1,7 @@
+study,base,policy,method,maps,pairs,mean,median_map,median_pair,above,below,positive,negative,low,high
+post,home,resumemine,normal,8,32,4647.2812,2843.75,0.0,5,0,9,1,3198.3929,5311.1786
+post,home,resumemine,victims,8,32,4651.9688,2625.0,0.0,5,0,10,0,3209.1071,5316.5357
+post,home,resumemine,flow_half,8,32,3801.9375,2340.4375,0.0,5,0,9,1,2815.7143,4345.0714
+post,home,resumemine,flow_free,8,32,2956.5938,1837.125,0.0,5,0,8,2,2410.6786,3378.9643
+post,home,resumemine,stock_half,8,32,3867.9531,2485.75,0.0,5,0,9,1,2880.0893,4420.5179
+post,home,resumemine,stock_free,8,32,3088.625,2127.75,0.0,5,0,8,2,2515.8571,3529.8571
