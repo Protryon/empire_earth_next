@@ -331,8 +331,8 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
     human.statistics.mName = WideText::from_bytes(b"First seat");
     human.statistics.mEndTime = 901;
     human.stats_store.series[3].keep = true;
-    human.stats_store.set(3, 12, 250, 0);
-    human.stats_store.set(3, 9, 800, 0);
+    human.stats_store.set(3, 12, 250, ee_sim::units::player_stats::Recording::On);
+    human.stats_store.set(3, 9, 800, ee_sim::units::player_stats::Recording::On);
     human.stats_store.series[30].points.clear();
     world.player_mut(id(2)).unwrap().names.mCivilizationFile = CivilizationFile::allocated();
 
@@ -351,7 +351,7 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
     assert_eq!(restored.statistics.mName.bytes(), b"First seat");
     assert_eq!(restored.statistics.mEndTime, 901);
     assert!(restored.stats_store.series[30].points.is_empty());
-    restored.stats_store.set(3, 8, 902, 0);
+    restored.stats_store.set(3, 8, 902, ee_sim::units::player_stats::Recording::On);
     assert_eq!(restored.stats_store.max(3), 12);
     assert_eq!(restored.stats_store.series[3].points.len(), 4);
     assert_eq!(restored.stats_store.series[3].points[2].time, 800);

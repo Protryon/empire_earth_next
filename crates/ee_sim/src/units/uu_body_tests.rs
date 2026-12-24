@@ -1357,7 +1357,7 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     let owner = PlayerId::new(1).unwrap();
     let recipient = PlayerId::new(2).unwrap();
     let mut original = Box::new(Player::new());
-    original.stats_store.set(14, 3, 0, 0);
+    original.stats_store.set(14, 3, 0, crate::units::player_stats::Recording::On);
     world.set_player(owner, original);
     world.set_player(recipient, Box::new(Player::new()));
     let destination = world.player_handle(recipient);

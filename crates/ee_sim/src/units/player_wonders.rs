@@ -517,7 +517,7 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut p = Box::new(Player::new());
         p.stats_store.clear();
-        p.stats_store.set(0x10, 1, 1, 0);
+        p.stats_store.set(0x10, 1, 1, crate::units::player_stats::Recording::On);
         let player = world.register_unplaced_player(p);
 
         assert!(Pending::added(player, unit, true).advance(&mut world).is_none());

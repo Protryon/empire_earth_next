@@ -13,6 +13,7 @@
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
 use crate::ids::PlayerHandle;
+use crate::units::ag::CommandMarker;
 use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupRef, GroupStart, Host, OrderMember, EE_UNIT_ID_NONE};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::select::EE_UNIT_TYPE_PATH_POINT;
@@ -81,9 +82,6 @@ pub fn explore(host: &mut impl Host, player: Option<PlayerHandle>, selection: Gr
 pub const EE_ACTION_ATTACK_LOCATION: i32 = 2002;
 /// `kActionMoveToNextPatrolPoint`
 pub const EE_ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
-/// `EESendGroupCommand`'s commands (EEClient.cpp: the local command markers)
-pub const EE_GROUP_COMMAND_ATTACK: i32 = 0xb9;
-pub const EE_GROUP_COMMAND_TARGET: i32 = 0xba;
 
 /// The dry command recorder compares the store's filter with live unit fields.
 /// It always keeps the store's answer, in selection order, including duplicates.
@@ -268,7 +266,7 @@ pub fn attack_ground(
             GroupStart::Replace,
             sim_world,
         );
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0, sim_world);
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, CommandMarker::Attack, 0, sim_world);
         host.acknowledge_unit(player, unit, sim_world);
     }
 }
@@ -318,7 +316,7 @@ pub fn patrol(
             GroupStart::Replace,
             sim_world,
         );
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_TARGET, 0, sim_world);
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, CommandMarker::Target, 0, sim_world);
         host.acknowledge_group(player, group, sim_world);
     }
 }
@@ -361,7 +359,7 @@ pub fn gather(
     }
     let spec = EeGoalSpec::Gather { resource: target_id, dropoff: EE_UNIT_ID_NONE, b1c: true };
     host.group_order(group, GroupGoal::Create(spec), queued, EE_ACTION_GATHER_RESOURCE, GroupStart::Replace, sim_world);
-    host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_TARGET, 0, sim_world);
+    host.send_group_command(group, target_id, player, CommandMarker::Target, 0, sim_world);
     host.acknowledge_group(player, group, sim_world);
 }
 
@@ -527,7 +525,7 @@ pub fn attack_unit(
             GroupStart::Replace,
             sim_world,
         );
-        host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_ATTACK, 0, sim_world);
+        host.send_group_command(group, target_id, player, CommandMarker::Attack, 0, sim_world);
         host.acknowledge_unit(player, unit, sim_world);
     }
 }
@@ -564,8 +562,6 @@ pub fn heal_unit(
 
 /// `kActionPrepareToMove` (ee/EEUnitAction.h)
 pub const EE_ACTION_PREPARE_TO_MOVE: i32 = 8000;
-/// `EESendGroupCommand`'s move marker
-pub const EE_GROUP_COMMAND_MOVE: i32 = 0xb8;
 
 /// EEMPathTo's options
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -617,7 +613,7 @@ pub fn path_to(
             sim_world,
         );
         host.acknowledge_group(player, group, sim_world);
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0, sim_world);
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, CommandMarker::Move, 0, sim_world);
     }
     Some((x, y))
 }
@@ -767,7 +763,7 @@ pub fn unload_transport(
             GroupStart::Replace,
             sim_world,
         );
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0, sim_world);
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, CommandMarker::Move, 0, sim_world);
         host.acknowledge_unit(player, unit, sim_world);
     }
 }
@@ -1027,7 +1023,7 @@ mod tests {
                     Call::SetGoal(group, 3, false),
                     Call::SetAction(group, EE_ACTION_ATTACK_LOCATION),
                     Call::Plan(group),
-                    Call::Send(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0),
+                    Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Attack, 0),
                     Call::AcknowledgeUnit(player, 0x0100_0003),
                 ]),
                 3 => expected.extend([Call::Pending(player, group), Call::KeepGround(group)]),
@@ -1102,7 +1098,7 @@ mod tests {
                 Call::SetGoal(group, 9, false),
                 Call::SetAction(group, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT),
                 Call::Plan(group),
-                Call::Send(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_TARGET, 0),
+                Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Target, 0),
                 Call::Random(0, 1),
                 Call::Acknowledge(player, group, 1),
             ]);
@@ -1205,7 +1201,7 @@ mod tests {
                     Call::SetGoal(group, 6, queued),
                     Call::SetAction(group, EE_ACTION_GATHER_RESOURCE),
                     Call::Plan(group),
-                    Call::Send(group, target, player, EE_GROUP_COMMAND_TARGET, 0),
+                    Call::Send(group, target, player, CommandMarker::Target, 0),
                     Call::Random(0, 1),
                     Call::Acknowledge(player, group, 1),
                 ]
@@ -1400,7 +1396,7 @@ mod tests {
                         Call::SetGoal(group, 2, queued),
                         Call::SetAction(group, EE_ACTION_ATTACK_ENEMY_UNIT),
                         Call::Plan(group),
-                        Call::Send(group, target, player, EE_GROUP_COMMAND_ATTACK, 0),
+                        Call::Send(group, target, player, CommandMarker::Attack, 0),
                         Call::AcknowledgeUnit(player, 0x0100_0003),
                     ]),
                     4 => expected.extend([Call::Pending(player, group), Call::SpreadUnit(group, target, 7, 8)]),
@@ -1522,7 +1518,7 @@ mod tests {
             if slot == 2 {
                 expected.extend([Call::Random(0, 1), Call::Acknowledge(player, group, 1)]);
             }
-            expected.push(Call::Send(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0));
+            expected.push(Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Move, 0));
         }
         assert_eq!(host.calls, expected);
         assert_eq!(host.live, 0);
@@ -1720,7 +1716,7 @@ mod tests {
                     Call::SetGoal(group, 1, false),
                     Call::SetAction(group, EE_ACTION_PREPARE_TO_MOVE),
                     Call::Plan(group),
-                    Call::Send(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0),
+                    Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Move, 0),
                     Call::AcknowledgeUnit(player, unit),
                 ]);
             }

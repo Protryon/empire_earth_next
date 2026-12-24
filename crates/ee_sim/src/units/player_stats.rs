@@ -26,11 +26,19 @@ const KEPT: [usize; 5] = [12, 13, 14, 15, 16];
 /// The series the scenario editor still records (outside the game screen).
 const EDITOR: [usize; 6] = [12, 13, 14, 15, 16, 19];
 
-/// `Set`'s gate (the C++ reads the world): bit 0 a shutdown in progress, bit 1 a saved game loading, bit 2 the
-/// scenario editor without the game screen.
-pub const EE_UNITS_STATS_SHUTDOWN: u32 = 1;
-pub const EE_UNITS_STATS_LOADING: u32 = 2;
-pub const EE_UNITS_STATS_EDITOR: u32 = 4;
+/// Which points a series takes at the moment (`Set`'s gate).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Recording {
+    /// Every point.
+    #[default]
+    On,
+    /// None: the session shuts down.
+    ShuttingDown,
+    /// None: a saved game loads.
+    Loading,
+    /// Only the scenario editor's series: the editor without the game screen.
+    Editor,
+}
 
 /// The conditions sampled when a series is written. Loading takes
 /// precedence over the editor's exceptions for history and epoch series.
@@ -43,22 +51,22 @@ pub struct RecordContext {
 }
 
 impl RecordContext {
-    pub(crate) fn flags(self) -> u32 {
+    pub(crate) fn recording(self) -> Recording {
         if self.shutdown {
-            EE_UNITS_STATS_SHUTDOWN
+            Recording::ShuttingDown
         } else if self.loading {
-            EE_UNITS_STATS_LOADING
+            Recording::Loading
         } else if self.editor && !self.game_screen_active {
-            EE_UNITS_STATS_EDITOR
+            Recording::Editor
         } else {
-            0
+            Recording::On
         }
     }
 
     /// A saved group reset can address a player awaiting slot installation.
     pub fn saved_group_reset(self, world: &mut crate::World, player: Option<PlayerHandle>, time: u32) {
         if let Some(player) = world.player_by_handle_mut(player) {
-            player.stats_store.raise(0x15, 1, time, self.flags());
+            player.stats_store.raise(0x15, 1, time, self.recording());
         }
     }
 }
@@ -126,14 +134,12 @@ impl EeUnitsPlayerStats {
         }
     }
 
-    /// `Set(index, value)` at game time `time` under the gate `flags`.
-    pub fn set(&mut self, index: usize, value: u32, time: u32, flags: u32) {
-        if flags & EE_UNITS_STATS_SHUTDOWN != 0 {
-            return;
-        }
-        let record = flags & EE_UNITS_STATS_EDITOR == 0 || EDITOR.contains(&index);
-        if flags & EE_UNITS_STATS_LOADING != 0 || !record {
-            return;
+    /// `Set(index, value)` at game time `time`.
+    pub fn set(&mut self, index: usize, value: u32, time: u32, recording: Recording) {
+        match recording {
+            Recording::On => {}
+            Recording::Editor if EDITOR.contains(&index) => {}
+            Recording::Editor | Recording::ShuttingDown | Recording::Loading => return,
         }
         let Some(s) = self.series.get_mut(index) else { return };
         if !s.keep {
@@ -151,16 +157,16 @@ impl EeUnitsPlayerStats {
     }
 
     /// `Reset(series, amount)`: the last value raised by `amount`.
-    pub fn raise(&mut self, index: usize, amount: u32, time: u32, flags: u32) {
+    pub fn raise(&mut self, index: usize, amount: u32, time: u32, recording: Recording) {
         let value = self.last(index).wrapping_add(amount);
-        self.set(index, value, time, flags);
+        self.set(index, value, time, recording);
     }
 
     /// `Lower(series, amount)`: the last value lowered by `amount` unless it is smaller.
-    pub fn lower(&mut self, index: usize, amount: u32, time: u32, flags: u32) {
+    pub fn lower(&mut self, index: usize, amount: u32, time: u32, recording: Recording) {
         let value = self.last(index);
         if value >= amount {
-            self.set(index, value - amount, time, flags);
+            self.set(index, value - amount, time, recording);
         }
     }
 
@@ -327,15 +333,15 @@ enum SeriesChange {
 }
 
 impl SeriesChange {
-    fn record(self, pl: &mut crate::world::Player, index: usize, time: u32, flags: u32) {
+    fn record(self, pl: &mut crate::world::Player, index: usize, time: u32, recording: Recording) {
         let stats = &mut pl.stats_store;
         match self {
-            Self::Set(value) => stats.set(index, value, time, flags),
-            Self::Raise(amount) => stats.raise(index, amount, time, flags),
-            Self::Lower(amount) => stats.lower(index, amount, time, flags),
+            Self::Set(value) => stats.set(index, value, time, recording),
+            Self::Raise(amount) => stats.raise(index, amount, time, recording),
+            Self::Lower(amount) => stats.lower(index, amount, time, recording),
             Self::Tribute(transfer, received) => {
                 transfer.credit(&mut pl.saved.mTributes, received);
-                stats.raise(index, transfer.amount as u32, time, flags);
+                stats.raise(index, transfer.amount as u32, time, recording);
             }
         }
     }
@@ -391,16 +397,16 @@ impl super::player::PlayerMutation for Record {
         let Some(player) = self.series.player.resolve_key(world) else { return };
         let editor = world.editor.active;
         let state = crate::world::WorldView::from_world(world);
-        let flags = RecordContext {
+        let recording = RecordContext {
             shutdown: world.shared.shutting_down(),
             loading: state.as_ref().map_or(world.native_restore, |v| v.loading_saved_game()),
             editor,
             game_screen_active: state.as_ref().is_none_or(|v| v.game_screen_active()),
         }
-        .flags();
+        .recording();
         let time = world.game_time_ms();
         if let Some(pl) = world.player_by_handle_mut(player) {
-            self.change.record(pl, self.series.index, time, flags);
+            self.change.record(pl, self.series.index, time, recording);
         }
     }
 }

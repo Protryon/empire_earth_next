@@ -5,6 +5,7 @@ use super::fields::EeCpFields;
 use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE};
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD};
 use super::placement_tests::{era, Fake};
+use super::player_ops::Domain;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 
 impl Fake {
@@ -386,7 +387,7 @@ fn favorite_history_records_the_retained_type_when_no_class_passes() {
     p.computer_mut().unwrap().fields.mLists = Some(Box::default());
     let player = world.register_unplaced_player(p);
     for selected in [Some(23), None] {
-        FavoriteChoice { player, domain: EE_CP_FAVORITE_SEA, selected }.apply_in(&mut world);
+        FavoriteChoice { player, domain: Domain::Sea, selected }.apply_in(&mut world);
     }
     let fields = &world.player_by_handle(player).unwrap().computer().unwrap().fields;
     assert_eq!(fields.mFavoriteSeaType, 23);

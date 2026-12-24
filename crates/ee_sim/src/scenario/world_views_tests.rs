@@ -324,10 +324,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
     assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
     write_world(|w| {
-        w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr))
-            .unwrap()
-            .stats_store
-            .raise(5, 19, 1, 0)
+        w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().stats_store.raise(
+            5,
+            19,
+            1,
+            crate::units::player_stats::Recording::On,
+        )
     });
     write_world(|w| {
         w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().saved.mPopulationCount = 13

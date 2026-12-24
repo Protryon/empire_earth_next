@@ -9,12 +9,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::units::host::{EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT};
-#[cfg(test)]
-use crate::units::host::{
-    EE_UNITS_RESEARCH_BUNDESWEHR, EE_UNITS_RESEARCH_EPOCH, EE_UNITS_RESEARCH_FOUND, EE_UNITS_RESEARCH_HERO,
-    EE_UNITS_RESEARCH_MAKES_UNIT,
-};
+use crate::units::host::LoadTraits;
 
 const NONE: u32 = u32::MAX;
 const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
@@ -84,11 +79,6 @@ impl OrderAction {
 }
 
 use super::unit_queries::{Target, UnitQueries};
-
-#[cfg(test)]
-pub trait ResearchQueries {
-    fn research_properties(&mut self, player: PlayerHandle, technology: i32) -> Option<ResearchProperties>;
-}
 
 pub trait UnitOrders {
     fn start_unit_action(&mut self, id: u32, action: OrderAction, sim_world: &mut crate::World);
@@ -310,21 +300,14 @@ impl Target<'_> {
         (px, py, if height >= 0. { height } else { 0. })
     }
 
-    pub(super) fn load_traits(&self) -> u8 {
-        let Some(unit) = self.unit() else { return 0 };
-        let mut traits = 0;
-        if let Some(class) = unit.unit.mUnitClass.and_then(|id| self.world.class(id)) {
-            if class.fields.mCanGarrison {
-                traits |= EE_UNITS_LOAD_CAN_GARRISON;
-            }
-            if class.fields.is_transport() {
-                traits |= EE_UNITS_LOAD_TRANSPORT;
-            }
+    pub(super) fn load_traits(&self) -> LoadTraits {
+        let Some(unit) = self.unit() else { return LoadTraits::default() };
+        let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
+        LoadTraits {
+            can_garrison: class.is_some_and(|class| class.fields.mCanGarrison),
+            transport: class.is_some_and(|class| class.fields.is_transport()),
+            moves: self.world.upgrade(unit.unit.mStats).is_some_and(|s| s.fields.mMaxVelocity > 0.),
         }
-        if self.world.upgrade(unit.unit.mStats).is_some_and(|s| s.fields.mMaxVelocity > 0.) {
-            traits |= EE_UNITS_LOAD_MOVES;
-        }
-        traits
     }
 
     /// Garrison orders use the queued state. Transports use the active goal.
@@ -524,26 +507,6 @@ pub fn garrison_rally_load<H: UhHost + ?Sized>(
     h.set_goal(garrison, load, sim_world);
     h.start_unit_action(garrison, OrderAction::GarrisonLoad, sim_world);
     h.goal_clone(load, sim_world)
-}
-
-/// `ee_units_host_research_node`: the node's bits (`EE_UNITS_RESEARCH_*`; 0: no node) and kind.
-#[cfg(test)]
-pub fn research_node<H: ResearchQueries + ?Sized>(h: &mut H, player: PlayerHandle, technology: i32) -> (u8, i32) {
-    let Some(node) = h.research_properties(player, technology) else { return (0, 0) };
-    let mut bits = EE_UNITS_RESEARCH_FOUND;
-    if node.hero {
-        bits |= EE_UNITS_RESEARCH_HERO;
-    }
-    if node.bundeswehr {
-        bits |= EE_UNITS_RESEARCH_BUNDESWEHR;
-    }
-    if node.makes_unit {
-        bits |= EE_UNITS_RESEARCH_MAKES_UNIT;
-    }
-    if node.epoch {
-        bits |= EE_UNITS_RESEARCH_EPOCH;
-    }
-    (bits, node.kind)
 }
 
 pub(super) fn ground_transform(point: [f32; 3]) -> [[f32; 4]; 4] {

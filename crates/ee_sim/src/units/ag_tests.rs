@@ -238,9 +238,9 @@ impl AgHost for Mock {
         self.say(format!("paths {g_id} {units:?}", g_id = g.index()));
     }
     fn send_command(&mut self, g: crate::ids::GroupId, marker: PlannerMarker, _sim_world: &mut crate::World) {
-        let (target, command) = marker.encode();
+        let (target, command) = marker.shown();
         let target = UnitHandle::opt_u64(target);
-        self.say(format!("send {g_id} {target} {command:#x}", g_id = g.index()));
+        self.say(format!("send {g_id} {target} {effect:#x}", effect = command.effect(), g_id = g.index()));
     }
     fn arrange(
         &mut self,
@@ -322,10 +322,11 @@ impl AgHost for Mock {
             }
         };
         let queued = self.group(g).queued != 0;
-        let (target, command) = marker.encode();
+        let (target, command) = marker.shown();
         let target = UnitHandle::opt_u64(target);
         self.say(format!(
-            "launch {g_id} {ng_id} goal {goal} {queued} {action} {target} {command:#x}",
+            "launch {g_id} {ng_id} goal {goal} {queued} {action} {target} {effect:#x}",
+            effect = command.effect(),
             ng_id = ng.index(),
             g_id = g.index(),
             goal = GoalId::tag(goal)
@@ -1069,9 +1070,9 @@ fn crusader_uses_the_goal_after_the_conversion_check() {
 #[test]
 fn planner_markers_encode_targets_and_command_ids() {
     let [first, second] = [17, 21].map(|n| Some(UnitHandle::fixture(n)));
-    assert_eq!(PlannerMarker::Move(first).encode(), (first, 0xb8));
-    assert_eq!(PlannerMarker::Move(None).encode(), (None, 0xb8));
-    assert_eq!(PlannerMarker::Attack(second).encode(), (second, 0xb9));
-    assert_eq!(PlannerMarker::Heal(first).encode(), (first, 0xba));
-    assert_eq!(PlannerMarker::Unload.encode(), (None, 0xbb));
+    assert_eq!(PlannerMarker::Move(first).shown(), (first, CommandMarker::Move));
+    assert_eq!(PlannerMarker::Move(None).shown(), (None, CommandMarker::Move));
+    assert_eq!(PlannerMarker::Attack(second).shown(), (second, CommandMarker::Attack));
+    assert_eq!(PlannerMarker::Heal(first).shown(), (first, CommandMarker::Target));
+    assert_eq!(PlannerMarker::Unload.shown(), (None, CommandMarker::Unload));
 }
