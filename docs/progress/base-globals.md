@@ -71,8 +71,29 @@ held already, which does the same. Those two enter the World now:
 - the server's threads, when they boot a player who stopped answering in the open lobby (`GameServer::boot_player`). The
   order of the locks there, tick lock, World, tick lock again, then the session's own, stands at `GameServer::edit`.
 
-A single read or write of the options is still one step under their record's own lock (`global_objects::OPTIONS`). The
-lines and numbers of the lock's calls were taken out of the recordings from the C++ that the screens' tests replay
+The options themselves were in a table of the process, found by a number that had been an address (`global_objects::OPTIONS`),
+and each access took its lock. It is gone. `GameOptions` (`ee_sim::app::options`) is a value with named fields: the plain
+members, the sixteen slots with their names, the four texts.
+
+| Options | Where they are | Who changes them |
+|---|---|---|
+| the running game's | `World::game_options` | whoever has the World |
+| the lobby's | `World::lobby_options` | the same; the network's threads enter the World for it |
+| those of a game being loaded | `StagedGame::options`, `persist_parts::Header` | the load |
+| the last game's | a field of the settings' value (`global_objects::Settings`), under the settings' lock | the UI thread |
+| the lobby screen's copy for a new random map | `LobbyForm` | the UI thread |
+
+A lobby screen says which options it means with a `LobbySource`, not with an address. Three things to keep:
+
+- `logic::boot` gets the World only from an open lobby, whose options it changes. While a game loads it runs on a server's
+  thread without the World.
+- The answer that a player has joined enters the World in every game. It has one sender, `connection_request`, inside the
+  request's own edit of the World; it waits until that edit is over and is filtered by the same thread, which still holds the
+  tick lock. So the order stays tick lock, World.
+- A client starts its connection from inside an edit of the World too. What it learns of the connection goes to the UI thread
+  (`LobbyUpdate::Client`), which looks up whether the lobby is a multiplayer one.
+
+The lines and numbers of the lock's calls were taken out of the recordings from the C++ that the screens' tests replay
 (`golden_lobby*.txt`, `golden_menus.txt`, `golden_save_load.txt`, `golden_scenario_screens.txt`, `golden_single_player.txt`,
 `golden_splash.txt`), or are passed over (`ui_game`, `ui_manager`).
 
