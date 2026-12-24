@@ -9,7 +9,10 @@ use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::ffi::{self, Incoming};
 use ee_sim::netmsg::records::{self, EE_NETMSG_RECORD_BYTES};
+use ee_sim::netmsg::session::{players_send, SLOT_SERVER};
 use ee_sim::unit_ids::{Domains, EEUnitCategory as Category};
+use ee_sim::units::cls_answers::num_goal_queues;
+use ee_sim::units::goals::grow_unit_goal_queues;
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use ee_sim::units::player::{refs_of, with_ref};
 use ee_sim::world::game_hooks::WorldStore;
@@ -35,7 +38,8 @@ fn seat(number: u8) -> PlayerId {
     PlayerId::new(number).expect("a seat")
 }
 
-/// Two human players on flat land, each with a technology for each class and one unit of it (numbers 1 to 5).
+/// Two human players on flat land, each with a technology for each class and one unit of it (numbers 1 to 5), and
+/// player 0, whom every game has.
 pub fn small_world() -> WorldStore {
     let mut world = World::new();
     world.set_standalone_rate(2, 1.0);
@@ -45,9 +49,10 @@ pub fn small_world() -> WorldStore {
         row.fields.unit_type = class.into();
         row.fields.terrain_types[0] = true;
         row.fields.domains = Domains::LAND;
+        row.fields.is_complex = 1;
         world.unit_classes_mut().insert(ClassId::new(class), row);
     }
-    for id in [1, 2].map(seat) {
+    for id in [0, 1, 2].map(seat) {
         let mut player = Box::new(Player::new());
         player.rts.player_id = id.raw().into();
         player.rts.slot = id.raw();
@@ -120,6 +125,8 @@ fn add_unit(store: &WorldStore, owner: PlayerId, number: u16, class: ClassId) {
         unit.unit.unit_class = Some(class);
         unit.complex.is_commandable = true;
         unit.waypoints = Some(Box::default());
+        let queues = num_goal_queues(&world.unit_classes().get(class).expect("the class").fields);
+        grow_unit_goal_queues(&mut unit, queues as usize);
         unit.physical_model.location.m[0][3] = x as f32 + 0.5;
         unit.physical_model.location.m[1][3] = y as f32 + 0.5;
         let (key, handle) = world.units_mut().insert(unit, false);
@@ -173,15 +180,33 @@ fn packets(mut data: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
     })
 }
 
-/// Received messages of players 1 and 2, one after the other, in the small world.
+/// Messages of players 1 and 2 as from machines that joined: those that the host passes on.
 pub fn run_messages(data: &[u8]) {
+    drop(run(data, players_send, |slot| slot % 4));
+}
+
+/// The messages that only the host sends, for a player or in its own name, and the selections they may need.
+pub fn run_host_messages(data: &[u8]) {
+    let sent = |kind| !players_send(kind) || kind == EEMessageID::kMessageSelectTheseUnits as u8;
+    drop(run(data, sent, |slot| if slot % 4 == 3 { SLOT_SERVER } else { slot % 4 }));
+}
+
+/// The messages that `pass`, one after the other, in the small world. A second goes by after each.
+fn run(data: &[u8], pass: fn(u8) -> bool, sender: fn(u8) -> u8) -> WorldStore {
     let store = small_world();
     let mut cursor = Cursor::default();
     let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
     for (slot, packet) in packets(data).take(32) {
         let Some(received) = receive(packet) else { continue };
         let Received { kind, fast, fields, list, text } = received;
-        let mut message = Message { slot: slot % 4, target: 0xff, kind, fast, fields, list };
+        if !pass(kind) {
+            continue;
+        }
+        let slot = sender(slot);
+        // An order for another selection than the player's last one does not run, which would be nearly all of them.
+        let selects = kind == EEMessageID::kMessageSelectTheseUnits as u8;
+        let fast = if selects { fast } else { cursor.selection.get(usize::from(slot)).copied().unwrap_or(fast) };
+        let mut message = Message { slot, target: 0xff, kind, fast, fields, list };
         let extra = [match text {
             None => Supplement::None,
             Some(text) if kind == EEMessageID::kMessageInGameChat as u8 => Supplement::Chat(text),
@@ -192,8 +217,27 @@ pub fn run_messages(data: &[u8]) {
             Some(text) => Supplement::Text(text),
         }];
         let local = LocalInputs { player: Some(seat(1)), fields: &extra, dialog: None };
-        let header = TickHeader { inputs: 1, ticks: 0, speed_divisor: 1 };
+        let header = TickHeader { inputs: 1, ticks: 2, speed_divisor: 1 };
         // A refused message is an answer; it must only not end the process.
         let _ = cursor.play_with_local(&store, rules, header, std::slice::from_mut(&mut message), local);
     }
+    store
+}
+
+/// The seeds' orders are carried out, not only taken: one of them makes a unit.
+#[test]
+fn the_seeds_change_the_world() {
+    let units = |store: &WorldStore| store.inspect(|world| world.units().len());
+    let before = units(&small_world());
+    let seeds = crate::seeds::run_host_messages();
+    let made = seeds.iter().filter(|seed| units(&run(seed, |_| true, |slot| slot)) > before).count();
+    assert!(made > 0, "none of {}", seeds.len());
+    let seeds = crate::seeds::run_messages();
+    let changed = |seed: &&Vec<u8>| {
+        run(seed, |_| true, |slot| slot).inspect(|world| {
+            world.units().iter().any(|(_, unit)| unit.owned_goal_queue(0).is_some_and(|queue| !queue.goals.is_empty()))
+        })
+    };
+    let moved = seeds.iter().filter(changed).count();
+    assert!(moved > 0, "none of {}", seeds.len());
 }

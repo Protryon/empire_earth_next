@@ -3,8 +3,11 @@
 use ee_fuzz::{find, runner, targets::TARGETS};
 use std::sync::Mutex;
 
+/// What the tests may hold together. An allocation past it ends them, and spares the machine.
+const MEMORY: usize = 4 << 30;
+
 #[global_allocator]
-static ALLOCATOR: cap::Cap<std::alloc::System> = cap::Cap::new(std::alloc::System, usize::MAX);
+static ALLOCATOR: cap::Cap<std::alloc::System> = cap::Cap::new(std::alloc::System, MEMORY);
 
 /// The allocator's total is the process's: one session at a time.
 static ONE: Mutex<()> = Mutex::new(());
@@ -31,12 +34,22 @@ fn session(names: &[&str]) {
 #[test]
 fn network() {
     session(&["netmsg", "packet_factory", "unit_lists", "commands", "tcp_datagrams", "discovery"]);
-    session(&["run_messages"]);
+    session(&["run_messages", "run_host_messages"]);
 }
 
 #[test]
 fn saved_games() {
-    session(&["compression", "chunk", "archive", "save_header", "save_file", "save_start", "save_roster"]);
+    session(&[
+        "compression",
+        "chunk",
+        "archive",
+        "save_header",
+        "save_file",
+        "save_start",
+        "save_roster",
+        "save_player",
+        "save_calamities",
+    ]);
     session(&["save_terrain", "save_regions", "path_storage", "graph_storage", "civ_file"]);
     session(&["save_effects", "ai_blocks", "input_batches", "match_archive"]);
 }
@@ -48,6 +61,7 @@ fn data_text() {
 
 #[test]
 fn media() {
+    session(&["mod_models", "mod_textures"]);
     session(&["png", "jpeg", "gltf", "glb"]);
 }
 
@@ -65,4 +79,29 @@ fn every_target_has_drivers() {
         assert!(source.contains(&format!("\"{}\"", target.name)), "{} has no short session", target.name);
         assert!(manifest.contains(&format!("name = \"{}\"", target.name)), "{} is not in fuzz/", target.name);
     }
+}
+
+/// Each four bytes of a record in turn become a count that the file does not have the entries for.
+#[test]
+fn a_large_count_anywhere_in_a_saved_record() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    runner::install_panic_hook();
+    let mut failures = String::new();
+    for name in ["save_player", "save_calamities"] {
+        let target = find(name).expect("a target");
+        for (seed, record) in (target.seeds)().into_iter().enumerate() {
+            for at in 0..record.len() - 3 {
+                for count in [0x7fff_ffff_u32, 0x00ff_ffff] {
+                    let mut data = record.clone();
+                    data[at..at + 4].copy_from_slice(&count.to_le_bytes());
+                    let result = runner::on_game_stack(|| runner::check(target, &data, || ALLOCATOR.total_allocated()));
+                    if let Err(what) = result {
+                        failures += &format!("{name}, record {seed}: {count:#x} at {at}: {what}\n");
+                    }
+                }
+            }
+        }
+    }
+    let _ = std::panic::take_hook();
+    assert!(failures.is_empty(), "{failures}");
 }

@@ -21,6 +21,7 @@ use ee_sim::netmsg::engine::ENGINE_TYPES;
 use ee_sim::netmsg::ffi::{self, Member, Outgoing};
 use ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use ee_sim::netmsg::schema::Kind;
+use ee_sim::netmsg::session::players_send;
 use ee_sim::units::kinds::EE_OBJECT_UNIT;
 use ee_sim::units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server};
 use ee_sim::world::game_hooks::WorldStore;
@@ -84,9 +85,82 @@ pub fn commands() -> Vec<Vec<u8>> {
         .to_vec()
 }
 
-/// Every message of the game that a player's units are selected for, with its members filled in five ways: a small
-/// number, a unit of the sender's, one of the other player's, a class, and a place on the map.
+/// A `.cem` model with a part, and one alone: two materials that share a vertex, two frames, two levels of detail and
+/// a tag point.
+pub fn mod_models() -> Vec<Vec<u8>> {
+    vec![[cem(1), cem(0)].concat(), cem(0)]
+}
+
+fn cem(parts: u32) -> Vec<u8> {
+    fn words(out: &mut Vec<u8>, words: &[u32]) {
+        out.extend(words.iter().flat_map(|w| w.to_le_bytes()));
+    }
+    fn floats(out: &mut Vec<u8>, floats: &[f32]) {
+        out.extend(floats.iter().flat_map(|f| f.to_le_bytes()));
+    }
+    fn string(out: &mut Vec<u8>, text: &str) {
+        words(out, &[text.len() as u32 + 1]);
+        out.extend([text.as_bytes(), &[0]].concat());
+    }
+    let mut out = b"SSMF\x02\0\0\0".to_vec();
+    words(&mut out, &[2, 4, 1, 2, 2, parts, 2]);
+    string(&mut out, "bear");
+    floats(&mut out, &[0.5, 0.0, 0.25]);
+    words(&mut out, &[2, 0, 1, 2, 0, 1, 0, 1, 0, 1, 2]);
+    for (name, ranges, vertices) in [("a", [0, 1, 0, 1], [0, 3]), ("b", [1, 1, 1, 0], [2, 2])] {
+        string(&mut out, name);
+        words(&mut out, &[0]);
+        words(&mut out, &ranges);
+        words(&mut out, &vertices);
+        string(&mut out, "fur");
+    }
+    string(&mut out, "attack");
+    for frame in [0.0, 0.5] {
+        floats(&mut out, &[1.5]);
+        for v in [0.0, 1.0, 2.0, 3.0] {
+            floats(&mut out, &[v, v + frame, frame, 0.0, 0.0, 1.0, 0.25 * v, 0.75]);
+        }
+        floats(&mut out, &[frame, 1.0, 2.0]);
+        floats(&mut out, &[1.0, 0.0, 0.0, frame, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        floats(&mut out, &[0.0; 6]);
+    }
+    out
+}
+
+/// A `.tga` picture of 24 and of 32 bits, and a `.sst` texture of both.
+pub fn mod_textures() -> Vec<Vec<u8>> {
+    let picture = |bits: u8, order: u8| {
+        let head = [1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 2, 0, bits, order, b'i'];
+        [&head[..], &[7; 24][..3 * 2 * usize::from(bits / 8)]].concat()
+    };
+    let (rgb, rgba) = (picture(24, 0), picture(32, 0x38));
+    let head = [0, 1, 2, 0, 0, 0, 8, 0, 0, 0, 4, 0, 0, 0];
+    let texture = [&head[..], &[0], &rgb, &[0], &rgba].concat();
+    vec![rgb, rgba, texture]
+}
+
+/// A calamity in play and its contagion.
+pub fn save_calamities() -> Vec<Vec<u8>> {
+    vec![crate::targets::players::saved_calamities()]
+}
+
+/// A new human player's record and a computer player's.
+pub fn save_player() -> Vec<Vec<u8>> {
+    [false, true].map(|computer| [&[computer.into()], &crate::targets::players::saved(computer)[..]].concat()).to_vec()
+}
+
+/// Every message of the game that a player who joined sends, with that player's units selected. Its members are filled
+/// in five ways: a small number, a unit of the sender's, one of the other player's, a class, and a place on the map.
 pub fn run_messages() -> Vec<Vec<u8>> {
+    messages_of(players_send)
+}
+
+/// The same for the messages that only the host sends.
+pub fn run_host_messages() -> Vec<Vec<u8>> {
+    messages_of(|kind| !players_send(kind))
+}
+
+fn messages_of(sent: fn(u8) -> bool) -> Vec<Vec<u8>> {
     use crate::targets::orders::{unit_id, CLASSES};
     let me = PlayerId::new(1).expect("a player's number");
     let other = PlayerId::new(2).expect("a player's number");
@@ -95,7 +169,7 @@ pub fn run_messages() -> Vec<Vec<u8>> {
     let select = filled(select, ffi::ee_netmsg_class_of_type(select), [1, 0, 0, 0], &mine);
     let fillings = [1, unit_id(me, 1), unit_id(other, 2), CLASSES[1].0.into(), 8.5_f32.to_bits()];
     let mut seeds = Vec::new();
-    for &(kind, class) in TYPES.iter().filter(|(kind, _)| *kind >= 0x41) {
+    for &(kind, class) in TYPES.iter().filter(|(kind, _)| *kind >= 0x41 && sent(*kind)) {
         for filling in fillings {
             let order = filled(kind, class, filling.to_le_bytes(), &mine);
             seeds.push(wire(&[(1, &select), (1, &order), (2, &order)]));

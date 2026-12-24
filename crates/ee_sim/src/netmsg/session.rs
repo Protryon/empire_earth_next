@@ -81,7 +81,7 @@ const CONNECTION_BAD_CHECKSUM: i64 = 8;
 const CONNECTION_GAME_IN_PROGRESS: i64 = 9;
 const CONNECTION_GAME_IN_PROGRESS_AS_SENT: i64 = 0x2751;
 
-pub(crate) const SLOT_SERVER: u8 = 0xfe;
+pub const SLOT_SERVER: u8 = 0xfe;
 const SLOT_NONE: u8 = 0xff;
 const FORM_MAIN_GAME: i64 = 11;
 const FORM_LOBBY: i64 = 26;

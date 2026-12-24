@@ -11,6 +11,7 @@ ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 ee_game = { path = "../ee_game" }
 ee_lobby_api = { path = "../ee_lobby_api" }
+ee_mods = { path = "../ee_mods" }
 ee_models = { path = "../ee_models", features = ["gltf"] }
 ee_net = { path = "../ee_net" }
 ee_net_tcp = { path = "../ee_net_tcp" }

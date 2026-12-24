@@ -8,13 +8,10 @@ use ee_sim::ids::{PlayerHandle, PlayerKey};
 pub use ee_sim::units::player_body::NewKind;
 
 use ee_sim::units::player_body::game::{Construction, PlayerRetirement};
+use ee_sim::world::game_hooks::GameWorld;
 use std::ops::ControlFlow::{Break, Continue};
 
-fn construct(
-    owner: &crate::sim_world::WorldCell,
-    mut step: Construction,
-    sim_world: &mut ee_sim::World,
-) -> PlayerHandle {
+fn construct(owner: &dyn GameWorld, mut step: Construction, sim_world: &mut ee_sim::World) -> PlayerHandle {
     loop {
         step = match step.advance(sim_world) {
             Break(player) => return player.report(),
@@ -24,7 +21,7 @@ fn construct(
 }
 
 fn retire(
-    owner: &crate::sim_world::WorldCell,
+    owner: &dyn GameWorld,
     mut step: PlayerRetirement,
     sim_world: &mut ee_sim::World,
 ) -> Option<Box<ee_sim::world::Player>> {
@@ -36,27 +33,17 @@ fn retire(
     }
 }
 
-pub(crate) fn reset_scripts(
-    owner: &crate::sim_world::WorldCell,
-    player: ee_sim::ai::CpHandle,
-    sim_world: &mut ee_sim::World,
-) {
+pub(crate) fn reset_scripts(owner: &dyn GameWorld, player: ee_sim::ai::CpHandle, sim_world: &mut ee_sim::World) {
     drop(retire(owner, PlayerRetirement::reset_scripts(player.player_handle()), sim_world));
 }
 
 #[cfg(not(test))]
 mod game {
-    use super::{NewKind, PlayerHandle, PlayerKey, P};
+    use super::{GameWorld, NewKind, PlayerHandle, PlayerKey, P};
     use ee_sim::world::player::Player;
 
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
-    pub fn new(
-        owner: &crate::sim_world::WorldCell,
-        kind: NewKind,
-        name: P,
-        id: u32,
-        sim_world: &mut ee_sim::World,
-    ) -> PlayerHandle {
+    pub fn new(owner: &dyn GameWorld, kind: NewKind, name: P, id: u32, sim_world: &mut ee_sim::World) -> PlayerHandle {
         let mut player = Box::new(Player::new());
         // RTSPlayer::Reset starts with empty lists, zero counters and no lobby slot.
         player.rts.slot = 0xff;
@@ -77,7 +64,7 @@ mod game {
 
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, detaches from
     /// `World`, releases owned member resources and drops the `Box<Player>`.
-    pub fn delete(owner: &crate::sim_world::WorldCell, player: impl PlayerKey, sim_world: &mut ee_sim::World) {
+    pub fn delete(owner: &dyn GameWorld, player: impl PlayerKey, sim_world: &mut ee_sim::World) {
         let Some(player) = player.key() else { return };
         let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(player), sim_world) else {
             return;
@@ -91,17 +78,11 @@ pub use game::{delete, new};
 
 /// The tests run no C++: a call is a bug of the test.
 #[cfg(test)]
-pub fn new(
-    _: &crate::sim_world::WorldCell,
-    kind: NewKind,
-    _: P,
-    _: u32,
-    _sim_world: &mut ee_sim::World,
-) -> PlayerHandle {
+pub fn new(_: &dyn GameWorld, kind: NewKind, _: P, _: u32, _sim_world: &mut ee_sim::World) -> PlayerHandle {
     panic!("no players in the tests ({kind:?})")
 }
 #[cfg(test)]
-pub fn delete(_: &crate::sim_world::WorldCell, _: impl PlayerKey, _sim_world: &mut ee_sim::World) {
+pub fn delete(_: &dyn GameWorld, _: impl PlayerKey, _sim_world: &mut ee_sim::World) {
     panic!("no players in the tests")
 }
 

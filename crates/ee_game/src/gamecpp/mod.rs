@@ -56,7 +56,7 @@ pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
 pub mod player_alloc;
-mod player_archive;
+pub mod player_archive;
 pub mod player_hosts;
 mod record;
 pub mod records;
