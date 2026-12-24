@@ -697,7 +697,7 @@ Its first runs failed on what the test expected, not on the game:
 
 ## What remains
 
-- The integer forms that are left: `PlayerKey` for `u64` and `usize`, and with them `World::player_handle`, `PlayerView::handle` and `WorldView::player_handle`. Only `ee_game`'s HUD, commands and session files still use them. `UnitView::handle` gives a `u64` too.
+- No lookup and no view takes or gives a handle as a number any more. The game still makes one from a number in 37 places: the live tests' driver (12), the scripted editor's driver (7), ids and rows that their own table, the sound code or the texture code numbers (13), the fuzz targets (3), the Lua interpreter's seat, and a herd in a save.
 - In the tests, `UnitHandle::from_u64` of a variable or of a mock's constant.
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.
