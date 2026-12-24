@@ -74,7 +74,7 @@ pub(super) fn install_native(
     let player = world.player(viewer).ok_or("missing native image viewer")?.handle();
     let Some(record) = world.units().get_by_saved(source) else { return Ok(None) };
     let unit = record.key();
-    if let Some(state) = appearance {
+    if let Some(state) = &appearance {
         let class = record.unit.mUnitClass.and_then(|id| world.class(id)).ok_or("missing native image class")?;
         if !(1..=map.size()).contains(&i64::from(class.fields.mTileSize))
             || map.tile(i64::from(state.mTileX), i64::from(state.mTileY)).is_none()

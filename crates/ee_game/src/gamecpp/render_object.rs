@@ -1030,6 +1030,18 @@ fn fill_doppelganger_unit(
     head.fraction = 0.0;
     head.animation = animation;
     head.command_type = 0;
+    if let Some(remembered) = image.object.complex_fields() {
+        let angles = &remembered.parts;
+        let ru = &mut lists.units[lists.unit_count as usize];
+        graphic.with_parts(|parts| {
+            ru.orbital_angles.clone_from(&angles.orbitals);
+            ru.orbital_models = parts.orbitals.iter().copied().map(Some).collect();
+            ru.wheel_angles.clone_from(&angles.wheels);
+            ru.wheel_models = parts.wheels.iter().copied().map(Some).collect();
+            ru.turret_angles.clone_from(&angles.turrets);
+            ru.turret_models = parts.turrets.iter().map(|part| part.mModel).collect();
+        });
+    }
     super::picker::add_unit(owner, unit, &t, 1.0, sim_world);
     let slot = UnitSlot(lists.unit_count);
     let own = graphic.texture(animation as usize);

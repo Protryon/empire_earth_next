@@ -31,6 +31,9 @@ fn validate(anchor: u32, fields: Option<&EeUnitsComplexDopFields>, limit: u32) -
     {
         return Err("nonfinite terrain image scale or transform");
     }
+    if fields.is_some_and(|f| f.parts.lists().into_iter().flatten().any(|v| !v.is_finite())) {
+        return Err("nonfinite terrain image part angle");
+    }
     Ok(())
 }
 
@@ -174,7 +177,7 @@ impl Images {
                     if !units.includes_image_source(row.unit) {
                         return Err("invalid terrain image source");
                     }
-                    if row.appearance.is_some_and(|(model, _)| model != 0) {
+                    if row.appearance.as_ref().is_some_and(|(model, _)| *model != 0) {
                         if !graphics {
                             return Err("unexpected terrain image graphic");
                         }

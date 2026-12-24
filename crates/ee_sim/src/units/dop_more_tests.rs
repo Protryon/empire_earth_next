@@ -15,7 +15,7 @@ impl GameWorld for LocalOwner {
 }
 
 fn image(owner: &dyn GameWorld, dop: DoppelgangerId) -> crate::units::obj_fields::DoppelgangerObj {
-    owner.inspect(|w| *w.doppelganger(dop).unwrap())
+    owner.inspect(|w| w.doppelganger(dop).unwrap().clone())
 }
 fn configure(
     owner: &dyn GameWorld,

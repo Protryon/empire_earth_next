@@ -75,9 +75,33 @@ pub struct EeUnitsDopFields {
     pub mIsComplex: bool,
 }
 
+/// How far the parts of a unit were turned when it was remembered, each list in the order of its graphic's parts.
+/// Empty: as the model has them (a save before 0.303 did not keep them).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartAngles {
+    pub orbitals: Vec<f32>,
+    pub wheels: Vec<f32>,
+    pub turrets: Vec<f32>,
+}
+
+impl PartAngles {
+    pub fn of(unit: &crate::world::Unit) -> Self {
+        let unit = &unit.complex;
+        Self {
+            orbitals: unit.mOrbitals.iter().map(|part| part.angle).collect(),
+            wheels: unit.mWheels.iter().map(|part| part.angle).collect(),
+            turrets: unit.mTurretAngles.clone(),
+        }
+    }
+
+    pub fn lists(&self) -> [&Vec<f32>; 3] {
+        [&self.orbitals, &self.wheels, &self.turrets]
+    }
+}
+
 /// `EEComplexDoppelganger`'s plain members and its `mTransformation`, the unit's location.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeUnitsComplexDopFields {
     pub mModel: ImageLink<GraphicObjectHandle>,
     /// the unit's animation
@@ -93,6 +117,7 @@ pub struct EeUnitsComplexDopFields {
     pub mIsFoundation: bool,
     /// the unit's location (units round 18: was the class's C++ member; Initialize, GetTransformation)
     pub mTransformation: ee_base::math::types::GeTransformation,
+    pub parts: PartAngles,
 }
 
 impl Default for EeUnitsGhostFields {
@@ -125,6 +150,7 @@ impl Default for EeUnitsComplexDopFields {
             mFrame: 0,
             mIsFoundation: false,
             mTransformation: ee_base::math::types::GeTransformation { m: [[0.0; 4]; 4] },
+            parts: PartAngles::default(),
         }
     }
 }
@@ -136,7 +162,7 @@ impl Default for EeUnitsDopFields {
 }
 
 /// Rust-owned `EEDoppelganger` / `EEComplexDoppelganger` (its base record, then the complex one's).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DoppelgangerObj {
     pub base: EeUnitsDopFields,
     pub complex: EeUnitsComplexDopFields,
@@ -322,7 +348,7 @@ mod tests {
         assert!(saved.is_built());
         assert_eq!(saved.hit_points(), -1);
         saved.base.mIsComplex = true;
-        let initial = *DoppelgangerView::new(&world, id).unwrap().object;
+        let initial = DoppelgangerView::new(&world, id).unwrap().object.clone();
         world.doppelganger_mut(id).unwrap().complex.mPackedHitPoints |= i32::MIN;
         let refreshed = DoppelgangerView::new(&world, id).unwrap();
         assert!(!initial.is_built());
