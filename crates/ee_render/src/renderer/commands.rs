@@ -13,6 +13,8 @@
 //!   [`super::upload::UploadBuffer`] appends, and starts over only after a submit ([`FrameCommands::submits`]).
 //! - The colour stays from frame to frame: the interface's bars and the letterbox are only drawn again when they change.
 //!   A pass loads it, but for a frame that begins with a clear of all of it.
+//! - A pass ends when the next draw has other targets: a 3D scene at its own resolution ([`super::display`]) is a pass
+//!   on its own textures, before the frame's.
 //! - The depth lives inside a pass: it begins far away (1) everywhere and is dropped at the end. The null 3D device
 //!   (`EE_GX_NULL3D`) keeps it instead ([`FrameCommands::keep_depth`]): it draws in-world 2D in frames that clear
 //!   nothing, over an earlier frame's depth.
@@ -40,9 +42,17 @@ enum Attachments {
 /// The pass being recorded.
 struct OpenPass {
     attachments: Attachments,
+    /// the colour it draws into
+    color: wgpu::TextureView,
     pass: wgpu::RenderPass<'static>,
     /// the depth is 1 everywhere: the pass began so, and nothing was drawn since
     depth_is_far: bool,
+}
+
+impl OpenPass {
+    fn is_on(&self, targets: &FrameTargets<'_>, attachments: Attachments) -> bool {
+        self.attachments == attachments && self.color == *targets.color
+    }
 }
 
 #[derive(Default)]
@@ -52,8 +62,8 @@ struct Recording {
     encoder: Option<wgpu::CommandEncoder>,
     /// commands recorded elsewhere, submitted before the encoder's
     before: Vec<wgpu::CommandBuffer>,
-    /// the whole frame cleared to a colour, with no pass begun since
-    clear: Option<wgpu::Color>,
+    /// whole targets cleared to a colour, with no pass begun on them since
+    clears: Vec<(wgpu::TextureView, wgpu::Color)>,
 }
 
 /// The frame's commands.
@@ -126,6 +136,7 @@ impl FrameCommands {
     pub(crate) fn submit(&self, queue: &wgpu::Queue) -> Option<wgpu::SubmissionIndex> {
         let mut recording = self.recording.borrow_mut();
         recording.open = None;
+        recording.clears.clear(); // (one of a target nothing was drawn into)
         let own = recording.encoder.take().map(wgpu::CommandEncoder::finish);
         if own.is_none() && recording.before.is_empty() {
             return None;
@@ -160,7 +171,7 @@ impl FrameTargets<'_> {
         let commands = self.commands;
         {
             let mut recording = commands.recording.borrow_mut();
-            if recording.open.as_ref().is_none_or(|open| open.attachments != attachments) {
+            if !recording.open.as_ref().is_some_and(|open| open.is_on(self, attachments)) {
                 recording.open = None; // (ends the last pass: the encoder is locked while one is open)
                 self.begin(&mut recording, attachments);
             }
@@ -177,7 +188,8 @@ impl FrameTargets<'_> {
 
     fn begin(&self, recording: &mut Recording, attachments: Attachments) {
         let keep_depth = self.commands.keep_depth.get();
-        let load = recording.clear.take().map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear);
+        let clear = recording.clears.iter().position(|(view, _)| view == self.color);
+        let load = clear.map_or(wgpu::LoadOp::Load, |i| wgpu::LoadOp::Clear(recording.clears.remove(i).1));
         let depth = self.depth.filter(|_| attachments == Attachments::World);
         let depth_ops = if keep_depth {
             wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
@@ -204,7 +216,7 @@ impl FrameTargets<'_> {
                 occlusion_query_set: None,
             })
             .forget_lifetime();
-        recording.open = Some(OpenPass { attachments, pass, depth_is_far: !keep_depth });
+        recording.open = Some(OpenPass { attachments, color: self.color.clone(), pass, depth_is_far: !keep_depth });
         self.commands.count(1, 0);
     }
 
@@ -214,7 +226,8 @@ impl FrameTargets<'_> {
         let mut recording = self.commands.recording.borrow_mut();
         let free = recording.open.is_none();
         if free {
-            recording.clear = Some(color);
+            recording.clears.retain(|(view, _)| view != self.color);
+            recording.clears.push((self.color.clone(), color));
         }
         free
     }
@@ -222,14 +235,14 @@ impl FrameTargets<'_> {
     /// Whether the next world draw finds the depth 1 everywhere, with no clear.
     pub(crate) fn depth_is_far(&self) -> bool {
         match &self.commands.recording.borrow().open {
-            Some(open) if open.attachments == Attachments::World => open.depth_is_far,
+            Some(open) if open.is_on(self, Attachments::World) => open.depth_is_far,
             _ => !self.commands.keep_depth.get(),
         }
     }
 
     /// A clear of the frame that nothing was drawn over made now, by a pass of its own.
     pub(crate) fn settle(&self) {
-        let cleared = self.commands.recording.borrow().clear.is_some();
+        let cleared = self.commands.recording.borrow().clears.iter().any(|(view, _)| view == self.color);
         if cleared {
             self.draw_over(|_| {});
         }
