@@ -135,7 +135,7 @@ pub(super) fn return_target(
 mod tests {
     use super::*;
     use crate::unit_ids::EEUnitCategory;
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::world::{game_hooks::TestOwner, Map, Unit};
     use ee_base::math::transform::RotationOrder;
 
@@ -182,7 +182,7 @@ mod tests {
     fn departure_remembers_the_parent_and_invalid_departures_leave_tint_alone() {
         let mut world = terrain();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.tile_x = 4;
         unit.unit.hit_points = 1;
         unit.complex.is_tinted = true;

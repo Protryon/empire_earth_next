@@ -3,10 +3,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::units::{
-    kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
-    player_upgrades, rec,
-};
+use crate::units::{kinds::ObjectKind, player_upgrades, rec};
 use ee_base::math::um::lrintf;
 #[path = "eu_records.rs"]
 pub(super) mod record;
@@ -137,7 +134,7 @@ fn publish(
     run_constructors: bool,
 ) -> (crate::ids::UnitId, UnitHandle) {
     if run_constructors {
-        record.rts.object_kind.value = EE_OBJECT_UNIT;
+        record.rts.object_kind = ObjectKind::Unit;
     } else if complex {
         prepare_complex(&mut record);
     }
@@ -149,7 +146,7 @@ fn publish(
         if complex {
             let record = w.units_mut().get_mut(id).expect("new unit");
             prepare_complex(record);
-            record.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            record.rts.object_kind = ObjectKind::ComplexUnit;
             record.complex.disabled_reason = 0;
             reset_base(record);
         }
@@ -217,7 +214,7 @@ impl Retirement {
             }
             Self::Begin(id) => {
                 let Some(record) = world.units_mut().get_mut(id) else { return Ok(None) };
-                record.rts.object_kind.value = EE_OBJECT_UNIT;
+                record.rts.object_kind = ObjectKind::Unit;
                 let Some(handle) = record.key() else { return Ok(None) };
                 (BaseNode { id, handle }, false)
             }
@@ -231,7 +228,7 @@ impl Retirement {
             return Err(Self::RetryNode(base));
         }
         let record = world.units_mut().get_mut(base.id).expect("released base unit");
-        record.rts.object_kind.value = 0;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
         if record.rts.is_valid {
             return Err(Self::RetryDetach(base.id));
         }
@@ -280,7 +277,7 @@ fn scaled_health(points: i32, source_max: i32, target_max: i32) -> i32 {
     lrintf(target_max as f32 * fraction)
 }
 pub(super) fn copy_from(w: &mut crate::World, unit: UnitHandle, other: Option<UnitHandle>) {
-    let other = rec::unit_in(w, other).filter(|x| x.rts.object_kind.value >= EE_OBJECT_UNIT);
+    let other = rec::unit_in(w, other).filter(|x| x.rts.object_kind.is_unit());
     let (points, kind, amount) =
         other.map_or((0, ResourceType::NONE, 0), |u| (u.unit.hit_points, u.unit.resource_type, u.unit.resource_amount));
     let source_max = other.and_then(|u| player_upgrades::max_hit_points_in(w, u.key()?)).unwrap_or_default();

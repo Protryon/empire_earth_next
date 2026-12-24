@@ -850,7 +850,7 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     let mut insert = |hp, class, foundation| {
         let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         let u = world.units_mut().get_mut(id).unwrap();
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.unit_class = Some(ClassId::new(class));
         u.unit.complex_unit = Some(id);
         u.unit.hit_points = hp;
@@ -1173,7 +1173,7 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
     map.set_grid_slot(2, 2, Some(idx));
     map.init_unit_regions(6, 3);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.is_valid = true;
     unit.rts.player = Some(other);
     unit.rts.tile = Some(TilePos::new(2, 2));
@@ -1338,7 +1338,7 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     let class_id = ClassId::new(2);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.player = Some(owner);
     unit.unit.unit_class = Some(class_id);
     let (_, handle) = world.units_mut().insert(unit, true);
@@ -1357,7 +1357,7 @@ fn a_copy_without_a_class_override_uses_the_source_class_and_foundation_tile() {
     let id = ClassId::new(1);
     world.unit_classes_mut().insert(id, UnitClass::new());
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(id);
     unit.rts.tile_x = 12;
     unit.rts.tile_y = 17;

@@ -586,7 +586,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
 mod tests {
     use super::*;
     use crate::units::host::tests::{Call, MockHost};
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::units::store::EeUnitRecord;
 
     fn r<T: crate::units::host::Numbered>(tag: usize) -> T {
@@ -597,7 +597,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            object_kind: EE_OBJECT_COMPLEX_UNIT,
+            object_kind: ObjectKind::ComplexUnit,
             valid: true,
             hit_points: 10,
             tile_x: (id & 0xff) as i64,

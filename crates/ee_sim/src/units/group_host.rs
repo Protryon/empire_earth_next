@@ -111,9 +111,7 @@ mod live {
         }
 
         fn is_complex(&self, unit: impl UnitHandleKey) -> bool {
-            self.units()
-                .get_by_handle(unit)
-                .is_some_and(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+            self.units().get_by_handle(unit).is_some_and(|u| u.rts.object_kind.is_complex())
         }
 
         fn path_member(&self, id: u32) -> Option<UnitHandle> {
@@ -538,7 +536,7 @@ mod tests {
     use crate::ids::{ClassId, PlayerId, UnitHandle};
     use crate::unit_ids::{EEUnitActionID, UnitKinds};
     use crate::units::group_obj;
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::world::game_hooks::GameWorld;
     use crate::world::goal::GoalKind;
     use crate::world::group::GroupKind;
@@ -581,7 +579,7 @@ mod tests {
             let selection = group_obj::new_in(world, GroupKind::Selected, player, 0);
             let expected = [1, 2, 3].map(|id| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.is_valid = true;
                 unit.rts.unit_id = id;
                 unit.rts.tile_x = 2;
@@ -778,7 +776,7 @@ mod tests {
             cls.fields.unit_type = 10;
             world.unit_classes_mut().insert(class, cls);
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
             unit.rts.is_valid = true;
             unit.unit.hit_points = 0;
             unit.unit.unit_class = Some(class);
@@ -845,7 +843,7 @@ mod tests {
 
                 let mut make_unit = |uid: u32| {
                     let mut u = Box::new(Unit::new(true));
-                    u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                    u.rts.object_kind = ObjectKind::ComplexUnit;
                     u.rts.is_valid = true;
                     u.rts.unit_id = uid;
                     u.rts.player = Some(slot);

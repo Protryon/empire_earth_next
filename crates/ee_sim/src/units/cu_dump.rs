@@ -198,7 +198,7 @@ impl UnitDump {
     }
 
     fn snapshot(w: &crate::World, record: &crate::world::Unit) -> Option<Self> {
-        if record.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !record.rts.object_kind.is_complex() {
             return None;
         }
         let class = w.class(record.unit.unit_class?)?;
@@ -394,7 +394,7 @@ mod tests {
                 }),
             );
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.push_owned_goal_queue(Box::new(goals::EeUnitsGoalQueue {
                 goals: vec![Some(a), Some(a)],
                 ..Default::default()
@@ -478,7 +478,7 @@ mod tests {
         stats.fields.max_hit_points = 75;
         let upgrade = w.register_upgrade(stats);
         let mut record = Box::new(crate::world::Unit::new(true));
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         record.unit.unit_class = Some(class);
         record.unit.stats = Some(upgrade);
         record.complex.active_group = Some(group);
@@ -504,7 +504,7 @@ mod tests {
         let mut world = crate::World::new();
         let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let mut record = Box::new(crate::world::Unit::new(true));
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         record.rts.unit_id = 0x0200_000b;
         record.rts.tile_x = 3;
         record.rts.tile_y = -1;

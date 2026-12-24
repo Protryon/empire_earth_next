@@ -162,7 +162,7 @@ fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
     let (id, citizen) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (_, prey) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.units_mut().get_mut(id).unwrap().complex.active_goal = Some(goal);
@@ -275,9 +275,9 @@ fn living_walk_skips_dead_and_missing_complex_links_without_losing_the_next_unit
     let (alive, handle) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     let (target, complex) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     for id in [dead, alive, target] {
-        units.get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        units.get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     }
-    units.get_mut(missing).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    units.get_mut(missing).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     let u = units.get_mut(dead).unwrap();
     u.rts.next = Some(missing);
     u.unit.hit_points = 0;

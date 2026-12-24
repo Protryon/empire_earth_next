@@ -856,7 +856,7 @@ fn stationary_sea_path_checks_depth_and_finishes_against_the_post_request_waypoi
     fields.fields.water_kind = 2;
     let class = world.unit_classes_mut().insert(id, fields);
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.tile = Some(crate::ids::TilePos::new(0, 0));
     u.unit.unit_class = Some(id);
     u.complex.water_state = 7;
@@ -1228,7 +1228,7 @@ fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
         crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [6.8, 4.5, 0.], ..Default::default() }),
     );
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(class);
     unit.rts.tile_x = 5;
     unit.rts.tile_y = 4;

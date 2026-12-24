@@ -222,7 +222,7 @@ fn installed_target_reach_uses_the_directed_continent_link_after_a_failed_path()
     crate::astar::pm::install_standalone(&mut w, cm);
     let mut place = |x| {
         let mut u = Box::new(Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.rts.tile_x = x;
         u.rts.tile_y = 1;
         w.units_mut().insert(u, false).1
@@ -319,12 +319,12 @@ fn attack_destination_defers_only_an_on_map_flight() {
     world.unit_classes_mut().insert(id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.unit.unit_class = Some(id);
-    actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (_, unit) = world.units_mut().insert(actor, false);
     let mut other = Box::new(crate::world::Unit::new(true));
     other.rts.tile_x = OFF_MAP;
     other.rts.tile_y = 14;
-    other.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    other.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (key, target) = world.units_mut().insert(other, false);
     assert!(matches!(Destination::read(&world, Some(unit), Some(target)), Destination::Unavailable));
     world.units_mut().get_mut(key).unwrap().rts.tile_x = 9;
@@ -352,7 +352,7 @@ fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
     let make = |tile: i32, x: f32| {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.unit_class = Some(id);
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.tile_x = tile;
         unit.rts.tile_y = tile;
         unit.physical_model.location.m[0][3] = x;
@@ -668,7 +668,7 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
     let id = crate::ids::ClassId::new(1);
     let class = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
     let mut shooter = Box::new(crate::world::Unit::new(true));
-    shooter.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    shooter.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     shooter.physical_model.frame = 4;
     let (key, _) = world.units_mut().insert(shooter, false);
     let animation = |world: &mut crate::World, sound| {
@@ -706,7 +706,7 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     stats.fields.can_fire_over_walls = true;
     stats.fields.reload_time = 1001;
     let mut shooter = Box::new(crate::world::Unit::new(true));
-    shooter.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    shooter.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     shooter.unit.unit_class = Some(id);
     shooter.unit.stats = Some(world.register_upgrade(stats));
     let (key, unit) = world.units_mut().insert(shooter, false);
@@ -778,7 +778,7 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.unit_class = Some(class);
     unit.unit.stats = Some(world.register_upgrade(stats));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.animation = 1;
     let (id, unit) = world.units_mut().insert(unit, false);
     assert_eq!(world.graphics().part(handle, 1, crate::geom::graphic::Tags::Count).tag_count, Some(2));
@@ -799,7 +799,7 @@ fn filtered_impacts_run_through_to_the_next_output_and_trails_precede_ammo() {
     let class = crate::ids::ClassId::new(1);
     let class_handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(class);
     unit.complex.ammunition = 4;
     let (key, _) = world.units_mut().insert(unit, false);
@@ -830,7 +830,7 @@ fn after_effects_the_last_round_ends_flight_and_skips_the_special_tag() {
     ship.fields.unit_type = W_TYPE_SP15_CAPITAL_SHIP;
     world.unit_classes_mut().insert(class, ship);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(class);
     unit.complex.weapon_tag_point = 1;
     unit.complex.flight_time = 200;

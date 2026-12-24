@@ -138,7 +138,7 @@ mod imp {
         rec::try_with_unit_in(
             p,
             |unit| {
-                if unit.rts.object_kind.value == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                if unit.rts.object_kind.is_complex() {
                     unit.goal_queue_count()
                 } else {
                     0

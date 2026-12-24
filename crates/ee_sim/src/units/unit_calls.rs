@@ -4,7 +4,6 @@
 use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
-use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 #[cfg(not(test))]
 use crate::units::rec;
 
@@ -16,7 +15,7 @@ pub(crate) fn unit_is_passable_by(
     class: Option<&crate::world::UnitClass>,
     other: Option<UnitHandle>,
 ) -> bool {
-    if unit.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT {
+    if unit.rts.object_kind.is_complex() {
         return super::cu_world::is_passable_by(world, unit, class, other);
     }
     let Some(class) = class else { return false };
@@ -38,7 +37,7 @@ pub(crate) struct LifecycleUnit {
 }
 impl LifecycleUnit {
     pub(crate) fn read(handle: crate::ids::UnitHandle, row: Option<&crate::world::Unit>) -> Self {
-        Self { handle, complex: row.is_some_and(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT) }
+        Self { handle, complex: row.is_some_and(|u| u.rts.object_kind.is_complex()) }
     }
 }
 
@@ -91,11 +90,7 @@ pub(super) enum NodeRelease {
 impl NodeRelease {
     pub(super) fn begin(step: super::step::UnitStep<'_>, last: bool) -> Self {
         let unit = step.handle;
-        if step
-            .key
-            .and_then(|id| step.world.units().get(id))
-            .is_some_and(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)
-        {
+        if step.key.and_then(|id| step.world.units().get(id)).is_some_and(|u| u.rts.object_kind.is_complex()) {
             return Self::Model(super::cu_life::PendingModelRelease::free_parts(step));
         }
         let unit = unit.expect("live unit");
@@ -115,8 +110,7 @@ pub mod game {
     use crate::world::game_hooks::GameWorld;
 
     fn is_complex(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &crate::World) -> bool {
-        rec::with_unit_in(owner, unit, |u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT, sim_world)
-            .unwrap_or(false)
+        rec::with_unit_in(owner, unit, |u| u.rts.object_kind.is_complex(), sim_world).unwrap_or(false)
     }
 
     /// Copying a transport can recursively convert its passengers. Resolve
@@ -202,11 +196,8 @@ pub mod game {
     /// drawn and nothing hits it.
     pub fn install_model(owner: &dyn GameWorld, unit: UnitHandle, foundation: bool, sim_world: &mut crate::World) {
         let source = crate::units::unit_queries::UnitQueries { unit: Some(unit), class: None };
-        let complex = source.inspect_link_for(
-            owner,
-            |_, row| row.is_some_and(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT),
-            sim_world,
-        );
+        let complex =
+            source.inspect_link_for(owner, |_, row| row.is_some_and(|u| u.rts.object_kind.is_complex()), sim_world);
         if complex {
             cu_misc::install_model(&mut Complex::for_owner(owner), Some(unit), foundation, sim_world);
         }

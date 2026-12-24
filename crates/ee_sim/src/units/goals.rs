@@ -457,7 +457,7 @@ impl MarkerQueue {
         unit: &crate::world::Unit,
         scan: bool,
     ) -> (Option<GoalId>, Option<EEUnitGoalKind>) {
-        if unit.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !unit.rts.object_kind.is_complex() {
             return (None, None);
         }
         let back = |index: usize| unit.owned_goal_queue(index).and_then(|q| q.goals.last().copied()).flatten();
@@ -1214,8 +1214,7 @@ impl QueuePass {
                 required @ (Phase::RequireQueue | Phase::RequireListed { .. }) => {
                     let present = match required {
                         Phase::RequireListed { complex_only } => world.units().get_by_handle(unit).is_some_and(|u| {
-                            (!complex_only || u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-                                && index < u.goal_queue_count()
+                            (!complex_only || u.rts.object_kind.is_complex()) && index < u.goal_queue_count()
                         }),
                         _ => queue.is_some(),
                     };
@@ -1705,7 +1704,7 @@ mod tests {
             let mut w = crate::World::new();
             w.goals_mut().enable_fixture_orders();
             let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), false);
-            w.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            w.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
             let (_, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
             let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(w));
@@ -1750,7 +1749,7 @@ mod tests {
     fn flight_order_samples_the_command_only_after_owner_binding() {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 1);
         world.goals_mut().enable_fixture_orders();
         let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalCastCalamity, false, 0);
@@ -1805,7 +1804,7 @@ mod tests {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let row = world.units_mut().get_mut(id).unwrap();
-        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         row.push_owned_goal_queue(Box::default());
         let present = |world: &mut crate::World, index, phase| {
             let mut pass = QueuePass::new(index, phase);
@@ -1816,7 +1815,7 @@ mod tests {
         assert!(!present(&mut world, 1, Phase::RequireQueue));
         assert!(present(&mut world, 0, Phase::RequireListed { complex_only: true }));
         assert!(!present(&mut world, 1, Phase::RequireListed { complex_only: true }));
-        world.units_mut().get_mut(id).unwrap().rts.object_kind.value = 0;
+        world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
         assert!(!present(&mut world, 0, Phase::RequireListed { complex_only: true }));
         assert!(present(&mut world, 0, Phase::RequireListed { complex_only: false }));
     }
@@ -1960,7 +1959,7 @@ mod tests {
     fn group_marker_keeps_the_latest_time_and_breaks_ties_by_queue_order() {
         let mut world = crate::World::new();
         let mut carrier = crate::world::Unit::new(true);
-        carrier.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        carrier.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         world.units_mut().name(&mut carrier);
         grow_unit_goal_queues(&mut carrier, 3);
         let older = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 7);

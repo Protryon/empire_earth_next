@@ -22,7 +22,7 @@ use ee_sim::netmsg::ffi::{self, Member, Outgoing};
 use ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use ee_sim::netmsg::schema::Kind;
 use ee_sim::netmsg::session::players_send;
-use ee_sim::units::kinds::EE_OBJECT_UNIT;
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server};
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::Unit;
@@ -594,7 +594,7 @@ pub fn match_archive() -> Vec<Vec<u8>> {
     seat.next_unit = 77;
     Roster { seats: vec![seat], teams: vec![vec![me]] }.install(&mut world).expect("one seat");
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.object_kind.value = EE_OBJECT_UNIT;
+    unit.rts.object_kind = ObjectKind::Unit;
     unit.rts.unit_id = SavedUnitId::from_parts(me, 1).raw();
     unit.rts.player = Some(me);
     unit.unit.hit_points = 50;

@@ -3,14 +3,14 @@ use ee_game::{gamecpp::sim_calls, sim_world};
 use ee_sim::ids::UnitHandle;
 use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields};
 use ee_sim::units::cu_fwd_view::{release_unit_ref_in, unit_reference_in};
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::world::heads::AreaEffectHead;
 
 fn create_complex(cell: &sim_world::WorldCell, sim_world: &mut ee_sim::World) -> UnitHandle {
     let unit = ee_sim::units::u12a_small::game::create_unit(cell, sim_world);
     {
         let record = sim_world.units().get_by_handle(unit).unwrap();
-        assert_eq!(record.rts.object_kind.value, EE_OBJECT_COMPLEX_UNIT);
+        assert_eq!(record.rts.object_kind, ObjectKind::ComplexUnit);
         assert!(record.waypoints.is_some());
     };
     unit
