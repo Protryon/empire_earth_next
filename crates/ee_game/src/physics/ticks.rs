@@ -51,7 +51,13 @@ pub(super) fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
         if saved.ticks_to_process != 0
             || gc::net::global().is_paused()
             || saved.game_over
-            || crate::gamecpp::camera_io::unit(frame.owner, &frame.owner.camera, 0, sim_world).is_none()
+            || crate::gamecpp::camera_io::unit(
+                frame.owner,
+                &frame.owner.camera,
+                crate::app::camera::CameraSlot::Focus,
+                sim_world,
+            )
+            .is_none()
         {
             crate::gamecpp::camera_host::update(frame.owner, &session, p.shared.clock.timer_seconds(), sim_world);
         }
