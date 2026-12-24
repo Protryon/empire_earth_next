@@ -25,6 +25,7 @@ use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::TerrainType;
 use crate::ids::CalamityClassHandle;
+use crate::ids::CalamityId;
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
@@ -227,7 +228,7 @@ impl Default for EeCalamityData {
 /// Manager index for a fresh lookup or an existing class retained by a goal.
 #[derive(Clone, Copy, Debug)]
 pub enum ClassKey {
-    Index(u32),
+    Index(CalamityId),
     Handle(Option<CalamityClassHandle>),
 }
 

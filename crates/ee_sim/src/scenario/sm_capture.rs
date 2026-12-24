@@ -13,6 +13,7 @@
 
 use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
+use crate::ids::ClassId;
 use crate::ids::{ScenarioElementId, ScenarioManagerId, UnitHandle};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
@@ -926,7 +927,7 @@ pub(super) fn tokens<W: CaptureWorld>(w: &mut W, text: &[u8], result: &[u8], see
 pub(super) fn placement<W: CaptureWorld>(
     w: &mut W,
     object: ScenarioElementId,
-    unit_type: u32,
+    unit_type: ClassId,
     random: bool,
     result: bool,
     [x, y]: [f32; 2],
@@ -941,7 +942,7 @@ pub(super) fn placement<W: CaptureWorld>(
         manager,
         |r, lists| {
             r.i32(index_of(lists, ScenarioElementKind::Objects, Some(object)));
-            r.u32(unit_type as u32);
+            r.u32(unit_type.raw().into());
             r.u32(b(random) | (b(result) << 1));
             r.f32(x);
             r.f32(y);

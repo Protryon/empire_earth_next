@@ -14,7 +14,7 @@ use crate::game_ids::TerrainType;
 use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{
-    GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
+    ClassId, GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
 use crate::unit_ids::EEUnitActionID;
@@ -1030,8 +1030,8 @@ impl<'t> ClassView<'t> {
     pub fn category(&self) -> EEUnitCategory {
         self.unit_class().fields.category
     }
-    pub fn unit_type(&self) -> u64 {
-        self.unit_class().fields.unit_type as u64
+    pub fn unit_type(&self) -> crate::ids::ClassId {
+        self.unit_class().fields.unit_type
     }
     pub fn family(&self) -> FamilyId {
         self.unit_class().fields.family
@@ -1141,9 +1141,8 @@ impl<'t> GroupView<'t> {
     pub fn kind_flags(&self) -> crate::unit_ids::UnitKinds {
         self.token.inspect(|w| w.groups().get(self.id).map(|g| g.kind_flags)).unwrap_or_default()
     }
-    pub fn unit_type_count(&self, unit_type: i32) -> i32 {
-        self.token.inspect(|w| w.groups().get(self.id)?.type_counts.get(&i64::from(unit_type)).copied()).unwrap_or(0)
-            as i32
+    pub fn unit_type_count(&self, unit_type: ClassId) -> i32 {
+        self.token.inspect(|w| w.groups().get(self.id)?.type_counts.get(&unit_type).copied()).unwrap_or(0) as i32
     }
     /// `GetNumUnits()`
     pub fn len(&self) -> usize {

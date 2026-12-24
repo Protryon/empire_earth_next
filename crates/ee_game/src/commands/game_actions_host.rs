@@ -77,7 +77,7 @@ pub trait OrderHost: SelectHost {
     fn group_kinds(&mut self, world: &World) -> UnitKinds;
     fn group_count_of(&mut self, category: EEUnitCategory, world: &World) -> usize;
     fn group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle>;
-    fn group_type_count(&mut self, unit_type: i64, world: &World) -> i64;
+    fn group_type_count(&mut self, unit_type: ClassId, world: &World) -> i64;
     fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle>;
     fn group_first_with(&mut self, kind: UnitKinds, world: &World) -> Option<UnitHandle>;
     fn group_contains(&mut self, unit: Option<UnitHandle>, world: &World) -> bool;
@@ -128,7 +128,7 @@ pub trait OrderHost: SelectHost {
 
     // a unit's class
     fn class(&mut self, unit: UnitHandle, world: &World) -> Option<UnitClassHandle>;
-    fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64;
+    fn unit_type(&mut self, unit: UnitHandle, world: &World) -> ClassId;
     fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory>;
     fn family(&mut self, unit: UnitHandle, world: &World) -> FamilyId;
     fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool;
@@ -174,7 +174,7 @@ pub trait CalamityHost: OrderHost {
     /// The tiles a side of the technology's unit class (`None`: it makes none).
     fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64>;
     /// Whether the technology of the current player is one of this unit type's.
-    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: i64, world: &World) -> bool;
+    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: ClassId, world: &World) -> bool;
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3];
     /// The id of the unit the class would strike at the mouse (-1: none, or it strikes a place).
     fn default_target(&mut self, class: Option<CalamityClassHandle>, world: &mut World) -> i32;

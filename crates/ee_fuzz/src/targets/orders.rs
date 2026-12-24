@@ -49,7 +49,7 @@ pub fn small_world() -> WorldStore {
     for (class, category) in CLASSES {
         let mut row = UnitClass::new();
         row.fields.category = category;
-        row.fields.unit_type = class.into();
+        row.fields.unit_type = ClassId::new(class);
         row.fields.terrain_types[0] = true;
         row.fields.domains = Domains::LAND;
         row.fields.is_complex = 1;

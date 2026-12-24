@@ -183,7 +183,7 @@ pub(crate) fn can_heal_in(
     let hit_points = other.map_or(0, |u| u.unit.hit_points);
     let maximum = stats(w, other).map_or(0, |s| s.fields.max_hit_points);
     let in_set = set != 0 && set < crate::app::unit_sets::count_in(w) && {
-        let ty = other.and_then(|u| w.class(u.unit.unit_class?)).map_or(0, |c| c.fields.unit_type);
+        let ty = other.and_then(|u| w.class(u.unit.unit_class?)).map(|c| c.fields.unit_type).unwrap_or_default();
         crate::app::unit_sets::contains_in(w, set, ty)
     };
     let input = EeCombatCanHealIn {

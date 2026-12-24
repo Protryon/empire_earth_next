@@ -20,7 +20,7 @@
 use crate::astar::cm_query::PathRegion;
 use crate::astar::kinds::ContinentCategory;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, PlayerHandle, TileHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::*;
@@ -29,12 +29,10 @@ use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu_tiles::Tile;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{floor, floor_unsigned};
+use ee_data::known;
 
 /// The categories, unit types, terrains, movement bits and continent categories the bodies test (the C++ enums).
 pub mod k {
-    pub const TR_TYPE_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE04_TOWER as u32;
-    pub const TR_TYPE_HEAVY_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as u32;
-    pub const TR_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
     /// `EEGetPathLengthTo`'s "no path"
     pub const TR_NO_PATH: f32 = 10000.0;
 }
@@ -82,7 +80,7 @@ pub trait TransportMap {
     fn blocked(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: u32,
+        unit_type: ClassId,
         tile: TileHandle,
         sim_world: &crate::World,
     ) -> bool;
@@ -130,8 +128,8 @@ impl Cls {
     pub fn category(&self) -> EEUnitCategory {
         self.f().category
     }
-    pub fn unit_type(&self) -> u32 {
-        self.f().unit_type as u32
+    pub fn unit_type(&self) -> ClassId {
+        self.f().unit_type
     }
     pub fn kinds(&self) -> ClassKinds {
         class_kinds_of(self.category())
@@ -144,7 +142,7 @@ impl Cls {
     }
     /// the siege towers path as walls (`EEGetPathLengthTo`'s last argument)
     fn is_tower(&self) -> bool {
-        self.unit_type() == TR_TYPE_SIEGE_TOWER || self.unit_type() == TR_TYPE_HEAVY_SIEGE_TOWER
+        self.unit_type() == known::unit::SIEGE04_TOWER || self.unit_type() == known::unit::SIEGE06_HEAVY_TOWER
     }
 }
 

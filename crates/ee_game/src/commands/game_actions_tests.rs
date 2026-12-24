@@ -2,10 +2,10 @@
 //! (`game_actions_numbers.rs`), the paths pinned one by one.
 
 use ee_base::math::types::GeRectangle;
+use ee_data::known;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{ClassId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::GameMessageKind;
-use ee_sim::unit_ids::EEUnitTypeID;
 
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;
@@ -185,9 +185,9 @@ fn an_enemy_building_in_fog_is_an_attack_target_only_if_the_player_remembers_it(
 #[test]
 fn the_lasso_picks_its_message_by_type_and_flags() {
     let sim_world = &mut ee_sim::World::new();
-    assert_eq!(lasso_type(0xdf, 0xdf), None);
-    assert_eq!(lasso_type(0xdf, 0xe0), Some(ClassId::new(0xdf)));
-    assert_eq!(lasso_type(0, 0xe0), None);
+    assert_eq!(lasso_type(ClassId::new(0xdf), 0xdf), None);
+    assert_eq!(lasso_type(ClassId::new(0xdf), 0xe0), Some(ClassId::new(0xdf)));
+    assert_eq!(lasso_type(ClassId::new(0), 0xe0), None);
     let mut r = EeScreensGaFields::zeroed(ActionKind::Lasso);
     let mut seen = Vec::new();
     let mut h = script(|op, _, i, f| match op {
@@ -198,11 +198,11 @@ fn the_lasso_picks_its_message_by_type_and_flags() {
         }
         _ => 0,
     });
-    for (flags, ty) in [(0, 5u32), (2, 5), (1, 5), (4, 5), (1, 0xffff_ffff), (0, 0xdf)] {
+    for (flags, ty) in [(0, 5), (2, 5), (1, 5), (4, 5), (1, 0xffff), (0, 0xdf)] {
         Ga::new(&mut r, &mut h).lasso_select(
             GeRectangle { left: 11., top: 22., right: 33., bottom: 44. },
             flags,
-            lasso_type(ty, 0x300),
+            lasso_type(ClassId::new(ty), 0x300),
             9,
             sim_world,
         );
@@ -279,7 +279,7 @@ fn camera_follow_resolves_the_target_again_at_dispatch() {
         (WORLD_UNIT, 0, 73) => 4,
         (UNIT, 4, U_TILE_NODE) => 1,
         (UNIT, 4, U_COMPLEX) => 5,
-        (CLASS, 5, C_TYPE) => EEUnitTypeID::kUnitTypeCameraObject as i64,
+        (CLASS, 5, C_TYPE) => known::unit::X_CAMERA_OBJECT.raw().into(),
         other => panic!("unexpected camera lookup {other:?}"),
     });
     Ga::new(&mut fields, &mut h).run(world);

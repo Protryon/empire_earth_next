@@ -1,6 +1,8 @@
 //! Forest regrowth in simulation order. Only spawning a tree leaves the world borrow.
 
 use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint, world_view::search_terrain};
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::{AreaHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rec;
@@ -206,7 +208,7 @@ mod tests {
         let mut world = World::new();
         let class = crate::ids::ClassId::new(1);
         let mut rock = UnitClass::new();
-        rock.fields.unit_type = 0x2fb;
+        rock.fields.unit_type = ClassId::new(0x2fb);
         world.unit_classes_mut().insert(class, rock);
         let mut mine = Box::new(Unit::new(false));
         mine.unit.unit_class = Some(class);

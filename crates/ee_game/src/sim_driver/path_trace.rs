@@ -129,7 +129,7 @@ impl Trace {
                             self.file,
                             "{id},{x},{y},{handle},{tx},{ty},{domain},{},{},{},{},{},{},{terrain},{passable},{wx},{wy},{},{},{},{}",
                             player.id(),
-                            class.unit_type(),
+                            class.unit_type().raw(),
                             u.active_group_id().map_or(0, |id| id.to_raw()),
                             cx.collision_state,
                             cx.num_path_requests,
@@ -167,7 +167,7 @@ impl Trace {
 /// Only enabled by the controlled EE-SIM benchmark. Send the same selection
 /// and ground order records as the local player's ordinary input.
 struct Fixture {
-    kind: u64,
+    kind: Option<ee_sim::ids::ClassId>,
     count: usize,
     target: [f32; 2],
     formation: bool,
@@ -186,7 +186,7 @@ impl Fixture {
         }
         let positions = BufWriter::new(File::create(path.with_extension("units")).map_err(|e| e.to_string())?);
         Ok(Some(Self {
-            kind: kind.into(),
+            kind: u16::try_from(kind).ok().map(ee_sim::ids::ClassId::new),
             count: count as usize,
             target: [x as f32 + 0.5, y as f32 + 0.5],
             formation: formation != 0,
@@ -221,7 +221,7 @@ impl Fixture {
             for u in player.units_in(world) {
                 if !u.is_complex()
                     || u.hit_points() <= 0
-                    || u.class_in(world).is_none_or(|c| c.unit_type() != self.kind)
+                    || u.class_in(world).is_none_or(|c| Some(c.unit_type()) != self.kind)
                 {
                     continue;
                 }
@@ -237,10 +237,9 @@ impl Fixture {
                     .map_err(|_| io::Error::other("local input rejected"))
             };
             ids.sort_unstable();
-            let class = u16::try_from(self.kind).ok().map(ee_sim::ids::ClassId::new);
             let packets = crate::gamecpp::msg_objs::selection_packets(&ids, 1, M::SelectUnits);
             for (kind, data) in packets {
-                send(crate::gamecpp::msg_objs::selection_record(kind, &data, class))?;
+                send(crate::gamecpp::msg_objs::selection_record(kind, &data, self.kind))?;
             }
             send(new_record(
                 M::PathTo,

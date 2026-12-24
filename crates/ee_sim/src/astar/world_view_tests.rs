@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitActionID;
 
 #[test]
@@ -30,7 +31,7 @@ fn unit() -> TileUnit {
         id: 7,
         hit_points: 10,
         category: Some(EEUnitCategory::kUnitCategoryAirplane),
-        unit_type: 0,
+        unit_type: ClassId::default(),
         blocks_tile: true,
         is_wall: false,
         foundation: false,
@@ -56,13 +57,13 @@ fn the_area_blocker_is_a_live_tile_blocker_or_gate_not_a_foundation() {
 #[test]
 fn the_wood_kinds_by_tree_type() {
     for t in [0xee, 0xef, 0x151, 0x152, 0x153, 0x154, 0x155, 0x156, 0x157, 0x158] {
-        assert_eq!(resource_kind(t), 1, "{t:#x}");
+        assert_eq!(resource_kind(ClassId::new(t)), 1, "{t:#x}");
     }
     for t in [0x159, 0x15a, 0x15e, 0x15f, 0x160, 0x161] {
-        assert_eq!(resource_kind(t), 3, "{t:#x}");
+        assert_eq!(resource_kind(ClassId::new(t)), 3, "{t:#x}");
     }
     for t in [0, 0xed, 0xf0, 0x150, 0x15b, 0x15c, 0x15d, 0x162] {
-        assert_eq!(resource_kind(t), 2, "{t:#x}");
+        assert_eq!(resource_kind(ClassId::new(t)), 2, "{t:#x}");
     }
 }
 

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::units::host::Numbered;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -21,12 +22,12 @@ struct MockUnit {
 struct Mock {
     units: Vec<MockUnit>,
     /// the set 0x62's unit types; the hostile (player, other id) pairs
-    set: Vec<u32>,
+    set: Vec<ClassId>,
     enemies: Vec<(u64, i32)>,
 }
 
 impl Mock {
-    fn add(&mut self, x: f32, y: f32, player: i32, unit_type: u32, sphere: f32) -> crate::ids::UnitHandle {
+    fn add(&mut self, x: f32, y: f32, player: i32, unit_type: ClassId, sphere: f32) -> crate::ids::UnitHandle {
         let class = EeUnitsUnitClassFields {
             unit_type: unit_type as _,
             inner_collision_sphere: sphere,
@@ -215,9 +216,9 @@ fn a_gate_line_is_level_on_flat_tiles_or_ramps_within_0_6() {
 fn a_gate_opens_for_friends_and_against_enemies_near_it() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
-    let gate = m.add(5.0, 5.0, 1, 0x200, 0.5);
-    let door = m.add(6.0, 5.0, 1, 0x200, 0.5);
-    let post = m.add(7.0, 5.0, 1, 0x200, 0.5);
+    let gate = m.add(5.0, 5.0, 1, ClassId::new(0x200), 0.5);
+    let door = m.add(6.0, 5.0, 1, ClassId::new(0x200), 0.5);
+    let post = m.add(7.0, 5.0, 1, ClassId::new(0x200), 0.5);
     m.u(gate).next = Some(door);
     m.u(door).next = Some(post);
     // the pieces themselves are near, but they do not move
@@ -225,7 +226,7 @@ fn a_gate_opens_for_friends_and_against_enemies_near_it() {
         m.u(piece).max_velocity = 0.0;
     }
     // a friendly soldier 1.2 from the post (range (0.25 + 1)^2 = 1.5625)
-    let soldier = m.add(8.2, 5.0, 1, 0x10, 0.5);
+    let soldier = m.add(8.2, 5.0, 1, ClassId::new(0x10), 0.5);
     assert!(passer_near(&mut m, Some(gate), sim_world));
     assert!(!enemies_near(&mut m, Some(gate), sim_world));
     // standing still it does not pass; an enemy of the set does, for both tests
@@ -236,7 +237,7 @@ fn a_gate_opens_for_friends_and_against_enemies_near_it() {
     m.enemies.push((101, 2));
     m.enemies.push((102, 1));
     assert!(!passer_near(&mut m, Some(gate), sim_world));
-    m.set.push(0x10);
+    m.set.push(ClassId::new(0x10));
     assert!(passer_near(&mut m, Some(gate), sim_world));
     assert!(enemies_near(&mut m, Some(gate), sim_world));
     // too far

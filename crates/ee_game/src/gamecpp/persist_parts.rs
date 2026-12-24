@@ -674,7 +674,7 @@ fn save_active_calamities(list: &[CastHandle], file: &mut GameFile, sim_world: &
     let _ = file.write_i32(list.len() as i32);
     for &calamity in list {
         let found =
-            sim_world.calamity_classes.class_index(super::records::calamity(calamity, sim_world).links.class).is_some();
+            sim_world.calamity_classes.id_of(super::records::calamity(calamity, sim_world).links.class).is_some();
         verify(
             found,
             349,
@@ -990,7 +990,10 @@ mod tests {
                 let class = ee_sim::tech::calamity_class::CalamityClassRecord { fields, functor };
                 crate::gamecpp::calamity_objects::install_classes(vec![Some(class)], sim_world);
                 let mut cast = ee_sim::world::heads::CalamityHead::empty();
-                let class = sim_world.calamity_classes.class(ee_sim::tech::calamity_class::ClassKey::Index(0)).unwrap();
+                let class = sim_world
+                    .calamity_classes
+                    .class(ee_sim::tech::calamity_class::ClassKey::Index(ee_sim::ids::CalamityId::new(0)))
+                    .unwrap();
                 cast.links.class = class.handle;
                 let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
                 let file = memory.file();

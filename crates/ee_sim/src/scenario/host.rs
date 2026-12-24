@@ -2,7 +2,7 @@
 //! Keep each query in the same order as its caller's decision.
 
 use crate::game_ids::ResourceType;
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::SetAttribute;
 use crate::world::graphic_effects::GraphicEffectId;
@@ -158,7 +158,7 @@ pub trait Host {
     }
     /// A read of two arguments.
     fn set_player_attribute(&mut self, _player: i32, _change: SetAttribute, _sim_world: &mut crate::World) {}
-    fn create_unit(&mut self, _player: i32, _unit_type: i32, _sim_world: &mut crate::World) {}
+    fn create_unit(&mut self, _player: i32, _unit_type: ClassId, _sim_world: &mut crate::World) {}
     /// A tile list the world makes (`TileQuery`), in its order.
     fn tiles(&mut self, _op: TileQuery, _sim_world: &mut crate::World) -> Vec<(i32, i32)> {
         Vec::new()
@@ -336,7 +336,7 @@ impl Host for EeScenarioHost<'_> {
     ) {
         crate::scenario::sm_capture_game::capture_players(self.scene, kind, single, result, players, seed, sim_world)
     }
-    fn create_unit(&mut self, player: i32, unit_type: i32, sim_world: &mut crate::World) {
+    fn create_unit(&mut self, player: i32, unit_type: ClassId, sim_world: &mut crate::World) {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, sim_world);
     }
     fn set_player_attribute(&mut self, player: i32, request: SetAttribute, sim_world: &mut crate::World) {

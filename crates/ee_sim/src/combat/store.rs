@@ -5,7 +5,7 @@
 
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
-use crate::ids::FamilyId;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -45,7 +45,7 @@ pub struct EeCombatStoredUnit {
     pub tile: Option<[i32; 2]>,
     pub hit_points: i32,
     /// No class is distinct from a class with a full-width type ID.
-    pub unit_type: Option<u32>,
+    pub unit_type: Option<ClassId>,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub category: Option<EEUnitCategory>,
     /// `mCommand ? mCommand->mType : 0`
@@ -81,7 +81,7 @@ impl EeCombatStoredUnit {
 impl EeCombatStoredUnit {
     pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
         self.category.is_some()
-            && self.unit_type.is_some_and(|unit_type| role.is_of(self.set_roles, unit_type as i32, self.category))
+            && self.unit_type.is_some_and(|unit_type| role.is_of(self.set_roles, unit_type, self.category))
     }
 }
 

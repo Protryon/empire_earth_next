@@ -104,7 +104,7 @@ impl crate::World {
 
     /// The technology that makes a unit class for a player: that of the unit it stands in for, else its own.
     pub fn technology_of(&self, player: Option<&Player>, class: &UnitClass) -> Option<TechnologyId> {
-        let unit_type = class.fields.unit_type as i32;
+        let unit_type = i32::from(class.fields.unit_type.raw());
         let made = player.and_then(|p| p.civilization.replaced_units.iter().find(|r| r.new == unit_type));
         made.and_then(|r| class_at(self, r.old)).unwrap_or(class).fields.technology
     }

@@ -122,8 +122,8 @@ impl<T: ReplayHost + ?Sized> IconBarHost for T {
     fn id(&mut self, unit: IconUnit, _: &ee_sim::World) -> SavedUnitId {
         SavedUnitId::new(self.op(EE_SCREENS_IB_OP_UNIT_ID, trace(unit), 0, &mut []) as u32)
     }
-    fn unit_type(&mut self, unit: IconUnit, _: &ee_sim::World) -> u64 {
-        self.op(EE_SCREENS_IB_OP_UNIT_TYPE, trace(unit), 0, &mut []) as u64
+    fn unit_type(&mut self, unit: IconUnit, _: &ee_sim::World) -> ClassId {
+        ClassId::new(self.op(EE_SCREENS_IB_OP_UNIT_TYPE, trace(unit), 0, &mut []) as u16)
     }
     fn class(&mut self, unit: IconUnit, _: &ee_sim::World) -> UnitClass {
         let flags = self.op(EE_SCREENS_IB_OP_CLASS, trace(unit), 0, &mut []);

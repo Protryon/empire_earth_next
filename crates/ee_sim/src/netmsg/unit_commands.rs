@@ -4,6 +4,8 @@
 use super::Replacement;
 #[cfg(not(test))]
 use super::{DeleteRefund, UnitCommand};
+#[cfg(test)]
+use crate::ids::ClassId;
 #[cfg(not(test))]
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;
@@ -190,9 +192,9 @@ mod tests {
             world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             (key, handle)
         };
-        let (_, selected) = insert(crate::ids::ClassId::new(1), 71);
-        let (other, head) = insert(crate::ids::ClassId::new(2), 72);
-        let (same, _) = insert(crate::ids::ClassId::new(3), 71);
+        let (_, selected) = insert(crate::ids::ClassId::new(1), ClassId::new(71));
+        let (other, head) = insert(crate::ids::ClassId::new(2), ClassId::new(72));
+        let (same, _) = insert(crate::ids::ClassId::new(3), ClassId::new(71));
         world.units_mut().get_mut(other).unwrap().rts.next = Some(same);
         let mut player = Box::new(crate::world::Player::new());
         player.objects.first_unit = Some(head);
@@ -214,7 +216,7 @@ mod tests {
         class.fields.inner_collision_sphere = 1.0;
         class.fields.outer_collision_sphere = 2.0;
         class.fields.domains = Domains::NONE;
-        class.fields.unit_type = 71;
+        class.fields.unit_type = ClassId::new(71);
         world.unit_classes_mut().insert(id, class);
         let mut insert = || {
             let mut unit = Box::new(crate::world::Unit::new(true));

@@ -78,7 +78,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.is_complex = 1;
     class.fields.is_deletable = true;
-    class.fields.unit_type = u32::from(id.raw());
+    class.fields.unit_type = id;
     class.fields.domains = Domains::LAND;
     class.fields.tile_size = 1;
     class.fields.terrain_types[0] = true;

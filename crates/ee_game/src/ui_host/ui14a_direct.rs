@@ -214,7 +214,7 @@ pub(crate) fn md_in_wonder_set(rec: &FormCallHead, sim_world: &ee_sim::World) ->
                 let unit_type = world.class(complex.unit.unit_class?)?.fields.unit_type;
                 let first = units.get(rec.o.first?)?;
                 let set = world.upgrade(first.unit.stats?)?.fields.wonder_unit_set;
-                Some(ee_sim::app::unit_sets::contains_in(world, set as u32 as usize, unit_type as u32))
+                Some(ee_sim::app::unit_sets::contains_in(world, set as u32 as usize, unit_type))
             })(sim_world)
         })
         .unwrap_or(false)
@@ -259,7 +259,7 @@ pub(crate) fn uh_send_load(unit_type: ClassId) {
 
 /// The unit's type.
 pub(crate) fn up_unit_type(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<ClassId> {
-    ClassId::from_record(class_read(unit, |class| class.unit_type, sim_world) as i32)
+    Some(class_read(unit, |class| class.unit_type, sim_world))
 }
 /// The class of a unit type in the table.
 fn class_at(unit_type: ClassId, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
@@ -314,12 +314,12 @@ pub(crate) fn sbt_first_category(rec: &FormCallHead, sim_world: &ee_sim::World) 
         sim_world,
     )
 }
-pub(crate) fn sbt_first_type(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn sbt_first_type(rec: &FormCallHead, sim_world: &ee_sim::World) -> ClassId {
     crate::gamecpp::records::with_class(
         r::class_of(unit_of(rec.o.first, sim_world), sim_world),
         |rec| rec.fields.unit_type,
         sim_world,
-    ) as i64
+    )
 }
 pub(crate) fn sbt_send_unload(rec: &FormCallHead, sim_world: &ee_sim::World) {
     let first = unit_of(rec.o.first, sim_world);
@@ -348,10 +348,10 @@ pub(crate) fn sbt_class_population(class: UnitClassHandle, sim_world: &ee_sim::W
     r::with_class(class, |rec| rec.fields.weight, sim_world) as i64
 }
 /// `gUnitSetManager.GetSet(0x2f)->Contains(unit)` (false without the set).
-pub(crate) fn sbt_in_fanatic_set(rec: &FormCallHead, unit: i64, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn sbt_in_fanatic_set(rec: &FormCallHead, unit: ClassId, sim_world: &ee_sim::World) -> bool {
     rec.owner.is_some_and(|_owner| {
         let world = &*sim_world;
-        ee_sim::app::unit_sets::contains_in(world, 0x2f, unit as u32)
+        ee_sim::app::unit_sets::contains_in(world, 0x2f, unit)
     })
 }
 pub(crate) fn sbt_main_group_l1c(value: i64) {
@@ -651,26 +651,26 @@ fn placement_player(player: Option<PlayerId>, sim_world: &ee_sim::World) -> Opti
 pub(crate) fn pl_gate_highlight(
     owner: &crate::sim_world::WorldCell,
     player: Option<PlayerId>,
-    wall_type: i32,
+    wall_type: ClassId,
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
         placement_player(player, sim_world),
-        i64::from(wall_type),
+        wall_type,
         sim_world,
     )
 }
 pub(crate) fn pl_gate_unhighlight(
     owner: &crate::sim_world::WorldCell,
     player: Option<PlayerId>,
-    wall_type: i32,
+    wall_type: ClassId,
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
         placement_player(player, sim_world),
-        i64::from(wall_type),
+        wall_type,
         sim_world,
     )
 }
@@ -804,13 +804,21 @@ pub(crate) fn improvement_level(unit: UnitHandle, attribute: EEImprovementKind, 
 fn can_produce(
     owner: &crate::sim_world::WorldCell,
     technology: TechnologyId,
-    class: i32,
+    class: ClassId,
     count: i32,
     reason: Option<&mut ByteText>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
     let Some(player) = r::current_player_in(sim_world) else { return false };
-    ee_sim::units::player_kind::can_produce(owner, player, (Some(technology), class, count), true, 3, reason, sim_world)
+    ee_sim::units::player_kind::can_produce(
+        owner,
+        player,
+        (Some(technology), class.raw().into(), count),
+        true,
+        3,
+        reason,
+        sim_world,
+    )
 }
 pub(crate) fn can_produce_research(
     rec: &mut FormCallHead,
@@ -820,7 +828,7 @@ pub(crate) fn can_produce_research(
 ) -> bool {
     let owner = rec.owner.or(rec.scope.owner).expect("production query requires world");
     rec.text.with_wide(|text| {
-        can_produce(owner, research.technology, research.unit_type as i32, count as i32, Some(text), sim_world)
+        can_produce(owner, research.technology, research.unit_type, count as i32, Some(text), sim_world)
     })
 }
 pub(crate) fn can_produce_quiet(
@@ -831,7 +839,7 @@ pub(crate) fn can_produce_quiet(
     can_produce(
         rec.owner.or(rec.scope.owner).expect("production query requires world"),
         r.technology,
-        r.unit_type as i32,
+        r.unit_type,
         1,
         None,
         sim_world,
@@ -843,7 +851,7 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: TechnologyId, s
         r::class_of(r::complex_unit(unit, sim_world), sim_world),
         |rec| rec.fields.unit_type,
         sim_world,
-    ) as i32;
+    );
     let owner = rec.owner.or(rec.scope.owner).expect("production query requires world");
     rec.text.with_wide(|text| can_produce(owner, technology, class, 1, Some(text), sim_world)) as i64
 }
@@ -891,8 +899,8 @@ pub(crate) fn mf_node_load(rec: &mut FormCallHead, technology: TechnologyId, sim
     rec.o.node = current_node(rec, technology, sim_world);
 }
 /// `node->Contains(unit)`.
-pub(crate) fn sbt_node_contains(node: TechNodeId, unit: i64, sim_world: &ee_sim::World) -> bool {
-    sim_world.tech().node_data(node).expect("a loaded tech node's data").contains_class(unit as i32)
+pub(crate) fn sbt_node_contains(node: TechNodeId, unit: ClassId, sim_world: &ee_sim::World) -> bool {
+    sim_world.tech().node_data(node).expect("a loaded tech node's data").contains_class(unit.raw().into())
 }
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
 fn tree_node(
@@ -907,7 +915,7 @@ pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead, sim_world: &ee_sim
     let node = rec.o.node.expect("the form's tech node");
     let wall_type = tt::unit_class(node, 0, sim_world);
     if let Some(gate) = crate::hud::main_form_fields::gate(form(rec)) {
-        gate.set(|g| g.wall_type = wall_type);
+        gate.set(|g| g.wall_type = ClassId::from_record(wall_type));
     }
 }
 pub(crate) fn sh_tree_depends(
@@ -958,7 +966,8 @@ pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead, sim_world: &ee_sim::Wo
 }
 pub(crate) fn hud_node_cost(rec: &mut FormCallHead, r: crate::hud::status_button::Research, sim_world: &ee_sim::World) {
     let node = current_node(rec, r.technology, sim_world).expect("live technology node");
-    rec.text.with_wide(|text| crate::tech_tree::host::write_tech_cost(node, r.unit_type as i32, 1.0, text, sim_world))
+    rec.text
+        .with_wide(|text| crate::tech_tree::host::write_tech_cost(node, r.unit_type.raw().into(), 1.0, text, sim_world))
 }
 pub(crate) fn improvement_cost(
     node: ee_sim::ids::TechNodeId,
@@ -967,7 +976,7 @@ pub(crate) fn improvement_cost(
     out: &mut ByteText,
     sim_world: &ee_sim::World,
 ) {
-    let class = class_read(unit, |class| class.unit_type, sim_world) as i32;
+    let class = class_read(unit, |class| class.unit_type, sim_world).raw().into();
     crate::tech_tree::host::write_tech_cost(node, class, factor, out, sim_world)
 }
 

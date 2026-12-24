@@ -3,6 +3,8 @@
 //! `ee_sim::world`'s views.
 
 use crate::game_ids::ResourceType;
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
@@ -223,7 +225,7 @@ mod tests {
     #[test]
     fn targetable_class_uses_the_supplied_record() {
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 43;
+        class.fields.unit_type = ClassId::new(43);
         class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
         assert!(targetable_class(&class));
         class.fields.category = EEUnitCategory::kUnitCategoryProjectile;

@@ -32,7 +32,7 @@ fn empty() -> World {
     Roster { seats: vec![Seat::human(slot())], teams: vec![] }.install(&mut w).unwrap();
     let mut class = UnitClass::new();
     class.fields.is_complex = 1;
-    class.fields.unit_type = 91;
+    class.fields.unit_type = ClassId::new(91);
     class.fields.is_inactive = false;
     w.unit_classes_mut().insert(CLASS, class);
     w
@@ -194,7 +194,7 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
         worker.links.physics_model = Some(pm::Kind::Land);
         let mut carrier = UnitClass::new();
         carrier.fields.is_complex = 1;
-        carrier.fields.unit_type = 0x2a0;
+        carrier.fields.unit_type = ClassId::new(0x2a0);
         carrier.fields.category = EEUnitCategory::kUnitCategoryFortress;
         carrier.fields.transport_capacity = 5;
         world.unit_classes_mut().insert(FORTRESS, carrier);
@@ -334,7 +334,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
                 let g = w.groups().get(key.unwrap()).unwrap();
                 assert_eq!(g.saved_group, ee_sim::world::group::HotKeyLink::Group(hot.unwrap()));
                 assert_eq!(g.units, saved.units);
-                assert_eq!(g.type_counts.get(&91), Some(&1));
+                assert_eq!(g.type_counts.get(&ClassId::new(91)), Some(&1));
             }
             let active = w.groups().get(p.active_group).unwrap();
             assert_eq!(active.formation, saved.formation);

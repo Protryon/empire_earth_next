@@ -12,9 +12,11 @@ use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::ContinentCategory;
 use crate::astar::{cm_queries, objects};
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::{AreaHandle, PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::tech_consts::EEAreaEffectKind;
+use ee_data::known;
 
 /// Keep both continent queries and the connectivity record in their
 /// original order. Missing site origins skip the second continent query.
@@ -129,13 +131,13 @@ pub(super) fn open_choke_tiles_in(
     world: &crate::World,
     player: &crate::world::Player,
     choke: Option<AreaHandle>,
-    class: i32,
+    class: ClassId,
     units: &mut Vec<UnitHandle>,
 ) -> Vec<Tile> {
     let b = objects::inspect_area_in(world, choke, |a, _| a.hull_bounds).unwrap_or_default();
     let mut area = Rect { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
     let range =
-        player.objects.upgrades.get(class as usize).and_then(|&id| world.upgrade(id)).map_or(0.0, |u| u.fields.range);
+        player.objects.upgrades.get(class.index()).and_then(|&id| world.upgrade(id)).map_or(0.0, |u| u.fields.range);
     area.grow(ee_base::random::float_to_long(range * 2.0), true);
     if let Some(regions) = crate::units::rec::MapSource::Order.select(world).and_then(|map| map.unit_regions_ref()) {
         let bounds = (area.left, area.top, area.right, area.bottom);
@@ -143,7 +145,7 @@ pub(super) fn open_choke_tiles_in(
     }
     if units.iter().any(|&handle| {
         crate::world::UnitView::from_world_handle(world, handle)
-            .is_some_and(|u| u.hit_points() > 0 && u.class_in(world).map_or(0, |c| c.unit_type() as i32) == class)
+            .is_some_and(|u| u.hit_points() > 0 && u.class_in(world).is_some_and(|c| c.unit_type() == class))
     }) {
         return Vec::new();
     }
@@ -210,7 +212,7 @@ pub(super) fn owned_placements_in(
             let (x, y) = u.tile_or_far();
             let complex = u.complex_unit_in(w);
             super::place_host::OwnedPlacement {
-                unit_type: class.map_or(0, |c| c.unit_type() as i32),
+                unit_type: class.map(|c| c.unit_type()).unwrap_or_default(),
                 tile: [x as i32, y as i32],
                 hit_points: u.hit_points() as i32,
                 complex: complex.map(|unit| unit.key()),
@@ -244,7 +246,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
     if let Some(c) = u.class_in(w) {
         let fields = &c.unit_class().fields;
         i.has_class = 1;
-        i.unit_type = fields.unit_type as i32;
+        i.unit_type = fields.unit_type;
         i.tile_size = fields.tile_size;
         i.category = fields.category;
         i.family = fields.family;
@@ -278,7 +280,7 @@ pub(super) fn houses_in_rect(
     let keep = |handle: UnitHandle| {
         crate::world::UnitView::from_world_handle(world, handle).is_some_and(|u| {
             u.player_in(world).is_some_and(|p| p.key() == player)
-                && u.class_in(world).is_some_and(|c| c.unit_type() as i32 == ee_data::known::unit::B_HOUSE)
+                && u.class_in(world).is_some_and(|c| c.unit_type() == known::unit::B_HOUSE)
                 && (include_built || !u.is_built())
                 && u.hit_points() > 0
         })
@@ -314,13 +316,13 @@ pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> 
     }
 }
 
-pub(super) struct SiteClass(pub i32);
+pub(super) struct SiteClass(pub ClassId);
 
 impl super::Selection for SiteClass {
     type Matched<'w> = &'w crate::world::UnitClass;
 
     fn select_in(self, world: &crate::World) -> Option<&crate::world::UnitClass> {
-        world.unit_classes().get(crate::ids::ClassId::new(u16::try_from(self.0).ok()?))
+        world.class(self.0)
     }
 }
 
@@ -410,8 +412,8 @@ mod game {
     use super::*;
 
     impl<'w> Terrain<'w> {
-        pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
-            let class = super::SiteClass(index).select_in(self.world);
+        pub fn walkable(self, unit_type: ClassId) -> impl Fn([i32; 2]) -> bool + 'w {
+            let class = super::SiteClass(unit_type).select_in(self.world);
             move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.terrain_types[t.index()])
         }
     }
@@ -527,17 +529,17 @@ mod tests {
         assert_eq!(tower_chokes_in(&w, &cm, &player, [0, 0]), [near, last]);
         objects::with_area_in(&mut w, last, |_, tiles| tiles.set.create(&[TilePoint { x: 4, y: 6 }])).unwrap();
         let mut units = Vec::new();
-        assert_eq!(open_choke_tiles_in(&w, &player, last, 4, &mut units), [[4, 6]]);
+        assert_eq!(open_choke_tiles_in(&w, &player, last, ClassId::new(4), &mut units), [[4, 6]]);
         let class = crate::ids::ClassId::new(4);
         let mut tower = crate::world::UnitClass::new();
-        tower.fields.unit_type = 4;
+        tower.fields.unit_type = ClassId::new(4);
         w.unit_classes_mut().insert(class, tower);
         let mut building = Box::new(crate::world::Unit::new(true));
         building.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         building.unit.hit_points = 2;
         building.unit.unit_class = Some(class);
         units.push(w.units_mut().insert(building, false).1);
-        assert!(open_choke_tiles_in(&w, &player, last, 4, &mut units).is_empty());
+        assert!(open_choke_tiles_in(&w, &player, last, ClassId::new(4), &mut units).is_empty());
     }
     #[test]
     fn installed_tower_blocks_a_choke_only_while_alive_and_in_range() {
@@ -549,7 +551,7 @@ mod tests {
         let player = Player::new_computer();
         let class = crate::ids::ClassId::new(4);
         let mut tower = UnitClass::new();
-        tower.fields.unit_type = 4;
+        tower.fields.unit_type = ClassId::new(4);
         w.unit_classes_mut().insert(class, tower);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
@@ -569,7 +571,8 @@ mod tests {
             tiles.set.create(&[TilePoint { x: 2, y: 2 }]);
         })
         .unwrap();
-        let open = |world: &crate::World| open_choke_tiles_in(world, &player, Some(choke), 4, &mut Vec::new());
+        let open =
+            |world: &crate::World| open_choke_tiles_in(world, &player, Some(choke), ClassId::new(4), &mut Vec::new());
         w.set_standalone_rate(2, 1.);
         assert_eq!(open(&w), [[2, 2]]);
         w.units_mut().get_mut(key).unwrap().rts.tile_xy.get_or_insert_default()[0] = 2;
@@ -611,7 +614,7 @@ mod tests {
         let player = w.player_key(owner).unwrap();
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.unit_type = 0x25;
+        class.fields.unit_type = ClassId::new(0x25);
         class.fields.tile_size = 2;
         w.unit_classes_mut().insert(class_id, class);
         let mut map = Box::new(Map::new(1.0));
@@ -656,7 +659,7 @@ mod tests {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as u32;
+        class.fields.unit_type = known::unit::X_MECH_ZEUS_PROTOTYPE;
         class.fields.technology = Some(TechnologyId::new(703));
         w.unit_classes_mut().insert(cid, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -679,7 +682,7 @@ mod tests {
     fn owner_scan_preserves_order_and_ignores_a_replaced_complex_link() {
         let mut world = crate::World::new();
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 77;
+        class.fields.unit_type = ClassId::new(77);
         class.fields.is_land_building_class = true;
         class.fields.is_wall = true;
         let class_id = crate::ids::ClassId::new(1);
@@ -705,7 +708,7 @@ mod tests {
         let scan = owned_placements_in(&world, &owner);
         assert_eq!(scan.len(), 2);
         assert_eq!((scan[0].tile[0], scan[1].tile[0]), (21, 9));
-        assert_eq!((scan[0].unit_type, scan[0].hit_points), (77, 40));
+        assert_eq!((scan[0].unit_type, scan[0].hit_points), (ClassId::new(77), 40));
         assert_eq!(scan[0].complex, Some(handle));
         assert!(scan[0].land_building && scan[0].wall);
         assert_eq!(scan[1].complex, None);
@@ -738,7 +741,7 @@ mod tests {
     fn dock_search_needs_both_the_class_and_installed_gaia() {
         use crate::cp::{Owner, Selection};
         let mut w = crate::World::new();
-        let key = || (SiteClass(36), Owner::Slot(0));
+        let key = || (SiteClass(ClassId::new(36)), Owner::Slot(0));
         assert!(key().select_in(&w).is_none());
         let mut dock = crate::world::UnitClass::new();
         dock.fields.tile_size = 4;

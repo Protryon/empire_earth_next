@@ -167,3 +167,57 @@ The `approach` example assumes its three input tables are already
 present. The last reader accepts multiple nonoverlapping directories
 for a single control and trial. It checks the two policy names,
 map balance, matching clocks and both sets of windows.
+
+## Keeping a fighting guard at home
+
+The `brace` pilot checks a transfer at the point an outpost asks
+for troops. From Copper, in a normal game, keep the selected group
+if all of these are true.
+
+* The group is defending and fighting inside the home claim.
+* An armed enemy soldier is visible inside that claim.
+* The request is for our own town outside the claim. No armed
+  enemy soldier is visible within the town's guard radius.
+
+Skip the alternative counterattack on that call too. This leaves
+the group in the local fight. It says nothing about a quiet patrol
+outside the claim or about aid to allies.
+
+Use the same [outpost rule](CLASSIC_FRONTIER_AID.md) in each
+game. For seeds 1713–1728, one seat per map, with zero or five
+extra draws at Copper, the [32 pairs](results/classic_guard_brace_games.csv)
+contain [nine refusals](results/classic_guard_brace_events.csv).
+They change orders in just two games, both without extra draws.
+Eight refusals are requests in the same 1728 game.
+
+| First changed transfer | Members | Own citizen deaths | Enemy citizen deaths | Army | Military exchange | Delivery lead | Raids sent |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1714, 90:53 | 12 | +2 | 0 | +23 | +345 | +5,641 | −7 |
+| 1728, 145:18 | 8 | −2 | −1 | −10 | +675 | +701 | −1 |
+
+The last six columns compare each changed pair at the common
+sample. Both games in each pair reached 150 minutes. Mean delivery
+lead across all 32 pairs increased by 198, with zero median map.
+In the [first 20 minutes](results/classic_guard_brace_after.csv)
+on 1714, our citizen losses stayed the same. The enemy lost six
+fewer citizens and six fewer buildings, and delivered 3,620 more
+resources. On 1728 there were only 282 seconds of follow-up. The
+[force history](results/classic_guard_brace_forces.csv) shows the
+same short window for its 10 and 20 minute rows. Count that once.
+
+Keep this as a candidate for an active home fight. It protected two
+citizens on one map. On the other, the later economic gain came
+after a loss of offensive pressure. These two opportunities do
+not establish that each ordinary request should be refused.
+
+Use the [response pilots](CLASSIC_ROLL_DEVELOPMENT.md#reproduce-the-response-pilots)
+to prepare both scripts at `d0bfe824d1`, then run the following
+on the bank with both offsets.
+
+```bash
+python3 -I "$p/copper_guarding.py" "$bank" "$out/brace" brace {1713..1728} --offsets 0 5
+for reader in after forces; do
+    python3 -I "$p/copper_$reader.py" "$bank" "$out/brace/games.csv" brace \
+        --reference postgoal --minutes 2 10 20 > "$out/brace/$reader.csv"
+done
+```

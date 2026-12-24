@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 type NodeRow = (i32, bool, i64, i32, i32, i32, bool, Vec<i32>, [i32; 7]);
-type ClassRow = (i64, i32, i64, i32, bool, bool, bool);
+type ClassRow = (ClassId, i32, i64, i32, bool, bool, bool);
 type UpgradeRow = (i64, [i32; 13], [i32; 13], i32, bool);
 
 /// A player's world: tech nodes by id (their node data and costs by resource), unit classes, upgrades (level, cost
@@ -57,14 +57,14 @@ impl PlayerHost for World {
         self.limit_checks += 1;
         self.limit
     }
-    fn extra_population(&mut self, _: i64) -> i32 {
+    fn extra_population(&mut self, _: ClassId) -> i32 {
         self.extra
     }
     fn hero_count(&mut self, living: bool, orders: bool) -> i32 {
         self.hero_checks.push((living, orders));
         self.heroes
     }
-    fn can_afford(&mut self, _: Option<crate::ids::TechNodeId>, _: i32, _: i32) -> bool {
+    fn can_afford(&mut self, _: Option<crate::ids::TechNodeId>, _: ClassId, _: i32) -> bool {
         self.log.push("can afford".into());
         true
     }
@@ -72,10 +72,10 @@ impl PlayerHost for World {
     fn local(&self) -> bool {
         self.local
     }
-    fn class(&mut self, t: i64) -> Option<Class> {
+    fn class(&mut self, t: ClassId) -> Option<Class> {
         let c = self.classes.iter().find(|c| c.0 == t)?;
         Some(Class {
-            handle: crate::ids::UnitClassHandle::from_u64(t as u64),
+            handle: crate::ids::UnitClassHandle::from_u64(t.raw().into()),
             tech: Some(TechnologyId::new(c.1)),
             weight: c.2,
             population: c.3,
@@ -292,7 +292,7 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     n.7 = vec![1];
     let mut r = Run::new(World {
         nodes: vec![n],
-        classes: vec![(40, 1003, 1, 2, false, true, false)],
+        classes: vec![(ClassId::new(40), 1003, 1, 2, false, true, false)],
         scale: 1,
         limit: 10,
         heroes: 1,
@@ -373,7 +373,7 @@ fn improving() -> Run {
     costs[4] = 3;
     Run::new(World {
         nodes: vec![node(1004, [0, 0, 100, 0, 0, 0, 0])],
-        classes: vec![(40, 1004, 1, 1, false, false, true)],
+        classes: vec![(ClassId::new(40), 1004, 1, 1, false, false, true)],
         upgrades: vec![(40, levels, costs, 1, true)],
         scale: 1,
         points_max: 10,

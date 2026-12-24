@@ -6,6 +6,7 @@ use crate::ids::{
 };
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
+use ee_data::known;
 
 fn player(number: u8) -> PlayerId {
     PlayerId::new(number).unwrap()
@@ -532,7 +533,7 @@ fn farm_lookup_uses_the_complex_owners_id_and_rejects_reused_slots() {
     world.unit_classes_mut().insert(class, UnitClass::new());
     assert_eq!(farm_id(&world, handle), NONE);
     let mut fields = UnitClass::new();
-    fields.fields.unit_type = UNIT_TYPE_FARM;
+    fields.fields.unit_type = known::unit::B_FARM;
     world.unit_classes_mut().insert(class, fields);
     assert_eq!(farm_id(&world, handle), 27);
     world.units_mut().remove(id);

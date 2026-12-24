@@ -1,5 +1,6 @@
 //! Unit tests of `search.rs` over a fake world (no game, no data).
 
+use crate::ids::ClassId;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::combat::pursuer::pursuer_of;
@@ -233,7 +234,7 @@ fn enemy(tile: (i32, i32), distance: f32) -> Unit {
     Unit {
         tile,
         position: (tile.0 as f32 + 0.5, tile.1 as f32 + 0.5),
-        target: EeCombatSearchTarget { multiple: 0, unit_type: 1, attack: 20.0, max_velocity: 3.0 },
+        target: EeCombatSearchTarget { multiple: 0, unit_type: ClassId::new(1), attack: 20.0, max_velocity: 3.0 },
         distance,
         to_hit: 1.0,
         blocked: false,
@@ -275,7 +276,7 @@ fn search_target_rejects_ignores_and_stops_at_the_preferred_type() {
     let blocked = w.add(Unit { blocked: true, ..enemy((6, 6), 4.0) });
     let unreachable = w.add(Unit { reachable: false, ..enemy((6, 7), 4.0) });
     let preferred = w.add(Unit {
-        target: EeCombatSearchTarget { unit_type: 77, ..enemy((7, 7), 9.0).target },
+        target: EeCombatSearchTarget { unit_type: ClassId::new(77), ..enemy((7, 7), 9.0).target },
         ..enemy((7, 7), 9.0)
     });
     let after = w.add(enemy((7, 6), 4.0));

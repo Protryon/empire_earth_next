@@ -3,7 +3,7 @@
 use super::class_attribute::Adjustment;
 use super::effect_types::AttributeChange;
 use super::kinds::{AmountMode, ClassAttribute, EffectAction, ObjectAction, UnitAttribute};
-use crate::ids::{HerdHandle, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, HerdHandle, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields as Upgrade;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields as Class;
 
@@ -11,7 +11,7 @@ pub trait ClassEffects {
     fn change_class(
         &mut self,
         slot: i32,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         change: AttributeChange,
         seed: Option<u32>,
         sim_world: &mut crate::World,
@@ -23,7 +23,7 @@ impl<T: super::host::Host> ClassEffects for T {
     fn change_class(
         &mut self,
         slot: i32,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         c: AttributeChange,
         seed: Option<u32>,
         _sim_world: &mut crate::World,
@@ -32,7 +32,7 @@ impl<T: super::host::Host> ClassEffects for T {
         let ty = ty.filter(|&ty| {
             let args = [
                 i64::from(slot),
-                i64::from(ty),
+                i64::from(ty.raw()),
                 i64::from(c.attribute),
                 i64::from(c.percent),
                 i64::from(c.amount),
@@ -49,7 +49,7 @@ impl<T: super::host::Host> ClassEffects for T {
                 Trace::CaCapture,
                 &[
                     i64::from(slot),
-                    ty.map_or(-1, i64::from),
+                    ty.map_or(-1, |ty| i64::from(ty.raw())),
                     i64::from(c.attribute) | (i64::from(c.percent) << 32),
                     i64::from(c.amount),
                     i64::from(c.mode),
@@ -63,8 +63,13 @@ impl<T: super::host::Host> ClassEffects for T {
 /// Resolve the same upgrade slot as ClassTarget before committing to a
 /// selection. A stand-in from a partial restore cannot supply base values.
 #[cfg(not(test))]
-pub(super) fn installed_upgrade(world: &crate::World, player: &crate::world::Player, ty: u32, attribute: u32) -> bool {
-    let Some(&handle) = player.objects.upgrades.get(ty as usize) else { return false };
+pub(super) fn installed_upgrade(
+    world: &crate::World,
+    player: &crate::world::Player,
+    ty: ClassId,
+    attribute: u32,
+) -> bool {
+    let Some(&handle) = player.objects.upgrades.get(ty.index()) else { return false };
     let Some(upgrade) = world.upgrade(handle) else { return false };
     let (Some(base), projectile) = upgrade.linked_classes(world.unit_classes()) else { return false };
     let Some(UnitAttribute::Bonus(attribute)) = UnitAttribute::from_number(attribute) else { return true };
@@ -72,7 +77,7 @@ pub(super) fn installed_upgrade(world: &crate::World, player: &crate::world::Pla
         ClassAttribute::Range => base.links.projectile_class.is_none() || projectile.is_some(),
         ClassAttribute::LineOfSight => world.map().is_some(),
         ClassAttribute::AnimalAiActive => {
-            player.lists.is_some() && world.data.find_animal_id(base.fields.unit_type as i32).is_some()
+            player.lists.is_some() && world.data.find_animal_id(i32::from(base.fields.unit_type.raw())).is_some()
         }
         _ => true,
     }
@@ -152,14 +157,14 @@ fn queue_change(
     store: &mut super::store::ScenarioStore,
     manager: crate::ids::ScenarioManagerId,
     player: i32,
-    unit_type: u32,
+    unit_type: ClassId,
     c: AttributeChange,
 ) {
     let effect = store.new_element(super::lists::ScenarioElementKind::Effects);
     let e = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().fields;
     e.attribute_unit = u32::MAX;
     e.set_action(EffectAction::Object(ObjectAction::UnitAttribute));
-    e.attribute_unit_type = unit_type;
+    e.attribute_unit_type = unit_type.raw().into();
     e.attribute_player = player;
     e.object = 0;
     e.attribute = c.attribute;
@@ -170,12 +175,12 @@ fn queue_change(
     store.remove_element(effect);
 }
 
-fn capture_args(change: AttributeChange, player: i32, unit_type: Option<u32>) -> [i32; 7] {
+fn capture_args(change: AttributeChange, player: i32, unit_type: Option<ClassId>) -> [i32; 7] {
     [
         change.attribute as i32,
         i32::from(change.percent),
         player,
-        unit_type.map_or(-1, |ty| ty as i32),
+        unit_type.map_or(-1, |ty| ty.raw() as i32),
         change.amount,
         change.mode,
         0,
@@ -230,9 +235,9 @@ struct ClassTarget {
 }
 
 impl ClassTarget {
-    fn resolve(world: &crate::World, player: Option<(PlayerHandle, i32)>, ty: Option<u32>) -> Self {
+    fn resolve(world: &crate::World, player: Option<(PlayerHandle, i32)>, ty: Option<ClassId>) -> Self {
         let Some((player, id)) = player else { return Self::default() };
-        let upgrade = ty.and_then(|ty| *world.player_by_handle(player)?.objects.upgrades.get(ty as i32 as usize)?);
+        let upgrade = ty.and_then(|ty| *world.player_by_handle(player)?.objects.upgrades.get(ty.index())?);
         Self { player: Some(player), id, upgrade }
     }
 
@@ -253,11 +258,11 @@ impl ClassTarget {
         let updated = world.upgrade_and_class_table_mut(self.upgrade).map(|(u, classes)| {
             let (class, projectile) = u.linked_classes(classes);
             apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
-            (class.map_or(0, |c| c.fields.unit_type), u.fields.is_initialized)
+            (class.map(|c| c.fields.unit_type).unwrap_or_default(), u.fields.is_initialized)
         });
         if changes(change, ClassAttribute::AnimalAiActive) {
             let (ty, active) = updated.unwrap_or_default();
-            let animal = world.data.find_animal_id(ty as i32)?;
+            let animal = world.data.find_animal_id(ty.raw().into())?;
             let player = world.player_by_handle(self.player)?;
             let herds = crate::units::player_lists::matching_herds(world, player, animal as u32);
             set_herd_activity(world, &herds, active);
@@ -269,7 +274,7 @@ impl ClassTarget {
 #[derive(Default)]
 pub(super) struct ClassRecord {
     id: i32,
-    unit_type: Option<u32>,
+    unit_type: Option<ClassId>,
     fields: Option<Upgrade>,
 }
 
@@ -310,7 +315,7 @@ impl Phase {
         world: &mut crate::World,
         player: Option<(PlayerHandle, i32)>,
         manager: Option<crate::ids::ScenarioManagerId>,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         change: AttributeChange,
         record: Option<&mut ClassRecord>,
     ) -> Option<SightAction> {
@@ -332,7 +337,7 @@ impl Phase {
             world.upgrade(target.upgrade).and_then(|u| world.class(u.class_id()?)).map(|c| c.fields.unit_type);
         if queue {
             if let Some(mid) = manager {
-                queue_change(world.scenario_mut(), mid, target.id, unit_type.unwrap_or(0), change);
+                queue_change(world.scenario_mut(), mid, target.id, unit_type.unwrap_or_default(), change);
             }
         }
         if let Some(record) = record {
@@ -350,7 +355,7 @@ impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
     fn change_class(
         &mut self,
         slot: i32,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         change: AttributeChange,
         seed: Option<u32>,
         sim_world: &mut crate::World,
@@ -454,7 +459,7 @@ mod tests {
                 world,
                 Some((player, 1)),
                 Some(manager),
-                Some(0),
+                Some(ClassId::new(0)),
                 change(ClassAttribute::LineOfSight, false, 9),
                 Some(&mut record),
             )
@@ -492,7 +497,7 @@ mod tests {
         let (player, manager) = owner.update(|world| {
             let id = crate::ids::ClassId::new(0);
             let mut class = crate::world::UnitClass::new();
-            class.fields.unit_type = 21;
+            class.fields.unit_type = ClassId::new(21);
             world.unit_classes_mut().insert(id, class);
             let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
             let mut p = Box::new(crate::world::Player::new());
@@ -507,13 +512,13 @@ mod tests {
                 world,
                 Some((player, 1)),
                 Some(manager),
-                Some(0),
+                Some(ClassId::new(0)),
                 change(ClassAttribute::Power, false, 17),
                 Some(&mut record),
             );
             assert!(action.is_none());
         });
-        assert_eq!((record.id, record.unit_type, record.fields.unwrap().power), (1, Some(21), 17));
+        assert_eq!((record.id, record.unit_type, record.fields.unwrap().power), (1, Some(ClassId::new(21)), 17));
         owner.update(|world| {
             let list = world.scenario().manager(manager).unwrap().lists.list(Pending);
             assert_eq!(list.len(), 1);
@@ -544,17 +549,17 @@ mod tests {
         let mut store = crate::scenario::store::ScenarioStore::new();
         let manager = store.new_manager();
         let change = AttributeChange { mode: 2, ..change(ClassAttribute::Attack, true, -15) };
-        queue_change(&mut store, manager, 3, 0x2e7, change);
+        queue_change(&mut store, manager, 3, ClassId::new(0x2e7), change);
         let pending = store.manager(manager).unwrap().lists.list(Pending);
         assert_eq!(pending.len(), 1);
         let e = &store.element(pending[0]).unwrap().as_effect().unwrap().fields;
         assert_eq!((e.attribute_unit, e.kind, e.object_action), (u32::MAX, 1, 8));
         assert_eq!((e.attribute_unit_type, e.attribute_player, e.object), (0x2e7, 3, 0));
         assert_eq!((e.attribute, e.uses_percent, e.attribute_amount as i32, e.attribute_mode), (27, true, -15, 2));
-        assert_eq!(capture_args(change, 3, Some(0x2e7)), [27, 1, 3, 0x2e7, -15, 2, 0]);
+        assert_eq!(capture_args(change, 3, Some(ClassId::new(0x2e7))), [27, 1, 3, 0x2e7, -15, 2, 0]);
         assert_eq!(capture_args(change, -1, None), [27, 1, -1, -1, -15, 2, 0]);
         store.manager_mut(manager).unwrap().fields.b234 = true;
-        queue_change(&mut store, manager, 3, 7, change);
+        queue_change(&mut store, manager, 3, ClassId::new(7), change);
         assert_eq!(store.manager(manager).unwrap().lists.list(Pending).len(), 1);
         store.remove_manager(manager);
     }

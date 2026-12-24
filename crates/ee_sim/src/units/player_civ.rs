@@ -4,6 +4,7 @@
 //! are ee_game civilization.rs's; the lists' storage is here, freed by the class's destructor
 //! ([`civ_free`]).
 
+use crate::ids::ClassId;
 use crate::wide_text::WideText;
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
@@ -34,7 +35,7 @@ pub(super) fn grant_for_test(world: &mut crate::World, player: crate::ids::Playe
 
 /// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the
 /// type, else 0.
-pub fn variant_factor(world: &crate::World, unit_type: u32) -> f32 {
+pub fn variant_factor(world: &crate::World, unit_type: ClassId) -> f32 {
     let Some(v) = crate::world::view::game_variant(world) else {
         assert!(crate::world::WorldView::from_world(world).is_none(), "active world game variant");
         return 0.0;

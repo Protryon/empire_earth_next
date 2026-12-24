@@ -1,7 +1,7 @@
 //! Exercise production spell payment and effects without a connected output sink.
 use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
-use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerId, UnitId};
+use ee_sim::ids::{CalamityClassHandle, CalamityId, ClassId, PlayerId, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
@@ -80,7 +80,7 @@ impl Session {
 
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.unit_type = 91;
+        class.fields.unit_type = ClassId::new(91);
         class.fields.is_deletable = matches!(kind, FIRE | PLAGUE);
         world.unit_classes_mut().insert(class_id, class);
         let ids = [CASTER, TARGET, PART].map(|id| {
@@ -245,10 +245,10 @@ impl Session {
     }
 
     fn issue(&self, target: u32, expected: bool) {
-        self.issue_class(0, target, expected);
+        self.issue_class(CalamityId::new(0), target, expected);
     }
 
-    fn issue_class(&self, class: u32, target: u32, expected: bool) {
+    fn issue_class(&self, class: CalamityId, target: u32, expected: bool) {
         let order = CastOrder { class, caster: CASTER, player: 1, target: CastTarget::Unit(target) };
         let admission = self.store.update(|world| order.issue(world));
         assert_eq!(admission.accepted(), expected);
@@ -316,7 +316,7 @@ fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
     second.check(0, true, [1; 3]);
 }
 
-fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
+fn restore_cast(session: &Session, class: CalamityId, age: f32, flags: [bool; 2]) {
     use ee_sim::tech::calamity_class::{target_kind, ClassKey, TargetKind};
     use ee_sim::world::heads::CalamityHead;
 
@@ -406,7 +406,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
 fn restored_conscription_releases_repaired_links_without_repeating_start() {
     let session = Session::new(PRICE, true);
     let db = session.store.shared().environment.calamities.clone();
-    restore_cast(&session, 0, 0., [false; 2]);
+    restore_cast(&session, CalamityId::new(0), 0., [false; 2]);
     session.check(PRICE, false, [2, 1, 2]);
 
     let mut tick = CalamityTick::begin(&db, 16.);
@@ -465,7 +465,7 @@ impl Session {
     }
 
     fn cast_global(&self) {
-        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Global };
+        let order = CastOrder { class: CalamityId::new(0), caster: CASTER, player: 1, target: CastTarget::Global };
         let admission = self.store.update(|world| order.issue(world));
         assert!(admission.accepted());
         assert!(self.store.update(|sim_world| admission.finish(&self.store, sim_world)));
@@ -536,7 +536,7 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
             }
             let actor = world.units_mut().get_mut(session.ids[0]).unwrap();
             actor.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: actor.key(), ..Default::default() }));
-            CastOrder { class: 0, caster: CASTER, player: 1, target }.issue(world)
+            CastOrder { class: CalamityId::new(0), caster: CASTER, player: 1, target }.issue(world)
         });
         assert!(session.store.update(|sim_world| admission.finish(&session.store, sim_world)));
         let check = |has_goal: bool| {
@@ -554,9 +554,9 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
     }
 }
 
-const POSITIVE: u32 = 0;
-const NEGATIVE: u32 = 1;
-const EXPIRES_BEFORE_DELAY: u32 = 2;
+const POSITIVE: CalamityId = CalamityId::new(0);
+const NEGATIVE: CalamityId = CalamityId::new(1);
+const EXPIRES_BEFORE_DELAY: CalamityId = CalamityId::new(2);
 
 impl Session {
     fn advance_casts(&self, elapsed: f32) {
@@ -680,7 +680,7 @@ impl Session {
         session
     }
 
-    fn check_bomb(&self, held: Option<u32>, reason: Option<u32>) {
+    fn check_bomb(&self, held: Option<u32>, reason: Option<CalamityId>) {
         self.store.inspect(|world| {
             let db = &world.active_casts;
             assert_eq!(db.active_count(), usize::from(held.is_some()));
@@ -697,7 +697,7 @@ impl Session {
             let [caster, target, part] = self.ids.map(|id| &world.units().get(id).unwrap().complex);
             assert!(!caster.is_disabled && !part.is_disabled);
             assert_eq!(target.is_disabled, reason.is_some());
-            assert_eq!(target.disabled_reason, reason.unwrap_or_default());
+            assert_eq!(target.disabled_reason, reason);
             assert_eq!(target.is_tinted, reason.is_some());
         });
     }
@@ -714,9 +714,9 @@ fn logic_bomb_disables_the_living_parent_at_the_second_threshold_and_restores_at
         session.advance_casts(2.);
         session.check_bomb(Some(target), None);
         session.advance_casts(1.);
-        session.check_bomb(Some(target), Some(0x1c));
+        session.check_bomb(Some(target), Some(known::calamity::LOGIC_BOMB));
         session.advance_casts(3.);
-        session.check_bomb(Some(target), Some(0x1c));
+        session.check_bomb(Some(target), Some(known::calamity::LOGIC_BOMB));
         session.advance_casts(1.);
         session.check_bomb(None, None);
     }
@@ -724,12 +724,12 @@ fn logic_bomb_disables_the_living_parent_at_the_second_threshold_and_restores_at
 
 #[test]
 fn protected_parent_rejects_logic_bomb_start_after_successful_admission() {
-    for reason in [0x1a, 0x1c] {
+    for reason in [known::calamity::MIND_CONTROL, known::calamity::LOGIC_BOMB] {
         let session = Session::with_queued_target(LOGIC_BOMB);
         session.store.update(|world| {
             let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
             target.is_disabled = true;
-            target.disabled_reason = reason;
+            target.disabled_reason = Some(reason);
             target.is_tinted = true;
         });
         // Creation resolves the part, then Start checks its parent's protection.
@@ -746,7 +746,7 @@ fn logic_bomb_retires_on_parent_death_before_or_after_disable() {
         let session = Session::with_queued_target(LOGIC_BOMB);
         session.issue(PART, true);
         session.advance_casts(elapsed);
-        session.check_bomb(Some(PART), (elapsed >= 5.).then_some(0x1c));
+        session.check_bomb(Some(PART), (elapsed >= 5.).then_some(known::calamity::LOGIC_BOMB));
         session.store.update(|world| {
             let [_, parent, part] = session.ids;
             world.units_mut().get_mut(parent).unwrap().unit.hit_points = 0;
@@ -764,9 +764,9 @@ fn restored_bomb_disables_once_and_does_not_replay_a_saved_disable() {
         // An intervening action has cleared the original disable. Only a
         // pending bomb should apply it on crossing the five-second threshold.
         let age = if fired { 6. } else { 4. };
-        restore_cast(&session, 0, age, [true, fired]);
+        restore_cast(&session, CalamityId::new(0), age, [true, fired]);
         session.advance_casts(1.);
-        session.check_bomb(Some(PART), (!fired).then_some(0x1c));
+        session.check_bomb(Some(PART), (!fired).then_some(known::calamity::LOGIC_BOMB));
         session.advance_casts(8. - age);
         session.check_bomb(None, None);
     }
@@ -860,7 +860,7 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
     let handle = session.store.update(|world| {
         let id = ClassId::new(2);
         let mut class = UnitClass::new();
-        class.fields.unit_type = ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32;
+        class.fields.unit_type = known::unit::B_CAPITOL;
         world.unit_classes_mut().insert(id, class);
         let first = world.units_mut().get_mut(caster).unwrap();
         first.unit.unit_class = Some(id);
@@ -930,7 +930,7 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     session.store.update(|sim_world| {
         session.store.shared().areas.install_generated(&session.store, caster, variant, sim_world).unwrap()
     });
-    restore_cast(&session, 0, 7., [false; 2]);
+    restore_cast(&session, CalamityId::new(0), 7., [false; 2]);
     session.check_cloaking(true);
     session.advance_casts(2.);
     session.check_cloaking(true);
@@ -994,7 +994,7 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
 fn restored_drop_object_resumes_its_age_without_relaunching() {
     let session = Session::with_class(0, true, DROP_OBJECT);
     session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.hit_points = 0);
-    restore_cast(&session, 0, 7., [false; 2]);
+    restore_cast(&session, CalamityId::new(0), 7., [false; 2]);
     session.check_drop(true);
     session.advance_casts(2.);
     session.check_drop(true);
@@ -1019,7 +1019,8 @@ impl Session {
     }
 
     fn cast_teleport(&self) {
-        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
+        let order =
+            CastOrder { class: CalamityId::new(0), caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
         let admission = self.store.update(|world| order.issue(world));
         assert!(admission.accepted());
         assert!(self.store.update(|sim_world| admission.finish(&self.store, sim_world)));
@@ -1032,7 +1033,7 @@ impl Session {
             assert_eq!(db.active_count(), usize::from(active));
             let caster = world.units().get(self.ids[0]).unwrap();
             assert_eq!(caster.complex.is_disabled, disabled);
-            assert_eq!(caster.complex.disabled_reason, if disabled { 0x10 } else { 0 });
+            assert_eq!(caster.complex.disabled_reason, disabled.then_some(known::calamity::TELEPORT));
             assert_eq!(caster.unit.hit_points, hp);
             assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
         });
@@ -1107,7 +1108,7 @@ fn teleport_remembers_the_departure_point_and_holds_the_caster_once() {
 fn restored_teleport_after_arrival_skips_hold_and_damage_until_expiry() {
     let session = Session::with_teleport();
     session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.hit_points = 49);
-    restore_cast(&session, 0, 7., [true, true]);
+    restore_cast(&session, CalamityId::new(0), 7., [true, true]);
     session.advance_casts(2.);
     session.check_teleport(true, false, 49);
     session.advance_casts(1.);
@@ -1135,7 +1136,7 @@ impl Session {
         session
     }
 
-    fn check_warp(&self, active: bool, disabled: Option<u32>, tinted: bool) {
+    fn check_warp(&self, active: bool, disabled: Option<CalamityId>, tinted: bool) {
         self.store.inspect(|world| {
             let db = &world.active_casts;
             assert_eq!(db.is_active(TIME_WARP), active);
@@ -1145,7 +1146,7 @@ impl Session {
             let [caster, target, part] = self.ids.map(|id| &world.units().get(id).unwrap().complex);
             assert!(!caster.is_disabled && !part.is_disabled);
             assert_eq!(target.is_disabled, disabled.is_some());
-            assert_eq!(target.disabled_reason, disabled.unwrap_or_default());
+            assert_eq!(target.disabled_reason, disabled);
             assert_eq!(target.is_tinted, tinted);
         });
     }
@@ -1155,11 +1156,11 @@ impl Session {
 fn time_warp_tints_the_linked_parent_on_schedule_and_clears_it_on_stop() {
     let session = Session::with_time_warp();
     session.issue(PART, true);
-    session.check_warp(true, Some(0xf), false);
+    session.check_warp(true, Some(known::calamity::TIME_WARP), false);
     session.advance_casts(1.);
-    session.check_warp(true, Some(0xf), false);
+    session.check_warp(true, Some(known::calamity::TIME_WARP), false);
     session.advance_casts(1.);
-    session.check_warp(true, Some(0xf), true);
+    session.check_warp(true, Some(known::calamity::TIME_WARP), true);
     let color = || {
         session.store.inspect(|world| {
             let color = world.units().get(session.ids[1]).unwrap().complex.color;
@@ -1177,12 +1178,12 @@ fn time_warp_tints_the_linked_parent_on_schedule_and_clears_it_on_stop() {
 
 #[test]
 fn time_warp_accepts_protected_targets_and_preserves_the_existing_reason_until_stop() {
-    for reason in [0x1a, 0x1c] {
+    for reason in [known::calamity::MIND_CONTROL, known::calamity::LOGIC_BOMB] {
         let session = Session::with_time_warp();
         session.store.update(|world| {
             let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
             target.is_disabled = true;
-            target.disabled_reason = reason;
+            target.disabled_reason = Some(reason);
             target.is_tinted = true;
         });
         session.issue(PART, true);
@@ -1211,10 +1212,10 @@ fn time_warp_releases_dead_targets_without_reenabling_them() {
         if dead_at_start {
             session.check_warp(false, None, false);
         } else {
-            session.check_warp(true, Some(0xf), false);
+            session.check_warp(true, Some(known::calamity::TIME_WARP), false);
             kill_parent();
             session.advance_casts(1.);
-            session.check_warp(false, Some(0xf), false);
+            session.check_warp(false, Some(known::calamity::TIME_WARP), false);
         }
     }
 }
@@ -1225,12 +1226,12 @@ fn restored_time_warp_skips_both_crossed_thresholds_and_releases_at_expiry() {
     session.store.update(|world| {
         let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
         target.is_disabled = true;
-        target.disabled_reason = 0xf;
+        target.disabled_reason = Some(known::calamity::TIME_WARP);
         target.is_tinted = true;
     });
-    restore_cast(&session, 0, 10., [true, true]);
+    restore_cast(&session, CalamityId::new(0), 10., [true, true]);
     session.advance_casts(3.);
-    session.check_warp(true, Some(0xf), true);
+    session.check_warp(true, Some(known::calamity::TIME_WARP), true);
     session.advance_casts(1.);
     session.check_warp(false, None, false);
     session.store.inspect(|world| {
@@ -1369,7 +1370,8 @@ impl Session {
 
     fn cast_disaster(&self) {
         self.store.update(|world| world.restore_gameplay_seed(123));
-        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
+        let order =
+            CastOrder { class: CalamityId::new(0), caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
         let admission = self.store.update(|world| order.issue(world));
         assert!(self.store.update(|sim_world| admission.finish(&self.store, sim_world)));
     }
@@ -1436,13 +1438,12 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
 }
 
 fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
-    use ee_sim::unit_ids::EEUnitTypeID;
     use ee_sim::world::UnitClassUpgrade;
 
     let session = Session::class_fixture(0, 0, true, HURRICANE, publish);
     let id = ClassId::new(session._header.spells[0].unit_class_index as u16);
     let seat = PlayerId::new(1).unwrap();
-    let unit_type = EEUnitTypeID::kUnitTypeHurricane as u32;
+    let unit_type = known::unit::HURRICANE;
     session.store.update(|world| {
         let mut class = UnitClass::new();
         class.fields.unit_type = unit_type;
@@ -1455,8 +1456,8 @@ fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
         stats.fields.scale = 1.;
         let upgrade = world.register_upgrade(stats);
         let player = world.player_mut(seat).unwrap();
-        player.objects.upgrades.resize(unit_type as usize + 1, None);
-        player.objects.upgrades[unit_type as usize] = Some(upgrade);
+        player.objects.upgrades.resize(unit_type.index() + 1, None);
+        player.objects.upgrades[unit_type.index()] = Some(upgrade);
         player.lists = Some(Box::default());
         player.rts.next_unique_id = 4;
         world.initialize_player_groups(seat);
