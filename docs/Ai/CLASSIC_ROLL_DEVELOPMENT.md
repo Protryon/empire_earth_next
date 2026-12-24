@@ -2230,3 +2230,132 @@ for the test. A delayed purchase can change future
 events and tells us little about ordinary win rates.
 Check replay from a save with an outstanding request
 before adopting a change.
+
+## When does a worker get to safety?
+
+The [repeat guard trial](CLASSIC_FRESH_DEFENSE.md) on
+1654 P2 had 80 extra deaths after a withdrawal ordered
+to the same tile. The [paired upgrades](CLASSIC_JOINT_RESEARCH.md)
+on 1641 P1 had 80 extra after a change of destination.
+The [earlier trials](CLASSIC_RETREAT_TURNS.md) found
+that suppressing repeated orders by itself can make a
+bad situation worse. Count survival and return to
+work among all workers ordered out, including those
+who were never hit.
+
+Use the ordinary, repair, guard and combined games
+on 1649–1656 at the common clock. Inspect the four
+variants independently. Require a roster for every
+accepted militia withdrawal after Copper. Start a
+worker's follow-up at a militia move with no withdrawal
+of any kind in the preceding 120 seconds. Track the
+same person for two minutes. A worker may enter again
+after another quiet period. Count truncated starts
+separately. Do not equate the absence of an enemy
+kill with survival or a return to work.
+
+Record any positive deposit, enemy kill and hit in the
+two minutes. Count deaths in twelve seconds separately.
+For workers with no enemy death by twelve seconds,
+record a second withdrawal within that interval,
+distinguishing the same tile and a different tile,
+and measure subsequent kills and deposits. Split by
+party size, whether soldiers were present, recent hits
+and food income when ordered. Keep the matched map
+and roll. A later destination or a second order may
+simply identify a longer fight.
+
+Look for a specific situation, such as a crowded town
+with no escort or a heavily contested refuge, before
+testing a new response. Confirm the pattern in other
+ordinary games before drawing a general conclusion.
+
+For the same groups, trace which workers got another
+job in the following two minutes. This is a follow-up
+to a low delivery rate (311 of 4,806 ordinary selections
+in full windows). Split withdrawals from orders to
+gather, repair, build or construct a wall. Record a
+positive deposit separately from a job assignment.
+Look for further withdrawals before a delivery and
+workers who had already made a delivery in the two
+minutes leading up to the move. Check another set of
+ordinary games on 1657–1664. Use the three-policy clock
+from the Hand Axe repeat, with the same conditions as
+the initial eight maps.
+
+## Give a returning gatherer time to finish
+
+In ordinary Classic on 1649–1656, only 311 of 4,806
+two-minute withdrawal windows had a subsequent delivery
+by that worker. But 4,208 got a new work order. With
+five minutes to observe, 2,705 of 4,656 windows include
+a deposit. In 821 cases the first command after an early
+gather order and before a deposit was a stop. Many
+interrupted jobs could be justified. The comparison
+by itself does not show that a stop caused a missed
+delivery.
+
+Try a small intervention on the pinned ordinary AI.
+For 120 game seconds after a successful militia
+withdrawal from Copper onwards, leave that worker
+alone in the periodic rebalance if actively gathering.
+Keep automatic danger moves, jobs for idle or waiting
+workers, the worker demand calculation and all other
+decisions. Leave the resource list for the next pass
+when such a worker would have been taken off the end.
+Apply only outside Deathmatch. Log the exact skipped
+stop and verify that the ordinary control actually
+stopped that same worker.
+
+Start with 1649–1652 on the original seats at zero and
+five extra Copper draws. Look for more completed trips
+by that exact worker in the next two and five minutes.
+Also measure other workers' deliveries, fighting, age
+timing, citizen deaths and the value of what each side
+delivers and loses. Check whether the rule delays a
+much needed transfer instead. Finish the other 24 pairs
+only with a plausible direct effect or too few cases
+to tell. Require other maps for any adoption.
+
+## A returning miner and a repeated tree order
+
+On the [returning worker test](CLASSIC_RETURN_JOB.md), most
+first changes involved woodcutters. For two returning iron
+miners the outcome looked more promising. In one case the
+ordinary order sent the miner elsewhere and another worker
+took the same mine in the same turn. Both are selected cases.
+The starting point for both trials below stays `7284b8dc55`
+without the other pilot. Use the same eight Low Continental
+maps and rotating seats, Classic against Classic from
+Prehistoric, 150 minutes and the usual checks on timeouts.
+
+* `resumemine` narrows the 120-second grace period after a
+  militia withdrawal to a working gold or iron miner. Keep
+  transfers when the town wants no workers on that resource,
+  the mine no longer matches, or the worker is waiting. Keep
+  the rules for danger. Test the two known cases on 1650
+  P2 +10 and 1656 P1 +5 and six more pairs on 1649, 1652
+  and 1655 at +0 and +5. Run the two ordinary draws on
+  the selected maps too so the comparison can verify the
+  Copper opening and common clock. Check whether the miner makes a
+  delivery and whether the whole crew brings home more
+  metal in five minutes. Measure the loss of other resources.
+* In the ordinary logs a stop between two orders to gather
+  from the very same target is common. Often just one
+  10-second assignment interval separates those orders.
+  `repeatwood` tries a cooldown only after reallocating
+  an active cutter and sending them straight back to the
+  exact same tree. For two minutes leave that worker alone
+  on that tree at rebalance. Let the worker leave if the
+  job changes or they have to wait for a slot. This can
+  also postpone the release of others on the same list.
+  Start with 1649–1652 at +0 and +5. Count actual stops,
+  deposits by that worker, total wood and resources gained
+  or lost in the next five minutes. Check food and metal,
+  especially when an idle worker could not fill the vacancy.
+
+If the pilot changes too few decisions to judge, complete
+the four draws on all eight maps. If direct effects look
+positive, check the remaining rolls and the larger economy
+including the price of losing a worker when food is ample.
+Check any candidate on different maps before promotion.

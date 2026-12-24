@@ -45,6 +45,43 @@ local function fixture(gold, iron, age)
     return {time=100000,epoch=age,era=age,stock={gold=0,iron=0,stone=0,food=300,wood=200}},m,rs
 end
 
+if arg[2] == "payment" or arg[2] == "joint-payment" then
+    local axe = arg[2] == "joint-payment"
+    local id, age = axe and 3061 or 4091, axe and 2 or 3
+    local view, m, rs = fixture(8,0,age)
+    if axe then
+        names[id] = "hand_axe_tech_from_town_center"
+        tech(id,age)
+        data[id].cost.food = 100
+        for i=1,16 do m.rm.lists.wood[i]=i end
+        rs.candidates = {id}
+    end
+    local current, calls = nil, 0
+    ai.stock = function()
+        calls = calls + 1
+        return current
+    end
+    M.update(view,m)
+    assert(calls == 0 and rs.ids[age+1][1] == id)
+    local needed = data[id].cost.food + 150
+    for i=1,4 do
+        if i == 2 then current = {wood=199,food=needed} end
+        if i == 3 then current = {wood=200,food=needed-1} end
+        if i == 4 then current = {wood=200,food=needed} end
+        view.time = view.time + 1000
+        M.update(view,m)
+        assert(calls == i and view.stock.wood == 200 and view.stock.food == 300)
+        if i < 4 then
+            assert(#paid == 0 and rs.ids[age+1][1] == id)
+        else
+            assert(#paid == 1 and paid[1] == id and not rs.axe_request)
+            assert(not rs.mining_request or not rs.mining_request[id])
+        end
+    end
+    print("Live payment check passed", id)
+    return
+end
+
 if arg[2] == "combined" then
     names[3061] = "hand_axe_tech_from_town_center"
     tech(3061,2)

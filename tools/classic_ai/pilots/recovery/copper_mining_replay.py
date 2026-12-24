@@ -23,7 +23,7 @@ def canonical(lines, seat, named):
         yield line.replace(expected, mining.REQUEST, 1)
 
 
-def replay(folder, seed, seat, exe, named):
+def replay(folder, seed, seat, exe, named, *, offset=0):
     inputs, _, ticks = engine.inputs(folder, exe)
     config, _, manifest, _, start = inputs
     overlay = config.pop("candidate")
@@ -37,7 +37,7 @@ def replay(folder, seed, seat, exe, named):
     # module from the opponent's staged source, including that rewrite.
     original = (folder/"scripts"/engine.bank.duel.ENGINES[2-seat]/"main.lua").read_bytes()
     source = original.replace(engine.bank.duel.ENGINES[2-seat].encode()+b".", b"classic_lua.")
-    expected = panel.audit.copper_roll.inject(source, 0)
+    expected = panel.audit.copper_roll.inject(source, offset)
     if (player["research.lua"] != overlay["research.lua"]
             or sha256(expected).hexdigest() != player["main.lua"]):
         raise ValueError("wrong staged scripts")
