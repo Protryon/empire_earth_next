@@ -1,0 +1,142 @@
+# The renderer on a real GPU: handoff to an agent on a Mac
+
+Branch `rust-gpu`, from `rust` at `553a8ea76d`. Written 2026-12-23 on a Windows machine without a GPU: everything here
+was drawn by DX12's software adapter (WARP) or by no adapter at all. The pictures are proven; **no speed is**, and
+nothing has run on Metal. Your work: run it on Metal, measure commit by commit, fix what Metal does differently, drop
+what does not pay, and say what you found.
+
+Read `CLAUDE.md` first ("macOS (and Linux)", "Data and release rules", "Git"). Commit to this branch and push it to
+`origin`; never to `upstream`, and not to `rust` or `main`: the coordinator merges it after the Windows gates.
+
+## Set up
+
+```
+git fetch origin && git worktree add ../ee-gpu -b rust-gpu origin/rust-gpu && cd ../ee-gpu
+PY="/opt/homebrew/bin/python3.12 -I"
+$PY tools/fetch_posix.py fonts fonts-cjk
+$PY tools/fetch_data.py                      # the media into data/ (1.3 GB of it the 4x textures); makes build/data-root
+$PY tools/xbuild.py game -j 12               # the plain game
+cargo build --release -p ee_game --bin ee-aoc --features ee_game/test_profile --target-dir build/cargo-test
+```
+
+The last one is the test image, `build/cargo-test/release/ee-aoc`: only it has the test driver's commands and the frame
+timer (`EE_RENDER_STATS=1`). Cargo's `CARGO_PROFILE_RELEASE_DEBUG=1` gives it symbols for Instruments.
+
+First check that the base works: `$PY tools/harness/posix_game.py --exercise random-game --exe <test image>`. Build one
+test image of `553a8ea76d` too and keep it: it is the "before" of everything below.
+
+## The two test scenes
+
+A saved game with a crowd in view is what the numbers should come from. The saves are not in git (they are generated
+game data); the simulator makes them again in some minutes. The game plays out the same for the same seed, but the
+moment and places below were found with Windows builds, so check them with `--find`:
+
+```
+$PY tools/build_game.py --bin ee-sim
+$PY tools/sim.py -- --seed 2 --ai 7 --map-size "#1" --lobby 183=#8 --lobby 181=#last --game-seconds 2200 \
+    --save-at 1080000=$PWD/build/fb/18.ees --dump-at 1080000=$PWD/build/fb/18.txt \
+    --save-at 2160000=$PWD/build/fb/36.ees --dump-at 2160000=$PWD/build/fb/36.txt
+$PY tools/frame_bench.py --find build/fb/18.txt
+$PY tools/frame_bench.py --find build/fb/36.txt
+```
+
+| Save | Camera | In view |
+|---|---|---|
+| `18.ees` | 51,27, zoom 100 | 87 units of two players, 32 buildings: a battle |
+| `36.ees` | 55,55, zoom 200 | 200 units of four players, 96 buildings: the most the game can show at once |
+
+`tools/frame_bench.py --save build/fb/18.ees --at 51,27 --zoom 100,200 --gpu --shots --exe <test image> --data build/data-root`
+loads the save, times every frame with the simulation held and then running, and prints draws, render passes and submits.
+It was written for both systems and has only run on Windows: expect to fix something. Without `--gpu` it uses wgpu's empty
+backend and measures the game's own processor work alone.
+
+## How to look at the GPU
+
+- `MTL_HUD_ENABLED=1`: frame rate, GPU time and memory over the picture. The quickest before and after.
+- `MTL_CAPTURE_ENABLED=1` and Xcode's GPU frame capture: the number of render encoders, each attachment's load and
+  store action, bandwidth, overdraw, whether hidden-surface removal works.
+- Instruments, "Metal System Trace": processor and GPU time a frame, waits for the drawable, stalls at first use.
+- `EE_GX_NOVSYNC=1`: no waiting for the display. `EE_RENDER_STATS=1`: the game's own times and counts.
+- Test at the display's full Retina size, windowed and full screen, and note the model of the Mac.
+
+</content>
+</invoke>
+## What changed, and how to see it
+
+Each commit builds by itself. Measure `18.ees` at zoom 100 and `36.ees` at zoom 200 before and after.
+
+| Commit | What it does for the GPU | What to look at |
+|---|---|---|
+| `35fd0813aa` | counts render passes and submits (iced's own not) | the "before" numbers |
+| `028c61b0dc` | selection rings, area rings and placement ghosts are drawn in the models' passes, no pass each | select one unit, then fifty: the frame's encoders must not grow |
+| `1a4bd158d5` | **the main one**: the world of a frame in one encoder and one pass; depth cleared by the pass and dropped at its end | encoders a frame; the depth attachment `Clear`/`DontCare`; bandwidth |
+| `9a040ad7a9` | the copy to the window in one submit with the pointer | submits |
+| `4b25da4f48` | a **bug fix**: without v-sync, or with a frame limit, the window got an sRGB swap chain and was too bright | compare the window with v-sync on and off: the same brightness (a frame read back never showed it) |
+| `74c6630e7c` | models whose every pixel is opaque: no blending, no `discard` | hidden-surface removal: fragment shader invocations and overdraw where units and buildings overlap |
+| `f46b27405d` | the terrain's opaque base without blending | the same, for the ground under models |
+| `ab7c878ede` | the model shaders read only the used fields, and no buffer per pixel | shader time a vertex and a pixel |
+| `f10edeae68` | waiting for the GPU sleeps, no polling | processor use of the drawing thread with v-sync on; wgpu's own wait on Metal is a loop with 1 ms sleeps, so look at frame pacing |
+| `434c043106` | the 3D world's 22 pipelines are made while a match loads | hitches at the first explosion, first selection; the log's `GX: ... pipeline ... made at its first draw` lines name what the list misses |
+
+Render passes a frame (medians, WARP; before, a submit each; now 2 submits):
+
+| Scene | before, held / running | now |
+|---|---|---|
+| `18.ees` zoom 100 | 40 / 44 | 3 / 4 |
+| `18.ees` zoom 200 | 59 / 62 | 3 / 4 |
+| `36.ees` zoom 200 | 52 / 70 | 3 / 4 |
+
+The passes left are the world, the pointer, the copy to the window, and the minimap when it changed; iced's come on top.
+
+The renderer's code is `crates/ee_render/src/renderer/`: `commands.rs` owns the frame's encoder and open pass,
+`upload.rs` the buffers written during a frame, `pipelines.rs` the pipelines made ahead. PORT_LEARNINGS.md has two notes
+at its end about what went wrong on the way.
+
+## Check these first on Metal
+
+1. No `GX: wgpu error` in `game.log`, in a match, the menus, the scenario editor and after a restart of a match. A wrong
+   command now spoils the whole frame, not one draw.
+2. The picture: tours at near and far zoom, fog edges, water, sky at the map's corner, shadows, placement, bars, labels,
+   the selection box, the minimap. `positions are declared invariant` in the model and terrain shaders: if Metal ignored
+   it, the terrain's blended border tiles would flicker against their base.
+3. A minimized window, a window resized or moved to another display, full screen (needs a manual start), v-sync on and off.
+4. Pacing: the world is submitted before iced draws and before the window's image is acquired. Look for waits on the
+   drawable and for added latency.
+5. The time the match takes to load, with the pipelines made ahead.
+
+## Not done; in the order I would try them
+
+- **Render resolution at native size.** The setting has no effect when the mode is the display's own size
+  (`modes.rs`, `render_scale`: anything under 1.05 becomes 1.0). On a Retina display this is probably the largest single
+  gain: the 3D scene at 50-75% in a target of its own, the interface at full size over it. In work on
+  `rust-gpu-frame`; see "Status".
+- **Texture compression.** All textures are raw RGBA8; the 4x pack's memory and bandwidth would fall to a quarter with
+  BC7 (Apple Silicon Macs support BC on macOS; ASTC as well). It needs an offline converter and a new media release, so
+  measure the texture memory with the 4x pack first, and propose it before building.
+- **Memoryless depth.** The depth is never loaded or stored now, so on Metal it could live in tile memory alone. We
+  found no usage flag for it in wgpu 27.
+- **The sky behind the terrain.** It is drawn first, and hidden by the terrain after it. The terrain's border tiles
+  blend over what is there, so the order can't simply change.
+- **The colour is still loaded** at the start of the world's pass: the interface's bars and the letterbox stay from frame to
+  frame. A frame known to be covered fully could use `DontCare`.
+- **Bind groups are made anew at every flush.** This is processor time, about a tenth of a crowded frame.
+
+## Processor time, for comparison
+
+Without any GPU (wgpu's empty backend, a shared and busy Windows machine), before these changes: 3.8 ms a frame in the
+battle, 5.8 ms with 200 units in view. The simulation is not in these numbers.
+
+## Rules that matter here
+
+- The same picture. A change that alters pixels needs the owner's word. Two runs of the *same* build can differ by one
+  level in some 20 to 250 pixels of the interface's stone; nothing else may.
+- The renderer reads the World and never changes it; the game is played in lockstep, so nothing the renderer measures or
+  decides may reach the simulation.
+- No new `unsafe`, no global mutable state. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D
+  warnings` and the tests of `ee_render` and `ee_game` pass before a commit. One concern a commit.
+- Never commit media, saves, captures or anything made from the retail data; keep evidence under `build/`.
+- Report numbers with the Mac's model, macOS version, window size in pixels, v-sync state and the commit.
+
+## Status
+
+Written while the last checks ran. The renderer's 698 tests pass on the merged code.
