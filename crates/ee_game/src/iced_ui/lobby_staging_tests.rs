@@ -825,9 +825,10 @@ fn client_view_interaction_and_probes() {
     ui.click("Ready").expect("Ready button");
     ui.click("Send").expect("Send chat button");
     ui.click("Leave Game").expect("Leave Game button");
+    ui.click("Logout").expect("Logout button");
 
     let msgs: Vec<Message> = ui.into_messages().collect();
-    assert_eq!(msgs, vec![Message::ToggleReady, Message::SendChat, Message::LeaveGame]);
+    assert_eq!(msgs, vec![Message::ToggleReady, Message::SendChat, Message::LeaveGame, Message::Logout]);
 
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
     let keys: Vec<&str> = ee_iced::probe::probe(client.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer)
@@ -1018,14 +1019,10 @@ fn switching_top_tabs_keeps_the_current_room_and_never_crosses_networks() {
         ("ws_direct", StagingBrowser::Lan(LanTab::DirectConnect)),
         ("ws_options", StagingBrowser::Lan(LanTab::Options)),
         ("ws_help", StagingBrowser::Lan(LanTab::Help)),
-        ("ws_quick_play", StagingBrowser::Internet(InternetTab::QuickPlay)),
-        ("ws_lobby", StagingBrowser::Internet(InternetTab::Lobby)),
-        ("ws_news", StagingBrowser::Internet(InternetTab::News)),
-        ("ws_options", StagingBrowser::Internet(InternetTab::Options)),
-        ("ws_help", StagingBrowser::Internet(InternetTab::Help)),
+        ("ws_lobby", StagingBrowser::Internet),
     ] {
         let mut snap = sample_host_snapshot(false, true);
-        snap.internet = matches!(page, StagingBrowser::Internet(_));
+        snap.internet = page == StagingBrowser::Internet;
         let mut screen = LobbyStagingScreen::new(Assets::synthetic(), snap.clone());
         for size in [SIZE_800, SIZE_1024] {
             let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
@@ -1038,8 +1035,7 @@ fn switching_top_tabs_keeps_the_current_room_and_never_crosses_networks() {
         }
         assert_eq!(screen.update(Message::Browse(page)), [Action::Browse(page)]);
         assert_eq!(screen.snapshot(), &snap);
-        let wrong =
-            if snap.internet { StagingBrowser::Lan(LanTab::Lan) } else { StagingBrowser::Internet(InternetTab::Lobby) };
+        let wrong = if snap.internet { StagingBrowser::Lan(LanTab::Lan) } else { StagingBrowser::Internet };
         assert!(screen.update(Message::Browse(wrong)).is_empty());
     }
 }

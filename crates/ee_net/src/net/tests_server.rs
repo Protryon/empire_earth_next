@@ -194,7 +194,7 @@ impl QHost for Replay {
 fn status(code: i64) -> Result<(), ProtocolError> {
     Err(match code {
         0 => return Ok(()),
-        1 => ProtocolError::Taken,
+        1 => ProtocolError::Socket(ee_net_tcp::host::SocketError::ConnectionReset),
         3 => ProtocolError::BadIndex,
         7 => ProtocolError::WouldBlock,
         10 => ProtocolError::IndexRange,
@@ -279,9 +279,6 @@ impl ServerHost for Replay {
     }
     fn allow_new_connections(&self, allow: bool) {
         self.num(format!("s9 p v{} {}", self.published(), allow as u32));
-    }
-    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
-        status(self.num(format!("s11 p {}", start as u32)))
     }
     fn server_send_to(&self, slot: u8, data: &mut [u8]) -> Result<(), ProtocolError> {
         status(self.num(format!("s12 v{} {slot} {}", self.published(), hex(data))))
@@ -539,7 +536,6 @@ fn replay(lines: Vec<String>) {
                         "1" => r = s.send_to_slot_for_player(n(2) as u8) as i64,
                         _ => s.clear_send_to_slot_array(),
                     },
-                    "search" => r = status_code(s.search_for_game(w[1] == "1")).into(),
                     "lowestcts" => s.mm().set_lowest_cts(n(1)),
                     "number" => r = s.mm().current_number() as i32 as i64,
                     "simtick" => s.sim_communications_tick(),

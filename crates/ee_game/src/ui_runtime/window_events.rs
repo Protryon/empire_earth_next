@@ -39,6 +39,8 @@ pub trait WindowHost {
 
     fn has_window(&mut self) -> bool;
     fn has_window_and_mouse(&mut self) -> bool;
+    /// The pointer to a place in the window: false, and no move, for one outside it.
+    fn place_mouse(&mut self, at: [i32; 2]) -> bool;
     /// The pointer to the window's centre.
     fn center_mouse(&mut self);
     fn full_screen(&mut self) -> bool;
@@ -102,7 +104,7 @@ pub fn handle_event(h: &mut impl WindowHost, state: &WindowState, event: &Event)
                 state.minimized.store(false, Relaxed);
             }
         }
-        Event::FocusGained => {
+        Event::FocusGained { pointer } => {
             h.set_muted(false);
             if h.has_keyboard() {
                 h.resume_keyboard();
@@ -110,8 +112,14 @@ pub fn handle_event(h: &mut impl WindowHost, state: &WindowState, event: &Event)
             if h.has_mouse() {
                 h.resume_mouse();
             }
-            if h.has_window_and_mouse() {
+            // the pointer goes on from the system's, which the player sees: the click that gives the focus acts there
+            if h.has_window_and_mouse() && !pointer.is_some_and(|at| h.place_mouse(at)) {
                 h.center_mouse();
+            }
+        }
+        Event::PointerPlaced(at) => {
+            if h.has_window_and_mouse() {
+                h.place_mouse(*at);
             }
         }
         Event::FocusLost => {
@@ -127,9 +135,6 @@ pub fn handle_event(h: &mut impl WindowHost, state: &WindowState, event: &Event)
             }
             if h.has_mouse() {
                 h.suspend_mouse();
-            }
-            if h.has_window_and_mouse() {
-                h.center_mouse();
             }
         }
         _ => {}

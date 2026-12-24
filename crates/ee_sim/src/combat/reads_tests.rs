@@ -16,7 +16,7 @@ struct Unit {
     model: bool,
     built: bool,
     unit_type: u32,
-    category: u32,
+    category: EEUnitCategory,
     wall: bool,
     projectile: bool,
     melee: bool,
@@ -87,7 +87,7 @@ impl FixtureReads for World {
             Field::Model => u.model as u32,
             Field::Built => u.built as u32,
             Field::UnitType => u.unit_type,
-            Field::Category => u.category,
+            Field::Category => u.category as u32,
             Field::Wall => u.wall as u32,
             Field::Melee => u.melee as u32,
             Field::Targetable => u.targetable as u32,
@@ -171,7 +171,7 @@ impl ImpactWalk for World {
         Body {
             complex: object,
             player: u.player,
-            category: u.category,
+            category: Some(u.category),
             unit_type: u.unit_type,
             wall: u.wall,
             projectile: u.projectile,
@@ -314,7 +314,7 @@ fn the_region_walk_skips_friends_shots_and_buildings() {
     let [friend, shot, building] = [6, 7, 8].map(UnitHandle::from_raw);
     w.units.insert(friend, Unit { player: P1, ..w.unit(OTHER) });
     w.units.insert(shot, Unit { projectile: true, ..w.unit(OTHER) });
-    w.units.insert(building, Unit { category: EEUnitCategory::kUnitCategoryBuilding as u32, ..w.unit(OTHER) });
+    w.units.insert(building, Unit { category: EEUnitCategory::kUnitCategoryBuilding, ..w.unit(OTHER) });
     w.units.insert(UnitHandle::from_raw(9), Unit { targetable: false, ..w.unit(OTHER) });
     w.region = Some(vec![LAUNCHER, UnitHandle::from_raw(9), friend, shot, building, OTHER]);
     w.intersecting = vec![friend, shot, building, OTHER, LAUNCHER];
@@ -326,8 +326,8 @@ fn the_region_walk_skips_friends_shots_and_buildings() {
     // a bomb hits buildings
     let mut w2 = shot_world();
     w2.units.get_mut(&TARGET).unwrap().location = [50.0, 0.0, 0.0];
-    w2.units.get_mut(&SHOT).unwrap().category = EEUnitCategory::kUnitCategoryBomb as u32;
-    w2.units.insert(building, Unit { category: EEUnitCategory::kUnitCategoryBuilding as u32, ..w2.unit(OTHER) });
+    w2.units.get_mut(&SHOT).unwrap().category = EEUnitCategory::kUnitCategoryBomb;
+    w2.units.insert(building, Unit { category: EEUnitCategory::kUnitCategoryBuilding, ..w2.unit(OTHER) });
     w2.region = Some(vec![building]);
     w2.intersecting = vec![building];
     assert_eq!(impact_unit(&mut w2, SHOT, sim_world), building);
@@ -442,7 +442,7 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut gate = crate::world::UnitClass::new();
-    gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
+    gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
     world.unit_classes_mut().insert(class, gate);
     let [(head, first), (middle, target), (next, _), (tail, _)] = [(); 4].map(|_| {
         let mut u = Box::new(crate::world::Unit::new(true));
@@ -471,7 +471,7 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     world.units_mut().get_mut(next).unwrap().complex.mNextPart = None;
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
     world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
-    world.class_mut(class).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
+    world.class_mut(class).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
     world.goals_mut().remove(goal);
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
@@ -707,7 +707,7 @@ fn plain_reads_come_from_the_unit_store() {
         container: 1,
         land_building: 1,
         unit_type: Some(0x2dc),
-        category: 0x19,
+        category: Some(EEUnitCategory::kUnitCategoryGate),
         command: 15001,
         built: 1,
         ..Default::default()
@@ -728,7 +728,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(u32::from(h.has_container(UnitHandle::from_raw(61))), 1);
         assert_eq!(u32::from(h.land_building(UnitHandle::from_raw(61))), 1);
         assert_eq!(h.unit_type(UnitHandle::from_raw(61)), 0x2dc);
-        assert_eq!(h.category(UnitHandle::from_raw(61)), 0x19);
+        assert_eq!(h.category(UnitHandle::from_raw(61)), Some(EEUnitCategory::kUnitCategoryGate));
         assert_eq!(h.command_type(UnitHandle::from_raw(61)), 15001);
         assert_eq!(u32::from(h.built(UnitHandle::from_raw(61))), 1);
         assert_eq!(

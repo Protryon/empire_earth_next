@@ -281,7 +281,7 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     };
     let (gate, friend, gate_class) = add(1);
     let (_, enemy, other_class) = add(2);
-    world.class_mut(gate_class).unwrap().fields.mCategory = CATEGORY_GATE as u32;
+    world.class_mut(gate_class).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryGate;
     let command = crate::units::script::fixture_command(&mut world, ACTION_CLOSED as u32);
     world.units_mut().get_mut(gate).unwrap().complex.mCommand = Some(command);
     let pass = |world: &crate::World, other| {
@@ -300,7 +300,7 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     world.units_mut().get_mut(gate).unwrap().complex.mDisabledReason = 0x1a;
     assert!(pass(&world, Some(enemy)));
     let class = world.class_mut(gate_class).unwrap();
-    class.fields.mCategory = 0;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
     class.fields.mBlocksTile = true;
     assert!(!pass(&world, Some(friend)));
     world.units_mut().get_mut(gate).unwrap().complex.mIsFoundation = true;
@@ -327,7 +327,12 @@ fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
     // a ballistic unit needs its pitch
     let mut h = Mock::default()
         .answer(Trace::Read(Query::ProjectileClass), 0, 0, 80)
-        .answer(Trace::Read(Query::SelectedClass(None, ClassField::Category)), 80, 0, CATEGORY_BOMB)
+        .answer(
+            Trace::Read(Query::SelectedClass(None, ClassField::Category)),
+            80,
+            0,
+            EEUnitCategory::kUnitCategoryBomb as i64,
+        )
         .answer(Trace::BallisticPitch, 0, 0, 1);
     assert!(can_reach_tile(&mut h, UnitHandle::from_u64(U), 4, 4, sim_world));
     assert!(h.log.iter().any(|e| e.0 == Trace::LineBlocked && e.2 == 4 && e.3 == 4));
@@ -1307,7 +1312,7 @@ fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     map.set_grid_slot(1, 0, Some(index));
     world.install_map(map);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = CATEGORY_BOMB as u32;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryBomb;
     world.unit_classes_mut().insert(ClassId::new(2), class);
     world.class_mut(key).unwrap().links.mProjectileClass = Some(ClassId::new(2));
     assert_eq!(TileReach::read(&actor.resolve(&world), [1, 0]), TileReach::Ballistic([1., 0., 1.25]));

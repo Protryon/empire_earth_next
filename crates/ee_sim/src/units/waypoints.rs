@@ -1043,7 +1043,7 @@ impl UnitStep<'_> {
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle);
         let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_xy()), path);
         if let Some(class) = view.and_then(|u| u.class_in(self.world)) {
-            let kinds = class_kinds_of(class.category() as u32);
+            let kinds = class_kinds_of(class.category());
             if kinds.is(ClassKinds::SEA_ANIMAL) {
                 let depth =
                     self.world.units().get_by_handle(self.handle).map_or(0., |u| u.physical_model.location.m[2][3]);

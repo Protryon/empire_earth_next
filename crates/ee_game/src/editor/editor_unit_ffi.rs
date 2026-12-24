@@ -17,6 +17,7 @@ use crate::ui_host::sgvw::EditorOp;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::tech_tree_ids::EETechKind;
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
@@ -69,9 +70,6 @@ struct Host<'a> {
     /// The form of its class list.
     form: FormKey,
 }
-
-/// A tech tree node's kind of a wall.
-const NODE_KIND_WALL: i32 = 6;
 
 /// A line of the class list for a player.
 struct Choice<'w> {
@@ -150,7 +148,7 @@ impl<'a> Host<'a> {
         ee_sim::units::ghost_make::create_gate(
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
-            ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
+            gate.unit_class,
             player,
             sim_world,
         );
@@ -212,8 +210,9 @@ impl UnitHost for Host<'_> {
     fn place_choice(&mut self, player: PlayerId, line: usize, sim_world: &ee_sim::World) -> PlaceChoice {
         traced(sim_world, EditorOp::PlaceInfo, [player.index() as i32, line as i32, 0, 0], |world| {
             let choice = self.choice(player, line, world);
-            let wall =
-                choice.node.is_some_and(|n| crate::tech_tree::objects::nd(n, world).mKind as i32 == NODE_KIND_WALL);
+            let wall = choice
+                .node
+                .is_some_and(|n| crate::tech_tree::objects::nd(n, world).kind() == Some(EETechKind::kTechKindWall));
             build::place_choice(choice.player, choice.class, wall)
         })
     }
@@ -224,7 +223,7 @@ impl UnitHost for Host<'_> {
             use crate::input::placement_ffi::{ee_screens_gate_initialize, ee_screens_wall_initialize};
             let Choice { player, class, node } = self.choice(player, line, world);
             let player_id = player.map_or(-1, |player| player.index() as i32);
-            let class = class.map_or(0, |c| c.as_handle().raw());
+            let class = class.map(UnitClass::as_handle);
             let node = node.expect("a live tech node");
             let technology = crate::tech_tree::objects::nd(node, world).mID as i32;
             match tool {
@@ -288,7 +287,7 @@ impl UnitHost for Host<'_> {
                 }
             }
             let class = crate::gamecpp::records::class_of(unit, world);
-            gate.set(|tool| tool.unit_class = ee_sim::ids::UnitClassHandle::opt_raw(class));
+            gate.set(|tool| tool.unit_class = class);
             ee_sim::units::unit_calls::game::kill_for(self.owner, unit, false, false, false, world);
             let player = crate::editor::editor_tech::owner_id(unit, world);
             crate::input::placement_ffi::ee_screens_gate_initialize(self.owner, gate, player, world);

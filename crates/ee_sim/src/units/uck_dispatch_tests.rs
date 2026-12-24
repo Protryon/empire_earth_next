@@ -4,13 +4,13 @@ use crate::ids::UnitHandle;
 #[test]
 fn projection_preserves_ship_height_and_uses_the_seabed_only_when_needed() {
     let mut p = [1., 2., -3.];
-    project_ground(4, 0, 0., &mut p, |_, _| unreachable!());
+    project_ground(EEUnitCategory::kUnitCategoryNaval, 0, 0., &mut p, |_, _| unreachable!());
     assert_eq!(p[2], 0.);
-    project_ground(0x20, 0, 9., &mut p, |_, _| unreachable!());
+    project_ground(EEUnitCategory::kUnitCategorySpaceBuilding, 0, 9., &mut p, |_, _| unreachable!());
     assert_eq!(p[2], 9.);
-    project_ground(0xa, 0, 0., &mut p, |_, _| 10.);
+    project_ground(EEUnitCategory::kUnitCategorySubmergedNaval, 0, 0., &mut p, |_, _| 10.);
     assert_eq!(p[2], 10.);
-    project_ground(0xa, 0, 0., &mut p, |_, _| 8.);
+    project_ground(EEUnitCategory::kUnitCategorySubmergedNaval, 0, 0., &mut p, |_, _| 8.);
     assert_eq!(p[2], 10.);
 }
 
@@ -30,27 +30,22 @@ fn creation_and_sound_match_each_category() {
     let mut table = crate::world::UnitClassTable::new();
     let handle = table.alloc_pending();
     let class = table.by_handle_mut(handle).unwrap();
-    for category in 0..256 {
-        let kinds = class_kinds_of(category as u32);
-        class.fields.mCategory = category as _;
+    for category in 0..35 {
+        let own = EEUnitCategory::from_id(category as u32).unwrap();
+        let kinds = class_kinds_of(own);
+        class.fields.mCategory = own;
         assert_eq!(creation_for_class(class), (handle, creation(kinds)));
         assert_eq!(
             creation(kinds),
             creation_rows[[
                 0, 0, 4, 0, 2, 0, 0, 0, 0, 0, 5, 0, 0, 0, 2, 0, 0, 0, 2, 4, 0, 2, 2, 0, 1, 4, 0, 5, 0, 0, 4, 0, 3, 0, 0
-            ]
-            .get(category)
-            .copied()
-            .unwrap_or(0) as usize]
+            ][category] as usize]
         );
         assert_eq!(
             sound_kind(kinds),
             sound_rows[[
                 0, 0, 0, 6, 0, 0, 0, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 3, 0, 5, 6
-            ]
-            .get(category)
-            .copied()
-            .unwrap_or(0) as usize]
+            ][category] as usize]
         );
     }
 }
@@ -74,15 +69,12 @@ fn creation_matches_all_categories() {
         Initializer::Projectile,
         Initializer::Transport,
     ];
-    for cat in 0..256 {
-        let kinds = class_kinds_of(cat as u32);
+    for cat in 0..35 {
+        let kinds = class_kinds_of(EEUnitCategory::from_id(cat as u32).unwrap());
         let expected = [
             0, 0, 8, 10, 12, 9, 0, 4, 9, 13, 0, 13, 11, 0, 0, 9, 14, 5, 14, 8, 11, 6, 0, 9, 8, 3, 4, 0, 1, 2, 8, 4, 6,
             7, 10,
-        ]
-        .get(cat)
-        .copied()
-        .unwrap_or(0) as usize;
+        ][cat] as usize;
         assert_eq!(initializer(kinds), bodies[expected], "category {cat}");
     }
 }
@@ -90,27 +82,21 @@ fn creation_matches_all_categories() {
 #[test]
 fn tile_membership_and_priest_media_follow_all_class_categories() {
     use TilePlacement::*;
-    for category in 0..256 {
-        let kinds = class_kinds_of(category as u32);
+    for category in 0..35 {
+        let kinds = class_kinds_of(EEUnitCategory::from_id(category as u32).unwrap());
         let added = [Base, Footprint, OwnTile, Ambient, Resource, Submerged];
         let removed = [Base, Footprint, OwnTile, Ambient];
         assert_eq!(
             tile_placement(kinds, true),
             added[[
                 3, 4, 1, 2, 2, 0, 0, 2, 0, 0, 5, 0, 0, 0, 0, 0, 0, 2, 2, 1, 0, 1, 0, 0, 1, 1, 2, 5, 2, 1, 1, 2, 1, 2, 2
-            ]
-            .get(category)
-            .copied()
-            .unwrap_or(0) as usize]
+            ][category] as usize]
         );
         assert_eq!(
             tile_placement(kinds, false),
             removed[[
                 3, 3, 1, 2, 2, 0, 0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 2, 1, 0, 1, 0, 0, 1, 1, 2, 2, 2, 1, 1, 2, 1, 2, 2
-            ]
-            .get(category)
-            .copied()
-            .unwrap_or(0) as usize]
+            ][category] as usize]
         );
         assert_eq!(priest_media(kinds), matches!(category, 13 | 14 | 26 | 30));
     }
@@ -125,11 +111,11 @@ fn creation_preserves_missing_slot_and_stale_handle_fallbacks() {
     assert_eq!(creation_at(&world, ClassRef::Slot(slot), tile), None);
     assert_eq!(creation_at(&world, ClassRef::Slot(slot), None), Some((None, Creation::Base, 0.)));
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 10;
+    class.fields.mCategory = EEUnitCategory::kUnitCategorySubmergedNaval;
     let old = world.unit_classes_mut().insert(slot, class);
     assert_eq!(creation_at(&world, slot.into(), tile), Some((Some(old), Creation::Submerged, 0.)));
     let mut replacement = crate::world::UnitClass::new();
-    replacement.fields.mCategory = 2;
+    replacement.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     let new = world.unit_classes_mut().insert(slot, replacement);
     assert_eq!(creation_at(&world, slot.into(), tile), Some((Some(new), Creation::Building, 0.)));
     assert_eq!(creation_at(&world, old.into(), tile), Some((Some(old), Creation::Base, 0.)));
@@ -145,7 +131,7 @@ fn cargo_adjustment_uses_current_fortress_owner_and_passenger_class() {
     owner.saved.mPopulationCount = 12;
     world.set_player(slot, owner);
     let mut fortress = UnitClass::new();
-    fortress.fields.mCategory = 0x1d;
+    fortress.fields.mCategory = EEUnitCategory::kUnitCategoryFortress;
     world.unit_classes_mut().insert(ClassId::new(1), fortress);
     let mut passenger = UnitClass::new();
     passenger.fields.mWeight = 3;
@@ -181,7 +167,7 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     }
     world.install_map(map);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 0;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
     class.fields.mTileSize = 3;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let mut u = Box::new(crate::world::Unit::new(true));
@@ -204,7 +190,7 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
         }
     }
     let mut resource = crate::world::UnitClass::new();
-    resource.fields.mCategory = 1;
+    resource.fields.mCategory = EEUnitCategory::kUnitCategoryResource;
     resource.fields.mTileSize = 2;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), resource);
     world.units_mut().get_mut(id).unwrap().rts.mIsQueuedForDelete = true;
@@ -228,7 +214,7 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     world.install_map(map);
     let id = crate::ids::ClassId::new(2);
     let mut building = crate::world::UnitClass::new();
-    building.fields.mCategory = 2;
+    building.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     building.fields.mTileSize = 2;
     let class = world.unit_classes_mut().insert(id, building);
     let mut u = Box::new(crate::world::Unit::new(true));
@@ -278,7 +264,7 @@ fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_ac
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let id = crate::ids::ClassId::new(2);
     let mut airport = crate::world::UnitClass::new();
-    airport.fields.mCategory = 2;
+    airport.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     airport.fields.mUnitType = ee_data::known::unit::B_AIRPORT as u32;
     airport.fields.mTileSize = 3;
     let class = world.unit_classes_mut().insert(id, airport);
@@ -332,7 +318,7 @@ fn region_removal_follows_the_live_placement_after_tile_release() {
 fn an_open_gate_excludes_the_head_but_keeps_the_side_targetable() {
     let mut world = crate::World::new();
     let mut gate = crate::world::UnitClass::new();
-    gate.fields.mCategory = 0x19;
+    gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), gate);
     let (head, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let (tail, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);

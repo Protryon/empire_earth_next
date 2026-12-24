@@ -148,7 +148,7 @@ pub trait ButtonHost {
     fn in_fanatic_set(&mut self, unit_type: i64, world: &World) -> bool;
     /// Take the first selected unit as the transport; whether there is one.
     fn find_transport(&mut self, world: &mut World) -> bool;
-    fn transport_category(&mut self, world: &World) -> i64;
+    fn transport_category(&mut self, world: &World) -> EEUnitCategory;
     fn transport_type(&mut self, world: &World) -> i64;
 
     // the game
@@ -321,7 +321,7 @@ fn unload(h: &mut impl ButtonHost, world: &mut World) {
         return;
     }
     if h.find_transport(world)
-        && h.transport_category(world) == EEUnitCategory::kUnitCategoryFortress as i64
+        && h.transport_category(world) == EEUnitCategory::kUnitCategoryFortress
         && h.transport_type(world) != TELEPORTER
     {
         h.send(ButtonMessage::Unload, world);

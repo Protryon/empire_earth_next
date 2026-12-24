@@ -8,6 +8,7 @@
 
 use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_render::renderer::scene_state::ShadingSource;
+use ee_sim::unit_ids::EEUnitCategory;
 
 use ee_base::math::types::GeRectangle;
 use ee_render::gfx::lighting::EeGfxLighting;
@@ -25,7 +26,6 @@ use super::render_object::apply_lighting;
 use super::ro_lists::Layer;
 use super::ro_raster::raster_table as raster;
 use ee_render::renderer::system::System;
-use ee_sim::unit_ids::EEUnitCategory;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
 /// right panel's left, as fractions of the game window).
@@ -175,7 +175,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
     for pair in frame.unit_maps[Layer::Shadow as usize].iter() {
         let Some(list_u) = frame.unit(pair.slot) else { continue };
         let u = &list_u.head;
-        if u.category == EEUnitCategory::kUnitCategorySubmergedNaval as i32 || !(u.shadow_scale > 0.0) {
+        if u.category == EEUnitCategory::kUnitCategorySubmergedNaval || !(u.shadow_scale > 0.0) {
             continue;
         }
         let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source)) else {
@@ -185,7 +185,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
             transformation: u.transformation,
             model: ee_render::gfx::raster::EeGfxModel::loaded(object.shadow_model()),
             texture: ee_render::gfx::raster::EeGfxTexture::loaded(object.shadow_texture()),
-            category: u.category as i32,
+            category: u.category,
             shadow_scale: u.shadow_scale,
             ground_z: u.ground_z,
             scale: u.scale,

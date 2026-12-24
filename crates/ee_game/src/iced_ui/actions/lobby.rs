@@ -48,6 +48,7 @@ impl LobbyAction {
             ) | LobbyAction::LobbyStaging(
                 lobby_staging::Action::LaunchGame
                     | lobby_staging::Action::LeaveGame
+                    | lobby_staging::Action::Logout
                     | lobby_staging::Action::SetReady(_)
                     | lobby_staging::Action::KickPlayer { .. }
             )

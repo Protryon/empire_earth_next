@@ -7,8 +7,6 @@
 //!   datagrams go to the socket that asked for read events (the host's published socket, a client's connection).
 //! - Addresses are virtual: peer `n` is 10.88.x.y with x.y = n + 1 ([`virtual_address`]), its datagrams come from port
 //!   33334; the port offset is 0. Any name a client resolves is the host.
-//! - No LAN discovery: `set_broadcast` fails (`SocketError::Unsupported`), so the plug-in's game search and the
-//!   duplicate check before a publish find nothing.
 //! - A client's datagrams are held until the host is on the relay (the relay drops what a client sends before).
 //! - The host holds its clients' frames until its game socket is made, and, once the game asks for it ([`open`]:
 //!   until [`HeldPeers::admit`]), until its own connection request is in: the game's server forgets every client's seat when
@@ -380,11 +378,6 @@ impl Host for RelayHost {
         self.shared.lock().sockets.contains_key(&socket).then_some(()).ok_or(SocketError::NotASocket)
     }
 
-    /// No broadcast on the relay: the plug-in's LAN search and duplicate check fail here and find nothing.
-    fn set_broadcast(&self, _socket: Sock, _broadcast: bool) -> SocketResult {
-        Err(SocketError::Unsupported)
-    }
-
     /// One datagram to `to`, a virtual address: a client reaches only the host.
     fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> SocketResult<usize> {
         let closed = {
@@ -443,10 +436,6 @@ impl Host for RelayHost {
         Ok(())
     }
 
-    /// No LAN discovery on the relay.
-    fn collect_datagrams(&self, _socket: Sock, _window_ms: u32, _on_datagram: &mut dyn FnMut(&mut [u8], SocketAddrV4)) {
-    }
-
     fn host_name(&self) -> Option<Vec<u8>> {
         Some(peer_name(self.peer).into_bytes())
     }
@@ -487,10 +476,6 @@ impl Host for RelayHost {
         } else {
             vec![relay]
         }
-    }
-
-    fn sleep_ms(&self, milliseconds: u32) {
-        crate::net::native::sleep_real(milliseconds);
     }
 
     fn time_ms(&self) -> u32 {

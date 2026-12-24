@@ -181,7 +181,9 @@ fn multipart_attacks_count_once_and_preserve_the_original_destination() {
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| destroy(&mut w, goal, sim_world));
     assert_eq!(w.attackers(), 0);
-    w.session().update(|world| world.class_mut(ClassId::new(11)).unwrap().fields.mCategory = 0xd);
+    w.session().update(|world| {
+        world.class_mut(ClassId::new(11)).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryLandPriest
+    });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create(&mut w, goal, attacker, target, false, sim_world));
     assert_eq!(
@@ -240,7 +242,7 @@ fn set_target_replace_and_gate() {
         part
     );
     w.session().update(|world| {
-        world.class_mut(ClassId::new(33)).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
+        world.class_mut(ClassId::new(33)).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryGate;
         let next = world.units().id_of_handle(part);
         rec::unit_mut_in(world, complex).unwrap().complex.mNextPart = next;
     });

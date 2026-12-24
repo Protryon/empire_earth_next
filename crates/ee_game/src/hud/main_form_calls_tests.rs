@@ -238,11 +238,15 @@ fn the_gate_and_the_wall() {
 
 #[test]
 fn the_rest_of_the_form() {
+    let player = |raw| PlayerHandle::from_raw(raw).unwrap();
     let mut f = Fake::default();
     f.answer("has_graphics", &[1]);
     run(&mut f, |h, _| h.post_ui_render_object());
     assert_eq!(f.calls(), "has_graphics()\ngfx_clear_render_objects()\ngfx_push_ui_render_object()");
-    assert_eq!(calls(|h, world| h.hold_wonder_countdown(9, 30, world)), "mf_wonder_print(form, 9, 30)");
+    assert_eq!(
+        calls(|h, world| h.hold_wonder_countdown(player(9), 30, world)),
+        "mf_wonder_print(form, PlayerHandle(9), 30)"
+    );
     // (the shims that take one call with the arguments passed on)
     for (name, seen) in [
         ("sc_mg_pointer(Attack)", calls(|h, _| h.set_pointer(PointerShape::Attack))),
@@ -257,10 +261,13 @@ fn the_rest_of_the_form() {
         ("mf_poll(form)", calls(|h, _| h.poll())),
         ("mf_scroll(form)", calls(|h, world| h.scroll_at_edges(world))),
         ("mf_population()", calls(|h, world| h.population(world))),
-        ("mf_lag_color(form, 252, 2)", calls(|h, world| h.color_lag_icon(HudControl::LagIcon(0), 2, world))),
         (
-            "mf_label_player_color(form, 14, 2)",
-            calls(|h, world| h.color_label(HudControl::WonderCountdown(0), 2, world)),
+            "mf_lag_color(form, 252, PlayerId(2))",
+            calls(|h, world| h.color_lag_icon(HudControl::LagIcon(0), PlayerId::new(2).unwrap(), world)),
+        ),
+        (
+            "mf_label_player_color(form, 14, PlayerHandle(2))",
+            calls(|h, world| h.color_label(HudControl::WonderCountdown(0), player(2), world)),
         ),
         ("mf_play_sound(kSoundButton1)", calls(|h, _| h.play_sound(EESoundID::kSoundButton1))),
         ("mf_calamity_load(form, 1)\nmf_has_calamity(form)", calls(|h, world| h.hold_calamity(1, world))),

@@ -87,6 +87,9 @@ impl<C: Cpp + ?Sized> WindowHost for Host<'_, C> {
     fn has_window_and_mouse(&mut self) -> bool {
         self.0.ui_has_window_and_mouse()
     }
+    fn place_mouse(&mut self, at: [i32; 2]) -> bool {
+        self.0.ui_place_mouse(at[0], at[1])
+    }
     fn center_mouse(&mut self) {
         self.0.ui_center_mouse();
     }

@@ -449,6 +449,32 @@ fn staging_maps_slots_teams_colours_ready_and_settings() {
 }
 
 #[test]
+fn the_lobby_stays_usable_behind_a_game_and_leads_back_to_it() {
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let mut l = lobby(b);
+    let mut s = screen(&mut l);
+    assert!(s.snapshot().in_staging);
+    // the room's chat goes on, no second game starts
+    drive(&mut l, &mut s, vec![wi::Message::ChatInputChanged("hello".into()), wi::Message::SendChat]);
+    assert_eq!(l.backend().sent, [LobbyAction::SendChat("hello".into())]);
+    drive(&mut l, &mut s, vec![wi::Message::HostGame, wi::Message::JoinSelectedGame]);
+    let game = l.state().staging.as_ref().unwrap().game.clone();
+    l.backend_mut().state.games = vec![game];
+    let id = l.internet_snapshot(wi::Texts::default()).games[0].id;
+    assert_eq!(l.internet_action(wi::Action::JoinGame { game_id: id, game_name: String::new() }), None);
+    assert!(l.dialog().is_none());
+    assert_eq!(l.backend().sent.len(), 1);
+    // the Game tab is the shell's to open
+    let back: Vec<_> = s.update(wi::Message::ReturnToGame).into_iter().filter_map(|a| l.internet_action(a)).collect();
+    assert_eq!(back, [wi::Action::ReturnToGame]);
+    assert!(l.in_staging());
+    l.backend_mut().state.staging = None;
+    s.refresh_snapshot(l.internet_snapshot(wi::Texts::default()));
+    assert!(s.update(wi::Message::ReturnToGame).is_empty());
+}
+
+#[test]
 fn staging_actions_through_the_screen() {
     let mut b = signed_in();
     staging(&mut b, &user("Max"));
@@ -504,6 +530,50 @@ fn a_joiner_is_not_host_and_removal_shows_the_lobbys_message() {
     l.poll();
     assert!(!l.in_staging());
     assert!(matches!(l.dialog(), Some(Dialog::Message { title, .. }) if title == "KickedTitle"));
+}
+
+#[test]
+fn logout_in_a_game_asks_first_and_then_leaves_the_game_and_the_lobby() {
+    use crate::iced_ui::lobby_dialogs::{self as dialogs, Action as Answer, ConfirmDialog, LobbyDialog};
+    let asked = |l: &ProtocolLobby<FakeBackend>| l.dialogs_snapshot(dialogs::Texts::default()).map(|s| s.dialog);
+    for (host, title, text) in
+        [("Max", "DissolveGame", "DissolveGameConfirm"), ("Ann", "LeaveGame", "LeaveGameConfirm")]
+    {
+        let mut b = signed_in();
+        staging(&mut b, &user(host));
+        let mut l = lobby(b);
+        assert!(l.ask_log_out());
+        assert_eq!(asked(&l), Some(LobbyDialog::Confirm(ConfirmDialog::ok_cancel(title, text))));
+        assert_eq!(l.dialogs_action(Answer::DismissDialog), DialogCommand::None);
+        l.poll();
+        assert!(l.dialog().is_none() && l.in_staging() && l.backend().sent.is_empty(), "Cancel stays in the game");
+        assert!(l.ask_log_out());
+        assert_eq!(l.dialogs_action(Answer::ConfirmAccepted), DialogCommand::LogOut);
+        l.log_out();
+        assert_eq!(l.backend().sent, [LobbyAction::SignOut]);
+        assert_eq!(l.view(), wi::LobbySubView::Login);
+        // the question goes with its game
+        assert!(l.ask_log_out());
+        l.backend_mut().state.staging = None;
+        l.poll();
+        assert!(l.dialog().is_none());
+        assert!(!l.ask_log_out(), "nothing to ask outside a game");
+    }
+}
+
+#[test]
+fn logout_from_the_tabs_of_a_game_leaves_the_screens_to_the_answer() {
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let mut l = lobby(b);
+    let room = l.staging_snapshot(ws::Texts::default(), Vec::new(), Vec::new()).unwrap();
+    let mut game = ws::LobbyStagingScreen::new(ws::Assets::synthetic(), room);
+    assert_eq!(game.update(ws::Message::Logout), [ws::Action::Logout]);
+    let mut s = screen(&mut l);
+    s.update(wi::Message::ChatInputChanged("half a line".into()));
+    assert_eq!(s.update(wi::Message::Logout), [wi::Action::Logout]);
+    assert!(s.snapshot().is_logged_in, "the question may be answered with Cancel");
+    assert_eq!(s.snapshot().sub_view, wi::LobbySubView::InternetLobby);
 }
 
 #[test]

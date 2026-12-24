@@ -3,6 +3,7 @@
 //! process. The game is reached only through [`Game`] (host.rs); the world's reads are its views.
 
 use ee_sim::app::capture::TraceWriter;
+use ee_sim::unit_ids::EEUnitCategory;
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, Weak};
@@ -316,21 +317,30 @@ fn with_new_line(text: &[u8]) -> Vec<u8> {
 
 /// A message box that a wait of the driver runs into.
 #[derive(Default)]
-pub struct StandingMessage(Option<(Instant, String)>);
+pub struct StandingMessage {
+    since: Option<(Instant, String)>,
+    /// The one that was there before what the wait is for began.
+    before: Option<String>,
+}
 
 impl StandingMessage {
-    /// A scenario's own messages are closed by the game in the tick after they open. One that stays this long is there
-    /// for a player.
+    /// One that stays this long is there for a player.
     const STANDS: Duration = Duration::from_secs(1);
+
+    /// Without `before`: a message of the scenario, which stands until its game is left.
+    pub fn after(before: Option<String>) -> Self {
+        Self { since: None, before }
+    }
 
     /// The message `now`, once the same one has stood long enough.
     pub fn seen(&mut self, message: Option<String>, now: Instant) -> Option<&str> {
-        let since = match (&self.0, &message) {
+        let message = message.filter(|text| self.before.as_ref() != Some(text));
+        let since = match (&self.since, &message) {
             (Some((since, before)), Some(text)) if before == text => *since,
             _ => now,
         };
-        self.0 = message.map(|text| (since, text));
-        self.0.as_ref().filter(|(since, _)| now - *since >= Self::STANDS).map(|(_, text)| text.as_str())
+        self.since = message.map(|text| (since, text));
+        self.since.as_ref().filter(|(since, _)| now - *since >= Self::STANDS).map(|(_, text)| text.as_str())
     }
 }
 
@@ -902,9 +912,12 @@ impl Driver {
 
     // ------------------------------------------------------------------------------------------------ the menus
 
-    fn wait_for(&self, what: &str, seconds: f64, mut test: impl FnMut() -> bool) {
+    fn wait_for(&self, what: &str, seconds: f64, test: impl FnMut() -> bool) {
+        self.wait_past(StandingMessage::default(), what, seconds, test);
+    }
+
+    fn wait_past(&self, mut standing: StandingMessage, what: &str, seconds: f64, mut test: impl FnMut() -> bool) {
         let end = Instant::now() + Duration::from_secs_f64(seconds);
-        let mut standing = StandingMessage::default();
         loop {
             // (read before the test: a pass during it ends the wait below at once)
             let passes = *lock(&self.passes);
@@ -1602,11 +1615,13 @@ impl Driver {
     /// --games: the game left as a player leaves it, then the post-game summary's exit, back to the single player
     /// menu, settled.
     fn leave_game(&self, session_cell: &crate::sim_world::WorldCell) {
+        // The game takes its scenario's message along when it is left.
+        let standing = StandingMessage::after(self.game.message());
         self.game.cancel_game();
         let mut last = 0;
         let mut exited = false; // (the summary's exit once: a second close, still queued, would close the next form)
         let summary = self.events.form_post_game_summary;
-        self.wait_for("the single player menu after the game", 120.0, || {
+        self.wait_past(standing, "the single player menu after the game", 120.0, || {
             let top = self.game.top_form();
             if top != last {
                 self.note(&format!("UI form {top}"));
@@ -1754,39 +1769,30 @@ impl Driver {
     }
 }
 
-/// The unit categories, families and types a sample counts (ee/EEUnitClassIDs.h).
+/// The unit families a sample counts (ee/EEUnitClassIDs.h).
 mod kinds {
-    pub const AMBIENT: u64 = 0;
-    pub const RESOURCE: u64 = 1;
-    pub const BUILDING: u64 = 2;
-    pub const AIRPLANE: u64 = 3;
-    pub const NAVAL: u64 = 4;
-    pub const LAND_CITIZEN: u64 = 6;
-    pub const HELICOPTER: u64 = 7;
-    pub const PROJECTILE: u64 = 9;
-    pub const SUBMERGED_NAVAL: u64 = 0xa;
-    pub const HELICOPTER_TRANSPORT: u64 = 0x11;
-    pub const NAVAL_TRANSPORT: u64 = 0x12;
-    pub const NAVAL_BUILDING: u64 = 0x15;
-    pub const NAVAL_CITIZEN: u64 = 0x16;
-    pub const MINING_BUILDING: u64 = 0x18;
-    pub const GATE: u64 = 0x19;
-    pub const FORTRESS: u64 = 0x1d;
-    pub const BUILDING_PRIEST: u64 = 0x1e;
-    pub const SPACE_BUILDING: u64 = 0x20;
     pub const FAMILY_TOWERS: u64 = 0x25;
     pub const FAMILY_SPACE_TURRET: u64 = 0x3b;
 }
 
 /// The categories a sample counts as buildings.
-pub fn is_building_category(c: u64) -> bool {
-    use kinds::*;
-    matches!(c, BUILDING | NAVAL_BUILDING | MINING_BUILDING | GATE | FORTRESS | BUILDING_PRIEST | SPACE_BUILDING)
+pub fn is_building_category(category: EEUnitCategory) -> bool {
+    use EEUnitCategory as C;
+    matches!(
+        category,
+        C::kUnitCategoryBuilding
+            | C::kUnitCategoryNavalBuilding
+            | C::kUnitCategoryMiningBuilding
+            | C::kUnitCategoryGate
+            | C::kUnitCategoryFortress
+            | C::kUnitCategoryBuildingPriest
+            | C::kUnitCategorySpaceBuilding
+    )
 }
 
 /// One unit's part of a sample: its category, family, wall and tower flags, hit points and attack (None: no stats).
 pub struct SampleUnit {
-    pub category: u64,
+    pub category: EEUnitCategory,
     pub family: u64,
     pub wall: bool,
     pub tower: bool,
@@ -1797,10 +1803,11 @@ pub struct SampleUnit {
 /// A living unit counted into a player's sample (`value` its class's cost).
 pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: i32) -> bool {
     use kinds::*;
-    if matches!(u.category, AMBIENT | RESOURCE | PROJECTILE) {
+    use EEUnitCategory as C;
+    if matches!(u.category, C::kUnitCategoryAmbient | C::kUnitCategoryResource | C::kUnitCategoryProjectile) {
         return false; // the AI's path points (ambient units), resources, shots
     }
-    if u.category == LAND_CITIZEN || u.category == NAVAL_CITIZEN {
+    if matches!(u.category, C::kUnitCategoryLandCitizen | C::kUnitCategoryNavalCitizen) {
         p.citizens += 1;
     } else if is_building_category(u.category) {
         p.buildings += 1;
@@ -1812,9 +1819,13 @@ pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: i32) -> bool {
         }
     } else {
         p.army += 1;
-        if matches!(u.category, NAVAL | SUBMERGED_NAVAL | NAVAL_TRANSPORT) {
+        if matches!(u.category, C::kUnitCategoryNaval | C::kUnitCategorySubmergedNaval | C::kUnitCategoryNavalTransport)
+        {
             p.naval += 1;
-        } else if matches!(u.category, AIRPLANE | HELICOPTER | HELICOPTER_TRANSPORT) {
+        } else if matches!(
+            u.category,
+            C::kUnitCategoryAirplane | C::kUnitCategoryHelicopter | C::kUnitCategoryHelicopterTransport
+        ) {
             p.air += 1;
         }
         if let Some(attack) = u.attack {

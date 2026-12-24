@@ -20,7 +20,7 @@ struct Unit {
     x: i64,
     y: i64,
     ty: i64,
-    category: i64,
+    category: EEUnitCategory,
     complex: bool,
     command: i64,
     commandable: bool,
@@ -145,7 +145,7 @@ impl Host for World {
             player: u.player as i32,
             player_index: u.player as i32,
             unit_type: u.ty as i32,
-            category: u.category as u32,
+            category: Some(u.category),
             command: u.command as u32,
             commandable: u.commandable,
             container: u32::try_from(u.container).ok(),
@@ -323,8 +323,8 @@ fn freeze_circles_aircraft_closes_gates_and_leaves_walls() {
     wall.wall = true;
     let mut w = World::new(2)
         .object(0, &[1, 2, 3])
-        .unit(1, Unit { category: EEUnitCategory::kUnitCategoryAirplane as i64, command: 1000, ..living(1, 0, 0) })
-        .unit(2, Unit { category: EEUnitCategory::kUnitCategoryGate as i64, ..living(1, 0, 0) })
+        .unit(1, Unit { category: EEUnitCategory::kUnitCategoryAirplane, command: 1000, ..living(1, 0, 0) })
+        .unit(2, Unit { category: EEUnitCategory::kUnitCategoryGate, ..living(1, 0, 0) })
         .unit(3, wall);
     let mut e = effect(1);
     e.mObjectAction = 1;

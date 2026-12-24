@@ -143,9 +143,9 @@ fn current_handle(world: &ee_sim::World) -> u64 {
 }
 
 /// Resolve the saved player-local ID and its arena generation in one read.
-pub(crate) fn local_unit(id: u32, world: &ee_sim::World) -> Option<(u64, ee_sim::ids::UnitId)> {
+pub(crate) fn local_unit(id: u32, world: &ee_sim::World) -> Option<(UnitHandle, ee_sim::ids::UnitId)> {
     let player = ee_sim::ids::PlayerHandle::from_u64(current_handle(world))?;
-    let handle = ee_sim::units::player_units::player_unit_in(world, player, id)?.as_handle();
+    let handle = ee_sim::units::player_units::player_unit_in(world, player, id)?.key()?;
     Some((handle, world.units().id_of_handle(handle)?))
 }
 
@@ -201,11 +201,12 @@ fn is_local(u: &UnitView<'_>, world: &ee_sim::World) -> bool {
     u.player().map_or(0, |p| p.handle()) == current_handle(world)
 }
 
-/// The unit's class's `mCategory` and `mUnitType` (0 without a class).
-fn category(u: &UnitView<'_>) -> u64 {
-    u.class().map_or(0, |c| c.category())
+/// The unit's class's `mCategory` (None without a class).
+fn category(u: &UnitView<'_>) -> Option<EEUnitCategory> {
+    u.class().map(|c| c.category())
 }
 
+/// The unit's class's `mUnitType` (0 without a class).
 fn unit_type(u: &UnitView<'_>) -> u64 {
     u.class().map_or(0, |c| c.unit_type())
 }
@@ -219,7 +220,7 @@ pub(crate) fn current_player_index(world: &ee_sim::World) -> i64 {
 /// The unit `handle`'s `GetUnitID()` (0 for none).
 /// A unit's id (0: gone).
 pub(crate) fn unit_id(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
-    UnitView::from_world_handle(sim_world, unit.raw_u64()).map_or(0, |u| u.id())
+    UnitView::from_world_handle(sim_world, unit).map_or(0, |u| u.id())
 }
 
 pub(crate) fn in_cinematic(world: &ee_sim::World) -> bool {
@@ -233,14 +234,13 @@ pub(crate) fn viewed_unit(world: &ee_sim::World) -> Option<PanelUnit> {
 
 /// The current player's unit with this saved ID.
 pub(crate) fn player_unit(id: u32, world: &ee_sim::World) -> Option<PanelUnit> {
-    let (handle, _) = local_unit(id, world)?;
-    UnitHandle::from_u64(handle).map(PanelUnit)
+    local_unit(id, world).map(|(handle, _)| PanelUnit(handle))
 }
 
 /// The main panel group's reads of a unit. A unit that is gone reads as nothing.
 impl PanelUnit {
     fn view(self, world: &ee_sim::World) -> Option<UnitView<'_>> {
-        UnitView::from_world_handle(world, self.0.raw_u64())
+        UnitView::from_world_handle(world, self.0)
     }
 
     fn complex_view(self, world: &ee_sim::World) -> Option<UnitView<'_>> {
@@ -265,8 +265,7 @@ impl PanelUnit {
                 Some(UnitTraits {
                     complex: world.units().key_of_opt(u.unit.mComplexUnit).is_some(),
                     local: owner == local,
-                    land_citizen: class
-                        .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryLandCitizen as u32),
+                    land_citizen: class.is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryLandCitizen),
                     market: class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP),
                 })
             },
@@ -293,9 +292,11 @@ impl PanelUnit {
     }
 
     pub(crate) fn is_worker(self, world: &ee_sim::World) -> bool {
-        self.complex_view(world).map(|unit| category(&unit)).is_some_and(|c| {
-            c == EEUnitCategory::kUnitCategoryLandCitizen as u64
-                || c == EEUnitCategory::kUnitCategoryNavalCitizen as u64
+        self.complex_view(world).is_some_and(|unit| {
+            matches!(
+                category(&unit),
+                Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+            )
         })
     }
 
@@ -336,7 +337,7 @@ pub(crate) fn selected_icon(index: usize, world: &ee_sim::World) -> Option<IconU
 
 impl IconUnit {
     fn view(self, world: &ee_sim::World) -> Option<UnitView<'_>> {
-        UnitView::from_world_handle(world, self.0.raw_u64())
+        UnitView::from_world_handle(world, self.0)
     }
 
     pub(crate) fn cargo_count(self, world: &ee_sim::World) -> usize {
@@ -374,16 +375,16 @@ impl IconUnit {
 
 /// The portrait resolves the selected complex unit on each read.
 pub(crate) fn portrait_local(handle: UnitHandle, world: &ee_sim::World) -> bool {
-    UnitView::from_world_handle(world, handle.raw_u64()).is_some_and(|u| is_local(&u, world))
+    UnitView::from_world_handle(world, handle).is_some_and(|u| is_local(&u, world))
 }
 
 pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> i32 {
-    UnitView::from_world_handle(world, handle.raw_u64()).map_or(0, |u| u.complex_fields().mProductionTime as i32)
+    UnitView::from_world_handle(world, handle).map_or(0, |u| u.complex_fields().mProductionTime as i32)
 }
 
 /// The technology the unit researches.
 pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> Option<i32> {
-    let technology = UnitView::from_world_handle(world, handle.raw_u64())?.current_research() as i32;
+    let technology = UnitView::from_world_handle(world, handle)?.current_research() as i32;
     (technology != ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32).then_some(technology)
 }
 
@@ -395,7 +396,7 @@ pub(crate) fn group_count(world: &ee_sim::World) -> Option<u32> {
 /// The type of the selected group's unit; `None` when it is gone.
 pub(crate) fn group_unit_type(index: u32, world: &ee_sim::World) -> Option<i64> {
     let unit = with_group(world, |group| group.unit_key(index as usize))??;
-    Some(unit_type(&UnitView::from_world_handle(world, unit.raw_u64())?) as i64)
+    Some(unit_type(&UnitView::from_world_handle(world, unit)?) as i64)
 }
 
 /// The mouse modes' plain reads of the picked unit and of the first selected unit, both held by `call`.
@@ -458,8 +459,8 @@ impl<'a> Targets<'a, '_> {
     }
 }
 
-pub(crate) fn own_live(handle: usize, sim_world: &ee_sim::World) -> bool {
-    UnitView::from_world_handle(sim_world, handle as u64).is_some_and(|u| u.hit_points() > 0 && is_local(&u, sim_world))
+pub(crate) fn own_live(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    UnitView::from_world_handle(sim_world, unit).is_some_and(|u| u.hit_points() > 0 && is_local(&u, sim_world))
 }
 
 pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
@@ -470,7 +471,8 @@ pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
             PlayerGroups::in_world(world, player.handle()).is_some_and(|groups| {
                 groups
                     .selected_units()
-                    .any(|u| crate::input::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
+                    .filter_map(|u| category(&u))
+                    .any(|category| crate::input::command_units::FACING_CATEGORIES.contains(&category))
             })
         }
     }
@@ -534,7 +536,7 @@ pub(crate) fn hot_key_units(
                         r.complex_id = c.id();
                         if let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)) {
                             r.unit_type = class.fields.mUnitType as i32;
-                            r.category = class.fields.mCategory as u32;
+                            r.category = class.fields.mCategory;
                         }
                         r.command = c.command_type();
                         r.max_velocity = u

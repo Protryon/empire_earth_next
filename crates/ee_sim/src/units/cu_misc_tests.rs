@@ -501,7 +501,7 @@ fn departure_rechecks_effects_after_each_destructor_before_stowing() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut row = UnitClass::new();
-    row.fields.mCategory = CATEGORY_LAND_CITIZEN as u32;
+    row.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     world.unit_classes_mut().insert(class, row);
     let mut piece = Box::new(Unit::new(true));
     piece.unit.mUnitClass = Some(class);
@@ -610,7 +610,7 @@ fn reactivation_retains_the_airport_once_and_preserves_cloak_tint() {
         world.set_player(owner, player);
         let class_id = crate::ids::ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         class.fields.mAirTrafficType = 1;
         world.unit_classes_mut().insert(class_id, class);
         let mut piece = Box::new(Unit::new(true));
@@ -696,7 +696,7 @@ fn claim_refresh_waits_for_airport_queues_and_preserves_classless_units() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut airport = UnitClass::new();
-    airport.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+    airport.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
     airport.fields.mAirTrafficType = 1;
     world.unit_classes_mut().insert(class, airport);
     let goal = world.goals_mut().alloc(2, false, 0);

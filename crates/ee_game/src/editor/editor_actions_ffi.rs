@@ -42,7 +42,7 @@ fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
     let unit = world.units().key_of(id);
     let class = world.units().get(id).and_then(|unit| world.class(unit.unit.mUnitClass?));
     let category = class.expect("live editor class").fields.mCategory;
-    if category == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource as u32 {
+    if category == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource {
         world.units_mut().get_mut(id).expect("live editor unit").unit.mResourceAmount = 0;
     }
     kill(owner, unit, world);
@@ -178,7 +178,7 @@ impl SelectionHost for Selection<'_> {
         world.editor.selected.len()
     }
     fn selected(&self, index: usize, world: &World) -> Option<UnitId> {
-        world.units().id_of_handle(editor_form_ffi::selected_unit(index as u32, world)?.raw_u64())
+        world.units().id_of_handle(editor_form_ffi::selected_unit(index as u32, world)?)
     }
     fn select(&mut self, unit: UnitId, world: &mut World) {
         let unit = world.units().key_of(unit).expect("live editor unit");
@@ -203,7 +203,7 @@ impl SelectionHost for Selection<'_> {
     fn player_unit(&self, player: PlayerId, id: SavedUnitId, world: &World) -> Option<UnitId> {
         let player = player_in(world, player.index());
         let unit = player_units::player_unit_in(world, player?, id.raw())?;
-        world.units().id_of_handle(unit.as_handle())
+        world.units().id_of_handle(unit.key())
     }
     fn pick(&mut self, rectangle: GeRectangle, class: Option<ClassId>, world: &World) -> Vec<SavedUnitId> {
         use crate::gamecpp::picker::{pick_ids, PickScope};

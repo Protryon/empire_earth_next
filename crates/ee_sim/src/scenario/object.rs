@@ -3,6 +3,7 @@
 
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
+use crate::unit_ids::EEUnitCategory;
 
 /// The unit set no scenario object takes (by category): the row `rubble_debris` of `dbunitset.csv`, a key of the table.
 const EXCLUDED_SET: i32 = 0x79;
@@ -58,11 +59,9 @@ fn family_matches<H: ClassQuery>(
 }
 
 /// A category no scenario object takes.
-fn is_shot(category: u32) -> bool {
-    use crate::unit_ids::EEUnitCategory::*;
-    [kUnitCategoryProjectile, kUnitCategoryBomb, kUnitCategoryMissile, kUnitCategoryTorpedo]
-        .into_iter()
-        .any(|shot| shot as u32 == category)
+fn is_shot(category: EEUnitCategory) -> bool {
+    use EEUnitCategory::*;
+    matches!(category, kUnitCategoryProjectile | kUnitCategoryBomb | kUnitCategoryMissile | kUnitCategoryTorpedo)
 }
 
 /// `EESMObject::AcceptsClass`: whether a unit class passes the object's filter.
@@ -77,7 +76,7 @@ pub fn accepts_class<H: ClassQuery>(
         if o.class != 0 { o.class == class } else { host.read_class(ScenarioRead::ClassSelectable(c), sim_world) != 0 };
     if result && host.read_class(ScenarioRead::ClassExists(c), sim_world) != 0 {
         let category = host.read_class(ScenarioRead::ClassCategory(c), sim_world) as u32;
-        if is_shot(category)
+        if EEUnitCategory::from_id(category).is_some_and(is_shot)
             || host.read_class(ScenarioRead::CategoryInSet(category as i32, EXCLUDED_SET), sim_world) != 0
         {
             result = false;
@@ -123,7 +122,8 @@ pub(super) fn eligible_classes<H: ClassQuery>(host: &mut H, family: u32, sim_wor
         if host.read_class(ScenarioRead::ClassExists(i), sim_world) == 0 {
             continue;
         }
-        if is_shot(host.read_class(ScenarioRead::ClassCategory(i), sim_world) as u32) {
+        let category = host.read_class(ScenarioRead::ClassCategory(i), sim_world) as u32;
+        if EEUnitCategory::from_id(category).is_some_and(is_shot) {
             continue;
         }
         let kind = host.read_class(ScenarioRead::ClassType(i), sim_world) as i32;

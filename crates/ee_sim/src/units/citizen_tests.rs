@@ -49,7 +49,7 @@ impl Mock {
             built: 1,
             tile_size: 1,
             goal_kind: -1,
-            category: 1,
+            category: EEUnitCategory::kUnitCategoryResource,
             ..Default::default()
         };
         f(&mut u);
@@ -183,7 +183,7 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
     let mut m = Mock::default();
     m.put(1, 12, 10, |_| {});
     // the ring of (10, 10) 1x1: (11, 10), (9, 10), (10, 11); (11, 10) is held
-    m.put(5, 11, 10, |u| u.category = 2);
+    m.put(5, 11, 10, |u| u.category = EEUnitCategory::kUnitCategoryBuilding);
     let p = find_gather_point(&mut m, handle(1), 10, 10, 1, 1);
     assert_eq!(p, [10.5, 11.5, 1.0]);
     // a farm and a foundation do not hold a tile; a cliff is dropped
@@ -203,9 +203,9 @@ fn a_scouting_fishing_boat_can_use_a_school_surrounded_by_water() {
     m.put(1, 6, 10, |u| {
         u.goal_state = Some(GoalId::fixture(77));
         u.goal_kind = i32::from(crate::units::rust_goal::GOAL_EXPLORE);
-        u.category = crate::units::world::CATEGORY_NAVAL_CITIZEN as u32;
+        u.category = EEUnitCategory::kUnitCategoryNavalCitizen;
     });
-    m.put(2, 10, 10, |u| (u.family, u.category) = (FAMILY_FISH, CATEGORY_NAVAL));
+    m.put(2, 10, 10, |u| (u.family, u.category) = (FAMILY_FISH, EEUnitCategory::kUnitCategoryNaval));
     for x in 9..=11 {
         for y in 9..=11 {
             m.terrain.insert((x, y), TERRAIN_DEEP_WATER);
@@ -229,7 +229,7 @@ fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     // a wall build drops the tiles of its own pieces
     m.walls.insert(Some(GoalId::fixture(77)), 0x99);
     m.put(9, 9, 9, |u| (u.unit_type, u.foundation) = (0x99, 0));
-    m.units.get_mut(&9).unwrap().category = CATEGORY_AMBIENT;
+    m.units.get_mut(&9).unwrap().category = EEUnitCategory::kUnitCategoryAmbient;
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 11.5, 1.1]);
 }
 
@@ -237,7 +237,7 @@ fn search(m: &mut Mock, range: i32, taken: &[UnitHandle]) -> u64 {
     let mut search = ResourceSearch::start(
         m,
         ResourceRequest {
-            category: CATEGORY_LAND_CITIZEN,
+            category: Some(EEUnitCategory::kUnitCategoryLandCitizen),
             worker: handle(1),
             center: handle(1),
             wanted: None,
@@ -270,7 +270,7 @@ fn search_keeps_the_tile_list_but_rechecks_eligibility_after_pathfinding() {
     let mut search = ResourceSearch::start(
         &mut m,
         ResourceRequest {
-            category: CATEGORY_LAND_CITIZEN,
+            category: Some(EEUnitCategory::kUnitCategoryLandCitizen),
             worker: handle(1),
             center: handle(1),
             wanted: None,
@@ -291,10 +291,10 @@ fn search_keeps_the_tile_list_but_rechecks_eligibility_after_pathfinding() {
 #[test]
 fn resource_of_kind_takes_the_nearest_in_the_shuffled_rings() {
     let mut m = Mock::default();
-    m.put(1, 5, 5, |u| u.category = CATEGORY_LAND_CITIZEN);
+    m.put(1, 5, 5, |u| u.category = EEUnitCategory::kUnitCategoryLandCitizen);
     // the side tiles of (5, 5): (6, 5), (4, 5); a tree at each, the corners empty
-    m.put(10, 6, 5, |u| (u.resource_type, u.category) = (3, 2));
-    m.put(11, 4, 5, |u| (u.resource_type, u.category) = (3, 2));
+    m.put(10, 6, 5, |u| (u.resource_type, u.category) = (3, EEUnitCategory::kUnitCategoryBuilding));
+    m.put(11, 4, 5, |u| (u.resource_type, u.category) = (3, EEUnitCategory::kUnitCategoryBuilding));
     let found = search(&mut m, 1, &[]);
     assert!(found == 10 || found == 11);
     // the taken one is skipped
@@ -308,8 +308,8 @@ fn resource_of_kind_takes_the_nearest_in_the_shuffled_rings() {
 #[test]
 fn resource_search_checks_the_scanned_tile_but_paths_to_the_origin() {
     let mut m = Mock::default();
-    m.put(1, 5, 5, |u| u.category = CATEGORY_LAND_CITIZEN);
-    m.put(10, 3, 5, |u| (u.resource_type, u.category, u.tile_size) = (3, 2, 2));
+    m.put(1, 5, 5, |u| u.category = EEUnitCategory::kUnitCategoryLandCitizen);
+    m.put(10, 3, 5, |u| (u.resource_type, u.category, u.tile_size) = (3, EEUnitCategory::kUnitCategoryBuilding, 2));
     m.overlaps.insert([4, 5], handles(&[10]));
     search(&mut m, 1, &[]);
     assert_eq!(m.gathered, [[4, 5]]);
@@ -331,7 +331,8 @@ fn find_storage(m: &mut Mock, u: u64, any: bool) -> u64 {
 fn farm_storage_rechecks_sites_after_the_utility_callback() {
     let mut m = Mock::default();
     m.put(1, 0, 0, |u| {
-        (u.category, u.goal_state, u.goal_kind) = (CATEGORY_LAND_CITIZEN, Some(GoalId::fixture(50)), GOAL_GATHER)
+        (u.category, u.goal_state, u.goal_kind) =
+            (EEUnitCategory::kUnitCategoryLandCitizen, Some(GoalId::fixture(50)), GOAL_GATHER)
     });
     m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
     m.put(31, 3, 0, |_| {});
@@ -346,7 +347,7 @@ fn farm_storage_rechecks_sites_after_the_utility_callback() {
 #[test]
 fn storage_prefers_the_goal_then_the_nearest_drop_site() {
     let mut m = Mock::default();
-    m.put(1, 0, 0, |u| (u.category, u.resource_type) = (CATEGORY_LAND_CITIZEN, 3));
+    m.put(1, 0, 0, |u| (u.category, u.resource_type) = (EEUnitCategory::kUnitCategoryLandCitizen, 3));
     m.put(20, 10, 0, |u| u.drop_site = 1);
     m.put(21, 3, 0, |u| u.drop_site = 1);
     m.put(22, 1, 0, |u| (u.drop_site, u.built) = (1, 0));
@@ -366,7 +367,7 @@ fn storage_prefers_the_goal_then_the_nearest_drop_site() {
 #[test]
 fn storage_of_a_farm_is_its_drop_site_and_empties_a_load_it_does_not_take() {
     let mut m = Mock::default();
-    m.put(1, 0, 0, |u| (u.category, u.resource_type) = (CATEGORY_LAND_CITIZEN, 1));
+    m.put(1, 0, 0, |u| (u.category, u.resource_type) = (EEUnitCategory::kUnitCategoryLandCitizen, 1));
     m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
     m.put(31, 4, 0, |u| (u.drop_site, u.resource_type) = (1, 6));
     m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
@@ -383,7 +384,7 @@ fn later_sites_see_the_load_changed_by_an_unfinished_drop_site() {
     let mut m = Mock::default();
     m.put(1, 0, 0, |u| {
         (u.category, u.resource_type, u.goal_state, u.goal_kind) =
-            (CATEGORY_LAND_CITIZEN, 3, Some(GoalId::fixture(50)), GOAL_GATHER)
+            (EEUnitCategory::kUnitCategoryLandCitizen, 3, Some(GoalId::fixture(50)), GOAL_GATHER)
     });
     m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
     m.put(31, 3, 0, |u| (u.resource_type, u.built) = (6, 0));

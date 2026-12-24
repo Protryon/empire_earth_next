@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::tech::calamity_class::kind_number;
 use crate::units::host::LoadTraits;
 
 const NONE: u32 = u32::MAX;
@@ -56,7 +55,7 @@ impl ResearchProperties {
             && world
                 .unit_classes()
                 .at(class as usize)
-                .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::EEUnitAIKind::kAIKindHero as u32);
+                .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::AiKind::HERO);
         let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
         let bundeswehr = world.tech().civ.power(power).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology);
         Self { kind: data.fields.mKind, hero, bundeswehr, makes_unit: data.fields.mMakesUnit, epoch: false }
@@ -398,9 +397,9 @@ pub fn calamity_of<H: UhHost + ?Sized>(
     player: Option<PlayerHandle>,
     technology: i32,
     sim_world: &crate::World,
-) -> (Option<crate::ids::CalamityClassHandle>, i32, bool) {
+) -> (Option<crate::ids::CalamityClassHandle>, Option<crate::game_ids::EECalamityEnum>, bool) {
     h.technology_calamity(player, technology, sim_world)
-        .map_or((None, 0, false), |c| (c.handle, kind_number(c.kind), c.cast_by_all))
+        .map_or((None, None, false), |c| (c.handle, c.kind, c.cast_by_all))
 }
 
 /// Delivered goods use the live RTS registry, while the amount carried by
@@ -422,7 +421,7 @@ pub(super) fn accepts_delivery(
 
 pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat::leaves::EeCombatTargetableIn {
     crate::combat::leaves::EeCombatTargetableIn {
-        category: class.category() as i32,
+        category: class.category(),
         unit_type: class.unit_type() as u32,
         can_be_attacked: i32::from(!class.unit_class().fields.mIsFlare),
         ..Default::default()
@@ -440,7 +439,7 @@ pub(crate) fn targetable_input(
     if let Some(unit) = crate::world::UnitView::from_world_handle(world, attacker) {
         let ac = unit.class_in(world).expect("an attacker has a class");
         input.ammo_type = ac.unit_class().fields.mAmmoType;
-        input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category() as usize));
+        input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category()));
         input.computer = i32::from(unit.player_in(world).is_some_and(|p| p.has_computer_player()));
         if input.ammo_type == leaves::AMMO_ANTI_AIR && input.can_be_attacked != 0 {
             input.anti_air_damage = world.unit_classes().damage_factor(class.family() as i32, input.ammo_type);

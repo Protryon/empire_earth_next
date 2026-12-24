@@ -15,7 +15,7 @@ use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{ClassId, DoppelgangerId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
+use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
 
 use crate::commands::game_actions::{ActionValue, EeScreensGaFields, ViewCommand};
@@ -72,13 +72,13 @@ pub trait OrderHost: SelectHost {
 
     // the selected group
     fn group_size(&mut self, world: &World) -> usize;
-    /// `EEUnitKindFlag`s of all its units.
-    fn group_kinds(&mut self, world: &World) -> u32;
+    /// The kinds of all its units together.
+    fn group_kinds(&mut self, world: &World) -> UnitKinds;
     fn group_count_of(&mut self, category: EEUnitCategory, world: &World) -> usize;
     fn group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle>;
     fn group_type_count(&mut self, unit_type: i64, world: &World) -> i64;
     fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle>;
-    fn group_first_with(&mut self, kind: EEUnitKindFlag, world: &World) -> Option<UnitHandle>;
+    fn group_first_with(&mut self, kind: UnitKinds, world: &World) -> Option<UnitHandle>;
     fn group_contains(&mut self, unit: Option<UnitHandle>, world: &World) -> bool;
     /// Whether all of it can enter a forest.
     fn group_enters_forest(&mut self, world: &World) -> bool;
@@ -127,7 +127,7 @@ pub trait OrderHost: SelectHost {
     // a unit's class
     fn class(&mut self, unit: UnitHandle, world: &World) -> Option<UnitClassHandle>;
     fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64;
-    fn category(&mut self, unit: UnitHandle, world: &World) -> i64;
+    fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory>;
     fn family(&mut self, unit: UnitHandle, world: &World) -> i64;
     fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool;
@@ -237,8 +237,7 @@ pub trait SessionHost {
     fn has_session(&mut self) -> bool;
     fn close_session(&mut self);
     fn start_client(&mut self);
-    /// A server whose game the local network finds.
-    fn start_server(&mut self, name: &[u8]);
+    fn start_server(&mut self);
     fn is_published(&mut self) -> bool;
     /// Both names of a game this machine hosts kept in the settings.
     fn remember_host(&mut self, player: &[u8], game: &[u8]);

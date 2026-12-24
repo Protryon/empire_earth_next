@@ -555,7 +555,7 @@ visit: it started the game he had left, or deleted the session of that moment wh
 after he had left carried the next session, a single player's too.
 
 `relay_host::install` is split for it: `open` on the launch's thread, `OpenRelay::install` on the user interface thread
-when the launch goes on. `lan_game.py --leave-launch back|dissolve|close` plays it.
+when the launch goes on. `lan_game.py --leave-launch back|dissolve|tab|close` plays it.
 
 ### The constants that are left
 
@@ -630,3 +630,81 @@ December 24, on `rust-units-consts-2`.
 
 - The kinds of goals (`EE_GOAL_KIND_*`) and their table had no reader left and are gone. So is a second copy of the research queries, which only its own test used.
 - `Domains::from_bits` is only for recordings and for the record queries, which answer every field as an `i64` (`Query::Class(ClassField::Domains)`). `the_domains_keep_their_numbers` pins the four bits.
+
+## The tabs of a game room
+
+In the original, a game entered adds a Game tab and selects it. The other tabs stay usable, and a game left goes back to
+the tab it was entered from (`RootScreen::EnterGameTab`). The port had this (5165bf569d) and lost it when the lobby's pages
+moved to the lobby protocol (aa68617710): the tabs were drawn, and a click did nothing.
+
+- The shell keeps the room as a tab of its own (`Room` in `lobby/shell.rs`), for the LAN and the Internet page.
+- The Internet room had six tabs. Four of them (Quick Play, News, Options, Help) led to pages of WON's that are gone
+  (1bfee3a32f). It has the two of the Internet page now, Lobby and Game.
+- Logging out from the lobby behind a game gives up a launch still being made, as leaving the game does.
+- A second game cannot be hosted or joined from another tab.
+- A game that ends while another tab is open leaves that tab open, as in the original.
+
+Logout is one button in the original, the same under every tab (`RootScreen.cfg`). In a game it asks "Are you sure you want
+to leave the game?" (the host: "dissolve"), with OK and Cancel, unless the option "Show Warnings and Confirmations" is off.
+Then it leaves the game and logs out (`StagingLogic`, WON 0x007f0110). The port's Logout in a room only left the game, and
+from another tab it logged out without the question. It does the original's now, with one difference that was there before:
+the LAN page has no login screen, so its Logout goes to the main menu.
+
+- Cancel changes nothing. The question goes away when its game ends.
+- In the original, Leave Game and Dissolve Game ask the same question. The port's do not.
+
+## The players and the gate of the main form
+
+The winner of a wonder countdown and the colour of its label are a `PlayerHandle`, the lagging player is a `PlayerId`, and
+the gate placement holds its class as `Option<UnitClassHandle>`. All were numbers, with 0 for none.
+
+## The menus' events have no numbers left
+
+`MenuEvent::Numbered` stood for the main game form's events and for "none". The first are `MenuEvent::Game` now. Nothing in
+the game posted the second. A number becomes an event in one place, `MenuEvent::from_number`, for the `screenevent` command of
+the live tests; the numbers it takes are the same. The recorded cases keep `Numbered` in the test build for the numbers that
+no screen has.
+
+## Twenty-third round: what a technology is, and a unit in a spell
+
+December 24, on `rust-units-consts-3`.
+
+| Was | Now |
+| --- | --- |
+| Reasons `0x1a` and `0x1c` of a disabled unit, tested in nine places | `is_in_a_spell()` |
+| A technology's and an event effect's kind as copied numbers (`KIND_*`, `EFFECT_*`, `NODE_KIND_*`, `mKind == n`) | `EETechKind`, `EETechEffectKind` |
+| `approved_production` answers a kind, or -1 | `Option<Approved>`, with the kind where the number names one |
+| The group's cast compares the number of a calamity | `EECalamityEnum` |
+| `CIV_FAILED`, which no caller read | gone |
+
+- Still numbers: `ResearchNode.kind` in `research.rs` and three buttons of the status box. They hold kinds 2, 5, 6, 8 and 10 of a table that `EETechKind` has no names for.
+
+## Twenty-fourth round: a unit's category
+
+December 24, on `rust-units-category`.
+
+| Was | Now |
+| --- | --- |
+| `mCategory` as a number, with 35 numbers copied as constants (`CATEGORY_*`, `CAT_*`) in most files of `units/`, `cp/`, `ai/` and `astar/`, and as bare numbers in tests | `EEUnitCategory` |
+| The category of a unit without a class: 0, which is also the ambient class, or -1, or `u32::MAX` | `Option<EEUnitCategory>` |
+
+- The numbers stay in the db tables, the saved scenarios' units (`offline_units`), the checksums, the hash of the land map, the table of the unit roles (`ee_data`, below the enum) and the recordings. `the_categories_keep_their_numbers` pins them. A saved unit with a number of no category is refused, as before.
+- Where a missing class had category 0 and that number was looked up in a rule (the elevation bonus, a role), `unwrap_or_default` keeps the answer.
+- Not a unit's category, and unchanged: the continent's category in `astar`, the powers' category of a civilization, and those of sounds and palettes.
+
+## Twenty-fifth round: three small sets of flags of a unit, and its line
+
+December 24, on `rust-units-small`.
+
+| Was | Now |
+| --- | --- |
+| The bits of `mHiddenFlags`, as constants in three crates over an `AtomicU8` that each reader loaded itself | `HiddenFlags` in a `HiddenCell` (`units/hidden.rs`) |
+| Six yes-or-no fields of the commands' copy of a unit (`EeUnitRecord`) as `u8`, one with its own constants for 0 and 1 | `bool` |
+| The kinds of a unit's class and of a group (`mKindFlags`, `kind_flags`), as `i32`, `i64` and `u32`, with an enum of 18 bits, a copy of it as constants and a second copy in the pointer's code | `UnitKinds` (`unit_ids.rs`) |
+| The line of a class for the computer players (`mAIKind`, `mCounterKind1..3`), as `u32`, `i32`, `i64` and `u64`, with six copies of the hero's 0x1b | `AiKind` (`unit_ids.rs`), a number of the table with names for the lines the code asks for: a mod may add lines, so it is no enum |
+| What a difficulty lets the computer players do (`ai_cheats`), as constants in two files, a list of names by position and an array of seven `bool` | `AiCheats` (`ai/switches.rs`), with its names beside its bits |
+
+- `the_flags_keep_their_bits` pins the bits of `HiddenFlags`: the checksum of the state and the drawing's recordings hold them.
+- `the_unit_kinds_keep_their_bits` pins `UnitKinds`: saved groups and selections write the number, and the recorded pointers and clicks hold it.
+- `the_ai_kinds_keep_their_numbers` pins `AiKind`.
+- `the_cheats_keep_their_bits_and_names` pins `AiCheats`: gameoptions.yaml's list becomes the number.

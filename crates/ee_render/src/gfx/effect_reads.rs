@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_kinds::EffectKind;
+use ee_sim::unit_ids::EEUnitCategory;
 use std::sync::Arc;
 
 use ee_base::math::transform::RotationOrder;
@@ -385,7 +386,7 @@ impl<'w> EffectViews<'w> {
         WorldView::from_world(self.world)?.current_player()
     }
     fn unit(&self, handle: UnitHandle) -> UnitView<'w> {
-        UnitView::from_world_handle(self.world, handle.raw_u64()).expect("a live unit")
+        UnitView::from_world_handle(self.world, handle).expect("a live unit")
     }
     fn endpoint(&self, handle: Option<UnitHandle>, fixed: Ge3DPoint) -> Ge3DPoint {
         handle.map_or(fixed, |handle| unit_position_in(self.world, &self.unit(handle)))
@@ -521,7 +522,7 @@ impl Ask<'_> {
     pub fn gate_open(&self, sim_world: &ee_sim::World) -> Option<f32> {
         self.view_complex_in(
             |w, c| {
-                if c.class_in(w).expect("the unit's class").category() != EE_GFX_CATEGORY_GATE {
+                if c.class_in(w).expect("the unit's class").category() != EEUnitCategory::kUnitCategoryGate {
                     return None;
                 }
                 Some(c.complex_fields().mOpenFraction)
@@ -1052,8 +1053,6 @@ impl GlowPlace {
 
 /// `kActionDead`
 const EE_GFX_ACTION_DEAD: u32 = 6003;
-/// `kUnitCategoryGate`
-const EE_GFX_CATEGORY_GATE: u64 = 0x19;
 
 #[cfg(test)]
 #[path = "effect_reads_tests.rs"]

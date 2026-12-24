@@ -7,6 +7,12 @@ use super::world::EeCombatWorldHost;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
+
+/// A class's category, None without a class. The macro below takes a type of one word.
+#[cfg(test)]
+type OptCategory = Option<EEUnitCategory>;
 
 // Keep the store fallback, world-host forwarding and test recorder tied to
 // the same method signatures. No operation tags are passed at runtime.
@@ -129,6 +135,9 @@ macro_rules! fixture_value {
     (f32,$x:expr) => {
         f32::from_bits($x)
     };
+    (OptCategory,$x:expr) => {
+        EEUnitCategory::from_id($x)
+    };
 }
 
 query_reads! {
@@ -140,7 +149,7 @@ query_reads! {
         TileY tile_y(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_y);
         HitPoints hit_points(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.hit_points);
         UnitType unit_type(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.unit_type.unwrap_or(u32::MAX));
-        Category category(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.category);
+        Category category(object:Option<UnitHandle>) -> OptCategory |w| store::unit_of_in(w,object).map(|r|r.category);
         Wall is_wall(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.wall);
         Melee is_melee(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.melee);
         Built built(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.built!=0);
@@ -181,7 +190,7 @@ query_reads! {
         #[cfg(test)] LineOfSight line_of_sight(object:Option<UnitHandle>) -> f32;
         #[cfg(test)] SpecialAttack special_attack(object:Option<UnitHandle>) -> bool;
         #[cfg(test)] HealRange heal_range(object:Option<UnitHandle>) -> f32;
-        #[cfg(test)] ProjectileCategory projectile_category(object:Option<UnitHandle>) -> u32;
+        #[cfg(test)] ProjectileCategory projectile_category(object:Option<UnitHandle>) -> OptCategory;
         #[cfg(test)] CollisionRadius collision_radius(object:Option<UnitHandle>) -> f32;
         #[cfg(test)] HitDistanceSquared hit_distance_squared(object:Option<UnitHandle>) -> f32;
         #[cfg(test)] TagCount weapon_tag_count(object:Option<UnitHandle>) -> u32;

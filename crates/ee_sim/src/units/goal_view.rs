@@ -4,6 +4,7 @@
 
 use super::{audio::Cue, cu_records::RecordQuery, rec};
 use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 use crate::world::game_hooks::GameWorld;
 
 pub(super) use super::goal_split::RESOURCE_ANY;
@@ -63,7 +64,9 @@ fn announce_wonder(
     target: UnitHandle,
     node: Option<TechNodeId>,
 ) -> bool {
-    let wonder = node.is_some_and(|id| super::tech_cases::node_info(world, id).1 == 4);
+    let wonder = node.is_some_and(|id| {
+        world.tech().node_data(id).expect("a loaded tech node").fields.kind() == Some(EETechKind::kTechKindWonder)
+    });
     if !wonder {
         return false;
     }

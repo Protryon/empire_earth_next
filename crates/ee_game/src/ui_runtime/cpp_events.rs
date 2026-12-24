@@ -29,16 +29,6 @@ pub(crate) enum ScreenEvent {
 }
 
 impl ScreenEvent {
-    /// A menu's control may fire an event of the main game form.
-    #[cfg(not(test))]
-    fn from_menu(event: MenuEvent) -> Self {
-        let game = match event {
-            MenuEvent::Numbered(number) => MainGameEvent::from_number(number),
-            _ => None,
-        };
-        game.map_or(Self::Screen(event), Self::Game)
-    }
-
     /// Run on the form `form` (`None`: on no form).
     fn run(self, c: &mut impl Cpp, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
         match self {
@@ -67,7 +57,7 @@ impl ScreenEvent {
 /// Dispatch a model-backed screen event without allocating a native event.
 #[cfg(not(test))]
 pub(crate) fn dispatch_nav_event(event: MenuEvent, sim_world: &mut ee_sim::World) {
-    ScreenEvent::from_menu(event).process(None, None, sim_world);
+    ScreenEvent::Screen(event).process(None, None, sim_world);
 }
 
 impl Event for ScreenEvent {

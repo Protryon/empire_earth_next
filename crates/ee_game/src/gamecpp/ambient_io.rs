@@ -197,7 +197,7 @@ pub(crate) fn load_records(file: &mut GameFile) -> i32 {
 
 /// What the analyzer counts of a visible unit's class: citizens, farms, goats, eagles.
 pub fn count_class(c: &mut EeAppAmbientCounts, k: &EeUnitsUnitClassFields) {
-    if k.mCategory == EEUnitCategory::kUnitCategoryLandCitizen as u32 {
+    if k.mCategory == EEUnitCategory::kUnitCategoryLandCitizen {
         c.mNumCitizens += 1;
     }
     match k.mUnitType {
@@ -431,7 +431,7 @@ mod tests {
     fn the_counted_classes_and_attackers() {
         let mut c = EeAppAmbientCounts::default();
         let mut k = EeUnitsUnitClassFields {
-            mCategory: EEUnitCategory::kUnitCategoryLandCitizen as u32,
+            mCategory: EEUnitCategory::kUnitCategoryLandCitizen,
             mUnitType: TYPE_FARM,
             ..Default::default()
         };

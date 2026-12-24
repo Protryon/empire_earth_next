@@ -284,7 +284,7 @@ pub(crate) fn sb_is_gate(call: &BoxCallHead, sim_world: &ee_sim::World) -> bool 
         r::class_of(unit_of(call.o.mUnit, sim_world), sim_world),
         |rec| rec.fields.mCategory,
         sim_world,
-    ) == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32
+    ) == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate
 }
 pub(crate) fn sb_class_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::with_class(
@@ -308,12 +308,12 @@ pub(crate) fn sbt_unit_cloaked(unit: UnitHandle, sim_world: &ee_sim::World) -> b
 pub(crate) fn sbt_unit_is_priest(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
     uc_is::is_priest(r::class_of(unit, sim_world), sim_world)
 }
-pub(crate) fn sbt_first_category(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn sbt_first_category(rec: &FormCallHead, sim_world: &ee_sim::World) -> ee_sim::unit_ids::EEUnitCategory {
     crate::gamecpp::records::with_class(
         r::class_of(unit_of(rec.o.mFirst, sim_world), sim_world),
         |rec| rec.fields.mCategory,
         sim_world,
-    ) as i64
+    )
 }
 pub(crate) fn sbt_first_type(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::with_class(
@@ -456,12 +456,11 @@ pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::Wor
 /// `(mFirst = the selected group's first unit) != NULL`.
 pub(crate) fn mf_first_from_group(rec: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {
     let first = crate::ui_runtime::uit_world::selected_first_unit(sim_world);
-    rec.o.mFirst = first.and_then(|unit| r::arena_unit_id(unit.raw_u64(), sim_world));
+    rec.o.mFirst = r::arena_unit_id(first, sim_world);
     first.is_some()
 }
 pub(crate) fn mf_caster_first(rec: &mut FormCallHead, sim_world: &ee_sim::World) {
-    let first = crate::ui_runtime::uit_world::selected_first_unit(sim_world);
-    rec.o.mCaster = first.and_then(|unit| r::arena_unit_id(unit.raw_u64(), sim_world))
+    rec.o.mCaster = r::arena_unit_id(crate::ui_runtime::uit_world::selected_first_unit(sim_world), sim_world)
 }
 /// `gCommunications->GetIsGamePaused()`.
 pub(crate) fn mf_comms_paused() -> bool {
@@ -1267,7 +1266,7 @@ pub(crate) fn update_selection(
         }
         Gesture::SameType => {
             if let Some(unit) = tk_direct::su_pick(owner, sim_world) {
-                if crate::hud::hud_views::own_live(unit.raw(), sim_world) {
+                if crate::hud::hud_views::own_live(unit, sim_world) {
                     dispatch_action(
                         form,
                         |o| &mut o.mLasso,
@@ -1337,7 +1336,7 @@ fn gate_ghost(
     ee_sim::units::ghost_make::create_gate(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
-        ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
+        gate.unit_class,
         r::player_in(sim_world, gate.player as usize),
         sim_world,
     )

@@ -20,7 +20,7 @@ fn a_zero_row_takes_the_constructors_defaults() {
     assert_eq!(f.mAnimalID, 1000);
     assert!(f.mB2D1);
     // category 0 (ambient), type 0: no kind, no domain; resource 0 is not wood
-    assert_eq!((f.mKindFlags, f.mDomains, f.mIsTree), (0, Domains::NONE, false));
+    assert_eq!((f.mKindFlags, f.mDomains, f.mIsTree), (UnitKinds::NONE, Domains::NONE, false));
     assert!(!f.mIsMedic && !f.mIsFlare && !f.mIsBoobyTrap && !f.mIsParatrooperBomber);
 }
 
@@ -42,14 +42,14 @@ fn the_rows_numbers_convert_as_the_original() {
     r.unused_shadow_offset = 0.25f32.to_ne_bytes();
     r.unused_unit_group = (-2i32).to_ne_bytes();
     r.family = -1;
-    r.category = CATEGORY_LAND as i32;
+    r.category = EEUnitCategory::kUnitCategoryLand as i32;
     r.wood_gather_time = 4.9;
     r.forage_gather_time = 6.0;
     r.farm_gather_time = 7.0;
     let f = fill(&r, &input());
     assert_eq!(f.mLineOfSight, 32.0);
     // the range against the clamped line of sight
-    assert_eq!(f.mKindFlags, UNIT_KIND_LONG_RANGE_MILITARY);
+    assert_eq!(f.mKindFlags, UnitKinds::LONG_RANGE | UnitKinds::MILITARY);
     assert_eq!(f.mScale, 0.0);
     assert_eq!(f.mReloadTime, 1500);
     assert_eq!(f.mFlightTime, 3000);
@@ -69,6 +69,18 @@ fn the_rows_numbers_convert_as_the_original() {
     assert_eq!(f.mGatherTimes, [4, 0, 0, 0, 0, 6, 7]);
 }
 
+/// A mod's table may name a line of units that the game has no name for: the class keeps its number.
+#[test]
+fn an_unknown_line_of_units_keeps_its_number() {
+    let mut r = row();
+    r.ai_kind = 4000;
+    r.counter_kind_1 = -3;
+    r.counter_kind_3 = i32::MAX;
+    let f = fill(&r, &input());
+    assert_eq!(f.mAIKind.number(), 4000);
+    assert_eq!([f.mCounterKind1, f.mCounterKind2, f.mCounterKind3].map(AiKind::number), [-3, 0, i32::MAX]);
+}
+
 #[test]
 fn the_terrain_table_copies_land_into_snow() {
     let mut r = row();
@@ -85,7 +97,7 @@ fn the_terrain_table_copies_land_into_snow() {
 #[test]
 fn towers_buildings_and_transports() {
     let mut r = row();
-    r.category = CATEGORY_BUILDING as i32;
+    r.category = EEUnitCategory::kUnitCategoryBuilding as i32;
     r.unit_type = UNIT_TYPE_GUARD_TOWER_DIGITAL as i32;
     r.can_enter_sea_transports = 1;
     let f = fill(&r, &input());
@@ -95,33 +107,33 @@ fn towers_buildings_and_transports() {
     assert!(f.mCanEnterSpaceTransports);
     assert_eq!(
         f.mKindFlags,
-        UNIT_KIND_MILITARY | UNIT_KIND_CAN_ENTER_SEA_TRANSPORTS | UNIT_KIND_CAN_ENTER_SPACE_TRANSPORTS
+        UnitKinds::MILITARY | UnitKinds::CAN_ENTER_SEA_TRANSPORTS | UnitKinds::CAN_ENTER_SPACE_TRANSPORTS
     );
     r.unit_type = (UNIT_TYPE_AMB_STARFISH3) as i32;
     let f = fill(&r, &input());
     assert!(!f.mIsTower);
     assert_eq!(f.mDomains, Domains::NONE);
     // a naval building with air traffic is military
-    r.category = CATEGORY_NAVAL_BUILDING as i32;
+    r.category = EEUnitCategory::kUnitCategoryNavalBuilding as i32;
     r.air_traffic_type = 2;
     r.can_enter_sea_transports = 0;
     let f = fill(&r, &input());
-    assert_eq!((f.mKindFlags, f.mDomains, f.mAirTrafficType), (UNIT_KIND_MILITARY, Domains::SEA, 2));
+    assert_eq!((f.mKindFlags, f.mDomains, f.mAirTrafficType), (UnitKinds::MILITARY, Domains::SEA, 2));
     r.air_traffic_type = 0;
-    assert_eq!(fill(&r, &input()).mKindFlags, UNIT_KIND_BUILDING);
+    assert_eq!(fill(&r, &input()).mKindFlags, UnitKinds::BUILDING);
     // the prophet is military, other priests are priests
-    r.category = CATEGORY_LAND_PRIEST as i32;
+    r.category = EEUnitCategory::kUnitCategoryLandPriest as i32;
     r.unit_type = UNIT_TYPE_PROPHET as i32;
-    assert_eq!(fill(&r, &input()).mKindFlags, UNIT_KIND_MILITARY);
+    assert_eq!(fill(&r, &input()).mKindFlags, UnitKinds::MILITARY);
     r.unit_type = 1;
-    assert_eq!(fill(&r, &input()).mKindFlags, UNIT_KIND_PRIEST);
-    r.category = CATEGORY_TORPEDO as i32;
+    assert_eq!(fill(&r, &input()).mKindFlags, UnitKinds::PRIEST);
+    r.category = EEUnitCategory::kUnitCategoryTorpedo as i32;
     let f = fill(&r, &input());
     assert!(f.mIsProjectile);
-    assert_eq!(f.mKindFlags, 0);
-    r.category = CATEGORY_AMBIENT as i32;
+    assert_eq!(f.mKindFlags, UnitKinds::NONE);
+    r.category = EEUnitCategory::kUnitCategoryAmbient as i32;
     r.unit_type = UNIT_TYPE_PATH_POINT as i32;
-    assert_eq!(fill(&r, &input()).mKindFlags, UNIT_KIND_PATH_POINT);
+    assert_eq!(fill(&r, &input()).mKindFlags, UnitKinds::PATH_POINT);
     r.unit_type = UNIT_TYPE_RES_DOLPHIN as i32;
     r.is_collidable = 1;
     assert!(!fill(&r, &input()).mIsCollidable);

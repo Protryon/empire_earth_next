@@ -132,7 +132,7 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     let mut hash = Fnv::default();
     hash.u16(class.raw());
     hash.u32(row.mUnitType);
-    hash.u32(row.mCategory);
+    hash.u32(row.mCategory as u32);
     hash.f32(row.mInnerCollisionSphere);
     hash.i32(unit.rts.mTileX);
     hash.i32(unit.rts.mTileY);
@@ -147,7 +147,7 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     let machine = match row.mDomains {
         Domains::LAND => 1,
         Domains::SEA
-            if row.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryNaval as u32
+            if row.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryNaval
                 && crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), 1) =>
         {
             let regions = world.map()?.unit_regions_ref()?;

@@ -195,14 +195,14 @@ the discovery browser, the Internet's staging room, and the launch over the LAN 
 offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>[-s<K>]/`.
 
 ```
-python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--leave-launch back|dissolve|close] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-screen] [--mod-map] [--computer ENTRY=AI]
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--leave-launch back|dissolve|tab|close] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-screen] [--mod-map] [--computer ENTRY=AI]
 ```
 
 - The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name
   and port dialogs, Help), both set their LAN names, the host hosts, the joiner finds the game in the LAN
   list (or, `--direct-join`, adds `127.0.0.1` on the Direct Connect tab and joins by it) and joins, the joiner
   readies, the host starts, both play `--play-seconds` (physics advancing, the same players, multiplayer).
-  `--leave-launch back|dissolve|close`: the host leaves the lobby, its game or the program while its launch waits for a
+  `--leave-launch back|dissolve|tab|close`: the host leaves the lobby, its game or the program while its launch waits for a
   joiner that does not answer; the launch must be given up for good (POSIX only).
   `--return-via-summary`: the joiner quits through the pause menu and the post-game summary and is back on the LAN
   page, out of the game (its LAN session ended). `--chat-smoke`: a staging chat line each way.
@@ -277,7 +277,8 @@ build/rust/debug/ee-lobby-bot --help                     # the bot (also against
     Linux under `xvfb-run`): the session is made from the service's staging room and runs over the relay. Then
     (unless `--no-return`) `game-return` (the joiner, then the host, leave through the pause menu and the post-game
     summary: both back in the lobby, signed in, in the room, out of staging, `away 0`) and `game-again` (a second
-    game hosted, joined, launched, `--again-seconds` of play). `game-launch` fails when a player starts as an observer
+    game hosted, joined, launched, `--again-seconds` of play), and `game-logout` (in a third game's room the joiner,
+    then the host from the Lobby tab, press Logout and OK). `game-launch` fails when a player starts as an observer
     (dropped at the start).
   - `--share-file saved` (with `--with-game`, not with `--no-return`; the default run is unchanged): `game-save`
     (the host saves the first game from the pause menu as `GateShare`), then in `game-again` before its launch

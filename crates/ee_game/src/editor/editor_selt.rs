@@ -14,6 +14,7 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::string_ids;
 use ee_base::util::fp;
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
+use ee_sim::unit_ids::EEUnitCategory;
 use queue::{Command, Inbox};
 
 use crate::hud::hud_direct::{atoi, resource_string};
@@ -275,8 +276,8 @@ fn unload_terrain<H: LoadHost>(h: &mut H, index: u32) {
 }
 
 /// Same class-body selection as the simulation's IsLandBuilding dispatcher.
-pub fn is_land_building(category: u32) -> bool {
-    ee_sim::units::cls_dispatch::is_land_building(category as usize)
+pub fn is_land_building(category: EEUnitCategory) -> bool {
+    ee_sim::units::cls_dispatch::is_land_building(category)
 }
 
 /// `Handle402`: a unit class's placement ghost made for a player at the mouse, turned as the unit tab's unless it is

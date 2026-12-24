@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 #[cfg(test)]
 use crate::units::player::PlayerBacking;
 use crate::units::player::PlayerQuery;
@@ -229,7 +230,7 @@ impl Pending {
         let class = world.class(part.unit.mUnitClass?)?;
         let tree = world.player(part.rts.mPlayer?)?.objects.mTechnologies?;
         let node = world.tech().tree_get(tree, class.fields.mTechnology)?;
-        if world.tech().node_data(node)?.fields.mKind != NODE_KIND_WONDER {
+        if world.tech().node_data(node)?.fields.kind() != Some(EETechKind::kTechKindWonder) {
             return None;
         }
         let player = Roster::OwnerOf(Some(target)).resolve_key(world)?;
