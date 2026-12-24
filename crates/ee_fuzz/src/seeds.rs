@@ -9,7 +9,7 @@ use ee_data::generated::specs_gen::TABLES;
 use ee_data::spec::{Table, Type};
 use ee_sim::ai::lua_value::{self, OwnedKey, Value};
 use ee_sim::ai::next_save;
-use ee_sim::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
+use ee_sim::ai::units_save::{self, EeAiUnitsMark, EeAiUnitsRemembered, UnitEventKind, UnitsEvent, UnitsSave};
 use ee_sim::astar::graph::{GraphKind, GraphStorage};
 use ee_sim::astar::pm::{FileOut, Item, RunningState};
 use ee_sim::astar::storage::{Storage, StorageKind};
@@ -566,7 +566,7 @@ pub fn ai_blocks() -> Vec<Vec<u8>> {
     };
     let units = UnitsSave {
         held: vec![3, 9],
-        events: vec![EeAiUnitsEvent { kind: 2, unit: 5, other: 6, unit_type: 7, amount: -1, time: 1000 }],
+        events: vec![UnitsEvent { kind: UnitEventKind::Died, unit: 5, other: 6, unit_type: 7, amount: -1, time: 1000 }],
         forward: vec![[4, 8, 600]],
         memory: vec![EeAiUnitsRemembered { id: 40, player: 2, unit_type: 3, building: 1, ..Default::default() }],
         hurt: vec![[65537, 99]],

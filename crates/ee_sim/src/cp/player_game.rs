@@ -35,6 +35,7 @@ use super::place_game::{self as pg, EeCpPlaceCtx};
 use super::player_ops as ops;
 use super::save::{self, EeCpLoaded};
 use super::{LiveUnit, UnitKey};
+use crate::ai::units_save::UnitEventKind;
 use crate::units::player_kind as pk;
 use crate::units::player_native::PlayerMutation;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
@@ -656,8 +657,8 @@ impl PlayerMutation for ArrivalNotice<'_> {
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let Self { kind, player, unit } = self;
         let event = match kind {
-            UnitArrival::Placed(_) => 3,
-            UnitArrival::Completed(_) => 4,
+            UnitArrival::Placed(_) => UnitEventKind::Created,
+            UnitArrival::Completed(_) => UnitEventKind::Built,
         };
         crate::ai::units_bind::unit_notice(player, event, unit).apply_in(world);
         match kind {
@@ -1343,7 +1344,7 @@ impl GoalDone {
         if !std::mem::replace(&mut self.finished, true)
             && !crate::units::goals::with_queue_in(world, self.unit, 0, |q| q.goals.len() > 1).unwrap_or(false)
         {
-            crate::ai::units_bind::unit_notice(self.player, 5, self.unit).apply_in(world);
+            crate::ai::units_bind::unit_notice(self.player, UnitEventKind::Idle, self.unit).apply_in(world);
             let held = world.player_by_handle(self.player.0).is_some_and(|p| held_in(world, p, self.uid));
             if let Some(group) = ops::finish_idle(world, self.uid, held) {
                 return Some(GoalCallback::Leave(group));
