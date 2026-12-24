@@ -5,10 +5,10 @@
 
 use ee_base::math::types::GeVector;
 
-use crate::gfx::capture::SwayClock;
+use crate::frame::capture::SwayClock;
+use crate::frame::scene::{self, EeGfxSceneFade};
 use crate::gfx::raster::EeGfxTexture;
 use crate::gfx::ro_terrain::EeGfxTerrainTextures;
-use crate::gfx::scene::{self, EeGfxSceneFade};
 use crate::renderer::textures::AnimatedTextureId;
 
 /// The scene's environment.

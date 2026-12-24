@@ -14,9 +14,9 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_sim::geom::viewport::GeViewport;
 
-use crate::gfx::golden_mouse::{check, Log, Rng};
-use crate::gfx::pick::screen_ray;
-use crate::gfx::view::*;
+use crate::view::golden_mouse::{check, Log, Rng};
+use crate::view::pick::screen_ray;
+use crate::view::visible::*;
 
 const EFFECTS: &str = include_str!("golden_effects.txt");
 const OPACITY: &str = include_str!("golden_opacity.txt");

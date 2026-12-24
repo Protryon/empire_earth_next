@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
-use crate::gfx::mouse::*;
+use crate::view::mouse::*;
 
 const GOLDEN: &str = include_str!("golden_mouse.txt");
 

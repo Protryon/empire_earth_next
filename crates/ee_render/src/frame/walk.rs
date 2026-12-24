@@ -12,8 +12,8 @@ use ee_data::known;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// The render pools' sizes (units, map objects).
-const UNIT_POOL: u32 = 0x200;
-const OBJECT_POOL: u32 = 0x600;
+pub const MAX_UNITS: u32 = 0x200;
+pub const MAX_OBJECTS: u32 = 0x600;
 
 /// What `IsUnitDrawn` reads of a unit, its complex unit, its tile and the frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -78,7 +78,7 @@ pub fn unit_drawn<H: DrawnHost>(f: &EeGfxUnitFacts, h: &mut H, sim_world: &ee_si
         return false;
     }
     if !f.is_tree && f.unit_type != known::unit::PATHPOINT {
-        if !(f.unit_count < UNIT_POOL && !f.dead) {
+        if !(f.unit_count < MAX_UNITS && !f.dead) {
             return false;
         }
         if f.tile_size > 1 && !h.first_drawn() {
@@ -106,7 +106,7 @@ pub fn unit_drawn<H: DrawnHost>(f: &EeGfxUnitFacts, h: &mut H, sim_world: &ee_si
             let half = f.tile_size as f32 * 0.5;
             h.model_in_view(f.tile_x as f32 + half, f.tile_y as f32 + half, sim_world) && !(f.path_marker && !f.mine)
         }
-    } else if f.is_tree && f.object_count < OBJECT_POOL {
+    } else if f.is_tree && f.object_count < MAX_OBJECTS {
         let half = f.tile_size as f32 * 0.5;
         let x = (f.id % 3 - 1).wrapping_mul(f.tile_size) as f32 * 0.125 + f.tile_x as f32 + half;
         let y = (f.id / 3 % 3 - 1).wrapping_mul(f.tile_size) as f32 * 0.125 + f.tile_y as f32 + half;
@@ -250,7 +250,7 @@ mod tests {
         assert!(!unit_drawn(&f, &mut h, sim_world));
         assert!(h.calls.is_empty());
         f.dead = false;
-        f.unit_count = UNIT_POOL;
+        f.unit_count = MAX_UNITS;
         assert!(!unit_drawn(&f, &mut h, sim_world));
     }
 
@@ -264,10 +264,10 @@ mod tests {
         f.id = 4;
         assert!(unit_drawn(&f, &mut h, sim_world));
         f.id = -1;
-        f.object_count = OBJECT_POOL - 1;
+        f.object_count = MAX_OBJECTS - 1;
         assert!(unit_drawn(&f, &mut h, sim_world));
         assert_eq!(h.calls, ["model 11 21", "model 10.5 20.75"]);
-        f.object_count = OBJECT_POOL;
+        f.object_count = MAX_OBJECTS;
         assert!(!unit_drawn(&f, &mut h, sim_world));
         let mut p = unit();
         p.unit_type = known::unit::PATHPOINT;

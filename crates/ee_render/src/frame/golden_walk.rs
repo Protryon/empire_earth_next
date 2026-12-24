@@ -15,7 +15,7 @@
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeSet;
 
-use crate::gfx::walk::{music_intensity, owned_food, unit_drawn, waypoint_tint, DrawnHost, EeGfxUnitFacts};
+use crate::frame::walk::{music_intensity, owned_food, unit_drawn, waypoint_tint, DrawnHost, EeGfxUnitFacts};
 
 const GOLDEN: &str = include_str!("golden_walk.txt");
 
