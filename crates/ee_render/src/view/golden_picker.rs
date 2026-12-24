@@ -9,6 +9,7 @@
 //! rewritten here, and compares the digests.
 
 use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::FamilyId;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
@@ -25,7 +26,7 @@ const GOLDEN: &str = include_str!("golden_picker.txt");
 #[derive(Clone, Copy, Default)]
 struct Class {
     land: bool,
-    family: u32,
+    family: FamilyId,
     wall: bool,
     category: EEUnitCategory,
     unit_type: u32,
@@ -158,7 +159,7 @@ impl Case {
         for _ in 0..8 {
             let land = self.g.b(30);
             let _pickable = self.g.b(80);
-            let family = if self.g.b(15) { 0x2e } else { self.g.r() % 60 };
+            let family = FamilyId::new(if self.g.b(15) { 0x2e } else { (self.g.r() % 60) as i32 });
             let wall = self.g.b(15);
             let category = cats[(self.g.r() % 7) as usize];
             let unit_type = if self.g.b(10) {

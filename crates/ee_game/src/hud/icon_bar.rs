@@ -2,7 +2,9 @@
 //! on the UI thread, then resolves the buttons to atlas entries before publishing.
 //! The old drawing and capture operations are used only for replay comparison.
 
+use ee_data::known;
 use ee_iced::UnitIconClick;
+use ee_sim::ids::FamilyId;
 
 #[cfg(not(test))]
 pub(crate) use crate::hud::icon_bar_ffi::Bar::{self, HudInput};
@@ -21,7 +23,7 @@ pub(crate) struct UnitClass {
     pub transport: bool,
     pub air_base: bool,
     pub paratrooper_bomber: bool,
-    pub family: i64,
+    pub family: FamilyId,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -391,18 +393,10 @@ impl IconSelection {
                 h.send(Order::Unload { transport, cargo });
             } else if class.air_base {
                 let aircraft = h.class(unit, sim_world);
-                use ee_sim::unit_ids::EEUnitFamily as Family;
-                let scrambled = [
-                    Family::kUnitFamilyAircraft,
-                    Family::kUnitFamilySpaceFighter,
-                    Family::kUnitFamilyBomber,
-                    Family::kUnitFamilyAtomicBomber,
-                ];
-                let family = scrambled.into_iter().find(|&family| aircraft.family == family as i64);
-                let queue = match family {
-                    Some(Family::kUnitFamilyAircraft | Family::kUnitFamilySpaceFighter) => Some(1),
-                    Some(Family::kUnitFamilyBomber) if !aircraft.paratrooper_bomber => Some(2),
-                    Some(Family::kUnitFamilyAtomicBomber) => Some(3),
+                let queue = match aircraft.family {
+                    known::family::AIRCRAFT | known::family::SPACE_FIGHTER => Some(1),
+                    known::family::BOMBER if !aircraft.paratrooper_bomber => Some(2),
+                    known::family::ATOMIC_BOMBER => Some(3),
                     _ => None,
                 };
                 if !queue.is_some_and(|q| h.queued_goal(first, q, sim_world)) && h.no_goals(unit, sim_world) {

@@ -137,7 +137,7 @@ impl ClassField {
             Self::ShootsHigh => i64::from(cls.fields.shoots_high),
             #[cfg(test)]
             Self::IsMelee => i64::from(cls.fields.is_melee),
-            Self::Family => i64::from(cls.fields.family),
+            Self::Family => cls.fields.family.raw().into(),
             Self::Pitches => i64::from(cls.fields.pitches_with_terrain),
             Self::Rolls => i64::from(cls.fields.rolls_with_terrain),
             Self::Weight => i64::from(cls.fields.weight),

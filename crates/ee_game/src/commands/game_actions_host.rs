@@ -10,6 +10,7 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     CalamityClassHandle, ClassId, DoppelgangerId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle,
     UnitClassHandle, UnitHandle,
@@ -129,7 +130,7 @@ pub trait OrderHost: SelectHost {
     fn class(&mut self, unit: UnitHandle, world: &World) -> Option<UnitClassHandle>;
     fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64;
     fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory>;
-    fn family(&mut self, unit: UnitHandle, world: &World) -> i64;
+    fn family(&mut self, unit: UnitHandle, world: &World) -> FamilyId;
     fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn can_rally(&mut self, unit: UnitHandle, world: &World) -> bool;

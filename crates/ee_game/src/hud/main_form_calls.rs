@@ -18,6 +18,7 @@ use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_audio::sound::managerobj::{current as sound_manager, PlayTime, SampleId};
 use ee_base::lle_enums::KeyCode;
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
@@ -761,7 +762,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
             && self.c.picked_owner_hostile(self.rec, world)
             && self.c.picked_seen_by_current(self.rec, world)
     }
-    fn picked_family(&mut self, world: &mut World) -> i64 {
+    fn picked_family(&mut self, world: &mut World) -> FamilyId {
         self.targets(world).picked_family()
     }
     fn picked_can_be_attacked(&mut self, world: &mut World) -> bool {
@@ -791,7 +792,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn picked_same_player(&mut self, world: &mut World) -> bool {
         self.targets(world).picked_same_player()
     }
-    fn damage_factor(&mut self, family: i64, column: i64, world: &mut World) -> f32 {
+    fn damage_factor(&mut self, family: FamilyId, column: i64, world: &mut World) -> f32 {
         self.c.md_damage(self.rec, family, column, world)
     }
 

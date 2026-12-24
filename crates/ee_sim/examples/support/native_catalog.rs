@@ -75,7 +75,7 @@ impl Catalog {
             assert!(model.frame_counts.iter().any(|&frames| frames > 1));
             assert!(world.class(ee_sim::ids::ClassId::new(10)).unwrap().fields.is_human);
             assert!(script::class_action(&world, citizen, script::action_id(b"Idle")).is_some());
-            assert_eq!(world.unit_classes().damage_factor(0, 3), 1.);
+            assert_eq!(world.unit_classes().damage_factor(ee_sim::ids::FamilyId::default(), 3), 1.);
         }
         world
     }

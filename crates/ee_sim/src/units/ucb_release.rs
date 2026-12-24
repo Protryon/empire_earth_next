@@ -8,6 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::FamilyId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -16,11 +17,8 @@ use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, floor_unsigned, um_cos};
+use ee_data::known;
 use std::f32::consts::{FRAC_PI_2, PI};
-
-const FAMILY_AIRCRAFT: i64 = 5;
-const FAMILY_SPACE_FIGHTER: i64 = 0x39;
-const FAMILY_BOMBER: i64 = 0x14;
 const UNIT_TYPE_PARATROOPER_PLANE: i64 = ee_data::known::unit::A_PARATROOPER_PLANE as i64;
 const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
@@ -41,7 +39,7 @@ pub struct Passenger {
     human: bool,
     detached: bool,
     goal: Option<GoalId>,
-    family: i64,
+    family: FamilyId,
     airplane: bool,
     paratrooper: bool,
     unit_type: i64,
@@ -150,10 +148,10 @@ pub trait UcbRust {
 
 /// The queue a released aircraft's rally goal waits in (by its family): 1 fighters, 2 bombers, 4 paratroopers, 3
 /// else
-fn family_queue(family: i64, paratrooper: bool) -> usize {
-    if family == FAMILY_AIRCRAFT || family == FAMILY_SPACE_FIGHTER {
+fn family_queue(family: FamilyId, paratrooper: bool) -> usize {
+    if family == known::family::AIRCRAFT || family == known::family::SPACE_FIGHTER {
         1
-    } else if family == FAMILY_BOMBER {
+    } else if family == known::family::BOMBER {
         if paratrooper {
             4
         } else {
@@ -174,7 +172,7 @@ fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crat
         human: player.is_some_and(|p| p.kind.kind == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
         detached: u.complex.is_detached_from_ai,
         goal: u.complex.goal_state,
-        family: class.map_or(0, |c| i64::from(c.fields.family)),
+        family: class.map(|c| c.fields.family).unwrap_or_default(),
         airplane: class.is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::Airplane)),
         paratrooper: class.is_some_and(|c| c.fields.is_paratrooper_bomber),
         unit_type: class.map_or(0, |c| i64::from(c.fields.unit_type)),

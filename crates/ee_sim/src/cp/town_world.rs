@@ -4,11 +4,13 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
+use crate::ids::FamilyId;
+
 /// What `IsTownUnit`'s first test reads of a unit and its class.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct TownUnit {
     pub has_tile: bool,
-    pub family: u32,
+    pub family: FamilyId,
     pub land_building: bool,
     pub category: EEUnitCategory,
     pub max_velocity: f32,
@@ -19,7 +21,7 @@ pub(crate) struct TownUnit {
 /// owner is human (`human` asked only for a wall, as the original's `||`).
 pub(crate) fn town_unit_kind(u: &TownUnit, human: impl FnOnce() -> bool) -> bool {
     u.has_tile
-        && u.family != 0x23
+        && u.family != known::family::AMBIENT
         && (u.land_building || u.category == EEUnitCategory::kUnitCategoryBuilding19)
         && u.max_velocity == 0.0
         && (!u.wall || human())
@@ -90,7 +92,7 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
     let Some(c) = u.class_in(w) else { return false };
     let facts = TownUnit {
         has_tile: u.tile_in(w).is_some(),
-        family: c.family() as u32,
+        family: c.family(),
         land_building: c.land_building(),
         category: c.category(),
         max_velocity: c.unit_class().fields.max_velocity,
@@ -137,6 +139,7 @@ use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::patrol_group::{RetainRoute, TownPatrol};
 use crate::units::player::PlayerMutation;
+use ee_data::known;
 
 /// Moving or retiring path points can invoke unit creation and death callbacks.
 /// These operations run before the town counters become visible to the game.
@@ -520,7 +523,7 @@ mod tests {
     fn a_town_unit_is_an_immobile_building_and_a_wall_only_for_humans() {
         let b = TownUnit {
             has_tile: true,
-            family: 1,
+            family: FamilyId::new(1),
             land_building: true,
             category: EEUnitCategory::kUnitCategoryResource,
             max_velocity: 0.0,
@@ -532,7 +535,7 @@ mod tests {
             || unreachable!()
         ));
         assert!(!town_unit_kind(&TownUnit { land_building: false, ..b }, || unreachable!()));
-        assert!(!town_unit_kind(&TownUnit { family: 0x23, ..b }, || unreachable!()));
+        assert!(!town_unit_kind(&TownUnit { family: known::family::AMBIENT, ..b }, || unreachable!()));
         assert!(!town_unit_kind(&TownUnit { max_velocity: 1.0, ..b }, || unreachable!()));
         assert!(!town_unit_kind(&TownUnit { has_tile: false, ..b }, || unreachable!()));
         assert!(town_unit_kind(&TownUnit { wall: true, ..b }, || true));

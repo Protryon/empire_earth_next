@@ -1,8 +1,10 @@
 //! atc.rs's tests: the bodies over a mock world of units (each a small number as its arena slot).
 
 use super::*;
+use crate::ids::FamilyId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default)]
@@ -14,7 +16,7 @@ struct U {
     hp: i64,
     cargo_room: i64,
     cargo: Vec<UnitId>,
-    family: i64,
+    family: FamilyId,
     command: EEUnitActionID,
     exiting: Option<UnitId>,
     tile: (i64, i64),
@@ -86,7 +88,7 @@ impl PlaneRecords for World {
     fn command_type(&self, _: &crate::World, unit: UnitId) -> EEUnitActionID {
         self.units[&unit.slot_index()].command
     }
-    fn family(&self, _: &crate::World, unit: UnitId) -> i64 {
+    fn family(&self, _: &crate::World, unit: UnitId) -> FamilyId {
         self.units[&unit.slot_index()].family
     }
     fn is_aircraft(&self, _: &crate::World, unit: UnitId) -> bool {
@@ -312,11 +314,11 @@ fn clearing_departures_observes_command_changes_made_by_release() {
 #[test]
 fn clear_airport_queue_drops_idle_planes_of_the_kind() {
     let (mut w, p) = world();
-    w.unit(u(10)).family = FAMILY_BOMBER;
+    w.unit(u(10)).family = known::family::BOMBER;
     w.unit(u(10)).command = EEUnitActionID::kActionIdle;
-    w.unit(u(11)).family = FAMILY_BOMBER;
+    w.unit(u(11)).family = known::family::BOMBER;
     w.unit(u(11)).command = EEUnitActionID::kActionReacquireGoal;
-    w.unit(u(12)).family = FAMILY_AIRCRAFT;
+    w.unit(u(12)).family = known::family::AIRCRAFT;
     w.unit(u(12)).command = EEUnitActionID::kActionIdle;
     w.unit(u(1)).exiting = Some(u(10));
     for n in 10..13 {

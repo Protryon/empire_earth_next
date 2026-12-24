@@ -26,9 +26,6 @@ use crate::units::load::um_floor;
 use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::world::goal::GoalKind;
-
-const FAMILY_ANIMAL: i32 = 0x11;
-const FAMILY_FISH: i32 = 0x12;
 /// the squared distance from the resource's centre within which a gatherer stops waiting (0x4475a0)
 const WAIT_RANGE_SQUARED: f32 = 36.0;
 /// the path length `EEGetPathLengthTo` reports for no path (0x447598)
@@ -716,7 +713,7 @@ fn arrive(goal: GoalId, unit: UnitHandle, host: &mut dyn GatherHost, sim_world: 
     if ru.is_tree {
         return;
     }
-    if let Some(r) = r.filter(|_| ru.family == FAMILY_ANIMAL || ru.family == FAMILY_FISH) {
+    if let Some(r) = r.filter(|_| ru.family == known::family::ANIMAL || ru.family == known::family::FISH) {
         if !host.hunt(unit, (goal, r), sim_world) {
             host.start_action(unit, EEUnitActionID::kActionMoveToResource, sim_world);
         }
@@ -853,7 +850,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn GatherHost, sim_world
             // FinishGathering
             let r = state(host, goal, sim_world).resource.object();
             let ru = host.build_unit(r, sim_world);
-            if ru.resource_type != ResourceType::WOOD && ru.family != FAMILY_ANIMAL {
+            if ru.resource_type != ResourceType::WOOD && ru.family != known::family::ANIMAL {
                 host.set_gathered(unit, None, sim_world);
             }
             host.reset_active_path(unit, Some(goal), sim_world);
@@ -1990,7 +1987,7 @@ mod tests {
         assert_eq!(location(get(g, sim_world)), [5.0, 6.0, 0.0]);
         // an animal is hunted
         w.log.clear();
-        w.unit(R).family = FAMILY_ANIMAL;
+        w.unit(R).family = known::family::ANIMAL;
         w.knobs.insert("hunt", 1);
         step(g, W, &mut w, sim_world);
         assert_eq!(w.log, ["physics 200 0", "hunt 300 true"]);

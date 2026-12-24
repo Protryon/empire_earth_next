@@ -115,6 +115,8 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 29. The path finder's recordings name what a record is about: `EntryPoint` (PMRQ) and `Splice` (PMSP) instead of 19 constants and two bare numbers.
 
+30. A unit's family is `FamilyId`, the row in dbfamily. It takes any number, because a mod may add rows. The rows that the rules name are `known::family`, and the data check compares them with the table. `EEUnitFamily` and about 45 constants `FAMILY_*` are gone. Two places still hold a family as a number on purpose: the sets of units and families that the data links (`app/unit_sets.rs`), and a scenario object's filter, which numbers the families in its own way.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

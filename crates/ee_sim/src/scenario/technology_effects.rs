@@ -399,6 +399,7 @@ impl<T: super::host::Host> TechnologyEffects for T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::FamilyId;
     use crate::scenario::{lists::ScenarioElementKind, store::ScenarioStore};
 
     #[test]
@@ -446,7 +447,7 @@ mod tests {
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let (player, source, class, tree, node) = owner.update(|w| {
             let mut class = crate::world::UnitClass::new();
-            class.fields.family = 3;
+            class.fields.family = FamilyId::new(3);
             let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
             let source = w.scenario_mut().new_element(ScenarioElementKind::Effects);
             w.scenario_mut().element_mut(source).unwrap().as_effect_mut().unwrap().fields.technology = 0;

@@ -16,6 +16,7 @@ use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_audio::sound::managerobj::SampleId;
 use ee_base::lle_enums::KeyCode;
 use ee_sim::game_ids::EESoundID;
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
@@ -978,8 +979,8 @@ impl<T: Trace> MouseHost for T {
     fn picked_hostile_seen(&mut self, _: &mut World) -> bool {
         self.a(Op::MdUnit, 1) != 0
     }
-    fn picked_family(&mut self, _: &mut World) -> i64 {
-        self.a(Op::MdUnit, 2)
+    fn picked_family(&mut self, _: &mut World) -> FamilyId {
+        FamilyId::new(self.a(Op::MdUnit, 2) as i32)
     }
     fn picked_can_be_attacked(&mut self, _: &mut World) -> bool {
         self.a(Op::MdUnit, 3) != 0
@@ -1008,8 +1009,8 @@ impl<T: Trace> MouseHost for T {
     fn picked_same_player(&mut self, _: &mut World) -> bool {
         self.a(Op::MdUnit, 12) != 0
     }
-    fn damage_factor(&mut self, family: i64, column: i64, _: &mut World) -> f32 {
-        self.io(Op::MdDamage, family, column, Io::default()).f[0]
+    fn damage_factor(&mut self, family: FamilyId, column: i64, _: &mut World) -> f32 {
+        self.io(Op::MdDamage, family.raw().into(), column, Io::default()).f[0]
     }
     fn hold_first(&mut self, _: &mut World) -> FirstSelected {
         let bits = self.a(Op::MdFirst, 0);
