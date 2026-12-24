@@ -22,6 +22,16 @@ class Structures(unittest.TestCase):
         self.assertEqual((r["other_barriers"], r["hit_barrier"], r["hit_town"], r["hit_production"]), (1, 1, 1, 1))
         self.assertEqual((r["non_barriers"], r["completed_non_barriers"], r["unfinished"]), (2, 1, 1))
 
+    def test_finished_fields_by_building_type(self):
+        lines = [loss(1, "b_granary_improved", 43, 1), loss(2, "b_granary", 43, 1, 0),
+                 loss(3, "b_farm", 43, 1), loss(4, "b_robotic_farm", 43, 1),
+                 loss(5, "b_farm", 43, -1), loss(6, "b_gate_copper", 473, 1),
+                 loss(7, "b_barracks", 34, 1), "EE-GAME 8 p2 sample epoch=2"]
+        self.assertNotIn("completed_farm", structures.losses(lines, 2, 8))
+        r = structures.losses(lines, 2, 8, completed=True)
+        self.assertEqual((r["hit_field"], r["completed_granary"], r["completed_farm"]), (4, 1, 2))
+        self.assertEqual((r["completed_non_barriers"], r["completed_production"]), (4, 1))
+
     def test_cutoff_and_construction_state(self):
         for lines in [[], [loss(11, "b_barracks", 34, 1, 3), "EE-GAME 12 p2 sample epoch=2"],
                       [loss(13, "b_barracks", 34, 1), "EE-GAME 12 p2 sample epoch=2"]]:

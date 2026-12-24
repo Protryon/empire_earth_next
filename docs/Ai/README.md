@@ -18,6 +18,8 @@ to its own [result tables](results/).
 * [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
 * [Follow eight new maps from mine discovery through loss of production](CLASSIC_METAL_SUPPLY.md).
 * [Choose enemy mining crews and follow the raiders into their next group](CLASSIC_RAID_CONTACT.md).
+* [Check whether killing more miners actually cuts enemy metal deliveries](CLASSIC_MINER_RAIDS.md).
+* [Trace the next ten minutes of deliveries from a raided mine](CLASSIC_MINE_RECOVERY.md).
 * [Keep returning raiders available through one more launch decision](CLASSIC_RAID_RETURN.md).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
 * [Compare 90 seconds with three minutes before clearing the launch](CLASSIC_DOCK_TIMING.md).
@@ -26,9 +28,11 @@ to its own [result tables](results/).
 * [Check the opposite seats on all 128 maps and follow every timeout](CLASSIC_DOCK_OPPOSITE.md).
 * [Train replacements without spending the slowest resource for the next age](CLASSIC_REPLACEMENT_TRAINING.md).
 * [Compare the first ten minutes of protection with the later cost of training](CLASSIC_EMERGENCY_TRAINING.md).
+* [Check the towns that bought substitute defenders and the farms they lost](CLASSIC_SUBSTITUTES.md).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
 * [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
 * [Prevent guard assignments outside the map](CLASSIC_GUARD_POSTS.md).
+* [Test four ways to reduce repeated orders on the way back from combat](CLASSIC_GUARD_RETURNS.md).
 * [Repeat the guard and fishing changes on the newer simulator and reload around each order](CLASSIC_ROLL_RELEASE.md).
 * [Count replacement boats and losses before the first delivery](CLASSIC_DOCK_COSTS.md).
 * [Test two ways to pause production under fire](CLASSIC_DOCK_FIRE.md).

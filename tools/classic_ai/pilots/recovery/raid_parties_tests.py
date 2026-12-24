@@ -79,8 +79,13 @@ class RaidPartiesTests(unittest.TestCase):
             (20, [receipt(4, 6, player=2), receipt(5, 6, unit=10)], (1, 1, 0, 1, 1)),
         ):
             events = [receipt(1, 5), *changed, *launch(), hit(when), fall(when).replace("doing=gold", "doing=move")]
-            row, = raid_parties.measure(events, 2, None, recent_work=True)
+            dead = []
+            row, = raid_parties.measure(events, 2, None, recent_work=True, miner_deaths=dead)
             self.assertEqual(tuple(row[k] for k in raid_parties.RecentWork.fields), expected)
+            self.assertEqual(len(dead), expected[-1])
+            if dead:
+                self.assertEqual(dead[0][:3], (when, 1, "iron" if expected[2] else "gold"))
+                self.assertEqual(dead[0][3]["id"], "8")
             ordinary, = raid_parties.measure(events, 2, None)
             self.assertEqual((row["gold"], row["iron"], row["citizens"]), (0, 0, 1))
             self.assertEqual(ordinary, {k: v for k, v in row.items() if k not in raid_parties.RecentWork.fields})
@@ -91,6 +96,13 @@ class RaidPartiesTests(unittest.TestCase):
         self.assertEqual((row["gold"], row["last_gold"], row["metal_at_work_or_recent"]), (1, 1, 1))
         with self.assertRaisesRegex(ValueError, "no positive opponent deposits"):
             list(raid_parties.measure(events[1:], 2, None, recent_work=True))
+
+    def test_current_assignment_wins_over_a_different_recent_metal(self):
+        events = ["EE-AI 8 p1 - deposit unit=8 res=6 amount=15", *launch(), hit(11), fall(11)]
+        dead = []
+        row, = raid_parties.measure(events, 2, None, miner_deaths=dead)
+        self.assertEqual((row["gold"], row["last_iron"], row["metal_at_work_or_recent"]), (1, 1, 1))
+        self.assertEqual(dead[0][:3], (11, 1, "gold"))
 
     def test_pushes_follow_upgrades_and_ignore_raid_logs(self):
         lines = [
