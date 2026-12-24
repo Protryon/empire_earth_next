@@ -12,23 +12,16 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::menu_event::MenuEvent;
-use crate::menu::scenario_screens::{CampaignEvent, CampaignView};
+use crate::menu::scenario_screens::{CampaignControl as Control, CampaignEvent, CampaignView};
 
 /// Form ID (`dbuiforms.csv`, `campaign_scenario_select_form`).
 pub const FORM_CAMPAIGN_SCENARIO: u32 = 33;
-/// Scenario list control ID (`dbuicontrols.csv`, `cs_select_scenario_list_box`).
-pub const CTL_SCENARIO_LIST: u32 = 2;
-/// Difficulty combo box control ID (`dbuicontrols.csv`, `cs_difficulty_combo_box`).
-pub const CTL_DIFFICULTY_COMBO: u32 = 6;
-/// The Start Game and Back buttons (`cs_start_button`, `cs_back_button`).
-const CTL_START: u32 = 7;
-const CTL_BACK: u32 = 8;
 
 /// The screen event of form 33's control `control` (the fixture's `click 33 n`, EE-SIM's), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<CampaignEvent> {
-    match control {
-        CTL_START => Some(CampaignEvent::Start),
-        CTL_BACK => Some(CampaignEvent::Back),
+    match Control::from_number(control)? {
+        Control::Start => Some(CampaignEvent::Start),
+        Control::Back => Some(CampaignEvent::Back),
         _ => None,
     }
 }
@@ -82,8 +75,8 @@ impl Action {
     /// Update the screen model and return the one event to run before the next action in the batch.
     pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<MenuEvent> {
         match self {
-            Self::SelectScenario(line) => model.list_select(CTL_SCENARIO_LIST, line, true),
-            Self::SelectDifficulty(level) => model.combo_select(CTL_DIFFICULTY_COMBO, level),
+            Self::SelectScenario(line) => model.list_select(Control::Scenarios.number(), line, true),
+            Self::SelectDifficulty(level) => model.combo_select(Control::Difficulty.number(), level),
             Self::Event(event) => Some(event.into()),
         }
     }
@@ -112,7 +105,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub(super) fn read_model(&mut self, model: &super::nav::Model) {
-        (self.scenarios, self.selected_scenario) = model.campaign_list(CTL_SCENARIO_LIST);
+        (self.scenarios, self.selected_scenario) = model.campaign_list(Control::Scenarios.number());
         self.backdrop = model.backdrop();
     }
 
@@ -209,29 +202,21 @@ pub struct CampaignScenarioScreen {
     fonts: FontCache,
 }
 
-/// The controls that draw text (`dbuicontrols` form 33): the white title, the three section labels and the
-/// progress line, the scenario list, the intro text and the difficulty combo.
-const CTL_TITLE: u32 = 0;
-const CTL_SELECT_LABEL: u32 = 1;
-const CTL_INTRO_LABEL: u32 = 3;
-const CTL_INTRO_TEXT: u32 = 4;
-const CTL_DIFFICULTY_LABEL: u32 = 5;
-const CTL_PROGRESS_LABEL: u32 = 10;
-
 /// The fonts of the form's text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     db.screen_fonts(&[(
         FORM_CAMPAIGN_SCENARIO,
         &[
-            CTL_TITLE,
-            CTL_SELECT_LABEL,
-            CTL_SCENARIO_LIST,
-            CTL_INTRO_LABEL,
-            CTL_INTRO_TEXT,
-            CTL_DIFFICULTY_LABEL,
-            CTL_DIFFICULTY_COMBO,
-            CTL_PROGRESS_LABEL,
-        ],
+            Control::Title,
+            Control::ScenariosLabel,
+            Control::Scenarios,
+            Control::DescriptionLabel,
+            Control::Description,
+            Control::DifficultyLabel,
+            Control::Difficulty,
+            Control::Progress,
+        ]
+        .map(Control::number),
     )])
 }
 const BOX_BORDER: f32 = 2.0;
@@ -359,7 +344,15 @@ impl CampaignScenarioScreen {
 
         // Title (`cs_campaign_title_label_white`, control 0: `times_new_roman36_bold`)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
-        let title = placed(tk.label(&self.snapshot.title, tr, font(CTL_TITLE), 0.0, Align::Center, false, TITLE_COLOR));
+        let title = placed(tk.label(
+            &self.snapshot.title,
+            tr,
+            font(Control::Title.number()),
+            0.0,
+            Align::Center,
+            false,
+            TITLE_COLOR,
+        ));
         layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
 
         // Select scenario label (`cs_select_scenario_label`, control 1)
@@ -367,7 +360,7 @@ impl CampaignScenarioScreen {
         let select_hdr = placed(tk.label(
             &self.snapshot.select_label,
             slr,
-            font(CTL_SELECT_LABEL),
+            font(Control::ScenariosLabel.number()),
             0.0,
             Align::Center,
             false,
@@ -381,7 +374,7 @@ impl CampaignScenarioScreen {
             let prog = placed(tk.label(
                 &self.snapshot.progress_label,
                 pr,
-                font(CTL_PROGRESS_LABEL),
+                font(Control::Progress.number()),
                 0.0,
                 Align::Center,
                 false,
@@ -392,7 +385,7 @@ impl CampaignScenarioScreen {
 
         // Scenario list (`cs_select_scenario_list_box`, control 2: `op=0.5`, `bdr=2`, `tahoma_14`)
         let lr = theme::scale_frac_rect(RECT_SCENARIO_LIST, size);
-        let list_font = box_font(CTL_SCENARIO_LIST, lr);
+        let list_font = box_font(Control::Scenarios.number(), lr);
         let rows: Vec<Element<'_, Message, R>> = self
             .snapshot
             .scenarios
@@ -459,7 +452,7 @@ impl CampaignScenarioScreen {
         let intro_hdr = placed(tk.label(
             &self.snapshot.intro_label,
             ilr,
-            font(CTL_INTRO_LABEL),
+            font(Control::DescriptionLabel.number()),
             0.0,
             Align::Center,
             false,
@@ -481,7 +474,7 @@ impl CampaignScenarioScreen {
         // `multi_line_label(..., 0.0, true)` wraps to `rect.width - 1 - 2 - 21 = rect.width - 24`, so
         // passing `ir.width - BOX_BORDER + 1.0` gives the exact `EeUiLabel::new` wrap width (`ir.width - 25`).
         let intro_inner = intro_inner_rect(ir);
-        let intro_text: Element<'_, Message, R> = match &box_font(CTL_INTRO_TEXT, ir) {
+        let intro_text: Element<'_, Message, R> = match &box_font(Control::Description.number(), ir) {
             Some(font) => {
                 let (glyphs, height) = toolkit_text::multi_line_label(font, intro_body, intro_inner, 0.0, true);
                 font.text(glyphs, Color::WHITE).width(Length::Fill).height(Length::Fixed(height)).into()
@@ -514,7 +507,7 @@ impl CampaignScenarioScreen {
         let diff_hdr = placed(tk.label(
             &self.snapshot.difficulty_label,
             dlr,
-            font(CTL_DIFFICULTY_LABEL),
+            font(Control::DifficultyLabel.number()),
             0.0,
             Align::Center,
             false,
@@ -535,7 +528,13 @@ impl CampaignScenarioScreen {
             self.snapshot.difficulty,
             Message::SelectDifficulty,
         )
-        .placed_label(tk.combo(selected_diff, dr, font(CTL_DIFFICULTY_COMBO), BOX_BORDER, Color::WHITE));
+        .placed_label(tk.combo(
+            selected_diff,
+            dr,
+            font(Control::Difficulty.number()),
+            BOX_BORDER,
+            Color::WHITE,
+        ));
         layers.push(theme::place(combo, dr.x, dr.y, Length::Fixed(dr.width), Length::Fixed(dr.height)));
 
         // Start Game button (`cs_start_game_button`, control 7: `tahoma_22_bold`, `mScaleToControl = 0`)

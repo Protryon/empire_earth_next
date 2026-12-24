@@ -265,10 +265,10 @@ impl ButtonHost for LiveHost<'_, '_> {
             self.form(|form| main_form::build_unit(form, r.unit_id.into(), r.technology.into(), world));
         }
     }
-    fn chat_string(&mut self, string: i64) {
+    fn chat_string(&mut self, string: u32) {
         calls::chat_string(&mut Ffi, string);
     }
-    fn set_reason(&mut self, string: i64, _: &mut World) {
+    fn set_reason(&mut self, string: u32, _: &mut World) {
         self.form(|form| form.hold_string(string));
     }
     fn chat_reason(&mut self, _: &mut World) {

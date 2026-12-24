@@ -14,12 +14,12 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 #[derive(Default)]
 struct FakeCampaignEditorHost {
     strings: BTreeMap<u32, String>,
-    edits: BTreeMap<u32, String>,
-    labels: BTreeMap<u32, String>,
-    lists: BTreeMap<u32, Vec<String>>,
-    selected: BTreeMap<u32, usize>,
-    combos: BTreeMap<u32, Vec<String>>,
-    combo_sel: BTreeMap<u32, usize>,
+    edits: BTreeMap<Control, String>,
+    labels: BTreeMap<Control, String>,
+    lists: BTreeMap<Control, Vec<String>>,
+    selected: BTreeMap<Control, usize>,
+    combos: BTreeMap<Control, Vec<String>>,
+    combo_sel: BTreeMap<Control, usize>,
     unlocked: bool,
     description_scroll: Option<EditScroll>,
     description_top: Option<u32>,
@@ -59,20 +59,20 @@ impl FakeCampaignEditorHost {
 
     fn sample() -> Self {
         let mut h = Self { unlocked: true, ..Self::with_strings() };
-        h.edits.insert(CTL_NAME_EDIT, "Greek Odyssey".into());
-        h.edits.insert(CTL_CIVILIZATION_EDIT, "Ancient Greece".into());
-        h.edits.insert(CTL_AUTHOR_EDIT, "Homer".into());
-        h.edits.insert(CTL_EMAIL_EDIT, "homer@athens.gr".into());
-        h.edits.insert(CTL_DESCRIPTION_EDIT, "A three-part Bronze Age campaign.".into());
-        h.combos.insert(CTL_BACKGROUND_COMBO, vec!["(None)".into(), "greece_bg.jpg".into(), "rome_bg.jpg".into()]);
-        h.combo_sel.insert(CTL_BACKGROUND_COMBO, 1);
-        h.lists.insert(CTL_FILE_LIST, vec!["Greek Odyssey.eec".into(), "Roman Triumph.eec".into()]);
-        h.selected.insert(CTL_FILE_LIST, 0);
-        h.lists.insert(CTL_AVAILABLE_LIST, vec!["Troy.scn".into(), "Marathon.scn".into(), "Thermopylae.scn".into()]);
-        h.selected.insert(CTL_AVAILABLE_LIST, 2);
-        h.lists.insert(CTL_SCENARIOS_LIST, vec!["Troy.scn".into(), "Marathon.scn".into()]);
-        h.selected.insert(CTL_SCENARIOS_LIST, 1);
-        h.lists.insert(CTL_ASSETS_LIST, vec!["greece_bg.jpg".into(), "briefing.mp3".into()]);
+        h.edits.insert(Control::Name, "Greek Odyssey".into());
+        h.edits.insert(Control::Civilization, "Ancient Greece".into());
+        h.edits.insert(Control::Author, "Homer".into());
+        h.edits.insert(Control::Email, "homer@athens.gr".into());
+        h.edits.insert(Control::Description, "A three-part Bronze Age campaign.".into());
+        h.combos.insert(Control::Background, vec!["(None)".into(), "greece_bg.jpg".into(), "rome_bg.jpg".into()]);
+        h.combo_sel.insert(Control::Background, 1);
+        h.lists.insert(Control::Campaigns, vec!["Greek Odyssey.eec".into(), "Roman Triumph.eec".into()]);
+        h.selected.insert(Control::Campaigns, 0);
+        h.lists.insert(Control::Available, vec!["Troy.scn".into(), "Marathon.scn".into(), "Thermopylae.scn".into()]);
+        h.selected.insert(Control::Available, 2);
+        h.lists.insert(Control::Scenarios, vec!["Troy.scn".into(), "Marathon.scn".into()]);
+        h.selected.insert(Control::Scenarios, 1);
+        h.lists.insert(Control::Assets, vec!["greece_bg.jpg".into(), "briefing.mp3".into()]);
         h
     }
 }
@@ -82,27 +82,27 @@ impl CampaignEditorUiHost for FakeCampaignEditorHost {
         self.strings.get(&id).cloned().unwrap_or_default()
     }
 
-    fn edit_text(&mut self, control: u32) -> String {
+    fn edit_text(&mut self, control: Control) -> String {
         self.edits.get(&control).cloned().unwrap_or_default()
     }
 
-    fn label(&mut self, control: u32) -> String {
+    fn label(&mut self, control: Control) -> String {
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
-    fn list_lines(&mut self, control: u32) -> Vec<String> {
+    fn list_lines(&mut self, control: Control) -> Vec<String> {
         self.lists.get(&control).cloned().unwrap_or_default()
     }
 
-    fn list_selected(&mut self, control: u32) -> Option<usize> {
+    fn list_selected(&mut self, control: Control) -> Option<usize> {
         self.selected.get(&control).copied()
     }
 
-    fn combo_lines(&mut self, control: u32) -> Vec<String> {
+    fn combo_lines(&mut self, control: Control) -> Vec<String> {
         self.combos.get(&control).cloned().unwrap_or_default()
     }
 
-    fn combo_selected(&mut self, control: u32) -> Option<usize> {
+    fn combo_selected(&mut self, control: Control) -> Option<usize> {
         self.combo_sel.get(&control).copied()
     }
 
@@ -167,19 +167,19 @@ fn update_handles_metadata_scenario_reorder_and_matches_toolkit_event_ids() {
     assert_eq!(
         screen.update(Message::NameChanged("Iliad".into())),
         vec![
-            Action::SetEditText { control: CTL_NAME_EDIT, text: "Iliad".into() },
+            Action::SetEditText { control: Control::Name, text: "Iliad".into() },
             Action::Event(CampaignEditorEvent::of_control(192).unwrap()),
         ]
     );
     assert_eq!(
         screen.update(Message::DescriptionChanged("Siege of Troy".into())),
-        vec![Action::SetEditText { control: CTL_DESCRIPTION_EDIT, text: "Siege of Troy".into() }]
+        vec![Action::SetEditText { control: Control::Description, text: "Siege of Troy".into() }]
     );
 
     // Background cycling
     assert_eq!(
         screen.update(Message::CycleBackground(1)),
-        vec![Action::SelectComboLine { control: CTL_BACKGROUND_COMBO, line: 2 }]
+        vec![Action::SelectComboLine { control: Control::Background, line: 2 }]
     );
     assert_eq!(screen.snapshot().selected_background, 2);
 
@@ -224,7 +224,7 @@ fn update_handles_metadata_scenario_reorder_and_matches_toolkit_event_ids() {
     assert!(screen.update(Message::SelectCampaign(0)).is_empty(), "the initial row is already selected");
     assert_eq!(
         screen.update(Message::SelectCampaign(1)),
-        vec![Action::SelectListLine { control: CTL_FILE_LIST, line: 1 }]
+        vec![Action::SelectListLine { control: Control::Campaigns, line: 1 }]
     );
     assert!(screen.update(Message::SelectCampaign(1)).is_empty(), "no second load on a double click");
     assert_eq!(
@@ -239,7 +239,7 @@ fn update_handles_metadata_scenario_reorder_and_matches_toolkit_event_ids() {
     assert_eq!(
         screen.update(Message::SubmitPassword),
         vec![
-            Action::SetEditText { control: CTL_PASSWORD_EDIT, text: "secret".into() },
+            Action::SetEditText { control: Control::Password, text: "secret".into() },
             Action::Event(CampaignEditorEvent::of_control(200).unwrap())
         ]
     );
@@ -301,8 +301,8 @@ fn locked_campaign_shows_read_only_labels_and_keeps_common_controls_active() {
     let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     screen.update(Message::SelectAsset(0));
     host.unlocked = false;
-    host.labels.insert(25, "Author from the label".into());
-    host.labels.insert(27, "A locked campaign".into());
+    host.labels.insert(Control::AuthorLabel, "Author from the label".into());
+    host.labels.insert(Control::DescriptionLabel, "A locked campaign".into());
     screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(screen.snapshot().author, "Author from the label");
     assert_eq!(screen.snapshot().description, "A locked campaign");
@@ -367,7 +367,7 @@ fn locked_campaign_shows_read_only_labels_and_keeps_common_controls_active() {
     assert_eq!(screen.snapshot(), &locked);
     assert_eq!(
         screen.update(Message::PasswordChanged("test".into())),
-        [Action::SetEditText { control: CTL_PASSWORD_EDIT, text: "test".into() }]
+        [Action::SetEditText { control: Control::Password, text: "test".into() }]
     );
     assert!(screen.update(Message::SubmitPassword).contains(&Action::Event(CampaignEditorEvent::Password)));
     assert!(screen.update(Message::SaveCampaign).is_empty(), "wait for the host to confirm");
@@ -436,7 +436,7 @@ fn the_assets_list_selects_a_line_as_the_toolkits_list_does() {
     // new lines clear it
     screen.update(Message::SelectAsset(1));
     let mut other = FakeCampaignEditorHost::sample();
-    other.lists.insert(CTL_ASSETS_LIST, vec!["rome_bg.jpg".into()]);
+    other.lists.insert(Control::Assets, vec!["rome_bg.jpg".into()]);
     screen.set_snapshot(Snapshot::read(&mut other, sim_world));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let label = &probed.iter().find(|p| p.key == "ce_list_assets").expect("the assets list").label;
@@ -513,12 +513,12 @@ fn the_model_backed_description_box_wraps_and_scrolls_its_text_as_the_toolkits_b
     assert!(es.scroll.shown > 10, "{es:?}");
     // a long text wraps at word breaks into more lines than the box shows: its bar, its thumb at the top
     let text: String = (0..60).map(|i| format!("word{i} ")).collect();
-    host.edits.insert(CTL_DESCRIPTION_EDIT, text.clone());
+    host.edits.insert(Control::Description, text.clone());
     let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let es = screen.snapshot().description_scroll.clone().unwrap();
     assert!(es.lines.len() > 1 && es.lines.concat() == text, "{:?}", es.lines);
     let text: String = (0..40).map(|i| format!("line {i}\n")).collect();
-    host.edits.insert(CTL_DESCRIPTION_EDIT, text);
+    host.edits.insert(Control::Description, text);
     screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     let es = screen.snapshot().description_scroll.clone().unwrap();
     let thumb = es.scroll.thumb.expect("the bar");

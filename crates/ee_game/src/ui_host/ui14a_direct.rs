@@ -6,7 +6,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ui_runtime::world_form::FormKey;
-use core::num::NonZeroUsize;
 use ee_sim::ids::{
     CalamityClassHandle, ClassId, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey,
     UnitId,
@@ -953,19 +952,6 @@ pub(crate) fn improvement_cost(
 
 // ---- the media and the sounds (`EEMedia::Get`, `EESoundObject::Get`: the db tables' rows)
 
-fn media_row(index: u32) -> Option<NonZeroUsize> {
-    NonZeroUsize::new(crate::gamecpp::database::data().media_handle(index as usize))
-}
-pub(crate) fn mf_media_get(rec: &mut FormCallHead, media: i64) {
-    let media = media_row(media as i32 as u32);
-    rec.o.mMedia = media
-}
-/// `mOldMedia = EEMedia::Get(mForm->mMediaID)`.
-pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
-    let id = rec.with_fields(|fields| fields.mMediaID).unwrap_or(0);
-    let media = media_row(id as u32);
-    rec.o.mOldMedia = media
-}
 pub(crate) fn sound_unload_media(sound: ee_sim::ids::SoundObjectHandle) {
     crate::preload_media::sound_unload_media(sound);
 }

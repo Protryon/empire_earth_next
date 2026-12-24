@@ -3,7 +3,7 @@
 //! Database keys and form-local copies use the system keyboard and delegate events to the form host.
 
 use crate::ui_runtime::world_form::FormKey;
-use ee_base::fs::ResultCode as _;
+use ee_base::fs;
 use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
@@ -17,7 +17,7 @@ use ee_base::input::{
     devices,
     entity::{self, Entity},
     hotkey::{self as keys, FireHost, HotKeyEvent, ScanCode},
-    system,
+    system, InputError,
 };
 use ee_data::keys::KeyIssuer;
 
@@ -33,12 +33,9 @@ pub trait HotKeyHost: std::fmt::Debug {
     #[cfg(test)]
     fn event_call(&self, _: HotKey, _: &UiEvent, _: EventCall) {}
     fn process(&self, key: HotKey, event: &UiEvent, sim_world: &mut ee_sim::World);
-    /// `GetEntity`: the entity (0 for a code without a key) and the lookup's status (0, or the error's code).
-    fn binding(&self, scan: ScanCode) -> (usize, i32) {
-        match Entity::key(scan) {
-            Ok(entity) => (entity.map_or(0, Entity::to_raw), 0),
-            Err(e) => (0, e.code()),
-        }
+    /// `GetEntity`: the entity, 0 for a code without a key.
+    fn binding(&self, scan: ScanCode) -> Result<usize, InputError> {
+        Ok(Entity::key(scan)?.map_or(0, Entity::to_raw))
     }
     fn modifier_state(&self, scan: ScanCode) -> u32 {
         devices::modifier_state(scan.0)
@@ -124,6 +121,14 @@ pub struct EeUiHotKey {
 pub type HotKeyRef = Rc<EeUiHotKey>;
 
 impl EeUiHotKey {
+    /// The key of `scan` in the member: a modifier slot or [`KEY_SLOT`]. A failed lookup leaves it without one.
+    fn bind(&self, host: &dyn HotKeyHost, scan: ScanCode, member: usize) -> fs::Result<()> {
+        let entity = host.binding(scan);
+        let mut state = self.state();
+        *if member == KEY_SLOT { &mut state.key } else { &mut state.modifiers[member] } = entity.unwrap_or(0);
+        entity.map(drop).map_err(|InputError::BeyondEnd| fs::Error::BeyondEnd)
+    }
+
     fn state(&self) -> RefMut<'_, HotKeyState> {
         self.st.borrow_mut()
     }
@@ -236,7 +241,7 @@ impl EeUiHotKey {
 
     /// `SetKey(key_code)`.
     pub fn set_key(&self, key_code: u32) {
-        SingleKey(self).get_entity(self.key, ScanCode(key_code), KEY_SLOT);
+        let _ = SingleKey(self).get_entity(self.key, ScanCode(key_code), KEY_SLOT);
         self.count_keys();
     }
 
@@ -369,16 +374,8 @@ struct SingleKey<'a>(&'a EeUiHotKey);
 
 impl KeysHost for SingleKey<'_> {
     type Key = HotKey;
-    fn get_entity(&mut self, _key: HotKey, scan: ScanCode, member: usize) -> i32 {
-        let (entity, result) = self.0.host.binding(scan);
-        {
-            let mut r = self.0.state();
-            match member {
-                KEY_SLOT => r.key = entity,
-                m => r.modifiers[m] = entity,
-            }
-        }
-        result
+    fn get_entity(&mut self, _key: HotKey, scan: ScanCode, member: usize) -> fs::Result<()> {
+        self.0.bind(self.0.host, scan, member)
     }
     fn modifier_state(&mut self, scan: ScanCode) -> u32 {
         self.0.host.modifier_state(scan)
@@ -400,21 +397,21 @@ impl KeysHost for SingleKey<'_> {
 /// Database reads supplied by the caller. The game owns the record layout and table lifetime.
 pub trait HotKeyFile {
     fn open(&mut self);
-    fn read_count(&mut self, count: &mut u32) -> i32;
-    fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32;
+    fn read_count(&mut self) -> fs::Result<u32>;
+    /// A short read is no error: it leaves the rest of the record as it was.
+    fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> fs::Result<()>;
     fn close(&mut self);
 }
 
-impl HotKeyFile for ee_base::fs::GameFile {
+impl HotKeyFile for fs::GameFile {
     fn open(&mut self) {
-        const READ: u32 = 1;
-        let _ = self.as_file_mut().open(READ);
+        let _ = self.as_file_mut().open(fs::spec::FS_ACCESS_READ);
     }
-    fn read_count(&mut self, count: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(self).store_in(count)
+    fn read_count(&mut self) -> fs::Result<u32> {
+        fs::FsFile::read_u32(self)
     }
-    fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32 {
-        ee_base::fs::status_code(&ee_base::fs::FsFile::read_bytes(self, record))
+    fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> fs::Result<()> {
+        fs::FsFile::read_bytes(self, record).map(drop)
     }
     fn close(&mut self) {
         let _ = self.as_file_mut().close();
@@ -428,16 +425,8 @@ struct Create<'a> {
 
 impl KeysHost for Create<'_> {
     type Key = HotKey;
-    fn get_entity(&mut self, key: HotKey, scan: ScanCode, member: usize) -> i32 {
-        let (entity, result) = self.host.binding(scan);
-        if let Some(hk) = hotkey(key) {
-            let mut r = hk.state();
-            match member {
-                KEY_SLOT => r.key = entity,
-                m => r.modifiers[m] = entity,
-            }
-        }
-        result
+    fn get_entity(&mut self, key: HotKey, scan: ScanCode, member: usize) -> fs::Result<()> {
+        hotkey(key).map_or(Ok(()), |hk| hk.bind(self.host, scan, member))
     }
     fn modifier_state(&mut self, scan: ScanCode) -> u32 {
         self.host.modifier_state(scan)
@@ -466,10 +455,10 @@ impl CreateHost for Create<'_> {
     fn open(&mut self) {
         self.file.open()
     }
-    fn read_count(&mut self, count: &mut u32) -> i32 {
-        self.file.read_count(count)
+    fn read_count(&mut self) -> fs::Result<u32> {
+        self.file.read_count()
     }
-    fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32 {
+    fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> fs::Result<()> {
         self.file.read_record(record)
     }
     fn create(&mut self) -> HotKey {
@@ -483,7 +472,7 @@ impl CreateHost for Create<'_> {
     }
 }
 
-pub fn create_all(file: &mut dyn HotKeyFile, host: &'static dyn HotKeyHost) -> i32 {
+pub fn create_all(file: &mut dyn HotKeyFile, host: &'static dyn HotKeyHost) -> fs::Result<()> {
     hotkey::create(&mut Create { host, file })
 }
 

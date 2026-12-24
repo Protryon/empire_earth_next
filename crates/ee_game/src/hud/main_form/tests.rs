@@ -206,7 +206,7 @@ fn frame_rate_text() {
         ..Default::default()
     };
     refresh_status(&mut h, world);
-    assert!(h.calls.contains(&(Op::TextString, EE_SCREENS_MF_IDS_FPS, 0)));
+    assert!(h.calls.contains(&(Op::TextString, string_ids::IDS_FPS.into(), 0)));
     // (this Log's string call leaves the population's "0/0" held)
     assert_eq!(h.text, b"0/0: 60");
 }
@@ -299,8 +299,83 @@ fn hot_key_table() {
     assert_eq!(keys.len(), 113);
     let select = |add| ScreenEvent::Shortcut(Shortcut::Group { action: GroupAction::Select { add }, group: 0 });
     assert_eq!(keys[0].events, [Some(select(false)), None, None, Some(select(true))]);
-    assert!(keys.iter().all(|k| k.modifiers[2] == 0x7fff));
     assert_eq!(keys.iter().filter(|k| k.always).count(), 9);
+}
+
+/// The keyboard, the shortcut table and the players' key bindings all name a key by its scan code, so the names the
+/// form uses keep these numbers; the table names every key the form binds.
+#[test]
+fn the_hot_keys_keep_their_scan_codes() {
+    let codes = [
+        (KeyCode::Escape, 0x01),
+        (KeyCode::Digit1, 0x02),
+        (KeyCode::Digit2, 0x03),
+        (KeyCode::Digit3, 0x04),
+        (KeyCode::Digit4, 0x05),
+        (KeyCode::Digit5, 0x06),
+        (KeyCode::Digit6, 0x07),
+        (KeyCode::Digit7, 0x08),
+        (KeyCode::Digit8, 0x09),
+        (KeyCode::Digit9, 0x0a),
+        (KeyCode::Digit0, 0x0b),
+        (KeyCode::Back, 0x0e),
+        (KeyCode::Tab, 0x0f),
+        (KeyCode::Q, 0x10),
+        (KeyCode::W, 0x11),
+        (KeyCode::R, 0x13),
+        (KeyCode::Y, 0x15),
+        (KeyCode::U, 0x16),
+        (KeyCode::I, 0x17),
+        (KeyCode::LBracket, 0x1a),
+        (KeyCode::RBracket, 0x1b),
+        (KeyCode::Return, 0x1c),
+        (KeyCode::A, 0x1e),
+        (KeyCode::S, 0x1f),
+        (KeyCode::D, 0x20),
+        (KeyCode::F, 0x21),
+        (KeyCode::G, 0x22),
+        (KeyCode::H, 0x23),
+        (KeyCode::Grave, 0x29),
+        (KeyCode::Backslash, 0x2b),
+        (KeyCode::Z, 0x2c),
+        (KeyCode::X, 0x2d),
+        (KeyCode::C, 0x2e),
+        (KeyCode::V, 0x2f),
+        (KeyCode::B, 0x30),
+        (KeyCode::N, 0x31),
+        (KeyCode::M, 0x32),
+        (KeyCode::Comma, 0x33),
+        (KeyCode::Period, 0x34),
+        (KeyCode::Slash, 0x35),
+        (KeyCode::Space, 0x39),
+        (KeyCode::F1, 0x3b),
+        (KeyCode::F2, 0x3c),
+        (KeyCode::F3, 0x3d),
+        (KeyCode::F4, 0x3e),
+        (KeyCode::F5, 0x3f),
+        (KeyCode::F10, 0x44),
+        (KeyCode::Subtract, 0x4a),
+        (KeyCode::Add, 0x4e),
+        (KeyCode::F11, 0x57),
+        (KeyCode::NumpadEnter, 0x9c),
+        (KeyCode::Up, 0xc8),
+        (KeyCode::Prior, 0xc9),
+        (KeyCode::Left, 0xcb),
+        (KeyCode::Right, 0xcd),
+        (KeyCode::Down, 0xd0),
+        (KeyCode::Delete, 0xd3),
+        (KeyCode::Control, 0xe0),
+        (KeyCode::Shift, 0xe1),
+        (KeyCode::Alt, 0xe2),
+    ];
+    for (key, code) in codes {
+        assert_eq!(key as u32, code, "{key:?}");
+    }
+    for key in hot_keys() {
+        for name in [Some(key.key), key.modifiers[0], key.modifiers[1]].into_iter().flatten() {
+            assert!(codes.iter().any(|(known, _)| *known == name), "{name:?}");
+        }
+    }
 }
 
 const GOLDEN_MEMBERS: &str = include_str!("../golden_main_form_members.txt");
@@ -335,12 +410,12 @@ fn golden_main_form_members() {
             "a" => activate(&mut h, world),
             "d" => deactivate(&mut h, world),
             "o" => open(&mut h, world),
-            "c" => close(&mut h, world),
+            "c" => close(&mut h),
             "p" => {
                 let result = draw_polygons(&mut h);
                 assert_eq!(result, h.calls[h.at - 1].head[3], "line {}: DrawPolygons' result", k + 1);
             }
-            "m" => HudUpdate::BackgroundMedia { only_if_visible: a != 0 }.apply(&mut h, world),
+            "m" => h.retired(Retired::BackgroundMedia { only_if_visible: a != 0 }),
             "s" | "h" => HudUpdate::BackgroundVisibility(kind == "s").apply(&mut h, world),
             "x" => HudUpdate::HideMessages.apply(&mut h, world),
             "t" => HudUpdate::PauseText { victory: a != 0 }.apply(&mut h, world),

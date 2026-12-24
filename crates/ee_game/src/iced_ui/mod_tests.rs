@@ -5,6 +5,7 @@ use super::mailbox::{OpenedTexts, ScreenAction};
 use super::runtime::{MailboxClipboard, Runtime, Screen};
 use super::*;
 use crate::editor::editor_groups::EditorPage;
+use crate::menu::settings_ids::{SettingsId, SettingsTab};
 
 #[test]
 fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() {
@@ -14,8 +15,8 @@ fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() 
     state.hud_mouse_captured = true;
     state.nav.push(ScreenId::Splash, &[]);
     let model = state.nav.model_of(ScreenId::Splash).unwrap();
-    model.set_label(splash::CTL_LOAD_LABEL, b"Loading");
-    model.set_bar_value(splash::CTL_LOAD_STATUS, 15);
+    model.set_label(crate::menu::splash::Control::LoadLabel.number(), b"Loading");
+    model.set_bar_value(crate::menu::splash::Control::LoadStatus.number(), 15);
     state.publish_splash();
     assert_eq!(state.stack, [ScreenId::Splash]);
     assert_eq!(state.top_form, splash::FORM_SPLASH);
@@ -577,15 +578,16 @@ fn every_screen_with_a_full_screen_background_preloads_it() {
 fn screen_action_click_sound_classification() {
     use super::actions::{InGameAction, LobbyAction, MenuAction};
     assert!(ScreenAction::Menu(MenuAction::Command(crate::menu::menus::MenuCommand::SinglePlayer)).plays_click_sound());
+    use crate::menu::settings_ids::SettingsId as Id;
     use crate::menu::settings_model::SettingsAct;
     let settings_action = |control, act| ScreenAction::Menu(MenuAction::Settings(settings::Action::new(control, act)));
-    assert!(settings_action(18, SettingsAct::Click).plays_click_sound());
+    assert!(settings_action(Id::Ok, SettingsAct::Click).plays_click_sound());
     assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(crate::menu::main_game_options::OptionsEvent::Resign))
         .plays_click_sound());
     assert!(ScreenAction::Menu(MenuAction::SaveLoadEvent(crate::menu::save_load::SaveLoadEvent::Delete))
         .plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::SetEditText { control: 1, text: "hi".into() }).plays_click_sound());
-    assert!(!settings_action(settings::CTL_MUSIC_VOLUME, SettingsAct::Range(50)).plays_click_sound());
+    assert!(!settings_action(Id::MusicVolume, SettingsAct::Range(50)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::ListSelect { screen: ScreenId::Campaign, control: 1, line: 0 })
         .plays_click_sound());
     assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
@@ -902,19 +904,19 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn edit_text(&mut self, _control: u32) -> String {
+        fn edit_text(&mut self, _control: crate::menu::campaign_editor::Control) -> String {
             String::new()
         }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+        fn list_lines(&mut self, _control: crate::menu::campaign_editor::Control) -> Vec<String> {
             Vec::new()
         }
-        fn list_selected(&mut self, _control: u32) -> Option<usize> {
+        fn list_selected(&mut self, _control: crate::menu::campaign_editor::Control) -> Option<usize> {
             None
         }
-        fn combo_lines(&mut self, _control: u32) -> Vec<String> {
+        fn combo_lines(&mut self, _control: crate::menu::campaign_editor::Control) -> Vec<String> {
             Vec::new()
         }
-        fn combo_selected(&mut self, _control: u32) -> Option<usize> {
+        fn combo_selected(&mut self, _control: crate::menu::campaign_editor::Control) -> Option<usize> {
             None
         }
         fn is_unlocked(&mut self, _sim_world: &mut ee_sim::World) -> bool {
@@ -1052,10 +1054,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             _sim_world: &mut ee_sim::World,
         ) {
         }
-        fn edit_text(&mut self, _control: u32) -> Vec<u8> {
+        fn typed_name(&mut self) -> Vec<u8> {
             Vec::new()
         }
-        fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
+        fn show_name(&mut self, _name: &[u8]) {}
         fn set_close_event(
             &mut self,
             _form: crate::iced_ui::ScreenId,
@@ -1172,17 +1174,22 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn is_server(&mut self, _: &ee_sim::World) -> bool {
             false
         }
-        fn event_control(&mut self) -> u32 {
-            0
+        fn event_control(&mut self) -> Option<crate::menu::diplomacy::Control> {
+            None
         }
-        fn hide(&mut self, _: u32) {}
-        fn checked(&mut self, _: u32) -> bool {
+        fn hide(&mut self, _: crate::menu::diplomacy::Control) {}
+        fn checked(&mut self, _: crate::menu::diplomacy::Control) -> bool {
             false
         }
-        fn set_checked(&mut self, _: u32, _: bool) {}
-        fn set_toggle_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
-        fn set_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
-        fn set_right_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
+        fn set_checked(&mut self, _: crate::menu::diplomacy::Control, _: bool) {}
+        fn set_toggle_event(&mut self, _: crate::menu::diplomacy::Control, _: crate::menu::diplomacy::DiplomacyEvent) {}
+        fn set_click_event(&mut self, _: crate::menu::diplomacy::Control, _: crate::menu::diplomacy::DiplomacyEvent) {}
+        fn set_right_click_event(
+            &mut self,
+            _: crate::menu::diplomacy::Control,
+            _: crate::menu::diplomacy::DiplomacyEvent,
+        ) {
+        }
         fn change_resource(&mut self, _: ee_sim::ids::PlayerId, _: crate::hud::resource::Resource, _: u32, _: bool) {}
         fn send_stance(&mut self, _: ee_sim::ids::PlayerId, _: bool) {}
         fn send_custom_chat(&mut self, _: ee_sim::ids::PlayerId, _: bool) {}
@@ -1200,14 +1207,14 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn civilization_name(&mut self, _player: ee_sim::ids::PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn set_label(&mut self, _control: u32, _text: &[u8]) {}
-        fn label_number(&mut self, _control: u32) -> i32 {
+        fn set_label(&mut self, _control: crate::menu::diplomacy::Control, _text: &[u8]) {}
+        fn label_number(&mut self, _control: crate::menu::diplomacy::Control) -> i32 {
             0
         }
-        fn tribute(&mut self, _control: u32) -> i32 {
+        fn tribute(&mut self, _control: crate::menu::diplomacy::Control) -> i32 {
             0
         }
-        fn set_tribute(&mut self, _control: u32, _amount: i32) {}
+        fn set_tribute(&mut self, _control: crate::menu::diplomacy::Control, _amount: i32) {}
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
@@ -1353,59 +1360,63 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     impl crate::menu::settings_form::SettingsHost for RealStringHost {
-        fn group(&mut self, _form: Option<u32>, _group: u32, _enable: bool) {}
-        fn background(&mut self, _form: Option<u32>, _id: u32, _visible: bool) {}
-        fn checkbox(&mut self, _control: u32) -> bool {
+        fn group(&mut self, _group: SettingsTab, _enable: bool) {}
+        fn video_background(&mut self, _visible: bool) {}
+        fn checkbox(&mut self, _control: SettingsId) -> bool {
             false
         }
-        fn set_checkbox(&mut self, _control: u32, _checked: bool) {}
-        fn radio(&mut self, _control: u32) -> bool {
+        fn set_checkbox(&mut self, _control: SettingsId, _checked: bool) {}
+        fn radio(&mut self, _control: SettingsId) -> bool {
             false
         }
-        fn check_radio(&mut self, _control: u32) {}
-        fn range(&mut self, _control: u32) -> i32 {
+        fn check_radio(&mut self, _control: SettingsId) {}
+        fn range(&mut self, _control: SettingsId) -> i32 {
             0
         }
-        fn set_range(&mut self, _control: u32, _value: i32) {}
+        fn set_range(&mut self, _control: SettingsId, _value: i32) {}
         fn entity_range(&mut self) -> i32 {
             0
         }
-        fn combo_selection(&mut self, _control: u32) -> (i32, u32) {
-            (0, 0)
+        fn combo_selection(&mut self, _control: SettingsId) -> Option<u32> {
+            Some(0)
         }
-        fn list_selection(&mut self, _control: u32) -> (i32, u32) {
-            (0, 0)
+        fn list_selection(&mut self, _control: SettingsId) -> Option<u32> {
+            Some(0)
         }
-        fn combo_select(&mut self, _control: u32, _line: u32) {}
-        fn list_select(&mut self, _control: u32, _line: u32) {}
-        fn combo_clear(&mut self, _control: u32) {}
-        fn list_clear(&mut self, _control: u32) {}
-        fn combo_append(&mut self, _control: u32, _text: &[u8]) {}
-        fn combo_insert(&mut self, _control: u32, _line: u32, _text: &[u8]) {}
-        fn list_append(&mut self, _control: u32, _text: &[u8]) {}
-        fn combo_data(&mut self, _control: u32, _line: u32) -> Vec<u8> {
+        fn combo_select(&mut self, _control: SettingsId, _line: u32) {}
+        fn list_select(&mut self, _control: SettingsId, _line: u32) {}
+        fn combo_clear(&mut self, _control: SettingsId) {}
+        fn list_clear(&mut self, _control: SettingsId) {}
+        fn combo_append(&mut self, _control: SettingsId, _text: &[u8]) {}
+        fn combo_insert(&mut self, _control: SettingsId, _line: u32, _text: &[u8]) {}
+        fn list_append(&mut self, _control: SettingsId, _text: &[u8]) {}
+        fn combo_data(&mut self, _control: SettingsId, _line: u32) -> Vec<u8> {
             Vec::new()
         }
-        fn list_data(&mut self, _control: u32, _line: u32) -> Vec<u8> {
+        fn list_data(&mut self, _control: SettingsId, _line: u32) -> Vec<u8> {
             Vec::new()
         }
-        fn release_mouse(&mut self, _control: u32) {}
-        fn show(&mut self, _control: u32, _shown: bool) {}
-        fn label_number(&mut self, _control: u32, _value: i32) {}
-        fn entity_id(&mut self) -> Option<u32> {
+        fn release_mouse(&mut self, _control: SettingsId) {}
+        fn show(&mut self, _control: SettingsId, _shown: bool) {}
+        fn label_number(&mut self, _control: SettingsId, _value: i32) {}
+        fn entity_id(&mut self) -> Option<SettingsId> {
             None
-        }
-        fn control_id(&mut self, _control: u32) -> u32 {
-            0
         }
         fn trigger(
             &mut self,
-            _: u32,
+            _: SettingsId,
             _: crate::menu::settings_model::Trigger,
             _: crate::menu::settings_form::SettingsEvent,
         ) {
         }
-        fn slider_label(&mut self, _slider: u32, _label: u32, _off: Option<u32>, _sim_world: &mut ee_sim::World) {}
+        fn slider_label(
+            &mut self,
+            _slider: SettingsId,
+            _label: SettingsId,
+            _off: Option<u32>,
+            _sim_world: &mut ee_sim::World,
+        ) {
+        }
         fn music_file(&mut self) -> Vec<u8> {
             Vec::new()
         }
@@ -1445,16 +1456,16 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     impl splash::SplashUiHost for RealStringHost {
-        fn label_text(&mut self, _control: u32) -> String {
+        fn label_text(&mut self, _control: crate::menu::splash::Control) -> String {
             String::new()
         }
-        fn is_visible(&mut self, _control: u32) -> bool {
+        fn is_visible(&mut self, _control: crate::menu::splash::Control) -> bool {
             false
         }
-        fn status_bar(&mut self, _control: u32) -> (i32, i32) {
+        fn status_bar(&mut self, _control: crate::menu::splash::Control) -> (i32, i32) {
             (0, 100)
         }
-        fn bar_color(&mut self, _control: u32) -> [u8; 3] {
+        fn bar_color(&mut self, _control: crate::menu::splash::Control) -> [u8; 3] {
             [0; 3]
         }
     }

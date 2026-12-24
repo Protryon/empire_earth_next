@@ -56,8 +56,6 @@ pub struct EeScreensFormCallObjects {
     pub mUnit: Option<ee_sim::ids::UnitId>,
     pub mCaster: Option<ee_sim::ids::UnitId>,
     pub mCalamity: Option<core::num::NonZeroUsize>,
-    pub mOldMedia: Option<core::num::NonZeroUsize>,
-    pub mMedia: Option<core::num::NonZeroUsize>,
     pub mFirst: Option<ee_sim::ids::UnitId>,
     pub mTile: Option<ee_sim::ids::TileHandle>,
     pub mWall: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildWallFields>>,
@@ -104,8 +102,8 @@ impl<'a> FormCallHead<'a> {
 }
 
 /// The held text = the string `id`, kept as it was when there is none.
-pub(crate) fn hold_string(call: &mut FormCallHead, id: i64) {
-    if let Some(text) = resource_string(id) {
+pub(crate) fn hold_string(call: &mut FormCallHead, id: u32) {
+    if let Some(text) = resource_string(id.into()) {
         call.text.assign_bytes(text);
     }
 }

@@ -207,13 +207,8 @@ fn the_small_ones() {
     run(&mut f, EE_SCREENS_GAME_SI_SET_FLAG, 4, 1, 0, sim_world);
     assert_eq!(f.calls(), "intro_set_flag(Campaign, true)");
     let mut f = Fake::default();
-    f.answer("civ_builder_points", &[600]);
     run(&mut f, EE_SCREENS_GAME_CIV_BUILDER, 0, 0, 0, sim_world);
-    assert_eq!(
-        f.calls(),
-        "civ_clear_upgrades()\nciv_reset_points()\nciv_builder_points()\nciv_set_points_and_max(600)\n\
-         open_civ_builder()"
-    );
+    assert_eq!(f.calls(), "open_civ_builder()");
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_CS_SET_DIFFICULTY, 2, 0, 0, sim_world);
     assert_eq!(

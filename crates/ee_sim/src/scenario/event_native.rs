@@ -54,9 +54,6 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World) {
         UiPost::SavedGroup(group as i64).queue(sim_world);
     }
-    fn background(&mut self, sim_world: &mut crate::World) {
-        UiPost::BackgroundMedia.queue(sim_world);
-    }
     fn swap_graphic(
         &mut self,
         progress: crate::units::cu_life::AnimationProgress,

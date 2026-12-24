@@ -1,7 +1,7 @@
 //! The Mods page: its state, what its controls send, and its pixels.
 
 use super::super::tests::{sample_texts, screen, simulator};
-use super::super::{Action, Message as Settings, SettingsScreen, Tab, CTL_OK};
+use super::super::{Action, Id, Message as Settings, SettingsScreen, Tab};
 use super::*;
 use crate::iced_ui::actions::menus::{settings, MenuAction};
 use crate::iced_ui::actions::ScreenAction;
@@ -185,7 +185,7 @@ fn a_mod_that_does_not_run_says_why() {
 
 #[test]
 fn ok_sends_the_restart_before_it_closes_the_screen() {
-    let ok = || ScreenAction::Menu(MenuAction::Settings(Action::new(CTL_OK, SettingsAct::Click)));
+    let ok = || ScreenAction::Menu(MenuAction::Settings(Action::new(Id::Ok, SettingsAct::Click)));
     assert_eq!(settings(&mut mods_screen(false), Settings::Ok), [ok()]);
     let mut s = mods_screen(false);
     // (as if the files had been changed since the start: OK has nothing to write)

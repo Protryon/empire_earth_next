@@ -4,6 +4,7 @@
 //! host call because opening a screen may synchronously open another.
 
 use crate::iced_ui::ScreenId;
+use ee_base::string_ids;
 use std::cell::RefCell;
 
 use crate::menu::menu_event::MenuEvent;
@@ -241,13 +242,8 @@ pub const EE_SCREENS_TEXT_LABEL: u32 = 5; // put (control): a text label's text
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_MESSAGE: u32 = 6; // put (the last flag): the message box
 
-// the forms, controls, keys and strings the menus name (ee/EEUIManager.h, rust/base/lle_enums.h, ee/EEStringIDs.h)
-const IDS_NO_DESCRIPTION_PROVIDED: u32 = 7124;
-const IDS_PLEASE_WAIT: u32 = 31842;
-const SP_NAME_BOX: u32 = 8;
-const IDS_PLAYER_NAME_IS_INVALID: u32 = 10004;
-const IDS_SE_HUMAN: u32 = 20552;
-const IDS_COMPUTER: u32 = 30241;
+/// The control of the single player menu's name box.
+pub(super) const SP_NAME_BOX: u32 = 8;
 
 /// The toolkit's and the game's calls the menus make. Texts are the game's UTF-8 bytes.
 pub trait MenuHost {
@@ -259,8 +255,9 @@ pub trait MenuHost {
     /// `screen`'s open event becomes `event`.
     fn set_open_event(&mut self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World);
     /// An edit box's first line, and setting its text.
-    fn edit_text(&mut self, control: u32) -> Vec<u8>;
-    fn set_edit_text(&mut self, control: u32, text: &[u8]);
+    /// The name typed on the single player menu.
+    fn typed_name(&mut self) -> Vec<u8>;
+    fn show_name(&mut self, name: &[u8]);
     /// `screen`'s close event becomes `event`.
     fn set_close_event(&mut self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World);
     /// `gUserInterface->OpenForm(screen)`.
@@ -300,7 +297,7 @@ fn first_bytes(text: &[u8]) -> Vec<u8> {
 
 /// The single player screen's typed name into the player name, unless the box is empty (`SPESavePlayerName`).
 fn save_player_name<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
-    let name = host.edit_text(SP_NAME_BOX);
+    let name = host.typed_name();
     if !name.is_empty() {
         host.set_player_name(&name, sim_world);
     }
@@ -322,15 +319,15 @@ fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
         |h, sim_world| h.apply(MenuEffect::ReleaseOptions, sim_world),
         sim_world,
     );
-    let typed = guard.host.edit_text(SP_NAME_BOX);
+    let typed = guard.host.typed_name();
     let name = if typed.is_empty() {
-        guard.host.string(IDS_SE_HUMAN, guard.world)
+        guard.host.string(string_ids::IDS_SE_HUMAN, guard.world)
     } else {
         guard.host.set_player_name(&typed, guard.world);
         typed
     };
     if single_player::valid_name(&first_bytes(&name)) {
-        let computer = guard.host.string(IDS_COMPUTER, guard.world);
+        let computer = guard.host.string(string_ids::IDS_COMPUTER, guard.world);
         guard.host.lobby_fill(&single_player::RANDOM_MAP_SLOTS, &name, &computer, guard.world);
         guard.hand_off(); // lobby_fill released the lock before returning
         host.set_open_event(
@@ -340,7 +337,7 @@ fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
         );
         host.start_local_server(&name, sim_world);
     } else {
-        let text = guard.host.string(IDS_PLAYER_NAME_IS_INVALID, guard.world);
+        let text = guard.host.string(string_ids::IDS_PLAYER_NAME_IS_INVALID, guard.world);
         guard.host.message(&text, true, guard.world);
     }
 }
@@ -372,7 +369,7 @@ fn load_campaign_info<H: MenuHost>(
             s.first_scenarios[index] = first;
         }
         None => {
-            let text = host.string(IDS_NO_DESCRIPTION_PROVIDED, sim_world);
+            let text = host.string(string_ids::IDS_NO_DESCRIPTION_PROVIDED, sim_world);
             state.borrow_mut().descriptions[index] = text;
         }
     }
@@ -398,7 +395,7 @@ fn start_campaign<H: MenuHost>(
     host.set_campaign(CampaignField::FirstScenario, &first, sim_world);
     host.set_open_event(ScreenId::CampaignScenario, CampaignEvent::Open.into(), sim_world);
     host.set_close_event(ScreenId::CampaignScenario, CampaignEvent::Close.into(), sim_world);
-    match host.string_checked(IDS_PLEASE_WAIT, sim_world) {
+    match host.string_checked(string_ids::IDS_PLEASE_WAIT, sim_world) {
         Some(text) => {
             host.message(&text, false, sim_world);
             host.open_form(ScreenId::CampaignScenario, sim_world);
@@ -451,7 +448,7 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
         MenuCommand::CivilizationBuilder => host.apply(MenuEffect::NewCivilization, sim_world),
         MenuCommand::SinglePlayerOpened => {
             let name = host.text(MenuText::Player, sim_world);
-            host.set_edit_text(SP_NAME_BOX, &name);
+            host.show_name(&name);
         }
         MenuCommand::CampaignPicker => {
             save_player_name(host, sim_world);
@@ -526,11 +523,11 @@ pub(crate) mod fake {
         fn set_open_event(&mut self, screen: ScreenId, event: MenuEvent, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("open {} {:#x}", screen.number(), event.number()));
         }
-        fn edit_text(&mut self, _: u32) -> Vec<u8> {
+        fn typed_name(&mut self) -> Vec<u8> {
             self.box_text.clone()
         }
-        fn set_edit_text(&mut self, control: u32, text: &[u8]) {
-            self.calls.push(format!("edit {control} {}", String::from_utf8_lossy(text)));
+        fn show_name(&mut self, text: &[u8]) {
+            self.calls.push(format!("edit {SP_NAME_BOX} {}", String::from_utf8_lossy(text)));
         }
         fn set_close_event(&mut self, screen: ScreenId, event: MenuEvent, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("close {} {:#x}", screen.number(), event.number()));

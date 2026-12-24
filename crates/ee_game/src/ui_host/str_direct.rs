@@ -11,6 +11,7 @@ use crate::gamecpp::wstr;
 use core::ffi::c_char;
 use std::sync::OnceLock;
 
+use ee_base::fs::path_obj::{FsNameList, FsPath};
 use ee_base::string_ids::{
     IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, IDS_CAMPAIGN_IN_PROGRESS_OF_COMPLETED,
     IDS_FILE_NAME_YOU_SPECIFIED_IS_RESERVED, IDS_FORMAT_PERCENT_6_2G, IDS_LEFT_RIGHT_CLICK_TO_CANCEL_IMPROVEMENT,
@@ -20,8 +21,9 @@ use ee_base::ustring::until_nul;
 
 use crate::gamecpp::global_objects as gobj;
 
+use crate::menu::campaign_model::Directory;
 use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
-use crate::ui_host::scratch::{values, WideSlot as S};
+use crate::ui_host::scratch::WideSlot as S;
 
 // ---- the helpers
 
@@ -286,95 +288,58 @@ pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {
     assign_wide_text(name, t);
 }
 
-// ---- the campaign editor and campaign selector file lists
+// ---- the campaign editor's and the campaign selector's file lists
 
-use ee_base::fs::path_obj::{FsNameList, FsPath};
-use std::cell::RefCell;
+pub(crate) const CAMPAIGNS: &[u8] = b"data\\Campaigns\\";
+pub(crate) const SCENARIOS: &[u8] = b"data\\Scenarios\\";
 
-thread_local! {
-    static EDITOR_FILES: RefCell<FsNameList> = const { RefCell::new(FsNameList::new()) };
-    static CAMPAIGN_FILES: RefCell<FsNameList> = const { RefCell::new(FsNameList::new()) };
+/// The search path over one of the campaign editor's folders.
+pub(crate) fn folder_path(folder: Directory) -> FsPath {
+    let folder: &[u8] = match folder {
+        Directory::Campaigns => CAMPAIGNS,
+        Directory::Scenarios => SCENARIOS,
+    };
+    let mut path = FsPath::default();
+    path.add_directory(&ee_base::fs::spec::TempSpec::startup_file(folder, b"").0, true);
+    path
 }
 
-/// Each enumeration replaces the previous result, including on an empty path.
-fn list_with_extension(path: &FsPath, extension: &[u8], files: &mut FsNameList) {
+/// The names in the folder with its files' extension, each once and in order.
+pub(crate) fn files_in(folder: Directory) -> Vec<Vec<u8>> {
+    let extension = match folder {
+        Directory::Campaigns => gobj::gCampaignExtension,
+        Directory::Scenarios => gobj::gScenarioExtension,
+    };
+    files_with_extension(&folder_path(folder), extension)
+}
+
+fn files_with_extension(path: &FsPath, extension: &[u8]) -> Vec<Vec<u8>> {
     let mut pattern = b"*".to_vec();
     pattern.extend(extension.iter().copied().take_while(|&b| b != 0));
     let pattern = std::ffi::CString::new(pattern).expect("extension ends before its first NUL");
-    files.clear();
-    let _ = path.list_into(&pattern, files);
-}
-
-pub(crate) fn cem_files_clear() {
-    EDITOR_FILES.with_borrow_mut(FsNameList::clear);
-}
-
-pub(crate) fn cem_list_scenario_files() {
-    let ext = gobj::gScenarioExtension;
-    values::with_campaign_path(1, |path| EDITOR_FILES.with_borrow_mut(|files| list_with_extension(path, ext, files)));
-}
-
-pub(crate) fn cem_list_campaign_files() {
-    let ext = gobj::gCampaignExtension;
-    values::with_campaign_path(0, |path| EDITOR_FILES.with_borrow_mut(|files| list_with_extension(path, ext, files)));
-}
-
-pub(crate) fn cem_file_count() -> u32 {
-    EDITOR_FILES.with_borrow(|files| files.names().len() as u32)
-}
-
-pub(crate) fn cem_file_name(index: u32, out: EeScreensShimOut) {
-    EDITOR_FILES.with_borrow(|files| out.0.extend_from_slice(files.names()[index as usize].as_bytes()));
-}
-
-pub(crate) fn tt_cf_files_clear() {
-    CAMPAIGN_FILES.with_borrow_mut(FsNameList::clear);
-}
-
-pub(crate) fn tt_cf_list_campaigns() {
-    let ext = gobj::gCampaignExtension;
-    values::with_picker_path(|path| CAMPAIGN_FILES.with_borrow_mut(|files| list_with_extension(path, ext, files)));
-}
-
-pub(crate) fn tt_lines_count() -> u32 {
-    CAMPAIGN_FILES.with_borrow(|files| files.names().len() as u32)
-}
-
-pub(crate) fn tt_line(index: u32, out: EeScreensShimOut) {
-    CAMPAIGN_FILES.with_borrow(|files| out.0.extend_from_slice(files.names()[index as usize].as_bytes()));
-}
-
-#[test]
-fn listing_an_empty_path_replaces_stale_names() {
     let mut files = FsNameList::new();
-    files.insert(c"previous.ssa");
-    list_with_extension(&FsPath::default(), b".ssa", &mut files);
-    assert!(files.names().is_empty());
+    let _ = path.list_into(&pattern, &mut files);
+    files.names().iter().map(|name| name.as_bytes().to_vec()).collect()
 }
 
 #[test]
-fn editor_and_campaign_lists_keep_separate_ordered_names_until_cleared() {
-    cem_files_clear();
-    tt_cf_files_clear();
-    for name in [c"b", c"a", c"b"] {
-        EDITOR_FILES.with_borrow_mut(|files| files.insert(name));
+fn a_folder_lists_its_files_of_one_extension_in_order() {
+    let directory = std::env::temp_dir().join(format!("ee-files-in-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    for name in ["b.eec", "a.eec", "c.scn"] {
+        std::fs::write(directory.join(name), b"").unwrap();
     }
-    CAMPAIGN_FILES.with_borrow_mut(|files| files.insert(c"campaign"));
-    assert_eq!(cem_file_count(), 2);
-    let mut output = Vec::new();
-    cem_file_name(0, EeScreensShimOut::of(&mut output));
-    cem_file_name(1, EeScreensShimOut::of(&mut output));
-    assert_eq!(output, b"ab");
-    cem_files_clear();
-    assert_eq!(cem_file_count(), 0);
-    assert_eq!(tt_lines_count(), 1);
-    output.clear();
-    tt_line(0, EeScreensShimOut::of(&mut output));
-    assert_eq!(output, b"campaign");
-    tt_cf_files_clear();
-    assert_eq!(tt_lines_count(), 0);
+    let mut path = FsPath::default();
+    assert!(files_with_extension(&path, b".eec").is_empty());
+    let mut folder = ee_base::plat_core::path::game_path(&directory).unwrap();
+    folder.push(b'\\');
+    let mut spec = ee_base::fs::spec::TempSpec::startup();
+    spec.0.init_path(&folder, ee_base::ustring::startup_path(false), ee_base::ustring::startup_path(true));
+    path.add_directory(&spec.0, true);
+    let names = files_with_extension(&path, b".eec\0x");
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert_eq!(names, [b"a.eec", b"b.eec"]);
 }
-
 // ---- the prints (LLE/UI round 7): `sprintf(wide, format, ...)` of a language string, formatted here as the CRT
 // formats it (`UFormat`'s vsprintf), the result assigned
 

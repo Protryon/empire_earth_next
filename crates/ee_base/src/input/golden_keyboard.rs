@@ -189,11 +189,12 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 None
             }
             "kent" => {
-                let (r, present) = k.entity(num(f[1])).map_or_else(|e| (e.code(), false), |p| (0, p));
+                let (r, present) = k.entity(num(f[1])).map_or_else(|InputError::BeyondEnd| (0xa, false), |p| (0, p));
                 Some(format!("kent {} = {r} {}", f[1], !present as i32))
             }
             "ment" => {
-                let (r, present) = Mouse::entity(num(f[1])).map_or_else(|e| (e.code(), false), |p| (0, p));
+                let (r, present) =
+                    Mouse::entity(num(f[1])).map_or_else(|InputError::BeyondEnd| (0xa, false), |p| (0, p));
                 Some(format!("ment {} = {r} {}", f[1], !present as i32))
             }
             other => panic!("line {}: unknown op {other}", number + 1),

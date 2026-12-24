@@ -134,8 +134,8 @@ impl StatusBoxHost for Host<'_> {
             self.write(BoxControl::Icon(icon), BoxWrite::Icon { pressed, cell });
         }
     }
-    fn set_help(&mut self, bar: BoxBar, string: i64) {
-        self.write(BoxControl::Bar(bar), BoxWrite::Help(string as u32));
+    fn set_help(&mut self, bar: BoxBar, string: u32) {
+        self.write(BoxControl::Bar(bar), BoxWrite::Help(string));
     }
 
     fn set_bar_face(&mut self, bar: BoxBar, face: BarFace) {

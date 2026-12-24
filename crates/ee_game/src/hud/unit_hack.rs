@@ -7,19 +7,13 @@
 //! The placement needs a mode above 0, and nothing sets the mode (the constructor's 0): the original's placement
 //! returns after its tile and key reads, kept as it was.
 
-const CATEGORY_PROJECTILE: i32 = 9;
-const CATEGORY_BOMB: i32 = 0xb;
-const CATEGORY_MISSILE: i32 = 0xc;
-const CATEGORY_TORPEDO: i32 = 0x14;
+use ee_sim::unit_ids::EEUnitCategory;
 const TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
 const TYPE_WAYPOINT: i32 = ee_data::known::unit::WAYPOINT;
 const TYPE_FOUNDATION_2X2: i32 = ee_data::known::unit::FOUNDATION_2X2;
 const TYPE_FOUNDATION_3X3: i32 = ee_data::known::unit::FOUNDATION_3X3;
 const TYPE_FOUNDATION_1X1: i32 = ee_data::known::unit::FOUNDATION_1X1;
 const TYPE_FOUNDATION_6X6: i32 = ee_data::known::unit::FOUNDATION_6X6;
-/// The list boxes' `GetCurrentSelection` codes: no error, and the one the player list's second read also accepts.
-const LIST_OK: i32 = 0;
-const LIST_ERROR_D: i32 = 0xd;
 
 /// The form's two list boxes the hack reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,9 +37,8 @@ pub trait UnitHackHost {
     fn combo_append(&mut self, line: &[u8]);
     fn combo_select_first(&mut self);
     fn combo_selection(&mut self) -> Option<u32>;
-    /// `list->GetListBox()->GetCurrentSelection(selection)`: the call's error code (`selection` is left as it was
-    /// when the box writes none).
-    fn list_selection(&mut self, list: HackList, selection: &mut u32) -> i32;
+    /// The selected line of a list box.
+    fn list_selection(&mut self, list: HackList) -> Option<u32>;
     /// Whether the map has the tile at the point.
     fn has_tile(&mut self, point: [f32; 2], sim_world: &ee_sim::World) -> bool;
     /// The key's value (0 when up).
@@ -84,8 +77,13 @@ impl UnitHack {
             if !fields.mIsEnabled || !fields.mIsPlayerPlaceable {
                 continue;
             }
-            let category = fields.mCategory as i32;
-            if matches!(category, CATEGORY_PROJECTILE | CATEGORY_BOMB | CATEGORY_MISSILE | CATEGORY_TORPEDO) {
+            let shots = [
+                EEUnitCategory::kUnitCategoryProjectile,
+                EEUnitCategory::kUnitCategoryBomb,
+                EEUnitCategory::kUnitCategoryMissile,
+                EEUnitCategory::kUnitCategoryTorpedo,
+            ];
+            if shots.iter().any(|&shot| fields.mCategory == shot as u32) {
                 continue;
             }
             let unit_type = fields.mUnitType as i32;
@@ -127,14 +125,12 @@ impl UnitHack {
 
     /// 0x262e29: the selection of the object list (mode 1) or the player list (mode 2), else 0.
     pub fn selection(&self, h: &mut (impl UnitHackHost + ?Sized)) -> u32 {
-        let mut selection = 0;
         let list = match self.mode {
             1 => HackList::Objects,
             2 => HackList::Players,
-            _ => return selection,
+            _ => return 0,
         };
-        h.list_selection(list, &mut selection);
-        selection
+        h.list_selection(list).unwrap_or(0)
     }
 
     /// 0x262aa5: in mode 1 with Shift or Ctrl held, a unit of the listed class placed at the tile: for the player
@@ -152,12 +148,12 @@ impl UnitHack {
             return;
         }
         let unit_type = self.class_ids[self.selection(h) as usize];
-        let mut entry = 0u32;
-        let listed = !shift && {
-            h.list_selection(HackList::Players, &mut entry) == LIST_OK
-                || h.list_selection(HackList::Players, &mut entry) == LIST_ERROR_D
+        let player = if shift {
+            h.local_player()
+        } else {
+            let entry = h.list_selection(HackList::Players).unwrap_or(0);
+            listed_player(h, entry, sim_world)
         };
-        let player = if listed { listed_player(h, entry, sim_world) } else { h.local_player() };
         h.send_place(unit_type, player, tile);
     }
 
