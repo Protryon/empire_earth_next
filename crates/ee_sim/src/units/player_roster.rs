@@ -892,7 +892,7 @@ mod tests {
             for (player, numbers) in players.into_iter().zip(numbers) {
                 for &id in numbers {
                     let mut record = Box::new(crate::world::unit::Unit::new(false));
-                    record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+                    record.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
                     record.rts.unit_id = id;
                     let unit = w.units_mut().insert(record, false).1;
                     RosterWalk::single(player, Register { unit, keep_id: true }).advance(&mut w);
