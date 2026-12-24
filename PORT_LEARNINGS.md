@@ -49104,3 +49104,17 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **A count of tests says nothing about their result.** Run the tests of every crate a slice changes, with their results
   in the report, before the next slice builds on it.
 - **When a type loses its "none",** look for every 0 in the tests' own hosts and records, not only in the code.
+
+## The click that brings the game back acted in the middle of the view (2026-12-24)
+
+- **Seen:** back in the window after Alt+Tab, with units selected, a right click sent them to the middle of the view.
+- **Why:** the original had the mouse for itself (DirectInput, exclusive). When the focus came or went no place of the
+  pointer was known, so it was put in the middle. Our window has the system's pointer in between: the player sees it
+  and clicks with it. The game's own pointer moves by raw motion only and never learned that place.
+- **Fix:** the focus event brings the pointer's last place in the window (`plat_winit/mouse.rs`), and the game's pointer
+  goes on from there. The system can tell the place after the focus (X11 with the focus, macOS with the click), so the
+  first motion and a click within half a second of the focus bring it again (`Event::PointerPlaced`). The middle is left
+  for a pointer that is nowhere in the window. When the focus goes, the pointer stays.
+- **What the middle did besides:** it stopped the scrolling at the window's edge. A suspended mouse does that now, and
+  it also holds no button any more, so a drag ends when the focus goes.
+- `tools/harness/focus_click.py` checks it with real X11 events. Not tried: Windows and macOS.

@@ -535,7 +535,9 @@ impl ViewHost for CommandContext<'_> {
     }
 
     fn mouse_frozen(&mut self) -> bool {
+        // (a window without the focus leaves the pointer where it was, perhaps at an edge)
         crate::rts::mouse::with(|m| m.frozen()).unwrap_or(false)
+            || ee_base::input::system::mouse().is_some_and(|mouse| mouse.is_suspended())
     }
     fn scroll_speed(&mut self) -> f32 {
         global_objects::with_settings(|settings| settings.mSideScrollSpeed)

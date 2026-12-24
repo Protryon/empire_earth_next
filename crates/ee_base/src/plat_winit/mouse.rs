@@ -32,10 +32,23 @@ struct X11Pointer {
     button: Option<(u32, ElementState)>,
 }
 
+/// A click this long after the focus can be the one that gave it.
+const FOCUS_CLICK: Duration = Duration::from_millis(500);
+
+/// The focus just came back, and the game's own motion has not begun.
+struct Return {
+    time: Instant,
+    /// The pointer moved since.
+    moved: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Mouse {
     x11: Option<X11Pointer>,
     position: Point,
+    /// The pointer is over the window, at `position`.
+    inside: bool,
+    returned: Option<Return>,
     // A locked OS cursor stays stationary even when the player moves.
     click_position: Point,
     tracking: bool,
@@ -48,6 +61,32 @@ pub(super) struct Mouse {
 }
 
 impl Mouse {
+    /// The pointer's place in the window, while it is over it.
+    pub(super) fn pointer(&self) -> Option<[i32; 2]> {
+        self.inside.then_some([self.position.x, self.position.y])
+    }
+
+    /// The pointer's place for the game when `event` tells it after the focus came back. While the window had no
+    /// focus the pointer went its own way, and a click into the window is meant for where the player sees it.
+    pub(super) fn placed(&mut self, event: &WindowEvent, now: Instant) -> Option<Event> {
+        match *event {
+            WindowEvent::Focused(focused) => self.returned = focused.then_some(Return { time: now, moved: false }),
+            WindowEvent::CursorMoved { position, .. } => {
+                let first = self.returned.as_mut().filter(|returned| !returned.moved)?;
+                first.moved = true;
+                return Some(Event::PointerPlaced([position.x as i32, position.y as i32]));
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, .. } => {
+                let returned = self.returned.take()?;
+                if now.duration_since(returned.time) < FOCUS_CLICK {
+                    return self.pointer().map(Event::PointerPlaced);
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
     fn button(&mut self, button: WinitButton, down: bool, now: Instant) -> (MouseButton, u32) {
         let button = match button {
             WinitButton::Left => MouseButton::Left,
@@ -121,11 +160,15 @@ impl Mouse {
                     self.clicks.fill(None);
                 }
             }
-            WindowEvent::CursorLeft { .. } => self.tracking = false,
+            WindowEvent::CursorLeft { .. } => {
+                self.tracking = false;
+                self.inside = false;
+            }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => self.scale = Some(scale_factor),
             WindowEvent::CursorMoved { position, .. } => {
                 let old = self.position;
                 self.position = Point::new(position.x as i32, position.y as i32);
+                self.inside = true;
                 if !self.relative {
                     self.click_position = self.position;
                     let (dx, dy) = if self.tracking {
@@ -193,6 +236,8 @@ impl Mouse {
         }
         if self.relative {
             if let DeviceEvent::MouseMotion { delta: (x, y) } = *event {
+                // from here on the game's pointer goes its own way
+                self.returned = None;
                 let (dx, dy) = (x as i32, y as i32);
                 self.click_position.x = self.click_position.x.saturating_add(dx);
                 self.click_position.y = self.click_position.y.saturating_add(dy);
@@ -266,6 +311,7 @@ impl GameWindow {
             let target = Point::new(x, y);
             w.set_cursor_position(target).map_err(|error| WindowError::new(error.to_string()))?;
             state.mouse.position = target;
+            state.mouse.inside = true;
             state.mouse.click_position = target;
             state.mouse.tracking = false;
             Ok(())
@@ -368,6 +414,58 @@ mod tests {
         mouse.event(&WindowEvent::Focused(false), NONE);
         assert_eq!(mouse.buttons, 0);
         assert!(mouse.clicks.iter().all(Option::is_none));
+    }
+
+    fn press() -> WindowEvent {
+        let device_id = DeviceId::dummy();
+        WindowEvent::MouseInput { device_id, button: WinitButton::Right, state: ElementState::Pressed }
+    }
+
+    /// The window's events through both of its readers: the places the game gets, with the focus's own.
+    fn places(mouse: &mut Mouse, events: &[WindowEvent], now: Instant) -> Vec<Option<[i32; 2]>> {
+        let mut out = Vec::new();
+        for event in events {
+            if matches!(event, WindowEvent::Focused(true)) {
+                out.push(mouse.pointer());
+            }
+            if let Some(Event::PointerPlaced(at)) = mouse.placed(event, now) {
+                out.push(Some(at));
+            }
+            mouse.event(event, NONE);
+        }
+        out
+    }
+
+    #[test]
+    fn a_click_that_gives_the_focus_is_where_the_player_sees_the_pointer() {
+        let now = Instant::now();
+        let mut mouse = Mouse { relative: true, ..Default::default() };
+        // the game's pointer went its own way before the focus left
+        places(&mut mouse, &[moved(10., 10.), WindowEvent::Focused(false)], now);
+        mouse.relative = false;
+        // the pointer is known before the focus comes, and at the click
+        let focus = WindowEvent::Focused(true);
+        let seen = places(&mut mouse, &[moved(300., 200.), focus.clone(), press(), press()], now);
+        assert_eq!(seen, [Some([300, 200]), Some([300, 200])]);
+        // the place comes after the focus, while the game already has the pointer (macOS tells it with the click)
+        places(&mut mouse, &[WindowEvent::Focused(false)], now);
+        let seen = places(&mut mouse, &[WindowEvent::CursorLeft { device_id: DeviceId::dummy() }, focus.clone()], now);
+        assert_eq!(seen, [None]);
+        mouse.relative = true;
+        let seen = places(&mut mouse, &[moved(40., 50.), press(), moved(41., 50.), press()], now);
+        assert_eq!(seen, [Some([40, 50]), Some([40, 50])]);
+    }
+
+    #[test]
+    fn the_games_own_pointer_is_not_put_back_by_a_later_click() {
+        let now = Instant::now();
+        let mut mouse = Mouse { relative: true, ..Default::default() };
+        let focus = [moved(300., 200.), WindowEvent::Focused(true)];
+        places(&mut mouse, &focus, now);
+        assert_eq!(places(&mut mouse, &[press()], now + FOCUS_CLICK), [], "a click long after the focus");
+        places(&mut mouse, &focus, now);
+        assert!(mouse.device(&DeviceEvent::MouseMotion { delta: (3., 0.) }, NONE).is_some());
+        assert_eq!(places(&mut mouse, &[moved(300., 200.), press()], now), [], "after the game's own motion");
     }
 
     #[test]

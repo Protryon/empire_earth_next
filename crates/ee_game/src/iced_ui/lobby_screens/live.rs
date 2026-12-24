@@ -54,7 +54,7 @@ pub fn drive_lobby(
         .is_some_and(|e| {
             matches!(
                 e,
-                Platform::FocusGained
+                Platform::FocusGained { .. }
                     | Platform::FocusLost
                     | Platform::Close
                     | Platform::Resized { .. }
