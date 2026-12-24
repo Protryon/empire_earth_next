@@ -57,7 +57,7 @@ pub(super) fn run(
                 crate::sim_driver::fault::install("EE-AOC");
             } else {
                 super::boxsel::LASSO_ON.store(true, std::sync::atomic::Ordering::SeqCst);
-                crate::physics::install_message_hook(message_hook);
+                fixture_owner.set_message_hook(message_hook);
             }
             0
         }
