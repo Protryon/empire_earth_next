@@ -20,7 +20,7 @@ use ee_net_tcp::plugin::ProtocolError;
 use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::server;
-use crate::net::Seat;
+use ee_base::net_slot::NetSlot;
 use parking_lot::ReentrantMutex;
 
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
@@ -111,9 +111,9 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn msg_flag(&self, m: &Self::Msg, f: MsgFlag) -> bool;
     /// `SetForSpecificSlot` (false) or `SetOriginatingSlot` (true)
     /// Whom the message is from.
-    fn msg_set_sender(&self, m: &mut Self::Msg, seat: Option<Seat>);
+    fn msg_set_sender(&self, m: &mut Self::Msg, slot: Option<NetSlot>);
     /// Whom the message is for: `None` for everybody.
-    fn msg_set_receiver(&self, m: &mut Self::Msg, seat: Option<Seat>);
+    fn msg_set_receiver(&self, m: &mut Self::Msg, slot: Option<NetSlot>);
     /// `GetSendToAllAndWaitMessageID(out)`
     fn msg_s2aw_id(&self, m: &Self::Msg) -> Option<u32>;
     /// An engine message scalar field, in record order.
@@ -141,7 +141,7 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn handle_stop_game(&self);
     fn handle_connection_timeout_warning(&self, remaining: u32);
     /// the virtual `ProcessLocalUserInput(message, player)` (this class's own unless the game overrides it)
-    fn process_local_user_input(&self, m: Self::Msg, receiver: Option<Seat>) -> Result<(), NetError>;
+    fn process_local_user_input(&self, m: Self::Msg, receiver: Option<NetSlot>) -> Result<(), NetError>;
     /// The game's client (LLE/UI round 2): `ProcessLocalUserInput` is the C++ base class's own, non-virtual since LLE
     /// round 13, so the client makes it itself ([`Client::process_user_input`]); the goldens' hosts answer it.
     fn native(&self) -> bool {
@@ -281,7 +281,7 @@ impl<H: ClientHost> Client<H> {
             events,
             current_communications_tick: AtomicU32::new(0),
             throttle: Mutex::default(),
-            my_send_to_slot: AtomicU8::new(Seat::byte_of(None)),
+            my_send_to_slot: AtomicU8::new(NetSlot::to_wire(None)),
         });
         c.host.event_set(&c.events.receive_can_go);
         c
@@ -316,11 +316,11 @@ impl<H: ClientHost> Client<H> {
     pub fn set_current_communications_tick(&self, tick: u32) {
         self.current_communications_tick.store(tick, SeqCst)
     }
-    pub fn my_send_to_slot(&self) -> Option<Seat> {
-        Seat::from_byte(self.my_send_to_slot.load(SeqCst))
+    pub fn my_send_to_slot(&self) -> Option<NetSlot> {
+        NetSlot::from_wire(self.my_send_to_slot.load(SeqCst))
     }
-    pub fn set_my_send_to_slot(&self, seat: Option<Seat>) {
-        self.my_send_to_slot.store(Seat::byte_of(seat), SeqCst)
+    pub fn set_my_send_to_slot(&self, slot: Option<NetSlot>) {
+        self.my_send_to_slot.store(NetSlot::to_wire(slot), SeqCst)
     }
     pub fn num_connection_trys(&self) -> u32 {
         lock(&self.connecting).tries
@@ -568,7 +568,7 @@ impl<H: ClientHost> Client<H> {
 
     /// `ProcessLocalUserInput(m, player)`: the game's client makes it itself (`H::native`), else the host answers.
     /// Its sender does not wait for one that is dropped.
-    fn local_user_input(&self, m: H::Msg, receiver: Option<Seat>) {
+    fn local_user_input(&self, m: H::Msg, receiver: Option<NetSlot>) {
         let _ = if self.host.native() {
             self.process_user_input(m, receiver, false)
         } else {
@@ -580,7 +580,12 @@ impl<H: ClientHost> Client<H> {
     /// At most 10 inputs a second that count towards the throttle; an accepted input is sent (or queued for the
     /// next tick's reply when guaranteed) unless a recording plays back or the game is paused (some messages go
     /// anyway) or the message is not available to send. A dropped input answers [`NetError::Dropped`].
-    pub fn process_user_input(&self, mut m: H::Msg, receiver: Option<Seat>, guaranteed: bool) -> Result<(), NetError> {
+    pub fn process_user_input(
+        &self,
+        mut m: H::Msg,
+        receiver: Option<NetSlot>,
+        guaranteed: bool,
+    ) -> Result<(), NetError> {
         let mut result = Err(NetError::Dropped);
         let time = self.host.time();
         let mut accepted = lock(&self.throttle).new_second(time);
@@ -691,9 +696,9 @@ impl<H: ClientHost> Client<H> {
             }
             MSG_COMMUNICATIONS_TICK => self.process_communications_tick_message(&m),
             MSG_CLIENT_CONNECTION_REQUEST_RESPONSE => {
-                let seat = Seat::from_byte(self.host.msg_get(&m, CONNECTION_SEND_TO_SLOT) as u8);
-                if seat.is_some() {
-                    self.set_my_send_to_slot(seat);
+                let slot = NetSlot::from_wire(self.host.msg_get(&m, CONNECTION_SEND_TO_SLOT) as u8);
+                if slot.is_some() {
+                    self.set_my_send_to_slot(slot);
                 }
                 self.comms.set_next_tick(None);
                 self.host.event_set(&self.events.main_end_connect);
@@ -706,9 +711,9 @@ impl<H: ClientHost> Client<H> {
             MSG_WORLD_DATABASE_CHECKSUM => self.host.handle_message(&m),
             MSG_SERVER_IS_ALIVE => {}
             MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE => {
-                let seat = Seat::from_byte(self.host.msg_get(&m, RECONNECTION_SEND_TO_SLOT) as u8);
-                if seat.is_some() {
-                    self.set_my_send_to_slot(seat);
+                let slot = NetSlot::from_wire(self.host.msg_get(&m, RECONNECTION_SEND_TO_SLOT) as u8);
+                if slot.is_some() {
+                    self.set_my_send_to_slot(slot);
                 }
                 self.host.handle_message(&m);
                 let ct = self.host.msg_get(&m, RECONNECTION_CT) as u32;

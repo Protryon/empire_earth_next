@@ -8,7 +8,8 @@
 use std::collections::HashMap;
 
 use ee_base::math::types::GeRectangle;
-use ee_sim::ids::{ClassId, PlayerId, UnitHandle};
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 
 use crate::commands::game_actions::*;
@@ -237,9 +238,9 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     };
     let mut r = EeScreensGaFields::zeroed(kind);
     r.message = numbered(h.value(t[1]) as usize);
-    r.calamity_class = core::num::NonZeroUsize::new(h.value(t[2]) as usize);
+    r.calamity_class = CalamityClassHandle::from_raw(h.value(t[2]) as usize);
     r.saved = (h.value(t[3]) != 0).then(|| numbered_file(h.value(t[3])));
-    r.technology = n(4) as i32;
+    r.technology = TechnologyId::from_record(n(4) as i32);
     r.target_id = n(5) as i32;
     r.caster_id = n(6) as i32;
     r.x = n(7) as i32;
@@ -251,7 +252,7 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     r.modifiers = n(15) as u32;
     r.elapsed = n(16) as u32;
     r.string_id = n(17) as i32;
-    r.improvement = n(18) as i32;
+    r.improvement = EEImprovementKind::from_id(n(18) as u32);
     r.unit = n(19) as u32;
     r.join = match n(20) {
         0 => Join::Host,
@@ -264,7 +265,7 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     r.scroll_up = b(24);
     r.scroll_down = b(25);
     r.accelerate = b(26);
-    r.player = n(27) as u8;
+    r.slot = NetSlot::from_wire(n(27) as u8);
     r.b0d = b(28);
     r.is_exiting = b(29);
     r.no_pop = b(30);
@@ -277,7 +278,7 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
 }
 
 fn show(h: &Handles, r: &EeScreensGaFields) -> String {
-    let p = |v: Option<core::num::NonZeroUsize>| h.name(v.map_or(0, core::num::NonZeroUsize::get) as i64);
+    let p = |v: Option<CalamityClassHandle>| h.name(CalamityClassHandle::opt_raw(v) as i64);
     let f = |v: f32| format!("{:08x}", v.to_bits());
     format!(
         "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
@@ -285,7 +286,7 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
         h.name(r.message.as_ref().map_or(0, number_of) as i64),
         p(r.calamity_class),
         if r.saved.is_none() { "0".to_string() } else { "file".to_string() },
-        r.technology,
+        TechnologyId::to_record(r.technology),
         r.target_id,
         r.caster_id,
         r.x,
@@ -299,7 +300,7 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
         r.modifiers,
         r.elapsed,
         r.string_id,
-        r.improvement,
+        r.improvement.map_or(0, |improvement| improvement as i32),
         r.unit,
         if r.join == Join::Host { 0 } else { 2 },
         r.is_queued,
@@ -308,7 +309,7 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
         r.scroll_up as u8,
         r.scroll_down as u8,
         r.accelerate as u8,
-        r.player,
+        NetSlot::to_wire(r.slot),
         r.b0d as u8,
         r.is_exiting as u8,
         r.no_pop as u8,
@@ -338,13 +339,13 @@ fn call(
             rec.modifiers = n(4) as u32;
         }
         (ActionKind::Build, "S") => {
-            rec.technology = n(1) as i32;
+            rec.technology = TechnologyId::from_record(n(1) as i32);
             rec.is_queued = n(2) as u8;
             return;
         }
         (ActionKind::Calamity, "S") => {
-            rec.technology = n(1) as i32;
-            rec.calamity_class = core::num::NonZeroUsize::new(lookup("cal"));
+            rec.technology = TechnologyId::from_record(n(1) as i32);
+            rec.calamity_class = CalamityClassHandle::from_raw(lookup("cal"));
             return;
         }
         (ActionKind::Calamity, "I") => {

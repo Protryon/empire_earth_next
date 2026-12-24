@@ -28,8 +28,8 @@ fn io(t: &[&str]) -> Io {
 }
 
 /// A recorded placement's technology: `kTechNone` until one is started.
-fn technology(number: i32) -> Option<i32> {
-    (number != ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32).then_some(number)
+fn technology(number: i32) -> Option<ee_sim::ids::TechnologyId> {
+    ee_sim::ids::TechnologyId::from_record(number)
 }
 
 fn wall_of(t: &[&str]) -> EeScreensBuildWallFields {

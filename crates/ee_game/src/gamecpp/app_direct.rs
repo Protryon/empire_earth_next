@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use ee_sim::astar::cm_passes::{self, RegionJob};
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{NetSlot, PlayerHandle};
 
 use super::game_actions_cpp_host::GameAction;
 use super::P;
@@ -28,7 +28,7 @@ pub(crate) fn set_stance(
         other,
         stance,
         flag,
-        super::minimap::ee_gamecpp_minimap_redraw,
+        super::minimap::minimap_redraw,
         sim_world,
     );
 }
@@ -165,10 +165,10 @@ pub(crate) fn sound_sample(sound: ee_sim::ids::SoundObjectHandle) -> Option<ee_a
     crate::preload_media::sound_sample_id(sound)
 }
 
-/// `new EEARemovePlayer(player, exiting)`.
-pub(crate) fn remove_player_action(player: u8, exiting: bool) -> GameAction {
+/// The player of one machine leaves (`new EEARemovePlayer(slot, exiting)`).
+pub(crate) fn remove_player_action(slot: NetSlot, exiting: bool) -> GameAction {
     GameAction::new_with(ActionKind::RemovePlayer, |f| {
-        f.player = player;
+        f.slot = Some(slot);
         f.is_exiting = exiting;
     })
 }

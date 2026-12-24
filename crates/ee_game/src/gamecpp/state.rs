@@ -12,7 +12,7 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids;
 use ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints;
-use ee_net::net::Seat;
+use ee_sim::ids::NetSlot;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::{CalamityHelperHandle, EnvironmentHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
@@ -166,7 +166,7 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
 }
 
 /// EEGameState::RepairRestorables: every restorable repairs its pointers with the loaded save's versions.
-pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+pub fn state_repair_restorables(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     // Read one entry per iteration. Repairs can append to this same queue
     // and must be able to borrow the receiving World before returning.
     let mut repairs = ee_sim::units::dop_calls::RepairWalk::default();
@@ -182,7 +182,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
                 }
             }
             Restorable::Environment(m) => {
-                super::weather::ee_gamecpp_env_repair(owner, m, sim_world);
+                super::weather::env_repair(owner, m, sim_world);
             }
             Restorable::Calamities(helper) => {
                 super::persist_parts::pch_repair(owner, helper, sim_world);
@@ -439,7 +439,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
                 [local_engine.map_or(seat.engine as i64, i64::from), seed, i as i64, player_id as i64]
                     .map(|v| v as u32 as u64);
             let choice =
-                crate::cp_engine::ee_cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, id) as u32 as i64;
+                crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, id) as u32 as i64;
             let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer).expect("new computer player");
             crate::ai_host::engine_set(owner, cp, choice as u64, sim_world);
             engines[i as usize] = choice as u32 as i32;
@@ -576,10 +576,10 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
     while (i as usize) < sim_world.staged_game.players.len() {
         let pl = player(i as usize, sim_world);
         if i == 0 {
-            super::records::with_player_mut(pl, |p| p.rts.slot = Seat::byte_of(None), sim_world);
+            super::records::with_player_mut(pl, |p| p.rts.slot = NetSlot::to_wire(None), sim_world);
         }
         if i == 1 {
-            super::records::with_player_mut(pl, |p| p.rts.slot = Seat::Host.byte(), sim_world);
+            super::records::with_player_mut(pl, |p| p.rts.slot = NetSlot::Host.raw(), sim_world);
         }
         i += 1;
     }

@@ -5,6 +5,7 @@ use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_records::RecordText;
 use crate::editor::editor_scenario_lists::{edit_scenario_list, scenario_element};
 use crate::editor::editor_tsubs::PageEvent;
+use ee_sim::ids::CalamityId;
 use ee_sim::scenario::lists::ScenarioElementKind;
 
 use crate::editor::editor_subscreens::{ConditionScreen, EffectScreen};
@@ -78,11 +79,11 @@ impl DetailHost for LiveDetails<'_> {
         .unwrap_or(0)
     }
     fn calamities(&mut self, world: &ee_sim::World) -> Vec<(u32, u32)> {
-        use crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of;
+        use crate::gamecpp::calamity_objects::calamity_class_of;
         let classes = &world.calamity_classes;
         (0..=classes.class_count())
             .filter_map(|index| {
-                let handle = ee_gamecpp_calamity_class_of(classes, index)?;
+                let handle = calamity_class_of(classes, CalamityId::new(index as u16))?;
                 let class = &world.calamity_class_records.get(handle)?.fields;
                 Some((class.id as u32, class.name_id as u32))
             })

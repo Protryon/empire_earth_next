@@ -2,9 +2,8 @@
 //! (`game_actions_numbers.rs`), the paths pinned one by one.
 
 use ee_base::math::types::GeRectangle;
-use ee_sim::ids::{ClassId, UnitHandle};
+use ee_sim::ids::{ClassId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::unit_ids::EEUnitTypeID;
 
 use crate::commands::game_actions::*;
@@ -85,14 +84,13 @@ fn the_constructors_defaults() {
         fields.set_defaults();
         fields
     };
-    let none = EETechTreeTechID::kTechNone as i32;
     let calamity = made(ActionKind::Calamity);
-    assert_eq!((calamity.technology, calamity.valid), (none, 1));
-    assert_eq!(made(ActionKind::Build).technology, none);
+    assert_eq!((calamity.technology, calamity.valid), (None, 1));
+    assert_eq!(made(ActionKind::Build).technology, None);
     assert!(made(ActionKind::Scroll).accelerate);
     // a queued action is made with them
     let queued = GameAction::new(ActionKind::Build);
-    assert_eq!(queued.technology, none);
+    assert_eq!(queued.technology, None);
 }
 
 #[test]
@@ -128,14 +126,14 @@ fn a_plain_click_on_nothing_unselects_all_and_a_modified_one_does_nothing() {
 fn a_slot_posted_twice_before_the_queue_runs_sends_both_messages() {
     let world = &mut ee_sim::World::new();
     let mut click = GameAction::new(ActionKind::MouseClick);
-    click.technology = 7;
+    click.technology = Some(TechnologyId::new(7));
     let mut h = script(|_, _, _, _| 0);
     for _ in 0..2 {
         Ga::new(&mut click, &mut h).select_at_mouse(0, world);
     }
     let mut sent = Vec::new();
     for mut action in std::mem::take(&mut h.posted) {
-        assert_eq!((action.kind, action.technology), (ActionKind::MouseClick, 7));
+        assert_eq!((action.kind, action.technology), (ActionKind::MouseClick, Some(TechnologyId::new(7))));
         let mut run = script(|op, message, _, _| {
             if op == SEND {
                 sent.push(message);
@@ -244,7 +242,7 @@ fn lasso_sends_all_packets_in_order_or_drops_them_on_cancel() {
 fn the_build_centres_its_footprint() {
     let sim_world = &mut ee_sim::World::new();
     let mut r = EeScreensGaFields::zeroed(ActionKind::Build);
-    r.technology = 12;
+    r.technology = Some(TechnologyId::new(12));
     r.is_queued = 1;
     for (size, expect) in [(-1, "(10,20)"), (1, "(10,20)"), (2, "(9,19)"), (3, "(9,19)"), (4, "(8,18)")] {
         let mut h = script(|op, _, i, _| match (op, i[0]) {

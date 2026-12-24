@@ -3,7 +3,7 @@
 
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::world_form::FormKey;
-use ee_sim::ids::{ClassId, TechNodeId};
+use ee_sim::ids::{CalamityId, ClassId, TechNodeId};
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::World;
 
@@ -79,14 +79,13 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn node_name_id(&mut self, world: &World) -> i32 {
         self.node(world).map_or(0, |node| uit_direct::sbt_node_name_id(node, world) as i32)
     }
-    fn node_calamity(&mut self, world: &World) -> u32 {
-        self.node(world).map_or(0, |node| uit_direct::sbt_node_calamity(node, world) as u32)
+    fn node_calamity(&mut self, world: &World) -> Option<CalamityId> {
+        self.node(world).and_then(|node| uit_direct::sbt_node_calamity(node, world))
     }
     fn node_calamity_cost(&mut self, world: &World) -> i64 {
-        self.node(world)
-            .map_or(0, |node| Ffi.sbt_calamity_cost(uit_direct::sbt_node_calamity(node, world) as u32, world))
+        self.node_calamity(world).map_or(0, |calamity| Ffi.sbt_calamity_cost(calamity, world))
     }
-    fn calamity_cost(&mut self, calamity: u32, world: &World) -> i32 {
+    fn calamity_cost(&mut self, calamity: CalamityId, world: &World) -> i32 {
         Ffi.sbt_calamity_cost(calamity, world) as i32
     }
 
@@ -248,22 +247,22 @@ impl ButtonHost for LiveHost<'_, '_> {
     }
     fn start_wall(&mut self, world: &mut World) {
         if let Some(r) = self.research() {
-            self.form(|form| main_form::start_wall(form, r.technology.into(), world));
+            self.form(|form| main_form::start_wall(form, r.technology, world));
         }
     }
     fn start_gate(&mut self, world: &mut World) {
         if let Some(r) = self.research() {
-            self.form(|form| main_form::start_gate(form, r.technology.into(), world));
+            self.form(|form| main_form::start_gate(form, r.technology, world));
         }
     }
     fn start_calamity(&mut self, world: &mut World) {
         if let Some(r) = self.research() {
-            self.form(|form| main_form::start_calamity(form, r.technology.into(), world));
+            self.form(|form| main_form::start_calamity(form, r.technology, world));
         }
     }
     fn build_unit(&mut self, world: &mut World) {
         if let Some(r) = self.research() {
-            self.form(|form| main_form::build_unit(form, r.unit_id.into(), r.technology.into(), world));
+            self.form(|form| main_form::build_unit(form, r.unit_id.into(), r.technology, world));
         }
     }
     fn chat_string(&mut self, string: u32) {

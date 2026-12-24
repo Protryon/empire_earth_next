@@ -20,7 +20,7 @@ use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::server::*;
 use crate::net::tests_held::{Held, Record};
-use crate::net::Seat;
+use ee_base::net_slot::NetSlot;
 
 const GOLDEN: &str = include_str!("golden_server.txt");
 
@@ -229,11 +229,11 @@ impl ManagerHost for Replay {
     fn msg_is_response(&self, sent: &Held, resp: &Held) -> bool {
         self.num(format!("x{} {sent} {resp}", mm_op::MSG_IS_RESPONSE)) != 0
     }
-    fn msg_slot(&self, m: &Held) -> Option<Seat> {
-        Seat::from_byte(self.mm_msg(mm_op::MSG_SLOT, m) as u8)
+    fn msg_slot(&self, m: &Held) -> Option<NetSlot> {
+        NetSlot::from_wire(self.mm_msg(mm_op::MSG_SLOT, m) as u8)
     }
-    fn msg_send_to(&self, slot: Seat, m: &Held) -> Result<(), ProtocolError> {
-        let slot = slot.byte();
+    fn msg_send_to(&self, slot: NetSlot, m: &Held) -> Result<(), ProtocolError> {
+        let slot = slot.raw();
         status(self.num(format!("x{} {slot} {m}", mm_op::MSG_SEND_TO)))
     }
     fn msg_tick(&self, m: &Held) -> u32 {
@@ -245,15 +245,15 @@ impl ManagerHost for Replay {
     fn process_system_message(&self, m: &Held) {
         self.mm_msg(mm_op::PROCESS_SYSTEM_MESSAGE, m);
     }
-    fn reset_client_connection(&self, slot: Seat) {
-        let slot = slot.byte();
+    fn reset_client_connection(&self, slot: NetSlot) {
+        let slot = slot.raw();
         self.num(format!("x{} {slot}", mm_op::RESET_CLIENT_CONNECTION));
     }
 }
 
 /// The seat of a number in the record.
-fn seat(number: u32) -> Seat {
-    Seat::from_byte(number as u8).expect("a seat")
+fn slot_of(number: u32) -> NetSlot {
+    NetSlot::from_wire(number as u8).expect("a seat")
 }
 
 impl ServerHost for Replay {
@@ -284,8 +284,8 @@ impl ServerHost for Replay {
     fn allow_new_connections(&self, allow: bool) {
         self.num(format!("s9 p v{} {}", self.published(), allow as u32));
     }
-    fn server_send_to(&self, slot: Seat, data: &mut [u8]) -> Result<(), ProtocolError> {
-        let slot = slot.byte();
+    fn server_send_to(&self, slot: NetSlot, data: &mut [u8]) -> Result<(), ProtocolError> {
+        let slot = slot.raw();
         status(self.num(format!("s12 v{} {slot} {}", self.published(), hex(data))))
     }
     fn server_receive_from(&self, buf: &mut [u8]) -> Result<(usize, u32), ProtocolError> {
@@ -303,21 +303,21 @@ impl ServerHost for Replay {
     fn msg_type(&self, m: &Held) -> u8 {
         self.num(format!("s15 {m}")) as u8
     }
-    fn msg_set_sender(&self, m: &mut Held, seat: Option<Seat>) {
-        self.num(format!("s16 {m} 1 {}", Seat::byte_of(seat)));
+    fn msg_set_sender(&self, m: &mut Held, slot: Option<NetSlot>) {
+        self.num(format!("s16 {m} 1 {}", NetSlot::to_wire(slot)));
     }
-    fn msg_set_receiver(&self, m: &mut Held, seat: Option<Seat>) {
-        self.num(format!("s16 {m} 0 {}", Seat::byte_of(seat)));
+    fn msg_set_receiver(&self, m: &mut Held, slot: Option<NetSlot>) {
+        self.num(format!("s16 {m} 0 {}", NetSlot::to_wire(slot)));
     }
-    fn msg_from_client(&self, m: &mut Held, slot: Seat) {
-        let slot = slot.byte();
+    fn msg_from_client(&self, m: &mut Held, slot: NetSlot) {
+        let slot = slot.raw();
         self.num(format!("s16 {m} 1 {slot}"));
     }
     fn msg_flag(&self, m: &Held, f: MsgFlag) -> bool {
         self.num(format!("s17 {m} {}", f as u32)) != 0
     }
-    fn msg_slot(&self, m: &Held) -> Option<Seat> {
-        Seat::from_byte(self.num(format!("s37 {m}")) as u8)
+    fn msg_slot(&self, m: &Held) -> Option<NetSlot> {
+        NetSlot::from_wire(self.num(format!("s37 {m}")) as u8)
     }
     fn msg_get(&self, m: &Held, i: u32) -> u32 {
         self.num(format!("s18 {m} {i}")) as u32
@@ -345,8 +345,8 @@ impl ServerHost for Replay {
     fn bytes_free(&self) {
         self.num("s24".into());
     }
-    fn boot_player(&self, slot: Seat, was_booted: bool, game_is_exiting: bool) {
-        let slot = slot.byte();
+    fn boot_player(&self, slot: NetSlot, was_booted: bool, game_is_exiting: bool) {
+        let slot = slot.raw();
         self.num(format!("s25 {slot} {} {}", was_booted as u32, game_is_exiting as u32));
     }
     fn server_slot28(&self) -> bool {
@@ -361,8 +361,8 @@ impl ServerHost for Replay {
     fn handle_reconnect_wait_timed_out(&self) {
         self.num("s29".into());
     }
-    fn player_send_to_slot(&self, player: u8) -> Option<Seat> {
-        Seat::from_byte(self.num(format!("s30 {player}")) as u8)
+    fn player_send_to_slot(&self, player: u8) -> Option<NetSlot> {
+        NetSlot::from_wire(self.num(format!("s30 {player}")) as u8)
     }
     fn refuse_player_input(&self, m: &Held) {
         self.fail(format!("{m} came from a client without a seat"));
@@ -376,8 +376,8 @@ impl ServerHost for Replay {
     fn is_player_present(&self, player: u8) -> bool {
         self.num(format!("s33 {player}")) != 0
     }
-    fn report_laggers(&self, slots: &[Seat], warning: bool) {
-        self.num(format!("s34 {} {}", hex(&slots.iter().map(|seat| seat.byte()).collect::<Vec<_>>()), warning as u32));
+    fn report_laggers(&self, slots: &[NetSlot], warning: bool) {
+        self.num(format!("s34 {} {}", hex(&slots.iter().map(|slot| slot.raw()).collect::<Vec<_>>()), warning as u32));
     }
     fn process_system_message(&self, m: &Held) {
         self.num(format!("s35 {m}"));
@@ -481,7 +481,7 @@ fn replay(lines: Vec<String>) {
                 match w[0] {
                     "startthreads" => s.start_threads(),
                     "stopthreads" => s.stop_threads(),
-                    "input" => s.process_local_user_input(message(w[1]), Seat::from_byte(n(2) as u8)),
+                    "input" => s.process_local_user_input(message(w[1]), NetSlot::from_wire(n(2) as u8)),
                     "start" => s.set_event(SvEvent::StartGame),
                     "stop" => s.set_event(SvEvent::StopGame),
                     "pause" => s.pause_game(true),
@@ -497,17 +497,17 @@ fn replay(lines: Vec<String>) {
                     "reconnects" => s.start_waiting_for_reconnects(n(1)),
                     "resume" => s.set_event(SvEvent::ResumeMigratedGame),
                     "setct" => s.set_current_communications_tick(n(1)),
-                    "checksum" => s.log_checksum_response(n(1), n(2), Seat::Host),
+                    "checksum" => s.log_checksum_response(n(1), n(2), NetSlot::Host),
                     "broadcast" => r = status_code(s.broadcast_message(&message(w[1]))).into(),
                     "remove" => {
-                        s.remove_player_from_game_in_progress(seat(n(1)), w[2] == "1", w[3] == "1", w[4] == "1")
+                        s.remove_player_from_game_in_progress(slot_of(n(1)), w[2] == "1", w[3] == "1", w[4] == "1")
                     }
                     "send" => {
                         // the record has -1 for no number, a failed send's code in the number's place
                         r = if w[2] == "1" {
                             s.send_message_to_all(&message(w[1]), w[4] == "1").map_or(-1, i64::from)
                         } else {
-                            match s.send_message_to(seat(n(3)), &message(w[1]), w[4] == "1") {
+                            match s.send_message_to(slot_of(n(3)), &message(w[1]), w[4] == "1") {
                                 Ok(number) => i64::from(number),
                                 Err(NetError::Protocol(error)) => i64::from(error.code()),
                                 Err(_) => -1,
@@ -520,9 +520,9 @@ fn replay(lines: Vec<String>) {
                     }
                     "slot" => {
                         if w[2] == "1" {
-                            s.register_slot(seat(n(1)))
+                            s.register_slot(slot_of(n(1)))
                         } else {
-                            s.unregister_slot(seat(n(1)))
+                            s.unregister_slot(slot_of(n(1)))
                         }
                     }
                     "state" => s.set_game_state(match n(1) {
@@ -533,8 +533,8 @@ fn replay(lines: Vec<String>) {
                         _ => GameState::Paused,
                     }),
                     "sendtoslot" => match w[1] {
-                        "0" => s.set_send_to_slot_for_player(n(2) as u8, seat(n(3))),
-                        "1" => r = Seat::byte_of(s.send_to_slot_for_player(n(2) as u8)).into(),
+                        "0" => s.set_send_to_slot_for_player(n(2) as u8, slot_of(n(3))),
+                        "1" => r = NetSlot::to_wire(s.send_to_slot_for_player(n(2) as u8)).into(),
                         _ => s.clear_send_to_slot_array(),
                     },
                     "lowestcts" => s.mm().set_lowest_cts(n(1)),

@@ -81,9 +81,12 @@ fn the_tribute_and_the_hud_sends() {
     assert_eq!((m.kind, ints(&m)), (message::SELECT_UNIT, vec![-1]));
     let m = icon_bar(Order::Remove(id(42)));
     assert_eq!((m.kind, ints(&m)), (message::REMOVE_UNIT_FROM_SELECTED_GROUP, vec![42]));
-    let m = portrait(ee_sim::ids::SavedUnitId::new(77), Cancellation::Research(5));
+    let m = portrait(ee_sim::ids::SavedUnitId::new(77), Cancellation::Research(ee_sim::ids::TechnologyId::new(5)));
     assert_eq!((m.kind, ints(&m)), (message::REMOVE_TECHNOLOGY, vec![77, 5, 1, 0]));
-    let m = portrait(ee_sim::ids::SavedUnitId::new(u32::MAX), Cancellation::Improvement(6));
+    let m = portrait(
+        ee_sim::ids::SavedUnitId::new(u32::MAX),
+        Cancellation::Improvement(ee_sim::game_ids::EEImprovementKind::kImprovementPierceArmor),
+    );
     assert_eq!((m.kind, ints(&m)), (message::REMOVE_IMPROVEMENT, vec![i64::from(u32::MAX), 6]));
     let trade = crate::hud::status_button::Trade { resource: Resource::Wood, sell: true };
     let m = status_button(ButtonMessage::Exchange { trade, shift: false }).unwrap();

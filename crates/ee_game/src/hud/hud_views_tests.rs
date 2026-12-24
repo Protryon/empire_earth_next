@@ -58,7 +58,7 @@ fn hud_reads_over_the_views() {
     enemy.saved.enemies[1] = 1;
     me.saved.resource_caps = [0, 0, 10, 20, 30, 40, 50];
     me.saved.game_result = 3;
-    me.fields.queued.map.insert(7, (0.25, vec![17, 19]));
+    me.fields.queued.map.insert(7, (0.25, vec![12, 19]));
     let [me_addr, enemy_addr] =
         ee_sim::world::game_hooks::with_world_mut(|w| [w.name_player(&mut me).raw(), w.name_player(&mut enemy).raw()]);
     world.rts.players[1] = ee_sim::ids::PlayerHandle::from_raw(me_addr);
@@ -226,7 +226,7 @@ fn hud_reads_over_the_views() {
     );
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_unit, sim_world)),
-        (Some(17), 0.25)
+        (ee_sim::game_ids::EEImprovementKind::from_id(12), 0.25)
     );
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(airport_h, sim_world)), (None, 0.0));
     ee_sim::world::game_hooks::with_world_mut(|w| {
@@ -256,7 +256,7 @@ fn hud_reads_over_the_views() {
         assert!(!airport.on_map_and_local(world));
         assert!(citizen.is_worker(world));
         assert_eq!(citizen.production_len(world), 2);
-        assert_eq!(citizen.production_technology(1, world), 202);
+        assert_eq!(citizen.production_technology(1, world), Some(TechnologyId::new(202)));
     });
 
     // the icon bar, the portrait, the improvement and command buttons
@@ -274,7 +274,7 @@ fn hud_reads_over_the_views() {
     ee_sim::world::game_hooks::with_world(|world| {
         assert!(portrait_local(citizen_unit, world));
         assert_eq!(portrait_production(citizen_unit, world), 1234);
-        assert_eq!(portrait_research(citizen_unit, world), Some(-1));
+        assert_eq!(portrait_research(citizen_unit, world), Some(TechnologyId::new(-1)));
     });
     assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).unwrap().0, citizen_h);
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);

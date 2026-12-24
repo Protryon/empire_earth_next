@@ -27,7 +27,7 @@ use ee_base::math::{
     types::{GeTransformation, GeVector},
 };
 use ee_sim::app::options_fields::PlayerKind;
-use ee_sim::ids::{CalamityHelperHandle, PlayerHandle};
+use ee_sim::ids::{CalamityHelperHandle, NetSlot, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 
@@ -347,7 +347,7 @@ fn repair_loaded_player(
             }
             RepairProgress::Blink => {
                 #[cfg(not(test))]
-                crate::civilization::civ_whole_ffi::ee_screens_cb_set_blinking(true, sim_world);
+                crate::civilization::civ_whole_ffi::civ_builder_set_blinking(true, sim_world);
             }
             RepairProgress::Done => break,
         }
@@ -449,7 +449,7 @@ pub fn set_stance(
         stance: stance as u32,
         map: map(sim_world).is_some(),
     }
-    .apply_with_redraw(owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
+    .apply_with_redraw(owner, super::minimap::minimap_redraw, sim_world);
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
@@ -487,12 +487,7 @@ pub fn dump_media(
 /// scenario, its end time, any cinematic ended; the local player's minimap redrawn).
 /// The legacy harness's --no-human-defeat guard breaks at its entry (tools/harness/no_human_defeat.py OUT_SYMBOL).
 #[inline(never)]
-pub fn ee_gamecpp_world_remove_player(
-    owner: &crate::sim_world::WorldCell,
-    won: bool,
-    id: u32,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn world_remove_player(owner: &crate::sim_world::WorldCell, won: bool, id: u32, sim_world: &mut ee_sim::World) {
     let w = super::records::world_handle(&sim_world.shared);
     let removed = {
         let arena = &mut *sim_world;
@@ -531,7 +526,7 @@ fn notify_departure(owner: &crate::sim_world::WorldCell, out: PlayerHandle, sim_
 }
 
 pub(super) fn local_player_out(sim_world: &mut ee_sim::World) {
-    super::minimap::ee_gamecpp_minimap_redraw(sim_world);
+    super::minimap::minimap_redraw(sim_world);
     sim_world.shared.local_player_out.store(true, std::sync::atomic::Ordering::Release);
 }
 
@@ -611,7 +606,7 @@ pub(crate) fn apply_engines(
         // SAFETY: a live game options slot
         let choice = crate::gamecpp::records::options_player(slot).engine;
         let picked =
-            crate::cp_engine::ee_cp_engine_resolve(&sim_world.shared.log, choice as u64, u64::from(seed), id - 1, id);
+            crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, choice as u64, u64::from(seed), id - 1, id);
         crate::ai_host::engine_set_fresh(owner, cp, picked, sim_world);
     }
 }
@@ -714,7 +709,7 @@ pub(crate) fn start_game(
     progress(21);
     install_roster_size(owner, sim_world);
     for i in 0..num_players(sim_world) {
-        crate::civilization::ee_gamecpp_civ_apply_deferred(owner, player(i, sim_world), sim_world);
+        crate::civilization::civ_apply_deferred(owner, player(i, sim_world), sim_world);
     }
     // a scenario's, a campaign's or the scenario editor's seats play the AI the game options name
     apply_engines(owner, map_seed as u32, launch.start, sim_world);
@@ -759,7 +754,7 @@ pub(crate) fn start_game(
         camera.set_location(center, false, true, sim_world);
     }
     camera.set_changed();
-    super::state::ee_gamecpp_state_repair_restorables(owner, sim_world);
+    super::state::state_repair_restorables(owner, sim_world);
     progress(23);
     ee_sim::units::uu_cases::set_sight_updates_in(owner, true, sim_world);
     if loaded {
@@ -814,8 +809,8 @@ pub(crate) fn start_game(
         });
     }
     sight_all(owner, true, sim_world);
-    super::minimap::ee_gamecpp_minimap_redraw_all(sim_world);
-    super::minimap::ee_gamecpp_minimap_redraw(sim_world);
+    super::minimap::minimap_redraw_all(sim_world);
+    super::minimap::minimap_redraw(sim_world);
     progress(24);
     if let Some(block) = saved_regions {
         super::app_direct::continents_restore(owner, &block, sim_world); // port (0.263): the saved regions (it builds them itself if it cannot read them)
@@ -1137,7 +1132,7 @@ fn refresh_bonuses(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: 
     for i in 1..17 {
         if let Some(player) = player(i, sim_world) {
             super::records::with_player_mut(player, |p| p.fields.share_bonus = 0, sim_world);
-            crate::civilization::ee_gamecpp_civ_apply_level21(owner, player, sim_world);
+            crate::civilization::civ_apply_level21(owner, player, sim_world);
         }
     }
     #[cfg(not(test))]
@@ -1185,12 +1180,12 @@ pub fn set_time_of_day(time_of_day: f32, sim_world: &mut ee_sim::World) {
     sim_world.world_record.moon_direction = moon;
 }
 
-/// EEWorld::MovePlayerToSlot: the player to a new lobby slot and name, its old slot and name to the slot's previous
-/// holder; the local view switched to it when it takes the local slot.
+/// EEWorld::MovePlayerToSlot: the player to a new machine and name, its old ones to the player that had `slot`; the
+/// local view switched to it when it takes the local machine.
 pub fn move_to_slot(
     owner: &crate::sim_world::WorldCell,
-    slot: u8,
-    new_slot: u8,
+    slot: Option<NetSlot>,
+    new_slot: Option<NetSlot>,
     player_index: u8,
     name: &[u8],
     sim_world: &mut ee_sim::World,
@@ -1206,7 +1201,7 @@ pub fn move_to_slot(
     let old_name = super::records::with_player_mut(
         pl,
         |player| {
-            player.rts.slot = new_slot;
+            player.rts.slot = NetSlot::to_wire(new_slot);
             if !human {
                 return Vec::new();
             }
@@ -1222,7 +1217,7 @@ pub fn move_to_slot(
         // The old scan only assigned an unused local. No unit is selected
         // on a slot transfer; refresh the local player's UI directly.
         sim_world.world_record.current_player = index as i32;
-        super::minimap::ee_gamecpp_minimap_redraw(sim_world);
+        super::minimap::minimap_redraw(sim_world);
         ({
             let world = &mut *sim_world;
             pb::refresh_terrain_visibility(world, pl);
@@ -1243,11 +1238,11 @@ pub fn move_to_slot(
     }
 }
 
-/// Find the player occupying a lobby slot, skipping Gaia.
-pub fn player_by_slot(slot: u8, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+/// The player on a machine, or the first one without a machine. Gaia is left out.
+pub fn player_by_slot(slot: Option<NetSlot>, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     (1..num_players(sim_world))
         .map(|i| player(i, sim_world))
-        .find(|&p| super::records::player_rts(p, sim_world).slot == slot)
+        .find(|&p| NetSlot::from_wire(super::records::player_rts(p, sim_world).slot) == slot)
         .flatten()
 }
 

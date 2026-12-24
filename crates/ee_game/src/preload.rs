@@ -5,11 +5,11 @@ use crate::preload_queue::{
     PreloadQueue, Worker, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE, MESSAGE_QUIT,
 };
 use crate::sim_world::ReleasedWorld;
+use ee_sim::ids::NetSlot;
 use ee_sim::units::graphics_needed::GraphicsNeeded;
 
 use ee_base::ts::{Event, MessageThread};
 use ee_base::util::fp;
-use ee_net::net::Seat;
 
 #[derive(Clone, Copy)]
 struct Dispatch<'a> {
@@ -135,12 +135,12 @@ fn load_game(
         // TEST ONLY: the fixture's load hold (every end on its loading screen, loaded, before it tells the server)
         #[cfg(feature = "test_profile")]
         crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Loaded);
-        // kMessageStartLoadingResponse {the client's send-to slot (the server's 0xfe), the local player's id, 0}
+        // kMessageStartLoadingResponse {the client's send-to slot (the server's own), the local player's id, 0}
         let slot = if net.is_client() {
             // (with a client that is gone the response has no session to go through anyway)
-            net.client.as_ref().map_or(0, |c| Seat::byte_of(c.my_send_to_slot()))
+            net.client.as_ref().map_or(0, |c| NetSlot::to_wire(c.my_send_to_slot()))
         } else {
-            Seat::Host.byte()
+            NetSlot::Host.raw()
         };
         let id = owner.command(|sim_world| {
             let player = crate::gamecpp::map::local(sim_world);
@@ -210,7 +210,7 @@ fn receive(thread: &MessageThread) -> (i64, u32, usize, usize) {
 }
 
 /// `Main`: the thread handles its messages as they come (1 ms apart) until told to quit.
-fn ee_preload_main(dispatch: Dispatch<'_>) {
+fn preload_main(dispatch: Dispatch<'_>) {
     let Some(loader) = dispatch.queue.current() else { return };
     receive(&loader.thread);
     loader.created.set();
@@ -232,7 +232,7 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
 
 /// Publish the worker before its first receive. The worker takes the same
 /// mutex at startup. No event wait holds this mutex.
-pub fn ee_preload_construct(
+pub fn preload_construct(
     owner: &'static crate::sim_world::WorldCell,
     priority: ee_base::ts::ThreadPriority,
     _sim_world: &mut ee_sim::World,
@@ -242,7 +242,7 @@ pub fn ee_preload_construct(
     let loader = owner.preload.start(|| {
         let queue = owner.preload.clone();
         let thread = MessageThread::spawn("loader", 0, move || {
-            ee_preload_main(Dispatch { owner, queue: &queue });
+            preload_main(Dispatch { owner, queue: &queue });
         })
         .map_err(|_| ())?;
         Ok(Worker { thread, created, done, queue_done })
@@ -259,7 +259,7 @@ pub fn ee_preload_construct(
 }
 
 /// Forget the preloader that was shut down.
-pub fn ee_preload_destruct(preload: &PreloadQueue) {
+pub fn preload_destruct(preload: &PreloadQueue) {
     if let Some(worker) = preload.current() {
         drop(preload.remove(&worker));
     }
@@ -267,7 +267,7 @@ pub fn ee_preload_destruct(preload: &PreloadQueue) {
 
 /// `WaitForMessageQueue`: waits until the session's thread has handled every message posted so far -> the post's
 /// result. The queued media take the World, so the caller must not have it.
-pub fn ee_preload_wait_for_queue(queue: &PreloadQueue, _: &mut ReleasedWorld<'_>) -> i64 {
+pub fn wait_for_queue(queue: &PreloadQueue, _: &mut ReleasedWorld<'_>) -> i64 {
     let Some(loader) = queue.current() else {
         return i64::from(crate::preload_queue::POST_NOT_FOUND);
     };
@@ -292,7 +292,7 @@ mod tests {
     #[test]
     fn queue_wait_rejects_a_missing_worker() {
         assert_eq!(
-            ee_preload_wait_for_queue(&PreloadQueue::default(), &mut released()),
+            wait_for_queue(&PreloadQueue::default(), &mut released()),
             i64::from(crate::preload_queue::POST_NOT_FOUND)
         );
     }
@@ -311,12 +311,12 @@ mod tests {
             })
         };
         let other = first.start(start).unwrap();
-        let waited = ee_preload_wait_for_queue(&second, &mut released());
+        let waited = wait_for_queue(&second, &mut released());
         assert_eq!(waited, i64::from(crate::preload_queue::POST_NOT_FOUND));
         // The first session's thread got no barrier: its own post is the next message.
         assert_eq!(first.load_game(true, false), crate::preload_queue::POST_OK);
         assert_eq!(thread.receive().unwrap().message, MESSAGE_LOAD_GAME);
-        ee_preload_destruct(&second);
+        preload_destruct(&second);
         assert!(first.current().is_some_and(|worker| std::sync::Arc::ptr_eq(&worker, &other)));
     }
 
@@ -339,7 +339,7 @@ mod tests {
             let own = queue.clone();
             let worker = queue
                 .start(|| {
-                    let run = move || ee_preload_main(Dispatch { owner: crate::sim_world::cell(), queue: &own });
+                    let run = move || preload_main(Dispatch { owner: crate::sim_world::cell(), queue: &own });
                     let thread = MessageThread::spawn("loader", 0, run).map_err(|_| ())?;
                     let [created, done, queue_done] = std::array::from_fn(|_| Event::new(true));
                     Ok::<_, ()>(Worker { thread, created, done, queue_done })
@@ -355,7 +355,7 @@ mod tests {
             assert!(worker.done.wait_timeout(LIMIT));
             assert!(worker.queue_done.wait_timeout(LIMIT));
             assert_eq!(queue.barrier(&worker), crate::preload_queue::POST_NOT_FOUND);
-            ee_preload_destruct(&queue);
+            preload_destruct(&queue);
         }
     }
 }

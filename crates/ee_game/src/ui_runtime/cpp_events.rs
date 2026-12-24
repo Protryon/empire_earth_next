@@ -44,7 +44,7 @@ impl ScreenEvent {
             #[cfg(not(test))]
             Self::Shortcut(shortcut) => crate::input::hot_keys_ffi::dispatch(shortcut, sim_world),
             #[cfg(not(test))]
-            Self::Screen(event) => return crate::menu::menus_ffi::ee_screens_event(event, form, sim_world),
+            Self::Screen(event) => return crate::menu::menus_ffi::dispatch_screen_event(event, form, sim_world),
             #[cfg(test)]
             Self::Game(_) | Self::Camera(_) | Self::Shortcut(_) | Self::Screen(_) => {
                 let _ = form;

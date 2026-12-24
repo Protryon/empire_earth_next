@@ -15,6 +15,7 @@
 //! as the C++'s were: each record is committed when it is complete.
 
 use ee_sim::app::capture::Recording;
+use ee_sim::ids::NetSlot;
 
 use ee_base::plat_core::utf8;
 use ee_sim::netmsg::capture::{
@@ -49,8 +50,8 @@ fn exported_bytes(r: &mut Record, m: &NetMessage) -> Vec<u8> {
 fn members(r: &mut Record, m: &NetMessage, extension: &[u8]) {
     let message_type = crate::lle::nemsg::message_type(m);
     r.u32(message_type as u32);
-    r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
-    r.u32(u32::from(crate::lle::nemsg::originating_slot(m)));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::for_specific_slot(m))));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::originating_slot(m))));
     if !crate::lle::nemsg::is_game(m) || ee_netmsg_class_of_type(message_type) == u32::MAX {
         r.u32(u32::MAX);
         return;
@@ -113,13 +114,13 @@ pub(crate) fn record_import(recording: &Recording, m: &NetMessage, data: &[u8], 
 fn build_game(recording: &Recording, data: &[u8], sweeping: bool) {
     let mut copy = data.to_vec();
     copy.resize(copy.len() + 64, 0);
-    if let Some(message) = super::msg_objs::ee_gamecpp_msg_build(&copy) {
+    if let Some(message) = super::msg_objs::msg_build(&copy) {
         record_import(recording, &message, &copy, sweeping);
     }
 }
 
 /// NMEX: a game message the physics executes (types 0x41..0xfd), then built again from its export (its NMIM).
-pub fn ee_gamecpp_msgcap_executed(recording: &Recording, m: &NetMessage) {
+pub fn capture_executed_message(recording: &Recording, m: &NetMessage) {
     if !recording.active() {
         return;
     }
@@ -163,8 +164,8 @@ fn inputs(r: &mut Record, m: &NetMessage) {
 /// An engine message: its export, its slots, its wire members (strings, inputs, raw bytes).
 fn engine_message(r: &mut Record, m: &NetMessage) {
     exported(r, m);
-    r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
-    r.u32(u32::from(crate::lle::nemsg::originating_slot(m)));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::for_specific_slot(m))));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::originating_slot(m))));
     let message_type = crate::lle::nemsg::message_type(m);
     for i in 0..ee_netmsg_ne_type(message_type).wire_fields {
         let field = ee_netmsg_ne_field(message_type, i);
@@ -211,7 +212,7 @@ fn sweep_item(recording: &Recording, kind: u8, data: &[u8]) {
 }
 
 /// The sweep (EEMessageCaptureSweep): ee_sim's edge payloads, each item built.
-pub fn ee_gamecpp_msgcap_sweep(recording: &Recording) {
+pub fn capture_message_sweep(recording: &Recording) {
     if !recording.active() {
         return;
     }

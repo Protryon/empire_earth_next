@@ -19,7 +19,7 @@ use ee_base::fs::GameFile;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 
 use crate::gamecpp::calamity_io::contagion;
-use ee_sim::ids::{CalamityClassHandle, CastHandle, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, CalamityId, CastHandle, UnitHandle};
 use ee_sim::tech::calamity_class::{self as cc, CalamityClassRecord};
 use ee_sim::tech::contagion_functor::ContagionFunctor;
 use ee_sim::tech::contagion_store::{ContagionSnapshot, EeContagionHelper, EeContagionManager};
@@ -254,7 +254,7 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
 }
 
 /// CALI: every calamity class's members (EECalamityCaptureClasses).
-pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Environment, sim_world: &ee_sim::World) {
+pub fn capture_calamity_classes(env: &ee_sim::world::environment::Environment, sim_world: &ee_sim::World) {
     if !env.calamities.recording.active() {
         return;
     }
@@ -264,7 +264,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
     }
     let n = db.class_count();
     for i in 0..n {
-        let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(db, i);
+        let kl = super::calamity_objects::calamity_class_of(db, CalamityId::new(i as u16));
         let mut r = Record::default();
         r.u32(i as u32);
         r.u32(kl.is_some() as u32);
@@ -353,7 +353,7 @@ fn loaded_state(r: &mut Record, head: &CalamityHead, sim_world: &ee_sim::World) 
 
 /// CALK kind 0: a calamity's checksum, its save, a copy loaded from it and the copy's checksum
 /// (EECalamityCaptureSave).
-pub fn ee_gamecpp_capture_calamity_save(
+pub fn capture_calamity_save(
     db: &ee_sim::tech::calamity_record::Calamities,
     k: CastHandle,
     index: u32,
@@ -366,7 +366,7 @@ pub fn ee_gamecpp_capture_calamity_save(
     r.u32(0);
     r.u32(index as u32);
     r.i32(class_kind(k, sim_world));
-    r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(k, sim_world)) as u32);
+    r.u32(super::calamity_objects::calamity_head_checksum(super::records::calamity(k, sim_world)) as u32);
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let file = memory.file();
     r.i32(super::calamity_save(k, file, sim_world));
@@ -374,14 +374,14 @@ pub fn ee_gamecpp_capture_calamity_save(
     super::mem_file_rewind(file);
     // The copy never joins the world: its load takes neither units nor media, so there is nothing to release.
     let mut copy = CalamityHead::empty();
-    r.i32(super::calamity_io::ee_gamecpp_calamity_io(&mut copy, file, true, sim_world));
+    r.i32(super::calamity_io::load_or_save_calamity(&mut copy, file, true, sim_world));
     loaded_state(&mut r, &copy, sim_world);
-    r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(&copy) as u32);
+    r.u32(super::calamity_objects::calamity_head_checksum(&copy) as u32);
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
 }
 
 /// CALK kind 1: the contagion manager's checksums, its save and a copy loaded from it (EECalamityCaptureContagionSave).
-pub fn ee_gamecpp_capture_contagion_save(
+pub fn capture_contagion_save(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     db: &ee_sim::tech::calamity_record::Calamities,
     sim_world: &mut ee_sim::World,
@@ -438,7 +438,7 @@ pub fn ee_gamecpp_capture_contagion_save(
 }
 
 /// CALK of every active calamity, then the contagion manager's (EECalamityCaptureSaves).
-pub fn ee_gamecpp_capture_calamity_saves(
+pub fn capture_calamity_saves(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     db: &ee_sim::tech::calamity_record::Calamities,
     sim_world: &mut ee_sim::World,
@@ -451,13 +451,13 @@ pub fn ee_gamecpp_capture_calamity_saves(
     }
     let list = sim_world.active_casts.active_handles();
     for (i, c) in list.into_iter().enumerate() {
-        ee_gamecpp_capture_calamity_save(db, c, i as u32, sim_world);
+        capture_calamity_save(db, c, i as u32, sim_world);
     }
-    ee_gamecpp_capture_contagion_save(owner, db, sim_world);
+    capture_contagion_save(owner, db, sim_world);
 }
 
 /// CALK every five seconds of a calamity's life (its time alive crossing a multiple of 5000).
-pub fn ee_gamecpp_capture_calamity_aged(
+pub fn capture_calamity_aged(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     db: &ee_sim::tech::calamity_record::Calamities,
     k: CastHandle,
@@ -469,8 +469,8 @@ pub fn ee_gamecpp_capture_calamity_aged(
     if !db.recording.active() || (before / 5000.0) as i32 == (alive / 5000.0) as i32 {
         return;
     }
-    ee_gamecpp_capture_calamity_save(db, k, index, sim_world);
-    ee_gamecpp_capture_contagion_save(owner, db, sim_world);
+    capture_calamity_save(db, k, index, sim_world);
+    capture_contagion_save(owner, db, sim_world);
 }
 
 // ---- the calamity records of the runs (was EETechCapture.cpp's calamity part): CALW, CCAS, CALT, CONT
@@ -776,7 +776,7 @@ pub(crate) fn observe_order(
         Started { handle, started } => {
             finish_start(owner, env, handle, capture.finish(OrderPhase::Start(handle)), started, sim_world);
         }
-        Saved { handle, slot } => ee_gamecpp_capture_calamity_save(db, handle, slot, sim_world),
+        Saved { handle, slot } => capture_calamity_save(db, handle, slot, sim_world),
         Updating { handle, elapsed } => {
             let class = super::records::calamity(handle, sim_world).links.class;
             capture.begin(OrderPhase::Update(handle), Some(begin_update(capture, class, handle, elapsed, sim_world)));
@@ -834,7 +834,7 @@ pub(crate) fn observe_order(
             let record = capture.finish(OrderPhase::Update(handle)).expect("missing CALW prefix");
             finish_update(capture, env, handle, record, result, sim_world);
         }
-        Aged { handle, slot, before } => ee_gamecpp_capture_calamity_aged(owner, db, handle, slot, before, sim_world),
+        Aged { handle, slot, before } => capture_calamity_aged(owner, db, handle, slot, before, sim_world),
         Stopping { handle } => {
             // CALT includes caster sight both before and after the bonus is removed.
             let class = super::records::calamity(handle, sim_world).links.class;
@@ -864,7 +864,7 @@ pub(crate) fn observe_cast(
         let record = begin_start(owner, env, class, k, false, sim_world);
         finish_start(owner, env, k, record, true, sim_world);
         cast.record_start(sim_world, &super::records::calamity(k, sim_world).fields);
-        ee_gamecpp_capture_calamity_save(db, k, slot, sim_world);
+        capture_calamity_save(db, k, slot, sim_world);
     }
     cast.finish(sim_world);
 }
@@ -925,17 +925,17 @@ impl OrderCapture {
 
 /// EETechCaptureCastCalamities (EE-SIM --calamities): at the k-th call, every class whose row is k modulo 8 cast by
 /// each computer player's first living unit on (or at, or for) the next player's (CALI first, CALK each time).
-pub fn ee_gamecpp_capture_cast_calamities(
+pub fn capture_cast_calamities(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     env: &ee_sim::world::environment::Environment,
     call: i32,
     sim_world: &mut ee_sim::World,
 ) {
     if call == 0 {
-        ee_gamecpp_capture_calamity_classes(env, sim_world); // CALI (ee/EECalamityCapture.h)
+        capture_calamity_classes(env, sim_world); // CALI (ee/EECalamityCapture.h)
     }
     let db = &env.calamities;
-    ee_gamecpp_capture_calamity_saves(owner, db, sim_world); // CALK
+    capture_calamity_saves(owner, db, sim_world); // CALK
     if !sim_world.calamity_classes.loaded() {
         return;
     }

@@ -29,6 +29,21 @@ def sample(ms, n):
 
 
 class Frontier(unittest.TestCase):
+    def test_charge_only_resources_that_refill_early(self):
+        data = dict(rates="200/10/0/80/20", stock="300/30/0/100/120",
+                    goal="600/0/0/200/180", delay=3000)
+        old = [10, 0, 0, 0, 0]
+        frontier.refill(data, old, [110, 0, 0, 0, 0])
+        no_iron = data | dict(rates="200/10/0/80/0", delay=5000)
+        frontier.refill(no_iron, old, [110, 0, 0, 0, 0])
+        for changed in ([111, 0, 0, 0, 0], [110, 0, 0, 0, 1], [10, 1, 0, 0, 0]):
+            with self.assertRaises(ValueError):
+                frontier.refill(data, old, changed)
+        with self.assertRaises(ValueError):
+            frontier.refill(no_iron, old, [110, 0, 0, 0, 1])
+        with self.assertRaises(ValueError):
+            frontier.refill(data | dict(delay=5000), old, [110, 0, 0, 0, 0])
+
     def test_only_the_survey_for_this_strategy_can_be_used(self):
         self.assertEqual(scouts.survey_arm("homescan"), "homemap")
         self.assertEqual(scouts.survey_arm("draft"), "trail")

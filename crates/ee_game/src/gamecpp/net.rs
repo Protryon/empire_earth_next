@@ -10,7 +10,8 @@ use ee_net::msgid::NEMessageID;
 use ee_net::net::comms::Comms;
 use ee_net::net::ffi_server::EeNetSvEvent;
 use ee_net::net::server::GameState;
-use ee_net::net::{NetError, Seat};
+use ee_net::net::NetError;
+use ee_sim::ids::NetSlot;
 use std::sync::Arc;
 
 pub type ServerHandle = ee_net::net::ffi_server::ServerHandle<NetMessage>;
@@ -29,8 +30,8 @@ pub struct Net {
 enum Input {
     #[cfg(test)]
     Probe(Box<dyn FnOnce()>),
-    Local(Net, NetMessage, Option<Seat>, bool),
-    Response(ServerHandle, NetMessage, Seat, bool),
+    Local(Net, NetMessage, Option<NetSlot>, bool),
+    Response(ServerHandle, NetMessage, NetSlot, bool),
     LagStatus(ServerHandle, NetMessage),
     Pause(ServerHandle, bool),
 }
@@ -44,8 +45,8 @@ fn enqueue(input: Input) -> Result<(), Input> {
     })
 }
 
-pub(super) fn connection_response(server: ServerHandle, message: NetMessage, seat: Seat, unregister: bool) {
-    if let Err(input) = enqueue(Input::Response(server, message, seat, unregister)) {
+pub(super) fn connection_response(server: ServerHandle, message: NetMessage, to: NetSlot, unregister: bool) {
+    if let Err(input) = enqueue(Input::Response(server, message, to, unregister)) {
         input.deliver().ok();
     }
 }
@@ -91,10 +92,10 @@ impl Input {
             }
             Self::Pause(server, pause) => server.pause_game(pause),
             Self::LagStatus(server, message) => server.send_message_to_all(&message, false).map(drop),
-            Self::Response(server, message, seat, unregister) => {
-                server.send_message_to(seat, &message, true).ok();
+            Self::Response(server, message, to, unregister) => {
+                server.send_message_to(to, &message, true).ok();
                 if unregister {
-                    server.unregister_slot(seat).ok();
+                    server.unregister_slot(to).ok();
                 }
                 Ok(())
             }
@@ -260,21 +261,21 @@ impl Net {
         // A freed server or client has no tick left to set.
         set.ok();
     }
-    /// The player's own `message` for `receiver` (`None`: for everybody), through the server or the client;
+    /// `ProcessLocalUserInput(message, slot)`: the server's or the client's (not guaranteed), for one machine or all;
     /// [`NetError::Gone`] with no session to send through (the input dropped).
-    pub fn local_input(&self, message: NetMessage, receiver: Option<Seat>) -> Result<(), NetError> {
-        self.send_input(message, receiver, false)
+    pub fn local_input(&self, message: NetMessage, to: Option<NetSlot>) -> Result<(), NetError> {
+        self.send_input(message, to, false)
     }
-    /// The same, and a client's message is sure to arrive: it goes with the answer to the next tick.
-    pub fn guaranteed_local_input(&self, message: NetMessage, receiver: Option<Seat>) -> Result<(), NetError> {
-        self.send_input(message, receiver, true)
+    /// `ProcessGuaranteedLocalUserInput(message, slot)`: the server's (its local input) or the client's.
+    pub fn guaranteed_local_input(&self, message: NetMessage, to: Option<NetSlot>) -> Result<(), NetError> {
+        self.send_input(message, to, true)
     }
 
-    fn send_input(&self, message: NetMessage, receiver: Option<Seat>, guaranteed: bool) -> Result<(), NetError> {
+    fn send_input(&self, message: NetMessage, to: Option<NetSlot>, guaranteed: bool) -> Result<(), NetError> {
         if self.server.is_none() && self.client.is_none() {
             return Err(NetError::Gone);
         }
-        match enqueue(Input::Local(self.clone(), message, receiver, guaranteed)) {
+        match enqueue(Input::Local(self.clone(), message, to, guaranteed)) {
             Ok(()) => Ok(()),
             Err(input) => input.deliver(),
         }

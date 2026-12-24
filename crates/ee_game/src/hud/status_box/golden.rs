@@ -215,11 +215,11 @@ impl<T: Numbered> StatusBoxHost for T {
             stats_class: self.ab(OP_ARMOR, kind.into(), 2) as i32,
         }
     }
-    fn unit_type(&mut self, _: &World) -> i64 {
-        self.a(OP_UNIT_TYPE, 0)
+    fn unit_type(&mut self, _: &World) -> Option<ClassId> {
+        Some(ClassId::new(self.a(OP_UNIT_TYPE, 0) as u16))
     }
-    fn count_queued(&mut self, unit_type: i64, improvement: i64, _: &World) -> i64 {
-        self.ab(OP_COUNT_QUEUED, unit_type, improvement)
+    fn count_queued(&mut self, unit_type: ClassId, improvement: EEImprovementKind, _: &World) -> i64 {
+        self.ab(OP_COUNT_QUEUED, unit_type.raw().into(), improvement as i64)
     }
     fn in_cinematic(&mut self, _: &World) -> bool {
         self.a(OP_IN_CINEMATIC, 0) != 0
@@ -262,11 +262,11 @@ impl<T: Numbered> StatusBoxHost for T {
     fn set_text(&mut self, control: BoxControl, _: &str) {
         self.a(OP_SET_TEXT, number(control));
     }
-    fn improvement(&mut self, control: BoxControl) -> i64 {
-        self.a(OP_ATTRIBUTE, number(control))
+    fn improvement(&mut self, control: BoxControl) -> Option<EEImprovementKind> {
+        EEImprovementKind::from_id(self.a(OP_ATTRIBUTE, number(control)) as u32)
     }
-    fn set_improvement(&mut self, control: BoxControl, improvement: i32) {
-        self.ab(OP_SET_ATTRIBUTE, number(control), improvement.into());
+    fn set_improvement(&mut self, control: BoxControl, improvement: EEImprovementKind) {
+        self.ab(OP_SET_ATTRIBUTE, number(control), improvement as i64);
     }
     fn set_queued(&mut self, control: BoxControl, count: i64) {
         self.ab(OP_QUEUED, number(control), count);

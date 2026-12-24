@@ -9,8 +9,7 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
-use ee_net::net::Seat;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{NetSlot, PlayerHandle, PlayerId};
 use ee_sim::records::EeRtsWorldFields;
 
 /// The world's player slots, for one edit.
@@ -31,8 +30,8 @@ impl Roster<'_> {
     }
 }
 
-/// The byte for a player to whom the network sends nothing.
-const NO_SEND_SLOT: u8 = Seat::byte_of(None);
+/// How a send slot is kept for a player that the network sends nothing.
+const NO_SEND_SLOT: u8 = NetSlot::to_wire(None);
 
 /// One bit per slot that counts and holds a player, and each player's send slot.
 #[derive(Debug)]
@@ -51,14 +50,16 @@ impl Default for Present {
 }
 
 impl Present {
-    pub fn has(&self, player: u8) -> bool {
-        self.mask.load(Ordering::Acquire).checked_shr(u32::from(player)).is_some_and(|bits| bits & 1 != 0)
+    pub fn has(&self, player: PlayerId) -> bool {
+        self.mask.load(Ordering::Acquire) >> player.raw() & 1 != 0
     }
 
-    /// The seat of `player`'s machine.
-    pub(crate) fn seat(&self, player: u8) -> Option<Seat> {
-        let slot = self.send_slots.get(usize::from(player)).filter(|_| self.has(player))?;
-        Seat::from_byte(slot.load(Ordering::Acquire))
+    /// The connection of `player`.
+    pub(crate) fn send_slot(&self, player: PlayerId) -> Option<NetSlot> {
+        if !self.has(player) {
+            return None;
+        }
+        NetSlot::from_wire(self.send_slots.get(player.index())?.load(Ordering::Acquire))
     }
 
     /// Follow the players' send slots at the end of an edit.

@@ -17,7 +17,7 @@
 
 use ee_audio::sound::managerobj::Node;
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::ids::{CalamityClassHandle, CastHandle};
+use ee_sim::ids::{CalamityClassHandle, CalamityId, CastHandle};
 use ee_sim::tech::calamity_class::{
     self as cc, CalamityClassRecord, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData,
 };
@@ -139,9 +139,9 @@ fn calamity_set_sound(c: CastHandle, node: Option<Node>, secondary: bool, sim_wo
 
 use ee_sim::tech::calamity_record::CalamityClasses;
 
-/// `GetCalamityClass`: the class of the enum, NULL out of range.
-pub fn ee_gamecpp_calamity_class_of(index: &CalamityClasses, class_enum: u32) -> Option<CalamityClassHandle> {
-    index.class(cc::ClassKey::Index(class_enum))?.handle
+/// The class of a calamity, none for a row without one.
+pub fn calamity_class_of(index: &CalamityClasses, calamity: CalamityId) -> Option<CalamityClassHandle> {
+    index.class(cc::ClassKey::Index(calamity.raw().into()))?.handle
 }
 
 /// Stop every active order before releasing the unit references and media.
@@ -311,7 +311,7 @@ pub fn calamity_dump_all(world: &ee_sim::World) -> String {
 }
 
 /// `EECalamity::GetOutOfSynchChecksum` (ee_tech calamity_record.rs checksum).
-pub fn ee_gamecpp_calamity_checksum(head: &CalamityHead) -> i32 {
+pub fn calamity_head_checksum(head: &CalamityHead) -> i32 {
     let (at, tile) = (head.links.target_location, head.tail.tile_place_holder1);
     ee_sim::tech::calamity_record::checksum(&head.fields, [at.x, at.y, at.z], [tile.x, tile.y])
 }
@@ -351,7 +351,7 @@ fn pick_unit_at_mouse(
 }
 
 /// `GetDefaultTarget`: a unit class's: the id of the unit under the mouse, -1 if none; -1 for the others.
-pub fn ee_gamecpp_calamity_class_default_target(
+pub fn calamity_class_default_target(
     session: &crate::sim_world::WorldCell,
     class: &EeCalamityClassFields,
     sim_world: &mut ee_sim::World,

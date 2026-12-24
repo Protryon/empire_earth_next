@@ -22,7 +22,7 @@ use parking_lot::ReentrantMutex;
 
 use crate::net::handles::NetError;
 use crate::net::qhost::Message;
-use crate::net::Seat;
+use ee_base::net_slot::NetSlot;
 
 const RING: usize = 50;
 
@@ -37,9 +37,9 @@ pub trait Host {
     fn msg_type(&self, m: &Self::Msg) -> u8;
     /// `sent->IsResponse(resp)`
     fn msg_is_response(&self, sent: &Self::Msg, resp: &Self::Msg) -> bool;
-    fn msg_slot(&self, m: &Self::Msg) -> Option<Seat>;
+    fn msg_slot(&self, m: &Self::Msg) -> Option<NetSlot>;
     /// `ExportMessage`, the protocol's `SendTo(slot, ...)`, the export freed: the send's result (0 = kErrorOK)
-    fn msg_send_to(&self, slot: Seat, m: &Self::Msg) -> Result<(), ProtocolError>;
+    fn msg_send_to(&self, slot: NetSlot, m: &Self::Msg) -> Result<(), ProtocolError>;
     /// `NEMCommunicationsTick::GetCurrentCommunicationsTick`
     fn msg_tick(&self, m: &Self::Msg) -> u32;
     /// The server's answer to its own message `m` of `kind` (tick, pause, unpause), from the server's slot
@@ -58,12 +58,12 @@ pub trait Host {
     fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32);
     /// `TMGetTime`
     fn time(&self) -> u32;
-    fn reset_client_connection(&self, slot: Seat);
+    fn reset_client_connection(&self, slot: NetSlot);
 }
 
 struct Sent<M> {
     msg: Option<M>,
-    responded: BTreeMap<Seat, bool>,
+    responded: BTreeMap<NetSlot, bool>,
     time_sent: u32,
     outstanding: u8,
 }
@@ -81,7 +81,7 @@ struct Client {
 struct SState<M> {
     sent: Vec<Sent<M>>,
     current: usize,
-    clients: BTreeMap<Seat, Box<Client>>,
+    clients: BTreeMap<NetSlot, Box<Client>>,
     current_number: u32,
     num_clients: u8,
     force_ct: bool,
@@ -148,7 +148,7 @@ impl<H: Host> MsgMgr<H> {
         self.with_s(|s| s.clients.values().map(|c| c.lowest_ct).fold(0xffff_fffe, u32::min))
     }
 
-    pub fn slowest_responder(&self) -> Option<Seat> {
+    pub fn slowest_responder(&self) -> Option<NetSlot> {
         self.with_s(|s| {
             let (mut highest, mut slowest) = (0u32, None);
             for (slot, c) in &s.clients {
@@ -163,7 +163,7 @@ impl<H: Host> MsgMgr<H> {
 
     /// The server's `GetSlowestClientCPU`: the client with the highest CPU load over its history (ties: the higher
     /// slot), none when no client has any
-    pub fn slowest_client_cpu(&self) -> Option<Seat> {
+    pub fn slowest_client_cpu(&self) -> Option<NetSlot> {
         self.with_s(|s| {
             let (mut highest, mut slowest) = (0u32, None);
             for (slot, c) in &s.clients {
@@ -186,7 +186,7 @@ impl<H: Host> MsgMgr<H> {
                 if self.host.next_tick().is_none_or(|next| tick >= next) {
                     let ct = self.host.cts_processed().wrapping_add(1);
                     let cpu = self.host.avg_physics() as u16;
-                    self.log_response_time(Seat::Host, ct, cpu);
+                    self.log_response_time(NetSlot::Host, ct, cpu);
                     self.host.process_system_message(m);
                     self.host.set_next_tick(tick.wrapping_add(1));
                 }
@@ -235,7 +235,7 @@ impl<H: Host> MsgMgr<H> {
 
     /// `LogResponseTime`: a client's time to answer the last tick, its CPU load and the tick it reached; every
     /// tenth answer recomputes the average (of the ten before it)
-    pub fn log_response_time(&self, slot: Seat, ct: u32, cpu: u16) {
+    pub fn log_response_time(&self, slot: NetSlot, ct: u32, cpu: u16) {
         let known = self.with_s(|s| match s.clients.get_mut(&slot) {
             None => false,
             Some(c) => {
@@ -254,7 +254,7 @@ impl<H: Host> MsgMgr<H> {
         }
         let id = self.host.last_ct_message_id();
         let sent_at = self.with_s(|s| s.sent_index(id?).map(|i| s.sent[i].time_sent));
-        let time = sent_at.map(|t| if slot == Seat::Host { 0 } else { self.host.time().wrapping_sub(t) });
+        let time = sent_at.map(|t| if slot == NetSlot::Host { 0 } else { self.host.time().wrapping_sub(t) });
         self.with_s(|s| {
             if let Some(c) = s.clients.get_mut(&slot) {
                 if let Some(time) = time {
@@ -282,7 +282,7 @@ impl<H: Host> MsgMgr<H> {
 
     /// `RegisterSlot`: the slot added to every sent message (as owing nothing) and a client record;
     /// false when it was registered already
-    pub fn register_slot(&self, slot: Seat) -> bool {
+    pub fn register_slot(&self, slot: NetSlot) -> bool {
         let added = self.with_s(|s| {
             if s.sent[0].responded.contains_key(&slot) {
                 return false;
@@ -311,14 +311,14 @@ impl<H: Host> MsgMgr<H> {
     }
 
     /// Whether the slot has its seat: it asked for one or came back, and was not removed since.
-    pub fn is_registered(&self, slot: Seat) -> bool {
+    pub fn is_registered(&self, slot: NetSlot) -> bool {
         self.with_s(|s| s.clients.contains_key(&slot))
     }
 
     /// `Resend`: the stored message again to every slot that has not answered it; false once it is gone
     pub fn resend(&self, number: u32) -> bool {
         let Some(i) = self.with_s(|s| s.sent_index(number)) else { return false };
-        let mut after: Option<Seat> = None;
+        let mut after: Option<NetSlot> = None;
         loop {
             let next = self.with_s(|s| {
                 let e = &s.sent[i];
@@ -345,7 +345,7 @@ impl<H: Host> MsgMgr<H> {
             return None;
         }
         let number = guaranteed.then(|| self.store(m, None, true));
-        let mut after: Option<Seat> = None;
+        let mut after: Option<NetSlot> = None;
         loop {
             let next = self.with_s(|s| {
                 let e = &s.sent[s.current];
@@ -357,7 +357,7 @@ impl<H: Host> MsgMgr<H> {
             });
             let Some(slot) = next else { break };
             after = Some(slot);
-            if slot != Seat::Host {
+            if slot != NetSlot::Host {
                 // (a guaranteed message is sent again until it is answered)
                 let _ = self.host.msg_send_to(slot, m);
             }
@@ -368,12 +368,12 @@ impl<H: Host> MsgMgr<H> {
 
     /// `SendTo`: one registered slot (the server's own handled at once); the stored number, or why it was not
     /// sent ([`NetError::NotConnected`] for an unknown slot)
-    pub fn send_to(&self, m: &H::Msg, slot: Seat, guaranteed: bool) -> Result<u32, NetError> {
+    pub fn send_to(&self, m: &H::Msg, slot: NetSlot, guaranteed: bool) -> Result<u32, NetError> {
         let known = self.with_s(|s| s.sent[s.current].responded.contains_key(&slot));
         if !known {
             return Err(NetError::NotConnected);
         }
-        if slot == Seat::Host {
+        if slot == NetSlot::Host {
             self.handle_sent(m);
         } else {
             self.host.msg_send_to(slot, m)?;
@@ -398,7 +398,7 @@ impl<H: Host> MsgMgr<H> {
 
     /// `StoreSentMessage`: the next ring entry takes the message, sent to `slot` or to all; which slots owe an answer;
     /// its number
-    fn store(&self, m: &H::Msg, slot: Option<Seat>, guaranteed: bool) -> u32 {
+    fn store(&self, m: &H::Msg, slot: Option<NetSlot>, guaranteed: bool) -> u32 {
         let _g = self.s_lock.lock();
         // (a message can be sent again into the entry that already holds it: one still unanswered 50 stores later)
         let old = self.with_s(|s| {
@@ -435,7 +435,7 @@ impl<H: Host> MsgMgr<H> {
     /// clients, and its connection is reset. A slot is taken out once,
     /// whoever asks first. The caller need not hold the server's tick lock: a tick being sent goes to the slots that
     /// are left, and at most once more to the reset one, whose index the transport never gives to another client
-    pub fn unregister_slot(&self, slot: Seat) {
+    pub fn unregister_slot(&self, slot: NetSlot) {
         let known = self.with_s(|s| {
             if !s.sent[0].responded.contains_key(&slot) {
                 return false;
@@ -458,13 +458,13 @@ impl<H: Host> MsgMgr<H> {
         self.host.reset_client_connection(slot);
     }
 
-    pub fn who_has_not_responded(&self, number: u32) -> Option<Seat> {
+    pub fn who_has_not_responded(&self, number: u32) -> Option<NetSlot> {
         self.with_s(|s| {
             s.sent_index(number).and_then(|i| s.sent[i].responded.iter().find(|(_, v)| !**v).map(|(k, _)| *k))
         })
     }
 
-    pub fn who_has_not_responded_next(&self, previous: Seat, number: u32) -> Option<Seat> {
+    pub fn who_has_not_responded_next(&self, previous: NetSlot, number: u32) -> Option<NetSlot> {
         self.with_s(|s| {
             s.sent_index(number).filter(|i| s.sent[*i].responded.contains_key(&previous)).and_then(|i| {
                 s.sent[i].responded.range((Excluded(previous), Unbounded)).find(|(_, v)| !**v).map(|(k, _)| *k)

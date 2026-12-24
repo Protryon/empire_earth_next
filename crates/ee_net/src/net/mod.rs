@@ -31,8 +31,6 @@ pub mod protocol;
 pub mod qhost;
 /// cbindgen:ignore
 pub mod relay_host;
-mod seat;
-pub use seat::Seat;
 /// cbindgen:ignore
 pub mod server;
 /// cbindgen:ignore

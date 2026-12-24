@@ -14,7 +14,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use ee_sim::app::options_fields::LobbyOption;
 
 use ee_base::ustring::until_nul;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records;
@@ -194,8 +194,8 @@ pub fn uh_current_form_is(screen: ScreenId) -> bool {
 /// `gUserInterface->ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false)`.
 pub fn rc_resize_menu(sim_world: &mut ee_sim::World) {
     let s = records::settings_snapshot();
-    let width = crate::gamecpp::posix_main::ee_gamecpp_menu_width(s.game_window_width, s.game_window_height);
-    crate::ui_host::ui_calls_ffi::ee_screens_ui_resize_game_screen(
+    let width = crate::gamecpp::posix_main::menu_width_for(s.game_window_width, s.game_window_height);
+    crate::ui_host::ui_calls_ffi::ui_resize_game_screen(
         width as u32,
         crate::gamecpp::posix_main::menu_height() as u32,
         true,
@@ -213,7 +213,6 @@ pub(crate) fn physics_timer(timer: crate::physics::PhysicsTimer, owner: &crate::
 // ---- the communications (`gCommunications`: its members are ee_net's, NESynchronousCommunications.h)
 
 use crate::gamecpp::net;
-use ee_net::net::Seat;
 
 /// `gCommunications->IsServer()`.
 pub fn gv_is_server() -> bool {
@@ -255,7 +254,7 @@ pub fn gv_humans() -> u32 {
 
 /// `gCommunications->ProcessLocalUserInput(message)`, for the host alone.
 pub fn send_to_server(message: NetMessage) {
-    net::global().local_input(message, Some(Seat::Host)).ok();
+    net::global().local_input(message, Some(NetSlot::Host)).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message)`.
@@ -1032,7 +1031,9 @@ pub fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) {
     let boot =
         crate::gamecpp::OwnedPtr::new(crate::gamecpp::options_player_new(), crate::gamecpp::options_player_delete);
     crate::ui_host::scr_rec::write_player(boot.0, player);
-    crate::gamecpp::session_objs::refuse_slot(server, player.r.slot as u8);
+    if let Some(seat) = LobbySeat::from_index(player.r.slot as usize) {
+        crate::gamecpp::session_objs::refuse_slot(server, seat);
+    }
     crate::gamecpp::session_objs::send_full_player_information(server, boot.0);
 }
 

@@ -116,7 +116,7 @@ pub(crate) fn apply_player_civilization(
 // ---- the builder's entry points
 
 /// `EEProcessTimerExpired`.
-pub fn ee_screens_cb_timer_expired(sim_world: &mut ee_sim::World) -> i32 {
+pub fn civ_builder_timer_expired(sim_world: &mut ee_sim::World) -> i32 {
     let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return 0 };
     civ_whole::process_timer_expired(&mut Host::for_owner(manager.owner), &manager.owner.camera, sim_world)
 }
@@ -127,7 +127,7 @@ fn detached() -> Host {
 }
 
 /// `EESetCivBuilderButtonBlinking`.
-pub fn ee_screens_cb_set_blinking(blinking: bool, _: &mut ee_sim::World) {
+pub fn civ_builder_set_blinking(blinking: bool, _: &mut ee_sim::World) {
     civ_whole::set_blinking(&mut detached(), blinking);
 }
 
@@ -137,7 +137,7 @@ pub(crate) fn save_player_civilization(name: &[u8], sim_world: &mut ee_sim::Worl
 }
 
 /// A question's Yes.
-pub fn ee_screens_cb_answer(question: CivQuestion, sim_world: &mut ee_sim::World) {
+pub fn civ_builder_answer(question: CivQuestion, sim_world: &mut ee_sim::World) {
     if let Some(mut host) = Host::for_event(sim_world) {
         civ_whole::answer(&mut host, question, sim_world);
     }

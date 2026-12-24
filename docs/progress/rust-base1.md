@@ -214,9 +214,9 @@ the server that a lock already covered or that only one thread used, the number 
 two counts of tries and its last awaited tick, and three of the sockets. `published` is a plain flag now. The client's
 physics tick, which `ee_net` never read, is a field of the game's session (`EeClientFields`).
 
-A seat is `Seat`, the host or a client by its number, and `Option<Seat>` where there may be none (it was a byte with 0xfe
-and 0xff). It stays a byte in the messages, in a player's saved record (`rts.slot`) and in `ee_sim`, which does not know
-`ee_net`; `Seat::from_byte` and `Seat::byte` stand at these edges.
+A machine is a `NetSlot` (`ee_base::net_slot`), the host or a client by its number, and an `Option<NetSlot>` where there
+may be none. It was a byte with 0xfe and 0xff, and stays one in the messages and in a player's saved record (`rts.slot`);
+`NetSlot::from_wire` and `to_wire` stand at these edges.
 
 The last tick received was a number with -2 before the connection and -1 for none yet. `Comms::next_tick` is the tick
 that comes next, an `Option<u32>`; a save and the fixture's telemetry write the old number.

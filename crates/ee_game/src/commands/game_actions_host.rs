@@ -4,16 +4,16 @@
 //! scenario editor and the saved games ([`EditorHost`]). [`GaHost`] is all of them. The live host is
 //! `game_actions_ffi.rs`; the pure parts of its longer methods are here, where the tests reach them.
 
-use core::num::NonZeroUsize;
-
 use crate::gamecpp::persistent::MemFile;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
-use ee_net::net::Seat;
-use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{ClassId, DoppelgangerId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
+use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::{
+    CalamityClassHandle, ClassId, DoppelgangerId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle,
+    UnitClassHandle, UnitHandle,
+};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
@@ -168,17 +168,17 @@ pub struct PointedTile {
 /// Building, and casting a calamity.
 pub trait CalamityHost: OrderHost {
     /// Whether the current player can produce the technology now.
-    fn can_produce(&mut self, technology: i32, world: &mut World) -> bool;
+    fn can_produce(&mut self, technology: TechnologyId, world: &mut World) -> bool;
     /// The tiles a side of the technology's unit class (`None`: it makes none).
-    fn tile_size(&mut self, technology: i32, world: &World) -> Option<i64>;
+    fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64>;
     /// Whether the technology of the current player is one of this unit type's.
-    fn technology_has_type(&mut self, technology: i32, unit_type: i64, world: &World) -> bool;
+    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: i64, world: &World) -> bool;
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3];
     /// The id of the unit the class would strike at the mouse (-1: none, or it strikes a place).
-    fn default_target(&mut self, class: Option<NonZeroUsize>, world: &mut World) -> i32;
+    fn default_target(&mut self, class: Option<CalamityClassHandle>, world: &mut World) -> i32;
     fn show_order(&mut self, at: [f32; 2], unit: Option<UnitHandle>, world: &mut World);
     /// Whether (nonzero) the caster can cast it there.
-    fn can_cast(&mut self, class: Option<NonZeroUsize>, cast: &CastAt, world: &World) -> i32;
+    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, world: &World) -> i32;
     fn active_group_size(&mut self, world: &World) -> usize;
     fn active_group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle>;
 }
@@ -227,7 +227,7 @@ pub trait SessionHost {
     /// A message box with the string; `restart_client`: closing it starts the client again.
     fn show_string(&mut self, id: u32, restart_client: bool);
     fn is_server(&mut self) -> bool;
-    fn boot_player(&mut self, slot: u8, booted: bool, exiting: bool);
+    fn boot_player(&mut self, slot: NetSlot, booted: bool, exiting: bool);
     /// Whether the physics has processed a command turn.
     fn turns_processed(&mut self) -> bool;
     fn user_paused(&mut self, world: &World) -> bool;
@@ -258,7 +258,7 @@ pub trait SessionHost {
     fn loading_saved_game(&mut self, world: &World) -> bool;
     /// Every active group cleared, the current player's selection copied into its own, the fast selection reset.
     fn clear_selections(&mut self, world: &mut World);
-    fn set_player_seat(&mut self, index: usize, seat: Option<Seat>, world: &mut World);
+    fn set_player_slot(&mut self, index: usize, slot: Option<NetSlot>, world: &mut World);
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8>;
     fn new_host(&mut self, index: usize, world: &World) -> NewHost;
     /// This machine takes over from the host that is gone.
@@ -297,11 +297,11 @@ pub enum MigrationSlot {
 }
 
 impl MigrationSlot {
-    pub(super) fn of(slot: u8) -> Self {
-        match Seat::from_byte(slot) {
-            Some(Seat::Host) => Self::Server,
-            Some(Seat::Client(_)) => Self::Client,
+    pub(super) fn of(slot: Option<NetSlot>) -> Self {
+        match slot {
+            Some(NetSlot::Host) => Self::Server,
             None => Self::Free,
+            Some(_) => Self::Client,
         }
     }
 }
@@ -351,9 +351,9 @@ pub trait EditorHost {
     fn held_unit(&mut self, id: u32, world: &World) -> Option<UnitHandle>;
     /// The id that holds a unit (`EEUnitHandleID`).
     fn unit_hold_id(&mut self, unit: UnitHandle, world: &World) -> u32;
-    fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32;
+    fn improvement_level(&mut self, unit: UnitHandle, improvement: EEImprovementKind, world: &World) -> i32;
     /// The improvement raised (or lowered) for the unit's owner, and the unit tab refreshed.
-    fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World);
+    fn improve(&mut self, unit: UnitHandle, improvement: EEImprovementKind, lower: bool, world: &mut World);
     fn button_sound(&mut self, sound: EESoundID);
 
     /// The player's civilization file applied.
@@ -409,7 +409,7 @@ pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, cu
     let Some(player) = player else { return MigrationPlayer { current, ..Default::default() } };
     let p = player.player();
     MigrationPlayer {
-        slot: MigrationSlot::of(p.rts.slot),
+        slot: MigrationSlot::of(NetSlot::from_wire(p.rts.slot)),
         behind_firewall: p.fields.behind_firewall,
         human: p.objects.human_player.is_some(),
         current,
