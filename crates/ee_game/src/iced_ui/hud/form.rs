@@ -174,7 +174,7 @@ impl Form11Db {
     /// font keeps none.
     pub fn resolve_fonts(&mut self, db: &UiDb) {
         for c in &mut self.controls {
-            c.font = db.control_at(FORM_MAIN_GAME, c.index).ok().and_then(|r| db.record_font(r));
+            c.font = db.control_at(ScreenId::Hud, c.index).ok().and_then(|r| db.record_font(r));
         }
     }
 

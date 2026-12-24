@@ -67,8 +67,6 @@ use skin::{parchment_box_style, parchment_btn_skin, parchment_editor_skin, secti
 use snapshot::tr;
 pub use snapshot::Snapshot;
 
-const IDS_FILTER: u32 = 33176;
-
 // Fractional layout rectangles (1024 x 768 design).
 // Leaves `y = 0..447` completely transparent so the user can see the 3D map, click units, and drag areas.
 pub const RECT_UPPER_PANEL: [f32; 4] = [0.0, 447.0 / 768.0, 1.0, 606.0 / 768.0];

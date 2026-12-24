@@ -3,6 +3,7 @@
 //! briefing/hints/history text, hover help banner, and up to seven action buttons (Map, Briefing, History, Hints,
 //! Movie/Audio, Start Game, Back). All button presses dispatch through `menu::scenario_screens`.
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::layout::{self, Layout};
@@ -16,9 +17,6 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text;
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::scenario_screens::{IntroControl, IntroEvent, IntroPage, IntroView};
-
-/// Form ID (`dbuiforms.csv`).
-pub const FORM_SCENARIO_INTRO: u32 = 19;
 
 /// Active text/map page on form 19.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -37,7 +35,7 @@ const RECT_HELP_PANEL: [f32; 4] = [0.37421778, 0.7462437, 0.62578225, 0.79632723
 
 /// The fonts of the page's title (`si_title`) and body (`si_text_label`), from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    db.screen_fonts(&[(FORM_SCENARIO_INTRO, &[IntroControl::Text.number(), IntroControl::Title.number()])])
+    db.screen_fonts(&[(ScreenId::ScenarioIntro, &[IntroControl::Text.number(), IntroControl::Title.number()])])
 }
 
 /// Content rectangles (`dbuicontrols.csv`).
@@ -410,10 +408,10 @@ impl ScenarioIntroDialog {
         // Active page title (`si_title`, control 8: `tahoma_24`, the table's size, centred, white)
         let title_str = self.active_title();
         let fonts = &self.assets.fonts;
-        let designed_height = fonts.designed_height(FORM_SCENARIO_INTRO);
+        let designed_height = fonts.designed_height(ScreenId::ScenarioIntro);
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
         let title_font = self.fonts.control(
-            fonts.of(FORM_SCENARIO_INTRO, IntroControl::Title.number()),
+            fonts.of(ScreenId::ScenarioIntro, IntroControl::Title.number()),
             tr,
             0.0,
             size.height,
@@ -434,7 +432,7 @@ impl ScenarioIntroDialog {
         let body_str = self.active_body();
         let br = theme::scale_frac_rect(RECT_TEXT, size);
         let body_font = self.fonts.control(
-            fonts.of(FORM_SCENARIO_INTRO, IntroControl::Text.number()),
+            fonts.of(ScreenId::ScenarioIntro, IntroControl::Text.number()),
             br,
             0.0,
             size.height,

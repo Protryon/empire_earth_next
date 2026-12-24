@@ -4,6 +4,7 @@
 //! and apply the decision that comes back (firing the events, refreshing the interface) in the C++'s order.
 
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::tech::ftol;
 use crate::tech_tree_ids::{EETechKind, EETechPrerequisiteFlag as Flag};
@@ -433,7 +434,7 @@ pub struct SumCostsNode {
     pub available: bool,
     pub researched: bool,
     /// `GetUnitClass(0)`
-    pub unit_class: i32,
+    pub unit_class: Option<ClassId>,
     pub prerequisites: [Option<TechnologyId>; 4],
 }
 
@@ -442,14 +443,19 @@ pub trait SumCostsView {
     /// `Get(id)` (the C++ dereferences it without a test: `None` ends the walk here)
     fn node(&mut self, id: TechnologyId) -> Option<SumCostsNode>;
     /// the node's virtual `GetCost(resource, unit_class, 1.0f)`
-    fn cost(&mut self, id: TechnologyId, resource: ResourceType, unit_class: i32) -> i32;
+    fn cost(&mut self, id: TechnologyId, resource: ResourceType, unit_class: Option<ClassId>) -> i32;
     /// `gUnitClassTable[unit_class]->mTechnology`, `None` without the class
-    fn class_technology(&mut self, unit_class: i32) -> Option<TechnologyId>;
+    fn class_technology(&mut self, unit_class: ClassId) -> Option<TechnologyId>;
 }
 
 /// `EETechTree::SumCosts`: adds the costs (resources 2..6) of the tech `id` and of every unresearched available
 /// prerequisite and upgrade path to it.
-pub fn sum_costs(view: &mut dyn SumCostsView, mut next: Option<TechnologyId>, unit_class: i32, costs: &mut [i32; 7]) {
+pub fn sum_costs(
+    view: &mut dyn SumCostsView,
+    mut next: Option<TechnologyId>,
+    unit_class: Option<ClassId>,
+    costs: &mut [i32; 7],
+) {
     while let Some(id) = next.filter(|id| id.in_range()) {
         let Some(node) = view.node(id) else { return };
         if !node.available || node.researched {
@@ -458,9 +464,10 @@ pub fn sum_costs(view: &mut dyn SumCostsView, mut next: Option<TechnologyId>, un
         for (i, cost) in costs.iter_mut().enumerate().skip(2) {
             *cost = cost.wrapping_add(view.cost(node.id, ResourceType::new(i as i32), unit_class));
         }
-        let upgrade_id = view.class_technology(node.unit_class);
+        let upgrade_id = node.unit_class.and_then(|class| view.class_technology(class));
         if let Some(upgrade) = upgrade_id.and_then(|id| view.node(id)) {
-            if upgrade.unit_class != 0 && view.class_technology(upgrade.unit_class) != Some(id) {
+            let class = upgrade.unit_class.filter(|&class| class != ClassId::default());
+            if class.is_some_and(|class| view.class_technology(class) != Some(id)) {
                 sum_costs(view, Some(upgrade.id), unit_class, costs);
             }
         }
@@ -788,18 +795,18 @@ mod tests {
 
     struct Costs {
         nodes: BTreeMap<TechnologyId, SumCostsNode>,
-        technology: BTreeMap<i32, TechnologyId>,
+        technology: BTreeMap<ClassId, TechnologyId>,
         calls: Vec<(TechnologyId, i32)>,
     }
     impl SumCostsView for Costs {
         fn node(&mut self, id: TechnologyId) -> Option<SumCostsNode> {
             self.nodes.get(&id).copied()
         }
-        fn cost(&mut self, id: TechnologyId, resource: ResourceType, _unit_class: i32) -> i32 {
+        fn cost(&mut self, id: TechnologyId, resource: ResourceType, _unit_class: Option<ClassId>) -> i32 {
             self.calls.push((id, resource.raw()));
             id.raw() - 1000 + resource.raw()
         }
-        fn class_technology(&mut self, unit_class: i32) -> Option<TechnologyId> {
+        fn class_technology(&mut self, unit_class: ClassId) -> Option<TechnologyId> {
             self.technology.get(&unit_class).copied()
         }
     }
@@ -807,11 +814,11 @@ mod tests {
     #[test]
     fn sum_costs_adds_every_open_prerequisite() {
         let t = TechnologyId::new;
-        let n = |id, available, researched, unit_class, prerequisites: [i32; 4]| SumCostsNode {
+        let n = |id, available, researched, unit_class: u16, prerequisites: [i32; 4]| SumCostsNode {
             id: t(id),
             available,
             researched,
-            unit_class,
+            unit_class: Some(ClassId::new(unit_class)),
             prerequisites: prerequisites.map(TechnologyId::from_record),
         };
         let mut v = Costs {
@@ -823,11 +830,12 @@ mod tests {
                 // 1040: the upgrade of class 7 into class 8, whose technology is 1050
                 (t(1040), n(1040, true, false, 8, [0; 4])),
             ]),
-            technology: BTreeMap::from([(7, t(1040)), (8, t(1050))]),
+            technology: BTreeMap::from([(ClassId::new(7), t(1040)), (ClassId::new(8), t(1050))]),
             calls: Vec::new(),
         };
+        let class = Some(ClassId::new(7));
         let mut costs = [0; 7];
-        sum_costs(&mut v, Some(t(1010)), 7, &mut costs);
+        sum_costs(&mut v, Some(t(1010)), class, &mut costs);
         // 1010, then its upgrade path 1040, then prerequisite 1020; 1030 is researched
         assert_eq!(
             v.calls.iter().map(|c| c.0).collect::<Vec<_>>(),
@@ -839,10 +847,10 @@ mod tests {
         );
         // a missing node ends the walk
         let mut costs = [0; 7];
-        sum_costs(&mut v, Some(t(1099)), 7, &mut costs);
+        sum_costs(&mut v, Some(t(1099)), class, &mut costs);
         assert_eq!(costs, [0; 7]);
-        sum_costs(&mut v, None, 7, &mut costs);
-        sum_costs(&mut v, Some(t(-1)), 7, &mut costs);
+        sum_costs(&mut v, None, class, &mut costs);
+        sum_costs(&mut v, Some(t(-1)), class, &mut costs);
         assert_eq!(costs, [0; 7]);
     }
     #[test]

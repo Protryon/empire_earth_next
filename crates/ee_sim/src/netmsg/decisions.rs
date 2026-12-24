@@ -9,7 +9,8 @@
 
 use crate::app::capture;
 use crate::game_ids::ResourceType;
-use crate::netmsg::execute::{ffi::*, trade_price};
+use crate::message_ids::MessageKind;
+use crate::netmsg::execute::{command_runs, ffi::*, trade_price};
 use crate::world::{StatsView, WorldView};
 
 /// The decisions' kinds (ee/EEMessageCapture.h's `kDecision*`)
@@ -100,7 +101,9 @@ impl Decisions<'_> {
             for t in 0..256u32 {
                 for a in IDS {
                     for b in LAST_IDS {
-                        let r = netmsg_command_runs(s, t as u8, a, b);
+                        // (the capture asks for the bytes that name no message too: only the ids count for them)
+                        let kind = MessageKind::from_byte(t as u8);
+                        let r = a == b || kind.is_some_and(|kind| command_runs(s != 0, kind, a, b));
                         self.put(DecisionKind::CommandRuns, &[s as i64, t as i64, a as i64, b as i64, r as i64]);
                     }
                 }

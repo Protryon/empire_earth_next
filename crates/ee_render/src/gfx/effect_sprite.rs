@@ -385,12 +385,13 @@ fn draw_blood(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, pictures: 
 /// 0xe166b: the animation and its sound; 7 after the last frame unless looping (a loop of a timed impact follows its
 /// tag point again), or when a timed impact's unit dies or its life ends.
 fn impact_step<H: SpriteHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+    let &EeGfxGraphicFacts { flag1: loops, flag2: timed, .. } = g;
     let location = r.base.position;
     let (old, time) = (r.own.frame, r.own.time);
     let frames = h.frames(0);
     let start = old == frames.start && time == 0.0;
     let time = g.tick_time + time;
-    if g.flag2 {
+    if timed {
         if g.has_unit && g.unit_hit_points <= 0 {
             return Err(Stop::Ended);
         }
@@ -405,11 +406,11 @@ fn impact_step<H: SpriteHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeGfx
     if moved {
         (frame, time) = (f, t);
         if frame > frames.last {
-            if !g.flag1 {
+            if !loops {
                 return Err(Stop::Ended);
             }
             frame = frames.start;
-            if g.flag2 {
+            if timed {
                 impact_follow(r, g, h);
             }
         }
@@ -601,6 +602,7 @@ fn pulse_wave<H: SpriteHost>(
         // 0xe605a: follows the unit; a hit jumps to the full radius and shrinks to parameter 2, else it grows back by
         // parameter 1; 7 when the unit dies or the life ends
         EffectOp::Step => {
+            let &EeGfxGraphicFacts { param1: radius_step, param2: smallest, param3: full_radius, .. } = g;
             if g.unit_hit_points <= 0 {
                 return Err(Stop::Ended);
             }
@@ -615,15 +617,15 @@ fn pulse_wave<H: SpriteHost>(
             h.set_position(r.base, p);
             let s = &mut *r.own;
             if s.shrinking {
-                let shrunk = s.radius - g.param1;
-                s.radius = if g.param2 > shrunk { g.param2 } else { shrunk };
-                s.shrinking = s.radius != g.param2;
+                let shrunk = s.radius - radius_step;
+                s.radius = if smallest > shrunk { smallest } else { shrunk };
+                s.shrinking = s.radius != smallest;
             } else if s.hit_points > g.unit_hit_points {
-                s.radius = g.param3;
+                s.radius = full_radius;
                 s.shrinking = true;
             } else {
-                let grown = g.param1 + s.radius;
-                s.radius = if g.param3 < grown { g.param3 } else { grown };
+                let grown = radius_step + s.radius;
+                s.radius = if full_radius < grown { full_radius } else { grown };
             }
             s.hit_points = g.unit_hit_points;
             Ok(())

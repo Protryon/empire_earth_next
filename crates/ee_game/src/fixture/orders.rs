@@ -53,6 +53,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ee_sim::ids::{ClassId, GoalId, UnitHandle};
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::unit_ids::EEUnitActionID as Action;
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
@@ -67,9 +68,15 @@ const EE_FIXTURE_ATTACK_GROUND: i32 = 4;
 const EE_FIXTURE_MOVE: i32 = 5;
 const EE_FIXTURE_KINDS: u64 = 6;
 
-/// The messages each kind waits for (ee/EEMessageID.h: kMessageGatherResource, kMessageRepairUnit x 2,
-/// kMessagePatrol, kMessageAttackGround, kMessagePathTo).
-const EE_FIXTURE_TYPES: [u64; 6] = [0x51, 0x57, 0x57, 0x73, 0x9f, 0x4d];
+/// The message each kind waits for.
+const EE_FIXTURE_TYPES: [GameMessageKind; 6] = [
+    GameMessageKind::GatherResource,
+    GameMessageKind::RepairUnit,
+    GameMessageKind::RepairUnit,
+    GameMessageKind::Patrol,
+    GameMessageKind::AttackGround,
+    GameMessageKind::PathTo,
+];
 /// dbbuttons.csv row 18 "patrol" (EEUIFMGStatusButton::Command 0x12), row 6 "attack_ground"
 const EE_FIXTURE_BUTTON_PATROL: i64 = 18;
 const EE_FIXTURE_BUTTON_ATTACK_GROUND: i64 = 6;
@@ -94,7 +101,7 @@ struct OrderState {
     kind: i32,
     phase: i32,
     note: String,
-    kind_type: u64,
+    kind_type: Option<GameMessageKind>,
     armed: bool,
     before: bool,
     target: i64,
@@ -120,7 +127,7 @@ impl OrderState {
             kind: -1,
             phase: 0,
             note: String::new(),
-            kind_type: 0,
+            kind_type: None,
             armed: false,
             before: false,
             target: -1,
@@ -508,14 +515,14 @@ pub fn message(
     sim_world: &mut ee_sim::World,
 ) {
     use crate::gamecpp::mrecord::field;
-    let kind_type = u64::from(crate::lle::nemsg::message_type(msg));
+    let kind = crate::lle::nemsg::message_type(msg);
     let mut s = order();
     if !s.armed || !local {
         return;
     }
-    if kind_type != s.kind_type {
+    if kind.game() != s.kind_type {
         if phase == 0 && s.others.len() < 200 {
-            s.others.push_str(&format!(" {kind_type}"));
+            s.others.push_str(&format!(" {}", kind.byte()));
         }
         return;
     }
@@ -1426,7 +1433,7 @@ fn run(seq: u64, kind: i32, worker: &'static crate::sim_world::WorldCell) {
     }
     {
         let mut s = order();
-        s.kind_type = EE_FIXTURE_TYPES[kind as usize];
+        s.kind_type = Some(EE_FIXTURE_TYPES[kind as usize]);
         s.armed = true;
         s.phase = 2;
     }
@@ -1592,7 +1599,7 @@ fn snapshot_of(s: &OrderState) -> String {
         s.seq,
         s.kind,
         s.phase,
-        s.kind_type,
+        s.kind_type.map_or(0, GameMessageKind::byte),
         if s.kind == EE_FIXTURE_PATROL { s.route_point } else { s.target },
         s.x,
         s.y,
@@ -1621,7 +1628,7 @@ mod tests {
         s.seq = 7;
         s.kind = EE_FIXTURE_GATHER;
         s.phase = 3;
-        s.kind_type = 0x51;
+        s.kind_type = Some(GameMessageKind::GatherResource);
         s.target = 29;
         s.units.push(OrderUnit {
             id: 16777217,

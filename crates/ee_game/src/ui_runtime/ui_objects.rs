@@ -4,7 +4,8 @@
 use super::game_event::UiEvent;
 use super::ui_posts::UiPosts;
 use super::world_form::FormKey;
-use ee_base::ts::Event;
+use crate::commands::queue::Actions;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use ee_sim::scenario::elements::EESMDialogMessage;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -53,13 +54,13 @@ impl EeScreensUiManagerFields {
 pub struct EeScreensUserInterfaceFields {
     /// The thread that runs it: the one that made it.
     thread: ThreadId,
-    /// Set when the thread has handled every signal posted before a `UiSignal::QueueDone`.
-    pub(crate) message_queue_done: Event,
     random_seed: AtomicU32,
     pub(crate) local_player: AtomicI32,
     is_updating: bool,
     pub(crate) is_quitting: AtomicBool,
     pub(crate) posts: Arc<UiPosts>,
+    /// The game actions that wait for the thread. Any thread posts them.
+    pub(crate) actions: Actions<GameAction>,
     /// Script names are immutable for the lifetime of this UI and shared
     /// by its game setup, editor, and multiplayer screens.
     pub(crate) generators: ee_sim::rmap::object::GeneratorCatalog,
@@ -169,6 +170,11 @@ pub(crate) fn mouse() -> Option<&'static crate::rts::mouse::GameMouse> {
     ui().map(|ui| &ui.owner.mouse)
 }
 
+/// The game's window, for the UI's code that has no owner in hand (None without an interface).
+pub(crate) fn window() -> Option<&'static ee_render::window::GameWindow> {
+    ui().map(|ui| &ui.owner.window)
+}
+
 /// The network protocol of the game that the UI belongs to (`WorldCell::network`).
 pub(crate) fn network() -> Option<Arc<ee_net::net::protocol::Protocol>> {
     ui()?.owner.network().cloned()
@@ -209,15 +215,16 @@ pub(crate) fn ui_set_load_progress(fraction: f32) {
     let _ = fraction;
 }
 
-/// Wait until the interface has handled every signal posted so far, up to `timeout_ms` -> whether it has.
+/// Wait until the interface has handled every signal posted so far, up to `timeout_ms` -> whether it has. Not, when the
+/// interface ends first.
 pub(crate) fn wait_for_queue(timeout_ms: u32) -> bool {
     let Some(rec) = ui() else { return false };
-    rec.message_queue_done.reset();
-    UiSignal::QueueDone.post_to(rec);
-    rec.message_queue_done.wait_timeout(timeout_ms)
+    let (reached, answer) = std::sync::mpsc::channel();
+    UiSignal::QueueDone(reached).post_to(rec);
+    answer.recv_timeout(std::time::Duration::from_millis(timeout_ms.into())).is_ok()
 }
 
-pub(crate) fn ui_set_loading_text(id: i32) {
+pub(crate) fn ui_set_loading_text(id: u32) {
     UiSignal::LoadingText(id).post();
 }
 
@@ -338,9 +345,9 @@ pub(crate) fn construct(
         owner,
         thread: std::thread::current().id(),
         posts: Default::default(),
+        actions: Default::default(),
         is_updating: true,
         random_seed: time.into(),
-        message_queue_done: Event::new(true),
         local_player: 0.into(),
         is_quitting: false.into(),
         generators,
@@ -410,8 +417,8 @@ mod tests {
         assert!(run.get().is_none());
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                sender.message_queue_done.set();
-                assert!(sender.message_queue_done.wait_timeout(10));
+                UiSignal::HideMessages.post_to(sender);
+                assert!(matches!(sender.posts.next(), Some(UiSignal::HideMessages)));
             });
         });
         assert_eq!(sender.seed(), 42);

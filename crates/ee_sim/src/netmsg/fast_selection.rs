@@ -2,6 +2,7 @@
 use super::Framing;
 use crate::app::capture::Recording;
 use crate::ids::PlayerHandle;
+use crate::message_ids::MessageKind;
 use crate::netmsg::decisions::{capture_decision, DecisionKind};
 use crate::netmsg::execute::{command_runs, selection_copies, selection_marks_local};
 
@@ -9,7 +10,7 @@ use crate::netmsg::execute::{command_runs, selection_copies, selection_marks_loc
 pub enum SelectionDecision {
     Mark { server: bool, local: bool, marks: bool },
     Copy { local: bool, fast: u8, current: u8, copies: bool },
-    Command { server: bool, kind: u8, fast: u8, last: u8, runs: bool },
+    Command { server: bool, kind: MessageKind, fast: u8, last: u8, runs: bool },
 }
 
 impl SelectionDecision {
@@ -28,7 +29,7 @@ impl SelectionDecision {
             Self::Command { server, kind, fast, last, runs } => capture_decision(
                 recording,
                 DecisionKind::CommandRuns,
-                &[server as i64, kind as i64, fast as i64, last as i64, runs as i64],
+                &[server as i64, kind.byte().into(), fast as i64, last as i64, runs as i64],
             ),
         }
     }
@@ -58,7 +59,7 @@ enum Phase {
 #[must_use]
 pub struct FastSelection {
     framing: Framing,
-    kind: u8,
+    kind: MessageKind,
     fast: u8,
     server: bool,
     local: bool,
@@ -97,7 +98,7 @@ impl FastSelection {
             .then_some(crate::netmsg::bodies::PlayerNotice::Jit { sender })
     }
 
-    pub fn new(framing: Framing, kind: u8, fast: u8, server: bool, local: bool) -> Self {
+    pub fn new(framing: Framing, kind: MessageKind, fast: u8, server: bool, local: bool) -> Self {
         let first = match framing {
             Framing::Raw => SelectionStep::Run { mark_local: false },
             Framing::Command => SelectionStep::LastId,
@@ -128,6 +129,7 @@ impl FastSelection {
     pub fn next_step(&mut self) -> Option<SelectionStep> {
         use Phase::{AwaitId, Done, Emit};
         use SelectionStep::*;
+
         let step = match self.phase {
             Emit(step) => step,
             AwaitId => panic!("supply the requested selection ID before advancing"),
@@ -156,7 +158,10 @@ impl FastSelection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::message_ids::GameMessageKind;
     use SelectionStep::*;
+
+    const SELECT: MessageKind = MessageKind::Game(GameMessageKind::SelectUnit);
 
     #[test]
     fn disabling_jit_only_notifies_for_the_original_sender_on_change() {
@@ -182,7 +187,7 @@ mod tests {
     }
 
     fn trace(framing: Framing, fast: u8, server: bool, local: bool) -> Vec<SelectionStep> {
-        let mut sequence = FastSelection::new(framing, 0x48, fast, server, local);
+        let mut sequence = FastSelection::new(framing, SELECT, fast, server, local);
         let mut events = Vec::new();
         let mut current = 8;
         while let Some(step) = sequence.next_step() {
@@ -205,7 +210,7 @@ mod tests {
                 trace(Framing::Command, fast, false, false),
                 [
                     LastId,
-                    Decision(SelectionDecision::Command { server: false, kind: 0x48, fast, last: 4, runs }),
+                    Decision(SelectionDecision::Command { server: false, kind: SELECT, fast, last: 4, runs }),
                     if runs { Run { mark_local: false } } else { Reset }
                 ]
             );

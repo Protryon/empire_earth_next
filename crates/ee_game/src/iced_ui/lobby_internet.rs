@@ -62,9 +62,6 @@ use super::lobby_screens::skin::{
 use super::theme::{self, DESIGN};
 use super::toolkit_text::FontCache;
 
-/// Form ID associated with the Internet lobby & account screens.
-pub const FORM_LOBBY_INTERNET: u32 = 31;
-
 /// Maximum number of room rows probed in the Room List sidebar.
 pub const MAX_PROBED_ROOMS: usize = 12;
 /// Maximum number of game rows probed in the Game List table.

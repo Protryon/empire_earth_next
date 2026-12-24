@@ -3,6 +3,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::iced_ui::ScreenId;
 use ee_base::input::bindings::MouseButton;
 use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
@@ -76,7 +77,7 @@ pub(crate) fn ui_has_mouse() -> bool {
     system::mouse().is_some()
 }
 pub(crate) fn ui_has_window_and_mouse(owner: &crate::sim_world::WorldCell) -> bool {
-    crate::gamecpp::game_window().is_some() && owner.mouse.present()
+    owner.window.platform_window().is_some() && owner.mouse.present()
 }
 pub(crate) fn keyboard_refresh() {
     system::keyboard().inspect(|k| k.refresh());
@@ -126,7 +127,7 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
         }
         let screenshot = world_stack::current().is_some()
             && crate::ui_runtime::ui_helpers::screenshot_shortcut(&mut crate::ui_host::game_cpp::Ffi, sim_world);
-        if let Some(world) = world_stack::current().filter(|w| w.id() == crate::iced_ui::FORM_SCENARIO_EDITOR) {
+        if let Some(world) = world_stack::current().filter(|w| w.screen() == ScreenId::ScenarioEditor) {
             crate::editor::editor_form_ffi::run_mods(&world, sim_world);
         }
         // Keyboard callbacks can switch forms or open a dialog. Read the active form again before offering the pointer.
@@ -146,11 +147,9 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
             if pass == Mouse {
                 world.update_mouse_location(UiPoint { x: p.x, y: p.y });
             }
-            match world.id() {
-                crate::iced_ui::FORM_MAIN_GAME => crate::hud::main_form_ffi::update_input(&world, pass, sim_world),
-                crate::iced_ui::FORM_SCENARIO_EDITOR => {
-                    crate::editor::editor_form_ffi::update_input(&world, pass, sim_world)
-                }
+            match world.screen() {
+                ScreenId::Hud => crate::hud::main_form_ffi::update_input(&world, pass, sim_world),
+                ScreenId::ScenarioEditor => crate::editor::editor_form_ffi::update_input(&world, pass, sim_world),
                 _ => {}
             }
         }

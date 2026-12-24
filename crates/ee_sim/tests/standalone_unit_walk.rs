@@ -1,17 +1,14 @@
 //! Selected unit orders are part of the same server stream as selection changes.
 use ee_sim::ids::{ClassId, PlayerId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::netmsg::batch::TickHeader;
-use ee_sim::netmsg::bodies::{
-    replay::{Cursor, Message, Rules},
-    Record,
-};
+use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::{game_hooks::WorldStore, Group, GroupKind, Player, Unit, UnitClass};
 
-fn message(kind: EEMessageID) -> Message<'static> {
-    Message { kind: kind as u8, slot: 7, target: 0xff, fast: 0, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[] }
+fn message(kind: GameMessageKind) -> Message<'static> {
+    Message { kind: kind.into(), slot: 7, target: 0xff, fast: 0, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[] }
 }
 
 const RULES: Rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
@@ -74,10 +71,10 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
     });
     let mut cursor = Cursor::default();
     let mut send = |base, keep: bool, fast| {
-        let mut order = message(EEMessageID::kMessageReturnToBase);
+        let mut order = message(GameMessageKind::ReturnToBase);
         order.fast = fast;
-        Record::new(order.kind, &mut order.fields).set_u32(1, base);
-        order.fields[record_member(order.kind, 2).offset as usize] = u8::from(keep);
+        order.record().unwrap().set_u32(1, base);
+        order.fields[record_member(order.kind.game().unwrap(), 2).unwrap().offset] = u8::from(keep);
         let header = TickHeader { inputs: 1, ticks: 1, speed_divisor: 1 };
         cursor.play(&store, RULES, header, &mut [order]).unwrap();
     };
@@ -108,7 +105,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
 
 #[test]
 fn empty_unit_orders_are_recognized_before_the_next_input() {
-    use EEMessageID::*;
+    use GameMessageKind::*;
     let store = WorldStore::default();
     store.update(|w| {
         let mut player = Box::new(Player::new());
@@ -117,16 +114,16 @@ fn empty_unit_orders_are_recognized_before_the_next_input() {
         w.set_player(PlayerId::new(1).unwrap(), player);
     });
     let mut orders = [
-        kMessageDisband,
-        kMessageGoFanatic,
-        kMessageHaltSelectedGroup,
-        kMessageReturnToBase,
-        kMessageScrambleAircraft,
-        kMessageSelfDestruct,
-        kMessageKillUnit,
-        kMessagePackUnpack,
-        kMessageResearchTechnology,
-        kMessageRemoveTechnology,
+        Disband,
+        GoFanatic,
+        HaltSelectedGroup,
+        ReturnToBase,
+        ScrambleAircraft,
+        SelfDestruct,
+        KillUnit,
+        PackUnpack,
+        ResearchTechnology,
+        RemoveTechnology,
     ]
     .map(message);
     let mut cursor = Cursor::default();

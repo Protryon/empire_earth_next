@@ -375,7 +375,7 @@ pub(super) fn map_initialize(map: &mut ee_sim::world::Map, render: &mut TerrainR
     map.clear_tiles();
     map.fields.checksum_cursor = 0;
     map_register_terrain_sets(map, render);
-    map.fields.map_characteristics = 0;
+    map.fields.map_characteristics = ee_sim::rmap::kinds::MapCharacteristics::NONE;
     let water = render.global_water_set().0;
     db_media::terrain_mesh(db_media::terrain_get(water as i32), render, true);
 }

@@ -86,7 +86,7 @@ impl<'a> Cast<'a> {
         let direct = rec::unit_in(w, target);
         let ids = [unit, direct].map(|u| u.map_or(u32::MAX, |u| u.rts.unit_id));
         let resolved = if lookup { rec::unit_in(w, super::calamity_record::cast_unit(w, ids[1])) } else { direct };
-        let placed = u16::try_from(class.unit_class).ok().and_then(|i| w.class(crate::ids::ClassId::new(i)));
+        let placed = class.unit_class.and_then(|id| w.class(id));
         Self {
             world: w,
             immunity: if class.cast.blocked_by_immunity {
@@ -220,7 +220,7 @@ impl CastQueries for Cast<'_> {
                 out.ok = crate::units::uu_ffi::is_tile_unblocked_in_world(
                     self.world,
                     (self.player, tile),
-                    ClassId::from_record(self.class.unit_class).unwrap_or_default(),
+                    self.class.unit_class.unwrap_or_default(),
                 );
             }
             Op::CasterIsRadioMan => out.ok = self.radio_man,

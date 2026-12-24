@@ -72,10 +72,9 @@ impl DetailHost for LiveDetails<'_> {
         crate::editor::editor_hosts::player_count()
     }
     fn unit_name(&mut self, unit: i32, world: &ee_sim::World) -> u32 {
-        crate::gamecpp::records::with_class_at_in(world, unit as usize, |class| {
-            class.unit_class().fields.name_string_id as u32
-        })
-        .unwrap_or(0)
+        ee_sim::ids::ClassId::from_record(unit)
+            .and_then(|class| world.class(class))
+            .map_or(0, |class| class.fields.name_string_id as u32)
     }
     fn calamities(&mut self, world: &ee_sim::World) -> Vec<(u32, u32)> {
         use crate::gamecpp::calamity_objects::calamity_class_of;

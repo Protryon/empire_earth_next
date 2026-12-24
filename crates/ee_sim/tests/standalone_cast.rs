@@ -128,7 +128,7 @@ impl Session {
             // The diamond must contain every corner of the volcano footprint.
             map.terrain.create_flat_mesh(7, 7);
             header.rts.map = Some(world.install_map(map));
-            spell.unit_class_index = 99; // Absent unless the fixture installs a disaster class.
+            spell.unit_class_index = Some(ClassId::new(99)); // Absent unless the fixture installs a disaster class.
             spell.life_time = 10.;
             spell.tick_time = 5000;
             spell.radius = 2.;
@@ -208,7 +208,7 @@ impl Session {
         }
         if kind == DROP_OBJECT {
             spell.life_time = 10.;
-            spell.unit_class_index = 1;
+            spell.unit_class_index = Some(ClassId::new(1));
         }
         if kind == CLOAKING {
             spell.life_time = 10.;
@@ -370,7 +370,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
     let class = ClassSnapshot {
         handle: CalamityClassHandle::from_u64(117),
         kind: Some(METEOR_STORM),
-        unit_class: 0,
+        unit_class: Some(ClassId::default()),
         ..Default::default()
     };
     owner.update(|world| world.calamity_classes.replace_classes(vec![Some(class)]));
@@ -1441,7 +1441,7 @@ fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
     use ee_sim::world::UnitClassUpgrade;
 
     let session = Session::class_fixture(0, 0, true, HURRICANE, publish);
-    let id = ClassId::new(session._header.spells[0].unit_class_index as u16);
+    let id = session._header.spells[0].unit_class_index.unwrap();
     let seat = PlayerId::new(1).unwrap();
     let unit_type = known::unit::HURRICANE;
     session.store.update(|world| {

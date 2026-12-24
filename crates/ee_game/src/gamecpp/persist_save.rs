@@ -92,15 +92,9 @@ fn fill_header(name: &[u8], header: &mut super::persist_parts::Header, list: &[S
     f.chunk_types.extend(list.iter().map(SaveChunk::tag));
     #[cfg(not(test))]
     if let Some(mid) = sim_world.world_record.scenario_manager {
-        // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
-        ({
-            let world = sim_world;
-            if let Some(mgr) = world.scenario().manager(mid) {
-                for (dst, src) in header.media.iter_mut().zip(mgr.media_strings.as_array().iter()) {
-                    dst.assign_bytes(src.bytes());
-                }
-            }
-        });
+        if let Some(mgr) = sim_world.scenario().manager(mid) {
+            header.media = mgr.media_strings.clone();
+        }
     }
     super::options::assign(header.options_mut(), &sim_world.game_options, sim_world.tech().epoch_count());
     header.fields.num_players = sim_world.world_record.max_players as u32;
@@ -432,6 +426,7 @@ fn reload_into_game(
         }
         sim_world.world_record.loading_saved_game = false;
         crate::mods::running::announce_beginning(true, sim_world);
+        crate::physics::finish_editor_load(owner, sim_world);
     });
     Ok(())
 }
@@ -1042,7 +1037,7 @@ mod tests {
         use super::super::mrecord::{new_record, string, EeGamecppMrValue as V};
         let numbers = [0, 1, 3, 6, 0, 0].map(V::integer);
         let values = [&numbers[..], &[V::string(name)]].concat();
-        let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+        let message = new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &values);
         string(&message).to_vec()
     }
 

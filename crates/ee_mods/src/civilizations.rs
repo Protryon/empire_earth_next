@@ -8,6 +8,7 @@ use crate::manifest::{find_file, Mod};
 use crate::table::{ModTable, Serial, Value};
 use crate::things::{Arg, Done, Key, RowRef, Things, EPOCH_GIVEN};
 use crate::upgrade_line::{technology, BUTTONS};
+use ee_data::ids::ClassId;
 use ee_data::node::{Kind, Node};
 use ee_data::traits::{
     tag_key, AddedCategory, AddedPower, CivilizationMods, DeclaredCivilization, LayerMode, Look, LookModel,
@@ -987,7 +988,7 @@ pub fn resolve(
     civilizations: Resolved,
     log: &mut Vec<String>,
 ) -> (CivilizationMods, Vec<Retexture>) {
-    let unit = |row: RowRef| number_in(db, UNITS, row.serial, "mUnitType");
+    let unit = |row: RowRef| number_in(db, UNITS, row.serial, "mUnitType").and_then(ClassId::from_record);
     let epoch = |row: Serial| number_in(db, TECH_TREE, row, "mID");
     let last = last_epoch(db);
     let painted = |paint: &Painted| {

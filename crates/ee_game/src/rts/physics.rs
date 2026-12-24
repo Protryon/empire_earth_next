@@ -25,6 +25,8 @@ pub struct EeRtsPhysicsFields {
     pub l28: Plain<u32>,
     /// the timer runs (= false)
     pub timer_running: AtomicBool,
+    /// a start of the timer is posted and not read yet
+    start_posted: AtomicBool,
     /// The ticks the server gave out, each whole. Held to put one in or take one out.
     server_messages: std::sync::Mutex<ServerMessages>,
     /// the timer's interval in milliseconds (= 1000)
@@ -60,6 +62,7 @@ impl Default for EeRtsPhysicsFields {
         Self {
             l28: Default::default(),
             timer_running: Default::default(),
+            start_posted: Default::default(),
             server_messages: Default::default(),
             timer_interval: Default::default(),
             ticks_per_second: Default::default(),
@@ -158,6 +161,18 @@ impl EeRtsPhysicsFields {
     /// shutdown and debt clear. Already stopped is not a queue barrier.
     pub(crate) fn timer_running(&self) -> bool {
         self.timer_running.load(Ordering::Acquire)
+    }
+
+    /// Whether the timer runs or a start is on its way. It is for the other threads: whoever starts the timer has
+    /// nothing to wait for (he may hold the World, which this thread can need before it reads the start), and whoever
+    /// stops it waits until this is false.
+    pub(crate) fn timer_on(&self) -> bool {
+        // (the start sets the one before it clears the other, so they are read the other way round)
+        self.start_posted.load(Ordering::Acquire) || self.timer_running()
+    }
+
+    pub(crate) fn announce_start(&self) {
+        self.start_posted.store(true, Ordering::Release);
     }
 
     fn set_timer_running(&self, running: bool) {
@@ -454,6 +469,7 @@ pub fn handle_message<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, mess
             p.event_clear(&f.timer_tick);
             f.start_timer(p);
             f.set_timer_running(true);
+            f.start_posted.store(false, Ordering::Release);
         }
         _ => {}
     }
@@ -891,7 +907,7 @@ mod tests {
     }
 
     fn save_request() -> NetMessage {
-        crate::gamecpp::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &[])
+        crate::gamecpp::mrecord::new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &[])
     }
 
     #[test]
@@ -1007,8 +1023,14 @@ mod tests {
         assert_eq!((object.shared.clock.timer_seconds(), f.ticks_run.get(), f.timer_running()), (0.25, 0, false));
         assert_eq!(set_speed(&mut p, &object, 0.1), 10);
         assert_eq!(f.ticks_per_second.get(), 10);
+        assert!(!f.timer_on());
+        f.announce_start();
+        assert!(f.timer_on() && !f.timer_running(), "a start on its way");
         handle_message(&mut p, &object, 0x404);
-        assert!(f.timer_running());
+        assert!(f.timer_on() && f.timer_running());
+        handle_message(&mut p, &object, 0x402);
+        assert!(!f.timer_on());
+        handle_message(&mut p, &object, 0x404);
         log.borrow_mut().clear();
         assert_eq!(set_speed(&mut p, &object, 0.25), 4);
         assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_start(250)");

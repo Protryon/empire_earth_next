@@ -11,7 +11,7 @@ impl CivBuilderScreen {
         interactive: bool,
     ) {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
-        let designed_height = self.assets.fonts.designed_height(FORM_CIV_BUILDER);
+        let designed_height = self.assets.fonts.designed_height(ScreenId::CivBuilder);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         let main = &self.snap.main;
 
@@ -29,7 +29,7 @@ impl CivBuilderScreen {
         let title = placed(tk.label(
             &main.civ_name,
             r,
-            self.font(FORM_CIV_BUILDER, 0),
+            self.font(ScreenId::CivBuilder, 0),
             0.0,
             Align::Center,
             false,
@@ -49,7 +49,7 @@ impl CivBuilderScreen {
                 container(placed(tk.label(
                     &main.new_civ_label,
                     r,
-                    self.font(FORM_CIV_BUILDER, 1),
+                    self.font(ScreenId::CivBuilder, 1),
                     0.0,
                     Align::Center,
                     false,
@@ -91,7 +91,7 @@ impl CivBuilderScreen {
             placed(tk.label(
                 &main.purchased_label,
                 r,
-                self.font(FORM_CIV_BUILDER, 3),
+                self.font(ScreenId::CivBuilder, 3),
                 0.0,
                 Align::Left,
                 false,
@@ -108,7 +108,7 @@ impl CivBuilderScreen {
             placed(tk.label(
                 &main.cost_label,
                 r,
-                self.font(FORM_CIV_BUILDER, 4),
+                self.font(ScreenId::CivBuilder, 4),
                 0.0,
                 Align::Right,
                 false,
@@ -125,7 +125,7 @@ impl CivBuilderScreen {
             placed(tk.label(
                 &main.available_label,
                 r,
-                self.font(FORM_CIV_BUILDER, 5),
+                self.font(ScreenId::CivBuilder, 5),
                 0.0,
                 Align::Left,
                 false,
@@ -142,7 +142,7 @@ impl CivBuilderScreen {
             placed(tk.label(
                 &main.cost_label,
                 r,
-                self.font(FORM_CIV_BUILDER, 6),
+                self.font(ScreenId::CivBuilder, 6),
                 0.0,
                 Align::Right,
                 false,
@@ -196,7 +196,7 @@ impl CivBuilderScreen {
             placed(tk.label(
                 &main.points_spent_label,
                 r,
-                self.font(FORM_CIV_BUILDER, 9),
+                self.font(ScreenId::CivBuilder, 9),
                 0.0,
                 Align::Right,
                 false,
@@ -212,7 +212,7 @@ impl CivBuilderScreen {
             placed(tk.label(
                 &main.points_spent,
                 r,
-                self.font(FORM_CIV_BUILDER, 10),
+                self.font(ScreenId::CivBuilder, 10),
                 0.0,
                 Align::Center,
                 false,
@@ -231,7 +231,7 @@ impl CivBuilderScreen {
                 placed(tk.label(
                     &main.points_left_label,
                     r,
-                    self.font(FORM_CIV_BUILDER, 13),
+                    self.font(ScreenId::CivBuilder, 13),
                     0.0,
                     Align::Right,
                     false,
@@ -247,7 +247,7 @@ impl CivBuilderScreen {
                 placed(tk.label(
                     &main.points_left,
                     r,
-                    self.font(FORM_CIV_BUILDER, 14),
+                    self.font(ScreenId::CivBuilder, 14),
                     0.0,
                     Align::Center,
                     false,

@@ -85,7 +85,7 @@ pub(crate) fn ui_manager_delete(
     if let Some(m) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::release(m);
     }
-    drop_form(world_form::by_id(crate::iced_ui::FORM_MAIN_GAME).map(|form| form.key()), sim_world);
+    drop_form(world_form::of_screen(crate::iced_ui::ScreenId::Hud).map(|form| form.key()), sim_world);
     crate::ui_runtime::world_stack::reset();
     // World forms release their private copies before the shared database bindings.
     crate::input::hotkeyobj::delete_all();

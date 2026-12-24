@@ -2,6 +2,7 @@
 //! registered-to and copyright lines, main loading progress bar (`ss_load_status`) and status label
 //! (`ss_load_label`), and optional multiplayer player loading panel (up to 16 player names and progress bars).
 
+use super::ScreenId;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::layout::{self, Layout};
 use iced_core::renderer as core_renderer;
@@ -14,8 +15,6 @@ use super::toolkit_text::{Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::splash::Control;
 
-/// Form ID (`dbuiforms.csv`, `splash_screen`).
-pub const FORM_SPLASH: u32 = 23;
 pub const MAX_PLAYERS: usize = 16;
 /// The status bars' range (`dbuicontrols` `mEndRange`: 0..100 for the load bar and every player's).
 pub const BAR_RANGE: i32 = 100;
@@ -188,7 +187,7 @@ fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
         .chain((0..MAX_PLAYERS as u32).map(Control::PlayerName))
         .map(Control::number)
         .collect();
-    db.screen_fonts(&[(FORM_SPLASH, &labels)])
+    db.screen_fonts(&[(ScreenId::Splash, &labels)])
 }
 
 impl Assets {
@@ -293,7 +292,7 @@ impl SplashScreen {
         let tk = TextLayout {
             fonts: &self.fonts,
             window_height: size.height,
-            designed_height: fonts.designed_height(FORM_SPLASH),
+            designed_height: fonts.designed_height(ScreenId::Splash),
         };
 
         // Main loading progress bar (`ss_load_status`, control 2)
@@ -317,7 +316,7 @@ impl SplashScreen {
         let label = tk.label(
             &self.snapshot.load_label,
             lr,
-            fonts.of(FORM_SPLASH, Control::LoadLabel.number()),
+            fonts.of(ScreenId::Splash, Control::LoadLabel.number()),
             0.0,
             Align::Center,
             false,
@@ -355,7 +354,7 @@ impl SplashScreen {
                 let name = tk.label(
                     &player.name,
                     nr,
-                    fonts.of(FORM_SPLASH, Control::PlayerName(i as u32).number()),
+                    fonts.of(ScreenId::Splash, Control::PlayerName(i as u32).number()),
                     0.0,
                     Align::Left,
                     false,

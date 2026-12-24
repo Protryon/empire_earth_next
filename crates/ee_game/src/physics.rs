@@ -55,6 +55,7 @@ pub use saving::physics_save;
 use saving::{auto_save, serve_load_save_requests};
 #[cfg(test)]
 use saving::{begin_load, network_counters};
+pub(crate) use ticks::finish_editor_load;
 #[cfg(not(test))]
 use ticks::scenario_id;
 use ticks::{effect_manager, physics_log, tick};
@@ -329,9 +330,9 @@ fn rts_handle_message(p: &EePhysicsObject, message: u32) {
 }
 
 /// `new EEMRecord(kind, {values})` (a Rust record: gamecpp mrecord.rs), its members integers.
-fn int_record(kind: ee_sim::message_ids::EEMessageID, values: &[i64]) -> NetMessage {
+fn int_record(kind: ee_sim::message_ids::GameMessageKind, values: &[i64]) -> NetMessage {
     let values: Vec<_> = values.iter().map(|&v| crate::gamecpp::mrecord::EeGamecppMrValue::integer(v)).collect();
-    crate::gamecpp::mrecord::new_record(kind as u8, &values)
+    crate::gamecpp::mrecord::new_record(kind, &values)
 }
 
 // ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs)
@@ -397,11 +398,8 @@ fn time_of_day() -> TimeOfDay {
     TimeOfDay::from_local(&ee_base::plat_core::time::local_time())
 }
 
-/// IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW (ee/EEStringIDs.h).
-const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
-
 /// A string of the resource file as a chat log line.
-fn chat(id: i64) {
+fn chat(id: u32) {
     gc::wstr::add_chat_text(&gc::wstr::text(id as i32));
 }
 
@@ -593,7 +591,7 @@ fn a_worker_can_return_after_the_shutdown_callback() {
 
 #[cfg(test)]
 fn test_save_request() -> NetMessage {
-    let kind = ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8;
+    let kind = ee_sim::message_ids::GameMessageKind::LoadOrSaveGame;
     gc::mrecord::new_record(kind, &[])
 }
 

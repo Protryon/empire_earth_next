@@ -135,7 +135,7 @@ pub fn run_aoc(args: &[String]) -> i32 {
     }
     install_crash_report();
     let args = args.to_owned();
-    ee_base::plat_winit::run(move || run_windowed(owner, &args), rts::graphics::redraw_requested)
+    ee_base::plat_winit::run(move || run_windowed(owner, &args), move || owner.graphics_thread.redraw_requested())
 }
 
 /// A panic leaves a text file in the game's folder, or beside the user's config.yaml when that folder can't be written.

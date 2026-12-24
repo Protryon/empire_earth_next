@@ -79,7 +79,7 @@ fn update_jit_releases_the_research_and_the_queue_from_the_back() {
         .sequence(Trace::Read(Query::BackTech), 0, &[301, 300])
         .answer(Trace::ResearchNode, 0, 41)
         .answer(Trace::NodeUnitClass, 41, 5)
-        .answer(Trace::Read(Query::LookupClass(0)), 0, 50)
+        .answer(Trace::Read(Query::LookupClass(None)), 0, 50)
         .answer(Trace::Read(Query::SelectedClass(None, ClassField::AiKind)), 50, 0x1b)
         .sequence(Trace::Read(Query::HeroesInProduction), 0, &[2, 2, 1, 1]);
     update_jit(&mut h, Some(UnitHandle::fixture(1)), sim_world);
@@ -130,7 +130,7 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
             .answer(Trace::CanAfford, 40, 1)
             .answer(Trace::NodeAllowed, 40, 1)
             .answer(Trace::NodeUnitClass, 40, 5)
-            .answer(Trace::Read(Query::LookupClass(0)), 0, 50)
+            .answer(Trace::Read(Query::LookupClass(None)), 0, 50)
             .answer(Trace::Read(Query::SelectedClass(None, ClassField::AiKind)), 50, 0x1b)
             .answer(Trace::Read(Query::HeroLimit), 0, 2)
     };
@@ -595,10 +595,9 @@ fn a_hero_slot_tracks_only_the_current_owner_and_a_live_hero_class() {
     class.fields.ai_kind = AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
     let mut change = |op: HeroSlot, index| {
-        op.apply_in(&mut UnitStep::new(&mut world, handle, false), HeroClass(index));
+        op.apply_in(&mut UnitStep::new(&mut world, handle, false), HeroClass(crate::ids::ClassId::new(index)));
         world.player(player).unwrap().fields.num_heroes_in_production
     };
-    assert_eq!(change(HeroSlot::Reserve, 65539), 0);
     assert_eq!(change(HeroSlot::Reserve, 3), 1);
     assert_eq!(change(HeroSlot::Release, 4), 1);
     assert_eq!(change(HeroSlot::Release, 3), 0);
@@ -712,7 +711,7 @@ fn research_queue() -> (crate::World, crate::ids::UnitId, UnitHandle, crate::ids
     let epoch = store.new_node(true);
     let data = store.new_data();
     store.data_mut(data).unwrap().fields.id = TechnologyId::new(0);
-    store.data_mut(data).unwrap().fields.unit_class = 0;
+    store.data_mut(data).unwrap().fields.unit_class = Some(ClassId::default());
     store.fields_mut(epoch).data = Some(data);
     store.fields_mut(epoch).is_allowed = false;
     store.tree_fields_mut(tree).epochs_mut().push(epoch);
@@ -729,7 +728,7 @@ fn paid_research_only_closes_the_node_for_a_non_upgrade_without_a_live_class() {
     for (class, kind, closes) in [(3, 1, false), (-1, 3, false), (4, 1, true), (-1, 1, true)] {
         world.tech_mut().fields_mut(node).is_allowed = true;
         let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
-        fields.unit_class = class;
+        fields.unit_class = crate::ids::ClassId::from_record(class);
         fields.kind = kind;
         assert_eq!(finish_paid_research(&mut world, node), closes);
         assert_eq!(world.tech().fields(node).is_allowed, !closes);
@@ -751,7 +750,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     let mut class = crate::world::UnitClass::new();
     class.fields.ai_kind = AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
-    world.tech_mut().node_data_mut(node).unwrap().fields.unit_class = 3;
+    world.tech_mut().node_data_mut(node).unwrap().fields.unit_class = Some(ClassId::new(3));
     world.tech_mut().fields_mut(node).is_allowed = true;
     world.player_mut(slot).unwrap().fields.hero_limit = 2;
     let owner = world.player(slot).unwrap().key();
@@ -794,7 +793,7 @@ fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
     class.fields.ai_kind = AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
     let data = world.tech().fields(epoch).data.unwrap();
-    world.tech_mut().data_mut(data).unwrap().fields.unit_class = 3;
+    world.tech_mut().data_mut(data).unwrap().fields.unit_class = Some(ClassId::new(3));
     world.player_mut(slot).unwrap().fields.num_heroes_in_production = 2;
     let mut step = UnitStep::for_tick(&mut world, unit);
     assert_eq!(step.cancel_order(TechnologyId::new(0)), Some(epoch));

@@ -89,21 +89,24 @@ fn simulator(s: &ModalDialogScreen) -> Simulator<'_, Message, Theme, Cpu> {
 #[test]
 fn update_routes_buttons_edit_and_enter() {
     let mut q = screen(question_snapshot());
-    assert_eq!(q.update(Message::PressOk), vec![Action::TriggerButton(CTL_OK)]);
-    assert_eq!(q.update(Message::PressNo), vec![Action::TriggerButton(CTL_NO)]);
+    assert_eq!(q.update(Message::PressOk), vec![Action::TriggerButton(DialogButton::Ok)]);
+    assert_eq!(q.update(Message::PressNo), vec![Action::TriggerButton(DialogButton::No)]);
     assert!(q.update(Message::PressCancel).is_empty());
-    assert_eq!(q.update(Message::Submit), vec![Action::TriggerButton(CTL_OK)]);
+    assert_eq!(q.update(Message::Submit), vec![Action::TriggerButton(DialogButton::Ok)]);
 
     let mut ync = screen(yes_no_cancel_snapshot());
-    assert_eq!(ync.update(Message::PressCancel), vec![Action::TriggerButton(CTL_CANCEL)]);
+    assert_eq!(ync.update(Message::PressCancel), vec![Action::TriggerButton(DialogButton::Cancel)]);
 
     let mut pw = screen(password_snapshot(true));
     assert_eq!(pw.update(Message::EditChanged("hunter2".into())), vec![Action::SetEditText("hunter2".into())]);
     assert_eq!(pw.edit_text(), "hunter2");
-    assert_eq!(pw.update(Message::Submit), vec![Action::SetEditText("hunter2".into()), Action::TriggerButton(CTL_OK)]);
+    assert_eq!(
+        pw.update(Message::Submit),
+        vec![Action::SetEditText("hunter2".into()), Action::TriggerButton(DialogButton::Ok)]
+    );
 
     let mut c = screen(cancel_snapshot());
-    assert_eq!(c.update(Message::PressCancel), vec![Action::TriggerButton(CTL_CANCEL)]);
+    assert_eq!(c.update(Message::PressCancel), vec![Action::TriggerButton(DialogButton::Cancel)]);
     assert!(c.update(Message::PressOk).is_empty());
 
     let mut m = screen(message_snapshot(false));

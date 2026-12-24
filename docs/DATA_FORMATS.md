@@ -968,6 +968,51 @@ are 1948 bytes, not 1960, and the row counts differ. A converter must be per-gam
 | 0x0e1 | pad | `(padding)` | pad | alignment padding | bytes 000000x287, ccccccx4 |
 | 0x0e4 | s32 | `mDetailLevel` | named | +0xe4 -> +0x84 | 0..2 (3 distinct) |
 
+What a kind reads in the numbered columns (from the code, `crates/ee_render/src/gfx/effect_*.rs`, which names them where
+it reads them). A kind that is missing reads none of the numbered columns when it is drawn. Every kind has its own use of the size, the
+duration, the graphic and the linked effects. Rows found through a unit's class have more readers in the simulation:
+Time1 and Time2 are the pace of a unit's trail, and the row of the fanaticism effect gives the units' colours
+(IntParam1 the period, Param1 to Param6 two colours).
+
+| mKind | What it is | Columns |
+|---|---|---|
+| 2, 60 | icon, goal | Param1, 2, 3 offset from the unit (x, y, z); Param7 how fast it grows and shrinks between start size and size; Param8 opacity, faded in from Param9 over Param10 ms; IntParam1 which of its graphic's models; IntParam2 above 0: the texture scrolls, by Param11 a second; Flag1 lit by itself and blended, else added to the picture; Flag2 drawn wherever it is |
+| 5 | fire | Param2 the health share below which it burns |
+| 6, 7 | impact | IntParam1 not 0: turned at random; Flag1 repeats its animation; Flag2 lives for its duration and ends with its unit |
+| 11 | smoke puff | Param1 brightness, Param2 its spread; Param3 rise (tiles a ms); Flag1 stays in place |
+| 12 | velocity particle | as the smoke puff; IntParam1 how long (ms) it keeps some of its own speed |
+| 13 | light glow | Time1 fade-in (ms) |
+| 15, 16 | marching icons | Param1 half the side of the square, or the radius of the circle; IntParam1 how many; IntParam2 turn (degrees a second); IntParam3 the area effect they show |
+| 18 | shock wave | Flag1 shrinks, else grows |
+| 20 | muzzle smoke | Param1 speed (tiles a second); Param2 when it stands still (ms); Param3 how much it fades; Time1 delay between its puffs (ms); Alpha distance between them |
+| 22 | winter breath | as the muzzle smoke, but Param2 is how much it slows down |
+| 24 | blast wave | Flag1 shrinks, else grows |
+| 30 | destruction smoke | Time1 between puffs (ms); IntParam1 lines for each Param1 of the unit's radius; Param2 their speed |
+| 32 | volcano | Time1 growth and end (ms); Time2 between two jolts of the lava (ms); StartSize the jolt |
+| 36 | hurricane | IntParam1 time between spouts (ms), IntParam2 its spread |
+| 37, 38 | flying shot (disease carriers, shells) | Flag1 in a colour of its own, not its texture |
+| 40 | nuclear explosion | Param1 rise time, Param2 scroll time (ms); StartSize height |
+| 41 | farm | IntParam1 crop rows on a tile; Param2 time of one step of the sway (ms); Param3 how far the crops sway |
+| 42, 61 | rain, snow | Param1 fall speed (tiles a second); Param2 height it falls from; Param3 density; IntParam1, 2, 3 the sounds (rain) |
+| 43 | smoke generator | Time1 between puffs (ms); Param1 how far they spread |
+| 44 | damage smoke | Param2 the health share below which it smokes; Time1 to Time2 between puffs (ms), shorter with more damage; Param1 how far they spread |
+| 46, 57 | 2D and 3D particle | Param1 opacity; Param2 brightness, Param3 its spread; Param4 rise; Param5, 6, 7 red, green, blue; Param8 gravity; Param9 share of the wind; Param10 how much speed a bounce gives back; Param11 drag; IntParam1 not 0: not turned at random; Flag1 glows; Flag2 bounces off the ground |
+| 47 | pulse wave | Param3 full radius; Param2 the radius it shrinks to after a hit; Param1 its change each step |
+| 49 | vortex | Param1 turn (turns a ms) |
+| 50 | ground decal | Param1 brightness; IntParam1 which kind of decal; Flag1 turned at random; Flag2 grows in its first tenth. Where it is laid: Param2 its chance; Param3 chance to be moved aside, by up to half of Param4; IntParam2 how many an impact leaves, Param5 how far they spread |
+| 51 | citizens' beam | Param1 how far its end is raised; IntParam1 the unit's animation it goes with, from frame IntParam2 to before IntParam3 |
+| 52 | energy wall | Param1 width; Param2 opacity of an open gate, Param3 opacity; Param4, 5 size of the texture; Param6 how far the posts are raised |
+| 53 | damage vent | Param2 the health share below which it vents; Param3 to Param4 a jet's length factor; Param5 how fast it grows (a second); Param6 to Param7 between its linked effects (ms), Param8 their spread; Flag1 aims again all the time; Flag2 added to the picture |
+| 58 | particle emitter | IntParam3 particles a burst; IntParam1 time between bursts (ms), IntParam2 its spread; Param1, 3, 5 pitch, yaw, speed, Param2, 4, 6 their spreads; Param4, 8, 9, 10, 11 also move the emitter as a particle; Flag1 follows its tag point; Flag2 bounces, and ends only when its unit dies |
+| 62 | damage controller | Param2 the health share below which linked effect 1 shows |
+| 63 | teleport | Param1 speed of its lines, Param2 its own; Flag1 sinks, else rises |
+| 64 | tracer beam | Param1 scroll and Param2 width a ms; Param3 width it starts again with, Param4 the widest; Param5 the age (share of the duration) at which it reaches the target; Param6 at which it leaves the weapon; Param7 at which linked effect 1 is made; IntParam1 which tag point it leaves from; Flag1 lasts until it is ended; Flag2 added to the picture |
+| 65 | command confirmation | IntParam1 the command: 0 move, 1 attack, 2 gather and the rest, 3 click on the ground, 4 click on a unit; Flag1 repeats its animation |
+| 66 | virus | Param1 scroll a ms |
+| 68 | time warp | Param1 speed; Flag1 sinks, else rises |
+| 69 | shield | Param1 scroll a ms, between Param2 and Param3; Param5 opacity, Param6 when hit, Param4 how much of that goes each step |
+| 71 | energy wave | Param1 time of a wave (ms); Param3 height of its corners, 0 over space; Param4 brightness; Param5 how far it is raised |
+
 ### 3.5 `db\dbmusic.dat`: Music (songs per epoch)
 
 * **Loader:** `EEMusicObject::LoadTable` 0x4d9f6c (src/Empire Earth/Data Pre-Loading Thread/EEMusicObject.cpp)
@@ -2404,8 +2449,8 @@ Uncertain or kind-dependent (the name says what the code does with the field):
 * `improvementTimeKind13` (dbworld row 70): read through improvement kind + 57, but the improvement enum has no
   kind 13.
 * dbgfxeffects `mIntParam1..3`, `mParam1..11`, `mFlag1/2`: one slot, a meaning per effect class (EEGraphicEffect copies
-  them 1:1; each EEE* class reads the slot its own way). The particle classes dominate: `mParam1` opacity, `mParam2`
-  size (also the damage effects' health threshold), `mParam3` size spread, `mParam4` vertical drift, `mParam5..7`
+  them 1:1; each EEE* class reads the slot its own way; section 3.4 has them by kind). The particle classes dominate: `mParam1` opacity, `mParam2`
+  brightness (also the damage effects' health threshold), `mParam3` brightness spread, `mParam4` vertical drift, `mParam5..7`
   colour red/green/blue, `mParam8` gravity, `mParam9` wind factor, `mParam10` bounce elasticity, `mParam11` drag;
   `mIntParam1` spawn interval (emitters), `mIntParam2` its spread, `mIntParam3` particles per burst; `mFlag1`
   constant opacity / attached to the tag point / loops, `mFlag2` bounces off terrain / ends on unit death. Other

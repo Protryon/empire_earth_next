@@ -362,7 +362,7 @@ mod tests {
         let node = tech.prepare_node(epoch);
         let data = &mut tech.node_data_mut(node).unwrap().fields;
         data.id = TechnologyId::new(18);
-        data.unit_class = 77;
+        data.unit_class = Some(crate::ids::ClassId::new(77));
         tech.fields_mut(node).is_allowed = true;
         tech.index_database_node(epoch, 0, node);
         tech.finish_database(tree, 1);
