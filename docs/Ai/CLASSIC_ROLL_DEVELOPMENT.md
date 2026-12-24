@@ -2048,3 +2048,33 @@ targets. For both, inspect cutoff age, workers and troops
 on both sides, average and median map leads and omitted
 maps. Require support in fresh play before a mirrored
 confirmation.
+
+## Is extra food still worth a metal delivery?
+
+[The first repricing](CLASSIC_CITIZEN_VALUES.md) changes
+only replacement food for citizens killed by the opponent.
+That leaves a unit of food delivered during a surplus as
+valuable as a unit of iron. Check this second assumption
+before attributing any reversals to acceptable citizen deaths.
+
+Use the same 400 matched observations plus all 128 from
+the two repair and two pursuit / withdrawal screens. At
+each delivery or unit loss require abundant food for the
+same player in **both** versions at the last sample strictly
+before the event. Retain Copper or later, eight staffed fields
+and fifteen citizen prices in five minutes, using that
+town's actual price. Also try requiring five prices in
+stock in both versions. Score each player independently.
+Keep full value outside those windows, including all of
+Prehistoric and Stone. Leave held food out of income.
+
+In those windows halve, then remove, the food component
+of deliveries **and** of list-price replacement costs for
+all lost units. Keep wood, gold, iron and stone as before.
+Reconcile each original score and both sides' losses and
+deliveries first. Report the receipt and loss corrections
+separately. Compare signs of mean and median map lead,
+leave-one-map-out ranges, raw deaths, production and
+military margins. A change of sign under one hypothetical
+price is grounds for further testing only. Time without a
+worker, travel, training queues and survival still matter.

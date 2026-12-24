@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[Reducing the value of surplus food](CLASSIC_FOOD_SURPLUS.md)
+for both deliveries and lost units flips four of 20 averages.
+Only the guard pursuit limit goes from negative to positive.
+Its gain depends on one map. Skipping an exposed repair
+while well fed still gains 1,748 on average and 1,537 on
+the median map at zero value. The median pair gains two.
+
 The [three ways to pause farm work](CLASSIC_FARM_RETURNS.md)
 all reduced repeat losses on the third playtest map.
 Waiting for a replacement builder to die saved 147 citizens
@@ -15,8 +22,8 @@ more simulated time per hour on this host.
 
 The [historical review](CLASSIC_HISTORICAL_REVIEW.md)
 identified three trials with a negative average lead
-and a positive median map. Retest the limit on pursuits
-with the improved guard post.
+and a positive median map. We retested the limit on
+pursuits with the improved guard post.
 
 The [pursuit and retreat retest](CLASSIC_GUARD_AND_RETREAT.md)
 found that the pursuit limit cost 394 extra citizen deaths.

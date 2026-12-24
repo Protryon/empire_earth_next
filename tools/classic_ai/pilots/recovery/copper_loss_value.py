@@ -42,7 +42,7 @@ def assess(lines, row, player, cutoff, prefix):
     return stats, None, samples, lost
 
 
-def observe(source, path, original):
+def observe(source, path, original, *, annotate=None):
     groups = defaultdict(dict)
     with path.open() as f:
         for r in csv.DictReader(f):
@@ -74,6 +74,8 @@ def observe(source, path, original):
             try:
                 data[arm] = dict(row=r, own=assess(lines, r, seat, end, ""),
                                  enemy=assess(lines, r, 3-seat, end, "enemy_"))
+                if annotate is not None:
+                    data[arm]["events"] = annotate(lines, r, seat, end)
             except ValueError as error:
                 raise ValueError(f"{log}: {error}") from error
         yield key, data
