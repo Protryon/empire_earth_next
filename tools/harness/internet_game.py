@@ -280,8 +280,12 @@ def run_game(a, server, out, stages, summary):
             for g, room in ((host, 'ws_launch'), (joiner, 'ws_ready')):
                 # the lobby stays usable behind the game, and its Game tab leads back
                 g.iced_widget(room, 'the game room')
+                time.sleep(1)
+                g.capture('internet-room')
                 g.iclick('ws_lobby', 'the lobby over the game')
                 g.iced_widget('lobby_chat_input', 'the lobby shown over the game')
+                time.sleep(1)
+                g.capture('internet-room-lobby')
                 g.iclick('lobby_tab_game', 'back to the Game tab')
                 g.iced_widget(room, 'the same game room')
                 wait_net(g, lambda s: s['staging'] >= 2, 'still in the game', 30)
