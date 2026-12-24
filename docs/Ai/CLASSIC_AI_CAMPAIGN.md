@@ -2,6 +2,11 @@
 
 ## Retesting close decisions
 
+The [Temple limit](CLASSIC_GOLD_FREQUENCY.md) changed
+four games in 128 independent-screen pairs. It saved
+2,150 gold over the first ten minutes in those cases.
+The first two Bronze gains did not repeat consistently.
+
 On the [Hand Axe pilot](CLASSIC_HAND_AXE.md), full wood
 trips on 1559 fell from 121 to 106 seconds. The six games
 on the other three maps matched their controls. Expand

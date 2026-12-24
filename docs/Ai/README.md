@@ -54,6 +54,7 @@ to its own [result tables](results/).
 * [Wait until the last soldier falls or cap the queue](CLASSIC_LAST_GUARD.md).
 * [Check Temple spending after losing a metal crew](CLASSIC_TEMPLE_ROLLS.md).
 * [Retest early guards and Temple spending on 16 new maps](CLASSIC_NEW_GUARDS.md).
+* [Check the Temple limit on 16 more maps](CLASSIC_GOLD_FREQUENCY.md).
 * [Train replacements without spending the slowest resource for the next age](CLASSIC_REPLACEMENT_TRAINING.md).
 * [Compare the first ten minutes of protection with the later cost of training](CLASSIC_EMERGENCY_TRAINING.md).
 * [Check the towns that bought substitute defenders and the farms they lost](CLASSIC_SUBSTITUTES.md).
