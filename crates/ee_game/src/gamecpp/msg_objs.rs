@@ -63,6 +63,25 @@ pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: u8) -> Vec<(u8, V
     }
 }
 
+/// The most units that one `kMessageSelectTheseUnits` names. Each takes 4 bytes, and the message has to fit into a
+/// tick, or into a client's packet.
+const NAMED_LIMIT: usize = 120;
+
+/// The messages that select the local player's units `ids`: the first ones by name, those past [`NAMED_LIMIT`] added
+/// as a box adds them.
+pub(crate) fn select_these(ids: &[i32]) -> Vec<P> {
+    use super::mrecord::{new_record, EeGamecppMrValue, Ids};
+    use ee_sim::message_ids::EEMessageID as M;
+    let (named, rest) = ids.split_at(ids.len().min(NAMED_LIMIT));
+    let first = new_record(M::kMessageSelectTheseUnits as u8, &[EeGamecppMrValue::ids(Ids::Units(named))]);
+    let rest: Vec<u32> = rest.iter().map(|&id| id as u32).collect();
+    // (an id's top byte is its owner)
+    let added = rest
+        .chunks(ee_sim::netmsg::units::MAX_IDS)
+        .flat_map(|ids| selection_packets(ids, ids[0] >> 24, M::kMessageAddUnitsToSelectedGroup as u8));
+    std::iter::once(first).chain(added.map(|(kind, data)| selection_record(kind, &data, None))).collect()
+}
+
 pub(crate) fn selection_record(kind: u8, data: &[u8], class: Option<ee_sim::ids::ClassId>) -> P {
     let class = class.map_or(0, |class| class.raw().into());
     let values = [data.len() as i64, 0, 0, class].map(super::mrecord::EeGamecppMrValue::integer);
@@ -129,6 +148,36 @@ mod tests {
                 assert_eq!(picked, ids[..n.min(252)]);
             }
         }
+    }
+
+    /// A box selects up to 252 units. The unit cards then named all of them in one message, which no tick could carry.
+    #[test]
+    fn a_large_selection_fits_into_the_ticks() {
+        use crate::lle::nemsg;
+        let ids: Vec<i32> = (0..252).map(|i| 0x0200_0001 + i * 0x101).collect();
+        let tick = nemsg::make_fixed(0x26, &[0; 5]);
+        for n in [0, 1, 63, 120, 121, 130, 183, 184, 252] {
+            let mut named = Vec::new();
+            let messages = select_these(&ids[..n]);
+            assert_eq!(messages.len(), 1 + n.saturating_sub(120).div_ceil(63), "{n} units");
+            for (index, &message) in messages.iter().enumerate() {
+                // (the server's rule for a tick, and a client's packet)
+                let size = nemsg::export_size(message);
+                assert!(size + nemsg::export_size(tick) + 0x1c < 0x240 && size <= 0x200, "{n} units: {size} bytes");
+                let kind = nemsg::message_type(message);
+                assert_eq!(kind, if index == 0 { 0x96 } else { 0x4f });
+                if index == 0 {
+                    super::super::mrecord::with_list(message, |list| {
+                        named.extend(list.as_chunks::<4>().0.iter().map(|id| i32::from_le_bytes(*id)));
+                    });
+                } else {
+                    named.extend(selection_ids(message));
+                }
+                nemsg::release(message);
+            }
+            assert_eq!(named, ids[..n]);
+        }
+        nemsg::release(tick);
     }
 
     #[test]

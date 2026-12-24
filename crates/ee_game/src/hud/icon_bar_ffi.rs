@@ -100,6 +100,6 @@ impl IconBarHost for Bar {
     }
 
     fn select_these(&mut self, ids: &[i32]) {
-        crate::ui_host::ui14a_direct::ib_send(crate::ui_host::ui15a_direct::ib_select_these(ids));
+        crate::gamecpp::msg_objs::select_these(ids).into_iter().for_each(crate::ui_host::ui14a_direct::ib_send);
     }
 }
