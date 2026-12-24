@@ -10,6 +10,7 @@
 //! of the bodies (tools/sim_capture.py), so every word below is the C++ dry host's, in its order.
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::ag::CommandMarker;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
@@ -619,7 +620,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         group: GroupRef,
         goal: GroupGoal,
         queued: bool,
-        action: i32,
+        action: EEUnitActionID,
         start: GroupStart,
         sim_world: &mut crate::World,
     ) {
@@ -922,7 +923,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_order_build(&mut self, unit: u32, target: u32, _sim_world: &mut crate::World) {
         self.log(&[ORDER_BUILD, unit, target]);
     }
-    fn unit_start_action(&mut self, unit: u32, action: i32, _sim_world: &mut crate::World) {
+    fn unit_start_action(&mut self, unit: u32, action: EEUnitActionID, _sim_world: &mut crate::World) {
         self.log(&[START_ACTION, unit, action as u32]);
     }
     fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>, sim_world: &crate::World) -> u32 {

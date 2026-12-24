@@ -81,14 +81,19 @@ pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLi
             alpha_mode: StageOp::Texture,
         },
     };
-    crate::gamecpp::ro_models::load_animated(library, "textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
+    library.load("textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
 }
 
-// ---- gViewport (a Rust record in Rust's storage: global_objects.rs)
+// ---- the game's camera
 
-/// `gViewport.GetViewRectangle()`.
+/// The camera of the game that the interface belongs to; one that shows nothing without an interface.
+pub(crate) fn game_camera() -> std::sync::Arc<ee_render::camera::GameCamera> {
+    crate::ui_runtime::ui_objects::ui().map_or_else(Default::default, |ui| ui.owner.camera.clone())
+}
+
+/// The part of the window that shows the game.
 pub(crate) fn view_rect() -> GeRectangle {
-    crate::gamecpp::rast::game_viewport().view_rectangle
+    game_camera().viewport().view_rectangle
 }
 
 /// `gViewport.GetViewRectangle().Contains(GE2DPoint(x, y))`.
@@ -142,7 +147,7 @@ pub(crate) fn reference_arrow(
     model: ee_render::gfx::raster::EeGfxModel,
 ) {
     if !model.is_null() {
-        crate::gamecpp::ro_raster::media(graphics, |x| x.model_reference(model));
+        graphics.access(|g| g.drawn(|x| x.model_reference(model)));
     }
 }
 pub(crate) fn release_arrow(
@@ -150,7 +155,7 @@ pub(crate) fn release_arrow(
     model: ee_render::gfx::raster::EeGfxModel,
 ) {
     if !model.is_null() {
-        crate::gamecpp::ro_raster::media(graphics, |x| x.model_dereference(model));
+        graphics.access(|g| g.drawn(|x| x.model_dereference(model)));
     }
 }
 /// The main game form's events and actions released (its destructor's).

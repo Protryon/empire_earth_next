@@ -1,6 +1,6 @@
 //! A trigger's firing (`EESMTrigger::Evaluate`): its AND/OR chain of conditions (`EESMTConditionWrapper::Evaluate`),
-//! the duration the chain must hold, and the effects it schedules (all, or one random OR-separated group), as
-//! outputs the C++ applies (`AddTimedEffect` in order, the trigger's state).
+//! the duration the chain must hold, and the effects it schedules (all, or one random OR-separated group), as outputs
+//! the caller applies (`AddTimedEffect` in order, the trigger's state).
 
 use crate::scenario::ftol;
 #[cfg(test)]

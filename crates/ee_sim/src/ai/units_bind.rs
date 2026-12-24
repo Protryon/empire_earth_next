@@ -1,6 +1,6 @@
-//! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/Ai/AI_LUA_UNITS.md): the state's C ABI, the
-//! game's hooks, the enemy memory and the danger layers' rebuild, and the `ai.*` bindings that read the world
-//! (queries, the danger layers, the route, the held set). Absent from a test binary (`units_state.rs` holds the tested logic).
+//! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/Ai/AI_LUA_UNITS.md): the game's hooks, the
+//! enemy memory and the danger layers' rebuild, and the `ai.*` bindings that read the world (queries, the danger
+//! layers, the route, the held set). Absent from a test binary (`units_state.rs` holds the tested logic).
 //!
 //! Every binding makes the Lua calls the C++ made, in its order (the same tables, the same sizes, the same fields
 //! in the same order: the trace golden, tools/ai_binding_golden.py, holds them). A Lua error (a charge over the
@@ -864,8 +864,8 @@ impl StateRef<'_> {
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// The C ABI of the state (the C++'s hooks and accessors)
+// --------------------------------------------------------------------------------------------------------------- The
+// state's hooks and accessors
 
 /// Scan only up to the next call into Lua. Inactive and not-yet-due
 /// players need no separate World access. Keep no player or state reference
@@ -1310,10 +1310,10 @@ impl PlayerMutation for ResourceList<'_, '_> {
             let counts = room
                 .then(|| super::next_game::Assignments::collect(world, g.me.view(world).expect("registered player")));
             let mut scan = crate::ai::next_scan::Scan::new(&gaia);
-            let gaia = gaia.handle();
+            let gaia = Some(gaia.key());
             while let Some(u) = (&mut scan).select_in(world).and_then(|mut walk| walk.next()) {
                 tested += 1;
-                if !g.is_resource(&u, u.player_in(world), PlayerHandle::from_u64(gaia))
+                if !g.is_resource(&u, u.player_in(world), gaia)
                     || u.tile_xy().0 == NO_TILE
                     || !u.tile_in(world).is_some_and(|tile| g.tile_explored(&tile))
                     || (f.kind >= 0 && u.resource_type() as i32 - RESOURCE_FOOD as i32 != f.kind)
@@ -4050,12 +4050,12 @@ impl<const K: usize> Callback for Traced<K> {
 
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the
 /// EEComputerPlayer). Makes the player's per-unit state.
-pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: CpHandle) {
+pub(crate) fn ai_units_open(l: LuaCtx<'_>, player: CpHandle) {
     crate::ai::lua_host::with_bindings(l, |l, _| {
         StateRef::of(l, player);
     });
     let session = crate::ai::lua_host::session(l);
-    let trace = crate::ai::binding_trace::ee_ai_binding_trace_on(&session);
+    let trace = crate::ai::binding_trace::binding_trace_on(&session);
     drop(session);
     // Specialize by binding index without holding a borrow across a Lua budget error.
     macro_rules! dispatch_table {

@@ -296,7 +296,7 @@ pub(crate) mod game {
             )
         }
     }
-    pub fn ee_units_gather_next_tree(
+    pub fn next_tree_to_gather(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
         resource: Option<UnitHandle>,
@@ -420,7 +420,7 @@ mod tests {
         }
         fn player(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle> {
             if unit == Some(UnitHandle::fixture(6)) {
-                PlayerHandle::from_raw(77)
+                Some(PlayerHandle::fixture(77))
             } else {
                 None
             }

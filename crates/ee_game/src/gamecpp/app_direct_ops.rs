@@ -11,13 +11,12 @@ pub(crate) use stubs::*;
 #[cfg(test)]
 mod stubs {
 
-    use super::super::P;
     use ee_sim::ids::{PlayerHandle, PlayerKey};
 
     pub(crate) fn st_player_is_local_name(_: Option<PlayerHandle>, _sim_world: &mut ee_sim::World) -> bool {
         false
     }
-    pub(crate) fn message_show_error(_: P, _: P, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn message_show_error(_: &[u8], _: &[u8]) {}
     pub(crate) fn window_resize(_: u32, _: u32, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn data_archive_present(_sim_world: &mut ee_sim::World) -> bool {
         false
@@ -40,8 +39,6 @@ mod stubs {
     ) {
     }
     pub(crate) fn user_interface_delete(_sim_world: &mut ee_sim::World) {}
-    pub(crate) fn st_delete_effects(_: P, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn w_set_effect_manager(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> bool {
         true
@@ -66,10 +63,8 @@ mod imp {
     use ee_base::ustring::startup_path;
 
     use super::super::global_objects as gobj;
-    use super::super::{wstr, P};
     use ee_sim::ids::{PlayerHandle, PlayerKey};
 
-    /// cbindgen:ignore
     mod sys {
         pub(crate) use crate::ui_runtime::ui_objects_ffi::ui_construct;
         pub(crate) use crate::ui_runtime::ui_objects_ffi::ui_destroy;
@@ -84,14 +79,11 @@ mod imp {
 
     enum AppCmd<'a> {
         StPlayerIsLocalName(Option<PlayerHandle>),
-        MessageShowError(P, P),
         WindowResize(u32, u32),
         DataArchivePresent,
 
         MouseSetWindowBounds,
         PreloadDelete(&'a crate::preload_queue::PreloadQueue),
-        StDeleteEffects(P),
-        WSetEffectManager(P),
         WCreateMiniMap(&'a crate::rts::minimap::Published),
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
@@ -105,14 +97,6 @@ mod imp {
                     .unwrap_or_default();
                 let other = gobj::settings_text(|texts| &texts.player_name);
                 ee_base::plat_core::utf8::compare_folded(owned.as_bytes(), &other).is_eq() as i64
-            }
-            AppCmd::MessageShowError(text_h, title_h) => {
-                // The platform dialog can process nested UI events that change either string.
-                let text = wstr::c_string(text_h);
-                let title = wstr::c_string(title_h);
-                // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
-                sys::show_message(text.as_deref().unwrap_or(c""), title.as_deref().unwrap_or(c""), 1 | 4 | 8);
-                0
             }
             AppCmd::WindowResize(w, h) => {
                 made_game_window().get().resize(w, h);
@@ -136,22 +120,6 @@ mod imp {
             }
             AppCmd::PreloadDelete(preload) => {
                 crate::preload::preload_destruct(preload);
-                0
-            }
-            AppCmd::StDeleteEffects(p) => {
-                crate::sim_world::WorldScope::outputs(sim_world)
-                    .apply(|scope| crate::gamecpp::fx_world::free_slot(scope.token(), p, sim_world));
-                0
-            }
-            AppCmd::WSetEffectManager(mgr) => {
-                let old = sim_world.world_record.effect_manager as P;
-                crate::sim_world::WorldScope::outputs(sim_world)
-                    .apply(|scope| crate::gamecpp::fx_world::free_slot(scope.token(), old, sim_world));
-                sim_world.world_record.effect_manager = mgr;
-                // the state transfers its unique, live manager slot here
-                if let Some(active) = crate::gamecpp::fx_world::manager_in(mgr) {
-                    active.activate();
-                }
                 0
             }
             AppCmd::WCreateMiniMap(minimap) => {
@@ -186,8 +154,10 @@ mod imp {
     pub(crate) fn st_player_is_local_name(pl: Option<PlayerHandle>, sim_world: &mut ee_sim::World) -> bool {
         exec(AppCmd::StPlayerIsLocalName(pl), sim_world) != 0
     }
-    pub(crate) fn message_show_error(text: P, title: P, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::MessageShowError(text, title), sim_world);
+    pub(crate) fn message_show_error(text: &[u8], title: &[u8]) {
+        let [text, title] = [text, title].map(|text| std::ffi::CString::new(text).unwrap_or_default());
+        // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
+        sys::show_message(&text, &title, 1 | 4 | 8);
     }
     pub(crate) fn window_resize(w: u32, h: u32, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WindowResize(w, h), sim_world);
@@ -226,12 +196,6 @@ mod imp {
         if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
             sys::ui_destroy(&ui, sim_world);
         }
-    }
-    pub(crate) fn st_delete_effects(p: P, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::StDeleteEffects(p), sim_world);
-    }
-    pub(crate) fn w_set_effect_manager(mgr: P, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::WSetEffectManager(mgr), sim_world);
     }
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);

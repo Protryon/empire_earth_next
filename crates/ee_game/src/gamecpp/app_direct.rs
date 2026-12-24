@@ -8,7 +8,6 @@ use ee_sim::astar::cm_passes::{self, RegionJob};
 use ee_sim::ids::{NetSlot, PlayerHandle};
 
 use super::game_actions_cpp_host::GameAction;
-use super::P;
 use crate::commands::game_actions::ActionKind;
 
 /// Apply a stance between two live player records.
@@ -34,8 +33,8 @@ pub(crate) fn set_stance(
 }
 
 /// `manager->mRust`'s `ClearEffects` (`rust` is EEEffectManager's only member).
-pub(crate) fn clear_effects(manager: P, sim_world: &mut ee_sim::World) {
-    if let Some(m) = super::fx_world::manager_in(manager) {
+pub(crate) fn clear_effects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    if let Some(m) = super::fx_world::current(owner, sim_world) {
         crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| m.clear(scope.token(), sim_world));
     }
 }

@@ -84,10 +84,10 @@ impl<T: crate::scenario::host::Host> TransportOrders for T {
         self.record(Trace::GoalValid, &[]) != 0
     }
     fn assign_load_goal(&mut self, target: u32, _sim_world: &mut crate::World) {
-        self.record(Trace::SetGoal, &[i64::from(target), i64::from(kActionPrepareToMove as i32)]);
+        self.record(Trace::SetGoal, &[i64::from(target), kActionPrepareToMove as i64]);
     }
     fn assign_load_clone(&mut self, unit: u32, _sim_world: &mut crate::World) {
-        self.record(Trace::SetGoalClone, &[i64::from(unit), i64::from(kActionPrepareToMove as i32)]);
+        self.record(Trace::SetGoalClone, &[i64::from(unit), kActionPrepareToMove as i64]);
     }
     fn delete_load_goal(&mut self, _sim_world: &mut crate::World) {
         self.record(Trace::GoalDelete, &[]);
@@ -265,7 +265,7 @@ mod live {
 
     impl TransportOrders for EeScenarioHost<'_> {
         fn can_heal(&mut self, healer: u32, target: u32, sim_world: &crate::World) -> bool {
-            crate::units::uu_fill::game::ee_units_lf_can_heal(
+            crate::units::uu_fill::game::unit_can_heal(
                 self.scene.owner(),
                 SavedComplex(healer),
                 SavedComplex(target),
@@ -277,7 +277,7 @@ mod live {
             self.ctx.run_state_mut().expect("effect run").unit_goal = Some(goal);
             self.clear_queue(healer, 0, sim_world);
             self.apply_unit_goal(healer, sim_world);
-            self.unit_action(healer, kActionTurnToFaceHealee as i32, sim_world);
+            self.unit_action(healer, kActionTurnToFaceHealee, sim_world);
         }
         fn load_count(&mut self) -> usize {
             self.ctx.run_state_mut().expect("effect run").lists().load.len()
@@ -353,7 +353,7 @@ mod live {
                 false,
                 sim_world,
             );
-            self.unit_action(target, kActionPrepareToMove as i32, sim_world);
+            self.unit_action(target, kActionPrepareToMove, sim_world);
         }
         fn assign_load_clone(&mut self, unit: u32, sim_world: &mut crate::World) {
             self.clear_goals(unit, 0, sim_world);
@@ -366,7 +366,7 @@ mod live {
                 false,
                 sim_world,
             );
-            self.unit_action(unit, kActionPrepareToMove as i32, sim_world);
+            self.unit_action(unit, kActionPrepareToMove, sim_world);
         }
         fn delete_load_goal(&mut self, sim_world: &mut crate::World) {
             let goal = self.ctx.run_state_mut().expect("effect run").goal;
@@ -436,7 +436,7 @@ mod live {
             self.clear_goals(unit, 0, sim_world);
             self.apply_unit_goal(unit, sim_world);
             if !skip_carried || self.effect_unit(unit, sim_world).unwrap_or_default().container.is_none() {
-                self.unit_action(unit, kActionTakeoff as i32, sim_world);
+                self.unit_action(unit, kActionTakeoff, sim_world);
             }
         }
         fn order_unload(&mut self, unit: u32, point: [f32; 2], sim_world: &mut crate::World) {
@@ -463,7 +463,7 @@ mod live {
             );
             self.ctx.run_state_mut().expect("effect run").unit_goal = Some(destination);
             self.apply_unit_goal(unit, sim_world);
-            self.unit_action(unit, kActionPrepareToMove as i32, sim_world);
+            self.unit_action(unit, kActionPrepareToMove, sim_world);
         }
     }
 }

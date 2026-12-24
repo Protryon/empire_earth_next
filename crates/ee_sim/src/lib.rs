@@ -23,13 +23,14 @@ pub mod combat;
 pub mod cp;
 /// The crate ee_formations before the restructure.
 pub mod formations;
-/// The game's named constants (effect kinds, table indices, improvements, save tags, resources, storms, AI kinds, terrain types, calamities) for the C++ headers.
+/// The game's named constants (effect kinds, table indices, improvements, save tags, resources, storms, AI kinds,
+/// terrain types, calamities).
 pub mod game_ids;
 /// Model-triangle hit tests and physical model walks (moved out of ee_render::ge, R4.2).
 pub mod geom;
 /// Typed simulation object identifiers (Phase 3 object model).
 pub mod ids;
-/// The game network message type ids for the C++ headers.
+/// The game network message type ids.
 pub mod message_ids;
 /// The running mods' handlers of the game's events, and what they keep in it.
 pub mod mods;
@@ -39,11 +40,11 @@ pub mod netmsg;
 mod numbered;
 /// Orders the simulation may rely on: only what std documents (MODERNIZATION_PLAN G14).
 pub mod order;
-/// The records C++ classes derive from or embed (include/rust/sim/records.h, declaring no function).
+/// The records that several modules share.
 pub mod records;
 /// The crate ee_rmap before the restructure.
 pub mod rmap;
-/// The random map's named constants (script tokens, object kinds, map characteristics) for the C++ headers.
+/// The random map's named constants (script tokens, object kinds, map characteristics).
 pub mod rmap_ids;
 /// The save versions' predicates (EESaveHas*), under their C++ names.
 pub mod save_versions;
@@ -55,13 +56,13 @@ pub mod save_versions;
 pub mod scenario;
 /// The crate ee_tech before the restructure.
 pub mod tech;
-/// The civilization power ids and the calamity capture event ids for the C++ headers.
+/// The civilization power ids and the calamity capture event ids.
 pub mod tech_consts;
-/// The tech tree's named ids (epochs, techs, prerequisite bits) for the C++ headers.
+/// The tech tree's named ids (epochs, techs, prerequisite bits).
 pub mod tech_tree_ids;
 /// The map's terrain: the height field, its queries, edits and codec (moved out of ee_render, R0).
 pub mod terrain;
-/// The units' named constants (unit types, categories, families, class flags, action and trigger ids) for the C++ headers.
+/// The units' named constants (unit types, categories, families, class flags, action and trigger ids).
 pub mod unit_ids;
 // G14: as scenario's
 /// The crate ee_units before the restructure.

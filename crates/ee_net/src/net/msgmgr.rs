@@ -4,7 +4,7 @@
 //! lowest communications tick each has reached. (The original's file transfers are gone: no game can start one, and a
 //! saved game reaches the other players through the lobby.)
 //!
-//! Every call on a C++ object (a message, the server, the protocol) is a `Host` call. The original's critical section
+//! Every call on another object (a message, the server, the protocol) is a `Host` call. The original's critical section
 //! is a re-entrant lock, held where it held it (`LogResponse` and `StoreSentMessage` across their message calls). The
 //! state the original read and wrote without a lock is read and written under its lock here, never across a call out:
 //! no Rust reference lives across a host call.

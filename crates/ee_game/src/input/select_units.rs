@@ -1,8 +1,8 @@
 //! The main game view's box selection (`EEUICSelectUnits`) whole: the press starts a drag confined to the game view,
-//! the drag grows a white box over a black shadow (drawn from the snapshot clipped to the view), the release
-//! selects the units in the box (or the unit under a plain click), a double click selects the clicked unit's type
-//! on screen. The box's geometry is `ee_gfx`'s `select.rs`. The record is the class's members but the lines and the
-//! click and lasso actions (C++ objects, reached through the host). The scenario editor's subclass reads the record.
+//! the drag grows a white box over a black shadow (drawn from the snapshot clipped to the view), the release selects
+//! the units in the box (or the unit under a plain click), a double click selects the clicked unit's type on screen.
+//! The box's geometry is `ee_gfx`'s `select.rs`. The lines and the click and lasso actions are outside the record,
+//! reached through the host. The scenario editor's subclass reads the record.
 
 use ee_render::gfx::select;
 

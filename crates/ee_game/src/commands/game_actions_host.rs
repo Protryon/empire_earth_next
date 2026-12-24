@@ -61,14 +61,14 @@ pub trait OrderHost: SelectHost {
         on: Option<UnitHandle>,
         at: [f32; 3],
         effect: EEGraphicEffectID,
-        player: u32,
+        player: PlayerId,
         world: &mut World,
     );
 
     fn player(&mut self, world: &World) -> Option<PlayerHandle>;
-    fn player_id(&mut self, world: &World) -> u32;
-    /// The current player's enemy, by player id.
-    fn is_enemy(&mut self, player: u32, world: &World) -> bool;
+    fn player_id(&mut self, world: &World) -> Option<PlayerId>;
+    /// Whether the current player counts `player` an enemy.
+    fn is_enemy(&mut self, player: PlayerId, world: &World) -> bool;
 
     // the selected group
     fn group_size(&mut self, world: &World) -> usize;
@@ -90,7 +90,8 @@ pub trait OrderHost: SelectHost {
     // a unit
     fn world_unit(&mut self, id: i32, world: &World) -> Option<UnitHandle>;
     fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle>;
-    fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> u32;
+    /// The unit's player. A unit without one counts as Gaia's.
+    fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> PlayerId;
     /// The unit as a complex unit (none for a tree or another plain resource).
     fn complex_unit(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle>;
     /// Whether it stands on the map.
@@ -227,7 +228,7 @@ pub trait SessionHost {
     /// A message box with the string; `restart_client`: closing it starts the client again.
     fn show_string(&mut self, id: u32, restart_client: bool);
     fn is_server(&mut self) -> bool;
-    fn boot_player(&mut self, slot: NetSlot, booted: bool, exiting: bool);
+    fn boot_player(&mut self, slot: NetSlot, booted: bool, exiting: bool, world: &mut World);
     /// Whether the physics has processed a command turn.
     fn turns_processed(&mut self) -> bool;
     fn user_paused(&mut self, world: &World) -> bool;
@@ -335,10 +336,10 @@ pub trait EditorHost {
     /// The volumes back, and the ticks owed meanwhile dropped.
     fn unmute(&mut self, volumes: Volumes);
 
-    /// Whether the save is written.
-    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> bool;
+    /// Writes the save, or answers what the player is told.
+    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> Result<(), Vec<u8>>;
     fn close_form(&mut self);
-    fn show_save_error(&mut self);
+    fn show_save_error(&mut self, why: &[u8]);
     /// The scenario `file` of the editor's folder loaded, an error shown.
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>);
     /// The game saved into a new memory file, under the name `file`.

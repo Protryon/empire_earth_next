@@ -5,10 +5,10 @@
 //! connection is gone, see `msgmgr`, and so are its recorder of the messages and its artificial lag and loss, which
 //! nothing in the game started.)
 //!
-//! The original's critical section around the incoming queue is a re-entrant lock held where it held it (across the main
-//! thread's whole hand-over). The queues themselves are never locked across a call out. What several threads share is
-//! an atomic, or behind a lock of its own. The C++ class keeps the type callers hold, its virtual members (the game's `EEClient` overrides
-//! them) and the base class's fields, all reached through the host.
+//! The original's critical section around the incoming queue is a re-entrant lock held where it held it (across the
+//! main thread's whole hand-over). The queues themselves are never locked across a call out. What several threads share
+//! is an atomic, or behind a lock of its own. The game's `EEClient` and the base class's fields are reached through the
+//! host.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering::SeqCst};
@@ -74,8 +74,8 @@ pub enum ConnectionState {
     Connected,
 }
 
-/// The client's calls out besides the queues' (`QHost`): the engine, the protocol and its connections, the messages
-/// and the C++ class's virtual members.
+/// The client's calls out besides the queues' (`QHost`): the engine, the protocol and its connections, the messages and
+/// the game's `EEClient`.
 pub trait ClientHost: QHost + Send + Sync + 'static {
     /// An open connection to the server (`NEConnection`).
     type Connection: Copy + Send + Sync + 'static;

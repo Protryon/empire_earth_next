@@ -14,7 +14,7 @@ use ee_base::string_ids::{
 };
 use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
-use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerHandle, TechnologyId, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitTypeID, UnitKinds};
@@ -57,7 +57,7 @@ pub enum ActionKind {
     EditorWhole = 26,
 }
 
-/// An action's plain members (the C++ class's second base; the names are the original members').
+/// An action's plain members.
 #[derive(Debug, Clone)]
 pub struct GaState {
     pub kind: ActionKind,
@@ -399,7 +399,7 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::RemovePlayer => {
                 if self.h.is_server() {
                     if let Some(slot) = self.r.slot {
-                        self.h.boot_player(slot, self.r.b0d, self.r.is_exiting);
+                        self.h.boot_player(slot, self.r.b0d, self.r.is_exiting, world);
                     }
                 }
             }
@@ -407,10 +407,9 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::SaveGame => {
                 let r = &*self.r;
                 let save = GameSave { file: &r.data.file_name, description: &r.data.description };
-                if self.h.save_game(save, world) {
-                    self.h.close_form();
-                } else {
-                    self.h.show_save_error();
+                match self.h.save_game(save, world) {
+                    Ok(()) => self.h.close_form(),
+                    Err(why) => self.h.show_save_error(&why),
                 }
             }
             ActionKind::Scroll => self.scroll_run(world),
@@ -615,7 +614,7 @@ impl<H: OrderHost> Ga<'_, H> {
         world: &mut World,
     ) -> Option<UnitHandle> {
         let target = target?;
-        let hidden_animal = self.h.unit_player_id(target, world) == 0
+        let hidden_animal = self.h.unit_player_id(target, world) == PlayerId::GAIA
             && self.h.complex_unit(target, world).is_some()
             && self.h.is_animal_on_map(target, world);
         if hidden_animal || self.h.is_seen(target, world) {
@@ -753,8 +752,9 @@ impl<H: OrderHost> Ga<'_, H> {
         if z < 0.0 {
             z = 0.0;
         }
-        let player_id = self.h.player_id(world);
-        self.h.click_effect(target, [x, y, z], effect, player_id, world);
+        if let Some(player) = self.h.player_id(world) {
+            self.h.click_effect(target, [x, y, z], effect, player, world);
+        }
         if let Some(target) = target {
             self.h.release(target, world);
         }
@@ -965,7 +965,7 @@ impl<H: OrderHost> Ga<'_, H> {
     fn order_on_enemy(
         &mut self,
         target: UnitHandle,
-        owner_id: u32,
+        owner_id: PlayerId,
         target_id: ActionValue,
         click: &Click,
         citizens: bool,
@@ -975,7 +975,7 @@ impl<H: OrderHost> Ga<'_, H> {
         let shift = ActionValue::from(click.shift());
         let animal = self.h.is_animal(target, world);
         if self.h.has_resource(target, world)
-            && owner_id == 0
+            && owner_id == PlayerId::GAIA
             && self.h.resource_amount(target, world) > 0
             && (!can_drop || !self.h.is_animal(target, world))
         {
@@ -1027,8 +1027,8 @@ impl<H: CalamityHost> Ga<'_, H> {
     pub fn build_gate(&mut self, x: f32, y: f32, side: i32, world: &mut World) {
         let Some(tech) = self.r.technology else { return };
         if self.h.can_produce(tech, world) {
-            let player = self.h.player_id(world);
-            let values = [[x, y].into(), tech.raw().into(), side.into(), player.into()];
+            let Some(player) = self.h.player_id(world) else { return };
+            let values = [[x, y].into(), tech.raw().into(), side.into(), u32::from(player.raw()).into()];
             let message = self.h.record(EEMessageID::kMessageBuildGate, &values);
             self.post_message(message);
         }
@@ -1038,8 +1038,8 @@ impl<H: CalamityHost> Ga<'_, H> {
     pub fn build_wall(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, world: &mut World) {
         let Some(tech) = self.r.technology else { return };
         if self.h.can_produce(tech, world) {
-            let player = self.h.player_id(world);
-            let values = [[x0, y0].into(), [x1, y1].into(), tech.raw().into(), player.into()];
+            let Some(player) = self.h.player_id(world) else { return };
+            let values = [[x0, y0].into(), [x1, y1].into(), tech.raw().into(), u32::from(player.raw()).into()];
             let message = self.h.record(EEMessageID::kMessageBuildWall, &values);
             self.post_message(message);
         }

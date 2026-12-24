@@ -214,7 +214,6 @@ pub(crate) fn new_physics(
     worker
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
     pub(super) fn blink_game_options() {
@@ -315,10 +314,7 @@ fn int_record(kind: ee_sim::message_ids::EEMessageID, values: &[i64]) -> NetMess
     crate::gamecpp::mrecord::new_record(kind as u8, &values)
 }
 
-use crate::gamecpp::records::world_handle;
-
-// ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs over
-// the world layout: no C++ call; were the host's one-statement cases)
+// ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs)
 
 /// The physics thread holds the world for each entry. Only the published
 /// layout is stable across callbacks. Resolve player slots anew on each use.
@@ -388,7 +384,7 @@ fn ne_get(m: &NetMessage, index: u32, size: usize) -> u64 {
     crate::lle::netrecord::integer(m, index, size)
 }
 
-/// A C string the C++ reads for the call.
+/// A C string for the call.
 fn cstr(text: &str) -> Vec<u8> {
     let mut bytes = text.as_bytes().to_vec();
     bytes.push(0);
@@ -408,34 +404,24 @@ const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
 
 /// A string of the resource file as a chat log line.
 fn chat(id: i64) {
-    let text = gc::str_new();
-    gc::wstr::resource(text, id as i32 as i64);
-    gc::wstr::add_chat(text);
-    gc::str_free(text);
+    gc::wstr::add_chat_text(&gc::wstr::text(id as i32));
 }
 
 /// The campaign texts as bytes: the campaign progress's user (`gCampaignUser`, "default"), the game's campaign (1) or
 /// scenario (2) name.
 fn campaign_text(which: i64, sim_world: &ee_sim::World) -> Vec<u8> {
-    let options = crate::gamecpp::records::world_options_ptr(crate::gamecpp::records::world_handle(&sim_world.shared));
     match which {
         0 => b"default".to_vec(),
-        1 => crate::gamecpp::wstr::bytes(options + crate::gamecpp::global_objects::OPT_CAMPAIGN_NAME),
-        _ => crate::gamecpp::wstr::bytes(options + crate::gamecpp::global_objects::OPT_SCENARIO_NAME),
+        1 => sim_world.game_options.campaign_name.bytes_vec(),
+        _ => sim_world.game_options.scenario_name.bytes_vec(),
     }
-}
-
-/// `gWorld.game_options.campaign_name.GetLength()`
-fn campaign_name_length(world: usize) -> i64 {
-    let options = crate::gamecpp::records::world_options_ptr(world);
-    crate::gamecpp::wstr::len(options + crate::gamecpp::global_objects::OPT_CAMPAIGN_NAME)
 }
 
 /// EndGame's won campaign scenario: the user's progress loaded, the scenario saved as completed.
 fn campaign_win(sim_world: &mut ee_sim::World) {
     let (user, campaign, scenario) =
         (campaign_text(0, sim_world), campaign_text(1, sim_world), campaign_text(2, sim_world));
-    let checksum = crate::gamecpp::records::world_options(world_handle(&sim_world.shared)).campaign_checksum;
+    let checksum = sim_world.game_options.fields.campaign_checksum;
     let mut progress = crate::campaign::EeCampaignProgress::default();
     if progress.load(&user, &campaign, checksum, true, sim_world) == 0 {
         progress.save_completed_scenario(&user, &campaign, &scenario, checksum, sim_world);
@@ -637,10 +623,7 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: 
 }
 
 fn show_local_result(frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
-    if campaign_name_length(world_handle(&sim_world.shared)) > 0
-        && crate::gamecpp::records::world_options(world_handle(&sim_world.shared)).campaign_checksum > 0
-        && frame.current_result(sim_world) == 1
-    {
+    if sim_world.game_options.is_campaign() && frame.current_result(sim_world) == 1 {
         campaign_win(sim_world);
     }
     if frame.current_result(sim_world) != 0 {
@@ -976,9 +959,10 @@ fn scenario_id(world: &ee_sim::World) -> ee_sim::ids::ScenarioManagerId {
 
 /// The world's live effect manager (its Rust object is the first member).
 fn effect_manager(
+    owner: &crate::sim_world::WorldCell,
     sim_world: &ee_sim::World,
 ) -> Option<std::sync::Arc<ee_render::gfx::manager_obj::EeGfxEffectManager>> {
-    crate::gamecpp::fx_world::current(sim_world)
+    crate::gamecpp::fx_world::current(owner, sim_world)
 }
 
 /// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
@@ -1085,12 +1069,12 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
             .update(std::panic::Location::caller(), |sim_world| players.update_units(Some(frame.header), sim_world))
     });
     crate::sim_world::check_capture(&shared.recording, result);
-    if let Some(m) = frame.owner.inspect(std::panic::Location::caller(), effect_manager) {
+    if let Some(m) = frame.owner.inspect(std::panic::Location::caller(), |world| effect_manager(frame.owner, world)) {
         frame.owner.update(std::panic::Location::caller(), |sim_world| {
             let scope = WorldScope::outputs(sim_world);
             m.update(
                 scope.token(),
-                crate::gamecpp::fx_world::with_display(units.effect_tick(sim_world), sim_world),
+                ee_render::gfx::effect_world::shown(units.effect_tick(sim_world), sim_world),
                 sim_world,
             )
         });
@@ -1178,14 +1162,15 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
         sim_world.end_mods_tick(over);
     });
     if game_started {
-        let (options, has_points) = frame.owner.inspect(std::panic::Location::caller(), |world| {
+        let (chosen_civilization, has_points) = frame.owner.inspect(std::panic::Location::caller(), |world| {
             let view = frame.view(world);
             let points = |pl: ee_sim::world::PlayerView<'_>| pl.player().civilization.available_points > 0;
-            (*view.game_options().get(), view.in_arena(world).current_player().is_some_and(points))
+            (
+                world.game_options.is_campaign() || world.game_options.fields.is_scenario_game,
+                view.in_arena(world).current_player().is_some_and(points),
+            )
         });
-        if (campaign_name_length(world_handle(&p.shared)) > 0 && options.campaign_checksum > 0)
-            || options.is_scenario_game
-        {
+        if chosen_civilization {
             if has_points {
                 frame
                     .owner
@@ -1234,7 +1219,7 @@ fn physics_log(
     let kind = nemsg::message_type(message);
     let record = nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
     let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-    let entry = ee_sim::units::order_log::ee_units_order_log(sim_world, player, kind, bytes, time as u32, select);
+    let entry = ee_sim::units::order_log::order_log(sim_world, player, kind, bytes, time as u32, select);
     if let Some(line) = entry.and_then(|entry| entry.finish(sim_world)) {
         log.line(line.split('\0').next().unwrap_or_default().as_bytes());
     }
@@ -1434,7 +1419,7 @@ pub(crate) fn swap_camera(
 
 /// Scenario references have changed, but the swap queue has yet to release its holders.
 pub(crate) fn swap_effects(
-    _owner: &crate::sim_world::WorldCell,
+    owner: &crate::sim_world::WorldCell,
     pair: ee_sim::world::outputs::UnitSwap,
     sim_world: &mut ee_sim::World,
 ) {
@@ -1443,7 +1428,7 @@ pub(crate) fn swap_effects(
         pair.handles(world)
     })
     .expect("held swap units");
-    if let Some(m) = effect_manager(sim_world) {
+    if let Some(m) = effect_manager(owner, sim_world) {
         m.replace_unit(old, new, sim_world);
     }
 }

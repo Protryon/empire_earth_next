@@ -1,7 +1,6 @@
 //! The per-unit bindings' Lua helpers (`EECPNextUnits.cpp`, docs/Ai/AI_LUA_UNITS.md): the argument readers (ids,
-//! optional fields, `near`, a class, a layer, the units filter) and the result pushers (a command's result, a
-//! record's fields, a sorted id list). The bindings (`ai.units`, `ai.move`, ...) stay C++ over the game's objects
-//! and call these.
+//! optional fields, `near`, a class, a layer, the units filter) and the result pushers (a command's result, a record's
+//! fields, a sorted id list). The bindings (`ai.units`, `ai.move`, ...; units_bind.rs) call these.
 //!
 //! Every Lua API call is the C++'s, in its order (the same blocks allocated, the same metamethods run). A metamethod
 //! may raise (a script's `__index`): the functions here are `extern "C-unwind"` over `lua_api`'s `extern "C"`

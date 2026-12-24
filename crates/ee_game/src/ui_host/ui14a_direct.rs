@@ -247,8 +247,8 @@ pub(crate) fn md_in_game_view(_rec: &FormCallHead, x: f32, y: f32) -> bool {
 
 // ---- the unit hack's (EEUIFMGUnitHack.cpp)
 
-pub(crate) fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) {
-    send(M::kMessageHackANewUnit, &[V::integer(unit_type as i64), point(x, y), V::integer(flag as u8 as i64)]);
+pub(crate) fn uh_send_place(unit_type: i32, x: f32, y: f32, player: PlayerId) {
+    send(M::kMessageHackANewUnit, &[V::integer(unit_type as i64), point(x, y), V::integer(player.raw().into())]);
 }
 pub(crate) fn uh_send_load(unit_type: i32) {
     send(M::kMessageLoadUnitData, &[V::integer(unit_type as i64), V::integer(1)]);
@@ -647,28 +647,31 @@ pub(crate) fn pl_unlock_cursor() {
 pub(crate) fn pl_main_cancel(sim_world: &mut ee_sim::World) {
     main_form_ffi::set_ui_state_of(main_game_form(), Default::default(), sim_world)
 }
+fn placement_player(player: Option<PlayerId>, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+    r::player_in(sim_world, player?.index())
+}
 pub(crate) fn pl_gate_highlight(
     owner: &crate::sim_world::WorldCell,
-    player: i32,
+    player: Option<PlayerId>,
     wall_type: i32,
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_in(sim_world, player as usize),
+        placement_player(player, sim_world),
         i64::from(wall_type),
         sim_world,
     )
 }
 pub(crate) fn pl_gate_unhighlight(
     owner: &crate::sim_world::WorldCell,
-    player: i32,
+    player: Option<PlayerId>,
     wall_type: i32,
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_in(sim_world, player as usize),
+        placement_player(player, sim_world),
         i64::from(wall_type),
         sim_world,
     )
@@ -1195,14 +1198,14 @@ pub(crate) fn update_command(
     // Keep each release paired with its press instead of coalescing them into two flags.
     for change in changes {
         if change.down {
-            let Some(point) = cu::point_at(at, sim_world) else {
+            let Some(point) = cu::point_at(&owner.camera, at, sim_world) else {
                 execute(None, None, false, change.shift, sim_world);
                 continue;
             };
             if let Some(camera) = begin.filter(|_| drag.slot.is_none()) {
                 drag = Gesture::new(
                     CTL_COMMAND_UNITS,
-                    obj_direct::view_rect(),
+                    owner.camera.viewport().view_rectangle,
                     #[cfg(not(test))]
                     camera,
                     #[cfg(not(test))]
@@ -1215,7 +1218,7 @@ pub(crate) fn update_command(
         if !drag.active {
             continue;
         }
-        let point = cu::point_at(drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
+        let point = cu::point_at(&owner.camera, drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
         let dragged = drag.facing.is_some();
         let angle = drag.facing.or_else(|| drag.can_face.then(|| drag.group_facing(cu::selection_center(sim_world))));
         drag.cancel();
@@ -1248,9 +1251,9 @@ pub(crate) fn update_selection(
 ) {
     use crate::editor::editor_object::selection::{Button, Gesture, Pointer};
     use crate::input::input_direct;
-    use crate::ui_host::{obj_direct, tk_direct};
+    use crate::ui_host::tk_direct;
     let at = crate::gamecpp::msg_direct::mouse_position();
-    let view = obj_direct::view_rect();
+    let view = owner.camera.viewport().view_rectangle;
     let input = Pointer {
         view,
         press: begin.then_some(Button::Left),
@@ -1340,7 +1343,7 @@ fn gate_ghost(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
         gate.unit_class,
-        r::player_in(sim_world, gate.player as usize),
+        placement_player(gate.player, sim_world),
         sim_world,
     )
 }

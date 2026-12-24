@@ -3,12 +3,11 @@
 //! Other orders visit every eligible building and may enqueue five times.
 
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitActionID;
 use crate::units::host::{GroupRef, Host, EE_UNIT_ID_NONE};
 
 /// `kTechNone`
 const TECH_NONE: i32 = 100000;
-/// `kActionIdle`
-const ACTION_IDLE: i32 = 5000;
 /// the best building's queue before any (`theBestQueue`)
 const NO_QUEUE: usize = 10000;
 
@@ -90,7 +89,7 @@ pub(super) struct Queue {
 impl Queue {
     pub(super) fn issue(self, host: &mut impl Host, technology: i32, sim_world: &mut crate::World) {
         if self.interrupt {
-            host.unit_start_action(self.unit, ACTION_IDLE, sim_world);
+            host.unit_start_action(self.unit, EEUnitActionID::kActionIdle, sim_world);
         }
         host.unit_queue_research(self.unit, technology, self.front, sim_world);
     }
@@ -216,7 +215,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            player: PlayerHandle::from_u64(P as u64),
+            player: Some(PlayerHandle::fixture(P)),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             unit_type,
             hit_points: 100,
@@ -343,7 +342,7 @@ mod tests {
         h.research_states.insert(B, (0, 6, false));
         research_technology(&mut h, r(P), r(S), A, 77, false, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, true), (B, 77, true)]);
-        assert!(h.calls.contains(&Call::StartAction(A, ACTION_IDLE)));
-        assert!(!h.calls.contains(&Call::StartAction(B, ACTION_IDLE)));
+        assert!(h.calls.contains(&Call::StartAction(A, EEUnitActionID::kActionIdle)));
+        assert!(!h.calls.contains(&Call::StartAction(B, EEUnitActionID::kActionIdle)));
     }
 }

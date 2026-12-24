@@ -1,8 +1,7 @@
 //! EEScreens.cpp's member shims Rust answers itself (LLE/UI lane, round 4, the data records pass): the calls of
-//! [`Cpp`](crate::ui_host::game_cpp::Cpp) marked `= scr_rec::name` in game_cpp.rs. Each was a one-statement C++
-//! shim that read or wrote one member of a Rust C-layout record a C++ class derives from: the game options'
-//! and their players' (`EeAppOptionsFields`, `EeAppOptionsPlayerFields`, each its class's first base), the
-//! settings', the camera's, the mouse's, the units' and the main game form's. The
+//! [`Cpp`](crate::ui_host::game_cpp::Cpp) marked `= scr_rec::name` in game_cpp.rs. Each was a one-statement C++ shim
+//! that read or wrote one member of a record: the game options' and their players' (`EeAppOptionsFields`,
+//! `EeAppOptionsPlayerFields`), the settings', the camera's, the mouse's, the units' and the main game form's. The
 //! reaches are uit_direct.rs' helpers.
 //!
 //! The C++ casts are kept (`long` sign-extends, `unsigned long` zero-extends); where the C++ would have crashed on
@@ -12,44 +11,36 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::app::game_options::EeAppOptionsFields;
-use crate::gamecpp::{global_objects, records};
+use crate::gamecpp::global_objects;
 use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
-use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::ui_runtime::world_form::FormKey;
+use ee_sim::app::options::{GameOptions, GameOptionsPlayer};
 use ee_sim::ids::UnitHandle;
 
 // ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.lobby_options`; gGameState's)
 
-/// `gWorld.lobby_options`' record over `f`.
-fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R, sim_world: &ee_sim::World) -> R {
-    crate::gamecpp::records::edit_lobby_options(&sim_world.shared, f)
+pub(crate) fn options_set_load_type(load_type: i32, sim_world: &mut ee_sim::World) {
+    sim_world.lobby_options.fields.load_type = load_type as u32;
+}
+pub(crate) fn options_set_multiplayer(multiplayer: bool, sim_world: &mut ee_sim::World) {
+    sim_world.lobby_options.fields.is_multiplayer = multiplayer;
+}
+pub(crate) fn options_set_difficulty(level: i32, sim_world: &mut ee_sim::World) {
+    sim_world.lobby_options.fields.difficulty = level as u32;
+}
+/// The lobby's game is a single player's.
+pub(crate) fn world_lobby_single(sim_world: &mut ee_sim::World) {
+    sim_world.lobby_options.fields.is_multiplayer = false;
+}
+/// Whether the game being staged is a multiplayer one.
+pub(crate) fn sc_game_state_multiplayer(multiplayer: bool, sim_world: &mut ee_sim::World) {
+    sim_world.staged_game.options.fields.is_multiplayer = multiplayer;
 }
 
-pub(crate) fn options_set_load_type(load_type: i32, sim_world: &ee_sim::World) {
-    with_lobby(|o| o.load_type = load_type as u32, sim_world)
-}
-pub(crate) fn options_set_multiplayer(multiplayer: bool, sim_world: &ee_sim::World) {
-    with_lobby(|o| o.is_multiplayer = multiplayer, sim_world)
-}
-pub(crate) fn options_set_difficulty(level: i32, sim_world: &ee_sim::World) {
-    with_lobby(|o| o.difficulty = level as u32, sim_world)
-}
-/// `gWorld.GetLobbyOptions().is_multiplayer = false`.
-pub(crate) fn world_lobby_single(sim_world: &ee_sim::World) {
-    with_lobby(|o| o.is_multiplayer = false, sim_world)
-}
-/// `gGameState.game_options.is_multiplayer = multiplayer`.
-pub(crate) fn sc_game_state_multiplayer(multiplayer: bool) {
-    crate::gamecpp::records::edit_state_options(|r| r.is_multiplayer = multiplayer);
-}
-
-/// The options' values the lobby reads; the default without options.
-pub(crate) fn read_options(o: usize) -> EeScreensLobbyOptionsRecord {
-    if o == 0 {
-        return EeScreensLobbyOptionsRecord::default();
-    }
-    records::with_options(o, |o| EeScreensLobbyOptionsRecord {
+/// The options' values the lobby reads.
+pub(crate) fn read_options(options: &GameOptions) -> EeScreensLobbyOptionsRecord {
+    let o = &options.fields;
+    EeScreensLobbyOptionsRecord {
         load_type: o.load_type,
         map_size: o.map_size,
         resources: o.resources,
@@ -68,17 +59,14 @@ pub(crate) fn read_options(o: usize) -> EeScreensLobbyOptionsRecord {
         lock_speed: o.lock_speed,
         cheat_codes: o.cheat_codes,
         victory: o.victory,
-    })
+    }
 }
 
 // ---- the game options' players
 
-/// A slot of the options' players with its name; the default without a slot.
-pub(crate) fn read_player(slot: usize) -> LobbyPlayer {
-    if slot == 0 {
-        return LobbyPlayer::default();
-    }
-    let p = global_objects::options_player(slot);
+/// A slot of the options' players with its name.
+pub(crate) fn read_player(slot: &GameOptionsPlayer) -> LobbyPlayer {
+    let p = &slot.fields;
     let r = EeScreensLobbyPlayerRecord {
         kind: p.kind(),
         loaded_type: p.loaded_type,
@@ -92,32 +80,24 @@ pub(crate) fn read_player(slot: usize) -> LobbyPlayer {
         b36: p.b36,
         engine: p.engine,
     };
-    let mut name = Vec::new();
-    crate::ui_host::str_direct::out_wide(EeScreensShimOut::of(&mut name), global_objects::opt_player_name(slot));
-    LobbyPlayer { r, name }
+    LobbyPlayer { r, name: slot.name.bytes_vec() }
 }
 
-/// Puts a record and a name into a slot; nothing without a slot.
-pub(crate) fn write_player(slot: usize, player: &LobbyPlayer) {
-    if slot == 0 {
-        return;
-    }
-    let r = &player.r;
-    records::edit_options_player(slot, |p| {
-        p.set_kind(r.kind);
-        p.loaded_type = r.loaded_type;
-        p.ping = r.ping;
-        p.slot = r.slot;
-        p.color = r.color;
-        p.team = r.team;
-        p.starting_citizens = r.citizens;
-        p.is_local = r.is_local;
-        p.is_ready = r.is_ready;
-        p.b36 = r.b36;
-        p.engine = r.engine;
-    });
-    let name = global_objects::opt_player_name(slot);
-    crate::ui_host::str_direct::assign_wide_text(name, EeScreensShimText::of(&player.name));
+/// Puts a record and a name into a slot.
+pub(crate) fn write_player(slot: &mut GameOptionsPlayer, player: &LobbyPlayer) {
+    let (p, r) = (&mut slot.fields, &player.r);
+    p.set_kind(r.kind);
+    p.loaded_type = r.loaded_type;
+    p.ping = r.ping;
+    p.slot = r.slot;
+    p.color = r.color;
+    p.team = r.team;
+    p.starting_citizens = r.citizens;
+    p.is_local = r.is_local;
+    p.is_ready = r.is_ready;
+    p.b36 = r.b36;
+    p.engine = r.engine;
+    slot.name.assign_bytes(&player.name);
 }
 
 // ---- the settings, the camera, the mouse
@@ -198,15 +178,12 @@ fn only_the_units_on_the_map_that_can_hide_are_marked_moved() {
 
 #[test]
 fn a_lobby_slot_and_the_options_are_read_and_written_whole() {
-    let o = global_objects::new_options();
-    global_objects::edit_options(o, |fields| {
-        fields.epoch_start = -2;
-        fields.load_type = u32::MAX;
-        fields.is_multiplayer = true;
-    });
-    let options = read_options(o);
+    let mut o = GameOptions::default();
+    o.fields.epoch_start = -2;
+    o.fields.load_type = u32::MAX;
+    o.fields.is_multiplayer = true;
+    let options = read_options(&o);
     assert_eq!((options.epoch_start, options.load_type, options.multiplayer), (-2, u32::MAX, true));
-    assert_eq!(read_options(0), EeScreensLobbyOptionsRecord::default());
 
     let r = EeScreensLobbyPlayerRecord {
         kind: ee_sim::app::options_fields::PlayerKind::Open,
@@ -222,11 +199,7 @@ fn a_lobby_slot_and_the_options_are_read_and_written_whole() {
         engine: 8,
     };
     let player = LobbyPlayer { r, name: "Zoé".into() };
-    let slots = [0, 1].map(|index| global_objects::opt_slot(o, index));
-    write_player(slots[1], &player);
-    assert_eq!(read_player(slots[1]), player);
-    assert_ne!(read_player(slots[0]), player);
-    write_player(0, &player);
-    assert_eq!(read_player(0), LobbyPlayer::default());
-    global_objects::delete_game_options(o);
+    write_player(&mut o.players[1], &player);
+    assert_eq!(read_player(&o.players[1]), player);
+    assert_ne!(read_player(&o.players[0]), player);
 }

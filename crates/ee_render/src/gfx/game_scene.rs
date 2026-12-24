@@ -1,17 +1,15 @@
-//! What the 3D scene keeps between frames: its environment (the colours, the light fade, the fog and the sun), its
-//! one light, the clocks its animations run on and the textures loaded once for it. The renderer owns it: the graphics
-//! thread reads and steps it while it draws. The other threads ask for a change with a message to that thread
+//! What the 3D scene keeps between frames: its environment (the colours, the light fade, the fog and the sun),
+//! the clocks its animations run on and the textures loaded once for it. The renderer owns it: the graphics thread
+//! reads and steps it while it draws. The other threads ask for a change with a message to that thread
 //! ([`SceneChange`]), which makes it at the start of its next frame.
 
 use ee_base::math::types::GeVector;
 
 use crate::gfx::capture::SwayClock;
-use crate::gfx::light::Light;
 use crate::gfx::raster::EeGfxTexture;
 use crate::gfx::ro_terrain::EeGfxTerrainTextures;
 use crate::gfx::scene::{self, EeGfxSceneFade};
 use crate::renderer::textures::AnimatedTextureId;
-use crate::renderer::Renderer;
 
 /// The scene's environment.
 pub struct SceneEnvironment {
@@ -138,9 +136,6 @@ pub enum SceneChange {
 pub struct GameScene {
     pub environment: SceneEnvironment,
     pub clocks: FrameClocks,
-    pub light: Light,
-    /// The light's slot in the renderer's scene lights: none before it is added, or when they were all in use.
-    light_slot: Option<u32>,
     /// The space maps' cliff textures, loaded once and handed to each terrain mesh.
     cliffs: Vec<Option<AnimatedTextureId>>,
     /// The area effects' textures, from the sky models' creation to their release.
@@ -148,13 +143,9 @@ pub struct GameScene {
 }
 
 impl GameScene {
-    /// The light, the time-of-day colour, the fade and the letterbox as a new scene has them.
+    /// The time-of-day colour, the fade and the letterbox as a new scene has them.
     pub fn reset(&mut self) {
         self.environment.reset();
-        self.light.attenuation0 = 1.0;
-        self.light.attenuation1 = 0.0;
-        self.light.attenuation2 = 0.0;
-        self.light.style = 1;
         self.clocks.letterbox_zoom = 1.0;
     }
 
@@ -182,23 +173,6 @@ impl GameScene {
     /// The ring texture of the area effects, which the ground circles and the grid runs use too.
     pub fn area_effect_texture(&self) -> EeGfxTexture {
         self.area_textures.map_or(EeGfxTexture::NONE, |textures| textures.area_effect)
-    }
-}
-
-impl Renderer {
-    /// The scene's light added to the scene lights, its slot kept.
-    pub fn add_scene_light(&mut self) {
-        let light = self.game_scene().light.scene_light();
-        self.game_scene_mut().light_slot = self.scene_lights_mut().add(light);
-    }
-
-    /// The scene light's changes sent to the slot [`Renderer::add_scene_light`] got.
-    pub fn update_scene_light(&mut self) {
-        let scene = self.game_scene();
-        let (slot, light) = (scene.light_slot, scene.light.scene_light());
-        if let Some(slot) = slot {
-            self.scene_lights_mut().update(slot, light);
-        }
     }
 }
 
@@ -239,12 +213,10 @@ mod tests {
         let mut scene = GameScene::default();
         scene.clocks =
             FrameClocks { letterbox_zoom: 0.25, grid_phase: 0.5, scene_last: Some(40), frame: 7, ..scene.clocks };
-        scene.light.attenuation1 = 2.0;
         scene.change(SceneChange::Reset);
         let clocks = scene.clocks;
         assert_eq!((clocks.letterbox_zoom, clocks.grid_phase), (1.0, 0.5));
         assert_eq!((clocks.scene_last, clocks.frame), (Some(40), 7));
-        assert_eq!((scene.light.attenuation0, scene.light.attenuation1, scene.light.style), (1.0, 0.0, 1));
     }
 
     #[test]
@@ -265,18 +237,5 @@ mod tests {
         let mut scene = GameScene::default();
         scene.cliff_textures(|| vec![None; 2]);
         assert_eq!(scene.cliff_textures(|| panic!("already loaded")).len(), 2);
-    }
-
-    #[test]
-    fn the_light_is_updated_in_its_own_slot() {
-        let mut renderer = Renderer::default();
-        renderer.game_scene_mut().light.style = 1;
-        renderer.update_scene_light();
-        assert_eq!(renderer.scene_lights().in_use().count(), 0);
-        renderer.add_scene_light();
-        renderer.game_scene_mut().light.set_direction([0.0, 0.0, -1.0]);
-        renderer.update_scene_light();
-        let lights: Vec<_> = renderer.scene_lights().in_use().copied().collect();
-        assert_eq!(lights, [renderer.game_scene().light.scene_light()]);
     }
 }

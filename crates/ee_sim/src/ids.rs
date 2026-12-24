@@ -68,6 +68,8 @@ pub struct PlayerId(u8);
 impl PlayerId {
     /// Total number of fixed player slots in a world (`EE_WORLD_PLAYER_SLOTS`).
     pub const MAX_SLOTS: usize = 17;
+    /// Nature, player 0.
+    pub const GAIA: Self = Self(0);
 
     /// Creates a `PlayerId` if `slot < MAX_SLOTS`, otherwise `None`.
     pub const fn new(slot: u8) -> Option<Self> {
@@ -460,6 +462,8 @@ define_opaque_handle! {
     CalamityHelperHandle = CalamityHelper;
     /// A game's weather: the world's, or the one of a game being made or loaded.
     EnvironmentHandle = Environment;
+    /// The manager of the effects drawn for a game: the world's, or the one of a game being made or loaded.
+    EffectManagerHandle = EffectManager;
     /// The contagion functor of a calamity class.
     ContagionFunctorHandle;
     /// A unit set: its index in the table plus one.
@@ -527,8 +531,8 @@ impl PlayerKey for usize {
     }
 }
 
-/// What a unit lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
-/// passes on. The integer forms go with the last `unit: u64`. A handle outlives its unit and then finds nothing.
+/// What a unit lookup takes: a handle, or a handle that may be missing. A handle outlives its unit and then finds
+/// nothing.
 pub trait UnitHandleKey: Copy {
     fn key(self) -> Option<UnitHandle>;
 }
@@ -547,8 +551,8 @@ impl UnitHandleKey for Option<UnitHandle> {
     }
 }
 
-/// What a lookup of a herd, a town, a pathing area, a map, a tile or a unit-class upgrade takes: the handle, a handle
-/// that may be missing, or the integer that code not yet converted passes on. The integer forms go with the last `u64` that names one of them.
+/// What a lookup of a herd, a town, a pathing area, a map, a tile or a unit-class upgrade takes: the handle, or a handle
+/// that may be missing.
 pub trait HandleKey<H>: Copy {
     fn key(self) -> Option<H>;
 }
@@ -570,12 +574,6 @@ macro_rules! handle_keys {
                 }
             }
 
-            impl HandleKey<$name> for u64 {
-                #[inline]
-                fn key(self) -> Option<$name> {
-                    $name::from_u64(self)
-                }
-            }
         )*
     };
 }

@@ -1,7 +1,7 @@
 //! Golden values from the real C++ (`golden_math.txt`): a scratch program linked the unmodified GE math units and
 //! `UMath.cpp` (the game build's objects, clang-cl -O1) and ran every function over inputs from a small LCG; for each
 //! section it printed the case count, an FNV-1a digest of every output bit pattern, and the first six cases in full.
-//! These tests draw the same inputs in the same order, call the C ABI the C++ forwarders call, and compare.
+//! These tests draw the same inputs in the same order, call the same functions, and compare.
 //!
 //! Outputs the C++ leaves unwritten keep a sentinel (-12345.5), so "not written" is pinned too; the aliased calls
 //! (an output that is also an input) are cases of their own.

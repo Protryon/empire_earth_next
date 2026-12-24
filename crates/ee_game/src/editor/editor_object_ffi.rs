@@ -118,7 +118,7 @@ impl ObjectHost for Host {
 
     fn pointer(&self) -> Pointer {
         Pointer {
-            view: crate::ui_host::obj_direct::view_rect(),
+            view: self.0.camera.viewport().view_rectangle,
             press: if Ffi.mouse_left_just_pressed() {
                 Some(Button::Left)
             } else if Ffi.mouse_right_just_pressed() {
@@ -143,7 +143,8 @@ impl ObjectHost for Host {
             }
             Gesture::Click(Button::Right, at) => {
                 // (a miss gives the closest tile's centre)
-                let point = crate::gamecpp::utilities::point_unit_or_tile(at, false, sim_world).position;
+                let point =
+                    crate::gamecpp::utilities::point_unit_or_tile(&self.0.camera, at, false, sim_world).position;
                 ui14a_direct::trigger_remove(self.0, point.x, point.y, sim_world);
             }
             Gesture::SameType => {

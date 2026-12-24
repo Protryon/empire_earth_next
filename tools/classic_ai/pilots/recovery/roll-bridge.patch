@@ -1,0 +1,55 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -789,15 +789,21 @@
+             delay = math.max(delay, math.min(5000, wait))
+         end
+     end
+-    local function on_time(cost)
++    -- Allow the first replacements before the other resources catch up.
++    -- Limit all spending that risks delaying this age to one income
++    -- window per resource, even after the first relief force is lost.
++    local function financing(cost)
++        local late = {}
+         for _, r in ipairs(RES) do
++            late[r] = g.late and g.late[r] or 0
+             local price = cost[r] or 0
+             local short = (goal[r] or 0) - stock[r] + price
+             if price > 0 and short > 0 and short * 1000 > (delay - 1000) * (view.income[r] or 0) then
+-                return false
+-            end
+-        end
+-        return true
++                late[r] = late[r] + price
++                if late[r] > (view.income[r] or 0) then return nil end
++            end
++        end
++        return late
+     end
+     local credit = {}
+     for _, r in ipairs(RES) do credit[r] = (total[r] - g.first[r]) // 3 end
+@@ -811,19 +817,23 @@
+         for _, r in ipairs(RES) do
+             if (cost[r] or 0) > math.min(credit[r] - g.paid[r], stock[r]) then return false end
+         end
+-        if not draws_on(stock, cost, 1, goal, 1000) or not on_time(cost) then return false end
++        if not draws_on(stock, cost, 1, goal, 1000) then return false end
++        local late = financing(cost)
++        if not late then return false end
+         local t = M.class_tech(view, q.class)
+         local now = t and ai.techs{id = t.id}[1]
+         if not now or not now.producible or not now.affordable then return false end
+         if start_production(view, memory, q, 1, true) == 0 then return false end
++        g.late = late
+         local p = g.paid
+         for _, r in ipairs(RES) do p[r] = p[r] + (cost[r] or 0) end
+         print(string.format("classic_lua guard.rearm to=%d since=%d class=%s tech=%d start=%d ready=%d"
+             .. " delay=%d rates=%d/%d/%d/%d/%d stock=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d"
+-            .. " credit=%d/%d/%d/%d/%d paid=%d/%d/%d/%d/%d", age, g.at, q.class, t.id, g.start, strength,
++            .. " late=%d/%d/%d/%d/%d credit=%d/%d/%d/%d/%d paid=%d/%d/%d/%d/%d", age, g.at, q.class, t.id, g.start, strength,
+             delay, view.income.food, view.income.wood, view.income.stone, view.income.gold, view.income.iron,
+             stock.food, stock.wood, stock.stone, stock.gold, stock.iron,
+             goal.food or 0, goal.wood or 0, goal.stone or 0, goal.gold or 0, goal.iron or 0,
++            late.food, late.wood, late.stone, late.gold, late.iron,
+             credit.food, credit.wood, credit.stone, credit.gold, credit.iron, p.food, p.wood, p.stone, p.gold, p.iron))
+         return true
+     end

@@ -213,11 +213,15 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn prepare_map_save(&mut self, world: &mut World) {
         self.c.ug_prepare_save(world, self.ui.owner);
     }
-    fn save_default_scenario(&mut self, world: &mut World) -> bool {
-        self.c.ug_save_scenario(world) as i32 == 0
+    fn save_default_scenario(&mut self, world: &mut World) -> Result<(), Vec<u8>> {
+        let mut why = Vec::new();
+        match self.c.ug_save_scenario(Out::of(&mut why), world) as i32 {
+            0 => Ok(()),
+            _ => Err(why),
+        }
     }
-    fn show_save_error(&mut self) {
-        self.c.ug_save_error();
+    fn show_save_error(&mut self, why: &[u8]) {
+        self.c.ug_save_error(Text::of(why));
     }
     fn select_default_scenario(&mut self, world: &mut World) {
         let mut extension = Vec::new();
@@ -232,9 +236,9 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.message(string_ids::IDS_THERE_WAS_ERROR_TRYING_TO_LOAD);
     }
     fn header_loads(&mut self, file: &mut DataFile, world: &mut World) -> bool {
-        let header = self.c.header_new(world);
-        self.c.header_set_versions(&header);
-        self.c.header_load(&header, file, world) == 0
+        let mut header = self.c.header_new(world);
+        self.c.header_set_versions(&mut header);
+        self.c.header_load(&mut header, file, world) == 0
     }
     fn file_is_scenario(&mut self, file: &DataFile) -> bool {
         self.c.ug_file_is_scenario(Text::of(file.name()))

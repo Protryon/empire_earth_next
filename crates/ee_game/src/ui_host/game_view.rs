@@ -171,7 +171,7 @@ pub(crate) fn resign_hidden<C: Cpp + ?Sized>(c: &mut C, world: &World) -> bool {
 /// The lobby's slot, as the loading screen shows it.
 pub(crate) fn loading_slot<C: Cpp + ?Sized>(c: &mut C, index: u32, world: &World) -> SplashSlot {
     let begun = sgvw::begin();
-    let slot = crate::lobby::lobby_calls::player(c, LobbySource::Lobby, index, world).r;
+    let slot = c.read_player(LobbySource::Lobby, index, world).r;
     if let Some(read) = begun {
         sgvw::record(read, &format!("V loading_slot {index} -> {} {}", slot.kind as u8, u32::from(slot.is_local)));
     }
@@ -179,14 +179,12 @@ pub(crate) fn loading_slot<C: Cpp + ?Sized>(c: &mut C, index: u32, world: &World
 }
 /// The colour of the player in a lobby slot.
 pub(crate) fn slot_colour<C: Cpp + ?Sized>(c: &mut C, index: u32, world: &World) -> [f32; 3] {
-    let slot = crate::lobby::lobby_calls::player(c, LobbySource::Lobby, index, world);
+    let slot = c.read_player(LobbySource::Lobby, index, world);
     player_colour(c, slot.r.color)
 }
 /// The name in a lobby slot.
 pub(crate) fn slot_name<C: Cpp + ?Sized>(c: &mut C, index: u32, world: &World) -> Vec<u8> {
-    text("slot_name", index, |out| {
-        out.0.extend_from_slice(&crate::lobby::lobby_calls::player(c, LobbySource::Lobby, index, world).name)
-    })
+    text("slot_name", index, |out| out.0.extend_from_slice(&c.read_player(LobbySource::Lobby, index, world).name))
 }
 /// The chat log's lines, each its sender and its text; none without an interface.
 pub(crate) fn chat_log() -> Vec<ChatEntry> {
@@ -404,8 +402,7 @@ pub(crate) fn civilization_name<C: Cpp + ?Sized>(c: &mut C, player: u32, world: 
 }
 /// The map type of a source of lobby options.
 pub(crate) fn map_type<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, world: &World) -> Vec<u8> {
-    let options = crate::lobby::lobby_calls::options_of(c, source, world);
-    text("map_type", source as u32, |out| c.gt_map_type(options, out))
+    text("map_type", source as u32, |out| c.gt_map_type(source, out, world))
 }
 
 #[cfg(test)]

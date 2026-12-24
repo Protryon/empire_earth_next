@@ -3,8 +3,8 @@
 //! random map starts with, and the random map's first slot table (you against one computer, the other slots
 //! closed).
 //!
-//! The C++ keeps the edit box, the strings, `gGameOptions` and the server it starts; it hands over the name's
-//! characters and fills the slots from the plan.
+//! The edit box, the strings, the game's options and the server are the caller's; it hands over the name's characters
+//! and fills the slots from the plan.
 
 /// `PlatIsMbcSpace` of a name's character as `EEIsValidName` passes it: the first byte as a `char`, sign-extended
 /// (a multi-byte character's lead byte is never a space).

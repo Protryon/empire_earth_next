@@ -1,16 +1,14 @@
-//! `EEUnitClass`'s plain members as a Rust record the C++ class derives from (R5b.4, the twenty-seventh round):
-//! `class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields` (ee/EEUnit.h), as the units'
-//! records of unit_fields.rs. The fields keep their C++ names and types (`c_long`/`c_ulong` are the C++ `long`/
-//! `unsigned long` on every data model) and their order; `air_traffic_type` and `commands` (+0x28, +0x3c in the
-//! original, between the names and the research list) come first, then the block from `cruise_altitude` (+0x11c)
-//! to `is_paratrooper_bomber` (+0x326). The unused members `mIsMediaLoaded`, `mB329` and
-//! `mS32A` are gone.
+//! `EEUnitClass`'s plain members as a record, as the units' records of unit_fields.rs, in the original's order;
+//! `air_traffic_type` and `commands` (+0x28, +0x3c in the original, between the names and the research list) come
+//! first, then the block from `cruise_altitude` (+0x11c) to `is_paratrooper_bomber` (+0x326). The unused members
+//! `mIsMediaLoaded`, `mB329` and `mS32A` are gone.
 //!
 //! The constructor's copies from the database row (`EEUnitClassRecord`, ee_data's generated record) are [`fill`]:
 //! the original's statements in order, with what the C++ looks up elsewhere (the tech tree's epoch, the calamity
 //! technology, the animal id) passed in [`EeUnitsUnitClassFillIn`] and the patrol action found in the class's
 //! Rust script (script.rs).
 
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;
 
@@ -60,11 +58,9 @@ const TERRAIN_SPACE: usize = 12;
 /// the command that makes a class change behaviour, and the patrol command
 const COMMAND_BEHAVIOR: u32 = 0x1d;
 const COMMAND_PATROL: u32 = 0x12;
-/// `kActionGetNextPatrolPoint`
-const ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
 
 pub(super) fn has_patrol_action(script: &crate::units::script::Script) -> bool {
-    script.actions.contains_key(&ACTION_GET_NEXT_PATROL_POINT)
+    script.actions.contains_key(&EEUnitActionID::kActionGetNextPatrolPoint)
 }
 
 /// the largest line of sight (0x447ac8)

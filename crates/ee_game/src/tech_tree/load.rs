@@ -9,7 +9,7 @@ use ee_base::fs::{FsFile as _, GameFile, ResultCode as _};
 
 /// `kErrorOK`.
 const TB_OK: i64 = 0;
-/// `kTechFirstNodeID` (static_assert'd in EETechTreeEpoch.cpp): the first id of a node (an epoch's ids are below).
+/// `kTechFirstNodeID`: the first id of a node (an epoch's ids are below).
 const TB_FIRST_NODE_ID: i32 = 1000;
 
 /// Read the complete entry before borrowing the database. As in the original,

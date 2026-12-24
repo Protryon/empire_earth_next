@@ -12,6 +12,7 @@ use crate::combat::goal_attack::EeCombatAttackGoal;
 use crate::combat::goal_heal::EeCombatHealGoal;
 use crate::combat::goal_objects::GroundGoal;
 use crate::ids::GoalId;
+use crate::unit_ids::EEUnitActionID;
 use crate::units::build::Build;
 use crate::units::calamity::Cast;
 use crate::units::explore::Explore;
@@ -20,9 +21,6 @@ use crate::units::load::Load;
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::patrol::Patrol;
 use crate::units::unload::Unload;
-
-/// `kActionIdle`
-pub const ACTION_IDLE: u32 = 5000;
 
 /// Per-kind state owned by a [`Goal`].
 #[derive(Clone, Debug, Default)]
@@ -49,7 +47,7 @@ pub enum GoalKind {
 pub struct Goal {
     pub is_active: bool,
     pub kind: u8,
-    pub action: u32,
+    pub action: EEUnitActionID,
     pub start_time: u32,
     pub creation_time: u32,
     pub id: u32,
@@ -64,7 +62,7 @@ impl Default for Goal {
         Self {
             is_active: false,
             kind: 0,
-            action: 0,
+            action: EEUnitActionID::kActionInvalid,
             start_time: 0,
             creation_time: 0,
             id: 0,
@@ -126,7 +124,7 @@ impl Goals {
         self.arena.insert(Goal {
             is_active: true,
             kind,
-            action: ACTION_IDLE,
+            action: EEUnitActionID::kActionIdle,
             start_time: 0,
             creation_time,
             id,

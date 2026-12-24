@@ -249,7 +249,7 @@ pub fn prepare_local_ai(
         let view = header.of(world);
         let opponent = (1..view.num_players() as usize)
             .filter(|&i| i != id.index())
-            .find_map(|i| view.player_handle(i))
+            .find_map(|i| view.player_key(i))
             .and_then(|handle| world.player_by_handle_mut(handle))
             .and_then(|p| p.computer_mut())
             .ok_or("missing computer opponent")?;
@@ -264,7 +264,11 @@ pub fn prepare_local_ai(
 /// The save restores the controllers and their purchases. The simulator's
 /// victory policy lives outside the archive. With an AI in the local seat,
 /// both the no-human shortcut and the idle-human protection must stay off.
-pub(super) fn restore_local_seat(local: u64, options: &mut super::options::Options, world: &mut ee_sim::World) {
+pub(super) fn restore_local_seat(
+    local: Option<PlayerHandle>,
+    options: &mut super::options::Options,
+    world: &mut ee_sim::World,
+) {
     if world.player_by_handle(local).is_some_and(|p| p.is_computer()) {
         options.no_human_defeat = false;
         options.human_out = false;
@@ -285,9 +289,9 @@ pub fn prepare_human(
     human_out: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(human) = header.of(sim_world).current_player_handle().map(|handle| handle as usize) else { return };
+    let Some(human) = header.of(sim_world).current_player_key() else { return };
     let prepared = (|world: &mut ee_sim::World| {
-        let Some(player) = world.player_by_handle_mut(human as u64) else { return false };
+        let Some(player) = world.player_by_handle_mut(human) else { return false };
         player.saved.civilization_chosen = true;
         player.saved.civilization_locked = true;
         true
@@ -296,7 +300,7 @@ pub fn prepare_human(
         return;
     }
     for i in 1..header.of(sim_world).num_players() as usize {
-        let Some(other) = header.of(sim_world).player_handle(i).map(|handle| handle as usize) else { continue };
+        let Some(other) = header.of(sim_world).player_key(i) else { continue };
         if other == human {
             continue;
         }
@@ -936,7 +940,7 @@ pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_wor
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
 pub(super) fn end_sweep(
-    arena: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     arg: i32,
     token: &ee_sim::world::WorldRead,
     shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -946,7 +950,7 @@ pub(super) fn end_sweep(
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        if let Some(manager) = crate::gamecpp::fx_world::current(sim_world) {
+        if let Some(manager) = crate::gamecpp::fx_world::current(owner, sim_world) {
             ee_render::gfx::effect_sweep::sweep(&manager, token, sim_world);
         }
         recording.flush_combat();
@@ -956,13 +960,13 @@ pub(super) fn end_sweep(
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        ee_sim::units::ag_sweep::ee_units_ag_sweep(arena, recording, sim_world);
+        ee_sim::units::ag_sweep::active_group_sweep(owner, recording, sim_world);
         recording.flush_combat();
         recording.close();
         return;
     }
     if arg & 1 != 0 {
-        list_search_sweep(arena, recording, sim_world);
+        list_search_sweep(owner, recording, sim_world);
     }
     if arg & 8 != 0 {
         // EEMap's sight and out-of-synch checksum (MAPS, MAPK; their TSGT): no game reaches them. The changed sight
@@ -970,7 +974,7 @@ pub(super) fn end_sweep(
         recording.flush_combat();
         capture_only_list(recording, &[tag(b"MAPS"), tag(b"MAPK"), tag(b"TSGT")]);
         recording.exclusive(true);
-        sight_capture_sweep(arena, recording, sim_world);
+        sight_capture_sweep(owner, recording, sim_world);
         // EEWorld::RecordStatistics (WSTA): only a game left runs it (EEWorld::Clear); its random draws and the
         // computers' topped-up totals reach nothing after it
         capture_only(recording, tag(b"WSTA"));
@@ -980,7 +984,7 @@ pub(super) fn end_sweep(
         recording.close();
     }
     if arg & 16 != 0 {
-        missile_sweep(arena, shared, sim_world);
+        missile_sweep(owner, shared, sim_world);
         // the missiles it made stay on the map (the AI and UI threads would see them): nothing records after it
         recording.flush_combat();
         recording.close();
@@ -1001,7 +1005,7 @@ mod tests {
         let mut player = ee_sim::world::Player::new();
         player.kind.kind = Human;
         world.set_player(id, Box::new(player));
-        let local = world.player_handle(id);
+        let local = world.player_key(id);
         world.defeat_guard.configure(true);
         restore_local_seat(local, &mut options, &mut world);
         assert!(options.no_human_defeat && options.human_out);
@@ -1011,7 +1015,7 @@ mod tests {
         let mut computer = ee_sim::world::Player::new_computer();
         computer.kind.kind = Computer;
         world.set_player(id, Box::new(computer));
-        restore_local_seat(world.player_handle(id), &mut options, &mut world);
+        restore_local_seat(world.player_key(id), &mut options, &mut world);
         assert!(!options.no_human_defeat && !options.human_out);
         assert!(world.defeat_guard.computer_match);
         assert!(!world.defeat_guard.prevent_local_defeat());

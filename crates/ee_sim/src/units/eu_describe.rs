@@ -1,6 +1,5 @@
 //! `EEUnit::Describe` and `DescribeLong` (the units' lane, round 9; were EEUnit.cpp): the debug texts. Units round 22:
-//! the texts are made here (the C++ host's `sprintf` statements into its scratch `UWideString` went) and appended to
-//! the caller's `UWideString` using owned class names.
+//! the texts are made here and appended to the caller's `UWideString` using owned class names.
 
 /// `RTSUnit::Describe` (`long` false) or `DescribeLong`'s text: the id's low 24 bits and the tile (were ee_game rts
 /// units.rs's).

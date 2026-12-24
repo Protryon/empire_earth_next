@@ -166,7 +166,7 @@ impl PlayerMutation for WriteStat {
             UpgradeChange::Range(v) => {
                 let (class, projectile) = upgrade.linked_classes(table);
                 if let Some(class) = class {
-                    crate::units::improve::ee_units_upgrade_set_range(
+                    crate::units::improve::upgrade_set_range(
                         &mut upgrade.fields,
                         &class.fields,
                         projectile.map(|c| &c.fields),
@@ -176,7 +176,7 @@ impl PlayerMutation for WriteStat {
             }
             UpgradeChange::Speed(v) => {
                 if let Some(class) = upgrade.class_id().and_then(|id| table.get(id)) {
-                    crate::units::stats::ee_units_upgrade_set_max_velocity(&mut upgrade.fields, &class.fields, v);
+                    crate::units::stats::upgrade_set_max_velocity(&mut upgrade.fields, &class.fields, v);
                 }
             }
         }
@@ -243,7 +243,7 @@ pub fn to_long(value: f32) -> i32 {
     }
 }
 
-/// A C++ `long` held as i64, as the C++ reads it.
+/// The original's `long` held as i64.
 fn long(v: i64) -> i32 {
     v as i32
 }

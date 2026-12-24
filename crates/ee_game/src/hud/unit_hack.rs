@@ -8,6 +8,7 @@
 //! returns after its tile and key reads, kept as it was.
 
 use ee_data::known;
+use ee_sim::ids::PlayerId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// The form's two list boxes the hack reads.
@@ -39,10 +40,10 @@ pub trait UnitHackHost {
     /// The key's value (0 when up).
     fn key(&mut self, key: HackKey) -> i32;
     /// Whether player slot `player` is empty or the local player.
-    fn player_skipped(&mut self, player: i32, sim_world: &ee_sim::World) -> bool;
-    fn local_player(&mut self) -> i32;
+    fn player_skipped(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool;
+    fn local_player(&mut self) -> Option<PlayerId>;
     /// `EEMHackANewUnit(unit_type, tile, player)` sent as local input.
-    fn send_place(&mut self, unit_type: i32, player: i32, tile: [f32; 2]);
+    fn send_place(&mut self, unit_type: i32, player: PlayerId, tile: [f32; 2]);
     /// `EEMLoadUnitData(class, true)` sent as local input.
     fn send_load(&mut self, class: i32);
     /// Whether the view rectangle contains the point.
@@ -150,7 +151,9 @@ impl UnitHack {
             let entry = h.list_selection(HackList::Players).unwrap_or(0);
             listed_player(h, entry, sim_world)
         };
-        h.send_place(unit_type, player, tile);
+        if let Some(player) = player {
+            h.send_place(unit_type, player, tile);
+        }
     }
 
     /// 0x262d66: the left button over the game view: a press finds the point (and does nothing more: the
@@ -169,21 +172,11 @@ impl UnitHack {
     }
 }
 
-/// The player slot of the player list's entry `entry`: the slots counted past the empty ones and the local
-/// player's.
-fn listed_player(h: &mut (impl UnitHackHost + ?Sized), entry: u32, sim_world: &ee_sim::World) -> i32 {
-    let mut slot = 0i32;
-    let mut left = entry.wrapping_add(1);
-    loop {
-        slot += 1;
-        while h.player_skipped(slot, sim_world) {
-            slot += 1;
-        }
-        left = left.wrapping_sub(1);
-        if left == 0 {
-            return slot;
-        }
-    }
+/// The player on line `entry` of the player list, which leaves out the empty places and the local player. None past
+/// its end.
+fn listed_player(h: &mut (impl UnitHackHost + ?Sized), entry: u32, sim_world: &ee_sim::World) -> Option<PlayerId> {
+    let players = (1..PlayerId::MAX_SLOTS).filter_map(PlayerId::from_index);
+    players.filter(|&player| !h.player_skipped(player, sim_world)).nth(entry as usize)
 }
 
 #[cfg(test)]

@@ -335,12 +335,7 @@ mod tests {
     #[test]
     fn damage_always_stamps_the_player_even_when_there_is_no_unit_to_notify() {
         let mut world = World::new();
-        let cp = CpHandle(
-            crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(Player::new_computer())).raw_u64(),
-            )
-            .unwrap(),
-        );
+        let cp = CpHandle(world.register_unplaced_player(Box::new(Player::new_computer())));
         let hit = |unit| Event::Unit(unit, Notice::Damage { attacker_player: 0, amount: 2, lost: 0 });
         hit(UnitHandle::fixture(usize::MAX)).deliver(&mut world, cp, None, -8);
         assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.last_damaged_time, -8);

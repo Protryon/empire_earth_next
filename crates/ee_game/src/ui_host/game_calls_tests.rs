@@ -222,19 +222,19 @@ fn the_small_ones() {
 
 #[test]
 fn a_saved_games_options_go_to_the_lobby_and_are_sent_once() {
-    let sim_world = &ee_sim::World::new();
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     crate::lobby::lobby_calls::apply_saved(&mut f, sim_world);
-    assert_eq!(f.calls(), "lobby_header_options()", "nothing without a header");
+    assert_eq!(f.calls(), "lobby_has_save()", "nothing without a header");
 
     let mut f = Fake::default();
-    f.answer("lobby_header_options", &[7]);
+    f.answer("lobby_has_save", &[1]);
     f.options.map_size = 3;
     f.options.epoch_start = -2;
     f.options.victory = true;
     crate::lobby::lobby_calls::apply_saved(&mut f, sim_world);
     let calls = f.calls();
-    assert_eq!(calls.matches("read_options(7)").count(), 1, "{calls}");
+    assert_eq!(calls.matches("read_options(Header)").count(), 1, "{calls}");
     assert_eq!(calls.matches("lobby_set_option(").count(), 16, "{calls}");
     for (option, value) in [(LobbyOption::MapSize, 3), (LobbyOption::EpochStart, -2), (LobbyOption::Victory, 1)] {
         assert!(calls.contains(&format!("lobby_set_option({option:?}, {value})")), "{calls}");

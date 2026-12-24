@@ -127,14 +127,6 @@ impl Player {
         self.key
     }
 
-    /// The handle the player got when a world took it in, for callers that do not take a [`PlayerId`] yet. A detached
-    /// player that never was in a world has none.
-    #[inline]
-    pub fn as_handle(&self) -> u64 {
-        debug_assert!(self.key.is_some(), "a player has no handle before a world registers it");
-        PlayerHandle::opt_u64(self.key)
-    }
-
     /// The handle the player got when a world took it in. No later player in its slot has the same.
     #[inline]
     pub fn handle(&self) -> PlayerHandle {

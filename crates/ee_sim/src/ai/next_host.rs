@@ -4,13 +4,11 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::goals::CombatOrder;
 
 use crate::astar::cm::EeAStarCmTable;
 use crate::cp::player_world as pw;
-
-/// `kActionPrepareToMove`
-const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 
 pub(super) fn area_hull(world: &crate::World, player: PlayerHandle, tile: [i32; 2]) -> Option<(i32, i32)> {
     let area = crate::units::player_rest::nearest_area(
@@ -79,7 +77,7 @@ fn order_common(
     }
     pw::clear_goals(owner, unit, sim_world);
     order.assign(owner, Some(unit), sim_world);
-    pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE, sim_world);
+    pw::start_action(owner, unit, EEUnitActionID::kActionPrepareToMove, sim_world);
     if reference {
         crate::units::cu_fwd_view::release_unit_ref_in(owner, Some(unit), sim_world);
     }

@@ -1,8 +1,8 @@
-//! TEST ONLY: the scripted scenario editor's digests (was EESimEditor.cpp's): the save's chunks and a saved file's,
-//! the world's, the scenario lists' state and texts, the area screen, the trigger screens' controls, the form's
-//! controls, the players, the terrain tab, the tech lists, the form's own state, the trigger-only save's report, the
-//! open trigger and object. Each reads the C++ objects through the editor host ([`super::sed_host`]); the lines and
-//! their formats are the C++'s.
+//! TEST ONLY: the scripted scenario editor's digests (was EESimEditor.cpp's): the save's chunks and a saved file's, the
+//! world's, the scenario lists' state and texts, the area screen, the trigger screens' controls, the form's controls,
+//! the players, the terrain tab, the tech lists, the form's own state, the trigger-only save's report, the open trigger
+//! and object. Each reads the objects through the editor host ([`super::sed_host`]); the lines and their formats are
+//! those of the C++ game.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
@@ -101,10 +101,10 @@ pub fn file_digest(
         return;
     }
     let mut file = gc::persistent::MemFile::new(1000, 1);
-    let header = gc::persist_parts::Header::new(sim_world);
+    let mut header = gc::persist_parts::Header::new(sim_world);
     let result = file.load(ee_base::fs::GameFile::of_temp(&mut spec));
     drop(spec);
-    if result.and_then(|()| gc::persist_parts::load_save_header(&header, &mut file, sim_world)).is_err() {
+    if result.and_then(|()| gc::persist_parts::load_save_header(&mut header, &mut file, sim_world)).is_err() {
         out.push("  unreadable".into());
         return;
     }
@@ -165,14 +165,6 @@ pub fn sm_list(
         let Some(manager) = world.scenario().manager(id) else { return Vec::new() };
         manager.lists.list(list).iter().map(|id| id.to_raw() as usize).collect()
     })(sim_world)
-}
-
-/// `gWorld.game_options`.
-pub fn with_game_options<R>(
-    f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R,
-    sim_world: &ee_sim::World,
-) -> R {
-    gc::records::edit_world_options(gc::records::world_handle(&sim_world.shared), f)
 }
 
 fn effect_objects(owner: &'static crate::sim_world::WorldCell, e: usize, sim_world: &mut ee_sim::World) -> Vec<u32> {
@@ -1608,28 +1600,24 @@ pub fn players_digest(
     }
     let w = sim_world.world_record;
     let rts = sim_world.rts_record;
-    with_game_options(
-        |o| {
-            out.push(format!(
-                "  world max={} population={} wonders={} victory={} teams={} cheats={} improvements={} carbon={} \
+    let o = &sim_world.game_options.fields;
+    out.push(format!(
+        "  world max={} population={} wonders={} victory={} teams={} cheats={} improvements={} carbon={} \
              options={},{},{},{},{}",
-                w.max_players,
-                rts.population_limit,
-                w.number_of_wonders_to_win as i32,
-                w.victory_enabled as i64,
-                w.teams_locked as i64,
-                w.cheats_enabled as i64,
-                w.unit_improvements_allowed as i64,
-                w.using_carbon as i64,
-                o.unit_limit as i32,
-                o.wonders_for_victory as i32,
-                o.victory as i64,
-                o.lock_teams as i64,
-                o.cheat_codes as i64
-            ));
-        },
-        sim_world,
-    );
+        w.max_players,
+        rts.population_limit,
+        w.number_of_wonders_to_win as i32,
+        w.victory_enabled as i64,
+        w.teams_locked as i64,
+        w.cheats_enabled as i64,
+        w.unit_improvements_allowed as i64,
+        w.using_carbon as i64,
+        o.unit_limit as i32,
+        o.wonders_for_victory as i32,
+        o.victory as i64,
+        o.lock_teams as i64,
+        o.cheat_codes as i64
+    ));
 }
 
 /// The editor's load thread drained: every message posted to it so far handled, as

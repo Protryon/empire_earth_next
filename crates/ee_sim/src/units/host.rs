@@ -7,6 +7,7 @@ use crate::game_ids::EECalamityEnum;
 use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitActionID;
 use crate::units::ag::CommandMarker;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::group::RallySource;
@@ -108,7 +109,7 @@ impl Numbered for GroupRef {
 #[cfg(test)]
 impl Numbered for Option<PlayerHandle> {
     fn numbered(tag: usize) -> Self {
-        PlayerHandle::from_raw(tag)
+        (tag != 0).then(|| PlayerHandle::fixture(tag))
     }
 }
 #[cfg(test)]
@@ -438,7 +439,7 @@ pub trait Host {
         group: GroupRef,
         goal: GroupGoal,
         queued: bool,
-        action: i32,
+        action: EEUnitActionID,
         start: GroupStart,
         sim_world: &mut crate::World,
     );
@@ -594,7 +595,7 @@ pub trait Host {
     /// `unit->OrderRepair(target)`
     fn unit_order_build(&mut self, unit: u32, target: u32, sim_world: &mut crate::World);
     /// `unit->StartAction(action)`, then `unit->mUnitClass->ActionChanged(unit)`
-    fn unit_start_action(&mut self, unit: u32, action: i32, sim_world: &mut crate::World);
+    fn unit_start_action(&mut self, unit: u32, action: EEUnitActionID, sim_world: &mut crate::World);
     /// Resolve the worker's gather goal and its farm's drop sites together.
     /// A farm without a usable site still has an ID for the order trace.
     fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>, sim_world: &crate::World) -> u32;
@@ -883,7 +884,7 @@ pub mod game {
             hit_points: u.hit_points(),
             category: class.map(|c| c.category()),
             unit_type: class.map_or(-1, |c| c.unit_type() as i64),
-            command: if u.is_complex() { i64::from(u.command_type()) } else { 0 },
+            command: if u.is_complex() { u.command_type() } else { EEUnitActionID::kActionInvalid },
             tile_x: x,
             tile_y: y,
             goal_kind: -1,
@@ -1044,7 +1045,7 @@ pub mod game {
             group: GroupRef,
             goal: GroupGoal,
             queued: bool,
-            action: i32,
+            action: EEUnitActionID,
             start: GroupStart,
             sim_world: &mut crate::World,
         ) {
@@ -1376,7 +1377,7 @@ pub mod game {
             crate::units::cu_cargo::BuildOrder::Live { unit, target }
                 .repair(&mut crate::units::cu_body::game::Game::for_owner(self.owner), sim_world);
         }
-        fn unit_start_action(&mut self, unit: u32, action: i32, sim_world: &mut crate::World) {
+        fn unit_start_action(&mut self, unit: u32, action: EEUnitActionID, sim_world: &mut crate::World) {
             uh::unit_start_action(&mut UhGame(self.owner), unit, action, sim_world)
         }
         fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>, sim_world: &crate::World) -> u32 {
@@ -1889,7 +1890,7 @@ pub(crate) mod tests {
         ClearGoal(GroupRef),
         GoalNew(u32, u8),
         SetGoal(GroupRef, u8, bool),
-        SetAction(GroupRef, i32),
+        SetAction(GroupRef, EEUnitActionID),
         Plan(GroupRef),
         Random(i32, i32),
         Acknowledge(Option<PlayerHandle>, GroupRef, i32),
@@ -1937,7 +1938,7 @@ pub(crate) mod tests {
         SortFarms(Vec<u32>, i64, i64, bool),
         AddFarm(u32, u32),
         OrderBuild(u32, u32),
-        StartAction(u32, i32),
+        StartAction(u32, EEUnitActionID),
         LoadFarm(u32),
         DropSites(u32),
         CanTake(u32, u32),
@@ -2232,7 +2233,7 @@ pub(crate) mod tests {
             group: GroupRef,
             goal: GroupGoal,
             queued: bool,
-            action: i32,
+            action: EEUnitActionID,
             start: GroupStart,
             sim_world: &mut crate::World,
         ) {
@@ -2528,7 +2529,7 @@ pub(crate) mod tests {
             self.calls.push(Call::OrderBuild(unit, target));
             self.leave(unit);
         }
-        fn unit_start_action(&mut self, unit: u32, action: i32, _sim_world: &mut crate::World) {
+        fn unit_start_action(&mut self, unit: u32, action: EEUnitActionID, _sim_world: &mut crate::World) {
             self.calls.push(Call::StartAction(unit, action));
         }
         fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>, _sim_world: &crate::World) -> u32 {

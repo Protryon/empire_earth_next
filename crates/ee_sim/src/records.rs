@@ -91,7 +91,7 @@ pub struct EeWorldFields {
     /// Preserve record offsets. The shared World owns the placement lock.
     pub reserved_ghost_lock: usize,
     /// what ee/EEEffectManager.h calls gEffectManager
-    pub effect_manager: usize,
+    pub effect_manager: Option<crate::ids::EffectManagerHandle>,
     /// Preserve record offsets. World owns the live influence table.
     pub reserved_influence_table: usize,
     /// "The Scenario Manager"
@@ -160,7 +160,7 @@ pub struct EeGameStateFields {
     pub map: Option<crate::ids::MapHandle>,
     pub scenario_manager: Option<crate::ids::ScenarioManagerId>,
     pub environment_manager: Option<crate::ids::EnvironmentHandle>,
-    pub effect_manager: usize,
+    pub effect_manager: Option<crate::ids::EffectManagerHandle>,
     pub calamity_helper: Option<crate::ids::CalamityHelperHandle>,
     /// `Init`: 1.0
     pub zoom: f32,
@@ -279,7 +279,7 @@ impl Default for EeGameStateFields {
             map: None,
             scenario_manager: None,
             environment_manager: None,
-            effect_manager: 0,
+            effect_manager: None,
             calamity_helper: None,
             zoom: 0.0,
             time_of_day: 0.0,
@@ -328,7 +328,7 @@ impl Default for EeWorldFields {
     fn default() -> Self {
         Self {
             reserved_ghost_lock: 0,
-            effect_manager: 0,
+            effect_manager: None,
             reserved_influence_table: 0,
             scenario_manager: None,
             environment_manager: None,

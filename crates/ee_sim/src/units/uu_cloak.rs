@@ -8,9 +8,9 @@ pub use super::cu_misc::remove_cloak_effect;
 use crate::astar::cm_query::PathRegion;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitActionID;
 
 const TERRAIN_SPACE: i64 = 12;
-const ACTION_UNIT_ROTTING: i64 = 6002;
 const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
 const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
@@ -64,7 +64,7 @@ impl Appearance {
         if translucent && !(state.cloakable && state.cloaked) {
             return state;
         }
-        if i64::from(u.command_type()) == ACTION_UNIT_ROTTING {
+        if u.command_type() == EEUnitActionID::kActionUnitRotting {
             let time = u.unit_fields().unit_class.and_then(|id| w.class(id)).map_or(0, |cls| cls.fields.rotting_time);
             state.rot = Some(if time == 0 {
                 0.0
@@ -596,7 +596,7 @@ mod tests {
     fn dock_scan_rechecks_the_next_tile_after_each_placement() {
         let mut h = grid(|x, _| if x == 5 { TERRAIN_SPACE } else { 1 });
         h.erase_next = true;
-        assert!(!space_dock_site_open(&mut h, 5, 5, PlayerHandle::from_raw(9)));
+        assert!(!space_dock_site_open(&mut h, 5, 5, Some(PlayerHandle::fixture(9))));
         assert_eq!(h.placed, [(9, [4, 4], [5., 5., 0.])]);
     }
 
@@ -604,7 +604,7 @@ mod tests {
     fn a_site_needs_land_on_its_border() {
         // all space: no blocking border tile
         let mut h = grid(|_, _| TERRAIN_SPACE);
-        assert!(!space_dock_site_open(&mut h, 5, 5, PlayerHandle::from_raw(9)));
+        assert!(!space_dock_site_open(&mut h, 5, 5, Some(PlayerHandle::fixture(9))));
         // inner (4..5, 4..5) one land tile, the border land, the rest space
         let mut h = grid(|x, y| {
             let border =
@@ -616,7 +616,7 @@ mod tests {
             }
         });
         // a space inner tile's 3 x 3 has at least five land tiles
-        assert!(space_dock_site_open(&mut h, 5, 5, PlayerHandle::from_raw(9)));
+        assert!(space_dock_site_open(&mut h, 5, 5, Some(PlayerHandle::fixture(9))));
         assert_eq!(h.placed.iter().map(|(_, tile, _)| *tile).collect::<Vec<_>>(), [[4, 4], [4, 5], [5, 4], [5, 5]]);
         assert_eq!(h.placed[0], (9, [4, 4], [5., 5., 0.]));
     }

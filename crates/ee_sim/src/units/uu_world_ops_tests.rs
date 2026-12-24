@@ -292,7 +292,7 @@ fn notes_come_before_their_statements() {
     let mut m = Mock::default();
     let movement = crate::units::uu_world::SiteMove {
         complex: Some(UnitHandle::fixture(5)),
-        player: PlayerHandle::from_raw(1),
+        player: Some(PlayerHandle::fixture(1)),
         class: Some(UnitClassHandle::fixture(2)),
         at: [3, 4],
         force: true,
@@ -327,7 +327,7 @@ fn clear_ambient_only_a_deletable_ambient() {
 #[test]
 fn editor_transport_checks_in_order() {
     let mut m = Mock::default();
-    assert!(!editor_transport_takes(&mut m, PlayerHandle::from_raw(9), 3));
+    assert!(!editor_transport_takes(&mut m, Some(PlayerHandle::fixture(9)), 3));
     assert_eq!(m.which(), vec![UnitUnderMouse]);
     let mut m = Mock::default();
     m.world_any.insert(UnitUnderMouse, 4);
@@ -338,7 +338,7 @@ fn editor_transport_checks_in_order() {
     m.world_any.insert(CargoRoom, 5);
     m.world_any.insert(TypeWeight, 5);
     m.world_any.insert(TypeCanEnter, 1);
-    assert!(editor_transport_takes(&mut m, PlayerHandle::from_raw(9), 3));
+    assert!(editor_transport_takes(&mut m, Some(PlayerHandle::fixture(9)), 3));
     assert_eq!(m.reads, 0, "all checks use the supplied records");
     assert_eq!(m.log[1], ('w', WorldUnit, 0, 4));
     assert_eq!(m.log.last().unwrap(), &('w', TypeCanEnter, 41, 3));
@@ -356,7 +356,7 @@ fn wall_piece_foundation_and_built() {
     make_wall_piece(
         &mut m,
         Some(UnitClassHandle::fixture(1)),
-        PlayerHandle::from_raw(2),
+        Some(PlayerHandle::fixture(2)),
         3,
         4,
         5,
@@ -378,7 +378,7 @@ fn wall_piece_foundation_and_built() {
     make_wall_piece(
         &mut m,
         Some(UnitClassHandle::fixture(1)),
-        PlayerHandle::from_raw(2),
+        Some(PlayerHandle::fixture(2)),
         3,
         4,
         5,

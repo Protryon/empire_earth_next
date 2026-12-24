@@ -3,9 +3,6 @@
 //! C++ statement; game core round 24). Network code: only a LAN game runs most of it.
 #![cfg_attr(test, allow(dead_code))]
 
-use super::wstr;
-use super::P;
-use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
 use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::world_stack;
 use ee_sim::ids::{LobbySeat, NetSlot, PlayerId};
@@ -20,18 +17,6 @@ pub(super) fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
 
 pub(super) fn mbs_equal(a: &[u8], b: &[u8]) -> bool {
     text(a) == text(b)
-}
-
-// ---- the lobby slot players (EEGameOptionsPlayer: the plain members, then the name)
-
-/// `&player->mName` (a lobby slot player's UWideString).
-pub(crate) fn player_name_of(player: P) -> P {
-    super::global_objects::opt_player_name(player)
-}
-
-/// `to.name = from.name`.
-pub(crate) fn player_name_copy(to: P, from: P) {
-    wstr::assign_from(player_name_of(to), player_name_of(from));
 }
 
 // ---- the messages (NEMRecord, EEMRecord)
@@ -188,12 +173,7 @@ pub(crate) fn lobby_connect_status(connected: bool) {
     let _ = connected;
 }
 
-/// `sprintf(out, format, arguments)` (c_format's conversions).
-pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
-    wstr::assign(out, &c_format(format, args));
-}
-
-// ---- the C++ objects the UI thread takes (EEARust actions and EEHumanPlayer's name stay Empire Earth.cpp's cases)
+// ---- the objects the UI thread takes
 
 // ---- the sounds
 

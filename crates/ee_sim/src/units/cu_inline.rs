@@ -1,6 +1,5 @@
-//! Two of `EEComplexUnit`'s inline members over its Rust records (units round 10; ee/EEUnit.h): the outermost
-//! carrier (the `previous_part` chain) and the velocity setter (`velocity`, `f21c` against the stats' `bc`). Both
-//! read only record fields, so they are Rust's whole; the C++ members are one call each.
+//! Two of `EEComplexUnit`'s inline members over its records: the outermost carrier (the `previous_part` chain) and the
+//! velocity setter (`velocity`, `f21c` against the stats' `bc`).
 
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 

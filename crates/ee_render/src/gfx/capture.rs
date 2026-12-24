@@ -1,7 +1,7 @@
 //! The capture's per-object arithmetic (`EERenderObject.cpp`): a map object's place inside its tiles and its size
 //! jitter by unit id (`FillObject`, `FillDoppelgangerObject`), the sway clock (`FillRenderLists`) and a swaying
-//! object's blend fraction, and the area ring's points on the ground (`DrawGroundCircle`). The C++ keeps the render
-//! records, the world and the terrain (asked through `GroundHeights`).
+//! object's blend fraction, and the area ring's points on the ground (`DrawGroundCircle`). The render records, the
+//! world and the terrain (asked through `GroundHeights`) are the caller's.
 //!
 //! Drawn only (the renderer's thread). The C++'s `long` is 32 bits on Windows: the id arithmetic wraps as `i32`/`u32`.
 

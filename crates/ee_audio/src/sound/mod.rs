@@ -26,7 +26,6 @@ pub mod mixers;
 pub mod msvc_sort;
 pub mod music;
 pub mod objects;
-/// cbindgen:ignore
 pub mod sys;
 
 #[cfg(test)]

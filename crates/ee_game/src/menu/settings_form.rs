@@ -47,7 +47,7 @@ crate::menu::menu_event::screen_events! {
     }
 }
 
-// ---- the host's ops (ee_screenscpp_call; menus.rs has the shared ones)
+// ---- the traces' calls of this form, by number (menus.rs has the shared ones)
 
 #[cfg(test)]
 pub const EE_SCREENS_OP_GROUP: u32 = 0x120; // (group, enable, form + 1 or 0: the event's form)

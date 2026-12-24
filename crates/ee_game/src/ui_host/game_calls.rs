@@ -209,8 +209,7 @@ pub(crate) fn le_full_player<C: Cpp + ?Sized>(c: &mut C, slot: u32, sim_world: &
 
 pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &mut ee_sim::World) -> u32 {
     let mut line: u32 = 0;
-    let options = crate::lobby::lobby_calls::options_of(c, source, sim_world);
-    let found = c.find_generator(options, OutUL::of(&mut line)) == 0;
+    let found = c.find_generator(source, OutUL::of(&mut line), sim_world) == 0;
     (line & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
 }
 
@@ -372,13 +371,7 @@ pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
 }
 
 pub(crate) fn le_random_map_options<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    let copy = match c.lobby_copy() {
-        Some(copy) => copy,
-        None => c.lobby_copy_new(sim_world),
-    };
-    c.lobby_copy_from_options(copy, sim_world);
-    c.lobby_copy_clear_load_type(copy);
-    c.options_from_lobby_copy(copy, sim_world);
+    c.random_map_options(sim_world);
 }
 
 pub(crate) fn hk_shift<C: Cpp + ?Sized>(c: &mut C) -> u32 {

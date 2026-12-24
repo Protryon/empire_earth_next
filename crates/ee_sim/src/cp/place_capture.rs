@@ -281,7 +281,7 @@ impl EeCpPlaceScope {
 
 /// Notes the thread that runs the computer players' Update (CPEV records only there): its first call while the
 /// capture is on.
-pub fn ee_cp_capture_thread(world: &crate::World) {
+pub fn cp_capture_thread(world: &crate::World) {
     if world.shared.recording.active() {
         world.capture_scopes.placement.borrow_mut().event_thread.get_or_insert_with(|| std::thread::current().id());
     }
@@ -361,7 +361,7 @@ mod tests {
         let recording = world.shared.recording.clone();
         recording.attach(std::io::sink(), &[]).unwrap();
         assert!(event_in(&world, &recording, PlayerHandle::fixture(1), 1).is_none());
-        ee_cp_capture_thread(&world);
+        cp_capture_thread(&world);
         let outer = event_in(&world, &recording, PlayerHandle::fixture(1), 1).unwrap();
         assert!(event_in(&world, &recording, PlayerHandle::fixture(1), 2).is_none());
         outer.finish_event(&world);

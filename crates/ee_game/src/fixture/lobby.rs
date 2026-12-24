@@ -81,16 +81,12 @@ pub fn publish_services(sim_world: &ee_sim::World) {
 /// from its connection on. Empty without a session.
 #[cfg(not(test))]
 fn seats(sim_world: &ee_sim::World) -> String {
-    use crate::gamecpp::{global_objects as gobj, records, wstr};
     let net = crate::gamecpp::net::global();
     if !net.is_server() && !net.is_client() {
         return String::new();
     }
-    let options = records::lobby_options_ptr(&sim_world.shared);
-    let seats = (0..8).map(|index| {
-        let player = gobj::options_player(gobj::opt_slot(options, index));
-        (player.kind, player.is_ready, wstr::bytes(gobj::opt_slot_name(options, index)))
-    });
+    let seats = sim_world.lobby_options.players[..8].iter();
+    let seats = seats.map(|player| (player.fields.kind, player.fields.is_ready, player.name.bytes_vec()));
     seats_line(net.is_server(), net.game_state() as u32, seats)
 }
 

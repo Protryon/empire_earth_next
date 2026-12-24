@@ -38,11 +38,11 @@ impl<'a> HudPortrait<'a> {
         hud_views::unit_owner(
             crate::gamecpp::records::UnitKey::of(self.unit),
             |world, unit, owner| {
-                let stats = world.upgrade(unit.unit.stats?.raw() as u64)?;
+                let stats = world.upgrade(unit.unit.stats?)?;
                 let base = world.class(stats.class_id()?)?;
                 let kind = world.class(unit.unit.unit_class?)?.fields.unit_type;
                 let improvement = owner.player().fields.queued.first_improvement(kind);
-                ee_sim::units::improve::ee_units_improvement_name(&base.fields, improvement as i32)
+                ee_sim::units::improve::class_improvement_name(&base.fields, improvement as i32)
             },
             self.world,
         )

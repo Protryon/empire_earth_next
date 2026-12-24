@@ -17,7 +17,7 @@ use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
 use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle, UnitId};
 use ee_sim::save_versions::*;
-use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
+use ee_sim::units::group_host::{groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
 #[cfg(test)]
 use ee_sim::world::game_hooks::LoadQueue;
@@ -247,12 +247,11 @@ pub(super) fn save(
 /// has installed the players and cleared the previous world.
 pub(super) fn restore_world(saved: SavedWorld, sim_world: &mut ee_sim::World) -> ee_sim::app::teams::Teams {
     let f = saved.fields;
-    crate::gamecpp::records::edit_state_options(|o| {
-        o.wonders_for_victory = f.number_of_wonders_to_win;
-        o.unit_limit = f.population_limit;
-        o.victory = f.victory_enabled;
-        o.cheat_codes = f.cheats_enabled;
-    });
+    let options = &mut sim_world.staged_game.options.fields;
+    options.wonders_for_victory = f.number_of_wonders_to_win;
+    options.unit_limit = f.population_limit;
+    options.victory = f.victory_enabled;
+    options.cheat_codes = f.cheats_enabled;
     let staged = &mut sim_world.staged_game.fields;
     staged.time_of_day = f.time_of_day;
     staged.c4fa = f.c36;
@@ -430,7 +429,7 @@ fn rust_part(
             read_active_groups(file).map_or_else(|code| code, |lists| WorldBlock::Groups(lists).transfer(sim_world))
         }
         WorldPart::ActiveGroups => {
-            ee_units_groups_save_active(owner, file, sim_world);
+            groups_save_active(owner, file, sim_world);
             0
         }
         _ => return None,

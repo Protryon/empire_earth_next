@@ -1,5 +1,5 @@
 //! EEWheel.cpp's arithmetic (the units' lane, round 9): `EEWheel::Update`'s roll and `EEGetAttackFrameSet`'s choice,
-//! over the values the C++ reads (each body one call).
+//! over the values the caller reads.
 
 /// `kMinimumWheelDistance`: the least share of the top speed or turn rate that rolls a wheel
 const MINIMUM_WHEEL_DISTANCE: f32 = 0.1;

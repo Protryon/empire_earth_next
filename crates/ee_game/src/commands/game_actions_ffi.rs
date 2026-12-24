@@ -198,29 +198,27 @@ impl OrderHost for CommandContext<'_> {
         on: Option<UnitHandle>,
         [x, y, z]: [f32; 3],
         effect: EEGraphicEffectID,
-        player: u32,
+        player: PlayerId,
         world: &mut World,
     ) {
-        use crate::gamecpp::fx_world;
-        let made = WorldScope::outputs(world).apply(|scope| {
-            let effects = fx_world::current(world)?;
-            effects.target_marker(scope.token(), on, Ge3DPoint { x, y, z }, effect as u32, world)
-        });
+        let Some(effects) = self.owner.and_then(|owner| crate::gamecpp::fx_world::current(owner, world)) else {
+            return;
+        };
+        let made = WorldScope::outputs(world)
+            .apply(|scope| effects.target_marker(scope.token(), on, Ge3DPoint { x, y, z }, effect as u32, world));
         // no effect was made: 0 is none's handle
-        if let Some(effects) = fx_world::current(world) {
-            effects.set_local(made.unwrap_or(0), player as i32);
-        }
+        effects.set_local(made.unwrap_or(0), player);
     }
 
     fn player(&mut self, world: &World) -> Option<PlayerHandle> {
         Some(current_player(world)?.key())
     }
-    fn player_id(&mut self, world: &World) -> u32 {
-        current_player(world).map_or(0, |player| player.id())
+    fn player_id(&mut self, world: &World) -> Option<PlayerId> {
+        current_player(world)?.player_id()
     }
-    fn is_enemy(&mut self, player: u32, world: &World) -> bool {
+    fn is_enemy(&mut self, player: PlayerId, world: &World) -> bool {
         let enemies = current_player(world).map(|current| current.player().saved.enemies);
-        enemies.is_some_and(|enemies| enemies.get(player as usize).is_some_and(|&enemy| enemy != 0))
+        enemies.is_some_and(|enemies| enemies.get(player.index()).is_some_and(|&enemy| enemy != 0))
     }
 
     fn group_size(&mut self, world: &World) -> usize {
@@ -274,8 +272,8 @@ impl OrderHost for CommandContext<'_> {
     fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle> {
         PlayerHandle::from_u64(unit_view(unit, world)?.player()?.handle())
     }
-    fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
-        unit_view(unit, world).and_then(|unit| unit.player()).map_or(0, |player| player.id())
+    fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> PlayerId {
+        unit_view(unit, world).and_then(|unit| unit.player()?.player_id()).unwrap_or(PlayerId::GAIA)
     }
     fn complex_unit(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
         unit_view(unit, world)?.complex_key()
@@ -347,8 +345,8 @@ impl OrderHost for CommandContext<'_> {
         crate::mods::presentation::gathers(world, target)
     }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
-        use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
-        self.owner.is_some_and(|owner| ee_units_lf_can_heal(owner, healer, patient, world) != 0)
+        use ee_sim::units::uu_fill::game::unit_can_heal;
+        self.owner.is_some_and(|owner| unit_can_heal(owner, healer, patient, world) != 0)
     }
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
         match ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm)[..] {
@@ -409,7 +407,8 @@ impl OrderHost for CommandContext<'_> {
             let tile = map.and_then(|map| map.tile((*x).into(), (*y).into())).and_then(|tile| tile.as_tile().key());
             return PointedTile { hit: tile.is_some(), tile, at: *at };
         }
-        let pick = crate::gamecpp::utilities::point_tile_xy(Ge2DPoint { x, y }, water, world);
+        let pick =
+            crate::gamecpp::utilities::point_tile_xy(&self.action_owner().camera, Ge2DPoint { x, y }, water, world);
         let tile = pick.tile.and_then(|tile| tile.key());
         PointedTile { hit: pick.hit, tile, at: pick.position }
     }
@@ -462,7 +461,7 @@ impl CalamityHost for CommandContext<'_> {
         with_technology(technology, world, |data| data.contains_class(unit_type as i32)).unwrap_or(false)
     }
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3] {
-        let at = crate::gamecpp::world::screen_to_world(&crate::gamecpp::rast::game_viewport(), screen);
+        let at = crate::gamecpp::world::screen_to_world(&self.action_owner().camera.viewport(), screen);
         let Some(world) = WorldView::from_world(world) else { return [screen[0], screen[1], 0.0] };
         let at = world.rts().get().transformation.apply_point(Ge3DPoint { x: at[0], y: at[1], z: at[2] });
         [at.x, at.y, at.z]
@@ -548,7 +547,7 @@ impl ViewHost for CommandContext<'_> {
     fn next_event(&mut self, world: &mut World) -> Option<[i32; 2]> {
         let player = records::current_player_in(world);
         let events = world.player_by_handle_mut(player)?.events.events.as_deref_mut()?;
-        ee_sim::units::player_events::ee_units_events_next(events).map(<[i32; 2]>::from)
+        ee_sim::units::player_events::events_next(events).map(<[i32; 2]>::from)
     }
     fn container(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
         unit_view(unit, world)?.container_key()
@@ -672,8 +671,9 @@ impl SessionHost for CommandContext<'_> {
     fn is_server(&mut self) -> bool {
         net::global().is_server()
     }
-    fn boot_player(&mut self, slot: NetSlot, booted: bool, exiting: bool) {
-        session_objs::boot(session_objs::current().expect("a current session"), slot, booted, exiting);
+    fn boot_player(&mut self, slot: NetSlot, booted: bool, exiting: bool, world: &mut World) {
+        let session = session_objs::current().expect("a current session");
+        session_objs::boot(session, slot, booted, exiting, Some(world));
     }
     fn turns_processed(&mut self) -> bool {
         net::global().cts_processed() > 0
@@ -718,13 +718,10 @@ impl SessionHost for CommandContext<'_> {
         global_objects::set_settings_text(|texts| &mut texts.player_name, name);
     }
     fn reset_options(&mut self, world: &mut World) {
-        let options = records::lobby_options_ptr(&world.shared);
-        let last = global_objects::prefs() + global_objects::SET_OPTIONS;
-        crate::gamecpp::options::assign(self.action_owner(), options, last, world);
-        records::edit_lobby_options(&world.shared, |options| {
-            options.is_multiplayer = true;
-            options.cheat_codes = false;
-        });
+        let epochs = world.tech().epoch_count();
+        crate::gamecpp::options::assign(&mut world.lobby_options, &global_objects::last_options(), epochs);
+        world.lobby_options.fields.is_multiplayer = true;
+        world.lobby_options.fields.cheat_codes = false;
     }
     fn connect(&mut self, address: &[u8]) -> bool {
         connect_to(address)
@@ -842,22 +839,23 @@ impl EditorHost for CommandContext<'_> {
         self.action_owner().physics().worker().rts.clear_ticks_owed();
     }
 
-    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> bool {
+    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> Result<(), Vec<u8>> {
         let time = current_time() as u32;
-        persist_save::save_game(self.action_owner(), save.file, time, save.description, world).is_ok()
+        persist_save::save_game(self.action_owner(), save.file, time, save.description, world)
+            .map_err(|failure| failure.message)
     }
     fn close_form(&mut self) {
         msg_direct::ui_close_form();
     }
-    fn show_save_error(&mut self) {
-        msg_direct::ui_show_load_save_error();
+    fn show_save_error(&mut self, why: &[u8]) {
+        msg_direct::ui_show_load_save_error(why);
     }
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>) {
         let mut spec = scenario_file(file);
-        let failed = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner()).is_err();
+        let loaded = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner());
         crate::gamecpp::gfx_resume_pause(true);
-        if failed {
-            msg_direct::ui_show_load_save_error();
+        if let Err(failure) = loaded {
+            msg_direct::ui_show_load_save_error(&failure.message);
         }
     }
     fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<MemFile> {

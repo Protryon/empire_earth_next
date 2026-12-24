@@ -1,6 +1,6 @@
-//! Replays the original C++ class's trace (`tests/input/is_device_golden.cpp`, format in its header) on the Rust
-//! devices: every call is made again and every result line must be the golden's. `golden_input.txt` holds the first
-//! 40 sequences; `EE_INPUT_GOLDEN=<file>` replays a longer run (20,000 sequences in the round's check).
+//! Replays the original C++ class's trace (`tests/input/is_device_golden.cpp`, deleted; format in its header) on the
+//! Rust devices: every call is made again and every result line must be the golden's. `golden_input.txt` holds the
+//! first 40 sequences; `EE_INPUT_GOLDEN=<file>` replays a longer run (20,000 sequences in the round's check).
 
 use super::*;
 

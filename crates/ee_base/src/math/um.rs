@@ -1,7 +1,6 @@
 //! The engine's float helpers (`LowLevelEngineCore.h`, `UMath.cpp`): `UMFloatToLong`, the floors, and the lookup-table
-//! trigonometry `UMCos`, `UMArcCos`, `UMArcTan`, `UMArcTan2`, `UMTan`, `UMQuadraticEquation`. The C++ functions forward
-//! here (`UMath.cpp`); the simulation calls them everywhere, so every operation is `f32` (or `f64` where the C++ is
-//! `double`) in the C++'s order (RUST_PLAN 2.1).
+//! trigonometry `UMCos`, `UMArcCos`, `UMArcTan`, `UMArcTan2`, `UMTan`, `UMQuadraticEquation`. The simulation calls them
+//! everywhere, so every operation is `f32` (or `f64` where the C++ is `double`) in the C++'s order (RUST_PLAN 2.1).
 //!
 //! `UMCos` and `UMArcCos` are lookup tables. Rather than carry 49,154 numbers, build.rs computes them at compile time
 //! the way the C++ tables were generated (the `%f` spelling of an `f32` cosine, PORT_LEARNINGS "R3.4"), with the

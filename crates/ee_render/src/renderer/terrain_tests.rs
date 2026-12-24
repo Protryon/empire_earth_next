@@ -38,20 +38,18 @@ fn flat(_: u32, _: u32) -> f32 {
 
 fn sun() -> TerrainLights {
     // a light from straight above, at half; ambient a quarter
-    TerrainLights::gather([0.25; 3], [(LIGHT_DIRECTIONAL, [0.5; 3], [0.0, 0.0, -1.0])])
+    lit_by([0.25; 3], &[([0.5; 3], [0.0, 0.0, 1.0])])
+}
+
+/// An ambient light and lights of a colour and the direction towards them.
+fn lit_by(ambient: [f32; 3], lights: &[([f32; 3], [f32; 3])]) -> TerrainLights {
+    let lights = lights.iter().map(|&(diffuse, to_light)| DirectionalLight { diffuse, to_light }).collect();
+    TerrainLights { ambient, lights }
 }
 
 #[test]
-fn the_lights_are_the_directional_ones_with_a_colour_turned_towards_the_light() {
-    let lights = TerrainLights::gather(
-        [0.1, 0.2, 0.3],
-        [
-            (LIGHT_DIRECTIONAL, [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
-            (1, [1.0; 3], [0.0, 0.0, -1.0]), // a point light: not the terrain's
-            (LIGHT_DIRECTIONAL, [0.0; 3], [0.0, 0.0, -1.0]), // black: none
-        ],
-    );
-    assert_eq!(lights.lights, [DirectionalLight { diffuse: [1.0, 0.0, 0.0], to_light: [0.0, 0.0, 1.0] }]);
+fn a_point_is_lit_by_the_ambient_and_the_light_it_faces() {
+    let lights = lit_by([0.1, 0.2, 0.3], &[([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])]);
     assert_eq!(lights.terrain_light([0.0, 0.0, 1.0]), [1.0, 0.2, 0.3], "ambient plus the light, clamped");
     assert_eq!(lights.terrain_light([0.0, 0.0, -1.0]), [0.1, 0.2, 0.3], "a face turned away: the ambient");
     assert_eq!(lights.terrain_light([f32::NAN, 0.0, 0.0]), [0.1, 0.2, 0.3], "a NaN intensity adds nothing");
@@ -61,10 +59,10 @@ fn the_lights_are_the_directional_ones_with_a_colour_turned_towards_the_light() 
 
 #[test]
 fn lighting_preserves_the_z_first_sum_and_ignores_invalid_horizontal_water_normals() {
-    let lights = TerrainLights::gather([0.0; 3], [(LIGHT_DIRECTIONAL, [1.0; 3], [-1.0; 3])]);
+    let lights = lit_by([0.0; 3], &[([1.0; 3], [1.0; 3])]);
     // Adding x first would round away the 0.25 before y and z cancel.
     assert_eq!(lights.terrain_light([0.25, -1.0e20, 1.0e20]), [0.25; 3]);
-    let water = TerrainLights::gather([0.0; 3], [(LIGHT_DIRECTIONAL, [0.25, 1.0, 0.5], [f32::NAN, 0.0, -0.5])]);
+    let water = lit_by([0.0; 3], &[([0.25, 1.0, 0.5], [f32::NAN, 0.0, 0.5])]);
     assert_eq!(water.water_light(), [0.125, 0.5, 0.25]);
 }
 
@@ -117,9 +115,9 @@ fn chunks_go_up_when_first_seen_and_again_only_when_they_change() {
     assert_eq!(raised[0].rect, PointRect { x: 64, y: 64, w: 36, h: 6 });
     assert_eq!(raised[0].texels[2 * 36 + 6][0], 2.0);
     // new lights change every chunk
-    assert_eq!(cache.refresh(&grid, &TerrainLights::gather([1.0; 3], []), view).len(), 4);
+    assert_eq!(cache.refresh(&grid, &lit_by([1.0; 3], &[]), view).len(), 4);
     // a frame whose terrain was not drawn: its chunks go up again
-    let lights = TerrainLights::gather([0.5; 3], []);
+    let lights = lit_by([0.5; 3], &[]);
     let lost = cache.refresh(&grid, &lights, view);
     cache.forget(&lost[..1]);
     assert_eq!(cache.refresh(&grid, &lights, view), lost[..1]);
@@ -325,7 +323,7 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
     let view = PointRect { x: 0, y: 0, w: 2, h: 2 };
     let mut t = TerrainDraw {
         points: (2, 2),
-        chunks: cache.refresh(&grid, &TerrainLights::gather([1.0; 3], []), view),
+        chunks: cache.refresh(&grid, &lit_by([1.0; 3], &[]), view),
         window: WindowUpload { rect: view, texels: vec![window_texel(1.0, None); 4] },
         ..TerrainDraw::default()
     };
@@ -471,7 +469,7 @@ fn highlights_are_drawn_over_the_terrain_without_the_depth_test() {
     let view = PointRect { x: 0, y: 0, w: 2, h: 2 };
     let mut t = TerrainDraw {
         points: (2, 2),
-        chunks: cache.refresh(&grid, &TerrainLights::gather([1.0; 3], []), view),
+        chunks: cache.refresh(&grid, &lit_by([1.0; 3], &[]), view),
         window: WindowUpload { rect: view, texels: vec![window_texel(1.0, None); 4] },
         ..TerrainDraw::default()
     };
@@ -557,7 +555,7 @@ fn terrain_grid_and_grid_lines_draw_with_depth_less_at_zero() {
     let view = PointRect { x: 0, y: 0, w: 3, h: 3 };
     let mut t = TerrainDraw {
         points: (3, 3),
-        chunks: cache.refresh(&grid, &TerrainLights::gather([1.0; 3], []), view),
+        chunks: cache.refresh(&grid, &lit_by([1.0; 3], &[]), view),
         window: WindowUpload { rect: view, texels: vec![window_texel(1.0, None); 9] },
         ..TerrainDraw::default()
     };

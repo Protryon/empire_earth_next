@@ -2290,7 +2290,7 @@ pub fn share_bonus_records(
 }
 
 /// Whether the player holds wonder power `power` (`std::find` over `mWonderPowers`; SetDiplomaticStance's test).
-pub fn ee_units_wonders_count(wonders: &EeUnitsPlayerWonders, power: i32) -> u32 {
+pub fn wonders_count(wonders: &EeUnitsPlayerWonders, power: i32) -> u32 {
     wonders.powers.iter().filter(|&&p| p == power).count() as u32
 }
 

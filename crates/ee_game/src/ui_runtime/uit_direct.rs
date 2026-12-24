@@ -172,7 +172,7 @@ pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64, sim_world: &e
     read_unit_in(
         UnitKey::Id(id),
         |world, unit| {
-            let stats = world.upgrade(unit.unit.stats?.raw() as u64)?;
+            let stats = world.upgrade(unit.unit.stats?)?;
             let class = world.class(stats.class_id()?)?;
             class.fields.armor.get(usize::try_from(index).ok()?).copied().map(i64::from)
         },
@@ -186,7 +186,7 @@ pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim:
     read_unit_in(
         UnitKey::Id(id),
         |world, unit| {
-            let stats = world.upgrade(unit.unit.stats?.raw() as u64)?;
+            let stats = world.upgrade(unit.unit.stats?)?;
             stats.fields.armor.get(usize::try_from(index).ok()?).copied()
         },
         sim_world,
@@ -302,19 +302,19 @@ pub(crate) fn mg_rally_powers(
     }
 }
 
-pub(crate) fn select_default_scenario(name: crate::ui_host::game_cpp::EeScreensShimText, sim_world: &ee_sim::World) {
-    // The session publishes the address of the static WorldM object.
+pub(crate) fn select_default_scenario(
+    name: crate::ui_host::game_cpp::EeScreensShimText,
+    sim_world: &mut ee_sim::World,
+) {
     let published = ee_sim::world::WorldView::from_world(sim_world).is_some();
-    crate::gamecpp::global_objects::with_world_options(&sim_world.shared, |options| {
-        options.select_default_scenario(published, name.bytes())
-    });
+    sim_world.game_options.select_default_scenario(published, name.bytes());
 }
 /// Clear multiplayer in the game state, separate from the lobby options.
-pub(crate) fn um_clear_multiplayer() {
-    crate::ui_host::scr_rec::sc_game_state_multiplayer(false)
+pub(crate) fn um_clear_multiplayer(sim_world: &mut ee_sim::World) {
+    crate::ui_host::scr_rec::sc_game_state_multiplayer(false, sim_world)
 }
 pub(crate) fn ui_mute_in_background() -> bool {
-    crate::gamecpp::preferences::mute_in_background()
+    crate::gamecpp::global_objects::with_settings(|settings| settings.mute_in_background)
 }
 
 // ---- the button objects', the dialog messages', the selected groups' and the ghosts' records (`EE_REC` rows)
@@ -468,7 +468,7 @@ pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
 pub(crate) fn mf_has_calamity(rec: &FormCallHead) -> bool {
     rec.o.calamity.is_some()
 }
-/// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
+/// `EEDamageFactor(a, b)`: the damage table's checked read.
 pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64, sim_world: &ee_sim::World) -> f32 {
     rec.owner.map_or(0.0, |_owner| {
         let world = &*sim_world;
@@ -629,18 +629,14 @@ pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead, sim_world: &ee_sim::Wo
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    let player = ee_sim::world::WorldView::from_world(sim_world)
-        .and_then(|w| w.current_player())
-        .map_or(0, |player| player.id() as i32);
+    let player = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()?.player_id());
     if rec.owner.or(rec.scope.owner).is_some() {
         placement::wall_initialize(&form_wall(call_form(rec)), player)
     }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    let player = ee_sim::world::WorldView::from_world(sim_world)
-        .and_then(|w| w.current_player())
-        .map_or(0, |player| player.id() as i32);
+    let player = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()?.player_id());
     if let Some(owner) = rec.owner.or(rec.scope.owner) {
         placement::gate_initialize(owner, &form_gate(call_form(rec)), player, sim_world)
     }

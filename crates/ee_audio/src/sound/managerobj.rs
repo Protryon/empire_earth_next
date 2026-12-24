@@ -48,7 +48,7 @@ impl SoundManagerId {
 pub(crate) struct Manager {
     state: sys::Lock<SoundManager>,
     menu_music: Mutex<super::menu_music::State>,
-    /// A track is wanted, or the manager goes ([`Manager::serve_music`]).
+    /// A track is wanted, or the manager goes ([`SoundManagerId::serve_music`]).
     music_wanted: Condvar,
     path: Mutex<SoundPath>,
     mixer: Arc<dyn MixerPlugin>,
