@@ -1026,7 +1026,7 @@ fn sort_effect_media(
 }
 
 /// EEInitializeDatabase: the rules and every db table in start-up order, the user folders (campaigns, saved games,
-/// scenarios, users) made, the ambient sounds loaded, the game pools sized and the database shutdown registered.
+/// scenarios, users) made, the ambient sounds loaded and the database shutdown registered.
 fn load_database(
     cell: &'static crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -1157,15 +1157,9 @@ fn load_database(
     sort_effect_media(shared, (0..crate::preload_media::media_count()).filter_map(crate::preload_media::media_get));
     // (EEFn0FCA98, which returns 0, is checked here: 0x4c1)
     create_plane_models(&cell.graphics());
-    allocate_pools();
     super::db_text::db_dump_rules();
     let environment = shared.environment.clone();
     shutdown.register(move || cell.command(|sim_world| delete_database(cell, &environment, sim_world)));
-}
-
-/// EEInitGamePools: the memory pools of the tile unit lists, sounds, doppelgangers and particles.
-pub fn allocate_pools() {
-    crate::rts::tile::set_unit_list_pool_size(500, 100);
 }
 
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
@@ -1215,14 +1209,13 @@ fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
 }
 
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
-/// deleted, the pools freed.
+/// deleted.
 fn delete_database(
     cell: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
     sim_world: &mut ee_sim::World,
 ) {
     super::app_direct::path_manager_call(3, sim_world, cell);
-    crate::rts::tile::release_unit_list_pool();
     ee_sim::units::uc_rest::game::release_unit_database(sim_world);
     if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(962) {
         crate::preload_media::sound_use(alarm, false);
