@@ -1,7 +1,13 @@
 use super::*;
 use crate::game_ids::EECalamityEnum as Calamity;
-use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::game_ids::ResourceType;
+use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
+
+fn player(number: u8) -> PlayerId {
+    PlayerId::new(number).unwrap()
+}
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,7 +55,7 @@ struct Mock {
     answers: BTreeMap<(Trace, u64, u64, i64), i64>,
     floats: BTreeMap<Trace, f32>,
     rust: Vec<&'static str>,
-    loads: Vec<(u8, u64, Vec<u64>, bool)>,
+    loads: Vec<(EEUnitGoalKind, u64, Vec<u64>, bool)>,
 }
 
 impl Mock {
@@ -130,7 +136,7 @@ impl UhHost for Mock {
     }
     fn new_load(
         &mut self,
-        kind: u8,
+        kind: EEUnitGoalKind,
         carrier: u32,
         passengers: &[u32],
         arg: bool,
@@ -276,7 +282,7 @@ fn the_garrison_rally_load() {
     let mut h = Mock::default().answer(Trace::Complex, 6, 0, 0, 66).answer(Trace::NewLoad, 66, 0, 0, 60);
     assert_eq!(garrison_rally_load(&mut h, 6, sim_world), None);
     assert_eq!(*h.ops().last().unwrap(), Trace::DeleteGoal);
-    assert_eq!(h.loads, vec![(GOAL_LOAD_GARRISON, 66, vec![], true)]);
+    assert_eq!(h.loads, vec![(EEUnitGoalKind::kGoalLoadGarrison, 66, vec![], true)]);
     let mut h = Mock::default()
         .answer(Trace::Complex, 6, 0, 0, 66)
         .answer(Trace::NewLoad, 66, 0, 0, 60)
@@ -297,7 +303,7 @@ fn the_cheats_units() {
         .answer(Trace::HasTileNode, 0, 40, 0, 1)
         .answer(Trace::UpgradeCreationSound, 0, 0, 7, 41)
         .answer(Trace::CurrentPlayerId, 0, 0, 0, 2);
-    hack_create_unit(&mut h, 7, 1.0, 2.0, 2, sim_world);
+    hack_create_unit(&mut h, 7, 1.0, 2.0, player(2), sim_world);
     let mut expected = ee_base::math::types::GeTransformation::default();
     expected.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0., 0.);
     expected.m[0][3] = 2.;
@@ -318,7 +324,7 @@ fn the_cheats_units() {
         ]
     );
     let mut h = Mock::default().answer(Trace::CurrentPlayerId, 0, 0, 0, 1);
-    hack_create_building(&mut h, 7, 3, 4, 2, |_, _sim_world| panic!("unplaced building completed"), sim_world);
+    hack_create_building(&mut h, 7, 3, 4, player(2), |_, _sim_world| panic!("unplaced building completed"), sim_world);
     assert_eq!(h.asked(Trace::CreateBuilding), vec![(Trace::CreateBuilding, 7, 2, 3, 4)]);
     assert!(h.asked(Trace::StatsCreationSound).is_empty());
 }
@@ -328,7 +334,7 @@ fn cheat_completes_the_placed_building() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::CreateBuilding, 7, 2, 3, 42).answer(Trace::HasTileNode, 0, 42, 0, 1);
     let mut completed = None;
-    hack_create_building(&mut h, 7, 3, 4, 2, |unit, _sim_world| completed = Some(unit), sim_world);
+    hack_create_building(&mut h, 7, 3, 4, player(2), |unit, _sim_world| completed = Some(unit), sim_world);
     assert_eq!(completed, Some(UnitHandle::fixture(42)));
 }
 
@@ -437,7 +443,7 @@ impl UnitOrders for Mock {
 }
 
 impl PlacementServices for Mock {
-    fn finish_placement(&mut self, source: Creation, player: i64, _sim_world: &mut crate::World) {
+    fn finish_placement(&mut self, source: Creation, player: PlayerId, _sim_world: &mut crate::World) {
         let upgrade = match source {
             Creation::Unit { kind, unit } => {
                 let handle = UnitHandle::opt_u64(unit);
@@ -445,11 +451,11 @@ impl PlacementServices for Mock {
                     self.record(Trace::ClearReload, 0, handle, 0, 0);
                     self.record(Trace::FullPower, 0, handle, 0, 0);
                 }
-                self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player) as u64
+                self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player.raw().into()) as u64
             }
             Creation::Building(_) => 0,
         };
-        if player != i64::from(self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32) {
+        if i64::from(player.raw()) != i64::from(self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32) {
             return;
         }
         let sound = match source {
@@ -518,8 +524,8 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     let mut w = crate::World::new();
     let (carrier_id, carrier) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (site_id, site) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    w.units_mut().get_mut(carrier_id).unwrap().unit.resource_type = 7;
-    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = 7;
+    w.units_mut().get_mut(carrier_id).unwrap().unit.resource_type = ResourceType::new(7);
+    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = ResourceType::new(7);
     assert!(accepts_delivery(&w, Some(carrier), Some(site), None));
     assert!(!accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
     let load = |w: &mut crate::World, amount| {
@@ -533,9 +539,9 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     assert!(!accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
     load(&mut w, 1);
     assert!(accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
-    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = 6;
+    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = ResourceType::IRON;
     assert!(!accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
-    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = 1;
+    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = ResourceType::ANY;
     assert!(accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
     assert!(!accepts_delivery(&w, None, Some(site), None));
     assert!(!accepts_delivery(&w, Some(carrier), None, None));
@@ -630,7 +636,6 @@ fn live_actor_stops_at_the_first_blocking_footprint() {
 
 #[test]
 fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
-    use crate::units::boarding::GOAL_LOAD_TRANSPORT;
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
@@ -642,20 +647,20 @@ fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.stats = Some(world.register_upgrade(stats));
     unit.unit.unit_class = Some(class_id);
-    let queued = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
-    let active = world.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
+    let queued = world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadGarrison, false, 0);
+    let active = world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadTransport, false, 0);
     unit.complex.goal_state = Some(queued);
     unit.complex.active_goal = Some(active);
     let (_, handle) = world.units_mut().insert(unit, false);
     world.unit_ids.register(3, Some(handle));
     let order = UnitQueries::order(3).resolve(&world);
     assert_eq!(order.load_traits(), LoadTraits { can_garrison: true, transport: true, moves: true });
-    assert_eq!(order.load_goal(GOAL_LOAD_GARRISON), Some(queued));
-    assert_eq!(order.load_goal(GOAL_LOAD_TRANSPORT), Some(active));
-    assert_eq!(order.load_goal(4), None);
+    assert_eq!(order.load_goal(EEUnitGoalKind::kGoalLoadGarrison), Some(queued));
+    assert_eq!(order.load_goal(EEUnitGoalKind::kGoalLoadTransport), Some(active));
+    assert_eq!(order.load_goal(EEUnitGoalKind::kGoalBuildRepair), None);
     world.goals_mut().remove(queued);
-    world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
-    assert_eq!(UnitQueries::order(3).resolve(&world).load_goal(GOAL_LOAD_GARRISON), None);
+    world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadGarrison, false, 0);
+    assert_eq!(UnitQueries::order(3).resolve(&world).load_goal(EEUnitGoalKind::kGoalLoadGarrison), None);
     assert_eq!(UnitQueries::order(4).resolve(&world).load_traits(), LoadTraits::default());
 }
 

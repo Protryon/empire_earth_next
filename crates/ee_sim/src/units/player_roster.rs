@@ -639,7 +639,7 @@ mod tests {
         // player a goal whose destructor interrupts the roster walk.
         let running = |world: &mut World, player| {
             let id = super::super::group_obj::new_active_group(world, player);
-            let goal = world.goals_mut().alloc(0, false, 0);
+            let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, false, 0);
             world.groups_mut().get_mut(id).unwrap().goal = Some(goal);
             world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running.push(id);
             goal

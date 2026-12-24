@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use ReachDecision::{AssignPlanet, Done, Footprint};
 
 /// The two tiles share one surface region across different continents.
@@ -177,7 +178,7 @@ fn reach_inputs_use_the_part_and_its_owner_in_the_supplied_world() {
     let mut w = crate::World::new();
     let mut part_class = UnitClass::new();
     part_class.fields.domains = Domains::AIR;
-    part_class.fields.terrain_types[TERRAIN_SPACE as usize] = true;
+    part_class.fields.terrain_types[TerrainType::SPACE.index()] = true;
     let mut owner_class = UnitClass::new();
     owner_class.fields.domains = Domains::SEA;
     owner_class.fields.category = EEUnitCategory::kUnitCategoryHelicopter;

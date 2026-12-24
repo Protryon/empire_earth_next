@@ -11,15 +11,13 @@ use crate::combat::EeCombatConversionIn;
 use crate::ids::{GoalId, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::unit_queries::UnitQueries;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
-const GOAL_ATTACK_UNIT: i64 = 2;
-const GOAL_LOAD_TRANSPORT: i64 = 7;
-const GOAL_EXPLORE: i64 = 10;
 const TECH_NONE: i64 = 100000;
 const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
 #[cfg(not(test))]
@@ -33,12 +31,10 @@ const STEP_KIND_HEAL_SEARCH: u32 = 3;
 const STEP_KIND_ROTTING: u32 = 5;
 const STEP_KIND_RESOURCES_ROTTING: u32 = 6;
 /// The caller holds the unit and its goals in the same read. A stale goal
-/// has kind zero, so the caller stops the unit as it would for a null goal.
-pub(super) fn queued_kind(world: &crate::World, unit: &crate::world::Unit, index: usize) -> u8 {
-    let Some(&goal) = unit.owned_goal_queue(0).and_then(|q| q.goals.get(index)) else {
-        return 0;
-    };
-    crate::units::goal_obj::goal_kind_at_in(world, goal)
+/// has no kind, so the caller stops the unit as it would without a goal.
+pub(super) fn queued_kind(world: &crate::World, unit: &crate::world::Unit, index: usize) -> Option<EEUnitGoalKind> {
+    let goal = unit.owned_goal_queue(0)?.goals.get(index)?;
+    crate::units::goal_obj::goal_kind_at_in(world, *goal)
 }
 
 impl crate::units::step::UnitStep<'_> {
@@ -86,9 +82,9 @@ trait CitizenHost: UcHost {
     fn work(&mut self, goal: GoalId, unit: Option<UnitHandle>, sim_world: &mut crate::World);
 }
 
-fn idle_for_goal(kind: u8) -> bool {
-    let kind = i64::from(kind);
-    kind == 0 || (kind > GOAL_ATTACK_UNIT && kind != GOAL_LOAD_TRANSPORT && kind != GOAL_EXPLORE)
+fn idle_for_goal(kind: Option<EEUnitGoalKind>) -> bool {
+    use EEUnitGoalKind::*;
+    !matches!(kind, Some(kGoalLocation | kGoalAttackUnit | kGoalLoadTransport | kGoalExplore))
 }
 
 fn thunder_due(id: u32, every: u32) -> bool {
@@ -499,7 +495,7 @@ impl ConversionEffects {
         let world = source.world;
         let priest = source.unit()?;
         let goal = world.goals().get(priest.complex.goal_state?)?;
-        if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
+        if goal.kind != EEUnitGoalKind::kGoalAttackUnit {
             return None;
         }
         let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };

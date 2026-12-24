@@ -901,7 +901,7 @@ impl LobbyService {
             Outcome::Lan { member, events, staging } => {
                 live.events = Some(events);
                 self.state.set_connection(Connection::InLan { member });
-                self.state.set_staging(*staging);
+                self.state.enter_game(*staging);
             }
             Outcome::Lists(lists) => self.apply_lists(*lists),
             Outcome::Room { room, members } => self.state.enter_room(room, members),

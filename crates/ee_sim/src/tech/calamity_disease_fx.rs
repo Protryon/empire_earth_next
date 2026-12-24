@@ -146,7 +146,7 @@ impl Beam {
 fn launch_height(world: &World, at: Ge3DPoint) -> f32 {
     let Some(map) = map(world) else { return 0. };
     let tile = map.tile(i64::from(floor(at.x)), i64::from(floor(at.y)));
-    if tile.is_some_and(|tile| matches!(tile.terrain_type(), 1 | 10)) {
+    if tile.is_some_and(|tile| tile.terrain_type().is_water()) {
         0.
     } else {
         map.terrain.mesh_z(at.x, at.y)
@@ -240,6 +240,7 @@ pub(super) fn publish_impact(step: &mut UnitSpell<'_>, (at, effect): Placement, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::TerrainType;
     use crate::ids::{CalamityClassHandle, CastHandle};
     use crate::{
         tech::calamity_class::ClassSnapshot,
@@ -306,7 +307,7 @@ mod tests {
         map.reset_grid(64);
         let (slot, _) = map.take_next_tile(3.25).unwrap();
         map.set_grid_slot(2, 2, Some(slot));
-        map.tile_mut(2, 2).unwrap().set_terrain_type(10);
+        map.tile_mut(2, 2).unwrap().set_terrain_type(TerrainType::SHALLOW_WATER);
         map.terrain.create_flat_mesh(4, 4);
         for x in 2..=3 {
             for y in 2..=3 {

@@ -1,6 +1,7 @@
 //! Apply a fixed, random or percentage change to a unit attribute.
 //! Reads, draws and writes are ordered so later changes see earlier results.
 
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::scenario::aivar::lrintf;
 use crate::scenario::class_attribute::unit_amount;
@@ -43,7 +44,7 @@ pub(super) struct ChangeState {
     pub carry: i32,
     pub amount: i32,
     pub gathering: bool,
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     pub max_flight: i32,
     pub flight: i32,
     pub capacity: i32,
@@ -98,7 +99,7 @@ pub(super) struct Animation {
 /// but its complex link and the class used for notification can change.
 pub(super) enum ChangePhase {
     Start(AttributeChange),
-    ResourceChosen(u32),
+    ResourceChosen(ResourceType),
     GarrisonAdded(i32),
     LoadQueued,
     CommandStarted,
@@ -197,7 +198,7 @@ pub(super) fn resume_change<H: ChangeHost>(h: &mut H, mut pending: Option<Follow
                 h.resource_taken(owner, sim_world);
                 return h.kill_resource(sim_world);
             }
-            FollowUp::RandomResource => ChangePhase::ResourceChosen(h.random(2, 6, sim_world) as u32),
+            FollowUp::RandomResource => ChangePhase::ResourceChosen(ResourceType::new(h.random(2, 6, sim_world))),
             FollowUp::Garrison { change, capacity } => {
                 h.add_garrison(change, sim_world);
                 ChangePhase::GarrisonAdded(capacity)
@@ -251,12 +252,11 @@ fn adjust(unit: ChangeState, change: AttributeChange, mut write: impl FnMut(Unit
                 write(UnitEdit::ResourceAmount(a));
                 return (!complex || !unit.gathering).then_some(FollowUp::RandomResource);
             };
-            let state = resource as u32;
-            if complex && unit.gathering && unit.resource_type != state {
+            if complex && unit.gathering && unit.resource_type != resource {
                 return None;
             }
             write(UnitEdit::ResourceAmount(a));
-            write(UnitEdit::ResourceType(state));
+            write(UnitEdit::ResourceType(resource));
         }
         A::FlightTime if complex => {
             let time = if percent {
@@ -424,8 +424,8 @@ mod tests {
             replacement
         });
         owner.update(|world| {
-            assert_eq!(ChangePhase::ResourceChosen(4).apply(world, Some(handle)), None);
-            assert_eq!(world.units().get(part).unwrap().unit.resource_type, 4);
+            assert_eq!(ChangePhase::ResourceChosen(ResourceType::STONE).apply(world, Some(handle)), None);
+            assert_eq!(world.units().get(part).unwrap().unit.resource_type, ResourceType::STONE);
             let before = world.units().get(original).unwrap().physical_model.scale;
             let scale = AttributeChange { attribute: 13, percent: false, amount: 3, mode: 2 };
             assert_eq!(ChangePhase::Start(scale).apply(world, Some(handle)), None);
@@ -516,13 +516,13 @@ mod tests {
         let mut w = unit(ChangeState { amount: 10, ..complex() });
         w.draws = vec![4];
         change_unit(&mut w, AttributeChange { attribute: 1, percent: false, amount: 5, mode: 0 }, 0, false, sim_world);
-        assert_eq!(w.log, ["ResourceAmount(15)", "random 2 6", "ResourceType(4)"]);
-        let mut w = unit(ChangeState { gathering: true, resource_type: 3, ..complex() });
+        assert_eq!(w.log, ["ResourceAmount(15)", "random 2 6", "ResourceType(ResourceType(4))"]);
+        let mut w = unit(ChangeState { gathering: true, resource_type: ResourceType::WOOD, ..complex() });
         change_unit(&mut w, AttributeChange { attribute: 2, percent: false, amount: 5, mode: 2 }, 0, false, sim_world);
         assert!(w.log.is_empty());
-        let mut w = unit(ChangeState { gathering: true, resource_type: 4, ..complex() });
+        let mut w = unit(ChangeState { gathering: true, resource_type: ResourceType::STONE, ..complex() });
         change_unit(&mut w, AttributeChange { attribute: 2, percent: false, amount: 5, mode: 2 }, 0, false, sim_world);
-        assert_eq!(w.log, ["ResourceAmount(5)", "ResourceType(4)"]);
+        assert_eq!(w.log, ["ResourceAmount(5)", "ResourceType(ResourceType(4))"]);
     }
 
     #[test]

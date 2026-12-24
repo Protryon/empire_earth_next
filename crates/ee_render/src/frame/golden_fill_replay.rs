@@ -6,6 +6,7 @@
 //! debug label.
 #![allow(clippy::too_many_lines)]
 
+use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
@@ -441,7 +442,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         u.rts.tile_x = k.tile.0;
         u.rts.tile_y = k.tile.1;
         u.rts.is_editor_selected = k.editor;
-        u.unit.resource_type = k.resource.0;
+        u.unit.resource_type = ResourceType::from_saved(k.resource.0);
         u.unit.resource_amount = k.resource.1;
         u.unit.hit_points = k.hp;
         u.hidden_flags.set(ee_sim::units::hidden::HiddenFlags::from_bits(k.hidden));
@@ -468,7 +469,8 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.next_frame = c.next_frame;
             u.complex.animation = c.animation;
             if c.goal >= 0 {
-                let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, c.goal as u8, false, 0);
+                let kind = ee_sim::unit_ids::EEUnitGoalKind::from_id(c.goal as u32).expect("a goal kind");
+                let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, kind, false, 0);
                 u.complex.active_goal = Some(goal);
             }
             if c.command >= 0 {

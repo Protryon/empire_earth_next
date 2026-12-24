@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::{UnitClassHandle, UnitHandle};
 
 #[test]
@@ -49,18 +50,18 @@ impl NoteWorld for Notes {
     fn location(&self, _unit: Option<UnitHandle>) -> [f32; 3] {
         [0.5, 1.5, 2.5]
     }
-    fn goal(&self, unit: Option<UnitHandle>) -> Option<(u8, Option<[f32; 3]>)> {
+    fn goal(&self, unit: Option<UnitHandle>) -> Option<(Option<EEUnitGoalKind>, Option<[f32; 3]>)> {
         match UnitHandle::opt_u64(unit) {
-            1 => Some((1, Some([3.0, 4.0, 0.0]))),
-            2 => Some((6, None)),
+            1 => Some((Some(EEUnitGoalKind::kGoalLocation), Some([3.0, 4.0, 0.0]))),
+            2 => Some((Some(EEUnitGoalKind::kGoalGather), None)),
             _ => None,
         }
     }
     fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
         UnitHandle::from_u64(UnitHandle::opt_u64(unit) + 1)
     }
-    fn resource(&self, _unit: Option<UnitHandle>) -> (i32, u32) {
-        (250, 2)
+    fn resource(&self, _unit: Option<UnitHandle>) -> (i32, ResourceType) {
+        (250, ResourceType::FOOD)
     }
 }
 

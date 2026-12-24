@@ -1,0 +1,56 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -1060,7 +1060,7 @@
+             end
+         end
+     end
+-    if threat > g.strength or (closest and not tower) or (threat > 0 and not tower and not wall) then return end
++    if closest or threat > g.strength or (threat > 0 and not tower and not wall) then return end
+     return true, tower, wall, blocked, closest
+ end
+
+@@ -1212,7 +1212,7 @@
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
+-    rescue(g, recs, view)
++    if not g.line then rescue(g, recs, view) end
+     if g.task == "raid" then return end
+     local now, towers = view.time, nil
+     for _, c in ipairs(cands) do
+@@ -1223,7 +1223,7 @@
+         end
+     end
+     local wait = g.wait_gun
+-    if wait and (now-wait.at > (wait.crossed and 20000 or 5000) or wait.gx ~= g.x or wait.gy ~= g.y) then g.wait_gun, wait = nil, nil end
++    if wait and (now-wait.at > 300000 or wait.gx ~= g.x or wait.gy ~= g.y) then g.wait_gun, wait = nil, nil end
+     if wait and not towers then
+         local other = mem.groups[wait.group]
+         local h = other and other.opening
+@@ -1238,20 +1238,21 @@
+             end
+         end
+     end
+-    if towers or wait then
++    local linked = wait and now-wait.at <= (wait.crossed and 20000 or 5000)
++    if towers or linked then
+         for _, other in ipairs(G.all(mem)) do
+             local line = other.line
+-            local linked = wait and wait.group == other.id
++            local paired = linked and wait.group == other.id
+             if other ~= g and line and line.firing and now-line.firing <= 2200 and now-line.last <= 14000
+                     and line.task == other.task and other.x == line.gx and other.y == line.gy then
+-                local t = (towers and towers[line.id]) or (linked and ai.unit(line.id))
+-                if not t and linked and now-wait.at <= 1800 then return "hold" end
++                local t = (towers and towers[line.id]) or (paired and ai.unit(line.id))
++                if not t and paired and now-wait.at <= 1800 then return "hold" end
+                 local gun = t and ai.unit(line.gun)
+                 if gun and gun.player == ai.me() and not gun.inside and not G.committed[gun.id]
+                         and near(t.x, t.y, gun.x, gun.y, gun.range//100 + 5)
+                         and near(g.cx, g.cy, gun.x, gun.y, 14) and ai.reach(g.cx, g.cy, line.hx, line.hy)
+                         and screen(line, recs, t) then
+-                    if not linked or wait.target ~= t.id then
++                    if not paired or wait.target ~= t.id then
+                         print(string.format("classic_lua fort.wait group=%d task=%s battery=%d gun=%d target=%d at=%d,%d",
+                             g.id, g.task, other.id, gun.id, t.id, line.hx, line.hy))
+                     end

@@ -1,4 +1,5 @@
 //! Exercise the production contagion steps with independent owners and no renderer.
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{ClassId, UnitHandle};
 use ee_sim::tech::calamity_class::FunctorKind;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
@@ -93,7 +94,7 @@ fn area_effect_uses_water_level_and_the_cast_target() {
         map.reset_grid(1);
         let (index, _) = map.take_next_tile(0.0).unwrap();
         map.set_grid_slot(0, 0, Some(index));
-        map.tile_mut(0, 0).unwrap().set_terrain_type(10);
+        map.tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::SHALLOW_WATER);
         w.install_map(map);
     });
     let mut cast = Cast::default();

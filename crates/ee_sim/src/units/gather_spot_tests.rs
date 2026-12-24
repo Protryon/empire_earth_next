@@ -1,6 +1,7 @@
 //! gather_spot.rs: the spot search over a made-up world, the terrain flags over a made-up class host.
 
 use super::*;
+use crate::game_ids::TerrainType;
 
 /// A world of sub sectors by tile: `subs[(x, y)]`, the ones with room for the gatherer, the heights.
 #[derive(Default)]
@@ -152,24 +153,36 @@ fn the_gatherers_own_tile_is_taken_and_a_missing_map_tile_is_not() {
 fn accessibility_by_the_gatherers_category() {
     let mut yes = || true;
     let mut no = || false;
-    assert!(accessible(Some(EEUnitCategory::kUnitCategoryLandCitizen), Some(0), &mut yes, &mut || true));
+    assert!(accessible(Some(EEUnitCategory::kUnitCategoryLandCitizen), Some(TerrainType::LAND), &mut yes, &mut || {
+        true
+    }));
     assert!(!accessible(
         Some(EEUnitCategory::kUnitCategoryLandCitizen),
-        Some(TERRAIN_DEEP_WATER),
+        Some(TerrainType::DEEP_WATER),
         &mut yes,
         &mut || true
     ));
     assert!(accessible(
         Some(EEUnitCategory::kUnitCategoryNavalCitizen),
-        Some(TERRAIN_DEEP_WATER),
+        Some(TerrainType::DEEP_WATER),
         &mut || true,
         &mut || { true }
     ));
-    assert!(!accessible(Some(EEUnitCategory::kUnitCategoryNavalCitizen), Some(0), &mut || true, &mut || true));
+    assert!(!accessible(
+        Some(EEUnitCategory::kUnitCategoryNavalCitizen),
+        Some(TerrainType::LAND),
+        &mut || true,
+        &mut || true
+    ));
     assert!(!accessible(Some(EEUnitCategory::kUnitCategoryLandCitizen), None, &mut || true, &mut || true));
-    assert!(!accessible(Some(EEUnitCategory::kUnitCategoryProjectile), Some(0), &mut || true, &mut || true));
+    assert!(!accessible(
+        Some(EEUnitCategory::kUnitCategoryProjectile),
+        Some(TerrainType::LAND),
+        &mut || true,
+        &mut || true
+    ));
     let mut asked = false;
-    assert!(!accessible(Some(EEUnitCategory::kUnitCategoryLandCitizen), Some(0), &mut no, &mut || {
+    assert!(!accessible(Some(EEUnitCategory::kUnitCategoryLandCitizen), Some(TerrainType::LAND), &mut no, &mut || {
         asked = true;
         true
     }));
@@ -186,14 +199,24 @@ fn the_flags_of_a_land_unit_a_ship_and_an_aircraft() {
         1 << 14,
         &mut |t| {
             asked.push(t);
-            [0, 9].contains(&t)
+            [TerrainType::LAND, TerrainType::CLIFF].contains(&t)
         },
         &mut |_| false,
     );
     assert!(f[TILE_LAND] && f[TILE_CLIFF] && f[TILE_FOREST] && !f[TILE_WATER] && !f[TILE_SPACE] && !f[TILE_GATE]);
-    assert_eq!(asked, vec![0xa, 0, 9, 1, 1, 0xc], "the original's order, the water test twice");
+    assert_eq!(
+        asked.iter().map(|t: &TerrainType| t.raw()).collect::<Vec<_>>(),
+        [0xa, 0, 9, 1, 1, 0xc],
+        "the original's order, the water test twice"
+    );
     let ship = TerrainClass { domains: Domains::SEA, water_kind: 1, can_cross_forest: true, unit_type: 5 };
-    let f = terrain_flags(ship, None, 0, &mut |t| [1, 0xa].contains(&t), &mut |ty| ty == 5);
+    let f = terrain_flags(
+        ship,
+        None,
+        0,
+        &mut |t| [TerrainType::DEEP_WATER, TerrainType::SHALLOW_WATER].contains(&t),
+        &mut |ty| ty == 5,
+    );
     assert!(f[TILE_WATER] && f[TILE_SHALLOWS] && !f[TILE_SHORE] && !f[TILE_SHALLOWS_SHORE] && f[TILE_NEAR_SHORE]);
     assert!(f[TILE_SHALLOWS_NEAR_SHORE] && f[TILE_FOREST] && f[TILE_GATE]);
     let air = TerrainClass { domains: Domains::AIR, ..Default::default() };

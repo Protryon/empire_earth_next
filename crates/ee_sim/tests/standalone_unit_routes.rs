@@ -1,6 +1,9 @@
 //! A completed path can resume without any live path manager or goal arena.
+use ee_sim::game_ids::ResourceType;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
     units::{
@@ -110,7 +113,7 @@ fn live_goals_and_external_queues_never_get_overwritten() {
     let (mut world, key) = actor();
     route(world.units_mut().get_mut(key).unwrap());
     let archive = UnitArchive::capture(&world).unwrap();
-    let goal = world.goals_mut().alloc(4, true, 1);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, true, 1);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.hit_points = 4;
     unit.owned_goal_queue_mut(0).unwrap().goals.push(Some(goal));
@@ -255,14 +258,11 @@ fn cleared_research_is_distinct_from_zero_and_excludes_active_research() {
 }
 
 fn issued_route() -> (World, UnitId) {
-    use ee_sim::{
-        units::location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        world::GoalKind,
-    };
+    use ee_sim::{units::location::EeUnitsLocationGoal, world::GoalKind};
     let (mut world, key) = actor();
     world.goals_mut().set_counter(40);
     let [auto, order, later] = [1u32, 2, 3].map(|n| {
-        let id = world.goals_mut().alloc(GOAL_LOCATION, n == 2, 100 + n);
+        let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, n == 2, 100 + n);
         let goal = world.goals_mut().get_mut(id).unwrap();
         goal.action = ee_sim::unit_ids::EEUnitActionID::kActionPrepareToMove;
         goal.start_time = 200 + n;
@@ -296,7 +296,7 @@ fn independent_orders_rebind_current_and_active_goals_and_preserve_queue_order()
     assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut dest = prepared();
-    let stale = dest.goals_mut().alloc(1, true, 0);
+    let stale = dest.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
     assert!(archive.install(&mut dest).is_err());
     assert!(dest.units().get_by_saved(saved()).is_none());
     dest.goals_mut().remove(stale).unwrap();
@@ -396,12 +396,12 @@ fn refuse_partial_shared_or_grouped_orders_and_changed_goal_identity() {
 #[test]
 fn retired_goals_preserve_the_next_logical_id_even_without_queues() {
     let (mut world, _) = actor();
-    let old = world.goals_mut().alloc(1, true, 0);
+    let old = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
     world.goals_mut().remove(old).unwrap();
     let bytes = UnitArchive::capture(&world).unwrap().encode().unwrap();
     let mut fresh = prepared();
     UnitArchive::decode(&bytes).unwrap().install(&mut fresh).unwrap();
-    let next = fresh.goals_mut().alloc(1, true, 0);
+    let next = fresh.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
     assert_eq!(fresh.goals().get(next).unwrap().id, 2);
 }
 
@@ -1050,8 +1050,6 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
     };
     const NANO: i32 = 13;
     const ORE: ClassId = ClassId::new(20);
-    const WOOD: i32 = 3;
-    const GOLD: i32 = 5;
     #[derive(Clone, Copy, Debug)]
     enum Leave {
         Storage,
@@ -1113,9 +1111,9 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                     (kept, beams.iter().copied().collect::<Vec<_>>())
                 })
             };
-            let step = |name: &[u8], kind: i32| {
+            let step = |name: &[u8], kind: ResourceType| {
                 store.update(|w| {
-                    w.units_mut().get_by_handle_mut(resource).unwrap().unit.resource_type = kind as u32;
+                    w.units_mut().get_by_handle_mut(resource).unwrap().unit.resource_type = kind;
                     let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(name));
                     w.units_mut().get_by_handle_mut(worker).unwrap().complex.command = Some(action.unwrap());
                     let unit = GoalArgs::Unit(Some(worker));
@@ -1123,10 +1121,12 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 });
             };
             let mut last = 0;
-            for kind in [GOLD, GOLD, WOOD, GOLD, GOLD] {
+            for kind in
+                [ResourceType::GOLD, ResourceType::GOLD, ResourceType::WOOD, ResourceType::GOLD, ResourceType::GOLD]
+            {
                 step(b"GatherResource", kind);
                 let (kept, live) = settle();
-                if epoch < NANO || kind == WOOD {
+                if epoch < NANO || kind == ResourceType::WOOD {
                     assert_eq!((kept, live), (0, vec![]), "{leave:?} in epoch {epoch}");
                 } else {
                     assert_ne!(kept, last, "every load has its own beam");
@@ -1135,7 +1135,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 }
             }
             match leave {
-                Leave::Storage => step(b"FindStorage", GOLD),
+                Leave::Storage => step(b"FindStorage", ResourceType::GOLD),
                 Leave::Death => store.update(|w| {
                     cu_body::kill(&mut Game::for_owner(&store), Some(worker), true, false, false, w);
                 }),
@@ -1338,7 +1338,6 @@ fn append_boarding_unit(w: &mut World, prev: UnitId, saved: SavedUnitId, class: 
 fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
     use ee_sim::{
         units::{
-            boarding::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
             goal_calls, goal_obj,
             goals::{unit_set_goal_in, QueueEntry},
             load,
@@ -1349,8 +1348,8 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
         },
         world::game_hooks::WorldStore,
     };
-    for kind in [GOAL_LOAD_TRANSPORT, GOAL_LOAD_GARRISON] {
-        let garrison = kind == GOAL_LOAD_GARRISON;
+    for kind in [EEUnitGoalKind::kGoalLoadTransport, EEUnitGoalKind::kGoalLoadGarrison] {
+        let garrison = kind == EEUnitGoalKind::kGoalLoadGarrison;
         let (mut w, first) = actor();
         boarding_content(&mut w, garrison);
         let other = SavedUnitId::from_parts(owner(), 7);
@@ -1899,7 +1898,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
             let (slot, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, 3, Some(slot));
             let tile = map.tile_mut(x as i64, 3).unwrap();
-            tile.set_terrain_type(1);
+            tile.set_terrain_type(TerrainType::DEEP_WATER);
             tile.set_ai_value(x as i8 - 3);
         }
         world.install_map(map);

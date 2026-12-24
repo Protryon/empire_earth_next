@@ -6,6 +6,7 @@ use super::{
     native_images::{read_image, NativeImage},
     NativeSetup, Phase,
 };
+use crate::game_ids::TerrainType;
 use crate::{
     astar::{cm::EeAStarCmRecord, pm},
     ids::PlayerId,
@@ -125,7 +126,7 @@ fn restore_suffix(map: &mut Map, suffix: &[u8]) -> Result<(), &'static str> {
         }
         for i in start..start + count {
             match map.tile_by_grid_index_mut(i) {
-                Some(tile) if kind >= 0 => tile.set_terrain_type(kind),
+                Some(tile) if kind >= 0 => tile.set_terrain_type(TerrainType::new(kind)),
                 None if kind == -1 => {}
                 _ => return Err("native tile type outside diamond"),
             }
@@ -163,7 +164,7 @@ fn restore_types(map: &mut Map, world: &[u8]) -> Result<(), &'static str> {
         }
         for i in end - count..end {
             match map.tile_by_grid_index_mut(i) {
-                Some(tile) if kind >= 0 => tile.set_terrain_type(kind),
+                Some(tile) if kind >= 0 => tile.set_terrain_type(TerrainType::new(kind)),
                 None if kind == -1 => {}
                 _ => return Err("native tile type outside diamond"),
             }

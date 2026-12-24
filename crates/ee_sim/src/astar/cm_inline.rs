@@ -10,6 +10,7 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 use crate::unit_ids::Domains;
 
@@ -170,7 +171,7 @@ impl ContinentChoice {
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
                     u.stats().map(|s| &s.upgrade().fields),
-                    12,
+                    TerrainType::SPACE,
                 )
             });
         let ground = (!domains.has(Domains::AIR) || blocked)

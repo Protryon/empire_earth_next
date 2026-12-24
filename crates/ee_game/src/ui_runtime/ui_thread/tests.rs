@@ -261,7 +261,9 @@ impl<R: RecordHost> MessageHost for R {
     }
     fn update_lobby(&mut self, update: LobbyUpdate, _: &mut World) {
         let args = match update {
-            LobbyUpdate::Player { slot, field } => [0, slot.into(), field.map_or(WHOLE_ROW, |field| field as i64)],
+            LobbyUpdate::Player { seat, field } => {
+                [0, seat.raw().into(), field.map_or(WHOLE_ROW, |field| field as i64)]
+            }
             LobbyUpdate::Options => [1, 0, 0],
             LobbyUpdate::Form => [3, 0, 0],
             LobbyUpdate::Client(..) => unreachable!("no recorded signal is a client's"),
@@ -271,6 +273,11 @@ impl<R: RecordHost> MessageHost for R {
     fn show_lag_status(&mut self, player: u32, lagging: bool, _: &mut World) {
         self.ask(Op::Lag, &[player.into(), lagging.into()]);
     }
+}
+
+/// The seat for a recorded lobby slot. The driver made up most of the numbers; their low bits tell the messages apart.
+fn seat_of(recorded: i64) -> ee_sim::ids::LobbySeat {
+    ee_sim::ids::LobbySeat::from_index((recorded & 15) as usize).expect("four bits")
 }
 
 /// The recorded number of a lobby slot's whole row (the original posted no other number past the values').
@@ -311,7 +318,7 @@ fn typed([op, a, b, c]: [i64; 4]) -> [i64; 4] {
         let editor = b as u8 != 0;
         [if editor { a } else { 0 }, editor.into(), c]
     } else if is(Op::Lobby) && a == 0 {
-        [a, i64::from(b as i32), SlotField::from_number(c).map_or(WHOLE_ROW, |field| field as i64)]
+        [a, seat_of(b).raw().into(), SlotField::from_number(c).map_or(WHOLE_ROW, |field| field as i64)]
     } else {
         [a, b, c]
     };
@@ -456,7 +463,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x431 => UiSignal::QueueDone,
         0x432 => UiSignal::HideMessages,
         0x435 => UiSignal::SavedGroup(p1),
-        0x436 => UiSignal::Lobby(LobbyUpdate::Player { slot: p1 as i32, field: SlotField::from_number(p2) }),
+        0x436 => UiSignal::Lobby(LobbyUpdate::Player { seat: seat_of(p1), field: SlotField::from_number(p2) }),
         0x437 => UiSignal::Lobby(LobbyUpdate::Options),
         0x438 => UiSignal::Lobby(LobbyUpdate::Form),
         0x442 => UiSignal::LagStatus { lag: p1 as u16, active: p2 as u32 != 0 },

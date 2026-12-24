@@ -200,6 +200,7 @@ pub mod rast;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
+use ee_sim::unit_ids::EEUnitGoalKind;
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
@@ -516,18 +517,18 @@ pub(crate) fn with_goal_queue<R>(
     ee_sim::units::goals::with_queue_in(sim_world, cx, index, read).expect("live unit goal queue")
 }
 
-pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> u8 {
-    ee_sim::units::goal_obj::goal_kind_at_in(sim_world, goal)
+pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> Option<EEUnitGoalKind> {
+    sim_world.goals().kind(goal)
 }
 
 /// `EERustGoalCast(goal, kind)`: returns `goal` when it is of `kind`.
 pub(crate) fn goal_cast(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     goal: Option<ee_sim::ids::GoalId>,
-    kind: u8,
+    kind: EEUnitGoalKind,
     sim_world: &ee_sim::World,
 ) -> Option<ee_sim::ids::GoalId> {
-    goal.filter(|&goal| goal_kind(goal, sim_world) == kind)
+    goal.filter(|&goal| goal_kind(goal, sim_world) == Some(kind))
 }
 
 /// Rewinds a live `MemoryFile` to byte offset 0.

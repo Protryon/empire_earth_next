@@ -1,5 +1,7 @@
 //! The world channel's view answers over the world views' fake objects (world/view_tests.rs' fixture).
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::scenario::host::ScenarioRead;
 
 use super::*;
@@ -133,7 +135,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         let complex = unit.complex_unit_in(world).unwrap();
         assert!(complex.container_id().is_some());
         assert_eq!(unit.class_in(world).unwrap().category(), EEUnitCategory::kUnitCategoryLandCitizen);
-        assert_eq!(complex.goal_in(world).unwrap().0, 11);
+        assert_eq!(complex.goal_in(world).unwrap().0, Some(EEUnitGoalKind::kGoalCastCalamity));
     });
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(None).records(
@@ -141,7 +143,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
                 let soldier = f.soldier_addr;
                 let (container, goal) = records.load_target(Some(soldier).into());
                 assert_eq!(container, Some(soldier));
-                assert_eq!(goal, Some((11, f.goal.unwrap())));
+                assert_eq!(goal, Some((EEUnitGoalKind::kGoalCastCalamity, f.goal.unwrap())));
                 assert_eq!(records.member_id(container), SOLDIER as u32);
                 assert_eq!(records.member_id(None::<crate::ids::UnitHandle>), u32::MAX);
                 assert_eq!(records.complex_handle(u32::MAX), None);
@@ -162,8 +164,11 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         assert!(map.tile(0, 0).is_some());
         assert!(map.tile(1, 0).is_none());
         let water = map.tile(0, 0).unwrap();
-        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type() as i32).z, 0.);
-        assert_eq!(placement_point(3, 4, 2.5, 0), ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 });
+        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type()).z, 0.);
+        assert_eq!(
+            placement_point(3, 4, 2.5, TerrainType::LAND),
+            ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 }
+        );
         assert_eq!(map.tile(1, 1).unwrap().height(), 1.0);
     });
     assert_eq!(WorldView::fixture(&f.world).current_player_index(), 1);
@@ -357,9 +362,9 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     });
     assert_eq!(rd(ScenarioRead::PlayerExists(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerId(1)), Some(1));
-    assert_eq!(rd(ScenarioRead::Resource(1, 3)), Some(500));
-    assert_eq!(rd(ScenarioRead::Resource(1, -1)), None);
-    assert_eq!(rd(ScenarioRead::Resource(1, 7)), None);
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::WOOD)), Some(500));
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::new(-1))), None);
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::new(7))), None);
     assert_eq!(read_world(|arena| map_size(w.in_arena(arena).map().unwrap())), (7, 8));
     read_world(|arena| {
         let filter = crate::scenario::object::EeScenarioObjectFilter { class: 0x2e7, ..Default::default() };
@@ -450,10 +455,10 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
 fn the_capture_reads_a_goal_s_kind_from_its_head() {
     let sim_world = &mut crate::World::new();
     let _f = fixture(sim_world);
-    let goal = write_world(|w| crate::units::goal_obj::goal_new_in(w, 0x2a, false, 0));
+    let goal = write_world(|w| crate::units::goal_obj::goal_new_in(w, EEUnitGoalKind::kGoalHealUnit, false, 0));
     let kind = read_world(|world| capture_goal_kind(world, Some(goal)));
     write_world(|w| crate::units::goal_obj::dealloc_in(w, goal));
-    assert_eq!(kind, 0x2a);
+    assert_eq!(kind, 15);
     assert_eq!(read_world(|world| capture_goal_kind(world, None)), -1);
     assert_eq!(read_world(|world| capture_goal_kind(world, Some(goal))), 0);
 }
@@ -491,14 +496,14 @@ fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner
         UnitEdit::Power(8),
         UnitEdit::Rotting(91),
         UnitEdit::ReloadTimer(7),
-        UnitEdit::ResourceType(5),
+        UnitEdit::ResourceType(ResourceType::GOLD),
     ] {
         assert_eq!(edit.apply(&mut world, handle), Some(0));
     }
     let state = change_state(&world, handle).unwrap();
     assert_eq!((state.amount, state.flight, state.variables, state.ammo), (-5, 4000, [8, -12, 0], u32::MAX));
     assert_eq!((state.power.1, state.rotting.1, state.reload.1), (8, 91, 7));
-    assert_eq!(world.units().get(uid).unwrap().unit.resource_type, 5);
+    assert_eq!(world.units().get(uid).unwrap().unit.resource_type, ResourceType::GOLD);
     assert_eq!(world.units().get(cid).unwrap().complex.unit_variables, [8, -12]);
     assert_eq!(UnitEdit::Power(0).apply(&mut world, None::<crate::ids::UnitHandle>), None);
     assert_eq!(UnitEdit::FlightTime(0).apply(&mut world, None::<crate::ids::UnitHandle>), Some(0));

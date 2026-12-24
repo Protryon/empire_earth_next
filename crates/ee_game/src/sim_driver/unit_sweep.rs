@@ -110,7 +110,7 @@ pub(crate) fn create_partly_built(
     let key = u32::try_from(id).ok().and_then(|id| sim_world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(id)));
     let Some(key) = key.filter(|_| percent > 0) else { return id };
     let stats = sim_world.units().get(key).and_then(|unit| unit.unit.stats);
-    let whole = sim_world.upgrade(stats).map_or(0, |stats| stats.fields.max_hit_points as i32);
+    let whole = sim_world.upgrade(stats).map_or(0, |stats| stats.fields.max_hit_points);
     if let Some(unit) = sim_world.units_mut().get_mut(key) {
         unit.unit.hit_points = whole * percent / 100;
         unit.complex.is_foundation = false;

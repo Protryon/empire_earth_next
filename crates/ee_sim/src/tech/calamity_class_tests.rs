@@ -449,7 +449,7 @@ fn the_cast_questions() {
         cost: 0,
         radius: 0,
         area: 0,
-        space_terrain: 0,
+        space_terrain: TerrainType::LAND,
         check: false,
         has_caster: false,
         blocked_by_immunity: false,
@@ -462,15 +462,15 @@ fn the_cast_questions() {
         unit_class_index: 77,
         ..Default::default()
     };
-    assert_eq!(cast_fields(&f, &mut cast, 9), 77);
-    assert!(cast.over_water && cast.area == 3 && cast.space_terrain == 0);
+    assert_eq!(cast_fields(&f, &mut cast, TerrainType::CLIFF), 77);
+    assert!(cast.over_water && cast.area == 3 && cast.space_terrain == TerrainType::LAND);
     let f =
         EeCalamityClassFields { class_enum: Some(Calamity::kCalamityLeprosy), radius_tiles: 5, ..Default::default() };
-    assert_eq!(cast_fields(&f, &mut cast, 9), 0);
+    assert_eq!(cast_fields(&f, &mut cast, TerrainType::CLIFF), 0);
     assert_eq!(cast.radius, 5);
     let f = EeCalamityClassFields { class_enum: Some(Calamity::kCalamityMeteorStorm), ..Default::default() };
-    cast_fields(&f, &mut cast, 9);
-    assert_eq!(cast.space_terrain, 9);
+    cast_fields(&f, &mut cast, TerrainType::CLIFF);
+    assert_eq!(cast.space_terrain, TerrainType::CLIFF);
 }
 
 #[test]

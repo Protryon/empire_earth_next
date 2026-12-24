@@ -1,6 +1,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::*;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::rmap::map::Ring;
 
 /// A grid of `n` x `n` cells stored flat in row-major order.
@@ -142,7 +144,7 @@ impl Fixture {
 #[derive(Default)]
 struct Fake {
     size: u32,
-    terrain: Vec<i32>,
+    terrain: Vec<TerrainType>,
     height: Vec<f32>,
     missing: Vec<(u32, u32)>,
     edges: Vec<(i32, i32)>,
@@ -159,7 +161,7 @@ struct Fake {
     classes: Vec<Option<EeRmapGameClass>>,
     citizens: i32,
     ambient: Option<EeRmapGameTerrainInfo>,
-    resource_of: Vec<(u32, i32)>,
+    resource_of: Vec<(u32, ResourceType)>,
 }
 
 impl Fake {
@@ -167,7 +169,7 @@ impl Fake {
         let n = size as usize;
         Fake {
             size,
-            terrain: vec![0; n * n],
+            terrain: vec![TerrainType::LAND; n * n],
             height: vec![1.0; n * n],
             mesh: vec![0.0; (n + 1) * (n + 1)],
             citizens: 100,
@@ -263,8 +265,8 @@ impl GameHost for Fake {
     fn unit_class(&mut self, class: u32) -> Option<EeRmapGameClass> {
         self.classes.get(class as usize).copied().flatten()
     }
-    fn class_allows_terrain(&mut self, _class: u32, terrain_type: i32) -> bool {
-        terrain_type == 0
+    fn class_allows_terrain(&mut self, _class: u32, terrain_type: TerrainType) -> bool {
+        terrain_type == TerrainType::LAND
     }
     fn max_starting_citizens(&mut self, _player: u32, _sim_world: &crate::World) -> i32 {
         self.citizens
@@ -277,9 +279,9 @@ impl GameHost for Fake {
         y: f32,
         heading: f32,
         _sim_world: &mut crate::World,
-    ) -> i32 {
+    ) -> Option<ResourceType> {
         self.at_point.push((owner, class, x, y, heading));
-        self.resource_of.iter().find(|r| r.0 == class).map_or(-1, |r| r.1)
+        self.resource_of.iter().find(|r| r.0 == class).map(|r| r.1)
     }
     fn create_unit_at_tile(
         &mut self,
@@ -565,7 +567,7 @@ fn features_claim_their_squares_walls_their_lines_and_cliffs_their_tiles() {
     f.features = vec![Feature { position: Point::new(1.5, -2.0), unit_type: 0, ..Default::default() }];
     f.walls = vec![EeRmapGameWall { start_x: -3, start_y: 2, end_x: -1, end_y: 2, unit_type: 0 }];
     let i = h.at(10, 11);
-    h.terrain[i] = TERRAIN_CLIFF;
+    h.terrain[i] = TerrainType::CLIFF;
     f.run(&mut h, |g, h| g.mark_features(h, sim_world));
     for (x, y) in [(6, 3), (7, 3), (6, 4), (7, 4)] {
         assert_eq!(f.claimed.get(x, y), 1, "({x}, {y})");
@@ -617,7 +619,7 @@ fn painting_uses_the_texture_of_each_tiles_elevation() {
     let i = h.at(1, 2);
     h.height[i] = -1.5;
     let j = h.at(3, 3);
-    h.terrain[j] = TERRAIN_SPACE;
+    h.terrain[j] = TerrainType::SPACE;
     let (seed, integers) = (f.state.random_seed, f.state.random_integers_seed);
     f.run(&mut h, |g, h| g.paint_tiles(h, sim_world));
     // land first (height 1: elevation 11), then the water tile: its highest corner 0 counts as one unit deep (9)
@@ -721,7 +723,7 @@ fn objects_become_natures_units_on_their_tiles() {
         Object { location: Point::new(1.0, 1.0), kind: 9, object_type: 0 },
     ];
     let i = h.at(4, 4);
-    h.terrain[i] = TERRAIN_CLIFF;
+    h.terrain[i] = TerrainType::CLIFF;
     f.run(&mut h, |g, h| g.place_objects(h, sim_world));
     assert_eq!(h.at_tile.len(), 2);
     assert_eq!(h.at_tile[0], (0, 0x26, 2, 3, 3.1415927));
@@ -759,7 +761,7 @@ fn start_units_respect_the_citizen_limit_and_paint_resources() {
     h.classes = vec![None, Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 1, is_wall: 0 }), class(1), None];
     h.classes.push(Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 0, is_wall: 1 }));
     h.citizens = 1;
-    h.resource_of = vec![(2, RESOURCE_GOLD)];
+    h.resource_of = vec![(2, ResourceType::GOLD)];
     f.unit_names = vec![
         EeRmapGameUnitName { unit_class: 1, size: 1 },
         EeRmapGameUnitName { unit_class: 2, size: 1 },

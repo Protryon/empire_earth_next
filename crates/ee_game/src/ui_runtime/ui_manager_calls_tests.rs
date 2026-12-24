@@ -35,7 +35,8 @@ fn the_editor_start() {
     );
     let mut f = Fake::default();
     f.text("um_player_name", b"Computer").answer("sbt_world_long", &[5]);
-    let player = EditorPlayer { slot: 3, human: false, starting_citizens: 5 };
+    let player =
+        EditorPlayer { seat: ee_sim::ids::LobbySeat::from_index(3).unwrap(), human: false, starting_citizens: 5 };
     assert_eq!(
         calls(&mut f, |call, world| {
             call.enter_editor(world);
@@ -49,9 +50,9 @@ fn the_editor_start() {
             "um_set_in_editor(ManagerKey(48))\n\
              um_clear_multiplayer()\nlobby_set_map_size(1)\nlobby_set_load_type(3)\nlobby_set_epoch_prehistoric()\n\
              lobby_set_variant(0)\num_player_name(30241, out)\nserver_stop_ping()\nserver_set_load_state(true)\n\
-             comms_start_loading()\nsbt_world_long({})\nlobby_player_reset(3)\nlobby_player_set_type(3, Computer)\n\
-             lobby_player_set_name(3, \"Computer\")\nlobby_player_set_slot(3, 3)\nlobby_player_set_color(3, 3)\n\
-             lobby_player_set_citizens(3, 5)\nlobby_player_set_local(3, false)\nlobby_player_set_ready(3, true)",
+             comms_start_loading()\nsbt_world_long({})\nlobby_player_reset(LobbySeat(3))\nlobby_player_set_type(LobbySeat(3), Computer)\n\
+             lobby_player_set_name(LobbySeat(3), \"Computer\")\nlobby_player_set_slot(LobbySeat(3), 3)\nlobby_player_set_color(LobbySeat(3), 3)\n\
+             lobby_player_set_citizens(LobbySeat(3), 5)\nlobby_player_set_local(LobbySeat(3), false)\nlobby_player_set_ready(LobbySeat(3), true)",
             EEWorldConstant::kWorldStartingCitizensDefault as i64
         )
     );

@@ -54,7 +54,7 @@ impl Flight {
         Self {
             command: Some(record.command),
             location: record.location.map(f32::from_bits),
-            goal: EEUnitGoalKind::from_id(record.goal_kind as u32),
+            goal: record.goal_kind,
             unit_type: record.unit_type.map_or(-1, |id| id as i32),
             health: record.hit_points,
             flight_time: record.flight_time,

@@ -28,6 +28,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
 use crate::tech::nodes::BoundTree;
 use crate::tech_tree_ids::EETechKind;
@@ -45,8 +46,6 @@ use crate::units::save_prim::SaveIo;
 pub const EE_UNITS_PLAYER_TRIBUTE_FEE: f32 = 0.4;
 /// `kNoUnitClass`
 pub const EE_UNITS_PLAYER_NO_UNIT_CLASS: u32 = 0xffff_ffff;
-const GOLD: i32 = 5;
-const IRON: i32 = 6;
 
 /// `Reset`'s stores into the record (the queue untouched).
 pub fn reset_fields(r: &mut EeUnitsPlayerFields, starting_citizens: i32, mining_limit: i32) {
@@ -128,8 +127,8 @@ pub trait PlayerHost {
         panic!("unexpected citizen check {unit_type}");
     }
     #[cfg(test)]
-    fn cost(&mut self, node: Option<TechNodeId>, resource: i32, unit_class: i32) -> i32 {
-        panic!("missing cost {node:?} {resource} {unit_class}")
+    fn cost(&mut self, node: Option<TechNodeId>, resource: ResourceType, unit_class: i32) -> i32 {
+        panic!("missing cost {node:?} {resource:?} {unit_class}")
     }
     #[cfg(test)]
     fn scale_cost(&mut self, cost: i32) -> i32 {
@@ -140,12 +139,12 @@ pub trait PlayerHost {
         panic!("missing test civilization power {power}")
     }
     #[cfg(test)]
-    fn take(&mut self, resource: i32, amount: i32) {
-        panic!("unexpected resource debit {resource} {amount}");
+    fn take(&mut self, resource: ResourceType, amount: i32) {
+        panic!("unexpected resource debit {resource:?} {amount}");
     }
     #[cfg(test)]
-    fn add(&mut self, resource: i32, amount: i32) {
-        panic!("unexpected resource credit {resource} {amount}");
+    fn add(&mut self, resource: ResourceType, amount: i32) {
+        panic!("unexpected resource credit {resource:?} {amount}");
     }
     #[cfg(test)]
     fn lower_stat(&mut self, series: i32, value: i32) {
@@ -370,7 +369,7 @@ pub struct Approved {
 pub struct Node {
     makes_unit: bool,
     pub(crate) unit_class: i64,
-    cost_resource: i32,
+    cost_resource: ResourceType,
     required_statistic: i32,
     required_value: i32,
     pub(crate) kind: Option<EETechKind>,
@@ -430,7 +429,10 @@ struct Metals {
 
 impl Metals {
     fn read(saved: &EeUnitsPlayerSaved) -> Self {
-        Self { gold: saved.resource_caps[GOLD as usize], iron: saved.resource_caps[IRON as usize] }
+        Self {
+            gold: saved.resource_caps[ResourceType::GOLD.index()],
+            iron: saved.resource_caps[ResourceType::IRON.index()],
+        }
     }
 
     fn covers(&self, cost: i32) -> bool {
@@ -1325,7 +1327,7 @@ impl PlayerQuery for NodeInfo {
         Some(Node {
             makes_unit: d.makes_unit,
             unit_class: d.unit_class as i64,
-            cost_resource: d.cost_resource as i32,
+            cost_resource: ResourceType::new(d.cost_resource as i32),
             required_statistic: d.required_statistic as i32,
             required_value: d.required_statistic_value as i32,
             kind: d.kind(),

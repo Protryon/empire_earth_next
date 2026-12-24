@@ -1,5 +1,6 @@
 //! Resource, movement and role predicates on a unit's class record.
 
+use crate::game_ids::ResourceType;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitCategory::*;
@@ -15,7 +16,7 @@ impl EeUnitsUnitClassFields {
                 && t != kUnitTypeFarm as u32
                 && t != kUnitTypeDock as u32
                 && t != kUnitTypeNavyYard as u32
-                && (1..7).contains(&self.resource_type)
+                && (ResourceType::ANY..=ResourceType::IRON).contains(&self.resource_type)
     }
 
     pub fn is_crusader(&self) -> bool {
@@ -81,10 +82,10 @@ mod tests {
         assert!(class(kUnitTypeMechZeusPrototype as u32, kUnitCategoryAmbient).is_drop_site());
         let mut c = class(5, kUnitCategoryBuilding);
         for resource in 0..=7 {
-            c.resource_type = resource;
+            c.resource_type = ResourceType::new(resource);
             assert_eq!(c.is_drop_site(), (1..=6).contains(&resource));
         }
-        c.resource_type = 2;
+        c.resource_type = ResourceType::FOOD;
         c.category = kUnitCategoryNavalTransport;
         assert!(!c.is_drop_site());
         c.category = kUnitCategoryBuilding;
