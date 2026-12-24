@@ -446,11 +446,7 @@ fn aircraft_admission_precedes_the_citizen_draw() {
         .answer(Trace::BuildTimeScale, 0, bits(1.5))
         .answer(Trace::ClassIsAircraft, 120, 1)
         .answer(Trace::Read(Query::SelectedClass(None, ClassField::Weight)), 120, 4)
-        .answer(
-            Trace::Read(Query::SelectedClass(None, ClassField::UnsignedType)),
-            120,
-            known::unit::CITIZEN.raw().into(),
-        )
+        .answer(Trace::Read(Query::SelectedClass(None, ClassField::UnitType)), 120, known::unit::CITIZEN.raw().into())
         .answer(Trace::Random, 0, bits(0.5))
         .sequence(Trace::Read(Query::AtcCargoRoom(None)), 120, &[3, 4]);
     start_production(&mut host, Some(UnitHandle::fixture(1)), sim_world);

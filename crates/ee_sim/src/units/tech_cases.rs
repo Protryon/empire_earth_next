@@ -437,7 +437,10 @@ impl RecordQuery for ResearchOffer {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Offer {
         let (player, kind) = rec::unit_and_class_in(world, unit)
             .map(|(u, class)| {
-                (u.rts.player.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.unit_type.raw() as i32))
+                (
+                    u.rts.player.and_then(|id| world.player_key(id)),
+                    class.map_or(0, |c| i32::from(c.fields.unit_type.raw())),
+                )
             })
             .unwrap_or_default();
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
@@ -457,7 +460,7 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: UnitHandle) ->
     let Some(owner) = ResearchOwner::read(world, handle) else { return false };
     let Some(node) = owner.technology(world, known::tech::CITIZEN) else { return false };
     let Some((_, Some(class))) = rec::unit_and_class_in(world, handle) else { return false };
-    world.tech().node_data(node).is_some_and(|data| data.contains_class(class.fields.unit_type.raw() as i32))
+    world.tech().node_data(node).is_some_and(|data| data.contains_class(i32::from(class.fields.unit_type.raw())))
 }
 
 #[cfg(not(test))]

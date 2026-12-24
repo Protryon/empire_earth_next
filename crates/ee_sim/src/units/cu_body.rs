@@ -1905,7 +1905,7 @@ impl Product {
             }
         }
         let selected = UnitClassHandle::from_u64(h.read_record(unit, Query::LookupClass(kind), sim_world) as u64);
-        let citizen = h.read_record(unit, Query::SelectedClass(selected, ClassField::UnsignedType), sim_world)
+        let citizen = h.read_record(unit, Query::SelectedClass(selected, ClassField::UnitType), sim_world)
             == i64::from(known::unit::CITIZEN.raw());
         Some(Self { scale, citizen })
     }
@@ -1952,7 +1952,7 @@ impl RecordQuery for FemaleCitizen {
 #[cfg(not(test))]
 fn producer(world: &crate::World, handle: Option<UnitHandle>) -> (Option<PlayerHandle>, i32) {
     let Some((unit, class)) = super::rec::unit_and_class_in(world, handle) else { return (None, 0) };
-    (unit.rts.player.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.unit_type.raw() as i32))
+    (unit.rts.player.and_then(|id| world.player_key(id)), class.map_or(0, |c| i32::from(c.fields.unit_type.raw())))
 }
 
 #[cfg(not(test))]

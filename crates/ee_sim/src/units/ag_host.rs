@@ -110,7 +110,7 @@ impl ag::AgRecords for crate::World {
         unit.complex.power >= cost
             && class.is_some_and(|ty| {
                 node.and_then(|id| self.tech().node_data(id))
-                    .is_some_and(|d| d.contains_class(ty.fields.unit_type.raw() as i32))
+                    .is_some_and(|d| d.contains_class(i32::from(ty.fields.unit_type.raw())))
             })
     }
     fn location_fields(&self, goal: Option<GoalId>) -> LocationFields {

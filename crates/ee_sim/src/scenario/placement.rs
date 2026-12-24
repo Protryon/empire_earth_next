@@ -388,14 +388,14 @@ pub fn find_placement<H: Host>(
             return Placement::Found;
         }
     }
-    let size = h.read(ScenarioRead::ClassTileSize(unit_type.raw() as i32), sim_world) as i32;
+    let size = h.read(ScenarioRead::ClassTileSize(i32::from(unit_type.raw())), sim_world) as i32;
     shuffle(h, &mut candidates, sim_world);
     let mut lookup: Option<HashSet<(i32, i32)>> = None;
     for &(x, y) in &candidates {
         if found {
             break;
         }
-        if h.read(ScenarioRead::BlockTakes(unit_type.raw() as i32, x, y, size), sim_world) == 0 {
+        if h.read(ScenarioRead::BlockTakes(i32::from(unit_type.raw()), x, y, size), sim_world) == 0 {
             continue;
         }
         if size == 1 {

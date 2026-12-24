@@ -1628,7 +1628,7 @@ fn apply_class(
     if let Some(r) = capture.as_deref_mut() {
         r.u32(1);
         r.i32(key);
-        r.i32(cf.unit_type.raw() as i32);
+        r.i32(i32::from(cf.unit_type.raw()));
         capture_upgrade(records, r, upgrade);
     }
     let op = effects::attribute(e.attribute);

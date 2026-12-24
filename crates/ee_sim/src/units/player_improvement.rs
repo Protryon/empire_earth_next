@@ -137,9 +137,8 @@ impl PlayerQuery for ClassCharge {
     /// The class's type, `None` when the class is gone, and what one more level costs.
     type Output = (Option<ClassId>, Option<(TechNodeId, f32)>);
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        let unit_type = crate::units::rec::ClassRef::Handle(Some(self.class))
-            .resolve(world)
-            .and_then(|c| ClassId::from_record(c.fields.unit_type.raw() as i32));
+        let unit_type =
+            crate::units::rec::ClassRef::Handle(Some(self.class)).resolve(world).map(|c| c.fields.unit_type);
         let charge = unit_type.and_then(|unit_type| Charge(Order { unit_type, kind: self.kind }).read(world, player));
         (unit_type, charge)
     }

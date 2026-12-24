@@ -1925,7 +1925,7 @@ impl Simulation for View<'_> {
         }
         let technology =
             class.fields.technology.and_then(|id| crate::tech::nodes::PlayerTechnology(id).read(self.0, player));
-        Some(DisbandSource { technology, kind: class.fields.unit_type.raw() as i32 })
+        Some(DisbandSource { technology, kind: i32::from(class.fields.unit_type.raw()) })
     }
     fn packed(&mut self, unit: Option<UnitHandle>) -> bool {
         self.0.units().get_by_handle(unit).is_some_and(|u| u.complex.is_packed)

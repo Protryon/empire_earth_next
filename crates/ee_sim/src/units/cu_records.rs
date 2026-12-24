@@ -90,7 +90,6 @@ pub(super) fn production_entry(technology: TechnologyId, flag: i64) -> EeUnitsPr
 pub enum ClassField {
     Inactive,
     UnitType,
-    UnsignedType,
     Category,
     Circles,
     UnloadsAnywhere,
@@ -120,8 +119,7 @@ impl ClassField {
     fn get(self, cls: &crate::world::UnitClass) -> i64 {
         match self {
             Self::Inactive => i64::from(cls.fields.is_inactive),
-            Self::UnitType => i64::from(cls.fields.unit_type.raw() as i32),
-            Self::UnsignedType => cls.fields.unit_type.raw().into(),
+            Self::UnitType => cls.fields.unit_type.raw().into(),
             Self::Category => cls.fields.category as i64,
             Self::Circles => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::Airplane)),
             Self::UnloadsAnywhere => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),
@@ -464,7 +462,7 @@ pub enum FloatField {
     ConversionResistance,
 }
 
-/// The type in the answer of [`ClassField::UnitType`], which is a negative number without a class.
+/// The type in the answer of [`ClassField::UnitType`]; a unit without a class answers 0.
 pub(super) fn unit_type_in(answer: i64) -> Option<crate::ids::ClassId> {
     crate::ids::ClassId::from_record(i32::try_from(answer).ok()?)
 }
@@ -2050,7 +2048,6 @@ mod tests {
         let (_, source) = world.units_mut().insert(unit, true);
         assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, source), -7);
         assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), 0xffff);
-        assert_eq!(Query::Class(ClassField::UnsignedType).get(&world, source), 0xffff);
     }
 
     #[test]

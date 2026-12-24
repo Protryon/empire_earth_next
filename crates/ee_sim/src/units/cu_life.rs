@@ -1211,7 +1211,7 @@ impl InitialPlacement {
             step.change(Change::InitializeClass(self.class));
         }
         let (_, class) = super::rec::unit_and_class_in(step.world, step.handle)?;
-        let ty = class?.fields.unit_type.raw() as i32 as usize;
+        let ty = class?.fields.unit_type.index();
         let upgrade = *step.world.player_by_handle(self.player)?.objects.upgrades.get(ty)?;
         slots.find_map(|slot| AreaTemplate::read(step.world, upgrade, slot))
     }

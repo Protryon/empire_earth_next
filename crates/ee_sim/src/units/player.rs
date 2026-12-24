@@ -1296,10 +1296,10 @@ impl PlayerQuery for RepairCost {
         let class = damaged.and_then(|u| w.class(u.unit.unit_class?));
         // A site that is gone is priced as the first epoch, not refused.
         let tech = class.map_or(Some(TechnologyId::of_epoch(0)), |c| c.fields.technology);
-        let unit_type = class.map_or(0, |c| c.fields.unit_type.raw() as i32);
+        let unit_type = class.map_or(0, |c| i32::from(c.fields.unit_type.raw()));
         let other_type = super::rec::unit_in(w, self.other)
             .and_then(|u| w.class(u.unit.unit_class?))
-            .map_or(0, |c| c.fields.unit_type.raw() as i32);
+            .map_or(0, |c| i32::from(c.fields.unit_type.raw()));
         let affordable = tech.and_then(|id| PlayerNode(id).read(w, player)).is_some_and(|node| {
             let scale = self.amount as f32 / maximum as f32;
             let price = Price { node: Some(node), unit_class: other_type };

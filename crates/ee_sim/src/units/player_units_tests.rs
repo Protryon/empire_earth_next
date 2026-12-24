@@ -717,11 +717,11 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     for ty in [known::unit::B_CAPITOL, known::unit::B_TOWN_CENTER, known::unit::CITIZEN, known::unit::FEMALE_CITIZEN] {
         let mut class = crate::world::UnitClass::new();
         class.fields.unit_type = ty;
-        world.unit_classes_mut().insert(crate::ids::ClassId::new(ty.raw() as u16), class);
+        world.unit_classes_mut().insert(ty, class);
     }
     let [center, capitol] = [known::unit::B_TOWN_CENTER, known::unit::B_CAPITOL].map(|ty| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.unit_class = Some(crate::ids::ClassId::new(ty.raw() as u16));
+        unit.unit.unit_class = Some(ty);
         let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         (id, handle)
@@ -777,7 +777,7 @@ fn free_unit_search_resumes_on_the_link_after_a_failed_production() {
     let mut w = crate::World::new();
     let [first, second, replacement] = [known::unit::B_TOWN_CENTER, known::unit::B_CAPITOL, known::unit::B_CAPITOL]
         .map(|ty| {
-            let id = crate::ids::ClassId::new(ty.raw() as u16);
+            let id = ty;
             if w.class(id).is_none() {
                 let mut class = crate::world::unit_class::UnitClass::new();
                 class.fields.unit_type = ty;

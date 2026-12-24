@@ -968,7 +968,7 @@ pub mod game {
     pub(crate) fn is_placed_animal(w: &crate::World, u: &crate::world::Unit) -> bool {
         let Some(class) = u.unit.unit_class.and_then(|id| w.class(id)) else { return false };
         matches!(class.fields.family, known::family::ANIMAL | known::family::FISH)
-            && w.data.find_animal_id(class.fields.unit_type.raw() as i32).is_some()
+            && w.data.find_animal_id(i32::from(class.fields.unit_type.raw())).is_some()
             && u.rts.tile_x != -10000
             && u.rts.tile_y != -10000
     }
