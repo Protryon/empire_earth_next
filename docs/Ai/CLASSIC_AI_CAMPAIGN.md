@@ -2,6 +2,14 @@
 
 ## Retesting close decisions
 
+[Earlier mining from both seats](CLASSIC_MINING_BOTH_SEATS.md)
+increased metal receipts by 14.2% across 16 fresh maps.
+The delivery lead after losses rose 3,886 per game and
+3,341 on the median map. Renaissance arrivals rose from
+44 to 58. After extending the six disputed results the
+win counts tied. Check the live wood balance on fresh
+maps and investigate the cost of attacks on towers.
+
 [Giving returning workers two minutes](CLASSIC_RETURN_JOB.md)
 raised immediate deposits but cost 116 resources from the
 first affected workers by minute five. The median map

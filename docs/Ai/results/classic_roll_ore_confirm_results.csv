@@ -1,0 +1,7 @@
+study,base,policy,method,maps,pairs,mean,median_map,median_pair,above,below,positive,negative,low,high
+mining,home,mining,normal,16,128,3886.3281,3341.0625,78.5,12,2,64,25,3266.7417,4185.35
+mining,home,mining,victims,16,128,3889.0625,3475.4375,0.0,12,2,63,26,3285.075,4209.9333
+mining,home,mining,flow_half,16,128,3248.6406,2814.2812,0.0,12,2,63,26,2695.3208,3495.3333
+mining,home,mining,flow_free,16,128,2610.9531,1992.0625,0.0,13,1,63,26,2123.9,2839.5333
+mining,home,mining,stock_half,16,128,3267.0234,2813.1875,0.0,12,2,63,26,2704.7875,3514.9417
+mining,home,mining,stock_free,16,128,2647.7188,1993.0,0.0,13,1,63,26,2142.8333,2878.75

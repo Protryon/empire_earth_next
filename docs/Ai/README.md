@@ -49,6 +49,7 @@ to its own [result tables](results/).
 * [Pay for a mining upgrade when gold is scarce](CLASSIC_MINING_BUDGET.md).
 * [Replay the mining changes across technology names and save files](CLASSIC_MINING_REPLAY.md).
 * [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).
+* [Check earlier mining from both seats on fresh maps](CLASSIC_MINING_BOTH_SEATS.md).
 * [Combine Hand Axe and mining and trace the extra citizen deaths](CLASSIC_JOINT_RESEARCH.md).
 * [Check the added value of Hand Axe on eight fresh maps](CLASSIC_JOINT_REPEAT.md).
 * [Check Rome on the third playtest map](CLASSIC_MINING_HIGH.md).

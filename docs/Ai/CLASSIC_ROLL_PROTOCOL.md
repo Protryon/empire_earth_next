@@ -271,3 +271,37 @@ maps, deliveries after replacement costs for both sides
 and verified results for every unilateral timeout.
 Do not promote based solely on fighting more or keeping
 more soldiers alive.
+
+## Live balance check for earlier mining
+
+Keep the 1617–1632 experiment unchanged. The [budget
+replays](CLASSIC_RESEARCH_PAYMENT.md) found two Metal
+Working purchases and a Hardened Chisel purchase that
+left less wood than intended on other maps. The fix
+can move a payment by almost eight game minutes.
+
+If the frozen rule improves metal delivery, check the
+exact version intended for play on 1681–1696. Use the
+same simulator revision, player scripts, resources, map
+settings, two seats, four draws and checks as the
+[frozen mining test](#frozen-mining-check). Apply
+`stock-query.patch` to both players' simulator. Only
+the candidate seat gets `roll-mining.patch` followed by
+`roll-paymine.patch`. No Hand Axe rule and no changes to
+guards or repairs. Use the existing guided build with
+the live balance API. Verify the API on the current
+Rust branch and check the precise script against the
+pilot before enabling anything.
+
+Check all special requests and the actual balance left
+at payment. The selection rule requires eight assigned
+workers on the affected metal from Bronze on, enough for
+the normal purchase checks, 150 food and 100 wood left
+after the upgrade. Confirm both metals, the combined
+gain, mean and weakest draws, economic lead after losses,
+worker survival and ages. Report the result under lower
+food prices, including the whole-map omissions. Compare
+the price of the troops lost to the buildings and enemy
+income lost, and check every changed win or loss. Do
+not pool these games with the earlier maps or select
+which version to report by the score.
