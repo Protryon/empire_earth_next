@@ -5,6 +5,7 @@
 //! - [`TechnologyId`]: a technology by its `id` in the data.
 //! - [`CalamityId`]: a calamity by its row in the data.
 //! - [`PlayerId`]: fixed player slot (`0..17`), no generation.
+//! - [`LobbySeat`]: a line of the lobby (`0..16`); [`NetSlot`]: a machine of a network game.
 //! - [`TilePos`]: map tile coordinates (`x: u16, y: u16`).
 //! - [`UnitId`], [`GoalId`], [`GroupId`], [`AreaId`], [`EffectId`]: generational `{ index: u32, gen: u32 }` arena keys
 //!   implementing [`ArenaKey`].
@@ -93,6 +94,71 @@ impl PlayerId {
     /// Returns the raw `u8` slot index.
     pub const fn raw(self) -> u8 {
         self.0
+    }
+}
+
+/// A machine of a network game: the host, or a client's connection. "None" is no machine: a seat or a player without
+/// a connection, and as a message's destination every machine.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct NetSlot(u8);
+
+impl NetSlot {
+    /// The machine that runs the server (`kSlotServer`).
+    pub const HOST: Self = Self(0xfe);
+    /// How messages and records write "none" (`kSlotNone`).
+    const NO_SLOT: u8 = 0xff;
+
+    /// Reads the number of a message or a record.
+    pub const fn from_wire(number: u8) -> Option<Self> {
+        if number == Self::NO_SLOT {
+            None
+        } else {
+            Some(Self(number))
+        }
+    }
+
+    /// The number that a message or a record holds for `slot`.
+    pub const fn to_wire(slot: Option<Self>) -> u8 {
+        match slot {
+            Some(slot) => slot.0,
+            None => Self::NO_SLOT,
+        }
+    }
+
+    pub const fn raw(self) -> u8 {
+        self.0
+    }
+}
+
+/// A line of the lobby, `0..16`: a place to play from before the players exist. The host sits in the first. It is
+/// neither a [`PlayerId`] (Gaia is player 0) nor a [`NetSlot`] (a computer's seat has no machine).
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct LobbySeat(u8);
+
+impl LobbySeat {
+    pub const COUNT: usize = 16;
+    /// The host's seat.
+    pub const HOST: Self = Self(0);
+
+    pub const fn from_index(index: usize) -> Option<Self> {
+        if index < Self::COUNT {
+            Some(Self(index as u8))
+        } else {
+            None
+        }
+    }
+
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    pub const fn raw(self) -> u8 {
+        self.0
+    }
+
+    /// Every seat, the host's first.
+    pub fn all() -> impl Iterator<Item = Self> {
+        (0..Self::COUNT as u8).map(Self)
     }
 }
 

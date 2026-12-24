@@ -602,6 +602,27 @@ The places themselves stay numbers: the selection, `ListEdit`, and the condition
 |---|---|---|
 | A row's button with no trigger selected | Wrote nothing, but could move the first shown row | Does nothing |
 
+### Machines, seats and players of a network game
+
+Three small numbers were easily taken for one another, all of them `u8` or `i64` and all called a slot:
+
+- `NetSlot` is a machine: the host, or a client's connection. "None" (`kSlotNone`, 0xff) is `None`: a player or a seat without a connection, and as a message's destination every machine. `NetSlot::from_wire` and `to_wire` stand at the records and at `ee_net`, which keeps its numbers.
+- `LobbySeat` is a line of the lobby, 0 to 15, from before the players exist. The host sits in the first.
+- `PlayerId` is a player of the world. Player 0 is Gaia.
+
+The session's logic (`ee_sim::netmsg::session`), its host in the game (`gamecpp/server.rs`, `session_objs.rs`, `server_direct.rs`), the messages' accessors (`lle/nemsg.rs`) and every sender of a message use them. A departure names a `Leaver`: the host or a player. The answer to a join request held the machine twice and the logic always gave the same one, so it holds it once.
+
+Lines that hold a slot as a number went from 104 to 28. What is left is the border to `ee_net`, the message header, the records and the lobby's and the post-game screens' own rows:
+
+```
+grep -rnE "(slot|send_to|origin)[a-z_]*: (u8|i64|i32)" crates/ee_game/src crates/ee_sim/src/netmsg/session.rs --include=*.rs
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A ping's answer from no machine (the network always names one) | Its quality went to the first empty seat | Is left out |
+| A client whose network object is gone | Counted as machine 0 | Is no machine |
+
 ### Technologies, improvements and calamities in the HUD and the commands
 
 The command buttons, the queue, the portrait, the improvement buttons, the mouse's wall and gate and the queued actions name what they mean by type:

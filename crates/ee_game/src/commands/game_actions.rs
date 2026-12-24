@@ -12,10 +12,9 @@ use ee_base::math::um::{floor, um_arctan2};
 use ee_base::string_ids::{
     IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, IDS_GAME_NAME_IS_INVALID, IDS_PLAYER_NAME_IS_INVALID,
 };
-use ee_net::msgid::NESlot;
 use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
-use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerHandle, TechnologyId, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerHandle, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitTypeID, UnitKinds};
@@ -101,7 +100,8 @@ pub struct GaState {
     pub scroll_down: bool,
     pub accelerate: bool,
     /// The booted player's slot and its flags.
-    pub player: u8,
+    /// The machine whose player leaves (`RemovePlayer`).
+    pub slot: Option<NetSlot>,
     pub b0d: bool,
     pub is_exiting: bool,
     /// The cancelled game keeps the current form.
@@ -193,7 +193,7 @@ impl GaState {
             scroll_up: false,
             scroll_down: false,
             accelerate: false,
-            player: 0,
+            slot: None,
             b0d: false,
             is_exiting: false,
             no_pop: false,
@@ -398,7 +398,9 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::PlayerEvent => self.player_event(world),
             ActionKind::RemovePlayer => {
                 if self.h.is_server() {
-                    self.h.boot_player(self.r.player, self.r.b0d, self.r.is_exiting);
+                    if let Some(slot) = self.r.slot {
+                        self.h.boot_player(slot, self.r.b0d, self.r.is_exiting);
+                    }
                 }
             }
             ActionKind::ResetPlayers => self.reset_players(world),
@@ -1543,13 +1545,13 @@ impl<H: SessionHost> Ga<'_, H> {
                 }
                 let hosts = !found && (!p.behind_firewall || !human_available);
                 if p.slot == MigrationSlot::Server {
-                    self.h.set_player_slot(k, NESlot::kSlotNone, world);
+                    self.h.set_player_slot(k, None, world);
                     old_host = self.h.player_name(k, world);
                 } else if p.current {
                     if hosts {
                         is_host = true;
                         found = true;
-                        self.h.set_player_slot(k, NESlot::kSlotServer, world);
+                        self.h.set_player_slot(k, Some(NetSlot::HOST), world);
                     }
                     count += 1;
                 } else if p.slot == MigrationSlot::Client {
@@ -1557,9 +1559,9 @@ impl<H: SessionHost> Ga<'_, H> {
                         is_host = false;
                         found = true;
                         new_host = self.h.new_host(k, world);
-                        self.h.set_player_slot(k, NESlot::kSlotServer, world);
+                        self.h.set_player_slot(k, Some(NetSlot::HOST), world);
                     } else {
-                        self.h.set_player_slot(k, NESlot::kSlotNone, world);
+                        self.h.set_player_slot(k, None, world);
                     }
                     count += 1;
                 }

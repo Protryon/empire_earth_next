@@ -465,6 +465,7 @@ mod tests {
     #[test]
     fn a_tick_sent_again_after_its_orders_ran_has_the_same_bytes() {
         use crate::lle::{nemsg, netrecord};
+        use ee_sim::ids::NetSlot;
         for &(kind, _) in &ee_sim::netmsg::classes::TYPES {
             let mut tick = netrecord::new_filled(0x26, &[], &[]);
             let mut order = new_record(kind, &[]);
@@ -473,7 +474,7 @@ mod tests {
             execute_body(&order, |fields, _| fields.fill(0x3f));
             assert_eq!(nemsg::export_msg_bytes(&tick), first, "{kind:#x}");
             // nor does the tick see what the physics' queue writes into the order it holds
-            nemsg::set_originating_slot(&mut order, 5);
+            nemsg::set_originating_slot(&mut order, NetSlot::from_wire(5));
             set_fast_id(&mut order, 6);
             assert_eq!(nemsg::export_msg_bytes(&tick), first, "{kind:#x}");
         }

@@ -14,8 +14,7 @@ use super::sections::Reader;
 use crate::{
     app::teams_ffi,
     cp::placement::EeCpPlacementObj,
-    ids::PlayerId,
-    netmsg::session::SLOT_SERVER,
+    ids::{NetSlot, PlayerId},
     units::player_kind::EeUnitsPlayerKindTag as Kind,
     world::{
         player_fields::{EeUnitsPlayerSaved, EeUnitsQueued},
@@ -28,6 +27,9 @@ use std::sync::Arc;
 
 const MAGIC: &[u8] = b"EERS\x01";
 const WITH_IDENTITY: &[u8] = b"EERS\x07";
+/// The server's slot in a saved seat.
+const SLOT_SERVER: u8 = NetSlot::HOST.raw();
+
 const WITH_IMPROVEMENTS: &[u8] = b"EERS\x06";
 const WITH_NATIVE_SEATS: &[u8] = b"EERS\x05";
 const WITH_ACTIVITY: &[u8] = b"EERS\x04";

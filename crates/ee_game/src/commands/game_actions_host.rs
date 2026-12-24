@@ -9,11 +9,10 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
-use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{
-    CalamityClassHandle, ClassId, DoppelgangerId, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle,
-    UnitHandle,
+    CalamityClassHandle, ClassId, DoppelgangerId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle,
+    UnitClassHandle, UnitHandle,
 };
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
@@ -228,7 +227,7 @@ pub trait SessionHost {
     /// A message box with the string; `restart_client`: closing it starts the client again.
     fn show_string(&mut self, id: u32, restart_client: bool);
     fn is_server(&mut self) -> bool;
-    fn boot_player(&mut self, slot: u8, booted: bool, exiting: bool);
+    fn boot_player(&mut self, slot: NetSlot, booted: bool, exiting: bool);
     /// Whether the physics has processed a command turn.
     fn turns_processed(&mut self) -> bool;
     fn user_paused(&mut self, world: &World) -> bool;
@@ -259,7 +258,7 @@ pub trait SessionHost {
     fn loading_saved_game(&mut self, world: &World) -> bool;
     /// Every active group cleared, the current player's selection copied into its own, the fast selection reset.
     fn clear_selections(&mut self, world: &mut World);
-    fn set_player_slot(&mut self, index: usize, slot: NESlot, world: &mut World);
+    fn set_player_slot(&mut self, index: usize, slot: Option<NetSlot>, world: &mut World);
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8>;
     fn new_host(&mut self, index: usize, world: &World) -> NewHost;
     /// This machine takes over from the host that is gone.
@@ -298,11 +297,11 @@ pub enum MigrationSlot {
 }
 
 impl MigrationSlot {
-    pub(super) fn of(slot: u8) -> Self {
+    pub(super) fn of(slot: Option<NetSlot>) -> Self {
         match slot {
-            slot if slot == NESlot::kSlotServer as u8 => Self::Server,
-            slot if slot == NESlot::kSlotNone as u8 => Self::Free,
-            _ => Self::Client,
+            Some(NetSlot::HOST) => Self::Server,
+            None => Self::Free,
+            Some(_) => Self::Client,
         }
     }
 }
@@ -410,7 +409,7 @@ pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, cu
     let Some(player) = player else { return MigrationPlayer { current, ..Default::default() } };
     let p = player.player();
     MigrationPlayer {
-        slot: MigrationSlot::of(p.rts.slot),
+        slot: MigrationSlot::of(NetSlot::from_wire(p.rts.slot)),
         behind_firewall: p.fields.behind_firewall,
         human: p.objects.human_player.is_some(),
         current,

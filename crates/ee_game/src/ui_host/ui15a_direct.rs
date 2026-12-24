@@ -17,7 +17,7 @@ use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{CalamityId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::UnitKinds;
 use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -179,8 +179,7 @@ pub(crate) fn post_player_event() {
 
 /// The host leaves its own lobby: the player in the server's slot is removed.
 pub(crate) fn post_remove_host() {
-    const SERVER_SLOT: u8 = 0xfe;
-    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.player = SERVER_SLOT));
+    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.slot = Some(NetSlot::HOST)));
 }
 
 /// This client leaves the game, with a string resource as the reason.
@@ -290,11 +289,12 @@ pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShi
     }
 }
 
-/// `move_to_slot(0xfe, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
+/// `move_to_slot(kSlotServer, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
 pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     let slot = crate::gamecpp::records::player_rts(r::current_player_in(sim_world), sim_world).slot;
-    crate::gamecpp::world::move_to_slot(owner, 0xfe, slot, 1, &server_direct::local_address(), sim_world);
+    let (host, slot) = (Some(NetSlot::HOST), NetSlot::from_wire(slot));
+    crate::gamecpp::world::move_to_slot(owner, host, slot, 1, &server_direct::local_address(), sim_world);
 }
 
 /// The unit shown in the command panel.

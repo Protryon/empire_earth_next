@@ -5,10 +5,10 @@
 //! The arguments the game never read are not asked for: the log's reader leaves them out (`game_actions_golden.rs`).
 
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
-use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{
-    CalamityClassHandle, ClassId, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
+    CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle,
+    UnitHandle,
 };
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
@@ -560,7 +560,7 @@ impl<T: Numbered> SessionHost for T {
     fn is_server(&mut self) -> bool {
         self.net(&[7]) != 0
     }
-    fn boot_player(&mut self, _: u8, _: bool, _: bool) {
+    fn boot_player(&mut self, _: NetSlot, _: bool, _: bool) {
         self.net(&[8]);
     }
     fn turns_processed(&mut self) -> bool {
@@ -619,7 +619,7 @@ impl<T: Numbered> SessionHost for T {
     fn migration_player(&mut self, index: usize, _: &World) -> MigrationPlayer {
         let (_, i, _) = self.call(NET, 0, &[32, index as i64], &[]);
         MigrationPlayer {
-            slot: MigrationSlot::of(i[0] as u8),
+            slot: MigrationSlot::of(NetSlot::from_wire(i[0] as u8)),
             behind_firewall: i[1] != 0,
             human: i[2] != 0,
             current: i[3] != 0,
@@ -631,8 +631,8 @@ impl<T: Numbered> SessionHost for T {
     fn clear_selections(&mut self, _: &mut World) {
         self.net(&[34]);
     }
-    fn set_player_slot(&mut self, index: usize, slot: NESlot, _: &mut World) {
-        self.net(&[35, index as i64, slot as i64]);
+    fn set_player_slot(&mut self, index: usize, slot: Option<NetSlot>, _: &mut World) {
+        self.net(&[35, index as i64, NetSlot::to_wire(slot).into()]);
     }
     fn player_name(&mut self, index: usize, _: &World) -> Vec<u8> {
         self.net(&[36, index as i64, 0]);

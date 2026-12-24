@@ -8,6 +8,7 @@ use super::P;
 use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
 use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::world_stack;
+use ee_sim::ids::{LobbySeat, NetSlot, PlayerId};
 
 // PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
 // Use the same platform comparisons on bounded slices.
@@ -35,6 +36,9 @@ pub(crate) fn player_name_copy(to: P, from: P) {
 
 // ---- the messages (NEMRecord, EEMRecord)
 
+/// How the answer to a join request writes "no seat".
+const NO_SEAT: u8 = 0xff;
+
 /// The current session asks its host for a seat. The firewall flag, version, player name and checksum travel in
 /// wire order.
 #[cfg(not(test))]
@@ -47,18 +51,23 @@ pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> NetMessa
     )
 }
 
-/// `new NEMRecord(kNetMessageClientConnectionRequestResponse, {error, second, first, the current CT},
-/// {gGameVersion})` (the members' order the C++ case had: its a2 before its a1).
+/// The answer to a client's request to join (`kNetMessageClientConnectionRequestResponse`): the error, the seat, the
+/// connection and the current communications tick, then the version.
 pub(crate) fn new_connection_response(
     server: super::session_objs::SessionId,
     error: i64,
-    first: i64,
-    second: i64,
+    send_to: Option<NetSlot>,
+    seat: Option<LobbySeat>,
 ) -> NetMessage {
     let ct = super::session_objs::handles(server).current_ct();
     crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
-        &[i64::from(error as u32), i64::from(second as u8), i64::from(first as u8), i64::from(ct)],
+        &[
+            i64::from(error as u32),
+            i64::from(seat.map_or(NO_SEAT, LobbySeat::raw)),
+            i64::from(NetSlot::to_wire(send_to)),
+            i64::from(ct),
+        ],
         &[&super::session_objs::build_identity(server).version],
     )
 }
@@ -66,20 +75,24 @@ pub(crate) fn new_connection_response(
 /// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
 pub(crate) fn new_slot_info(
     server: super::session_objs::SessionId,
-    player: u8,
-    slot: u8,
+    player: PlayerId,
+    slot: Option<NetSlot>,
     address: &[u8],
 ) -> NetMessage {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
     let firewalled = super::session_objs::with_seats(server, |seats| seats.firewalled(slot)).unwrap_or(false);
-    let values =
-        [V::integer(player as i64), V::integer(slot as i64), V::integer(i64::from(firewalled)), V::string(address)];
+    let values = [
+        V::integer(player.raw().into()),
+        V::integer(NetSlot::to_wire(slot).into()),
+        V::integer(i64::from(firewalled)),
+        V::string(address),
+    ];
     new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
 }
 
 /// `server->GetClientAddress(slot, out)`: `None` without a live server or a client on that slot.
-pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8) -> Option<Vec<u8>> {
-    super::session_objs::handles(server).server?.client_address(slot)
+pub(crate) fn client_address(server: super::session_objs::SessionId, slot: NetSlot) -> Option<Vec<u8>> {
+    super::session_objs::handles(server).server?.client_address(slot.raw())
 }
 
 /// `EEGetLocalAddress(protocol, the network adapter)`: this machine's address on the network of the current session.

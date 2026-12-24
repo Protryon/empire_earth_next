@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use ee_base::math::types::GeRectangle;
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 
 use crate::commands::game_actions::*;
@@ -265,7 +265,7 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     r.scroll_up = b(24);
     r.scroll_down = b(25);
     r.accelerate = b(26);
-    r.player = n(27) as u8;
+    r.slot = NetSlot::from_wire(n(27) as u8);
     r.b0d = b(28);
     r.is_exiting = b(29);
     r.no_pop = b(30);
@@ -309,7 +309,7 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
         r.scroll_up as u8,
         r.scroll_down as u8,
         r.accelerate as u8,
-        r.player,
+        NetSlot::to_wire(r.slot),
         r.b0d as u8,
         r.is_exiting as u8,
         r.no_pop as u8,

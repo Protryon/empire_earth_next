@@ -6,10 +6,12 @@
 //! player's granaries.
 use super::accepted::{linked_unit, seat, sender};
 use super::{t, Record};
-use crate::ids::PlayerHandle;
-use crate::netmsg::session::SLOT_SERVER;
+use crate::ids::{NetSlot, PlayerHandle};
 use crate::world::Player;
 use crate::World;
+
+/// The host's machine, as the messages and the players' records write it.
+const SLOT_SERVER: u8 = NetSlot::HOST.raw();
 
 /// What the check of the sender says to an order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
