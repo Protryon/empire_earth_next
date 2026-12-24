@@ -10,6 +10,18 @@ The [siege exception](CLASSIC_TOWER_COVER.md#test-the-real-siege-exception)
 also exposed two mistaken assumptions in a test fixture. Use
 the real unit categories when testing a mixed group.
 
+The [weapon tests](CLASSIC_WEAPON_TARGETS.md) found 4,063
+choices that could do zero damage. Following two Sampsons
+through the same battle with eleven different draws exposed
+the cost of abandoning a barracks to demolish a settlement.
+The [Canine Scout tests](CLASSIC_DOG_DRAFT.md) separate army
+orders from the route the dog follows when it can explore.
+
+In [game four](CLASSIC_GAME_4_WALLS.md), Blue's towers killed 108
+Yellow units near the first wall. Yellow built a siege factory
+and issued no training orders there. Track this separately from
+target choice by the units already in the field.
+
 ## One request while saving for the next age
 
 After the last Town Center or Capitol fell, the town
@@ -1644,7 +1656,17 @@ In the [fourth playtest](CLASSIC_GAME_4.md) Yellow twice sent land
 groups to an unfinished barracks while its military training slowed.
 The playtest report follows each group, the live cost of advancing
 and the remaining farm assignments. It includes commands for finding
-the same symptoms in a new log.
+the same symptoms in a new log. The [replacement trials](CLASSIC_PRESSURE_PILOTS.md)
+compare training while saving for the next age and show exactly
+what the AI bought after a gold crew fled.
+Classic now [checks that a remote foundation still has a crew](CLASSIC_FRONTIER_AID.md)
+before committing a land force to defend it. The log marks
+declined assignments with `aid.empty`.
+The [guard and repair trials](CLASSIC_GUARD_DECISIONS.md) follow
+111 departures, including one party already chasing a Samson when
+the raid order arrived.
+The [granary replays](CLASSIC_FARM_RELIEF.md) distinguish protecting a
+farm district from leaving another part of town exposed.
 
 The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root. Logging is on by default. Keep `debug.game_log` enabled in config.yaml. The game prints the chosen path at startup. Each complete event is flushed to the local file.
 

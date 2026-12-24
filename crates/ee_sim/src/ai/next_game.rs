@@ -2053,7 +2053,7 @@ fn new_host(
         }),
         check_memory: false, // only at the steps `NextState::memory_check_due` names
         world: publication,
-        open: scripts.map(|_| (crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn, me)),
+        open: scripts.map(|_| (crate::ai::units_bind::ai_units_open as lua_host::OpenFn, me)),
     };
     LuaHost::new(config, scripts.map(|s| s.source.binding()).as_ref())
 }
@@ -2170,7 +2170,7 @@ fn value_text(v: &Value) -> Vec<u8> {
 
 /// TEST ONLY (EE_AI_BINDING_TRACE): the step's view and orders
 fn trace_step(session: &Session, id: u32, what: &str, step: &StepView, orders: &Value) {
-    if !crate::ai::binding_trace::ee_ai_binding_trace_on(session) {
+    if !crate::ai::binding_trace::binding_trace_on(session) {
         return;
     }
     let (v, o) = (value_text(&step.to_value()), value_text(orders));

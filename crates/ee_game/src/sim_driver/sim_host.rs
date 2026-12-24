@@ -111,7 +111,7 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
     }
     let tick_over = net.server.as_ref().and_then(|s| s.with_communications_tick(|| ())).is_some();
     let world = &mut crate::sim_world::ReleasedWorld::new(owner);
-    tick_over && crate::preload::ee_preload_wait_for_queue(&owner.preload, world) == 0 && interface_idle()
+    tick_over && crate::preload::wait_for_queue(&owner.preload, world) == 0 && interface_idle()
 }
 
 /// UI thread. Pick a line through the same model action as the rendered lobby.
@@ -532,7 +532,7 @@ fn combat_capture_sweep(
         regeneration_interval: crate::gamecpp::database::data().rules.combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).long_value,
     };
-    super::combat_sweep::ee_sim_driver_combat_sweep(owner, &sweep, view, sim_world);
+    super::combat_sweep::sim_driver_combat_sweep(owner, &sweep, view, sim_world);
 }
 
 /// The list search keeps missiles and torpedoes but excludes priests.
@@ -907,7 +907,7 @@ pub(super) fn capture_minute(
     if recording.active() && sim_world.minimap.installed() {
         // The driver's own changes since the tick show as well.
         map.draw(&owner.minimap, sim_world);
-        crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, map.layers());
+        crate::app::world_capture::capture_minimap_snapshot(recording, map.layers());
     }
     let token = ee_sim::world::WorldRead::for_outputs(sim_world);
     ee_sim::app::sight_capture::whole(&token, Some(recording), SIGHT_SNAPSHOT, None, sim_world, |_| {});
@@ -937,7 +937,7 @@ pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_wor
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
 pub(super) fn end_sweep(
-    arena: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     arg: i32,
     token: &ee_sim::world::WorldRead,
     shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -947,7 +947,7 @@ pub(super) fn end_sweep(
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        if let Some(manager) = crate::gamecpp::fx_world::current(sim_world) {
+        if let Some(manager) = crate::gamecpp::fx_world::current(owner, sim_world) {
             ee_render::gfx::effect_sweep::sweep(&manager, token, sim_world);
         }
         recording.flush_combat();
@@ -957,13 +957,13 @@ pub(super) fn end_sweep(
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        ee_sim::units::ag_sweep::ee_units_ag_sweep(arena, recording, sim_world);
+        ee_sim::units::ag_sweep::active_group_sweep(owner, recording, sim_world);
         recording.flush_combat();
         recording.close();
         return;
     }
     if arg & 1 != 0 {
-        list_search_sweep(arena, recording, sim_world);
+        list_search_sweep(owner, recording, sim_world);
     }
     if arg & 8 != 0 {
         // EEMap's sight and out-of-synch checksum (MAPS, MAPK; their TSGT): no game reaches them. The changed sight
@@ -971,7 +971,7 @@ pub(super) fn end_sweep(
         recording.flush_combat();
         capture_only_list(recording, &[tag(b"MAPS"), tag(b"MAPK"), tag(b"TSGT")]);
         recording.exclusive(true);
-        sight_capture_sweep(arena, recording, sim_world);
+        sight_capture_sweep(owner, recording, sim_world);
         // EEWorld::RecordStatistics (WSTA): only a game left runs it (EEWorld::Clear); its random draws and the
         // computers' topped-up totals reach nothing after it
         capture_only(recording, tag(b"WSTA"));
@@ -981,7 +981,7 @@ pub(super) fn end_sweep(
         recording.close();
     }
     if arg & 16 != 0 {
-        missile_sweep(arena, shared, sim_world);
+        missile_sweep(owner, shared, sim_world);
         // the missiles it made stay on the map (the AI and UI threads would see them): nothing records after it
         recording.flush_combat();
         recording.close();

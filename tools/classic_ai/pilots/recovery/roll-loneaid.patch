@@ -1,0 +1,45 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3195,6 +3195,19 @@
+     end
+ end
+
++-- Spending the last defenders on a vacant foundation far outside
++-- town can expose the entire economy. A builder at the post, a finished
++-- structure, an ally or the home territory still gets ordinary help.
++local function vacant_outpost(view, memory, tw)
++    if view.era < ERA.copper or memory.t.deathmatch or tw.ally or tw.value ~= 1
++        or view.town_x < 0 or d2(tw.cx, tw.cy, view.town_x, view.town_y) <= (2 * GUARD_RADIUS)^2 then
++        return false
++    end
++    local u = R.unit(tw.id)
++    if not u or u.built then return false end
++    return #ai.units{category = "citizen", near = {tw.cx, tw.cy, GUARD_RADIUS}, limit = 1} == 0
++end
++
+ -- CounterAttack: a defence group (kind 1, mission 3) for the package's town against its attacker
+ local function counter_attack(view, memory, pk)
+     if pk.player == 0 or unit_allowance(view, memory) <= 0 then
+@@ -3202,6 +3215,10 @@
+     end
+     local tw = town_by_id(pk.town)
+     if tw == nil then
++        return false
++    end
++    if vacant_outpost(view, memory, tw) then
++        print(string.format("classic_lua aid.skipped town=%d x=%d y=%d group=0 count=0", tw.id, tw.cx, tw.cy))
+         return false
+     end
+     local g = create_group(view, memory, 1, 3, pk.player, "counter")
+@@ -3255,6 +3272,11 @@
+         end
+     end
+     if best == nil then
++        return false
++    end
++    if vacant_outpost(view, memory, tw) then
++        print(string.format("classic_lua aid.skipped town=%d x=%d y=%d group=%d count=%d",
++            tw.id, tw.cx, tw.cy, best.id, #best.units))
+         return false
+     end
+     best.mission = 3

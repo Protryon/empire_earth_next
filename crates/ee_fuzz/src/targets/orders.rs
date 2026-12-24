@@ -150,14 +150,14 @@ struct Received<'a> {
 /// (`ee_game::gamecpp::mrecord::new_record_from`, over the same tables.)
 fn receive(data: &[u8]) -> Option<Received<'_>> {
     let kind = *data.get(1)?;
-    let class = records::ee_netmsg_record_class(kind);
+    let class = records::netmsg_record_class(kind);
     if class == u32::MAX {
         return None;
     }
     let imported = ffi::try_import(class, data).ok()?;
     let mut message = Received { kind, fast: 0, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[], text: None };
     for (index, member) in (0..).zip(&imported.members) {
-        let field = records::ee_netmsg_record_field(class, index);
+        let field = records::netmsg_record_field(class, index);
         match *member {
             Incoming::Fixed(bytes) if index == 0 => message.fast = bytes[0],
             Incoming::Fixed(bytes) => message.fields[field.offset as usize..][..bytes.len()].copy_from_slice(bytes),

@@ -52,7 +52,7 @@ mod game {
         player.names.name = WideText::new();
         player.names.civilization_file = CivilizationFile::allocated();
         player.names.human_name = WideText::new();
-        crate::civilization::ee_gamecpp_civ_init(&mut player.civilization);
+        crate::civilization::civ_init(&mut player.civilization);
         player.statistics.name = WideText::new();
         if name != 0 {
             player.names.name.assign_bytes(&crate::gamecpp::wstr::bytes(name));
@@ -69,7 +69,7 @@ mod game {
         let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(player), sim_world) else {
             return;
         };
-        ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
+        ee_sim::units::player_civ::civ_free(&mut pl.civilization);
     }
 }
 

@@ -83,13 +83,13 @@ impl CalamityFile for CalamityIoCtx<'_> {
         effect_generations(self.calamity, self.file, self.loading)
     }
     fn class(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_class(self.sim_world, self.calamity, self.file, self.loading)
+        calamity_io_class(self.sim_world, self.calamity, self.file, self.loading)
     }
     fn tile_x(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_tile(self.calamity, self.file, self.loading, false)
+        calamity_io_tile(self.calamity, self.file, self.loading, false)
     }
     fn tile_y(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_tile(self.calamity, self.file, self.loading, true)
+        calamity_io_tile(self.calamity, self.file, self.loading, true)
     }
     fn effect_handle(&mut self) -> i32 {
         let mut value = self.calamity.links.effect_handle.value;
@@ -139,7 +139,7 @@ fn effect_generations(c: &mut CalamityHead, file: &mut GameFile, loading: bool) 
 
 /// EECalamity::Load (`loading`) or Save: the calamity's record read from or written to the saved game (the class by
 /// id; target and caster as ids, -1 if none); the first error.
-pub fn ee_gamecpp_calamity_io(
+pub fn load_or_save_calamity(
     calamity: &mut CalamityHead,
     file: &mut ee_base::fs::GameFile,
     loading: bool,
@@ -197,10 +197,7 @@ impl ContagionRuntime for GameContagion {
 
 impl ContagionIo for GameContagion {
     fn calamity_checksum(&mut self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> i32 {
-        super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(
-            calamity.expect(HELPED),
-            sim_world,
-        ))
+        super::calamity_objects::calamity_head_checksum(super::records::calamity(calamity.expect(HELPED), sim_world))
     }
     fn calamity_dump(&mut self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> String {
         super::calamity_objects::calamity_dump(calamity.expect(HELPED), sim_world)

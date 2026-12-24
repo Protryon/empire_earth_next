@@ -124,13 +124,13 @@ impl SeaHost for Host<'_> {
         crate::gamecpp::map_more::remove_flat_cliffs(self.owner(), map(world), area, world);
     }
     fn redraw(&mut self, r: SeaRect, world: &mut World) {
-        crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
+        crate::gamecpp::minimap::minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
     }
     fn store_tile(&mut self, world: &mut World) {
         crate::editor::editor_groups_ffi::store_mouse_tile(world);
     }
     fn elevation_changed(&mut self, r: SeaRect, world: &mut World) {
-        if let Some(fx) = crate::gamecpp::fx_world::current(world) {
+        if let Some(fx) = crate::gamecpp::fx_world::current(self.owner(), world) {
             crate::sim_world::WorldScope::outputs(world).apply(|scope| {
                 fx.elevation_changed(scope.token(), r.left.into(), r.top.into(), r.right.into(), r.bottom.into(), world)
             });
@@ -239,7 +239,7 @@ impl SelectionHost for Selection<'_> {
             world,
         );
         if let Some(control) = control {
-            ee_sim::units::atc::ee_units_atc_remove_airport(self.0, control, id, world);
+            ee_sim::units::atc::airport_removed(self.0, control, id, world);
         }
     }
     fn kill_cargo(&mut self, unit: UnitId, world: &mut World) {

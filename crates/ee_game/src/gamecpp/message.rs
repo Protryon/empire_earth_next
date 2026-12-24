@@ -320,7 +320,7 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_
         let world = &mut *sim_world;
         migration.begin(world)
     } {
-        super::world::ee_gamecpp_world_remove_player(owner, false, index as u32, sim_world);
+        super::world::world_remove_player(owner, false, index as u32, sim_world);
         super::world::finish_result(owner, loss, sim_world);
     }
     if index as u32 == super::records::player_rts(current(sim_world), sim_world).player_id
@@ -606,7 +606,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             super::opt_player_assign(slot.0, md::lobby_slot(slot_index, sim_world));
             crate::gamecpp::records::edit_options_player(slot.0, |s| match field {
                 SlotField::Engine => {
-                    s.engine = if (value as i64) < crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64 {
+                    s.engine = if (value as i64) < crate::cp_engine::engine_choice_count() as u32 as i64 {
                         value as u32
                     } else {
                         crate::cp_engine::CHOICE_CLASSIC as u32
@@ -665,11 +665,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
-            crate::game_log::ee_game_log_chat(
-                sim_world,
-                super::records::player_rts(sender, sim_world).player_id as u32,
-                text,
-            );
+            crate::game_log::log_chat(sim_world, super::records::player_rts(sender, sim_world).player_id as u32, text);
         }
         WorldCommand::ShowChat { sender, local, text, observers } => {
             // the sender's chat target's text (an observer's: the observers'), the line
@@ -764,7 +760,7 @@ pub fn msg_player_act(
         }
         PlayerCommand::RedrawMinimap => {
             if pl == current(sim_world) {
-                super::minimap::ee_gamecpp_minimap_redraw(sim_world);
+                super::minimap::minimap_redraw(sim_world);
             }
         }
         PlayerCommand::UpdateJit => {
@@ -821,15 +817,21 @@ pub(crate) fn group_marker(
     let queue = marker.queue;
     let made = if let Some([x, y, z]) = point {
         fx_world::create(
+            owner,
             Some(effect),
             EffectSite::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: queue },
             sim_world,
         )
     } else {
-        fx_world::create(Some(effect), EffectSite::Unit { unit, keeps_unit: false, goal_index: queue }, sim_world)
+        fx_world::create(
+            owner,
+            Some(effect),
+            EffectSite::Unit { unit, keeps_unit: false, goal_index: queue },
+            sim_world,
+        )
     };
     if let Some(handle) = made {
-        fx_world::set_local(handle, marker.player_id as i32, sim_world);
+        fx_world::set_local(owner, handle, marker.player_id as i32, sim_world);
     }
 }
 

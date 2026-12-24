@@ -8,11 +8,10 @@ use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use ee_base::ustring::ByteText;
 use ee_sim::wide_text::WideText;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
-use crate::app::settings::EeAppSettingsFields;
+use crate::app::settings::{self, EeAppSettingsFields, SettingsTexts};
 
 use super::record::Record;
 
@@ -212,25 +211,11 @@ pub(crate) fn with_lobby_options<R>(
     edit_whole(world_key(shared) + offset_of!(WorldM, lobby_options), apply)
 }
 
-/// `EEGameSettings` (ee/EEGamePreferences.h): the plain members' base, the options, the strings.
+/// `EEGameSettings` (ee/EEGamePreferences.h) as far as a key is made from it: the plain members, the options.
 #[repr(C)]
 struct GameSettingsM {
     base: EeAppSettingsFields,
     game_options: GameOptionsM,
-    host_game_name: WideText,
-    load_game_name: WideText,
-    last_quick_save: WideText,
-    last_auto_save: WideText,
-    player_name: WideText,
-    sierra_user_id: WideText,
-    sierra_game_name: WideText,
-    rasterizer_name: ByteText,
-    installed_from_volume: ByteText,
-    installed_from_directory: ByteText,
-    last_game_file: ByteText,
-    last_scenario_file: ByteText,
-    won_net_password: ByteText,
-    scenario_ai: ByteText,
 }
 
 /// `EEGamePreferences`: the settings.
@@ -290,10 +275,6 @@ macro_rules! ee_refs {
 #[cfg(test)]
 ee_refs! {
     gDifficultyLevel2 = gGamePreferences + pref!(game_options.base.difficulty), "mSettings.mGameOptions.mDifficulty";
-    gPlayerName = gGamePreferences + pref!(player_name), "mSettings.mPlayerName";
-    gHostedGameName = gGamePreferences + pref!(sierra_game_name), "mSettings.mSierraGameName";
-    gLoadSavedGameName = gGamePreferences + pref!(last_game_file), "mSettings.mLastGameFile";
-    gLoadScenarioName = gGamePreferences + pref!(last_scenario_file), "mSettings.mLastScenarioFile";
     gZoomLock = gGamePreferences + pref!(base.zoom_lock), "mSettings.mZoomLock";
     gDifficultyLevel = gGamePreferences + pref!(base.computer_player_difficulty_level),
         "mSettings.mComputerPlayerDifficultyLevel";
@@ -305,7 +286,6 @@ ee_refs! {
     gZoomEnabled = gGamePreferences + pref!(base.zoom_enabled), "mSettings.mZoomEnabled";
     gAmbientSoundEnabled = gGamePreferences + pref!(base.ambient_sounds), "mSettings.mAmbientSounds";
     gMusicFollowsBattle = gGamePreferences + pref!(base.music_enabled), "mSettings.mMusicEnabled";
-    gOrthographicView = gGamePreferences + pref!(base.b5d6), "mSettings.mB5D6";
     gUnitLighting = gGamePreferences + pref!(base.unit_lighting), "mSettings.mUnitLighting";
     gEEAIRegionSize = gPathManager + offset_of!(PathManagerM, lc8), "mLC8";
     gGameStateLoadType = gGameState + offset_of!(GameStateM, game_options.base.load_type), "mGameOptions.mLoadType";
@@ -346,9 +326,12 @@ pub fn default_settings() -> usize {
     FIRST_KEY + 2 * STRIDE
 }
 
-/// gGamePreferences.settings' plain members.
-static SETTINGS: LazyLock<Record<EeAppSettingsFields>> =
-    LazyLock::new(|| Record::new("the settings", Default::default()));
+#[derive(Default)]
+struct Settings {
+    fields: EeAppSettingsFields,
+    texts: SettingsTexts,
+}
+static SETTINGS: LazyLock<Record<Settings>> = LazyLock::new(|| Record::new("the settings", Default::default()));
 pub(crate) fn with_map<R>(
     m: impl HandleKey<MapHandle>,
     read: impl FnOnce(&ee_sim::world::Map) -> R,
@@ -377,102 +360,22 @@ pub(crate) fn edit_tile<R>(
 ) -> R {
     edit(world.tile_by_handle_mut(tile).expect("installed tile"))
 }
-struct Names {
-    host_game_name: WideText,
-    load_game_name: WideText,
-    last_quick_save: WideText,
-    last_auto_save: WideText,
-    player_name: WideText,
-    sierra_user_id: WideText,
-    sierra_game_name: WideText,
-    rasterizer_name: ByteText,
-    installed_from_volume: ByteText,
-    installed_from_directory: ByteText,
-    last_game_file: ByteText,
-    last_scenario_file: ByteText,
-    won_net_password: ByteText,
-    scenario_ai: ByteText,
-}
-impl Default for Names {
-    /// As the options': every wide text is empty, not null.
-    fn default() -> Self {
-        Self {
-            host_game_name: WideText::new(),
-            load_game_name: WideText::new(),
-            last_quick_save: WideText::new(),
-            last_auto_save: WideText::new(),
-            player_name: WideText::new(),
-            sierra_user_id: WideText::new(),
-            sierra_game_name: WideText::new(),
-            rasterizer_name: ByteText::new(),
-            installed_from_volume: ByteText::new(),
-            installed_from_directory: ByteText::new(),
-            last_game_file: ByteText::new(),
-            last_scenario_file: ByteText::new(),
-            won_net_password: ByteText::new(),
-            scenario_ai: ByteText::new(),
-        }
-    }
-}
-/// Every text that is known by a key: the settings' and the default settings' names, and the loose ones.
-#[derive(Default)]
-struct Texts {
-    names: Names,
-    default_names: Names,
-    wide: BTreeMap<usize, WideText>,
-    narrow: BTreeMap<usize, ByteText>,
-}
-
-static TEXTS: LazyLock<Record<Texts>> = LazyLock::new(|| Record::new("the texts", Default::default()));
-
-impl Texts {
-    /// The names whose range `key` is in, and its offset there.
-    fn names(&mut self, key: usize) -> Option<(&mut Names, usize)> {
-        let offset = |base: usize| key.checked_sub(base).filter(|&d| d < size_of::<GameSettingsM>());
-        if let Some(offset) = offset(settings_addr()) {
-            return Some((&mut self.names, offset));
-        }
-        offset(default_settings()).map(|offset| (&mut self.default_names, offset))
-    }
-}
+/// The texts that are known by a key.
+static TEXTS: LazyLock<Record<BTreeMap<usize, WideText>>> =
+    LazyLock::new(|| Record::new("the texts", Default::default()));
 
 pub(super) fn new_wide(text: WideText) -> usize {
     let key = next_key();
-    TEXTS.edit(|texts| texts.wide.insert(key, text));
+    TEXTS.edit(|texts| texts.insert(key, text));
     key
 }
 pub(super) fn delete_wide(key: usize) {
-    TEXTS.edit(|texts| texts.wide.remove(&key));
+    TEXTS.edit(|texts| texts.remove(&key));
 }
-pub(super) fn new_narrow() -> usize {
-    let key = next_key();
-    TEXTS.edit(|texts| texts.narrow.insert(key, ByteText::new()));
-    key
-}
-pub(super) fn delete_narrow(key: usize) {
-    TEXTS.edit(|texts| texts.narrow.remove(&key));
-}
-
 pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut WideText) -> R) -> R {
     assert!(address >= FIRST_KEY, "unregistered string key {address:#x}");
     if address.is_multiple_of(STRIDE) {
-        return TEXTS.edit(|texts| f(texts.wide.get_mut(&address).expect("live record key")));
-    }
-    let is_name = |base: usize| (base + SET_HOST_GAME_NAME..base + size_of::<GameSettingsM>()).contains(&address);
-    if is_name(settings_addr()) || is_name(default_settings()) {
-        return TEXTS.edit(|texts| {
-            let (names, offset) = texts.names(address).expect("a settings member");
-            f(match offset {
-                SET_HOST_GAME_NAME => &mut names.host_game_name,
-                o if o == offset_of!(GameSettingsM, load_game_name) => &mut names.load_game_name,
-                SET_LAST_QUICK_SAVE => &mut names.last_quick_save,
-                SET_LAST_AUTO_SAVE => &mut names.last_auto_save,
-                SET_PLAYER_NAME => &mut names.player_name,
-                SET_SIERRA_USER_ID => &mut names.sierra_user_id,
-                SET_SIERRA_GAME_NAME => &mut names.sierra_game_name,
-                _ => panic!("invalid wide settings member"),
-            })
-        });
+        return TEXTS.edit(|texts| f(texts.get_mut(&address).expect("live record key")));
     }
     OPTIONS.edit(|all| {
         let (offset, options) = containing_options(all, address);
@@ -485,42 +388,27 @@ pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut WideText) -> R) -
         })
     })
 }
-pub(super) fn edit_narrow<R>(address: usize, f: impl FnOnce(&mut ByteText) -> R) -> R {
-    assert!(address >= FIRST_KEY, "unregistered string key {address:#x}");
-    TEXTS.edit(|texts| {
-        if address.is_multiple_of(STRIDE) {
-            return f(texts.narrow.get_mut(&address).expect("live record key"));
-        }
-        let (names, offset) = texts.names(address).expect("settings string key");
-        f(match offset {
-            SET_RASTERIZER_NAME => &mut names.rasterizer_name,
-            SET_INSTALLED_VOLUME => &mut names.installed_from_volume,
-            SET_INSTALLED_DIRECTORY => &mut names.installed_from_directory,
-            SET_LAST_GAME_FILE => &mut names.last_game_file,
-            SET_LAST_SCENARIO_FILE => &mut names.last_scenario_file,
-            SET_WON_NET_PASSWORD => &mut names.won_net_password,
-            SET_SCENARIO_AI => &mut names.scenario_ai,
-            _ => panic!("invalid narrow settings member"),
-        })
-    })
-}
-pub(super) fn default_fields() -> EeAppSettingsFields {
-    Default::default()
-}
-pub(super) fn set_rasterizer_name(bytes: &[u8]) {
-    edit_narrow(settings_addr() + SET_RASTERIZER_NAME, |s| s.assign_bytes(bytes))
-}
 /// Read a copy of the live settings' plain members: `f` may change them, and still sees what it was given.
 pub fn with_settings<R>(f: impl FnOnce(&EeAppSettingsFields) -> R) -> R {
-    f(&SETTINGS.get())
+    f(&settings_snapshot())
 }
 pub fn with_settings_mut<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R {
-    SETTINGS.edit(f)
+    SETTINGS.edit(|settings| f(&mut settings.fields))
 }
 
 /// A copy of the live settings' plain members.
 pub fn settings_snapshot() -> EeAppSettingsFields {
-    SETTINGS.get()
+    SETTINGS.read(|settings| settings.fields)
+}
+
+/// A copy of one text of the live settings.
+pub(crate) fn settings_text(which: impl FnOnce(&SettingsTexts) -> &Vec<u8>) -> Vec<u8> {
+    SETTINGS.read(|settings| which(&settings.texts).clone())
+}
+
+/// Set one text of the live settings, up to `value`'s first NUL.
+pub(crate) fn set_settings_text(which: impl FnOnce(&mut SettingsTexts) -> &mut Vec<u8>, value: &[u8]) {
+    SETTINGS.edit(|settings| settings::set_text(which(&mut settings.texts), value));
 }
 
 /// The settings allocation is fixed at startup. Limit this access to the
@@ -602,80 +490,27 @@ pub fn options_player(slot: usize) -> EeAppOptionsPlayerFields {
     edit_options_player(slot, |player| *player)
 }
 
-/// Snapshot the scalar parts before config or string callbacks. The last
-/// game's map type and the other string members are managed separately.
-pub(super) fn config_records() -> crate::app::settings::Records {
-    crate::app::settings::Records { settings: settings_snapshot(), options: with_last_options(|live| *live) }
+/// A copy of everything config.yaml stores.
+pub(super) fn config_records() -> settings::Records {
+    let (fields, texts) = SETTINGS.read(|settings| (settings.fields, settings.texts.clone()));
+    let map_type = super::wstr::bytes(settings_addr() + SET_MAP_TYPE);
+    settings::Records { settings: fields, texts, options: with_last_options(|live| *live), map_type }
 }
 
 /// Publish just the pass that completed, preserving changes to the other record.
-pub(super) fn commit_config(records: &crate::app::settings::Records, game_options: bool) {
+pub(super) fn commit_config(records: settings::Records, game_options: bool) {
     if game_options {
         with_last_options(|live| *live = records.options);
+        super::wstr::assign(settings_addr() + SET_MAP_TYPE, &records.map_type);
     } else {
-        with_settings_mut(|live| *live = records.settings);
+        SETTINGS.edit(|live| *live = Settings { fields: records.settings, texts: records.texts });
     }
-}
-
-/// The two narrow strings used by the load screens. Do not pass addresses from
-/// the screens, since other settings slots hold wide strings or scalar values.
-#[derive(Clone, Copy)]
-pub(crate) enum LoadName {
-    SavedGame,
-    Scenario,
-}
-
-impl LoadName {
-    fn slot(self) -> usize {
-        let offset = match self {
-            Self::SavedGame => SET_LAST_GAME_FILE,
-            Self::Scenario => SET_LAST_SCENARIO_FILE,
-        };
-        settings_addr() + offset
-    }
-
-    pub(crate) fn bytes(self) -> Vec<u8> {
-        super::wstr::narrow::bytes(self.slot())
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn assign_bytes(self, value: &[u8]) {
-        super::wstr::narrow::assign(self.slot(), value);
-    }
-}
-
-pub(crate) enum NetworkName {
-    Player,
-    Host,
-}
-
-/// Change one preference without borrowing the other fields of the live settings.
-pub(crate) fn set_network_name(which: NetworkName, value: &[u8]) {
-    let offset = match which {
-        NetworkName::Player => SET_PLAYER_NAME,
-        NetworkName::Host => SET_HOST_GAME_NAME,
-    };
-    edit_wide(settings_addr() + offset, |name| name.assign_bytes(value));
 }
 
 /// `EEGamePreferences::mSettings`.
 pub const PREFS_SETTINGS: usize = offset_of!(GamePreferencesM, settings);
 // EEGameSettings' members (the plain ones are its base, at 0)
 pub const SET_OPTIONS: usize = offset_of!(GameSettingsM, game_options);
-pub const SET_HOST_GAME_NAME: usize = offset_of!(GameSettingsM, host_game_name);
-pub const SET_LAST_QUICK_SAVE: usize = offset_of!(GameSettingsM, last_quick_save);
-pub const SET_LAST_AUTO_SAVE: usize = offset_of!(GameSettingsM, last_auto_save);
-pub const SET_PLAYER_NAME: usize = offset_of!(GameSettingsM, player_name);
-pub const SET_SIERRA_USER_ID: usize = offset_of!(GameSettingsM, sierra_user_id);
-pub const SET_SIERRA_GAME_NAME: usize = offset_of!(GameSettingsM, sierra_game_name);
-pub const SET_RASTERIZER_NAME: usize = offset_of!(GameSettingsM, rasterizer_name);
-pub const SET_INSTALLED_VOLUME: usize = offset_of!(GameSettingsM, installed_from_volume);
-pub const SET_INSTALLED_DIRECTORY: usize = offset_of!(GameSettingsM, installed_from_directory);
-pub const SET_LAST_GAME_FILE: usize = offset_of!(GameSettingsM, last_game_file);
-pub const SET_LAST_SCENARIO_FILE: usize = offset_of!(GameSettingsM, last_scenario_file);
-pub const SET_WON_NET_PASSWORD: usize = offset_of!(GameSettingsM, won_net_password);
-/// `EEGameSettings.scenario_ai` (the `ai.scenario_engine` setting)
-pub const SET_SCENARIO_AI: usize = offset_of!(GameSettingsM, scenario_ai);
 /// the last game options' map type
 pub const SET_MAP_TYPE: usize = offset_of!(GameSettingsM, game_options) + offset_of!(GameOptionsM, map_type);
 // EEGameOptions' members (the plain ones are its base, at 0)
@@ -719,8 +554,8 @@ pub(crate) fn init_globals(owner: &crate::sim_world::WorldCell, sim_world: &mut 
     let epochs = sim_world.tech().epoch_count();
     for key in [default_settings(), settings_addr()] {
         super::options::init(epochs, key + SET_OPTIONS);
-        edit_narrow(key + SET_RASTERIZER_NAME, |s| s.assign_bytes(DEFAULT_RASTERIZER_NAME.as_bytes()));
     }
+    set_settings_text(|texts| &mut texts.rasterizer_name, DEFAULT_RASTERIZER_NAME.as_bytes());
     let w = world_key(&sim_world.shared);
     super::options::init(epochs, w + offset_of!(WorldM, game_options));
     super::options::init(epochs, w + offset_of!(WorldM, lobby_options));
@@ -887,7 +722,7 @@ mod tests {
         }
         assert!(!OBJECTS.iter().any(|o| o.0 == "gWorld"));
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
-        assert_eq!(REFS.len(), 19);
+        assert_eq!(REFS.len(), 14);
         assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));
         let mut names: Vec<_> = OBJECTS.iter().map(|o| o.0).chain(REFS.iter().map(|r| r.0)).collect();
         names.sort_unstable();
@@ -897,18 +732,14 @@ mod tests {
 
     #[test]
     fn references_point_into_their_objects() {
-        assert_eq!(PREFS_SETTINGS + SET_PLAYER_NAME, pref!(player_name));
         assert!(core::mem::size_of::<PathManagerM>() <= EE_GAME_SIZE_gPathManager * EE_GAME_STORAGE_FACTOR);
-        assert_eq!(LoadName::SavedGame.slot() - prefs(), pref!(last_game_file));
-        assert_eq!(LoadName::Scenario.slot() - prefs(), pref!(last_scenario_file));
-        assert_ne!(LoadName::SavedGame.slot(), LoadName::Scenario.slot());
         assert_ne!(settings_addr(), default_settings());
         for (name, object, offset, _) in REFS {
             let (_, size) = OBJECTS.iter().find(|(key, _)| key == object).unwrap();
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
 
-        assert_eq!(kSaveGameMinorVersion, 302);
+        assert_eq!(kSaveGameMinorVersion, 303);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;
@@ -1001,10 +832,8 @@ mod tests {
             assert_eq!(field("EEWorld", "mCameraControl"), Some(offset_of!(WorldM, reserved_camera) as u64));
         }
         if layout.contains_key("EEGameSettings") {
-            assert_eq!(field("EEGameSettings", "mWonNetPassword"), Some(SET_WON_NET_PASSWORD as u64));
             assert_eq!(field("EEGameSettings", "mGameOptions.mMapType"), Some(SET_MAP_TYPE as u64));
             assert_eq!(field("EEGamePreferences", "mSettings"), Some(PREFS_SETTINGS as u64));
-            assert_eq!(size("EEGameSettings"), core::mem::size_of::<GameSettingsM>() as u64);
         }
     }
 }

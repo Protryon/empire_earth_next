@@ -425,7 +425,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn camouflage_timer(&mut self, sim_world: &mut crate::World) {
         self.note(28, 0, 0, sim_world);
-        crate::units::cls_status_host::ee_units_st_camouflage_in(
+        crate::units::cls_status_host::class_camouflage(
             self.owner,
             self.queries.class,
             self.queries.unit.handle,

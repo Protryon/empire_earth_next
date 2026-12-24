@@ -91,7 +91,7 @@ pub fn tiles_hash(tiles: impl IntoIterator<Item = (i32, i32)>) -> u64 {
 }
 
 /// [`tiles_hash`] of `tiles`.
-pub fn ee_scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
+pub fn scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
     tiles_hash(tiles.iter().copied())
 }
 
@@ -116,7 +116,7 @@ mod tests {
     fn the_tiles_hash_is_fnv_over_the_ints() {
         assert_eq!(tiles_hash(std::iter::empty()), 0xcbf2_9ce4_8422_2325);
         let xy = [(1, -2), (300, 4)];
-        let h = ee_scenario_tiles_hash(&xy);
+        let h = scenario_tiles_hash(&xy);
         let mut want: u64 = 0xcbf2_9ce4_8422_2325;
         for v in [1i32, -2, 300, 4] {
             for byte in v.to_le_bytes() {
@@ -135,7 +135,7 @@ mod tests {
         let unit = f.soldier_addr;
         super::super::world_views::write_world(|world| {
             assert!(!selected_by(world, player, Some(unit)));
-            assert!(selected_by(world, player, UnitHandle::from_u64(0x55)));
+            assert!(selected_by(world, player, Some(UnitHandle::fixture(0x55))));
             let id = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
             world.player_by_handle_mut(player).unwrap().objects.active_group = Some(id);
             assert!(selected_by(world, player, Some(unit)));

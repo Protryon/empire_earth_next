@@ -37,8 +37,8 @@ use crate::ui_host::str_direct;
 mod sys {
 
     pub(crate) use crate::gamecpp::ghost_preview::{preview_at, preview_gate_at};
-    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
-    pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
+    pub(crate) use ee_sim::units::uu_ffi::pick_wall_pieces;
+    pub(crate) use ee_sim::units::uu_fill::game::unit_can_heal;
 }
 
 /// A shim's text slice (empty for NULL/len 0).
@@ -46,20 +46,22 @@ fn shim_bytes(t: EeScreensShimText<'_>) -> &[u8] {
     t.bytes()
 }
 
-/// `gViewport` (`gU4E8F08`): the main 3D viewport's center.
-fn viewport_center() -> Ge2DPoint {
-    let vp = crate::gamecpp::rast::game_viewport();
+/// The middle of the camera's view, on the screen.
+fn viewport_center(camera: &ee_render::camera::GameCamera) -> Ge2DPoint {
+    let vp = camera.viewport();
     Ge2DPoint { x: vp.x_center, y: vp.y_center }
 }
 
 use crate::iced_ui::with_editor_campaign;
+use crate::ui_host::obj_direct::game_camera;
 
 // ---- hot keys (EEScreens.cpp)
 
 /// The aircraft target under the viewport centre; `None` off the map.
 pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> Option<Ge2DPoint> {
     let map = sim_world.rts_record.map;
-    let (tile, point) = crate::gamecpp::map_more::location_at(map, viewport_center(), true, sim_world);
+    let camera = &game_camera();
+    let (tile, point) = crate::gamecpp::map_more::location_at(camera, map, viewport_center(camera), true, sim_world);
     tile?;
     let point = point.unwrap_or_default();
     Some(Ge2DPoint { x: point.x, y: point.y })
@@ -68,7 +70,8 @@ pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> Option<Ge2DPoint> {
 /// Closest tile to the viewport center.
 pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
     let map = sim_world.rts_record.map;
-    let (_, tx, ty) = crate::gamecpp::map::closest_tile(map, viewport_center(), sim_world);
+    let camera = &game_camera();
+    let (_, tx, ty) = crate::gamecpp::map::closest_tile(camera, map, viewport_center(camera), sim_world);
     (*x.0, *y.0) = (tx, ty);
 }
 
@@ -214,7 +217,7 @@ pub(crate) fn preview_wall_rust(
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = sim_world.rts_record;
     let world_player = world.players[player as usize];
-    sys::ee_units_uu_pick_wall_pieces(owner, world.map, &long_tiles, &mut corners, sim_world);
+    sys::pick_wall_pieces(owner, world.map, &long_tiles, &mut corners, sim_world);
     ee_sim::units::ghost_make::build_wall_ghosts(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
@@ -382,7 +385,7 @@ pub(crate) fn sc_mg_entity_group(
     sim_world: &mut ee_sim::World,
 ) {
     crate::ui_host::ui14a_direct::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
-        main_form_ffi::ee_screens_main_form_entity_group(call, group, sim_world);
+        main_form_ffi::main_form_entity_group(call, group, sim_world);
     });
 }
 
@@ -527,7 +530,7 @@ pub(crate) fn sh_key_down(key: EditorKey) -> bool {
 }
 
 pub(crate) fn sh_screen_line(x: f32, y: f32) -> ee_base::math::types::Ge3DLine {
-    crate::gamecpp::map::screen_line(Ge2DPoint { x, y })
+    crate::gamecpp::map::screen_line(&game_camera(), Ge2DPoint { x, y })
 }
 
 pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
@@ -539,7 +542,7 @@ pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::
         },
         sim_world,
     )?;
-    ee_sim::units::improve::ee_units_improvement_name(&fields, attr)
+    ee_sim::units::improve::class_improvement_name(&fields, attr)
 }
 
 pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_world: &ee_sim::World) -> String {
@@ -549,7 +552,7 @@ pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_worl
             let up = world.upgrade(u.unit.stats)?;
             let class = world.class(up.class_id()?)?;
             let table = class.links.improvements.and_then(|table| table.fields(world.data()));
-            Some(ee_sim::units::improve::ee_units_improve_gain_records(
+            Some(ee_sim::units::improve::improve_gain_records(
                 &class.fields,
                 table.as_ref(),
                 &up.fields,
@@ -584,14 +587,15 @@ pub(crate) fn delete_unit(unit: UnitHandle, sim_world: &mut ee_sim::World) {
 /// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
 pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics) -> ee_render::gfx::raster::EeGfxModel {
     use ee_render::renderer::built_models::ModelCounts;
-    crate::gamecpp::ro_raster::media(graphics, |x| {
+    let build = |x: &mut ee_render::gfx::draw_list::DrawList| {
         let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "Unit Direction Model", 1);
         let (vertices, triangles) = crate::input::command_units_calls::arrow_mesh();
         x.store_mesh(model, &vertices, &triangles);
         x.material_ranges(model, 2, 4);
         x.model_bounds(model);
         model
-    })
+    };
+    graphics.access(|g| g.drawn(build))
 }
 /// The time an improvement takes: its first one of the unit's type, or a later one.
 pub(crate) fn pt_improvement_time(unit: UnitHandle, improvement: u32, sim_world: &ee_sim::World) -> i32 {
@@ -630,7 +634,7 @@ pub(super) fn select_visible_type(
     mode: i64,
     sim_world: &mut ee_sim::World,
 ) {
-    let rect = crate::gamecpp::rast::game_viewport().view_rectangle;
+    let rect = owner.camera.viewport().view_rectangle;
     let Some((unit_type, unit_id)) = r::read_unit_in(
         r::UnitKey::of(unit),
         |world, unit| {
@@ -646,7 +650,7 @@ pub(super) fn select_visible_type(
 
 /// The unit or tile (water too) under the screen point: its map point, `None` on a miss.
 pub(crate) fn uh_point(x: f32, y: f32, sim_world: &ee_sim::World) -> Option<Ge2DPoint> {
-    let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(&game_camera(), Ge2DPoint { x, y }, true, sim_world);
     pick.hit.then_some(Ge2DPoint { x: pick.position.x, y: pick.position.y })
 }
 
@@ -673,8 +677,7 @@ fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>, sim_world:
 /// Copy the two cursor properties while the target's graphic object is live.
 /// A missing model has no aim point.
 fn cursor_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
-    let target = ctx.target_unit(sim_world);
-    let object = crate::gamecpp::gameops_direct::unit_model_in(target, sim_world);
+    let object = ee_sim::units::uu_body::unit_graphic(sim_world, ctx.target_unit(sim_world));
     crate::preload_media::graphic_default_point(object, sim_world)
 }
 
@@ -743,7 +746,7 @@ pub(crate) fn cur_seen(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
 
 pub(crate) fn cur_can_heal(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
     let target = r::complex_unit(ctx.target_unit(sim_world), sim_world);
-    ctx.owner.is_some_and(|owner| sys::ee_units_lf_can_heal(owner, ctx.first_unit(sim_world), target, sim_world) != 0)
+    ctx.owner.is_some_and(|owner| sys::unit_can_heal(owner, ctx.first_unit(sim_world), target, sim_world) != 0)
 }
 
 pub(crate) fn cur_sel_can_attack(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
@@ -839,7 +842,7 @@ pub(crate) fn mf_wall_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
         crate::sim_world::WorldScope::outputs(sim_world),
         crate::ui_runtime::ui_objects::main_game_form(),
         |o| o.wall = Some(wall),
-        |c| main_form_ffi::ee_screens_wall_update(c, x, y, sim_world),
+        |c| main_form_ffi::wall_update(c, x, y, sim_world),
     );
 }
 
@@ -851,12 +854,14 @@ pub(crate) fn mf_gate_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
         crate::sim_world::WorldScope::outputs(sim_world),
         crate::ui_runtime::ui_objects::main_game_form(),
         |o| o.gate = Some(gate),
-        |c| main_form_ffi::ee_screens_gate_update(c, x, y, sim_world),
+        |c| main_form_ffi::gate_update(c, x, y, sim_world),
     );
 }
 
 pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
-    [*x.0, *y.0] = crate::gamecpp::utilities::point_tile_xy(crate::rts::mouse::position(), true, sim_world).position;
+    [*x.0, *y.0] =
+        crate::gamecpp::utilities::point_tile_xy(&game_camera(), crate::rts::mouse::position(), true, sim_world)
+            .position;
 }
 
 pub(crate) fn gate_preview_at_mouse(
@@ -1033,8 +1038,7 @@ pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world: &ee_sim::World) {
-    let class =
-        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity as u32);
+    let class = crate::gamecpp::calamity_objects::calamity_class_of(&sim_world.calamity_classes, calamity as u32);
     call.o.calamity = class.and_then(|class| core::num::NonZeroUsize::new(class.raw()));
 }
 
@@ -1045,7 +1049,7 @@ pub(crate) fn md_point(
     y: f32,
     sim_world: &ee_sim::World,
 ) -> (bool, ee_base::math::types::Ge3DPoint) {
-    let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(&game_camera(), Ge2DPoint { x, y }, true, sim_world);
     call.o.tile = pick.tile.and_then(|t| t.key());
     (pick.hit, pick.position)
 }
@@ -1058,7 +1062,7 @@ pub(crate) fn md_point_xy(
     tile_y: EeScreensShimLongOut,
     sim_world: &ee_sim::World,
 ) -> bool {
-    let pick = crate::gamecpp::utilities::point_tile_xy(Ge2DPoint { x, y }, true, sim_world);
+    let pick = crate::gamecpp::utilities::point_tile_xy(&game_camera(), Ge2DPoint { x, y }, true, sim_world);
     [*tile_x.0, *tile_y.0] = pick.position;
     call.o.tile = pick.tile.and_then(|t| t.key());
     pick.hit
@@ -1194,7 +1198,7 @@ pub(crate) fn mg_box_fill(group: PanelKey, unit: Option<UnitHandle>, sim_world: 
         unit,
         None,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_fill(c, unit.is_some(), sim_world);
+            crate::hud::status_box_ffi::status_box_fill(c, unit.is_some(), sim_world);
         },
         sim_world,
     );
@@ -1215,7 +1219,7 @@ pub(crate) fn mg_box_refresh(group: PanelKey, unit: UnitHandle, sim_world: &ee_s
         Some(unit),
         None,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_refresh(c, sim_world);
+            crate::hud::status_box_ffi::status_box_refresh(c, sim_world);
         },
         sim_world,
     );
@@ -1228,7 +1232,7 @@ pub(crate) fn mg_box_hide(group: PanelKey, sim_world: &ee_sim::World) {
         None,
         None,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_hide_backgrounds(c);
+            crate::hud::status_box_ffi::status_box_hide_backgrounds(c);
         },
         sim_world,
     );
@@ -1242,7 +1246,7 @@ pub(crate) fn mg_box_queued(group: PanelKey, unit: UnitHandle, sim_world: &ee_si
         None,
         complex,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_update_queued(c, sim_world);
+            crate::hud::status_box_ffi::status_box_update_queued(c, sim_world);
         },
         sim_world,
     );
@@ -1471,7 +1475,7 @@ pub(crate) fn uim_show_information(
         crate::sim_world::WorldScope::outputs(sim_world),
         main,
         |fc| fc.message = Some(dialog.message),
-        |call| crate::hud::main_form_ffi::ee_screens_main_form_show_information(call, sim_world),
+        |call| crate::hud::main_form_ffi::main_form_show_information(call, sim_world),
     );
 }
 

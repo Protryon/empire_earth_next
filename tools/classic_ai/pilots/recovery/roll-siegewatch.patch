@@ -1,0 +1,24 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -997,6 +997,21 @@
+                 others = true
+             end
+         end
++        -- A mixed army can still have an old march queued for its siege.
++        if waiting and g.task == "attack" and g.role == "army" then
++            local halt = {}
++            for _, u in ipairs(recs) do
++                if not M.committed[u.id] and not g.aims[u.id]
++                    and (u.type == "inf02_sampson" or u.type == "siege04_ram" or u.type == "siege06_heavy_ram") then
++                    print(string.format("classic_lua siege.wait id=%d class=%s x=%d y=%d action=%s"
++                        .. " target=%d group=%d count=%d cx=%d cy=%d goal=%d,%d fighters=%d",
++                        u.id, u.type, u.x, u.y, u.action or "-", u.target or -1, g.id, #recs,
++                        cx, cy, g.x, g.y, fighting))
++                    if u.action == "move" then halt[#halt + 1] = u.id end
++                end
++            end
++            -- EXPERIMENT
++        end
+         if others then
+             -- A fleet can fire at a shore target. Sending its members
+             -- to the target's land tile cancels their attacks.

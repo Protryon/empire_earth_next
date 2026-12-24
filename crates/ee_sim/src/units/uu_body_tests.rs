@@ -614,8 +614,8 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
     let mut h = Mock { visibility: 1, ..Default::default() }
         .with_class_at(UNIT_TYPE_AIRPORT, CLASS)
         .spawn(Some(CLASS), UNIT)
-        .place(UNIT, |p| p.next = UnitHandle::from_raw(11))
-        .place(11, |p| p.next = UnitHandle::from_raw(12))
+        .place(UNIT, |p| p.next = Some(UnitHandle::fixture(11)))
+        .place(11, |p| p.next = Some(UnitHandle::fixture(12)))
         .with_unit_class(UNIT, Some(CLASS))
         .with_class(ClassSummary { handle: Some(CLASS), kind: UNIT_TYPE_GRANARY, ..Default::default() });
     make_building(
@@ -646,9 +646,9 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
 fn airport_health_notifications_resume_at_the_live_next_part() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { notifications: BTreeMap::from([(UNIT, 11), (11, 13)]), ..Default::default() }
-        .place(UNIT, |p| p.next = UnitHandle::from_raw(10))
-        .place(11, |p| p.next = UnitHandle::from_raw(12))
-        .place(13, |p| p.next = UnitHandle::from_raw(14));
+        .place(UNIT, |p| p.next = Some(UnitHandle::fixture(10)))
+        .place(11, |p| p.next = Some(UnitHandle::fixture(12)))
+        .place(13, |p| p.next = Some(UnitHandle::fixture(14)));
     initialize_site(&mut h, UnitHandle::from_u64(UNIT), PlayerHandle::from_u64(PLAYER), true, sim_world);
     assert_eq!(h.hits, [(UNIT, 1), (11, 1), (13, 1), (14, 1)]);
     assert_eq!(h.site_edits, 3);
@@ -903,7 +903,7 @@ fn the_waiting_gatherer_is_the_first_waiting_gather_goal_on_the_unit() {
         Mock { waiting: BTreeMap::from([(1, (11, NEW_UNIT)), (2, (12, UNIT)), (3, (13, UNIT))]), ..Default::default() };
     assert_eq!(
         waiting_gatherer(&mut h, UnitHandle::from_u64(UNIT), [1, 2, 3].map(UnitHandle::fixture).to_vec(), 1.25),
-        UnitHandle::from_raw(13)
+        Some(UnitHandle::fixture(13))
     );
     assert_eq!(h.inspected, [1, 3]);
     assert_eq!(waiting_gatherer(&mut h, UnitHandle::from_u64(UNIT), Vec::new(), 1.25), None);
@@ -960,9 +960,9 @@ fn the_class_graphic_follows_the_tile_size() {
 fn a_linked_target_hands_the_attack_to_its_next_live_piece() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { attack_goal: Some(GoalId::fixture(70)), target: 60, ..Default::default() }
-        .place(60, |p| p.next = UnitHandle::from_raw(61))
-        .place(61, |p| p.next = UnitHandle::from_raw(62));
-    find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_raw(60), sim_world);
+        .place(60, |p| p.next = Some(UnitHandle::fixture(61)))
+        .place(61, |p| p.next = Some(UnitHandle::fixture(62)));
+    find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), Some(UnitHandle::fixture(60)), sim_world);
     assert_eq!(h.ignored, [(UNIT, 60)]);
     assert_eq!(h.replacements, [(GoalId::tagged(70), [60, 61])]);
     assert_eq!(h.actions, [(UNIT, ACTION_CHECK_RANGE)]);
@@ -974,7 +974,7 @@ fn a_linked_target_hands_the_attack_to_its_next_live_piece() {
 fn a_lone_target_searches_two_tiles_around_it() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().place(60, |p| p.tile = [5, 6]);
-    find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_raw(60), sim_world);
+    find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), Some(UnitHandle::fixture(60)), sim_world);
     assert_eq!(h.searches, [(UNIT, 60, [5, 6], 2)]);
 }
 
@@ -993,13 +993,13 @@ fn skipped_gate_part_searches_around_the_closer_end_preferring_first_on_ties() {
         category: Some(EEUnitCategory::kUnitCategoryGate),
         ..Default::default()
     })
-    .place(60, |p| p.next = UnitHandle::from_raw(61))
-    .place(61, |p| p.next = UnitHandle::from_raw(62))
+    .place(60, |p| p.next = Some(UnitHandle::fixture(61)))
+    .place(61, |p| p.next = Some(UnitHandle::fixture(62)))
     .place(71, |p| p.tile = [1, 2])
     .place(72, |p| p.tile = [3, 4]);
-    find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_raw(60), sim_world);
+    find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), Some(UnitHandle::fixture(60)), sim_world);
     h.distances.insert(72, 4.);
-    find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_raw(60), sim_world);
+    find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), Some(UnitHandle::fixture(60)), sim_world);
     assert_eq!(h.searches, [(UNIT, 72, [3, 4], 1), (UNIT, 71, [1, 2], 1)]);
     assert_eq!(h.site_reads.get(), 2);
 }
@@ -1008,11 +1008,11 @@ fn skipped_gate_part_searches_around_the_closer_end_preferring_first_on_ties() {
 fn rejected_target_reloads_the_link_before_preparing_the_search() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { relink_on_rejection: Some(63), ..Default::default() }
-        .place(60, |p| p.next = UnitHandle::from_raw(61))
-        .place(61, |p| p.next = UnitHandle::from_raw(62))
+        .place(60, |p| p.next = Some(UnitHandle::fixture(61)))
+        .place(61, |p| p.next = Some(UnitHandle::fixture(62)))
         .place(62, |p| p.tile = [2, 3])
         .place(63, |p| p.tile = [7, 8]);
-    find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_raw(60), sim_world);
+    find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), Some(UnitHandle::fixture(60)), sim_world);
     assert_eq!(h.searches, [(UNIT, 63, [7, 8], 1)]);
     assert_eq!(h.site_reads.get(), 2);
 }
@@ -1106,7 +1106,7 @@ fn passengers_transfer_last_first_with_the_receiving_player() {
         sim_world,
     );
     let player = PlayerHandle::from_u64(PLAYER);
-    assert_eq!(transfers, [(UnitHandle::from_raw(75), player), (UnitHandle::from_raw(47), player)]);
+    assert_eq!(transfers, [(Some(UnitHandle::fixture(75)), player), (Some(UnitHandle::fixture(47)), player)]);
 }
 
 #[test]

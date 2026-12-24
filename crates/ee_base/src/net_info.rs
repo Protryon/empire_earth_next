@@ -12,12 +12,11 @@ pub fn host_name() -> Vec<u8> {
     gethostname::gethostname().to_string_lossy().into_owned().into_bytes()
 }
 
-/// A host name's unique IPv4 addresses in network byte order, in the resolver's order (the text up to a NUL); empty
-/// when it resolves to none.
+/// A host name's unique IPv4 addresses in network byte order, in the resolver's order; empty when it
+/// resolves to none (as a name with a NUL in it does).
 pub fn resolve_ipv4(name: &[u8]) -> Vec<u32> {
-    let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
     // An empty name is no host (Windows' getaddrinfo would return local addresses for it).
-    let found = std::str::from_utf8(&name[..end])
+    let found = std::str::from_utf8(name)
         .ok()
         .filter(|host| !host.is_empty())
         .and_then(|host| (host, 0u16).to_socket_addrs().ok());
@@ -164,6 +163,7 @@ mod tests {
         assert_eq!(resolve_ipv4(b"127.0.0.1"), [0x7F00_0001u32.to_be()]);
         assert!(resolve_ipv4(b"").is_empty());
         assert!(resolve_ipv4(b"no-such-host.invalid").is_empty());
+        assert!(resolve_ipv4(b"127.0.0.1\0").is_empty());
     }
 
     #[test]

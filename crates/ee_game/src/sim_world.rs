@@ -257,8 +257,6 @@ pub struct WorldCell {
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     pub(crate) cheats: crate::gamecpp::cheats::CheatCodes,
-    /// Made and stopped with the game objects; the physics worker holds a reference while it runs.
-    pub(crate) game_timer: Mutex<Option<std::sync::Arc<ee_base::time::Timer>>>,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
     #[cfg(not(test))]
     alerts: crate::gamecpp::player_hosts::AlertChannels,
@@ -388,7 +386,6 @@ impl WorldCell {
             tick_hook: OnceLock::new(),
             build: OnceLock::new(),
             cheats: Default::default(),
-            game_timer: Default::default(),
             order_capture: Default::default(),
             #[cfg(not(test))]
             alerts: Default::default(),
@@ -429,7 +426,6 @@ impl WorldCell {
             tick_hook: OnceLock::new(),
             build: OnceLock::new(),
             cheats: Default::default(),
-            game_timer: Default::default(),
             order_capture: Default::default(),
             terrain_views: Default::default(),
             picker: Default::default(),
@@ -1131,7 +1127,7 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
                     use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
-                    if let Some(effects) = crate::gamecpp::fx_world::current(sim_world) {
+                    if let Some(effects) = crate::gamecpp::fx_world::current(self, sim_world) {
                         match effects.kind(handle.0) {
                             Some(EE_GFX_EFFECT_KIND_DAMAGED) => effects.finish_damaged(handle.0),
                             Some(_) => effects.destroy(handle.0),
@@ -1141,7 +1137,7 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::DestroyEffect(handle) => {
-                    if let Some(effects) = crate::gamecpp::fx_world::current(sim_world) {
+                    if let Some(effects) = crate::gamecpp::fx_world::current(self, sim_world) {
                         effects.destroy(handle.0);
                     }
                 }
@@ -1192,7 +1188,9 @@ impl WorldCell {
                     self.route_dialog(key, id);
                 }
                 #[cfg(not(test))]
-                Output::ScenarioGraphic(action) => crate::gamecpp::scenario_host::present_graphic(action, sim_world),
+                Output::ScenarioGraphic(action) => {
+                    crate::gamecpp::scenario_host::present_graphic(self, action, sim_world)
+                }
                 #[cfg(not(test))]
                 Output::ScenarioCamera(command) => {
                     crate::gamecpp::scenario_host::present_camera(self, command, sim_world)

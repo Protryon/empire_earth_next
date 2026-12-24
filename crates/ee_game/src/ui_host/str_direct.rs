@@ -145,7 +145,7 @@ pub(crate) fn lobby_missing_set(lines: &[Vec<u8>]) {
 }
 /// `EEShimOut(out, UWideString(gPlayerName))` (the copy's bytes are the string's).
 pub(crate) fn gt_player_name(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(gobj::settings_addr() + gobj::SET_PLAYER_NAME));
+    o.0.extend(gobj::settings_text(|texts| &texts.player_name));
 }
 /// `EEShimOut(out, UWideString(gCampaignAOCRoman))`.
 pub(crate) fn gt_campaign_roman(o: EeScreensShimOut) {
@@ -185,11 +185,11 @@ pub(crate) fn gt_campaign_error(o: EeScreensShimOut) {
 }
 /// `EEShimOut(out, UWideString(gLoadSavedGameName))`.
 pub(crate) fn gt_load_saved_game_name(o: EeScreensShimOut) {
-    o.0.extend(gobj::LoadName::SavedGame.bytes());
+    o.0.extend(gobj::settings_text(|texts| &texts.last_game_file));
 }
 /// `EEShimOut(out, UWideString(gLoadScenarioName))`.
 pub(crate) fn gt_load_scenario_name(o: EeScreensShimOut) {
-    o.0.extend(gobj::LoadName::Scenario.bytes());
+    o.0.extend(gobj::settings_text(|texts| &texts.last_scenario_file));
 }
 /// `EEShimOut(out, UWideString(EEScratch<UWideString>(kScratchLobbyMissing)))`.
 pub(crate) fn gt_lobby_missing(o: EeScreensShimOut) {

@@ -157,7 +157,7 @@ impl EditorFormHost for Host {
         if let Some(manager) = current_manager(sim_world).and_then(|id| sim_world.scenario_mut().manager_mut(id)) {
             manager.fields.is_moving_camera = false;
         }
-        crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world);
+        crate::gamecpp::minimap::minimap_redraw(sim_world);
         if let Some(form) = world_form::get(shell) {
             form.open();
         }
@@ -321,7 +321,7 @@ impl EditorStage for Stage {
         camera.set_counts_own_frames(on);
     }
     fn view(&mut self) -> [f32; 4] {
-        let view = crate::gamecpp::rast::game_viewport().view_rectangle;
+        let view = crate::ui_host::obj_direct::view_rect();
         [view.left, view.top, view.right, view.bottom]
     }
     fn set_game_view(&mut self, rectangle: [f32; 4]) {
@@ -334,7 +334,7 @@ impl EditorStage for Stage {
     }
     fn refresh_minimap(&mut self, sim_world: &mut ee_sim::World) {
         if let Some(owner) = owner_or_ui() {
-            crate::hud::mini_map_calls::ffi::ee_screens_mm_update(&owner.minimap, sim_world);
+            crate::hud::mini_map_calls::ffi::minimap_update(&owner.minimap, sim_world);
         }
     }
     fn restore_camera(&mut self, sim_world: &mut ee_sim::World) {

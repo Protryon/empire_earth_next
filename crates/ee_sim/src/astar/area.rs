@@ -118,13 +118,6 @@ impl EeAStarAreaRecord {
     }
 }
 
-// ---- the C interface (EEAIArea's hull points, called by ee_game) ----
-
-/// The hull's points (empty without points).
-pub fn ee_astar_area_hull_points(r: &EeAStarAreaRecord) -> &[EeHullPoint] {
-    r.hull_points()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

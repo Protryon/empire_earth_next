@@ -66,17 +66,17 @@ fn pair(
     other: Option<UnitHandle>,
     sim_world: &ee_sim::World,
 ) {
-    use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
+    use ee_sim::units::uu_fill::game::unit_can_heal;
     let (Some(s), Some(t)) = (a.stats(), b.stats()) else { return };
     let Some(id) = a.unit_id() else { return };
     let (Some(ac), Some(bc)) = (a.class_in(sim_world), b.class_in(sim_world)) else {
         return;
     };
-    ee_units_lf_can_heal(owner, a.key(), b.key(), sim_world);
-    ee_units_lf_can_heal(owner, b.key(), a.key(), sim_world);
-    ee_units_lf_can_heal(owner, a.key(), a.key(), sim_world);
+    unit_can_heal(owner, a.key(), b.key(), sim_world);
+    unit_can_heal(owner, b.key(), a.key(), sim_world);
+    unit_can_heal(owner, a.key(), a.key(), sim_world);
     if let Some(o) = other {
-        ee_units_lf_can_heal(owner, a.key(), o, sim_world);
+        unit_can_heal(owner, a.key(), o, sim_world);
     }
     let sf = &s.upgrade().fields;
     let tf = &t.upgrade().fields;
@@ -211,7 +211,7 @@ fn pair(
 }
 
 /// The sweep (EE-SIM's capture, every five game minutes, under the world).
-pub fn ee_sim_driver_combat_sweep(
+pub fn sim_driver_combat_sweep(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     input: &EeSimDriverCombatSweep<'_>,
     world: WorldView<'_>,

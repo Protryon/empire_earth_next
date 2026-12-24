@@ -6,7 +6,7 @@
 //! A built model keeps what `GEModelManager::CreateModel` made of its counts (one frame, one material, one level of
 //! detail, `polygons` triangles over `vertices` vertices, a vertex array with colours or without), the operations the
 //! draws make on it (the mesh stored, a vertex moved, the normals and the bounding volumes computed, material 0's
-//! ranges) and its draw state ([`ModelDrawState`]). Its draw is its [`LoadedModel`] in the [`super::model_store::ModelStore`] (a dynamic
+//! ranges) and the look its draws start from ([`ModelDrawState`]). Its draw is its [`LoadedModel`] in the [`super::model_store::ModelStore`] (a dynamic
 //! entry, rebuilt when the model changed since), walked as every other model is.
 //!
 //! The geometry is `GEModel`'s (`crate::renderer::model_geom`), in the same `f32` order.
@@ -121,23 +121,6 @@ pub struct ModelCounts {
     pub vertices: u32,
 }
 
-/// A texture coordinate the scrolls move.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TexAxis {
-    U,
-    V,
-}
-
-impl TexAxis {
-    /// The coordinate's place in a vertex's (u, v).
-    pub fn index(self) -> usize {
-        match self {
-            TexAxis::U => 0,
-            TexAxis::V => 1,
-        }
-    }
-}
-
 /// One vertex of a built model: what `GEVertexArray` keeps of it (a vertex array without colours reads white).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct BuiltVertex {
@@ -174,15 +157,13 @@ pub struct BuiltModel {
     bounds: GeBoundingBox,
     /// the references from outside (it goes at the dereference of its last one, or of none)
     references: u32,
-    /// the draws' state of the model
-    draw: ModelDrawState,
+    /// how a draw that says nothing else shows it: its place, size and material, as its maker gave them
+    look: ModelDrawState,
     /// bumped by every change of the mesh, the bounding volumes or the ranges: the draw rebuilds its [`LoadedModel`]
     /// when it moved since the last
     revision: u64,
     /// its entry in the model store and the revision it was built at
     synced: Option<(ModelId, u64)>,
-    /// what the last kept scroll of each texture axis changed (u, v), put back by its restore
-    kept: [Vec<f32>; 2],
 }
 
 impl BuiltModel {
@@ -198,10 +179,9 @@ impl BuiltModel {
             radius: 0.0,
             bounds: GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0)),
             references: 0,
-            draw: ModelDrawState::default(),
+            look: ModelDrawState::default(),
             revision: 0,
             synced: None,
-            kept: [Vec::new(), Vec::new()],
         }
     }
 
@@ -381,41 +361,6 @@ impl BuiltModels {
         self.changed(id);
     }
 
-    /// Every vertex's texture coordinate `axis` moved by `delta`; with `keep`, the old values kept for
-    /// [`Self::restore`].
-    pub fn scroll(&mut self, id: BuiltModelId, axis: TexAxis, delta: f32, keep: bool) {
-        let which = axis.index();
-        let Some(m) = self.models.get_mut(id) else { return };
-        let old = m
-            .vertices
-            .iter_mut()
-            .map(|v| {
-                let old = v.uv[which];
-                v.uv[which] = old + delta;
-                old
-            })
-            .collect();
-        if keep {
-            m.kept[which] = old;
-        }
-        self.changed(id);
-    }
-
-    /// The texture coordinates `axis` put back to what the last kept [`Self::scroll`] changed.
-    pub fn restore(&mut self, id: BuiltModelId, axis: TexAxis) {
-        let which = axis.index();
-        let Some(m) = self.models.get_mut(id) else { return };
-        for (v, &k) in m.vertices.iter_mut().zip(&m.kept[which]) {
-            v.uv[which] = k;
-        }
-        self.changed(id);
-    }
-
-    /// `f` on the draw state a setter on `id` writes. None for a stale model.
-    pub fn with_draw<R>(&mut self, id: BuiltModelId, f: impl FnOnce(&mut ModelDrawState) -> R) -> Option<R> {
-        Some(f(&mut self.models.get_mut(id)?.draw))
-    }
-
     /// A model's store entry as its last draw left it (None: none yet, or a stale model).
     pub fn entry(&self, id: BuiltModelId) -> Option<ModelId> {
         self.models.get(id)?.synced.map(|(model, _)| model)
@@ -466,16 +411,16 @@ impl BuiltModels {
         }
     }
 
-    /// A model's draw state replaced by `draw` (a draw that gives the whole state: the command arrow's).
-    pub fn set_draw_state(&mut self, id: BuiltModelId, draw: ModelDrawState) {
+    /// The look that a model's draws start from replaced by `look`.
+    pub fn set_look(&mut self, id: BuiltModelId, look: ModelDrawState) {
         if let Some(m) = self.models.get_mut(id) {
-            m.draw = draw;
+            m.look = look;
         }
     }
 
-    /// A model's draw state (None for a stale model).
-    pub fn draw_state(&self, id: BuiltModelId) -> Option<&ModelDrawState> {
-        Some(&self.models.get(id)?.draw)
+    /// The look that a model's draws start from (None for a stale model).
+    pub fn look(&self, id: BuiltModelId) -> Option<&ModelDrawState> {
+        Some(&self.models.get(id)?.look)
     }
 
     /// The tests' view of a model: its name, points, normals, opacities and triangles.

@@ -1493,7 +1493,7 @@ pub fn dealloc(goal: impl Into<Option<GoalId>>, sim_world: &mut crate::World) {
 }
 
 #[cfg(test)]
-pub(super) fn ee_units_goal_counter() -> u32 {
+pub(super) fn goal_counter() -> u32 {
     crate::world::game_hooks::with_world(World::goal_counter)
 }
 
@@ -1761,7 +1761,7 @@ mod tests {
             goal,
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
                 sidestep: 5,
-                target: UnitHandle::from_raw(44),
+                target: Some(UnitHandle::fixture(44)),
                 ..Default::default()
             }),
         );
@@ -1771,7 +1771,7 @@ mod tests {
             let GoalKind::AttackUnit(a) = &g.state else { panic!() };
             assert_eq!(
                 (g.action, g.path_attempts, a.sidestep, a.target),
-                (8, attempts, expected, UnitHandle::from_raw(44))
+                (8, attempts, expected, Some(UnitHandle::fixture(44)))
             );
         }
     }
@@ -1998,7 +1998,7 @@ mod tests {
         assert_eq!(s.creation_time, 0, "no physics clock installed");
         assert_eq!(s.id, f.id.wrapping_add(1));
         assert!(!s.b1c && s.kind == 1);
-        assert_eq!(ee_units_goal_counter(), s.id);
+        assert_eq!(goal_counter(), s.id);
         assert_eq!(with_goals_mut(Goals::counter_back), f.id);
         with_goals_mut(|goals| goals.set_counter(s.id));
         crate::world::game_hooks::with_world_mut(|sim_world| dealloc(first, sim_world));

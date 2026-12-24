@@ -16,6 +16,7 @@
 
 use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_record::BlastState;
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
@@ -23,7 +24,7 @@ use ee_base::math::um::floor_unsigned;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -48,6 +49,7 @@ pub struct EeGfxEffectBlast {
     pub draw_rise: f32,
     /// the explosion's texture scroll of the last step, taken (and cleared) by the queue
     pub scroll: f32,
+    /// how far the explosion's textures have moved
     pub draw_scroll: f32,
     /// the wave's `mPhase` (0..1, saved) and the draw's
     pub phase: f32,
@@ -68,26 +70,21 @@ pub struct EeGfxUnitTile {
 }
 
 /// The two kinds' virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub(crate) fn blast<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, BlastState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY: the function's contract
-    if r.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
+    if r.base.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
         return wave(op, r, g, h, x);
     }
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
-        EeGfxEffect3DOp::Create => {
+        EeGfxEffect3DOp::Create(_) => {
             {
-                r.blast.flash = 0.0;
-                r.blast.rise = 0.0;
+                r.own.blast.flash = 0.0;
+                r.own.blast.rise = 0.0;
             }
             Ok(())
         }
@@ -106,18 +103,18 @@ pub(crate) fn blast<H: Effect3DHost>(
             t.m[0][3] = p.x;
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
-            r.transformation = t;
-            h.move_to_transformation(r);
-            r.bounding_radius = g.size;
+            r.base.transformation = t;
+            h.move_to_transformation(r.base);
+            r.base.bounding_radius = g.size;
             Ok(h.load_media()?)
         }
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+            h.base_queue(r.base)?;
             {
-                let b = &mut r.blast;
+                let b = &mut r.own.blast;
                 b.draw_flash = b.flash;
                 b.draw_rise = b.rise;
-                b.draw_scroll = b.scroll;
+                b.draw_scroll += opacity(b.draw_rise) * b.scroll;
                 b.scroll = 0.0;
             }
             h.queue(4);
@@ -127,7 +124,7 @@ pub(crate) fn blast<H: Effect3DHost>(
         EeGfxEffect3DOp::Step => {
             let elapsed = g.tick_seconds * 1000.0;
             {
-                let b = &mut r.blast;
+                let b = &mut r.own.blast;
                 b.flash += elapsed / g.duration as f32;
                 b.rise += elapsed / g.param1;
                 b.scroll = elapsed / g.param2;
@@ -145,28 +142,27 @@ pub(crate) fn blast<H: Effect3DHost>(
     }
 }
 
+/// The cloud's and the stem's opacity with the rise at `rise`; their textures slow down as they fade.
+fn opacity(rise: f32) -> f32 {
+    1.0 - rise * rise
+}
+
 /// The explosion's pass 6.
-///
-/// # Safety
-/// As `blast`.
 fn draw_explosion<H: Effect3DHost>(
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, BlastState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
     let camera = x.camera();
     let flash = x.standing_plane();
-    // SAFETY (every access below): the function's contract
     let (draw_rise, draw_scroll, draw_flash, t) =
-        (r.blast.draw_rise, r.blast.draw_scroll, r.blast.draw_flash, r.transformation);
-    let mut opacity = draw_rise * draw_rise;
-    opacity = 1.0 - opacity;
+        (r.own.blast.draw_rise, r.own.blast.draw_scroll, r.own.blast.draw_flash, r.base.transformation);
+    let opacity = opacity(draw_rise);
     let cloud = h.model_at(CLOUD);
     let stem = h.model_at(STEM);
     let height = g.start_size;
     let flash_scale = g.size;
-    let scroll = opacity * draw_scroll;
     let fall = 1.0 - draw_rise;
     let lift = (1.0 - fall * fall) * height * 0.5;
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
@@ -195,9 +191,8 @@ fn draw_explosion<H: Effect3DHost>(
     x.model_scale(stem, lift + height);
     x.model_opacity(cloud, opacity);
     x.model_opacity(stem, opacity);
-    x.model_shift_v(cloud, scroll);
-    // v - scroll (the same bits as v + -scroll)
-    x.model_shift_v(stem, -scroll);
+    x.model_scroll_v(cloud, draw_scroll);
+    x.model_scroll_v(stem, -draw_scroll);
     x.model_draw(cloud, 1.0);
     x.model_draw(stem, 1.0);
     x.lighting(EeGfxLighting::White);
@@ -228,22 +223,18 @@ fn draw_explosion<H: Effect3DHost>(
 }
 
 /// The energy wave's virtuals.
-///
-/// # Safety
-/// As `blast`.
 fn wave<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, BlastState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
-        EeGfxEffect3DOp::Create => {
+        EeGfxEffect3DOp::Create(_) => {
             {
-                r.aged.age = 0.0;
-                r.blast.phase = 0.0;
+                r.own.age = 0.0;
+                r.own.blast.phase = 0.0;
             }
             Ok(())
         }
@@ -253,33 +244,33 @@ fn wave<H: Effect3DHost>(
             t.m[0][3] = p.x;
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
-            r.transformation = t;
-            h.move_to_transformation(r);
-            r.bounding_radius = g.size;
+            r.base.transformation = t;
+            h.move_to_transformation(r.base);
+            r.base.bounding_radius = g.size;
             Ok(h.load_media()?)
         }
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+            h.base_queue(r.base)?;
             let phase = {
-                r.blast.draw_phase = r.blast.phase;
-                r.blast.draw_phase
+                r.own.blast.draw_phase = r.own.blast.phase;
+                r.own.blast.draw_phase
             };
             let hidden = h.unit_hidden();
-            r.blast.hidden = hidden;
-            let t = r.transformation;
+            r.own.blast.hidden = hidden;
+            let t = r.base.transformation;
             for i in 0..4 {
                 let distance = g.size * phase;
                 let tile_x = floor_unsigned(distance * CORNER_X[i] + t.m[0][3]);
                 let tile_y = floor_unsigned(distance * CORNER_Y[i] + t.m[1][3]);
                 let height = if h.space_tile(tile_x, tile_y) { 0.0 } else { g.param3 };
-                r.blast.heights[i] = height;
+                r.own.blast.heights[i] = height;
             }
             h.queue(4);
             Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 => {
             let (hidden, t, draw_phase, heights) =
-                (r.blast.hidden, r.transformation, r.blast.draw_phase, r.blast.heights);
+                (r.own.blast.hidden, r.base.transformation, r.own.blast.draw_phase, r.own.blast.heights);
             if hidden {
                 return Ok(());
             }
@@ -292,13 +283,13 @@ fn wave<H: Effect3DHost>(
         EeGfxEffect3DOp::Step => {
             let elapsed = g.tick_seconds * 1000.0;
             {
-                let b = &mut r.blast;
+                let b = &mut r.own.blast;
                 b.phase += elapsed / g.param1;
                 while b.phase >= 1.0 {
                     b.phase -= 1.0;
                 }
-                r.aged.age += elapsed / g.duration as f32;
-                if r.aged.age >= 1.0 {
+                r.own.age += elapsed / g.duration as f32;
+                if r.own.age >= 1.0 {
                     Err(Stop::Ended)
                 } else {
                     Ok(())
@@ -311,30 +302,31 @@ fn wave<H: Effect3DHost>(
 
 /// `Load` after the base's (ignored) of either kind: the media (ignored), then the explosion's flash and rise (the
 /// first read error) or the wave's age and phase (the phase read's result).
-///
-/// # Safety
-/// `r` is a live record.
-pub(crate) fn load_blast<H: Effect3DHost, F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
+pub(crate) fn load_blast<H: Effect3DHost, F: FileIo>(
+    r: &mut EffectOf<'_, BlastState>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
     let _ = h.load_media();
-    if r.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
-        r.aged.age = f.read_f32()?;
-        r.blast.phase = f.read_f32()?;
+    if r.base.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
+        r.own.age = f.read_f32()?;
+        r.own.blast.phase = f.read_f32()?;
     } else {
-        r.blast.flash = f.read_f32()?;
-        r.blast.rise = f.read_f32()?;
+        r.own.blast.flash = f.read_f32()?;
+        r.own.blast.rise = f.read_f32()?;
     }
     Ok(())
 }
 
 /// `Save` after the base's (ignored): the explosion's flash and rise (the first write error) or the wave's age and
 /// phase (the phase write's result).
-pub(crate) fn save_blast<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    if r.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
-        f.write_f32(r.aged.age)?;
-        f.write_f32(r.blast.phase)
+pub(crate) fn save_blast<F: FileIo>(r: &EffectOf<'_, BlastState>, f: &mut F) -> Result<()> {
+    if r.base.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
+        f.write_f32(r.own.age)?;
+        f.write_f32(r.own.blast.phase)
     } else {
-        f.write_f32(r.blast.flash)?;
-        f.write_f32(r.blast.rise)
+        f.write_f32(r.own.blast.flash)?;
+        f.write_f32(r.own.blast.rise)
     }
 }
 

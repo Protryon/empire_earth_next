@@ -434,8 +434,9 @@ VIEW_MAX_SAME = 0.8
 def view_check(g):
     """TEST ONLY (--view-check; the SGVW trace, tools/sgvw.py): the in-game reads of the screens' read view that no
     other step reaches, through the fixture's screenevent command on the game form: the game speed (faster, then
-    slower back), the camera's perspective (twice: back to the start), the UI mode's cancel (the ghosts), and the
-    diplomacy, in-game options and chat forms each opened and closed by their own events -> evidence."""
+    slower back, each measured: a tick must be worth more game time, and the ticks must come as often), the camera's
+    perspective (twice: back to the start), the UI mode's cancel (the ghosts), and the diplomacy, in-game options and
+    chat forms each opened and closed by their own events -> evidence."""
     steps = []
 
     def event(form, code, what):
@@ -449,14 +450,37 @@ def view_check(g):
         time.sleep(2)
         event(st['form'], close, f'{what} close')
         g.wait(lambda s: s['form'] == GAME, f'the {what} form closed', 30)
-    for code, what in ((0x0b20, 'faster'), (0x0b21, 'slower'), (0x0b1f, 'perspective'), (0x0b1f, 'perspective'),
-                       (0x0b01, 'cancel ui mode')):
+
+    def pace():
+        """Physics ticks a real second, and game milliseconds a tick."""
+        first, start = g.state()['telemetry'], time.monotonic()
+        time.sleep(5)
+        last, seconds = g.state()['telemetry'], time.monotonic() - start
+        ticks = last['ticks'] - first['ticks']
+        if not ticks:
+            raise RuntimeError(f'no tick in {seconds:.1f} s after {steps[-1:]}')
+        return dict(ticks_per_second=round(ticks / seconds, 1),
+                    ms_per_tick=round((last['game_ms'] - first['game_ms']) / ticks, 1))
+    speeds = dict(before=pace())
+    for code, what in ((0x0b20, 'faster'), (0x0b21, 'slower')):
+        event(GAME, code, what)
+        speeds[what] = pace()
+    before, faster, slower = speeds.values()
+    g.note(f'SPEED {speeds}')
+    # ms_per_tick is simulated time, not the time between two ticks: a faster game does more in each tick
+    # (speed / ticks a second: 1.5 / 44 = 34.1 ms at normal speed, 2.0 / 44 = 45.5 ms one step faster).
+    normal = before['ms_per_tick']
+    if faster['ms_per_tick'] < normal * 1.1 or abs(slower['ms_per_tick'] / normal - 1) > 0.05:
+        raise RuntimeError(f'the game speed did not go up and back: {speeds}')
+    if any(abs(s['ticks_per_second'] / before['ticks_per_second'] - 1) > 0.25 for s in (faster, slower)):
+        raise RuntimeError(f'the ticks do not come as often at another game speed: {speeds}')
+    for code, what in ((0x0b1f, 'perspective'), (0x0b1f, 'perspective'), (0x0b01, 'cancel ui mode')):
         event(GAME, code, what)
     opened(0x0b0a, 0x1b08, 'diplomacy')
     opened(0x0b0b, 0x1c01, 'options')
     opened(0x0b09, 0x1203, 'chat')
     g.note(f'VIEW CHECK PASS: {", ".join(steps)}')
-    return {'steps': steps}
+    return {'steps': steps, 'speeds': speeds}
 
 
 def chat_check(g):
@@ -1543,8 +1567,14 @@ def settled_widget(g, form, key, what, timeout=10):
 
 
 def click_widget(g, coverage, form, key, what, timeout=60):
-    i, listing = settled_widget(g, form, key, what)
-    seq = fixture_driver._command(g, f'iclick {form} {i}', ('iced-clicked',), what, timeout)
+    for tries_left in (2, 1, 0):
+        i, listing = settled_widget(g, form, key, what)
+        verdicts = ('iced-clicked', 'rejected') if tries_left else ('iced-clicked',)
+        seq = fixture_driver._command(g, f'iclick {form} {i}', verdicts, what, timeout)
+        if g.verdict(seq) == 'iced-clicked':
+            break
+        # Rejected: nothing was clicked. The game had laid out another panel, so the index is looked up again.
+        g.note(f'UI {what}: iclick {i} was rejected, reading the widgets again')
     if coverage is not None:
         screen = 'editor' if form in EDITOR_FORMS else str(form)
         seen = coverage.setdefault(screen, dict(iced=True, keys=[], clicked=[]))
@@ -2490,7 +2520,7 @@ def scenes(g, a, summary):
         )
 
     def halt_at(pt):
-        command(f'halt {form} 0 {pt}', ('halted',))
+        command(f'halt {form} {int(session.get("paced", False))} {pt}', ('halted',))
         st = g.wait(lambda s: s['telemetry'].get('ticks', 0) >= pt, f'PT {pt}', 600)
         time.sleep(1.0)
         ticks = g.state()['telemetry'].get('ticks')
@@ -2498,6 +2528,7 @@ def scenes(g, a, summary):
             raise RuntimeError(f'halt at PT {pt}: the simulation is at PT {ticks}')
         g.note(f'SCENE halted at PT {pt} (game ms {st["telemetry"].get("game_ms")})')
 
+    refused = []   # effects (row, site) the game did not make
     for step in session['steps']:
         fixture_driver.dismiss(g, g.state())
         if 'halt' in step and 'box_select' not in step and 'order' not in step:
@@ -2524,6 +2555,21 @@ def scenes(g, a, summary):
             enum = fixture_driver.CALAMITIES[step['cast']]
             command(f'cast {form} {enum} {step.get("offset", 4)}', ('cast-started',))
             time.sleep(1.0)
+        elif 'units' in step:
+            for row, dx, dy, *owner in step['units']:
+                x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
+                command(' '.join(map(str, ('unit', form, row, x, y, *owner))), ('unit-made',))
+        elif 'remove' in step:
+            for dx, dy in step['remove']:
+                x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
+                command(f'remove {form} {x} {y}', ('unit-removed',))
+        elif 'effects' in step:
+            for row, site, dx, dy, *kind in step['effects']:
+                x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
+                seq = command(' '.join(map(str, ('effect', form, row, site, x, y, *kind))),
+                              ('effect-made', 'effect-refused'))
+                if g.verdict(seq) != 'effect-made':
+                    refused.append((row, site))
         elif 'screenevent' in step:
             command(f'screenevent {form} {step["screenevent"]}', ('screen-event',))
             time.sleep(step.get('sleep', 0.5))
@@ -2665,6 +2711,8 @@ def scenes(g, a, summary):
             results.append(row)
             g.note(f'SCENE {step["shot"]}: {fixture_driver._fmt(cam)} steady {first == again}')
     summary['shots'] = shots
+    if refused:
+        raise RuntimeError(f'SCENE effects not made (row, site): {refused}')
     command(f'freeze {form} 0 0', ('frozen',))
     command(f'halt {form} 0 0', ('halted',))
     summary['result'] = 'PASS'

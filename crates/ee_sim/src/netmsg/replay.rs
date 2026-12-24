@@ -289,7 +289,6 @@ impl<'a, 'data> Execution<'a, 'data> {
         let kind = self.message.kind;
         while let Some(step) = sequence.next_step() {
             match step {
-                Lock | Unlock => {}
                 CurrentId => sequence.provide_id(0),
                 LastId => sequence.provide_id(cursor.selection[actor.unwrap().1]),
                 Decision(d) => d.record(&world.shared.recording),

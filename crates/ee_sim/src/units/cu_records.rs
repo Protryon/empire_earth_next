@@ -1824,7 +1824,7 @@ mod tests {
     #[test]
     fn cargo_checks_the_passenger_then_classifies_the_carrier() {
         let mut reads = Vec::new();
-        let kind = DeathSwap(Some(UnitHandle::from_raw(71))).recorded(None, |key, unit, arg| {
+        let kind = DeathSwap(Some(Some(UnitHandle::fixture(71)))).recorded(None, |key, unit, arg| {
             reads.push((key, unit, arg));
             if key == Trace::SwapKind {
                 5

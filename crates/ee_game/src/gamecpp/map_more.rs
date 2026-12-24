@@ -7,7 +7,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::app::map as terrain;
 use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
 use ee_sim::terrain::raise::{terrain_location_on_line, terrain_tile_on_line, Terrain};
-use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, MapChange, MapIo, MapRecords};
+use ee_sim::units::map_save::{map_load, map_save, GridHeader, MapChange, MapIo, MapRecords};
 
 use ee_sim::world::map_fields::EeUnitsRtsMapFields;
 
@@ -29,7 +29,7 @@ fn scoped(
     edit: impl FnOnce(&mut ee_sim::World),
     sim_world: &mut ee_sim::World,
 ) {
-    let outer = crate::app::map_capture::ee_app_capture_map_enter();
+    let outer = crate::app::map_capture::capture_map_enter();
     edit(sim_world);
     super::global_objects::with_map(
         m,
@@ -305,6 +305,7 @@ impl Terrain for RaiseTiles<'_> {
 /// A screen ray can intersect the mesh outside the playable tile grid.
 /// Preserve the intersection even when there is no tile at that point.
 pub(crate) fn pick_tile(
+    camera: &ee_render::camera::GameCamera,
     map: impl HandleKey<MapHandle>,
     point: Ge2DPoint,
     water: bool,
@@ -316,7 +317,7 @@ pub(crate) fn pick_tile(
             terrain_tile_on_line(
                 &map.terrain,
                 |x, y| map.tile(x.into(), y.into()).and_then(|t| t.key()),
-                &screen_line(point),
+                &screen_line(camera, point),
                 water,
             )
         },
@@ -345,12 +346,13 @@ pub(crate) fn location_on_line(
 }
 
 pub(crate) fn location_at(
+    camera: &ee_render::camera::GameCamera,
     map: impl HandleKey<MapHandle>,
     at: Ge2DPoint,
     water: bool,
     sim_world: &ee_sim::World,
 ) -> (Option<TileHandle>, Option<Ge3DPoint>) {
-    location_on_line(map, &screen_line(at), water, sim_world)
+    location_on_line(map, &screen_line(camera, at), water, sim_world)
 }
 
 /// Bounds are left, right, top, bottom. The terrain pass expands them in place.
@@ -412,7 +414,7 @@ pub fn load(
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let mut c = context(owner, map, file, major, minor);
-    ee_units_map_load(&mut c, major, minor, sim_world)
+    map_load(&mut c, major, minor, sim_world)
 }
 
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
@@ -425,7 +427,7 @@ pub fn save(
     sim_world: &ee_sim::World,
 ) -> i32 {
     let mut c = context(owner, map, file, major, minor);
-    ee_units_map_save(&mut c, sim_world)
+    map_save(&mut c, sim_world)
 }
 
 impl ee_sim::units::save_prim::SaveIo for MapTransfer<'_> {

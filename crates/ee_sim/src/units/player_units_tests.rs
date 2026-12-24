@@ -643,7 +643,7 @@ fn the_share_bonus_entry_changes_every_present_player() {
     let mut players = [None, Some((&*a.saved, &mut *a.fields)), Some((&*b.saved, &mut *b.fields))];
     share_bonus_records(&mut players, true, 0.25, 0.5, 100);
     assert_eq!((a.fields.share_bonus, b.fields.share_bonus), (1, 0));
-    assert_eq!(ee_units_wonders_count(&a.fields.wonder_state, 4), 1);
+    assert_eq!(wonders_count(&a.fields.wonder_state, 4), 1);
 }
 
 #[test]
@@ -883,7 +883,7 @@ fn pending_entries_are_reloaded_after_each_add() {
     assert_eq!(seen, [11, 12, 13]);
     owner.update(|w| assert_eq!(pending_unit(w, player, 3), None));
     owner.update(|w| {
-        assert_eq!(UnitQuery::Pending { player: Some(player), index: 2 }.resolve(w), UnitHandle::from_u64(13));
+        assert_eq!(UnitQuery::Pending { player: Some(player), index: 2 }.resolve(w), Some(UnitHandle::fixture(13)));
         assert_eq!(UnitQuery::Pending { player: Some(player), index: 3 }.resolve(w), None);
     });
     owner.update(|w| drop(w.take_player_by_addr(player)));

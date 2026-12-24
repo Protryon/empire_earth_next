@@ -36,13 +36,6 @@ pub(crate) fn post_editor(job: LoadJob) {
     post(crate::editor::editor_form_ffi::current_load_thread(), job);
 }
 
-/// Flush pending work before the scripted editor reads loaded names and tech trees.
-pub(crate) fn drain_editor_queue() {
-    if let Some(loader) = crate::editor::editor_form_ffi::shown_load_thread() {
-        loader.drain();
-    }
-}
-
 /// Without a worker the job is dropped, with what it holds.
 pub(crate) fn post(loader: Option<Loader>, job: LoadJob) {
     if let Some(loader) = loader {

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::model_cache::ModelCache;
 use crate::renderer::built_models::BuiltCounts;
-use crate::renderer::textures::TextureLibrary;
+use crate::renderer::textures::{TextureLibrary, TextureSource};
 
 /// The model cache and the texture library (shared by the UI/sim thread's loaders and the graphics thread's draws).
 #[derive(Clone, Default)]
@@ -25,9 +25,13 @@ pub struct GameMedia {
 }
 
 impl GameMedia {
-    /// Empty media whose effects ask the game that made `effects`.
-    pub fn new(effects: crate::gfx::effect_arena::LiveEffects) -> GameMedia {
-        GameMedia { effects: Arc::new(effects), ..GameMedia::default() }
+    /// Empty media whose effects ask the game that made `effects` and whose textures are in `pictures`.
+    pub fn new(effects: crate::gfx::effect_arena::LiveEffects, pictures: Box<dyn TextureSource>) -> GameMedia {
+        GameMedia {
+            effects: Arc::new(effects),
+            textures: Arc::new(TextureLibrary::new(pictures)),
+            ..GameMedia::default()
+        }
     }
 }
 

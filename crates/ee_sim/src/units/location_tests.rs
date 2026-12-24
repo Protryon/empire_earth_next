@@ -200,7 +200,7 @@ fn create_clone_destroy() {
     assert_eq!(get(g, sim_world), EeUnitsLocationGoal::default());
     let mut out = EeUnitsLocationGoal { yaw: 9.0, ..Default::default() };
     // SAFETY: a writable record
-    ee_units_location_goal_get(GoalId::fixture(0x71_0002), &mut out, sim_world);
+    location_goal_get(GoalId::fixture(0x71_0002), &mut out, sim_world);
     assert_eq!(out, EeUnitsLocationGoal::default());
 }
 

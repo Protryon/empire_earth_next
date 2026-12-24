@@ -59,7 +59,7 @@ pub fn netmsg() -> Vec<Vec<u8>> {
     let plain = vec![vec![0, 0x21, 0xff, 1]];
     let types = TYPES.iter().chain(&ENGINE_TYPES);
     let mut seeds: Vec<Vec<u8>> = types.map(|&(kind, class)| message(kind, class, &[])).collect();
-    let of_type = |kind: u8, inputs: &[Vec<u8>]| message(kind, ffi::ee_netmsg_class_of_type(kind), inputs);
+    let of_type = |kind: u8, inputs: &[Vec<u8>]| message(kind, ffi::class_of_type(kind), inputs);
     let nested = [0x4c, 0x24, 0x26].map(|kind| of_type(kind, &plain));
     seeds.extend([0x26, 0x27].map(|kind| of_type(kind, &nested)));
     seeds
@@ -70,7 +70,7 @@ pub fn unit_lists() -> Vec<Vec<u8>> {
     let mut seeds = Vec::new();
     for ids in lists {
         let mut packed = [0u8; 256];
-        let size = ffi::ee_netmsg_compress_units(ids, 1, &mut packed);
+        let size = ffi::compress_units(ids, 1, &mut packed);
         seeds.push([&[size][..], &packed[..usize::from(size)]].concat());
     }
     seeds
@@ -166,7 +166,7 @@ fn messages_of(sent: fn(u8) -> bool) -> Vec<Vec<u8>> {
     let other = PlayerId::new(2).expect("a player's number");
     let mine: Vec<u8> = (1..=CLASSES.len() as u32).flat_map(|n| unit_id(me, n).to_le_bytes()).collect();
     let select = EEMessageID::kMessageSelectTheseUnits as u8;
-    let select = filled(select, ffi::ee_netmsg_class_of_type(select), [1, 0, 0, 0], &mine);
+    let select = filled(select, ffi::class_of_type(select), [1, 0, 0, 0], &mine);
     let fillings = [1, unit_id(me, 1), unit_id(other, 2), CLASSES[1].0.into(), 8.5_f32.to_bits()];
     let mut seeds = Vec::new();
     for &(kind, class) in TYPES.iter().filter(|(kind, _)| *kind >= 0x41 && sent(*kind)) {

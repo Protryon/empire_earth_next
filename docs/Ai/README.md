@@ -11,6 +11,13 @@ to its own [result tables](results/).
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
 * [See which conclusions depend on one match](CLASSIC_ROLL_INFLUENCE.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
+* [Trace Yellow’s last attacks](CLASSIC_GAME_4.md) and [test replacements while saving](CLASSIC_PRESSURE_PILOTS.md).
+* [Reconstruct the wall, its tower coverage and the missing siege weapons](CLASSIC_GAME_4_WALLS.md).
+* [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
+* [Trace a missed raid and compare repair trips and town defense](CLASSIC_GUARD_DECISIONS.md).
+* [Measure the effect of sending the guard to nearby farms](CLASSIC_FARM_RELIEF.md).
+* [Check siege targets and replay a settlement attack](CLASSIC_WEAPON_TARGETS.md).
+* [Test who controls the Canine Scout and where it goes](CLASSIC_DOG_DRAFT.md).
 * [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
 * [Revisit home defense, raids and wall repairs](CLASSIC_ROLL_RETESTS.md).
 * [Check those rules on fresh maps and try targeted scouting](CLASSIC_ROLL_SCREEN.md).

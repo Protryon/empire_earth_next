@@ -20,7 +20,7 @@ const K_MODIFIER_SHIFT: i64 = 1;
 mod sys {
 
     pub(crate) use ee_sim::combat::goal_objects::ground_target_point_for;
-    pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
+    pub(crate) use ee_sim::units::pm::missile_step0;
 }
 
 /// Seat a test's players, the first in slot 0, as the start of a game does.
@@ -229,7 +229,7 @@ pub fn fixture_direct(
             1
         }
         Op::FxViewSide => {
-            let r = crate::ui_host::obj_direct::view_rect();
+            let r = owner.camera.viewport().view_rectangle;
             c.f[0] = match i[0] {
                 0 => r.left,
                 1 => r.top,
@@ -251,7 +251,7 @@ pub fn fixture_direct(
             .map_or(0, |unit| unit.raw() as i64),
         Op::FxPointUnitOrTile => {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
-            let pick = gc::utilities::point_unit_or_tile(screen, true, sim_world);
+            let pick = gc::utilities::point_unit_or_tile(&owner.camera, screen, true, sim_world);
             c.h2 = TileHandle::opt_u64(pick.tile.and_then(|tile| tile.key()));
             c.f[2] = pick.position.x;
             c.f[3] = pick.position.y;
@@ -332,7 +332,7 @@ pub(super) fn ally(
         other,
         0,
         has_map,
-        gc::minimap::ee_gamecpp_minimap_redraw,
+        gc::minimap::minimap_redraw,
         sim_world,
     );
 }
@@ -344,7 +344,7 @@ pub(super) fn class_step(
 ) {
     let kind = gc::records::with_class(class, |rec| rec.links.physics_model, sim_world);
     if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit)) {
-        sys::ee_units_pm_step0(owner, kind, unit, sim_world);
+        sys::missile_step0(owner, kind, unit, sim_world);
     }
 }
 

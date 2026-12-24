@@ -961,16 +961,16 @@ impl EventBatch {
 }
 
 /// `GetNextEvent`'s source tile, or `None` without an event.
-pub fn ee_units_events_next(events: &mut EeUnitsPlayerEvents) -> Option<(i32, i32)> {
+pub fn events_next(events: &mut EeUnitsPlayerEvents) -> Option<(i32, i32)> {
     events.next_event().map(|e| (e.source_x, e.source_y))
 }
 
-pub fn ee_units_events_file(list: &mut EeUnitsPlayerEventList, prim: &mut impl SaveIo, save_it: bool) -> i32 {
+pub fn events_file(list: &mut EeUnitsPlayerEventList, prim: &mut impl SaveIo, save_it: bool) -> i32 {
     list.events.as_deref_mut().map_or(0, |events| if save_it { save(events, prim) } else { load(events, prim) })
 }
 
 /// TEST ONLY: the capture's digest of the list ([`EeUnitsPlayerEvents::digest`]).
-pub fn ee_units_events_digest(events: &EeUnitsPlayerEvents) -> u64 {
+pub fn events_digest(events: &EeUnitsPlayerEvents) -> u64 {
     events.digest()
 }
 

@@ -38,12 +38,7 @@ impl sm_capture::CaptureFiles for Files {
             }
             CaptureSave::Manager(id) => super::stream::manager_save_in(world.scenario_mut(), id, file, version),
             CaptureSave::Groups(player) => world.player_by_handle_mut(player).map_or(0, |pl| {
-                crate::units::player_save_members::ee_units_statistics_file(
-                    &mut pl.statistics,
-                    &mut pl.stats_store,
-                    file,
-                    true,
-                )
+                crate::units::player_save_members::statistics_file(&mut pl.statistics, &mut pl.stats_store, file, true)
             }),
         })
     }
@@ -86,7 +81,7 @@ impl CaptureWorld for Game<'_> {
 }
 
 /// SMCE for the condition selected before evaluation.
-pub(crate) fn ee_scenario_cap_condition(
+pub(crate) fn capture_condition(
     scene: ScenarioContext<'_>,
     condition: crate::ids::ScenarioElementId,
     result: bool,
@@ -97,7 +92,7 @@ pub(crate) fn ee_scenario_cap_condition(
 }
 
 /// SMOB.
-pub(crate) fn ee_scenario_cap_object_end(
+pub(crate) fn capture_object_end(
     scene: ScenarioContext<'_>,
     object: crate::ids::ScenarioElementId,
     include_dead: bool,
@@ -109,7 +104,7 @@ pub(crate) fn ee_scenario_cap_object_end(
 }
 
 /// SMCP. The caller owns the optional list throughout capture.
-pub(crate) fn ee_scenario_cap_players(
+pub(crate) fn capture_players(
     scene: ScenarioContext<'_>,
     kind: i32,
     single: bool,
@@ -122,7 +117,7 @@ pub(crate) fn ee_scenario_cap_players(
 }
 
 /// SMEX and SMEW record the original scheduled effect after execution.
-pub(crate) fn ee_scenario_cap_effect(
+pub(crate) fn capture_effect(
     scene: ScenarioContext<'_>,
     effect: crate::ids::ScenarioElementId,
     cinematic: bool,
@@ -135,7 +130,7 @@ pub(crate) fn ee_scenario_cap_effect(
 
 /// SMPA.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn ee_scenario_cap_player_attribute(
+pub(crate) fn capture_player_attribute(
     scene: ScenarioContext<'_>,
     player: i32,
     attribute: u32,
@@ -149,7 +144,7 @@ pub(crate) fn ee_scenario_cap_player_attribute(
 }
 
 /// SMTK (the texts as byte slices).
-pub(crate) fn ee_scenario_cap_tokens(
+pub(crate) fn capture_tokens(
     scene: ScenarioContext<'_>,
     text: &[u8],
     result: &[u8],
@@ -161,7 +156,7 @@ pub(crate) fn ee_scenario_cap_tokens(
 
 /// SMFP.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn ee_scenario_cap_placement(
+pub(crate) fn capture_placement(
     scene: ScenarioContext<'_>,
     object: crate::ids::ScenarioElementId,
     unit_type: u32,
@@ -175,7 +170,7 @@ pub(crate) fn ee_scenario_cap_placement(
 }
 
 /// Capture against the same published scenario as the operation itself.
-pub(crate) fn ee_scenario_cap_unit_change(
+pub(crate) fn capture_unit_change(
     scene: ScenarioContext<'_>,
     target: sm_capture::ChangeTarget<'_>,
     args: &[i32; 7],

@@ -5,10 +5,10 @@
 //! are rows over the options' record (game_options.rs). `Load`'s settings that are not stored and its port switches
 //! are [`after_load`].
 //!
-//! The file is ee_plat_core's (`PlatConfig*`, through [`Config`]); the string members stay C++ (`UWideString`,
-//! `UString`) and are read and written through [`Strings`].
+//! The file is ee_plat_core's (`PlatConfig*`, through [`Config`]). The settings that are texts are [`SettingsTexts`].
 
 use crate::app::game_options::EeAppOptionsFields;
+use ee_base::ustring::until_nul;
 use std::os::raw::c_char;
 
 /// `EEGameSettings`' plain members (the game options and the strings stay C++), in the class's order.
@@ -82,7 +82,6 @@ pub struct EeAppSettingsFields {
     pub show_blood: bool,
     pub music_enabled: bool,
     pub right_hand_mouse_orientation: bool,
-    pub b5d6: bool,
     pub unit_lighting: bool,
     pub use_area_effect_overlays: bool,
     pub use_candidate_window: bool,
@@ -190,7 +189,6 @@ impl Default for EeAppSettingsFields {
             show_blood: true,
             music_enabled: true,
             right_hand_mouse_orientation: true,
-            b5d6: false,
             unit_lighting: true,
             use_area_effect_overlays: true,
             use_candidate_window: false,
@@ -218,19 +216,27 @@ impl Default for EeAppSettingsFields {
     }
 }
 
-/// The C++ string members by id ([`Strings`]): the settings' `UWideString`s, then their `UString`s.
-pub const EE_APP_SETTINGS_PLAYER_NAME: u32 = 0;
-pub const EE_APP_SETTINGS_HOST_GAME_NAME: u32 = 1;
-pub const EE_APP_SETTINGS_LAST_QUICK_SAVE: u32 = 2;
-pub const EE_APP_SETTINGS_LAST_AUTO_SAVE: u32 = 3;
-/// the last game options' map type (`game_options.map_type`)
-pub const EE_APP_SETTINGS_MAP_TYPE: u32 = 4;
-/// `UString`s (narrow)
-pub const EE_APP_SETTINGS_LAST_GAME_FILE: u32 = 5;
-pub const EE_APP_SETTINGS_LAST_SCENARIO_FILE: u32 = 6;
-/// port: the AI id (`Data/ai/ais.json`) a scenario's or the scenario editor's computer player plays when the
-/// scenario names none; empty: the classic
-pub const EE_APP_SETTINGS_SCENARIO_AI: u32 = 7;
+/// The settings that are texts. Each ends before its first NUL: [`set_text`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SettingsTexts {
+    pub player_name: Vec<u8>,
+    pub host_game_name: Vec<u8>,
+    pub last_quick_save: Vec<u8>,
+    pub last_auto_save: Vec<u8>,
+    pub last_game_file: Vec<u8>,
+    pub last_scenario_file: Vec<u8>,
+    /// The AI id (`Data/ai/ais.json`) a scenario's or the scenario editor's computer player plays when the scenario
+    /// names none; empty: the classic.
+    pub scenario_ai: Vec<u8>,
+    /// The renderer's name in the settings screen. Not stored.
+    pub rasterizer_name: Vec<u8>,
+}
+
+/// Sets a text of the settings, up to `value`'s first NUL.
+pub fn set_text(text: &mut Vec<u8>, value: &[u8]) {
+    text.clear();
+    text.extend_from_slice(until_nul(value));
+}
 
 /// config.yaml (`PlatConfig*`): the block's path and the key; `None` / false for a missing value or a failed write.
 pub trait Config {
@@ -239,14 +245,6 @@ pub trait Config {
     fn set_int(&mut self, block: &str, key: &str, value: i32) -> bool;
     fn set_bool(&mut self, block: &str, key: &str, value: bool) -> bool;
     fn set_string(&mut self, block: &str, key: &str, value: &[u8]) -> bool;
-}
-
-/// The C++ string members of the settings and of their defaults (`defaults` true).
-pub trait Strings {
-    fn get(&mut self, id: u32) -> Vec<u8>;
-    fn set(&mut self, id: u32, value: &[u8]);
-    /// the member set to the defaults' (a missing or unreadable value)
-    fn set_default(&mut self, id: u32);
 }
 
 /// A row's kind.
@@ -260,13 +258,13 @@ enum Kind {
     Bool,
     /// a `long` 0 or 1, stored true/false
     LongFlag,
-    /// a C++ string member (wide or narrow: the same UTF-8 bytes)
-    Str(u32),
+    /// a text (UTF-8)
+    Str,
     /// `audio_device`
     Chars,
 }
 
-/// Where a row's member lives: typed accessors on the settings/options records, or C++ (a string).
+/// Where a row's member lives: typed accessors on the records.
 #[derive(Clone, Copy)]
 enum Field {
     Long(
@@ -281,6 +279,7 @@ enum Field {
         fn(&EeAppSettingsFields, &EeAppOptionsFields) -> bool,
         fn(&mut EeAppSettingsFields, &mut EeAppOptionsFields, bool),
     ),
+    Text(fn(&Records) -> &Vec<u8>, fn(&mut Records) -> &mut Vec<u8>),
     None,
 }
 
@@ -313,6 +312,11 @@ macro_rules! s_bool {
         Field::Bool(|s, _| s.$f, |s, _, v| s.$f = v)
     };
 }
+macro_rules! s_text {
+    ($f:ident) => {
+        Field::Text(|r| &r.texts.$f, |r| &mut r.texts.$f)
+    };
+}
 macro_rules! o_long {
     ($f:ident) => {
         Field::Long(|_, o| o.$f as i32, |_, o, v| o.$f = v as _)
@@ -341,15 +345,15 @@ const fn int(block: &'static str, key: &'static str, field: Field) -> Row {
 const fn flag(block: &'static str, key: &'static str, field: Field) -> Row {
     row(block, key, Kind::Bool, field, 0, 0, false)
 }
-const fn text(block: &'static str, key: &'static str, id: u32) -> Row {
-    row(block, key, Kind::Str(id), Field::None, 0, 0, false)
+const fn text(block: &'static str, key: &'static str, field: Field) -> Row {
+    row(block, key, Kind::Str, field, 0, 0, false)
 }
 
 /// The last game options' rows (config.yaml's game_options block).
 fn option_rows() -> Vec<Row> {
     vec![
         int("game_options.map", "size", o_long!(map_size)),
-        text("game_options.map", "type", EE_APP_SETTINGS_MAP_TYPE),
+        text("game_options.map", "type", Field::Text(|r| &r.map_type, |r| &mut r.map_type)),
         int("game_options", "starting_resources", o_long!(resources)),
         int("game_options.epochs", "start", o_long!(epoch_start)),
         int("game_options.epochs", "end", o_long!(epoch_end)),
@@ -376,7 +380,7 @@ fn option_rows() -> Vec<Row> {
 fn setting_rows() -> Vec<Row> {
     use Kind::*;
     vec![
-        text("player", "name", EE_APP_SETTINGS_PLAYER_NAME),
+        text("player", "name", s_text!(player_name)),
         int("player", "computer_difficulty", s_long!(computer_player_difficulty_level)),
         row("display", "screen", Long, s_long!(screen_id), 0, ANY_MAXIMUM, false),
         row("display", "window_mode", Long, s_long!(window_mode), 0, 1, false), // 0 full screen, 1 windowed
@@ -419,7 +423,7 @@ fn setting_rows() -> Vec<Row> {
         row("camera", "zoom_lock", Percent, s_float!(zoom_lock), ANY_MINIMUM, ANY_MAXIMUM, false),
         row("autosave", "interval_ms", Long, s_long!(auto_save_in_milliseconds), 0, ANY_MAXIMUM, false),
         row("autosave", "count", Long, s_long!(number_of_auto_saves), 0, ANY_MAXIMUM, false),
-        text("network", "host_game_name", EE_APP_SETTINGS_HOST_GAME_NAME),
+        text("network", "host_game_name", s_text!(host_game_name)),
         row("network", "adapter", Long, s_long!(network_adapter), 0, ANY_MAXIMUM, false),
         int("network.pt_rate", "min", s_long!(min_pts_per_second)),
         int("network.pt_rate", "max", s_long!(max_pts_per_second)),
@@ -431,21 +435,23 @@ fn setting_rows() -> Vec<Row> {
         flag("screenshots", "end_game", s_bool!(take_end_game_screenshots)),
         row("debug", "game_log", LongFlag, s_long!(game_log), 0, 0, false), // Logs/game-*.log (ee/EEGameLog.h)
         flag("debug", "oos_handling", s_bool!(debug_oos_handling)),
-        text("ai", "scenario_engine", EE_APP_SETTINGS_SCENARIO_AI), // a scenario's AI id (ee/EECPEngine.h)
-        text("recent", "game_file", EE_APP_SETTINGS_LAST_GAME_FILE),
-        text("recent", "scenario_file", EE_APP_SETTINGS_LAST_SCENARIO_FILE),
-        text("recent", "quick_save", EE_APP_SETTINGS_LAST_QUICK_SAVE),
-        text("recent", "auto_save", EE_APP_SETTINGS_LAST_AUTO_SAVE),
+        text("ai", "scenario_engine", s_text!(scenario_ai)), // a scenario's AI id (ee/EECPEngine.h)
+        text("recent", "game_file", s_text!(last_game_file)),
+        text("recent", "scenario_file", s_text!(last_scenario_file)),
+        text("recent", "quick_save", s_text!(last_quick_save)),
+        text("recent", "auto_save", s_text!(last_auto_save)),
         int("recent", "post_game_stats_page", s_long!(last_open_post_game_stats_page)),
     ]
 }
 
-/// Detached scalar members. Config and string callbacks may re-enter the
-/// preferences host, so row iteration must never hold a live settings borrow.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A copy of what the file has rows for. No live settings are borrowed while the file is read or written.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Records {
     pub settings: EeAppSettingsFields,
+    pub texts: SettingsTexts,
     pub options: EeAppOptionsFields,
+    /// The last game options' map type.
+    pub map_type: Vec<u8>,
 }
 
 impl Records {
@@ -489,6 +495,18 @@ impl Records {
         match f {
             Field::Bool(_, set) => set(s, o, v),
             _ => unreachable!("bool field expected"),
+        }
+    }
+    fn text(&self, f: Field) -> &Vec<u8> {
+        match f {
+            Field::Text(get, _) => get(self),
+            _ => unreachable!("text field expected"),
+        }
+    }
+    fn text_mut(&mut self, f: Field) -> &mut Vec<u8> {
+        match f {
+            Field::Text(_, get) => get(self),
+            _ => unreachable!("text field expected"),
         }
     }
 }
@@ -540,7 +558,7 @@ fn set_chars(c: &mut [c_char; 128], text: &[u8]) {
 }
 
 /// `EEWriteSetting`: one row's member written; whether it was.
-fn write_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &Records, r: &Row) -> bool {
+fn write_row(cfg: &mut dyn Config, rec: &Records, r: &Row) -> bool {
     match r.kind {
         Kind::Long => cfg.set_int(r.block, r.key, to_i32(rec.long(r.field))),
         Kind::Percent => {
@@ -552,10 +570,7 @@ fn write_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &Records, r: 
         }
         Kind::Bool => cfg.set_bool(r.block, r.key, rec.flag(r.field)),
         Kind::LongFlag => cfg.set_bool(r.block, r.key, rec.long(r.field) != 0),
-        Kind::Str(id) => {
-            let v = strings.get(id);
-            cfg.set_string(r.block, r.key, &v)
-        }
+        Kind::Str => cfg.set_string(r.block, r.key, rec.text(r.field)),
         Kind::Chars => {
             let v = chars_text(&rec.settings.audio_device);
             cfg.set_string(r.block, r.key, &v)
@@ -565,7 +580,7 @@ fn write_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &Records, r: 
 
 /// `EEReadSetting`: one row read into its member; a missing value (or one out of range) is the default's, written
 /// to the file.
-fn read_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &mut Records, defaults: &Records, r: &Row) {
+fn read_row(cfg: &mut dyn Config, rec: &mut Records, defaults: &Records, r: &Row) {
     let read = match r.kind {
         Kind::Long | Kind::Percent => {
             let mut read = false;
@@ -607,16 +622,11 @@ fn read_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &mut Records, 
             }
             v.is_some()
         }
-        Kind::Str(id) => match cfg.get_string(r.block, r.key) {
-            Some(v) => {
-                strings.set(id, &v);
-                true
-            }
-            None => {
-                strings.set_default(id);
-                false
-            }
-        },
+        Kind::Str => {
+            let v = cfg.get_string(r.block, r.key);
+            set_text(rec.text_mut(r.field), v.as_ref().unwrap_or(defaults.text(r.field)));
+            v.is_some()
+        }
         Kind::Chars => {
             let v = cfg.get_string(r.block, r.key);
             let text = match &v {
@@ -628,7 +638,7 @@ fn read_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &mut Records, 
         }
     };
     if !read {
-        write_row(cfg, strings, rec, r);
+        write_row(cfg, rec, r);
     }
 }
 
@@ -641,23 +651,17 @@ fn rows(game_options: bool) -> Vec<Row> {
 }
 
 /// `EEReadSettings`: every row of the settings (or, `game_options`, of the last game options) read.
-pub fn read(
-    cfg: &mut dyn Config,
-    strings: &mut dyn Strings,
-    rec: &mut Records,
-    defaults: &Records,
-    game_options: bool,
-) {
+pub fn read(cfg: &mut dyn Config, rec: &mut Records, defaults: &Records, game_options: bool) {
     for r in rows(game_options) {
-        read_row(cfg, strings, rec, defaults, &r);
+        read_row(cfg, rec, defaults, &r);
     }
 }
 
 /// `EEWriteSettings`: every row written; the first failure (`kErrorNotFound`), else 0.
-pub fn write(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &Records, game_options: bool) -> i32 {
+pub fn write(cfg: &mut dyn Config, rec: &Records, game_options: bool) -> i32 {
     let mut result = 0;
     for r in rows(game_options) {
-        let ok = write_row(cfg, strings, rec, &r);
+        let ok = write_row(cfg, rec, &r);
         if result == 0 && !ok {
             result = EE_APP_SETTINGS_ERROR_NOT_FOUND;
         }

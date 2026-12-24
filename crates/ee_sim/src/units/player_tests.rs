@@ -523,16 +523,16 @@ fn the_list_io_reads_and_writes_until_a_failure() {
 fn the_queue_ffi_erases_moves_and_reads() {
     let mut q = EeUnitsQueued::default();
     q.map.insert(3, (2.5, vec![9, 1]));
-    assert_eq!(ee_units_queued_timer(&q, 3), 2.5);
-    assert_eq!(ee_units_queued_timer(&q, 4), 0.0);
+    assert_eq!(queued_timer(&q, 3), 2.5);
+    assert_eq!(queued_timer(&q, 4), 0.0);
     assert_eq!(q.first_improvement(3), 9);
     assert_eq!(q.first_improvement(4), 0x10);
     q.move_improvements(3, 8);
     assert_eq!(q.map.keys().copied().collect::<Vec<_>>(), [8]);
-    let d = ee_units_queued_digest(&q);
+    let d = queued_digest(&q);
     q.erase(8);
     assert!(q.map.is_empty());
-    assert_ne!(d, ee_units_queued_digest(&q));
+    assert_ne!(d, queued_digest(&q));
 }
 
 #[test]

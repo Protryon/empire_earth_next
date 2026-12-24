@@ -3,7 +3,7 @@
 use super::orders::{small_world, CLASSES};
 use ee_base::fs::spec::MemoryFile;
 use ee_base::fs::{FsWrite as _, MemoryBuffer};
-use ee_game::gamecpp::calamity_io::ee_gamecpp_calamity_io;
+use ee_game::gamecpp::calamity_io::load_or_save_calamity;
 use ee_game::gamecpp::player_alloc::{self, NewKind};
 use ee_game::gamecpp::{persist_parts, player_archive};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
@@ -94,7 +94,7 @@ pub fn saved_calamities() -> Vec<u8> {
     file.write_i32(1).expect("written");
     let mut world = World::new();
     let mut plague = add_plague(&mut world);
-    let status = ee_gamecpp_calamity_io(&mut plague, file, false, &world);
+    let status = load_or_save_calamity(&mut plague, file, false, &world);
     assert_eq!(status, 0, "the calamity is saved");
     // the contagions: how many; the calamity, how many units, their ids, its own id, two timers; the last id
     for word in [1, 0, 2, 0x0100_0001, 0x0200_0002, 1, 0, 0, 1] {

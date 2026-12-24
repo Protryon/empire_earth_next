@@ -134,9 +134,10 @@ class Confirm(unittest.TestCase):
                 row["roll_ms"] = "201"
         with self.assertRaises(ValueError):
             confirm.verify(rows, [1241, 1242], "call")
-        with self.assertRaises(ValueError):
-            confirm.verify([dict(r, policy="shade") if r["policy"] == "call" else r for r in rows],
-                           [1241, 1242], "shade")
+        for change in ("shade", "jobpay", "weapons"):
+            with self.assertRaises(ValueError):
+                confirm.verify([dict(r, policy=change) if r["policy"] == "call" else r for r in rows],
+                               [1241, 1242], change)
         for row in rows:
             if row["policy"] == "call":
                 row["policy"] = "draft"

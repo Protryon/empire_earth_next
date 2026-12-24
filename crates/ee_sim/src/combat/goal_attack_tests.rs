@@ -391,7 +391,7 @@ fn save_and_checksum_distinguish_absent_and_unresolved_handles() {
     let sim_world = &mut crate::World::new();
     let mut w = world();
     let goal = Some(GoalId::fixture(0x70ff));
-    for (handle, expected) in [(None, NO_ID), (UnitHandle::from_raw(0xdead), 0)] {
+    for (handle, expected) in [(None, NO_ID), (Some(UnitHandle::fixture(0xdead)), 0)] {
         put(
             w.session(),
             goal,
@@ -556,7 +556,7 @@ fn a_sidestep_updates_both_counters_even_when_the_goals_alias() {
     let goal = world.goals_mut().get_mut(attack).unwrap();
     goal.path_attempts = i32::MAX;
     goal.state = GoalKind::AttackUnit(EeCombatAttackGoal {
-        target: UnitHandle::from_raw(77),
+        target: Some(UnitHandle::fixture(77)),
         sidestep: u32::MAX,
         ..Default::default()
     });
@@ -567,7 +567,7 @@ fn a_sidestep_updates_both_counters_even_when_the_goals_alias() {
             step.apply_in(&mut world, Some(attack));
         }
         let GoalKind::AttackUnit(state) = &world.goals().get(attack).unwrap().state else { panic!() };
-        assert_eq!((state.target, state.sidestep), (UnitHandle::from_raw(77), expected));
+        assert_eq!((state.target, state.sidestep), (Some(UnitHandle::fixture(77)), expected));
     }
 }
 

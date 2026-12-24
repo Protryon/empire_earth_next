@@ -17,7 +17,7 @@ use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
 use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle, UnitId};
 use ee_sim::save_versions::*;
-use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
+use ee_sim::units::group_host::{groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
 #[cfg(test)]
 use ee_sim::world::game_hooks::LoadQueue;
@@ -430,7 +430,7 @@ fn rust_part(
             read_active_groups(file).map_or_else(|code| code, |lists| WorldBlock::Groups(lists).transfer(sim_world))
         }
         WorldPart::ActiveGroups => {
-            ee_units_groups_save_active(owner, file, sim_world);
+            groups_save_active(owner, file, sim_world);
             0
         }
         _ => return None,

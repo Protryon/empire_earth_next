@@ -187,10 +187,10 @@ pub(crate) fn mf_hide_messages(rec: &FormCallHead, sim_world: &mut ee_sim::World
     main_form_ffi::apply_update(form(rec), HudUpdate::HideMessages, sim_world);
 }
 pub(crate) fn mf_update_cursor(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    crate::input::cursor_ffi::ee_screens_update_cursor_kind(rec.owner.or(rec.scope.owner), sim_world)
+    crate::input::cursor_ffi::update_cursor_kind(rec.owner.or(rec.scope.owner), sim_world)
 }
 pub(crate) fn mf_create_group(rec: &FormCallHead, index: i64) {
-    crate::hud::hud_bodies_ffi::ee_screens_mfb_create_group(form(rec), index as u32)
+    crate::hud::hud_bodies_ffi::main_form_create_group(form(rec), index as u32)
 }
 /// `mPicked->GetUnitClass()->CanBeAttacked()` (`!is_flare`).
 pub(crate) fn md_can_be_attacked(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -675,13 +675,13 @@ pub(crate) fn pl_gate_unhighlight(
 use crate::ui_host::ui_calls_ffi as uic;
 
 pub(crate) fn uim_pause() {
-    uic::ee_screens_ui_pause_graphics()
+    uic::ui_pause_graphics()
 }
 pub(crate) fn uim_resume() {
-    crate::ui_runtime::ui_objects_ffi::ee_screens_ui_resume_graphics()
+    crate::ui_runtime::ui_objects_ffi::resume_ui_graphics()
 }
 pub(crate) fn ui_resume_graphics() {
-    crate::ui_runtime::ui_objects_ffi::ee_screens_ui_resume_graphics()
+    crate::ui_runtime::ui_objects_ffi::resume_ui_graphics()
 }
 /// `gUserInterface->OpenForm(form)`.
 pub(crate) fn ev_open_form(form: Option<FormKey>) -> i32 {
@@ -695,7 +695,7 @@ pub(crate) fn sh_post_select_tab(tab: u8, page: i32) {
 /// `ResizeGameScreen(gGameWindowWidth, gGameWindowHeight, a, b)`.
 fn resize_game(a: bool, b: bool, sim_world: &mut ee_sim::World) {
     let s = r::settings_snapshot();
-    uic::ee_screens_ui_resize_game_screen(s.game_window_width as u32, s.game_window_height as u32, a, b, sim_world)
+    uic::ui_resize_game_screen(s.game_window_width as u32, s.game_window_height as u32, a, b, sim_world)
 }
 pub(crate) fn uim_resize_game(sim_world: &mut ee_sim::World) {
     resize_game(true, true, sim_world)
@@ -706,11 +706,11 @@ pub(crate) fn ug_resize_game(a: bool, b: bool, sim_world: &mut ee_sim::World) {
 pub(crate) fn uim_resize_menu(sim_world: &mut ee_sim::World) {
     es_direct::rc_resize_menu(sim_world)
 }
-/// `ResizeGameScreen(ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight), EEMenuHeight(), a, b)`.
+/// `ResizeGameScreen(menu_width_for(gGameWindowWidth, gGameWindowHeight), EEMenuHeight(), a, b)`.
 pub(crate) fn ug_resize_menu(a: bool, b: bool, sim_world: &mut ee_sim::World) {
     let s = r::settings_snapshot();
-    let width = crate::gamecpp::posix_main::ee_gamecpp_menu_width(s.game_window_width, s.game_window_height);
-    uic::ee_screens_ui_resize_game_screen(width as u32, menu_height(), a, b, sim_world)
+    let width = crate::gamecpp::posix_main::menu_width_for(s.game_window_width, s.game_window_height);
+    uic::ui_resize_game_screen(width as u32, menu_height(), a, b, sim_world)
 }
 /// `(uint32_t)EEMenuHeight()`.
 pub(crate) fn menu_height() -> u32 {
@@ -753,7 +753,7 @@ pub(crate) fn md_set_entity_group(
     sim_world: &mut ee_sim::World,
 ) {
     with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form(rec), |call| {
-        main_form_ffi::ee_screens_main_form_entity_group(call, group, sim_world)
+        main_form_ffi::main_form_entity_group(call, group, sim_world)
     })
 }
 
@@ -837,7 +837,7 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64, sim_world:
 }
 /// The cost of a calamity class (0 without the class).
 pub(crate) fn sbt_calamity_cost(calamity: u32, sim_world: &ee_sim::World) -> i64 {
-    let class = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity);
+    let class = crate::gamecpp::calamity_objects::calamity_class_of(&sim_world.calamity_classes, calamity);
     let class = class.and_then(|class| sim_world.calamity_class_records.get(class));
     class.map_or(0, |class| class.fields.cost as i64)
 }
@@ -1192,14 +1192,14 @@ pub(crate) fn update_command(
     // Keep each release paired with its press instead of coalescing them into two flags.
     for change in changes {
         if change.down {
-            let Some(point) = cu::point_at(at, sim_world) else {
+            let Some(point) = cu::point_at(&owner.camera, at, sim_world) else {
                 execute(None, None, false, change.shift, sim_world);
                 continue;
             };
             if let Some(camera) = begin.filter(|_| drag.slot.is_none()) {
                 drag = Gesture::new(
                     CTL_COMMAND_UNITS,
-                    obj_direct::view_rect(),
+                    owner.camera.viewport().view_rectangle,
                     #[cfg(not(test))]
                     camera,
                     #[cfg(not(test))]
@@ -1212,7 +1212,7 @@ pub(crate) fn update_command(
         if !drag.active {
             continue;
         }
-        let point = cu::point_at(drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
+        let point = cu::point_at(&owner.camera, drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
         let dragged = drag.facing.is_some();
         let angle = drag.facing.or_else(|| drag.can_face.then(|| drag.group_facing(cu::selection_center(sim_world))));
         drag.cancel();
@@ -1245,9 +1245,9 @@ pub(crate) fn update_selection(
 ) {
     use crate::editor::editor_object::selection::{Button, Gesture, Pointer};
     use crate::input::input_direct;
-    use crate::ui_host::{obj_direct, tk_direct};
+    use crate::ui_host::tk_direct;
     let at = crate::gamecpp::msg_direct::mouse_position();
-    let view = obj_direct::view_rect();
+    let view = owner.camera.viewport().view_rectangle;
     let input = Pointer {
         view,
         press: begin.then_some(Button::Left),
