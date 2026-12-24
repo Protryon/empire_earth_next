@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+[The research budget check](CLASSIC_RESEARCH_PAYMENT.md)
+found two turns where an earlier order spent the wood
+margin. Reading current balances delayed research by
+31–52 seconds and left 101 and 112 wood. All 21 special
+requests in the five selected comparisons still got paid.
+
 [On eight fresh maps](CLASSIC_FRESH_DEFENSE.md) skipping
 exposed repairs with ample food saved 218 citizens over 32
 draws and gained 4,546 on average. Guarding nearby workers
