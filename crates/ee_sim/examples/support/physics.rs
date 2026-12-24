@@ -12,10 +12,7 @@ use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, Tec
 use ee_sim::message_ids::GameMessageKind;
 use ee_sim::netmsg::{
     batch::TickHeader,
-    bodies::{
-        replay::{Cursor, Message, Rules},
-        Record,
-    },
+    bodies::replay::{Cursor, Message, Rules},
     records::EE_NETMSG_RECORD_BYTES,
 };
 use ee_sim::tech::calamity_class::FunctorKind;

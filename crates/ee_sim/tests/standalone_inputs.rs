@@ -140,11 +140,11 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
     // The debit initially exceeds stock. Exchanging the order with the
     // credit changes the outcome. The targeted edit still executes.
     let inputs = [
-        (CLEAR, BROADCAST, 7, empty),
-        (STOCK, BROADCAST, 7, stock(8, false)),
-        (STOCK, 1, 7, stock(10, true)),
-        (COLLISION, BROADCAST, 6, collision(99)),
-        (COLLISION, BROADCAST, 7, collision(16)),
+        (CLEAR.into(), BROADCAST, 7, empty),
+        (STOCK.into(), BROADCAST, 7, stock(8, false)),
+        (STOCK.into(), 1, 7, stock(10, true)),
+        (COLLISION.into(), BROADCAST, 6, collision(99)),
+        (COLLISION.into(), BROADCAST, 7, collision(16)),
         (REMOVE, BROADCAST, 0, removal),
     ];
     // Select ID 6 in the second session and reverse the two stock edits.
@@ -178,7 +178,7 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
                     Step::Log(frame) => {
                         traces[lane].push((frame, session.last_selection, session.wood(), session.collision_unit()))
                     }
-                    Step::Execute(frame) => session.execute(frame, kind, fast, fields, &[]),
+                    Step::Execute(frame) => session.execute(frame, kind.game().unwrap(), fast, fields, &[]),
                     Step::RemovePlayer => {
                         let flags: [u8; 4] = fields[..4].try_into().unwrap();
                         let removal = Removal::from(flags);
@@ -548,8 +548,7 @@ fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_sender
     let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
     let session = Session::new();
     let mut cursor = Cursor::default();
-    let message =
-        |slot, kind, fast, fields| Message { slot, target: BROADCAST, kind: kind.into(), fast, fields, list: &[] };
+    let message = |slot, kind, fast, fields| Message { slot, target: BROADCAST, kind, fast, fields, list: &[] };
     let header = |inputs| TickHeader { inputs, ticks: 2, speed_divisor: 1 };
     let empty = [0; EE_NETMSG_RECORD_BYTES];
     let mut first = [
@@ -599,8 +598,7 @@ fn removal_after_a_selection_callback_precedes_the_next_command_and_stops_at_an_
     let mut leave = [0; EE_NETMSG_RECORD_BYTES];
     leave[0] = 2;
     let empty = [0; EE_NETMSG_RECORD_BYTES];
-    let message =
-        |slot, kind, fast, fields| Message { slot, target: BROADCAST, kind: kind.into(), fast, fields, list: &[] };
+    let message = |slot, kind, fast, fields| Message { slot, target: BROADCAST, kind, fast, fields, list: &[] };
     let mut commands = [
         message(1, CLEAR.into(), 4, empty),
         message(1, REMOVE, 0, leave),
@@ -728,7 +726,14 @@ fn replay_tribute_uses_the_recipient_seat_and_preserves_the_senders_paid_stock()
     let session = Session::new();
     session.store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().rts.slot = 9);
     let kind = GameMessageKind::PayTribute;
-    let mut pay = Message { slot: 1, fast: 0, target: BROADCAST, kind, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[] };
+    let mut pay = Message {
+        slot: 1,
+        fast: 0,
+        target: BROADCAST,
+        kind: kind.into(),
+        fields: [0; EE_NETMSG_RECORD_BYTES],
+        list: &[],
+    };
     let mut record = Record::new(kind, &mut pay.fields);
     for (index, amount) in (1..=5).zip([21, 52, 63, 44, 35]) {
         record.set_u32(index, amount);

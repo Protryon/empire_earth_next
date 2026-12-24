@@ -43,9 +43,7 @@ mod tests {
 
     #[test]
     fn the_table_is_whole() {
-        let mut names: Vec<_> = GameMessageKind::ALL.iter().map(|&kind| info(kind).class.name).collect();
-        names.sort_unstable();
-        names.dedup();
+        let names: std::collections::BTreeSet<_> = GameMessageKind::ALL.map(|kind| info(kind).class.name).into();
         assert_eq!(
             names.len(),
             104 - 5 + 2,

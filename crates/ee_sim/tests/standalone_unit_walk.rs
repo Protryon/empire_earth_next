@@ -2,10 +2,7 @@
 use ee_sim::ids::{ClassId, PlayerId};
 use ee_sim::message_ids::GameMessageKind;
 use ee_sim::netmsg::batch::TickHeader;
-use ee_sim::netmsg::bodies::{
-    replay::{Cursor, Message, Rules},
-    Record,
-};
+use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::{game_hooks::WorldStore, Group, GroupKind, Player, Unit, UnitClass};

@@ -1,4 +1,5 @@
 //! Accepted day/night commands run before daylight advances on the next tick.
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::netmsg::bodies::DaylightCommand;
 use ee_sim::units::tick_driver::offline::{Server, Turn};
 use ee_sim::world::game_hooks::WorldStore;

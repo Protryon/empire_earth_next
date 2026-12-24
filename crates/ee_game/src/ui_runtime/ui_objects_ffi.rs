@@ -47,7 +47,7 @@ pub fn show_load_progress(rec: &EeScreensUserInterfaceFields, fraction: f32) {
     if step && crate::ui_host::ui14a_direct::ui_humans() > 1 {
         use crate::hud::hud_sends::{long, send, Msg};
         send(&Msg {
-            kind: ee_sim::netmsg::bodies::t::LOAD_PERCENT,
+            kind: ee_sim::message_ids::GameMessageKind::LoadPercent,
             values: vec![long(rec.local_player.load(Ordering::Acquire) as i64), long(percent as i64)],
         });
     }

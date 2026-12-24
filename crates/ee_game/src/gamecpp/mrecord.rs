@@ -4,7 +4,7 @@ use ee_sim::message_ids::GameMessageKind;
 use crate::app::game_options::EeAppOptionsPlayerFields;
 
 use ee_sim::netmsg::ffi::{Incoming, Member, Outgoing, Source};
-use ee_sim::netmsg::records::{info, record_member, FieldKind, NumericValue, RecordField};
+use ee_sim::netmsg::records::{info, record_member, FieldKind, NumericValue};
 use ee_sim::netmsg::schema::MsgClass;
 
 use crate::commands::game_actions::ActionValue;
@@ -410,6 +410,7 @@ mod tests {
     use super::*;
     use ee_sim::ids::NetSlot;
     use ee_sim::message_ids::EngineMessageKind as Engine;
+    use ee_sim::netmsg::records::RecordField;
 
     /// The types that come from the network.
     fn received() -> impl Iterator<Item = GameMessageKind> {

@@ -5,7 +5,6 @@ use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
 use ee_sim::message_ids::GameMessageKind as M;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
-use ee_sim::netmsg::bodies::Record;
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::unit_ids::{Domains, EEUnitCategory as Category};
 use ee_sim::units::cls_answers::num_goal_queues;
@@ -202,7 +201,7 @@ fn an_order_with_a_place_outside_the_map_stops_no_game() {
                     Cursor::default().play(&world(), rules, header, &mut [select, order.0]).unwrap();
                 });
                 if played.is_err() {
-                    stopped.push(format!("message {kind:#x} (order {index}) at {at:?} for {category:?}"));
+                    stopped.push(format!("message {kind:?} (order {index}) at {at:?} for {category:?}"));
                 }
             }
         }
