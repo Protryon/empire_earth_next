@@ -16,9 +16,10 @@ import response_orders as response
 
 OFFSETS = (0, 1, 5, 10)
 PATCHES = {"call": "militia.lua", "shade": "lib/groups.lua", "mining": "research.lua", "paymine": "research.lua",
-           "fed": "civ.lua", "nearhand": "lib/groups.lua"}
-OBSERVATIONS = {"mining": "mining.request", "paymine": "mining.request", "fed": "repair.supply"}
-LATE_AGES = {"mining", "paymine", "fed", "nearhand"}
+           "fed": "civ.lua", "nearhand": "lib/groups.lua", "weapons": "lib/groups.lua", "jobpay": "units.lua"}
+OBSERVATIONS = {"mining": "mining.request", "paymine": "mining.request", "fed": "repair.supply",
+                "jobpay": ("budget.target", "budget.offer")}
+LATE_AGES = {"mining", "paymine", "fed", "nearhand", "weapons", "jobpay"}
 KILLERS = ("tower", "building", "naval", "troop", "civilian", "other")
 
 

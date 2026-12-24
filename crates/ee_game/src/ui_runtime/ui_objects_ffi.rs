@@ -8,7 +8,7 @@ use crate::ui_runtime::ui_game::BuilderRequest;
 
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, UiSignal, UI};
 
-pub fn ee_screens_ui_construct(
+pub fn ui_construct(
     owner: &'static crate::sim_world::WorldCell,
     generators: ee_sim::rmap::object::GeneratorCatalog,
     session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -19,7 +19,7 @@ pub fn ee_screens_ui_construct(
     owner.ui.register(&posts);
 }
 
-pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
+pub fn ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
     crate::commands::runtime::clear(sim_world);
     if let Some(owner) = UI.matching(rec) {
         owner.owner.ui.unregister(&owner.posts);
@@ -29,7 +29,7 @@ pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut
 
 /// `EEUserInterface::ResumeGraphics`: the graphics thread told to resume, then waited for until it is not
 /// paused.
-pub fn ee_screens_ui_resume_graphics() {
+pub fn resume_ui_graphics() {
     crate::ui_host::gfx_direct::post_resume();
     crate::rts::graphics::wait_paused(false);
 }
@@ -42,7 +42,7 @@ pub(crate) fn post_editor_civ_builder(form: FormKey) {
 
 /// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread; in a game of
 /// several humans also `EEMLoadPercent(local_player, percent)` at every new 20 percent step.
-pub fn ee_screens_ui_set_load_progress(rec: &EeScreensUserInterfaceFields, fraction: f32) {
+pub fn show_load_progress(rec: &EeScreensUserInterfaceFields, fraction: f32) {
     let (percent, step) = rec.owner.ui.load_progress(fraction);
     if step && crate::ui_host::ui14a_direct::ui_humans() > 1 {
         use crate::hud::hud_sends::{long, send, Msg};

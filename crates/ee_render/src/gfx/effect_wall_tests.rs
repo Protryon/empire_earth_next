@@ -102,6 +102,9 @@ impl Effect3DHost for Host {
         self.calls.push("color".into());
         EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 }
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 fn facts() -> EeGfxGraphicFacts {

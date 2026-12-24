@@ -132,8 +132,8 @@ fn next_ts() -> i32 {
 /// The fakes `sound::sys` hands to the objects under `cfg(test)`.
 pub(crate) mod fakes {
     pub(crate) use super::{
-        ee_soundcpp_verify, event_clear, event_free, event_new, event_set, event_wait, event_wait_any, first_module,
-        general_midi_set, load_plugin, module_unload, next_module, pool_used, read_file, read_plat_file,
+        event_clear, event_free, event_new, event_set, event_wait, event_wait_any, first_module, general_midi_set,
+        load_plugin, module_unload, next_module, pool_used, read_file, read_plat_file, report_failed_check,
         round_to_nearest, sleep, thread_free, thread_spawn, Event, Loader, Lock, Performance, Segment, Thread,
     };
 }
@@ -282,7 +282,7 @@ pub(crate) fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
     let data = std::fs::read(s).ok()?;
     (!data.is_empty()).then_some(data)
 }
-pub(crate) fn ee_soundcpp_verify(_expression: &str, line: u32) {
+pub(crate) fn report_failed_check(_expression: &str, line: u32) {
     t(format!("VERIFY {line}"));
 }
 pub(crate) fn round_to_nearest() {}

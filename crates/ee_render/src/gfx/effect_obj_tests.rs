@@ -1115,6 +1115,98 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     e.release(sim_world);
 }
 
+/// What a drawing of a queued effect of kind `k`, turned to `angle`, does to its graphic's one orbiting part.
+fn draw_of_orbiting_part(k: EffectKind, pass: EeGfxEffect3DOp, angle: f32) -> Vec<crate::gfx::draw_list::ModelOp> {
+    use crate::gfx::draw_list::DrawItem;
+    use crate::gfx::effect_orbit::{EeGfxOrbital, EeGfxOrbitals};
+    let graphics = &stage();
+    let sim_world = &ee_sim::World::new();
+    let (_lock, _graphic, mut loaded) = setup();
+    let owner = ee_sim::world::game_hooks::WorldStore::default();
+    let session = owner.shared();
+    let token = EffectScope {
+        graphics,
+        world: &ee_sim::world::WorldRead::unpublished_for(&owner),
+        session: session.effect_resources(),
+    };
+    let (body, part) = (EeGfxModel::test_loaded(0x7300), EeGfxModel::test_loaded(0x9100));
+    let handle = |model| if let EeGfxModel::Loaded(h) = model { h } else { unreachable!("a loaded model") };
+    // the icon draws one of its graphic's animations' models, the others the shared one
+    loaded.model = Some(handle(body));
+    loaded.models[0] = loaded.model;
+    loaded.textures[0] = AnimatedTextureId::from_raw(0x7100);
+    loaded.parts.orbitals.push(handle(part));
+    let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
+    let object = push_loaded(&mut rows, Default::default(), *loaded);
+    owner.update(|w| w.install_graphics(rows));
+    let e = EffectRef::new(regions(), &MockUnits, graphics);
+    e.begin(k);
+    let snapshot = fx(e, |o| {
+        o.head.graphic_object = object;
+        o.record.orbit.count = 1;
+        let list = vec![EeGfxOrbital { speed: 1.0, angle }];
+        o.record.orbit.orbitals = Some(Box::new(EeGfxOrbitals { list, angles: vec![angle] }));
+        let snapshot = QueuedEffect::snapshot(token, e, o, Default::default(), sim_world);
+        o.head.graphic_object = None;
+        snapshot
+    });
+    let (mut record, world) = (snapshot.record.clone(), game());
+    let mut host = DrawQueuedHost { queued: &snapshot, world: &world, ground_cursor: 0 };
+    let mut list = crate::gfx::raster::LogRaster::default().list(true);
+    let drawn = if snapshot.is_2d {
+        effect_2d::effect2d(pass, &mut record, &snapshot.facts, &mut host, &mut list)
+    } else {
+        effect_rising::effect3d(pass, &mut record, &snapshot.facts, &mut host, &mut list)
+    };
+    assert_eq!(drawn, Ok(()));
+    let of = |model| {
+        let op = move |item: &DrawItem| match item {
+            DrawItem::Model(m, op) if *m == model => Some(*op),
+            _ => None,
+        };
+        list.items().iter().filter_map(op).collect::<Vec<_>>()
+    };
+    assert!(of(body).iter().any(|op| matches!(op, crate::gfx::draw_list::ModelOp::Draw { .. })), "{k} draws its model");
+    let ops = of(part);
+    e.release(&mut ee_sim::World::new());
+    ops
+}
+
+fn turned(angle: f32) -> GeTransformation {
+    let mut t = GeTransformation::IDENTITY;
+    t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
+    t
+}
+
+/// The ring that turns on the ground under a rally flag is a part of the flag's model with its own material: drawn
+/// without the texture it is an opaque square that hides the ground.
+#[test]
+fn a_drawn_icon_textures_and_turns_its_orbiting_part() {
+    use crate::gfx::draw_list::ModelOp;
+    let texture = EeGfxTexture::loaded(AnimatedTextureId::from_raw(0x7100));
+    assert_eq!(
+        draw_of_orbiting_part(kind::ICON, EeGfxEffect3DOp::DrawPass6, 0.75),
+        [ModelOp::Texture(texture), ModelOp::PreTransform(turned(0.75))]
+    );
+}
+
+/// The other kinds with orbiting parts turn them the same way; the texture they set covers the whole model.
+#[test]
+fn a_drawn_projectile_sickness_storm_or_vortex_turns_its_orbiting_part() {
+    use crate::gfx::draw_list::ModelOp;
+    use crate::gfx::effect_orbit as orbit;
+    let (pass5, pass6) = (EeGfxEffect3DOp::DrawPass5, EeGfxEffect3DOp::DrawPass6);
+    for (k, pass) in [
+        (orbit::EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE, pass5),
+        (orbit::EE_GFX_EFFECT_KIND_DISEASE, pass5),
+        (orbit::EE_GFX_EFFECT_KIND_VIRUS, pass5),
+        (EffectKind(0x24), pass6),
+        (kind::VORTEX, pass5),
+    ] {
+        assert_eq!(draw_of_orbiting_part(k, pass, 0.75), [ModelOp::PreTransform(turned(0.75))], "{k}");
+    }
+}
+
 #[test]
 fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
     let graphics = &stage();

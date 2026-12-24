@@ -65,6 +65,9 @@ impl Effect3DHost for Host {
     fn place_linked(&mut self, p: &Ge3DPoint) {
         self.calls.push(format!("place {} {} {}", p.x, p.y, p.z));
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 fn facts() -> EeGfxGraphicFacts {

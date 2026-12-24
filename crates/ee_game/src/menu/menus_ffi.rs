@@ -262,7 +262,7 @@ impl MenuHost for Form {
 }
 
 /// Dispatch a screen event on the retained world form or a model-backed menu.
-pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
+pub(crate) fn dispatch_screen_event(event: MenuEvent, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
     let mut host = Form(form);
     match event {
         MenuEvent::Menu(command) => {

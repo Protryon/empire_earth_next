@@ -164,6 +164,24 @@ The tests that used the four forms are done, 51 files of `ee_sim`. Next come the
 - Afterwards compare the number literals, the asserts and the `#[test]` lines of every hunk with the version before. Only a 0 that became `None` may differ, or a suffix that went (`99u64`).
 - Compile twice: the whole workspace, and `cargo check -p ee_sim --all-targets --features ee_sim/test-rng`. In the workspace `ee_game` turns on `ee_sim`'s `test-world`, so a test under `cfg(not(feature = "test-world"))` is left out there without a word.
 
+#### By script: slices C, D and E
+
+`tools/port/unit_numbers` holds the scripts and their tables of edits by hand. Only tests change, no behaviour.
+
+| Slice | What | State | Edits by hand | Files | `from_u64` and `from_raw`, before and after |
+| --- | --- | --- | --- | --- | --- |
+| C | A plain number becomes `fixture(n)` | Done | 7 | 79 | 1,556, 508 |
+| D | The helpers return a handle | Tried on the names from before `ee_sim`'s rename | 40 | 4 | 508, 384 |
+| E | `from_u64(x.as_handle())` becomes `x.key()` | Tried, as D | 0 | 10 | 384, 361 |
+
+One slice is one commit:
+
+1. `python3 -I tools/port/unit_numbers/unit_numbers_codemod.py WORKTREE D --rounds 10`. It ends with `DONE`, or lists the places it has no rule for in `build/numbers-left.txt`. It rewrites files between compiles, so leave the worktree alone meanwhile.
+2. `python3 -I tools/port/unit_numbers/hunk_check.py WORKTREE HEAD`, before the commit: read each hunk with other numbers.
+3. Clippy on the workspace and `ee_sim`'s whole tests. After E, delete `tools/port/unit_numbers`.
+
+`uu_body_tests.rs` and `cls_condition_tests.rs` keep their constants as numbers, because their recorders use them so.
+
 ### Patrols, the player's bookkeeping, hits, images and models
 
 - A route's points are `Vec<UnitHandle>`. A route that is still loading keeps its saved ids apart from its points.

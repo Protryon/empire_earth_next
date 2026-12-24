@@ -851,7 +851,7 @@ mod tests {
     fn clear_and_last_dereference_in_order() {
         let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        clear(&mut r, UnitHandle::from_raw(1), sim_world);
+        clear(&mut r, Some(UnitHandle::fixture(1)), sim_world);
         assert_eq!(ops(&r), [Trace::ResetComplex, Trace::ResetUnit, Trace::ResetRts, Trace::SetInvalidate]);
         let unit = crate::units::eu_more::allocate_unit(true, sim_world);
         let id = rec::with_units_mut(|units| {
@@ -948,7 +948,7 @@ mod tests {
     fn sounds_are_released_before_the_new_one_is_kept() {
         let sim_world = &mut crate::World::new();
         let mut r = Rec { answers: vec![(Trace::Read(Query::HasSound), 1)], ..Default::default() };
-        set_sound(&mut r, UnitHandle::from_raw(1), 0x50, sim_world);
+        set_sound(&mut r, Some(UnitHandle::fixture(1)), 0x50, sim_world);
         assert_eq!(
             r.log,
             [
@@ -960,7 +960,7 @@ mod tests {
             ]
         );
         let mut r = Rec::default();
-        set_sound(&mut r, UnitHandle::from_raw(1), 0, sim_world);
+        set_sound(&mut r, Some(UnitHandle::fixture(1)), 0, sim_world);
         assert_eq!(ops(&r), [Trace::Read(Query::HasSound), Trace::SetSound, Trace::SetSound]);
     }
 
@@ -968,10 +968,10 @@ mod tests {
     fn the_heal_effect_is_destroyed_only_when_there_is_one() {
         let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        release_heal_effect(&mut r, UnitHandle::from_raw(1), sim_world);
+        release_heal_effect(&mut r, Some(UnitHandle::fixture(1)), sim_world);
         assert_eq!(ops(&r), [Trace::Read(Query::NoHealEffect), Trace::DestroyHealEffect, Trace::SetClearHeal]);
         let mut r = Rec { answers: vec![(Trace::Read(Query::NoHealEffect), 1)], ..Default::default() };
-        release_heal_effect(&mut r, UnitHandle::from_raw(1), sim_world);
+        release_heal_effect(&mut r, Some(UnitHandle::fixture(1)), sim_world);
         assert_eq!(ops(&r), [Trace::Read(Query::NoHealEffect)]);
     }
 
@@ -999,15 +999,15 @@ mod tests {
     fn holding_queues_and_parts() {
         let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        hold_unit(&mut r, UnitHandle::from_raw(1), UnitHandle::from_raw(7), sim_world);
+        hold_unit(&mut r, Some(UnitHandle::fixture(1)), Some(UnitHandle::fixture(7)), sim_world);
         assert_eq!(ops(&r), [Trace::ReferenceOther, Trace::HoldPeer, Trace::Link(Link::HoldByGrowth)]);
         assert!(r.log[..3].iter().all(|e| e.1 == 7));
         let mut r = Rec { queues: 2, ..Default::default() };
-        clear_all_goal_queues(&mut r, UnitHandle::from_raw(1), sim_world);
+        clear_all_goal_queues(&mut r, Some(UnitHandle::fixture(1)), sim_world);
         let cleared: Vec<i64> = r.log.iter().filter(|e| e.0 == Trace::ClearGoalQueue).map(|e| e.2).collect();
         assert_eq!(cleared, [0, 1]);
         let mut r = Rec { answers: vec![(Trace::NotCurrentPlayer, 1)], ..Default::default() };
-        part_finished(&mut r, UnitHandle::from_raw(1), sim_world);
+        part_finished(&mut r, Some(UnitHandle::fixture(1)), sim_world);
         assert_eq!(ops(&r), [Trace::SightOnHere, Trace::NotCurrentPlayer, Trace::ShowOnMinimap]);
     }
 
@@ -1015,13 +1015,13 @@ mod tests {
     fn the_combat_world_wrappers_record_each_answer_after_it() {
         let sim_world = &mut crate::World::new();
         let mut r = Rec { answers: vec![(Trace::TargetIgnored, 1)], ..Default::default() };
-        assert!(is_target_ignored(&mut r, UnitHandle::from_raw(1), UnitHandle::from_raw(9), true, sim_world));
+        assert!(is_target_ignored(&mut r, Some(UnitHandle::fixture(1)), Some(UnitHandle::fixture(9)), true, sim_world));
         assert_eq!(r.log, [(Trace::TargetIgnored, 9, 1, 0), (Trace::CaptureIgnored, 9, 1, 1)]);
         let mut r = Rec::default();
-        assert!(!reach(&mut r, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world));
+        assert!(!reach(&mut r, Some(UnitHandle::fixture(1)), Some(UnitHandle::fixture(9)), sim_world));
         assert_eq!(r.log, [(Trace::WorldCanReach, 9, 0, 0), (Trace::SCaptureCanReach, 9, 0, 0)]);
         let mut r = Rec::default();
-        ignore_target(&mut r, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
+        ignore_target(&mut r, Some(UnitHandle::fixture(1)), Some(UnitHandle::fixture(9)), sim_world);
         assert_eq!(ops(&r), [Trace::IgnoreTarget, Trace::CaptureIgnore]);
     }
 
@@ -1029,7 +1029,7 @@ mod tests {
     fn the_animation_frame() {
         let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        set_animation_frame(&mut r, UnitHandle::from_raw(1), 7, sim_world);
+        set_animation_frame(&mut r, Some(UnitHandle::fixture(1)), 7, sim_world);
         assert_eq!(r.log, [(Trace::SetAnimationModel, 0, 0, 0), (Trace::SetModelFrame, 0, 7, 0)]);
     }
 
@@ -1037,7 +1037,7 @@ mod tests {
     fn the_insurance_line_is_built_in_the_originals_order() {
         let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        r.insurance_notice(UnitHandle::from_raw(1), crate::ids::PlayerHandle::from_raw(0x60), 3, 100, sim_world);
+        r.insurance_notice(Some(UnitHandle::fixture(1)), crate::ids::PlayerHandle::from_raw(0x60), 3, 100, sim_world);
         assert_eq!(ops(&r), [Trace::SInsuranceChatLine, Trace::InsuranceSound]);
         assert_eq!(r.log[0].1, 0x60);
     }

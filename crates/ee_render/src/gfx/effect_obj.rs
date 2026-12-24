@@ -1958,6 +1958,12 @@ impl QueuedEffect {
             marching_grounds,
         }
     }
+
+    /// The model of the graphic's orbiting part `index`, none until the graphic is loaded.
+    fn orbital_model(&self, index: u32) -> EeGfxModel {
+        let object = self.graphic_object.as_ref();
+        EeGfxModel::loaded(object.and_then(|g| g.with_parts(|p| p.orbitals.get(index as usize).copied())))
+    }
 }
 
 /// A copy of the record for the draws, without the lists they do not read.
@@ -2169,6 +2175,9 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
     fn object_model(&mut self) -> EeGfxModel {
         EeGfxModel::loaded(self.queued.graphic_object.as_ref().and_then(|g| g.shared_model()))
     }
+    fn orbital_model(&mut self, index: u32) -> EeGfxModel {
+        self.queued.orbital_model(index)
+    }
     fn draw_blood(&mut self) -> bool {
         self.game.visibility().blood
     }
@@ -2245,6 +2254,9 @@ impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
     }
     fn unit_model_at(&mut self, index: u32) -> EeGfxModel {
         EeGfxModel::loaded(self.queued.unit_model.as_ref().and_then(|g| g.model(index as usize)))
+    }
+    fn orbital_model(&mut self, index: u32) -> EeGfxModel {
+        self.queued.orbital_model(index)
     }
     fn beam_start(&mut self) -> Ge3DPoint {
         debug_assert!(false, "DrawPass2..6 invoked 3D beam_start");

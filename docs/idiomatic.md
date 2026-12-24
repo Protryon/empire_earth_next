@@ -78,8 +78,8 @@ Unsafe code is allowed in `ee_base`, `ee_game_platform` and `ee_lua` only.
 
 ## What is left
 
-1. **Names.** Fields still have the C++'s names (`mPopulationCount`), about 1,570 of them in `ee_sim` and 260 in
-   `ee_game`. They are being renamed to snake_case, one commit per crate. Next come the 241 `ee_*` functions.
+1. **Names.** The fields have Rust's names (`population_count`) in every crate; a branch from before takes them over as
+   [PORTING.md](PORTING.md) says ("The fields' new names"). Next come the 241 `ee_*` functions.
 2. **Plain integers side by side**, first in `ee_sim` (`units` 107 functions, `astar` 54, `rmap` 31, `ai` 26) and the
    HUD. Tile positions, sizes and player numbers have types already; a function that takes three numbers mostly wants
    one of them. What remains of numbers for objects is in [progress/typed-handles.md](progress/typed-handles.md).

@@ -114,7 +114,7 @@ fn folder(
 
 /// EEUpdateSavedGames: with the plane models made and a local server started. Every reload waits for the media loader,
 /// so the World is held for one step at a time.
-pub fn ee_gamecpp_update_saved_games(
+pub fn update_saved_games(
     owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     world: &mut ReleasedWorld<'_>,

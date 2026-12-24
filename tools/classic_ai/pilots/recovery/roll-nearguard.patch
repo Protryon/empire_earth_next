@@ -1,0 +1,15 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -570,7 +570,11 @@
+                 local px, py = hull_closest(tw, a.cx, a.cy)
+                 local dist = d2(px, py, a.cx, a.cy)
+                 if dist < OWN_ARMY_RANGE2 then
+-                    local v = dist * a.strength // OWN_ARMY_RANGE2
++                    local weight = dist
++                    if not tw.ally and memory.cp.era >= ERA.copper and not memory.t.deathmatch then
++                        weight = OWN_ARMY_RANGE2 - dist
++                    end
++                    local v = weight * a.strength // OWN_ARMY_RANGE2
+                     sum = sum - v
+                     if fill then
+                         local p = at(px, py)

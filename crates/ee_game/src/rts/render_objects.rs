@@ -75,7 +75,7 @@ pub(crate) fn pass(
         (Effects, FrameStarting) => {
             owner.command(|sim_world| render_object::queue_effects(g, owner, session, sim_world))
         }
-        (Effects, SceneStarting) => ro_misc::ee_gamecpp_ov_effects_scene_starting(g),
+        (Effects, SceneStarting) => ro_misc::effects_scene_starting(g),
         (Terrain, FrameStarting) => {
             owner.command(|sim_world| ro_views::terrain_frame_starting(g, frame, owner, sim_world))
         }
@@ -90,8 +90,8 @@ pub(crate) fn pass(
         (Units, FrameStarting) => {
             owner.command(|sim_world| render_object::fill_render_lists(g, fill, owner, session, sim_world))
         }
-        (Units, RenderScene) => ro_units::ee_gamecpp_ru_draw(g, &mut fill.lists, frame, session, false),
-        (Units, FrameDone) => ro_units::ee_gamecpp_ru_frame_done(g, &mut fill.lists, frame, session),
+        (Units, RenderScene) => ro_units::render_units_draw(g, &mut fill.lists, frame, session, false),
+        (Units, FrameDone) => ro_units::render_units_frame_done(g, &mut fill.lists, frame, session),
         (Water, FrameStarting) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
             // water clock.

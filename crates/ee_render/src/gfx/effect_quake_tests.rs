@@ -68,6 +68,9 @@ impl Effect3DHost for Host {
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
         self.space == Some((x, y))
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 fn facts() -> EeGfxGraphicFacts {

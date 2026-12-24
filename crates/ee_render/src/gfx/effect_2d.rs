@@ -43,6 +43,8 @@ pub struct EeGfxEffect2DHost<'a> {
     pub unit: crate::gfx::effect_reads::EffectUnit<'a>,
 }
 
+/// A drawing pass asks some of these through the queued effect's snapshot (effect_obj.rs `DrawQueuedHost`). An answer
+/// it needs has a default only in the tests, so that a host of the game that lacks it does not compile.
 pub trait Effect2DHost {
     #[cfg(not(test))]
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom>;
@@ -83,6 +85,9 @@ pub trait Effect2DHost {
     fn object_media(&mut self) -> Result<()> {
         Ok(())
     }
+    #[cfg(not(test))]
+    fn object_texture(&mut self, index: u32) -> EeGfxTexture;
+    #[cfg(test)]
     fn object_texture(&mut self, _index: u32) -> EeGfxTexture {
         EeGfxTexture::NONE
     }
@@ -97,6 +102,9 @@ pub trait Effect2DHost {
         Ge3DPoint::default()
     }
     fn animation_sound(&mut self, _location: Ge3DPoint, _frame: u32, _changed: bool, _part0: bool) {}
+    #[cfg(not(test))]
+    fn draw_blood(&mut self) -> bool;
+    #[cfg(test)]
     fn draw_blood(&mut self) -> bool {
         false
     }
@@ -118,16 +126,28 @@ pub trait Effect2DHost {
     fn create_parts(&mut self, _lift: f32) -> EeGfx2DPlace {
         EeGfx2DPlace::default()
     }
+    #[cfg(not(test))]
+    fn part_count(&mut self) -> u32;
+    #[cfg(test)]
     fn part_count(&mut self) -> u32 {
         0
     }
+    #[cfg(not(test))]
+    fn part(&mut self, index: u32) -> EeGfx2DPart;
+    #[cfg(test)]
     fn part(&mut self, _index: u32) -> EeGfx2DPart {
         EeGfx2DPart::default()
     }
     fn set_part(&mut self, _index: u32, _part: &EeGfx2DPart) {}
+    #[cfg(not(test))]
+    fn part_frames(&mut self, index: u32) -> EeGfxFrames;
+    #[cfg(test)]
     fn part_frames(&mut self, _index: u32) -> EeGfxFrames {
         EeGfxFrames::default()
     }
+    #[cfg(not(test))]
+    fn part_texture(&mut self, index: u32) -> EeGfxTexture;
+    #[cfg(test)]
     fn part_texture(&mut self, _index: u32) -> EeGfxTexture {
         EeGfxTexture::NONE
     }
@@ -141,6 +161,9 @@ pub trait Effect2DHost {
     fn unit_point(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
+    #[cfg(not(test))]
+    fn object_model(&mut self) -> EeGfxModel;
+    #[cfg(test)]
     fn object_model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
     }
@@ -150,9 +173,9 @@ pub trait Effect2DHost {
     fn orbital(&mut self, _index: u32) -> EeGfxOrbital {
         EeGfxOrbital { speed: 0.0, angle: 0.0 }
     }
-    fn orbital_model(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
+    /// The loaded model of orbiting part `index`, which only a drawing asks for. Every host has to answer: a part
+    /// without its model gets no texture and does not turn.
+    fn orbital_model(&mut self, index: u32) -> EeGfxModel;
     /// the marching icons' (the tests' other hosts answer no unit)
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         EeGfxIconUnit::default()
@@ -161,6 +184,9 @@ pub trait Effect2DHost {
     fn area_effect(&mut self, _area_type: i32, _at: Ge2DPoint, _player: u32) -> bool {
         false
     }
+    #[cfg(not(test))]
+    fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint;
+    #[cfg(test)]
     fn ground_point(&mut self, _at: Ge3DPoint) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
     }

@@ -238,7 +238,7 @@ pub(super) fn initialize_services(
         shutdown.register(ee_base::input::system::shutdown);
         ee_base::input::system::initialize(super::game_window().is_some(), key_names, 250);
         fp::round_to_nearest();
-        if !ee_gamecpp_startup_sounds(cell, shutdown) {
+        if !startup_sounds(cell, shutdown) {
             super::window_os_op(0);
             let message = super::OwnedPtr::new(super::str_new(), super::str_free);
             let title = super::OwnedPtr::new(super::str_new(), super::str_free);
@@ -249,7 +249,7 @@ pub(super) fn initialize_services(
         }
         fp::round_to_nearest();
         shutdown.register(ee_net::net::protocol::shutdown);
-        super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone(), cell);
+        super::entry::entry_initialize_network(net_handle.clone(), cell);
         crate::iced_ui::start_lobby_service(&net_handle, cell.build_identity());
         fp::round_to_nearest();
         load_database(cell, &session.shared, shutdown, sim_world);
@@ -294,7 +294,7 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     graphics.access(|g| {
         let area = g.drawn(|l| {
             ee_render::gfx::effect_batch::create_planes(l, &graphics.media().built_counts);
-            super::ro_units::ee_gamecpp_ru_load_media(l);
+            super::ro_units::render_units_load_media(l);
             let area = super::ro_views::create_sky_model(l);
             ee_render::gfx::shadows::create_shadow_model(l);
             area
@@ -441,8 +441,7 @@ pub fn start_workers(
     super::app_direct_ops::new_graphics(owner, &shared);
     super::app_direct_ops::new_data_preloading(owner, sim_world);
     verify(owner.preload.current().is_some(), 2022);
-    let timer = owner.game_timer.lock().unwrap().clone();
-    let physics = crate::physics::new_physics(owner, timer, sim_world);
+    let physics = crate::physics::new_physics(owner, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
     physics.rts.start_thread_main_loop.get().expect("physics start event").set();
@@ -499,7 +498,7 @@ pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut Releas
     // What this edit asks of the loader goes ahead of the barrier.
     world.command(|sim_world| super::render_object::release_scene(owner, sim_world));
     crate::rts::graphics::wait_for_queue();
-    crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
+    crate::preload::wait_for_queue(&owner.preload, world);
     if super::net::present() {
         super::comm_delete(true);
     }
@@ -658,7 +657,8 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
         ee_base::error::verify("startup.rs", 0, "builtin_fonts_load() (the fonts built into the program)");
     }
     open_display(&graphics);
-    super::global_objects::set_rasterizer_name(super::utilities::RENDERER_NAME.as_bytes());
+    let name = super::utilities::RENDERER_NAME.as_bytes();
+    super::global_objects::set_settings_text(|texts| &mut texts.rasterizer_name, name);
     super::records::with_settings_mut(|s| s.screen_id = 0); // the only display
                                                             // a depth is 32 or 16 (TEST ONLY: the test profile's build, the `test_profile` feature, accepts and stores 32
                                                             // where 16 is)
@@ -706,7 +706,7 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
 /// if the sound engine fails. Out of line: the legacy harness's audio guard and result observer name it
 /// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 #[inline(never)]
-pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell, shutdown: &mut Shutdown) -> bool {
+pub fn startup_sounds(cell: &crate::sim_world::WorldCell, shutdown: &mut Shutdown) -> bool {
     use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
     use ee_audio::sound::mixerobj::{self, MixerId};
     shutdown.register(mixerobj::delete_all);
@@ -1056,7 +1056,7 @@ fn load_database(
         sim_world.install_data(data);
     };
     super::db_text::report_mod_problems(sim_world);
-    super::db_text::ee_gamecpp_db_load_rules(sim_world);
+    super::db_text::db_load_rules(sim_world);
     let mut k = 0usize;
     for (load, line) in TABLES_1_PRE {
         load_table(k, |file, _| load(file), line, sim_world);
@@ -1149,7 +1149,7 @@ fn load_database(
     // (EEFn0FCA98, which returns 0, is checked here: 0x4c1)
     create_plane_models(&cell.graphics());
     allocate_pools();
-    super::db_text::ee_gamecpp_db_dump_rules();
+    super::db_text::db_dump_rules();
     let environment = shared.environment.clone();
     shutdown.register(move || cell.command(|sim_world| delete_database(cell, &environment, sim_world)));
 }
@@ -1160,7 +1160,7 @@ pub fn allocate_pools() {
 }
 
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
-/// unit classes, the UI manager, the AI, the cheat codes and the game timer; their shutdown registered.
+/// unit classes, the UI manager, the AI and the cheat codes; their shutdown registered.
 pub fn create_game_objects(
     cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
@@ -1187,17 +1187,13 @@ pub fn create_game_objects(
         p.right_hand_mouse_orientation
     }));
     cell.cheats.initialize();
-    *cell.game_timer.lock().unwrap() = Some(std::sync::Arc::new(ee_base::time::Timer::new()));
     shutdown.register(move || cell.command(|sim_world| delete_game_objects(cell, sim_world)));
     generators
 }
 
-/// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
+/// EEDeleteGameObjects: the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
 /// and the world and the game state cleared.
 fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if let Some(timer) = owner.game_timer.lock().unwrap().take() {
-        let _ = timer.stop(); // the physics may still hold it: it stops now, not when the last holder goes
-    }
     super::app_direct::continents_shutdown(owner, sim_world);
     owner.cheats.shutdown();
     super::delete_ui_manager(sim_world);

@@ -352,3 +352,7 @@ Repeat the same checkpoint before proceeding to all
 trial games. Score the eight list-filter games separately
 from this second approach and the full panel. Keep the
 live trial estimate fixed regardless of the outcomes.
+
+**Result.** [All 131 replays matched](CLASSIC_MINING_LIVE.md#does-the-version-for-play-give-the-same-result).
+The live balance check and the request guard shipped
+together in `d0bfe824d1`.

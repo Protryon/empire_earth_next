@@ -85,17 +85,11 @@ pub(crate) fn system_mouse_buffered(used: bool) {
     }
 }
 
-// ---- the lobby's options (`gWorld.lobby_options`) and the communications' locks
+// ---- the lobby's options (`gWorld.lobby_options`)
 
 /// `&gWorld.lobby_options.players[i]`.
 pub(crate) fn lobby_slot(i: i64, sim_world: &ee_sim::World) -> P {
     super::global_objects::opt_slot(records::lobby_options_ptr(&sim_world.shared), i as u32)
-}
-
-/// Hold the current server or client's selection lock until the selection sequence releases it.
-pub(super) fn fast_selection_lock() -> super::session_objs::SectionGuard {
-    let session = super::session_objs::current().expect("a current session");
-    super::session_objs::session_lock(session, super::session_objs::SessionLock::Fast)
 }
 
 // ---- the threads (the physics', the graphics', the data preloading's)

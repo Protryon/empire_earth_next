@@ -1,0 +1,30 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -929,10 +929,15 @@
+             local rank = {gold = 1, iron = 2, stone = 3, wood = 4}
+             return rank[a] < rank[b]
+         end)
+-        local sent = false
++        local sent, pause = false, false
+         for _, r in ipairs(order) do
+-            local res = r == "wood" and R.find_forest_target(view, memory, 1, u)
+-                or R.find_resource_target(view, memory, r, u, false)
++            local res
++            if r == "wood" then
++                res, pause = R.find_forest_target(view, memory, 1, u)
++            end
++            if not res and (r ~= "wood" or not pause) then
++                res = R.find_resource_target(view, memory, r, u, false)
++            end
+             if res ~= nil then
+                 if R.send_to_gather(memory, u.id, res) and u.released and res.kind == "wood" then
+                     log_wood_order(rm, u, res, "fallback")
+@@ -943,7 +948,7 @@
+         end
+         -- In the spear opening one idle citizen checks local patches.
+         -- Leave long-range exploration to the dog, even while it trains.
+-        if not sent and u.action ~= "explore" and not (memory.spears and view.era == ERA.prehistoric) then
++        if not sent and not pause and u.action ~= "explore" and not (memory.spears and view.era == ERA.prehistoric) then
+             ai.explore({u.id})
+             R.touch(u.id)
+         end

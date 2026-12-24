@@ -88,6 +88,9 @@ impl Effect3DHost for Host {
     fn animation_sound(&mut self, frame: u32, changed: bool) {
         self.calls.push(format!("sound {frame} {changed}"));
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 fn host() -> Host {

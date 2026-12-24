@@ -141,6 +141,9 @@ impl Effect3DHost for Host {
             self.installed.as_mut().into_iter().for_each(|built| built.mesh = None);
         }
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 impl Host {

@@ -6,7 +6,6 @@ use ee_sim::ids::{PlayerHandle, PlayerKey};
 use ee_sim::units::player::with_player_in;
 use ee_sim::units::player_stats::RecordContext;
 
-use super::preferences::get_text;
 use super::{global_objects as gobj, P};
 
 /// Sample related series from the same player record. Missing players
@@ -68,7 +67,7 @@ pub(crate) fn record_statistics(w: P, sim_world: &mut ee_sim::World) {
     let (start_time, victory_enabled, teams_locked) = (world.start_time, world.victory_enabled, world.teams_locked);
     let tile_count =
         crate::gamecpp::map::map_tile_count(sim_world.rts_record.map.expect("installed map"), sim_world) as i32;
-    let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
+    let campaign_name = if campaign { Some(super::wstr::bytes(options + gobj::OPT_CAMPAIGN_NAME)) } else { None };
     let default_name = super::OwnedPtr::new(super::str_new(), super::str_free);
     super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);
     let default_text = super::wstr::c_string(default_name.0);

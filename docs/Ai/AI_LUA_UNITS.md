@@ -206,7 +206,7 @@ Names are proposals. Every call takes integers, strings and tables of them.
 | `ai.tile(x, y)` | `explored`, `visible` and, on explored tiles, `terrain`, `continent` (land id) and `sea` (water id) | nil off the map |
 | `ai.class(type)` | `category`, `cost` (per resource), `pop`, `hp`, `attack`, `range`, `base_range`, `sight`, `speed`, `epoch`, `garrison`, `transport`, `size` | Both ranges use hundredths of a tile. `base_range` comes from the class data. Query `range` again after improvements for the player's current reach. |
 | `ai.damage(attacker_type, target_type)` | the hit factor (percent, an integer) | combat.yaml, which a human can read too |
-| `ai.stock()`, `ai.pop()` | the per-resource map; `{used, cap}` | also in the view |
+| `ai.stock()` | the calling player's current food, wood, stone, gold and iron | `view.stock` holds the opening balance |
 | `ai.queue(building)` | the building's queue: `{tech, class, progress_pct}`..., and its rally point | own buildings |
 | `ai.techs{...}` | what can be researched or trained now, and where | `costs[]` today, on demand |
 
@@ -978,6 +978,12 @@ from data, so that a script can make its decisions with the same numbers:
   (`id,flags,obsolete_epoch,food,wood,stone,gold,iron` a tech, `;` between two) and `same` tells that every record was
   kept. It costs the same budget. classic_lua's `units.tree` reads this way: nothing may hold one of its records longer
   than a step.
+- `ai.stock()` reads the caller's balances after earlier orders in this step. Each call
+  returns a fresh table of integers named `food`, `wood`, `stone`, `gold` and `iron`.
+  It takes no player argument and costs one record. It returns no values if the command
+  seat is unavailable. For a spending limit, check this balance immediately before
+  paying. [The stock test](../../tests/ai_units/stock.lua) checks the five balances,
+  table independence and a training order without changing `view.stock`.
 - `ai.tech_allowed(id)` checks the computer player's current permission to queue this numeric technology ID.
   It returns false for an unknown ID. A technology can still be listed as available while an existing
   order holds its permission. Check this immediately before issuing the order. The producer, research

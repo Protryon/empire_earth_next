@@ -102,6 +102,9 @@ impl Effect3DHost for Host {
     fn march_unit_id(&mut self, end: LineEnd) -> Option<u32> {
         self.ids[end as usize]
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 fn call(

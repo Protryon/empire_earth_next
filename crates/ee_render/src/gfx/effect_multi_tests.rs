@@ -63,6 +63,9 @@ impl Effect3DHost for Host {
     fn create_linked(&mut self, index: u32) {
         self.calls.push(format!("linked {index}"));
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {

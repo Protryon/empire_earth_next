@@ -183,6 +183,9 @@ mod tests {
             self.calls.push(format!("place {}", p.z));
             Ok(())
         }
+        fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+            EeGfxModel::NULL
+        }
     }
 
     fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
