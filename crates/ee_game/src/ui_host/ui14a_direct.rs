@@ -974,7 +974,7 @@ pub(crate) fn client_start_threads() {
     }
 }
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`.
-pub(crate) fn ib_send(message: usize) {
+pub(crate) fn ib_send(message: crate::lle::nemsg::NetMessage) {
     es_direct::send_local(message);
 }
 

@@ -86,7 +86,9 @@ impl PlacementHost for Host<'_> {
     }
 
     fn clear_ghosts(&mut self, world: &mut World) {
-        ee_sim::app::ghosts::clear_in(world);
+        if self.placement.is_some() {
+            ee_sim::app::ghosts::clear_in(world);
+        }
     }
 
     fn show_ghost(&mut self, unit: SavedUnitId, yaw: f32, world: &mut World) {

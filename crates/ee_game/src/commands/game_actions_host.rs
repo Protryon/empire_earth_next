@@ -21,15 +21,13 @@ use ee_sim::World;
 use crate::commands::game_actions::{ActionValue, EeScreensGaFields, ViewCommand};
 use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+use crate::lle::nemsg::NetMessage;
 use crate::sim_world::ReleasedWorld;
-
-/// A network message by its handle.
-pub type MessageRef = NonZeroUsize;
 
 /// The box selection and the click that selects.
 pub trait SelectHost {
     /// A record message (`new EEMRecord(kind, {values})`).
-    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> MessageRef;
+    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> NetMessage;
     /// The selection message for the units in `rectangle` (copied into it), of `class` or of all. A
     /// lasso too large for one message keeps the others in the action's `selection_tail`.
     fn select_units(
@@ -39,7 +37,7 @@ pub trait SelectHost {
         class: Option<ClassId>,
         kind: EEMessageID,
         world: &mut World,
-    ) -> Option<MessageRef>;
+    ) -> Option<NetMessage>;
     /// Put an action in the UI thread's queue.
     fn post(&mut self, action: GameAction);
     fn mouse(&mut self) -> [f32; 2];
@@ -53,10 +51,8 @@ pub trait SelectHost {
 
 /// The orders of a right click and the mini map for the current player's selected group.
 pub trait OrderHost: SelectHost {
-    /// The message given as this machine's input (the message is the session's from here).
-    fn send(&mut self, message: MessageRef);
-    /// A message that will not be sent.
-    fn release_message(&mut self, message: MessageRef);
+    /// The message given as this machine's input (the session's from here).
+    fn send(&mut self, message: NetMessage);
     /// The current player's saved group 0x15 reset (`mSavedGroups.Reset(0x15, 1)`).
     fn reset_saved_group(&mut self, world: &mut World);
     /// The click's confirmation effect, shown to `player` only.
@@ -366,10 +362,10 @@ pub trait EditorHost {
     fn reload_technologies(&mut self, player: PlayerId, world: &mut World);
 
     /// The message of a selecting click or lasso applied to the editor's selection and released.
-    fn editor_click(&mut self, message: MessageRef, world: &mut World);
-    fn editor_lasso(&mut self, message: MessageRef, world: &mut World);
+    fn editor_click(&mut self, message: &NetMessage, world: &mut World);
+    fn editor_lasso(&mut self, message: &NetMessage, world: &mut World);
     /// The editor's click at the mouse; the message that deselects, if it does.
-    fn deselect_at_mouse(&mut self, rotating: bool, world: &mut World) -> Option<MessageRef>;
+    fn deselect_at_mouse(&mut self, rotating: bool, world: &mut World) -> Option<NetMessage>;
     /// The selected units in the rectangle deselected.
     fn deselect_in(&mut self, rectangle: GeRectangle, world: &mut World);
     fn update_object_selection(&mut self, world: &mut World);

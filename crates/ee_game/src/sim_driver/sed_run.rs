@@ -30,10 +30,7 @@ pub(crate) enum Act {
         reply: mpsc::Sender<Step>,
         result: Step,
     },
-    Call {
-        code: fn(usize),
-        arg: usize,
-    },
+    Call(Box<dyn FnOnce() + Send>),
     /// The driver's use of a screen ([`on_ui`]).
     Screen(Box<dyn FnOnce(&mut ee_sim::World) + Send>),
 }
@@ -98,15 +95,15 @@ impl Act {
                 let done = StepDone { rounds, outcome: Mutex::new(Some((reply, result))) };
                 crate::gamecpp::msg_direct::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(done));
             }
-            Self::Call { code, arg } => code(arg),
+            Self::Call(run) => run(),
             Self::Screen(run) => run(sim_world),
         }
     }
 }
 
-/// `code(arg)` run by the UI thread as an action of its own (the UI fixture's: was EETestFixture.cpp's FixtureAction).
-pub fn post_call(code: fn(usize), arg: usize) {
-    post(Act::Call { code, arg });
+/// `run` by the UI thread as an action of its own (the UI fixture's: was EETestFixture.cpp's FixtureAction).
+pub fn post_call(run: impl FnOnce() + Send + 'static) {
+    post(Act::Call(Box::new(run)));
 }
 
 fn on_ui_with<R: Send + 'static>(

@@ -301,10 +301,6 @@ pub(crate) enum Switch {
     Restart,
 }
 
-impl Switch {
-    const ALL: [Switch; 5] = [Switch::Off, Switch::On, Switch::Stop, Switch::Pause, Switch::Restart];
-}
-
 impl AmbientSounds {
     /// The sounds of these records, silent and off. The clock seeds their random numbers.
     pub(crate) fn new(records: &[Option<EeAppAmbientRecord>]) -> Self {
@@ -320,9 +316,7 @@ impl AmbientSounds {
         Self { fields: Default::default(), playing: Sounds { random, sounds: sounds.collect() } }
     }
 
-    /// The change that a message's parameter names.
-    pub(crate) fn change(&mut self, switch: usize) {
-        let Some(switch) = Switch::ALL.get(switch) else { return };
+    pub(crate) fn change(&mut self, switch: Switch) {
         let (fields, host) = (&mut self.fields, &mut AmbientIoHost(&mut self.playing, None, 0.0));
         match switch {
             Switch::Off => ambient::set_enabled(fields, host, false),
@@ -352,7 +346,7 @@ impl AmbientSounds {
 
 /// The change asked of the graphics worker. It handles it before its next frame; nothing waits for that.
 fn ask(switch: Switch) {
-    crate::rts::render_objects::post(super::graphics::AMBIENT_SOUNDS, switch as usize);
+    crate::rts::graphics::post(crate::rts::graphics::Request::AmbientSounds(switch));
 }
 
 pub(crate) fn set_enabled(enabled: bool) {
@@ -415,30 +409,22 @@ mod tests {
         let mut s = sounds(2);
         s.fields.mNextUpdateFrame = 10;
         assert!(!s.count_frame(), "off at the start");
-        s.change(Switch::On as usize);
+        s.change(Switch::On);
         assert!(!s.count_frame(), "on, and not due");
-        s.change(Switch::Restart as usize);
+        s.change(Switch::Restart);
         assert!(s.count_frame());
         s.playing.sounds[1].fields.mVolume = 0.5;
-        s.change(Switch::Pause as usize);
+        s.change(Switch::Pause);
         assert_eq!(s.playing.sounds[1].fields.mVolume, 0.0);
         assert!(!s.count_frame());
-        s.change(Switch::Restart as usize);
+        s.change(Switch::Restart);
         assert!(s.count_frame());
         s.playing.sounds[1].fields.mVolume = 0.5;
-        s.change(Switch::Stop as usize);
+        s.change(Switch::Stop);
         assert_eq!(s.playing.sounds[1].fields.mVolume, 0.0);
         assert!(s.count_frame(), "a stop leaves the updates on");
-        s.change(Switch::Off as usize);
+        s.change(Switch::Off);
         assert!(!s.count_frame());
-        s.change(Switch::ALL.len());
-    }
-
-    #[test]
-    fn each_switch_keeps_its_number_in_a_message() {
-        for (number, switch) in Switch::ALL.into_iter().enumerate() {
-            assert_eq!(switch as usize, number);
-        }
     }
 
     #[test]

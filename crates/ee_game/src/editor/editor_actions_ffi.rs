@@ -18,7 +18,7 @@ use crate::editor::editor_unit_ffi::{send_to_unit_tab, UnitEvent};
 use crate::gamecpp::map::terrain_in;
 use crate::gamecpp::mrecord::{self, EeGamecppMrValue};
 use crate::gamecpp::records::{player_in, with_unit_in};
-use crate::lle::nemsg;
+use crate::lle::nemsg::{self, NetMessage};
 use crate::sim_world::WorldCell;
 
 struct Host<'a> {
@@ -261,12 +261,12 @@ impl SelectionHost for Selection<'_> {
     }
 }
 
-fn is(message: usize, id: EEMessageID) -> bool {
+fn is(message: &NetMessage, id: EEMessageID) -> bool {
     nemsg::message_type(message) == id as u8
 }
 
 /// The click a selection message stands for; none for any other message.
-fn click(message: usize) -> Option<Click> {
+fn click(message: &NetMessage) -> Option<Click> {
     let unit = || SavedUnitId::new(mrecord::word(message, 1));
     if is(message, EEMessageID::kMessageSelectUnit) {
         Some(Click::Select(unit()))
@@ -281,7 +281,7 @@ fn click(message: usize) -> Option<Click> {
     }
 }
 
-fn lasso(message: usize) -> Option<Lasso> {
+fn lasso(message: &NetMessage) -> Option<Lasso> {
     let mode = if is(message, EEMessageID::kMessageSelectUnits) {
         LassoMode::Replace
     } else if is(message, EEMessageID::kMessageAddUnitsToSelectedGroup) {
@@ -296,31 +296,25 @@ fn lasso(message: usize) -> Option<Lasso> {
 }
 
 impl Selection<'_> {
-    /// Apply and release the message of a click action.
-    pub(crate) fn click(&mut self, message: usize, world: &mut World) {
-        if message != 0 {
-            apply_click(self, click(message), world);
-            nemsg::release(message);
-        }
+    /// Apply the message of a click action.
+    pub(crate) fn click(&mut self, message: &NetMessage, world: &mut World) {
+        apply_click(self, click(message), world);
     }
 
-    /// Apply and release the message of a lasso action.
-    pub(crate) fn lasso(&mut self, message: usize, world: &mut World) {
-        if message != 0 {
-            apply_lasso(self, lasso(message), world);
-            nemsg::release(message);
-        }
+    /// Apply the message of a lasso action.
+    pub(crate) fn lasso(&mut self, message: &NetMessage, world: &mut World) {
+        apply_lasso(self, lasso(message), world);
     }
 
-    /// The message of a click at the mouse, for the action that posts it; 0 when it changes nothing.
-    pub(crate) fn click_message(&mut self, rotating: bool, world: &mut World) -> usize {
+    /// The message of a click at the mouse, for the action that posts it; none when it changes nothing.
+    pub(crate) fn click_message(&mut self, rotating: bool, world: &mut World) -> Option<NetMessage> {
         match click_execute(self, rotating, world) {
-            Some(Click::Toggle(unit)) => mrecord::new_record(
+            Some(Click::Toggle(unit)) => Some(mrecord::new_record(
                 EEMessageID::kMessageAddUnitToSelectedGroup as u8,
                 &[EeGamecppMrValue::integer(unit.raw().into())],
-            ),
-            Some(Click::Clear) => mrecord::new_record(EEMessageID::kMessageUnselectAllUnits as u8, &[]),
-            Some(Click::Select(_) | Click::Add(_)) | None => 0,
+            )),
+            Some(Click::Clear) => Some(mrecord::new_record(EEMessageID::kMessageUnselectAllUnits as u8, &[])),
+            Some(Click::Select(_) | Click::Add(_)) | None => None,
         }
     }
 

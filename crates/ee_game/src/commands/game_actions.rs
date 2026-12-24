@@ -26,6 +26,7 @@ use ee_sim::World;
 use crate::commands::game_actions_host::*;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::persistent::MemFile;
+use crate::lle::nemsg::NetMessage;
 use crate::sim_world::ReleasedWorld;
 
 /// Commands dispatched on the UI thread. The discriminants are retained for
@@ -63,8 +64,8 @@ pub enum ActionKind {
 #[derive(Debug, Clone)]
 pub struct GaState {
     pub mKind: ActionKind,
-    /// The message built and not sent yet (`EEMessage*`: the click, lasso, build and calamity).
-    pub mMessage: Option<NonZeroUsize>,
+    /// The message built and not sent yet (the click, lasso, build and calamity).
+    pub mMessage: Option<NetMessage>,
     /// The calamity's class (`EECalamityClass*`).
     pub mCalamityClass: Option<NonZeroUsize>,
     /// The editor paint's record (`EESEAPaintRust`'s: `editor_actions.rs`).
@@ -132,7 +133,7 @@ pub struct EeScreensGaFields {
     state: GaState,
     /// The quick save in memory.
     pub(crate) saved: Option<MemFile>,
-    pub(crate) selection_tail: Vec<MessageRef>,
+    pub(crate) selection_tail: Vec<NetMessage>,
     pub(crate) data: crate::gamecpp::game_actions_cpp_host::ActionData,
 }
 
@@ -316,7 +317,7 @@ impl Group {
 
 /// What a click onto a unit comes to.
 enum Order {
-    Send(MessageRef),
+    Send(NetMessage),
     /// A plain move to the clicked point.
     Move,
     Nothing,
@@ -365,14 +366,8 @@ impl PathTo {
 // ---- the kinds' destructor and runs ----
 
 impl<H: GaHost> Ga<'_, H> {
-    /// The destructor: the message not sent released, the improvement's unit released, the quick save's file deleted.
+    /// The destructor: the improvement's unit released, the quick save's file deleted.
     pub fn free(&mut self, world: &mut World) {
-        if let Some(message) = self.r.mMessage {
-            self.h.release_message(message);
-        }
-        for message in std::mem::take(&mut self.r.selection_tail) {
-            self.h.release_message(message);
-        }
         if self.r.mKind == ActionKind::Upgrade {
             if let Some(unit) = self.h.held_unit(self.r.mUnit, world) {
                 self.h.release(unit, world);
@@ -467,9 +462,9 @@ impl<H: SelectHost + EditorHost> Ga<'_, H> {
     fn editor_selection(&mut self, kind: ActionKind, world: &mut World) {
         if let Some(message) = self.r.mMessage.take() {
             if is_editor_click(kind) {
-                self.h.editor_click(message, world);
+                self.h.editor_click(&message, world);
             } else {
-                self.h.editor_lasso(message, world);
+                self.h.editor_lasso(&message, world);
             }
         }
         if kind == ActionKind::TriggerClick || kind == ActionKind::TriggerLasso {
@@ -535,7 +530,7 @@ impl<H: SelectHost> Ga<'_, H> {
         }));
     }
 
-    fn post_message(&mut self, message: MessageRef) {
+    fn post_message(&mut self, message: NetMessage) {
         self.r.mMessage = Some(message);
         self.post();
     }
@@ -593,7 +588,7 @@ impl<H: SelectHost> Ga<'_, H> {
 // ---- the orders: the right click (EEAMouseClick) ----
 
 impl<H: OrderHost> Ga<'_, H> {
-    fn path_to(&mut self, to: PathTo) -> MessageRef {
+    fn path_to(&mut self, to: PathTo) -> NetMessage {
         self.h.record(
             EEMessageID::kMessagePathTo,
             &[
@@ -669,7 +664,7 @@ impl<H: OrderHost> Ga<'_, H> {
 
     /// `CreateLoadTransportMessage`: the group's transport of the category loads the group, or into the clicked
     /// transport of its class; `None` when nothing fits.
-    fn load_transport(&mut self, category: EEUnitCategory, target_id: u32, world: &World) -> Option<MessageRef> {
+    fn load_transport(&mut self, category: EEUnitCategory, target_id: u32, world: &World) -> Option<NetMessage> {
         let load = |g: &mut Self, transport: u32, into: ActionValue| {
             Some(g.h.record(EEMessageID::kMessageLoadTransport, &[transport.into(), into, 0.into()]))
         };

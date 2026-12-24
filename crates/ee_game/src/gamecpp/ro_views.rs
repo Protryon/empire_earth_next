@@ -385,7 +385,6 @@ fn te_terrain_frame(
     let highlights: Vec<_> =
         brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect();
     let grid_runs = &s.grid_runs;
-    let grid_mode = crate::rts::render_objects::grid_mode() != 0;
     let grid_phase = g.renderer().game_scene().clocks.grid_phase;
     let sampler = TerrainSampler::for_settings(
         frame.media.trilinear,
@@ -442,7 +441,7 @@ fn te_terrain_frame(
                         terrain.is_valid_tile(x, y)
                     }));
                 }
-                if grid_mode {
+                if s.grid_mode != 0 {
                     let start = draw.grid_corners.len() as u32;
                     draw.grid_corners.extend(grid_corners(bounds, visible));
                     let end = draw.grid_corners.len() as u32;
@@ -624,10 +623,19 @@ pub struct Snapshot {
     brush: Option<[i32; 4]>,
     /// the map's tile runs as of the frame (four longs each)
     grid_runs: Vec<[i32; 4]>,
+    /// EEROTerrain's `mGridMode`: 0 without the terrain's grid. It stays from frame to frame, until a request steps it.
+    grid_mode: i32,
     /// `gUnitPanelActive`: the current player has a selection or a viewed unit, so the unit panel is shown
     pub(crate) unit_panel: bool,
     /// the HUD is in its cinematic mode
     cinematic: bool,
+}
+
+impl Snapshot {
+    /// The grid's mode one step forwards or backwards through 0..17, wrapping around.
+    pub(crate) fn step_grid(&mut self, backwards: bool) {
+        self.grid_mode = ee_render::gfx::terrain::grid_mode_step(self.grid_mode, backwards);
+    }
 }
 
 /// `gOrthographicView`.

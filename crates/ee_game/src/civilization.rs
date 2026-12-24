@@ -15,10 +15,6 @@ use ee_sim::tech::civ_session::{Replay, ReplayKind};
 #[cfg(test)]
 use ee_sim::tech::civilization::UpgradeBudget;
 
-use crate::gamecpp::persistent::Pf;
-
-/// `kErrorOK`
-const OK: i64 = 0;
 
 pub use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -129,19 +125,14 @@ pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(PlayerHandle,
 }
 
 /// `EEVCWonder::Load`: the wonder list of saves before 0.225, read and dropped; the first read error.
-pub fn wonder_load(major: u32, minor: u32, f: &mut Pf<'_>) -> i64 {
-    let mut r = OK;
+pub fn wonder_load(major: u32, minor: u32, file: &mut ee_base::fs::GameFile) -> ee_base::fs::Result<()> {
+    use ee_base::fs::FsFile as _;
     if major == 0 && minor < 0xe1 {
-        let mut count: u32 = 0;
-        r = f.read_ulong(&mut count);
-        for _ in 0..count {
-            if r == OK {
-                let mut old: u32 = 0;
-                r = f.read_ulong(&mut old);
-            }
+        for _ in 0..file.read_u32()? {
+            file.read_u32()?;
         }
     }
-    r
+    Ok(())
 }
 
 #[cfg(test)]

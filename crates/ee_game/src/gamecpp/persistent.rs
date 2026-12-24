@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
-use ee_base::fs::{FsFile, FsWrite, GameFile};
+use ee_base::fs::{self, Error, FsFile, FsWrite, GameFile};
 use ee_base::math::types::Ge3DPoint;
 use ee_data::value_codecs::{point_3d_load, point_3d_save};
 use ee_render::gfx::manager_obj::EeGfxEffectManager;
@@ -17,107 +17,6 @@ use ee_sim::game_ids::EEPersistentTag;
 
 use super::persist_world::SavedWorld;
 use super::P;
-use ee_base::fs::ResultCode as _;
-
-/// `kErrorOK`.
-pub(super) const PF_OK: i64 = 0;
-/// `kErrorFailed`.
-pub(super) const PF_FAILED: i64 = 9;
-/// `kErrorBeyondEnd`.
-pub(super) const PF_BEYOND_END: i64 = 0xa;
-
-/// An `FSFile*` (any of its kinds: the memory file of a save, a file spec).
-pub struct Pf<'f>(pub &'f mut GameFile);
-
-// (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
-#[allow(clippy::unnecessary_cast)]
-impl Pf<'_> {
-    /// `Read(unsigned long&)`
-    pub fn read_ulong(&mut self, v: &mut u32) -> i64 {
-        self.0.read_u32().store_in(v) as i64
-    }
-    /// `Read(long&)`
-    pub fn read_long(&mut self, v: &mut i32) -> i64 {
-        self.0.read_i32().store_in(v) as i64
-    }
-    /// `Read(unsigned short&)`
-    pub fn read_u16(&mut self, v: &mut u16) -> i64 {
-        self.0.read_u16().store_in(v) as i64
-    }
-    /// `Read(signed char&)`
-    pub fn read_i8(&mut self, v: &mut i8) -> i64 {
-        let mut b = *v as u8;
-        let r = self.0.read_u8().store_in(&mut b);
-        *v = b as i8;
-        r as i64
-    }
-    /// `Read(unsigned char&)`
-    pub fn read_u8(&mut self, v: &mut u8) -> i64 {
-        self.0.read_u8().store_in(v) as i64
-    }
-    /// `Read(float&)`
-    pub fn read_f32(&mut self, v: &mut f32) -> i64 {
-        self.0.read_f32().store_in(v) as i64
-    }
-    /// `Read(bool&)`
-    pub fn read_bool(&mut self, v: &mut bool) -> i64 {
-        self.0.read_bool().store_in(v) as i64
-    }
-    /// `Read(char*, length, read)`: the result and the count read
-    pub fn read_chars(&mut self, out: &mut [u8]) -> (i64, u32) {
-        match self.0.read_text(out) {
-            Ok(n) => (0, n as u32),
-            Err(e) => (e.code() as i64, 0),
-        }
-    }
-    /// `Write(const unsigned long&)` (4 bytes)
-    pub fn write_ulong(&mut self, v: u32) -> i64 {
-        self.0.write_i32(v as u32 as i32).code() as i64
-    }
-    /// `Write(const long&)` (4 bytes)
-    pub fn write_long(&mut self, v: i32) -> i64 {
-        self.0.write_i32(v as i32).code() as i64
-    }
-    /// `Write(const unsigned short&)`
-    pub fn write_u16(&mut self, v: u16) -> i64 {
-        self.0.write_u16(v).code() as i64
-    }
-    /// `Write(const signed char&)`
-    pub fn write_i8(&mut self, v: i8) -> i64 {
-        self.0.write_u8(v as u8).code() as i64
-    }
-    /// `Write(const unsigned char&)`
-    pub fn write_u8(&mut self, v: u8) -> i64 {
-        self.0.write_u8(v).code() as i64
-    }
-    /// `Write(const float&)`
-    pub fn write_f32(&mut self, v: f32) -> i64 {
-        self.0.write_f32(v).code() as i64
-    }
-    /// `Write(const bool&)`
-    pub fn write_bool(&mut self, v: bool) -> i64 {
-        self.0.write_bool(v).code() as i64
-    }
-    /// `Write(const char*, length, written)`: the result and the count written
-    pub fn write_chars_count(&mut self, data: &[u8]) -> (i64, u32) {
-        match self.0.write_text(data) {
-            Ok(n) => (0, n as u32),
-            Err(e) => (e.code() as i64, 0),
-        }
-    }
-    /// `Open(access)`
-    pub fn open(&mut self, access: ee_base::lle_enums::FileAccess) -> i64 {
-        self.0.as_file_mut().open(access).code() as i64
-    }
-    /// `Close()`
-    pub fn close(&mut self) -> i64 {
-        self.0.as_file_mut().close().code() as i64
-    }
-    /// `GetIsOpen()`
-    pub fn is_open(&self) -> bool {
-        self.0.is_open()
-    }
-}
 
 // ------------------------------------------------------------------------- the saved-game persistents by kind
 // (player/tech round 10: was EESaveLoad.cpp's EEPersistentCall, a C++ switch on the tag over these bodies)
@@ -279,12 +178,12 @@ impl ChunkKind {
     }
 }
 
-/// The file format treats a short seed read or write as error 0xe.
-fn seed_status((status, count): (i64, u32)) -> i32 {
-    if status == PF_OK && count != 4 {
-        0xe
+/// The file format treats a short seed read or write as an error of its own (0xe).
+fn whole_seed(count: usize) -> fs::Result<()> {
+    if count == 4 {
+        Ok(())
     } else {
-        status as i32
+        Err(Error::BadPath)
     }
 }
 
@@ -337,22 +236,22 @@ impl SaveChunk {
         }
     }
 
-    fn save(&self, major: u32, minor: u32, file: &mut GameFile, world: &mut ee_sim::World) -> i32 {
+    fn save(&self, major: u32, minor: u32, file: &mut GameFile, world: &mut ee_sim::World) -> fs::Result<()> {
         use super::{fx_world, map_more, persist_parts as parts, persist_world, weather};
         match self {
-            Self::Checksum(set) => parts::save_checksum(set, &mut Pf(file)),
-            Self::Seed(seed) => seed_status(Pf(file).write_chars_count(&seed.to_le_bytes())),
-            Self::Camera(point) => point_3d_save(point, file).code(),
+            Self::Checksum(set) => parts::save_checksum(set, file),
+            Self::Seed(seed) => file.write_text(&seed.to_le_bytes()).and_then(whole_seed),
+            Self::Camera(point) => point_3d_save(point, file),
             Self::Players(players) => parts::save_players(players, major, minor, file, world),
             Self::World(chunk) => persist_world::save(&chunk.snapshot, major, minor, file, chunk.source, world),
-            Self::Multiplayer(physics) => parts::pmh_save(physics.as_ref(), major, minor, &mut Pf(file), world),
-            Self::Calamities(_) => parts::pch_save(major, minor, &mut Pf(file), world),
+            Self::Multiplayer(physics) => parts::pmh_save(physics.as_ref(), major, minor, file, world),
+            Self::Calamities(_) => parts::pch_save(major, minor, file, world),
             Self::Object(chunk) => {
                 let owner = chunk.world_owner;
                 match chunk.object {
-                    SavedObject::Map(object) => map_more::save(owner, object, file, major, minor, world),
+                    SavedObject::Map(object) => Error::check(map_more::save(owner, object, file, major, minor, world)),
                     SavedObject::Scenario(object) => {
-                        ee_sim::scenario::entry::manager_save_for(world, object, file, (major, minor))
+                        Error::check(ee_sim::scenario::entry::manager_save_for(world, object, file, (major, minor)))
                     }
                     SavedObject::Effects(object) => fx_world::save_effects(
                         owner,
@@ -360,9 +259,8 @@ impl SaveChunk {
                         file,
                         SaveVersion::new(major, minor),
                         world,
-                    )
-                    .code(),
-                    SavedObject::Environment(manager) => weather::save(owner, manager, &mut Pf(file), world),
+                    ),
+                    SavedObject::Environment(manager) => weather::save(owner, manager, file, world),
                 }
             }
         }
@@ -375,37 +273,38 @@ impl SaveChunk {
         file: &mut GameFile,
         destination: LoadDestination<'_>,
         world: &mut ee_sim::World,
-    ) -> i32 {
+    ) -> fs::Result<()> {
         use super::{fx_world, map_more, persist_parts as parts, persist_world, weather};
         match self {
-            Self::Checksum(set) => parts::load_checksum(set, &mut Pf(file)),
+            Self::Checksum(set) => parts::load_checksum(set, file),
             Self::Seed(seed) => {
                 let mut bytes = seed.to_le_bytes();
-                let result = Pf(file).read_chars(&mut bytes);
+                let result = file.read_text(&mut bytes);
                 *seed = u32::from_le_bytes(bytes);
-                seed_status(result)
+                result.and_then(whole_seed)
             }
-            Self::Camera(point) => point_3d_load(file).map(|v| *point = v).code(),
+            Self::Camera(point) => point_3d_load(file).map(|v| *point = v),
             Self::Players(players) => parts::load_players(destination, players, major, minor, file, world),
             Self::World(chunk) => persist_world::load(&mut chunk.snapshot, major, minor, file, destination, world),
-            Self::Multiplayer(_) => parts::pmh_load(major, minor, &mut Pf(file), destination, world),
+            Self::Multiplayer(_) => parts::pmh_load(major, minor, file, destination, world),
             Self::Calamities(helper) => {
                 let helper = helper.as_mut().expect("a chunk made for loading");
-                parts::pch_load(destination.owner, helper, major, minor, &mut Pf(file), world)
+                parts::pch_load(destination.owner, helper, major, minor, file, world)
             }
             Self::Object(chunk) => match chunk.object {
-                SavedObject::Map(object) => map_more::load(destination.owner, object, file, major, minor, world),
+                SavedObject::Map(object) => {
+                    Error::check(map_more::load(destination.owner, object, file, major, minor, world))
+                }
                 SavedObject::Scenario(object) => {
-                    load_scenario_manager(object, file, (major, minor), destination.source, world)
+                    Error::check(load_scenario_manager(object, file, (major, minor), destination.source, world))
                 }
                 SavedObject::Effects(object) => fx_world::load_effects(
                     fx_world::manager_in(object).as_deref(),
                     file,
                     SaveVersion::new(major, minor),
                     world,
-                )
-                .code(),
-                SavedObject::Environment(manager) => weather::load(destination.owner, manager, &mut Pf(file), world),
+                ),
+                SavedObject::Environment(manager) => weather::load(destination.owner, manager, file, world),
             },
         }
     }
@@ -426,7 +325,7 @@ impl std::fmt::Debug for MemFile {
 
 impl MemFile {
     pub fn new(block_size: usize, block_count: usize) -> MemFile {
-        let state = ee_base::fs::MemoryBuffer::new(block_size, true, block_count);
+        let state = fs::MemoryBuffer::new(block_size, true, block_count);
         MemFile(MemoryFile::new(state))
     }
 
@@ -435,7 +334,7 @@ impl MemFile {
     }
 
     /// `body` over the memory file's state.
-    pub(crate) fn with_state<R>(&mut self, body: impl FnOnce(&mut ee_base::fs::MemoryBuffer) -> R) -> R {
+    pub(crate) fn with_state<R>(&mut self, body: impl FnOnce(&mut fs::MemoryBuffer) -> R) -> R {
         body(self.0.state_mut())
     }
 
@@ -445,12 +344,12 @@ impl MemFile {
     }
 
     /// `Load(inFile)`: the contents from a length-prefixed block of `file`.
-    pub fn load(&mut self, file: &mut dyn FsFile) -> i64 {
-        self.with_state(|state| state.load_prefixed(file)).code() as i64
+    pub fn load(&mut self, file: &mut dyn FsFile) -> fs::Result<()> {
+        self.with_state(|state| state.load_prefixed(file))
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
-    pub fn save(&mut self, file: &mut dyn FsWrite) -> i64 {
-        self.with_state(|state| state.save_prefixed(file)).code() as i64
+    pub fn save(&mut self, file: &mut dyn FsWrite) -> fs::Result<()> {
+        self.with_state(|state| state.save_prefixed(file))
     }
 }
 
@@ -463,8 +362,8 @@ pub(crate) struct FullFile {
 
 #[cfg(test)]
 impl FsWrite for FullFile {
-    fn write_bytes(&mut self, data: &[u8]) -> ee_base::fs::Result<usize> {
-        self.room = self.room.checked_sub(data.len()).ok_or(ee_base::fs::Error::Failed)?;
+    fn write_bytes(&mut self, data: &[u8]) -> fs::Result<usize> {
+        self.room = self.room.checked_sub(data.len()).ok_or(fs::Error::Failed)?;
         self.written.extend_from_slice(data);
         Ok(data.len())
     }
@@ -474,12 +373,12 @@ impl FsWrite for FullFile {
 /// before the file closes, including on error returns and unwinding.
 struct ChunkFile<'a> {
     file: MemoryFile,
-    payload: &'a mut ee_base::fs::MemoryBuffer,
+    payload: &'a mut fs::MemoryBuffer,
 }
 
 impl<'a> ChunkFile<'a> {
-    fn new(payload: &'a mut ee_base::fs::MemoryBuffer) -> Self {
-        let mut file = MemoryFile::new(ee_base::fs::MemoryBuffer::new(1, false, 0));
+    fn new(payload: &'a mut fs::MemoryBuffer) -> Self {
+        let mut file = MemoryFile::new(fs::MemoryBuffer::new(1, false, 0));
         std::mem::swap(payload, file.state_mut());
         Self { file, payload }
     }
@@ -497,34 +396,32 @@ impl Drop for ChunkFile<'_> {
 
 /// The borrowed file is always dropped before the chunk is finalized.
 pub(super) fn save_chunk(
-    chunk: &mut ee_base::fs::Chunk,
+    chunk: &mut fs::Chunk,
     major: u32,
     minor: u32,
     item: &SaveChunk,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    (chunk.save_persistent(major, minor, |payload| {
+) -> fs::Result<()> {
+    chunk.save_persistent(major, minor, |payload| {
         let mut file = ChunkFile::new(payload);
-        let status = item.save(major, minor, file.file(), sim_world);
-        ee_base::fs::Error::check(status).map(|()| item.tag())
-    }))
-    .code()
+        item.save(major, minor, file.file(), sim_world).map(|()| item.tag())
+    })
 }
 
 /// The chunk's payload as a value. A failed load deletes what it had made.
 pub(super) fn load_chunk(
-    chunk: &mut ee_base::fs::Chunk,
+    chunk: &mut fs::Chunk,
     destination: LoadDestination<'_>,
     sim_world: &mut ee_sim::World,
-) -> ee_base::fs::Result<SaveChunk> {
+) -> fs::Result<SaveChunk> {
     chunk.load_persistent(|tag, major, minor, payload| {
-        let kind = ChunkKind::of_tag(tag).ok_or(ee_base::fs::Error::NotFound)?;
+        let kind = ChunkKind::of_tag(tag).ok_or(fs::Error::NotFound)?;
         let mut item = kind.create(destination, sim_world);
-        let status = {
+        let loaded = {
             let mut file = ChunkFile::new(payload);
             item.load(major, minor, file.file(), destination, sim_world)
         };
-        match ee_base::fs::Error::check(status) {
+        match loaded {
             Ok(()) => Ok(item),
             Err(error) => {
                 item.release(sim_world);
@@ -571,8 +468,8 @@ mod tests {
     }
 
     /// A chunk of `tag` whose payload is `words`, back at its start.
-    fn stored(tag: i32, words: &[u32]) -> ee_base::fs::Chunk {
-        let mut chunk = ee_base::fs::Chunk::new();
+    fn stored(tag: i32, words: &[u32]) -> fs::Chunk {
+        let mut chunk = fs::Chunk::new();
         chunk.tag = tag;
         let payload = chunk.begin_save_mut().unwrap();
         for word in words {
@@ -596,11 +493,11 @@ mod tests {
         // Zero storms, then a missing manager state.
         let mut chunk = stored(EEPersistentTag::kPersistentEnvironment as i32, &[0]);
         let loaded = load_chunk(&mut chunk, destination, sim_world);
-        assert_eq!(loaded.err(), Some(ee_base::fs::Error::EndOfFile));
+        assert_eq!(loaded.err(), Some(fs::Error::EndOfFile));
         assert_eq!(Arc::strong_count(&session.environment), before);
         assert_eq!(chunk.payload().unwrap().position(), 4);
         let unknown = load_chunk(&mut stored(9, &[0]), destination, sim_world);
-        assert_eq!(unknown.err(), Some(ee_base::fs::Error::NotFound));
+        assert_eq!(unknown.err(), Some(fs::Error::NotFound));
     }
 
     #[test]
@@ -668,8 +565,8 @@ mod tests {
     #[test]
     fn seed_chunk_keeps_the_tag_version_and_little_endian_payload() {
         let sim_world = &mut ee_sim::World::new();
-        let mut chunk = ee_base::fs::Chunk::new();
-        assert_eq!(save_chunk(&mut chunk, 3, 4, &SaveChunk::Seed(0x1234_5678), sim_world), 0);
+        let mut chunk = fs::Chunk::new();
+        assert_eq!(save_chunk(&mut chunk, 3, 4, &SaveChunk::Seed(0x1234_5678), sim_world), Ok(()));
         assert_eq!((chunk.major, chunk.minor, chunk.tag), (3, 4, EEPersistentTag::kPersistentSeed as i32));
         assert_eq!(chunk.chunk_size, 4);
         assert_eq!(chunk.payload().unwrap().contents(), &[0x78, 0x56, 0x34, 0x12]);
@@ -677,7 +574,7 @@ mod tests {
 
     #[test]
     fn dropping_a_borrowed_file_keeps_the_chunk_open_at_the_written_position() {
-        let mut payload = ee_base::fs::MemoryBuffer::new(16, true, 1);
+        let mut payload = fs::MemoryBuffer::new(16, true, 1);
         {
             let mut wrapper = ChunkFile::new(&mut payload);
             assert_eq!(wrapper.file.state_mut().write(b"chunk"), Ok(5));
@@ -689,7 +586,7 @@ mod tests {
 
     #[test]
     fn chunk_payload_is_restored_during_unwind() {
-        let mut payload = ee_base::fs::MemoryBuffer::new(16, true, 1);
+        let mut payload = fs::MemoryBuffer::new(16, true, 1);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut wrapper = ChunkFile::new(&mut payload);
             let _ = wrapper.file.state_mut().write(b"partial");
@@ -707,18 +604,13 @@ mod tests {
         let mut packed = MemFile::new(16, 1);
         let mut dest = MemFile::new(16, 1);
         assert_eq!(source.with_state(|s| s.write(b"abc")), Ok(3));
-        assert_eq!(source.save(packed.file()), PF_OK);
+        assert_eq!(source.save(packed.file()), Ok(()));
         assert_eq!(packed.with_state(|s| s.set_position(0, 0)), Ok(()));
-        assert_eq!(dest.load(packed.file()), PF_OK);
+        assert_eq!(dest.load(packed.file()), Ok(()));
         assert_eq!(dest.with_state(|s| s.set_position(0, 0)), Ok(()));
         let mut bytes = [0; 3];
         assert_eq!(dest.contents(), b"abc");
         assert_eq!(dest.with_state(|s| s.read(&mut bytes)), Ok(3));
         assert_eq!(bytes, *b"abc");
-    }
-
-    #[test]
-    fn the_error_codes_are_the_engines() {
-        assert_eq!((PF_OK, PF_FAILED, PF_BEYOND_END), (0, 9, 10));
     }
 }
