@@ -411,7 +411,7 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: crate::ids::TileHan
     for unit in h.tile_units(tile) {
         let x = h.unit(unit);
         let t = x.unit_type;
-        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t as i32, x.category as u32)
+        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t as i32, Some(x.category))
             && t != UNIT_TYPE_PATH_POINT
             && x.category != EEUnitCategory::kUnitCategoryAmbient
             && x.complex.is_none_or(|complex| h.unit(complex).foundation == 0)

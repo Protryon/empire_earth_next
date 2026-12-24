@@ -209,7 +209,7 @@ impl EeUnitsUnitClassFields {
         self.animal_id != NO_ANIMAL
     }
     pub fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type as i32, self.category as u32)
+        role.is_of(self.set_roles, self.unit_type as i32, Some(self.category))
     }
 }
 

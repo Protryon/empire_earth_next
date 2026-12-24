@@ -639,7 +639,7 @@ pub struct EeUnitsBuildUnit {
 
 impl EeUnitsBuildUnit {
     pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type, self.category as u32)
+        role.is_of(self.set_roles, self.unit_type, Some(self.category))
     }
 }
 

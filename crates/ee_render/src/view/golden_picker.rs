@@ -612,7 +612,7 @@ fn picker_matches_the_cpp_golden() {
                 unit_type: class.unit_type,
                 category: class.category,
                 projectile: class.projectile,
-                player_missile: Role::PlayerMissile.is_given(class.unit_type as i32, class.category as u32),
+                player_missile: Role::PlayerMissile.is_given(class.unit_type as i32, Some(class.category)),
                 free_camera: c.free_camera,
             };
             if !c.units[u].complex {

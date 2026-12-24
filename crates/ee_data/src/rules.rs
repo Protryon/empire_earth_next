@@ -13,6 +13,7 @@ use crate::msg::{At, Part};
 use crate::node::{Kind, Node};
 use crate::spec::table;
 use crate::text::{self, node_bool, node_float, node_int, node_scalar, parse_yaml, Res};
+use crate::unit_category::EEUnitCategory;
 
 /// A number that is a constant or one of dbworld's values (`EERuleNumber`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -218,11 +219,15 @@ fn named<W: Part + ?Sized>(value: Option<&Node>, where_: &W, key: &str, names: &
     fail!(where_, ": ", key, ": '", t, "' is not ", what);
 }
 
-fn category<W: Part + ?Sized>(value: Option<&Node>, where_: &W, key: &str) -> Res<i32> {
-    named(value, where_, key, UNIT_CATEGORY_NAMES, "a unit category")
+fn category<W: Part + ?Sized>(value: Option<&Node>, where_: &W, key: &str) -> Res<EEUnitCategory> {
+    let t = node_scalar(value, where_, key)?;
+    let Some(category) = EEUnitCategory::named(t) else {
+        fail!(where_, ": ", key, ": '", t, "' is not a unit category")
+    };
+    Ok(category)
 }
 
-fn categories(m: &mut Map, key: &str, current: &[i32]) -> Res<Vec<i32>> {
+fn categories(m: &mut Map, key: &str, current: &[EEUnitCategory]) -> Res<Vec<EEUnitCategory>> {
     let Some(v) = m.list(key)? else { return Ok(current.to_vec()) };
     let mut out = Vec::with_capacity(v.items.len());
     for x in &v.items {
@@ -492,10 +497,10 @@ fn load_civ_builder(c: &mut Content, d: &Node, r: &mut CivBuilderRules) -> Res<(
                         fail!(y.where_(), ": slot is a gather time slot, 0 .. 6");
                     }
                     if let Some(only) = y.get("only_category") {
-                        p.only_category = category(Some(only), &y.where_at(only), "only_category")?;
+                        p.only_category = Some(category(Some(only), &y.where_at(only), "only_category")?);
                     }
                     if let Some(except) = y.get("except_category") {
-                        p.except_category = category(Some(except), &y.where_at(except), "except_category")?;
+                        p.except_category = Some(category(Some(except), &y.where_at(except), "except_category")?);
                     }
                     p.power = reference(&mut y, c, "power", "dbcivpowers", -1)?;
                     if (p.stat == K_CIV_STAT_POWER) != (p.power >= 0) {
@@ -1165,7 +1170,10 @@ mod tests {
         let r = Rules::default();
         assert_eq!(r.combat.minimum_damage, 1);
         assert_eq!(r.combat.fanatic_factor, RuleNumber::world(88, 1));
-        assert_eq!(r.combat.elevation_attackers, vec![5, 6]);
+        assert_eq!(
+            r.combat.elevation_attackers,
+            [EEUnitCategory::kUnitCategoryLand, EEUnitCategory::kUnitCategoryLandCitizen]
+        );
         assert_eq!(r.game_options.map_sizes.len(), 6);
         assert_eq!(r.game_options.map_sizes[1].tiles, 58);
         assert_eq!(r.game_options.speeds[1].factor, RuleNumber::world(81, 1));
@@ -1226,7 +1234,10 @@ mod tests {
         assert_eq!(r.combat.fanatic_factor, RuleNumber::constant(1.5));
         assert_eq!(r.combat.regeneration_interval, 500);
         assert_eq!(r.combat.power_regeneration_interval, 5000);
-        assert_eq!(r.combat.elevation_attackers, vec![5, 6]);
+        assert_eq!(
+            r.combat.elevation_attackers,
+            [EEUnitCategory::kUnitCategoryLand, EEUnitCategory::kUnitCategoryLandCitizen]
+        );
     }
 
     #[test]
@@ -1236,7 +1247,7 @@ mod tests {
         let mut r = Rules::default();
         r.load(&mut c).unwrap();
         assert_eq!(r.combat.fanatic_factor, RuleNumber::integer(2));
-        assert_eq!(r.combat.elevation_attackers, vec![5]);
+        assert_eq!(r.combat.elevation_attackers, [EEUnitCategory::kUnitCategoryLand]);
     }
 
     #[test]

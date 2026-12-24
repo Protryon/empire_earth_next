@@ -1080,7 +1080,7 @@ impl<T: Trace> MouseHost for T {
         self.ab(Op::MdGhost, ghost.into(), 0) != 0
     }
     fn ghost_is_farm(&mut self, ghost: u32, _: &mut World) -> bool {
-        ee_data::unit_roles::Role::Farm.is_given(self.ab(Op::MdGhost, ghost.into(), 1) as i32, 0)
+        ee_data::unit_roles::Role::Farm.is_given(self.ab(Op::MdGhost, ghost.into(), 1) as i32, None)
     }
     fn ghost_tile(&mut self, ghost: u32, _: &mut World) -> [i64; 2] {
         [self.ab(Op::MdGhost, ghost.into(), 2), self.ab(Op::MdGhost, ghost.into(), 3)]

@@ -69,8 +69,7 @@ pub struct EeUnitRecord {
 
 impl EeUnitRecord {
     pub(super) fn is_airplane(&self) -> bool {
-        let category = self.category.map_or(u32::MAX, |c| c as u32);
-        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type as i32, category)
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type as i32, self.category)
     }
 
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {

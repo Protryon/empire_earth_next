@@ -89,7 +89,7 @@ pub struct EeUnitsAgUnit {
 
 impl EeUnitsAgUnit {
     fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type as i32, self.category as u32)
+        role.is_of(self.set_roles, self.unit_type as i32, Some(self.category))
     }
     fn flies(&self) -> bool {
         self.has_role(Role::Airplane)

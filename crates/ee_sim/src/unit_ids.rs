@@ -1,9 +1,10 @@
-//! The units' named integer constants (ee/EEUnitClassIDs.h: the AI kinds, categories, families, unit types and the
+//! The units' named integer constants (ee/EEUnitClassIDs.h: the AI kinds, families, unit types and the
 //! class flags; ee/EEUnitAction.h: the action and trigger ids; ee/EEUnitGoal.h: the goal kinds).
 //! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
 use crate::numbered::with_from_id;
+pub use ee_data::unit_category::EEUnitCategory;
 
 /// The line of units a class belongs to for the computer players (`mAIKind` of dbobjects): what they train together
 /// and count, and what a class counters (`counter_kind1..3`). The table may have lines without a name here, and a mod
@@ -38,84 +39,6 @@ impl AiKind {
     pub const fn number(self) -> i32 {
         self.0
     }
-}
-
-with_from_id! {
-/// Unit class categories (dbobjects record +0x120, EEUnitClass::mCategory): EEUnitClass::CreateUnitClasses 0x6358b1 builds one EEUC* subclass per category.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EEUnitCategory {
-    /// CreateUnitClasses 0x6358b1: category 0 -> new EEUCAmbient (RTTI); setrilo UnitClassCode
-    #[default]
-    kUnitCategoryAmbient = 0,
-    /// CreateUnitClasses 0x6358b1: category 1 -> new EEUCResource (RTTI); setrilo UnitClassCode
-    kUnitCategoryResource = 1,
-    /// CreateUnitClasses 0x6358b1: category 2 -> new EEUCBuilding (RTTI); setrilo UnitClassCode
-    kUnitCategoryBuilding = 2,
-    /// CreateUnitClasses 0x6358b1: category 3 -> new EEUCAirplane (RTTI); setrilo UnitClassCode
-    kUnitCategoryAirplane = 3,
-    /// CreateUnitClasses 0x6358b1: category 4 -> new EEUCNaval (RTTI); setrilo UnitClassCode
-    kUnitCategoryNaval = 4,
-    /// CreateUnitClasses 0x6358b1: category 5 -> new EEUCLand (RTTI); setrilo UnitClassCode
-    kUnitCategoryLand = 5,
-    /// CreateUnitClasses 0x6358b1: category 6 -> new EEUCLandCitizen (RTTI); setrilo UnitClassCode
-    kUnitCategoryLandCitizen = 6,
-    /// CreateUnitClasses 0x6358b1: category 7 -> new EEUCHelicopter (RTTI); setrilo UnitClassCode
-    kUnitCategoryHelicopter = 7,
-    /// setrilo unit_class.h UnitClassCode kLand8; CreateUnitClasses 0x6358b1 builds EEUCLand for it; no dbobjects record has it
-    kUnitCategoryLand8 = 8,
-    /// CreateUnitClasses 0x6358b1: category 9 -> new EEUCProjectile (RTTI); setrilo UnitClassCode
-    kUnitCategoryProjectile = 9,
-    /// CreateUnitClasses 0x6358b1: category 10 -> new EEUCSubmergedNaval (RTTI); setrilo UnitClassCode
-    kUnitCategorySubmergedNaval = 0xa,
-    /// CreateUnitClasses 0x6358b1: category 11 -> new EEUCBomb (RTTI); setrilo UnitClassCode
-    kUnitCategoryBomb = 0xb,
-    /// CreateUnitClasses 0x6358b1: category 12 -> new EEUCMissile (RTTI); setrilo UnitClassCode
-    kUnitCategoryMissile = 0xc,
-    /// CreateUnitClasses 0x6358b1: category 13 -> new EEUCLandPriest (RTTI); setrilo UnitClassCode
-    kUnitCategoryLandPriest = 0xd,
-    /// CreateUnitClasses 0x6358b1: category 14 -> new EEUCNavalPriest (RTTI); setrilo UnitClassCode
-    kUnitCategoryNavalPriest = 0xe,
-    /// setrilo unit_class.h UnitClassCode kLand15; CreateUnitClasses 0x6358b1 builds EEUCLand for it; no dbobjects record has it
-    kUnitCategoryLand15 = 0xf,
-    /// CreateUnitClasses 0x6358b1: category 16 -> new EEUCLandTransport (RTTI); setrilo UnitClassCode
-    kUnitCategoryLandTransport = 0x10,
-    /// CreateUnitClasses 0x6358b1: category 17 -> new EEUCHelicopterTransport (RTTI); setrilo UnitClassCode
-    kUnitCategoryHelicopterTransport = 0x11,
-    /// CreateUnitClasses 0x6358b1: category 18 -> new EEUCNavalTransport (RTTI); setrilo UnitClassCode
-    kUnitCategoryNavalTransport = 0x12,
-    /// setrilo unit_class.h UnitClassCode kBuilding19; CreateUnitClasses 0x6358b1 builds EEUCBuilding for it; no dbobjects record has it
-    kUnitCategoryBuilding19 = 0x13,
-    /// CreateUnitClasses 0x6358b1: category 20 -> new EEUCTorpedo (RTTI); setrilo UnitClassCode
-    kUnitCategoryTorpedo = 0x14,
-    /// CreateUnitClasses 0x6358b1: category 21 -> new EEUCNavalBuilding (RTTI); setrilo UnitClassCode
-    kUnitCategoryNavalBuilding = 0x15,
-    /// CreateUnitClasses 0x6358b1: category 22 -> new EEUCNavalCitizen (RTTI); setrilo UnitClassCode
-    kUnitCategoryNavalCitizen = 0x16,
-    /// CreateUnitClasses 0x6358b1: category 23 -> new EEUCLandMilitaryHero (RTTI); setrilo UnitClassCode
-    kUnitCategoryLandMilitaryHero = 0x17,
-    /// CreateUnitClasses 0x6358b1: category 24 -> new EEUCMiningBuilding (RTTI); setrilo UnitClassCode
-    kUnitCategoryMiningBuilding = 0x18,
-    /// CreateUnitClasses 0x6358b1: category 25 -> new EEUCGate (RTTI); setrilo UnitClassCode
-    kUnitCategoryGate = 0x19,
-    /// CreateUnitClasses 0x6358b1: category 26 -> new EEUCHelicopterPriest (RTTI); setrilo UnitClassCode
-    kUnitCategoryHelicopterPriest = 0x1a,
-    /// CreateUnitClasses 0x6358b1: category 27 -> new EEUCSeaAnimal (RTTI); setrilo UnitClassCode
-    kUnitCategorySeaAnimal = 0x1b,
-    /// CreateUnitClasses 0x6358b1: category 28 -> new EEUCAirAnimal (RTTI); setrilo UnitClassCode
-    kUnitCategoryAirAnimal = 0x1c,
-    /// CreateUnitClasses 0x6358b1: category 29 -> new EEUCFortress (RTTI); setrilo UnitClassCode
-    kUnitCategoryFortress = 0x1d,
-    /// CreateUnitClasses 0x6358b1: category 30 -> new EEUCBuildingPriest (RTTI); setrilo UnitClassCode
-    kUnitCategoryBuildingPriest = 0x1e,
-    /// CreateUnitClasses 0x6358b1: category 31 -> new EEUCSpaceship (RTTI); setrilo UnitClassCode
-    kUnitCategorySpaceship = 0x1f,
-    /// CreateUnitClasses 0x6358b1: category 32 -> new EEUCSpaceBuilding (RTTI); setrilo UnitClassCode
-    kUnitCategorySpaceBuilding = 0x20,
-    /// CreateUnitClasses 0x6358b1: category 33 -> new EEUCSpaceTransport (RTTI); setrilo UnitClassCode
-    kUnitCategorySpaceTransport = 0x21,
-    /// CreateUnitClasses 0x6358b1: category 34 -> new EEUCPlanetSpaceship (RTTI); setrilo UnitClassCode
-    kUnitCategoryPlanetSpaceship = 0x22,
-}
 }
 
 /// Unit families (dbobjects record +0x68, EEUnitClass::mL1C8 / mFamily): the row index of dbfamily.dat.
