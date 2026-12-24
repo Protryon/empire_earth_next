@@ -110,7 +110,7 @@ mod upgrade_level_tests {
         let (u, classes, data) = world.upgrade_with_data_mut(upgrade).unwrap();
         let before = u.levels[9];
         let (c, p) = u.linked_classes(classes);
-        change_level_with_classes(data, u, c, p, 9, 1);
+        change_level_with_classes(data, u, c, p, ee_sim::game_ids::EEImprovementKind::kImprovementHitPoints, 1);
         assert_eq!(u.levels[9], before + 1);
         assert_eq!((c.unwrap().as_handle(), p.unwrap().as_handle()), (cls, proj));
     }

@@ -890,7 +890,11 @@ impl EditorHost for CommandContext<'_> {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
         let (player, unit_type) = records::owner_and_type(unit, world).expect("live unit class");
         if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player) {
-            refs.apply_improvement(unit_type as i32, improvement as i32, lower, world);
+            refs.apply_improvement(
+                ee_sim::units::player::ImprovementOrder { unit_type, kind: improvement },
+                lower,
+                world,
+            );
         }
         let tab = editor_form_ffi::current_tab(EditorPage::Units);
         send_unit_event(tab, UnitEvent::ShowUnit(Some(unit)), world);

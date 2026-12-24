@@ -538,7 +538,7 @@ pub(crate) fn improvement_name(
         },
         sim_world,
     )?;
-    ee_sim::units::improve::class_improvement_name(&fields, attr as i32)
+    ee_sim::units::improve::class_improvement_name(&fields, attr)
 }
 
 pub(crate) fn improvement_gain(
@@ -559,7 +559,7 @@ pub(crate) fn improvement_gain(
                 &up.fields,
                 up.levels(),
                 level,
-                attr as i32,
+                attr,
             ))
         },
         sim_world,

@@ -19,7 +19,7 @@ pub(super) fn improve_cost(
     handle: PlayerHandle,
     order: crate::units::player::ImprovementOrder,
 ) -> Option<more::EeAiUnitsImproveCost> {
-    let ty = order.unit_type as usize;
+    let ty = order.unit_type.index();
     let player = world.player_by_handle(handle)?;
     let class = ClassView::from_class(world.unit_classes().at(ty)?);
     let tech = world.tech();
@@ -32,7 +32,7 @@ pub(super) fn improve_cost(
     let slot = player.objects.upgrades.get(ty).copied().flatten();
     let scale = world.upgrade(slot).map_or(0.0, |u| u.fields.cost_scale);
     let modifier = player.computer().map(|cp| cp.fields.cost_scale());
-    let cost_factor = upgrade.factors[order.index as usize].scale;
+    let cost_factor = upgrade.factors[order.kind as usize].scale;
     let level = order.level_in(world, Some(handle));
     let factor = cost_factor * level as f32;
     let cost = std::array::from_fn(|i| {

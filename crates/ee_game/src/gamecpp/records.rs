@@ -346,12 +346,16 @@ pub(crate) fn owner_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Opti
 
 /// Preserve staged player handles while reading the class of the same unit.
 #[cfg(not(test))]
-pub(crate) fn owner_and_type(u: UnitHandle, sim_world: &ee_sim::World) -> Option<(Option<PlayerHandle>, u32)> {
+pub(crate) fn owner_and_type(
+    u: UnitHandle,
+    sim_world: &ee_sim::World,
+) -> Option<(Option<PlayerHandle>, ee_sim::ids::ClassId)> {
     read_unit_in(
         UnitKey::of(u),
         |world, unit| {
             let owner = unit.rts.player.and_then(|id| world.player_key(id));
-            Some((owner, world.class(unit.unit.unit_class?)?.fields.unit_type))
+            let unit_type = world.class(unit.unit.unit_class?)?.fields.unit_type;
+            Some((owner, ee_sim::ids::ClassId::from_record(unit_type as i32)?))
         },
         sim_world,
     )

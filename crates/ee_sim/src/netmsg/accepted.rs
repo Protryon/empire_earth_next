@@ -2,7 +2,8 @@
 //! resolve the same wire positions against the roster at the point of execution.
 use super::{t, PlayerNotice, Record, SelectionEdit};
 use crate::ai::command_trade::{exchange_in, Exchange};
-use crate::ids::{GroupId, PlayerHandle, PlayerId, UnitHandle};
+use crate::game_ids::EEImprovementKind;
+use crate::ids::{ClassId, GroupId, PlayerHandle, PlayerId, UnitHandle};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::{
@@ -190,7 +191,7 @@ impl Sender {
     /// EEMRemoveImprovement (0x4c45b8). The clicked unit determines the type.
     /// Every matching live complex member cancels one entry on the sender,
     /// regardless of which player owns the clicked unit.
-    fn cancel_selected(self, world: &mut World, target: u32, index: i32) {
+    fn cancel_selected(self, world: &mut World, target: u32, kind: EEImprovementKind) {
         use super::{Simulation, View};
         let clicked = linked_unit(world, target);
         let mut view = View(world);
@@ -198,7 +199,11 @@ impl Sender {
             return;
         }
         let unit_type = view.unit_type(clicked);
-        let order = crate::units::player::ImprovementOrder { unit_type, index };
+        let Some(order) = ClassId::from_record(unit_type as i32)
+            .map(|unit_type| crate::units::player::ImprovementOrder { unit_type, kind })
+        else {
+            return;
+        };
         for i in 0..view.group_count(self.group) {
             let mut view = View(world);
             let member = view.group_unit(self.group, i);
@@ -221,7 +226,11 @@ enum LocalOrder {
     Collision(CollisionCommand),
     Exchange(Exchange),
     Formation(FormationOrder),
-    RemoveImprovement { target: u32, index: i32 },
+    /// Without a kind the record's number names no improvement, and nothing can be queued for it.
+    RemoveImprovement {
+        target: u32,
+        kind: Option<EEImprovementKind>,
+    },
     Selection(SelectionEdit),
 }
 
@@ -234,7 +243,9 @@ impl LocalOrder {
             t::EXCHANGE_RESOURCES => {
                 Self::Exchange(Exchange { sell: record.u8(1), resource: record.i32(2), bulk: record.bool(3) })
             }
-            t::REMOVE_IMPROVEMENT => Self::RemoveImprovement { target: record.u32(1), index: record.i32(2) },
+            t::REMOVE_IMPROVEMENT => {
+                Self::RemoveImprovement { target: record.u32(1), kind: EEImprovementKind::from_id(record.u32(2)) }
+            }
             t::CHANGE_FORMATION => {
                 Self::Formation(FormationOrder::Network { kind: record.i32(1), b5c: record.bool(2) })
             }
@@ -252,8 +263,10 @@ impl LocalOrder {
                     order.apply_in(world, player);
                 }
             }
-            Self::RemoveImprovement { target, index } => {
-                sender.cancel_selected(world, target, index);
+            Self::RemoveImprovement { target, kind } => {
+                if let Some(kind) = kind {
+                    sender.cancel_selected(world, target, kind);
+                }
             }
             Self::Selection(edit) => edit.apply_in(world, group),
         }

@@ -2724,7 +2724,10 @@ fn repair_requeues_before_releasing_selection_and_copies_the_live_active_group()
     pl.objects.selected_group = Some(selected);
     pl.objects.active_group = Some(active);
     // An unavailable class must be removed from the saved queue.
-    pl.fields.queued.map.insert(3, (7., vec![5]));
+    pl.fields
+        .queued
+        .map
+        .insert(crate::ids::ClassId::new(3), (7., vec![crate::game_ids::EEImprovementKind::kImprovementMissileArmor]));
     let player = world.register_unplaced_player(pl);
 
     let mut copy = super::player::PlayerEdit { world: &mut world, player }.repair_selection().unwrap();

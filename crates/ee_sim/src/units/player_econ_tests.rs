@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::EEImprovementKind::*;
 use crate::ids::TechNodeId;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::world::player_fields::EeUnitsPlayerFields;
@@ -197,7 +198,7 @@ fn a_classless_payment_records_minus_one() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.pay_improvement(None, 3, sim_world);
+        Economy { p, e: &mut e }.pay_improvement(None, kImprovementGunArmor, sim_world);
         assert_eq!(&e.records[0][..5], &[7, 3, -1, 3, 0]);
         assert!(p.h.calls.is_empty(), "no class: nothing paid");
     });
@@ -209,7 +210,8 @@ fn the_reason_text_is_measured_for_the_three_text_decisions() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.can_improve(1, 2, Some(&mut ByteText::new()), sim_world);
+        let order = ImprovementOrder { unit_type: ClassId::new(1), kind: kImprovementArrowArmor };
+        Economy { p, e: &mut e }.can_improve(order, Some(&mut ByteText::new()), sim_world);
         let r = &e.records[0];
         assert_eq!(r[2..5], [1, 2, 1]);
         assert_eq!(r[6], 12);

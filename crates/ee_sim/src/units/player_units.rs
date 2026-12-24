@@ -27,7 +27,7 @@
 #[path = "player_wonders.rs"]
 pub(crate) mod wonders;
 
-use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, MapHandle, PlayerHandle, UnitHandle};
 #[cfg(test)]
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
@@ -1073,8 +1073,10 @@ impl HeroCounts {
             let Some(node) = tree.and_then(|id| store.tree_get(id, tech)).and_then(|id| store.node_data(id)) else {
                 return false;
             };
-            let class = node.fields.unit_class as i64;
-            class > 0 && super::player_upgrades::ClassAt(class as usize).read(w, Some(player)).is_some_and(|c| c.hero)
+            ClassId::from_record(node.fields.unit_class)
+                .filter(|&class| class != ClassId::new(0))
+                .and_then(|class| super::player_upgrades::ClassAt(class).read(w, Some(player)))
+                .is_some_and(|c| c.hero)
         };
         for source in crate::world::PlayerView::from_player(owner).units_in(w) {
             let Some(unit) = source.complex_unit_in(w) else {
@@ -1170,7 +1172,7 @@ impl super::player::PlayerQuery for NextProducer {
     }
 }
 
-pub(super) struct ImprovedUnits(pub u32);
+pub(super) struct ImprovedUnits(pub ClassId);
 impl super::player::PlayerQuery for ImprovedUnits {
     type Output = Vec<(UnitHandle, EeUnitsPlayerUnit)>;
     fn read(self, w: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
@@ -1178,7 +1180,7 @@ impl super::player::PlayerQuery for ImprovedUnits {
         crate::world::PlayerView::from_player(p)
             .units_in(w)
             .map(|u| (u.key(), crate::units::player_views::unit_info(w, u.key())))
-            .filter(|(_, info)| info.unit_type == self.0)
+            .filter(|(_, info)| info.unit_type == u32::from(self.0.raw()))
             .collect()
     }
 }
@@ -1986,14 +1988,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// the player's units of unit type `unit_type`, in list order (taken before the walk's calls: none of them adds
     /// or removes a unit)
     #[cfg(test)]
-    fn units_of(&mut self, unit_type: u32) -> Vec<(UnitHandle, EeUnitsPlayerUnit)> {
+    fn units_of(&mut self, unit_type: ClassId) -> Vec<(UnitHandle, EeUnitsPlayerUnit)> {
         self.h.improved_units(unit_type)
     }
     #[cfg(test)]
     fn complex_sight(
         &mut self,
         session: &dyn crate::world::game_hooks::GameWorld,
-        unit_type: u32,
+        unit_type: ClassId,
         on: bool,
         sim_world: &mut crate::World,
     ) {
@@ -2003,41 +2005,38 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
     }
-    /// `EEPlayer::ApplyImprovement`: unit type `unit_type`'s upgrade one level up (`lower`: down) in `improvement`,
+    /// `EEPlayer::ApplyImprovement`: the order's unit type one level up (`lower`: down) in the order's improvement,
     /// its units rescaled to the new values: 8 the flight time (a class that flies) or the power, 9 the built units'
     /// hit points (rounded up), 11 the sight (off before the change, on after).
     pub fn apply_improvement(
         &mut self,
         session: &dyn crate::world::game_hooks::GameWorld,
-        unit_type: i32,
-        improvement: i32,
+        order: super::player::ImprovementOrder,
         lower: bool,
         sim_world: &mut crate::World,
     ) {
         match &self.backing {
-            super::player::PlayerBacking::World(player) => {
-                self.apply_level(session, *player, (unit_type, improvement), lower, sim_world)
-            }
+            super::player::PlayerBacking::World(player) => self.apply_level(session, *player, order, lower, sim_world),
             #[cfg(not(test))]
             super::player::PlayerBacking::_Marker(_) => unreachable!(),
             #[cfg(test)]
             super::player::PlayerBacking::Test { .. } => {
-                let ty = unit_type as u32;
-                if improvement == 11 {
-                    if self.h.upgrade_values(unit_type).is_none() {
+                let ty = order.unit_type;
+                let raises_sight = order.kind == crate::game_ids::EEImprovementKind::kImprovementRange;
+                if raises_sight {
+                    if self.h.upgrade_values(ty).is_none() {
                         return;
                     }
                     self.complex_sight(session, ty, false, sim_world);
                 }
-                if let Some((old, hit_points)) = self.h.change_level(unit_type, improvement, if lower { -1 } else { 1 })
-                {
+                if let Some((old, hit_points)) = self.h.change_level(order, if lower { -1 } else { 1 }) {
                     for (x, _) in self.units_of(ty) {
                         if let Some(value) = self.unit(x).rescaled_health(old, hit_points) {
                             self.h.changes().hit_points(x, value);
                         }
                     }
                 }
-                if improvement == 11 {
+                if raises_sight {
                     self.complex_sight(session, ty, true, sim_world);
                 }
             }

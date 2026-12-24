@@ -38,14 +38,16 @@ impl PlayerQuery for SlotAt {
     }
 }
 
+use super::player::ImprovementOrder;
 use super::player::{Class, Improvement, PlayerQuery};
-use crate::ids::{PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
+use crate::game_ids::EEImprovementKind;
+use crate::ids::{ClassId, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 
 /// ResearchAll skips empty class slots, but still drops queued improvements
 /// for classes without a player upgrade. Resolve both from the same world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResearchClass {
-    pub index: usize,
+    pub id: ClassId,
     pub class: UnitClassHandle,
     pub upgrade: Option<StatsHandle>,
 }
@@ -53,8 +55,9 @@ pub struct ResearchClass {
 pub fn next_research_class(world: &crate::World, player: Option<PlayerHandle>, start: usize) -> Option<ResearchClass> {
     let table = world.unit_classes();
     let (index, class) = (start..table.len()).find_map(|i| Some((i, table.handle_at(i)?)))?;
+    let id = ClassId::new(u16::try_from(index).ok()?);
     let upgrade = at(world, player, index);
-    Some(ResearchClass { index, class, upgrade })
+    Some(ResearchClass { id, class, upgrade })
 }
 
 /// Resume a player's upgrade walk after a health change. Player slots and
@@ -93,11 +96,11 @@ pub fn next_upgrade(world: &crate::World, player: Option<PlayerHandle>, start: u
 
 /// Lookup by class table position. The linked class of an upgrade may differ
 /// from this class during reload, so the two are resolved independently.
-pub(crate) struct ClassAt(pub usize);
+pub(crate) struct ClassAt(pub ClassId);
 impl PlayerQuery for ClassAt {
     type Output = Option<Class>;
     fn read(self, w: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        let class = w.class(crate::ids::ClassId::new(self.0.try_into().ok()?))?;
+        let class = w.class(self.0)?;
         let f = &class.fields;
         Some(Class {
             handle: Some(class.as_handle()),
@@ -121,45 +124,47 @@ impl PlayerQuery for UpgradeAt {
     }
 }
 
-pub(crate) struct UpgradeStats(pub usize);
+pub(crate) struct UpgradeStats(pub ClassId);
 impl PlayerQuery for UpgradeStats {
     type Output = Option<[i32; 4]>;
     fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        let class = w.class(crate::ids::ClassId::new(self.0.try_into().ok()?))?;
-        let u = w.upgrade(*w.player_by_handle(p)?.objects.upgrades.get(self.0)?)?;
+        let class = w.class(self.0)?;
+        let u = w.upgrade(*w.player_by_handle(p)?.objects.upgrades.get(self.0.index())?)?;
         Some([class.fields.flight_time, u.fields.flight_time, u.fields.power, u.fields.max_hit_points])
     }
 }
 
-pub(crate) struct UpgradeLevel(pub u32, pub i32);
+pub(crate) struct UpgradeLevel(pub ImprovementOrder);
 impl PlayerQuery for UpgradeLevel {
     type Output = Option<i32>;
     fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        w.class(crate::ids::ClassId::new(self.0.try_into().ok()?))?;
-        let up = w.upgrade(*w.player_by_handle(p)?.objects.upgrades.get(self.0 as usize)?)?;
-        Some(up.levels.get(self.1 as usize).copied().unwrap_or(0))
+        let ImprovementOrder { unit_type, kind } = self.0;
+        w.class(unit_type)?;
+        let up = w.upgrade(*w.player_by_handle(p)?.objects.upgrades.get(unit_type.index())?)?;
+        Some(up.levels[kind as usize])
     }
 }
 
 /// Table data is read after releasing the world. Only the linked class
 /// determines upgrade eligibility.
-pub(crate) struct Quote(pub u32, pub i32);
+pub(crate) struct Quote(pub ImprovementOrder);
 impl PlayerQuery for Quote {
     type Output = Option<(Option<crate::ids::UpgradeDataHandle>, Improvement)>;
     fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        let class = w.class(crate::ids::ClassId::new(self.0.try_into().ok()?))?;
-        let up = w.upgrade(*w.player_by_handle(p)?.objects.upgrades.get(self.0 as usize)?)?;
+        let ImprovementOrder { unit_type, kind } = self.0;
+        let class = w.class(unit_type)?;
+        let up = w.upgrade(*w.player_by_handle(p)?.objects.upgrades.get(unit_type.index())?)?;
         let can = up
             .class_id()
             .and_then(|id| w.class(id))
-            .is_some_and(|linked| super::improve::improve_can_upgrade_class(&linked.fields, self.1));
+            .is_some_and(|linked| super::improve::improve_can_upgrade_class(&linked.fields, kind));
         Some((
             class.links.improvements,
             Improvement {
                 can_upgrade: can,
-                cost: super::improve::cost(self.1),
+                cost: super::improve::cost(kind),
                 total: up.total_cost,
-                level: up.levels.get(self.1 as usize).copied().unwrap_or(0),
+                level: up.levels[kind as usize],
                 ..Default::default()
             },
         ))
@@ -169,14 +174,14 @@ impl PlayerQuery for Quote {
 impl Improvement {
     pub(crate) fn priced(
         mut self,
-        index: usize,
+        kind: EEImprovementKind,
         table: Option<&ee_data::tables::EeDataUpgradeFields>,
         limit: i32,
     ) -> Self {
         self.points_max = limit;
         self.max_level = table.map_or(0, |t| t.max_level);
-        if let Some(f) = table.and_then(|t| t.factors.get(index)) {
-            self.step = if index == 12 { 0. } else { f.offset };
+        if let Some(f) = table.map(|t| &t.factors[kind as usize]) {
+            self.step = if kind == EEImprovementKind::kImprovementRepair { 0. } else { f.offset };
             self.factor = f.scale;
         }
         self

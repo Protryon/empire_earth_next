@@ -699,7 +699,7 @@ grep -nE '\b(unit_type|kind|class|hack_unit_class): (i32|i64|u32)\b' crates/ee_s
 The command buttons, the queue, the portrait, the improvement buttons, the mouse's wall and gate and the queued actions name what they mean by type:
 
 - A technology is a `TechnologyId`, and "none" (`kTechNone` in the records) is `None`, read with `TechnologyId::from_record`.
-- An improvement is an `EEImprovementKind`. It was a number in the HUD and is one in `ee_sim`'s economy, where the call converts.
+- An improvement is an `EEImprovementKind`. It was a number in the HUD. `ee_sim`'s economy followed later (below).
 - A calamity is a `CalamityId`, its row in dbcalamity. `CalamityId::of_technology` reads a technology's number, where 0 names none. This is not `EECalamityEnum`: that is the kind of a calamity, and several rows can share one.
 - An action and the form's call hold the calamity's class as a `CalamityClassHandle`. It was a `NonZeroUsize`.
 
@@ -715,6 +715,30 @@ grep -rnE '\b(\w+_)?(technology|tech|improvement|calamity)(_id|_type)?: *&?(Opti
 | A queued improvement whose number has no name (13, or past 15; none can be bought) | The portrait showed its bar | No bar |
 | A build, wall, gate or cast action without a technology (the game always sets one) | Asked whether the player can produce number 0 or 100000, or cast it | Does nothing |
 | An upgrade action without an improvement (the game always sets one) | Sent number 0, the area effect | Does nothing |
+
+### Improvements in the player's economy
+
+One more level of an improvement is an `ImprovementOrder`: a `ClassId` and an `EEImprovementKind`. The message, the computer player's scripts, the cheat, the queue, the payment, the timer and the upgrade's own arithmetic (`units/improve.rs`) hold it or its two parts, and so do the HUD's calls into `EconomyView`. "Nothing queued" was 0x10 for the portrait and is `None`.
+
+- `EEImprovementKind::all()` gives the kinds in the order of their number. The levels stay 16 words in a record and in a save, and place 13 belongs to none.
+- The queue is `BTreeMap<ClassId, (f32, Vec<EEImprovementKind>)>`. The formats of saves and rosters are the same: `load_list`, `improvements` in `native_player_state.rs` and `read_improvements` in `offline_roster.rs` convert.
+
+Numbers in the eight files of the economy and four callers, tests left out, 80 improvements before and 20 after, 35 unit types before and 10 after:
+
+```
+F="$(echo crates/ee_sim/src/units/{improve,improvement,player,player_improvement,player_upgrades,player_econ,player_units,player_tick}.rs \
+  crates/ee_sim/src/{netmsg/improvement,netmsg/accepted,app/cheats/actions,cp/player_game}.rs)"
+git grep -nP '\b(improvement|imp|index|attribute): (i32|u32|usize|i64)\b' <commit> -- $F | grep -v tests | wc -l
+git grep -nP '\bunit_type: (i32|u32|usize|i64)\b' <commit> -- $F | wc -l
+```
+
+| Declared change, all for a number that names no improvement (13, or past 15) | Before | Now |
+|---|---|---|
+| An improve or remove message with it | Refused; the economy's recording had a line for it | Refused, no line in the recording |
+| `ai.improve(unit, 13)` | "cannot afford" | "bad argument", as for 16 |
+| `ai.improve_cost(class, 13)` | A price | nil, as for 16 |
+| It is in the queue of a save in the old form | Stayed in the queue until its turn, never applied | Not read into the queue |
+| A saved level above 1 at place 13 | Counted 2 points a level | Stays in the record, counts nothing |
 
 ## Traps
 

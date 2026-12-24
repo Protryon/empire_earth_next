@@ -3390,7 +3390,10 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             let buyer = world.player(slot).unwrap();
             assert_eq!(buyer.rts.slot, 8);
             assert_eq!(buyer.saved.resource_caps[3], 33);
-            assert_eq!(buyer.fields.queued.map[&1].1, [9]);
+            assert_eq!(
+                buyer.fields.queued.map[&ee_sim::ids::ClassId::new(1)].1,
+                [ee_sim::game_ids::EEImprovementKind::kImprovementHitPoints]
+            );
         });
     }
     assert_eq!(script_save(&restored, other), script_save(&live, player));

@@ -3132,7 +3132,15 @@ mod tests {
             panic!("expected an accepted improvement");
         };
         assert_eq!(h.inspections, 0);
-        assert_eq!(input.resolve(&world), Some(Improvement { buyer: buyer, ty: 55, kind: 4, local: true }));
+        assert_eq!(
+            input.resolve(&world),
+            Some(Improvement {
+                buyer,
+                ty: crate::ids::ClassId::new(55),
+                kind: Some(crate::game_ids::EEImprovementKind::kImprovementLaserArmor),
+                local: true
+            })
+        );
         world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
         assert_eq!(input.resolve(&world), None);
     }

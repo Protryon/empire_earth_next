@@ -4,6 +4,7 @@
 //! loads, saves and bodies over them are ee_sim::units' (rts_player_save.rs, player_save.rs, player.rs,
 //! player_units.rs).
 
+use crate::game_ids::EEImprovementKind;
 use crate::ids::{ClassId, PlayerHandle};
 use std::collections::BTreeMap;
 
@@ -99,12 +100,12 @@ pub struct EeUnitsPlayerSaved {
 /// The queued improvements: per unit type the running timer (`first`) and the improvements in order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitsQueued {
-    pub map: BTreeMap<u32, (f32, Vec<u32>)>,
+    pub map: BTreeMap<ClassId, (f32, Vec<EEImprovementKind>)>,
 }
 
 impl EeUnitsQueued {
     /// `operator[]`: the entry, made (0, empty) if absent.
-    pub fn entry(&mut self, key: u32) -> &mut (f32, Vec<u32>) {
+    pub fn entry(&mut self, key: ClassId) -> &mut (f32, Vec<EEImprovementKind>) {
         self.map.entry(key).or_insert((0.0, Vec::new()))
     }
 }
