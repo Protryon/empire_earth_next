@@ -1987,7 +1987,7 @@ impl LifeUpdate {
         match self {
             Self::ResetCollections => reset_collections(cx),
             Self::ResetMapState => reset_map_state(cx),
-            Self::ResetRecord(input) => crate::units::unit_bulk::complex_reset(cx, &input),
+            Self::ResetRecord(input) => crate::units::unit_bulk::reset(cx, &input),
             Self::ResetAppearance { .. } => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
             Self::LoadParts(mut parts) => {
