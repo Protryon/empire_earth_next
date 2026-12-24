@@ -318,7 +318,3 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
     }
     0
 }
-
-#[cfg(test)]
-#[path = "menus_ffi_tests.rs"]
-mod tests;

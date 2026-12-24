@@ -4,11 +4,11 @@
 use crate::sim_world::WorldCell;
 use crate::ui_runtime::ui_posts::ChatMessage;
 
-#[cfg(not(test))]
-use crate::editor::es_direct;
 #[cfg(test)]
 use crate::menu::chat_log::ChatLog;
 use crate::menu::chat_log::ChatLogEntry;
+use ee_base::fs::{FsFile, ResultCode as _};
+use ee_base::math::types::GeColor;
 
 /// `EEUIECLEFormManager::Clear`.
 pub(crate) fn clear(owner: &WorldCell) {
@@ -27,34 +27,42 @@ pub(crate) fn lines(owner: &WorldCell) -> Vec<crate::menu::chat::ChatEntry> {
     log.entries.iter().map(line).collect()
 }
 
-#[cfg(not(test))]
-struct HostFile<'f>(&'f mut ee_base::fs::GameFile);
+/// The chat log's part of a saved game.
+struct HostFile<'f>(&'f mut dyn FsFile);
 
-#[cfg(not(test))]
 impl crate::menu::chat_log::ChatLogFile for HostFile<'_> {
+    /// 0 after a failed read.
     fn read_u32(&mut self) -> (i32, u32) {
-        es_direct::cl_read_ulong(self.0)
+        let mut value = 0;
+        let result = self.0.read_u32().store_in(&mut value);
+        (result, value)
     }
+    /// Empty after a failed read.
     fn read_string(&mut self) -> (i32, Vec<u8>) {
-        es_direct::cl_read_string(self.0)
+        let mut text = Vec::new();
+        let result = ee_base::ustring::load_wide_text(self.0, &mut text).code();
+        (result, text)
     }
+    /// White after a failed read (which ends the log's load).
     fn read_colour(&mut self) -> (i32, [f32; 3]) {
-        es_direct::cl_read_colour(self.0)
+        match ee_data::value_codecs::color_load(self.0) {
+            Ok(c) => (0, [c.red, c.green, c.blue]),
+            Err(error) => (error.code(), [1.0; 3]),
+        }
     }
     fn write_u32(&mut self, value: u32) -> i32 {
-        es_direct::cl_write_ulong(self.0, value)
+        self.0.write_value(&value.to_ne_bytes()).code()
     }
     fn write_string(&mut self, text: &[u8]) -> i32 {
-        es_direct::cl_write_string(self.0, text)
+        ee_base::ustring::save_wide_text(self.0, text).code()
     }
-    fn write_colour(&mut self, colour: [f32; 3]) -> i32 {
-        es_direct::cl_write_colour(self.0, colour)
+    fn write_colour(&mut self, [red, green, blue]: [f32; 3]) -> i32 {
+        ee_data::value_codecs::color_save(&GeColor { red, green, blue }, self.0).code()
     }
 }
 
-#[cfg(not(test))]
 pub(crate) fn chat_log_io(owner: &WorldCell, file: &mut ee_base::fs::GameFile, save: bool) -> i32 {
-    let mut file = HostFile(file);
+    let mut file = HostFile(file.as_file_mut());
     if save {
         crate::menu::chat_log::save(&owner.ui.chat_log, &mut file)
     } else {
@@ -119,6 +127,18 @@ mod entry_tests {
             assert_eq!(self.shown.last(), Some(&line));
             self.log.add(line)
         }
+    }
+
+    #[test]
+    fn a_failed_chat_line_read_gives_no_text() {
+        use crate::menu::chat_log::ChatLogFile;
+        let bytes = vec![3, 0, 0, 0, b'h', b'i', 0, 2, 0, 0, 0, b'x'].into_boxed_slice();
+        let mut file = ee_base::fs::MemoryBuffer::over(bytes, 64, false);
+        let mut file = HostFile(&mut file);
+        assert_eq!(file.read_string(), (0, b"hi".to_vec()));
+        let (result, text) = file.read_string();
+        assert_ne!(result, 0);
+        assert!(text.is_empty());
     }
 
     #[test]
