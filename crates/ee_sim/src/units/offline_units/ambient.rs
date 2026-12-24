@@ -9,9 +9,6 @@ use crate::{
 };
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer};
 
-const IDLE: u32 = EEUnitActionID::kActionIdle as u32;
-const ROTTING: u32 = EEUnitActionID::kActionUnitRotting as u32;
-
 #[derive(Clone, Debug, PartialEq)]
 enum Definition {
     Leaf(Vec<u8>),
@@ -21,7 +18,7 @@ enum Definition {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Ambient {
     script: Definition,
-    action: u32,
+    action: EEUnitActionID,
     complex: i32,
     pub(super) remaining: i32,
 }
@@ -51,8 +48,8 @@ impl Ambient {
     fn valid(&self) -> bool {
         matches!(self.complex, 0 | 1)
             && match self.action {
-                IDLE => self.remaining == 0,
-                ROTTING => self.remaining >= 0,
+                EEUnitActionID::kActionIdle => self.remaining == 0,
+                EEUnitActionID::kActionUnitRotting => self.remaining >= 0,
                 _ => false,
             }
     }
@@ -87,7 +84,7 @@ impl Ambient {
                 file.write_u32((*hash >> 32) as u32)?;
             }
         }
-        file.write_u32(self.action)?;
+        file.write_u32(self.action as u32)?;
         file.write_i32(self.complex)?;
         file.write_i32(self.remaining)
     }
@@ -97,7 +94,8 @@ impl Ambient {
             0 => Definition::Linked(u64::from(file.read_u32()?) | (u64::from(file.read_u32()?) << 32)),
             len => Definition::Leaf((0..len).map(|_| file.read_u8()).collect::<ee_base::fs::Result<_>>()?),
         };
-        let value = Self { script, action: file.read_u32()?, complex: file.read_i32()?, remaining: file.read_i32()? };
+        let action = EEUnitActionID::from_id(file.read_u32()?).ok_or(Error::Failed)?;
+        let value = Self { script, action, complex: file.read_i32()?, remaining: file.read_i32()? };
         if !value.valid() {
             return Err(Error::Failed);
         }

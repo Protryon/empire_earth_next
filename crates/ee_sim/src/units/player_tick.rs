@@ -669,14 +669,14 @@ mod sweep {
             if let Some(sequence) = class.and_then(|update| uck_kinds::game::run_update(owner, update, sim_world)) {
                 sequence.run(owner, sim_world);
             }
-            notes::ee_units_note_update_commit(id, sim_world);
+            notes::note_update_commit(id, sim_world);
             !self.units.finished()
         }
 
         /// Sample the admitted tick after the final unit callback. A staged
         /// session may have saved ticks even before publishing its clock.
         pub fn finish(self, ticks: u32, sim_world: &crate::World) -> Result<(), crate::app::capture::Divergence> {
-            notes::ee_units_note_step_commit(ticks, sim_world);
+            notes::note_step_commit(ticks, sim_world);
             Ok(())
         }
     }

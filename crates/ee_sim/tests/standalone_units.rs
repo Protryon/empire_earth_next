@@ -1248,7 +1248,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
             class.fields.is_complex = i32::from(complex);
             if complex {
                 let mut commands = Box::<script::Script>::default();
-                commands.actions.insert(kActionDead as i32, Box::new(script::Action::new(kActionDead as u32)));
+                commands.actions.insert(kActionDead, Box::new(script::Action::new(kActionDead)));
                 class.links.ai_script = Some(commands.install(w, b"spent projectile"));
                 class.links.physics_model = Some(pm::Kind::Projectile);
             }
@@ -1268,7 +1268,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         unit.rts.tile_y = 1;
         unit.unit.unit_class = Some(class);
         if complex {
-            unit.complex.command = script::class_action(&source, source.class(SHOT).unwrap(), kActionDead as i32);
+            unit.complex.command = script::class_action(&source, source.class(SHOT).unwrap(), kActionDead);
         }
         let (key, _) = source.units_mut().insert(unit, false);
         if complex {
@@ -1307,7 +1307,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         let unit = target.units().get_by_handle(handle).unwrap();
         assert_eq!(unit.reference_count, count);
         if complex {
-            assert_eq!(script::registered_command(&target, unit.complex.command), Some(kActionDead as u32));
+            assert_eq!(script::registered_command(&target, unit.complex.command), Some(kActionDead));
         }
         assert_eq!(unit.rts.tile, Some(TilePos::new(2, 1)));
         assert!(unit.rts.is_queued_for_delete && !unit.rts.is_valid);

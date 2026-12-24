@@ -61,14 +61,14 @@ impl Decisions<'_> {
     }
 
     pub fn exchange(&mut self, sell: u8, price: i64, have: i64) {
-        let s = ee_netmsg_exchange_step(sell, price, have);
+        let s = netmsg_exchange_step(sell, price, have);
         self.put(DecisionKind::ExchangeStep, &[sell as i64, price, have, s.apply as i64, s.cost, s.amount]);
     }
 
     pub fn add_remove(&mut self, add: u8, amount: u32, have: i64) {
         self.put(
             DecisionKind::AddRemove,
-            &[add as i64, amount as i64, have, ee_netmsg_add_remove(add, amount, have) as i64],
+            &[add as i64, amount as i64, have, netmsg_add_remove(add, amount, have) as i64],
         );
     }
 
@@ -88,14 +88,14 @@ impl Decisions<'_> {
             for l in 0..2u8 {
                 self.put(
                     DecisionKind::SelectionMarksLocal,
-                    &[s as i64, l as i64, ee_netmsg_selection_marks_local(s, l) as i64],
+                    &[s as i64, l as i64, netmsg_selection_marks_local(s, l) as i64],
                 );
             }
         }
         for l in 0..2u8 {
             for a in IDS {
                 for b in IDS {
-                    let r = ee_netmsg_selection_copies(l, a, b);
+                    let r = netmsg_selection_copies(l, a, b);
                     self.put(DecisionKind::SelectionCopies, &[l as i64, a as i64, b as i64, r as i64]);
                 }
             }
@@ -104,14 +104,14 @@ impl Decisions<'_> {
             for t in 0..256u32 {
                 for a in IDS {
                     for b in LAST_IDS {
-                        let r = ee_netmsg_command_runs(s, t as u8, a, b);
+                        let r = netmsg_command_runs(s, t as u8, a, b);
                         self.put(DecisionKind::CommandRuns, &[s as i64, t as i64, a as i64, b as i64, r as i64]);
                     }
                 }
             }
         }
         for e in 0..2u8 {
-            self.put(DecisionKind::SelectionPasses, &[e as i64, ee_netmsg_selection_passes(e) as i64]);
+            self.put(DecisionKind::SelectionPasses, &[e as i64, netmsg_selection_passes(e) as i64]);
         }
         const AMOUNTS: [u32; 8] = [0, 1, 2, 99, 100, 0x7fffffff, 0x80000000, 0xffffffff];
         const HAVES: [i64; 9] = [-1, 0, 1, 99, 100, 0x7fffffff, -0x80000000, 0x100000000, 0x1ffffffff];
@@ -160,7 +160,7 @@ impl Decisions<'_> {
         }
         for f in 0..2u8 {
             for t in 0..2u8 {
-                self.put(DecisionKind::TributeViewer, &[f as i64, t as i64, ee_netmsg_tribute_viewer(f, t) as i64]);
+                self.put(DecisionKind::TributeViewer, &[f as i64, t as i64, netmsg_tribute_viewer(f, t) as i64]);
             }
         }
         const HIT_POINTS: [i64; 9] = [-1, 0, 1, 3, 50, 99, 100, 250, 1001];
@@ -328,10 +328,7 @@ mod tests {
         d.tables();
         // 4 + 98 + 10752 + 2 + 144 + 308 + 340 + 64 + 4 + 108
         assert_eq!(got.len(), 4 + 98 + 10752 + 2 + 144 + 308 + 340 + 64 + 4 + 108);
-        assert_eq!(
-            got[0],
-            (DecisionKind::SelectionMarksLocal, vec![0, 0, ee_netmsg_selection_marks_local(0, 0) as i64])
-        );
+        assert_eq!(got[0], (DecisionKind::SelectionMarksLocal, vec![0, 0, netmsg_selection_marks_local(0, 0) as i64]));
         let last = got.last().unwrap();
         assert_eq!(last.0, DecisionKind::DisbandRefund);
         assert_eq!(&last.1[..4], &[1001, 7777, 1, 1]);

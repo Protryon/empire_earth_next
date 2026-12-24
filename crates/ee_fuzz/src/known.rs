@@ -105,7 +105,7 @@ pub fn panicked(target: &str, what: &str) -> Option<&'static str> {
 /// The lockstep's tick, the message that carries other messages.
 fn tick() -> u8 {
     let nested = |t: &u8| {
-        let class = ffi::ee_netmsg_class_of_type(*t);
+        let class = ffi::class_of_type(*t);
         let layout = crate::targets::network::classes().find(|c| c.0 == class);
         layout.is_some_and(|c| c.1.fields.iter().any(|f| matches!(f.kind, ee_sim::netmsg::schema::Kind::Inputs)))
     };
@@ -117,7 +117,7 @@ fn tick_of(inputs: &[u8], count: u8) -> Vec<u8> {
     let mut data = vec![0, tick(), 0, 0];
     loop {
         data.push(0);
-        let class = ffi::ee_netmsg_class_of_type(data[1]);
+        let class = ffi::class_of_type(data[1]);
         if let Ok(message) = ffi::try_import(class, data.as_slice()) {
             let at = message.members.iter().find_map(|m| match m {
                 Incoming::Inputs { offset, .. } => Some(*offset),

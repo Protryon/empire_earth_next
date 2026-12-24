@@ -495,7 +495,7 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     records.combat_records.put_unit(EeCombatStoredUnit {
         object: crate::ids::UnitHandle::from_u64(healer),
         player: crate::ids::PlayerHandle::from_raw(0x9),
-        command: 16001,
+        command: crate::unit_ids::EEUnitActionID::kActionHealUnit,
         stats: crate::ids::StatsHandle::from_raw(0x7_1300),
         ..Default::default()
     });

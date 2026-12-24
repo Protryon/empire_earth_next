@@ -13,7 +13,7 @@ use crate::astar::{
 };
 use crate::ids::GroupId;
 use crate::ids::{GoalId, HerdHandle, PathRequestId, PlayerHandle, PlayerKey, TownHandle, UnitHandle, UnitHandleKey};
-use crate::unit_ids::{Domains, EEUnitCategory, UnitKinds};
+use crate::unit_ids::{Domains, EEUnitActionID, EEUnitCategory, UnitKinds};
 use crate::units::player_body::RepairRecords;
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, ListOp};
 use crate::units::save_prim::{Primitive, SaveIo};
@@ -939,7 +939,10 @@ fn an_active_group_fills_moves_members_and_finishes() {
     let g =
         w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, PlayerHandle::from_u64(PLAYER), 0, sim_world));
     {
-        assert_eq!(w.inspect(|world, _| active_group_fields(world, g)).action, 5000);
+        assert_eq!(
+            w.inspect(|world, _| active_group_fields(world, g)).action,
+            crate::unit_ids::EEUnitActionID::kActionIdle
+        );
         for u in [c, b, a] {
             w.arena.clone().edit(|sim_world| add(&mut w, sel, u, sim_world));
         }
@@ -1327,7 +1330,7 @@ fn active_group_writer_freezes_only_the_group_currently_being_written() {
         fn before_group(&mut self, world: &mut crate::World) {
             if self.file.values.len() == 2 {
                 for group in self.groups {
-                    world.groups_mut().get_mut(group).unwrap().fields.action = 72;
+                    world.groups_mut().get_mut(group).unwrap().fields.action = EEUnitActionID::kActionFly;
                 }
             }
         }
@@ -1345,11 +1348,11 @@ fn active_group_writer_freezes_only_the_group_currently_being_written() {
             .edit(|sim_world| new(&mut w, GroupKind::Active, PlayerHandle::from_u64(PLAYER), index, sim_world))
     });
     w.lists.insert((PLAYER, GroupList::Running), groups.to_vec());
-    w.update_world(|world| world.groups_mut().get_mut(groups[0]).unwrap().fields.action = 71);
+    w.update_world(|world| world.groups_mut().get_mut(groups[0]).unwrap().fields.action = EEUnitActionID::kActionIdle);
     let mut writer = Writer { groups, file: File::default() };
     w.arena.clone().edit(|sim_world| save_all(&mut w, &mut writer, sim_world));
     let lists = load_all(&mut writer.file).unwrap();
-    assert_eq!((lists[0][0].action, lists[0][1].action), (71, 72));
+    assert_eq!((lists[0][0].action, lists[0][1].action), (EEUnitActionID::kActionIdle, EEUnitActionID::kActionFly));
 }
 
 #[test]
@@ -1366,7 +1369,8 @@ fn active_groups_save_load_and_restore() {
         w.update_world(|world| super::step::UnitStep::for_tick(world, b).append_member(g, &member, Append::Plain));
         use super::player::PlayerMutation;
         w.update_world(|world| {
-            GroupOrder { group: g, action: Some(77), queued: Some(true), ..GroupOrder::new(g) }.apply_in(world)
+            GroupOrder { group: g, action: Some(EEUnitActionID::kActionIdle), queued: Some(true), ..GroupOrder::new(g) }
+                .apply_in(world)
         });
         let id = w.snapshot(b).id;
         w.update_world(|world| tell_group(world, g, id, [4.0, 5.0, 6.0]));
@@ -1404,7 +1408,7 @@ fn active_groups_save_load_and_restore() {
         let s = &lists[0][0];
         assert_eq!(s.units, vec![(1, true), (2, false)]);
         assert_eq!(s.type_counts, vec![(7, 1), (9, 1)]);
-        assert_eq!((s.kind_flags.bits(), s.action), (0b11, 77));
+        assert_eq!((s.kind_flags.bits(), s.action), (0b11, EEUnitActionID::kActionIdle));
         assert_eq!(s.destinations, vec![(2, [4.0, 5.0, 6.0])]);
         assert_eq!(s.values[0], 2.5);
         assert_eq!(s.flags, [false, true, false, false]);
@@ -1438,7 +1442,7 @@ fn active_groups_save_load_and_restore() {
             assert_eq!(f.center, saved.center);
             assert_eq!(f.b5c, saved.b5c);
         });
-        assert_eq!(w.inspect(|world, _| active_group_fields(world, r)).action, 77);
+        assert_eq!(w.inspect(|world, _| active_group_fields(world, r)).action, EEUnitActionID::kActionIdle);
         assert!(w.inspect(|world, _| active_group_fields(world, r)).is_queued);
         assert_eq!(w.inspect(|world, _| destinations(world, r)), vec![(2, [4.0, 5.0, 6.0])]);
         let loaded = w.inspect(|world, _| requests(world, r))[0].1.path.unwrap();

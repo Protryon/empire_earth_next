@@ -6,6 +6,7 @@ use super::run_state::{EeScenarioRunLists, EeScenarioRunState};
 use crate::ids::UnitHandle;
 use crate::tech::calamity_class::{target_kind, ClassSnapshot, TargetKind};
 use crate::tech::calamity_record::{CastAdmission, CastOrder, CastTarget};
+use crate::unit_ids::EEUnitActionID;
 
 /// Index in the scenario calamity table, distinct from the class handle and target type.
 #[derive(Clone, Copy)]
@@ -323,7 +324,7 @@ mod live {
 fn activate_cast(host: &mut impl super::unit_effects::UnitEffects, caster: u32, sim_world: &mut crate::World) {
     host.clear_goals(caster, 0, sim_world);
     host.apply_unit_goal(caster, sim_world);
-    host.unit_action(caster, crate::units::cls_move::k::MV_ACTION_PREPARE_TO_MOVE, sim_world);
+    host.unit_action(caster, EEUnitActionID::kActionPrepareToMove, sim_world);
 }
 
 fn first_compatible(nodes: &[i32], mut contains: impl FnMut(i32) -> bool) -> Option<i32> {

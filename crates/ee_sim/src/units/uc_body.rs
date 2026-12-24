@@ -3,6 +3,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rec::UnitRef;
@@ -14,14 +15,6 @@ const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
 const HEAL_ON_TARGET_KINDS: [u32; 24] = [
     2, 3, 4, 5, 6, 7, 8, 9, 0xa, 0xd, 0xe, 0xf, 0x10, 0x12, 0x1e, 0x23, 0x24, 0x27, 0x28, 0x29, 0x2b, 0x2c, 0x3a, 0x3b,
 ];
-/// `kActionAttackEnemyUnit`, `kActionAttackLocation`, `kActionWaitForReload`, `kActionResourcesRotting`,
-/// `kActionUnitRotting`, `kActionAdvance`
-const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
-const ACTION_ATTACK_LOCATION: u32 = 2002;
-const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
-const ACTION_RESOURCES_ROTTING: u32 = 6001;
-const ACTION_UNIT_ROTTING: u32 = 6002;
-const ACTION_ADVANCE: u32 = 10003;
 
 /// Immutable inputs used before the first physics or production callback.
 /// Later statements must re-read any state those callbacks can change.
@@ -939,7 +932,7 @@ pub trait UcHost {
         sound_class: Option<Option<UnitClassHandle>>,
         command: Option<CommandTick>,
         sim_world: &mut crate::World,
-    ) -> u32;
+    ) -> EEUnitActionID;
     #[cfg(test)]
     fn finish_tick(
         &mut self,
@@ -947,7 +940,7 @@ pub trait UcHost {
         sound_class: Option<Option<UnitClassHandle>>,
         command: Option<CommandTick>,
         sim_world: &crate::World,
-    ) -> u32 {
+    ) -> EEUnitActionID {
         let unit = unit.handle;
         if let Some(class) = sound_class {
             if let Some(SoundSchedule { tick, id, audio }) = self.sound_schedule(unit) {
@@ -962,16 +955,18 @@ pub trait UcHost {
                 }
             }
         }
-        let Some(policy) = command else { return 0 };
+        let Some(policy) = command else { return EEUnitActionID::kActionInvalid };
         if let CommandTick::Priest { class } = policy {
             self.regenerate_power(class, unit);
         }
         let command = self.unit_command(unit, sim_world);
         match command {
-            ACTION_UNIT_ROTTING => {
+            EEUnitActionID::kActionUnitRotting => {
                 self.advance_rot(unit);
             }
-            ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => self.decay_resources(unit),
+            EEUnitActionID::kActionResourcesRotting if matches!(policy, CommandTick::BodyOrResources) => {
+                self.decay_resources(unit)
+            }
             _ => {}
         }
         command
@@ -1356,9 +1351,12 @@ pub trait UcHost {
         panic!("unexpected previous_part query for {unit:?}")
     }
     #[cfg(test)]
-    fn unit_command(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
+    fn unit_command(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EEUnitActionID {
         self.map_records(
-            |world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()),
+            |world| {
+                crate::world::UnitView::from_world_handle(world, unit)
+                    .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type())
+            },
             sim_world,
         )
     }
@@ -1376,16 +1374,16 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected effect stop on unit {unit:?}");
     }
-    fn start_unit_action(&mut self, unit: Option<UnitHandle>, action: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
-            i64::from(action as i32),
+            action,
             sim_world,
         );
         #[cfg(test)]
-        panic!("unexpected action {action} for unit {unit:?}");
+        panic!("unexpected action {action:?} for unit {unit:?}");
     }
     /// Initiating class is explicit at creation, even when the unit record differs.
     fn class_action_changed(
@@ -2023,7 +2021,7 @@ pub trait BuildingHost: TickHost {
     fn finish_building_tick(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]
     fn finish_building_tick(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        if self.unit_command(unit, sim_world) == ACTION_UNIT_ROTTING {
+        if self.unit_command(unit, sim_world) == EEUnitActionID::kActionUnitRotting {
             let time = self.advance_rot(unit);
             let mut linked = self.next_part(unit);
             while linked.is_some() {
@@ -2117,7 +2115,9 @@ pub fn update_animal<H: TickHost + ?Sized>(
     let result = crate::units::uc_anim::animate(h, class, unit, sim_world);
     if matches!(
         h.finish_tick(unit.into(), Some(class), Some(CommandTick::BodyOrResources), sim_world),
-        ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD
+        EEUnitActionID::kActionAttackEnemyUnit
+            | EEUnitActionID::kActionAttackLocation
+            | EEUnitActionID::kActionWaitForReload
     ) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame, sim_world);
     }
@@ -2161,7 +2161,7 @@ pub fn create_death_unit<H: TileSpawn + ?Sized>(
         h.assign_unit_goal(created, goal, sim_world);
         created
     };
-    h.start_unit_action(created, ACTION_ADVANCE, sim_world);
+    h.start_unit_action(created, EEUnitActionID::kActionAdvance, sim_world);
     h.unit_action_changed(created, sim_world);
     if let Some(flash) = h.muzzle_flash(created, sim_world) {
         let [x, y, z] = point;
@@ -2388,7 +2388,7 @@ pub(crate) mod game {
             unit: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) {
-            crate::units::cls_status_host::ee_units_st_camouflage_in(self.records.owner, class, unit, sim_world);
+            crate::units::cls_status_host::class_camouflage(self.records.owner, class, unit, sim_world);
         }
         fn advance_effects(
             &mut self,
@@ -2405,7 +2405,7 @@ pub(crate) mod game {
             let resume = self.records.records(
                 |world| {
                     if crate::world::UnitView::from_world_handle(world, unit)
-                        .is_some_and(|v| v.command_type() == ACTION_UNIT_ROTTING)
+                        .is_some_and(|v| v.command_type() == EEUnitActionID::kActionUnitRotting)
                     {
                         let time = crate::units::ucp_people::game::rotting_time(world, unit);
                         copy_rot_time(world, unit, time);
@@ -2486,7 +2486,7 @@ pub(crate) mod game {
             mut sound_class: Option<Option<UnitClassHandle>>,
             command: Option<CommandTick>,
             sim_world: &mut crate::World,
-        ) -> u32 {
+        ) -> EEUnitActionID {
             use crate::units::ucp_people::game::{resources_rotting, rotting_time};
             loop {
                 let result = self.records.records(
@@ -2498,19 +2498,21 @@ pub(crate) mod game {
                         {
                             return None;
                         }
-                        let Some(policy) = command else { return Some(0) };
+                        let Some(policy) = command else { return Some(EEUnitActionID::kActionInvalid) };
                         if let CommandTick::Priest { class } = policy {
                             crate::units::step::UnitStep::for_tick(world, unit).regenerate_power(class);
                         }
                         let command = unit
                             .id_in(world.units())
                             .and_then(|id| crate::world::UnitView::from_world_id(world, id))
-                            .map_or(0, |u| u.command_type());
+                            .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type());
                         match command {
-                            ACTION_UNIT_ROTTING => {
+                            EEUnitActionID::kActionUnitRotting => {
                                 rotting_time(world, unit);
                             }
-                            ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => {
+                            EEUnitActionID::kActionResourcesRotting
+                                if matches!(policy, CommandTick::BodyOrResources) =>
+                            {
                                 resources_rotting(world, unit)
                             }
                             _ => {}

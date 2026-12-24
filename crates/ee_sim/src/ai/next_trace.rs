@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::ai::trace_stats::{counters, with_stats, MAX_TRACED, RESOURCE_IRON};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 
 const RESOURCE_ANY: i32 = 1;
@@ -12,15 +13,6 @@ const GOAL_ATTACK_GROUND: u8 = 3;
 const GOAL_PATROL: u8 = 9;
 const GOAL_EXPLORE: u8 = 10;
 const GOAL_LOAD_GARRISON: u8 = 12;
-const ACTION_BUILD_BUILDING: u32 = 4000;
-const ACTION_REPAIR_BUILDING: u32 = 4002;
-const ACTION_GATHER_RESOURCE: u32 = 4004;
-const ACTION_DROPOFF_RESOURCE: u32 = 4011;
-const ACTION_MOVE_TO_WAITING_AREA: u32 = 4023;
-const ACTION_IDLE: u32 = 5000;
-const ACTION_MOVE_TO_RESOURCE: u32 = 8008;
-const ACTION_MOVE_TO_STORAGE: u32 = 8009;
-const ACTION_MOVE_TO_REPAIR_SITE: u32 = 8017;
 
 /// `EECPIsBuildingCategory`
 fn building_category(c: EEUnitCategory) -> bool {
@@ -253,14 +245,14 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
     })
 }
 
-fn act_slot(act: u32) -> usize {
+fn act_slot(act: EEUnitActionID) -> usize {
     match act {
-        ACTION_GATHER_RESOURCE => 0,
-        ACTION_DROPOFF_RESOURCE => 1,
-        ACTION_MOVE_TO_RESOURCE => 2,
-        ACTION_MOVE_TO_STORAGE => 3,
-        ACTION_MOVE_TO_WAITING_AREA => 4,
-        ACTION_IDLE | 0 => 5,
+        EEUnitActionID::kActionGatherResource => 0,
+        EEUnitActionID::kActionDropoffResource => 1,
+        EEUnitActionID::kActionMoveToResource => 2,
+        EEUnitActionID::kActionMoveToStorage => 3,
+        EEUnitActionID::kActionMoveToWaitingArea => 4,
+        EEUnitActionID::kActionIdle | EEUnitActionID::kActionInvalid => 5,
         _ => 6,
     }
 }
@@ -363,13 +355,17 @@ impl Activity {
                     }
                     let action = c.command_type();
                     builders[match action {
-                        ACTION_BUILD_BUILDING => 2,
-                        ACTION_REPAIR_BUILDING => 3,
-                        ACTION_MOVE_TO_REPAIR_SITE => 4,
+                        EEUnitActionID::kActionBuildBuilding => 2,
+                        EEUnitActionID::kActionRepairBuilding => 3,
+                        EEUnitActionID::kActionMoveToRepairSite => 4,
                         _ => 5,
                     }] += 1;
-                    if !matches!(action, ACTION_BUILD_BUILDING | ACTION_REPAIR_BUILDING | ACTION_MOVE_TO_REPAIR_SITE)
-                        && other_action < 0
+                    if !matches!(
+                        action,
+                        EEUnitActionID::kActionBuildBuilding
+                            | EEUnitActionID::kActionRepairBuilding
+                            | EEUnitActionID::kActionMoveToRepairSite
+                    ) && other_action < 0
                     {
                         if let Some(t) = &target {
                             other_action = action as i32;
@@ -727,7 +723,7 @@ impl Activity {
 }
 
 /// `EECPTraceProfile`: the AI's real time per player: every 60 game s the sum and the largest single update.
-pub(crate) fn ee_ai_trace_profile(world: &crate::World, player: u32, time: u32, microseconds: i64) {
+pub(crate) fn trace_profile(world: &crate::World, player: u32, time: u32, microseconds: i64) {
     if !trace_on(&world.ai_session) || player as usize >= MAX_TRACED {
         return;
     }

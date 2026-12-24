@@ -1,4 +1,5 @@
 use super::*;
+use crate::unit_ids::EEUnitActionID;
 
 #[test]
 fn tile_facts_keep_signed_ai_values_and_null_nodes() {
@@ -83,7 +84,7 @@ fn mover() -> Mover {
         foundation: false,
         active_group: None,
         collision_radius: 0.5,
-        command_type: ACTION_IDLE,
+        command_type: EEUnitActionID::kActionIdle,
         velocity: 0.0,
         domains: Domains::SEA,
         category: Some(EEUnitCategory::kUnitCategoryAmbient),
@@ -119,11 +120,21 @@ fn the_crowd_cost_counts_idle_and_attacking_collidable_units() {
         50
     );
     assert_eq!(
-        crowd_step(&Mover { command_type: ACTION_ATTACK_ENEMY_UNIT, ..m }, Some(UnitHandle::fixture(1)), None, true),
+        crowd_step(
+            &Mover { command_type: EEUnitActionID::kActionAttackEnemyUnit, ..m },
+            Some(UnitHandle::fixture(1)),
+            None,
+            true
+        ),
         50
     );
     assert_eq!(
-        crowd_step(&Mover { command_type: 1, ..m }, Some(UnitHandle::fixture(1)), None, true),
+        crowd_step(
+            &Mover { command_type: EEUnitActionID::kActionPrepareToMove, ..m },
+            Some(UnitHandle::fixture(1)),
+            None,
+            true
+        ),
         0,
         "moving units are no crowd"
     );
@@ -259,7 +270,7 @@ fn standalone_search_reads_session_continents_and_signed_tile_flags() {
     map.set_grid_slot(1, 0, Some(index));
     map.tile_mut(1, 0).unwrap().set_ai_value(-17);
     let handle = world.install_map(map);
-    assert_eq!(ee_astar_tile_flag(&world, 1, 0), 0);
+    assert_eq!(astar_tile_flag(&world, 1, 0), 0);
     world.set_standalone_rate(2, 1.);
     let mut terrain = EeAStarCmRecord::new();
     terrain.width = 2;

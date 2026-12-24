@@ -390,12 +390,12 @@ pub fn change_level_records(
 }
 
 /// `CanUpgrade` over the class's record.
-pub fn ee_units_improve_can_upgrade_class(class: &EeUnitsUnitClassFields, improvement: i32) -> bool {
+pub fn improve_can_upgrade_class(class: &EeUnitsUnitClassFields, improvement: i32) -> bool {
     can_upgrade(&improve_class(class, None), improvement)
 }
 
 /// `SetRange` ([`set_range`]).
-pub fn ee_units_upgrade_set_range(
+pub fn upgrade_set_range(
     upgrade: &mut EeUnitsUnitClassUpgradeFields,
     own: &EeUnitsUnitClassFields,
     projectile: Option<&EeUnitsUnitClassFields>,
@@ -407,7 +407,7 @@ pub fn ee_units_upgrade_set_range(
 /// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
 /// improvement's NUL-terminated language string bytes (flight time or power by the class's flight time; an empty
 /// NUL-terminated buffer for unknown kinds; `None` if the resource string is missing).
-pub fn ee_units_improvement_name(class: &EeUnitsUnitClassFields, improvement: i32) -> Option<Vec<u8>> {
+pub fn class_improvement_name(class: &EeUnitsUnitClassFields, improvement: i32) -> Option<Vec<u8>> {
     use ee_base::string_ids::*;
     const NAMES: [u32; 16] = [
         IDS_AREA_EFFECT,
@@ -446,7 +446,7 @@ pub fn ee_units_improvement_name(class: &EeUnitsUnitClassFields, improvement: i3
 /// `ChangeLevel` over the records ([`change_level_records`]); `table` the class's improvement table (`None`: none; its
 /// factors' offsets are the 16 step factors).
 #[allow(clippy::too_many_arguments)]
-pub fn ee_units_improve_change_level_records(
+pub fn improve_change_level_records(
     class: &EeUnitsUnitClassFields,
     table: Option<&ee_data::tables::EeDataUpgradeFields>,
     upgrade: &mut EeUnitsUnitClassUpgradeFields,
@@ -462,7 +462,7 @@ pub fn ee_units_improve_change_level_records(
 }
 
 /// `GetGainText`'s number over the records (the class is the upgrade's own).
-pub fn ee_units_improve_gain_records(
+pub fn improve_gain_records(
     class: &EeUnitsUnitClassFields,
     table: Option<&ee_data::tables::EeDataUpgradeFields>,
     upgrade: &EeUnitsUnitClassUpgradeFields,

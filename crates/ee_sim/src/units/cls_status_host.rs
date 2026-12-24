@@ -191,7 +191,7 @@ impl StatusTick {
     }
 }
 
-pub fn ee_units_st_camouflage_in(
+pub fn class_camouflage(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,

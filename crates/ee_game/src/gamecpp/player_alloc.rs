@@ -82,7 +82,7 @@ mod game {
         let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(player), sim_world) else {
             return;
         };
-        ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
+        ee_sim::units::player_civ::civ_free(&mut pl.civilization);
     }
 }
 
