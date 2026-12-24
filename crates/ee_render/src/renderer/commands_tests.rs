@@ -3,7 +3,7 @@
 
 use crate::gestate::{CompareFunction, CullMode};
 use crate::renderer::capture;
-use crate::renderer::commands::{FrameCommands, GpuCounts};
+use crate::renderer::commands::{BoundBuffer, FrameCommands, GpuCounts};
 use crate::renderer::effect_pass::EffectPass;
 use crate::renderer::effects::{EffectBatchKind, EffectDraws, EffectVertex};
 use crate::renderer::model_pass::ModelPass;
@@ -226,4 +226,26 @@ fn the_depth_is_far_only_at_a_pass_s_beginning_and_not_when_it_is_kept() {
     assert_eq!(commands.take_counts(), GpuCounts { passes: 2, submits: 1 });
     commands.keep_depth(true);
     frame(&gpu, &commands, |targets| assert!(!targets.depth_is_far(), "an earlier frame's"));
+}
+
+#[test]
+fn a_buffer_is_bound_again_when_it_or_its_range_changes() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let buffer = || {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64,
+            usage: wgpu::BufferUsages::VERTEX,
+            mapped_at_creation: false,
+        })
+    };
+    let (a, b) = (buffer(), buffer());
+    let mut bound = None;
+    let mut change = |slice| BoundBuffer::change(&mut bound, &slice);
+    assert!(change(a.slice(..)), "nothing was bound");
+    assert!(!change(a.slice(..)));
+    assert!(change(a.slice(4..)), "another offset");
+    assert!(change(a.slice(4..8)), "another size");
+    assert!(change(b.slice(4..8)), "another buffer");
+    assert!(!change(b.slice(4..8)));
 }

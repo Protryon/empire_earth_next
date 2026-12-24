@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use crate::gestate::{CompareFunction, CullMode};
 use wgpu::util::DeviceExt;
 
+use super::commands::FramePass;
 use super::effects::{batch_uniform_words, quad_indices, EffectDraws, EFFECT_VERTEX_BYTES};
 use super::model_pass::{blend_factors, compare_function, cull_face};
 use super::models::{AddressMode, Blend};
@@ -162,7 +163,7 @@ struct PreparedBatch {
 
 impl PreparedBatches {
     /// Draws the batch `index`; the number of draw calls (0 for one not prepared).
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, index: usize) -> u64 {
+    pub(super) fn draw(&self, pass: &mut FramePass, index: usize) -> u64 {
         let Some(batch) = self.batches.get(&index) else { return 0 };
         let ([x, y, w, h], (near, far)) = (self.viewport, batch.depth_range);
         pass.set_viewport(x, y, w, h, near.clamp(0.0, 1.0), far.clamp(0.0, 1.0));

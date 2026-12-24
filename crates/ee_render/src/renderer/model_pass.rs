@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use crate::gestate::{BlendFactor, CompareFunction, CullMode};
 use wgpu::util::DeviceExt;
 
+use super::commands::FramePass;
 use super::models::{
     frame_uniforms, piece_words, runs_for, state_words, AddressMode, Blend, MeshId, MeshTable, ModelDraws, ModelPiece,
     OpaqueMedia, VERTEX_BYTES,
@@ -324,7 +325,7 @@ struct PreparedRun {
 
 impl PreparedModels {
     /// Draws the pieces of `range` (one that was prepared) in their order; the number of draw calls.
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, range: &std::ops::Range<usize>) -> u64 {
+    pub(super) fn draw(&self, pass: &mut FramePass, range: &std::ops::Range<usize>) -> u64 {
         let [x, y, w, h] = self.viewport;
         let mut calls = 0;
         pass.set_bind_group(0, &self.frame, &[]);
@@ -333,7 +334,7 @@ impl PreparedModels {
             pass.set_viewport(x, y, w, h, near.clamp(0.0, 1.0), far.clamp(0.0, 1.0));
             pass.set_pipeline(&run.pipeline);
             pass.set_bind_group(1, &run.material, &[]);
-            for (slot, (buffer, offset)) in (0..).zip(&run.vertices) {
+            for (slot, (buffer, offset)) in run.vertices.iter().enumerate() {
                 pass.set_vertex_buffer(slot, buffer.slice(*offset..));
             }
             pass.set_index_buffer(run.indices.slice(..), wgpu::IndexFormat::Uint16);
