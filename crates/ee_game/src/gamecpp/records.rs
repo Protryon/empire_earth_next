@@ -420,16 +420,6 @@ pub fn player_is_human(p: impl PlayerKey, sim_world: &ee_sim::World) -> bool {
     ee_sim::units::player_kind::kind_of(sim_world, p) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
 }
 
-/// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
-/// with one before it).
-pub fn gate_is_side_part_in(world: &ee_sim::World, gate: &Unit) -> bool {
-    let part = &gate.complex;
-    part.previous_part.is_some()
-        && part
-            .next_part
-            .is_none_or(|next| world.units().get(next).expect("live gate next").complex.next_part.is_none())
-}
-
 /// Driver, UI and log fields from one read. These callers can run during
 /// setup or shutdown, when a worker exists but its clock is unpublished.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -842,7 +832,7 @@ pub mod dop {
     }
 
     pub fn image(world: &ee_sim::World, id: DoppelgangerId) -> Image {
-        let Some(&object) = world.doppelganger(id) else { return Image::default() };
+        let Some(object) = world.doppelganger(id).cloned() else { return Image::default() };
         let unit = world.units().get_by_handle(object.base.unit.live());
         let owner = unit.and_then(|u| u.rts.player).map_or(0, |id| world.player_handle(id));
         let class = unit.and_then(|u| world.class(u.unit.unit_class?));

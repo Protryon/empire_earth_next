@@ -10,7 +10,9 @@ at home. Both eventually lost everyone.
 See [the change to outpost defense](CLASSIC_FRONTIER_AID.md) for
 the new dispatch rule, its limits and eleven replays of a similar
 decision. [Replacement trials](CLASSIC_PRESSURE_PILOTS.md) address
-the separate problem of keeping up military production.
+the separate problem of keeping up military production. The
+[wall and tower analysis](CLASSIC_GAME_4_WALLS.md) follows the
+casualties near Blue's gate and the idle siege factory.
 
 The Continental game used seed 745945081. The human played Blue
 (p1), Classic played Red (p2) and Yellow (p3). Red and Yellow also

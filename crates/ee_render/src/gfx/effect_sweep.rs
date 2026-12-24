@@ -24,6 +24,7 @@ use ee_sim::world::UnitView;
 
 use crate::gfx::effect_obj::{self as obj};
 use crate::gfx::effect_reads::{self, Gobj};
+use crate::gfx::effect_world;
 use crate::gfx::manager_obj::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
 use ee_sim::world::effect_store::EffectEntry;
 
@@ -199,7 +200,6 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
     let recording = &session.recording;
     recording.only(&tags);
     recording.exclusive(true);
-    let graphic = token.effects().world().unit_graphic;
     let mut scan = SweepUnits::default();
     assert!(
         ee_sim::world::WorldRead::borrowed(sim_world).scan_player_units(PlayerSlots::Installed, 1, &mut scan),
@@ -208,7 +208,7 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
     let SweepUnits { units, candidates } = scan;
     let mut armed = None;
     for (source, anim, weapon) in candidates {
-        let model = graphic(m.units(), source.handle, sim_world);
+        let model = ee_sim::units::uu_body::unit_graphic(sim_world, source.handle);
         if model.is_none() {
             continue;
         }
@@ -260,7 +260,6 @@ fn sweep_case(
     [a, b]: [Endpoint; 2],
     sim_world: &mut ee_sim::World,
 ) {
-    let w = token.effects().manager_world();
     // As in the live constructors, only a selected endpoint needs a tile.
     let at = a.position.expect("the unit's tile");
     let to = b.position.expect("the unit's tile");
@@ -308,7 +307,7 @@ fn sweep_case(
     }
     token.graphic(g).lend_kind(None);
     for _ in 0..3 {
-        m.update(token.world, (token.effects().world().tick)(token, sim_world), sim_world);
+        m.update(token.world, effect_world::tick(token, sim_world), sim_world);
     }
     let made = m.find(handle).map(|id| m.effect(id));
     let (mut load, mut repair) = (-1i32, -1i32);
@@ -317,9 +316,9 @@ fn sweep_case(
     let mut bytes = Vec::new();
     if let Some(made) = made {
         let mut first = mgr::memory_file();
-        let _ = made.save(token, &mut first, w.save_version, sim_world);
+        let _ = made.save(token, &mut first, mgr::SAVED_NOW, sim_world);
         let copy = obj::EffectRef::new_loaded(
-            (token.effects().world().regions)(sim_world),
+            effect_world::regions(sim_world),
             made.with(|fx| obj::units_of(fx)),
             token.graphics,
             kind,
@@ -327,9 +326,9 @@ fn sweep_case(
         let mut second = mgr::memory_file();
         if let Some(copy) = copy {
             first.rewind();
-            load = code(copy.load(token, &mut first, w.save_version, sim_world).map_err(Stop::from));
+            load = code(copy.load(token, &mut first, mgr::SAVED_NOW, sim_world).map_err(Stop::from));
             repair = code(copy.repair(token, sim_world));
-            let _ = copy.save(token, &mut second, w.save_version, sim_world);
+            let _ = copy.save(token, &mut second, mgr::SAVED_NOW, sim_world);
             copy.release_resources(sim_world);
         }
         for (i, f) in [&first, &second].into_iter().enumerate() {
@@ -342,12 +341,12 @@ fn sweep_case(
         }
     }
     for _ in 0..40 {
-        m.update(token.world, (token.effects().world().tick)(token, sim_world), sim_world);
+        m.update(token.world, effect_world::tick(token, sim_world), sim_world);
     }
     if handle != 0 {
         m.destroy(handle);
     }
-    m.update(token.world, (token.effects().world().tick)(token, sim_world), sim_world);
+    m.update(token.world, effect_world::tick(token, sim_world), sim_world);
     let mut words = vec![
         kind.0 as u32,
         row,

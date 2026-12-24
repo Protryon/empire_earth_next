@@ -1885,6 +1885,19 @@ pub fn foundation_graphic(
     world.upgrade(*player.objects.upgrades.get(upgrade as usize)?)?.links.model
 }
 
+/// `EEUnit::GetModel`: a complex foundation's is its player's foundation graphic, any other unit's its upgrade's model.
+///
+/// # Panics
+/// When the unit or its upgrade is gone.
+pub fn unit_graphic(world: &crate::World, unit: Option<UnitHandle>) -> Option<GraphicObjectHandle> {
+    let unit = unit.and_then(|unit| world.units().get_by_handle(unit)).expect("live unit");
+    let kinds = crate::units::kinds::EE_UNIT_OBJECT_KINDS[usize::from(unit.rts.object_kind.value)];
+    if kinds & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 && unit.complex.is_foundation {
+        return foundation_graphic(world, unit.rts.player, unit.unit.unit_class.and_then(|id| world.class(id)));
+    }
+    world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.stats)).expect("live class upgrade").links.model
+}
+
 /// Model attachment and sound follow the complex link, but use the source
 /// unit's class and player even when the linked foundation is another unit.
 pub(crate) fn linked_graphic(

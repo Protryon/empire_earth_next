@@ -6,48 +6,44 @@ fn image(v: u8) -> Image {
     Image { width: 1, height: 1, rgba: vec![v, v, v, 255] }
 }
 
-/// A material holding an animated texture draws the frame the texture shows when the material is drawn (set after
-/// the material took it), or the fixed frame it holds; a still texture shows its one frame whatever is asked.
+/// A material draws the frame of its texture that it holds, else the first; a still texture shows its one frame whatever
+/// is asked.
 #[test]
-fn a_material_draws_the_frame_its_texture_shows_when_drawn() {
+fn a_material_draws_the_frame_it_holds() {
     let mut textures = Textures::default();
     let frames: Vec<_> = (0..3).map(|i| Some(textures.insert(image(i), TextureLoad::default()))).collect();
     let still = textures.insert(image(9), TextureLoad::default());
     let mut animated = AnimatedTextures::default();
     let stage = TextureStage { mip_map_bias: -1.0, address_mode: AddressMode::Clamp, ..TextureStage::default() };
-    let fire = animated.insert(frames.clone(), 0, stage);
+    let fire = animated.insert(frames.clone(), stage);
     let held = MaterialTexture::current(fire);
 
     assert_eq!(animated.resolve(held), Some((frames[0], stage)));
-    animated.set_frame(fire, 2);
-    assert_eq!(animated.resolve(held), Some((frames[2], stage)), "the frame set after the material took it");
     assert_eq!(animated.resolve(MaterialTexture { texture: fire, frame: Some(1) }), Some((frames[1], stage)));
     assert_eq!(animated.resolve(MaterialTexture { texture: fire, frame: Some(7) }), Some((None, stage)), "past");
 
-    let one = animated.insert(vec![Some(still)], 0, TextureStage::default());
-    animated.set_frame(one, 5);
-    assert_eq!(animated.resolve(MaterialTexture::current(one)).unwrap().0, Some(still), "a still texture's frame");
+    let one = animated.insert(vec![Some(still)], TextureStage::default());
+    assert_eq!(animated.resolve(MaterialTexture { texture: one, frame: Some(5) }).unwrap().0, Some(still), "one frame");
 
     let wrap = TextureStage::default();
     animated.set_stage(fire, wrap);
-    assert_eq!(animated.resolve(held), Some((frames[2], wrap)), "the stage follows the texture");
+    assert_eq!(animated.resolve(held), Some((frames[0], wrap)), "the stage follows the texture");
 }
 
-/// A texture's frame and addressing are set on its id; a stale id resolves to nothing.
+/// A texture's addressing is set on its id; a stale id resolves to nothing.
 #[test]
-fn the_frame_and_addressing_follow_the_id_and_a_stale_id_finds_nothing() {
+fn the_addressing_follows_the_id_and_a_stale_id_finds_nothing() {
     let mut textures = Textures::default();
     let (a, b) = (textures.insert(image(1), TextureLoad::default()), textures.insert(image(2), TextureLoad::default()));
     let mut animated = AnimatedTextures::default();
-    let id = animated.insert(vec![Some(a), Some(b)], 0, TextureStage::default());
-    animated.set_frame(id, 1);
+    let id = animated.insert(vec![Some(a), Some(b)], TextureStage::default());
     animated.set_address_mode(id, AddressMode::Clamp);
     assert_eq!(animated.frame_count(id), 2);
-    let (shown, stage) = animated.resolve(MaterialTexture::current(id)).unwrap();
+    let (shown, stage) = animated.resolve(MaterialTexture { texture: id, frame: Some(1) }).unwrap();
     assert_eq!((shown, stage.address_mode), (Some(b), AddressMode::Clamp));
 
     let mut other = AnimatedTextures::default();
-    let gone = other.insert(vec![Some(a)], 0, TextureStage::default());
+    let gone = other.insert(vec![Some(a)], TextureStage::default());
     let _ = other.table.remove(gone);
     assert_eq!(other.resolve(MaterialTexture::current(gone)), None);
     assert_eq!(other.frame_count(gone), 0);
@@ -74,7 +70,7 @@ fn a_loaded_texture_is_found_by_name_until_its_last_release() {
     assert_ne!(again, id);
     animated.release_loaded(id);
     assert_eq!(animated.use_loaded("t"), Some(again), "a released id's release leaves the new load alone");
-    let other = animated.insert(vec![None], 0, TextureStage::default());
+    let other = animated.insert(vec![None], TextureStage::default());
     assert_eq!(animated.loaded_as(other), None);
     animated.release_loaded(other);
 }
@@ -130,8 +126,7 @@ fn one_unlocked_pack_read_supplies_all_frames_and_their_distinct_loads() {
     assert_eq!(animated.packed_as(anim), Some((r"textures-4x\Fire", load)));
     assert_eq!(animated.frame_count(anim), 2);
     for (frame, id) in [(0, first), (1, second)] {
-        animated.set_frame(anim, frame);
-        assert_eq!(animated.resolve(MaterialTexture::current(anim)), Some((Some(id), stage)));
+        assert_eq!(animated.resolve(MaterialTexture { texture: anim, frame: Some(frame) }), Some((Some(id), stage)));
         assert_eq!(textures.size(id), Some((2, 2)));
     }
     assert!(textures.mip_mapped(first));
