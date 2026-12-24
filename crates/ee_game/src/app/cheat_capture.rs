@@ -235,7 +235,7 @@ mod tests {
         for level in [7, 2] {
             let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
             upgrade.levels = [level; 16];
-            player.objects.upgrades.extend([0, world.register_upgrade(upgrade).raw_u64()]);
+            player.objects.upgrades.extend([None, Some(world.register_upgrade(upgrade))]);
             for _ in 0..16 {
                 expected.i32(level);
             }

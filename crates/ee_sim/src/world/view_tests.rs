@@ -128,7 +128,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         let t = map.tile_by_array_index_mut(idx as usize).unwrap();
         t.set_terrain_type(i as i32 + 1);
         t.set_ai_value(-3 + i as i8);
-        tile_addrs[i] = handle as usize;
+        tile_addrs[i] = crate::ids::TileHandle::opt_u64(handle) as usize;
     }
     let t0 = map.tile_by_array_index_mut(0).unwrap();
     t0.set_visibility_word(0, 0x0002_0102);
@@ -182,8 +182,8 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         let name = b"unit view idle";
         sources.insert(name, vec![]).unwrap();
         let mut class = UnitClass::new();
-        class.links.mAIScript = sources.prepare(name).unwrap().install(w, name);
-        (w.register_upgrade(stats).raw(), crate::units::script::class_action(w, &class, 5000) as usize)
+        class.links.mAIScript = Some(sources.prepare(name).unwrap().install(w, name));
+        (w.register_upgrade(stats).raw(), crate::units::script::class_action(w, &class, 5000))
     });
     f.stats = stats_addr as u64;
     let tree_addr = f.tree_addr;
@@ -221,7 +221,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         soldier.physical_model.location.m[0][3] = 10.0;
         soldier.physical_model.location.m[1][3] = 20.0;
         soldier.physical_model.location.m[2][3] = 30.0;
-        soldier.complex.mCommand = crate::ids::ActionHandle::from_raw(action_addr);
+        soldier.complex.mCommand = action_addr;
         soldier.complex.mGoalState = f.goal;
         soldier.complex.mContainer = Some(crate::ids::UnitId::from_parts(1, 1));
         soldier.complex.mBuildQueue = vec![
@@ -647,7 +647,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     w.fields.mTeamsLocked = true;
     w.rts.mNumPlayers = 3;
     let mut p = Box::<FakePlayer>::default();
-    p.head.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
+    p.head.objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(0x1234);
     let mut arena = crate::World::new();
     w.rts.mPlayers[1] = Some(arena.register_unplaced_player(Box::new(p.head)));
     let (classes_guard, classes) =
@@ -686,7 +686,7 @@ fn group_and_stats_links() {
     let id = crate::ids::ClassId::new(0);
     let class = world.unit_classes_mut().insert(id, UnitClass::new());
     let mut s = UnitClassUpgrade::new(Some(id));
-    s.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(0x7700);
+    s.links.mButton = crate::ids::ButtonHandle::from_raw(0x7700);
     let t = read_token();
     let player = player_view(&p);
     let group = player.selected_group(&t).unwrap();
@@ -704,7 +704,7 @@ fn group_and_stats_links() {
     let owner = stats.upgrade().class_id().unwrap();
     assert_eq!(owner, id);
     assert_eq!(ClassView::from_world(&world, owner).unwrap().handle(), class);
-    assert_eq!(stats.button_handle(), 0x7700);
+    assert_eq!(stats.links().mButton, crate::ids::ButtonHandle::from_raw(0x7700));
     p.head.objects.mSelectedGroup = None;
     assert!(player_view(&p).selected_group(&t).is_none());
     crate::world::game_hooks::with_world_mut(|w| {
@@ -725,7 +725,7 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     let mut pl = Box::new(crate::world::player::Player::new());
     pl.rts.mPlayerID = 2;
     world.set_player(pid, pl);
-    let pl_handle = world.player_handle(pid);
+    let pl_handle = world.player_key(pid);
 
     let mut map = Box::new(crate::world::map::Map::new(1.0));
     map.rts.mSize = 2;
@@ -911,7 +911,7 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     assert_eq!(read(&first, player), Some(3));
     assert_eq!(read(&second, player), None);
     let slot = crate::ids::PlayerId::new(1).unwrap();
-    first.stage_player(slot, handle.raw());
+    first.stage_player(slot, handle);
     assert_eq!(read(&first, player), Some(3));
     first.install_player_from_handle(slot, handle);
     assert_eq!(read(&first, player), Some(3));
@@ -946,7 +946,7 @@ fn player_view_validates_staged_slots_before_install() {
     world.stage_player(slot, crate::ids::PlayerHandle::fixture(1));
     assert!(PlayerView::from_slot_in(&world, slot).is_none());
     let addr = world.register_unplaced_player(Box::new(crate::world::player::Player::new()));
-    world.stage_player(slot, addr.raw());
+    world.stage_player(slot, addr);
     assert!(PlayerView::from_world(&world, slot).is_none());
     assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().key(), addr);
     world.install_player_from_handle(slot, addr);

@@ -31,8 +31,8 @@ pub trait MixerPlugin: Send + Sync {
     fn activate(&self) -> Result<(), MixerCode>;
     /// Closes the output; the channels go.
     fn deactivate(&self) -> Result<(), MixerCode>;
-    /// The output's rate (0: closed).
-    fn output_rate(&self) -> u32;
+    /// The output's rate, while it is open.
+    fn output_rate(&self) -> Option<u32>;
     /// See [`Mixer::set_music_source`].
     fn set_music_source(&self, source: Option<MusicSource>);
 
@@ -129,7 +129,7 @@ impl MixerPlugin for OutputMixer {
         Ok(())
     }
 
-    fn output_rate(&self) -> u32 {
+    fn output_rate(&self) -> Option<u32> {
         self.mixer.output_rate()
     }
     fn set_music_source(&self, source: Option<MusicSource>) {
@@ -239,10 +239,10 @@ mod tests {
         let settings = Arc::new(OutputSettings::default());
         let m = OutputMixer::new(settings, Output::GameClock, true);
         assert!(m.is_valid());
-        assert_eq!((m.output_rate(), m.channel_count()), (0, 0), "closed again after the check");
+        assert_eq!((m.output_rate(), m.channel_count()), (None, 0), "closed again after the check");
         m.activate().unwrap();
         m.activate().unwrap(); // already open: nothing
-        assert_eq!((m.output_rate(), m.channel_count()), (48000, 32));
+        assert_eq!((m.output_rate(), m.channel_count()), (Some(48000), 32));
 
         let s = m.mixer.add_sample(Some(SampleData::tone(4800, 1, 48000))); // 100 ms
         m.set_channel_sample(3, s).unwrap();
@@ -256,7 +256,7 @@ mod tests {
 
         m.deactivate().unwrap();
         assert_eq!(m.sample(s).map(|s| s.channel), Some(None));
-        assert_eq!((m.output_rate(), m.playback_state(s)), (0, ChannelState::Missing));
+        assert_eq!((m.output_rate(), m.playback_state(s)), (None, ChannelState::Missing));
         m.delete_sample(s);
         assert_eq!(m.sample(s), None);
     }

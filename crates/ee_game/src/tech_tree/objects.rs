@@ -59,7 +59,7 @@ pub(crate) fn nd(node: TechNodeId, sim_world: &ee_sim::World) -> EeTechNodeDataF
 /// The research command's icon.
 #[cfg(not(test))]
 pub(crate) fn button(node: TechNodeId, sim_world: &ee_sim::World) -> P {
-    nf(node, sim_world).mButton.raw()
+    ee_sim::ids::ButtonHandle::opt_raw(nf(node, sim_world).mButton)
 }
 
 /// `Get(id)`.
@@ -134,11 +134,6 @@ pub(crate) fn class_at(i: i64, sim_world: &ee_sim::World) -> P {
 /// `gWorld.GetPlayer(i)` (0: none).
 pub(crate) fn published_player(i: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     crate::gamecpp::records::PublishedWorld::from_world(sim_world).at(i)
-}
-
-/// [`published_player`] as a number, for the callers that other lanes are changing.
-pub fn world_player(i: i64, sim_world: &ee_sim::World) -> P {
-    PlayerHandle::opt_raw(published_player(i, sim_world))
 }
 
 /// The tree's `mCurrentEpoch`.

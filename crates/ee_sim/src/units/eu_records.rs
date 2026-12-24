@@ -18,7 +18,7 @@ pub(crate) enum UnitEdit {
     SurvivedHit(i32),
     FinishCollisionPass,
     QueueShiftBuild,
-    Command(u64),
+    Command(Option<crate::ids::ActionHandle>),
     NextTriggerTime(u32),
     ExitingUnit(i32),
     ClearCollisionCount,
@@ -29,9 +29,9 @@ impl UnitEdit {
     pub(in crate::units) fn apply_in(self, w: &mut crate::World, unit: impl Into<rec::UnitRef>) {
         // Stage the new owner before assigning the slot, even during a reload.
         let owner = if let Self::Player(Some(handle)) = self {
-            w.player_id_of_addr(handle.raw()).or_else(|| {
+            w.player_id_of_addr(handle).or_else(|| {
                 let id = w.player_by_handle(handle)?.player_id()?;
-                w.stage_player(id, handle.raw());
+                w.stage_player(id, handle);
                 Some(id)
             })
         } else {
@@ -68,7 +68,7 @@ impl UnitEdit {
             Self::Class(_) => u.unit.mUnitClass = class,
             Self::ComplexSelf => u.unit.mComplexUnit = Some(id),
             Self::LastAttacker(_) => u.complex.mLastAttacker = attacker,
-            Self::Command(handle) => u.complex.mCommand = crate::ids::ActionHandle::from_u64(handle),
+            Self::Command(handle) => u.complex.mCommand = handle,
             Self::ExitingUnit(id) => u.complex.mExitingUnitID = id,
             Self::Height(height) => {
                 if u.complex.mHeight != height {
@@ -149,7 +149,7 @@ mod eu_world_tests {
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(linked);
 
         QueueShiftBuild.apply_in(&mut w, unit);
-        Command(42).apply_in(&mut w, unit);
+        Command(Some(crate::ids::ActionHandle::fixture(42))).apply_in(&mut w, unit);
         NextTriggerTime(123).apply_in(&mut w, unit);
         ExitingUnit(-1).apply_in(&mut w, unit);
         ClearCollisionCount.apply_in(&mut w, unit);
@@ -157,14 +157,14 @@ mod eu_world_tests {
         Height(-3.25).apply_in(&mut w, unit);
         let source = &w.units().get(id).unwrap().complex;
         assert!(!source.mHasShiftQueuedBuild);
-        assert_eq!(crate::ids::ActionHandle::opt_raw(source.mCommand), 42);
+        assert_eq!(source.mCommand, Some(crate::ids::ActionHandle::fixture(42)));
         assert_eq!(source.mNextTriggerTime, 123);
         assert_eq!(source.mCollisionResolutionCount, 0.0);
         assert_eq!(source.mCollisionState, 0);
         assert_eq!(source.mHeight, -3.25);
         assert_eq!(source.mExitingUnitID, -1);
         assert!(w.units().get(linked).unwrap().complex.mHasShiftQueuedBuild);
-        Command(0).apply_in(&mut w, unit);
+        Command(None).apply_in(&mut w, unit);
         assert!(w.units().get(id).unwrap().complex.mCommand.is_none());
     }
 
@@ -276,13 +276,7 @@ mod eu_world_tests {
         SurvivedHit(1).apply_in(&mut world_b, unit_b);
         assert_eq!(world_a.units().get(id_a).unwrap().complex.mFlightTime, 0);
         assert_eq!(world_b.units().get(id_b).unwrap().complex.mFlightTime, 500);
-        assert_eq!(
-            rec::player_handle_in(&world_a, world_a.units().get(id_a).unwrap().rts.mPlayer),
-            player_handle_a.raw_u64()
-        );
-        assert_eq!(
-            rec::player_handle_in(&world_b, world_b.units().get(id_b).unwrap().rts.mPlayer),
-            player_handle_b.raw_u64()
-        );
+        assert_eq!(rec::player_key_in(&world_a, world_a.units().get(id_a).unwrap().rts.mPlayer), Some(player_handle_a));
+        assert_eq!(rec::player_key_in(&world_b, world_b.units().get(id_b).unwrap().rts.mPlayer), Some(player_handle_b));
     }
 }

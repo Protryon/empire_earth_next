@@ -121,6 +121,12 @@ impl Player {
         PlayerId::new(self.rts.mPlayerID as u8)
     }
 
+    /// The player's handle, once the player has been named.
+    #[inline]
+    pub fn key(&self) -> Option<PlayerHandle> {
+        self.key
+    }
+
     /// The handle the player got when a world took it in, for callers that do not take a [`PlayerId`] yet. A detached
     /// player that never was in a world has none.
     #[inline]

@@ -5,6 +5,7 @@
 
 use crate::rts::mouse::PointerShape;
 use ee_sim::game_ids::EESoundID;
+use ee_sim::ids::ClassId;
 use ee_sim::World;
 
 use crate::hud::command_panel::{
@@ -87,8 +88,8 @@ pub enum HelpText {
     ObjectHotKey,
     /// The hot key of the node (none without one).
     NodeHotKey,
-    /// The current player's upgrade name of the class at the table index.
-    UpgradeName(i64),
+    /// The current player's upgrade name of the class.
+    UpgradeName(ClassId),
     /// The node's cost for the shown unit.
     Cost,
 }
@@ -111,8 +112,8 @@ pub trait ButtonHost {
     // the node
     fn node_present(&mut self, world: &World) -> bool;
     fn node_kind(&mut self, world: &World) -> i32;
-    /// The table index of the class the node makes.
-    fn node_class(&mut self, world: &World) -> i64;
+    /// The class the node makes, if it makes one. The table may have none under it.
+    fn node_class(&mut self, world: &World) -> Option<ClassId>;
     fn node_makes_unit(&mut self, world: &World) -> bool;
     fn node_contains(&mut self, unit_type: i64, world: &World) -> bool;
     fn node_name_id(&mut self, world: &World) -> i32;
@@ -121,14 +122,14 @@ pub trait ButtonHost {
     fn node_calamity_cost(&mut self, world: &World) -> i64;
     fn calamity_cost(&mut self, calamity: u32, world: &World) -> i32;
 
-    // the class at a table index
-    fn class_present(&mut self, class: i64, world: &World) -> bool;
-    fn class_is_land_building(&mut self, class: i64, world: &World) -> bool;
-    fn class_is_gate(&mut self, class: i64, world: &World) -> bool;
+    // a class of the table
+    fn class_present(&mut self, class: ClassId, world: &World) -> bool;
+    fn class_is_land_building(&mut self, class: ClassId, world: &World) -> bool;
+    fn class_is_gate(&mut self, class: ClassId, world: &World) -> bool;
     /// Whether the current player's upgrade of the class has a name.
-    fn class_upgrade_named(&mut self, class: i64, world: &World) -> bool;
-    fn class_population(&mut self, class: i64, world: &World) -> i32;
-    fn class_name_id(&mut self, class: i64, world: &World) -> i64;
+    fn class_upgrade_named(&mut self, class: ClassId, world: &World) -> bool;
+    fn class_population(&mut self, class: ClassId, world: &World) -> i32;
+    fn class_name_id(&mut self, class: ClassId, world: &World) -> i64;
 
     // the selected group
     /// `None` without a group.
@@ -443,8 +444,7 @@ fn tech_up(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World
         }
         return;
     }
-    let class = h.node_class(world);
-    if class > 0 {
+    if let Some(class) = h.node_class(world) {
         if !h.class_present(class, world) {
             return;
         }
@@ -468,7 +468,7 @@ fn tech_up(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World
     }
 }
 
-fn place_building(h: &mut impl ButtonHost, kind: i32, class: i64, world: &mut World) {
+fn place_building(h: &mut impl ButtonHost, kind: i32, class: ClassId, world: &mut World) {
     if kind == 6 {
         h.start_wall(world);
         return;
@@ -482,7 +482,7 @@ fn place_building(h: &mut impl ButtonHost, kind: i32, class: i64, world: &mut Wo
     }
 }
 
-fn makes_gate(h: &mut impl ButtonHost, class: i64, world: &World) -> bool {
+fn makes_gate(h: &mut impl ButtonHost, class: ClassId, world: &World) -> bool {
     h.node_makes_unit(world) && h.class_is_gate(class, world)
 }
 
@@ -490,13 +490,13 @@ fn makes_gate(h: &mut impl ButtonHost, class: i64, world: &World) -> bool {
 fn cancel_tech(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World) {
     let kind = h.node_kind(world);
     if kind != 5 {
-        let class = h.node_class(world);
-        let unit = class > 0
-            && h.class_present(class, world)
-            && !h.class_is_land_building(class, world)
-            && kind != 6
-            && !h.class_is_gate(class, world)
-            && kind != 10;
+        let unit = h.node_class(world).is_some_and(|class| {
+            h.class_present(class, world)
+                && !h.class_is_land_building(class, world)
+                && kind != 6
+                && !h.class_is_gate(class, world)
+                && kind != 10
+        });
         let five = unit && shift_pressed(h, modifiers);
         h.send(ButtonMessage::CancelResearch { five }, world);
     }
@@ -597,22 +597,21 @@ fn trade_help(h: &mut impl ButtonHost, trade: Trade, world: &World) -> Vec<u8> {
 }
 
 fn tech_help(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
-    let index = h.node_class(world);
-    let has_class = index > 0 && h.class_present(index, world);
+    let class = h.node_class(world).filter(|&class| h.class_present(class, world));
     let (named, population) =
-        if has_class { (h.class_upgrade_named(index, world), h.class_population(index, world)) } else { (false, 0) };
+        class.map_or((false, 0), |class| (h.class_upgrade_named(class, world), h.class_population(class, world)));
     let kind = h.node_kind(world);
     let calamity_cost = if kind == 5 { h.node_calamity_cost(world) as i32 } else { 0 };
     let makes_unit = h.node_makes_unit(world);
     let name_id = h.node_name_id(world);
-    let plan = command_panel::tech_help(has_class, named, population, kind, calamity_cost, makes_unit, name_id);
-    let mut out = match plan.name {
-        TechName::Upgrade => h.help_text(HelpText::UpgradeName(index), world).unwrap_or_default(),
-        TechName::Class => {
-            let id = h.class_name_id(index, world);
+    let plan = command_panel::tech_help(class.is_some(), named, population, kind, calamity_cost, makes_unit, name_id);
+    let mut out = match (plan.name, class) {
+        (TechName::Upgrade, Some(class)) => h.help_text(HelpText::UpgradeName(class), world).unwrap_or_default(),
+        (TechName::Class, Some(class)) => {
+            let id = h.class_name_id(class, world);
             string(h, id, world)
         }
-        TechName::Node => string(h, name_id as i64, world),
+        _ => string(h, name_id as i64, world),
     };
     out.extend_from_slice(b": ");
     if plan.power {

@@ -22,9 +22,12 @@ use super::msg_direct as md;
 use super::session_objs::{with_current_client, with_current_server};
 use super::wstr::{self, WStr};
 use super::P;
+use crate::input::mouse_modes::MouseMode;
+use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::math::types::Ge3DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
+use ee_sim::app::options_fields::SlotField;
 use ee_sim::ids::{PlayerHandle, PlayerKey};
 use ee_sim::netmsg::bodies::*;
 
@@ -273,16 +276,7 @@ fn load_main_screen(
     } else {
         super::gfx_resume_pause(false);
         crate::rts::graphics::wait_paused(true);
-        if sim_world.world_record.mGameScreenActive {
-            md::ui_swap_to_main_game(sim_world);
-            super::records::with_main_form(|f| {
-                f.mInfoBlinking = false;
-                f.mIsButtonBlinking = false;
-            });
-            md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Cinematic, sim_world);
-        } else {
-            md::ui_swap_to_scenario_editor(sim_world);
-        }
+        UiSignal::ShowMainScreen { game: sim_world.world_record.mGameScreenActive }.post();
         super::camera_host::update(owner, session, 1.0, sim_world);
         // gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadMainScreenResponse, {the local
         // player's slot, its index}), kSlotServer)
@@ -364,26 +358,15 @@ pub(super) fn apply_selection(
 ) {
     let local = input.recall().and_then(|recall| {
         let pl = player_by_slot(i64::from(recall.slot), sim_world)?;
-        let form = crate::ui_runtime::ui_objects::main_game_form();
-        let panel = crate::hud::main_form_fields::main_group_key(form);
-        (recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot).then_some((
-            pl,
-            panel,
-            recall.center_camera,
-        ))
+        (recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot)
+            .then_some((pl, recall.center_camera))
     });
     input.apply(owner, sim_world);
-    let Some((pl, panel, center_camera)) = local else { return };
+    let Some((pl, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
         crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
-        if let Some(panel) = panel {
-            md::game_ui_show_commands(panel, sim_world);
-            md::main_group_reset(panel);
-        }
-        md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
-        super::records::with_main_form(|f| {
-            f.mIsCursorLocked = false;
-        });
+        UiSignal::SelectionRecalled.post();
+        UiSignal::HudMode { mode: MouseMode::Normal, cursor_locked: Some(false) }.post();
         let unit = with_selected_members(pl, |members| members.first().copied(), sim_world);
         if let Some(unit) = unit {
             if center_camera {
@@ -404,9 +387,15 @@ pub(super) fn apply_selection(
 
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
 fn send_flare(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) {
-    let Some(sender) = sender(m, sim_world) else { return };
-    let batch = ee_sim::units::player_events::EventBatch::flare(sender, (get_i32(m, 1), get_i32(m, 2)));
+    let (Some(sender), Some(tile)) = (sender(m, sim_world), flare_tile(m)) else { return };
+    let batch = ee_sim::units::player_events::EventBatch::flare(sender, tile);
     super::player_hosts::deliver_events(owner, batch, sim_world);
+}
+
+/// The flare's tile; None far beside the map.
+fn flare_tile(m: P) -> Option<(i32, i32)> {
+    let tile = [get_i32(m, 1), get_i32(m, 2)];
+    ee_sim::netmsg::bodies::is_near_tile(tile.map(i64::from)).then_some(tile.into())
 }
 
 /// Read the displayed stance after redraw and team reconciliation, since
@@ -542,8 +531,9 @@ pub fn msg_start_loading(
 /// The simulation only returns a rejection for the local owner. Even a
 /// rejection without a reason plays the button sound.
 pub(crate) fn improvement_feedback(bytes: &[u8]) {
-    let button = super::gameops_direct::sound_object_get(SOUND_BUTTON2 as u32);
-    super::gameops_direct::so_play_once(button, [1.0, 0.0, 1.0]);
+    if let Some(button) = super::gameops_direct::sound_object_get(SOUND_BUTTON2 as u32) {
+        super::gameops_direct::so_play_once(button, [1.0, 0.0, 1.0]);
+    }
     if !bytes.is_empty() {
         wstr::add_chat_text(bytes);
     }
@@ -639,30 +629,30 @@ pub fn msg_world_act(m: P, command: WorldCommand, owner: &crate::sim_world::Worl
             }
         }
         WorldCommand::PlayerInfo { slot_index, field, raw, ping } => {
-            // lobby slot i1's field i2 (6 a computer's engine) set to i3, the ping f0
+            // lobby slot i1's field i2 set to i3, the ping f0
             let slot = super::OwnedPtr::new(super::options_player_new(), super::options_player_delete);
             let value = raw as u32;
             owner.lobby_lock.write_lock();
             super::opt_player_assign(slot.0, md::lobby_slot(slot_index, sim_world));
             crate::gamecpp::records::edit_options_player(slot.0, |s| match field {
-                6 => {
+                SlotField::Engine => {
                     s.mEngine = if (value as i64) < crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64 {
                         value as u32
                     } else {
                         ENGINE_CLASSIC
                     };
                 }
-                5 => s.mIsReady = value > 0,
-                4 => s.mStartingCitizens = value as u32,
-                3 => s.mTeam = value as u32,
-                2 => s.mColor = value as u32,
-                1 => s.mPing = ping,
-                0 => s.mType = value as u32,
-                _ => {}
+                SlotField::Ready => s.mIsReady = value > 0,
+                SlotField::Citizens => s.mStartingCitizens = value,
+                SlotField::Team => s.mTeam = value,
+                SlotField::Colour => s.mColor = value,
+                SlotField::Ping => s.mPing = ping,
+                // (as it comes: a number that names no kind is kept)
+                SlotField::Kind => s.mType = value,
             });
             super::opt_player_assign(md::lobby_slot(slot_index, sim_world), slot.0);
             owner.lobby_lock.write_unlock();
-            md::ui_lobby_update_player(slot_index, field);
+            md::ui_lobby_update_player(slot_index as i32, Some(field));
         }
         WorldCommand::TimerExpired => {
             md::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(
@@ -724,13 +714,10 @@ pub fn msg_world_act(m: P, command: WorldCommand, owner: &crate::sim_world::Worl
             let mut line = wstr::bytes(kind.0);
             line.extend_from_slice(&super::mrecord::string(m));
             wstr::add_chat_player_line(Some(sender), &line, sim_world);
-            let sound = if sender != local {
-                crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32)
-            } else {
-                ee_sim::world::unit_class_fields::SoundObjectHandle::NONE
-            };
-            if !sound.is_null() {
-                md::sound_play(sound);
+            if sender != local {
+                if let Some(sound) = crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32) {
+                    md::sound_play(sound);
+                }
             }
         }
         WorldCommand::LastChat => {
@@ -786,8 +773,7 @@ pub fn msg_chat_text(text: ChatText, unless_empty: bool) {
 
 /// Play a loaded notice sound.
 pub fn msg_sound(cue: MessageSound) {
-    let sound = crate::gamecpp::gameops_direct::sound_object_get(message_sound_id(cue) as u32);
-    if !sound.is_null() {
+    if let Some(sound) = crate::gamecpp::gameops_direct::sound_object_get(message_sound_id(cue) as u32) {
         md::sound_play(sound);
     }
 }
@@ -875,6 +861,23 @@ pub(crate) fn group_marker(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flare_far_beside_the_map_is_not_shown() {
+        for (tile, shown) in [
+            ([0, 0], true),
+            ([-3, 1000], true),
+            ([i32::MIN, 5], false),
+            ([5, i32::MAX], false),
+            ([0x4001, 5], false),
+            ([5, -0x4001], false),
+        ] {
+            let sent = crate::hud::hud_sends::flare(tile.map(i64::from));
+            let m = crate::gamecpp::mrecord::action_record(sent.kind.into(), &sent.values);
+            assert_eq!(flare_tile(m), shown.then_some(tile.into()), "{tile:?}");
+            crate::gamecpp::mrecord::release(m);
+        }
+    }
 
     #[test]
     fn loading_seeds_only_the_receiving_game_and_its_interface() {

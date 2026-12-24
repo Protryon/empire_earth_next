@@ -261,7 +261,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert!(read_world(|world| object_unit(world, soldier as u64)).unwrap().complex);
     write_world(|w| {
         let first = w.units().key_of(f.soldier_id);
-        let player = w.player_by_handle_mut(f.player_addr as u64).unwrap();
+        let player = w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap();
         player.buckets[SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
     });
     assert_eq!(
@@ -323,8 +323,15 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::UnitSetCount), Some(3));
     assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
     assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
-    write_world(|w| w.player_by_handle_mut(f.player_addr as u64).unwrap().stats_store.raise(5, 19, 1, 0));
-    write_world(|w| w.player_by_handle_mut(f.player_addr as u64).unwrap().saved.mPopulationCount = 13);
+    write_world(|w| {
+        w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr))
+            .unwrap()
+            .stats_store
+            .raise(5, 19, 1, 0)
+    });
+    write_world(|w| {
+        w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().saved.mPopulationCount = 13
+    });
     assert_eq!(rd(ScenarioRead::Population(1)), Some(13));
     assert_eq!(rd(ScenarioRead::Population(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::Statistic(1, 5)), Some(19));
@@ -388,14 +395,14 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     let records = &shared.graphic_effects;
     records.replace(vec![Some(crate::world::graphic_effects::EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3d, ..Default::default() },
-        object: 0,
+        object: None,
         linked: [u32::MAX; 3],
     })]);
     let row = records.id(0).unwrap();
     assert_eq!(graphic_kind(records, row), GraphicKind::Weather);
     records.replace(Vec::new());
     assert_eq!(graphic_kind(records, row), GraphicKind::Single);
-    assert_eq!(records.read(row.handle(), |r| r.fields.mKind), Some(0x3d));
+    assert_eq!(records.read(row, |r| r.fields.mKind), Some(0x3d));
     assert!(records.id(0).is_none());
 }
 
@@ -404,7 +411,7 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
     let soldier = f.soldier_addr as u64;
-    let player = f.player_addr as u64;
+    let player = crate::ids::PlayerHandle::from_raw(f.player_addr);
     write_world(|world| {
         let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
         civ.mAvailablePoints = 13;
@@ -421,7 +428,7 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
         }));
     });
 
-    let state = read_world(|world| capture_player(world, crate::ids::PlayerHandle::from_u64(player), 0));
+    let state = read_world(|world| capture_player(world, player, 0));
     assert_eq!((state.available, state.maximum), (13, 27));
     assert_eq!(read_world(|world| capture_player(world, None, 0)).maximum, 0);
     use std::ops::ControlFlow::{Break, Continue};
@@ -462,7 +469,7 @@ fn capture_rejects_an_object_id_when_querying_an_area() {
         write_world(|world| world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects));
     read_world(|world| {
         let lists = crate::scenario::store::ScenarioLists::new(world.scenario(), None);
-        assert!(crate::scenario::sm_capture::capture_area(&lists, oid.to_raw()).is_none());
+        assert!(crate::scenario::sm_capture::capture_area(&lists, oid).is_none());
     });
     write_world(|world| world.scenario_mut().remove_element(oid));
 }
@@ -519,15 +526,15 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let mut fixture = fixture(sim_world);
     let (manager, id) = write_world(|world| {
         let first = world.units().key_of(fixture.soldier_id);
-        world.player_by_handle_mut(fixture.player_addr as u64).unwrap().buckets[SOLDIER as usize & 0x7f] =
-            crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
+        world.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(fixture.player_addr)).unwrap().buckets
+            [SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let id = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
         (manager, id)
     });
-    fixture.world.fields.mScenarioManager = manager.to_raw() as usize;
+    fixture.world.fields.mScenarioManager = Some(manager);
     let header = fixture.world.publish_installed();
     let sim_manager =
         |lists: &crate::scenario::store::ScenarioLists<'_>| lists.manager().map(|m| m.lists.list(Objects).to_vec());
@@ -625,7 +632,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         )
     });
     fixture_scene(None).owner().update(|sim_world| {
-        let player = sim_world.player_by_handle_mut(fixture.player_addr as u64).unwrap();
+        let player = sim_world.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(fixture.player_addr)).unwrap();
         player.buckets[SOLDIER as usize & 0x7f] = Default::default();
         fixture_scene(Some(header)).records(
             |records| {
@@ -683,7 +690,7 @@ fn player_effect_fixture(
     header.rts.mPlayers[2] = Some(world.player(slot).unwrap().handle());
     header.rts.mPlayerPopulationLimit = 200;
     let manager = world.scenario_mut().new_manager();
-    header.fields.mScenarioManager = manager.to_raw() as usize;
+    header.fields.mScenarioManager = Some(manager);
     (header, world, slot, manager)
 }
 
@@ -695,8 +702,7 @@ fn published_slot_identity_survives_without_binding_a_different_players_records(
     let mut other = Box::new(crate::world::Player::new());
     other.rts.mPlayerID = 2;
     second.set_player(slot, other);
-    first.player_mut(slot).unwrap().objects.mComputerPlayer =
-        crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
+    first.player_mut(slot).unwrap().objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(0x1234);
     header.fields.mCurrentPlayer = 2;
     header.rts.mNumPlayers = 3;
     let published = header.publish_in(&mut first);

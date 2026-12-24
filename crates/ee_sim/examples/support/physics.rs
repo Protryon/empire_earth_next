@@ -7,7 +7,7 @@ use ee_sim::app::{
     active::StepList,
     active_ffi::{active_list_in, queue_unit_in},
 };
-use ee_sim::ids::{ActionHandle, ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::{
     batch::TickHeader,
@@ -17,7 +17,7 @@ use ee_sim::netmsg::{
     },
     records::EE_NETMSG_RECORD_BYTES,
 };
-use ee_sim::tech::calamity_class::EE_CALAMITY_FUNCTOR_FIRE;
+use ee_sim::tech::calamity_class::FunctorKind;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 use ee_sim::tech::{contagion, contagion_store};
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
@@ -85,7 +85,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     class.fields.mTerrainTypes[0] = true;
     class.fields.mMaxVelocity = 0.25;
     class.fields.mInnerCollisionSphere = 0.25;
-    class.links.mAIScript = script.install(world, b"worker");
+    class.links.mAIScript = Some(script.install(world, b"worker"));
     class.links.mPhysicsModel = Some(pm::Kind::Land);
     let mut stats = UnitClassUpgrade::new(Some(id));
     stats.fields.mMaxVelocity = class.fields.mMaxVelocity;
@@ -117,15 +117,15 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
         other.fields = stats.fields;
         let upgrade = world.register_upgrade(other);
         let upgrades = &mut world.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.upgrades;
-        upgrades.resize(id.index() + 1, 0);
-        upgrades[id.index()] = upgrade.raw_u64();
+        upgrades.resize(id.index() + 1, None);
+        upgrades[id.index()] = Some(upgrade);
     }
     world.unit_classes_mut().insert(id, class);
     let upgrade = world.register_upgrade(stats);
     let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
     let index = usize::from(id.raw());
-    upgrades.resize(index + 1, 0);
-    upgrades[index] = upgrade.raw_u64();
+    upgrades.resize(index + 1, None);
+    upgrades[index] = Some(upgrade);
     (id, upgrade)
 }
 
@@ -220,7 +220,7 @@ pub(super) struct Driver {
     delivered: Mutex<Vec<Output>>,
     processed: u32,
     reservations: u32,
-    player: u64,
+    player: PlayerHandle,
     passengers: Option<[u64; 2]>,
     ambient: [u64; 2],
     technology: TechNodeId,
@@ -377,8 +377,8 @@ impl Driver {
         script.actions.insert(action as i32, Box::new(script::Action::new(action)));
         let mut ambient_class = UnitClass::new();
         ambient_class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
-        ambient_class.links.mAIScript = script.install(&mut world, b"ambient");
-        let command = ActionHandle::from_u64(script::class_action(&world, &ambient_class, action as i32)).unwrap();
+        ambient_class.links.mAIScript = Some(script.install(&mut world, b"ambient"));
+        let command = script::class_action(&world, &ambient_class, action as i32).unwrap();
         let ambient_id = ClassId::new(4);
         world.unit_classes_mut().insert(ambient_id, ambient_class);
         let fresh = archive.is_none();
@@ -421,7 +421,7 @@ impl Driver {
                 let (key, handle) = world.units_mut().insert(unit, false);
                 let actor = world.units_mut().get_mut(key).unwrap();
                 actor.unit.mComplexUnit = Some(key);
-                actor.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(key.to_raw());
+                actor.rts.mTileNode = Some(key);
                 // Real tile-chain membership makes both actors contribute to the
                 // normal network checksum once registered in the player roster.
                 ee_sim::units::placement::link_in(
@@ -435,7 +435,7 @@ impl Driver {
         let shared = &world.shared;
         shared.graphic_effects.replace(vec![Some(EffectRow {
             fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
-            object: 0,
+            object: None,
             linked: [0; 3],
         })]);
         let mut effects = EffectStore::new();
@@ -470,7 +470,7 @@ impl Driver {
             delivered: Mutex::default(),
             processed: 0,
             reservations: 0,
-            player: player.raw_u64(),
+            player,
             passengers,
             technology,
             effects,
@@ -543,7 +543,7 @@ impl Driver {
         let purchase = if n.is_multiple_of(2) || (n > 1 && n % 8 == 1) {
             self.processed = self.processed.wrapping_add(1);
             let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
-            let refs = player::refs_of(owner, PlayerHandle::from_u64(self.player)).unwrap();
+            let refs = player::refs_of(owner, Some(self.player)).unwrap();
             let node = Some(self.technology);
             let mut pending = self.reservations;
             let result = player::with_ref(&refs, |account| {
@@ -651,14 +651,14 @@ impl Driver {
                 let passengers = passengers.map(|unit| UnitHandle::from_u64(unit).expect("a passenger"));
                 let fire = ContagionFunctor {
                     fields: EeContagionFunctorFields {
-                        mKind: EE_CALAMITY_FUNCTOR_FIRE,
+                        mKind: FunctorKind::Fire,
                         mUpdates: 1,
                         mUnitSet: 1,
                         mChance: 0.75,
                         mRadius: 2.,
                         ..Default::default()
                     },
-                    effects: [shared.graphic_effects.get(0), 0, 0],
+                    effects: [shared.graphic_effects.id(0), None, None],
                 };
                 if n.is_multiple_of(8) {
                     let [source, near] = passengers;
@@ -724,7 +724,7 @@ impl Driver {
             .into_iter()
             .map(|output| match output {
                 Output::Effect { request, reserved: Some(handle) } => {
-                    assert_eq!(request.graphic_effect, shared.graphic_effects.get(0) as u64);
+                    assert_eq!(request.graphic_effect, shared.graphic_effects.id(0));
                     let EffectPlace::Unit { unit, .. } = request.place else { panic!("unexpected effect placement") };
                     Event::Ignite(
                         self.passengers.iter().flatten().position(|&h| UnitHandle::from_u64(h) == unit).unwrap(),

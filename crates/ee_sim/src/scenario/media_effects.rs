@@ -16,22 +16,15 @@ impl MediaAction {
         filename: &[u8],
         message: &[u8],
     ) -> Option<Self> {
-        use super::ids::*;
-        if fields.mType != EE_SCENARIO_SM_EFFECT_MEDIA as u32 {
-            return None;
-        }
+        use super::kinds::{EffectAction, MediaKind};
+        let Some(EffectAction::Media(kind)) = fields.action() else { return None };
         let recipients = fields.mMessagePlayer;
-        match fields.mMediaAction as i32 {
-            EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND => Some(Self::PlaySound(filename.to_vec())),
-            EE_SCENARIO_SM_MEDIA_ACTION_CHANGE_TEXT => {
-                Some(Self::ChangeText { section: fields.mTextObject, clear: fields.mIsClearText })
-            }
-            EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE => Some(Self::Dialogue { recipients, message: message.to_vec() }),
-            EE_SCENARIO_SM_MEDIA_ACTION_SEND_CHAT_MESSAGE => {
-                Some(Self::Chat { recipients, log: fields.mDuration > 0, message: message.to_vec() })
-            }
-            _ => None,
-        }
+        Some(match kind {
+            MediaKind::PlaySound => Self::PlaySound(filename.to_vec()),
+            MediaKind::ChangeText => Self::ChangeText { section: fields.mTextObject, clear: fields.mIsClearText },
+            MediaKind::SendDialogue => Self::Dialogue { recipients, message: message.to_vec() },
+            MediaKind::SendChat => Self::Chat { recipients, log: fields.mDuration > 0, message: message.to_vec() },
+        })
     }
 }
 
@@ -192,8 +185,7 @@ pub(super) fn trumpets(
     sounds: &crate::units::audio::Sounds,
     sim_world: &mut crate::World,
 ) {
-    let handle = sounds.handle(crate::game_ids::EESoundID::kSoundTrumpets as u32);
-    if handle != 0 {
+    if let Some(handle) = sounds.handle(crate::game_ids::EESoundID::kSoundTrumpets as u32) {
         sounds.one_shot(owner, handle, [1., 0., 1.], sim_world);
     }
 }
@@ -510,11 +502,11 @@ mod tests {
             let object = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects);
             let id = w.units().get(f.soldier_id).unwrap().rts.mUnitID;
             let first = f.soldier_addr;
-            w.player_by_handle_mut(f.player_addr as u64).unwrap().buckets[id as usize & 0x7f] =
-                crate::units::player_objects::EeRtsUnitBucket {
-                    first: crate::ids::UnitHandle::from_raw(first),
-                    count: 1,
-                };
+            w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().buckets
+                [id as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket {
+                first: crate::ids::UnitHandle::from_raw(first),
+                count: 1,
+            };
             assert_eq!(speaker(w, object, Some(view), false), None);
             w.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.push(id);
             let effect = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Effects);

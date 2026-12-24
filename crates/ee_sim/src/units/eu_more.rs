@@ -53,7 +53,7 @@ fn initialize_rts(w: &mut crate::World, unit: UnitHandle, linked: bool) {
     reset_rts(u);
     if linked {
         u.tile_node = Some(Default::default());
-        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+        u.rts.mTileNode = Some(id);
     }
     u.rts.mIsValid = true;
 }

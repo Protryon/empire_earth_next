@@ -31,10 +31,10 @@ fn catalog(world: &World) -> Result<Vec<Catalog>, &'static str> {
         if Some(tree) == store.existing_global_tree() || !trees.insert(tree) {
             return Err("shared player research tree");
         }
-        let matches_seat = if fields.mPlayer.is_null() {
+        let matches_seat = if fields.mPlayer.is_none() {
             fields.mPlayerIndex == i32::from(seat.raw())
         } else {
-            fields.mPlayer.raw() as u64 == player.as_handle()
+            fields.mPlayer == player.key()
         };
         if !matches_seat {
             return Err("research owner mismatch");

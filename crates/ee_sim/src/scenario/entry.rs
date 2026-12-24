@@ -18,9 +18,6 @@ pub struct ScenarioPhysics {
     pub processed: u32,
 }
 
-/// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
-pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
-
 /// A media kind's folder and its two extensions (`GetMediaFile`: 0 movie, 1 sound, 2 map picture).
 pub fn media_folder(kind: usize) -> (&'static str, [&'static str; 2]) {
     [("Movies\\", [".bik", ".bik"]), ("Sounds\\", [".wav", ".mp3"]), ("Scenarios\\", [".jpg", ".jpg"])][kind]
@@ -72,7 +69,7 @@ pub fn captured<R: Copy>(
 /// Read the manager alongside its store without re-entering global World access.
 pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
     let view = crate::world::view::WorldView::header_of(world)?;
-    crate::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
+    view.fields().get().mScenarioManager
 }
 
 /// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:
@@ -105,6 +102,7 @@ pub mod game {
     use crate::scenario::area;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists;
+    use crate::scenario::placement::Placement;
     use crate::scenario::round::EeScenarioRoundHost;
     use crate::scenario::sm_capture::{self, AreaResult};
     use crate::scenario::sm_capture_game as cap;
@@ -355,11 +353,11 @@ pub mod game {
             location,
             sim_world,
         );
-        let found = if result == placement::EE_SCENARIO_PLACEMENT_RETRY {
+        let found = if result == Placement::Retry {
             let retry = scene.records(|records| placement::Search::read(&records.lists(), search.object), sim_world);
             attempt_placement(scene, retry, unit_type, location, false, sim_world)
         } else {
-            result == placement::EE_SCENARIO_PLACEMENT_FOUND
+            result == Placement::Found
         };
         if let Some(seed) = seed {
             let position = if found { *location } else { [0., 0.] };
@@ -578,7 +576,7 @@ pub mod game {
                 set_player_attribute(scene, source, player, SetAttribute { attribute, ..request }, sim_world);
             }
             Plan::AllResources => {
-                for attribute in 2..=6 {
+                for attribute in crate::scenario::kinds::PlayerValue::RESOURCES {
                     set_player_attribute(scene, source, player, SetAttribute { attribute, ..request }, sim_world);
                 }
             }
@@ -963,12 +961,6 @@ mod tests {
         assert_eq!(media_file("<NONE>", "<NONE>", 2, None, &mut |_| true), Ok(None));
         assert_eq!(media_file("", "<NONE>", 1, None, &mut |_| true), Ok(None));
         assert_eq!(media_file("x", "<NONE>", 1, None, &mut |_| false), Err("x.wav".to_string()));
-    }
-
-    /// The trigger end operator (once EESMObject.cpp's static_assert).
-    #[test]
-    fn trigger_numbers() {
-        assert_eq!(crate::scenario::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END, 0);
     }
 
     #[test]

@@ -63,13 +63,13 @@ impl TerrainTab {
     }
 
     pub(super) fn refresh_preview(&self) {
-        let selection = self.model.lock().terrain;
+        let selection = self.model.edit().terrain;
         let Some(image) = selection.kind.and_then(|k| self.previews.get(k as usize)).and_then(Option::as_ref) else {
             return;
         };
         let ramp = selection.colour.and_then(|k| self.ramps.get(k as usize)).map_or(&[][..], Vec::as_slice);
         let corners = corners(ramp);
-        self.model.lock().terrain_preview = Some(Preview { image: tinted(image, corners), corners });
+        self.model.edit().terrain_preview = Some(Preview { image: tinted(image, corners), corners });
     }
 }
 

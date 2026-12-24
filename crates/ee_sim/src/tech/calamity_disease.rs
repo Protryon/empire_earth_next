@@ -4,8 +4,8 @@
 use super::{
     calamity_disease_fx as fx,
     calamity_record::{EeCalamityFields, OrderMedia, UnitSpell},
-    calamity_update::kind,
 };
+use crate::game_ids::EECalamityEnum as Calamity;
 
 use super::{calamity_infection as infection, calamity_record::OrderObservation, calamity_spread};
 
@@ -27,7 +27,7 @@ pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch, sim_wor
     match launch {
         fx::Launch::Targeted(false) => return false,
         fx::Launch::Targeted(true) => {
-            if step.class.kind == kind::FIRE && step.class.sounds[0] != 0 {
+            if step.class.kind == Some(Calamity::kCalamityFire) && step.class.sounds[0].is_some() {
                 sound.emit(owner, sim_world);
             }
         }
@@ -37,13 +37,13 @@ pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch, sim_wor
         }
         fx::Launch::Area(area) => {
             let placed = area.result();
-            if step.class.kind == kind::AREA_EFFECT {
+            if step.class.kind == Some(Calamity::kCalamityAreaEffect) {
                 let Some((_, effect)) = placed else {
                     return false;
                 };
                 step.links.mEffectHandle.mValue = effect;
                 step.commit(sim_world);
-                if step.class.sounds[0] != 0 {
+                if step.class.sounds[0].is_some() {
                     sound.emit(owner, sim_world);
                 }
             } else {
@@ -56,8 +56,8 @@ pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch, sim_wor
     true
 }
 
-pub(super) fn ticking_helper(class: i32, fields: &EeCalamityFields) -> Option<i32> {
-    if class == kind::AREA_EFFECT && !fields.mBoolPlaceHolder1 {
+pub(super) fn ticking_helper(class: Calamity, fields: &EeCalamityFields) -> Option<i32> {
+    if class == Calamity::kCalamityAreaEffect && !fields.mBoolPlaceHolder1 {
         return None;
     }
     let id = fields.mIntPlaceHolder1;
@@ -86,15 +86,21 @@ fn due(step: &UnitSpell<'_>) -> Phase {
     let class = step.class;
     let impact = impact_due(&step.fields, class.area_delay);
     match class.kind {
-        kind::LEPROSY | kind::AREA_EFFECT if impact => Phase::Spread,
-        kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL if impact => Phase::Impact,
-        kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL if spread_due(&step.fields, class.area_time2) => Phase::Spread,
-        kind::FIRE
-        | kind::PLAGUE
-        | kind::LEPROSY
-        | kind::AREA_EFFECT
-        | kind::AE_EXTRA_DAMAGE
-        | kind::AE_MIND_CONTROL => Phase::Done,
+        Some(Calamity::kCalamityLeprosy | Calamity::kCalamityAreaEffect) if impact => Phase::Spread,
+        Some(Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl) if impact => Phase::Impact,
+        Some(Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl)
+            if spread_due(&step.fields, class.area_time2) =>
+        {
+            Phase::Spread
+        }
+        Some(
+            Calamity::kCalamityFire
+            | Calamity::kCalamityPlague
+            | Calamity::kCalamityLeprosy
+            | Calamity::kCalamityAreaEffect
+            | Calamity::kCalamityAEExtraDamage
+            | Calamity::kCalamityAEMindControl,
+        ) => Phase::Done,
         _ => unreachable!("unexpected contagion class"),
     }
 }
@@ -129,13 +135,15 @@ impl Disease {
         let handle = step.handle;
         let sound =
             |sim_world: &mut crate::World| OrderMedia::UpdateSound { handle, secondary: false }.emit(owner, sim_world);
-        if class.kind == kind::FIRE && class.sounds[0] != 0 {
+        if class.kind == Some(Calamity::kCalamityFire) && class.sounds[0].is_some() {
             sound(sim_world);
         }
-        let area_sound = matches!(class.kind, kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL)
-            && class.sounds[0] != 0;
+        let area_sound = matches!(
+            class.kind,
+            Some(Calamity::kCalamityAreaEffect | Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl)
+        ) && class.sounds[0].is_some();
         let age = super::calamity::update_time_alive(step.fields.mTimeAlive, elapsed, class.lifetime);
-        let phase = match ticking_helper(class.kind, &step.fields) {
+        let phase = match class.kind.and_then(|kind| ticking_helper(kind, &step.fields)) {
             Some(id) => Phase::Helper(id),
             None => {
                 let next = advance(step, age.time_alive, sim_world);
@@ -183,8 +191,8 @@ impl Disease {
         if self.phase == Phase::Spread {
             self.phase = Phase::Targets;
             let created = match step.class.kind {
-                kind::AREA_EFFECT => Some(infection::install_empty(world, step)),
-                kind::LEPROSY => None,
+                Some(Calamity::kCalamityAreaEffect) => Some(infection::install_empty(world, step)),
+                Some(Calamity::kCalamityLeprosy) => None,
                 _ => {
                     step.fields.mBoolPlaceHolder2 = true;
                     step.commit_in(world);
@@ -240,18 +248,20 @@ impl Disease {
     }
 
     pub(super) fn finish(&self, step: &mut UnitSpell<'_>, sim_world: &mut crate::World) -> i32 {
-        if self.phase == Phase::Targets && matches!(step.class.kind, kind::LEPROSY | kind::AREA_EFFECT) {
+        if self.phase == Phase::Targets
+            && matches!(step.class.kind, Some(Calamity::kCalamityLeprosy | Calamity::kCalamityAreaEffect))
+        {
             step.fields.mBoolPlaceHolder1 = true;
-            if step.class.kind == kind::LEPROSY {
+            if step.class.kind == Some(Calamity::kCalamityLeprosy) {
                 step.commit(sim_world);
             }
         }
-        if step.class.kind == kind::LEPROSY {
+        if step.class.kind == Some(Calamity::kCalamityLeprosy) {
             OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(step.owner, sim_world);
         }
         // Quiet helpers already published their timers during the edit.
         // Only target completion or the sound callback can require a final write.
-        if self.phase == Phase::Targets || step.class.kind == kind::LEPROSY {
+        if self.phase == Phase::Targets || step.class.kind == Some(Calamity::kCalamityLeprosy) {
             step.commit(sim_world);
         }
         if self.age.done {
@@ -266,7 +276,11 @@ impl Disease {
 pub(super) fn stop(step: &mut UnitSpell<'_>, sim_world: &mut crate::World) {
     let id = step.fields.mIntPlaceHolder1;
     let effect = step.links.mEffectHandle.mValue;
-    if matches!(step.class.kind, kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL) && effect != 0 {
+    if matches!(
+        step.class.kind,
+        Some(Calamity::kCalamityAreaEffect | Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl)
+    ) && effect != 0
+    {
         step.links.retire_effect(step.owner, step.capture, sim_world);
         step.commit(sim_world);
     }
@@ -283,7 +297,7 @@ mod tests {
         use crate::tech::calamity_class::ClassSnapshot;
         use crate::world::{game_hooks::TestOwner, heads::CalamityHead};
         let class = ClassSnapshot {
-            kind: kind::AE_EXTRA_DAMAGE,
+            kind: Some(Calamity::kCalamityAEExtraDamage),
             area_delay: 200,
             area_time2: 200,
             lifetime: 200.,
@@ -308,14 +322,20 @@ mod tests {
     #[test]
     fn only_basic_area_waits_for_impact_to_tick_its_helper() {
         let mut fields = EeCalamityFields { mIntPlaceHolder1: 0, ..Default::default() };
-        assert_eq!(ticking_helper(kind::AREA_EFFECT, &fields), None);
-        for class in [kind::FIRE, kind::PLAGUE, kind::LEPROSY, kind::AE_EXTRA_DAMAGE, kind::AE_MIND_CONTROL] {
+        assert_eq!(ticking_helper(Calamity::kCalamityAreaEffect, &fields), None);
+        for class in [
+            Calamity::kCalamityFire,
+            Calamity::kCalamityPlague,
+            Calamity::kCalamityLeprosy,
+            Calamity::kCalamityAEExtraDamage,
+            Calamity::kCalamityAEMindControl,
+        ] {
             assert_eq!(ticking_helper(class, &fields), Some(0));
         }
         fields.mBoolPlaceHolder1 = true;
-        assert_eq!(ticking_helper(kind::AREA_EFFECT, &fields), Some(0));
+        assert_eq!(ticking_helper(Calamity::kCalamityAreaEffect, &fields), Some(0));
         fields.mIntPlaceHolder1 = -1;
-        assert_eq!(ticking_helper(kind::AREA_EFFECT, &fields), None);
+        assert_eq!(ticking_helper(Calamity::kCalamityAreaEffect, &fields), None);
     }
 
     #[test]

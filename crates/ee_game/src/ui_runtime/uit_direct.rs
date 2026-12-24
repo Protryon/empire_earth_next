@@ -6,7 +6,7 @@
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
 use crate::ui_runtime::world_form::FormKey;
-use ee_sim::ids::{PlayerHandle, PlayerKey, TechNodeId, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{ButtonHandle, ClassId, PlayerHandle, PlayerKey, TechNodeId, UnitHandle, UnitHandleKey};
 
 /// `form->GetMouseLocation()` for the other direct modules.
 pub(crate) fn sh_form_mouse(form: Option<FormKey>) -> (f32, f32) {
@@ -14,16 +14,6 @@ pub(crate) fn sh_form_mouse(form: Option<FormKey>) -> (f32, f32) {
         let point = world.mouse_location();
         (point.x, point.y)
     })
-}
-
-pub(crate) fn mm_redraw_all() {
-    crate::frame::request_redraw();
-}
-pub(crate) fn manager_lock_for_copy() {
-    crate::frame::enter();
-}
-pub(crate) fn manager_unlock_for_copy() {
-    crate::frame::leave();
 }
 
 use crate::hud::main_form_fields::{action, with_fields};
@@ -225,13 +215,8 @@ pub(crate) fn portrait_build_scale(
 
 /// The icon of a unit's kind; None without a button in its player's upgrades.
 pub(crate) fn unit_stats_icon(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<i32> {
-    let button = read_unit_in(
-        UnitKey::of(unit),
-        |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.button_handle() as usize),
-        sim_world,
-    )
-    .filter(|&button| button != 0)?;
-    Some(mg_object_id(button) as i32)
+    let button = read_unit_in(UnitKey::of(unit), |w, u| w.upgrade(u.unit.mStats)?.links.mButton, sim_world)?;
+    Some(mg_object_id(button.raw()) as i32)
 }
 
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
@@ -241,8 +226,10 @@ pub(crate) fn mf_node_calamity(rec: &FormCallHead, sim_world: &ee_sim::World) ->
 pub(crate) fn sbt_node_kind(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
     node_data(node, sim_world).map_or(0, |d| d.mKind) as i64
 }
-pub(crate) fn sbt_node_class(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    node_data(node, sim_world).map_or(0, |d| d.mUnitClass) as i64
+/// The class the node makes: none for 0 and below.
+pub(crate) fn sbt_node_class(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ClassId> {
+    let class = node_data(node, sim_world)?.mUnitClass;
+    u16::try_from(class).ok().filter(|&class| class > 0).map(ClassId::new)
 }
 pub(crate) fn sbt_node_makes_unit(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
     node_data(node, sim_world).is_some_and(|d| d.mMakesUnit)
@@ -255,11 +242,11 @@ pub(crate) fn sbt_node_name_id(node: TechNodeId, sim_world: &ee_sim::World) -> i
 }
 /// The place on the panel of the node's button (0 without one).
 pub(crate) fn mg_node_position(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    button_fields(tt::nf(node, sim_world).mButton.raw()).map_or(0, |button| button.mPosition as i64)
+    button_fields(ButtonHandle::opt_raw(tt::nf(node, sim_world).mButton)).map_or(0, |button| button.mPosition as i64)
 }
 /// The command number of the node's button (0 without one).
 pub(crate) fn mg_node_command(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    mg_object_id(tt::nf(node, sim_world).mButton.raw())
+    mg_object_id(ButtonHandle::opt_raw(tt::nf(node, sim_world).mButton))
 }
 pub(crate) fn mg_node_allowed(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
     tt::nf(node, sim_world).mIsAllowed
@@ -541,8 +528,8 @@ pub(crate) fn sb_is_gate_fill(call: &BoxCallHead, sim_world: &ee_sim::World) -> 
         })
         .unwrap_or(false)
 }
-pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, index: i64, sim_world: &ee_sim::World) -> bool {
-    rec.class_at(index, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32, sim_world)
+pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, class: ClassId, sim_world: &ee_sim::World) -> bool {
+    rec.class_at(class, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32, sim_world)
         .unwrap_or(false)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
@@ -556,7 +543,7 @@ fn up_factor(
         UnitKey::of(unit),
         |world, record| {
             let class = world.class(record.unit.mUnitClass?)?;
-            let improvements = world.data().upgrade_by_addr(class.links.mImprovements.raw())?;
+            let improvements = class.links.mImprovements?.fields(world.data())?;
             improvements.mFactors.get(attribute).copied()
         },
         sim_world,

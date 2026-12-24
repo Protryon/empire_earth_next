@@ -40,8 +40,8 @@ impl BrushRow {
 
     pub fn string(self) -> u32 {
         match self {
-            Self::Header => IDS_BRUSH_SIZE,
-            Self::Preset(size) => IDS_SE_TINY + size,
+            Self::Header => ee_base::string_ids::IDS_BRUSH_SIZE,
+            Self::Preset(size) => ee_base::string_ids::IDS_SE_TINY + size,
         }
     }
 
@@ -55,8 +55,6 @@ impl BrushRow {
     }
 }
 
-const IDS_BRUSH_SIZE: u32 = 20500;
-const IDS_SE_TINY: u32 = 20501;
 const ID_TITLE: u32 = 7;
 
 /// `SetHighlight(x, y, centred)`: the brush square around the map position, each side truncated toward zero; one tile
@@ -131,19 +129,19 @@ mod tests {
             let (_, expected) = rows.next().unwrap();
             assert_eq!(brush_text(form.snapshot().brush), format!("brush size={expected}"));
         };
-        form.model.lock().brush.size = 2;
-        form.model.lock().brush.shown = true;
+        form.model.edit().brush.size = 2;
+        form.model.edit().brush.shown = true;
         for (x, y, centered) in [(10.3, 20.7, false), (10.3, 20.7, true), (-3.6, 5.5, true)] {
-            form.model.lock().brush.highlight(x, y, centered);
+            form.model.edit().brush.highlight(x, y, centered);
             check();
         }
-        form.model.lock().brush.shown = false;
+        form.model.edit().brush.shown = false;
         check();
-        form.model.lock().brush.shown = true;
+        form.model.edit().brush.shown = true;
         check();
 
         // A trigger-area edit replaces only the rectangle, preserving the active brush.
-        form.model.lock().brush.rect = [4.0, 8.0, 10.0, 12.0];
+        form.model.edit().brush.rect = [4.0, 8.0, 10.0, 12.0];
         let brush = form.snapshot().brush;
         assert_eq!(brush.rect, [4.0, 8.0, 10.0, 12.0]);
         assert!(brush.centered && brush.shown);

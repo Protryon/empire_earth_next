@@ -109,7 +109,7 @@ pub(super) fn facts(
             }
             f.held = own_id.is_some_and(|id| st.held.contains(&id));
             f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
-            let target_u = target.and_then(|t| crate::ai::unit_id_in(w, t.raw_u64())).and_then(|id| units.get(id));
+            let target_u = target.and_then(|t| crate::ai::unit_id_in(w, t)).and_then(|id| units.get(id));
             let unbuilt = goal.is_build()
                 && u.command_type() == k::ACTION_WAIT_FOR_SITE
                 && target_u
@@ -250,7 +250,7 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: MapHandle, 
                     return None;
                 }
                 let (x, y) = v.tile_xy();
-                let own_wall = v.player_in(world).is_some_and(|p| p.handle() == me.0.raw_u64())
+                let own_wall = v.player_in(world).is_some_and(|p| p.key() == me.0)
                     && class.wall()
                     && class.category() != k::CATEGORY_GATE
                     && st.tiles.contains(&(x as i32, y as i32));
@@ -271,7 +271,7 @@ pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: MapHa
     let (units, candidate) = crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
         (class.wall()
             && u.hit_points() > 0
-            && u.player_in(world)?.handle() == player.0.raw_u64()
+            && u.player_in(world)?.key() == player.0
             && u.complex_unit_in(world)?.is_built())
         .then(|| (u.tile_xy(), class.unit_type() as u32))
     });

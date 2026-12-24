@@ -256,16 +256,14 @@ fn a_new_helicopter_priest_takes_its_height() {
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
     let origin = ResourceOrigin { storage: UnitHandle::from_raw(30), range: lrintf(2.5 * 5.), ..Default::default() };
-    let (first, retry) = origin.centers(UnitHandle::from_raw(2), true);
+    let (first, retry) = origin.centers(UnitHandle::fixture(2), true);
     let mut calls = Vec::new();
-    let found = first.into_iter().chain(retry).find_map(|center| {
+    let found = std::iter::once(first).chain(retry).find_map(|center| {
         let center = center.raw_u64();
         calls.push((center, origin.range));
         if center == 30 {
-            assert_eq!(
-                ResourceOrigin::default().centers(UnitHandle::from_raw(9), false),
-                (UnitHandle::from_raw(9), None)
-            );
+            let worker = UnitHandle::fixture(9);
+            assert_eq!(ResourceOrigin::default().centers(worker, false), (worker, None));
             None
         } else {
             Some(44)
@@ -312,7 +310,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let origin = ResourceOrigin::read(&world, actor, class);
     assert_eq!((origin.class, origin.category, origin.storage, origin.range), (Some(handle), 17, None, 0));
-    let actor_unit = UnitHandle::from_u64(unit);
+    let actor_unit = UnitHandle::from_u64(unit).unwrap();
     assert_eq!(origin.centers(actor_unit, false), (actor_unit, None));
 
     use crate::units::{gather::Edit, rust_goal::Held};
@@ -322,7 +320,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.mGoalState = Some(goal);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let read = || ResourceOrigin::read(&world, actor, class);
-    assert_eq!(read().centers(actor_unit, true), (UnitHandle::from_raw(30), actor_unit));
+    assert_eq!(read().centers(actor_unit, true), (UnitHandle::fixture(30), Some(actor_unit)));
     assert_eq!(read().centers(actor_unit, false), (actor_unit, None));
 }
 
@@ -563,20 +561,24 @@ fn the_base_ring_empties_the_list_unless_appending() {
 #[test]
 fn upgrade_cursor_keeps_the_initial_bound_but_rechecks_reloaded_slots() {
     let mut cursor = UpgradeCursor::default();
-    assert_eq!(cursor.advance(4, &[0, 0x100, 0, 0x200]).unwrap().raw_u64(), 0x100);
-    let reloaded = [0, 0, 0x300, 0, 0x400];
+    assert_eq!(
+        cursor.advance(4, &[0, 0x100, 0, 0x200].map(crate::ids::StatsHandle::from_raw)),
+        crate::ids::StatsHandle::from_raw(0x100)
+    );
+    let reloaded = [0, 0, 0x300, 0, 0x400].map(crate::ids::StatsHandle::from_raw);
     assert_eq!(cursor.advance(5, &reloaded).unwrap().raw_u64(), 0x300);
     assert!(cursor.advance(5, &reloaded).is_none());
 }
 
-const MEDIA_SLOTS: [crate::units::upgrade_media::MediaSlot; 8] = {
-    use crate::units::upgrade_media::MediaSlot::*;
-    [Button, Model, Creation, Death, AcknowledgeFirst, AcknowledgeSecond, SelectionFirst, SelectionSecond]
+const SOUND_SLOTS: [crate::units::upgrade_media::SoundSlot; 6] = {
+    use crate::units::upgrade_media::SoundSlot::*;
+    [Creation, Death, AcknowledgeFirst, AcknowledgeSecond, SelectionFirst, SelectionSecond]
 };
 
 #[test]
 fn an_upgrade_copies_its_class_then_reapplies() {
-    use crate::world::unit_class_fields::{GraphicObjectHandle, SoundObjectHandle};
+    use crate::ids::{ButtonHandle, GraphicObjectHandle, SoundObjectHandle};
+    use crate::units::upgrade_media::MediaLink;
     let mut base = crate::world::UnitClass::new();
     base.fields.mRange = 11.0;
     base.fields.mScale = 1.5;
@@ -585,38 +587,43 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     base.links.mCreationSound = SoundObjectHandle::from_raw(23);
     base.links.mDeathSound = SoundObjectHandle::from_raw(24);
     base.links.mSelectionSounds = [25, 26].map(SoundObjectHandle::from_raw);
-    base.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(19);
+    base.links.mButton = ButtonHandle::from_raw(19);
     let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let owner: &dyn crate::world::game_hooks::GameWorld = &session;
     let (player, upgrade, initial) = owner.update(|w| {
         w.unit_classes_mut().insert(ClassId::new(1), base);
-        assert_eq!(create_upgrade(w, ClassId::new(0)), 0);
+        assert_eq!(create_upgrade(w, ClassId::new(0)), None);
         let handle = create_upgrade(w, ClassId::new(1));
         let u = w.upgrade(handle).unwrap();
         assert_eq!(u.class_id(), Some(ClassId::new(1)));
-        assert_eq!(u.button_handle(), 19);
-        assert_eq!(u.model_handle(), 20);
-        assert_eq!(u.links.mAcknowledgeSounds.map(|s| s.raw()), [21, 22]);
-        assert_eq!(u.links.mCreationSound.raw(), 23);
-        assert_eq!(u.links.mDeathSound.raw(), 24);
-        assert_eq!(u.links.mSelectionSounds.map(|s| s.raw()), [25, 26]);
+        assert_eq!(u.links.mButton, ButtonHandle::from_raw(19));
+        assert_eq!(u.links.mModel, GraphicObjectHandle::from_raw(20));
+        assert_eq!(u.links.mAcknowledgeSounds, [21, 22].map(SoundObjectHandle::from_raw));
+        assert_eq!(u.links.mCreationSound, SoundObjectHandle::from_raw(23));
+        assert_eq!(u.links.mDeathSound, SoundObjectHandle::from_raw(24));
+        assert_eq!(u.links.mSelectionSounds, [25, 26].map(SoundObjectHandle::from_raw));
         let fields = u.fields;
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.upgrades = vec![0, handle];
+        p.objects.upgrades = vec![None, handle];
         (w.register_unplaced_player(p), handle, fields)
     });
     owner.update(|world| {
         let u = world.upgrade_mut(upgrade).unwrap();
-        MEDIA_SLOTS.into_iter().for_each(|slot| u.links.set_media_slot(slot, 90));
+        u.links.set_media(MediaLink::Button(ButtonHandle::fixture(90)));
+        u.links.set_media(MediaLink::Model(GraphicObjectHandle::fixture(90)));
+        for slot in SOUND_SLOTS {
+            u.links.set_media(MediaLink::Sound(slot, SoundObjectHandle::fixture(90)));
+        }
         u.total_cost = 79;
         u.fields.mMaxHitPoints = 42;
     });
     use crate::units::selection::UpgradeRefresh;
     let mut refresh = UpgradeRefresh::default();
     assert!(owner.update(|world| refresh.advance(world, player)).is_none());
-    owner.update(|w| drop(w.take_player_by_addr(player.raw())));
+    owner.update(|w| drop(w.take_player_by_addr(player)));
     let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
-    assert_eq!(MEDIA_SLOTS.map(|slot| u.links.media_slot(slot)), [19, 20, 23, 24, 21, 22, 25, 26]);
+    assert_eq!((u.links.mButton, u.links.mModel), (ButtonHandle::from_raw(19), GraphicObjectHandle::from_raw(20)));
+    assert_eq!(SOUND_SLOTS.map(|slot| u.links.sound(slot)), [23, 24, 21, 22, 25, 26].map(SoundObjectHandle::from_raw));
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);
     assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));

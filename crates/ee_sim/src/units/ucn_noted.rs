@@ -640,7 +640,7 @@ pub(super) fn away_from_goal(
 /// A new mine search resolves the current class when starting the ring.
 #[derive(Clone, Copy)]
 pub(super) struct ResourceSearch<'a> {
-    pub unit: Option<UnitHandle>,
+    pub unit: UnitHandle,
     pub resource: Option<UnitHandle>,
     pub kind: u32,
     pub taken: &'a [UnitHandle],
@@ -651,7 +651,7 @@ impl<'a> ResourceSearch<'a> {
     pub(super) fn around(
         self,
         owner: &dyn GameWorld,
-        center: Option<UnitHandle>,
+        center: UnitHandle,
         range: i32,
         sim_world: &mut crate::World,
     ) -> (Option<UnitHandle>, Option<UnitHandle>) {
@@ -667,11 +667,11 @@ impl<'a> ResourceSearch<'a> {
     fn run(
         self,
         owner: &dyn GameWorld,
-        fixed: Option<(Option<UnitHandle>, i32)>,
+        fixed: Option<(UnitHandle, i32)>,
         sim_world: &mut crate::World,
     ) -> (Option<UnitHandle>, Option<UnitHandle>) {
         let mut cursor = ResourceCursor { request: self, fixed, fallback: None, ring: None };
-        CitizenSearch::Resources(&mut cursor).run(owner, self.unit, sim_world)
+        CitizenSearch::Resources(&mut cursor).run(owner, Some(self.unit), sim_world)
     }
 }
 
@@ -691,8 +691,8 @@ impl super::rust_goal::StorageRequest {
 /// stack. No unit or terrain reference survives a shuffle or capture callback.
 struct ResourceCursor<'a> {
     request: ResourceSearch<'a>,
-    fixed: Option<(Option<UnitHandle>, i32)>,
-    fallback: Option<(super::uc_rest::ResourceOrigin, Option<UnitHandle>)>,
+    fixed: Option<(UnitHandle, i32)>,
+    fallback: Option<(super::uc_rest::ResourceOrigin, UnitHandle)>,
     ring: Option<(Note, super::citizen::ResourceSearch<'a>)>,
 }
 impl<'a> ResourceCursor<'a> {
@@ -710,7 +710,7 @@ impl<'a> ResourceCursor<'a> {
                 // Each reach query (including any planet assignment) ends
                 // before ranking its candidate against the edited world.
                 while let Some(candidate) = search.candidate(&mut Arena(&*world)) {
-                    if can_get_to_in(world, unit, candidate.destination()) {
+                    if can_get_to_in(world, Some(unit), candidate.destination()) {
                         search.rank(&mut Arena(&*world), candidate);
                     }
                 }
@@ -728,34 +728,25 @@ impl<'a> ResourceCursor<'a> {
                         .map(|(u, c)| ResourceOrigin::read(world, u, c))
                         .unwrap_or_default();
                     let reachable = origin.storage.is_some() && {
-                        let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
+                        let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, Some(unit));
                         can_get_to_in(world, origin.storage, (x, y))
                     };
                     let (center, retry) = origin.centers(unit, reachable);
                     let result = (origin.class, origin.category, center, origin.range);
-                    self.fallback = retry.map(|at| (origin, Some(at)));
+                    self.fallback = retry.map(|at| (origin, at));
                     result
                 };
                 let mut n = note(world, CaptureTag::FindResourceOfKind);
                 if n.is_on() {
                     n.c(world, class)
-                        .u(world, unit)
-                        .u(world, center)
+                        .u(world, Some(unit))
+                        .u(world, Some(center))
                         .u(world, wanted)
                         .i(i64::from(range))
                         .i(i64::from(kind));
                     n.ul(world, taken).i(i64::from(farms));
                 }
-                let request = ResourceRequest {
-                    category,
-                    worker: unit.expect("a citizen searches"),
-                    center,
-                    wanted,
-                    range,
-                    kind,
-                    taken,
-                    farms,
-                };
+                let request = ResourceRequest { category, worker: unit, center, wanted, range, kind, taken, farms };
                 (n, ResourceSearch::start(&mut Arena(&*world), request))
             };
             let more = search.next_ring(&mut Arena(&*world));

@@ -121,6 +121,43 @@ fn inactive_editor_mesh_does_not_change_tiles_on_either_map() {
     assert_eq!(editor.tile(16, 16).unwrap().height(), 1.);
 }
 
+#[test]
+fn a_runway_on_an_inactive_published_map_levels_its_terrain_to_zero_and_no_tile() {
+    let (_header, mut world, _, mesh) = fixture(0x42, 1);
+    world.map_mut().unwrap().tile_mut(16, 17).unwrap().set_height(0.75);
+    world.install_map(Box::new(Map::new(1.)));
+    level_runway(&mut world, [16, 17], 1, 1);
+    let published = world.map_by_handle(mesh).unwrap();
+    for (x, y) in [(16, 14), (17, 14), (16, 18), (17, 18)] {
+        assert_eq!(published.terrain.z(x, y), 0., "corner {x} {y}");
+    }
+    assert_eq!(published.terrain.z(18, 17), 1.);
+    assert_eq!(published.tile(16, 17).unwrap().height(), 0.75);
+    assert_eq!(published.tile(16, 14).unwrap().height(), 1.);
+}
+
+#[test]
+fn a_runway_on_a_slope_takes_the_height_of_its_first_tile_along_its_whole_length() {
+    let (_header, mut world, _, _) = fixture(0x42, 1);
+    for y in 14..19 {
+        for x in 14..19 {
+            let map = world.map_mut().unwrap();
+            map.terrain.set_z(x, y, y as f32 / 8.);
+            map.tile_mut(i64::from(x), i64::from(y)).unwrap().set_height(y as f32 / 8.);
+        }
+    }
+    level_runway(&mut world, [15, 14], 1, 0);
+    let map = world.map().unwrap();
+    for y in 14..18 {
+        assert_eq!(map.tile(15, y).unwrap().height(), 14. / 8., "tile {y}");
+        assert_eq!(map.tile(16, y).unwrap().height(), y as f32 / 8., "tile beside {y}");
+    }
+    for y in 14..19 {
+        assert_eq!([map.terrain.z(15, y), map.terrain.z(16, y)], [14. / 8.; 2], "corners {y}");
+        assert_eq!(map.terrain.z(17, y), y as f32 / 8., "corner beside {y}");
+    }
+}
+
 struct Construction<'a> {
     world: &'a World,
     runway: UnitClassHandle,
@@ -212,6 +249,29 @@ fn editor_levelling_uses_the_placed_units_own_class_and_tile() {
     z = 9.;
     LevelSite::Placed(UnitHandle::from_u64(handle)).level(&mut world, mesh, &mut z);
     assert_eq!(z, 9.);
+}
+
+/// A unit in the hand lies off the map, so its preview levels the tile it is asked for.
+#[test]
+fn a_preview_levels_the_asked_tile_by_the_class_of_the_complex_unit() {
+    let (_header, mut world, _, mesh) = fixture(0x40, 2);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    (unit.rts.mTileX, unit.rts.mTileY) = (-10000, -10000);
+    unit.unit.mUnitClass = Some(ClassId::new(1));
+    let (complex, _) = world.units_mut().insert(unit, false);
+    let mut part = Box::new(crate::world::Unit::new(false));
+    part.unit.mComplexUnit = Some(complex);
+    let (_, part) = world.units_mut().insert_unit(part, false);
+    world.unit_ids.register(7, part);
+    world.map_mut().unwrap().terrain.set_z(17, 17, 0.25);
+    let mut z = 9.;
+    LevelSite::Preview { id: 8, tile: [16, 16] }.level(&mut world, mesh, &mut z);
+    assert_eq!((z, world.map().unwrap().terrain.z(16, 16)), (9., 1.), "no such unit");
+    LevelSite::Preview { id: 7, tile: [16, 16] }.level(&mut world, mesh, &mut z);
+    assert_eq!(z, 0.25 + BUILDING_Z_OFFSET);
+    let map = world.map().unwrap();
+    assert_eq!([map.terrain.z(16, 16), map.terrain.z(18, 18), map.terrain.z(15, 16)], [0.25, 0.25, 1.]);
+    assert_eq!(map.tile(17, 17).unwrap().height(), 0.25);
 }
 
 #[test]

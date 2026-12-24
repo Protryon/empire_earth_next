@@ -156,7 +156,7 @@ fn set_note(note: &str) {
 // Keep GetUnit's player-list lookup separate from the arena read. Fixture
 // IDs are not necessarily registered in the active-unit list.
 fn order_key(id: i64, sim_world: &ee_sim::World) -> crate::gamecpp::records::UnitKey {
-    crate::gamecpp::records::UnitKey::of(crate::gamecpp::map::world_unit(id, sim_world))
+    crate::gamecpp::records::UnitKey::of(crate::gamecpp::map::unit_by_id(id as u32, sim_world))
 }
 
 fn is_own_complex(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> bool {
@@ -164,7 +164,7 @@ fn is_own_complex(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> bo
 }
 
 fn unit_by_id(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
-    UnitView::from_world_handle(world, crate::gamecpp::map::world_unit(id, world) as u64)
+    UnitView::from_world_handle(world, crate::gamecpp::map::unit_by_id(id as u32, world))
 }
 fn own_complex(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
     unit_by_id(id, world).filter(|u| u.complex_key() == Some(u.key()))
@@ -568,7 +568,7 @@ pub fn message(
     s.phase = 3;
 }
 
-// ---- the input (the order's own thread; never under the UI lock)
+// ---- the input (the order's own thread, without the World)
 
 fn pointer(fixture_owner: &crate::sim_world::WorldCell, x: f32, y: f32, sim_world: &mut ee_sim::World) {
     host::mouse_set(fixture_owner, x, y, sim_world);
@@ -1166,7 +1166,7 @@ fn ui_round_trip() -> bool {
 
 /// The index of the game form's control under the pointer (-1: none, the game view).
 fn pointer_over_view() -> Option<i64> {
-    host::with_ui_lock(crate::iced_ui::fixture_mouseover)
+    crate::iced_ui::fixture_mouseover()
 }
 
 fn picked(fixture_owner: &crate::sim_world::WorldCell, at: Point, prefer: i64, sim_world: &mut ee_sim::World) -> i64 {
@@ -1283,7 +1283,7 @@ fn send_order(kind: i32, plan: &mut OrderPlan, button: Point, worker: &'static c
 /// TEST ONLY: the building damaged to half its maximum (no game message does it).
 fn damage(id: i64, owner: &crate::sim_world::WorldCell) {
     owner.command(|sim_world| {
-        let handle = crate::gamecpp::map::world_unit(id, sim_world);
+        let handle = crate::gamecpp::map::unit_by_id(id as u32, sim_world);
         let half = crate::gamecpp::records::read_unit_in(
             crate::gamecpp::records::UnitKey::of(handle),
             |world, u| {
@@ -1443,7 +1443,7 @@ fn run(seq: u64, kind: i32, worker: &'static crate::sim_world::WorldCell) {
     BUSY.store(false, Ordering::SeqCst);
 }
 
-/// The order command (under the UI lock, from the poll) -> its verdict; the order runs on a thread of its own.
+/// The order command (from the poll) -> its verdict; the order runs on a thread of its own.
 pub fn start(
     seq: u64,
     kind: u64,
@@ -1471,7 +1471,7 @@ pub fn start(
 /// `pickselect <form> <type> 0`: a left click on the local player's own built unit of class type `wanted`
 /// (0x29 the capitol, 0x23 the town centre) where the game's own picker finds it in the game view, at its grid point
 /// nearest its centroid (as an order's click), through the platform's events: the game selects it as a player's click
-/// does. On a thread of its own (the scan takes the world's read lock, which is never taken under the UI lock) ->
+/// does. On a thread of its own (the scan takes the world's read lock) ->
 /// "pick-started", or "rejected" without a game; the thread writes "TEST UI pickselect <id> at <x> <y>" or
 /// "TEST UI pickselect none" to stderr. The selection's telemetry (boxsel's "selinfo") tells what was selected.
 pub fn pick_select(

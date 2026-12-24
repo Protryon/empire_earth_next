@@ -59,7 +59,7 @@ pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
 /// tree. This needs neither terrain nor a published roster.
 pub(crate) fn attached_player_in(world: &crate::World, id: TechTreeId) -> Option<PlayerHandle> {
     let tree = world.tech().tree_fields(id);
-    let handle = PlayerHandle::from_raw(tree.mPlayer.raw());
+    let handle = tree.mPlayer;
     if handle.is_some() || !world.standalone_match() {
         return handle;
     }
@@ -122,7 +122,6 @@ impl store::TechStore {
 
 #[path = "tree_lifecycle.rs"]
 mod lifecycle;
-pub use lifecycle::PREHISTORIC_AGE;
 pub use lifecycle::{copy_database, delete_tree};
 
 #[cfg(test)]
@@ -218,14 +217,13 @@ mod tests {
     #[test]
     fn an_epoch_reads_its_explicit_owner_before_the_roster_is_installed() {
         use crate::units::player_kind::EeUnitsPlayerKindTag;
-        use crate::units::player_objects::HumanPlayerHandle;
         let mut w = crate::World::new();
         let mut human = Box::new(crate::world::Player::new());
         human.kind.mKind = EeUnitsPlayerKindTag::Human;
         let h = w.register_unplaced_player(human);
         let t = w.tech_mut().new_tree();
         let tree = w.tech_mut().tree_mut(t).unwrap();
-        tree.mPlayer = HumanPlayerHandle::from_raw(h.raw());
+        tree.mPlayer = Some(h);
         tree.mPlayerIndex = -1;
         let epoch = w.tech_mut().new_node(true);
         let data = w.tech_mut().new_data();
@@ -235,7 +233,7 @@ mod tests {
         fields.mData = Some(data);
         assert_eq!(TreeOwner(t).read(&w, None), Some(h));
         assert_eq!(build_time(&w, epoch), 321);
-        w.tech_mut().tree_mut(t).unwrap().mPlayer = HumanPlayerHandle::NONE;
+        w.tech_mut().tree_mut(t).unwrap().mPlayer = None;
         assert_eq!(TreeOwner(t).read(&w, None), None);
         assert_eq!(build_time(&w, epoch), 160);
     }
@@ -270,7 +268,6 @@ mod tests {
     #[test]
     fn two_world_owners_isolate_store_and_tree_object_queries_without_global_hooks() {
         use crate::tech::{nodes::EeTechTreeRecord, tech_ids};
-        use crate::world::unit_class_fields::ButtonHandle;
 
         let first = TestOwner::new();
         let second = TestOwner::new();
@@ -285,7 +282,7 @@ mod tests {
                     tech_ids::DatabaseEntry {
                         record: EeTechTreeRecord { mID: 1, mTitleID: title, ..Default::default() },
                         classes: vec![],
-                        button: ButtonHandle::NONE,
+                        button: None,
                     },
                 );
                 let n = s.prepare_node(e);
@@ -299,7 +296,7 @@ mod tests {
                             ..Default::default()
                         },
                         classes: vec![17],
-                        button: ButtonHandle::NONE,
+                        button: None,
                     },
                 );
                 s.index_database_node(e, 1, n);
@@ -337,7 +334,7 @@ mod tests {
         {
             (owner as &dyn GameWorld).inspect(|world| {
                 let s = world.tech();
-                let player = world.player_by_handle(player as u64).unwrap();
+                let player = world.player_by_handle(PlayerHandle::from_raw(player)).unwrap();
                 assert_eq!(player.objects.mTechnologies, Some(tree));
                 assert_eq!(s.epoch_of(1074), 1);
                 assert_eq!(s.tree_fields(tree).mCurrentEpoch, epoch);

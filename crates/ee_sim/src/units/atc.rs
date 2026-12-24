@@ -36,7 +36,7 @@ pub(super) fn with_atc<R>(id: AtcId, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option
 /// Traffic types are one-based. The player may still be in a staging
 /// slot during construction or teardown, so resolve its published handle.
 pub(super) fn controller(world: &crate::World, unit: &crate::world::Unit, kind: i64) -> Option<AtcId> {
-    let player = world.player_by_handle(world.player_handle(unit.rts.mPlayer?))?;
+    let player = world.player_by_handle(world.player_key(unit.rts.mPlayer?))?;
     let index = usize::try_from(kind.checked_sub(1)?).ok()?;
     *player.objects.mAirTraffic.get(index)?
 }
@@ -1478,7 +1478,7 @@ pub fn dump_player(world: &crate::World, player: PlayerHandle) -> Vec<String> {
 pub(super) fn replace_player_units(
     owner: &dyn GameWorld,
     player: PlayerHandle,
-    swaps: &[(u64, u64)],
+    swaps: &[(UnitHandle, UnitHandle)],
     sim_world: &mut crate::World,
 ) {
     let units = sim_world.units();

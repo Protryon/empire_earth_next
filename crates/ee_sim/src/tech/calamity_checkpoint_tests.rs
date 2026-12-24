@@ -1,6 +1,6 @@
 use super::*;
 use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
-use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum, calamity_update::kind};
+use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum};
 use crate::world::{game_hooks::WorldStore, Unit};
 
 fn insert(world: &mut World, id: u32) -> (UnitId, UnitHandle) {
@@ -13,10 +13,14 @@ fn insert(world: &mut World, id: u32) -> (UnitId, UnitHandle) {
 
 fn classes(base: u64) -> [ClassSnapshot; 2] {
     [
-        ClassSnapshot { handle: CalamityClassHandle::from_u64(base), kind: kind::HURRICANE, ..Default::default() },
+        ClassSnapshot {
+            handle: CalamityClassHandle::from_u64(base),
+            kind: Some(Calamity::kCalamityHurricane),
+            ..Default::default()
+        },
         ClassSnapshot {
             handle: CalamityClassHandle::from_u64(base + 1),
-            kind: kind::LEPROSY,
+            kind: Some(Calamity::kCalamityLeprosy),
             functor: Some(Default::default()),
             functor_handle: ContagionFunctorHandle::from_u64(base + 2),
             class_flags: 8,
@@ -44,8 +48,8 @@ fn source() -> WorldStore {
     head.fields.mHasTargetUnit = true;
     head.fields.mTimeAlive = 900.;
     head.fields.mIntPlaceHolder1 = -55;
-    head.links.mSound = 777;
-    head.links.mSecondarySound = 888;
+    head.links.mSound = std::num::NonZeroUsize::new(777).map(crate::units::audio::SoundNode);
+    head.links.mSecondarySound = std::num::NonZeroUsize::new(888).map(crate::units::audio::SoundNode);
     head.links.mEffectHandle.mValue = 91;
     head.links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
     head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: 7, mY: 11 };
@@ -95,7 +99,7 @@ fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
         assert_eq!(links.mClass, Some(CalamityClassHandle::fixture(500)));
         assert_ne!(links.mTargetUnit, old_links.mTargetUnit);
         assert_eq!(links.mTargetUnit, Some(target));
-        assert_eq!((links.mSound, links.mSecondarySound, links.mEffectHandle.mValue), (0, 0, 0));
+        assert_eq!((links.mSound, links.mSecondarySound, links.mEffectHandle.mValue), (None, None, 0));
         assert_eq!(checksum(&fields, [3., 4., 5.], [7, 11]), checksum(&before, [3., 4., 5.], [7, 11]));
         let (second, _, _, links) = db.order(1).unwrap();
         assert_eq!(links.mClass, Some(CalamityClassHandle::fixture(501)));
@@ -142,8 +146,11 @@ fn failing_the_last_link_preserves_the_destination_and_every_holder() {
 
 #[test]
 fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
-    let class =
-        ClassSnapshot { handle: Some(CalamityClassHandle::fixture(101)), kind: kind::EARTHQUAKE, ..Default::default() };
+    let class = ClassSnapshot {
+        handle: Some(CalamityClassHandle::fixture(101)),
+        kind: Some(Calamity::kCalamityEarthquake),
+        ..Default::default()
+    };
     let session = |factor, at| {
         let mut world = World::new();
         let db = &world.shared.environment.calamities;

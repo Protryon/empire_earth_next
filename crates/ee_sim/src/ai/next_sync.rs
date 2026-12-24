@@ -1,5 +1,7 @@
 //! Shared AI checksum arithmetic and diagnostic details, over the same World borrow.
 
+use crate::ids::PlayerHandle;
+
 /// As with synchronization, schedule slots come from the published RTS
 /// header. A human occupies a slot but does not enter the computer roster.
 pub(super) fn computer_players(view: Option<crate::world::view::ArenaView<'_>>) -> Vec<super::CpHandle> {
@@ -28,7 +30,7 @@ impl TraceHash {
 /// Staged players do not participate before the roster is published.
 pub fn checksum(world: &crate::World) -> u32 {
     let Some(view) = crate::world::WorldView::from_world(world) else { return 0 };
-    sync_state_in(world, view.published_players().map(|p| p.handle()), None)
+    sync_state_in(world, view.published_players().map(|p| p.key()), None)
 }
 
 pub(crate) fn installed_checksum(world: &crate::World) -> u32 {
@@ -39,7 +41,11 @@ pub(super) fn sync_installed(world: &crate::World, dump: Option<&mut Vec<u8>>) -
     sync_players(world, world.players().map(|(_, p)| p), true, dump)
 }
 
-pub(super) fn sync_state_in(w: &crate::World, players: impl Iterator<Item = u64>, dump: Option<&mut Vec<u8>>) -> u32 {
+pub(super) fn sync_state_in(
+    w: &crate::World,
+    players: impl Iterator<Item = PlayerHandle>,
+    dump: Option<&mut Vec<u8>>,
+) -> u32 {
     sync_players(w, players.filter_map(|handle| w.player_by_handle(handle)), false, dump)
 }
 
@@ -62,11 +68,11 @@ fn sync_players<'w>(
         }
         // Standalone computers own their records directly. A published
         // roster still follows its link, including a staged alias.
-        let cp = p.objects.mComputerPlayer.raw();
+        let cp = p.objects.mComputerPlayer;
         let computer = if installed {
             p.computer()
-        } else if cp != 0 {
-            Some(w.player_by_handle(cp as u64).and_then(|p| p.computer()).expect("registered computer player"))
+        } else if cp.is_some() {
+            Some(w.player_by_handle(cp).and_then(|p| p.computer()).expect("registered computer player"))
         } else {
             None
         };
@@ -134,7 +140,6 @@ fn installed_checksum_follows_owned_computer_records_without_live_links() {
 
 #[test]
 fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
-    use crate::units::player_objects::ComputerPlayerHandle;
     use crate::world::player::Player;
     let mut world = crate::World::new();
     let mut ai = Box::new(Player::new_computer());
@@ -148,7 +153,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     cp.fields.lists_mut().centers.push(center);
     cp.fields.mIsStarted = true;
     let a = world.name_player(&mut ai);
-    ai.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(a.raw());
+    ai.objects.mComputerPlayer = Some(a);
     world.set_player(crate::ids::PlayerId::new(3).unwrap(), ai);
     let mut human = Box::new(Player::new());
     human.rts.mPlayerID = 1;
@@ -163,14 +168,14 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
     assert_eq!(computer_players(Some(view)), [super::CpHandle(a)]);
     assert!(computer_players(None).is_empty());
-    let slots: Vec<_> = view.published_players().map(|p| p.handle()).collect();
-    assert_eq!(slots, [a.raw_u64(), b.raw_u64()]);
+    let slots: Vec<_> = view.published_players().map(|p| p.key()).collect();
+    assert_eq!(slots, [a, b]);
     let expected = ((-31i32 + 12) * 31 * 4 + 5 * 2) as u32;
     assert_eq!(checksum(&world), 0);
     assert_eq!(sync_state_in(&world, slots.iter().copied(), Some(&mut dump)), expected);
     assert_eq!(sync_state_in(&world, slots.into_iter(), None), expected);
     // A stale controller link must never redirect an AI turn to another seat.
-    world.player_by_handle_mut(a).unwrap().objects.mComputerPlayer = ComputerPlayerHandle::from_raw(b.raw());
+    world.player_by_handle_mut(a).unwrap().objects.mComputerPlayer = Some(b);
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
     assert!(computer_players(Some(view)).is_empty());
     assert_eq!(dump, b"AI 3 res=0,0,0,0,-1 popcap=12 danger=0 rc=0:1:0 started=1\nAI 1 res=0,0,0,0,5\n");

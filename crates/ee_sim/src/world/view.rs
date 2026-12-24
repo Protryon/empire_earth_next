@@ -308,7 +308,7 @@ impl<'w> WorldRead<'w> {
     pub fn effect_media_setup<'a>(
         &'a self,
         resources: &'a super::game_hooks::EffectResources,
-        effect: usize,
+        effect: impl Into<Option<super::graphic_effects::GraphicEffectId>>,
     ) -> Option<super::graphic_effects::EffectMediaSetup<'a>> {
         let session = match &self.handles.session {
             ReadSession::Resources(resources) => resources.clone(),
@@ -667,7 +667,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mStats` (its player's upgrade of its class)
     pub fn stats(&self) -> Option<StatsView<'t>> {
-        StatsView::from_world_handle(self.world, crate::ids::StatsHandle::opt_raw(self.unit_fields().mStats) as u64)
+        StatsView::from_world_handle(self.world, self.unit_fields().mStats)
     }
     /// `mComplexUnit`'s [`crate::ids::UnitId`] (`None`: not a complex unit)
     pub fn complex_unit_id(&self) -> Option<crate::ids::UnitId> {
@@ -747,9 +747,9 @@ impl<'t> UnitView<'t> {
         let m = self.transform();
         [m[0][3], m[1][3], m[2][3]]
     }
-    /// `mCommand`'s handle (an `EEUnitAction*`, 0: none)
-    pub fn command_handle(&self) -> u64 {
-        crate::ids::ActionHandle::opt_u64(self.complex_fields().mCommand)
+    /// `mCommand`'s handle (an `EEUnitAction*`)
+    pub fn command_key(&self) -> Option<crate::ids::ActionHandle> {
+        self.complex_fields().mCommand
     }
     /// `mCommand ? mCommand->mType : 0`
     pub fn command_type(&self) -> u32 {
@@ -793,14 +793,6 @@ impl<'t> UnitView<'t> {
     /// `mActiveGroup`'s [`crate::ids::GroupId`]
     pub fn active_group_id(&self) -> Option<crate::ids::GroupId> {
         self.complex_fields().mActiveGroup
-    }
-    /// `mActiveGroup`'s handle (an `EEActiveGroup*`, 0: none)
-    pub fn active_group_handle(&self) -> u64 {
-        self.complex_fields().mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)
-    }
-    /// `mHerd`'s handle (an `EEHerd*`, 0: none)
-    pub fn herd_handle(&self) -> u64 {
-        crate::ids::HerdHandle::opt_u64(self.complex_fields().mHerd)
     }
     fn key_of(&self, id: Option<crate::ids::UnitId>) -> Option<crate::ids::UnitHandle> {
         self.world.units().key_of(id?)
@@ -893,9 +885,6 @@ impl<'t> UnitView<'t> {
     }
     pub fn patrol_group_id(&self) -> Option<crate::ids::PatrolGroupId> {
         self.complex_fields().mPatrolGroup
-    }
-    pub fn patrol_group_handle(&self) -> u64 {
-        self.complex_fields().mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw)
     }
     pub fn home_base_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mHomeBase
@@ -1040,10 +1029,6 @@ impl<'t> ClassView<'t> {
     pub fn links(&self) -> &'t crate::world::unit_class_fields::EeUnitsUnitClassLinks {
         &self.unit_class().links
     }
-    /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, i < 29; 0: none)
-    pub fn effect_handle(&self, i: usize) -> u64 {
-        self.unit_class().effect_handle(i)
-    }
     pub fn category(&self) -> u64 {
         self.unit_class().fields.mCategory as u64
     }
@@ -1110,9 +1095,6 @@ impl<'t> StatsView<'t> {
     pub fn from_world_handle(world: &'t crate::World, handle: impl HandleKey<StatsHandle>) -> Option<Self> {
         world.upgrade(handle).map(Self::from_upgrade)
     }
-    pub fn handle(&self) -> u64 {
-        crate::ids::StatsHandle::opt_u64(self.upgrade.key)
-    }
     /// The underlying [`UnitClassUpgrade`](crate::world::unit_class_upgrade::UnitClassUpgrade).
     pub fn upgrade(&self) -> &'t crate::world::unit_class_upgrade::UnitClassUpgrade {
         self.upgrade
@@ -1136,10 +1118,6 @@ impl<'t> StatsView<'t> {
     }
     pub fn power(&self) -> i64 {
         self.upgrade().fields.mPower as i64
-    }
-    /// `mButton`'s handle (an `EEButtonObject*`, 0: none)
-    pub fn button_handle(&self) -> u64 {
-        self.upgrade().button_handle()
     }
 }
 
@@ -1212,7 +1190,7 @@ impl<'t> PlayerView<'t> {
     /// Resolve a published slot while a save is being loaded. Prefer an installed
     /// player, then validate the staged handle against the world's live players.
     pub fn from_slot_in(world: &'t crate::World, id: crate::ids::PlayerId) -> Option<Self> {
-        let player = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)))?;
+        let player = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)))?;
         Some(Self::from_player(player))
     }
     /// Safe view of a player in `world` by its handle (`None` for 0 or an unknown handle).
@@ -1283,15 +1261,11 @@ impl<'t> PlayerView<'t> {
     }
     /// `mComputerPlayer != NULL`
     pub fn has_computer_player(&self) -> bool {
-        self.computer_player_handle() != 0
+        self.player().objects.mComputerPlayer.is_some()
     }
     /// `mComputerPlayer`'s handle (none: a human player)
     pub fn computer_player_key(&self) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self.player().objects.mComputerPlayer.raw())
-    }
-    /// `mComputerPlayer`'s handle (an `EEComputerPlayer*`, 0: a human player)
-    pub fn computer_player_handle(&self) -> u64 {
-        self.player().objects.mComputerPlayer.raw() as u64
+        self.player().objects.mComputerPlayer
     }
     /// `mActiveGroup`'s id
     pub fn active_group_id(&self) -> Option<GroupId> {
@@ -1707,8 +1681,8 @@ impl<'t> TileView<'t> {
     pub fn as_tile(&self) -> &'t crate::world::map::Tile {
         self.tile
     }
-    pub fn handle(&self) -> u64 {
-        self.tile.as_handle()
+    pub fn key(&self) -> Option<TileHandle> {
+        self.tile.key()
     }
     /// `mTerrainType`
     pub fn terrain_type(&self) -> i64 {

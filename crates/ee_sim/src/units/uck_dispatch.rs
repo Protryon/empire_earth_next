@@ -278,7 +278,7 @@ impl SpatialSound {
         Self { sounds: world.shared.sounds.clone(), point, camera, motion, visibility }
     }
 
-    pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
+    pub(crate) fn parameters(self, world: &crate::World, sound: crate::ids::SoundObjectHandle) -> [f32; 3] {
         let mut params = self.render(world, sound);
         if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
             params[0] = 0.;
@@ -286,8 +286,8 @@ impl SpatialSound {
         params
     }
 
-    fn render(&self, world: &crate::World, sound: u64) -> [f32; 3] {
-        let volume = if sound == 0 { 1. } else { self.sounds.volume(sound) };
+    fn render(&self, world: &crate::World, sound: crate::ids::SoundObjectHandle) -> [f32; 3] {
+        let volume = self.sounds.volume(sound);
         let [volume, pan, mut pitch] = super::audio::project_audio(&world.camera, self.camera, volume, self.point);
         if let Some(motion) = &self.motion {
             let n = motion.noted_id.map(|id| {
@@ -313,7 +313,7 @@ impl SpatialSound {
 
 #[cfg(not(test))]
 #[derive(Clone, Copy)]
-pub(super) struct SoundClass(pub DispatchClass, pub u64);
+pub(super) struct SoundClass(pub DispatchClass, pub crate::ids::SoundObjectHandle);
 #[cfg(not(test))]
 impl super::cu_records::RecordQuery for SoundClass {
     type Value = [f32; 3];

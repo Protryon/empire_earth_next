@@ -210,11 +210,9 @@ fn projectile_input(
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return (GeTransformation::IDENTITY, None) };
     let transform = u.physical_model.location;
     let Some(launcher) = u.complex.mLauncherClass.and_then(|id| world.class(id)) else { return (transform, None) };
-    let player = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
-    let stats = world
-        .player_by_handle(player)
-        .and_then(|p| p.objects.upgrades.get(launcher.fields.mUnitType as usize))
-        .and_then(|&stats| crate::ids::StatsHandle::from_u64(stats));
+    let player = crate::units::rec::player_key_in(world, u.rts.mPlayer);
+    let stats =
+        world.player_by_handle(player).and_then(|p| *p.objects.upgrades.get(launcher.fields.mUnitType as usize)?);
     let source = world.units().key_of_opt(u.complex.mOwner);
     (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
 }
@@ -331,7 +329,7 @@ impl ProjectileEffects {
         }
         let trail = class.links.mTrailEffect;
         let trail =
-            (!trail.is_null() && unit.complex.mVelocity != 0.).then(|| super::uc_view::ClassEffect::new(world, trail));
+            (trail.is_some() && unit.complex.mVelocity != 0.).then(|| super::uc_view::ClassEffect::new(world, trail));
         Some(Self { trail })
     }
 

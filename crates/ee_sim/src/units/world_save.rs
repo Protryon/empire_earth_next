@@ -215,7 +215,7 @@ fn player_slots(world: &crate::World) -> usize {
 pub(crate) fn player_at(world: &crate::World, slot: usize) -> Option<crate::ids::PlayerId> {
     let id = match crate::world::WorldView::from_world(world) {
         Some(view) if slot < view.num_players() as usize => {
-            view.player(slot).and_then(|p| world.player_id_of_addr(p.handle() as usize))
+            view.player(slot).and_then(|p| world.player_id_of_addr(p.key()))
         }
         Some(_) => None,
         None => crate::ids::PlayerId::from_index(slot),
@@ -1473,10 +1473,8 @@ impl Pending {
             let key = world.units().id_of_handle(handle)?;
             let unit = world.units().get(key)?;
             let node = unit.tile_node?;
-            (unit.rts.mIsValid
-                && unit.rts.mTileNode == crate::ids::TileNodeHandle::from_u64(key.to_raw())
-                && node == Default::default())
-            .then_some((handle, unit.rts.mTileX))
+            (unit.rts.mIsValid && unit.rts.mTileNode == Some(key) && node == Default::default())
+                .then_some((handle, unit.rts.mTileX))
         })
         .ok_or("invalid native unit chain")?;
         if order.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != order.len() {

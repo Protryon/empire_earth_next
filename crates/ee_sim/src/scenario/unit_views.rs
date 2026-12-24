@@ -141,7 +141,7 @@ impl<'w> UnitParts<'w> {
     fn resolve(world: &'w crate::World, id: crate::ids::UnitId) -> Option<Self> {
         let unit = world.units().get(id)?;
         let complex = unit.unit.mComplexUnit.and_then(|cid| world.units().get(cid));
-        let stats = world.upgrade(crate::ids::StatsHandle::opt_raw(unit.unit.mStats) as u64);
+        let stats = world.upgrade(unit.unit.mStats);
         let class = unit.unit.mUnitClass.and_then(|cid| world.class(cid));
         let stats_class = stats.and_then(|s| s.class_id()).and_then(|cid| world.class(cid));
         Some(Self { unit, complex, stats, class, stats_class })

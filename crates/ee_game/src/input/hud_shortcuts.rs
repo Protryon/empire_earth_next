@@ -82,7 +82,7 @@ pub(crate) mod live {
         fn with<R>(&self, op: impl FnOnce(&mut Groups) -> R) -> R {
             match self {
                 Self::Hud(form) => form.with(op),
-                Self::Editor(editor) => op(&mut editor.shortcuts.lock().unwrap_or_else(|e| e.into_inner())),
+                Self::Editor(editor) => op(&mut editor.shortcuts.borrow_mut()),
             }
         }
 

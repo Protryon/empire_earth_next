@@ -182,8 +182,7 @@ impl TaskDestination {
         super::task::taskable(unit)
             && (matches!(self, Self::Area { .. })
                 || unit.on_tile
-                || (unit.container.is_some()
-                    && i64::from(unit.container_type) == super::effect::EE_SCENARIO_K_TYPE_AIRPORT))
+                || (unit.container.is_some() && unit.container_type == ee_data::known::unit::B_AIRPORT))
     }
 }
 
@@ -757,7 +756,7 @@ mod tests {
             objects.push(target);
             store.element_mut(source).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0];
             store.element_mut(target).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0, saved];
-            header.fields.mScenarioManager = manager.to_raw() as usize;
+            header.fields.mScenarioManager = Some(manager);
             GameSession::publish(world, WorldView::fixture(&header).fixture_records());
             id
         });

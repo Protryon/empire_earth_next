@@ -25,6 +25,7 @@ use std::path::Path;
 use ee_lobby_api::{GameMode, Id, SlotKind, Staging};
 
 use crate::iced_ui::lobby_staging::GameSettings as ScreenSettings;
+use ee_sim::app::options_fields::PlayerKind;
 
 /// The game's player slots (`EEGameOptions::mPlayers`) and the staging room's player slots.
 pub const GAME_PLAYERS: usize = 16;
@@ -63,8 +64,8 @@ pub struct Options {
 /// A game player (`EEGameOptionsPlayer`) as the lobby fills it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Player {
-    /// `mType`: 0 a computer, 1 a human, 2 an observer, 4 none (open, closed, past the room's slots).
-    pub kind: u32,
+    /// [`PlayerKind::Closed`]: nobody (open, closed, past the room's slots).
+    pub kind: PlayerKind,
     pub name: String,
     /// A human's colour (the others keep the default).
     pub color: Option<u32>,
@@ -79,7 +80,7 @@ pub struct Player {
 impl Player {
     fn none() -> Self {
         Self {
-            kind: 4,
+            kind: PlayerKind::Closed,
             name: String::new(),
             color: None,
             team: None,
@@ -91,7 +92,7 @@ impl Player {
 
     /// Whether the player is a person who connects (a human or an observer).
     pub fn connects(&self) -> bool {
-        matches!(self.kind, 1 | 2)
+        self.kind.is_person()
     }
 }
 
@@ -240,14 +241,14 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
         .iter()
         .map(|slot| match (slot.kind, &slot.user) {
             (SlotKind::Computer, _) => Player {
-                kind: 0,
+                kind: PlayerKind::Computer,
                 team: Some(u32::from(slot.team)),
                 engine: slot.computer_engine.map_or(0, u32::from),
                 computer_difficulty: slot.computer_difficulty,
                 ..Player::none()
             },
             (SlotKind::Human, Some(user)) => Player {
-                kind: 1,
+                kind: PlayerKind::Human,
                 name: user.name.clone(),
                 color: Some(u32::from(slot.color.unwrap_or(slot.index))),
                 team: Some(u32::from(slot.team)),
@@ -260,7 +261,7 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
     players.resize(ROOM_PLAYERS, Player::none());
     // an observer: no colour, team or citizens (the game gives them its own colour and team 0)
     players.extend(observers.iter().filter_map(|slot| slot.user.as_ref()).map(|user| Player {
-        kind: 2,
+        kind: PlayerKind::Observer,
         name: user.name.clone(),
         is_local: &user.id == me,
         ..Player::none()
@@ -286,6 +287,7 @@ pub(crate) mod session {
     use crate::ui_host::game_cpp::{Cpp, Ffi};
     use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
     use ee_net::net::relay_host::HeldPeers;
+    use ee_sim::app::options_fields::PlayerKind;
 
     /// The game's player name (the account's, or the LAN name).
     fn set_player_name(name: &str) {
@@ -369,8 +371,8 @@ pub(crate) mod session {
             let slot = gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index as u32);
             edit_options_player(slot, |fields| {
                 *fields = crate::app::game_options::player_default();
-                fields.mType = player.kind;
-                if player.kind != 4 {
+                fields.set_kind(player.kind);
+                if player.kind != PlayerKind::Closed {
                     fields.mIsReady = false;
                     fields.mB36 = false;
                     if let Some(color) = player.color {
@@ -381,7 +383,7 @@ pub(crate) mod session {
                         fields.mStartingCitizens = citizens;
                     }
                 }
-                if player.kind == 0 {
+                if player.kind == PlayerKind::Computer {
                     fields.mEngine = player.engine;
                     fields.mComputerDifficulty = player.computer_difficulty;
                 }
@@ -458,11 +460,12 @@ pub(crate) mod session {
     }
 
     /// A client's game: connecting to `address` (over the relay any name is the host; on the LAN the host's
-    /// address, on the game port with this slot's offset), then its connection request. False when the connect
-    /// could not start.
+    /// address, on the game port with this slot's offset), then its connection request, sent up to `requests` times.
+    /// False when the connect could not start.
     pub(crate) fn join_game(
         plan: &Plan,
         address: &str,
+        requests: u32,
         sim_world: &ee_sim::World,
         world_cell: &'static crate::sim_world::WorldCell,
     ) -> bool {
@@ -473,6 +476,7 @@ pub(crate) mod session {
         let net = crate::gamecpp::net::global();
         let Some(client) = net.client else { return false };
         client.start_threads().ok();
+        client.set_max_num_connection_trys(requests).ok();
         write_options(|| {}, sim_world);
         shell::set_join_load(JoinLoad::Connecting);
         if client.connect_text(address.as_bytes(), b"EEService", b"").is_err() {

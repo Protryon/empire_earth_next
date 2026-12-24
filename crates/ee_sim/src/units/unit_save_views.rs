@@ -104,7 +104,7 @@ pub(super) fn saved_id(world: &crate::World, u: &UnitView<'_>, key: SavedId) -> 
         SavedId::BlockingUnit => saved_unit_id(world, u.complex_fields().mBlockingUnit),
         SavedId::Owner => saved_unit_id(world, u.owner_id()),
         SavedId::Mine => saved_unit_id(world, u.mine_id()),
-        SavedId::Herd => world.areas().herd_fields(u.herd_handle()).map_or(0, |f| u32::from(f.mID)),
+        SavedId::Herd => world.areas().herd_fields(u.complex_fields().mHerd).map_or(0, |f| u32::from(f.mID)),
         SavedId::Holder => saved_unit_id(world, u.holder_id()),
         SavedId::Behavior => u.behavior_id().filter(|b| b.raw() < 8).map_or(8, |b| u32::from(b.raw())),
         SavedId::LastResource => saved_unit_id(world, u.last_resource_id()),

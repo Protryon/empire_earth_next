@@ -558,11 +558,9 @@ fn preview_name(terrain: &EeGameTerrain, sim_world: &ee_sim::World) -> Option<St
     if class == 0 {
         return None;
     }
-    let button = crate::gamecpp::records::with_class(class, |rec| rec.links.mButton, sim_world).raw();
-    if button == 0 {
-        return None;
-    }
-    stem(&database::data().button(button)?.name().to_string_lossy())
+    let class = ee_sim::ids::UnitClassHandle::from_raw(class);
+    let button = crate::gamecpp::records::with_class(class, |rec| rec.links.mButton, sim_world)?;
+    stem(&database::data().button(button.raw())?.name().to_string_lossy())
 }
 
 fn load_texture(t: TerrainIndex, n: i32) -> Option<AnimatedTextureId> {

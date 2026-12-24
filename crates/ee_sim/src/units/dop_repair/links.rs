@@ -100,7 +100,7 @@ impl RecordUpdate for CitizensAndCargo {
         if !saved.is_empty() {
             // A player can still be staged during load. Use the transitional
             // handle just as the player-list accessor does.
-            let player = crate::units::rec::player_handle_in(world, unit.rts.mPlayer);
+            let player = crate::units::rec::player_key_in(world, unit.rts.mPlayer);
             let lists =
                 world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
             for &saved_id in saved {
@@ -591,7 +591,7 @@ mod tests {
         let worker = &world.units().get_by_handle(target).unwrap().complex;
         assert_eq!((worker.mGatheredResource, worker.mLastResource), (Some(id), Some(id)));
         assert_eq!(world.units().holders(id), Some(count + 2));
-        assert_eq!(world.units_mut().resource_users(handle.raw_u64()), 1);
+        assert_eq!(world.units_mut().resource_users(handle), 1);
     }
 
     #[test]

@@ -25,7 +25,6 @@ The search only sees parameters and fields with that exact name. The compiler is
 
 - `ee_game/src/sim_driver/dump.rs` and `path_trace.rs`: the state dump and the path trace print the packed key.
 - `ee_game/src/test_fixture.rs` and `fixture/orders.rs`: the fixture's numbered calls carry every argument as an integer.
-- `ee_sim/src/units/goal_spec.rs`, `new_goal`: returns the packed key as a `usize`. Another lane was changing that signature, so it was left alone. Its test unpacks the result.
 
 Saves never held the packed key. They write each goal's kind and fields.
 
@@ -105,7 +104,9 @@ To delete at the end:
 `player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, then `cp/`, `scenario/` and `tech/` together, and `units/` last. `combat/` goes with the path search.
 
 - Typed getters stand beside the integer ones until the last integer caller is gone: `Player::handle` beside `as_handle`, `World::player_key` beside `player_handle`, `PlayerView::key` beside `handle`, `WorldView::player_key` beside `player_handle`, `Roster::resolve_key` beside `resolve`. Changing an integer getter in place spread one slice over 153 files.
-- `PlayerKey` (`ids.rs`) lets a lookup take a `PlayerHandle`, an `Option<PlayerHandle>` or, for now, an integer. Deleting its integer forms at the end finds every caller that is left.
+- `PlayerKey` (`ids.rs`) lets a lookup take a `PlayerHandle`, an `Option<PlayerHandle>` or, for now, an integer. `ee_sim` compiled without the integer forms (lane `rust-keys1`), so only the game crate's last callers still need them; they go with those callers. Do not pass an integer in new code.
+- `rec::player_key_in` answers the owner of a unit. The form that answered an integer is gone.
+- A unit's graphic has a handle of its own, `GraphicObjectHandle`. `swap_graphic` took it as a `UnitHandle`.
 - List what 0 means in a function before you type its argument. `Some(0)` and `None` were sometimes two answers: `conversion_owner` in `scenario/event.rs` uses `Some(0)` for "the published slot is empty", which becomes `Some(None)`.
 - An improvement for a unit whose owner slot holds no player no longer asks `can_buy`, so it writes no decision trace line. Asking on behalf of player 0 was an accident of the zero handle.
 - `CpHandle`, a computer player's seat, holds a `PlayerHandle` and has no default. A script host without a seat has no bindings either, so the two are one `Option` in its `Config`.
@@ -397,7 +398,137 @@ The chain of placed units links `UnitHandle`s, a unit order names its group by `
 | A chain change for no unit | Ran on unit 0 and changed nothing | Does nothing |
 | Resorting a unit that is not in the chain | Looked its neighbours up | Returns at once |
 
-Tests hold each of the three: `a_preview_whose_class_is_missing_makes_no_ghost` and `a_class_the_world_does_not_have_gets_no_ghost`, and the last part of `the_tile_chain_links_after_a_head_or_a_unit`.
+### Where units/ does something else than before, and the test that says so
+
+The declared changes of `rust-handles2` to `rust-handles5` in the tables above, each with its test.
+
+| Case | Test |
+|---|---|
+| A preview whose class is missing makes no ghost | `ghost_make_tests.rs` `a_preview_whose_class_is_missing_makes_no_ghost`; over the game's host, `ghost_preview.rs` `a_class_the_world_does_not_have_gets_no_ghost` |
+| A chain change for no unit does nothing | `placement.rs` `the_tile_chain_links_after_a_head_or_a_unit` |
+| Resorting a unit that is not in the chain returns at once | The same test |
+| A tile's entry whose unit is gone is left out | `uu_cases.rs` `a_tile_list_entry_whose_unit_is_gone_is_left_out` |
+| A contact that names no unit changes nothing | `cu_records.rs` `a_contact_that_names_no_unit_changes_nothing` |
+| A cheat's building without a complex unit is not completed | `uh_body_tests.rs` `the_cheats_units`: the host answers no complex unit, and completing panics |
+| A loaded image has no unit and no player until the repair | `obj_fields.rs` `tile_lookup_checks_both_the_owner_and_dense_slot` |
+| The editor lifts or moves no unit | No test: `editor_place_host.rs` is not built in tests. `eu_body::game::move_to_in` takes a `UnitHandle`, so it cannot be called without a unit |
+| A 0 among the players who share a building's sight | No test: the list is a `Vec<PlayerHandle>`, which cannot hold a 0 |
+
+### The older declared changes, and which have a test
+
+Read from the code on 2026-12-23, on `landing-b24`. A case is ruled out when the function cannot be called without the unit or player any more; the early return is then in its caller, mostly without a test. A row whose functions differ is split here. Of 56 rows, 12 have a test, 26 are ruled out and 18 have no test.
+
+Found on the way: `farm_drop_sites` never ended for a farm that is gone, or whose class has the size 0. It finds no site now, and `a_farm_without_a_size_has_no_drop_sites` in `uu_tests.rs` holds it.
+
+"Units/ without a unit":
+
+| Case | | Where |
+|---|---|---|
+| A patrol point that could not be created | Test | `patrol_group_tests.rs` `a_point_that_was_not_created_leaves_the_route_as_it_was` |
+| Adding a point through a unit or goal without a route | Test | `patrol_group_tests.rs` `an_order_without_a_route_gets_no_point` |
+| `resource_taken`, `invalidate`, `queue_kill` for unit 0 | Ruled out | They take a `UnitHandle` |
+| `kill_for` for unit 0 | No test | It takes an `Option` and returns. Built only outside tests |
+| `obstacle` for unit 0 | Ruled out | `uai_cond::obstacle` takes a `UnitHandle` |
+| The off-map records, `register_site` for no unit | Ruled out | `OffMapOp` and `register_site` hold a `UnitHandle` |
+| `begin_move` for no unit | Test | `eu_body_tests.rs` `moving_no_unit_moves_nothing` |
+| Removing an air base, clearing its queue | Ruled out | `remove_airport` and `clear_airport_queue` take a `UnitHandle`. For 0 they returned at once before, too |
+| `cu_create_init` when the session was replaced | No test | Built only outside tests |
+| `cancel_paths`, `lose_unit` for no unit | Ruled out | They take a `UnitHandle` |
+| A hit on no unit | Ruled out | `run_take_hit` takes a `UnitHandle` |
+| A unit's scaled model for no unit | No test | `host_fwd.rs`, built only outside tests |
+| A unit's media for no unit | Ruled out | `install_model` takes a `UnitHandle`. Its caller in `uc_create.rs` skips it when the creation gave no unit. Before, `load_media` ran and found no class |
+| A search for a resource in reach without a center | Ruled out | The search takes its worker and its center as a `UnitHandle` (`ResourceRequest`); all three callers had one |
+| A farm's drop site without a complex unit | No test | Not reachable: a granary is a complex unit. The result is the same as before: the empty record of unit 0 was not built, so the site was skipped |
+| `airport_slot` without an aircraft | Ruled out | It takes a `UnitHandle`. Its caller in `uca_flight.rs` ends the scan, without a test |
+| A unit being loaded whose creation gave 0 | No test | A panic in `rts_player_save.rs` |
+
+"The player's lists":
+
+| Case | | Where |
+|---|---|---|
+| A unit class that creates no unit for a pending placement | No test | `add_pending` adds nothing, but `Publication::publish` counts the unit in its class all the same, as before. Only a session replaced while the facing is drawn gives no unit |
+| A list that a callback shortened during its teardown | Test | `player_lists_tests.rs` `area_deletion_keeps_its_original_bound_but_repair_observes_later_entries` |
+| A herd picked at random past the end of the candidates | Test | `player_areas_tests.rs` `a_draw_past_the_candidates_joins_no_herd` |
+
+"Goals without a unit":
+
+| Case | | Where |
+|---|---|---|
+| An action that needs the unit that runs the goal, without one | No test | `actions/`: these branches are built only outside tests |
+| A load order for a passenger that no longer exists | Test | `goal_calls.rs` `registered_load_binds_the_live_carrier_and_sort_order_before_callbacks`: an id nobody has, and one that is gone |
+| An unload order whose carrier is gone | No test | `goal_calls.rs` `unload_in` |
+| Replacing a building, a cast's target or a carrier by nothing | Ruled out | The only source is the queue of swapped units, and it holds pairs of `UnitHandle`. Before, `Held::of(0)` was also nothing |
+| A load order's meeting point without a container | Test | `load.rs` `a_garrison_order_without_a_building_has_no_meeting_point` |
+
+"Calls without a player":
+
+| Case | | Where |
+|---|---|---|
+| A stance order whose sender slot is empty | No test | `player_effects.rs`, the scenario's host. The network order's `stance.rs` has no such test either |
+| A stance order whose target slot is empty | No test | The same |
+| A game result for an empty slot | No test | `world_views.rs` `player_result`, built only outside tests |
+| A formation order without a player | Test | `bodies.rs` `a_formation_order_without_a_player_changes_no_group` |
+| Deselecting a unit that has no owner | Ruled out | `deselect_unit` takes a `PlayerHandle`. The three callers that return first are built only outside tests |
+| A selection order whose sender slot is empty | Ruled out | `AcceptedSelection::prepare` makes no selection for an empty slot, now and before, so no step runs without a player |
+| `execute_selection` without a local player | Test | `player_body.rs` `a_server_without_a_local_player_still_runs_the_message` |
+| `set_stance`, `gaia_stances` toward an empty slot | No test | `gamecpp/world.rs`, `app_direct.rs` |
+| `reload_tech` for an empty slot | Ruled out | The host takes a `PlayerHandle`. `editor_selt.rs` returns first for an empty slot, without a test |
+| `store_player` with 0 | Ruled out | The function is gone. A staged slot is set with a `PlayerHandle` |
+| `set_stance` by an empty slot | No test | `gamecpp/world.rs` |
+| `set_player_game_result` | No test | It still has no caller |
+| `world_add_computers`, the resources of a new player | Ruled out | `player_alloc::new` gives a `PlayerHandle` |
+| `world_replace_player`, the allies of an empty slot | Ruled out | `transfer_allies` takes a list of `PlayerHandle` |
+| `world_create_players`, an empty staged slot | No test | A panic |
+| `create_loaded`, claiming a slot | Test | `state.rs` `a_scenarios_people_take_its_open_players_in_order`: only slots with a player are picked |
+| `all_media` (unloading), `remove_killed_units` | Ruled out | They take a `PlayerHandle` |
+| `plan_wall` | No test | The same panic as before |
+| `selected_group_take_formation` without a local player | No test | `ui15a_direct.rs`, built only outside tests |
+| `player_checksum` | Ruled out | It takes a `PlayerHandle` |
+
+"Calls without a unit, town or herd":
+
+| Case | | Where |
+|---|---|---|
+| The entry points in `cp/` | Ruled out | They take handles. Read from the signatures of a few, not of all |
+| A notification with a zero unit | Ruled out | `unit_placed`, `unit_taken` take a `UnitHandle` |
+| A search for a house without a main building | Ruled out | `find_house_site` takes a `UnitHandle` |
+| `order_common` for a zero unit | Ruled out | It takes a `UnitHandle` |
+| A calamity's drop or meteor whose unit was not created | No test | Built only outside tests |
+| An area effect for a zero unit | Ruled out | `clear_unit`, `select` and `install_generated` take a `UnitHandle` |
+| A scenario effect's graphic or area refresh for a unit that is gone | Ruled out | `area_effect_applies` asks for the complex unit first, and the graphic walk skips a unit without one. Both did before |
+| A Lua AI's resource centre with a unit that no longer resolves | Test | `next_resources.rs` `centers_keep_member_order_and_resolve_live_ids_in_their_own_world` |
+| A damage notice to a Lua AI about unit 0 | Ruled out | The event holds a `UnitHandle` |
+| A footprint linked for a missing unit | Test | `uu_world_tests.rs` `a_footprint_for_no_unit_changes_no_tile`: no handle. The callers look the unit up first, so a handle of a unit that is gone does not get here |
+| A saved tile list with an empty entry | Ruled out | A tile holds a `Vec<UnitHandle>` |
+
+## The last numbers in `ee_sim`
+
+What was still passed as an integer in the simulation's production code: units off the map, a herd's player, the class upgrades, groups and the hot-key group a selection remembers, sounds, graphic objects and effects, buttons, upgrade tables, scripts, tiles, unit sets and the scenario manager. None is `None`.
+
+Conversions in `crates/ee_sim/src`, without tests, fixtures and `ids.rs`:
+
+| What | Before (landing-b25) | After |
+|---|---:|---:|
+| `Handle::` or `Id::` with `from_u64`, `from_raw`, `opt_u64`, `opt_raw` or `raw_u64` | 275 | 38 |
+| `.raw_u64()` and `.as_handle()` | 232 | 66 |
+
+Most of the 66 are `Player::handle`'s and a class's own typed accessors. The 38 are where a record is read from a table, a script or a saved game, and a few single ones that the list at the end names.
+
+The kinds of link:
+
+- `ImageLink` (`units/obj_fields.rs`) is `None`, a saved number, or a live handle. A loaded image uses it until its links are repaired.
+- `HotKeyLink` (`world/group.rs`) is `None`, a group, or a slot of a saved game.
+- `GraphicEffectId` is a row of the effect table, counted from one.
+- A slot's player is `SlotPlayer` (`units/cu_records.rs`), a typed read beside the integer queries.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A placement for a player who is gone | Panicked ("live player") | Does nothing |
+| The hot-key alarm | Asked for its sound twice | Asks once |
+| A cue without a sound | Told "silent" from "no cue" | Both are no cue |
+| The free unit's set | Asked by the set's handle | Asked by its index. A missing set still contains nothing |
+
+The goals' debug text and the goal operations that nothing sent are deleted, with the tests that only called them.
 
 ## The game crate: players, units and classes
 
@@ -409,17 +540,7 @@ Tests hold each of the three: `a_preview_whose_class_is_missing_makes_no_ghost` 
 | Conversions between numbers and player, unit and class handles (`from_raw`, `from_u64`, `opt_raw`, `opt_u64`) | 298 | 183 |
 | Uses of `P` in `gamecpp/` | 521 | 407 |
 
-A few files had open work in other lanes and still take numbers. For them these forms stay beside the typed ones. Delete a form with its last caller:
-
-| Number form | Typed form | Last callers |
-|---|---|---|
-| `records::player_at` | `player_in` | `render_object.rs`, `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `records::unit_player(_in)` | `owner_of` | `ui14a_direct.rs`, `ui15a_direct.rs` |
-| `map::local_player`, `es_direct::current_player`, `objects::world_player` | `map::local`, `records::current_player_in`, `objects::published_player` | `render_object.rs`, `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_tech.rs` |
-| `records::unit_handle_opt(_in)` | `units().key_of_opt(..)` | `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `records::complex_of(_in)`, `unit_class`, `uc_at_in` | `complex_unit`, `class_of`, `with_class_at_in` | `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `map::world_unit` | `map::unit_by_id` | `render_object.rs`, `fixture/orders.rs` |
-| `CursorRead::target_handle`, `first_handle` | `target_unit`, `first_unit` | `ui14a_direct.rs`, `ui15a_direct.rs` |
+The number forms that were kept for other lanes (`player_at`, `map::local_player`, `unit_player`, `complex_of` and their like) are gone with their last callers.
 
 ### The world's players and maps
 
@@ -431,7 +552,15 @@ A few files had open work in other lanes and still take numbers. For them these 
 - A tile looked up on the map is an `Option<TileHandle>`: `map_tile`, the picks (`closest_tile`, `pick_tile`, `location_at`, and `LinePicks` in `terrain/raise.rs`) and the tile under the mouse. Its load, save and dump (`rts/tile.rs`) take a `TileHandle`.
 - The world's virtuals (`WorldCpp`, `PlayerLifecycle` in `rts/world.rs`) are plain traits. `seam!` can only log and answer numbers.
 
-What remains there: the editor gate tool's `unit_class`, and the driver's operations, which carry every argument as a number.
+### The driver, the live tests' fixture and the render lists
+
+- `sim_driver/sim_ops.rs` is gone. It took each read as an operation number, a pointer-sized integer and four numbers, a form left from the C++ host. `dump.rs`, `finite.rs` and `sim_host.rs` read the `World` by handle.
+- A dump walks the units with `placed_units` and lists a goal queue with `queued_goals`, which keeps the empty entries. Test: `a_dump_lists_the_empty_entries_of_a_goal_queue`.
+- `test_fixture.rs` lost its numbered copies of the same reads, and the tests that called them with a null unit.
+- In `render_object.rs` a candidate's `unit` is a `UnitHandle` and its `complex` an `Option`. The set of units already drawn holds handles. It is only asked for membership, so its order does not matter.
+- `UnitHandleKey` has no form for `usize` any more.
+
+What remains there: the editor gate tool's `unit_class`, and the `player` of the render lists.
 
 ## Traps
 
@@ -462,9 +591,10 @@ Watch for mocks that returned 0 by default from a function that always creates a
 
 ## What remains
 
-- Convert `new_goal` in `goal_spec.rs` once its other signature change has landed.
-- `goal_queues_buf` in `world/unit.rs` still holds the addresses of a unit's queues. These are queue handles, not goals.
-- Unit and player handles, as above. Class handles still pass through integers at the edges: the callers in `ee_game` and `ee_render`, and the recorder.
+- The integer forms that tests still use: `UnitHandleKey` and `UnitAddress` for `u64`, `From<u64>` for `UnitKey` and `UnitRef`, `HandleKey` and `AreaKey` for `u64`, and `Unit::as_handle`. They go with the integer that `Units::insert` returns.
+- `mEffectManager`, a slot of the game crate.
+- The media tables of `ee_data`, which hold a graphic object as a `usize`.
+- Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.
 
 ## Validation
 
@@ -524,4 +654,3 @@ What remains:
 - `preload_media.rs`: the graphic object and graphic effect handles. The render lists keep the same handle as `u64` (`EeGfxListUnit::head.source`), so both have to change together.
 - `preload.rs`: the player, with `player_class_media` and `records::player_at`.
 - `commands/queue.rs`'s `Action`.
-- The simulation still stores sounds as `usize` (`mSounds1`, the calamity class's `mSound`, `Audio`). The game crate converts where it reads them.

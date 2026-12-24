@@ -349,11 +349,10 @@ impl Room {
     ) -> Self {
         let k = super::uck_dispatch::class_kinds(world, transport.class);
         if k & EE_CLASS_KIND_FORTRESS != 0 {
-            let player =
-                super::rec::player_handle_in(world, transport.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+            let player = super::rec::player_key_in(world, transport.resolve(world).unit().and_then(|u| u.rts.mPlayer));
             let weight =
                 super::rec::unit_and_class_in(world, cargo).and_then(|(_, c)| c).map_or(0, |c| c.fields.mWeight);
-            return Self::Fortress { player: PlayerHandle::from_u64(player), weight };
+            return Self::Fortress { player, weight };
         }
         Self::Decided(
             k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT
@@ -558,9 +557,7 @@ pub mod game {
                     }
                     Effect::Trail => {
                         let trail = links.mTrailEffect;
-                        if trail.is_null() {
-                            return None;
-                        }
+                        trail?;
                         let u = ctx.unit?;
                         return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
                             .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail)));
@@ -574,9 +571,7 @@ pub mod game {
                     _ => {}
                 }
                 let ripple = links.mRippleEffect;
-                if ripple.is_null() {
-                    return None;
-                }
+                ripple?;
                 let u = ctx.unit?;
                 let hp = u.unit.mHitPoints;
                 let due = match effect {

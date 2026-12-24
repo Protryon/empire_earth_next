@@ -4,12 +4,9 @@
 // c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
 use crate::ids::UnitHandle;
 use crate::scenario::placement::TileQuery;
-
-/// `kTerrainDeepWater`, `kTerrainShallowWater`.
-pub(crate) const TERRAIN_DEEP_WATER: i64 = 1;
-pub(crate) const TERRAIN_SHALLOW_WATER: i64 = 10;
 
 /// Selection uses the complex unit in an active group but the original
 /// unit for the viewed-unit comparison.
@@ -28,14 +25,14 @@ pub(super) fn selected_by(
         .and_then(|u| world.units().key_of(u.unit.mComplexUnit?));
     world
         .groups()
-        .get_raw(p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+        .get(p.objects.mActiveGroup)
         .zip(complex)
         .is_some_and(|(group, complex)| group.units.contains(&complex))
         || p.objects.mViewedUnit == unit
 }
 
 pub(super) fn dry_tile(terrain: Option<i32>) -> bool {
-    terrain.is_some_and(|t| !matches!(i64::from(t), TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER))
+    terrain.is_some_and(|t| t != kTerrainDeepWater as i32 && t != kTerrainShallowWater as i32)
 }
 
 pub(super) fn area_result(result: Option<bool>) -> i64 {
@@ -101,6 +98,7 @@ pub fn ee_scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
     use crate::ids::UnitHandle;
 
     #[test]
@@ -154,8 +152,8 @@ mod tests {
         assert_eq!(area_result(Some(true)), 1);
         assert_eq!(area_result(Some(false)), 0);
         assert!(dry_tile(Some(4)));
-        assert!(!dry_tile(Some(TERRAIN_DEEP_WATER as i32)));
-        assert!(!dry_tile(Some(TERRAIN_SHALLOW_WATER as i32)));
+        assert!(!dry_tile(Some(kTerrainDeepWater as i32)));
+        assert!(!dry_tile(Some(kTerrainShallowWater as i32)));
         assert!(!dry_tile(None));
     }
 

@@ -7,9 +7,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::{ClassId, DoppelgangerId, GhostId, PlayerHandle, TileHandle, UnitHandle};
-use crate::units::player_objects::HumanPlayerHandle;
-use crate::world::unit_class_fields::GraphicObjectHandle;
+use crate::ids::{ClassId, DoppelgangerId, GhostId, GraphicObjectHandle, PlayerHandle, TileHandle, UnitHandle};
 
 /// `EEGhostUnit`'s plain members (first field of [`GhostObj`], followed by `transformation`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,7 +19,7 @@ pub struct EeUnitsGhostFields {
     pub mFrame: i32,
     /// 7 after Reset
     pub mAnimation: i32,
-    pub mPlayer: HumanPlayerHandle,
+    pub mPlayer: Option<PlayerHandle>,
     /// `gUnitClassTable[inUnitClass]`
     pub mUnitClass: Option<ClassId>,
     pub mUnitSet: i32,
@@ -31,12 +29,13 @@ pub struct EeUnitsGhostFields {
     pub mU332: i16,
 }
 
-/// Whom an image shows, or who sees it. A loaded image has the number of its file until the first tick's repair.
+/// Whom an image shows, with what model, or who sees it; the player of a herd; a unit off the map. A loaded record has the number of its
+/// file until the first tick's repair.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImageLink<H> {
     #[default]
     None,
-    /// The unit's saved id, or the place of the player in the save's list.
+    /// The unit's saved id, or the place of the player or the model in the save's list.
     Saved(u32),
     Live(H),
 }
@@ -54,7 +53,7 @@ impl<H: Copy> ImageLink<H> {
     }
 
     /// The number read from the file, 0 for a link that has none.
-    pub(super) fn saved(self) -> u32 {
+    pub(crate) fn saved(self) -> u32 {
         match self {
             Self::Saved(number) => number,
             Self::None | Self::Live(_) => 0,
@@ -80,7 +79,7 @@ pub struct EeUnitsDopFields {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsComplexDopFields {
-    pub mModel: GraphicObjectHandle,
+    pub mModel: ImageLink<GraphicObjectHandle>,
     /// the unit's animation
     pub mAnimation: u32,
     /// the unit's model scale
@@ -104,7 +103,7 @@ impl Default for EeUnitsGhostFields {
             mTileY: 0,
             mFrame: 0,
             mAnimation: 0,
-            mPlayer: HumanPlayerHandle::NONE,
+            mPlayer: None,
             mUnitClass: None,
             mUnitSet: 0,
             mFootprint: [[false; 12]; 12],
@@ -117,7 +116,7 @@ impl Default for EeUnitsGhostFields {
 impl Default for EeUnitsComplexDopFields {
     fn default() -> Self {
         Self {
-            mModel: GraphicObjectHandle::NONE,
+            mModel: ImageLink::None,
             mAnimation: 0,
             mScale: 0.0,
             mPackedHitPoints: 0,
@@ -226,7 +225,7 @@ pub struct GhostSnapshot {
     pub transformation: ee_base::math::types::GeTransformation,
     pub class: super::ghost_body::Class,
     /// The displayed player's upgrade at the time this ghost was read.
-    pub upgrade: u64,
+    pub upgrade: Option<crate::ids::StatsHandle>,
 }
 
 /// A single generation check and class lookup serve both drawing and placement.
@@ -240,11 +239,7 @@ pub(super) struct GhostView<'w> {
 impl GhostView<'_> {
     pub(super) fn snapshot(self) -> GhostSnapshot {
         let class = self.class.unwrap_or_default();
-        let upgrade = super::player_upgrades::at(
-            self.world,
-            crate::ids::PlayerHandle::from_raw(self.ghost.fields.mPlayer.raw()),
-            class.kind as u32 as usize,
-        );
+        let upgrade = super::player_upgrades::at(self.world, self.ghost.fields.mPlayer, class.kind as u32 as usize);
         GhostSnapshot { upgrade, fields: self.ghost.fields, transformation: self.ghost.transformation, class }
     }
 }
@@ -307,15 +302,14 @@ mod tests {
 
     #[test]
     fn the_records_have_the_c_layout_of_their_members() {
-        let ptr = size_of::<usize>();
-        assert_eq!(offset_of!(EeUnitsComplexDopFields, mAnimation), ptr);
+        assert_eq!(offset_of!(EeUnitsComplexDopFields, mAnimation), size_of::<ImageLink<GraphicObjectHandle>>());
         assert!(offset_of!(EeUnitsComplexDopFields, mIsFoundation) > offset_of!(EeUnitsComplexDopFields, mFrame));
     }
 
     #[test]
     fn the_defaults_are_zero_and_null() {
         let (g, d) = (EeUnitsGhostFields::default(), EeUnitsComplexDopFields::default());
-        assert!(g.mPlayer.is_null() && g.mUnitClass.is_none() && d.mModel.is_null());
+        assert!(g.mPlayer.is_none() && g.mUnitClass.is_none() && d.mModel == ImageLink::None);
         assert!(g.mHeights.iter().all(|h| *h == 0.0) && !g.mFootprint[11][11] && d.mPackedHitPoints == 0);
     }
 
@@ -344,7 +338,7 @@ mod tests {
         world.name_map(&mut map);
         map.reserve_tiles(1);
         let (index, tile) = map.take_next_tile(0.0).unwrap();
-        let (tile, other) = (TileHandle::from_u64(tile).unwrap(), TileHandle::from_u64(tile + 1).unwrap());
+        let (tile, other) = (tile.unwrap(), TileHandle::from_u64(tile.unwrap().raw_u64() + 1).unwrap());
         world.install_map(map);
         let id = world.register_doppelganger(DoppelgangerObj::default());
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -359,6 +353,15 @@ mod tests {
         assert!(view.saved_on(tile));
         assert_eq!(view.minimap_unit(tile, viewer), Some(handle));
         assert_eq!(view.minimap_unit(tile, stranger), None);
+        // Until the repair a loaded image has the numbers of the save. They name nobody, whatever handles exist.
+        let saved = (ImageLink::Saved(handle.raw_u64() as u32), ImageLink::Saved(viewer.raw_u64() as u32));
+        let base = &mut world.doppelganger_mut(id).unwrap().base;
+        (base.mUnit, base.mPlayer) = saved;
+        let view = DoppelgangerView::new(&world, id).unwrap();
+        assert_eq!(view.minimap_unit(tile, viewer), None);
+        assert!(!view.saved_on(tile));
+        let base = &mut world.doppelganger_mut(id).unwrap().base;
+        (base.mUnit, base.mPlayer) = (ImageLink::Live(handle), ImageLink::Live(viewer));
         let base = &mut world.doppelganger_mut(id).unwrap().base;
         base.mTile = Some(index);
         base.mIsComplex = true;
@@ -384,16 +387,16 @@ mod tests {
         class.fields.mUnitType = 1;
         w.unit_classes_mut().insert(slot, class);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.upgrades = vec![0, 41];
+        player.objects.upgrades = vec![None, crate::ids::StatsHandle::from_raw(41)];
         let owner = w.register_unplaced_player(player);
         let mut ghost = GhostObj::default();
-        ghost.fields.mPlayer = HumanPlayerHandle::from_raw(owner.raw());
+        ghost.fields.mPlayer = Some(owner);
         ghost.fields.mUnitClass = Some(slot);
         let id = w.register_ghost(ghost);
         let first = GhostKey::Id(id).snapshot_in(&w).unwrap();
-        w.player_by_handle_mut(owner).unwrap().objects.upgrades[1] = 42;
-        assert_eq!(first.upgrade, 41);
-        assert_eq!(GhostKey::Id(id).snapshot_in(&w).unwrap().upgrade, 42);
+        w.player_by_handle_mut(owner).unwrap().objects.upgrades[1] = crate::ids::StatsHandle::from_raw(42);
+        assert_eq!(first.upgrade, crate::ids::StatsHandle::from_raw(41));
+        assert_eq!(GhostKey::Id(id).snapshot_in(&w).unwrap().upgrade, crate::ids::StatsHandle::from_raw(42));
     }
 
     #[test]

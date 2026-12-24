@@ -35,13 +35,6 @@ pub const EE_SCREENS_CU_DELETE: u32 = 79;
 /// The editor's: (unit) released.
 pub const EE_SCREENS_CU_UNIT_RELEASE: u32 = 82;
 
-/// `ee_screens_command_units`' members (`hud_ctl_ffi.rs`).
-pub const EE_SCREENS_CU_DO_INIT: u32 = 0;
-pub const EE_SCREENS_CU_DO_COPY_DATA: u32 = 1;
-pub const EE_SCREENS_CU_DO_MOUSE_MOVE: u32 = 3;
-pub const EE_SCREENS_CU_DO_MOUSE_R_UP: u32 = 4;
-pub const EE_SCREENS_CU_DO_START: u32 = 5;
-
 /// [`EE_SCREENS_CU_EXECUTE`]'s flags: a unit or tile was hit, a facing is set, the facing was dragged.
 pub const EE_SCREENS_CU_EXECUTE_HIT: i64 = 1;
 pub const EE_SCREENS_CU_EXECUTE_FACING: i64 = 2;

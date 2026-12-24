@@ -80,7 +80,7 @@ pub(crate) fn read_player(slot: usize) -> LobbyPlayer {
     }
     let p = global_objects::options_player(slot);
     let r = EeScreensLobbyPlayerRecord {
-        kind: p.mType,
+        kind: p.kind(),
         loaded_type: p.mLoadedType,
         ping: p.mPing,
         slot: p.mSlot,
@@ -104,7 +104,7 @@ pub(crate) fn write_player(slot: usize, player: &LobbyPlayer) {
     }
     let r = &player.r;
     records::edit_options_player(slot, |p| {
-        p.mType = r.kind;
+        p.set_kind(r.kind);
         p.mLoadedType = r.loaded_type;
         p.mPing = r.ping;
         p.mSlot = r.slot;
@@ -163,7 +163,9 @@ pub(crate) fn mark_hidden_moved(sim_world: &ee_sim::World) {
 // ---- the main game form's flags
 
 pub(crate) fn sci_set_info_blinking(form: Option<FormKey>, blinking: bool) {
-    crate::hud::main_form_fields::with_fields(form, |r| r.mInfoBlinking = blinking);
+    if form.is_some() {
+        crate::ui_runtime::ui_objects::set_blinking(|state| state.set_info(blinking));
+    }
 }
 
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
@@ -214,7 +216,7 @@ fn a_lobby_slot_and_the_options_are_read_and_written_whole() {
     assert_eq!(read_options(0), EeScreensLobbyOptionsRecord::default());
 
     let r = EeScreensLobbyPlayerRecord {
-        kind: 3,
+        kind: ee_sim::app::options_fields::PlayerKind::Open,
         loaded_type: -1,
         ping: 0.25,
         slot: 4,

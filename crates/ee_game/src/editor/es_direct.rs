@@ -9,8 +9,8 @@
 use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
+use ee_sim::app::options_fields::LobbyOption;
 
-use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
 use ee_sim::ids::PlayerHandle;
@@ -255,10 +255,7 @@ pub fn physics_post(message: u32, owner: &crate::sim_world::WorldCell) {
 
 use crate::gamecpp::net;
 use ee_net::net::ffi_comms::EeNetCommsField;
-
-/// `kSlotNone`, `kSlotServer` (rust/net/msgid.h).
-const SLOT_NONE: u8 = 255;
-const SLOT_SERVER: u8 = 254;
+use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 
 /// `gCommunications->IsServer()`.
 pub fn gv_is_server() -> bool {
@@ -429,7 +426,7 @@ pub fn lobby_copy_exists() -> bool {
 }
 
 pub fn sc_dsu_clear() {
-    set_debug_sound(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
+    set_debug_sound(None)
 }
 
 pub fn sc_dsu_unit_clear() {
@@ -437,15 +434,10 @@ pub fn sc_dsu_unit_clear() {
 }
 
 pub fn sc_dsu_has_sound() -> bool {
-    !slots::kept().debug_sound.is_null()
+    slots::kept().debug_sound.is_some()
 }
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
-
-/// `gWorld.GetCurrentPlayer()`.
-pub fn current_player(sim_world: &ee_sim::World) -> usize {
-    PlayerHandle::opt_raw(records::current_player_in(sim_world))
-}
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type(sim_world: &ee_sim::World) -> i64 {
@@ -497,14 +489,6 @@ pub fn gv_rasterizer_count() -> u32 {
 pub fn sound_set_latency(milliseconds: u32) {
     if let Some(manager) = ee_audio::sound::managerobj::current() {
         let _ = manager.set_latency(milliseconds);
-    }
-}
-
-/// `gSoundManager->RegisterOneShotSound(sample, id)`.
-pub fn sound_register_one_shot(sample: u32, id: u32) {
-    let ids = SampleId::from_raw(sample).zip(InstanceId::from_raw(id));
-    if let (Some(manager), Some((sample, id))) = (ee_audio::sound::managerobj::current(), ids) {
-        manager.register_one_shot(sample, id);
     }
 }
 
@@ -569,7 +553,7 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
-    sim_world.world_record.mScenarioManager != 0
+    sim_world.world_record.mScenarioManager.is_some()
 }
 
 // ---- the mixer's conductor, the rasterizers
@@ -1047,12 +1031,12 @@ pub(crate) fn save_message(name: &[u8]) -> ee_net::net::server::OwnedMessage {
 }
 
 pub(crate) fn sc_send_player_information(PlayerInformation { field, slot, value }: PlayerInformation) {
-    let values = [long(i64::from(value)), long(i64::from(field)), V::float(0.0), long(i64::from(slot))];
+    let values = [long(i64::from(value)), long(field as i64), V::float(0.0), long(i64::from(slot))];
     send_guaranteed(M::kMessagePlayerInformation, &values);
 }
 
-pub fn sc_send_game_option(option: i32, value: i32) {
-    send_guaranteed(M::kMessageGameOptions, &[long(i64::from(option)), long(i64::from(value)), V::string(b"")]);
+pub fn sc_send_game_option(option: LobbyOption, value: i32) {
+    send_guaranteed(M::kMessageGameOptions, &[long(option as i64), long(i64::from(value)), V::string(b"")]);
 }
 
 pub fn sc_send_start_loading(flag: u8, time: i32) {
@@ -1065,7 +1049,7 @@ pub fn tp_ch_chat(text: EeScreensShimText) {
 
 pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
     let v = long(i64::from(value));
-    send_guaranteed(M::kMessageGameOptions, &[V::integer(2), v, V::string(text.bytes())]);
+    send_guaranteed(M::kMessageGameOptions, &[V::integer(LobbyOption::MapType as i64), v, V::string(text.bytes())]);
 }
 
 /// `(UIManager*)gUIManager`.
@@ -1335,7 +1319,7 @@ fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeU
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
-fn set_debug_sound(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+fn set_debug_sound(sound: Option<ee_sim::ids::SoundObjectHandle>) {
     slots::keep(|k| k.debug_sound = sound)
 }
 

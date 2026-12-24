@@ -17,9 +17,11 @@ use crate::input::camera::*;
 use crate::input::hot_keys::*;
 use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use ee_audio::sound::managerobj::SampleId;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 use ee_sim::game_ids::EESoundID;
+use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
 // ---- the form's controls (`EEUIManager.h`'s kMainGame*), the states and the strings
@@ -200,14 +202,6 @@ pub enum FormAction {
     Calamity,
 }
 
-/// A dialog message's sound (`EELoadSound`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MessageSound {
-    pub sample: u32,
-    /// `u32::MAX` when nothing was loaded.
-    pub length: u32,
-}
-
 /// The rows of the form's chat.
 pub(crate) const CHAT_LINES: usize = 7;
 
@@ -336,10 +330,6 @@ pub(crate) trait FormHost {
     fn is_current(&mut self) -> bool;
     /// `GetManager()->IsFormVisible(this)`.
     fn is_visible(&mut self) -> bool;
-    /// `SetAllControlsDirty()`.
-    fn redraw_controls(&mut self);
-    /// `GetManager()->RedrawAll()`.
-    fn redraw_all(&mut self);
     /// `GetManager()->ForceUIUpdate()`.
     fn force_ui_update(&mut self);
     /// `gUserInterface->UpdateJITManufacturing()` when there is a `gUserInterface`.
@@ -426,8 +416,8 @@ pub(crate) trait FormHost {
     fn apply_master_volume(&mut self);
     /// `gSoundManager->Play(EESoundObject::Get(sound)->GetSampleID(), ...)`.
     fn play_sound(&mut self, sound: EESoundID);
-    /// `GetTotalPlayTimeInMilli(sample)`.
-    fn play_time(&mut self, sample: u32) -> i32;
+    /// `GetTotalPlayTimeInMilli(sample)` (None: it loops, or there is no sound manager).
+    fn play_time(&mut self, sample: SampleId) -> Option<i32>;
 
     // ---- the dialog message
 
@@ -442,7 +432,7 @@ pub(crate) trait FormHost {
     /// The portrait = the button object's face, shown.
     fn show_message_portrait(&mut self, world: &mut World);
     /// The message's sound loaded and played.
-    fn load_message_sound(&mut self) -> MessageSound;
+    fn load_message_sound(&mut self) -> Option<SampleId>;
     /// The message's `mDuration`.
     fn message_duration(&mut self) -> u32;
     /// The scrolling text's `ScrollText(time, delay)`.
@@ -533,7 +523,7 @@ pub(crate) trait FormHost {
     fn hold_calamity(&mut self, calamity: i32, world: &mut World) -> bool;
     /// `mCalamity->SetCalamity(technology, the held class)`, `SetCasterID(the caster's id)`: the class's
     /// `GetTargetKind()`.
-    fn set_calamity(&mut self, technology: i64, world: &mut World) -> i32;
+    fn set_calamity(&mut self, technology: i64, world: &mut World) -> Option<TargetKind>;
     /// `mCalamity->Cast(GetMouseLocation())`.
     fn cast_calamity(&mut self, world: &mut World);
 
@@ -590,6 +580,9 @@ pub enum Retired {
     /// The damage below the view rectangle, and of the whole window.
     DamageBottomPanel,
     DamageWindow,
+    /// `SetAllControlsDirty()`, and the manager's `RedrawAll()`: every frame draws the whole interface.
+    SetAllControlsDirty,
+    RedrawAll,
     /// The control's `SetDirty(true)`.
     SetDirty(HudControl),
     /// `mMouseModes` and `mKeyboardModes` filled: what each state's mouse and keyboard did.
@@ -631,13 +624,18 @@ pub(crate) fn copy_data(h: &mut impl StatusHost, world: &mut World) -> i64 {
     if !h.mouse_captured() && h.ui_state() != MouseMode::Cinematic {
         h.scroll_at_edges(world);
     }
+    preview(h, world);
+    h.base_copy_data()
+}
+
+/// What is to be placed, shown at the pointer.
+pub(crate) fn preview(h: &mut impl FormHost, world: &mut World) {
     match h.ui_state() {
         MouseMode::Gate => preview_gate(h, world),
         MouseMode::Wall => preview_wall(h, world),
         // every other mode, the calamity's included
         _ => h.preview_placement(world),
     }
-    h.base_copy_data()
 }
 
 /// The ghosts cleared under their lock.
@@ -833,9 +831,9 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
             h.set_shown(HudControl::DialogPortrait, false);
         }
     }
-    let sound = h.load_message_sound();
-    if sound.length != u32::MAX {
-        let time = h.play_time(sound.sample).wrapping_add(300);
+    if let Some(sound) = h.load_message_sound() {
+        // (the original added to the engine's -1 for none)
+        let time = h.play_time(sound).unwrap_or(-1).wrapping_add(300);
         let duration = h.message_duration();
         h.scroll_message(time as u32, duration);
     } else {
@@ -1152,8 +1150,10 @@ pub(crate) fn set_entity_group(h: &mut impl FormHost, group: ControlGroup, world
     h.select_group(world);
     set_ui_state(h, MouseMode::Normal, world);
     #[cfg(test)]
-    h.retired(Retired::DamageBottomPanel);
-    h.redraw_controls();
+    {
+        h.retired(Retired::DamageBottomPanel);
+        h.retired(Retired::SetAllControlsDirty);
+    }
 }
 
 /// `EEUIFMainGame::BuildUnit` (0x266384): the build mode for a unit's tech when the player can produce it (a click,
@@ -1204,7 +1204,7 @@ pub(crate) fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
 }
 
 /// `EEUIFMainGame::StartCalamity` (0x26662d): a tech's calamity with the selection's first unit as its caster, cast
-/// at once at the mouse when it targets its caster's spot (kind 1), else the calamity mode (5) with the cancel
+/// at once at the mouse when it targets nothing, else the calamity mode (5) with the cancel
 /// button (and the volcano's ghost).
 pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
     let node = h.hold_node(tech, world);
@@ -1215,7 +1215,7 @@ pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World
     if calamity <= 0 || !h.hold_calamity(calamity, world) {
         return;
     }
-    if h.set_calamity(tech, world) == 1 {
+    if h.set_calamity(tech, world) == Some(TargetKind::Global) {
         h.cast_calamity(world);
         return;
     }
@@ -1387,9 +1387,11 @@ pub(crate) fn update_background_media(h: &mut impl FormHost, only_if_visible: bo
             }
         }
         if h.is_current() {
-            h.redraw_controls();
             #[cfg(test)]
-            h.retired(Retired::DamageWindow);
+            {
+                h.retired(Retired::SetAllControlsDirty);
+                h.retired(Retired::DamageWindow);
+            }
         }
     } else {
         if old {
@@ -1413,7 +1415,8 @@ pub(crate) fn show_all_backgrounds(h: &mut impl FormHost) {
     for group in [ControlGroup::Always, ControlGroup::Unit] {
         h.enable_entity_group(group, true);
     }
-    h.redraw_all();
+    #[cfg(test)]
+    h.retired(Retired::RedrawAll);
 }
 
 /// `EEUIFMainGame::HideAllBackgrounds` (0x266960): the backgrounds 0x67..0x7c, then 0x64, 0x65, 0x90, 0x8f, 0x91

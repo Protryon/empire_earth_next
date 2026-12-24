@@ -145,7 +145,7 @@ impl Load {
 
 /// A manifest is immutable for the lifetime of an operation. Reentrant
 /// edits publish a new manifest before issuing any reference callbacks.
-pub(crate) fn passengers_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> &[UnitHandle] {
+pub fn passengers_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> &[UnitHandle] {
     let Some(record) = world.goals().get(goal) else { return &[] };
     match (record.kind, &record.state) {
         (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(load)) => &load.units,
@@ -195,6 +195,16 @@ pub(crate) fn load_unit_tile(
     sim_world: &crate::World,
 ) -> [i32; 2] {
     state_for(owner, goal, sim_world).map_or([0; 2], |load| load.unit_tile())
+}
+
+/// The tile where the container takes its passengers in.
+pub fn container_tile_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> [i32; 2] {
+    state_in(world, goal).map_or([0; 2], |load| load.container_tile.into())
+}
+
+/// The transport or building that the units board.
+pub fn container_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Option<UnitHandle> {
+    state_in(world, goal).and_then(|load| load.container())
 }
 
 pub fn load_unit_tile_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> [i32; 2] {
@@ -1167,33 +1177,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn LoadHost, sim_world: &crate::Worl
     host.append(if garrison { "Load Garrison" } else { "Load Transport" });
 }
 
-/// `GetDebugText`: the class's header, the container, the passengers, the tiles and the distance (the base's own
-/// header was formatted, never appended).
-pub fn debug_text(goal: GoalId, host: &mut dyn LoadHost, sim_world: &crate::World) {
-    let Some(l) = state(host, goal, sim_world) else { return };
-    host.append(if l.garrison() { "Load Garrison - Part of:" } else { "Load Transport. Part of " });
-    if let Held::Object(c) = l.container {
-        host.append("Container: ");
-        host.append_class_name(c, sim_world);
-        let (x, y) = host.unit_tile(c, sim_world);
-        host.append(&format!(", ({x},{y})\n"));
-    }
-    host.append(&format!("Passengers: {}\n", l.units.len()));
-    for u in &l.units {
-        host.append_class_name(*u, sim_world);
-        let (x, y) = host.unit_tile(*u, sim_world);
-        host.append(&format!(" at {x},{y}\n"));
-    }
-    host.append(&format!(
-        "ContainerRendezvous:({},{})\nLoadableUnitRendezvous:({},{})\nMinLoadingDistance:{:.4}\n",
-        l.container_tile.0,
-        l.container_tile.1,
-        l.unit_tile.0,
-        l.unit_tile.1,
-        f64::from(l.distance)
-    ));
-}
-
 /// `U2DPoint<long>::Save`
 fn save_tile(t: Tile, host: &mut dyn LoadHost) -> i32 {
     if !host.file_open() {
@@ -1437,8 +1420,6 @@ pub(super) enum ManifestRead {
     Clone,
     Checksum,
     Location,
-    Unit,
-    Fields,
 }
 
 impl ManifestRead {
@@ -1447,8 +1428,6 @@ impl ManifestRead {
             GoalAction::Clone => Self::Clone,
             GoalAction::Checksum => Self::Checksum,
             GoalAction::Location => Self::Location,
-            GoalAction::LoadUnitAt => Self::Unit,
-            GoalAction::LoadFields => Self::Fields,
             _ => return None,
         })
     }
@@ -1469,18 +1448,6 @@ impl ManifestRead {
             Self::Location => {
                 io.f[..3].copy_from_slice(&l.destination);
                 0
-            }
-            Self::Unit => UnitHandle::opt_u64(l.units.get(args.index()).copied()) as i64,
-            Self::Fields => {
-                io.i[..6].copy_from_slice(&[
-                    i64::from(l.container_tile.0),
-                    i64::from(l.container_tile.1),
-                    i64::from(l.unit_tile.0),
-                    i64::from(l.unit_tile.1),
-                    i64::from(l.valid),
-                    l.units.len() as i64,
-                ]);
-                UnitHandle::opt_u64(l.container()) as i64
             }
         }
     }
@@ -1504,12 +1471,10 @@ pub fn body(
     }
     let (major, minor) = args.version();
     match (op, args.unit()) {
-        (GoalAction::LoadNewEmpty, _) => put_for(host, goal, Load::empty(kind), sim_world),
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
 
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
 
         (GoalAction::Destination, Some(unit)) => {
             let mut out = [io.f[0], io.f[1], io.f[2]];
@@ -1678,9 +1643,6 @@ mod tests {
         }
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
-        }
-        fn append_class_name(&mut self, u: UnitHandle, _sim_world: &crate::World) {
-            self.text.push_str(&format!("class{u:x}"));
         }
     }
 
@@ -2081,6 +2043,17 @@ mod tests {
     }
 
     #[test]
+    fn a_garrison_order_without_a_building_has_no_meeting_point() {
+        let sim_world = &mut crate::World::new();
+        let mut w = world();
+        let g = GoalId::fixture(0x5001);
+        create(g, GOAL_LOAD_GARRISON, None, &[], &mut w, sim_world);
+        assert_eq!(*get(g, sim_world).unwrap(), Load { distance: 4.0, ..Load::empty(GOAL_LOAD_GARRISON) });
+        assert!(w.refs.values().all(|r| *r == 0));
+        destroy(g, &mut w, sim_world);
+    }
+
+    #[test]
     fn the_unit_list_the_copy_and_the_texts() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
@@ -2090,10 +2063,6 @@ mod tests {
         let mut io = EeUnitsGoalIo::default();
         body(GoalAction::LoadAddUnit, GOAL_LOAD_GARRISON, g, GoalArgs::Unit(Some(U3)), &mut io, &mut w, sim_world);
         assert_eq!(get(g, sim_world).unwrap().units, [U1, U2, U3]);
-        assert_eq!(
-            body(GoalAction::LoadUnitAt, GOAL_LOAD_GARRISON, g, GoalArgs::Index(2), &mut io, &mut w, sim_world),
-            U3.raw_u64() as i64
-        );
         // the base goal's answers the classes keep: Suits true (a replaced building's goal follows it), 6 attempts
         assert_eq!(
             body(GoalAction::Suits, GOAL_LOAD_GARRISON, g, GoalArgs::Unit(Some(U2)), &mut io, &mut w, sim_world),
@@ -2103,11 +2072,8 @@ mod tests {
             body(GoalAction::MaxPathAttempts, GOAL_LOAD_TRANSPORT, g, GoalArgs::None, &mut io, &mut w, sim_world),
             6
         );
-        assert_eq!(
-            body(GoalAction::LoadFields, GOAL_LOAD_GARRISON, g, GoalArgs::None, &mut io, &mut w, sim_world),
-            C.raw_u64() as i64
-        );
-        assert_eq!(io.i[..6], [12, 10, 12, 10, 1, 3]);
+        let fields = get(g, sim_world).unwrap();
+        assert_eq!((fields.container(), fields.container_tile, fields.unit_tile), (Some(C), (12, 10), (12, 10)));
         assert_eq!(load_unit_tile(crate::units::rust_goal::TEST_GOAL_OWNER, g, sim_world), [12, 10]);
         assert!(is_valid(crate::units::rust_goal::TEST_GOAL_OWNER, g, sim_world));
         // the copy: everything referenced again, the destination the container tile
@@ -2123,13 +2089,7 @@ mod tests {
         assert_eq!(checksum(g, &mut w, sim_world), i64::from(want as i32));
         w.text.clear();
         debug_line(g, &mut w, sim_world);
-        debug_text(g, &mut w, sim_world);
-        assert_eq!(
-            w.text,
-            "Load GarrisonLoad Garrison - Part of:Container: classc00, (12,10)\nPassengers: 3\nclass100 at 10,10\n\
-             class200 at 11,10\nclass300 at 40,10\nContainerRendezvous:(12,10)\nLoadableUnitRendezvous:(12,10)\n\
-             MinLoadingDistance:12.9600\n"
-        );
+        assert_eq!(w.text, "Load Garrison");
         w.text.clear();
         dump(g, &mut w, sim_world);
         assert!(w.text.starts_with(

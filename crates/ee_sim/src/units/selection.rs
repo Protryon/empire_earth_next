@@ -701,12 +701,16 @@ pub struct UpgradeCursor {
     end: Option<usize>,
 }
 impl UpgradeCursor {
-    pub(crate) fn advance(&mut self, count: usize, slots: &[u64]) -> Option<crate::ids::StatsHandle> {
+    pub(crate) fn advance(
+        &mut self,
+        count: usize,
+        slots: &[Option<crate::ids::StatsHandle>],
+    ) -> Option<crate::ids::StatsHandle> {
         let end = *self.end.get_or_insert(count);
         while self.next < end {
             let index = self.next;
             self.next += 1;
-            if let Some(handle) = slots.get(index).and_then(|&h| crate::ids::StatsHandle::from_u64(h)) {
+            if let Some(handle) = slots.get(index).copied().flatten() {
                 return Some(handle);
             }
         }
@@ -888,7 +892,7 @@ fn installing_a_view_publishes_the_same_unit_it_retains() {
 
 #[test]
 fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effects() {
-    use crate::ids::{ClassId, PlayerId, TileNodeHandle};
+    use crate::ids::{ClassId, PlayerId, UnitId};
     use crate::world::{game_hooks::GameSession, group::GroupKind, view_tests::FakeWorld, WorldView};
 
     let mut world = crate::World::new();
@@ -905,7 +909,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
         unit.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.rts.mUnitID = id;
         unit.rts.mPlayer = Some(slot);
-        unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         unit.unit.mUnitClass = Some(class);
         unit.unit.mStats = stats;
         unit.unit.mHitPoints = 7;
@@ -972,17 +976,17 @@ fn view_replacement_preserves_the_group_and_releases_before_installing() {
     let player = world.register_unplaced_player(pl);
     let mut change = ViewReplacement::new(player, UnitHandle::from_u64(next));
     assert_eq!(change.advance(&mut world).unwrap_err().unit, UnitHandle::from_u64(old));
-    assert_eq!(world.viewed_unit(player.raw_u64()), UnitHandle::from_u64(old));
+    assert_eq!(world.viewed_unit(player), UnitHandle::from_u64(old));
     assert_eq!(world.units().holders(id), Some(1));
     // Destruction can replace the active group. The caller still needs the
     // original group for the remainder of its selection command.
     world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(12, 1));
     assert_eq!(change.advance(&mut world).unwrap().unwrap().index(), 7);
-    assert_eq!(world.viewed_unit(player.raw_u64()), UnitHandle::from_u64(next));
+    assert_eq!(world.viewed_unit(player), UnitHandle::from_u64(next));
     assert_eq!(world.units().holders(id), Some(2));
     // A retained old view needs no destructor or second edit.
     assert_eq!(ViewReplacement::new(player, None).advance(&mut world).unwrap().unwrap().index(), 12);
-    assert_eq!(world.viewed_unit(player.raw_u64()), None);
+    assert_eq!(world.viewed_unit(player), None);
     assert_eq!(world.units().holders(id), Some(1));
 }
 

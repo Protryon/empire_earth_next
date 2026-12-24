@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, GraphicObjectHandle, UnitClassHandle, UnitHandle};
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
 
@@ -64,7 +64,7 @@ pub(crate) fn unit_frame(
 /// The model and its current animation are consumed together by sound and tag queries.
 pub(crate) struct UnitModel {
     pub graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
-    pub handle: u64,
+    pub handle: Option<GraphicObjectHandle>,
     pub animation: usize,
     pub weapon_tag: usize,
     pub frame: u32,
@@ -72,18 +72,22 @@ pub(crate) struct UnitModel {
 
 impl UnitModel {
     pub(crate) fn box_top(&self, animation: usize, frame: u32) -> [f32; 3] {
-        self.graphics.lookup(self.handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+        self.graphics.lookup(self.handle).map_or([0.; 3], |row| row.box_top(animation, frame))
     }
 
     pub(crate) fn linked(world: &crate::World, record: Option<&crate::world::Unit>) -> Self {
-        let model = record.map_or(0, |u| {
+        let model = record.and_then(|u| {
             let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-            crate::units::uu_body::linked_graphic(world, u, class).raw() as u64
+            crate::units::uu_body::linked_graphic(world, u, class)
         });
         UnitModel::from_record(world, record, model)
     }
 
-    pub(super) fn from_record(world: &crate::World, record: Option<&crate::world::Unit>, handle: u64) -> Self {
+    pub(super) fn from_record(
+        world: &crate::World,
+        record: Option<&crate::world::Unit>,
+        handle: Option<GraphicObjectHandle>,
+    ) -> Self {
         Self {
             graphics: world.graphics().clone(),
             handle,
@@ -122,7 +126,7 @@ pub(super) fn pay_class(
 
 pub(crate) fn unit_request(
     unit: Option<UnitHandle>,
-    graphic_effect: u64,
+    graphic_effect: Option<crate::world::graphic_effects::GraphicEffectId>,
     keeps_unit: bool,
 ) -> crate::world::effects::EffectRequest<'static> {
     use crate::world::effects::{EffectPlace, EffectRequest};
@@ -132,7 +136,7 @@ pub(crate) fn unit_request(
 pub(crate) fn emit_unit_effect(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
-    effect: u64,
+    effect: Option<crate::world::graphic_effects::GraphicEffectId>,
     keeps_unit: bool,
     sim_world: &mut crate::World,
 ) {
@@ -200,16 +204,16 @@ use crate::units::goal_calls;
 #[derive(Clone, Copy)]
 pub(super) enum ModelSource {
     Farm,
-    Scaled(u64),
+    Scaled(Option<crate::geom::catalog::ModelId>),
     Animation,
-    Part(u64, usize),
+    Part(Option<GraphicObjectHandle>, usize),
     Foundation,
 }
 
 enum ModelAsset {
-    Direct(u64),
-    Part(u64, usize),
-    Main(u64),
+    Direct(Option<crate::geom::catalog::ModelId>),
+    Part(Option<GraphicObjectHandle>, usize),
+    Main(Option<GraphicObjectHandle>),
 }
 
 pub(super) struct ModelTarget {
@@ -232,16 +236,13 @@ impl super::cu_records::RecordQuery for ModelSource {
         let u = world.units().get(id)?;
         let class = || world.class(u.unit.mUnitClass?);
         let asset = match self {
-            Self::Farm => ModelAsset::Direct(0),
-            Self::Scaled(raw) => ModelAsset::Direct(raw),
-            Self::Animation => ModelAsset::Part(
-                super::uu_body::linked_graphic(world, u, class()).raw() as u64,
-                u.complex.mAnimation as usize,
-            ),
-            Self::Part(graphic, part) => ModelAsset::Part(graphic, part),
-            Self::Foundation => {
-                ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class()).raw() as u64)
+            Self::Farm => ModelAsset::Direct(None),
+            Self::Scaled(model) => ModelAsset::Direct(model),
+            Self::Animation => {
+                ModelAsset::Part(super::uu_body::linked_graphic(world, u, class()), u.complex.mAnimation as usize)
             }
+            Self::Part(graphic, part) => ModelAsset::Part(graphic, part),
+            Self::Foundation => ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class())),
         };
         Some(ModelTarget { id, handle, asset, graphics: world.graphics().clone() })
     }
@@ -316,7 +317,7 @@ impl ModelTarget {
         let model = match asset {
             ModelAsset::Main(graphic) => graphics.main(graphic),
             ModelAsset::Part(graphic, part) => graphics.model(graphic, part),
-            ModelAsset::Direct(raw) => crate::geom::catalog::ModelId::from_raw(raw),
+            ModelAsset::Direct(model) => model,
         };
         (id, super::cu_small::ModelPlacement { model })
     }
@@ -352,14 +353,10 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
         Placement::Origin(kind, center) => (kind, Some(center)),
         Placement::Finish(Creation::Unit { kind, .. }) => (kind, None),
         Placement::Finish(Creation::Building(unit)) => {
-            let creation_sound = if local {
-                crate::units::rec::unit_in(world, unit)
-                    .and_then(|u| world.upgrade(u.unit.mStats))
-                    .map_or(0, |u| u.links.mCreationSound.raw() as u64)
-            } else {
-                0
-            };
-            return PlacementUpgrade { origin: None, creation_sound: Some(audio::Cue::new(world, creation_sound)) };
+            let sound = crate::units::rec::unit_in(world, unit)
+                .filter(|_| local)
+                .and_then(|u| world.upgrade(u.unit.mStats)?.links.mCreationSound);
+            return PlacementUpgrade { origin: None, creation_sound: sound.map(|sound| audio::Cue::new(world, sound)) };
         }
     };
     let player = super::rec::order_player(world, player as usize);
@@ -367,7 +364,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
     let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
     let upgrade = player
         .as_ref()
-        .and_then(|p| world.player_by_handle(p.handle()))
+        .and_then(|p| world.player_by_handle(p.key()))
         .and_then(|p| p.objects.upgrades.get(slot))
         .and_then(|&id| world.upgrade(id));
     let origin = center.and_then(|point| {
@@ -375,8 +372,8 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
         let scale = class.and(upgrade).map_or(0., |u| u.fields.mScale);
         crate::units::hack::building_origin(point, scale, |x, y| map.tile(x, y).is_some())
     });
-    let creation_sound = player.map(|_| upgrade.filter(|_| local).map_or(0, |u| u.links.mCreationSound.raw() as u64));
-    PlacementUpgrade { origin, creation_sound: creation_sound.map(|id| audio::Cue::new(world, id)) }
+    let creation_sound = player.and(upgrade.filter(|_| local)).and_then(|u| u.links.mCreationSound);
+    PlacementUpgrade { origin, creation_sound: creation_sound.map(|sound| audio::Cue::new(world, sound)) }
 }
 
 impl RecordUpdate<i64> for crate::units::uh_body::Creation {
@@ -386,8 +383,7 @@ impl RecordUpdate<i64> for crate::units::uh_body::Creation {
         if let Self::Unit { unit, .. } = self {
             crate::units::uc_body::ready_placed_unit(world, unit);
         }
-        let cue = placement_upgrade(world, player, Placement::Finish(self)).creation_sound.expect("live player");
-        if cue.handle != 0 {
+        if let Some(cue) = placement_upgrade(world, player, Placement::Finish(self)).creation_sound {
             cue.queue(world, Playback::DefaultVolume);
         }
     }
@@ -423,7 +419,12 @@ pub(crate) fn pursuing_in(
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_> {
-    fn set_scaled_model(&mut self, unit: Option<UnitHandle>, model: u64, sim_world: &mut crate::World) {
+    fn set_scaled_model(
+        &mut self,
+        unit: Option<UnitHandle>,
+        model: Option<crate::geom::catalog::ModelId>,
+        sim_world: &mut crate::World,
+    ) {
         if let Some(unit) = unit {
             ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled, sim_world);
         }
@@ -438,12 +439,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         entry: crate::units::goals::QueueEntry,
         sim_world: &mut crate::World,
     ) {
-        crate::units::goals::append_copy(
-            crate::units::cu_body::CuHost::world_owner(self),
-            UnitHandle::opt_u64(unit),
-            entry,
-            sim_world,
-        );
+        crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry, sim_world);
     }
     fn queue_goal(&mut self, unit: Option<UnitHandle>, entry: (Option<GoalId>, i64), sim_world: &mut crate::World) {
         let (goal, queue) = entry;
@@ -501,24 +497,19 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         graphic: &super::cu_body::AnimationModel,
         part: i64,
         _sim_world: &mut crate::World,
-    ) -> u64 {
-        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
+    ) -> Option<crate::ids::SoundObjectHandle> {
+        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0]
     }
     fn model_sound2(
         &mut self,
         graphic: &super::cu_body::AnimationModel,
         part: i64,
         _sim_world: &mut crate::World,
-    ) -> u64 {
-        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
+    ) -> Option<crate::ids::SoundObjectHandle> {
+        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1]
     }
     fn goal_queue_clear(&mut self, unit: Option<UnitHandle>, index: usize, sim_world: &mut crate::World) {
-        crate::units::goals::clear_queue_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            UnitHandle::opt_u64(unit),
-            index,
-            sim_world,
-        );
+        crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index, sim_world);
     }
     fn goal_clone(
         &mut self,

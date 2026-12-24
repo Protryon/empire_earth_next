@@ -350,7 +350,7 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     assert!(owner
         .inspect(|world| crate::units::player::with_player_in(world, p, |pl| pl.events.deferred.is_none()))
         .unwrap());
-    let mut player = owner.update(|w| w.take_player_by_addr(p.raw())).unwrap();
+    let mut player = owner.update(|w| w.take_player_by_addr(p)).unwrap();
     owner.update(|world| player.events.shutdown(world));
     assert!(player.events.events.is_none());
     assert!(player.events.channel.is_none());
@@ -471,7 +471,7 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     let owner = w.units_mut().insert_unit(Box::new(Unit::new(true)), false).0;
     w.units_mut().get_mut(owner).unwrap().complex.mContainer = Some(carrier);
     let u = w.units_mut().get_mut(id).unwrap();
-    u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    u.rts.mTileNode = Some(id);
     u.unit.mComplexUnit = Some(id);
     u.complex.mOwner = Some(owner);
     assert_eq!(UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).unwrap().from, (21, 22));

@@ -73,8 +73,8 @@ pub struct EeHerdFields {
     pub mAnimal: u64,
     /// +0xa8 `UReferenceCounter*`: a path request (cancelled through the path manager)
     pub mPathRequest: Option<PathRequestId>,
-    /// +0xac `EEPlayer*` (a load's saved id until RepairPointers)
-    pub mPlayer: u64,
+    /// +0xac the owner (a load's saved id until RepairPointers)
+    pub mPlayer: crate::units::obj_fields::ImageLink<PlayerHandle>,
     /// +0xb0 the leader (a unit handle: its id)
     pub mLeader: u32,
     /// +0xb4 the target (a unit handle)
@@ -119,7 +119,7 @@ impl EeHerdFields {
         if r == 0 {
             let (r2, v) = file.read_ulong(0);
             r = r2;
-            self.mPlayer = u64::from(v);
+            self.mPlayer = crate::units::obj_fields::ImageLink::Saved(v);
         }
         if r == 0 {
             let (r2, v) = file.read_ulong(NO_UNIT);
@@ -265,7 +265,7 @@ impl EeHerdFields {
 
     /// Shared by the mutable herd and the read-only candidate scan.
     pub(super) fn has_room_for(&self, u: &EeHerdUnit) -> bool {
-        PlayerHandle::from_u64(self.mPlayer) == u.player
+        self.mPlayer.live() == u.player
             && self.mAnimalID == u.animal_id as u32
             && (self.mLists.units.len() as u64) < (self.mMaxUnits as i64 as u64)
     }
@@ -351,7 +351,7 @@ impl Default for EeHerdFields {
             mCenter: EeHerdPoint::default(),
             mAnimal: 0,
             mPathRequest: None,
-            mPlayer: 0,
+            mPlayer: crate::units::obj_fields::ImageLink::None,
             mLeader: 0,
             mTarget: 0,
             mFB8: 0.0,
@@ -829,7 +829,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().mPathRequest = None;
         self.f().mTarget = NO_UNIT;
         self.clear(sim_world);
-        self.f().mPlayer = player.raw_u64();
+        self.f().mPlayer = crate::units::obj_fields::ImageLink::Live(player);
         self.f().mID = id;
         self.f().mAnimalID = animal_index as u32;
         let animal = self.h.animal(animal_index);
@@ -853,7 +853,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().mBounds2 = EeHerdRect::default();
         self.f().mCenter = EeHerdPoint::default();
         self.f().mAnimal = 0;
-        self.f().mPlayer = 0;
+        self.f().mPlayer = crate::units::obj_fields::ImageLink::None;
         if let Some(request) = self.f().mPathRequest {
             // `gPathManager.CancelAutoPathRequest(request)`, then `request->Dereference()` (request.rs)
             // SAFETY: the herd's reference to its live request
@@ -1583,7 +1583,8 @@ impl SavedHerd {
         let mut fields = world.areas().herd_fields(handle).cloned().unwrap_or_default();
         let unit = |id, missing| crate::units::ffi::resolve_unit_in(world, id).map_or(missing, |u| u.rts.mUnitID);
         fields.mAnimal = world.data().animal_fields(fields.mAnimal).unwrap_or_default().mAnimalID as u32 as u64;
-        fields.mPlayer = world.player_by_handle(fields.mPlayer).map_or(0, |p| p.raw_id() as u64);
+        let player = world.player_by_handle(fields.mPlayer.live());
+        fields.mPlayer = crate::units::obj_fields::ImageLink::Saved(player.map_or(0, |p| p.raw_id() as u32));
         fields.mLeader = unit(fields.mLeader, NO_UNIT);
         fields.mTarget = unit(fields.mTarget, NO_UNIT);
         for id in &mut fields.mLists.units {
@@ -1609,7 +1610,7 @@ impl SavedHerd {
             }
         }
         let f = &self.fields;
-        for id in [f.mAnimal as u32, f.mPlayer as u32, f.mLeader, f.mTarget] {
+        for id in [f.mAnimal as u32, f.mPlayer.saved(), f.mLeader, f.mTarget] {
             check(file.write_ulong(id))?;
         }
         let b = f.mBounds2;

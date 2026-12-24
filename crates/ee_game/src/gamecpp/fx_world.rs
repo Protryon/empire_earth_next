@@ -13,9 +13,8 @@ use ee_render::gfx::effect_obj::{EeGfxEffectTick, EeGfxEffectWorld};
 use ee_render::gfx::effect_reads::GraphicEffectId;
 use ee_render::gfx::effect_state::SaveVersion;
 use ee_render::gfx::manager_obj::{EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{GraphicObjectHandle, UnitHandle};
 use ee_sim::world::effect_store::EffectEntry;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
 use super::effect_host;
 use super::P;
@@ -63,7 +62,11 @@ fn screen(preferences: bool) -> u32 {
 pub(super) fn terrain(world: &ee_sim::World) -> &ee_sim::terrain::TerrainField {
     &ee_sim::world::WorldView::from_world(world).and_then(|view| view.map()).expect("effect map").as_map().terrain
 }
-fn unit_graphic(_owner: &dyn GameWorld, u: Option<UnitHandle>, sim_world: &ee_sim::World) -> GraphicObjectHandle {
+fn unit_graphic(
+    _owner: &dyn GameWorld,
+    u: Option<UnitHandle>,
+    sim_world: &ee_sim::World,
+) -> Option<GraphicObjectHandle> {
     crate::gamecpp::gameops_direct::unit_model_in(u, sim_world)
 }
 

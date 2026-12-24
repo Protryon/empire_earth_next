@@ -335,7 +335,7 @@ impl<'t> BindingWorld<'t> {
     fn slot_in<'w>(self, world: &'w crate::World, slot: usize) -> Option<PlayerView<'w>> {
         match self.view(world) {
             Some(view) if (slot as u64) < view.num_players() => {
-                PlayerView::from_world_handle(world, view.player_handle(slot)?)
+                PlayerView::from_world_handle(world, view.player_key(slot)?)
             }
             Some(_) => None,
             None => installed_player(world, slot),
@@ -475,7 +475,7 @@ impl<'t> Seat<'t> {
     /// differs from its kind. Installed matches own the controller kind.
     pub(super) fn human_controller(&self, player: &PlayerView<'_>) -> bool {
         if self.t.header().is_some() {
-            !player.player().objects.mHumanPlayer.is_null()
+            player.player().objects.mHumanPlayer.is_some()
         } else {
             player.player().is_human()
         }
@@ -485,7 +485,7 @@ impl<'t> Seat<'t> {
 impl<'t> CommandSeat<'t> {
     fn gaia_in<'w>(&self, world: &'w crate::World) -> Option<PlayerView<'w>> {
         match self.t.view_in(world) {
-            Some(view) => PlayerView::from_world_handle(world, view.player_handle(0)?),
+            Some(view) => PlayerView::from_world_handle(world, view.player_key(0)?),
             None => installed_player(world, 0),
         }
     }
@@ -3226,7 +3226,7 @@ fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack:
             || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle))
             || !installed_land_class(world, owner, class)
             || !installed_land_class(world, owner, next)
-            || unit.unit.mStats.map(|stats| stats.raw_u64()) != owner.objects.upgrades.get(class.id().index()).copied()
+            || unit.unit.mStats.map(Some) != owner.objects.upgrades.get(class.id().index()).copied()
         {
             return false;
         }

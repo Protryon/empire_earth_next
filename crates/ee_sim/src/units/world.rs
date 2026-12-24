@@ -1,6 +1,6 @@
 //! The goals' world searches (RUST_PLAN R5b.4, round 22): the helpers the build/repair and gather goals' C++ host
 //! kept after round 19 (EEUGRust.cpp), now Rust over finer host calls: the radius searches of the next job
-//! (`EEHelpBuildNearby` 0x61eb31, `BuildFarms`' search 0x62333b, `FindUnfinishedFarm` 0x623675) and the footprint tests
+//! (`EEHelpBuildNearby` 0x61eb31, `BuildFarms`' search 0x62333b) and the footprint tests
 //! (`IsBuildSiteTaken` 0x61f4f5, `IsFootprintClear` 0x61f5fc, `IsSiteFreeOfUnits` 0x61f85e), and the gathering
 //! (`BeginGathering` 0x622ae2, `Work` 0x62410b, `SearchNavalResource`'s world part 0x624250). A unit's fields come
 //! from the goals' unit record ([`EeUnitsBuildUnit`]); the tile and radius queries, the tile standing test, the
@@ -25,7 +25,6 @@ const BUILD_REPAIR_RADIUS: f32 = 4.0;
 pub enum BuildRange {
     Repair,
     Sight,
-    DoubleSight,
 }
 
 impl BuildRange {
@@ -33,7 +32,6 @@ impl BuildRange {
         let radius = match self {
             Self::Repair => BUILD_REPAIR_RADIUS,
             Self::Sight => unit.line_of_sight,
-            Self::DoubleSight => unit.line_of_sight * 2.,
         };
         ([unit.tile_x as f32, unit.tile_y as f32], radius)
     }
@@ -94,19 +92,6 @@ pub fn build_farms(h: &mut dyn WorldHost, unit: UnitHandle, goal: GoalId, sim_wo
         h.set_goal(unit, build, 1, 0, sim_world);
         h.action_changed(unit, sim_world);
     }
-}
-
-/// 0x623675 `FindUnfinishedFarm`: the last unfinished living settlement within twice the gatherer's line of sight
-/// (0 for none)
-pub fn unfinished_farm(h: &mut dyn WorldHost, unit: UnitHandle, sim_world: &crate::World) -> Option<UnitHandle> {
-    let (_, units) = h.build_area(Some(unit), BuildRange::DoubleSight, sim_world);
-    for &x in units.iter().rev() {
-        let r = h.build_unit(Some(x), sim_world);
-        if r.unit_type == UNIT_TYPE_SETTLEMENT && r.hit_points > 0 && !r.built {
-            return Some(x);
-        }
-    }
-    None
 }
 
 /// A build-site decision reads the entire footprint, gate chain and
@@ -351,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn build_farms_and_unfinished_farm_walk_from_the_end() {
+    fn build_farms_walks_from_the_end() {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
         let u = unit(&mut w, U, P, 1, 10);
@@ -385,12 +370,6 @@ mod tests {
                 "changed 1000",
             ]
         );
-        w.log.clear();
-        // the last unfinished living settlement of any player within twice the sight
-        assert_eq!(unfinished_farm(&mut w, U, sim_world), Some(UnitHandle::fixture(0x13)));
-        assert_eq!(w.log, vec!["radius [3.0, 4.0] 13"]);
-        w.radius_units = vec![UnitHandle::fixture(0x11), UnitHandle::fixture(0x12), UnitHandle::fixture(0x14)];
-        assert_eq!(unfinished_farm(&mut w, U, sim_world), None);
     }
 
     #[test]
@@ -479,7 +458,7 @@ pub struct Harvest {
 /// Resource and range sampled together before beginning a fish search.
 #[derive(Clone, Copy)]
 pub struct FishSearch {
-    pub(super) fish: u64,
+    pub(super) fish: UnitHandle,
     pub(super) kind: u32,
     pub(super) range: i32,
 }
@@ -492,7 +471,7 @@ pub enum NavalAction {
 
 impl NavalAction {
     pub(super) fn immediate(
-        resource: Option<UnitHandle>,
+        resource: UnitHandle,
         kind: i32,
         computer: bool,
         fish_search: impl FnOnce() -> (u32, i32),
@@ -501,7 +480,7 @@ impl NavalAction {
             UNIT_TYPE_FARM if computer => Some(Self::Idle),
             UNIT_TYPE_RES_FISH => {
                 let (kind, range) = fish_search();
-                Some(Self::FindFish(FishSearch { fish: UnitHandle::opt_u64(resource), kind, range }))
+                Some(Self::FindFish(FishSearch { fish: resource, kind, range }))
             }
             _ => None,
         }
@@ -577,8 +556,7 @@ impl crate::units::dop_records::RecordUpdate<UnitHandle> for AdoptResource {
             let graphic_effect = world
                 .shared
                 .graphic_effects
-                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32)
-                as u64;
+                .id(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32);
             let request = EffectRequest {
                 graphic_effect,
                 place: EffectPlace::UnitToPoint {
@@ -643,7 +621,7 @@ pub(super) enum GatherStep {
     Credit,
     Relink(super::cu_world::PendingLink),
     Regrow,
-    Created(crate::astar::cm_world::Regrowth, u64),
+    Created(crate::astar::cm_world::Regrowth, Option<UnitHandle>),
 }
 
 pub(super) enum GatherCall {
@@ -672,7 +650,7 @@ impl GatherStep {
                 step.gather_timer(resource, GatherCycle::Begin);
                 return None;
             }
-            Self::Created(tree, handle) => tree.created(step.world, crate::ids::UnitHandle::from_u64(handle)),
+            Self::Created(tree, handle) => tree.created(step.world, handle),
             Self::Credit => {
                 let change = step.credit_gatherer(resource);
                 if let Some((link, last)) = PendingLink::begin(UnitStep::for_tick(step.world, unit), change) {
@@ -776,7 +754,7 @@ pub fn naval_search(
         NavalAction::Idle => (0, None),
         NavalAction::FindFish(search) => {
             let found = h.find_fish(unit, search, sim_world);
-            if found.is_none() || found == UnitHandle::from_u64(search.fish) {
+            if found.is_none() || found == Some(search.fish) {
                 (2, None)
             } else {
                 (1, found)
@@ -866,17 +844,15 @@ mod gathering_tests {
         fn naval_start(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> NavalAction {
             use crate::units::{build::BuildHost, rust_goal::GoalHost};
             let resource = crate::units::gather::gather_units(self.world_owner(), goal, sim_world).0;
-            if resource.is_none() {
-                return NavalAction::Idle;
-            }
-            let kind = self.build_unit(resource, sim_world).unit_type;
+            let Some(resource) = resource else { return NavalAction::Idle };
+            let kind = self.build_unit(Some(resource), sim_world).unit_type;
             if let Some(action) =
                 NavalAction::immediate(resource, kind, self.build_unit(Some(unit), sim_world).computer, || (0, 0))
             {
                 return action;
             }
             self.set_physics_action(unit, 4);
-            self.face_target(unit, resource, sim_world);
+            self.face_target(unit, Some(resource), sim_world);
             NavalAction::Wait(self.naval_random.generate())
         }
         fn can_fire_over_walls(&mut self, _unit: UnitHandle, _sim_world: &crate::World) -> bool {

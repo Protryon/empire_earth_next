@@ -104,7 +104,7 @@ impl EeAppMiniMapItem {
         if item.shown {
             let id = unit.rts.mPlayer?;
             // A loading map can refer to a staged owner before its slot is installed.
-            let player = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)))?;
+            let player = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)))?;
             item.player = player.rts.mPlayerID as u16;
             item.flag = i32::from(hides_units([class.mCategory, class.mUnitType], resource));
             item.color = if item.player == 0 {
@@ -354,7 +354,7 @@ pub mod live {
         }
         if let Some(dot) = crate::units::rec::with_world_unit_in(
             owner,
-            unit.raw_u64(),
+            unit,
             |world, _, record| UnitDot::read(world, record),
             sim_world,
         )

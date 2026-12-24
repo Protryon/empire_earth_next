@@ -14,6 +14,7 @@ use crate::scenario::elements::{
 use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
 use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::manager::{EeScenarioLists, EeScenarioManagerFields, EeScenarioTimedQueue};
+use crate::scenario::stream::SavedText;
 
 /// One scenario element owned by [`ScenarioStore`].
 #[derive(Debug)]
@@ -127,29 +128,25 @@ impl ScenarioElement {
         }
     }
 
-    /// String `slot` in the save's order (condition: name/text/chat; area/trigger: name/text; object: name; effect:
-    /// the eight saved texts).
-    pub fn string_mut(&mut self, slot: u32) -> Option<&mut WideText> {
-        match self {
-            Self::Condition(c) => match slot {
-                0 => Some(&mut c.mName),
-                1 => Some(&mut c.mText),
-                2 => Some(&mut c.mChatText),
-                _ => None,
-            },
-            Self::Area(a) => match slot {
-                0 => Some(&mut a.mName),
-                1 => Some(&mut a.mText),
-                _ => None,
-            },
-            Self::Object(o) => (slot == 0).then_some(&mut o.mName),
-            Self::Effect(e) => e.texts().into_iter().nth(slot as usize),
-            Self::Trigger(t) => match slot {
-                0 => Some(&mut t.mName),
-                1 => Some(&mut t.mText),
-                _ => None,
-            },
+    /// The text of this element, `None` when its kind has no such text.
+    pub fn string_mut(&mut self, text: SavedText) -> Option<&mut WideText> {
+        if text == SavedText::Name {
+            return Some(self.name_mut());
         }
+        Some(match (self, text) {
+            (Self::Condition(c), SavedText::Text) => &mut c.mText,
+            (Self::Condition(c), SavedText::ChatText) => &mut c.mChatText,
+            (Self::Area(a), SavedText::Text) => &mut a.mText,
+            (Self::Trigger(t), SavedText::Text) => &mut t.mText,
+            (Self::Effect(e), SavedText::Text) => &mut e.mText,
+            (Self::Effect(e), SavedText::Message) => &mut e.mMessage,
+            (Self::Effect(e), SavedText::S64) => &mut e.mS64,
+            (Self::Effect(e), SavedText::S78) => &mut e.mS78,
+            (Self::Effect(e), SavedText::NewName) => &mut e.mNewName,
+            (Self::Effect(e), SavedText::FileName) => &mut e.mFileName,
+            (Self::Effect(e), SavedText::Description) => &mut e.mDescription,
+            _ => return None,
+        })
     }
 
     /// The element's id list (`mUnits` for an object, `mObjects` for an effect).
@@ -601,10 +598,7 @@ impl<'a> ScenarioLists<'a> {
 
 /// The dialog carries a unit type. Its portrait follows the current player's
 /// live upgrade, even if the player changed after the dialog was posted.
-pub fn dialog_portrait_in(
-    world: &crate::World,
-    unit_type: u32,
-) -> Option<crate::world::unit_class_fields::ButtonHandle> {
+pub fn dialog_portrait_in(world: &crate::World, unit_type: u32) -> Option<crate::ids::ButtonHandle> {
     let player = crate::world::WorldView::header_of(world)?.current_player_key()?;
     dialog_portrait_for(world, unit_type, player)
 }
@@ -613,12 +607,11 @@ fn dialog_portrait_for(
     world: &crate::World,
     unit_type: u32,
     player: crate::ids::PlayerHandle,
-) -> Option<crate::world::unit_class_fields::ButtonHandle> {
+) -> Option<crate::ids::ButtonHandle> {
     let kind = unit_type as usize;
     world.unit_classes().handle_at(kind)?;
     let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(kind)?;
-    let button = world.upgrade(upgrade)?.links.mButton;
-    (!button.is_null()).then_some(button)
+    world.upgrade(upgrade)?.links.mButton
 }
 
 #[cfg(test)]
@@ -670,8 +663,7 @@ mod tests {
 
     #[test]
     fn dialog_portrait_validates_class_slot_and_live_upgrade_in_its_world() {
-        use crate::ids::{ClassId, PlayerId};
-        use crate::world::unit_class_fields::ButtonHandle;
+        use crate::ids::{ButtonHandle, ClassId, PlayerId};
         use crate::world::{Player, UnitClass, UnitClassUpgrade};
         let mut world = crate::World::new();
         let class = ClassId::new(2);
@@ -679,7 +671,7 @@ mod tests {
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
         let mut player = Box::new(Player::new());
         let handle = world.name_player(&mut player);
-        player.objects.upgrades = vec![upgrade.raw_u64(); 3];
+        player.objects.upgrades = vec![Some(upgrade); 3];
         world.set_player(PlayerId::new(1).unwrap(), player);
         let portrait = |world: &crate::World, kind| dialog_portrait_for(world, kind, handle).map(|button| button.raw());
         assert_eq!(portrait(&world, 2), None);

@@ -525,7 +525,7 @@ fn staged_handle_and_installed_slot_remain_distinct_during_reload() {
     let slot = PlayerLookup::SlotOf(Some(staged));
     let handle = PlayerLookup::Handle(Some(staged));
     assert!(slot.get(&world).is_none());
-    world.stage_player(id, staged.raw());
+    world.stage_player(id, staged);
     assert!(slot.get_mut(&mut world).is_none());
     handle.get_mut(&mut world).unwrap().rts.mPlayerID = 7;
     assert!(slot.get(&world).is_none());
@@ -560,7 +560,7 @@ fn player_handle_follows_installation_only_in_its_own_world() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
     let handle = world.register_unplaced_player(player);
-    world.stage_player(slot, handle.raw());
+    world.stage_player(slot, handle);
     let session = TestOwner(Mutex::new(world));
     let other = TestOwner(Mutex::new(crate::World::new()));
     let mut refs = refs_of(&session, Some(handle)).unwrap();
@@ -650,7 +650,7 @@ fn improvement_progress_reads_the_current_queue_and_upgrade() {
     up.levels[1] = 3;
     let upgrade = w.register_upgrade(up);
     let mut p = Box::new(crate::world::Player::new());
-    p.objects.upgrades = vec![0, 0, upgrade.raw_u64()];
+    p.objects.upgrades = vec![None, None, Some(upgrade)];
     p.fields.mQueued.map.insert(2, (0., vec![1, 2, 1]));
     let player = w.register_unplaced_player(p);
     let order = Order { unit_type: 2, index: 1 };

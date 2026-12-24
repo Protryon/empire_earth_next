@@ -8,7 +8,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use crate::mixer::{MixerPlugin, MusicSource};
-pub use crate::sound::conductor::{result_code, ConductorError, ConductorId, Embellishment};
+pub use crate::sound::conductor::{result_code, ConductorError, ConductorId, Embellishment, ScoreId};
 use crate::sound::conductor::{Conductor, ConductorFields, Host, Timing};
 use crate::sound::engine::engine;
 use crate::sound::objects::Score;
@@ -17,15 +17,11 @@ use crate::sound::sys;
 /// `MAX_PATH`: the resolver's path buffer.
 const MAX_PATH: usize = 260;
 
-/// The folder the score files are read from (without its trailing separator). The loader reads it at every load.
-type Folder = Arc<Mutex<Vec<u8>>>;
-
 /// One conductor.
 pub(crate) struct SoundConductor {
     playback: sys::Lock<Playback>,
     /// The scalar members as the last call left them: read without waiting for a call that loads a score.
     fields: Mutex<ConductorFields>,
-    folder: Folder,
 }
 
 struct Playback {
@@ -36,7 +32,8 @@ struct Playback {
 /// The conductor's side of the decisions: the music engine and the mixer it plays into.
 pub(super) struct MusicEngine {
     mixer: Arc<dyn MixerPlugin>,
-    folder: Folder,
+    /// The folder the score files are read from (without its trailing separator).
+    folder: Vec<u8>,
     /// None while stopped.
     running: Option<Running>,
 }
@@ -49,14 +46,11 @@ struct Running {
 impl Host for MusicEngine {
     type Score = Score;
 
-    fn output_rate(&mut self) -> u32 {
+    fn output_rate(&mut self) -> Option<u32> {
         self.mixer.output_rate()
     }
     fn start(&mut self, rate: u32) -> bool {
-        let folder = Arc::clone(&self.folder);
-        let Some(loader) = sys::Loader::new(Box::new(move |file: &str| resolve(&folder, file))) else {
-            return false;
-        };
+        let Some(loader) = sys::Loader::new() else { return false };
         let Some(performance) = sys::Performance::new(rate) else {
             loader.release();
             return false;
@@ -76,7 +70,8 @@ impl Host for MusicEngine {
         self.mixer.set_music_source(performance.map(|p| -> MusicSource { Box::new(move |frames| p.render(frames)) }));
     }
     fn load(&mut self, name: &[u8]) -> Option<Score> {
-        self.running.as_ref()?.loader.segment(&String::from_utf8_lossy(name)).map(Score::new)
+        let loader = &mut self.running.as_mut()?.loader;
+        loader.segment(&String::from_utf8_lossy(name), &mut |file| resolve(&self.folder, file)).map(Score::new)
     }
     fn delete(&mut self, s: Score) {
         s.delete()
@@ -115,12 +110,10 @@ impl MusicEngine {
 impl SoundConductor {
     /// Volume 1, reverb on, stopped, no scores.
     pub(crate) fn new(mixer: Arc<dyn MixerPlugin>) -> Self {
-        let folder = Folder::default();
-        let engine = MusicEngine { mixer, folder: Arc::clone(&folder), running: None };
+        let engine = MusicEngine { mixer, folder: Vec::new(), running: None };
         SoundConductor {
             playback: sys::Lock::new(Playback { table: Conductor::default(), engine }),
             fields: Mutex::default(),
-            folder,
         }
     }
 
@@ -149,8 +142,8 @@ impl SoundConductor {
 }
 
 /// The music engine's loader: a score file from the music folder, or `GENERAL_MIDI` for a missing `gm.sf2`.
-fn resolve(folder: &Mutex<Vec<u8>>, file: &str) -> Option<Vec<u8>> {
-    let mut path = folder.lock().clone();
+fn resolve(folder: &[u8], file: &str) -> Option<Vec<u8>> {
+    let mut path = folder.to_vec();
     if !path.is_empty() {
         path.push(b'\\');
     }
@@ -202,28 +195,28 @@ impl ConductorId {
     }
 
     /// `GetCurrentlyPlayingScore`: None when destroyed, stopped or playing nothing.
-    pub fn playing(self) -> Option<i32> {
+    pub fn playing(self) -> Option<ScoreId> {
         self.run(|_, _, f| f.playing).flatten()
     }
 
     /// `GetScore`: None when destroyed, or the id has no loaded score.
-    pub fn score(self, id: i32) -> Option<Score> {
+    pub fn score(self, id: ScoreId) -> Option<Score> {
         self.run(|t, _, _| t.score(id).cloned()).flatten()
     }
 
     /// `LoadScore(name, outID)`: the score's id. A name already loaded counts one more load; while stopped only the
     /// name is kept (the start loads it).
-    pub fn load_score(self, name: &[u8]) -> Result<i32, ConductorError> {
+    pub fn load_score(self, name: &[u8]) -> Result<ScoreId, ConductorError> {
         self.run(|t, h, f| t.load_score(h, f, name)).unwrap_or(Err(ConductorError::Invalid))
     }
 
     /// `Play`: now.
-    pub fn play(self, id: i32) -> Result<(), ConductorError> {
+    pub fn play(self, id: ScoreId) -> Result<(), ConductorError> {
         self.status(|t, h, f| t.play(h, f, id))
     }
 
     /// `Queue`: at the next measure.
-    pub fn queue(self, id: i32) -> Result<(), ConductorError> {
+    pub fn queue(self, id: ScoreId) -> Result<(), ConductorError> {
         self.status(|t, h, f| t.queue(h, f, id))
     }
 
@@ -245,12 +238,13 @@ impl ConductorId {
     /// `SetMusicFolder`: the name without its last character (the trailing separator).
     pub fn set_music_folder(self, folder: &[u8]) -> Result<(), ConductorError> {
         let folder = without_last_character(folder);
-        self.apply(|_, engine, _| *engine.folder.lock() = folder)
+        self.apply(|_, engine, _| engine.folder = folder)
     }
 
-    /// `GetMusicFolder` (without the trailing separator).
-    pub fn music_folder(self) -> Option<Vec<u8>> {
-        self.get().map(|c| c.folder.lock().clone())
+    /// `GetMusicFolder` (without the trailing separator), which only the replays ask.
+    #[cfg(test)]
+    pub(super) fn music_folder(self) -> Option<Vec<u8>> {
+        self.get().map(|c| c.playback.untraced().engine.folder.clone())
     }
 
     /// `SetReverb`: on or off, in the style last set; while stopped only the state is kept.
@@ -273,14 +267,14 @@ impl ConductorId {
         self.apply(|_, h, f| Conductor::stop(h, f))
     }
 
-    /// `TransitionTo`: the pattern into the score at the next measure.
-    pub fn transition_to(self, id: i32, pattern: Embellishment) -> Result<(), ConductorError> {
+    /// `TransitionTo`: the pattern into the score at the next measure, or into silence without one.
+    pub fn transition_to(self, id: Option<ScoreId>, pattern: Embellishment) -> Result<(), ConductorError> {
         self.status(|t, h, f| t.transition_to(h, f, id, pattern))
     }
 
     /// `UnloadScore`: [`ConductorError::Busy`] while it plays (the caller may retry), [`ConductorError::NotFound`]
     /// for an id with no score.
-    pub fn unload_score(self, id: i32) -> Result<(), ConductorError> {
+    pub fn unload_score(self, id: ScoreId) -> Result<(), ConductorError> {
         self.status(|t, h, f| t.unload_score(h, f, id))
     }
 
@@ -306,15 +300,16 @@ mod tests {
     fn an_invalid_handle_answers_none_or_invalid() {
         // never made in this process: the global table cannot hold it
         let c = ConductorId::from_raw(usize::MAX).unwrap();
+        let score = ScoreId::from_raw(0).unwrap();
         assert_eq!(c.fields(), None);
         assert_eq!(c.music_folder(), None);
         assert_eq!(c.playing(), None);
-        assert!(c.score(0).is_none());
+        assert!(c.score(score).is_none());
         assert_eq!(c.set_volume(0.5), Err(ConductorError::Invalid));
         assert_eq!(c.set_running(true), Err(ConductorError::Invalid));
         assert_eq!(c.set_music_folder(b"y\\"), Err(ConductorError::Invalid));
         assert_eq!(c.load_score(b"a.sgt"), Err(ConductorError::Invalid));
-        assert_eq!(result_code(c.unload_score(0)), 9);
+        assert_eq!(result_code(c.unload_score(score)), 9);
     }
 
     #[test]

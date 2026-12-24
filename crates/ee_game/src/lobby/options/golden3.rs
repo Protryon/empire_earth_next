@@ -33,17 +33,17 @@ fn replays_the_cpp_golden() {
             out.push("  writelock".into());
             if game_type {
                 let action = game_type_action(selection, load_type);
-                actions[action as usize] += 1;
+                actions[action.map_or(3, |source| source as usize)] += 1;
                 match action {
-                    EE_SCREENS_GAME_TYPE_SCENARIO | EE_SCREENS_GAME_TYPE_SAVED_GAME => {
-                        let kind = if action == EE_SCREENS_GAME_TYPE_SCENARIO { "scenario" } else { "saved" };
+                    Some(source @ (GameSource::Scenario | GameSource::SavedGame)) => {
+                        let kind = if source == GameSource::Scenario { "scenario" } else { "saved" };
                         out.push(format!("  openevent {kind}"));
                         out.push("  push".into());
                         out.push("  trigger 2 1008".into());
                         cancel = load_type;
                         forms = 2;
                     }
-                    EE_SCREENS_GAME_TYPE_RANDOM_MAP => {
+                    Some(GameSource::RandomMap) => {
                         out.push("  message 0 0 ".into());
                         out.push("  send 255".into());
                         // the redraw: as the golden has it, up to the unlock
@@ -51,7 +51,7 @@ fn replays_the_cpp_golden() {
                         out.extend(case[out.len()..unlock].iter().map(|l| l.to_string()));
                         after = after.replacen(&format!(" load {load_type} "), " load 0 ", 1);
                     }
-                    _ => {}
+                    None => {}
                 }
             } else {
                 let name = format!("M{}", selection % 4);
@@ -76,11 +76,11 @@ fn replays_the_cpp_golden() {
 
 #[test]
 fn game_type_actions() {
-    assert_eq!(game_type_action(0, 0), EE_SCREENS_GAME_TYPE_NONE);
-    assert_eq!(game_type_action(0, 2), EE_SCREENS_GAME_TYPE_RANDOM_MAP);
-    assert_eq!(game_type_action(1, 0), EE_SCREENS_GAME_TYPE_SAVED_GAME);
-    assert_eq!(game_type_action(2, 1), EE_SCREENS_GAME_TYPE_SCENARIO);
-    assert_eq!(game_type_action(3, 1), EE_SCREENS_GAME_TYPE_NONE);
+    assert_eq!(game_type_action(0, 0), None);
+    assert_eq!(game_type_action(0, 2), Some(GameSource::RandomMap));
+    assert_eq!(game_type_action(1, 0), Some(GameSource::SavedGame));
+    assert_eq!(game_type_action(2, 1), Some(GameSource::Scenario));
+    assert_eq!(game_type_action(3, 1), None);
     assert!(map_type_changed(b"M1", b"M0"));
     assert!(!map_type_changed(b"M1", b"M1"));
 }

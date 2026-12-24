@@ -84,7 +84,7 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
         SaveChunk::Seed(ui.seed()),
         SavedObject::Map(super::map::map_in(sim_world).expect("a saved game has a map")).borrowed(ui.owner),
         SaveChunk::Camera(camera),
-        SavedObject::Scenario(fields.mScenarioManager as P).borrowed(ui.owner),
+        SavedObject::Scenario(fields.mScenarioManager.expect("the scenario of a game in play")).borrowed(ui.owner),
         SavedObject::Effects(fields.mEffectManager as P).borrowed(ui.owner),
         SavedObject::Environment(weather).borrowed(ui.owner),
         SaveChunk::Players(super::persist_parts::PlayerChunk::of_world(ui.owner, sim_world)),
@@ -108,8 +108,6 @@ fn player_names_text(names: &[Vec<u8>]) -> Vec<u8> {
 /// FillSaveGameHeader: name, versions, player names, date, chunk tags, scenario media strings and game options.
 fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveChunk], sim_world: &ee_sim::World) {
     let players = super::message::num_players(sim_world);
-    #[cfg(not(test))]
-    let scenario = sim_world.world_record.mScenarioManager as P;
     let names: Vec<Vec<u8>> =
         (1..players).map(|i| super::player_name(super::records::player_in(sim_world, i as usize), sim_world)).collect();
     let date = super::persist_text::date_text();
@@ -125,7 +123,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveC
         f.mChunkTypes.extend(list.iter().map(SaveChunk::tag));
     });
     #[cfg(not(test))]
-    if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(scenario as u64) {
+    if let Some(mid) = sim_world.world_record.mScenarioManager {
         // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
         ({
             let world = sim_world;
@@ -190,9 +188,10 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
 }
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
-pub(super) fn set_scenario(manager: P, sim_world: &mut ee_sim::World) {
-    super::app_direct_ops::st_delete_scenario(sim_world.staged_game.fields.mScenarioManager as P, sim_world);
-    sim_world.staged_game.fields.mScenarioManager = manager;
+pub(super) fn set_scenario(manager: ee_sim::ids::ScenarioManagerId, sim_world: &mut ee_sim::World) {
+    if let Some(old) = sim_world.staged_game.fields.mScenarioManager.replace(manager) {
+        super::delete_scenario(old, sim_world);
+    }
 }
 
 /// An `FSChunk` the save or the load uses (player/tech round 11: its Rust state alone, was a C++ `new FSChunk` and a
@@ -497,7 +496,7 @@ fn reload_into_game(
             );
             sim_world.world_record.mLoadingSavedGame = false;
         } else if sim_world.staged_game.fields.mIsLoadedGame && crate::ui_runtime::ui_objects::editor_form().is_some() {
-            super::ui_editor_clear_selection(sim_world);
+            super::ui_editor_clear_selection(owner, sim_world);
         }
         launch
     });
@@ -1027,9 +1026,8 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
     }
 }
 
-/// Reads `(mType, mMediaAction, mFileName)` tuples for all effects in a saved scenario file's `PS_TAG_SCENARIO`
-/// chunk without allocating a persistent object or touching `World`.
-pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<Vec<(i32, i32, Vec<u8>)>, i32> {
+/// The sound file names of a saved scenario file's effects that play a sound or send a dialogue, without allocating a persistent object or touching `World`.
+pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> Result<Vec<Vec<u8>>, i32> {
     let header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let name = if name.contains(&0) { &[] } else { name };
@@ -1038,7 +1036,7 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
         Some(Err(error)) => (i64::from(error.code()), None),
         None => (i64::from(ee_base::fs::Error::NotFound.code()), None),
     };
-    let mut effects = None;
+    let mut sounds = None;
     if let Some(found) = found {
         r = Pf(found).open(PS_READ);
         if r == PF_OK {
@@ -1052,8 +1050,8 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
                     if r == PF_OK {
                         let (cmaj, cmin) = (chunk.0.major, chunk.0.minor);
                         if let Some(payload) = chunk.0.payload_mut() {
-                            match ee_sim::scenario::save::scan_manager_effects(payload, cmaj, cmin) {
-                                Ok(list) => effects = Some(list),
+                            match ee_sim::scenario::save::scan_effect_sounds(payload, cmaj, cmin) {
+                                Ok(list) => sounds = Some(list),
                                 Err(err) => r = i64::from(err),
                             }
                         } else {
@@ -1067,7 +1065,7 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
         }
         super::file_spec_delete(found);
     }
-    match (r, effects) {
+    match (r, sounds) {
         (r, Some(list)) if r == PF_OK => Ok(list),
         (r, None) if r == PF_OK => Ok(Vec::new()),
         (r, _) => Err(r as i32),

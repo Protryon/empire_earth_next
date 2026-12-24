@@ -3,8 +3,11 @@
 //! Session decisions and message order live in ee_sim::netmsg::session.
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
+use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::game_event::UiEvent;
+use crate::ui_runtime::ui_objects::UiSignal;
 
+use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::session::*;
 
@@ -55,11 +58,11 @@ pub(crate) fn set_header_versions(header: &super::persist_parts::Header) {
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
 pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields, sim_world: &mut ee_sim::World) {
-    if player.mSlot == 0 && player.mType == 3 {
+    if player.mSlot == 0 && player.kind() == PlayerKind::Open {
         // new EEABootClientFromCanceledGame (no string)
         post(super::app_direct::boot_client_action(0), sim_world);
     } else {
-        super::msg_direct::ui_lobby_update_player(slot as i64, 8);
+        super::msg_direct::ui_lobby_update_player(slot.into(), None);
     }
 }
 
@@ -213,6 +216,10 @@ impl SessHost for session_objs::Frame {
     fn send_to_slot(&self, slot: u8) -> u8 {
         session_objs::send_to_slot(self.comms, slot)
     }
+    fn same_address(&self, slot: u8, other: u8) -> bool {
+        let [first, second] = [slot, other].map(|slot| sd::client_address(self.comms, slot));
+        first.is_some() && first == second
+    }
     fn player_send_to(&self, slot: u8, sim_world: &ee_sim::World) -> u8 {
         session_objs::player_send_to_slot(slot, sim_world)
     }
@@ -330,6 +337,13 @@ impl SessHost for session_objs::Frame {
     fn release(&mut self, m: u64) {
         crate::lle::nemsg::release(m as P);
     }
+    fn refuse(&mut self, m: u64) {
+        use crate::lle::nemsg;
+        if let Some(owner) = self.owner() {
+            owner.shared().log.refused(nemsg::originating_slot(m as P), nemsg::message_type(m as P));
+        }
+        nemsg::release(m as P);
+    }
     fn execute(&mut self, m: u64, sim_world: &mut ee_sim::World) {
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };
@@ -389,7 +403,7 @@ impl SessHost for session_objs::Frame {
         super::records::player_rts(player, sim_world).mSlot
     }
     fn has_human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
-        !super::records::with_player(player, |p| p.objects.mHumanPlayer, sim_world).is_null()
+        super::records::with_player(player, |p| p.objects.mHumanPlayer, sim_world).is_some()
     }
     fn player_id(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> u32 {
         super::records::player_rts(player, sim_world).mPlayerID
@@ -409,13 +423,13 @@ impl SessHost for session_objs::Frame {
         let bytes = super::mrecord::string(m as P);
         super::records::with_player_mut(player, |p| p.names.mHumanName.assign_bytes(&bytes), sim_world);
     }
-    fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) {
+    fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
-        super::records::with_player_mut(
-            crate::gamecpp::records::player_in(sim_world, index),
-            |p| p.rts.mSlot = slot,
-            sim_world,
-        );
+        if index >= sim_world.rts_record.mNumPlayers as usize {
+            return false;
+        }
+        let Some(player) = crate::gamecpp::records::player_in(sim_world, index) else { return false };
+        super::records::with_player_mut(player, |p| ee_sim::netmsg::session::take_waiting_seat(p, slot), sim_world)
     }
     fn remove_player(&mut self, index: u32, sim_world: &mut ee_sim::World) {
         use ee_sim::units::player_diplomacy::Departure;
@@ -539,18 +553,18 @@ impl SessHost for session_objs::Frame {
         super::gfx_resume_pause(true);
         crate::rts::graphics::wait_paused(false);
     }
-    fn start_physics(&mut self, sim_world: &mut ee_sim::World) {
+    fn start_physics(&mut self, _: &mut ee_sim::World) {
         let owner = self.owner().expect("live session owner");
         let physics = owner.physics();
         super::msg_direct::physics_post(owner, 0x404);
         while !physics.worker().rts.timer_running() {
             ee_base::plat_core::time::sleep(1);
         }
-        super::msg_direct::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
+        UiSignal::HudMode { mode: MouseMode::Normal, cursor_locked: None }.post();
     }
 
     fn lobby_player(&mut self, slot: i64) {
-        super::msg_direct::ui_lobby_update_player(slot, 8);
+        super::msg_direct::ui_lobby_update_player(slot as i32, None);
     }
     fn post_remove(&mut self, slot: u8, exiting: bool, sim_world: &mut ee_sim::World) {
         post(super::app_direct::remove_player_action(slot, exiting), sim_world);

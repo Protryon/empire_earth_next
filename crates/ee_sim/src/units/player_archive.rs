@@ -1,19 +1,19 @@
 //! Access player-owned records without holding a borrow across a load or callback.
 use super::*;
-use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
+use crate::ids::{HerdHandle, PlayerHandle};
 use crate::units::player::PlayerQuery;
 #[cfg(not(test))]
 use crate::units::player_native::PlayerMutation;
 
 struct StandInUpgrade;
 impl PlayerMutation for StandInUpgrade {
-    type Output = u64;
-    fn apply_in(self, w: &mut crate::World) -> u64 {
+    type Output = Option<crate::ids::StatsHandle>;
+    fn apply_in(self, w: &mut crate::World) -> Option<crate::ids::StatsHandle> {
         let class = first_class(|index| {
             let slot = upgrades::SlotAt(index).read(w, None);
             (index < slot.count).then_some(slot.handle)
         });
-        let Some(id) = class.and_then(|h| w.unit_classes().id_of_handle(h)) else { return 0 };
+        let id = class.and_then(|h| w.unit_classes().id_of_handle(h))?;
         crate::units::uc_rest::create_upgrade(w, id)
     }
 }
@@ -25,43 +25,49 @@ struct UpgradeRecord {
     player: PlayerHandle,
     index: usize,
     file: SaveFile,
-    stand_in: Option<u64>,
+    transfer: UpgradeTransfer,
+}
+
+#[derive(Clone, Copy)]
+enum UpgradeTransfer {
+    Save,
+    Load { stand_in: Option<crate::ids::StatsHandle> },
 }
 
 impl PlayerMutation for UpgradeRecord {
     type Output = i32;
     fn apply_in(self, world: &mut crate::World) -> i32 {
         use crate::units::improvement;
-        let slot = if self.stand_in.is_some() {
+        let loading = matches!(self.transfer, UpgradeTransfer::Load { .. });
+        let slot = if loading {
             upgrades::SlotAt(self.index).read(world, Some(self.player)).upgrade
         } else {
-            world.player_by_handle(self.player).and_then(|p| p.objects.upgrades.get(self.index)).copied().unwrap_or(0)
+            world.player_by_handle(self.player).and_then(|p| p.objects.upgrades.get(self.index)).copied().flatten()
         };
-        let mut transfer = |id| {
+        let mut transfer = |id: Option<crate::ids::StatsHandle>| {
             let Some((upgrade, table, data)) = world.upgrade_with_data_mut(id) else { return OK };
             let classes = upgrade.linked_classes(table);
             let mut record = improvement::Record { upgrade, data, file: SaveCtx(self.file.file), classes };
-            if self.stand_in.is_some() {
+            if loading {
                 improvement::upgrade_load(&mut record, self.file.major, self.file.minor)
             } else {
                 improvement::upgrade_save(&mut record)
             }
         };
-        match self.stand_in {
-            Some(dummy) => read_upgrade(slot, dummy, transfer),
-            None => transfer(slot),
+        match self.transfer {
+            UpgradeTransfer::Load { stand_in } => read_upgrade(slot, stand_in, transfer),
+            UpgradeTransfer::Save => transfer(slot),
         }
     }
 }
 
 impl PlayerFile {
     pub fn new(player: PlayerHandle, file: SaveFile) -> Self {
-        Self { owner: (), player, file, dummy: 0, queued: None }
+        Self { owner: (), player, file, dummy: None, queued: None }
     }
 
-    pub fn take_stand_in(&mut self) -> Option<u64> {
-        let dummy = std::mem::take(&mut self.dummy);
-        (dummy != 0).then_some(dummy)
+    pub fn take_stand_in(&mut self) -> Option<crate::ids::StatsHandle> {
+        self.dummy.take()
     }
 
     /// Resolve records again after each nested transfer. Keep only the detached
@@ -125,7 +131,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         }
     }
     fn create_tech(&mut self) -> Self::Tree {
-        crate::units::player_body::game::CreateTechTree(self.player.raw_u64()).apply_in(self.owner)
+        crate::units::player_body::game::CreateTechTree(self.player).apply_in(self.owner)
     }
     fn load_copied_tech(&mut self) -> i32 {
         let tree = ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree");
@@ -141,7 +147,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     }
     fn begin_upgrades(&mut self, _line: u32) -> bool {
         self.dummy = StandInUpgrade.apply_in(self.owner);
-        self.dummy != 0
+        self.dummy.is_some()
     }
     fn load_active(&mut self) -> i32 {
         members::transfer(self.owner, self.player, self.file, members::Section::Active, false)
@@ -192,24 +198,22 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         off_map_save_id(&record, id, &mut SaveCtx(self.file.file))
     }
     fn load_upgrade(&mut self, index: u32) -> i32 {
-        UpgradeRecord { player: self.player, index: index as usize, file: self.file, stand_in: Some(self.dummy) }
-            .apply_in(self.owner)
+        UpgradeRecord {
+            player: self.player,
+            index: index as usize,
+            file: self.file,
+            transfer: UpgradeTransfer::Load { stand_in: self.dummy },
+        }
+        .apply_in(self.owner)
     }
     fn upgrade_indices(&mut self) -> Vec<u32> {
         self.owner
             .player_by_handle(self.player)
-            .map(|pl| {
-                pl.objects
-                    .upgrades
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, &slot)| (slot != 0).then_some(i as u32))
-                    .collect()
-            })
+            .map(|pl| pl.objects.upgrades.iter().enumerate().filter_map(|(i, &slot)| slot.map(|_| i as u32)).collect())
             .unwrap_or_default()
     }
     fn save_upgrade(&mut self, index: u32) -> i32 {
-        UpgradeRecord { player: self.player, index: index as usize, file: self.file, stand_in: None }
+        UpgradeRecord { player: self.player, index: index as usize, file: self.file, transfer: UpgradeTransfer::Save }
             .apply_in(self.owner)
     }
     fn store_player_table(&mut self, enemies: [u32; 17], send_chat: [bool; 17]) {
@@ -259,7 +263,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .off_map
             .iter()
             .map(|&r| {
-                let id = UnitHandle::from_raw(r.mUnit.raw()).map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
+                let id = r.mUnit.live().map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
                 (r, id)
             })
             .collect();

@@ -1,4 +1,4 @@
-//! TEST ONLY: EE-SIM reads and drives screen models under the frame lock
+//! TEST ONLY: EE-SIM reads and drives screen models
 //! (the visible screen, its name, a click, the lobby's combos,
 //! the screens' lists, the control of a screen event), the physics' clock, the editor's presence, the idle human's
 //! set-up, the save request, the platform switches, --flare and --volcano, the rules' overrides, the AI manifest's
@@ -8,7 +8,7 @@
 
 use crate::gamecpp as gc;
 
-use ee_sim::ids::{PlayerHandle, UnitHandle};
+use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 use crate::iced_ui::ScreenId;
@@ -16,7 +16,6 @@ use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
 use super::host::*;
-use super::sim_ops::{h, hd, EeSimDriverSim as O, UiLock};
 
 use crate::gamecpp::{stats_capture, tech_capture};
 use ee_sim::app::capture as cap;
@@ -39,7 +38,6 @@ const CAMPAIGN_SCENARIO_LIST: u32 = 2; // the campaign scenario select form's sc
 
 /// The visible screen, including model-backed dialogs over the game or editor.
 pub fn top_form() -> u32 {
-    let _lock = UiLock::hold();
     crate::iced_ui::fixture_navigation().last().copied().unwrap_or_default()
 }
 
@@ -50,7 +48,6 @@ pub fn top_form_class() -> String {
 
 /// UI thread. The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
 pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
-    let _lock = UiLock::hold();
     // the model-backed lobby's button: released on its model, its event run
     #[cfg(not(test))]
     if form == FORM_LOBBY && crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
@@ -67,7 +64,6 @@ pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby. The lobby's form is
 /// model-backed (`lobby::setup_model`): its combos are the model's while its screen tops the screen stack.
 pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
-    let _lock = UiLock::hold();
     if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
         return None;
     }
@@ -83,7 +79,6 @@ pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
 /// The lobby on top has had its last update from the host's joining (`LobbyControls::updated`). The local server
 /// drops the echoes of the host's own changes, so from here on only the picks change it, each at once.
 pub fn lobby_ready() -> bool {
-    let _lock = UiLock::hold();
     crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) && crate::iced_ui::with_lobby(|m| m.updated)
 }
 
@@ -109,7 +104,6 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
 
 /// UI thread. Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
-    let _lock = UiLock::hold();
     let Ok(control) = u32::try_from(index) else { return false };
     if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
         return false;
@@ -124,7 +118,6 @@ pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> boo
 /// A screen's list's lines and selection (the campaign's list: the selection only when the list has one; the file
 /// lists: as it is written); None when it is not on top.
 pub fn list_lines(which: i32) -> Option<(Vec<String>, u32)> {
-    let _lock = UiLock::hold();
     // (the screens are model-backed: their lists are their models', iced_ui::nav)
     let (screen, control) = screen_list(which)?;
     let (lines, selection) = crate::iced_ui::nav_list(screen, control)?;
@@ -145,13 +138,11 @@ fn screen_list(which: i32) -> Option<(ScreenId, u32)> {
 
 /// A screen's list's selection changed (as its keys do); false when it is not on top.
 pub fn list_select(which: i32, line: u32) -> bool {
-    let _lock = UiLock::hold();
     screen_list(which).is_some_and(|(screen, control)| crate::iced_ui::nav_list_select(screen, control, line))
 }
 
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
 pub fn control_with_event(form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
-    let _lock = UiLock::hold();
     crate::iced_ui::nav_event_control(form, event, sim_world).map_or(-1, |control| control as i32)
 }
 
@@ -175,7 +166,6 @@ pub(super) fn wait_stopped(owner: &crate::sim_world::WorldCell, limit: std::time
 
 /// The scenario editor on top with a map.
 pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
-    let _lock = UiLock::hold();
     crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
         && owner.status.latest().has_map
 }
@@ -207,7 +197,7 @@ pub fn prepare_local_ai(
         if let Some(text) = read.error {
             return Err(String::from_utf8_lossy(&text).into_owned());
         }
-        if read.result != 0 || read.upgrades.is_empty() {
+        if read.failure.is_some() || read.upgrades.is_empty() {
             return Err("invalid or empty local civilization".into());
         }
         let choice = Civilization { name: read.name.ok_or("missing civilization name")?, upgrades: read.upgrades };
@@ -307,7 +297,7 @@ pub fn prepare_human(
 /// A --save-at request, as EEPhysics::AutoSave sends one (but quiet and not an autosave: no autosave is trimmed, the
 /// preferences are not written). It runs at the start of the next communications tick that carries it (EEPhysics::
 /// Tick: DrainInput executes it, ServeLoadSaveRequests saves), between two communications ticks.
-pub fn request_save(name: &str, sim_world: &mut ee_sim::World) {
+pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
     let time = i64::from(ee_base::time::current_time());
@@ -322,8 +312,10 @@ pub fn request_save(name: &str, sim_world: &mut ee_sim::World) {
         V::string(name.as_bytes()),
     ];
     let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values) as usize;
-    h(O::SendToAllAndWait, message, &[], sim_world);
-    h(O::DerefMessage, message, &[], sim_world);
+    if let Some(server) = gc::net::global().server {
+        server.send_to_all_and_wait(message, 15000, 12).ok();
+    }
+    crate::lle::nemsg::release(message);
 }
 
 /// The UI fixture overrides the startup policy. Only a new batch game
@@ -375,7 +367,10 @@ fn first_building(player: u32, sim_world: &mut ee_sim::World) -> Option<UnitHand
     while let Some(u) = next {
         if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mComplexUnit.is_some(), sim_world)
             && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
-            && h(O::UnitIsBuilding, u.raw(), &[], sim_world) != 0
+            && ee_sim::units::cls_dispatch::is_building(
+                gc::records::try_with_unit_class_in(u, |class| class.fields.mCategory, sim_world)
+                    .expect("live unit class") as usize,
+            )
         {
             return Some(u);
         }
@@ -443,11 +438,11 @@ pub fn volcano(
 pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
     let boulder = EEUnitTypeID::kUnitTypeVolcanoProjectile as i64;
     let mut out = Vec::new();
-    for i in 0..h(O::NumPlayers, 0, &[], sim_world) {
+    for i in 0..i64::from(sim_world.rts_record.mNumPlayers) {
         let p = crate::tech_tree::objects::published_player(i, sim_world);
         let mut next = crate::gamecpp::records::first_unit(p, sim_world);
         while let Some(u) = next {
-            if h(O::UnitType, u.raw(), &[], sim_world) == boulder {
+            if i64::from(super::dump::unit_type_raw(u, sim_world) as i32) == boulder {
                 out.push(gc::unit_id(u, sim_world) as u32);
             }
             next = crate::gamecpp::records::next_unit(u, sim_world);
@@ -530,18 +525,22 @@ fn combat_capture_sweep(
 }
 
 /// The list search keeps missiles and torpedoes but excludes priests.
-fn armed_units(player: PlayerHandle, sim_world: &mut ee_sim::World) -> Vec<usize> {
+fn armed_units(player: PlayerHandle, sim_world: &ee_sim::World) -> Vec<UnitHandle> {
     let mut all = Vec::new();
     let mut next = crate::gamecpp::records::first_unit(player, sim_world);
     while let Some(u) = next {
         next = crate::gamecpp::records::next_unit(u, sim_world);
-        let Some(c) = crate::gamecpp::records::complex_unit(u, sim_world).map(UnitHandle::raw) else { continue };
+        let Some(c) = crate::gamecpp::records::complex_unit(u, sim_world) else { continue };
         if (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
             && crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats.is_some(), sim_world)
-            && h(O::ComplexOnMap, c, &[], sim_world) != 0
+            && gc::records::with_unit(c, |unit| unit.rts.mTileNode.is_some(), sim_world)
             && (crate::gamecpp::records::with_unit(c, |rec| rec.rts.mTileX, sim_world) as i64) as i32 != -10000
-            && hd(O::ComplexAttack, c, &[], &[], sim_world) > 0.0
-            && h(O::ComplexIsPriest, c, &[], sim_world) == 0
+            && gc::records::with_upgrade(
+                gc::records::with_unit(c, |unit| unit.unit.mStats, sim_world),
+                |stats| stats.fields.mAttack,
+                sim_world,
+            ) > 0.0
+            && !ee_sim::units::uc_is::is_priest(gc::records::class_of(c, sim_world), sim_world)
         {
             all.push(c);
         }
@@ -562,7 +561,7 @@ fn list_search_sweep(
     sim_world: &mut ee_sim::World,
 ) {
     capture_only(recording, tag(b"CBSL"));
-    for p in 1..h(O::NumPlayers, 0, &[], sim_world) {
+    for p in 1..i64::from(sim_world.rts_record.mNumPlayers) {
         let player = crate::tech_tree::objects::published_player(p, sim_world);
         let Some(player) = player else { continue };
         let all = armed_units(player, sim_world);
@@ -573,13 +572,7 @@ fn list_search_sweep(
                 (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX, sim_world) as i64),
                 (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileY, sim_world) as i64),
             );
-            ee_sim::units::uu_search::game::search_along_list_in(
-                owner,
-                UnitHandle::from_u64(a as u64),
-                [x as i32, y as i32],
-                1.0,
-                sim_world,
-            );
+            ee_sim::units::uu_search::game::search_along_list_in(owner, Some(a), [x as i32, y as i32], 1.0, sim_world);
             crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.mIgnoredTargets.clone_from(&saved), sim_world);
             let (x, y) = (
                 (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX, sim_world) as i64),
@@ -587,7 +580,7 @@ fn list_search_sweep(
             );
             ee_sim::units::uu_search::game::search_along_list_in(
                 owner,
-                UnitHandle::from_u64(a as u64),
+                Some(a),
                 [(x + 2) as i32, (y - 2) as i32],
                 1.5,
                 sim_world,
@@ -606,29 +599,29 @@ fn missile_classes_keep_slot_order_and_the_first_launcher() {
     let mut missile = UnitClass::new();
     missile.fields.mCategory = EEUnitCategory::kUnitCategoryMissile as _;
     let id = ClassId::new(7);
-    let launched = table.insert(id, missile).raw();
+    let launched = table.insert(id, missile);
     let mut torpedo = UnitClass::new();
     torpedo.fields.mCategory = EEUnitCategory::kUnitCategoryTorpedo as _;
-    let unarmed = table.insert(ClassId::new(2), torpedo).raw();
+    let unarmed = table.insert(ClassId::new(2), torpedo);
     let mut launcher = |i| {
         let mut class = UnitClass::new();
         class.links.mProjectileClass = Some(id);
-        table.insert(ClassId::new(i), class).raw()
+        table.insert(ClassId::new(i), class)
     };
     launcher(9);
     let first = launcher(3);
-    assert_eq!(missile_launchers(table), [(unarmed, 0), (launched, first)]);
+    assert_eq!(missile_launchers(table), [(unarmed, None), (launched, Some(first))]);
 }
 
 /// Select the first launcher in slot order for each projectile. Only handles
 /// survive the read since creation and impact callbacks can mutate the world.
-fn missile_launchers(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<(usize, usize)> {
-    let mut first = vec![0; table.len()];
+fn missile_launchers(
+    table: &ee_sim::world::unit_class::UnitClassTable,
+) -> Vec<(UnitClassHandle, Option<UnitClassHandle>)> {
+    let mut first = vec![None; table.len()];
     for (_, class) in table.iter() {
         if let Some(slot) = class.links.mProjectileClass.and_then(|id| first.get_mut(id.index())) {
-            if *slot == 0 {
-                *slot = class.as_handle().raw();
-            }
+            slot.get_or_insert(class.as_handle());
         }
     }
     table
@@ -637,7 +630,7 @@ fn missile_launchers(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<(
             let category = class.fields.mCategory as i64;
             (category == EEUnitCategory::kUnitCategoryMissile as i64
                 || category == EEUnitCategory::kUnitCategoryTorpedo as i64)
-                .then(|| (class.as_handle().raw(), first[id.index()]))
+                .then(|| (class.as_handle(), first[id.index()]))
         })
         .collect()
 }
@@ -646,8 +639,8 @@ fn missile_launchers(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<(
 /// Release the arena before firing the first shot, which can change both lists.
 #[derive(Default)]
 struct MissileRoster {
-    missiles: Vec<(usize, usize)>,
-    armed: Vec<Vec<usize>>,
+    missiles: Vec<(UnitClassHandle, Option<UnitClassHandle>)>,
+    armed: Vec<Vec<UnitHandle>>,
 }
 impl ee_sim::world::view::PlayerUnitScan for MissileRoster {
     fn begin(&mut self, world: &ee_sim::World, _: Option<&ee_sim::world::WorldView<'_>>) -> bool {
@@ -677,7 +670,7 @@ impl ee_sim::world::view::PlayerUnitScan for MissileRoster {
             if ![EEUnitCategory::kUnitCategoryMissile as u64, EEUnitCategory::kUnitCategoryTorpedo as u64]
                 .contains(&class.category())
             {
-                armed.push(c.handle() as usize);
+                armed.push(c.key());
             }
         }
         if !armed.is_empty() {
@@ -731,40 +724,32 @@ fn missile_sweep(
                 let player = gc::player_id(owner, sim_world) as i32;
                 let created = ee_sim::units::uck_dispatch::game::create_unit(
                     arena,
-                    ee_sim::ids::UnitClassHandle::from_raw(class),
-                    UnitHandle::from_raw(a),
+                    Some(class),
+                    Some(a),
                     tile,
                     player,
                     false,
                     sim_world,
                 );
                 let Some(m) = crate::gamecpp::records::complex_unit(created, sim_world) else { continue };
-                let mut start = super::sim_ops::location(a, sim_world); // the unit's physical model's location
+                let mut start = gc::records::with_unit(a, |unit| unit.physical_model.location, sim_world); // the unit's physical model's location
                 start.m[2][3] += 1.5;
                 crate::gamecpp::records::with_unit_mut(m, |unit| unit.physical_model.location = start, sim_world);
                 crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
-                    ee_sim::ids::UnitClassHandle::from_raw(launcher)
-                        .or_else(|| crate::gamecpp::records::class_of(a, sim_world)),
+                    launcher.or_else(|| crate::gamecpp::records::class_of(a, sim_world)),
                     sim_world,
                 );
                 ee_sim::units::u12a_small::set_owner(
                     &mut ee_sim::units::cu_body::game::Game::for_owner(arena),
                     Some(m),
-                    UnitHandle::from_raw(a),
+                    Some(a),
                     sim_world,
                 );
                 let point = crate::gamecpp::gameops_direct::unit_position(target, sim_world);
                 let at = [point.x, point.y, point.z];
                 let goal = if ((i + k) & 1) == 0 {
-                    ee_sim::units::goal_calls::attack_in(
-                        arena,
-                        false,
-                        Some(m),
-                        UnitHandle::from_raw(target),
-                        false,
-                        sim_world,
-                    )
+                    ee_sim::units::goal_calls::attack_in(arena, false, Some(m), Some(target), false, sim_world)
                 } else {
                     ee_sim::units::goal_calls::attack_ground_in(arena, false, at, sim_world)
                 };
@@ -780,13 +765,7 @@ fn missile_sweep(
                     crate::gamecpp::records::with_unit(a, |rec| rec.complex.mVelocity, sim_world),
                     sim_world,
                 );
-                ee_sim::units::uck_dispatch::game::launch_projectile(
-                    arena,
-                    ee_sim::ids::UnitClassHandle::from_raw(class),
-                    Some(m),
-                    at,
-                    sim_world,
-                );
+                ee_sim::units::uck_dispatch::game::launch_projectile(arena, Some(class), Some(m), at, sim_world);
                 if crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime, sim_world) == 0 {
                     crate::gamecpp::records::with_unit_mut(m, |unit| unit.complex.mFlightTime = 300, sim_world);
                 }
@@ -800,7 +779,7 @@ fn missile_sweep(
                     && (crate::gamecpp::records::with_unit(m, |rec| rec.rts.mTileX, sim_world) as i64) as i32 != -10000
                     && crate::gamecpp::records::with_unit(m, |rec| rec.complex.mGoalState.is_some(), sim_world)
                 {
-                    crate::test_fixture::class_step(arena, class, m.raw(), sim_world);
+                    crate::test_fixture::class_step(arena, class, m, sim_world);
                     let tick = sim_world.saved_physics().mTickTimeMs;
                     let elapsed = if tick != 0 { tick } else { 1 };
                     let flight = crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime, sim_world);
@@ -811,19 +790,15 @@ fn missile_sweep(
                             sim_world,
                         );
                     }
-                    if ee_sim::units::uck_dispatch::game::check_impact(
-                        arena,
-                        ee_sim::ids::UnitClassHandle::from_raw(class),
-                        Some(m),
-                        true,
-                        sim_world,
-                    ) || ee_sim::units::uck_dispatch::game::check_impact(
-                        arena,
-                        ee_sim::ids::UnitClassHandle::from_raw(class),
-                        Some(m),
-                        false,
-                        sim_world,
-                    ) {
+                    if ee_sim::units::uck_dispatch::game::check_impact(arena, Some(class), Some(m), true, sim_world)
+                        || ee_sim::units::uck_dispatch::game::check_impact(
+                            arena,
+                            Some(class),
+                            Some(m),
+                            false,
+                            sim_world,
+                        )
+                    {
                         break;
                     }
                     t += 1;
@@ -937,8 +912,7 @@ pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_wor
     }
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         let Some(view) = scope.view_in(sim_world) else { return };
-        let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
-        else {
+        let Some(mid) = view.fields().get().mScenarioManager else {
             return;
         };
 

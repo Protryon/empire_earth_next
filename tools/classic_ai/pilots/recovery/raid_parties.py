@@ -39,15 +39,17 @@ class RecentWork:
     """Use the victim's last positive delivery in the log, including time before launch."""
     fields = ("delivered", "last_gold", "last_iron", "metal_moving", "metal_at_work_or_recent")
 
-    def __init__(self):
+    def __init__(self, miner_deaths=None):
         self.last = {}
+        self.miner_deaths = miner_deaths
 
     def deposit(self, ms, player, d):
         if int(d["amount"]) > 0:
             self.last[player, d["unit"]] = ms, d["res"]
 
     def count(self, ms, player, victim, counters):
-        active = victim.get("doing") in ("gold", "iron")
+        resource = victim.get("doing")
+        active = resource in ("gold", "iron")
         recent = self.last.get((player, victim.get("id")))
         if recent and 0 <= ms - recent[0] <= 300000:
             counters["delivered"] += 1
@@ -55,8 +57,12 @@ class RecentWork:
             if kind in ("gold", "iron"):
                 counters["last_" + kind] += 1
                 counters["metal_moving"] += victim.get("doing") == "move"
+                if not active:
+                    resource = kind
                 active = True
         counters["metal_at_work_or_recent"] += active
+        if active and self.miner_deaths is not None:
+            self.miner_deaths.append((ms, player, resource, victim))
 
 
 class Withdrawal:
@@ -191,9 +197,9 @@ class Party:
                     **(self.withdrawal.fields(self) if self.withdrawal else {}))
 
 
-def measure(lines, seat, end, *, pushes=False, recent_work=False, returns=False):
+def measure(lines, seat, end, *, pushes=False, recent_work=False, returns=False, miner_deaths=None):
     role, roster = ("army.push ", "push.") if pushes else ("army.raid ", "party.")
-    work = RecentWork() if recent_work else None
+    work = RecentWork(miner_deaths) if recent_work or miner_deaths is not None else None
     active = aim = None
     hits = {}
     tick = last = None

@@ -152,7 +152,7 @@ pub(super) fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tech::calamity_class::{ClassSnapshot, EE_CALAMITY_FUNCTOR_LEPROSY};
+    use crate::tech::calamity_class::{ClassSnapshot, FunctorKind};
     use crate::tech::contagion_functor::EeContagionFunctorFields;
     use crate::world::{game_hooks::TestOwner, heads::CalamityHead, Unit};
 
@@ -170,7 +170,7 @@ mod tests {
             class_flags: 8,
             functor: Some(ContagionFunctor {
                 fields: EeContagionFunctorFields {
-                    mKind: EE_CALAMITY_FUNCTOR_LEPROSY,
+                    mKind: FunctorKind::Leprosy,
                     mSpreadTime: 100,
                     ..Default::default()
                 },

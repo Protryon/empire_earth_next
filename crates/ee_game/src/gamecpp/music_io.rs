@@ -5,7 +5,7 @@ use crate::preload_media::{EeGameMusicObject, Playlist};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use ee_audio::sound::conductorobj::{ConductorError, ConductorId, Embellishment};
+use ee_audio::sound::conductorobj::{ConductorError, ConductorId, Embellishment, ScoreId};
 use ee_audio::sound::mixerobj::active_conductor;
 use ee_audio::sound::music::{self, Host, Song, State, Wake};
 use ee_audio::sound::objects::Score;
@@ -72,7 +72,8 @@ struct MusicHost {
     random: LcgRandom,
     songs: Playlist,
     selected: Option<Song>,
-    score_id: i32,
+    /// The selected song's score (None before the first, or when it did not load).
+    score_id: Option<ScoreId>,
     state: State,
     intensity_delay: u32,
     requested_intensity: u32,
@@ -95,7 +96,7 @@ impl MusicHost {
             random: LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
             songs: Playlist::default(),
             selected: None,
-            score_id: 0,
+            score_id: None,
             state: State::Stopped,
             intensity_delay: 0,
             requested_intensity: 0,
@@ -131,10 +132,10 @@ impl Host for MusicHost {
     fn set_music(&mut self, s: Option<Song>) {
         self.selected = s;
     }
-    fn score_id(&self) -> i32 {
+    fn score_id(&self) -> Option<ScoreId> {
         self.score_id
     }
-    fn set_score_id(&mut self, id: i32) {
+    fn set_score_id(&mut self, id: Option<ScoreId>) {
         self.score_id = id;
     }
     fn state(&self) -> State {
@@ -211,7 +212,7 @@ impl Host for MusicHost {
         // (`LoadScore`'s result is not looked at)
         let _ = self.track(s).load();
     }
-    fn song_score_id(&self, s: Song) -> i32 {
+    fn song_score_id(&self, s: Song) -> Option<ScoreId> {
         self.track(s).score_id()
     }
     fn song_unload(&mut self, s: Song) -> Result<(), ConductorError> {
@@ -230,8 +231,8 @@ impl Host for MusicHost {
     fn stop(&mut self) {
         self.with_conductor(ConductorId::stop);
     }
-    fn score(&mut self, id: i32) -> Option<Score> {
-        self.conductor?.score(id)
+    fn score(&mut self, id: Option<ScoreId>) -> Option<Score> {
+        self.conductor?.score(id?)
     }
     fn set_repeat_count(&mut self, s: Score, count: u32) {
         s.set_repeat_count(count);
@@ -242,10 +243,12 @@ impl Host for MusicHost {
     fn set_reverb_style(&mut self, reverb: [f32; 4]) {
         self.with_conductor(|c| c.set_reverb_style(reverb[0], reverb[1], reverb[2], reverb[3]));
     }
-    fn play(&mut self, id: i32) {
-        self.with_conductor(|c| c.play(id));
+    fn play(&mut self, id: Option<ScoreId>) {
+        if let Some(id) = id {
+            self.with_conductor(|c| c.play(id));
+        }
     }
-    fn transition_to(&mut self, id: i32, pattern: Embellishment) {
+    fn transition_to(&mut self, id: Option<ScoreId>, pattern: Embellishment) {
         self.with_conductor(|c| c.transition_to(id, pattern));
     }
     fn global_set_intensity(&mut self, intensity: u32, immediate: bool) {
@@ -278,7 +281,7 @@ impl Manager {
     ) -> Self {
         let signals = Arc::new(Signals::new());
         let host = MusicHost::new(owner, Arc::clone(&signals), conductor, ee_base::time::current_time());
-        let thread = SCHEDULER.spawn(0, move || run(host)).ok();
+        let thread = SCHEDULER.spawn("music", 0, move || run(host)).ok();
         verify(
             thread.is_some(),
             133,
@@ -287,7 +290,6 @@ impl Manager {
         if let Some(thread) = &thread {
             thread.set_priority(priority);
             signals.created.wait();
-            thread.set_name("MusicManager");
         }
         if let Some(c) = conductor {
             let _ = c.set_intensity(0, true);

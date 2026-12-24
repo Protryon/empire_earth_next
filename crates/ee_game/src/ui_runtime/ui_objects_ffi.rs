@@ -5,7 +5,6 @@ use std::sync::atomic::Ordering;
 
 use crate::civilization::CivSource;
 use crate::ui_runtime::ui_game::BuilderRequest;
-use crate::ui_runtime::world_stack;
 
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, UiSignal, UI};
 
@@ -59,7 +58,7 @@ pub fn ee_screens_ui_set_load_progress(rec: &EeScreensUserInterfaceFields, fract
 /// `EEUIManager`'s constructor's stores (`EE_SCREENS_UM_OP_FORMS`), on the registered record.
 pub(crate) fn manager_forms(sim_world: &mut ee_sim::World) {
     if let Some(m) = ui_objects::manager() {
-        let main_game = world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
+        let main_game = super::world_form::by_id(crate::iced_ui::FORM_MAIN_GAME).map(|form| form.key());
         ui_objects::set_forms(&m, main_game, sim_world);
     }
 }
@@ -70,7 +69,7 @@ pub(crate) fn switch_to(screen: ScreenId) {
     if crate::iced_ui::request_screen(screen, false) {
         UiSignal::ScreenRequest.post();
     } else {
-        UiSignal::PushForm(screen.toolkit_form().and_then(world_stack::form_by_id)).post();
+        UiSignal::PushForm(crate::iced_ui::world_form(screen)).post();
     }
 }
 
@@ -83,7 +82,7 @@ pub(crate) fn open_form(screen: ScreenId, _world: &mut ee_sim::World) -> u32 {
         UiSignal::ScreenRequest.post();
         0
     } else {
-        UiSignal::OpenForm(screen.toolkit_form().and_then(world_stack::form_by_id)).post();
+        UiSignal::OpenForm(crate::iced_ui::world_form(screen)).post();
         0
     }
 }

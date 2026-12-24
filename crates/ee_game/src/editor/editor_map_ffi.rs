@@ -1,8 +1,8 @@
 //! Map tab initialization, elevation file discovery and submission to the world.
-use super::editor_map::{MapAction, MapHost, MapRow, MapTab};
+use super::editor_map::{MapAction, MapChoice, MapHost, MapRow, MapTab};
 use crate::editor::editor_groups::EditorPage;
 use crate::ui_runtime::world_form::FormKey;
-use std::sync::Arc;
+use std::rc::Rc;
 
 struct Host<'a>(&'a mut ee_sim::World);
 
@@ -30,10 +30,10 @@ impl MapHost for Host<'_> {
 }
 
 /// Reserve stable script indices for the map panel without allocating toolkit controls.
-pub(super) fn mount_map(form: FormKey, index: &mut u32) -> Arc<MapTab> {
+pub(super) fn mount_map(form: FormKey, index: &mut u32) -> Rc<MapTab> {
     let model = crate::editor::editor_form_ffi::building_model(form);
-    model.lock().map_start = Some(*index);
-    *index += MapRow::ALL.len() as u32;
+    model.edit().map_start = Some(*index);
+    *index += MapRow::COUNT;
     let rows = (0..crate::gamecpp::db_media::terrains_len() as usize).filter_map(|index| {
         let slot = crate::gamecpp::db_media::terrain_slot(index)?;
         let t = crate::gamecpp::records::terrain_record(slot);
@@ -45,40 +45,40 @@ pub(super) fn mount_map(form: FormKey, index: &mut u32) -> Arc<MapTab> {
     let sizes =
         crate::gamecpp::database::data().rules.game_options.map_sizes.iter().map(|s| s.name_id as u32).collect();
     {
-        let mut model = model.lock();
+        let mut model = model.edit();
         let draft = model.map_mut();
         draft.styles = styles;
         draft.sizes = sizes;
     }
     refresh_files(&tab);
-    Arc::new(tab)
+    Rc::new(tab)
 }
 
 pub(super) fn refresh_files(tab: &MapTab) {
     use crate::ui_runtime::startup_files::{directory, file_names};
     let names = file_names(&directory(b"data\\Scenarios\\Elevation Maps\\"));
-    tab.model.lock().map_mut().refresh_files(names);
+    tab.model.edit().map_mut().refresh_files(names);
 }
 
-fn shown_tab() -> Option<Arc<MapTab>> {
+fn shown_tab() -> Option<Rc<MapTab>> {
     crate::editor::editor_groups_ffi::map_tab(crate::editor::editor_form_ffi::shown_tab(EditorPage::Map)?)
 }
 
 pub(crate) fn select_elevation_file(name: &str) -> bool {
     let Some(tab) = shown_tab() else { return false };
     refresh_files(&tab);
-    let mut model = tab.model.lock();
+    let mut model = tab.model.edit();
     let Some(index) = model.map.files.iter().position(|f| f.eq_ignore_ascii_case(name.as_bytes())) else {
         return false;
     };
-    model.map_mut().pick(0x75, index + 1);
+    model.map_mut().pick(MapChoice::ElevationFile, index + 1);
     true
 }
 
 /// The scripted editor's `blank` command bypasses the button after setting the file and levels.
 pub(crate) fn capture_blank_map_inputs() {
     if let Some(tab) = shown_tab() {
-        let mut model = tab.model.lock();
+        let mut model = tab.model.edit();
         model.map_elevation = model.map.elevation();
     }
 }
@@ -92,7 +92,7 @@ pub(crate) fn create_from_model(sim_world: &mut ee_sim::World) {
 pub(crate) fn create_after(after: Option<usize>, sim_world: &mut ee_sim::World) {
     let Some(tab) = shown_tab() else { return };
     let (mode, size) = {
-        let model = tab.model.lock();
+        let model = tab.model.edit();
         (model.map_mode, model.map.size_line())
     };
     if crate::mods::editor::creates_map(sim_world, mode, size, after) {

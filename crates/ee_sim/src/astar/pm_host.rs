@@ -392,7 +392,7 @@ impl TileRequest {
         }
         let id = u.rts.mUnitID;
         let owner = u.rts.mPlayer;
-        let player = w.player_by_handle(crate::units::rec::player_handle_in(w, owner));
+        let player = owner.and_then(|id| w.player_by_handle(w.player_key(id)));
         player.is_none_or(|p| !p.is_human() || p.raw_id() == 0).then_some(id)
     }
 }
@@ -580,7 +580,7 @@ impl PathUnits for PathServices<'_> {
         points: Option<&mut Vec<EePathPoint>>,
         sim_world: &crate::World,
     ) -> PathPosition {
-        crate::units::unit_queries::UnitQueries { unit: unit.raw_u64(), class: None }.inspect_link_for(
+        crate::units::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
             self.owner,
             |world, row| PathPosition::read(world.map().map_or(0, |m| m.size() as i32), row, points),
             sim_world,

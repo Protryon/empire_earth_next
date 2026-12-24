@@ -75,7 +75,8 @@ impl CuHost for Mock {
             );
         }
         self.copies.push((self.log.len(), step));
-        let limits = step.limits(|h| self.upgrades.get(&h).copied().unwrap_or_default());
+        let limits =
+            step.limits(|h| self.upgrades.get(&crate::ids::StatsHandle::opt_u64(h)).copied().unwrap_or_default());
         step.apply(&mut self.record, &self.source, limits);
     }
 
@@ -92,7 +93,7 @@ impl CuHost for Mock {
     }
 
     fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
-        assert_eq!(graphic.handle, 30);
+        assert_eq!(graphic.handle, crate::ids::GraphicObjectHandle::from_raw(30));
         GraphicComponents {
             turrets: 3,
             orbitals: vec![EeUnitsOrbital { speed: 8.0, ..Default::default() }],
@@ -161,7 +162,7 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         h.copies[3],
         (
             h.at(Trace::UpdateCamouflageCommand),
-            CopyStep::Scaled { src_upgrade: 0, dst_upgrade: 0, copy_cloakable: false }
+            CopyStep::Scaled { src_upgrade: None, dst_upgrade: None, copy_cloakable: false }
         )
     );
     assert_eq!(h.copies[4], (transfer, CopyStep::Movement));
@@ -387,7 +388,7 @@ fn free_node_drops_parts_before_clearing_the_model() {
 #[test]
 fn swap_graphic_keeps_the_animation_progress() {
     let sim_world = &mut crate::World::new();
-    let (old, new) = (20u64, 30u64);
+    let (old, new) = (20, 30);
     let mut h = Mock::default()
         .answer(Trace::GraphicStartFrame, old, 1, 10)
         .answer(Trace::GraphicFrameCount, old, 1, 10)
@@ -403,8 +404,8 @@ fn swap_graphic_keeps_the_animation_progress() {
     swap_graphic(
         &mut h,
         AnimationProgress { unit: UnitHandle::from_raw(1), state: 1, frame: 15 },
-        UnitHandle::from_u64(old),
-        UnitHandle::from_u64(new),
+        GraphicObjectHandle::from_raw(old as usize),
+        GraphicObjectHandle::from_raw(new as usize),
         sim_world,
     );
     assert!(h.asked(Trace::SetAnimationFrame, 0, 110));
@@ -804,7 +805,7 @@ fn scaled_copy_resolves_both_upgrades_before_editing_the_destination() {
     u.complex.mLastHitPoints = 25;
     let (src_id, src) = world.units_mut().insert_unit(u, false);
     let (dst_id, dst) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-    CopyStep::Scaled { src_upgrade: from.raw_u64(), dst_upgrade: to.raw_u64(), copy_cloakable: false }
+    CopyStep::Scaled { src_upgrade: Some(from), dst_upgrade: Some(to), copy_cloakable: false }
         .apply_in(&mut world, [Some(dst), Some(src)]);
     assert_eq!(world.units().get(dst_id).unwrap().complex.mLastHitPoints, 75);
     assert_eq!(world.units().get(src_id).unwrap().complex.mLastHitPoints, 25);
@@ -919,9 +920,9 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = 2;
     world.unit_classes_mut().insert(key, class);
-    let mut insert = |slot: u8, upgrade: u64| {
+    let mut insert = |slot: u8, upgrade: usize| {
         let mut owner = Box::new(crate::world::Player::new());
-        owner.objects.upgrades = vec![0, 0, upgrade];
+        owner.objects.upgrades = vec![None, None, crate::ids::StatsHandle::from_raw(upgrade)];
         let player = crate::ids::PlayerId::new(slot).unwrap();
         world.set_player(player, owner);
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -940,7 +941,7 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
             destination: super::super::step::UnitStep::new(&mut world, pair[0], false),
             source: UnitHandle::from_u64(pair[1]),
         };
-        assert_eq!(records.upgrades(), [43, 89]);
+        assert_eq!(records.upgrades(), [43, 89].map(crate::ids::StatsHandle::from_raw));
         assert_eq!(records.parts(UnitHandle::from_u64(src)), 0);
         assert_ne!(records.read(Query::SameTileSize(UnitHandle::from_u64(src))), 0);
         records.transform();
@@ -959,7 +960,7 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     assert_eq!(records.read(LinkedUnit::Container), UnitHandle::from_u64(src));
     records.destination.world.units_mut().remove(b);
     assert_eq!(records.read(LinkedUnit::Container), None);
-    assert_eq!(records.upgrades(), [43, 0]);
+    assert_eq!(records.upgrades(), [43, 0].map(crate::ids::StatsHandle::from_raw));
 }
 
 #[test]
@@ -1125,7 +1126,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut first = crate::world::UnitClassUpgrade::new(None);
     first.fields.mAreaEffectTemplates = [0, 4, 5, 6];
     let mut owner = Box::new(crate::world::Player::new());
-    owner.objects.upgrades = vec![0, 0, world.register_upgrade(first).raw_u64()];
+    owner.objects.upgrades = vec![None, None, Some(world.register_upgrade(first))];
     let player = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(player, owner);
     let mut record = Box::new(crate::world::Unit::new(true));
@@ -1151,7 +1152,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut second = crate::world::UnitClassUpgrade::new(None);
     second.fields.mAreaEffectTemplates = [1, 2, 0, 9];
     let replacement = world.register_upgrade(second);
-    world.player_mut(player).unwrap().objects.upgrades[2] = replacement.raw_u64();
+    world.player_mut(player).unwrap().objects.upgrades[2] = Some(replacement);
     assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 9);
     let u = world.units().get(id).unwrap();
     assert_eq!(u.physical_model.scale, 3.);
@@ -1181,7 +1182,7 @@ fn copy_keeps_the_previous_frame_but_reads_the_animation_after_replacement() {
     changed.complex.mAnimation = 7;
     let mut pair = CopyPair { destination: UnitStep::for_tick(&mut world, dst), source };
     assert_eq!(pair.install_frame(frame, id, ModelPlacement::cleared()), 7);
-    assert_eq!(pair.camouflage(), 0);
+    assert_eq!(pair.camouflage(), None);
     // A replacement unit must not receive a stale model or frame.
     pair.install_frame(42, other, ModelPlacement::cleared());
     assert_eq!(world.units().get(id).unwrap().physical_model.frame, 13);

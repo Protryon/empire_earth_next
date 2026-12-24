@@ -157,6 +157,9 @@ def cases(texts):
     first = _cell_value(ob, 0, 'mEpoch')
     for name, cell in (('none', 'none'), ('last', 'space_age'), ('never', 'never'), ('raw', '3'), ('past', '16')):
         add(f'o_epoch_{name}', 'dbobjects', _cell(ob, 0, 'mEpoch', cell if cell != first else 'stone_age'))
+    # a class stands on at least one tile (overlay.LEAST)
+    for name, cell in (('0', '0'), ('negative', '-1'), ('missing', ''), ('5', '5')):
+        add(f'o_size_{name}', 'dbobjects', _cell(ob, 0, 'mTileSize', cell))
     lines = _csv_lines(tt)
     hdr = next(i for i, l in enumerate(lines) if not l.startswith('#'))
     add('t_badepoch', 'dbtechtree', _join(lines[:hdr + 1] + [_row_with(lines, 0, {'epoch': 'no_such_age'})]

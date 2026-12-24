@@ -19,16 +19,39 @@ pub const OK: i32 = 0;
 pub struct ConductorId(pub(crate) MixerId);
 
 impl ConductorId {
-    /// The handle a raw value names (a view record holding a conductor; 0: none).
+    /// The handle with this number (0: none), for a replay's answers.
     pub const fn from_raw(raw: usize) -> Option<Self> {
         match MixerId::from_raw(raw) {
             Some(mixer) => Some(ConductorId(mixer)),
             None => None,
         }
     }
-    /// The raw value, for a record holding a conductor (never 0).
-    pub const fn raw(self) -> usize {
+    #[cfg(test)]
+    pub(crate) const fn raw(self) -> usize {
         self.0.raw()
+    }
+}
+
+/// A score the conductor was given to load, while it is stopped too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScoreId(pub(super) i32);
+
+impl ScoreId {
+    /// The score a raw number names (the engine's -1: none).
+    pub const fn from_raw(raw: i32) -> Option<Self> {
+        match raw {
+            -1 => None,
+            raw => Some(ScoreId(raw)),
+        }
+    }
+
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+
+    /// The id after this one, never the engine's -1.
+    fn next(self) -> Self {
+        ScoreId::from_raw(self.0.wrapping_add(1)).unwrap_or(ScoreId(0))
     }
 }
 
@@ -87,9 +110,9 @@ pub struct ConductorFields {
     pub running: bool,
     /// Whether the reverb sounds (kept while stopped, for the start).
     pub reverb: bool,
-    pub next_score_id: i32,
+    pub next_score_id: ScoreId,
     /// The score playing, if one is.
-    pub playing: Option<i32>,
+    pub playing: Option<ScoreId>,
     pub intensity: u32,
     pub channel_group_count: u32,
     /// The reverb's style (`SetReverbStyle`; main 32b4344f4/d0ab75f5d): input gain and mix in dB, decay time in ms,
@@ -107,7 +130,7 @@ impl ConductorFields {
             volume: 1.0,
             running: false,
             reverb: true,
-            next_score_id: 0,
+            next_score_id: ScoreId(0),
             playing: None,
             intensity: 0,
             channel_group_count: 1000,
@@ -129,14 +152,10 @@ impl ConductorFields {
         Ok(())
     }
 
-    /// The next score's id (never -1).
-    fn take_score_id(&mut self) -> i32 {
-        let id = self.next_score_id;
-        self.next_score_id = match id.wrapping_add(1) {
-            -1 => 0,
-            next => next,
-        };
-        id
+    /// The next score's id.
+    fn take_score_id(&mut self) -> ScoreId {
+        let next = self.next_score_id.next();
+        std::mem::replace(&mut self.next_score_id, next)
     }
 }
 
@@ -191,8 +210,8 @@ pub fn amplitude(volume: f32) -> f32 {
 pub trait Host {
     /// A loaded score (`SEScore`).
     type Score: Clone;
-    /// `mMixer ? mMixer->GetOutputRate() : 0`.
-    fn output_rate(&mut self) -> u32;
+    /// The mixer's output rate, while it is open.
+    fn output_rate(&mut self) -> Option<u32>;
     /// Creates the loader (with the music folder's resolver) and the performance at the rate; on success the C++
     /// keeps both, on failure it has released what it made.
     fn start(&mut self, rate: u32) -> bool;
@@ -227,7 +246,7 @@ pub struct Entry<S> {
     pub name: Vec<u8>,
     /// None while the conductor is stopped (only the name is kept) or when its load failed.
     pub score: Option<S>,
-    pub id: i32,
+    pub id: ScoreId,
     pub load_count: u32,
 }
 
@@ -245,13 +264,13 @@ impl<S> Default for Conductor<S> {
 
 impl<S: Clone> Conductor<S> {
     /// `GetScore`: the first entry with the id (None: none, or not loaded).
-    pub fn score(&self, id: i32) -> Option<&S> {
+    pub fn score(&self, id: ScoreId) -> Option<&S> {
         self.scores.iter().find(|e| e.id == id).and_then(|e| e.score.as_ref())
     }
 
     /// `GetScoreID`: the first entry holding the score (the game never asks; the goldens do).
     #[cfg(test)]
-    pub fn score_id(&self, s: &S) -> Option<i32>
+    pub fn score_id(&self, s: &S) -> Option<ScoreId>
     where
         S: PartialEq,
     {
@@ -265,7 +284,7 @@ impl<S: Clone> Conductor<S> {
         h: &mut impl Host<Score = S>,
         f: &mut ConductorFields,
         name: &[u8],
-    ) -> Result<i32, ConductorError> {
+    ) -> Result<ScoreId, ConductorError> {
         if let Some(e) = self.scores.iter_mut().find(|e| e.name == name) {
             e.load_count = e.load_count.wrapping_add(1);
             return Ok(e.id);
@@ -330,8 +349,7 @@ impl<S: Clone> Conductor<S> {
     /// `InitializeConductor`: [`ConductorError::Music`] when it could not start; a failed reload stops the
     /// reloading (the conductor stays running, the later scores unloaded) and is the result.
     pub fn initialize(&mut self, h: &mut impl Host<Score = S>, f: &mut ConductorFields) -> Result<(), ConductorError> {
-        let rate = h.output_rate();
-        if rate == 0 || !h.start(rate) {
+        if !h.output_rate().is_some_and(|rate| h.start(rate)) {
             return Err(ConductorError::Music);
         }
         f.running = true;
@@ -380,7 +398,12 @@ impl<S: Clone> Conductor<S> {
     }
 
     /// `Play`: now.
-    pub fn play(&self, h: &mut impl Host<Score = S>, f: &mut ConductorFields, id: i32) -> Result<(), ConductorError> {
+    pub fn play(
+        &self,
+        h: &mut impl Host<Score = S>,
+        f: &mut ConductorFields,
+        id: ScoreId,
+    ) -> Result<(), ConductorError> {
         let s = self.score(id);
         match s {
             Some(s) if f.running => {
@@ -396,7 +419,12 @@ impl<S: Clone> Conductor<S> {
     }
 
     /// `Queue`: at the next measure; a secondary score cannot be queued.
-    pub fn queue(&self, h: &mut impl Host<Score = S>, f: &mut ConductorFields, id: i32) -> Result<(), ConductorError> {
+    pub fn queue(
+        &self,
+        h: &mut impl Host<Score = S>,
+        f: &mut ConductorFields,
+        id: ScoreId,
+    ) -> Result<(), ConductorError> {
         let s = self.score(id);
         match s {
             Some(s) if f.running => {
@@ -422,16 +450,16 @@ impl<S: Clone> Conductor<S> {
         }
     }
 
-    /// `TransitionTo`: the pattern into the score at the next measure, or into silence when the id has no loaded
-    /// score.
+    /// `TransitionTo`: the pattern into the score at the next measure, or into silence without a loaded score of
+    /// the id.
     pub fn transition_to(
         &self,
         h: &mut impl Host<Score = S>,
         f: &mut ConductorFields,
-        id: i32,
+        id: Option<ScoreId>,
         pattern: Embellishment,
     ) -> Result<(), ConductorError> {
-        let s = self.score(id);
+        let s = id.and_then(|id| self.score(id));
         if !f.running {
             return Ok(());
         }
@@ -440,7 +468,7 @@ impl<S: Clone> Conductor<S> {
             None => h.play(None, Timing::Measure),
         };
         if ok {
-            f.playing = s.is_some().then_some(id);
+            f.playing = id.filter(|_| s.is_some());
             Ok(())
         } else {
             Err(ConductorError::Music)
@@ -452,7 +480,7 @@ impl<S: Clone> Conductor<S> {
         &mut self,
         h: &mut impl Host<Score = S>,
         f: &ConductorFields,
-        id: i32,
+        id: ScoreId,
     ) -> Result<(), ConductorError> {
         let Some(i) = self.scores.iter().position(|e| e.id == id) else {
             return Err(ConductorError::NotFound);
@@ -493,11 +521,11 @@ mod tests {
 
     #[test]
     fn ids_wrap_past_minus_one() {
-        let mut f = ConductorFields { next_score_id: -2, ..ConductorFields::new() };
-        assert_eq!(f.take_score_id(), -2);
-        assert_eq!(f.next_score_id, 0);
-        f.next_score_id = i32::MAX;
-        assert_eq!(f.take_score_id(), i32::MAX);
-        assert_eq!(f.next_score_id, i32::MIN);
+        let mut f = ConductorFields { next_score_id: ScoreId(-2), ..ConductorFields::new() };
+        assert_eq!(f.take_score_id(), ScoreId(-2));
+        assert_eq!(f.next_score_id, ScoreId(0));
+        f.next_score_id = ScoreId(i32::MAX);
+        assert_eq!(f.take_score_id(), ScoreId(i32::MAX));
+        assert_eq!(f.next_score_id, ScoreId(i32::MIN));
     }
 }

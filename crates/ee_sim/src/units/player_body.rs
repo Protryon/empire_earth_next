@@ -78,8 +78,13 @@ pub trait PlayerBodyHost: SelectionHost {
     fn plan_patrol(&mut self, group: crate::ids::GroupId, sim_world: &mut crate::World);
     fn apply_camouflage(&mut self, player: PlayerHandle, on: bool, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn replace_complex(&mut self, unit: UnitHandle, swaps: &[(u64, u64)]);
-    fn replace_air_traffic(&mut self, player: PlayerHandle, swaps: &[(u64, u64)], sim_world: &mut crate::World);
+    fn replace_complex(&mut self, unit: UnitHandle, swaps: &[(UnitHandle, UnitHandle)]);
+    fn replace_air_traffic(
+        &mut self,
+        player: PlayerHandle,
+        swaps: &[(UnitHandle, UnitHandle)],
+        sim_world: &mut crate::World,
+    );
     #[cfg(test)]
     fn lists(&mut self) -> &mut EeUnitsPlayerLists;
     /// Empty one of the lists that hold their units.
@@ -259,15 +264,12 @@ pub struct SwapWalk {
 pub fn units_swapped<H: PlayerBodyHost>(
     h: &mut H,
     p: PlayerHandle,
-    swaps: &[(u64, u64)],
+    swaps: &[(UnitHandle, UnitHandle)],
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
     let group = {
-        let swaps: Vec<_> = swaps
-            .iter()
-            .map(|&(old, new)| (crate::ids::UnitHandle::from_u64(old), crate::ids::UnitHandle::from_u64(new)))
-            .collect();
+        let swaps: Vec<_> = swaps.iter().map(|&(old, new)| (Some(old), Some(new))).collect();
         super::cu_world::replace_player_units(h.world_owner(), p, &swaps, sim_world)
     };
     #[cfg(test)]
@@ -281,7 +283,6 @@ pub fn units_swapped<H: PlayerBodyHost>(
     };
     h.replace_air_traffic(p, swaps, sim_world);
     for &(old, new) in swaps {
-        let Some((old, new)) = UnitHandle::from_u64(old).zip(UnitHandle::from_u64(new)) else { continue };
         if let Some(group) = group {
             go::swap_selection(h, p, group, (old, new), sim_world);
         }
@@ -484,7 +485,7 @@ pub(super) fn clear_reset_groups<H: PlayerBodyHost>(h: &mut H, p: PlayerHandle, 
     h.replace_view(p, None, sim_world);
 }
 
-pub(crate) struct CreateTechTree(pub u64);
+pub(crate) struct CreateTechTree(pub PlayerHandle);
 impl super::player::PlayerMutation for CreateTechTree {
     type Output = crate::ids::TechTreeId;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
@@ -500,11 +501,12 @@ fn reset_records(world: &mut crate::World, player: PlayerHandle) -> Option<super
     use super::player::PlayerMutation;
     super::players::reset_record(world, player);
     for index in 0..world.unit_classes().len() {
-        let upgrade =
-            u16::try_from(index).map_or(0, |id| super::uc_rest::create_upgrade(world, crate::ids::ClassId::new(id)));
+        let upgrade = u16::try_from(index)
+            .ok()
+            .and_then(|id| super::uc_rest::create_upgrade(world, crate::ids::ClassId::new(id)));
         world.player_by_handle_mut(player).expect("live player").objects.upgrades[index] = upgrade;
     }
-    let tree = CreateTechTree(player.raw_u64()).apply_in(world);
+    let tree = CreateTechTree(player).apply_in(world);
     assert!(world.tech_mut().begin_copy(tree).is_none(), "a fresh tree has no nodes to release");
     super::atc::initialize_player(world, player);
     let starting = world.data.entry(WORLD_STARTING_CITIZENS).mLongValue;
@@ -814,8 +816,7 @@ impl RosterRepair {
     /// Check again after the player's own repair, just before replacing it.
     pub fn needs_replacement(world: &crate::World, player: PlayerHandle) -> bool {
         let seat = world.player_by_handle(player).expect("loaded roster player");
-        !seat.objects.mComputerPlayer.is_null()
-            && seat.computer().expect("linked computer player").fields.mReplaceOnLoad
+        seat.objects.mComputerPlayer.is_some() && seat.computer().expect("linked computer player").fields.mReplaceOnLoad
     }
 
     pub fn new(world: &crate::World, version: (u32, u32), players: &[PlayerHandle]) -> Self {
@@ -1160,7 +1161,7 @@ impl MapRules for crate::World {
     fn is_local(&mut self, player: PlayerHandle) -> bool {
         let participant = self.player_by_handle(player).map(crate::world::PlayerView::from_player);
         let publication = crate::world::view::WorldPublication::for_player(participant);
-        publication.view_in(self).and_then(|view| view.current_player_handle()) == Some(player.raw_u64())
+        publication.view_in(self).and_then(|view| view.current_player_key()) == Some(player)
     }
     fn restrict_docks(&mut self, player: PlayerHandle, dock: Dock) -> bool {
         let forbidden = super::rec::order_map(self).is_some_and(|map| match dock {
@@ -1392,7 +1393,7 @@ pub(crate) fn record_damage(world: &mut crate::World, player: PlayerHandle, from
         }
         None => return,
     };
-    if attacker.as_ref().is_some_and(|other| other.handle() == player.raw_u64()) {
+    if attacker.as_ref().is_some_and(|other| other.key() == player) {
         return;
     }
     let index = attacker.map_or(0, |other| other.id()) as usize;
@@ -1431,13 +1432,12 @@ pub enum NewKind {
 }
 
 fn prepare_controller(pl: &mut crate::world::Player, kind: NewKind) {
-    use super::player_objects::{ComputerPlayerHandle, HumanPlayerHandle};
-    pl.objects.mComputerPlayer = ComputerPlayerHandle::NONE;
-    pl.objects.mHumanPlayer = HumanPlayerHandle::NONE;
+    pl.objects.mComputerPlayer = None;
+    pl.objects.mHumanPlayer = None;
     if kind == NewKind::Human {
         pl.kind.mKind = super::player_kind::EeUnitsPlayerKindTag::Human;
         pl.names.mHumanName.assign_str("");
-        pl.objects.mHumanPlayer = HumanPlayerHandle::from_raw(pl.as_handle() as usize);
+        pl.objects.mHumanPlayer = pl.key();
     }
 }
 
@@ -1529,7 +1529,7 @@ impl InstallPlayer {
 
 struct TreeOwner {
     tree: crate::ids::TechTreeId,
-    player: super::player_objects::HumanPlayerHandle,
+    player: Option<PlayerHandle>,
     index: i32,
 }
 
@@ -1537,7 +1537,7 @@ impl TreeOwner {
     fn of(player: &crate::world::Player) -> Self {
         Self {
             tree: player.objects.mTechnologies.expect("player has a technology tree"),
-            player: super::player_objects::HumanPlayerHandle::from_raw(player.as_handle() as usize),
+            player: player.key(),
             index: player.raw_id() as i32,
         }
     }
@@ -2103,7 +2103,7 @@ pub mod game {
                         }
                     }
                 }
-                fn replace_air_traffic(&mut self, player: PlayerHandle, swaps: &[(u64, u64)], sim_world: &mut crate::World) {
+                fn replace_air_traffic(&mut self, player: PlayerHandle, swaps: &[(UnitHandle, UnitHandle)], sim_world: &mut crate::World) {
                     crate::units::atc::replace_player_units(self.world_owner(), player, swaps, sim_world);
                 }
                 fn clear_units(&mut self, player: PlayerHandle, list: HeldUnits, sim_world: &mut crate::World) {
@@ -2169,8 +2169,7 @@ pub mod game {
         swaps: &[(UnitHandle, UnitHandle)],
         sim_world: &mut crate::World,
     ) {
-        let swaps: Vec<_> = swaps.iter().map(|&(old, new)| (old.raw_u64(), new.raw_u64())).collect();
-        units_swapped(&mut GameGroups::for_owner(owner), player, &swaps, sim_world)
+        units_swapped(&mut GameGroups::for_owner(owner), player, swaps, sim_world)
     }
 }
 
@@ -2192,7 +2191,7 @@ mod selection_transaction_tests {
         world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 9;
         FinishReset { handle, target: ResetTarget::Economy, bind_tree: true }.finish(&mut world);
         let player = world.player_by_handle(handle).unwrap();
-        assert_eq!(player.objects.mHumanPlayer.raw(), handle.raw());
+        assert_eq!(player.objects.mHumanPlayer, Some(handle));
         assert_eq!(player.fields.mPopulationLimitBonus, 0);
         assert_eq!(player.fields.mTributeFee, crate::units::player::EE_UNITS_PLAYER_TRIBUTE_FEE);
         assert_eq!(world.tech().tree_fields(tree).mPlayerIndex, 5);
@@ -2215,7 +2214,7 @@ mod selection_transaction_tests {
         assert!(old.is_none());
         assert_eq!(bound, Some(tree));
         let record = world.tech().tree_fields(tree);
-        assert_eq!(record.mPlayer.raw(), handle.raw());
+        assert_eq!(record.mPlayer, Some(handle));
         assert_eq!(record.mPlayerIndex, 7);
         assert_eq!(world.player_key(slot), Some(handle));
         let clear = InstallPlayer { slot: Some(slot), handle: None, binding: TreeBinding::Keep };
@@ -2285,9 +2284,9 @@ mod selection_transaction_tests {
         let p = RegisterPlayer(player).install(&mut world);
         let pl = world.player_by_handle_mut(p).unwrap();
         prepare_controller(pl, NewKind::Human);
-        assert_eq!(pl.objects.mHumanPlayer.raw(), p.raw());
+        assert_eq!(pl.objects.mHumanPlayer, Some(p));
         prepare_controller(pl, NewKind::Computer);
-        assert_eq!(pl.objects.mHumanPlayer.raw(), 0);
+        assert_eq!(pl.objects.mHumanPlayer, None);
         pl.group_lists.as_mut().unwrap().running.push(crate::ids::GroupId::from_parts(9, 1));
         pl.lists.as_deref_mut().unwrap().pending.push(UnitHandle::fixture(7));
         let retired = RetirePlayer(p).detach(&mut world).unwrap();
@@ -2467,8 +2466,8 @@ mod selection_transaction_tests {
                 let handle = w.name_player(&mut pl);
                 w.set_player(slot, pl);
 
-                w.towns_mut().insert_town_for_test(TOWN_A, handle.raw_u64());
-                w.towns_mut().insert_town_for_test(TOWN_B, handle.raw_u64());
+                w.towns_mut().insert_town_for_test(TOWN_A, handle);
+                w.towns_mut().insert_town_for_test(TOWN_B, handle);
                 w.towns_mut().get_mut(TOWN_A).unwrap().town.mValue = town_val;
                 w.towns_mut().get_mut(TOWN_B).unwrap().town.mValue = town_val + 1;
                 w.areas_mut().insert_herd_for_test(HERD, 9);
@@ -2960,8 +2959,8 @@ mod borrowed_player_tests {
         upgrade.fields.mTerrainMask = 1 | 2 | 0x1000;
         let mut pl = Box::new(Player::new());
         pl.rts.mPlayerID = 4;
-        pl.objects.upgrades.resize(TYPE_CITIZEN + 1, 0);
-        pl.objects.upgrades[TYPE_CITIZEN] = world.register_upgrade(upgrade).raw_u64();
+        pl.objects.upgrades.resize(TYPE_CITIZEN + 1, None);
+        pl.objects.upgrades[TYPE_CITIZEN] = Some(world.register_upgrade(upgrade));
         let player = world.register_unplaced_player(pl);
         world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
         assert_eq!(team_index(&world, player), 1);
@@ -2993,7 +2992,6 @@ mod borrowed_player_tests {
 #[test]
 fn scenario_claims_control_the_entire_rosters_manager_timing() {
     use super::player_kind::EeUnitsPlayerKindTag;
-    use super::player_objects::ComputerPlayerHandle;
     use crate::wide_text::WideText;
     use crate::world::Player;
 
@@ -3005,7 +3003,7 @@ fn scenario_claims_control_the_entire_rosters_manager_timing() {
     let mut computer = Box::new(Player::new_computer());
     computer.kind.mKind = EeUnitsPlayerKindTag::Computer;
     computer.names.mName = WideText::new();
-    computer.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut computer).raw());
+    computer.objects.mComputerPlayer = Some(world.name_player(&mut computer));
     let computer = world.register_unplaced_player(computer);
     let players = [human, computer];
 
@@ -3155,7 +3153,7 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     assert_eq!(world.units().holders(id), Some(1));
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::unit_class::UnitClass::new());
     let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
-    world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![0, upgrade.raw_u64()];
+    world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![None, Some(upgrade)];
     assert!(phase.advance(&mut world, player).is_none());
     assert!(!world.is_live_upgrade(upgrade));
     let records = &world.player_by_handle(player).unwrap().objects;

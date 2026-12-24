@@ -4,6 +4,7 @@
 
 use crate::scenario::aivar::lrintf;
 use crate::scenario::ftol;
+use crate::scenario::kinds::{ClassAttribute, UnitAttribute};
 use crate::world::{Unit, UnitClass, UnitClassUpgrade};
 
 pub(super) struct UnitParts<'w> {
@@ -39,17 +40,17 @@ impl UnitParts<'_> {
             Some(cap) if percent => current_percent(value, cap as f32, cap),
             _ => value,
         };
+        let Some(attribute) = UnitAttribute::from_number(attribute) else { return 0 };
+        use UnitAttribute as A;
+        let missing = self.fallback_scale();
+        let (missing_bits, missing_flag) = (missing.to_bits() as i32, missing.to_bits() != 0);
+        // the unit's own state, none without its complex owner
+        let state = self.complex.map(|owner| &owner.complex);
         match attribute {
-            0 => current(unit.mHitPoints, stats.map(|s| s.mMaxHitPoints)),
-            1..=6 => {
-                // Stone, gold, wood, food and iron.
-                const RESOURCES: [u32; 5] = [4, 5, 3, 2, 6];
-                if attribute >= 2 && unit.mResourceType != RESOURCES[attribute as usize - 2] {
-                    return 0;
-                }
-                current(unit.mResourceAmount, stats.map(|s| s.mCarryAmount))
-            }
-            13 => {
+            A::HitPoints => current(unit.mHitPoints, stats.map(|s| s.mMaxHitPoints)),
+            A::Resource(resource) if unit.mResourceType != resource as u32 => 0,
+            A::AnyResource | A::Resource(_) => current(unit.mResourceAmount, stats.map(|s| s.mCarryAmount)),
+            A::Scale => {
                 let Some(owner) = self.complex else { return stats.map_or(1, |s| lrintf(s.mScale)) };
                 let result = ftol(owner.physical_model.scale);
                 match stats {
@@ -57,55 +58,39 @@ impl UnitParts<'_> {
                     _ => result,
                 }
             }
-            7..=12 | 14..=19 => {
-                let Some(owner) = self.complex else { return 0 };
-                let c = &owner.complex;
-                match attribute {
-                    7 => current(ftol(c.mFlightTime as f32 / 1000.0), stats.map(|s| s.mFlightTime)),
-                    8 => current(c.mCargo.len() as i32, stats.map(|s| s.mMaxObjectCarry)),
-                    9 => current(c.mGarrisonCount, class.map(|k| k.mGarrisonCapacity)),
-                    10 => {
-                        let result = c.mAmmunition as i32;
-                        match class {
-                            // Compare signed counts, convert the capacity as unsigned.
-                            Some(k) if percent => current_percent(result, k.mAmmunition as u32 as f32, k.mAmmunition),
-                            _ => result,
-                        }
-                    }
-                    11 => i32::from(c.mIsAnimationPaused),
-                    12 => current(c.mReloadTimer, stats.map(|s| s.mReloadTime)),
-                    14 => current(c.mPower, stats.map(|s| s.mPower)),
-                    15 => current(c.mRottingAwayTime, class.map(|k| k.mRottingTime)),
-                    16 => i32::from(c.mIsBuilt),
-                    17..=19 => c.mUnitVariables.get((attribute - 17) as usize).copied().unwrap_or_default(),
-                    _ => unreachable!(),
-                }
+            A::FlightTime => {
+                state.map_or(0, |c| current(ftol(c.mFlightTime as f32 / 1000.0), stats.map(|s| s.mFlightTime)))
             }
-            20..=61 => self.upgrade_value(attribute, percent),
-            64..=74 if percent => 100,
-            64..=72 => {
-                let Some(k) = class else {
-                    let scale = self.fallback_scale();
-                    return match attribute {
-                        67 | 68 => ftol(scale),
-                        69..=72 => i32::from(scale.to_bits() != 0),
-                        _ => scale.to_bits() as i32,
-                    };
-                };
-                match attribute {
-                    64 => k.mTransportCapacity,
-                    65 => k.mWeight,
-                    66 => k.mTileSize,
-                    67 => ftol(k.mCruiseAltitude),
-                    68 => ftol(k.mMinRange),
-                    69 => i32::from(k.mCanEnterAirTransports),
-                    70 => i32::from(k.mCanEnterLandTransports),
-                    71 => i32::from(k.mCanEnterSeaTransports),
-                    72 => i32::from(k.mCanEnterFortresses),
-                    _ => unreachable!(),
+            A::Cargo => state.map_or(0, |c| current(c.mCargo.len() as i32, stats.map(|s| s.mMaxObjectCarry))),
+            A::Garrison => state.map_or(0, |c| current(c.mGarrisonCount, class.map(|k| k.mGarrisonCapacity))),
+            A::Ammunition => state.map_or(0, |c| {
+                let result = c.mAmmunition as i32;
+                match class {
+                    // Compare signed counts, convert the capacity as unsigned.
+                    Some(k) if percent => current_percent(result, k.mAmmunition as u32 as f32, k.mAmmunition),
+                    _ => result,
                 }
-            }
-            _ => 0,
+            }),
+            A::AnimationPaused => state.map_or(0, |c| i32::from(c.mIsAnimationPaused)),
+            A::ReloadTime => state.map_or(0, |c| current(c.mReloadTimer, stats.map(|s| s.mReloadTime))),
+            A::Power => state.map_or(0, |c| current(c.mPower, stats.map(|s| s.mPower))),
+            A::RottingTime => state.map_or(0, |c| current(c.mRottingAwayTime, class.map(|k| k.mRottingTime))),
+            A::Built => state.map_or(0, |c| i32::from(c.mIsBuilt)),
+            A::Variable(index) => state.and_then(|c| c.mUnitVariables.get(index).copied()).unwrap_or_default(),
+            A::Bonus(of) => self.upgrade_value(of, true, percent),
+            A::Total(of) => self.upgrade_value(of, false, percent),
+            // the rest is the class's alone
+            _ if percent => 100,
+            A::TransportCapacity => class.map_or(missing_bits, |k| k.mTransportCapacity),
+            A::Weight => class.map_or(missing_bits, |k| k.mWeight),
+            A::TileSize => class.map_or(missing_bits, |k| k.mTileSize),
+            A::CruiseAltitude => ftol(class.map_or(missing, |k| k.mCruiseAltitude)),
+            A::MinRange => ftol(class.map_or(missing, |k| k.mMinRange)),
+            A::EntersAirTransports => i32::from(class.map_or(missing_flag, |k| k.mCanEnterAirTransports)),
+            A::EntersLandTransports => i32::from(class.map_or(missing_flag, |k| k.mCanEnterLandTransports)),
+            A::EntersSeaTransports => i32::from(class.map_or(missing_flag, |k| k.mCanEnterSeaTransports)),
+            A::EntersFortresses => i32::from(class.map_or(missing_flag, |k| k.mCanEnterFortresses)),
+            A::Placeholder => 0,
         }
     }
 
@@ -115,13 +100,12 @@ impl UnitParts<'_> {
         self.complex.map_or(0.0, |c| c.physical_model.scale)
     }
 
-    fn upgrade_value(&self, attribute: u32, percent: bool) -> i32 {
+    fn upgrade_value(&self, attribute: ClassAttribute, bonus: bool, percent: bool) -> i32 {
         let stats = self.stats.map(|s| &s.fields);
         let base = self.stats_class.map(|c| &c.fields);
         let class = self.class.map(|c| &c.fields);
         let scale = self.fallback_scale();
         let missing = scale.to_bits() as i32;
-        let bonus = attribute < 42;
         let over = |result: i32, capacity: f32| {
             if !percent {
                 result
@@ -139,78 +123,76 @@ impl UnitParts<'_> {
             let result = if bonus { value - original } else { value };
             over(ftol(result), capacity)
         };
+        use ClassAttribute as C;
         match attribute {
-            20..=25 | 42..=47 => {
-                let i = (attribute - if bonus { 20 } else { 42 }) as usize;
-                float(
-                    stats.map_or(scale, |s| s.mArmor[i]),
-                    base.map_or(missing, |k| k.mArmor[i]) as f32,
-                    class.map_or(missing, |k| k.mArmor[i]) as f32,
-                )
-            }
-            26 | 48 => number(
+            C::Armor(i) => float(
+                stats.map_or(scale, |s| s.mArmor[i]),
+                base.map_or(missing, |k| k.mArmor[i]) as f32,
+                class.map_or(missing, |k| k.mArmor[i]) as f32,
+            ),
+            C::ReloadTime => number(
                 stats.map_or(missing, |s| s.mReloadTime),
                 base.map_or(missing, |k| k.mReloadTime),
                 class.map_or(missing, |k| k.mReloadTime),
             ),
-            27 | 49 => float(
+            C::Attack => float(
                 stats.map_or(scale, |s| s.mAttack),
                 base.map_or(missing, |k| k.mAttack) as f32,
                 class.map_or(missing, |k| k.mAttack) as f32,
             ),
-            28 | 50 => number(
+            C::WorkRate => number(
                 stats.map_or(missing, |s| s.mWorkRate),
                 base.map_or(missing, |k| k.mWorkRate),
                 class.map_or(missing, |k| k.mWorkRate),
             ),
-            29 | 51 => {
+            C::FlightTime => {
                 let time = stats.map_or(missing, |s| s.mFlightTime);
                 let time = if bonus { time.wrapping_sub(base.map_or(missing, |k| k.mFlightTime)) } else { time };
                 over(ftol(time as f32 / 1000.), class.map_or(missing, |k| k.mFlightTime) as f32 / 1000.)
             }
-            30 | 52 => float(
+            C::Leadership => float(
                 stats.map_or(scale, |s| s.mLeadership),
                 base.map_or(missing, |k| k.mLeadership) as f32,
                 class.map_or(missing, |k| k.mLeadership) as f32,
             ),
-            31 | 53 => {
+            C::MaxObjectsCarried => {
                 let count = stats.map_or(missing, |s| s.mMaxObjectCarry);
                 if !bonus && count == 0 {
                     return if percent { 100 } else { class.map_or(missing, |k| k.mGarrisonCapacity) };
                 }
                 number(count, base.map_or(missing, |k| k.mMaxObjectCarry), class.map_or(missing, |k| k.mMaxObjectCarry))
             }
-            32 | 54 => number(
+            C::Repair => number(
                 stats.map_or(missing, |s| s.mRepairRate),
                 base.map_or(missing, |k| k.mRepairRate),
                 class.map_or(missing, |k| k.mRepairRate),
             ),
-            33 | 55 => number(
+            C::HitPoints => number(
                 stats.map_or(missing, |s| s.mMaxHitPoints),
                 base.map_or(missing, |k| k.mHitPoints),
                 class.map_or(missing, |k| k.mHitPoints),
             ),
-            34 | 56 => number(
+            C::CarryAmount => number(
                 stats.map_or(missing, |s| s.mCarryAmount),
                 base.map_or(missing, |k| k.mCarryAmount),
                 class.map_or(missing, |k| k.mCarryAmount),
             ),
-            35 | 57 => number(
+            C::Healing => number(
                 stats.map_or(missing, |s| s.mHealingPoints),
                 base.map_or(missing, |k| k.mHealingPoints),
                 class.map_or(missing, |k| k.mHealingPoints),
             ),
-            36 | 58 => float(
+            C::Range => float(
                 stats.map_or(scale, |s| s.mRange),
                 base.map_or(scale, |k| k.mRange),
                 class.map_or(scale, |k| k.mRange),
             ),
-            37 | 59 => float(
+            C::LineOfSight => float(
                 stats.map_or(scale, |s| s.mLineOfSight),
                 base.map_or(scale, |k| k.mLineOfSight),
                 class.map_or(scale, |k| k.mLineOfSight),
             ),
-            38 | 60 => {
+            C::MaxVelocity => {
                 let speed = stats.map_or(scale, |s| s.mMaxVelocity);
                 let speed = if bonus { speed - base.map_or(scale, |k| k.mMaxVelocity) } else { speed };
                 let result = ftol(speed * 20.);
@@ -223,14 +205,13 @@ impl UnitParts<'_> {
                     100
                 }
             }
-            39 | 61 => number(
+            C::Power => number(
                 stats.map_or(missing, |s| s.mPower),
                 base.map_or(missing, |k| k.mPower),
                 class.map_or(missing, |k| k.mPower),
             ),
-            40 => stats.map_or(missing, |s| i32::from(s.mIsInitialized)),
-            41 => ftol(stats.map_or(scale, |s| s.mCameraFocus) * 100.),
-            _ => unreachable!(),
+            C::AnimalAiActive => stats.map_or(missing, |s| i32::from(s.mIsInitialized)),
+            C::CameraFocus => ftol(stats.map_or(scale, |s| s.mCameraFocus) * 100.),
         }
     }
 }

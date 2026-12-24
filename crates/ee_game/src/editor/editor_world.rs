@@ -10,22 +10,15 @@
 
 use crate::editor::editor_unit::*;
 use ee_sim::ids::ClassId;
-
-/// `kAIKindHero`, `kUnitCategoryLandMilitaryHero` (ee/EEUnitClassIDs.h).
-const AI_KIND_HERO: u32 = 0x1b;
-const CATEGORY_LAND_MILITARY_HERO: u32 = 0x17;
-/// `kMovementAir`, `kMovementLand`, `kMovementSea`, `kMovementSpace`.
-const MOVEMENT_AIR: u8 = 1;
-const MOVEMENT_LAND: u8 = 2;
-const MOVEMENT_SEA: u8 = 4;
-const MOVEMENT_SPACE: u8 = 8;
+use ee_sim::unit_ids::EEUnitAIKind::kAIKindHero;
+use ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandMilitaryHero;
+use ee_sim::unit_ids::EEUnitMovementFlag::{kMovementAir, kMovementLand, kMovementSea, kMovementSpace};
 
 /// The editor can be constructed without a live world. Never retain a manager
 /// across a callback that may replace it.
 #[cfg(not(test))]
 pub(super) fn current_manager(sim_world: &ee_sim::World) -> Option<ee_sim::ids::ScenarioManagerId> {
-    let view = ee_sim::world::WorldView::from_world(sim_world)?;
-    ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as u64)
+    ee_sim::world::WorldView::from_world(sim_world)?.fields().get().mScenarioManager
 }
 
 /// The editor asks about one enemy at a time. Borrow the table only for that op.
@@ -57,22 +50,29 @@ pub(crate) trait EditorWorld {
 /// Resolve the unit type and its editor filters from the same catalog slot.
 pub(super) fn class_filters(world: &ee_sim::World, class: ClassId) -> Option<ClassEntry> {
     let c = &world.class(class)?.fields;
-    let mut flags = 0;
-    let mut set = |on: bool, flag: i32| {
-        if on {
-            flags |= flag;
-        }
+    // a flying building is an aircraft, and a class with no domain is a resource
+    let palette = if c.mAIKind == kAIKindHero as u32 || c.mCategory == kUnitCategoryLandMilitaryHero as u32 {
+        UnitPalette::Heroes
+    } else if c.mDomains & kMovementAir as u8 != 0 {
+        UnitPalette::Air
+    } else if c.mIsLandBuildingClass {
+        UnitPalette::Structures
+    } else if c.mDomains & kMovementLand as u8 != 0 {
+        UnitPalette::Land
+    } else if c.mDomains & kMovementSea as u8 != 0 {
+        UnitPalette::Naval
+    } else if c.mDomains & kMovementSpace as u8 != 0 {
+        UnitPalette::Air
+    } else {
+        UnitPalette::Resources
     };
-    set(c.mIsScenarioSelectable, EE_SCREENS_SEUN_CLASS_SELECTABLE);
-    set(c.mIsGaiaPlaceable, EE_SCREENS_SEUN_CLASS_GAIA);
-    set(c.mIsPlayerPlaceable, EE_SCREENS_SEUN_CLASS_PLAYER);
-    set(c.mAIKind == AI_KIND_HERO || c.mCategory == CATEGORY_LAND_MILITARY_HERO, EE_SCREENS_SEUN_CLASS_HERO);
-    set(c.mDomains & MOVEMENT_AIR != 0, EE_SCREENS_SEUN_CLASS_AIR);
-    set(c.mIsLandBuildingClass, EE_SCREENS_SEUN_CLASS_BUILDING);
-    set(c.mDomains & MOVEMENT_LAND != 0, EE_SCREENS_SEUN_CLASS_LAND);
-    set(c.mDomains & MOVEMENT_SEA != 0, EE_SCREENS_SEUN_CLASS_SEA);
-    set(c.mDomains & MOVEMENT_SPACE != 0, EE_SCREENS_SEUN_CLASS_SPACE);
-    Some(ClassEntry { class: ClassId::new(c.mUnitType as u16), flags })
+    Some(ClassEntry {
+        class: ClassId::new(c.mUnitType as u16),
+        palette,
+        listed: c.mIsScenarioSelectable,
+        world: c.mIsGaiaPlaceable,
+        players: c.mIsPlayerPlaceable,
+    })
 }
 
 impl EditorWorld for ee_sim::world::view::ArenaView<'_> {
@@ -146,7 +146,8 @@ mod traced {
         fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
             let Some(class) = self else { return 0 };
             ints[1] = class.class.raw().into();
-            class.flags
+            ints[2] = class.palette as i32;
+            i32::from(class.listed) | i32::from(class.world) << 1 | i32::from(class.players) << 2
         }
     }
     impl Traced for crate::editor::editor_unit::build::PlaceChoice {
@@ -164,27 +165,27 @@ mod traced {
     }
 }
 
-/// Run a tab's read or change of the world, writing it to the trace under `tag` with its arguments.
+/// Run a tab's read or change of the world, writing it to the trace with its arguments.
 #[cfg(not(test))]
 pub(crate) fn traced<W: std::ops::Deref<Target = ee_sim::World>, R: Traced>(
     world: W,
-    tag: u32,
+    op: crate::ui_host::sgvw::EditorOp,
     args: [i32; 4],
     run: impl FnOnce(W) -> R,
 ) -> R {
-    traced_at(world, tag, (args, [0.0; 4]), run)
+    traced_at(world, op, (args, [0.0; 4]), run)
 }
 
 /// [`traced`] with floats among the arguments.
 #[cfg(not(test))]
 pub(crate) fn traced_at<W: std::ops::Deref<Target = ee_sim::World>, R: Traced>(
     world: W,
-    tag: u32,
+    op: crate::ui_host::sgvw::EditorOp,
     (mut ints, mut floats): ([i32; 4], [f32; 4]),
     run: impl FnOnce(W) -> R,
 ) -> R {
     let mut result = None;
-    crate::ui_host::sgvw::editor(tag, &mut ints, &mut floats, |i, f| {
+    crate::ui_host::sgvw::editor(op, &mut ints, &mut floats, |i, f| {
         let r = run(world);
         let answer = r.write(i, f);
         result = Some(r);
@@ -234,15 +235,15 @@ mod tests {
         let mut world = ee_sim::World::new();
         let mut hero = ee_sim::world::UnitClass::new();
         hero.fields.mUnitType = 77;
-        hero.fields.mAIKind = AI_KIND_HERO;
-        hero.fields.mDomains = MOVEMENT_LAND;
+        hero.fields.mAIKind = kAIKindHero as u32;
+        hero.fields.mDomains = kMovementLand as u8;
         let mut ship = ee_sim::world::UnitClass::new();
         ship.fields.mUnitType = 5;
         ship.fields.mIsScenarioSelectable = true;
         ship.fields.mIsGaiaPlaceable = true;
         ship.fields.mIsPlayerPlaceable = true;
-        ship.fields.mCategory = CATEGORY_LAND_MILITARY_HERO;
-        ship.fields.mDomains = MOVEMENT_AIR | MOVEMENT_SEA | MOVEMENT_SPACE;
+        ship.fields.mCategory = kUnitCategoryLandMilitaryHero as u32;
+        ship.fields.mDomains = kMovementAir as u8 | kMovementSea as u8 | kMovementSpace as u8;
         ship.fields.mIsLandBuildingClass = true;
         world.unit_classes_mut().insert(ClassId::new(0), hero);
         world.unit_classes_mut().insert(ClassId::new(2), ship);
@@ -251,19 +252,36 @@ mod tests {
             class_filters(&world, ClassId::new(0)),
             Some(ClassEntry {
                 class: ClassId::new(77),
-                flags: EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_LAND
+                palette: UnitPalette::Heroes,
+                listed: false,
+                world: false,
+                players: false
             })
         );
         assert_eq!(class_filters(&world, ClassId::new(1)), None);
-        let all = EE_SCREENS_SEUN_CLASS_SELECTABLE
-            | EE_SCREENS_SEUN_CLASS_GAIA
-            | EE_SCREENS_SEUN_CLASS_PLAYER
-            | EE_SCREENS_SEUN_CLASS_HERO
-            | EE_SCREENS_SEUN_CLASS_AIR
-            | EE_SCREENS_SEUN_CLASS_BUILDING
-            | EE_SCREENS_SEUN_CLASS_SEA
-            | EE_SCREENS_SEUN_CLASS_SPACE;
-        assert_eq!(class_filters(&world, ClassId::new(2)), Some(ClassEntry { class: ClassId::new(5), flags: all }));
+        let ship = class_filters(&world, ClassId::new(2)).unwrap();
+        assert_eq!((ship.class, ship.palette), (ClassId::new(5), UnitPalette::Heroes));
+        assert_eq!((ship.listed, ship.world, ship.players), (true, true, true));
         assert_eq!(class_filters(&world, ClassId::new(3)), None);
+    }
+
+    #[test]
+    fn a_class_goes_to_the_first_palette_that_takes_it() {
+        let palette = |hero: bool, domains: u8, building: bool| {
+            let mut world = ee_sim::World::new();
+            let mut class = ee_sim::world::UnitClass::new();
+            class.fields.mAIKind = if hero { kAIKindHero as u32 } else { 0 };
+            class.fields.mDomains = domains;
+            class.fields.mIsLandBuildingClass = building;
+            world.unit_classes_mut().insert(ClassId::new(0), class);
+            class_filters(&world, ClassId::new(0)).unwrap().palette
+        };
+        assert_eq!(palette(true, kMovementAir as u8, false), UnitPalette::Heroes);
+        assert_eq!(palette(false, kMovementAir as u8, true), UnitPalette::Air);
+        assert_eq!(palette(false, kMovementLand as u8, true), UnitPalette::Structures);
+        assert_eq!(palette(false, kMovementLand as u8 | kMovementSea as u8, false), UnitPalette::Land);
+        assert_eq!(palette(false, kMovementSea as u8, false), UnitPalette::Naval);
+        assert_eq!(palette(false, kMovementSpace as u8, false), UnitPalette::Air);
+        assert_eq!(palette(false, 0, false), UnitPalette::Resources);
     }
 }

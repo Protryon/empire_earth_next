@@ -76,7 +76,7 @@ pub fn cloaked_enemy_in(world: &crate::World, unit: &crate::world::Unit, viewer:
     let Some(owner) = unit.rts.mPlayer.and_then(|id| crate::world::PlayerView::from_slot_in(world, id)) else {
         return false;
     };
-    let same = owner.handle() == viewer.as_handle();
+    let same = Some(owner.key()) == viewer.key();
     let (cloakable, cloaked) = unit
         .unit
         .mComplexUnit
@@ -95,7 +95,7 @@ pub fn cloaked_enemy_in(world: &crate::World, unit: &crate::world::Unit, viewer:
 pub(super) fn cloaked_from_viewer(world: &crate::World, unit: &crate::world::Unit) -> bool {
     crate::world::WorldView::from_world(world)
         .and_then(|w| w.current_player())
-        .is_some_and(|viewer| cloaked_enemy_in(world, unit, PlayerHandle::from_u64(viewer.handle())))
+        .is_some_and(|viewer| cloaked_enemy_in(world, unit, Some(viewer.key())))
 }
 
 /// Return the published slot's lead unit, preserving the distinct
@@ -105,11 +105,7 @@ pub fn current_lead_unit_id(world: &crate::World) -> i64 {
     let Some(player) = view.current_player_key() else { return -1 };
     let Some(p) = world.player_by_handle(player) else { return 0 };
     let unit_id = |handle: crate::ids::UnitHandle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
-    let first = world
-        .groups()
-        .get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
-        .and_then(|g| g.units.first())
-        .map(|&u| unit_id(u));
+    let first = world.groups().get(p.objects.mSelectedGroup).and_then(|g| g.units.first()).map(|&u| unit_id(u));
     let viewed = p.objects.mSelectedViewedUnit;
     lead_unit_id(first, viewed.map(unit_id)).map_or(-1, i64::from)
 }
@@ -283,7 +279,7 @@ mod tests {
         owner.rts.mPlayerID = 2;
         owner.saved.mEnemies[1] = 1;
         let owner = w.register_unplaced_player(owner);
-        w.stage_player(id, owner.raw());
+        w.stage_player(id, owner);
         let mut other = Box::new(crate::world::Player::new());
         other.rts.mPlayerID = 1;
         let other = w.register_unplaced_player(other);
@@ -294,7 +290,7 @@ mod tests {
         let mut unit = crate::world::Unit::new(false);
         unit.unit.mComplexUnit = Some(key);
         unit.rts.mPlayer = Some(id);
-        unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+        unit.rts.mTileNode = Some(key);
         assert!(cloaked_enemy_in(&w, &unit, Some(other)));
         assert!(!cloaked_enemy_in(&w, &unit, Some(owner)));
         assert!(!cloaked_enemy_in(&w, &unit, None));

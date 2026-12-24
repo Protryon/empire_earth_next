@@ -1,8 +1,8 @@
 use super::*;
 use crate::hud::hud_views::with_test_world;
 use crate::lobby::lobby_form::{EeScreensLobbyPlayerRecord, LobbyPlayer};
-use crate::menu::splash::SlotKind;
 use crate::ui_host::game_cpp::Fake;
+use ee_sim::app::options_fields::PlayerKind;
 
 fn rasterizers() -> Fake {
     let mut f = Fake::default();
@@ -80,7 +80,7 @@ fn the_sounds_do_nothing_without_their_objects() {
     set_reverb(&mut f, true);
     set_conductor_enabled(&mut f, true);
     set_max_channels(&mut f, 8);
-    stop_sound(&mut f, 1);
+    stop_sound(&mut f, ee_audio::sound::managerobj::InstanceId::from_raw(1).unwrap());
     set_sound_latency(&mut f, 20);
     assert!(!conductor_enabled(&mut f));
     assert!(f.log.iter().all(|call| ["gv_has_conductor()", "sound_manager()"].contains(&call.as_str())));
@@ -99,7 +99,7 @@ fn a_slot_shows_its_own_colour() {
     assert!(calls.ends_with("gv_red(5)\ngv_green(5)\ngv_blue(5)"), "{calls}");
     // an empty slot is a slot of kind 0, not the local player's, without a name
     let mut f = Fake::default();
-    assert_eq!(loading_slot(&mut f, 2, world), SplashSlot { kind: SlotKind::Other, local: false });
+    assert_eq!(loading_slot(&mut f, 2, world), SplashSlot { kind: PlayerKind::Computer, local: false });
     assert!(slot_name(&mut f, 2, world).is_empty());
 }
 

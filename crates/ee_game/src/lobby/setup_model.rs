@@ -22,12 +22,6 @@ use crate::menu::settings_form::{
     EE_SCREENS_OP_TRIGGER_HERE,
 };
 
-/// The toolkit's trigger kinds a control fires (lle/UIControl.h).
-pub const TRIGGER_CHECKED: u32 = 0x3e9;
-pub const TRIGGER_UNCHECKED: u32 = 0x3ea;
-pub const TRIGGER_SELECTION: u32 = 0x3eb;
-pub const TRIGGER_BUTTON_UP: u32 = 0x3f0;
-
 /// The check boxes' label strings (their `dbuicontrols` rows' `mStringTableBegin`, by control index): the record
 /// games, reveal map, custom civilizations, lock teams, lock speed, cheat codes and victory boxes.
 const CHECK_LABELS: [(u32, u32); 7] =
@@ -46,8 +40,8 @@ pub struct LobbyControl {
     pub lines: Vec<Vec<u8>>,
     pub selection: u32,
     pub has_selection: bool,
-    /// Its trigger events by kind (`SetTriggerEvent`; 0: none).
-    pub triggers: BTreeMap<u32, u32>,
+    /// Its trigger events by kind (`SetTriggerEvent`; `None`: one was set and taken away).
+    pub triggers: BTreeMap<Fire, Option<LobbyEvent>>,
 }
 
 impl LobbyControl {
@@ -111,7 +105,7 @@ impl LobbyControl {
 }
 
 /// Legacy trigger bindings shared by fixture input and the lobby controller.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Fire {
     Checked,
     Unchecked,
@@ -121,17 +115,23 @@ pub enum Fire {
     RightUp,
 }
 
+/// The toolkit's trigger kinds (lle/UIControl.h), as the recording has them.
+#[cfg(test)]
 impl Fire {
-    /// Its trigger kind.
-    pub const fn trigger(self) -> u32 {
+    pub(crate) const fn trigger(self) -> u32 {
         match self {
-            Fire::Checked => TRIGGER_CHECKED,
-            Fire::Unchecked => TRIGGER_UNCHECKED,
-            Fire::Selection => TRIGGER_SELECTION,
-            Fire::ButtonUp => TRIGGER_BUTTON_UP,
+            Fire::Checked => 0x3e9,
+            Fire::Unchecked => 0x3ea,
+            Fire::Selection => 0x3eb,
             Fire::DoubleClick => 0x3ec,
+            Fire::ButtonUp => 0x3f0,
             Fire::RightUp => 0x3f6,
         }
+    }
+
+    pub(crate) fn from_trigger(trigger: u32) -> Option<Self> {
+        use Fire::*;
+        [Checked, Unchecked, Selection, DoubleClick, ButtonUp, RightUp].into_iter().find(|f| f.trigger() == trigger)
     }
 }
 
@@ -141,9 +141,9 @@ pub enum ControlOp {
     /// `ShowControl`: shown or hidden.
     Show { control: u32, shown: bool },
     /// `SetTriggerEvent(trigger, event)`.
-    SetTrigger { control: u32, trigger: u32, event: u32 },
+    SetTrigger { control: u32, trigger: Fire, event: Option<LobbyEvent> },
     /// `GetTriggerEvent(trigger) != NULL`.
-    HasTrigger { control: u32, trigger: u32 },
+    HasTrigger { control: u32, trigger: Fire },
     /// The check box's check.
     Checked(u32),
     /// The check box set (no event).
@@ -158,8 +158,6 @@ pub enum ControlOp {
     Lines(u32),
     /// `DeleteLine`.
     DeleteLine { control: u32, line: u32 },
-    /// A type menu with no line to select.
-    None,
 }
 
 impl TryFrom<LobbyCall> for ControlOp {
@@ -167,17 +165,16 @@ impl TryFrom<LobbyCall> for ControlOp {
 
     fn try_from(request: LobbyCall) -> Result<Self, ()> {
         Ok(match request {
-            LobbyCall::Show { control, mode } => Self::Show { control, shown: mode != 0 },
+            LobbyCall::Show { control, shown } => Self::Show { control, shown },
             LobbyCall::Trigger { control, trigger, event, .. } | LobbyCall::TriggerHere { control, trigger, event } => {
-                Self::SetTrigger { control, trigger: trigger.trigger(), event }
+                Self::SetTrigger { control, trigger, event }
             }
-            LobbyCall::HasTrigger { control, trigger } => Self::HasTrigger { control, trigger: trigger.trigger() },
+            LobbyCall::HasTrigger { control, trigger } => Self::HasTrigger { control, trigger },
             LobbyCall::Checkbox(control) => Self::Checked(control),
             LobbyCall::SetCheckbox { control, checked } => Self::SetChecked { control, checked },
             LobbyCall::ComboClear(control) => Self::Clear(control),
             LobbyCall::ComboSelect { control, line } => Self::Pick { control, line },
-            LobbyCall::TypeSelect { control, line: Some(line) } => Self::Select { control, line },
-            LobbyCall::TypeSelect { line: None, .. } => Self::None,
+            LobbyCall::TypeSelect { control, line } => Self::Select { control, line },
             LobbyCall::ComboLines(control) => Self::Lines(control),
             LobbyCall::RemoveFirstLine(control) => Self::DeleteLine { control, line: 0 },
             _ => return Err(()),
@@ -192,12 +189,17 @@ impl TryFrom<(u32, [u32; 4])> for ControlOp {
 
     /// The host's call `(op, [a, b, c, d])`; an error for an op that is not a control's.
     fn try_from((op, [a, b, c, d]): (u32, [u32; 4])) -> Result<Self, ()> {
+        let fire = |trigger| Fire::from_trigger(trigger).ok_or(());
+        let event = |number| match number {
+            0 => Ok(None),
+            _ => LobbyEvent::from_number(number).map(Some).ok_or(()),
+        };
         Ok(match op {
             EE_SCREENS_OP_SHOW => ControlOp::Show { control: a, shown: b != 0 },
-            EE_SCREENS_OP_TRIGGER_HERE => ControlOp::SetTrigger { control: a, trigger: b, event: c },
+            EE_SCREENS_OP_TRIGGER_HERE => ControlOp::SetTrigger { control: a, trigger: fire(b)?, event: event(c)? },
             // (form, control, trigger, event)
-            EE_SCREENS_OP_TRIGGER => ControlOp::SetTrigger { control: b, trigger: c, event: d },
-            EE_SCREENS_OP_LE_HAS_TRIGGER => ControlOp::HasTrigger { control: a, trigger: b },
+            EE_SCREENS_OP_TRIGGER => ControlOp::SetTrigger { control: b, trigger: fire(c)?, event: event(d)? },
+            EE_SCREENS_OP_LE_HAS_TRIGGER => ControlOp::HasTrigger { control: a, trigger: fire(b)? },
             EE_SCREENS_OP_CHECKBOX => ControlOp::Checked(a),
             EE_SCREENS_OP_SET_CHECKBOX => ControlOp::SetChecked { control: a, checked: b != 0 },
             EE_SCREENS_OP_COMBO_CLEAR => ControlOp::Clear(a),
@@ -206,7 +208,6 @@ impl TryFrom<(u32, [u32; 4])> for ControlOp {
             EE_SCREENS_OP_LE_TYPE_SELECT if b != 0 => ControlOp::Select { control: a, line: c },
             EE_SCREENS_OP_LE_COMBO_LINES => ControlOp::Lines(a),
             EE_SCREENS_OP_LE_COMBO_DELETE_LINE => ControlOp::DeleteLine { control: a, line: b },
-            EE_SCREENS_OP_LE_TYPE_SELECT => ControlOp::None,
             _ => return Err(()),
         })
     }
@@ -232,10 +233,10 @@ pub enum LobbyAct {
 pub struct LobbyControls {
     pub controls: BTreeMap<u32, LobbyControl>,
     /// The form's open event (`SetEvent`: the single player's, the multiplayer host's or client's activation).
-    pub open_event: u32,
+    pub open_event: Option<LobbyEvent>,
     /// The trigger events fired (an event and the control it came from), run after the event that fired them, as
     /// the manager ran its queued events.
-    pub fired: VecDeque<(u32, u32)>,
+    pub fired: VecDeque<(LobbyEvent, u32)>,
     /// The session has set the form up since it opened (`LobbyUpdateForm`, the last of the updates a joining player
     /// sends the lobby): its options, players and events are there, and nothing sent earlier can change them.
     pub updated: bool,
@@ -248,8 +249,7 @@ impl LobbyControls {
 
     /// The control `index`'s trigger `fire` fired (when it has one).
     fn fire(&mut self, index: u32, fire: Fire) {
-        let event = self.control(index).triggers.get(&fire.trigger()).copied().unwrap_or(0);
-        if event != 0 {
+        if let Some(&Some(event)) = self.control(index).triggers.get(&fire) {
             self.fired.push_back((event, index));
         }
     }
@@ -305,7 +305,7 @@ impl LobbyControls {
                 self.control(control).triggers.insert(trigger, event);
             }
             ControlOp::HasTrigger { control, trigger } => {
-                return self.control(control).triggers.get(&trigger).is_some_and(|&e| e != 0) as u32
+                return self.control(control).triggers.get(&trigger).is_some_and(Option::is_some) as u32
             }
             ControlOp::Checked(control) => return self.control(control).checked as u32,
             ControlOp::SetChecked { control, checked } => self.control(control).checked = checked,
@@ -318,7 +318,6 @@ impl LobbyControls {
             }
             ControlOp::Lines(control) => return self.control(control).lines.len() as u32,
             ControlOp::DeleteLine { control, line } => self.control(control).delete(line),
-            ControlOp::None => {}
         }
         0
     }
@@ -329,7 +328,7 @@ impl LobbyControls {
         let combos = self
             .controls
             .iter()
-            .filter(|(_, c)| !c.lines.is_empty() || c.triggers.contains_key(&TRIGGER_SELECTION))
+            .filter(|(_, c)| !c.lines.is_empty() || c.triggers.contains_key(&Fire::Selection))
             .map(|(&i, c)| (i, c.current().0.then_some(c.selection), c.lines.clone()))
             .collect();
         let checks = CHECK_LABELS.iter().map(|&(i, _)| (i, self.controls.get(&i).is_some_and(|c| c.checked))).collect();
@@ -351,13 +350,13 @@ pub enum LobbyPage {
 }
 
 impl LobbyPage {
-    pub fn for_event(event: u32) -> Self {
+    pub fn for_event(event: LobbyEvent) -> Self {
         match event {
-            EE_SCREENS_LE_CANCEL_LOAD
-            | EE_SCREENS_LE_LOAD_SAVED_GAME
-            | EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME
-            | EE_SCREENS_LE_LOAD_SCENARIO
-            | EE_SCREENS_LE_OPEN_LOAD_SCENARIO => Self::Load,
+            LobbyEvent::CancelLoad
+            | LobbyEvent::LoadSavedGame
+            | LobbyEvent::OpenLoadSavedGame
+            | LobbyEvent::LoadScenario
+            | LobbyEvent::OpenLoadScenario => Self::Load,
             _ => Self::Setup,
         }
     }

@@ -13,7 +13,7 @@ use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;
 use crate::units::player::PlayerMutation;
 use crate::units::save_prim::SaveIo;
-use crate::world::group::{Group, GroupKind};
+use crate::world::group::{Group, GroupKind, HotKeyLink};
 use crate::world::state::World;
 use crate::world::ui_posts::UiPost;
 use ee_data::unit_roles::{Role, Roles};
@@ -79,13 +79,8 @@ impl super::player::PlayerQuery for SelectedFormation {
     type Output = i32;
 
     fn read(self, world: &World, player: Option<crate::ids::PlayerHandle>) -> i32 {
-        let group = world
-            .player_by_handle(player)
-            .expect("current player")
-            .objects
-            .mSelectedGroup
-            .map_or(0, crate::ids::GroupId::to_raw);
-        let selected = world.groups().get_raw(group as u64).expect("live group handle");
+        let group = world.player_by_handle(player).expect("current player").objects.mSelectedGroup;
+        let selected = world.groups().get(group).expect("live group handle");
         formations::formation_fields_in(world, selected.formation).mType
     }
 }
@@ -111,13 +106,13 @@ pub(crate) fn set_goal_raw(h: &impl GroupHost, g: GroupId, goal: Option<GoalId>,
     apply_group_mutation(h, GroupOrder { group: g, goal: Some(goal), ..GroupOrder::new(g) }, sim_world);
 }
 
-/// Returns a selection's saved-group handle (`None` for a missing group).
-pub fn saved_group_of(world: &World, g: GroupId) -> u64 {
-    world.groups().get(g).map_or(0, |gr| gr.saved_group)
+/// The saved group a selection remembers (none for a missing group).
+pub fn saved_group_of(world: &World, g: GroupId) -> HotKeyLink {
+    world.groups().get(g).map_or(HotKeyLink::None, |gr| gr.saved_group)
 }
 
-/// Sets a selection's saved-group handle via `h`.
-pub fn set_saved_group_in<H: GroupHost>(h: &H, g: GroupId, saved: u64, sim_world: &mut crate::World) {
+/// Sets the saved group a selection remembers via `h`.
+pub fn set_saved_group_in<H: GroupHost>(h: &H, g: GroupId, saved: HotKeyLink, sim_world: &mut crate::World) {
     apply_group_mutation(h, SelectionChange { group: g, saved: Some(saved), stamp: false }, sim_world);
 }
 
@@ -215,7 +210,7 @@ pub struct GroupUnit {
     pub domains: u8,
     pub melee: bool,
     pub set_roles: Option<Roles>,
-    pub stats: u64,
+    pub stats: Option<crate::ids::StatsHandle>,
     pub max_hit_points: i64,
     pub range: f32,
     pub scale: f32,
@@ -275,8 +270,9 @@ impl PlayerGroupSlots {
     }
 
     /// The saved game stores the last matching slot, or -1 when none matched.
-    fn saved_index(&self, key: u64) -> u32 {
-        self.hot_keys.iter().rposition(|&g| g.is_some_and(|id| id.to_raw() == key)).map_or(u32::MAX, |i| i as u32)
+    fn saved_index(&self, link: HotKeyLink) -> u32 {
+        let HotKeyLink::Group(group) = link else { return u32::MAX };
+        self.hot_keys.iter().rposition(|&g| g == Some(group)).map_or(u32::MAX, |i| i as u32)
     }
 }
 
@@ -331,7 +327,7 @@ pub trait GroupRecords {
     fn selection_pair(&self, player: impl PlayerKey) -> SelectionPair;
     fn viewed_unit(&self, player: impl PlayerKey) -> Option<UnitHandle>;
     fn saved_group_at(&self, player: impl PlayerKey, index: i64) -> Option<GroupId>;
-    fn current_selection(&self) -> Option<(PlayerHandle, u64)>;
+    fn current_selection(&self) -> Option<(PlayerHandle, Option<GroupId>)>;
     fn area_effect_radius(&self, template: i64) -> f32;
 }
 
@@ -457,7 +453,7 @@ impl MemberBatch {
                 CopyEnd::Plain => (),
                 CopyEnd::Assign => return AddedMember::Saved(group_in(world, group).index),
                 CopyEnd::Select { remember } => {
-                    let saved = if *remember { source.to_raw() } else { 0 };
+                    let saved = if *remember { HotKeyLink::Group(*source) } else { HotKeyLink::None };
                     SelectionChange { group, saved: Some(saved), stamp: true }.apply_in(world);
                 }
             }
@@ -1080,10 +1076,10 @@ impl<'w> PlayerGroups<'w> {
     /// The UI selection may differ from the active command group. Resolve
     /// members against this arena and skip stale handles in list order.
     pub fn selected_units(&self) -> impl Iterator<Item = crate::world::UnitView<'_>> + '_ {
-        let selected = self.player.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw);
+        let selected = self.player.objects.mSelectedGroup;
         self.world
             .groups()
-            .get_raw(selected)
+            .get(selected)
             .into_iter()
             .flat_map(|group| &group.units)
             .filter_map(|&handle| crate::world::UnitView::from_world_handle(self.world, handle))
@@ -1161,11 +1157,11 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x40), 16);
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x240), 25);
     world.groups_mut().remove(id);
-    let dump = PlayerGroups::in_world(&world, handle.raw_u64()).unwrap().dump();
+    let dump = PlayerGroups::in_world(&world, handle).unwrap().dump();
     assert_eq!(dump.selected, Some(Vec::new()));
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 0);
     world.player_by_handle_mut(handle).unwrap().objects.mActiveGroup = Default::default();
-    assert_eq!(PlayerGroups::in_world(&world, handle.raw_u64()).unwrap().dump().selected, None);
+    assert_eq!(PlayerGroups::in_world(&world, handle).unwrap().dump().selected, None);
 }
 
 /// Wire IDs keep empty slots distinct from stale, nonzero handles.
@@ -2532,7 +2528,7 @@ pub(super) fn load<F: SaveIo + ?Sized>(world: &mut World, g: GroupId, file: &mut
     }
     let mut index: u32 = 0;
     result = file.read_ulong(&mut index);
-    SelectionChange { group: g, saved: Some(index as i32 as isize as usize as u64), stamp: false }.apply_in(world);
+    SelectionChange { group: g, saved: Some(HotKeyLink::Slot(index as i32)), stamp: false }.apply_in(world);
     result
 }
 
@@ -2621,9 +2617,7 @@ fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize
         let mut facts =
             GroupUnit { valid: unit.rts.mIsValid, hit_points: i64::from(unit.unit.mHitPoints), ..Default::default() };
         match group.kind {
-            GroupKind::Saved => {
-                facts.player = PlayerHandle::from_u64(crate::units::rec::player_handle_in(world, unit.rts.mPlayer))
-            }
+            GroupKind::Saved => facts.player = crate::units::rec::player_key_in(world, unit.rts.mPlayer),
             GroupKind::Selected if !facts.valid => {
                 facts.has_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
                 facts.category =
@@ -2733,14 +2727,14 @@ pub fn assign<H: GroupHost>(h: &mut H, g: GroupId, selection: GroupId, sim_world
     #[cfg(test)]
     sort_units(h, selection, sim_world);
     copy_members(h, g, selection, CopyEnd::Assign, sim_world);
-    set_saved_group_in(h, selection, g.to_raw(), sim_world);
+    set_saved_group_in(h, selection, HotKeyLink::Group(g), sim_world);
 }
 
 // ---- the selection (EESelectedGroup)
 
 struct SelectionChange {
     group: GroupId,
-    saved: Option<u64>,
+    saved: Option<HotKeyLink>,
     stamp: bool,
 }
 
@@ -2888,21 +2882,23 @@ pub enum SelectionRefresh {
     Cleared,
 }
 
-pub(super) fn saved_selection(world: &World, records: &impl GroupRecords, group: GroupId) -> Option<u64> {
+pub(super) fn saved_selection(world: &World, records: &impl GroupRecords, group: GroupId) -> Option<HotKeyLink> {
     let gr = group_in(world, group);
     if gr.kind != GroupKind::Selected {
         return None;
     }
-    let saved = gr.saved_group as usize;
-    Some(if saved == usize::MAX {
-        0
-    } else {
-        records.saved_group_at(gr.player, saved as u32 as i32 as i64).map_or(0, GroupId::to_raw)
-    })
+    let slot = match gr.saved_group {
+        HotKeyLink::Slot(-1) => return Some(HotKeyLink::None),
+        HotKeyLink::Slot(slot) => slot,
+        // The members just added forgot the loaded slot: the first one is read, as in the original.
+        HotKeyLink::None => 0,
+        HotKeyLink::Group(_) => return Some(gr.saved_group),
+    };
+    Some(records.saved_group_at(gr.player, i64::from(slot)).map_or(HotKeyLink::None, HotKeyLink::Group))
 }
 
 pub(super) fn stamp_membership_change(world: &mut World, group: GroupId) {
-    SelectionChange { group, saved: Some(0), stamp: true }.apply_in(world);
+    SelectionChange { group, saved: Some(HotKeyLink::None), stamp: true }.apply_in(world);
 }
 
 struct RefreshSelection {
@@ -2965,10 +2961,10 @@ pub(super) fn selection_outlines(
         return Outlines::Keep;
     }
     let Some((player, selected)) = records.current_selection() else { return Outlines::Keep };
-    if g.to_raw() != selected {
+    if Some(g) != selected {
         return Outlines::Keep;
     }
-    let building = world.groups().get_raw(selected).and_then(|group| {
+    let building = world.groups().get(selected).and_then(|group| {
         group.units.iter().find_map(|&unit| {
             let u = records.snapshot(unit);
             if u.category != CATEGORY_BUILDING || !u.built || u.unit_type == TYPE_AIRPORT {
@@ -4438,7 +4434,7 @@ impl World {
     pub fn initialize_player_groups(&mut self, slot: crate::ids::PlayerId) {
         let player = self.player_mut(slot).expect("installed player");
         player.group_lists.get_or_insert_with(Default::default);
-        if player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw) == 0 {
+        if player.objects.mActiveGroup.is_none() {
             let handle = player.handle();
             ResetGroups(handle).apply_in(self);
         }
@@ -4475,7 +4471,7 @@ fn menu_and_network_formations_target_distinct_live_selections() {
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let slots = ResetGroups(player).apply_in(&mut world);
     let saved = slots.hot_keys[3];
-    world.groups_mut().get_mut(slots.active.unwrap()).unwrap().saved_group = saved.unwrap().to_raw();
+    world.groups_mut().get_mut(slots.active.unwrap()).unwrap().saved_group = HotKeyLink::Group(saved.unwrap());
     let pending = formations::Formation::new(3).unwrap();
     // The send may run the network order before the menu hands over its reference.
     GroupSetup::Order { player, order: FormationOrder::Network { kind: 5, b5c: false } }.apply_in(&mut world);
@@ -4560,9 +4556,9 @@ fn fixed_group_slots_keep_duplicates_and_save_the_last_matching_hot_key() {
     let mut slots = PlayerGroupSlots { active: id(5), selected: id(7), ..Default::default() };
     slots.hot_keys[2] = id(30);
     slots.hot_keys[19] = id(30);
-    assert_eq!(slots.saved_index(id(30).unwrap().to_raw()), 19);
-    assert_eq!(slots.saved_index(id(7).unwrap().to_raw()), u32::MAX);
-    assert_eq!(slots.saved_index(0), u32::MAX);
+    assert_eq!(slots.saved_index(HotKeyLink::Group(id(30).unwrap())), 19);
+    assert_eq!(slots.saved_index(HotKeyLink::Group(id(7).unwrap())), u32::MAX);
+    assert_eq!(slots.saved_index(HotKeyLink::None), u32::MAX);
     let order: Vec<_> = slots.in_order().collect();
     assert_eq!(order.len(), 22);
     assert_eq!(&order[..2], &[id(5), id(7)]);
@@ -4633,7 +4629,6 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(id).unwrap().rts.mUnitID = 420;
     let key = world.groups_mut().alloc(Group { references: 1, ..Group::default() });
-    let raw = key.to_raw();
     assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Join(key)), None);
     assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, Some(key));
     UnitStep::new(&mut world, handle, false).reserve_destination([1.; 3]);
@@ -4644,7 +4639,7 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
             ..Default::default()
         },
     );
-    let group = world.groups_mut().get_raw_mut(raw).unwrap();
+    let group = world.groups_mut().get_mut(key).unwrap();
     assert_eq!(group.references, 2);
     assert_eq!(group.destinations.get(&420), Some(&[1.; 3]));
     group.destinations.insert(421, [2.; 3]);
@@ -4655,7 +4650,7 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
     assert!(world.groups().get(key).unwrap().requests.is_empty());
     assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, None);
     UnitStep::new(&mut world, handle, false).reserve_destination([3.; 3]);
-    let group = world.groups().get_raw(raw).unwrap();
+    let group = world.groups().get(key).unwrap();
     assert_eq!(group.references, 1);
     assert!(!group.destinations.contains_key(&420));
     assert!(group.destinations.contains_key(&421));
@@ -4704,9 +4699,8 @@ mod retirement_tests {
     fn empty_group_retires_in_the_release_edit_unless_the_goal_still_needs_delivery() {
         let mut world = World::new();
         let group = new_active_group(&mut world, None);
-        let key = group.to_raw();
         assert!(ReleaseGroup(group).apply_in(&mut world).is_none());
-        assert!(world.groups().get_raw(key).is_none());
+        assert!(world.groups().get(group).is_none());
 
         let pending = new_active_group(&mut world, None);
         live_group(&mut world, pending).goal = Some(GoalId::fixture(7));

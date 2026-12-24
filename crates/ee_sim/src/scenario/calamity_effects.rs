@@ -4,7 +4,7 @@
 use super::effect_types::TaskTarget;
 use super::run_state::{EeScenarioRunLists, EeScenarioRunState};
 use crate::ids::UnitHandle;
-use crate::tech::calamity_class::{target_kind, ClassSnapshot, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
+use crate::tech::calamity_class::{target_kind, ClassSnapshot, TargetKind};
 use crate::tech::calamity_record::{CastAdmission, CastOrder, CastTarget};
 
 /// Index in the scenario calamity table, distinct from the class handle and target type.
@@ -57,15 +57,15 @@ impl MemberTarget {
 }
 
 pub trait CalamityEffects {
-    fn select_calamity(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<u32>;
+    fn select_calamity(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<TargetKind>;
     fn cast_immediate(&mut self, kind: CalamityIndex, request: ImmediateCast, sim_world: &mut crate::World);
-    fn task_calamity_target(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<u32>;
+    fn task_calamity_target(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<TargetKind>;
     fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, sim_world: &mut crate::World);
 }
 
-fn select(state: &mut EeScenarioRunState, class: Option<ClassSnapshot>) -> Option<u32> {
+fn select(state: &mut EeScenarioRunState, class: Option<ClassSnapshot>) -> Option<TargetKind> {
     state.mCalamity = class.and_then(|c| c.handle);
-    class.filter(|c| c.handle.is_some()).map(|c| target_kind(c.kind))
+    class.filter(|c| c.handle.is_some()).and_then(|c| c.kind).map(target_kind)
 }
 
 fn immediate_order(class: u32, target: CastTarget) -> CastOrder {
@@ -73,10 +73,10 @@ fn immediate_order(class: u32, target: CastTarget) -> CastOrder {
     CastOrder { class, caster, player: 0, target }
 }
 
-fn accepts(target_type: u32, target: TaskTarget) -> bool {
+fn accepts(target_type: TargetKind, target: TaskTarget) -> bool {
     matches!(
         (target_type, target),
-        (EE_CALAMITY_TARGET_UNIT, TaskTarget::Unit(_)) | (EE_CALAMITY_TARGET_LOCATION, TaskTarget::Tile(..))
+        (TargetKind::Unit, TaskTarget::Unit(_)) | (TargetKind::Location, TaskTarget::Tile(..))
     )
 }
 
@@ -247,7 +247,7 @@ impl<'a> CalamityChoices<'a> {
         use crate::tech::{calamity_cast_world, calamity_class::ClassKey};
         let w = self.world;
         let class = w.calamity_classes.class(ClassKey::Handle(state.mCalamity))?;
-        if !accepts(target_kind(class.kind), target) {
+        if !class.kind.is_some_and(|kind| accepts(target_kind(kind), target)) {
             return None;
         }
         let complex = ScenarioUnit::PlayerBucket(caster).complex_in(w);
@@ -278,7 +278,7 @@ mod live {
     use crate::units::goal_calls;
 
     impl CalamityEffects for EeScenarioHost<'_> {
-        fn select_calamity(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<u32> {
+        fn select_calamity(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<TargetKind> {
             let state = self.ctx.run_state_mut()?;
             self.scene.shared?;
             let snapshot = sim_world.calamity_classes.class(ClassKey::Index(kind.0));
@@ -296,7 +296,7 @@ mod live {
             }
         }
 
-        fn task_calamity_target(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<u32> {
+        fn task_calamity_target(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<TargetKind> {
             self.select_calamity(kind, sim_world)
         }
 
@@ -333,12 +333,16 @@ fn first_compatible(nodes: &[i32], mut contains: impl FnMut(i32) -> bool) -> Opt
 #[cfg(test)]
 use super::effect_trace::Trace;
 #[cfg(test)]
+fn recorded_target(answer: i64) -> Option<TargetKind> {
+    [TargetKind::Global, TargetKind::Location, TargetKind::Unit].into_iter().find(|&target| target as i64 == answer)
+}
+#[cfg(test)]
 impl<T: super::host::Host> CalamityEffects for T {
-    fn select_calamity(&mut self, kind: CalamityIndex, _: &crate::World) -> Option<u32> {
+    fn select_calamity(&mut self, kind: CalamityIndex, _: &crate::World) -> Option<TargetKind> {
         if self.record(Trace::CalClass, &[i64::from(kind.0)]) == 0 {
             return None;
         }
-        self.record(Trace::CalType, &[i64::from(kind.0)]).try_into().ok()
+        recorded_target(self.record(Trace::CalType, &[i64::from(kind.0)]))
     }
     fn cast_immediate(&mut self, kind: CalamityIndex, request: ImmediateCast, sim_world: &mut crate::World) {
         use super::host::ScenarioRead;
@@ -378,8 +382,8 @@ impl<T: super::host::Host> CalamityEffects for T {
             }
         }
     }
-    fn task_calamity_target(&mut self, kind: CalamityIndex, _: &crate::World) -> Option<u32> {
-        self.record(Trace::CalTargetKind, &[i64::from(kind.0)]).try_into().ok()
+    fn task_calamity_target(&mut self, kind: CalamityIndex, _: &crate::World) -> Option<TargetKind> {
+        recorded_target(self.record(Trace::CalTargetKind, &[i64::from(kind.0)]))
     }
     fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, _sim_world: &mut crate::World) {
         let valid = match target {
@@ -402,8 +406,8 @@ impl<T: super::host::Host> CalamityEffects for T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::EECalamityEnum as Calamity;
     use crate::ids::CalamityClassHandle;
-    use crate::tech::calamity_update::kind;
 
     #[test]
     fn area_scan_keeps_current_occupants_and_loads_later_tiles_only_when_reached() {
@@ -447,10 +451,10 @@ mod tests {
             world.install_map(map);
             let class = ClassSnapshot {
                 handle: Some(CalamityClassHandle::fixture(9)),
-                kind: kind::EARTHQUAKE,
+                kind: Some(Calamity::kCalamityEarthquake),
                 cast: EeCalamityCast {
                     mode: EeCalamityCastMode::Location,
-                    class_enum: kind::EARTHQUAKE,
+                    class_enum: Some(Calamity::kCalamityEarthquake),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -485,7 +489,7 @@ mod tests {
         let expected = |x, y, result| {
             let words = [
                 0,
-                kind::EARTHQUAKE as u32,
+                Calamity::kCalamityEarthquake as u32,
                 u32::MAX,
                 2.5f32.to_bits(),
                 1.5f32.to_bits(),
@@ -505,14 +509,14 @@ mod tests {
             let payload = words.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
             record_bytes(u32::from_le_bytes(tag), &payload)
         };
-        let started = record(*b"CALS", &[kind::EARTHQUAKE as u32, 0, 0, 1]);
+        let started = record(*b"CALS", &[Calamity::kCalamityEarthquake as u32, 0, 0, 1]);
         let created = record(*b"CALC", &[1, 1, u32::MAX, 0, 1, 0, 0, 1]);
         assert_eq!(bytes, [expected(0, 1, 1), expected(1, 0, 0), started, created].concat());
         owner.inspect(|w| {
             let db = &w.active_casts;
             assert_eq!(db.active_count(), 1);
             let (_, kind, _, links) = db.order(0).expect("simulation-owned earthquake");
-            assert_eq!((kind, links.mClass), (kind::EARTHQUAKE, Some(CalamityClassHandle::fixture(9))));
+            assert_eq!((kind, links.mClass), (Calamity::kCalamityEarthquake, Some(CalamityClassHandle::fixture(9))));
             let p = links.mTargetLocation;
             assert_eq!((p.x, p.y, p.z), (1.5, 0.5, 3.25));
         });
@@ -532,8 +536,14 @@ mod tests {
         let mut state = EeScenarioRunState::default();
         let tile = TaskTarget::Tile(-1, 5);
         let unit = TaskTarget::Unit(5);
-        for (kind, expected, rejected) in [(kind::PLAGUE, unit, tile), (kind::EARTHQUAKE, tile, unit)] {
-            let class = ClassSnapshot { handle: Some(CalamityClassHandle::fixture(31)), kind, ..Default::default() };
+        for (kind, expected, rejected) in
+            [(Calamity::kCalamityPlague, unit, tile), (Calamity::kCalamityEarthquake, tile, unit)]
+        {
+            let class = ClassSnapshot {
+                handle: Some(CalamityClassHandle::fixture(31)),
+                kind: Some(kind),
+                ..Default::default()
+            };
             let target = select(&mut state, Some(class)).unwrap();
             assert_eq!(state.mCalamity, Some(CalamityClassHandle::fixture(31)));
             assert!(accepts(target, expected));

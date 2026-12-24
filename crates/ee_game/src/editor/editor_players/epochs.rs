@@ -53,8 +53,9 @@ impl EpochRange {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct EpochField {
+/// The start or end epoch of a player row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct EpochField {
     pub row: usize,
     pub start: bool,
 }

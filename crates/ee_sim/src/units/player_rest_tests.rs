@@ -458,7 +458,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         let upgrade = crate::units::uc_rest::create_upgrade(&mut world, class);
         world.upgrade_mut(upgrade).unwrap().fields.mMaxHitPoints = 42;
         let mut pl = Box::new(crate::world::Player::new());
-        pl.objects.upgrades = vec![0, upgrade];
+        pl.objects.upgrades = vec![None, upgrade];
         pl.objects.mTechnologies = Some(tree);
         pl.fields.mPopulationLimitBonus = 7;
         let player = world.name_player(&mut pl);
@@ -483,7 +483,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
                         reload.file = MemoryFile::new(ee_base::fs::MemoryBuffer::new(1000, true, 1));
                     }
                     owner.update(|w| {
-                        assert_eq!(w.tech().tree_fields(tree).mPlayer.raw(), player.raw());
+                        assert_eq!(w.tech().tree_fields(tree).mPlayer, Some(player));
                         assert_eq!(w.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 73);
                         let p = w.player_by_handle_mut(player).unwrap();
                         assert_eq!(p.fields.mPopulationLimitBonus, 0);
@@ -585,7 +585,7 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
         let mut pl = Box::new(crate::world::Player::new());
         pl.lists = Some(Box::default());
         let handle = world.register_unplaced_player(pl);
-        world.stage_player(slot, handle.raw());
+        world.stage_player(slot, handle);
         slot
     });
     let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
@@ -594,7 +594,7 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
         add_to_repatrol(&mut world, unit);
     }
     for slot in [first, second] {
-        let pl = world.player_by_handle(world.player_handle(slot)).unwrap();
+        let pl = world.player_by_handle(world.player_key(slot)).unwrap();
         assert_eq!(pl.lists.as_ref().unwrap().repatrol, [unit]);
     }
     assert_eq!(world.units().holders(id), Some(3));
@@ -607,8 +607,7 @@ fn editor_restores_epochs_only_for_an_installed_tree() {
     let tree = world.tech_mut().new_tree();
     pl.objects.mTechnologies = Some(tree);
     let player = world.register_unplaced_player(pl);
-    world.tech_mut().tree_fields_mut(tree).mPlayer =
-        crate::units::player_objects::HumanPlayerHandle::from_raw(player.raw());
+    world.tech_mut().tree_fields_mut(tree).mPlayer = Some(player);
     assert!(restore_epochs(&mut world, player, (2, 9)).is_none());
     world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), player);
     let (_, owner) = restore_epochs(&mut world, player, (2, 9)).unwrap();

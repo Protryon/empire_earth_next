@@ -1,16 +1,12 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::unit_ids::{EEUnitActionID, EEUnitFamily};
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalHost as UnitGoalHost, OpHost};
 use crate::world::goal::GoalKind;
 use crate::world::UnitView;
-
-/// `kActionInitialAttackState` (ee/EEUnitAction.h).
-pub const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
-/// `kActionCheckRange`: the attack goals' first action.
-pub const ACTION_CHECK_RANGE: i32 = 2013;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Attacker {
@@ -25,7 +21,7 @@ impl Attacker {
         let Some((u, Some(class))) = rec::unit_and_class_in(w, unit) else {
             return Self::default();
         };
-        let player = rec::player_handle_in(w, u.rts.mPlayer);
+        let player = u.rts.mPlayer.and_then(|id| w.player_key(id));
         Self {
             human: kind_of(w, player) == EeUnitsPlayerKindTag::Human,
             projectile: class.fields.mIsProjectile,
@@ -55,7 +51,7 @@ impl GoalCapture {
                 [2, u32::from(kind), unit, target, u32::from(result), x, y, z, 0, 0]
             }
             Self::HealWork { elapsed } => {
-                let words = [6, unit, target, hp as u32, elapsed];
+                let words = [super::cg_query::ShotRecord::HealWork as u32, unit, target, hp as u32, elapsed];
                 return fold(Batch::Shots, words.map(u32::to_le_bytes).as_flattened());
             }
         };
@@ -74,7 +70,7 @@ pub enum AttackActivity {
 
 impl AttackActivity {
     pub(crate) fn counts(self, family: u32) -> bool {
-        self == Self::Restore { live: false } || family != super::goal_attack::FAMILY_ANIMAL
+        self == Self::Restore { live: false } || family != EEUnitFamily::kUnitFamilyAnimal as u32
     }
 
     pub(crate) fn apply(self, world: &mut crate::World, actor: Option<UnitHandle>, target: Option<UnitHandle>) {
@@ -87,14 +83,13 @@ impl AttackActivity {
         if !self.counts(family) {
             return;
         }
-        let Some(player) =
-            UnitView::from_world_id(world, attacker).and_then(|u| u.player_in(world)).map(|p| p.handle())
+        let Some(player) = UnitView::from_world_id(world, attacker).and_then(|u| u.player_in(world)).map(|p| p.key())
         else {
             return;
         };
         crate::units::player::with_player_mut_in(
             world,
-            crate::units::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(player)),
+            crate::units::player::PlayerLookup::SlotOf(Some(player)),
             |pl| {
                 if self == Self::End {
                     pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_sub(1);
@@ -151,9 +146,6 @@ pub trait GoalHost {
     // the actual goal and unit records.
     fn text_id(&mut self, _unit: Option<UnitHandle>, _world: &crate::World) -> u32 {
         0
-    }
-    fn text_tile(&mut self, _unit: Option<UnitHandle>) -> (i32, i32) {
-        (0, 0)
     }
     fn text_health(&mut self, _unit: Option<UnitHandle>) -> i32 {
         0
@@ -217,7 +209,7 @@ pub trait GoalHost {
     }
     fn start_attack(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         let unit = unit.expect("the attacker's unit");
-        self.unit_host().start_action(unit, ACTION_INITIAL_ATTACK_STATE, sim_world);
+        self.unit_host().start_action(unit, EEUnitActionID::kActionInitialAttackState as i64, sim_world);
     }
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, hp: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]
@@ -595,7 +587,7 @@ impl GoalMutation for GroundReservation {
         #[cfg(not(test))]
         let world = crate::units::step::UnitStep::for_tick(world, unit).reserve_destination(out.map(f32::from_bits));
         let grouped =
-            crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.active_group_handle() != 0);
+            crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.active_group_id().is_some());
         let capture = GoalRecord::in_world(world, goal).observe(
             unit,
             None,

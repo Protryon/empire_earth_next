@@ -378,7 +378,7 @@ impl ModTable {
 
     pub fn set(&mut self, row: usize, field: FieldId, k: usize, value: &Value) -> Result<(), String> {
         self.check_place(row, field, k)?;
-        let Name { script: what, slot, .. } = &self.names[field.0];
+        let Name { script: what, slot, layout } = &self.names[field.0];
         let (slot, number_type) = (*slot, self.number_type(field));
         let r = &mut self.rows[row];
         match (slot, value) {
@@ -404,6 +404,11 @@ impl ModTable {
                         return Err(format!("{what} takes a number a 32-bit float holds, not {v}"));
                     }
                     _ => {}
+                }
+                if let Some(least) = self.spec.least_of(layout).filter(|&least| *v < f64::from(least)) {
+                    let name = r.id.as_deref().map(String::from_utf8_lossy);
+                    let of = name.map_or_else(|| format!("the new row {row}"), |id| id.into_owned());
+                    return Err(format!("{what} of {of} ({}) is at least {least}, not {v}", self.spec.name));
                 }
                 match slot {
                     Slot::Record(f) => write_number(&mut r.record, f, k, *v),
@@ -650,6 +655,22 @@ mod tests {
         t.set(1, float, 0, &Value::Number(0.1)).unwrap();
         assert_eq!(t.get(1, whole, 0), Ok(Value::Number(-7.0)));
         assert_eq!(t.get(1, float, 0), Ok(Value::Number(0.1f32 as f64)));
+    }
+
+    #[test]
+    fn a_class_keeps_at_least_one_tile() {
+        let classes = table("dbobjects");
+        let mut data = 1u32.to_le_bytes().to_vec();
+        data.resize(4 + classes.record.size as usize, 0);
+        let mut t = ModTable::load(classes, &data).unwrap();
+        t.rows[0].id = Some(Bytes::from(b"farm".to_vec()));
+        let (size, _) = t.find_name("tile_size").unwrap();
+        t.set(0, size, 0, &Value::Number(3.0)).unwrap();
+        let why = t.set(0, size, 0, &Value::Number(0.0)).unwrap_err();
+        assert_eq!(why, "tile_size of farm (dbobjects) is at least 1, not 0");
+        assert_eq!(t.get(0, size, 0), Ok(Value::Number(3.0)));
+        let new = t.add_row(0);
+        assert!(t.set(new, size, 0, &Value::Number(-1.0)).unwrap_err().contains("the new row 1"));
     }
 
     #[test]

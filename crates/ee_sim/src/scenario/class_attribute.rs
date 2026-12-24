@@ -7,6 +7,7 @@ use crate::scenario::effect_types::AttributeChange;
 use crate::scenario::ftol;
 use crate::scenario::host::Host;
 use crate::scenario::host::ScenarioRead;
+use crate::scenario::kinds::AmountMode;
 
 /// Scenario amounts are signed and integer adjustments wrap before the lower bound is applied.
 #[derive(Clone, Copy)]
@@ -91,13 +92,13 @@ pub fn modify_unit_attribute<H: Host + super::class_effects::ClassEffects>(
 }
 
 /// `EEChangeUnit`'s amount for one unit value: a percent of `base` (rounded as `UMFloatToLong`) when `percent`, then
-/// added to (`mode` 0) or taken from (1) `current`, or the amount itself (2, exactly); with `clamp`, at least 0.
-pub fn unit_amount(percent: bool, mode: i32, amount: i32, base: f32, current: i32, clamp: bool) -> i32 {
+/// added to or taken from `current`, or the amount itself (exactly); with `clamp`, at least 0.
+pub fn unit_amount(percent: bool, mode: AmountMode, amount: i32, base: f32, current: i32, clamp: bool) -> i32 {
     let mut a = if percent { lrintf(base * amount as f32 * 0.01f32) } else { amount };
-    if mode == 0 {
-        a = a.wrapping_add(current);
-    } else if mode == 1 {
-        a = current.wrapping_sub(a);
+    match mode {
+        AmountMode::Increase => a = a.wrapping_add(current),
+        AmountMode::Decrease => a = current.wrapping_sub(a),
+        AmountMode::Exactly => {}
     }
     if clamp && a < 0 {
         a = 0;
@@ -218,10 +219,10 @@ mod tests {
 
     #[test]
     fn unit_amounts_by_mode() {
-        assert_eq!(unit_amount(false, 0, 5, 0.0, 10, true), 15);
-        assert_eq!(unit_amount(false, 1, 15, 0.0, 10, true), 0);
-        assert_eq!(unit_amount(false, 1, 15, 0.0, 10, false), -5);
-        assert_eq!(unit_amount(true, 2, 50, 30.0, 10, true), 15);
+        assert_eq!(unit_amount(false, AmountMode::Increase, 5, 0.0, 10, true), 15);
+        assert_eq!(unit_amount(false, AmountMode::Decrease, 15, 0.0, 10, true), 0);
+        assert_eq!(unit_amount(false, AmountMode::Decrease, 15, 0.0, 10, false), -5);
+        assert_eq!(unit_amount(true, AmountMode::Exactly, 50, 30.0, 10, true), 15);
     }
 
     #[test]

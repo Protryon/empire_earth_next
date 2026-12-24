@@ -11,6 +11,13 @@
 use crate::sound::fake::{hex, signed, Fake};
 use crate::sound::manager::{result_code, CategoryId, Host, InstanceId, Node, Place, SampleId, SoundManager, OK};
 
+/// The original's answer: a sound on the first channel, 0, was not playing.
+fn original_is_playing(h: &Fake, n: Node) -> bool {
+    let channel = h.node(n).sample.and_then(|s| h.sample_channel(s));
+    assert_eq!(SoundManager::node_is_playing(h, n), channel.is_some());
+    channel.is_some_and(|channel| channel != 0)
+}
+
 struct Run {
     h: Fake,
     m: Option<SoundManager>,
@@ -108,7 +115,7 @@ impl Run {
             cat.join(","),
             snd.join(","),
             os.join(","),
-            m.next_instance_id,
+            m.next_instance_id.raw(),
             m.available_channels,
             self.h.live_nodes()
         )
@@ -217,10 +224,11 @@ impl Run {
                     "get" => {
                         let id = instance(t);
                         let a = m.is_looping(h, id) as u8;
-                        let b = m.is_playing(h, id) as u8;
+                        let node = m.find_instance(h, id);
+                        let b = node.is_some_and(|n| original_is_playing(h, n)) as u8;
                         let (pan, pitch, vol) = (m.pan(h, id), m.pitch(h, id), m.volume(h, id));
                         let (sid, rate) = (m.sample_id(h, id), m.sample_rate(h, id));
-                        let left = m.time_left_of(h, id);
+                        let left = m.time_left_of(h, id).raw();
                         format!(
                             "{a},{b},{},{},{},{},{rate},{left}",
                             hex(pan),
@@ -233,7 +241,7 @@ impl Run {
                         Some(n) => format!(
                             "{},{},{},{},{},{}",
                             SoundManager::node_is_looping(h, n) as u8,
-                            SoundManager::node_is_playing(h, n) as u8,
+                            original_is_playing(h, n) as u8,
                             hex(SoundManager::node_pan(h, n)),
                             hex(SoundManager::node_pitch(h, n)),
                             signed(h.node(n).sample_id.map(SampleId::raw)),
@@ -241,7 +249,7 @@ impl Run {
                         ),
                         None => format!("0,0,{},{},-1,-1", hex(0.0), hex(0.0)),
                     },
-                    "total" => m.total_play_time_of(h, sample(t)).to_string(),
+                    "total" => m.total_play_time_of(h, sample(t)).raw().to_string(),
                     "scav" => {
                         let muted = arg::<u8>(t, 1) != 0;
                         m.update_one_shots(h);

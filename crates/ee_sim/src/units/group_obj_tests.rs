@@ -16,7 +16,7 @@ use crate::ids::{GoalId, HerdHandle, PathRequestId, PlayerHandle, PlayerKey, Tow
 use crate::units::player_body::RepairRecords;
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, ListOp};
 use crate::units::save_prim::{Primitive, SaveIo};
-use crate::world::group::GroupKind;
+use crate::world::group::{GroupKind, HotKeyLink};
 use std::collections::{BTreeMap, VecDeque};
 
 const PLAYER: u64 = 0x5000;
@@ -31,7 +31,7 @@ struct World {
     append_on_release: Option<(GroupId, u64)>,
     append_on_delete: Option<(GroupId, u64)>,
     reverse_on_notice: Option<GroupId>,
-    switch_on_notice: Option<(usize, u64)>,
+    switch_on_notice: Option<(usize, GroupId)>,
     flags: BTreeMap<u64, [u8; 17]>,
     remove_on_delivery: Option<(GroupId, u64)>,
     move_on_delivery: Option<(u64, i64)>,
@@ -42,12 +42,12 @@ struct World {
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
     log: Vec<String>,
     current: u64,
-    selected: u64,
-    hot_keys: Vec<u64>,
+    selected: Option<GroupId>,
+    hot_keys: Vec<Option<GroupId>>,
     slot_reads: std::cell::Cell<usize>,
     lists: BTreeMap<(u64, GroupList), Vec<GroupId>>,
     keeps: BTreeMap<u32, bool>,
-    selections: [u64; 2],
+    selections: [Option<GroupId>; 2],
     viewed: u64,
     sees_all: bool,
     hidden: Option<u64>,
@@ -139,7 +139,7 @@ impl World {
                 unit_type,
                 kind_flags,
                 category: 1,
-                stats: 0x200 + unit_type as u64,
+                stats: Some(crate::ids::StatsHandle::fixture(0x200 + unit_type as usize)),
                 max_hit_points: 10,
                 max_velocity: unit_type as f32,
                 ..Default::default()
@@ -182,9 +182,9 @@ impl GroupRecords for World {
     fn player_group_slots(&self, _player: impl PlayerKey) -> PlayerGroupSlots {
         self.slot_reads.set(self.slot_reads.get() + 1);
         PlayerGroupSlots {
-            active: GroupId::from_raw(self.selections[0]),
-            selected: GroupId::from_raw(self.selections[1]),
-            hot_keys: std::array::from_fn(|i| self.hot_keys.get(i).copied().and_then(GroupId::from_raw)),
+            active: self.selections[0],
+            selected: self.selections[1],
+            hot_keys: std::array::from_fn(|i| self.hot_keys.get(i).copied().flatten()),
         }
     }
     fn world_players(&self) -> Vec<Option<PlayerHandle>> {
@@ -215,18 +215,18 @@ impl GroupRecords for World {
         self.units.keys().filter_map(|&unit| UnitHandle::from_u64(unit)).collect()
     }
     fn saved_group_at(&self, _player: impl PlayerKey, index: i64) -> Option<GroupId> {
-        self.hot_keys.get(index as usize).copied().and_then(GroupId::from_raw)
+        self.hot_keys.get(index as usize).copied().flatten()
     }
     fn viewed_unit(&self, _player: impl PlayerKey) -> Option<UnitHandle> {
         UnitHandle::from_u64(self.viewed)
     }
     fn selection_pair(&self, _player: impl PlayerKey) -> SelectionPair {
-        SelectionPair { active: GroupId::from_raw(self.selections[0]), selected: GroupId::from_raw(self.selections[1]) }
+        SelectionPair { active: self.selections[0], selected: self.selections[1] }
     }
     fn area_effect_radius(&self, _template: i64) -> f32 {
         2.0
     }
-    fn current_selection(&self) -> Option<(PlayerHandle, u64)> {
+    fn current_selection(&self) -> Option<(PlayerHandle, Option<GroupId>)> {
         Some((PlayerHandle::from_u64(self.current)?, self.selected))
     }
     fn member_by_id(&self, id: u32) -> Option<UnitHandle> {
@@ -444,7 +444,7 @@ impl GroupHost for World {
     fn post_saved_group(&mut self, index: i32, sim_world: &mut crate::World) {
         self.log.push(format!("post saved {index}"));
         if let Some((slot, group)) = self.switch_on_notice.take() {
-            self.hot_keys[slot] = group;
+            self.hot_keys[slot] = Some(group);
             self.current = OTHER_PLAYER;
         }
         if let Some(group) = self.reverse_on_notice.take() {
@@ -668,7 +668,7 @@ fn player_copy_keeps_the_viewed_handle_and_reads_the_source_after_releases() {
         .arena
         .clone()
         .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
-    w.selections = [active.to_raw(), selected.to_raw()];
+    w.selections = [Some(active), Some(selected)];
     w.viewed = old;
     w.arena.clone().edit(|sim_world| add(&mut w, active, UnitHandle::from_u64(old).unwrap(), sim_world));
     w.arena.clone().edit(|sim_world| add(&mut w, selected, UnitHandle::from_u64(old).unwrap(), sim_world));
@@ -706,7 +706,7 @@ fn a_selection_adds_once_sorts_and_stamps_its_changes() {
         .clone()
         .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
     w.current = PLAYER;
-    w.selected = g.to_raw();
+    w.selected = Some(g);
     {
         let clock = w.inspect(|world, _| world.shared.clock.clone());
         clock.set_presentation_ms(1);
@@ -765,10 +765,10 @@ fn the_selection_sorter_follows_its_rules() {
     let strong = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(2)), melee: true, attack: 5.0, ..base };
     let weak = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(3)), attack: 1.0, ..base };
     assert!(selection_less(&strong, &weak));
-    let slow = GroupUnit { stats: 1, max_velocity: 1.0, ..base };
-    let fast = GroupUnit { stats: 2, max_velocity: 2.0, ..base };
+    let slow = GroupUnit { stats: Some(crate::ids::StatsHandle::fixture(1)), max_velocity: 1.0, ..base };
+    let fast = GroupUnit { stats: Some(crate::ids::StatsHandle::fixture(2)), max_velocity: 2.0, ..base };
     assert!(velocity_less(&slow, &fast) && !velocity_less(&fast, &slow));
-    let few = GroupUnit { stats: 1, hit_points: 2, ..base };
+    let few = GroupUnit { stats: Some(crate::ids::StatsHandle::fixture(1)), hit_points: 2, ..base };
     assert!(velocity_less(&few, &slow));
 }
 
@@ -818,7 +818,7 @@ fn short_group_read_preserves_the_failed_id_slot_without_consuming_a_selection_i
         .arena
         .clone()
         .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
-    w.arena.clone().edit(|sim_world| set_saved_group_in(&w, group, 7, sim_world));
+    w.arena.clone().edit(|sim_world| set_saved_group_in(&w, group, HotKeyLink::Slot(7), sim_world));
     let mut file = File::default();
     for word in [8, 2, 55] {
         assert_eq!(file.write_ulong(word), 0);
@@ -827,7 +827,7 @@ fn short_group_read_preserves_the_failed_id_slot_without_consuming_a_selection_i
     w.inspect(|world, _| {
         assert!(units(world, group).is_empty());
         assert_eq!(world.groups().get(group).unwrap().saved_units, [55, 0]);
-        assert_eq!(saved_group_of(world, group), 7);
+        assert_eq!(saved_group_of(world, group), HotKeyLink::Slot(7));
     });
     w.update_world(|world| world.groups_mut().get_mut(group).unwrap().units.clear());
     w.arena.clone().edit(|sim_world| dereference(&mut w, group, sim_world));
@@ -842,7 +842,7 @@ fn a_selection_saves_and_repairs_as_the_original() {
         w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), 1, sim_world));
     let hot2 =
         w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), 2, sim_world));
-    w.hot_keys = vec![hot.to_raw(), hot2.to_raw()];
+    w.hot_keys = vec![Some(hot), Some(hot2)];
     let g = w
         .arena
         .clone()
@@ -851,7 +851,7 @@ fn a_selection_saves_and_repairs_as_the_original() {
     {
         w.arena.clone().edit(|sim_world| add(&mut w, g, UnitHandle::from_u64(a).unwrap(), sim_world));
         w.arena.clone().edit(|sim_world| add(&mut w, g, UnitHandle::from_u64(b).unwrap(), sim_world));
-        w.arena.clone().edit(|sim_world| set_saved_group_in(&w, g, hot2.to_raw(), sim_world));
+        w.arena.clone().edit(|sim_world| set_saved_group_in(&w, g, HotKeyLink::Group(hot2), sim_world));
         assert_eq!(w.inspect(|world, records| save(world, records, g, &mut f)), 0);
         let v: Vec<i64> = f.values.iter().map(|x| x.1).collect();
         // the formation kind 0, two ids, the saved group's slot
@@ -866,14 +866,14 @@ fn a_selection_saves_and_repairs_as_the_original() {
             [11, 12],
             "ids until RepairPointers"
         );
-        assert_eq!(w.inspect(|world, _| saved_group_of(world, l)) as usize, 1);
-        w.selections[0] = l.to_raw();
+        assert_eq!(w.inspect(|world, _| saved_group_of(world, l)), HotKeyLink::Slot(1));
+        w.selections[0] = Some(l);
         w.arena.clone().edit(|sim_world| {
             repair_pointers(&mut w, GroupSource::Active(PlayerHandle::from_u64(PLAYER).unwrap()), sim_world)
         });
         assert_eq!(w.inspect(|world, _| units(world, l)), UnitHandle::known([a, b]));
         // the adds forgot the saved group (AddIfAbsent): the repair reads index 0, as the original did
-        assert_eq!(w.inspect(|world, _| saved_group_of(world, l)), hot.to_raw());
+        assert_eq!(w.inspect(|world, _| saved_group_of(world, l)), HotKeyLink::Group(hot));
         // none saved: -1; an empty selection keeps it
         let e = w
             .arena
@@ -888,7 +888,7 @@ fn a_selection_saves_and_repairs_as_the_original() {
             .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
         w.update_world(|world| load(world, e2, &mut f2));
         w.arena.clone().edit(|sim_world| repair_pointers(&mut w, GroupSource::Known(e2), sim_world));
-        assert_eq!(w.inspect(|world, _| saved_group_of(world, e2)), 0);
+        assert_eq!(w.inspect(|world, _| saved_group_of(world, e2)), HotKeyLink::None);
         for x in [g, l, e, e2, hot, hot2] {
             w.arena.clone().edit(|sim_world| dereference(&mut w, x, sim_world));
         }
@@ -1266,7 +1266,7 @@ fn a_saved_group_without_a_formation_releases_the_default() {
     let mut restore = GroupRestore::new(vec![vec![SavedGroup::default()]]);
     let restored = w.update_world(|world| {
         assert!(restore.advance(world).is_none());
-        let restored = world.player_groups(player.raw_u64(), GroupList::Running)[0];
+        let restored = world.player_groups(player, GroupList::Running)[0];
         assert_eq!(formation_of_in(world, restored), None);
         restored
     });
@@ -1318,13 +1318,13 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
         assert_eq!(requests(world, group).len(), 4);
         assert_eq!(units(world, group), UnitHandle::known([unit.raw_u64()]));
         assert_eq!(world.snapshot(unit).active_group, Some(group));
-        assert!(world.player_groups(player.raw_u64(), GroupList::Running).is_empty());
+        assert!(world.player_groups(player, GroupList::Running).is_empty());
         request::register(world, 113, request::Attach::Group { group: GroupId::from_parts(902, 1), key: 8 });
         assert!(restore.advance(world).is_none());
         assert!(matches!(request::begin_resolve(world).remove(&113),
             Some(request::Attach::Group { group: owner, key: 13 }) if owner == group));
-        assert_eq!(world.player_groups(player.raw_u64(), GroupList::Running).len(), 1);
-        assert_eq!(world.player_groups(player.raw_u64(), GroupList::Pending).len(), 1);
+        assert_eq!(world.player_groups(player, GroupList::Running).len(), 1);
+        assert_eq!(world.player_groups(player, GroupList::Pending).len(), 1);
         assert_eq!(world.path_requests.len(), 4, "missing players never allocate paths");
     });
 }
@@ -1332,7 +1332,7 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
 #[test]
 fn active_group_writer_freezes_only_the_group_currently_being_written() {
     struct Writer {
-        groups: [u64; 2],
+        groups: [GroupId; 2],
         file: File,
     }
     impl SaveIo for Writer {
@@ -1344,7 +1344,7 @@ fn active_group_writer_freezes_only_the_group_currently_being_written() {
         fn before_group(&mut self, world: &mut crate::World) {
             if self.file.values.len() == 2 {
                 for group in self.groups {
-                    world.groups_mut().get_raw_mut(group).unwrap().fields.mAction = 72;
+                    world.groups_mut().get_mut(group).unwrap().fields.mAction = 72;
                 }
             }
         }
@@ -1360,10 +1360,9 @@ fn active_group_writer_freezes_only_the_group_currently_being_written() {
         w.arena
             .clone()
             .edit(|sim_world| new(&mut w, GroupKind::Active, PlayerHandle::from_u64(PLAYER), index, sim_world))
-            .to_raw()
     });
-    w.lists.insert((PLAYER, GroupList::Running), groups.map(|id| GroupId::from_raw(id).unwrap()).to_vec());
-    w.update_world(|world| world.groups_mut().get_raw_mut(groups[0]).unwrap().fields.mAction = 71);
+    w.lists.insert((PLAYER, GroupList::Running), groups.to_vec());
+    w.update_world(|world| world.groups_mut().get_mut(groups[0]).unwrap().fields.mAction = 71);
     let mut writer = Writer { groups, file: File::default() };
     w.arena.clone().edit(|sim_world| save_all(&mut w, &mut writer, sim_world));
     let lists = load_all(&mut writer.file).unwrap();
@@ -1441,7 +1440,7 @@ fn active_groups_save_load_and_restore() {
         let r = group;
         w.update_world(|world| {
             assert!(restore.advance(world).is_none());
-            assert_eq!(world.player_groups(player.raw_u64(), GroupList::Running), [group]);
+            assert_eq!(world.player_groups(player, GroupList::Running), [group]);
             assert_eq!(units(world, r), UnitHandle::known([first.raw_u64(), second.raw_u64()]));
             assert_eq!(world.snapshot(first).active_group, Some(group));
             assert_eq!(world.snapshot(second).active_group, None);
@@ -1490,23 +1489,25 @@ fn the_players_groups_finish_release_and_validate() {
         w.lists.insert((PLAYER, GroupList::Running), vec![busy]);
         // validation: a dead unit leaves the running group, which finishes
         w.selections = [
-            w.arena
-                .clone()
-                .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world))
-                .to_raw(),
-            w.arena
-                .clone()
-                .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world))
-                .to_raw(),
-        ];
-        w.hot_keys = (0..20)
-            .map(|i| {
+            Some(
                 w.arena
                     .clone()
-                    .edit(|sim_world| new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), i + 1, sim_world))
-                    .to_raw()
-            })
-            .collect();
+                    .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world)),
+            ),
+            Some(
+                w.arena
+                    .clone()
+                    .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world)),
+            ),
+        ];
+        w.hot_keys =
+            (0..20)
+                .map(|i| {
+                    Some(w.arena.clone().edit(|sim_world| {
+                        new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), i + 1, sim_world)
+                    }))
+                })
+                .collect();
         w.u(a).hit_points = 0;
         let validation = GroupValidation::begin(&w, PlayerHandle::from_u64(PLAYER).unwrap());
         w.arena.clone().edit(|sim_world| drain_validation(&mut w, validation, sim_world));
@@ -1618,8 +1619,8 @@ fn foreign_units_require_visibility_and_ignore_a_missing_deselection_id() {
     w.u(foreign).player = PlayerHandle::from_u64(OTHER_PLAYER);
     w.hidden = Some(foreign);
     w.selections = [
-        new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world).to_raw(),
-        new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world).to_raw(),
+        Some(new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world)),
+        Some(new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world)),
     ];
     sel::select_unit(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), 4, true, false, sim_world);
     assert_eq!(w.viewed, 0);
@@ -1641,7 +1642,7 @@ fn a_missing_add_preserves_the_view_but_a_missing_replacement_clears_it() {
     let mut w = World::default();
     let foreign = w.unit(0x40, 4, 7, 0);
     w.u(foreign).player = PlayerHandle::from_u64(OTHER_PLAYER);
-    w.selections[0] = new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world).to_raw();
+    w.selections[0] = Some(new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
     sel::select_unit(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), 4, true, false, sim_world);
     assert_eq!(w.viewed, foreign);
     sel::add_unit_to_selected(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), 99, true, sim_world);
@@ -1659,7 +1660,7 @@ fn a_resource_can_still_be_viewed_after_its_hit_points_run_out() {
     w.u(resource).player = PlayerHandle::from_u64(OTHER_PLAYER);
     w.u(resource).hit_points = 0;
     w.u(resource).resource_amount = 5;
-    w.selections[0] = new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world).to_raw();
+    w.selections[0] = Some(new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
     w.hidden = Some(resource);
     sel::select_unit(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), 4, true, false, sim_world);
     assert_eq!(w.viewed, 0);
@@ -1687,7 +1688,7 @@ fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
         .arena
         .clone()
         .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
-    w.selections[0] = group.to_raw();
+    w.selections[0] = Some(group);
     w.arena.clone().edit(|sim_world| acknowledge(&mut w, group, sim_world));
     assert!(w.log.is_empty());
     w.arena.clone().edit(|sim_world| add(&mut w, group, UnitHandle::from_u64(unit).unwrap(), sim_world));
@@ -1736,7 +1737,7 @@ fn batch_selection_rechecks_duplicates_and_plays_only_the_last_addition() {
         .arena
         .clone()
         .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
-    w.selections[0] = group.to_raw();
+    w.selections[0] = Some(group);
     w.arena.clone().edit(|sim_world| {
         sel::add_units(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[1, 1, 2, 99], false, sim_world)
     });
@@ -1764,16 +1765,18 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
     let foreign = w.unit(0x40, 4, 7, 0);
     w.u(foreign).player = PlayerHandle::from_u64(OTHER_PLAYER);
     w.selections = [
-        w.arena
-            .clone()
-            .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world))
-            .to_raw(),
-        w.arena
-            .clone()
-            .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world))
-            .to_raw(),
+        Some(
+            w.arena
+                .clone()
+                .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world)),
+        ),
+        Some(
+            w.arena
+                .clone()
+                .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world)),
+        ),
     ];
-    let g = crate::ids::GroupId::from_raw(w.selections[0]).expect("group key");
+    let g = w.selections[0].expect("group key");
     {
         // the pick keeps the odd ids; the last plays its sound
         w.arena.clone().edit(|sim_world| {
@@ -1888,9 +1891,7 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
         assert_eq!(w.acks, (change, 3));
         assert_eq!(w.log.len(), 2);
         for s in w.selections {
-            w.arena
-                .clone()
-                .edit(|sim_world| dereference(&mut w, crate::ids::GroupId::from_raw(s).expect("group key"), sim_world));
+            w.arena.clone().edit(|sim_world| dereference(&mut w, s.expect("group key"), sim_world));
         }
     }
 }
@@ -1944,28 +1945,34 @@ impl World {
         self.body_answers.get_mut(name).and_then(|q| q.pop_front()).unwrap_or_default()
     }
 }
+fn typed((old, new): (u64, u64)) -> (UnitHandle, UnitHandle) {
+    (UnitHandle::from_u64(old).unwrap(), UnitHandle::from_u64(new).unwrap())
+}
+fn raw_pairs(swaps: &[(UnitHandle, UnitHandle)]) -> Vec<(usize, usize)> {
+    swaps.iter().map(|(old, new)| (old.raw(), new.raw())).collect()
+}
 impl World {
     fn reset_groups(&mut self, player: u64) {
         use crate::units::player::PlayerMutation;
         let groups = self.update_world(|world| ResetGroups(PlayerHandle::from_u64(player).unwrap()).apply_in(world));
-        self.set_active(player, groups.active.unwrap().to_raw());
-        self.set_selected(player, groups.selected.unwrap().to_raw());
+        self.set_active(player, groups.active);
+        self.set_selected(player, groups.selected);
         for (slot, group) in groups.hot_keys.into_iter().enumerate() {
-            self.set_hot_key(player, group.unwrap().to_raw(), slot);
+            self.set_hot_key(player, group, slot);
         }
     }
-    fn set_active(&mut self, _player: u64, group: u64) {
-        self.log.push(format!("body set_active {:#x} 0 0", group));
+    fn set_active(&mut self, _player: u64, group: Option<GroupId>) {
+        self.log.push(format!("body set_active {:#x} 0 0", group.unwrap().to_raw()));
         self.selections[0] = group;
     }
-    fn set_selected(&mut self, _player: u64, group: u64) {
-        self.log.push(format!("body set_selected {:#x} 0 0", group));
+    fn set_selected(&mut self, _player: u64, group: Option<GroupId>) {
+        self.log.push(format!("body set_selected {:#x} 0 0", group.unwrap().to_raw()));
         self.selections[1] = group;
     }
-    fn set_hot_key(&mut self, _player: u64, group: u64, slot: usize) {
-        self.log.push(format!("body set_hot_key {:#x} {} 0", group, slot));
+    fn set_hot_key(&mut self, _player: u64, group: Option<GroupId>, slot: usize) {
+        self.log.push(format!("body set_hot_key {:#x} {} 0", group.unwrap().to_raw(), slot));
         if self.hot_keys.len() <= slot {
-            self.hot_keys.resize(slot + 1, 0);
+            self.hot_keys.resize(slot + 1, None);
         }
         self.hot_keys[slot] = group;
     }
@@ -1980,7 +1987,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn next_complex(&mut self, player: PlayerHandle, walk: &mut super::player_body::SwapWalk) -> Option<UnitHandle> {
         let previous = walk.previous;
         if previous.is_none() {
-            walk.active = self.selection_pair(player.raw_u64()).active;
+            walk.active = self.selection_pair(player).active;
         }
         self.log.push(format!("body next_complex {:#x} 0 0", UnitHandle::opt_u64(previous)));
         let i = previous.map_or(0, |previous| {
@@ -2061,11 +2068,16 @@ impl crate::units::player_body::PlayerBodyHost for World {
             }
         }
     }
-    fn replace_complex(&mut self, unit: UnitHandle, swaps: &[(u64, u64)]) {
-        self.log.push(format!("swaps complex {:#x} {swaps:x?}", unit.raw()));
+    fn replace_complex(&mut self, unit: UnitHandle, swaps: &[(UnitHandle, UnitHandle)]) {
+        self.log.push(format!("swaps complex {:#x} {:x?}", unit.raw(), raw_pairs(swaps)));
     }
-    fn replace_air_traffic(&mut self, player: PlayerHandle, swaps: &[(u64, u64)], _sim_world: &mut crate::World) {
-        self.log.push(format!("swaps traffic {:#x} {swaps:x?}", player.raw()));
+    fn replace_air_traffic(
+        &mut self,
+        player: PlayerHandle,
+        swaps: &[(UnitHandle, UnitHandle)],
+        _sim_world: &mut crate::World,
+    ) {
+        self.log.push(format!("swaps traffic {:#x} {:x?}", player.raw(), raw_pairs(swaps)));
     }
     fn clear_units(&mut self, _player: PlayerHandle, list: HeldUnits, _sim_world: &mut crate::World) {
         self.edit_units(list, ListOp::Clear);
@@ -2156,7 +2168,7 @@ impl crate::units::player_body::RepairRecords for World {
             status = self.answer("atc_repair") as i32;
         }
         self.player_lists.loaded_ids.clear();
-        crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player.raw_u64()) >= 1 }
+        crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player) >= 1 }
     }
     fn next_player_unit(&mut self, _player: PlayerHandle, previous: Option<UnitHandle>) -> Option<UnitHandle> {
         self.log.push(format!("body next_unit {:#x} 0 0", UnitHandle::opt_u64(previous)));
@@ -2226,9 +2238,9 @@ fn swapping_rechecks_later_slots_and_local_player_after_button_notifications() {
         w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), 2, sim_world));
     w.arena.clone().edit(|sim_world| add(&mut w, first, UnitHandle::from_u64(old).unwrap(), sim_world));
     w.arena.clone().edit(|sim_world| add(&mut w, second, UnitHandle::from_u64(old).unwrap(), sim_world));
-    w.hot_keys = vec![first.to_raw(), 0];
+    w.hot_keys = vec![Some(first), None];
     w.current = PLAYER;
-    w.switch_on_notice = Some((1, second.to_raw()));
+    w.switch_on_notice = Some((1, second));
     w.log.clear();
     w.arena.clone().edit(|sim_world| {
         swap_selection(
@@ -2266,20 +2278,18 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
         .arena
         .clone()
         .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
-    w.selections = [active.to_raw(), selected.to_raw()];
+    w.selections = [Some(active), Some(selected)];
     w.hot_keys = (0..20)
         .map(|i| {
-            w.arena
-                .clone()
-                .edit(|sim_world| new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), i + 1, sim_world))
-                .to_raw()
+            Some(
+                w.arena
+                    .clone()
+                    .edit(|sim_world| new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), i + 1, sim_world)),
+            )
         })
         .collect();
-    let (h3, h4, h5) = (
-        crate::ids::GroupId::from_raw(w.hot_keys[3]).expect("group key"),
-        crate::ids::GroupId::from_raw(w.hot_keys[4]).expect("group key"),
-        crate::ids::GroupId::from_raw(w.hot_keys[5]).expect("group key"),
-    );
+    let (h3, h4, h5) =
+        (w.hot_keys[3].expect("group key"), w.hot_keys[4].expect("group key"), w.hot_keys[5].expect("group key"));
     {
         w.arena.clone().edit(|sim_world| add(&mut w, active, UnitHandle::from_u64(old).unwrap(), sim_world));
         w.arena.clone().edit(|sim_world| add(&mut w, h3, UnitHandle::from_u64(old).unwrap(), sim_world));
@@ -2289,7 +2299,7 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     w.current = PLAYER;
     w.log.clear();
     w.arena.clone().edit(|sim_world| {
-        units_swapped(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[(0, new_unit), (old, new_unit)], sim_world)
+        units_swapped(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[(old, new_unit)].map(typed), sim_world)
     });
     {
         assert!(
@@ -2307,15 +2317,15 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
         b[..6],
         [
             "body next_complex 0x0 0 0".to_owned(),
-            "swaps complex 0x10 [(0, 20), (10, 20)]".to_string(),
+            "swaps complex 0x10 [(10, 20)]".to_string(),
             "body next_complex 0x10 0 0".to_owned(),
-            "swaps complex 0x20 [(0, 20), (10, 20)]".to_string(),
+            "swaps complex 0x20 [(10, 20)]".to_string(),
             "body next_complex 0x20 0 0".to_owned(),
-            format!("swaps traffic {PLAYER:#x} [(0, 20), (10, 20)]"),
+            format!("swaps traffic {PLAYER:#x} [(10, 20)]"),
         ]
     );
-    // the pair without an old unit skipped (the groups' own posts: the selection's removal and add, the two hot-key
-    // groups'); the local player's post; the wall test answered 0: no site
+    // the groups' own posts: the selection's removal and add, the two hot-key
+    // groups); the local player's post; the wall test answered 0: no site
     let tail = b[6..].to_vec();
     assert_eq!(
         tail,
@@ -2339,7 +2349,7 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     w.body_answers.insert("unbuilt_wall", [1].into());
     w.log.clear();
     w.arena.clone().edit(|sim_world| {
-        units_swapped(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[(new_unit, foreign)], sim_world)
+        units_swapped(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[(new_unit, foreign)].map(typed), sim_world)
     });
     {
         assert!(
@@ -2369,8 +2379,8 @@ fn reset_releases_the_viewed_unit_after_registration() {
     assert_eq!(
         ops,
         vec![
-            format!("body set_active {a:#x} 0 0"),
-            format!("body set_selected {s:#x} 0 0"),
+            format!("body set_active {:#x} 0 0", a.unwrap().to_raw()),
+            format!("body set_selected {:#x} 0 0", s.unwrap().to_raw()),
             "body unit_dereference 0x10 0 0".to_owned(),
             "body set_viewed 0x0 0 0".to_owned(),
         ]
@@ -2389,13 +2399,14 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
         .arena
         .clone()
         .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
-    w.selections = [active.to_raw(), selected.to_raw()];
+    w.selections = [Some(active), Some(selected)];
     w.hot_keys = (0..20)
         .map(|i| {
-            w.arena
-                .clone()
-                .edit(|sim_world| new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), i + 1, sim_world))
-                .to_raw()
+            Some(
+                w.arena
+                    .clone()
+                    .edit(|sim_world| new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), i + 1, sim_world)),
+            )
         })
         .collect();
     let site = w.unit(0x40, 9, 7, 0);
@@ -2410,12 +2421,12 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     w.body_answers.insert("make_saved_towns", [1].into());
     let mut repair = begin_repair(PlayerHandle::from_u64(PLAYER).unwrap(), (0, 0x100));
     assert!(matches!(w.arena.clone().edit(|sim_world| w.repair_links(&mut repair, sim_world)), RepairCallback::Groups));
-    w.arena.clone().edit(|sim_world| set_saved_group_in(&w, active, 2, sim_world));
+    w.arena.clone().edit(|sim_world| set_saved_group_in(&w, active, HotKeyLink::Slot(2), sim_world));
     assert_eq!(w.arena.clone().edit(|sim_world| repair.repair_groups(&mut w, sim_world)), 7);
     assert!(matches!(w.arena.clone().edit(|sim_world| w.repair_links(&mut repair, sim_world)), RepairCallback::Done));
     assert_eq!(
         w.inspect(|world, _| saved_group_of(world, active)),
-        2,
+        HotKeyLink::Slot(2),
         "last air traffic failure skips active selection repair"
     );
     let b = bodies(&w.log);
@@ -2452,23 +2463,24 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
         .arena
         .clone()
         .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
-    w.selections = [active.to_raw(), selected.to_raw()];
+    w.selections = [Some(active), Some(selected)];
     w.hot_keys = (0..20)
         .map(|i| {
-            w.arena
-                .clone()
-                .edit(|sim_world| new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), i + 1, sim_world))
-                .to_raw()
+            Some(
+                w.arena
+                    .clone()
+                    .edit(|sim_world| new(&mut w, GroupKind::Saved, PlayerHandle::from_u64(PLAYER), i + 1, sim_world)),
+            )
         })
         .collect();
     w.body_answers.insert("events_repair", [9].into());
-    w.arena.clone().edit(|sim_world| set_saved_group_in(&w, active, 2, sim_world));
+    w.arena.clone().edit(|sim_world| set_saved_group_in(&w, active, HotKeyLink::Slot(2), sim_world));
     assert!(matches!(w.arena.clone().edit(|sim_world| w.repair_links(&mut repair, sim_world)), RepairCallback::Groups));
     assert_eq!(w.arena.clone().edit(|sim_world| repair.repair_groups(&mut w, sim_world)), 9);
     assert!(matches!(w.arena.clone().edit(|sim_world| w.repair_links(&mut repair, sim_world)), RepairCallback::Done));
     assert_eq!(
         w.inspect(|world, _| saved_group_of(world, active)),
-        w.hot_keys[2],
+        HotKeyLink::Group(w.hot_keys[2].unwrap()),
         "blink success overrides air traffic failure"
     );
 }
@@ -2700,7 +2712,7 @@ fn selection_outlines_clear_once_when_the_building_loses_its_template() {
         .edit(|sim_world| new(&mut w, GroupKind::Selected, PlayerHandle::from_u64(PLAYER), 0, sim_world));
     w.arena.clone().edit(|sim_world| add(&mut w, g, UnitHandle::from_u64(building).unwrap(), sim_world));
     w.current = PLAYER;
-    w.selected = g.to_raw();
+    w.selected = Some(g);
     w.log.clear();
     w.arena.clone().edit(|sim_world| show_selection_areas(&mut w, g, sim_world));
     assert!(w.log[0].starts_with("outlines "));
@@ -2928,8 +2940,8 @@ fn group_removal_resumes_the_live_roster_after_goal_deletion() {
     }
     w.inspect(|world, _| {
         assert!(world.groups().get(first).is_none());
-        assert_eq!(world.player_groups(player.raw_u64(), GroupList::Running), &[second]);
-        assert!(world.player_groups(player.raw_u64(), GroupList::Finished).is_empty());
+        assert_eq!(world.player_groups(player, GroupList::Running), &[second]);
+        assert!(world.player_groups(player, GroupList::Finished).is_empty());
         assert_eq!(units(world, second), UnitHandle::known([member]));
         assert_eq!(references(world, second), 2);
     });
@@ -3045,7 +3057,7 @@ fn fill_after_release_links_even_an_ineligible_member_without_appending() {
     assert!(units(&world, active).is_empty());
     assert_eq!(world.units().holders(id), holders);
     assert_eq!(references(&world, active), 2);
-    assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, crate::ids::GroupId::from_raw(active.to_raw()));
+    assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, Some(active));
 }
 
 #[test]

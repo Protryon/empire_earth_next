@@ -19,7 +19,6 @@ pub(crate) enum Op {
     Pop = 12,
     PopTo = 13,
     Visible = 15,
-    Redraw = 16,
     StatusValue = 17,
     ResizeGame = 18,
     ResizeMenu = 19,
@@ -64,6 +63,12 @@ pub(crate) enum Op {
     PushId = 81,
     VisibleId = 82,
     StatusValueId = 83,
+    MainScreen = 84,
+    HudMode = 85,
+    ShowSelection = 86,
+    BindDock = 87,
+    ShowBackgrounds = 88,
+    ClearEditorSelection = 89,
 }
 
 /// A host that knows the calls by the records' numbers.
@@ -147,14 +152,29 @@ impl<R: RecordHost> MessageHost for R {
     fn push_form(&mut self, form: Option<FormKey>, _: &mut World) {
         self.ask(Op::Push, &[word(form)]);
     }
+    fn show_main_screen(&mut self, game: bool, _: &mut World) {
+        self.ask(Op::MainScreen, &[game.into()]);
+    }
+    fn set_hud_mode(&mut self, mode: MouseMode, cursor_locked: Option<bool>, _: &mut World) {
+        self.ask(Op::HudMode, &[mode as i64, cursor_locked.map_or(-1, i64::from)]);
+    }
+    fn show_backgrounds(&mut self, show: bool, _: &mut World) {
+        self.ask(Op::ShowBackgrounds, &[show.into()]);
+    }
+    fn clear_editor_selection(&mut self, _: &mut World) {
+        self.ask(Op::ClearEditorSelection, &[]);
+    }
+    fn show_selection(&mut self, _: &mut World) {
+        self.ask(Op::ShowSelection, &[]);
+    }
+    fn bind_dock(&mut self, dock: Option<i32>) {
+        self.ask(Op::BindDock, &[dock.map_or(-1, i64::from)]);
+    }
     fn pop(&mut self, _: &mut World) {
         self.ask(Op::Pop, &[]);
     }
     fn pop_to(&mut self, form: FormKey, _: &mut World) {
         self.ask(Op::PopTo, &[word(Some(form))]);
-    }
-    fn redraw(&mut self) {
-        self.ask(Op::Redraw, &[]);
     }
     fn resize_to_game(&mut self, _: &mut World) {
         self.ask(Op::ResizeGame, &[]);
@@ -244,7 +264,7 @@ impl<R: RecordHost> MessageHost for R {
     }
     fn update_lobby(&mut self, update: LobbyUpdate, _: &mut World) {
         let args = match update {
-            LobbyUpdate::Player { slot, flags } => [0, slot.into(), flags.into()],
+            LobbyUpdate::Player { slot, field } => [0, slot.into(), field.map_or(WHOLE_ROW, |field| field as i64)],
             LobbyUpdate::Options => [1, 0, 0],
             LobbyUpdate::Form => [3, 0, 0],
         };
@@ -254,6 +274,9 @@ impl<R: RecordHost> MessageHost for R {
         self.ask(Op::Lag, &[player.into(), lagging.into()]);
     }
 }
+
+/// The recorded number of a lobby slot's whole row (the original posted no other number past the values').
+const WHOLE_ROW: i64 = 8;
 
 /// The host's recorded ops of one golden line: each `(op, a, b, c)` must come in order, answered with its result.
 struct Replay {
@@ -290,7 +313,7 @@ fn typed([op, a, b, c]: [i64; 4]) -> [i64; 4] {
         let editor = b as u8 != 0;
         [if editor { a } else { 0 }, editor.into(), c]
     } else if is(Op::Lobby) && a == 0 {
-        [a, i64::from(b as i32), i64::from(c as i32)]
+        [a, i64::from(b as i32), SlotField::from_number(c).map_or(WHOLE_ROW, |field| field as i64)]
     } else {
         [a, b, c]
     };
@@ -435,7 +458,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x431 => UiSignal::QueueDone,
         0x432 => UiSignal::HideMessages,
         0x435 => UiSignal::SavedGroup(p1),
-        0x436 => UiSignal::Lobby(LobbyUpdate::Player { slot: p1 as i32, flags: p2 as i32 }),
+        0x436 => UiSignal::Lobby(LobbyUpdate::Player { slot: p1 as i32, field: SlotField::from_number(p2) }),
         0x437 => UiSignal::Lobby(LobbyUpdate::Options),
         0x438 => UiSignal::Lobby(LobbyUpdate::Form),
         0x442 => UiSignal::LagStatus { lag: p1 as u16, active: p2 as u32 != 0 },
@@ -485,8 +508,8 @@ fn lag_as_posted(recorded: &mut [[i64; 5]]) {
     }
 }
 
-/// The screen capture's recorded ops (35 the graphics values reset, 36 the capture itself, 37 the values posted again,
-/// 16 the redraw) as `take_capture` makes them now.
+/// The screen capture's recorded ops (35 the graphics values reset, 36 the capture itself, 37 the values posted again)
+/// as `take_capture` makes them now, without the redraw (16).
 fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
     let mut fake = crate::ui_host::game_cpp::Fake::default();
     crate::ui_runtime::ui_message_calls::take_capture(&mut fake, capture as i32, plain);
@@ -497,10 +520,10 @@ fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
             "uim_reset_gfx_values" => Some([35, 0, 0, 0, 0]),
             "uim_save_screenshot" => Some([36, capture, 0, 0, 0]),
             "uim_post_gfx_all" => Some([37, 0, 0, 0, 0]),
-            "request_redraw" => Some([16, 0, 0, 0, 0]),
             _ => None,
         })
         .collect();
+    let recorded: Vec<[i64; 5]> = recorded.iter().copied().filter(|op| op[0] != 16).collect();
     assert_eq!(made, recorded);
 }
 
@@ -540,6 +563,9 @@ fn golden_ui_thread() {
         }
         let Some(signal) = signal(message, p1, p2, &recorded) else { continue };
         recorded.retain(|op| !FREED.contains(&op[0]) && ![BOX_ON_STACK, BOX_ANSWERED, BOX_DELETED].contains(&op[0]));
+        // The UI's copy lock is gone: the forms belong to one thread. So is the request for a redraw (16): every
+        // frame draws the whole interface.
+        recorded.retain(|op| !matches!(op[..2], [3 | 4, 0] | [16, _]));
         if message == 0x442 {
             lag_as_posted(&mut recorded);
         }
@@ -577,34 +603,43 @@ impl RecordHost for Log {
 #[test]
 fn lag_status_falls_through_to_the_splash_bar_and_the_queue() {
     let sim_world = &mut ee_sim::World::new();
-    // LAG, LOCK, VISIBLE_ID (1), STATUS_VALUE_ID, UNLOCK, QUEUE_DONE (the loading screen by its id)
-    let mut h = Log(Vec::new(), vec![0, 0, 1]);
+    // LAG, VISIBLE_ID (1), STATUS_VALUE_ID, QUEUE_DONE (the loading screen by its id)
+    let mut h = Log(Vec::new(), vec![0, 1]);
     handle_signal(&mut h, UiSignal::LagStatus { lag: 3, active: false }, sim_world);
     assert_eq!(h.0[0], (Op::Lag, 3, 0, 0));
-    assert_eq!(h.0[2], (Op::VisibleId, 23, 0, 0));
-    assert_eq!(h.0[3], (Op::StatusValueId, 23, 0x17, 0));
+    assert_eq!(h.0[1], (Op::VisibleId, 23, 0, 0));
+    assert_eq!(h.0[2], (Op::StatusValueId, 23, 0x17, 0));
     assert_eq!(h.0.last().unwrap().0, Op::QueueDone);
 }
 
 #[test]
 fn a_model_backed_screens_request_runs_as_the_form_messages_did() {
     let sim_world = &mut ee_sim::World::new();
-    // paused and under the UI's and the read locks, as a form's push and swap
+    // paused and under the read lock, as a form's push and swap
     let mut h = Log::default();
     handle_signal(&mut h, UiSignal::ScreenRequest, sim_world);
     let ops: Vec<(Op, i64)> = h.0.iter().map(|&(op, a, _, _)| (op, a)).collect();
-    assert_eq!(
-        ops,
-        [
-            (Op::Pause, 0),
-            (Op::Lock, 0),
-            (Op::Lock, 1),
-            (Op::ScreenRequest, 0),
-            (Op::Unlock, 1),
-            (Op::Unlock, 0),
-            (Op::Resume, 0),
-        ]
-    );
+    assert_eq!(ops, [(Op::Pause, 0), (Op::Lock, 1), (Op::ScreenRequest, 0), (Op::Unlock, 1), (Op::Resume, 0),]);
+}
+
+#[test]
+fn the_loaded_map_takes_the_screen_without_waking_the_graphics() {
+    let sim_world = &mut ee_sim::World::new();
+    let mut h = Log::default();
+    handle_signal(&mut h, UiSignal::ShowMainScreen { game: true }, sim_world);
+    assert_eq!(h.0, [(Op::MainScreen, 1, 0, 0)]);
+}
+
+#[test]
+fn a_mode_for_the_hud_needs_a_hud() {
+    let sim_world = &mut ee_sim::World::new();
+    let signal = || UiSignal::HudMode { mode: MouseMode::Normal, cursor_locked: Some(false) };
+    let mut without = Log(Vec::new(), vec![1, 0]);
+    handle_signal(&mut without, signal(), sim_world);
+    assert_eq!(without.0.len(), 2, "only the questions");
+    let mut with = Log(Vec::new(), vec![1, 1]);
+    handle_signal(&mut with, signal(), sim_world);
+    assert_eq!(with.0[2..], [(Op::HudMode, 0, 0, 0)]);
 }
 
 /// The loop takes these itself, with the World released.

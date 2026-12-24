@@ -1,8 +1,6 @@
 //! Direct screen operations shared by live controllers and recorded host tests.
 use crate::hud::main_form::{ControlGroup, UnitMenu};
-use crate::lobby::lobby_form::{
-    LobbyPlayer, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, EE_SCREENS_LE_WRITE_LOCK,
-};
+use crate::lobby::lobby_form::{LobbyPlayer, LobbyRule, LobbySource, OptionsLock};
 use crate::menu::menu_event::MenuEvent;
 use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{
@@ -11,7 +9,9 @@ use crate::ui_host::game_cpp::{
 };
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
+use ee_audio::sound::managerobj::InstanceId;
 use ee_base::fs::FileHandle;
+use ee_sim::app::options_fields::LobbyOption;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
     // the boot answered yes: the slot's client refused (the copy, reset)
@@ -161,8 +161,7 @@ pub(crate) fn reset_game_view<C: Cpp + ?Sized>(c: &mut C) {
 }
 
 pub(crate) fn test_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) {
-    let sound = c.sound_object(sound);
-    if !sound.is_null() {
+    if let Some(sound) = c.sound_object(sound) {
         c.sound_load_media(sound);
         c.sound_play(sound);
     }
@@ -206,17 +205,12 @@ pub(crate) fn si_set_flag<C: Cpp + ?Sized>(c: &mut C, flag: IntroFlag, enabled: 
 }
 
 /// The briefing sound once (below Sounds\ unless its file names the folder): its instance.
-pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C, last: Option<u32>) -> Option<u32> {
-    // the sound manager's number for no instance
-    const NO_SOUND: u32 = u32::MAX;
+pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C) -> Option<InstanceId> {
     let mut file = Vec::new();
     c.intro_get_sound(Out::of(&mut file));
     let file = in_folder(file, b"Sounds\\");
     c.sound_set_latency(500);
-    let (mut sample, mut id): (u32, u32) = (0, last.unwrap_or(NO_SOUND));
-    c.load_sound(Text::of(&file), OutUL::of(&mut sample), OutUL::of(&mut id));
-    c.sound_register_one_shot(sample, id);
-    (id != NO_SOUND).then_some(id)
+    c.play_file_once(Text::of(&file))
 }
 
 pub(crate) fn si_start_game<C: Cpp + ?Sized>(
@@ -270,12 +264,17 @@ pub(crate) fn cs_set_difficulty<C: Cpp + ?Sized>(c: &mut C, difficulty: i32, sim
     );
 }
 
-pub(crate) fn le_lock<C: Cpp + ?Sized>(c: &mut C, lock: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn le_lock<C: Cpp + ?Sized>(c: &mut C, lock: OptionsLock, sim_world: &mut ee_sim::World) {
     match lock {
-        EE_SCREENS_LE_READ_LOCK => c.options_read_lock(sim_world),
-        EE_SCREENS_LE_READ_UNLOCK => c.options_read_unlock(sim_world),
-        EE_SCREENS_LE_WRITE_LOCK => c.options_write_lock(sim_world),
-        _ => c.options_write_unlock(sim_world),
+        OptionsLock::Read => c.options_read_lock(sim_world),
+        OptionsLock::Write => c.options_write_lock(sim_world),
+    }
+}
+
+pub(crate) fn le_unlock<C: Cpp + ?Sized>(c: &mut C, lock: OptionsLock, sim_world: &mut ee_sim::World) {
+    match lock {
+        OptionsLock::Read => c.options_read_unlock(sim_world),
+        OptionsLock::Write => c.options_write_unlock(sim_world),
     }
 }
 
@@ -304,9 +303,9 @@ pub(crate) fn le_full_player<C: Cpp + ?Sized>(c: &mut C, slot: u32, sim_world: &
     }
 }
 
-pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, index: u32, sim_world: &mut ee_sim::World) -> u32 {
+pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &mut ee_sim::World) -> u32 {
     let mut line: u32 = 0;
-    let options = crate::lobby::lobby_calls::options_of(c, index, sim_world);
+    let options = crate::lobby::lobby_calls::options_of(c, source, sim_world);
     let found = c.find_generator(options, OutUL::of(&mut line)) == 0;
     (line & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
 }
@@ -565,7 +564,7 @@ pub(crate) fn le_player_info<C: Cpp + ?Sized>(c: &mut C, info: PlayerInformation
     c.sc_send_player_information(info);
 }
 
-pub(crate) fn le_send_option<C: Cpp + ?Sized>(c: &mut C, option: i32, value: i32) {
+pub(crate) fn le_send_option<C: Cpp + ?Sized>(c: &mut C, option: LobbyOption, value: i32) {
     c.sc_send_game_option(option, value);
 }
 
@@ -679,8 +678,13 @@ pub(crate) fn campaign_update_checksum<C: Cpp + ?Sized>(c: &mut C, sim_world: &m
     c.rc_campaign_update_checksum(sim_world);
 }
 
-pub(crate) fn le_set_option<C: Cpp + ?Sized>(c: &mut C, option: u32, value: i32, sim_world: &mut ee_sim::World) {
-    c.lobby_set_option(option, value as i64, sim_world);
+pub(crate) fn le_set_option<C: Cpp + ?Sized>(
+    c: &mut C,
+    option: LobbyOption,
+    value: i32,
+    sim_world: &mut ee_sim::World,
+) {
+    c.lobby_set_option(option, value.into(), sim_world);
 }
 
 pub(crate) fn le_disconnect<C: Cpp + ?Sized>(c: &mut C) {
@@ -691,8 +695,8 @@ pub(crate) fn le_save_last_options<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut e
     c.rc_le_save_last_options(sim_world);
 }
 
-pub(crate) fn le_rule<C: Cpp + ?Sized>(c: &mut C, table: u32, index: u32) -> u32 {
-    c.rc_le_rule(table, index)
+pub(crate) fn le_rule<C: Cpp + ?Sized>(c: &mut C, rule: LobbyRule) -> u32 {
+    c.rc_le_rule(rule)
 }
 
 pub(crate) fn go_request_pause<C: Cpp + ?Sized>(c: &mut C) {

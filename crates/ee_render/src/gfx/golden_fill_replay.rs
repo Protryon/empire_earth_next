@@ -9,16 +9,15 @@
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitId};
+use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitId};
 use ee_sim::world::unit::Unit;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use ee_sim::world::UnitView;
 
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::{
     fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, EeGfxFillUnit, FillHost,
 };
-use crate::gfx::rfil::EeGfxListUnit;
+use crate::gfx::render_lists::ListUnit;
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 
@@ -355,7 +354,7 @@ struct World {
     unit_handles: Vec<u64>,
     classes: Vec<u64>,
     stats: Vec<u64>,
-    players: Vec<u64>,
+    players: Vec<ee_sim::ids::PlayerHandle>,
     map: Option<ee_sim::ids::MapHandle>,
     by_id: BTreeMap<u32, usize>,
 }
@@ -404,7 +403,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
         let h = w.sim_world.name_player(&mut p);
         w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
-        w.players.push(h.raw_u64());
+        w.players.push(h);
     }
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
     map.rts.mSize = 64;
@@ -534,9 +533,9 @@ impl FillHost for Host<'_> {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         map_z(x, y)
     }
-    fn model_frames(&mut self, object: GraphicObjectHandle, index: usize) -> u32 {
+    fn model_frames(&mut self, object: Option<GraphicObjectHandle>, index: usize) -> u32 {
         assert_eq!(index, 0);
-        self.g.model_frames[self.g.object_model0[object.raw() - 1]] as u32
+        self.g.model_frames[self.g.object_model0[object.unwrap().raw() - 1]] as u32
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
         ((x + 2 * y) % 7 + 7) % 7 == 0
@@ -570,7 +569,7 @@ impl FillHost for Host<'_> {
         let id = self.unit_by_id(unit).id;
         self.f.group.contains(&id)
     }
-    fn parts(&mut self, _out: &mut EeGfxListUnit, unit: ee_sim::ids::UnitId) {
+    fn parts(&mut self, _out: &mut ListUnit, unit: ee_sim::ids::UnitId) {
         self.out.parts = Some(unit);
     }
     fn stats_name(&mut self, unit: ee_sim::ids::UnitId) -> Vec<u8> {
@@ -584,7 +583,7 @@ impl FillHost for Host<'_> {
         self.out.pointed = true;
     }
     fn label(&mut self, player: PlayerHandle) {
-        let i = self.w.players.iter().position(|&p| p == player.raw_u64()).unwrap();
+        let i = self.w.players.iter().position(|&p| p == player).unwrap();
         let p = &self.g.players[i];
         self.out.label = Some(if !p.human && !p.unchanged { p.civ.clone() } else { p.name.clone() });
     }
@@ -592,10 +591,10 @@ impl FillHost for Host<'_> {
         let effects = &self.unit_by_id(unit).complex.as_ref().unwrap().effects;
         effects.iter().find(|(k, _)| *k == 2 || *k == 5 || *k == 6).map(|&(_, s)| s)
     }
-    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> GraphicObjectHandle {
+    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<GraphicObjectHandle> {
         let s = self.class_of(class).scaffolding;
         if s < 0 {
-            return GraphicObjectHandle::NONE;
+            return None;
         }
         // the upgrade table by type: the last class of the type wins (as the driver filled it)
         let kind = self.g.classes[s as usize].kind;
@@ -745,8 +744,8 @@ fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
         yaw,
         free_camera: f.free,
         sway_clock: f.sway,
-        player: PlayerHandle::from_u64(w.players[f.current]),
-        world_player: PlayerHandle::from_u64(w.players[0]),
+        player: Some(w.players[f.current]),
+        world_player: Some(w.players[0]),
         picked: f.rect.clone(),
         pointed,
         music_follows_battle: f.music,
@@ -801,7 +800,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         b
                     });
                     let mut host = Host { g: &g, f, w: &w, out: Out::default() };
-                    let mut list_unit = EeGfxListUnit { head, health_bars: bars, ..EeGfxListUnit::default() };
+                    let mut list_unit = ListUnit { head, health_bars: bars, ..ListUnit::default() };
                     fill_unit_fields(sw, unit, &mut list_unit, &frame, &mut host);
                     let head = list_unit.head;
                     assert_eq!(head_words(&head), head_words(&want.head), "frame {k} unit entry {i}: {line:?}");
@@ -857,7 +856,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         out.location[0].to_bits(),
                         out.location[1].to_bits(),
                         out.location[2].to_bits(),
-                        out.object.raw() - 1,
+                        out.object.unwrap().raw() - 1,
                         out.model_scale.to_bits(),
                         out.selection_size.to_bits(),
                         out.scale.to_bits(),
@@ -931,7 +930,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                 }
                 // the drawn facts of a unit on its tile
                 let raw_tile = sw.units().get(w.unit_ids[i]).unwrap().rts.mTile;
-                let tile_handle = raw_tile.and_then(|pos| sw.map()?.tile_at_pos(pos)).map(|t| t.as_handle());
+                let tile_handle = raw_tile.and_then(|pos| sw.map()?.tile_at_pos(pos)).and_then(|t| t.key());
                 let words =
                     sw.map().unwrap().tile(k.tile.0 as i64, k.tile.1 as i64).unwrap().visibility_word(0).unwrap_or(0);
                 let Some(tile_handle) = tile_handle else {

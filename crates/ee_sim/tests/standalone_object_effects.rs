@@ -1,5 +1,6 @@
 //! Actual timed object actions with an installed player, no published header
 //! and no game-side handler for effect evaluation or unit mutations.
+use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::CalamityClassHandle;
 use ee_sim::ids::UnitHandle;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
@@ -177,7 +178,7 @@ fn install_upgrades(session: &Session) -> u64 {
             upgrade.fields.mMaxHitPoints = 120;
             upgrade.fields.mAttack = 15.;
             let stats = w.register_upgrade(upgrade);
-            w.player_mut(slot).unwrap().objects.upgrades = vec![0, 0, 0, stats.raw_u64()];
+            w.player_mut(slot).unwrap().objects.upgrades = vec![None, None, None, Some(stats)];
             let unit = &mut w.units_mut().get_mut(session.key).unwrap().unit;
             unit.mUnitClass = Some(class);
             unit.mStats = Some(stats);
@@ -357,7 +358,7 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
         upgrade.fields.mAttack = 30.;
         let stats = world.register_upgrade(upgrade);
         world.units_mut().get_mut(second).unwrap().unit.mStats = Some(stats);
-        world.player_mut(slot).unwrap().objects.upgrades.push(stats.raw_u64());
+        world.player_mut(slot).unwrap().objects.upgrades.push(Some(stats));
         stats
     });
     assert_eq!(apply(&mut s), Ok(()));
@@ -597,8 +598,8 @@ fn install_path_point(world: &mut World, slot: PlayerId) {
     stats.fields.mScale = 0.25;
     let upgrade = world.register_upgrade(stats);
     let player = world.player_mut(slot).unwrap();
-    player.objects.upgrades.resize(id.index() + 1, 0);
-    player.objects.upgrades[id.index()] = upgrade.raw_u64();
+    player.objects.upgrades.resize(id.index() + 1, None);
+    player.objects.upgrades[id.index()] = Some(upgrade);
 }
 
 fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: PlayerId, action: u32) {
@@ -740,9 +741,12 @@ fn location_spell_on_object_prepares_group_without_casting() {
     use ee_sim::tech::calamity_class::ClassSnapshot;
     let (mut s, effect, _) = prepare_task(5, 26);
     let mut classes = vec![None; 21];
-    for kind in [None, Some(17)] {
-        classes[20] =
-            kind.map(|kind| ClassSnapshot { handle: CalamityClassHandle::from_u64(117), kind, ..Default::default() });
+    for kind in [None, Some(Calamity::kCalamityAEExtraDamage)] {
+        classes[20] = kind.map(|kind| ClassSnapshot {
+            handle: CalamityClassHandle::from_u64(117),
+            kind: Some(kind),
+            ..Default::default()
+        });
         s.owner.update(|world| world.calamity_classes.replace_classes(classes.clone()));
         let result = s
             .owner
@@ -1211,8 +1215,8 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             nature.rts.mPlayerID = 0;
             nature.rts.mNextUniqueID = 6;
             nature.lists = Some(Box::default());
-            nature.objects.upgrades.resize(class_id.index() + 1, 0);
-            nature.objects.upgrades[class_id.index()] = upgrade.raw_u64();
+            nature.objects.upgrades.resize(class_id.index() + 1, None);
+            nature.objects.upgrades[class_id.index()] = Some(upgrade);
             let tree = world.tech_mut().new_tree();
             nature.objects.mTechnologies = Some(tree);
             let epoch = world.tech_mut().prepare_epoch(tree, 0);
@@ -1768,8 +1772,8 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         stats.fields.mScale = 1.;
         let upgrade = world.register_upgrade(stats);
         let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
-        upgrades.resize(class_id.index() + 1, 0);
-        upgrades[class_id.index()] = upgrade.raw_u64();
+        upgrades.resize(class_id.index() + 1, None);
+        upgrades[class_id.index()] = Some(upgrade);
     });
     assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
     s.owner.update(|world| {
@@ -2042,8 +2046,8 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
             stats.fields.mTerrainMask = 1 << ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize;
         }
         stats.fields.mScale = 1.;
-        player.objects.upgrades.resize(class.index() + 1, 0);
-        player.objects.upgrades[class.index()] = world.register_upgrade(stats).raw_u64();
+        player.objects.upgrades.resize(class.index() + 1, None);
+        player.objects.upgrades[class.index()] = Some(world.register_upgrade(stats));
         world.set_player(target, player);
         world.initialize_player_groups(target);
         let from = world.player(PlayerId::new(1).unwrap()).unwrap();
@@ -2404,7 +2408,7 @@ fn graphic_effect(row: u32, area: bool) -> EeScenarioEffectFields {
 fn install_graphics(s: &Session) {
     use ee_sim::world::graphic_effects::EffectRow;
     let row = |kind| {
-        let mut row = EffectRow { fields: Default::default(), object: 0, linked: [0; 3] };
+        let mut row = EffectRow { fields: Default::default(), object: None, linked: [0; 3] };
         row.fields.mKind = kind;
         Some(row)
     };
@@ -2556,7 +2560,7 @@ impl ee_sim::world::game_hooks::LocalHost for Graphics<'_> {
         for output in batch {
             let Output::ScenarioGraphic(request) = output else { panic!("unexpected output") };
             use ee_sim::world::graphic_effects::GraphicEffectId;
-            let index = |id: GraphicEffectId| self.store.shared().graphic_effects.index_of(id.handle());
+            let index = |id: GraphicEffectId| self.store.shared().graphic_effects.index_of(id);
             let saved = |handle| world.units().get_by_handle(handle).unwrap().rts.mUnitID;
             let event = match request {
                 Placed(handle, p) => GraphicEvent::Placed(index(handle), [p.x, p.y, p.z]),
@@ -2628,8 +2632,8 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
         },
         world::UnitClass,
     };
-    const PLAGUE: i32 = 7;
-    const LEPROSY: i32 = 8;
+    const PLAGUE: Calamity = Calamity::kCalamityPlague;
+    const LEPROSY: Calamity = Calamity::kCalamityLeprosy;
     for (kind, area) in [(LEPROSY, true), (LEPROSY, false), (PLAGUE, false)] {
         let mut s = Session::new();
         let effect = s.schedule(EeScenarioEffectFields {
@@ -2690,7 +2694,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
         rows[kind as usize] = Some(ClassSnapshot::read(
             CalamityClassHandle::from_u64(73),
             &EeCalamityClassFields {
-                mClassEnum: kind,
+                mClassEnum: Some(kind),
                 mClassFlags: class_flags(kind),
                 mUnitSet: 1,
                 mSpreadTime: 1000,
@@ -2706,7 +2710,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
             ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(world);
         });
         assert_eq!(s.owner.update(|sim_world| s.round.run(&s.owner, sim_world)), Ok(0));
-        assert!(s.owner.inspect(|w| w.active_casts.is_active(kind)), "class {kind}, area {area}");
+        assert!(s.owner.inspect(|w| w.active_casts.is_active(kind)), "class {kind:?}, area {area}");
         assert_eq!(s.owner.inspect(|w| w.active_casts.active_count()), 1);
         let flags = || {
             s.owner.inspect(|world| {
@@ -2836,8 +2840,8 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
         upgrade.fields = stats;
         let key = dest.register_upgrade(upgrade);
         let upgrades = &mut dest.player_mut(slot).unwrap().objects.upgrades;
-        upgrades.resize(class_id.index() + 1, 0);
-        upgrades[class_id.index()] = key.raw_u64();
+        upgrades.resize(class_id.index() + 1, None);
+        upgrades[class_id.index()] = Some(key);
         let spare = dest.atcs_mut().insert(Default::default());
         let control = controller.map(|index| {
             assert!(archive.install(&mut dest).is_err());
@@ -2853,7 +2857,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
         archive.install(&mut dest).unwrap();
         archive.restore(&mut dest).unwrap();
         let unit = player_unit_in(&dest, dest.player_key(slot).unwrap(), saved).unwrap();
-        assert_eq!(dest.units().pooled_handles().contains(&unit.as_handle()), !heap);
+        assert_eq!(dest.units().pooled_handles().contains(&unit.key().unwrap()), !heap);
         assert_eq!(unit.complex, expected);
         assert_eq!(unit.physical_model.location, pose);
         assert!(dest.map().unwrap().tile(3, 4).unwrap().has_unit(UnitHandle::from_u64(unit.as_handle()).unwrap()));
@@ -2892,7 +2896,7 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
         world.set_standalone_rate(2, 1.);
         install_task_map(&mut world);
         install_path_point(&mut world, slot);
-        let player = world.player_handle(slot);
+        let player = world.player_key(slot);
         let (_, handle) = world.towns_mut().alloc_town(player);
         let town = world.towns_mut().get_mut(handle).unwrap();
         town.town.mTownID = id;
@@ -2901,21 +2905,11 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
         (world, handle)
     };
     let (mut source, original) = make(3);
-    let player = source.player_handle(slot);
+    let player = source.player_key(slot).unwrap();
     let manager = source.scenario_mut().new_manager();
     let owner = WorldStore::new(source);
-    owner.update(|sim_world| {
-        refresh_town_groups_in(&owner, ee_sim::ids::PlayerHandle::from_u64(player).unwrap(), sim_world)
-    });
-    owner.update(|sim_world| {
-        ee_sim::units::player_units::add_pending_units(
-            &owner,
-            ee_sim::ids::PlayerHandle::from_u64(player).unwrap(),
-            false,
-            true,
-            sim_world,
-        )
-    });
+    owner.update(|sim_world| refresh_town_groups_in(&owner, player, sim_world));
+    owner.update(|sim_world| ee_sim::units::player_units::add_pending_units(&owner, player, false, true, sim_world));
     owner.update(|sim_world| ee_sim::app::active::flush_scenario(&owner, manager, sim_world));
     owner.update(|sim_world| ee_sim::app::active::update_active_units(&owner, sim_world));
     let bytes = owner.inspect(|world| {
@@ -3016,7 +3010,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         script::link(&mut movement);
         let installed = movement.install(w, b"scenario patrol");
         let links = &mut w.class_mut(class).unwrap().links;
-        links.mAIScript = installed;
+        links.mAIScript = Some(installed);
         let kind = if naval { pm::Kind::Naval } else { pm::Kind::Land };
         links.mPhysicsModel = Some(kind);
     };
@@ -3129,16 +3123,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             sim_world,
         )
     });
-    assert_eq!(
-        s.owner.update(|sim_world| invoke_in(
-            &s.owner,
-            member,
-            GoalAction::PatrolTarget,
-            ee_sim::units::rust_goal::GoalArgs::None,
-            sim_world
-        )) as u64,
-        first
-    );
+    assert_eq!(s.owner.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), UnitHandle::from_u64(first));
     let command = |w: &World| {
         let handle = w.units().get_by_saved(mover).unwrap().complex.mCommand;
         script::registered_command(w, handle)
@@ -3197,7 +3182,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         let mut upgrade = UnitClassUpgrade::new(Some(class));
         upgrade.fields = stats;
         let upgrade = dest.register_upgrade(upgrade);
-        dest.player_mut(slot).unwrap().objects.upgrades[class.index()] = upgrade.raw_u64();
+        dest.player_mut(slot).unwrap().objects.upgrades[class.index()] = Some(upgrade);
         assert_eq!(archive.install(&mut dest), Err("missing worker physics"));
         assert_eq!(dest.unit_count(), 0);
         assert!(dest.patrol_groups().is_empty());
@@ -3208,16 +3193,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     let restored = reload(&bytes);
     let (member, _, [target, _, _]) = restored.inspect(inspect);
     assert_ne!(target, first);
-    assert_eq!(
-        restored.update(|sim_world| invoke_in(
-            &restored,
-            member,
-            GoalAction::PatrolTarget,
-            ee_sim::units::rust_goal::GoalArgs::None,
-            sim_world
-        )) as u64,
-        target
-    );
+    assert_eq!(restored.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), UnitHandle::from_u64(target));
     assert_eq!(restored.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap()), bytes);
 
     for store in [&s.owner, &restored] {
@@ -3238,16 +3214,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
                 sim_world,
             )
         });
-        assert_eq!(
-            store.update(|sim_world| invoke_in(
-                store,
-                member,
-                GoalAction::PatrolTarget,
-                ee_sim::units::rust_goal::GoalArgs::None,
-                sim_world
-            )) as u64,
-            second
-        );
+        assert_eq!(store.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), UnitHandle::from_u64(second));
         assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
     }
     assert_eq!(s.owner.inspect(|world| world.gameplay_seed()), restored.inspect(|world| world.gameplay_seed()));
@@ -3277,8 +3244,6 @@ fn walk_patrol(
     reload: impl Fn(&[u8]) -> WorldStore,
 ) {
     use ee_sim::units::{
-        goal_obj::invoke_in,
-        rust_goal::GoalAction,
         script,
         tick_driver::offline::{advance, Inputs, Server, UnitArchive},
     };
@@ -3306,15 +3271,7 @@ fn walk_patrol(
         let goal = store.inspect(|w| {
             w.units().get_by_saved(mover).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("live patrol")
         });
-        let target = store.update(|sim_world| {
-            invoke_in(
-                store.as_ref(),
-                goal,
-                GoalAction::PatrolTarget,
-                ee_sim::units::rust_goal::GoalArgs::None,
-                sim_world,
-            )
-        }) as u64;
+        let target = store.inspect(|w| ee_sim::units::patrol::route_in(w, goal).1.expect("a patrol point"));
         store.inspect(|w| {
             let unit = w.units().get_by_saved(mover).unwrap();
             let tile = (unit.rts.mTileX, unit.rts.mTileY);

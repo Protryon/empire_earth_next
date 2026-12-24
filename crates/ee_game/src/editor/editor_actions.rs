@@ -341,7 +341,7 @@ pub struct Lasso {
 
 /// The editor's selection and the ways its actions change the selected units.
 pub trait SelectionHost {
-    fn selected_count(&self) -> usize;
+    fn selected_count(&self, world: &World) -> usize;
     /// The selected unit at `index`; none when it is gone.
     fn selected(&self, index: usize, world: &World) -> Option<UnitId>;
     fn select(&mut self, unit: UnitId, world: &mut World);
@@ -473,7 +473,7 @@ pub fn apply_lasso<H: SelectionHost + ?Sized>(h: &mut H, lasso: Option<Lasso>, w
 
 /// `EESEARotateUnits::Virtual4`: every selected unit that can turn turned to the yaw.
 pub fn rotate_selection<H: SelectionHost + ?Sized>(h: &mut H, yaw: f32, world: &mut World) {
-    for k in 0..h.selected_count() {
+    for k in 0..h.selected_count(world) {
         let Some(unit) = h.selected(k, world) else { continue };
         if read(world, unit).unit.mComplexUnit.is_some() && class_fields(world, unit).mAngularAcceleration > 0.0 {
             h.rotate(unit, yaw, world);
@@ -495,7 +495,7 @@ pub enum SeuDelete {
 /// transport changed.
 pub fn delete_units<H: SelectionHost + ?Sized>(h: &mut H, what: SeuDelete, world: &mut World) {
     const OFF_MAP: i32 = -10000;
-    let count = h.selected_count();
+    let count = h.selected_count(world);
     let units: Vec<UnitId> = match what {
         SeuDelete::Unit { player, id } => {
             let unit = h.player_unit(player, id, world);
@@ -871,7 +871,7 @@ mod tests {
     }
 
     impl SelectionHost for Sel {
-        fn selected_count(&self) -> usize {
+        fn selected_count(&self, _: &World) -> usize {
             self.selection.len()
         }
         fn selected(&self, index: usize, _: &World) -> Option<UnitId> {
@@ -1024,7 +1024,7 @@ mod tests {
 
     /// The unit stands on a tile, for the player.
     fn placed(unit: &mut Unit, player: usize) {
-        unit.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(ee_sim::ids::UnitId::from_parts(1, u32::MAX));
         unit.rts.mPlayer = PlayerId::from_index(player);
     }
 

@@ -28,8 +28,24 @@ ee_lua = { path = "../ee_lua" }
 ee_models = { path = "../ee_models", features = ["gltf"] }
 # Real manifest fixture in tests/standalone_native_terrain.rs only.
 serde_json = "1.0.143"
-# This crate's own integration tests and examples observe draws.
-ee_sim = { path = ".", features = ["test-rng"] }
+
+# These watch draws. `cargo test -p ee_sim` leaves them out; `--features test-rng` and the gate run them.
+# The library's own tests need no feature, so building those does not build the library a second time.
+[[test]]
+name = "physics_replay"
+required-features = ["test-rng"]
+
+[[test]]
+name = "standalone_ai"
+required-features = ["test-rng"]
+
+[[test]]
+name = "standalone_clock"
+required-features = ["test-rng"]
+
+[[test]]
+name = "standalone_scenario"
+required-features = ["test-rng"]
 
 [lints.rust]
 unsafe_code = "forbid"

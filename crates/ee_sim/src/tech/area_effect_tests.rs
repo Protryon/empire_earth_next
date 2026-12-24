@@ -10,11 +10,15 @@ struct Host {
 
 impl Host {
     fn answer(mut self, op: EeAreaEffectOp, ok: bool, value: i32, x: f32) -> Self {
-        self.answers.push((op, EeAreaEffectReply { ok, value, x, y: 0.0 }));
+        self.answers.push((op, EeAreaEffectReply { ok, value, x, ..Default::default() }));
+        self
+    }
+    fn related(mut self, relation: PlayerRelation) -> Self {
+        self.answers.push((EeAreaEffectOp::Relation, EeAreaEffectReply { ok: true, relation, ..Default::default() }));
         self
     }
     fn position(mut self, x: f32, y: f32) -> Self {
-        self.answers.push((EeAreaEffectOp::TargetPosition, EeAreaEffectReply { ok: true, value: 0, x, y }));
+        self.answers.push((EeAreaEffectOp::TargetPosition, EeAreaEffectReply { ok: true, x, y, ..Default::default() }));
         self
     }
     fn continent(mut self, tile: (i32, i32), value: i32) -> Self {
@@ -37,12 +41,17 @@ impl AreaEffectHost for Host {
     }
 }
 
-fn template(kind: i32) -> EeAreaEffectTemplateFields {
-    EeAreaEffectTemplateFields { mKind: kind, mRadius: 4.0, mUnitSet: 4, mLevel: 3, mMaxLevel: 6, ..template_reset() }
+fn kind(number: u32) -> EEAreaEffectKind {
+    EEAreaEffectKind::from_id(number).unwrap()
 }
 
-fn effect(kind: i32) -> EeAreaEffectFields {
-    init(kind, 6, 2)
+fn template(number: u32) -> EeAreaEffectTemplateFields {
+    let mKind = Some(kind(number));
+    EeAreaEffectTemplateFields { mKind, mRadius: 4.0, mUnitSet: 4, mLevel: 3, mMaxLevel: 6, ..template_reset() }
+}
+
+fn effect(number: u32) -> EeAreaEffectFields {
+    init(kind(number), 6, 2)
 }
 
 #[test]
@@ -72,7 +81,7 @@ fn the_template_constructor_and_init_fill_every_number() {
     d.mName[0] = b'x' as c_char;
     let mut t = template_reset();
     template_init(&mut t, &d);
-    assert_eq!((t.mKind, t.mID, t.mShape, t.mUnitSet, t.mMode), (5, 9, 2, 7, 1));
+    assert_eq!((kind_number(t.mKind), t.mID, t.mShape, t.mUnitSet, t.mMode), (5, 9, 2, 7, 1));
     assert_eq!((t.mMaxLevel, t.mLevel, t.mL44, t.mL48, t.mL4C), (4, 2, 11, 0, 13));
     assert_eq!((t.mRadius, t.mF60, t.mB65, t.mB64), (6.5, 1.5, true, false));
     assert_eq!((t.mColorRed, t.mColorGreen, t.mColorBlue, t.mColorAlpha), (0.25, 0.5, 0.75, 0.3));
@@ -81,27 +90,30 @@ fn the_template_constructor_and_init_fill_every_number() {
 #[test]
 fn the_kinds_and_the_morale_group() {
     assert!(!known_kind(0) && known_kind(1) && known_kind(8) && !known_kind(9));
-    let e = init(EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, 6, 2);
+    let e = init(EEAreaEffectKind::kAreaEffectMoraleFromBuildings, 6, 2);
     assert_eq!((e.mMax, e.mCount, e.mDirty), (8, 0, true));
-    assert_eq!(init(EE_AREA_EFFECT_HEALING, 6, 2), EeAreaEffectFields { mKind: 1, ..Default::default() });
-    assert!(same_group(2, 5) && same_group(6, 2) && same_group(1, 1) && !same_group(1, 2) && !same_group(7, 8));
+    assert_eq!(
+        init(EEAreaEffectKind::kAreaEffectHealing, 6, 2),
+        EeAreaEffectFields { mKind: Some(kind(1)), ..Default::default() }
+    );
+    let grouped = |a, b| same_group(Some(kind(a)), Some(kind(b)));
+    assert!(grouped(2, 5) && grouped(6, 2) && grouped(1, 1) && !grouped(1, 2) && !grouped(7, 8));
     assert!(is_immunity(&effect(3)) && is_immunity(&effect(4)) && !is_immunity(&effect(1)));
 }
 
 #[test]
 fn the_player_modes() {
     let mut t = template(1);
-    let mut h = Host::default().answer(EeAreaEffectOp::Relation, true, EE_AREA_EFFECT_ALLIED, 0.0);
+    let mut h = Host::default().related(PlayerRelation { allied: true, ..Default::default() });
     t.mMode = 2;
     assert!(affects_player(&mut h, &t, 1, 2));
     t.mMode = 1;
     assert!(!affects_player(&mut h, &t, 1, 2) && affects_player(&mut h, &t, 2, 2));
     t.mMode = 3;
     assert!(!affects_player(&mut h, &t, 1, 2));
-    let mut war = Host::default().answer(EeAreaEffectOp::Relation, true, EE_AREA_EFFECT_AT_WAR, 0.0);
+    let mut war = Host::default().related(PlayerRelation { at_war: true, ..Default::default() });
     assert!(affects_player(&mut war, &t, 1, 2));
-    let mut same =
-        Host::default().answer(EeAreaEffectOp::Relation, true, EE_AREA_EFFECT_AT_WAR | EE_AREA_EFFECT_SAME, 0.0);
+    let mut same = Host::default().related(PlayerRelation { at_war: true, same: true, ..Default::default() });
     assert!(!affects_player(&mut same, &t, 1, 1));
     t.mMode = 4;
     assert!(affects_player(&mut h, &t, 1, 2));
@@ -170,23 +182,23 @@ fn strength_level_and_the_modifiers_by_kind() {
     m.mCount = 5;
     assert_eq!(strength(&mut h, &m, &t), 5);
     // damage less a tenth per level, the gather amount by the rate, the cloaking's strength
-    assert_eq!(modify(&mut h, &m, &t, 1, 1000), Some(500));
-    assert_eq!(modify(&mut h, &m, &t, 2, 1000), None);
-    assert_eq!(modify(&mut h, &effect(7), &t, 2, 1000), Some(1250));
-    assert_eq!(modify(&mut h, &effect(8), &t, 3, 1000), Some(6));
-    assert_eq!(modify(&mut h, &effect(1), &t, 1, 1000), None);
+    assert_eq!(modify(&mut h, &m, &t, AreaModify::Damage, 1000), Some(500));
+    assert_eq!(modify(&mut h, &m, &t, AreaModify::Gather, 1000), None);
+    assert_eq!(modify(&mut h, &effect(7), &t, AreaModify::Gather, 1000), Some(1250));
+    assert_eq!(modify(&mut h, &effect(8), &t, AreaModify::Cloak, 1000), Some(6));
+    assert_eq!(modify(&mut h, &effect(1), &t, AreaModify::Damage, 1000), None);
     m.mCount = 30;
     m.mMax = 30;
-    assert_eq!(modify(&mut h, &m, &t, 1, 37), Some(0), "the level capped at 10");
+    assert_eq!(modify(&mut h, &m, &t, AreaModify::Damage, 37), Some(0), "the level capped at 10");
     m.mCount = -3;
-    assert_eq!(modify(&mut h, &m, &t, 1, 37), Some(37), "and at 0");
+    assert_eq!(modify(&mut h, &m, &t, AreaModify::Damage, 37), Some(37), "and at 0");
     let mut dead = Host::default().answer(EeAreaEffectOp::OwnerLeadership, true, 0, 4.5);
     assert_eq!(level(&mut dead, &effect(6), &t), 0);
     assert_eq!(dead.ops(), [EeAreaEffectOp::OwnerHitPoints]);
     let mut big = Host::default().answer(EeAreaEffectOp::OwnerGarrisonBonus, true, 0, 30.0);
     assert_eq!(strength(&mut big, &effect(7), &t), 100);
     let mut low = Host::default().answer(EeAreaEffectOp::OwnerGarrisonBonus, true, 0, -2.0);
-    assert_eq!(modify(&mut low, &effect(7), &t, 2, 1000), Some(0));
+    assert_eq!(modify(&mut low, &effect(7), &t, AreaModify::Gather, 1000), Some(0));
 }
 
 #[test]
@@ -197,7 +209,7 @@ fn covers_by_kind_in_the_originals_order() {
     let all = || {
         Host::default()
             .answer(EeAreaEffectOp::TargetInSet, true, 0, 0.0)
-            .answer(EeAreaEffectOp::Relation, true, EE_AREA_EFFECT_ALLIED, 0.0)
+            .related(PlayerRelation { allied: true, ..Default::default() })
             .answer(EeAreaEffectOp::TargetBuilt, true, 0, 0.0)
             .answer(EeAreaEffectOp::TargetRepairable, true, 0, 0.0)
             .answer(EeAreaEffectOp::OwnerScale, true, 0, 2.0)

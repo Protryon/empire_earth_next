@@ -55,7 +55,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     manager.fields.mGameResult = 2;
     manager.messages.resize(1);
     store.manager_mut(replacement).unwrap().fields.mGameResult = 1;
-    header.fields.mScenarioManager = original.to_raw() as usize;
+    header.fields.mScenarioManager = Some(original);
     header.fields.mInCinematic = true;
     publish(&mut world, &header);
     let owner = WorldStore::new(world);
@@ -63,7 +63,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
 
     let mut round = begin_round(original, 1, published(&owner), &owner, &shared, 1., 0.1);
     assert!(matches!(owner.update(|sim_world| round.run(sim_world)), Continue(RoundAction::Dialog)));
-    header.fields.mScenarioManager = replacement.to_raw() as usize;
+    header.fields.mScenarioManager = Some(replacement);
     header.fields.mInCinematic = false;
     owner.update(|world| world.world_record = header.fields);
     let Break(check) = owner.update(|sim_world| round.run(sim_world)) else {
@@ -88,7 +88,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
 
     let store = world.scenario_mut();
     let id = store.new_manager();
-    header.fields.mScenarioManager = id.to_raw() as usize;
+    header.fields.mScenarioManager = Some(id);
     for (list, hour) in [(Pending, 0), (Effects, 12)] {
         let effect = store.new_element(list);
         let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
@@ -185,7 +185,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         header.fields.mVictoryEnabled = true;
         header.options.mIsScenarioGame = true;
         let id = world.scenario_mut().new_manager();
-        header.fields.mScenarioManager = id.to_raw() as usize;
+        header.fields.mScenarioManager = Some(id);
         publish(&mut world, &header);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 200, ..world.saved_physics() });
         world.publish_clock();
@@ -346,9 +346,9 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
 
 #[test]
 fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_conditions() {
-    use ee_sim::scenario::condition::{EE_SCENARIO_CONDITION_GAME_ATTRIBUTE, EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE};
+    use ee_sim::scenario::kinds::ConditionKind;
+    use ee_sim::scenario::kinds::Join;
     use ee_sim::scenario::lists::ScenarioElementKind::{Conditions, Triggers};
-    use ee_sim::scenario::trigger::EE_SCENARIO_OPERATOR_OR;
     use ee_sim::scenario::trigger_members::{OfflineTrigger, TriggerError, TriggerList};
 
     let mut world = World::new();
@@ -368,20 +368,20 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     // when a random effect choice suspends the evaluation.
     active.fields.mTriggerTimer = 750.;
     let condition = &mut store.element_mut(elapsed).unwrap().as_condition_mut().unwrap().mFields;
-    condition.mType = EE_SCENARIO_CONDITION_GAME_ATTRIBUTE;
+    condition.mType = ConditionKind::GameAttribute.code();
     condition.mUsesElapsedTime = true;
     condition.mMinTime = 1;
     condition.mMaxTime = 5;
     condition.mUsesDifficulty = true;
     condition.mDifficulty = 2;
     let cap = &mut store.element_mut(limit).unwrap().as_condition_mut().unwrap().mFields;
-    cap.mType = EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
+    cap.mType = ConditionKind::PlayerAttribute.code();
     cap.mAttribute = 8;
     store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mConditionDuration = 1;
     let mut entries = store.trigger_entries(trigger);
-    entries.set_operator(TriggerList::Conditions, 0, EE_SCENARIO_OPERATOR_OR);
+    entries.set_operator(TriggerList::Conditions, 0, Join::Or);
     entries.set_condition(1, false, 1);
-    entries.set_operator(TriggerList::Effects, 0, EE_SCENARIO_OPERATOR_OR);
+    entries.set_operator(TriggerList::Effects, 0, Join::Or);
     entries.set_effect(0, 2, 0);
     entries.set_effect(1, 3, 1);
 
@@ -397,7 +397,7 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     time(1500.);
     assert_eq!(
         session.update(|sim_world| OfflineTrigger { difficulty: 1, ..input }.evaluate(&session, 0, sim_world)),
-        Err(TriggerError::UnsupportedCondition { index: 1, kind: EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE })
+        Err(TriggerError::UnsupportedCondition { index: 1, kind: Some(ConditionKind::PlayerAttribute) })
     );
     assert_eq!(fields().mConditionStartTime, 1000);
     time(2000.);
@@ -429,9 +429,9 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
 #[test]
 fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     use ee_sim::ids::SavedUnitId;
-    use ee_sim::scenario::condition::{EE_SCENARIO_CONDITION_OBJECT, EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE};
+    use ee_sim::scenario::kinds::ConditionKind;
+    use ee_sim::scenario::kinds::Join;
     use ee_sim::scenario::lists::ScenarioElementKind::{Conditions, Objects, Triggers};
-    use ee_sim::scenario::trigger::EE_SCENARIO_OPERATOR_AND;
     use ee_sim::scenario::trigger_members::{OfflineTrigger, TriggerList};
     use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use ee_sim::world::Unit;
@@ -468,7 +468,7 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     active.lists.list_mut(Conditions).extend([gold, target]);
     active.lists.list_mut(Objects).push(object);
     let c = &mut store.element_mut(gold).unwrap().as_condition_mut().unwrap().mFields;
-    c.mType = EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
+    c.mType = ConditionKind::PlayerAttribute.code();
     c.mPlayer = 7;
     c.mOtherPlayer = 8;
     c.mOperator = 4; // strictly greater
@@ -476,7 +476,7 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     c.mAttribute = 3; // gold
     c.mOtherAttribute = 3;
     let c = &mut store.element_mut(target).unwrap().as_condition_mut().unwrap().mFields;
-    c.mType = EE_SCENARIO_CONDITION_OBJECT;
+    c.mType = ConditionKind::Object.code();
     c.mObjectIndex = 0;
     let selection = store.element_mut(object).unwrap().as_object_mut().unwrap();
     selection.mFields.mIsSelectOnMap = true;
@@ -486,7 +486,7 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     selection.mFields.mAttributeMax = 50;
     selection.mUnits.items.extend([SavedUnitId::from_parts(second, 133).raw(), id.raw()]);
     let mut entries = store.trigger_entries(trigger);
-    entries.set_operator(TriggerList::Conditions, 0, EE_SCENARIO_OPERATOR_AND);
+    entries.set_operator(TriggerList::Conditions, 0, Join::And);
     entries.set_condition(1, false, 1);
     let owner = WorldStore::new(world);
     let input = OfflineTrigger { manager, difficulty: 1, time_of_day: 0., cinematic: false };
@@ -505,7 +505,7 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
 fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     use ee_sim::astar::cm::EeAStarCmRecord;
     use ee_sim::ids::SavedUnitId;
-    use ee_sim::scenario::condition::EE_SCENARIO_CONDITION_OBJECT;
+    use ee_sim::scenario::kinds::ConditionKind;
     use ee_sim::scenario::lists::ScenarioElementKind::{Areas, Conditions, Objects, Triggers};
     use ee_sim::scenario::trigger_members::{OfflineTrigger, TriggerError};
     use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -567,7 +567,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     e.mGameAction = 0;
     e.mDaylightHour = 9;
     let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
-    fields.mType = EE_SCENARIO_CONDITION_OBJECT;
+    fields.mType = ConditionKind::Object.code();
     fields.mObjectIndex = 0;
     let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
     region.mSelectMode = 1;
@@ -588,7 +588,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
 
     let session = WorldStore::new(world);
     let input = OfflineTrigger { manager, difficulty: 1, cinematic: false, time_of_day: 0. };
-    let unavailable = Err(TriggerError::UnsupportedCondition { index: 0, kind: EE_SCENARIO_CONDITION_OBJECT });
+    let unavailable = Err(TriggerError::UnsupportedCondition { index: 0, kind: Some(ConditionKind::Object) });
     let mut islands = EeAStarCmRecord::new();
     islands.width = 4;
     islands.height = 4;
@@ -672,7 +672,7 @@ fn population_limit_uses_the_staged_players_current_kind_and_accepts_an_active_z
 #[test]
 fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer() {
     use ee_sim::scenario::{
-        condition::EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE,
+        kinds::ConditionKind,
         lists::ScenarioElementKind::{Conditions, Triggers},
         round::{OfflineInputs, PopulationRules},
         trigger_members::{OfflineTrigger, TriggerError},
@@ -713,7 +713,7 @@ fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer
     active.lists.list_mut(Conditions).push(condition);
     active.lists.list_mut(Triggers).push(trigger);
     let c = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
-    c.mType = EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
+    c.mType = ConditionKind::PlayerAttribute.code();
     c.mPlayer = 7;
     c.mAttribute = 8;
     c.mOperator = 2; // equal
@@ -734,7 +734,7 @@ fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer
     let cap = || session.inspect(|w| w.player(rival).unwrap().computer().unwrap().fields.mPopulationCap);
     assert_eq!(
         session.update(|sim_world| input.evaluate(&session, 0, sim_world)),
-        Err(TriggerError::UnsupportedCondition { index: 0, kind: EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE })
+        Err(TriggerError::UnsupportedCondition { index: 0, kind: Some(ConditionKind::PlayerAttribute) })
     );
     assert_eq!(test(PopulationRules { player_limit: 99, ..rules }), Ok(false));
     session.update(|world| world.population_rules = Some(rules));
@@ -751,7 +751,7 @@ fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer
     // Missing census weights must not write a bogus cap or fire the trigger.
     assert_eq!(
         test(rules),
-        Err(TriggerError::UnsupportedCondition { index: 0, kind: EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE })
+        Err(TriggerError::UnsupportedCondition { index: 0, kind: Some(ConditionKind::PlayerAttribute) })
     );
     assert_eq!(cap(), 0);
     session.update(|w| w.install_data(std::sync::Arc::new(data)));
@@ -773,9 +773,9 @@ fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer
 #[test]
 fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
     use ee_sim::scenario::{
+        kinds::Join,
         lists::ScenarioElementKind::{Conditions, Triggers},
         round::{OfflineRound, RoundError},
-        trigger::EE_SCENARIO_OPERATOR_OR,
         trigger_members::{OfflineTrigger, TriggerError, TriggerList},
     };
     use ee_sim::units::game_over::OfflineVictory;
@@ -795,13 +795,13 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
         let replacement = store.new_element(Triggers);
         let condition = store.new_element(Conditions);
         store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields.mType =
-            ee_sim::scenario::condition::EE_SCENARIO_CONDITION_ALWAYS_TRUE;
+            ee_sim::scenario::kinds::ConditionKind::AlwaysTrue.code();
         let lists = &mut store.manager_mut(manager).unwrap().lists;
         lists.list_mut(Triggers).push(original);
         lists.list_mut(Conditions).push(condition);
         let mut entries = store.trigger_entries(original);
         entries.set_condition(0, false, 0);
-        entries.set_operator(TriggerList::Effects, 0, EE_SCENARIO_OPERATOR_OR);
+        entries.set_operator(TriggerList::Effects, 0, Join::Or);
         let session = Rc::new(WorldStore::new(world));
         session.update(|world| {
             world.observe_draws(move |_, world: &mut World| {
@@ -1285,7 +1285,7 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     world.publish_clock();
     let store = world.scenario_mut();
     let id = store.new_manager();
-    header.fields.mScenarioManager = id.to_raw() as usize;
+    header.fields.mScenarioManager = Some(id);
     let [_, _, next] = [(1, 1), (6, 0), (1, 0)].map(|(action, cycle)| {
         let effect = store.new_element(Effects);
         let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;

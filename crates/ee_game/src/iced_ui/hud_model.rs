@@ -72,7 +72,7 @@ pub(crate) struct HudModel {
     pressed_commands: std::collections::BTreeSet<u32>,
     command_refusals: BTreeMap<u32, u32>,
     /// The research buttons' queued counts as the group's `Update` recounts them (every count reset, then each run
-    /// added), published with the command faces at the end of the same `CopyData`: the HUD, which reads the model
+    /// added), published with the command faces at the end of the same frame's work: the HUD, which reads the model
     /// at any time from the UI thread, never sees the counts between the reset and the adds.
     staged_counts: BTreeMap<u32, i32>,
     /// The mods' numbers for the buttons, in the place of their counts.
@@ -361,7 +361,7 @@ pub(crate) fn clear_commands() {
     super::mailbox::mailbox(|m| m.hud.clear_commands());
 }
 
-/// Bind on ShowCommands, before the first CopyData. A copied icon alone cannot identify its action.
+/// Bind on ShowCommands, before the first frame's work. A copied icon alone cannot identify its action.
 pub(crate) fn bind_command(slot: u32, target: CommandTarget) {
     super::mailbox::mailbox(|m| m.hud.bind_command(slot, target));
 }

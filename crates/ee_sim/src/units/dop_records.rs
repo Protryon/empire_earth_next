@@ -2,12 +2,12 @@
 //! doppelganger. File I/O, saved-ID callbacks and action dispatch stay with
 //! the caller. Each edit uses the supplied unit or World for its whole lifetime.
 
-use crate::ids::{BehaviorId, DoppelgangerId, HerdHandle, PatrolGroupId, PlayerHandle, TileHandle, UnitHandle};
+use crate::ids::{BehaviorId, DoppelgangerId, GraphicObjectHandle, HerdHandle, PatrolGroupId, TileHandle, UnitHandle};
 use crate::save_versions::LoadSource;
 use crate::units::obj_fields::EeUnitsComplexDopFields;
+use crate::units::obj_fields::ImageLink;
 use crate::units::rec;
 use crate::units::waypoints::EeUnitsWaypoints;
-use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Unit;
 use crate::World;
@@ -133,7 +133,7 @@ pub(super) enum Appearance {
 /// lookup. Only a surviving image acquires a reference to the returned graphic.
 pub(super) struct Observation {
     pub unit: Option<UnitHandle>,
-    pub model: GraphicObjectHandle,
+    pub model: Option<GraphicObjectHandle>,
     pub appearance: Appearance,
 }
 
@@ -142,7 +142,7 @@ impl RecordUpdate<DoppelgangerId> for Observation {
     fn apply(self, world: &mut World, id: DoppelgangerId) -> Self::Output {
         let Self { unit, model, appearance } = self;
         let mut view = world.doppelganger(id)?.complex;
-        view.mModel = model;
+        view.mModel = ImageLink::to(model);
         match appearance {
             Appearance::Complex(source) => {
                 let u = rec::unit_in(world, source);
@@ -167,7 +167,7 @@ impl RecordUpdate<DoppelgangerId> for Observation {
         (view.mTileX, view.mTileY) =
             rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
         world.doppelganger_mut(id)?.complex = view;
-        Some(view.mModel)
+        model
     }
 }
 
@@ -237,8 +237,8 @@ impl RecordUpdate for RestorePatrol {
         let id = if saved == u32::MAX {
             None
         } else {
-            let player = rec::player_handle_in(world, unit.rts.mPlayer);
-            PatrolById(saved).read(world, PlayerHandle::from_u64(player))
+            let player = rec::player_key_in(world, unit.rts.mPlayer);
+            PatrolById(saved).read(world, player)
         };
         UnitEdit::Patrol(id).apply(rec::unit_mut_in(world, target).expect("live patrol unit"));
         if let Some(group) = id {
@@ -395,7 +395,7 @@ mod tests {
         w.install_map(map);
         let id = NewImage::Saved(true).apply(&mut w, None).id;
         w.restorables.push(Restorable::Effects(3));
-        queue_loaded_image(&mut w, id, TileHandle::from_u64(tile).unwrap());
+        queue_loaded_image(&mut w, id, tile.unwrap());
         assert_eq!(w.doppelganger(id).unwrap().base.mTile, Some(index));
         assert_eq!(w.restorables.at(0), Some(Restorable::Effects(3)));
         assert_eq!(w.restorables.at(1), Some(Restorable::Doppelganger(id)));
@@ -587,18 +587,18 @@ mod tests {
         let model = GraphicObjectHandle::from_raw(37);
         assert_eq!(
             Observation { unit: Some(source), model, appearance: Appearance::Complex(Some(source)) }.apply(&mut w, id),
-            Some(model)
+            model
         );
         let d = &w.doppelganger(id).unwrap().complex;
         assert!(d.mIsFoundation);
-        assert_eq!(d.mModel.raw(), 37);
+        assert_eq!(d.mModel.live(), GraphicObjectHandle::from_raw(37));
         assert_eq!((d.mPackedHitPoints, d.mFrame, d.mAnimation, d.mScale), (i32::MIN | 55, 11, 48, 1.25));
         rec::unit_mut_in(&mut w, source).unwrap().unit.mUnitClass = None;
         ImageEdit::PackAmount(Some(source)).apply(&mut w, id);
         let rts = &mut rec::unit_mut_in(&mut w, source).unwrap().rts;
         (rts.mTileX, rts.mTileY) = (-10000, 8);
         let simple = Appearance::Simple { scale: 0., position: [1., 2., 3.] };
-        assert_eq!(Observation { unit: Some(source), model, appearance: simple }.apply(&mut w, id), Some(model));
+        assert_eq!(Observation { unit: Some(source), model, appearance: simple }.apply(&mut w, id), model);
         let d = &w.doppelganger(id).unwrap().complex;
         assert_eq!((d.mTileX, d.mTileY, d.mScale, d.mPackedHitPoints), (-10000, 8, 0.0, i32::MIN | 9));
         let m = &d.mTransformation.m;
@@ -609,7 +609,7 @@ mod tests {
             Observation { unit: Some(source), model, appearance: Appearance::Complex(Some(source)) }.apply(&mut w, id),
             None
         );
-        assert!(w.doppelganger(replacement).unwrap().complex.mModel.is_null());
+        assert!(w.doppelganger(replacement).unwrap().complex.mModel == ImageLink::None);
     }
 
     #[test]

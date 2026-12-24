@@ -781,12 +781,10 @@ pub(crate) mod game {
                 type Value = Option<audio::Cue>;
                 fn resolve(self, world: &crate::World, producer: Option<UnitHandle>) -> Self::Value {
                     let local = crate::units::cu_view::LocalOwnership.resolve(world, producer);
-                    (local.owner == local.viewer).then(|| audio::UnitCue::Creation.resolve(world, self.0))
+                    audio::UnitCue::Creation.resolve(world, self.0).filter(|_| local.owner == local.viewer)
                 }
             }
-            if let Some(cue) =
-                LocalCreation(created).live_in(self.records.owner, producer, sim_world).filter(|cue| cue.handle != 0)
-            {
+            if let Some(cue) = LocalCreation(created).live_in(self.records.owner, producer, sim_world) {
                 cue.play(self.records.owner, Playback::DefaultVolume, sim_world);
             }
         }
@@ -928,14 +926,13 @@ pub(crate) mod game {
             use crate::units::eu_more::UnitRecords;
             self.records.records(
                 |world| {
-                    let player =
-                        rec::player_handle_in(world, producer.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+                    let player = rec::player_key_in(world, producer.resolve(world).unit().and_then(|u| u.rts.mPlayer));
                     // Production records any computer cap recount before population.
                     // The original grants one extra slot for every product.
                     let limit = crate::cp::player_game::production_limit(world, player).wrapping_add(1);
                     let population = crate::units::player_econ::game::population_in(
                         world,
-                        crate::ids::PlayerHandle::from_u64(player),
+                        player,
                         crate::units::player_views::TotalPopulation { pending: true, garrisoned: false },
                     );
                     ProductionRoute::read(world, producer, made, (population, limit), |control| {

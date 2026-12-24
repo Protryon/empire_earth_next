@@ -2,6 +2,8 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
+#[cfg(not(test))]
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{AreaHandle, ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
@@ -151,10 +153,10 @@ pub struct VolcanoSite {
 impl VolcanoSite {
     #[cfg(not(test))]
     fn read(world: &crate::World, unit: Option<UnitHandle>) -> Option<Self> {
-        use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
+        use crate::tech::calamity_class::ClassKey;
         let target = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let view = target.view()?;
-        let class = world.calamity_classes.class(ClassKey::Index(kind::VOLCANO as u32))?;
+        let class = world.calamity_classes.class(ClassKey::Index(Calamity::kCalamityVolcano as u32))?;
         Some(Self { radii: class.radii, center: super::unit_geom::position(&view) })
     }
 
@@ -376,11 +378,10 @@ impl ResourceOrigin {
 
     /// Search the reachable held resource first. Keep its class and range
     /// for a second search around the worker after a miss.
-    pub fn centers(&self, unit: Option<UnitHandle>, reachable: bool) -> (Option<UnitHandle>, Option<UnitHandle>) {
-        if reachable && self.storage.is_some() {
-            (self.storage, unit)
-        } else {
-            (unit, None)
+    pub fn centers(&self, unit: UnitHandle, reachable: bool) -> (UnitHandle, Option<UnitHandle>) {
+        match self.storage.filter(|_| reachable) {
+            Some(storage) => (storage, Some(unit)),
+            None => (unit, None),
         }
     }
 }
@@ -702,20 +703,13 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
 
 /// The class's button, model and sounds, before any upgrade.
 fn reset_media(u: &mut crate::world::UnitClassUpgrade, base: &crate::world::UnitClass) {
-    use crate::units::upgrade_media::MediaSlot;
-    let links = &base.links;
-    u.links.mButton = links.mButton;
-    for (slot, value) in [
-        (MediaSlot::Model, links.mModel.raw()),
-        (MediaSlot::AcknowledgeFirst, links.mAcknowledgeSounds[0].raw()),
-        (MediaSlot::AcknowledgeSecond, links.mAcknowledgeSounds[1].raw()),
-        (MediaSlot::Creation, links.mCreationSound.raw()),
-        (MediaSlot::Death, links.mDeathSound.raw()),
-        (MediaSlot::SelectionFirst, links.mSelectionSounds[0].raw()),
-        (MediaSlot::SelectionSecond, links.mSelectionSounds[1].raw()),
-    ] {
-        u.links.set_media_slot(slot, value as u64);
-    }
+    let (links, base) = (&mut u.links, &base.links);
+    links.mButton = base.mButton;
+    links.mModel = base.mModel;
+    links.mCreationSound = base.mCreationSound;
+    links.mDeathSound = base.mDeathSound;
+    links.mAcknowledgeSounds = base.mAcknowledgeSounds;
+    links.mSelectionSounds = base.mSelectionSounds;
 }
 
 fn reset_stats(
@@ -741,13 +735,13 @@ fn reset_stats(
     crate::units::stats::init_finish(&mut u.fields, class);
 }
 
-pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
-    let Some(base) = world.class(id) else { return 0 };
+pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> Option<crate::ids::StatsHandle> {
+    let base = world.class(id)?;
     let mut upgrade = crate::world::UnitClassUpgrade::new(Some(id));
     reset_media(&mut upgrade, base);
     let projectile = base.links.mProjectileClass.and_then(|id| world.class(id));
     reset_stats(&world.data, &mut upgrade, base, projectile);
-    world.register_upgrade(upgrade).raw_u64()
+    Some(world.register_upgrade(upgrade))
 }
 
 use super::selection::{UpgradeCursor, UpgradeValues};
@@ -767,7 +761,7 @@ pub(super) fn next_upgrade_reset(
     loop {
         let slots = world.player_by_handle(player)?.objects.upgrades.as_slice();
         let handle = cursor.advance(world.unit_classes().len(), slots)?;
-        let Some((u, classes, data)) = world.upgrade_with_data_mut(handle.raw_u64()) else { continue };
+        let Some((u, classes, data)) = world.upgrade_with_data_mut(handle) else { continue };
         let (Some(base), projectile) = u.linked_classes(classes) else { continue };
         let before = upgrade_values(u, Some(base));
         reset_media(u, base);

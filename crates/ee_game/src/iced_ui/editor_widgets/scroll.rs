@@ -45,28 +45,17 @@ pub struct EditScroll {
     pub bar: [i32; 4],
 }
 
-/// What the scroll bar's input asks of the toolkit's bar of list `control`.
+/// What the scroll bar's input asks of its list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ListScrollCall {
     /// An arrow clicked: a line up (-1) or down (1) (`UIScrollBar::IncrementBy`).
-    Step { control: u32, by: i32 },
+    Step { by: i32 },
     /// The slider thumb was dragged to this design point.
-    Drag { control: u32, x: i32, y: i32 },
+    Drag { x: i32, y: i32 },
     /// The user released a track click at this design point.
-    Release { control: u32, x: i32, y: i32 },
+    Release { x: i32, y: i32 },
     /// The wheel turned over the list: -1 forward, 1 back (`UIListBox::MouseWheelTurned`).
-    Wheel { control: u32, by: i32 },
-}
-
-impl ListScrollCall {
-    pub(crate) fn control(&self) -> u32 {
-        match *self {
-            Self::Step { control, .. }
-            | Self::Wheel { control, .. }
-            | Self::Drag { control, .. }
-            | Self::Release { control, .. } => control,
-        }
-    }
+    Wheel { by: i32 },
 }
 
 /// List window and scrollbar geometry in editor design pixels. Each arrow and thumb uses 20 pixels.
@@ -103,7 +92,7 @@ impl ListTrack {
         let track = self.y + 20;
         let travel = self.height - 60;
         match *call {
-            Step { by, .. } | Wheel { by, .. } => view.top.saturating_add_signed(by as isize),
+            Step { by } | Wheel { by } => view.top.saturating_add_signed(by as isize),
             Drag { y, .. } => (y.clamp(track, track + travel) - track) as usize * last / travel as usize,
             Release { y, .. } if y < thumb => view.top.saturating_sub(self.shown - 1),
             Release { .. } => view.top + self.shown - 1,
@@ -118,8 +107,7 @@ fn cargo_scroll_exposes_the_last_passenger_and_resets_after_removal() {
     let mut cargo = Cargo::default();
     cargo.refill((0..7).map(|id| (id, b"Rider".to_vec())).collect());
     let track = ListTrack::CARGO;
-    let control = 0x3f2;
-    let call = ListScrollCall::Drag { control, x: 471, y: 710 };
+    let call = ListScrollCall::Drag { x: 471, y: 710 };
     cargo.top = track.scroll(cargo.top, cargo.ids.len(), &call);
     assert_eq!(track.window(cargo.top, 7).window(7), 2..7);
     cargo.select(6);
@@ -132,10 +120,9 @@ fn cargo_scroll_exposes_the_last_passenger_and_resets_after_removal() {
 #[test]
 fn class_scroll_reaches_first_and_last_rows() {
     let track = ListTrack::CLASSES;
-    let control = 0x3f1;
     assert_eq!(track.window(0, 39).thumb, None);
-    assert_eq!(track.scroll(0, 80, &ListScrollCall::Drag { control, x: 200, y: 700 }), 41);
-    assert_eq!(track.scroll(41, 80, &ListScrollCall::Release { control, x: 200, y: 148 }), 3);
+    assert_eq!(track.scroll(0, 80, &ListScrollCall::Drag { x: 200, y: 700 }), 41);
+    assert_eq!(track.scroll(41, 80, &ListScrollCall::Release { x: 200, y: 148 }), 3);
 }
 
 /// The images of the bar's parts.
@@ -145,13 +132,12 @@ pub struct BarArt<'a> {
     pub down: &'a iced_core::image::Handle,
 }
 
-/// The bar of list `control`, `w` x `h` logical pixels whose top is at design row `top_design` (the arrows 20 high,
+/// The bar of a list, `w` x `h` logical pixels whose top is at design row `top_design` (the arrows 20 high,
 /// the slider between them), at the editor's scale; each input is `to_message(call)`. With the list's state read
 /// (`scroll`), the bar is the toolkit's: hidden while the toolkit hides it (no thumb: the lines fit), else its thumb
 /// where the toolkit's is; unread, the bar stands with its thumb at the top.
 pub fn view_bar<'a, M: Clone + 'a, R: UiRenderer + 'static>(
     art: BarArt<'_>,
-    control: u32,
     scroll: Option<&ListScroll>,
     (w, h): (f32, f32),
     top_design: f32,
@@ -166,9 +152,9 @@ pub fn view_bar<'a, M: Clone + 'a, R: UiRenderer + 'static>(
         let arrow = button(picture)
             .padding(0)
             .style(|_, _| button::Style { background: None, ..button::Style::default() })
-            .on_press(to_message(ListScrollCall::Step { control, by }));
+            .on_press(to_message(ListScrollCall::Step { by }));
         let key = if by < 0 { "list_scroll_up" } else { "list_scroll_down" };
-        ProbeWrap::new(key, control.to_string(), arrow).into()
+        ProbeWrap::new(key, "", arrow).into()
     };
     let track_h = (h - 40.0 * sy).max(0.0);
     let mut track: Vec<Element<'a, M, R>> = vec![Space::new().width(Length::Fill).height(Length::Fill).into()];
@@ -206,8 +192,8 @@ pub fn view_bar<'a, M: Clone + 'a, R: UiRenderer + 'static>(
             scroll.top.to_string(),
             (t as f32, b as f32),
             (sx, sy),
-            move |p: Point| drag(ListScrollCall::Drag { control, x: p.x as i32, y: p.y as i32 }),
-            move |p: Point| release(ListScrollCall::Release { control, x: p.x as i32, y: p.y as i32 }),
+            move |p: Point| drag(ListScrollCall::Drag { x: p.x as i32, y: p.y as i32 }),
+            move |p: Point| release(ListScrollCall::Release { x: p.x as i32, y: p.y as i32 }),
         )
         .vertical();
         track.push(input.into());
@@ -219,7 +205,6 @@ pub fn view_bar<'a, M: Clone + 'a, R: UiRenderer + 'static>(
 /// `list` under the wheel: each notch turns the toolkit's list a line (forward up).
 pub fn with_wheel<'a, M: Clone + 'a, R: UiRenderer + 'static>(
     list: Element<'a, M, R>,
-    control: u32,
     to_message: impl Fn(ListScrollCall) -> M + 'a,
 ) -> Element<'a, M, R> {
     mouse_area(list)
@@ -227,7 +212,7 @@ pub fn with_wheel<'a, M: Clone + 'a, R: UiRenderer + 'static>(
             let y = match delta {
                 mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } => y,
             };
-            to_message(ListScrollCall::Wheel { control, by: if y > 0.0 { -1 } else { 1 } })
+            to_message(ListScrollCall::Wheel { by: if y > 0.0 { -1 } else { 1 } })
         })
         .into()
 }

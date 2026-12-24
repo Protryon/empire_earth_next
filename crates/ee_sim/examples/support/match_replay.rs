@@ -53,7 +53,7 @@ const BATTLE_POSITION: [f32; 3] = [10.5, 6.5, 0.];
 
 fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids::ClassId) -> u64 {
     use ee_sim::{
-        ids::{StatsHandle, TileNodeHandle, TilePos},
+        ids::TilePos,
         units::{goals::grow_unit_goal_queues, kinds::EE_OBJECT_COMPLEX_UNIT, placement, player},
         world::Unit,
     };
@@ -70,7 +70,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         unit.rts.mTileY = i32::from(y);
         unit.rts.mTile = Some(TilePos::new(x, y));
         unit.unit.mUnitClass = Some(class);
-        unit.unit.mStats = StatsHandle::from_u64(stats);
+        unit.unit.mStats = stats;
         unit.unit.mHitPoints = 50;
         unit.complex.mIsBuilt = true;
         unit.complex.mIsCommandable = true;
@@ -88,7 +88,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         let (key, handle) = world.units_mut().insert(unit, false);
         let actor = world.units_mut().get_mut(key).unwrap();
         actor.unit.mComplexUnit = Some(key);
-        actor.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        actor.rts.mTileNode = Some(key);
         actor.tile_node = Some(Default::default());
         let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().key().unwrap();
         placement::link_in(world, UnitHandle::from_u64(handle).unwrap(), ee_sim::world::unit::Before::Unit(after));
@@ -256,7 +256,7 @@ fn setup_scenario(driver: &Driver, guard: Option<SavedUnitId>) -> io::Result<Mat
             let trigger = store.new_element(Triggers);
             let condition = store.new_element(Conditions);
             let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
-            fields.mType = ee_sim::scenario::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE;
+            fields.mType = ee_sim::scenario::kinds::ConditionKind::GameAttribute.code();
             fields.mUsesDifficulty = true;
             fields.mDifficulty = 1;
             let grant = store.new_element(Effects);
@@ -281,7 +281,11 @@ fn setup_scenario(driver: &Driver, guard: Option<SavedUnitId>) -> io::Result<Mat
             let mut entries = store.trigger_entries(trigger);
             entries.set_condition(0, false, 1);
             entries.set_effect(0, 15, 1);
-            entries.set_operator(ee_sim::scenario::trigger_members::TriggerList::Effects, 0, 1);
+            entries.set_operator(
+                ee_sim::scenario::trigger_members::TriggerList::Effects,
+                0,
+                ee_sim::scenario::kinds::Join::And,
+            );
             entries.set_effect(1, END - 1, 2);
             id
         };
@@ -366,9 +370,9 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
 fn check_selection(world: &ee_sim::World, tick: u32) {
     use ee_sim::formations::units::formation_fields_in;
     let player = &world.player(WORKER.player().unwrap()).unwrap().objects;
-    let active = world.groups().get_raw(player.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap();
-    let hotkey = player.mGroups[3].map_or(0, ee_sim::ids::GroupId::to_raw);
-    let saved = world.groups().get_raw(hotkey).unwrap();
+    let active = world.groups().get(player.mActiveGroup).unwrap();
+    let hotkey = player.mGroups[3];
+    let saved = world.groups().get(hotkey).unwrap();
     let worker = world.units().get_by_saved(WORKER).unwrap().as_handle();
     if tick >= 9 {
         assert_eq!(
@@ -389,7 +393,11 @@ fn check_selection(world: &ee_sim::World, tick: u32) {
         "network selection at tick {tick}"
     );
     if tick >= 9 {
-        assert_eq!(active.saved_group, hotkey, "hotkey link at tick {tick}");
+        assert_eq!(
+            active.saved_group,
+            ee_sim::world::group::HotKeyLink::Group(hotkey.unwrap()),
+            "hotkey link at tick {tick}"
+        );
     }
     if tick >= 15 {
         assert_eq!(active.formation, saved.formation, "shared formation at tick {tick}");
@@ -730,7 +738,7 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
             let worker = world.units().get_by_saved(WORKER).unwrap();
-            let group = world.groups().get_raw(worker.complex.mActiveGroup.unwrap().to_raw()).unwrap();
+            let group = world.groups().get(worker.complex.mActiveGroup).unwrap();
             let member = worker.complex.mActiveGoal;
             assert_ne!(group.goal, member);
             for goal in [group.goal, member] {
@@ -833,12 +841,7 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
             let p = &world.player(WORKER.player().unwrap()).unwrap().objects;
-            assert!(world
-                .groups()
-                .get_raw(p.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
-                .unwrap()
-                .units
-                .is_empty());
+            assert!(world.groups().get(p.mActiveGroup).unwrap().units.is_empty());
             assert_eq!(world.units().get_by_saved(WORKER).unwrap().unit.mHitPoints, 50);
         });
     }

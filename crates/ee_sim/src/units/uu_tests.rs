@@ -853,6 +853,19 @@ fn a_farm_is_found_on_the_slot_tiles_and_granaries_beside_a_farm() {
 }
 
 #[test]
+fn a_farm_without_a_size_has_no_drop_sites() {
+    let sim_world = &mut crate::World::new();
+    let mut m = Mock::with_tiles(16, 16);
+    m.add(0, 0, UU_TYPE_GRANARY, 1, |_| {});
+    let flat = m.add(5, 5, 80, 1, |c| c.mTileSize = 0);
+    let flat = UuView(m.unit(Some(flat), sim_world));
+    let mut out = Vec::new();
+    assert!(!farm_drop_sites(&mut m, flat, &mut out));
+    assert!(!farm_drop_sites(&mut m, UuView(EeUnitsUuUnit::default()), &mut out));
+    assert!(out.is_empty());
+}
+
+#[test]
 fn footprints_and_resource_spots() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
@@ -1249,7 +1262,7 @@ fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
     let (key, f) = world.units_mut().insert_unit(farm, true);
     let mut piece = Box::new(crate::world::Unit::new(false));
     piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    piece.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+    piece.rts.mTileNode = Some(key);
     piece.unit.mComplexUnit = Some(key);
     let (_, u) = world.units_mut().insert(piece, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);

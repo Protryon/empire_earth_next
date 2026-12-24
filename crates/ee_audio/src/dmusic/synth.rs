@@ -19,7 +19,8 @@ use super::loader::Collection;
 pub trait Sink: Send {
     fn reset(&mut self);
     fn set_volume(&mut self, volume: f32);
-    /// The fonts of a band's collections, made ahead of its band change (on the game's thread).
+    /// The fonts of a band's collections, made ahead of its band change (on the thread that plays the segment). Their
+    /// synthesizers come later, on the device's thread.
     fn prepare_fonts(&mut self, band: &Band);
     fn band_update(&mut self, band: &Band);
     fn control(&mut self, channel: u32, control: u8, value: f32);
@@ -54,7 +55,8 @@ struct Font {
 }
 
 impl Font {
-    /// The performance channel's synthesizer and MIDI channel, given one on first use.
+    /// The performance channel's synthesizer and MIDI channel, given one on first use: on the device's thread, at the
+    /// channel's first message. A synthesizer took 0.05 ms to make there, of a period of 10 ms.
     fn midi(&mut self, channel: u32, rate: u32) -> Option<(usize, i32)> {
         if let Some(&(_, s, m)) = self.channels.iter().find(|c| c.0 == channel) {
             return Some((s, m));
@@ -115,8 +117,8 @@ impl Synth {
     fn update_fonts(&mut self, band: &Band) {
         for ins in &band.instruments {
             let Some(c) = ins.collection() else { continue };
-            if self.font_of(&c).is_none() {
-                self.fonts.push(Font { collection: c, synths: Vec::new(), channels: Vec::new() });
+            if self.font_of(c).is_none() {
+                self.fonts.push(Font { collection: Arc::clone(c), synths: Vec::new(), channels: Vec::new() });
             }
         }
     }
@@ -178,7 +180,7 @@ impl Synth {
                 chan.reset_pitch = PITCH_BEND_NEUTRAL;
                 chan.transpose = 0;
             }
-            let font = self.font_of(&collection);
+            let font = self.font_of(collection);
             self.channels[ch as usize].font = font;
             let Some(font) = font else { continue };
             // the band patch: MSB in bits 16-22, LSB in 8-14, the drum flag in 31
@@ -189,12 +191,12 @@ impl Synth {
             if !collection.dls_numbering && !drum {
                 bank >>= 8; // a SoundFont numbers its variation banks by the MSB alone
             }
-            let preset = if Self::has_preset(&collection, bank, patch) {
+            let preset = if Self::has_preset(collection, bank, patch) {
                 Some((bank, patch))
             } else if !collection.dls_numbering {
                 // a SoundFont without that variation or drum kit: the capital tone or the standard kit
                 let (b, p) = if drum { (128, 0) } else { (0, patch) };
-                Self::has_preset(&collection, b, p).then_some((b, p))
+                Self::has_preset(collection, b, p).then_some((b, p))
             } else {
                 None
             };
@@ -342,7 +344,6 @@ impl Sink for Synth {
 mod tests {
     use super::*;
     use crate::dmusic::files::{Instrument, INSTRUMENT_VALID_PATCH};
-    use std::sync::Mutex;
 
     fn general_midi() -> Arc<Collection> {
         Arc::new(Collection::parse(crate::dmusic::GENERAL_MIDI, [0; 16]).unwrap())
@@ -356,7 +357,7 @@ mod tests {
                 channel,
                 options: INSTRUMENT_VALID_PATCH | INSTRUMENT_VALID_VOLUME,
                 volume: 127,
-                collection: Mutex::new(Some(c.clone())),
+                collection: Arc::clone(c).into(),
                 ..Instrument::default()
             }],
         }

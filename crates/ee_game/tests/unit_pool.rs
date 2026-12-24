@@ -1,6 +1,6 @@
 //! The real game hooks must be able to resolve units until teardown finishes.
 use ee_game::{gamecpp::sim_calls, sim_world};
-use ee_sim::ids::{AreaOwnerHandle, UnitHandle};
+use ee_sim::ids::UnitHandle;
 use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields};
 use ee_sim::units::cu_fwd_view::{release_unit_ref_in, unit_reference_in};
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -39,7 +39,7 @@ fn shutdown_releases_retained_pool_entries() {
             let effect = sim_world.area_effects.effects.insert(AreaEffectHead {
                 template: Some(template.clone().into()),
                 count: EeAreaEffectCount { mReferenceCount: 2 },
-                fields: EeAreaEffectFields { mUnit: AreaOwnerHandle::from_raw(owner.raw()), ..Default::default() },
+                fields: EeAreaEffectFields { mUnit: Some(owner), ..Default::default() },
             });
             let units = sim_world.units_mut();
             let cx = &mut units.get_by_handle_mut(retained).unwrap().complex;

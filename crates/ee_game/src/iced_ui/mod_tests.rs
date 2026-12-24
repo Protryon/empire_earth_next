@@ -644,12 +644,6 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
         }
-        fn label_text(&mut self, _control: u32) -> String {
-            String::new()
-        }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
-        }
         fn active_page(&mut self) -> EditorPage {
             EditorPage::Map
         }
@@ -657,12 +651,6 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
     impl editor_subscreens::EditorSubscreensHost for StubEditorHost {
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
-        }
-        fn label_text(&mut self, _control: u32) -> String {
-            String::new()
-        }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
         }
         fn active_page(&mut self) -> EditorPage {
             EditorPage::Players
@@ -702,8 +690,7 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
     assert_eq!(probed_editor_state(&probed_terrain), Some((2, -1)));
 
     // EditorSubscreens Players (tab 5).
-    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host, sim_world);
-    esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
+    let esub_snap = editor_subscreens::Snapshot::read(&mut host, sim_world);
     let esub = editor_subscreens::EditorSubscreensScreen::new(
         editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
         esub_snap,
@@ -713,7 +700,7 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
 
     // EditorTriggers: empty Triggers (4, 0), Conditions with entry (4, 1), Effects (4, 2), Objects (4, 3), Areas (4, 4).
     let mut et_snap = editor_triggers::Snapshot::read(&mut host);
-    et_snap.active_sub = editor_triggers::TriggerSubScreen::Triggers;
+    et_snap.active_sub = crate::editor::editor_tsubs::TriggerSubScreen::Triggers;
     et_snap.has_live_entries = false;
     et_snap.selected_entry = None;
     let et_trig =
@@ -724,14 +711,14 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
     et_snap.has_live_entries = true;
     et_snap.selected_entry = Some(1);
     for (sub, expected_sub) in [
-        (editor_triggers::TriggerSubScreen::Conditions, 1),
-        (editor_triggers::TriggerSubScreen::Effects, 2),
-        (editor_triggers::TriggerSubScreen::Objects, 3),
-        (editor_triggers::TriggerSubScreen::Areas, 4),
+        (crate::editor::editor_tsubs::TriggerSubScreen::Conditions, 1),
+        (crate::editor::editor_tsubs::TriggerSubScreen::Effects, 2),
+        (crate::editor::editor_tsubs::TriggerSubScreen::Objects, 3),
+        (crate::editor::editor_tsubs::TriggerSubScreen::Areas, 4),
     ] {
         let mut s = et_snap.clone();
         s.active_sub = sub;
-        s.condition_type = editor_triggers::ConditionType::PlayerAttribute;
+        s.condition_type = ee_sim::scenario::kinds::ConditionKind::PlayerAttribute;
         let et = editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome: chrome.clone() }, s);
         let probed = probe(et.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
         assert_eq!(
@@ -790,10 +777,10 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
         }
-        fn label_text(&mut self, _control: u32) -> String {
+        fn load_text(&mut self) -> String {
             "Sample".into()
         }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+        fn list_lines(&mut self, _list: scenario_editor::EditorList) -> Vec<String> {
             vec!["Item 1".into()]
         }
         fn active_page(&mut self) -> EditorPage {
@@ -804,11 +791,11 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
         }
-        fn label_text(&mut self, _control: u32) -> String {
-            "Sample".into()
+        fn combo(&mut self, _combo: editor_subscreens::Combo) -> Option<editor_subscreens::ComboSnapshot> {
+            Some(editor_subscreens::ComboSnapshot { lines: vec!["Item 1".into()], selected: None })
         }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            vec!["Item 1".into()]
+        fn cell(&mut self, _cell: editor_subscreens::Cell) -> String {
+            "Sample".into()
         }
         fn active_page(&mut self) -> EditorPage {
             EditorPage::Players
@@ -833,8 +820,7 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         .expect("ScenarioEditorScreen must use only built-in font families");
     assert!(!se_fonts.is_empty());
 
-    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host, sim_world);
-    esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
+    let esub_snap = editor_subscreens::Snapshot::read(&mut host, sim_world);
     let esub = editor_subscreens::EditorSubscreensScreen::new(
         editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
         esub_snap,
@@ -845,10 +831,10 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
 
     let mut et_snap = editor_triggers::Snapshot::read(&mut host);
     et_snap.ui_hidden = false;
-    et_snap.active_sub = editor_triggers::TriggerSubScreen::Conditions;
+    et_snap.active_sub = crate::editor::editor_tsubs::TriggerSubScreen::Conditions;
     et_snap.has_live_entries = true;
     et_snap.selected_entry = Some(1);
-    et_snap.condition_type = editor_triggers::ConditionType::PlayerAttribute;
+    et_snap.condition_type = ee_sim::scenario::kinds::ConditionKind::PlayerAttribute;
     let et = editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome }, et_snap);
     let et_fonts = audit_rendered_fonts(et.view::<AuditR>(size), size, make_inner())
         .expect("EditorTriggersScreen must use only built-in font families");
@@ -886,18 +872,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn label_text(&mut self, _control: u32) -> String {
-            String::new()
-        }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
-        }
-        fn list_selection(&mut self, _control: u32) -> Option<usize> {
-            None
-        }
-        fn is_checked(&mut self, _control: u32) -> bool {
-            false
-        }
         fn active_page(&mut self) -> EditorPage {
             self.active_tab
         }
@@ -906,12 +880,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     impl editor_subscreens::EditorSubscreensHost for RealStringHost {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
-        }
-        fn label_text(&mut self, _control: u32) -> String {
-            String::new()
-        }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
         }
         fn active_page(&mut self) -> EditorPage {
             self.active_tab
@@ -958,10 +926,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn civ_list(&mut self) -> (Vec<Vec<u8>>, Option<usize>) {
+        fn civ_list(&mut self) -> (Vec<crate::civilization::civ_list::CivilizationLine>, Option<usize>) {
             (Vec::new(), None)
         }
-        fn stats_list(&mut self) -> Vec<Vec<u8>> {
+        fn stats_list(&mut self) -> Vec<crate::civilization::civ_list::UpgradeLine> {
             Vec::new()
         }
         fn is_power_level(&mut self, _level: u32) -> bool {
@@ -975,29 +943,11 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl civ_builder::CivUiHost for RealStringHost {
+    impl civ_builder::CivTexts for RealStringHost {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn label_text(&mut self, _form: u32, _control: u32) -> String {
-            String::new()
-        }
-        fn edit_text(&mut self, _form: u32, _control: u32) -> String {
-            String::new()
-        }
-        fn is_visible(&mut self, _form: u32, _control: u32) -> bool {
-            false
-        }
-        fn upgrade_list_lines(&mut self, _form: u32, _control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool) {
-            (Vec::new(), None, false)
-        }
         fn is_power_level(&mut self, _level: u32) -> bool {
-            false
-        }
-        fn file_list(&mut self, _form: u32, _control: u32) -> (Vec<String>, Option<usize>) {
-            (Vec::new(), None)
-        }
-        fn is_locked(&mut self) -> bool {
             false
         }
     }
@@ -1360,8 +1310,16 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             _target: crate::lobby::lobby_form::TextTarget,
             _text: &[u8],
             _sim_world: &mut ee_sim::World,
-        ) -> u32 {
-            0
+        ) {
+        }
+        fn check_file(
+            &mut self,
+            _load: crate::lobby::lobby_form::LobbyLoad,
+            _file: &[u8],
+            _directory: &[u8],
+            _sim_world: &mut ee_sim::World,
+        ) -> crate::lobby::lobby_form::LoadOutcome {
+            panic!("unexpected file check while reading snapshot")
         }
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
@@ -1371,7 +1329,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn player(
             &mut self,
-            _source: u32,
+            _source: crate::lobby::lobby_form::LobbySource,
             _index: u32,
             _sim_world: &ee_sim::World,
         ) -> crate::lobby::lobby_form::LobbyPlayer {
@@ -1379,7 +1337,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn put_player(
             &mut self,
-            _source: u32,
+            _source: crate::lobby::lobby_form::LobbySource,
             _index: u32,
             _player: &crate::lobby::lobby_form::LobbyPlayer,
             _sim_world: &ee_sim::World,
@@ -1387,7 +1345,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn options(
             &mut self,
-            _source: u32,
+            _source: crate::lobby::lobby_form::LobbySource,
             _sim_world: &ee_sim::World,
         ) -> crate::lobby::lobby_form::EeScreensLobbyOptionsRecord {
             crate::lobby::lobby_form::EeScreensLobbyOptionsRecord::default()
@@ -1532,8 +1490,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = civ_choice::Snapshot::read(&mut host);
 
     // 6. Civilization Builder (main form + Name / Save / Load dialogs)
-    for form in [FORM_CIV_BUILDER, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CIV_LOAD] {
-        let _ = civ_builder::Snapshot::read(&mut host, form);
+    use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms};
+    for form in [BuilderForm::Builder, BuilderForm::Name, BuilderForm::Save, BuilderForm::Load] {
+        let _ = civ_builder::Snapshot::read(&CivBuilderForms::default(), form, &mut host);
     }
 
     // 7. In-game HUD (form 11 + all hover help IDs)
@@ -1689,6 +1648,13 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
                         }
                     }
                     rest = after;
+                }
+            }
+            // 3. Names of the string table, `string_ids::IDS_*` (its counts are no ids)
+            for after in line_code.split("string_ids::").skip(1) {
+                let end = after.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(after.len());
+                if after.starts_with("IDS_") && !after[..end].ends_with("_COUNT") {
+                    static_ids.insert(ee_base::string_ids::by_name(&after[..end]).expect("a name of the string table"));
                 }
             }
             let mut rest = line_code;
@@ -2277,7 +2243,7 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
 
 #[test]
 fn fixture_world_events_use_the_action_for_their_screen() {
-    use crate::editor::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO as play;
+    use crate::editor::scenario_editor::ScenarioEvent::TestScenario as play;
     let cancel = crate::hud::main_game::MainGameEvent::CancelMode;
     let resume = crate::menu::main_game_options::OptionsEvent::ReturnToEditorYes;
     use actions::{EditorAction, InGameAction};
@@ -2290,11 +2256,11 @@ fn fixture_world_events_use_the_action_for_their_screen() {
         Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(resume))))
     );
     assert_eq!(
-        fixture_world_action(FORM_SCENARIO_EDITOR, play),
+        fixture_world_action(FORM_SCENARIO_EDITOR, play.number()),
         Some(ScreenAction::Editor(EditorAction::ScenarioEditor(scenario_editor::Action::ScenarioEvent(play))))
     );
-    assert_eq!(fixture_world_action(FORM_SETTINGS, play), None);
-    assert_eq!(fixture_world_action(FORM_MAIN_GAME, play), None);
+    assert_eq!(fixture_world_action(FORM_SETTINGS, play.number()), None);
+    assert_eq!(fixture_world_action(FORM_MAIN_GAME, play.number()), None);
     assert_eq!(fixture_world_action(FORM_SCENARIO_EDITOR, cancel.number()), None);
 }
 
@@ -2531,7 +2497,8 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
 
 #[test]
 fn only_the_load_screen_keeps_an_open_event_here() {
-    for event in [19, 27, 0] {
+    use crate::lobby::lobby_form::LobbyEvent::{ActivateSingle, OpenLoadScenario};
+    for event in [Some(ActivateSingle), Some(OpenLoadScenario), None] {
         for screen in
             [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::InGameLoad, ScreenId::Campaign, ScreenId::PauseMenu]
         {
@@ -2540,7 +2507,7 @@ fn only_the_load_screen_keeps_an_open_event_here() {
         for screen in [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::Campaign, ScreenId::PauseMenu] {
             assert_eq!(nav_open_event(screen), None, "{screen:?}");
         }
-        assert_eq!(nav_open_event(ScreenId::InGameLoad), (event != 0).then_some(event));
+        assert_eq!(nav_open_event(ScreenId::InGameLoad), event);
     }
 }
 

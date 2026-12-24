@@ -333,7 +333,7 @@ impl<'w> ActionInput<'w> {
         self.live().map_or(0, |(u, _)| u.goal_in(self.host.world).map_or(-1, |g| i32::from(g.0)))
     }
     fn herd(&self) -> bool {
-        self.live().is_some_and(|(u, _)| u.herd_handle() != 0)
+        self.live().is_some_and(|(u, _)| u.complex_fields().mHerd.is_some())
     }
     fn read_unit_type(&self) -> u32 {
         self.live().map_or(0, |(_, c)| c.unit_type() as u32)

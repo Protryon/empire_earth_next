@@ -11,7 +11,7 @@ use crate::{
         player_units::player_unit_in,
         unit_load::finish_hit_points,
     },
-    world::group::GroupKind,
+    world::group::{GroupKind, HotKeyLink},
     World,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,7 +32,7 @@ impl super::NativePlayerState {
 /// keeps its own formation.
 fn copy_selection(world: &mut World, seat: PlayerId) -> Result<(), &'static str> {
     let player = world.player_key(seat).ok_or("missing native selection player")?;
-    let selected = world.selection_pair(player.raw_u64()).selected;
+    let selected = world.selection_pair(player).selected;
     if selected.and_then(|id| world.groups().get(id)).is_none_or(|g| !g.units.is_empty()) {
         return Err("expected empty native local selection");
     }
@@ -54,8 +54,10 @@ fn install(
     let active = player.objects.mActiveGroup.ok_or("missing native player group")?;
     let keys = player.objects.mGroups;
     let remembered = match selected_slot {
-        None => 0,
-        Some(i) => keys.get(i).ok_or("invalid native hotkey index")?.ok_or("missing native player group")?.to_raw(),
+        None => HotKeyLink::None,
+        Some(i) => {
+            HotKeyLink::Group(keys.get(i).ok_or("invalid native hotkey index")?.ok_or("missing native player group")?)
+        }
     };
     let mut retained = BTreeMap::new();
     let mut plans = Vec::new();
@@ -85,9 +87,7 @@ fn install(
                 .player_key(owner)
                 .and_then(|owner| player_unit_in(world, owner, id.raw()))
                 .ok_or("missing native group member")?;
-            if unit.rts.mPlayer != Some(owner)
-                || world.units().get_by_saved(id).map(|u| u.as_handle()) != Some(unit.as_handle())
-            {
+            if unit.rts.mPlayer != Some(owner) || world.units().get_by_saved(id).and_then(|u| u.key()) != unit.key() {
                 return Err("mismatched native group owner");
             }
             // The live loader follows mComplexUnit and skips an absent link.
@@ -198,8 +198,8 @@ mod tests {
         let mut groups = go::GroupRestore::new(vec![vec![], vec![], vec![running], vec![pending]]);
         assert!(groups.advance(&mut world).is_none());
         let player = world.player_key(seat).unwrap();
-        let running = world.player_groups(player.raw_u64(), go::GroupList::Running)[0];
-        let pending = world.player_groups(player.raw_u64(), go::GroupList::Pending)[0];
+        let running = world.player_groups(player, go::GroupList::Running)[0];
+        let pending = world.player_groups(player, go::GroupList::Pending)[0];
         assert_eq!(world.groups().get(running).unwrap().units, crate::ids::UnitHandle::known([second, first]));
         assert_eq!(world.groups().get(pending).unwrap().units, crate::ids::UnitHandle::known([first]));
         assert_eq!(world.snapshot(first).active_group, Some(pending));
@@ -223,7 +223,7 @@ mod tests {
             world.set_player(owner, Box::new(Player::new()));
             world.initialize_player_groups(owner);
         }
-        let slots = world.player_group_slots(world.player_handle(seat));
+        let slots = world.player_group_slots(world.player_key(seat));
         let own = register(&mut world, seat, 1, 0.001);
         let zero = register(&mut world, seat, 2, 0.);
         let foreign = register(&mut world, other, 1, 1.);
@@ -253,7 +253,7 @@ mod tests {
         for (raw, kind) in [(slots.active, 3), (slots.selected, 0)] {
             let group = world.groups().get(raw.unwrap()).unwrap();
             assert_eq!(group.units, crate::ids::UnitHandle::known(handles));
-            assert_eq!(group.saved_group, slots.hot_keys[19].unwrap().to_raw());
+            assert_eq!(group.saved_group, HotKeyLink::Group(slots.hot_keys[19].unwrap()));
             assert_eq!(group.type_counts[&2], 3);
             assert_eq!(group.kind_flags, 4);
             assert!(group.needs_sort);

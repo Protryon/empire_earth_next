@@ -314,7 +314,7 @@ impl OrderHost for CommandContext<'_> {
     fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, world: &World) -> bool {
         self.owner.is_some()
             && records::with_unit_in(
-                target.raw(),
+                target,
                 |unit| {
                     let units = (Some(worker), Some(target));
                     let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
@@ -333,7 +333,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
         match ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm)[..] {
-            [site] => Some(records::with_unit(site.raw(), |unit| unit.rts.mUnitID, world)),
+            [site] => Some(records::with_unit(site, |unit| unit.rts.mUnitID, world)),
             _ => None,
         }
     }
@@ -907,7 +907,7 @@ impl EditorHost for CommandContext<'_> {
         send_unit_event(tab, UnitEvent::ShowUnit(Some(unit)), world);
     }
     fn button_sound(&mut self, sound: EESoundID) {
-        let sample = crate::preload_media::sound_sample_id(crate::preload_media::sound_get(sound as u32));
+        let sample = crate::preload_media::sound_get(sound as u32).and_then(crate::preload_media::sound_sample_id);
         if let (Some(manager), Some(sample)) = (ee_audio::sound::managerobj::current(), sample) {
             manager.play(sample, 1.0, 0.0, 1.0, false);
         }

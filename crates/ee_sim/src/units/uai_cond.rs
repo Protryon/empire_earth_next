@@ -4,7 +4,7 @@
 //! Determinism: the obstacle wait's `UMFloatToLong` is `lrintf` over the original's `float` products; the random
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::cls_condition::{Member, Owner};
 use ee_base::math::um::{floor, lrintf};
 
@@ -13,23 +13,16 @@ impl super::step::UnitStep<'_> {
     /// Re-resolve both unit owners after the search and leave existing combat states alone.
     pub(super) fn notice_foreign(&mut self, target: UnitHandle) {
         let player_for = |handle: Option<UnitHandle>| {
-            super::rec::player_handle_in(
-                self.world,
-                super::rec::unit_in(self.world, handle).and_then(|u| u.rts.mPlayer),
-            )
+            super::rec::player_key_in(self.world, super::rec::unit_in(self.world, handle).and_then(|u| u.rts.mPlayer))
         };
         let observer = player_for(self.handle);
         let other = player_for(Some(target));
         if self.world.player_by_handle(other).is_some_and(|p| p.raw_id() != 0) {
-            super::player::with_player_mut_in(
-                self.world,
-                super::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(observer)),
-                |player| {
-                    if player.saved.mCombatState == 0 {
-                        player.saved.mCombatState = 1;
-                    }
-                },
-            );
+            super::player::with_player_mut_in(self.world, super::player::PlayerLookup::SlotOf(observer), |player| {
+                if player.saved.mCombatState == 0 {
+                    player.saved.mCombatState = 1;
+                }
+            });
         }
     }
 }
@@ -82,11 +75,9 @@ impl OwnerState {
         let Some(id) = source.and_then(|u| u.rts.mPlayer) else {
             return Self::default();
         };
-        let Some(player) = world.player_by_handle(world.player_handle(id)) else { return Self::default() };
-        let flags = Owner {
-            computer: !player.objects.mComputerPlayer.is_null(),
-            human: !player.objects.mHumanPlayer.is_null(),
-        };
+        let Some(player) = world.player_by_handle(world.player_key(id)) else { return Self::default() };
+        let flags =
+            Owner { computer: player.objects.mComputerPlayer.is_some(), human: player.objects.mHumanPlayer.is_some() };
         Self { flags, range: player.computer().map_or(0., |c| c.fields.mMaxAttackResponseRange) }
     }
     pub(super) fn response(self, default: impl FnOnce() -> f32) -> f32 {

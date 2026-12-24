@@ -21,9 +21,10 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use super::calamity_update::kind;
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
+use crate::world::graphic_effects::GraphicEffectId;
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
 /// name of this record; 236 bytes on every target). Gap-free, from the file itself (36 records of 0xec bytes): the
@@ -243,7 +244,7 @@ pub struct CalamityClassRecord {
 pub struct ClassSnapshot {
     pub cast: crate::tech::calamity_cast::EeCalamityCast,
     pub handle: Option<CalamityClassHandle>,
-    pub kind: i32,
+    pub kind: Option<Calamity>,
     pub lifetime: f32,
     pub range: i32,
     pub cost: i32,
@@ -290,18 +291,18 @@ pub struct ClassSnapshot {
     pub warp_depart_time: i32,
     pub warp_away_time: i32,
     pub positive: bool,
-    pub effects: [u64; 4],
-    pub sounds: [u64; 2],
+    pub effects: [Option<GraphicEffectId>; 4],
+    pub sounds: [Option<crate::ids::SoundObjectHandle>; 2],
 }
 
 impl ClassSnapshot {
     pub fn read(handle: Option<CalamityClassHandle>, fields: &EeCalamityClassFields) -> Self {
         use crate::tech::calamity_cast::{EeCalamityCast, EeCalamityCastMode as Mode};
         let mut cast = EeCalamityCast {
-            mode: match target_kind(fields.mClassEnum) {
-                EE_CALAMITY_TARGET_GLOBAL => Mode::Global,
-                EE_CALAMITY_TARGET_LOCATION => Mode::Location,
-                _ if fields.mClassEnum == kind::SPECIAL_ATTACK => Mode::SpecialAttack,
+            mode: match fields.mClassEnum.map(target_kind) {
+                Some(TargetKind::Global) => Mode::Global,
+                Some(TargetKind::Location) => Mode::Location,
+                _ if fields.mClassEnum == Some(Calamity::kCalamitySpecialAttack) => Mode::SpecialAttack,
                 _ => Mode::Unit,
             },
             class_enum: fields.mClassEnum,
@@ -310,9 +311,10 @@ impl ClassSnapshot {
             ..Default::default()
         };
         cast_fields(fields, &mut cast, 0xc); // kTerrainSpace
-        let kind = functor_kind(fields.mClassEnum);
-        let functor = (kind != EE_CALAMITY_FUNCTOR_NONE)
-            .then(|| ContagionFunctor::from_fields(fields, EeContagionFunctorFields::new(fields, kind)));
+        let functor = fields
+            .mClassEnum
+            .and_then(functor_kind)
+            .map(|kind| ContagionFunctor::from_fields(fields, EeContagionFunctorFields::new(fields, kind)));
         Self {
             cast,
             handle,
@@ -360,9 +362,8 @@ impl ClassSnapshot {
             warp_depart_time: fields.mDepartTime,
             warp_away_time: fields.mAwayTime,
             positive: fields.mPositive,
-            effects: [fields.mGraphicEffect1, fields.mGraphicEffect2, fields.mGraphicEffect3, fields.mGraphicEffect4]
-                .map(|p| p as u64),
-            sounds: [fields.mSound as u64, fields.mSecondarySound as u64],
+            effects: [fields.mGraphicEffect1, fields.mGraphicEffect2, fields.mGraphicEffect3, fields.mGraphicEffect4],
+            sounds: [fields.mSound, fields.mSecondarySound],
         }
     }
 }
@@ -370,7 +371,7 @@ impl ClassSnapshot {
 #[test]
 fn simulation_snapshot_uses_record_kind_not_manager_index() {
     let fields = EeCalamityClassFields {
-        mClassEnum: kind::VOLCANO,
+        mClassEnum: Some(Calamity::kCalamityVolcano),
         mCost: 75,
         mRange: 12,
         mUnitSet: 7,
@@ -383,7 +384,7 @@ fn simulation_snapshot_uses_record_kind_not_manager_index() {
     let class = ClassSnapshot::read(CalamityClassHandle::from_u64(123), &fields);
     assert_eq!(
         (class.handle, class.kind, class.cost, class.range),
-        (CalamityClassHandle::from_u64(123), kind::VOLCANO, 75, 12)
+        (CalamityClassHandle::from_u64(123), Some(Calamity::kCalamityVolcano), 75, 12)
     );
     assert_eq!((class.unit_set, class.unit_class, class.radii), (7, 25, [2.5, 6.5]));
     assert!(class.cast_by_all);
@@ -394,7 +395,7 @@ fn simulation_snapshot_uses_record_kind_not_manager_index() {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCalamityClassFields {
     pub mLifeTime: f32,
-    pub mClassEnum: i32,
+    pub mClassEnum: Option<Calamity>,
     /// Each class's calamity flag bit (set on the units it holds).
     pub mClassFlags: u32,
     pub mUnitSet: u32,
@@ -467,13 +468,13 @@ pub struct EeCalamityClassFields {
     pub mMaximumInterval: f32,
     pub mSightBonus: f32,
     /// the record's effects +0x94..+0xa0
-    pub mGraphicEffect1: usize,
-    pub mGraphicEffect2: usize,
-    pub mGraphicEffect3: usize,
-    pub mGraphicEffect4: usize,
+    pub mGraphicEffect1: Option<GraphicEffectId>,
+    pub mGraphicEffect2: Option<GraphicEffectId>,
+    pub mGraphicEffect3: Option<GraphicEffectId>,
+    pub mGraphicEffect4: Option<GraphicEffectId>,
     /// the record's sounds +0xd4, +0xd8
-    pub mSound: usize,
-    pub mSecondarySound: usize,
+    pub mSound: Option<crate::ids::SoundObjectHandle>,
+    pub mSecondarySound: Option<crate::ids::SoundObjectHandle>,
     pub mFunctor: usize,
 }
 
@@ -481,7 +482,7 @@ impl Default for EeCalamityClassFields {
     fn default() -> Self {
         Self {
             mLifeTime: 0.0,
-            mClassEnum: 0,
+            mClassEnum: None,
             mClassFlags: 0,
             mUnitSet: 0,
             mNameID: 0,
@@ -536,39 +537,42 @@ impl Default for EeCalamityClassFields {
             mMinimumInterval: 0.0,
             mMaximumInterval: 0.0,
             mSightBonus: 0.0,
-            mGraphicEffect1: 0,
-            mGraphicEffect2: 0,
-            mGraphicEffect3: 0,
-            mGraphicEffect4: 0,
-            mSound: 0,
-            mSecondarySound: 0,
+            mGraphicEffect1: None,
+            mGraphicEffect2: None,
+            mGraphicEffect3: None,
+            mGraphicEffect4: None,
+            mSound: None,
+            mSecondarySound: None,
             mFunctor: 0,
         }
     }
 }
 
-/// What the C++ knows of the class's effects and sounds when it asks: which are set
-/// (`EE_CALAMITY_MEDIA_EFFECT1 << i`, `EE_CALAMITY_MEDIA_SOUND`, `EE_CALAMITY_MEDIA_SECONDARY_SOUND`), each
-/// effect's `mDuration`, `GetSize()` and `mTime1`.
+/// What [`fill`] asks of the class's effects: which are set, each one's `mDuration`, `GetSize()` and `mTime1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityClassMedia {
-    pub present: u32,
+    pub present: [bool; 4],
     pub duration: [u32; 4],
     pub size: [f32; 4],
     pub time1: [u32; 4],
 }
 
-/// [`EeCalamityClassMedia::present`]: effect 1 (effect `i` is this shifted by `i - 1`).
-pub const EE_CALAMITY_MEDIA_EFFECT1: u32 = 1;
-/// [`EeCalamityClassMedia::present`]: the sound.
-pub const EE_CALAMITY_MEDIA_SOUND: u32 = 16;
-/// [`EeCalamityClassMedia::present`]: the secondary sound.
-pub const EE_CALAMITY_MEDIA_SECONDARY_SOUND: u32 = 32;
-
 impl EeCalamityClassMedia {
     fn has(&self, effect: usize) -> bool {
-        self.present & (EE_CALAMITY_MEDIA_EFFECT1 << (effect - 1)) != 0
+        self.present[effect - 1]
     }
+}
+
+impl EeCalamityData {
+    /// The kind the row's number names. A number that names none has no class.
+    pub fn kind(&self) -> Option<Calamity> {
+        Calamity::from_id(self.mClassEnum as u32)
+    }
+}
+
+/// The number of a class's kind in the captures and the saves, 0 for none.
+pub fn kind_number(kind: Option<Calamity>) -> i32 {
+    kind.map_or(0, |kind| kind as i32)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -592,45 +596,45 @@ impl Fetch {
 /// How the class's `Initialize` fetched slot `slot` (effects 1-4 as 0-3, the sound 4, the secondary sound 5). An
 /// effect it fetched it referenced (the C++ references a non-null one; the classes that referenced without a test
 /// would have crashed on a null one).
-pub fn get_mode(class_enum: i32, slot: usize) -> Fetch {
+pub fn get_mode(class_enum: Calamity, slot: usize) -> Fetch {
     use Fetch::*;
     let modes = match class_enum {
-        kind::AREA_EFFECT => [Nonzero, Nonzero, Nonzero, Never, Nonzero, Never],
-        kind::AE_EXTRA_DAMAGE => [Positive, Positive, Never, Never, Always, Never],
-        kind::AE_MIND_CONTROL => [Positive, Positive, Positive, Never, Always, Never],
-        kind::CLOAKING => [Nonzero, Never, Never, Never, Nonzero, Never],
-        kind::DROP_OBJECT => [Nonzero, Nonzero, Nonzero, Never, Nonzero, Never],
-        kind::EARTHQUAKE => [Always, Always, Never, Never, Always, Never],
-        kind::FIRE => [Positive, Always, Never, Never, Always, Never],
-        kind::HURRICANE => [Nonzero, Nonzero, Nonzero, Never, Always, Never],
-        kind::LEPROSY => [Always, Never, Never, Never, Always, Never],
-        kind::LOGIC_BOMB => [Nonzero, Nonzero, Nonzero, Never, Nonzero, Never],
-        kind::METEOR_STORM => [Never, Never, Never, Never, Always, Never],
-        kind::MORALE => [Positive, Never, Never, Never, Always, Always],
-        kind::PLAGUE => [Always, Never, Never, Never, Always, Always],
-        kind::TELEPORT => [Positive, Positive, Never, Never, Always, Always],
-        kind::TIME_WARP => [Nonzero, Nonzero, Nonzero, Nonzero, Always, Always],
-        kind::VOLCANO => [Always, Always, Always, Never, Always, Never],
+        Calamity::kCalamityAreaEffect => [Nonzero, Nonzero, Nonzero, Never, Nonzero, Never],
+        Calamity::kCalamityAEExtraDamage => [Positive, Positive, Never, Never, Always, Never],
+        Calamity::kCalamityAEMindControl => [Positive, Positive, Positive, Never, Always, Never],
+        Calamity::kCalamityCloaking => [Nonzero, Never, Never, Never, Nonzero, Never],
+        Calamity::kCalamityDropObject => [Nonzero, Nonzero, Nonzero, Never, Nonzero, Never],
+        Calamity::kCalamityEarthquake => [Always, Always, Never, Never, Always, Never],
+        Calamity::kCalamityFire => [Positive, Always, Never, Never, Always, Never],
+        Calamity::kCalamityHurricane => [Nonzero, Nonzero, Nonzero, Never, Always, Never],
+        Calamity::kCalamityLeprosy => [Always, Never, Never, Never, Always, Never],
+        Calamity::kCalamityLogicBomb => [Nonzero, Nonzero, Nonzero, Never, Nonzero, Never],
+        Calamity::kCalamityMeteorStorm => [Never, Never, Never, Never, Always, Never],
+        Calamity::kCalamityMorale => [Positive, Never, Never, Never, Always, Always],
+        Calamity::kCalamityPlague => [Always, Never, Never, Never, Always, Always],
+        Calamity::kCalamityTeleport => [Positive, Positive, Never, Never, Always, Always],
+        Calamity::kCalamityTimeWarp => [Nonzero, Nonzero, Nonzero, Nonzero, Always, Always],
+        Calamity::kCalamityVolcano => [Always, Always, Always, Never, Always, Never],
         _ => [Never; 6],
     };
     modes.get(slot).copied().unwrap_or(Never)
 }
 
 /// The calamity flag each class's constructor set (`mClassFlags`; the units its contagion holds carry it).
-pub fn class_flags(class_enum: i32) -> u32 {
+pub fn class_flags(class_enum: Calamity) -> u32 {
     match class_enum {
-        kind::PLAGUE => 1,
-        kind::LEPROSY => 2,
-        kind::FIRE | kind::SPECIAL_ATTACK => 4,
-        kind::AE_EXTRA_DAMAGE => 0x40,
-        kind::AE_MIND_CONTROL => 0x80,
+        Calamity::kCalamityPlague => 1,
+        Calamity::kCalamityLeprosy => 2,
+        Calamity::kCalamityFire | Calamity::kCalamitySpecialAttack => 4,
+        Calamity::kCalamityAEExtraDamage => 0x40,
+        Calamity::kCalamityAEMindControl => 0x80,
         _ => 0,
     }
 }
 
 /// `EECalamityClass::Initialize`'s common fields (the base's own `Initialize`), and the class's flag.
 pub fn initialize_base(out: &mut EeCalamityClassFields, data: &EeCalamityData) {
-    out.mClassEnum = data.mClassEnum as i32;
+    out.mClassEnum = data.kind();
     out.mLifeTime = data.mLifeTime as f32;
     out.mUnitSet = data.mUnitSet as u32;
     out.mCost = data.mCost as i32;
@@ -640,25 +644,25 @@ pub fn initialize_base(out: &mut EeCalamityClassFields, data: &EeCalamityData) {
     out.mB24 = data.mUnusedClassFlag;
     out.mNameID = data.mNameID as i32;
     out.mID = data.mID as i32;
-    out.mClassFlags = class_flags(data.mClassEnum);
+    out.mClassFlags = data.kind().map_or(0, class_flags);
 }
 
 /// The numbers each class's `Initialize` set after the base's, from the record and its fetched effects (`media`).
 /// An effect the class read without a test reads as 0 when it is missing (the original would have crashed).
 pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCalamityClassMedia) {
     let duration = |i: usize| media.duration[i - 1];
-    match data.mClassEnum {
-        kind::AREA_EFFECT => {
+    match data.kind() {
+        Some(Calamity::kCalamityAreaEffect) => {
             out.mRadiusTiles = data.mIntParam1 as u32;
             out.mDamageFactor = data.mIntParam2 as i32;
             out.mSpreadTime = data.mIntParam3 as i32;
             out.mEffect1Duration = if media.has(1) { duration(1) as u32 } else { 600 };
         }
-        kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
+        Some(Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl) => {
             out.mRadiusTiles = data.mIntParam1 as u32;
             out.mEffect1Duration = if media.has(1) { duration(1) as u32 } else { 0 };
             if media.has(2) {
-                out.mEffect2Time = if data.mClassEnum == kind::AE_EXTRA_DAMAGE {
+                out.mEffect2Time = if data.kind() == Some(Calamity::kCalamityAEExtraDamage) {
                     (duration(2) as u32).wrapping_add(out.mEffect1Duration) as i32
                 } else {
                     out.mEffect1Duration as i32
@@ -666,13 +670,13 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             }
             out.mFunctorFlag = data.mBoolParam1;
         }
-        kind::CLOAKING => {
+        Some(Calamity::kCalamityCloaking) => {
             if media.has(1) {
                 out.mLifeTime = duration(1) as u32 as f32;
             }
         }
-        kind::DROP_OBJECT => out.mUnitClassIndex = data.mUnitClassIndex as i32,
-        kind::EARTHQUAKE => {
+        Some(Calamity::kCalamityDropObject) => out.mUnitClassIndex = data.mUnitClassIndex as i32,
+        Some(Calamity::kCalamityEarthquake) => {
             out.mRadius = media.size[0];
             out.mMinimumFactor = data.mFloatParam1;
             out.mVolume = data.mFloatParam2;
@@ -688,14 +692,14 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.mDuration = duration(1) as u32 as f32 * 0.001f32;
             out.mSpeed = out.mRadius / out.mDuration;
         }
-        kind::FIRE => {
+        Some(Calamity::kCalamityFire) => {
             out.mBurn = data.mIntParam2 as i32;
             out.mDamage = data.mIntParam3 as i32;
             out.mSpreadTime = data.mIntParam4 as i32;
             out.mRadius = data.mFloatParam1;
             out.mChance = data.mFloatParam2;
         }
-        kind::HURRICANE => {
+        Some(Calamity::kCalamityHurricane) => {
             out.mStartSize = media.size[1];
             out.mStormDelay = if media.has(1) { duration(1) } else { 0 };
             out.mDamage = data.mIntParam1 as i32;
@@ -705,51 +709,51 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.mUnitClassIndex = data.mUnitClassIndex as i32;
             out.mOverWater = data.mBoolParam1;
         }
-        kind::LEPROSY => {
+        Some(Calamity::kCalamityLeprosy) => {
             out.mRadiusTiles = data.mIntParam1 as u32;
             out.mDamage = data.mIntParam2 as i32;
             out.mSpreadTime = data.mIntParam3 as i32;
             out.mEffect1Duration = duration(1) as u32;
         }
-        kind::LINE_OF_SIGHT => out.mSightBonus = data.mFloatParam1,
-        kind::LOGIC_BOMB => {
+        Some(Calamity::kCalamityLineOfSight) => out.mSightBonus = data.mFloatParam1,
+        Some(Calamity::kCalamityLogicBomb) => {
             out.mEffectTime2 = if media.has(1) { duration(1) as u32 } else { 600 };
             if media.has(2) {
                 out.mEffectTime3 = (duration(2) as u32).wrapping_add(out.mEffectTime2);
             }
         }
-        kind::METEOR_STORM => {
+        Some(Calamity::kCalamityMeteorStorm) => {
             out.mLifeTime = data.mLifeTime as f32;
             out.mUnitClassIndex = data.mUnitClassIndex as i32;
             out.mRadius = data.mFloatParam1;
             out.mMinimumInterval = data.mIntParam2 as f32;
             out.mMaximumInterval = data.mIntParam3 as f32;
         }
-        kind::MORALE => {
+        Some(Calamity::kCalamityMorale) => {
             if media.has(1) {
                 out.mEffectDuration = duration(1) as i32;
             }
             out.mPositive = data.mBoolParam1;
         }
-        kind::PLAGUE => {
+        Some(Calamity::kCalamityPlague) => {
             out.mDamage = data.mIntParam1 as i32;
             out.mRadius = data.mFloatParam1;
             out.mSpreadTime = data.mIntParam2 as i32;
             out.mChance = data.mFloatParam2;
         }
-        kind::TELEPORT => {
+        Some(Calamity::kCalamityTeleport) => {
             out.mDamageShare = data.mFloatParam1;
             out.mPlacementRange = data.mIntParam1 as i32;
             out.mHoldTime = if media.has(1) { duration(1) as i32 } else { 2000 };
         }
-        kind::TIME_WARP => {
+        Some(Calamity::kCalamityTimeWarp) => {
             out.mPlacementRange = data.mIntParam1 as i32;
             if media.has(1) {
                 out.mDepartTime = duration(1) as i32;
             }
             out.mAwayTime = if media.has(2) { duration(2) as i32 } else { 3000 };
         }
-        kind::VOLCANO => {
+        Some(Calamity::kCalamityVolcano) => {
             out.mStartSize = media.size[0];
             out.mVolcanoDelay = media.time1[0];
             out.mLifeTime = duration(1).wrapping_add(out.mVolcanoDelay) as f32;
@@ -764,92 +768,98 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
     }
 }
 
-/// The contagion functor `Initialize` made ([`functor_kind`]).
-pub const EE_CALAMITY_FUNCTOR_NONE: u32 = 0;
-/// `EEAreaEffectFunctor(effect 2, effect 3, mDamageFactor, mSpreadTime, unit set, mode)`.
-pub const EE_CALAMITY_FUNCTOR_AREA: u32 = 1;
-/// `EEAEExtraDamageFunctor(unit set, mode, mFunctorFlag)`.
-pub const EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE: u32 = 2;
-/// `EEAEMindControlFunctor(effect 3, unit set, mode)`.
-pub const EE_CALAMITY_FUNCTOR_MIND_CONTROL: u32 = 3;
-/// `EEFireFunctor(effect 2, mBurn, mRadius, mChance, mDamage, mSpreadTime, unit set, mode)`.
-pub const EE_CALAMITY_FUNCTOR_FIRE: u32 = 4;
-/// `EELeprosyFunctor(mDamage, mSpreadTime, unit set, mode)`.
-pub const EE_CALAMITY_FUNCTOR_LEPROSY: u32 = 5;
-/// `EEPlagueFunctor(mRadius, mChance, mDamage, mSpreadTime, unit set, mode)`.
-pub const EE_CALAMITY_FUNCTOR_PLAGUE: u32 = 6;
-
-/// The functor the class's `Initialize` made last (its mode: 2 when the class is blocked by immunity, else 3).
-pub fn functor_kind(class_enum: i32) -> u32 {
-    match class_enum {
-        kind::AREA_EFFECT => EE_CALAMITY_FUNCTOR_AREA,
-        kind::AE_EXTRA_DAMAGE => EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE,
-        kind::AE_MIND_CONTROL => EE_CALAMITY_FUNCTOR_MIND_CONTROL,
-        kind::FIRE => EE_CALAMITY_FUNCTOR_FIRE,
-        kind::LEPROSY => EE_CALAMITY_FUNCTOR_LEPROSY,
-        kind::PLAGUE => EE_CALAMITY_FUNCTOR_PLAGUE,
-        _ => EE_CALAMITY_FUNCTOR_NONE,
-    }
+/// The contagion functor `Initialize` made ([`functor_kind`]), by the number the functor's own record starts with.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FunctorKind {
+    /// `EEFireFunctor(effect 2, mBurn, mRadius, mChance, mDamage, mSpreadTime, unit set, mode)`.
+    Fire = 1,
+    /// `EELeprosyFunctor(mDamage, mSpreadTime, unit set, mode)`.
+    Leprosy = 2,
+    /// `EEPlagueFunctor(mRadius, mChance, mDamage, mSpreadTime, unit set, mode)`.
+    Plague = 3,
+    /// `EEAreaEffectFunctor(effect 2, effect 3, mDamageFactor, mSpreadTime, unit set, mode)`: the base of the next two.
+    #[default]
+    AreaEffect = 4,
+    /// `EEAEExtraDamageFunctor(unit set, mode, mFunctorFlag)`.
+    ExtraDamage = 5,
+    /// `EEAEMindControlFunctor(effect 3, unit set, mode)`.
+    MindControl = 6,
 }
 
-/// What a class is cast at ([`target_kind`]; its `GetTargetKind`): no class of the kind.
-pub const EE_CALAMITY_TARGET_NONE: u32 = 0;
-/// `EEGlobalCalamityClass` (1): nothing (the cloaking, the line of sight).
-pub const EE_CALAMITY_TARGET_GLOBAL: u32 = 1;
-/// `EELocationCalamityClass` (2): a tile.
-pub const EE_CALAMITY_TARGET_LOCATION: u32 = 2;
-/// `EEUnitCalamityClass` (3): a unit.
-pub const EE_CALAMITY_TARGET_UNIT: u32 = 3;
+/// The functor the class's `Initialize` made last (its mode: 2 when the class is blocked by immunity, else 3).
+pub fn functor_kind(class_enum: Calamity) -> Option<FunctorKind> {
+    Some(match class_enum {
+        Calamity::kCalamityAreaEffect => FunctorKind::AreaEffect,
+        Calamity::kCalamityAEExtraDamage => FunctorKind::ExtraDamage,
+        Calamity::kCalamityAEMindControl => FunctorKind::MindControl,
+        Calamity::kCalamityFire => FunctorKind::Fire,
+        Calamity::kCalamityLeprosy => FunctorKind::Leprosy,
+        Calamity::kCalamityPlague => FunctorKind::Plague,
+        _ => return None,
+    })
+}
+
+/// What a class is cast at ([`target_kind`]), by its `GetTargetKind`: the class's record holds the number.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetKind {
+    /// `EEGlobalCalamityClass`: nothing (the cloaking, the line of sight).
+    Global = 1,
+    /// `EELocationCalamityClass`: a tile.
+    Location = 2,
+    /// `EEUnitCalamityClass`: a unit.
+    Unit = 3,
+}
 
 /// The base `EECalamityManager::LoadCalamityClasses` makes for a record's kind (the base each `EECC*` class derived
-/// from); none for kinds 1, 2, 5, 6, 11, 12 and unknown ones.
-pub fn target_kind(class_enum: i32) -> u32 {
+/// from). The numbers 1, 2, 5, 6, 11 and 12 have no class.
+pub fn target_kind(class_enum: Calamity) -> TargetKind {
     match class_enum {
-        kind::CLOAKING | kind::LINE_OF_SIGHT => EE_CALAMITY_TARGET_GLOBAL,
-        kind::EARTHQUAKE
-        | kind::HURRICANE
-        | kind::LEPROSY
-        | kind::VOLCANO
-        | kind::TELEPORT
-        | kind::AREA_EFFECT
-        | kind::AE_EXTRA_DAMAGE
-        | kind::AE_MIND_CONTROL
-        | kind::METEOR_STORM
-        | kind::SPECIAL_LOCATION => EE_CALAMITY_TARGET_LOCATION,
-        kind::PLAGUE
-        | kind::FIRE
-        | kind::MORALE
-        | kind::TIME_WARP
-        | kind::SPECIAL_ATTACK
-        | kind::CONSCRIPTION
-        | kind::LOGIC_BOMB
-        | kind::DROP_OBJECT => EE_CALAMITY_TARGET_UNIT,
-        _ => EE_CALAMITY_TARGET_NONE,
+        Calamity::kCalamityCloaking | Calamity::kCalamityLineOfSight => TargetKind::Global,
+        Calamity::kCalamityEarthquake
+        | Calamity::kCalamityHurricane
+        | Calamity::kCalamityLeprosy
+        | Calamity::kCalamityVolcano
+        | Calamity::kCalamityTeleport
+        | Calamity::kCalamityAreaEffect
+        | Calamity::kCalamityAEExtraDamage
+        | Calamity::kCalamityAEMindControl
+        | Calamity::kCalamityMeteorStorm
+        | Calamity::kCalamitySpecialLocation => TargetKind::Location,
+        Calamity::kCalamityPlague
+        | Calamity::kCalamityFire
+        | Calamity::kCalamityMorale
+        | Calamity::kCalamityTimeWarp
+        | Calamity::kCalamitySpecialAttack
+        | Calamity::kCalamityConscription
+        | Calamity::kCalamityLogicBomb
+        | Calamity::kCalamityDropObject => TargetKind::Unit,
     }
 }
 
 /// A live class loads and unloads the same assets in the same order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClassAsset {
-    Effect(u64),
-    Sound(u64),
+    Effect(GraphicEffectId),
+    Sound(crate::ids::SoundObjectHandle),
     Unit(i32),
     Buttons(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Release {
-    Sample(u64),
+    Sample(crate::ids::SoundObjectHandle),
     Functor,
 }
 
 // The longest list (volcano) holds four effects, a sound, a unit and its buttons.
-fn ordered<T: Copy, const N: usize>(assets: [T; N]) -> [Option<T>; 7] {
+fn ordered<T: Copy, const N: usize>(assets: [Option<T>; N]) -> [Option<T>; 7] {
     const {
         assert!(N <= 7);
     }
     let mut items = [None; 7];
-    items[..N].copy_from_slice(&assets.map(Some));
+    items[..N].copy_from_slice(&assets);
     items
 }
 
@@ -857,7 +867,7 @@ impl ClassSnapshot {
     /// The target id a running cast holds, from the one in its save. A storm or a volcano is bound to its own unit
     /// before the unit gets an id, so the cast names none. The save needs the id to find the unit again.
     pub(super) fn named_target(&self, saved: u32) -> u32 {
-        if target_kind(self.kind) == EE_CALAMITY_TARGET_UNIT {
+        if self.kind.map(target_kind) == Some(TargetKind::Unit) {
             saved
         } else {
             u32::MAX
@@ -866,39 +876,44 @@ impl ClassSnapshot {
 
     pub fn assets(&self) -> impl Iterator<Item = ClassAsset> {
         use ClassAsset::*;
-        let [e1, e2, e3, e4] = self.effects.map(Effect);
-        let [sound, secondary] = self.sounds.map(Sound);
+        let [e1, e2, e3, e4] = self.effects.map(|effect| effect.map(Effect));
+        let [sound, secondary] = self.sounds.map(|sound| sound.map(Sound));
+        let [unit, buttons] = [Unit(self.unit_class), Buttons(self.unit_class)].map(Some);
         let items = match self.kind {
-            kind::CLOAKING => ordered([e1, sound]),
-            kind::AREA_EFFECT
-            | kind::AE_EXTRA_DAMAGE
-            | kind::AE_MIND_CONTROL
-            | kind::DROP_OBJECT
-            | kind::LOGIC_BOMB => ordered([e1, e2, e3, sound]),
-            kind::EARTHQUAKE => ordered([e2, e1, sound]),
-            kind::FIRE => ordered([e1, e2, sound]),
-            kind::HURRICANE => ordered([e2, e3, sound, Unit(self.unit_class), Buttons(self.unit_class)]),
-            kind::LEPROSY => ordered([e1, sound]),
-            kind::METEOR_STORM => ordered([sound, Unit(self.unit_class)]),
-            kind::MORALE => ordered([e1, sound, secondary]),
-            kind::PLAGUE => ordered([e1, sound, secondary]),
-            kind::TELEPORT => ordered([e2, e1, sound, secondary]),
-            kind::TIME_WARP => ordered([e1, e2, e3, e4, sound, secondary]),
-            kind::VOLCANO => ordered([e1, e2, e3, e4, sound, Unit(self.unit_class), Buttons(self.unit_class)]),
+            Some(Calamity::kCalamityCloaking) => ordered([e1, sound]),
+            Some(
+                Calamity::kCalamityAreaEffect
+                | Calamity::kCalamityAEExtraDamage
+                | Calamity::kCalamityAEMindControl
+                | Calamity::kCalamityDropObject
+                | Calamity::kCalamityLogicBomb,
+            ) => ordered([e1, e2, e3, sound]),
+            Some(Calamity::kCalamityEarthquake) => ordered([e2, e1, sound]),
+            Some(Calamity::kCalamityFire) => ordered([e1, e2, sound]),
+            Some(Calamity::kCalamityHurricane) => ordered([e2, e3, sound, unit, buttons]),
+            Some(Calamity::kCalamityLeprosy) => ordered([e1, sound]),
+            Some(Calamity::kCalamityMeteorStorm) => ordered([sound, unit]),
+            Some(Calamity::kCalamityMorale) => ordered([e1, sound, secondary]),
+            Some(Calamity::kCalamityPlague) => ordered([e1, sound, secondary]),
+            Some(Calamity::kCalamityTeleport) => ordered([e2, e1, sound, secondary]),
+            Some(Calamity::kCalamityTimeWarp) => ordered([e1, e2, e3, e4, sound, secondary]),
+            Some(Calamity::kCalamityVolcano) => ordered([e1, e2, e3, e4, sound, unit, buttons]),
             _ => ordered([]),
         };
-        items.into_iter().flatten().filter(|asset| !matches!(asset, Effect(0) | Sound(0)))
+        items.into_iter().flatten()
     }
     /// What the class owns. Its effects belong to the db table.
     pub fn releases(&self) -> Option<Release> {
         match self.kind {
-            kind::AREA_EFFECT
-            | kind::AE_EXTRA_DAMAGE
-            | kind::AE_MIND_CONTROL
-            | kind::FIRE
-            | kind::LEPROSY
-            | kind::PLAGUE => Some(Release::Functor),
-            kind::VOLCANO => Some(Release::Sample(self.sounds[0])).filter(|asset| *asset != Release::Sample(0)),
+            Some(
+                Calamity::kCalamityAreaEffect
+                | Calamity::kCalamityAEExtraDamage
+                | Calamity::kCalamityAEMindControl
+                | Calamity::kCalamityFire
+                | Calamity::kCalamityLeprosy
+                | Calamity::kCalamityPlague,
+            ) => Some(Release::Functor),
+            Some(Calamity::kCalamityVolcano) => self.sounds[0].map(Release::Sample),
             _ => None,
         }
     }
@@ -906,17 +921,19 @@ impl ClassSnapshot {
 #[test]
 fn preload_preserves_class_order_and_skips_absent_media() {
     use ClassAsset::*;
+    let effect = |handle| Effect(GraphicEffectId::from_handle(handle).unwrap());
+    let sound = |handle| Sound(crate::ids::SoundObjectHandle::fixture(handle));
     let mut row = ClassSnapshot {
-        kind: kind::HURRICANE,
-        effects: [11, 22, 33, 0],
-        sounds: [55, 66],
+        kind: Some(Calamity::kCalamityHurricane),
+        effects: [11, 22, 33, 0].map(GraphicEffectId::from_handle),
+        sounds: [55, 66].map(crate::ids::SoundObjectHandle::from_raw),
         unit_class: 77,
         ..Default::default()
     };
-    assert_eq!(row.assets().collect::<Vec<_>>(), [Effect(22), Effect(33), Sound(55), Unit(77), Buttons(77)]);
-    row.kind = kind::TIME_WARP;
-    row.effects[1] = 0;
-    assert_eq!(row.assets().collect::<Vec<_>>(), [Effect(11), Effect(33), Sound(55), Sound(66)]);
+    assert_eq!(row.assets().collect::<Vec<_>>(), [effect(22), effect(33), sound(55), Unit(77), Buttons(77)]);
+    row.kind = Some(Calamity::kCalamityTimeWarp);
+    row.effects[1] = None;
+    assert_eq!(row.assets().collect::<Vec<_>>(), [effect(11), effect(33), sound(55), sound(66)]);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -927,10 +944,10 @@ pub enum Playback {
 }
 
 /// What the class's `PlaySound` did.
-pub fn sound_mode(class_enum: i32) -> Playback {
+pub fn sound_mode(class_enum: Calamity) -> Playback {
     match class_enum {
-        kind::EARTHQUAKE | kind::HURRICANE | kind::VOLCANO => Playback::Node,
-        kind::METEOR_STORM => Playback::AtTarget,
+        Calamity::kCalamityEarthquake | Calamity::kCalamityHurricane | Calamity::kCalamityVolcano => Playback::Node,
+        Calamity::kCalamityMeteorStorm => Playback::AtTarget,
         _ => Playback::Silent,
     }
 }
@@ -963,17 +980,17 @@ pub struct EeCalamityReset {
 }
 
 /// `Reset(calamity)` of the class.
-pub fn reset(class_enum: i32, r: &mut EeCalamityReset) {
+pub fn reset(class_enum: Calamity, r: &mut EeCalamityReset) {
     match class_enum {
-        kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL | kind::TELEPORT => {
+        Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl | Calamity::kCalamityTeleport => {
             r.bool1 = false;
             r.bool2 = false;
         }
-        kind::EARTHQUAKE => r.float1 = 0.0,
-        kind::FIRE | kind::PLAGUE => r.create_helper = true,
-        kind::HURRICANE => r.int1 = 0,
-        kind::LEPROSY | kind::MORALE => r.bool1 = false,
-        kind::TIME_WARP => {
+        Calamity::kCalamityEarthquake => r.float1 = 0.0,
+        Calamity::kCalamityFire | Calamity::kCalamityPlague => r.create_helper = true,
+        Calamity::kCalamityHurricane => r.int1 = 0,
+        Calamity::kCalamityLeprosy | Calamity::kCalamityMorale => r.bool1 = false,
+        Calamity::kCalamityTimeWarp => {
             if r.has_target {
                 if r.target_tile_x != -10000 && r.target_hit_points > 0 {
                     r.tile_x = r.target_tile_x;
@@ -993,8 +1010,8 @@ pub fn reset(class_enum: i32, r: &mut EeCalamityReset) {
 }
 
 /// Whether the unit class's `IsValidTarget` asked its functor (`CanInfect`) instead of the shared rule.
-pub fn targets_by_functor(class_enum: i32) -> bool {
-    matches!(class_enum, kind::FIRE | kind::PLAGUE)
+pub fn targets_by_functor(class_enum: Calamity) -> bool {
+    matches!(class_enum, Calamity::kCalamityFire | Calamity::kCalamityPlague)
 }
 
 /// The location class's own fields of its `IsValidLocation` question (`EeCalamityCast`): the radius in tiles, the
@@ -1005,42 +1022,28 @@ pub fn cast_fields(
     cast: &mut crate::tech::calamity_cast::EeCalamityCast,
     space_terrain: i32,
 ) -> i32 {
-    match fields.mClassEnum as i32 {
-        kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL | kind::LEPROSY => {
+    match fields.mClassEnum {
+        Some(
+            Calamity::kCalamityAreaEffect
+            | Calamity::kCalamityAEExtraDamage
+            | Calamity::kCalamityAEMindControl
+            | Calamity::kCalamityLeprosy,
+        ) => {
             cast.radius = fields.mRadiusTiles as u32;
             0
         }
-        kind::HURRICANE => {
+        Some(Calamity::kCalamityHurricane) => {
             cast.over_water = fields.mOverWater;
             cast.area = fields.mArea as i32;
             fields.mUnitClassIndex
         }
-        kind::METEOR_STORM => {
+        Some(Calamity::kCalamityMeteorStorm) => {
             cast.space_terrain = space_terrain;
             0
         }
-        kind::VOLCANO => fields.mUnitClassIndex,
+        Some(Calamity::kCalamityVolcano) => fields.mUnitClassIndex,
         _ => 0,
     }
-}
-
-// ---- the C ABI (`EECalamityClass.cpp`) -----------------------------------------------------------------------------
-// SAFETY (every function below): the caller passes valid, aligned pointers for the documented reads and writes; the
-// records are copied in and out, so no reference into C++ memory lives past the call.
-
-/// [`functor_kind`].
-pub fn ee_calamity_class_functor_kind(class_enum: i32) -> u32 {
-    functor_kind(class_enum)
-}
-
-/// [`target_kind`].
-pub fn ee_calamity_class_target_kind(class_enum: i32) -> u32 {
-    target_kind(class_enum)
-}
-
-/// [`targets_by_functor`].
-pub fn ee_calamity_class_targets_by_functor(class_enum: i32) -> bool {
-    targets_by_functor(class_enum)
 }
 
 #[cfg(test)]

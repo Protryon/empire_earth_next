@@ -92,14 +92,9 @@ impl UnitCommand {
                     sim_world,
                 );
                 cu_small::clear_all_goal_queues(&mut game, unit, sim_world);
-                unit_queue_goal_in(
-                    owner,
-                    UnitHandle::opt_u64(unit),
-                    QueueEntry { goal: Some(goal), index: 0 },
-                    sim_world,
-                );
+                unit_queue_goal_in(owner, unit, QueueEntry { goal: Some(goal), index: 0 }, sim_world);
                 let copy = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
-                unit_queue_goal_in(owner, UnitHandle::opt_u64(unit), QueueEntry { goal: copy, index: 1 }, sim_world);
+                unit_queue_goal_in(owner, unit, QueueEntry { goal: copy, index: 1 }, sim_world);
                 assert!(
                     goals::change_timer_in(owner, unit, 1, TimerUpdate::Extend { delay: 1000 }, sim_world),
                     "live goal queue"
@@ -147,7 +142,7 @@ pub(super) fn change_sphere(world: &mut crate::World, unit: UnitHandle, mode: i3
     };
     if let Some(roster) = crate::world::WorldView::from_world(world) {
         for i in 1..roster.num_players() {
-            if let Some(owner) = roster.player(i as usize).and_then(|player| world.player_by_handle(player.handle())) {
+            if let Some(owner) = roster.player(i as usize).and_then(|player| world.player_by_handle(player.key())) {
                 collect(owner);
             }
         }
