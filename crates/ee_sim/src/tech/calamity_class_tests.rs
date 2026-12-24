@@ -151,10 +151,10 @@ fn contagion_snapshots_keep_constructor_inputs_and_graphic_links_without_a_game_
             assert_eq!(functor.effects, graphics);
             assert_eq!(functor.fields.mode, if blocked { 2 } else { 3 });
             assert_eq!(functor.fields.unit_set, 7);
-            fields.functor = 0x40;
+            fields.functor = Some(CalamityClassHandle::fixture(0x40));
             assert_eq!(
                 ClassSnapshot::read(Some(CalamityClassHandle::fixture(31)), &fields).functor_handle,
-                ContagionFunctorHandle::from_u64(fields.functor as u64)
+                fields.functor
             );
         }
     }

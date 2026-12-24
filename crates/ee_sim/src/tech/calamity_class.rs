@@ -23,7 +23,7 @@
 
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 use crate::game_ids::EECalamityEnum as Calamity;
-use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
+use crate::ids::CalamityClassHandle;
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
@@ -256,8 +256,8 @@ pub struct ClassSnapshot {
     pub area_time2: i32,
     /// Initial values only. A running helper owns its discrete update count.
     pub functor: Option<ContagionFunctor>,
-    /// Opaque compatibility identity. Standalone classes can have a functor without a game allocation.
-    pub functor_handle: Option<ContagionFunctorHandle>,
+    /// The class whose contagions these are, when it has some.
+    pub functor_handle: Option<CalamityClassHandle>,
     pub unit_class: i32,
     pub radii: [f32; 2],
     pub radius: f32,
@@ -329,7 +329,7 @@ impl ClassSnapshot {
             area_delay: fields.effect1_duration,
             area_time2: fields.effect2_time,
             functor,
-            functor_handle: ContagionFunctorHandle::from_raw(fields.functor),
+            functor_handle: fields.functor,
             unit_class: fields.unit_class_index,
             radii: [fields.minimum_radius, fields.maximum_radius],
             radius: fields.radius,
@@ -475,7 +475,8 @@ pub struct EeCalamityClassFields {
     /// the record's sounds +0xd4, +0xd8
     pub sound: Option<crate::ids::SoundObjectHandle>,
     pub secondary_sound: Option<crate::ids::SoundObjectHandle>,
-    pub functor: usize,
+    /// The class itself when it has contagions: they find their numbers under it.
+    pub functor: Option<CalamityClassHandle>,
 }
 
 impl Default for EeCalamityClassFields {
@@ -543,7 +544,7 @@ impl Default for EeCalamityClassFields {
             graphic_effect4: None,
             sound: None,
             secondary_sound: None,
-            functor: 0,
+            functor: None,
         }
     }
 }
