@@ -17,7 +17,6 @@ pub enum Lock {
     WriteWorld,
     Ping,
     Removal,
-    FastSelection,
 }
 
 /// The fields and the name must travel together when copying lobby slots.
@@ -1039,8 +1038,8 @@ pub fn local_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &mut H::Msg, sim
     prepare_input(s, m, |edit| edit(sim_world));
 }
 
-/// Only fast selections need immediate access to the simulation. They enter the World before they take the selection
-/// lock, because a tick holds the World while it takes that lock for each order it executes.
+/// Only fast selections need immediate access to the simulation. The selection's number changes only inside the World. Any
+/// other order takes the number as it is and must not wait for the World: a tick can hold it for long.
 pub fn prepare_input<H: SessHost + ?Sized>(
     s: &mut Session<H>,
     m: &mut H::Msg,
@@ -1050,20 +1049,16 @@ pub fn prepare_input<H: SessHost + ?Sized>(
     if SELECTION_TYPES.contains(&message_type) {
         if !s.migrating() {
             run_edit(&mut |sim_world| {
-                let selection_lock = s.h.acquire(Lock::FastSelection);
                 let id = s.fast_id(true);
                 s.h.set_fast_id(m, id);
                 s.executing(true);
                 s.h.execute_selection(m, sim_world);
                 s.executing(false);
-                drop(selection_lock);
             });
         }
     } else if s.h.is_game(m) {
-        let selection_lock = s.h.acquire(Lock::FastSelection);
         let id = s.fast_id(false);
         s.h.set_fast_id(m, id);
-        drop(selection_lock);
     }
 }
 
@@ -1556,25 +1551,11 @@ mod tests {
         Leave(i64, Leave, u64),
     }
     type LockLog = std::rc::Rc<std::cell::RefCell<Vec<(Lock, bool)>>>;
-    struct RecordedGuard(LockLog, Lock, Option<std::sync::Arc<Section>>);
+    struct RecordedGuard(LockLog, Lock);
 
     impl Drop for RecordedGuard {
         fn drop(&mut self) {
             self.0.borrow_mut().push((self.1, false));
-            if let Some(section) = &self.2 {
-                *section.0.lock().unwrap() = false;
-                section.1.notify_all();
-            }
-        }
-    }
-
-    /// A lock whose guard has no lifetime.
-    #[derive(Default)]
-    struct Section(std::sync::Mutex<bool>, std::sync::Condvar);
-
-    impl Section {
-        fn enter(&self) {
-            *self.1.wait_while(self.0.lock().unwrap(), |held| *held).unwrap() = true;
         }
     }
 
@@ -1587,8 +1568,6 @@ mod tests {
         unregistered: Option<u8>,
         /// The server's real tick lock, for a test with a second thread.
         tick_lock: Option<std::sync::Arc<std::sync::Mutex<()>>>,
-        /// A real selection lock, for the same.
-        selection_lock: Option<std::sync::Arc<Section>>,
         saved_player: Option<(usize, LobbyPlayer)>,
         slots: [u8; 16],
         open_slot: Option<usize>,
@@ -1630,12 +1609,8 @@ mod tests {
             if let Some(tick) = self.tick_lock.as_ref().filter(|_| lock == Lock::CommunicationsTick) {
                 drop(tick.lock().unwrap());
             }
-            let section = self.selection_lock.clone().filter(|_| lock == Lock::FastSelection);
-            if let Some(section) = &section {
-                section.enter();
-            }
             self.locks.borrow_mut().push((lock, true));
-            RecordedGuard(self.locks.clone(), lock, section)
+            RecordedGuard(self.locks.clone(), lock)
         }
         fn multiplayer_game(&self) -> bool {
             self.multiplayer
@@ -1908,7 +1883,6 @@ mod tests {
             registered: None,
             unregistered: None,
             tick_lock: None,
-            selection_lock: None,
             saved_player: None,
             slots: [0xff; 16],
             open_slot: None,
@@ -2385,44 +2359,23 @@ mod tests {
         assert_eq!(h.events, [Event::FastId(5, 0), Event::Selection(5)]);
     }
 
-    /// The physics thread holds the World for a whole tick and takes the selection lock for each order in it. The UI
-    /// thread sends a selection with the World free, so it must not wait for the World with that lock in hand.
+    /// The physics thread holds the World for a whole tick. The UI thread's orders are stamped meanwhile: they never ask
+    /// for the World. Only a selection does.
     #[test]
-    fn a_unit_is_selected_while_a_tick_executes_an_order() {
-        use std::sync::{mpsc, Arc, Mutex};
-        let (selection, world) = (Arc::new(Section::default()), Arc::new(Mutex::new(())));
-        let (done, finished) = mpsc::channel();
-        let (held, world_held) = mpsc::channel();
-        let (waiting, selecting) = mpsc::channel();
-        let tick = (selection.clone(), world.clone(), done.clone());
-        std::thread::spawn(move || {
-            let (selection, world, done) = tick;
-            let _world = world.lock().unwrap();
-            held.send(()).unwrap();
-            selecting.recv().unwrap();
+    fn an_order_is_stamped_while_a_tick_has_the_world() {
+        for server in [false, true] {
             let mut h = script();
-            h.selection_lock = Some(selection);
-            drop(h.acquire(Lock::FastSelection));
-            done.send("order").unwrap();
-        });
-        std::thread::spawn(move || {
-            world_held.recv().unwrap();
-            let mut h = script();
-            h.selection_lock = Some(selection);
-            h.message_type = 0x4e;
-            prepare_input(&mut Session::new(&mut h, true), &mut 5, |edit| {
-                waiting.send(()).unwrap();
-                let _world = world.lock().unwrap();
-                edit(&mut crate::World::new());
-            });
-            assert_eq!(h.events, [Event::FastId(5, 1), Event::Selection(5)]);
-            done.send("selection").unwrap();
-        });
-        for _ in 0..2 {
-            finished
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .expect("the selection and the tick wait for each other");
+            h.message_type = super::super::bodies::t::PATH_TO;
+            (h.client.mFastSelectionID, h.server.mFastSelectionID) = (4, 7);
+            prepare_input(&mut Session::new(&mut h, server), &mut 5, |_| panic!("an order asked for the World"));
+            assert_eq!(h.events, [Event::FastId(5, if server { 7 } else { 4 })]);
+            assert_eq!((h.client.mFastSelectionID, h.server.mFastSelectionID), (4, 7));
         }
+        let mut h = script();
+        h.message_type = 0x4e;
+        let mut asked = false;
+        prepare_input(&mut Session::new(&mut h, true), &mut 5, |_| asked = true);
+        assert!(asked && h.events.is_empty(), "a selection changes nothing before it has the World");
     }
 
     #[test]

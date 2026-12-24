@@ -36,7 +36,6 @@ impl SelectionDecision {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionStep {
-    Lock,
     LastId,
     CurrentId,
     Decision(SelectionDecision),
@@ -44,7 +43,6 @@ pub enum SelectionStep {
     Copy,
     Remember(u8),
     Reset,
-    Unlock,
     DisableJit,
 }
 
@@ -55,9 +53,8 @@ enum Phase {
     Done,
 }
 
-/// The sender and locality are resolved before locking. A command checks the
-/// sender's previous ID inside the lock. A selection checks the current ID
-/// only after execution, since callbacks can change it.
+/// A command checks the sender's previous ID first. A selection checks the
+/// current ID only after execution, since callbacks can change it.
 #[must_use]
 pub struct FastSelection {
     framing: Framing,
@@ -92,7 +89,7 @@ impl FastSelection {
         group_obj::copy_player_selection(&mut groups, sender, sim_world);
     }
 
-    /// Finish a selection after unlocking. Keep the original sender even if
+    /// Finish a selection. Keep the original sender even if
     /// execution changed the slot table, and refresh only on a transition.
     pub fn disable_jit(world: &mut crate::World, sender: PlayerHandle) -> Option<crate::netmsg::bodies::PlayerNotice> {
         let player = world.player_by_handle_mut(sender)?;
@@ -103,7 +100,11 @@ impl FastSelection {
     pub fn new(framing: Framing, kind: u8, fast: u8, server: bool, local: bool) -> Self {
         let first = match framing {
             Framing::Raw => SelectionStep::Run { mark_local: false },
-            Framing::Command | Framing::Selection => SelectionStep::Lock,
+            Framing::Command => SelectionStep::LastId,
+            Framing::Selection => {
+                let marks = selection_marks_local(server, local);
+                SelectionStep::Decision(SelectionDecision::Mark { server, local, marks })
+            }
         };
         Self { framing, kind, fast, server, local, phase: Phase::Emit(first) }
     }
@@ -132,27 +133,21 @@ impl FastSelection {
             AwaitId => panic!("supply the requested selection ID before advancing"),
             Done => return None,
         };
-        let Self { framing, fast, server, local, .. } = *self;
+        let Self { framing, fast, .. } = *self;
         self.phase = match step {
-            Lock if framing == Framing::Selection => {
-                Emit(Decision(SelectionDecision::Mark { server, local, marks: selection_marks_local(server, local) }))
-            }
-            Lock => Emit(LastId),
             LastId | CurrentId => AwaitId,
             Decision(SelectionDecision::Mark { marks, .. }) => Emit(Run { mark_local: marks }),
             Decision(SelectionDecision::Command { runs, .. }) => {
                 Emit(if runs { Run { mark_local: false } } else { Reset })
             }
             Run { .. } => match framing {
-                Framing::Raw => Done,
-                Framing::Command => Emit(Unlock),
+                Framing::Raw | Framing::Command => Done,
                 Framing::Selection => Emit(CurrentId),
             },
             Decision(SelectionDecision::Copy { copies: true, .. }) => Emit(Copy),
             Decision(SelectionDecision::Copy { copies: false, .. }) | Copy => Emit(Remember(fast)),
-            Remember(_) | Reset => Emit(Unlock),
-            Unlock if framing == Framing::Selection => Emit(DisableJit),
-            Unlock | DisableJit => Done,
+            Remember(_) => Emit(DisableJit),
+            Reset | DisableJit => Done,
         };
         Some(step)
     }
@@ -203,17 +198,15 @@ mod tests {
     }
 
     #[test]
-    fn commands_run_or_reset_under_the_selection_lock() {
+    fn commands_run_or_reset_by_the_last_selection() {
         for fast in [4, 5] {
             let runs = fast == 4;
             assert_eq!(
                 trace(Framing::Command, fast, false, false),
                 [
-                    Lock,
                     LastId,
                     Decision(SelectionDecision::Command { server: false, kind: 0x48, fast, last: 4, runs }),
-                    if runs { Run { mark_local: false } } else { Reset },
-                    Unlock
+                    if runs { Run { mark_local: false } } else { Reset }
                 ]
             );
         }
@@ -221,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn only_local_selections_copy_the_post_execution_id_before_unlocking() {
+    fn only_local_selections_copy_the_post_execution_id() {
         for (server, local, fast, marks, copies) in [
             (false, true, 9, true, true),
             (true, true, 9, false, true),
@@ -229,7 +222,6 @@ mod tests {
             (false, true, 8, true, false),
         ] {
             let mut expected = vec![
-                Lock,
                 Decision(SelectionDecision::Mark { server, local, marks }),
                 Run { mark_local: marks },
                 CurrentId,
@@ -238,7 +230,7 @@ mod tests {
             if copies {
                 expected.push(Copy);
             }
-            expected.extend([Remember(fast), Unlock, DisableJit]);
+            expected.extend([Remember(fast), DisableJit]);
             assert_eq!(trace(Framing::Selection, fast, server, local), expected);
         }
     }

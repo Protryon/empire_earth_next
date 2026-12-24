@@ -397,7 +397,6 @@ pub fn free_player_slot(max: u8, mut present: impl FnMut(u8) -> bool) -> u8 {
 // network threads share these sections and stop before their removal.
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum SessionLock {
-    Fast,
     Attempt,
 }
 
@@ -427,17 +426,17 @@ pub(super) fn session_lock(key: SessionId, kind: SessionLock) -> SectionGuard {
     section.lock_arc()
 }
 
-/// EEServer's constructor body: the members, the fast selection, the two locks (fast selection, attempt).
+/// EEServer's constructor body: the members, the fast selection, the lock of the removals.
 fn server_init(s: SessionId) {
     with_server_tail(s, |t| {
         server_members(t);
         server_reset_fast(t);
     });
     with_seats(s, |seats| *seats = Seats::default());
-    install_locks(s, &[SessionLock::Fast, SessionLock::Attempt]);
+    install_locks(s, &[SessionLock::Attempt]);
 }
 
-/// EEServer's destructor body: the threads stopped, the two locks released.
+/// EEServer's destructor body: the threads stopped, the lock released.
 fn server_drop(s: SessionId) {
     if let Some(server) = handles(s).server {
         server.stop_threads().ok();
@@ -446,13 +445,12 @@ fn server_drop(s: SessionId) {
     with_seats(s, |seats| *seats = Seats::default());
 }
 
-/// EEClient's constructor body: the members, the fast selection, the lock.
+/// EEClient's constructor body: the members, the fast selection.
 fn client_init(c: SessionId) {
     with_client_tail(c, |t| {
         client_members(t);
         client_reset_fast(t);
     });
-    install_locks(c, &[SessionLock::Fast]);
 }
 
 /// EEClient's destructor body.
@@ -460,7 +458,6 @@ fn client_drop(c: SessionId) {
     if let Some(client) = handles(c).client {
         client.stop_threads().ok();
     }
-    remove_locks(c);
 }
 
 /// The network plug-in of the session about to be made.
@@ -965,16 +962,16 @@ mod tests {
     }
 
     #[test]
-    fn selection_locks_are_recursive_and_scoped_to_one_session() {
+    fn session_locks_are_recursive_and_scoped_to_one_session() {
         let [first, second] = [(), ()].map(|()| {
             let (key, _) = create_session(crate::sim_world::cell(), new_comms(), Role::Client(client_record()));
-            install_locks(key, &[SessionLock::Fast]);
+            install_locks(key, &[SessionLock::Attempt]);
             key
         });
-        let weak = Arc::downgrade(&sessions().live[&first].locks[&SessionLock::Fast]);
-        let outer = session_lock(first, SessionLock::Fast);
-        let inner = session_lock(first, SessionLock::Fast);
-        let other = session_lock(second, SessionLock::Fast);
+        let weak = Arc::downgrade(&sessions().live[&first].locks[&SessionLock::Attempt]);
+        let outer = session_lock(first, SessionLock::Attempt);
+        let inner = session_lock(first, SessionLock::Attempt);
+        let other = session_lock(second, SessionLock::Attempt);
         remove_locks(first);
         drop(inner);
         let retained = weak.upgrade().expect("outer guard retains the retired section");

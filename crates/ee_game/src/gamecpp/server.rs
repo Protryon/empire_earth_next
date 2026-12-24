@@ -109,7 +109,6 @@ impl SessHost for session_objs::Frame {
                 return SessionGuard::Ping(transport);
             }
             Lock::Removal => Some(session_objs::session_lock(self.comms, SessionLock::Attempt)),
-            Lock::FastSelection => Some(session_objs::session_lock(self.comms, SessionLock::Fast)),
         };
         SessionGuard::Section { _guard: section }
     }
