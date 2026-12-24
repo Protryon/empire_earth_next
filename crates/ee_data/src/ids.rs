@@ -1,0 +1,88 @@
+//! The numbers of the rows that everything else names: a unit type and a technology.
+//!
+//! They are the numbers of the data, not keys that a table issues ([`crate::keys`]), so the tables, Lua, the messages
+//! and the saves write them as they are. Neither type converts by itself from or to a plain number.
+
+/// A unit type: the row of dbobjects, and the place of its class in the simulation's class table.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct ClassId(u16);
+
+impl ClassId {
+    /// Creates a `ClassId` from a table index.
+    pub const fn new(index: u16) -> Self {
+        Self(index)
+    }
+
+    /// Returns the index as `usize` for slice indexing.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// Returns the raw `u16` index.
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+}
+
+/// A technology: its `id` in dbtechtree, which stays when a mod adds rows. Not every number has a row: a mod or an old
+/// save may name one that the data no longer has, and the tech tree then finds nothing.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct TechnologyId(i32);
+
+impl TechnologyId {
+    /// What records, messages and saves write for no technology (`kTechNone`).
+    const NONE: i32 = 100_000;
+
+    /// The technology with this `id`.
+    pub const fn new(id: i32) -> Self {
+        Self(id)
+    }
+
+    /// Its `id` as the data writes it.
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+
+    /// Reads a record's number, where 100000 names no technology. Any other number is kept, 0 and those below it too:
+    /// a place that takes them for "none" has to say so itself.
+    pub const fn from_record(number: i32) -> Option<Self> {
+        if number == Self::NONE {
+            None
+        } else {
+            Some(Self(number))
+        }
+    }
+
+    /// The number a record holds, the inverse of [`Self::from_record`].
+    pub const fn to_record(technology: Option<Self>) -> i32 {
+        match technology {
+            Some(technology) => technology.0,
+            None => Self::NONE,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn class_id_round_trips() {
+        let c = ClassId::new(42);
+        assert_eq!(c.raw(), 42);
+        assert_eq!(c.index(), 42);
+        assert!(ClassId::new(1) < ClassId::new(2));
+    }
+
+    #[test]
+    fn a_records_technology_is_written_as_it_was_read() {
+        for number in [i32::MIN, -1, 0, 1, 1004, 15_038, 99_999, 100_000, 100_001, i32::MAX] {
+            let technology = TechnologyId::from_record(number);
+            assert_eq!(technology.is_none(), number == 100_000, "{number}");
+            assert_eq!(TechnologyId::to_record(technology), number);
+        }
+        assert_eq!(TechnologyId::from_record(7), Some(TechnologyId::new(7)));
+        assert_eq!(TechnologyId::new(-1).raw(), -1);
+        assert!(TechnologyId::new(-1) < TechnologyId::new(0));
+    }
+}

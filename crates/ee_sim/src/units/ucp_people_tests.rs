@@ -359,7 +359,7 @@ impl ConversionHost for Priest {
             self.events.push(Effect(7, effect));
             self.indicator = effect + 1;
         }
-        Some(ConversionStart::Work { target: UnitHandle::from_raw(7), warn, tower: None })
+        Some(ConversionStart::Work { target: Some(UnitHandle::fixture(7)), warn, tower: None })
     }
     fn release(&mut self, _: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.events.push(Release);
@@ -417,11 +417,11 @@ impl ConversionHost for Priest {
         query: ConversionQuery<'_>,
         sim_world: &mut crate::World,
     ) -> ConversionProgress {
-        assert_eq!(priest, UnitHandle::from_raw(2));
+        assert_eq!(priest, Some(UnitHandle::fixture(2)));
         let (other, target) = match query {
             ConversionQuery::Direct(target) => (target, target),
             ConversionQuery::Area(area) => {
-                assert_eq!(area.converted, UnitHandle::from_raw(50));
+                assert_eq!(area.converted, Some(UnitHandle::fixture(50)));
                 if area.stats.replace(StatsHandle::from_raw(60)).is_none() && self.area {
                     area.near = [11, 12].map(UnitHandle::fixture).to_vec();
                 }
@@ -453,7 +453,7 @@ impl ConversionHost for Priest {
 }
 fn convert(h: &mut Priest, target: Option<UnitHandle>, _: &mut crate::World) -> Option<UnitHandle> {
     h.events.push(Converted(UnitHandle::opt_u64(target)));
-    UnitHandle::from_raw(50)
+    Some(UnitHandle::fixture(50))
 }
 
 #[test]
@@ -503,7 +503,7 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
 fn a_priest_stops_converting_an_ally() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest::default();
-    update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), convert, sim_world);
+    update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), convert, sim_world);
     assert_eq!(h.events, [Release, Clear]);
     assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
 }
@@ -512,7 +512,7 @@ fn a_priest_stops_converting_an_ally() {
 fn a_priest_warns_the_owner_then_waits_out_the_minimum_time() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest { enemy: true, indicator: u32::MAX, ..Default::default() };
-    update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), convert, sim_world);
+    update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), convert, sim_world);
     let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
     assert_eq!(h.events, [Effect(7, effect), Warn(7)]);
     assert_eq!(h.indicator, effect + 1);
@@ -579,8 +579,8 @@ fn conversion_draws_once_when_due_and_accepts_the_exact_threshold() {
 fn a_conversion_not_due_advances_the_work_timer() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest { enemy: true, late: true, base: Mock::default().with_seconds(0.125), ..Default::default() };
-    update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), convert, sim_world);
-    assert!(h.base.edited(UnitHandle::from_raw(2), UnitEdit::WorkTimer(185)));
+    update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), convert, sim_world);
+    assert!(h.base.edited(Some(UnitHandle::fixture(2)), UnitEdit::WorkTimer(185)));
     assert_eq!(h.events, [Timer]);
 }
 #[test]
@@ -590,8 +590,8 @@ fn a_conversion_converts_and_spends_the_faith() {
     convert_target(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        UnitHandle::from_raw(2),
-        UnitHandle::from_raw(7),
+        Some(UnitHandle::fixture(2)),
+        Some(UnitHandle::fixture(7)),
         convert,
         sim_world,
     );
@@ -601,12 +601,12 @@ fn a_conversion_converts_and_spends_the_faith() {
 fn area_conversion_walks_the_seen_units_backwards() {
     let sim_world = &mut crate::World::new();
     let mut h =
-        Priest { area: true, base: Mock::default().with_complex(UnitHandle::from_raw(13)), ..Default::default() };
+        Priest { area: true, base: Mock::default().with_complex(Some(UnitHandle::fixture(13))), ..Default::default() };
     convert_target(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        UnitHandle::from_raw(2),
-        UnitHandle::from_raw(7),
+        Some(UnitHandle::fixture(2)),
+        Some(UnitHandle::fixture(7)),
         convert,
         sim_world,
     );
@@ -621,8 +621,8 @@ fn area_conversion_skips_missing_complexes_before_formula_capture() {
     convert_target(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        UnitHandle::from_raw(2),
-        UnitHandle::from_raw(7),
+        Some(UnitHandle::fixture(2)),
+        Some(UnitHandle::fixture(7)),
         convert,
         sim_world,
     );
@@ -635,7 +635,7 @@ fn area_conversion_skips_missing_complexes_before_formula_capture() {
 fn can_convert_records_its_decision() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest::default();
-    let (result, _) = can_convert(&mut h, UnitHandle::from_raw(2), UnitHandle::from_raw(7), sim_world);
+    let (result, _) = can_convert(&mut h, Some(UnitHandle::fixture(2)), Some(UnitHandle::fixture(7)), sim_world);
     assert!(!result);
     let [(input, output)] = h.base.conversion_records.as_slice() else { panic!("expected a single CBCN record") };
     assert_eq!(input.target_hit_points, 7);

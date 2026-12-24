@@ -1,0 +1,16 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -395,9 +395,12 @@
+         return
+     end
+     local workers = {}
++    local orders = B.builder_orders()
+     for _, id in ipairs(ai.units{category = "citizen", idle = true}) do
+         local u = R.unit(id)
+-        if u ~= nil and u.inside == nil then
++        if u ~= nil and u.inside == nil and orders[id] then
++            print(string.format("classic_lua repair.held worker=%d site=%d", id, orders[id]))
++        elseif u ~= nil and u.inside == nil then
+             workers[#workers + 1] = u
+         end
+     end

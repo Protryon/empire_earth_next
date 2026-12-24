@@ -333,11 +333,11 @@ mod tests {
     fn the_collector_walks_regions_backwards_and_uniques_large_units() {
         // 2-tile regions on a 3 x 3 grid; units are their ids, tile (id, id), size 2 for id 7
         let mut r = EeCombatUnitRegions::new(3, 2);
-        r.add(0, 0, UnitHandle::from_raw(1));
-        r.add(0, 0, UnitHandle::from_raw(2));
-        r.add(1, 1, UnitHandle::from_raw(3));
-        r.add(1, 1, UnitHandle::from_raw(7));
-        r.add(0, 0, UnitHandle::from_raw(7));
+        r.add(0, 0, Some(UnitHandle::fixture(1)));
+        r.add(0, 0, Some(UnitHandle::fixture(2)));
+        r.add(1, 1, Some(UnitHandle::fixture(3)));
+        r.add(1, 1, Some(UnitHandle::fixture(7)));
+        r.add(0, 0, Some(UnitHandle::fixture(7)));
         let units = |ids: &[usize]| ids.iter().copied().map(UnitHandle::fixture).collect::<Vec<_>>();
         let info = |unit: UnitHandle| {
             let u = unit.raw() as i32;

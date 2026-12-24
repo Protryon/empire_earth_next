@@ -1440,7 +1440,7 @@ mod tests {
         assert!(world.area_templates.is_empty());
         assert_eq!(world.area_effects.fields(effect).max, 6);
         let before_attachment = world.area_effects.snapshot(effect);
-        let owner = UnitHandle::from_raw(1).unwrap();
+        let owner = UnitHandle::fixture(1);
         world.area_effects.effects.update(effect, |r| r.fields.unit = Some(owner));
         let mut cursor = Releases { keep: &[], items: &[effect], dying: None };
         assert_eq!(cursor.advance(&mut world.area_effects.effects), Some(Some(owner)));
@@ -1704,14 +1704,14 @@ mod tests {
         world.area_effects.effects.retain(effect);
         world.area_effects.effects.update(effect, |e| {
             e.fields.location.x = 12.5;
-            e.fields.unit = UnitHandle::from_raw(1);
+            e.fields.unit = Some(UnitHandle::fixture(1));
         });
         let mut first = Releases { items: &[effect], keep: &[], dying: None };
         assert!(first.advance(&mut world.area_effects.effects).is_none());
         assert_eq!(world.area_effects.effects.read(effect, |e| e.count.reference_count), 1);
         let mut last = Releases { items: &[effect], keep: &[], dying: None };
         let owner = last.advance(&mut world.area_effects.effects).unwrap();
-        assert_eq!(owner, UnitHandle::from_raw(1));
+        assert_eq!(owner, Some(UnitHandle::fixture(1)));
         assert_eq!(std::sync::Arc::strong_count(&template), 1);
         let nested = world.area_effects.fixture_healing(4);
         let mut inner = Releases { items: &[nested], keep: &[], dying: None };

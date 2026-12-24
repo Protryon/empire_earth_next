@@ -152,7 +152,8 @@ def survey(lines, seat, dog, tx, ty):
 
 def survey_arm(arm):
     try:
-        return {"roster": "sight", "home": "sight", "draft": "trail", "ring": "track"}[arm]
+        return {"roster": "sight", "home": "sight", "draft": "trail", "ring": "track",
+                "homescan": "homemap"}[arm]
     except KeyError:
         raise ValueError(f"no paired survey overlay for {arm}") from None
 

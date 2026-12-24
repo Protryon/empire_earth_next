@@ -751,9 +751,15 @@ fn model_walk_refreshes_live_links_and_the_upgrade_after_each_swap() {
     records.units.insert(40, (10, true, 30));
     let mut walk = RosterWalk::Linked { player: PLAYER, previous: None };
     let upgrade = UPGRADE.unwrap();
-    assert_eq!(walk.next_model(&records, CLASS, upgrade).map(|p| p.unit), Some(crate::ids::UnitHandle::from_raw(21)));
+    assert_eq!(
+        walk.next_model(&records, CLASS, upgrade).map(|p| p.unit),
+        Some(Some(crate::ids::UnitHandle::fixture(21)))
+    );
     records.units.get_mut(&20).unwrap().2 = 40;
-    assert_eq!(walk.next_model(&records, CLASS, upgrade).map(|p| p.unit), Some(crate::ids::UnitHandle::from_raw(41)));
+    assert_eq!(
+        walk.next_model(&records, CLASS, upgrade).map(|p| p.unit),
+        Some(Some(crate::ids::UnitHandle::fixture(41)))
+    );
     records.upgrade_slot = None;
     assert_eq!(walk.next_model(&records, CLASS, upgrade), None);
 }
@@ -925,7 +931,7 @@ fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
     assert_eq!(h.steps, [(0x10, true, 0)]);
     assert_eq!(h.copies, [(UPGRADE, UPGRADE)]);
     assert_eq!(h.queued, [(PLAYER, CLASS.raw_u64(), 55)]);
-    assert_eq!(h.replaced, [(UnitHandle::from_u64(0x10), 1, CLASS.raw_u64())]);
+    assert_eq!(h.replaced, [(Some(UnitHandle::fixture(0x10)), 1, CLASS.raw_u64())]);
     assert_eq!(h.walks, vec![[7, 0, 3, 0, 5]]);
     h.of_type.clear();
     h.walks.clear();
@@ -951,7 +957,7 @@ fn conversion_restores_the_last_replacement_before_the_next_read_and_at_the_end(
     assert_eq!(*h.unit_reads.borrow(), h.of_type);
     assert_eq!(
         h.replaced,
-        [(UnitHandle::from_u64(0x10), 1, CLASS.raw_u64()), (UnitHandle::from_u64(0x13), 1, CLASS.raw_u64())]
+        [(Some(UnitHandle::fixture(0x10)), 1, CLASS.raw_u64()), (Some(UnitHandle::fixture(0x13)), 1, CLASS.raw_u64())]
     );
     // A dead unit skips the write. A carried unit keeps the previous replacement.
     assert_eq!(h.restored, [(0x99, 1), (0x99, 3), (0x99, 4)]);

@@ -2147,7 +2147,7 @@ mod tests {
                 (player, request.unit, request.class),
                 (
                     Some(PlayerHandle::fixture(0x50)),
-                    crate::ids::UnitHandle::from_raw(0x11),
+                    Some(crate::ids::UnitHandle::fixture(0x11)),
                     Some(UnitClassHandle::fixture(0x33))
                 )
             );
@@ -3008,7 +3008,7 @@ mod tests {
         assert!(h.killed.is_empty());
         assert_eq!(h.inspections, 1);
         run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[1])]), &[], sim_world);
-        assert_eq!(h.killed, [UnitHandle::from_u64(0x22)]);
+        assert_eq!(h.killed, [Some(UnitHandle::fixture(0x22))]);
         assert!(h.refunds.is_empty());
     }
 
@@ -3029,7 +3029,7 @@ mod tests {
         h.deletable.push(UnitHandle::fixture(0x11));
         run(&mut h, t::KILL_UNIT, &mut kill, &[], sim_world);
         assert_eq!(h.refunds, [(expected, 0)]);
-        assert_eq!(h.killed, [UnitHandle::from_u64(0x11)]);
+        assert_eq!(h.killed, [Some(UnitHandle::fixture(0x11))]);
         assert_eq!(h.inspections, 2);
     }
 
@@ -3229,7 +3229,7 @@ mod tests {
             .fields
             .jit_manufacturing));
         run(&mut h, t::JIT_MANUFACTURING, &mut jit, &[], sim_world);
-        assert_eq!(h.commands, [(UnitHandle::from_u64(13), UnitCommand::Jit)]);
+        assert_eq!(h.commands, [(Some(UnitHandle::fixture(13)), UnitCommand::Jit)]);
         h.simulation_owner().inspect(|world| {
             let player = world.player_by_handle(sender).unwrap();
             assert!(player.fields.shift_mode && player.rts.sees_all && player.fields.jit_manufacturing);
@@ -3387,7 +3387,7 @@ mod tests {
         assert_eq!(
             h.commands,
             [(
-                UnitHandle::from_u64(0x11),
+                Some(UnitHandle::fixture(0x11)),
                 UnitCommand::Pack { class: Some(UnitClassHandle::fixture(0x33)), player_id: 7 }
             )]
         );
@@ -3396,7 +3396,7 @@ mod tests {
         assert_eq!(
             h.commands[1],
             (
-                UnitHandle::from_u64(0x11),
+                Some(UnitHandle::fixture(0x11)),
                 UnitCommand::Unpack {
                     class: Some(UnitClassHandle::fixture(0x33)),
                     player_id: 7,
@@ -3445,7 +3445,7 @@ mod tests {
         let mut h = selected_pair().on(Question::FindUnit, 0x11).on(Question::Unit(UnitField::Complex), 0x33);
         let mut r = record(t::REMOVE_TECHNOLOGY, &[(1, &7i32.to_le_bytes()), (3, &[1])]);
         run(&mut h, t::REMOVE_TECHNOLOGY, &mut r, &[], sim_world);
-        assert_eq!(h.commands, [(UnitHandle::from_u64(0x33), UnitCommand::JitToggle); 2]);
+        assert_eq!(h.commands, [(Some(UnitHandle::fixture(0x33)), UnitCommand::JitToggle); 2]);
         assert_eq!(h.player_commands, [(0x50, PlayerCommand::UpdateJit); 2]);
     }
 
@@ -3459,7 +3459,7 @@ mod tests {
         let mut r =
             record(t::REMOVE_TECHNOLOGY, &[(1, &7i32.to_le_bytes()), (2, &42i32.to_le_bytes()), (3, &[1]), (4, &[1])]);
         run(&mut h, t::REMOVE_TECHNOLOGY, &mut r, &[], sim_world);
-        assert_eq!(h.commands, [(UnitHandle::from_u64(0x22), UnitCommand::RemoveResearch { technology: 42 }); 5]);
+        assert_eq!(h.commands, [(Some(UnitHandle::fixture(0x22)), UnitCommand::RemoveResearch { technology: 42 }); 5]);
     }
 
     #[test]
@@ -3497,7 +3497,7 @@ mod tests {
             .on(Question::Unit(UnitField::CanDisband), 1);
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         run(&mut h, t::DISBAND, &mut r, &[], sim_world);
-        assert_eq!(h.disbands, [(0x50, UnitHandle::from_u64(0x80), 0.375)]);
+        assert_eq!(h.disbands, [(0x50, Some(UnitHandle::fixture(0x80)), 0.375)]);
         assert_eq!(h.decisions[0], (DecisionKind::DisbandRefund, vec![50, 100, 1, 1, 0.375f32.to_bits() as i64]));
         assert_eq!(h.sounds[0], MessageSound::CashRegister);
     }
@@ -3659,15 +3659,15 @@ mod tests {
         let handle = Some(id);
         assert_eq!(View(&world).group_count(handle), 2);
         assert_eq!(View(&world).group_unit(handle, 1), Some(UnitHandle::fixture(22)));
-        assert!(View(&world).group_contains(handle, UnitHandle::from_u64(11)));
+        assert!(View(&world).group_contains(handle, Some(UnitHandle::fixture(11))));
         world.groups_mut().get_mut(id).unwrap().units.remove(0);
         assert_eq!(View(&world).group_unit(handle, 0), Some(UnitHandle::fixture(22)));
         assert_eq!(View(&world).group_unit(handle, 1), None);
-        assert!(!View(&world).group_contains(handle, UnitHandle::from_u64(11)));
+        assert!(!View(&world).group_contains(handle, Some(UnitHandle::fixture(11))));
         world.groups_mut().remove(id);
         assert_eq!(View(&world).group_count(handle), 0);
         assert_eq!(View(&world).group_unit(handle, 0), None);
-        assert!(!View(&world).group_contains(handle, UnitHandle::from_u64(22)));
+        assert!(!View(&world).group_contains(handle, Some(UnitHandle::fixture(22))));
     }
 
     #[test]

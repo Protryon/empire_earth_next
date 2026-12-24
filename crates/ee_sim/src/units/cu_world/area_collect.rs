@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn zero_radius_uses_all_players_even_for_a_source_inside_a_larger_region() {
         let collection = Collection {
-            source: UnitHandle::from_raw(9),
+            source: Some(UnitHandle::fixture(9)),
             radius: 2.,
             point: Ge2DPoint { x: 10.5, y: 20.5 },
             player: 3,

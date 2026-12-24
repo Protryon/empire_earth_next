@@ -83,7 +83,7 @@ impl CuHost for Mock {
         f: &mut [f32; 4],
         _sim_world: &crate::World,
     ) -> i64 {
-        assert_eq!(unit, op.subject(UnitHandle::from_raw(1)));
+        assert_eq!(unit, op.subject(Some(UnitHandle::fixture(1))));
         let unit = UnitHandle::opt_u64(unit);
         self.log.push((op, a, b, c));
         if op == Trace::SoundParameters {
@@ -188,7 +188,7 @@ fn free_unit_power_visits_sparse_installed_enemies_and_rechecks_diplomacy() {
 fn a_dead_unit_is_not_killed_again() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    kill(&mut h, UnitHandle::from_raw(1), true, false, false, sim_world);
+    kill(&mut h, Some(UnitHandle::fixture(1)), true, false, false, sim_world);
     assert_eq!(h.ops(), [Trace::Read(Query::HitPoints)]);
 }
 
@@ -209,7 +209,7 @@ fn kill_releases_the_world_in_order() {
         .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)
         .answer(Trace::Linked(LinkedUnit::NextPart), 0, 90)
         .sequence(Trace::GoalQueueCount, 0, &[2, 2, 2]);
-    kill(&mut h, UnitHandle::from_raw(1), true, false, false, sim_world);
+    kill(&mut h, Some(UnitHandle::fixture(1)), true, false, false, sim_world);
     assert_eq!(h.count(Trace::UpdateFreeUnitPower), 2);
     assert!(h.log.contains(&(Trace::ResetStatistics, 0, 1, 0)));
     assert!(h.log.contains(&(Trace::LowerStatistics, 0, 3, 0)));
@@ -240,7 +240,7 @@ fn death_spawn_and_remains_sample_the_camera_on_opposite_sides_of_the_callback()
         .answer(Trace::Read(Query::Class(ClassField::HasDeathSpawn)), 0, 1)
         .answer(Trace::Read(Query::Class(ClassField::HasRemains)), 0, 1)
         .sequence(Trace::FreeCamera, 0, &[0, 1]);
-    kill(&mut h, UnitHandle::from_raw(1), true, false, false, sim_world);
+    kill(&mut h, Some(UnitHandle::fixture(1)), true, false, false, sim_world);
     let seen: Vec<_> = h
         .ops()
         .into_iter()
@@ -256,7 +256,7 @@ fn a_research_keeping_kill_suppresses_the_death_units_and_keeps_production() {
         .answer(Trace::Read(Query::HitPoints), 0, 10)
         .answer(Trace::Read(Query::Class(ClassField::HasDeathSpawn)), 0, 1)
         .answer(Trace::SwapKind, 0, 1);
-    kill(&mut h, UnitHandle::from_raw(1), false, true, false, sim_world);
+    kill(&mut h, Some(UnitHandle::fixture(1)), false, true, false, sim_world);
     assert_eq!(h.count(Trace::CreateDeathUnit), 0);
     assert_eq!(h.count(Trace::CancelQueuedProduction), 0);
     assert_eq!(h.count(Trace::AddDeadStatistic), 0);
@@ -318,10 +318,10 @@ fn the_insurance_pays_a_covered_unit() {
         .answer(Trace::GetInsurance, 0, 1)
         .answer(Trace::Read(Query::InUnitSet(0)), 0, 1)
         .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0x2a);
-    kill(&mut h, UnitHandle::from_raw(1), true, false, false, sim_world);
+    kill(&mut h, Some(UnitHandle::fixture(1)), true, false, false, sim_world);
     assert_eq!(h.count(Trace::PayInsurance), 0, "an unbuilt farm is not covered");
     let mut h = h.answer(Trace::Read(Query::Built), 0, 1);
-    kill(&mut h, UnitHandle::from_raw(1), true, false, false, sim_world);
+    kill(&mut h, Some(UnitHandle::fixture(1)), true, false, false, sim_world);
     // (the power record is the host's to fill: the mock leaves its amount 0)
     assert!(h.log.contains(&(Trace::PayInsurance, 0, bits(0.0), 0)));
 }
@@ -392,7 +392,7 @@ fn invalidate_releases_every_reference() {
         .sequence(Trace::Read(Query::PatrolGroup), 0, &[7, 0])
         .answer(Trace::Linked(LinkedUnit::NextPart), 0, 9)
         .answer(Trace::IsLandBuilding, 0, 1);
-    invalidate(&mut h, UnitHandle::from_raw(1), sim_world);
+    invalidate(&mut h, Some(UnitHandle::fixture(1)), sim_world);
     assert!(h.log.contains(&(Trace::PlayEffect, 0, 100000, 0)));
     assert_eq!(h.count(Trace::BuildTargetDereference), 2);
     assert_eq!(h.count(Trace::PatrolRemove), 1);
@@ -420,7 +420,7 @@ fn start_production_starts_the_first_available_entry() {
         .answer(Trace::Read(Query::LookupClass(0)), 0, 120)
         .answer(Trace::BuildTimeScale, 0, bits(1.5))
         .answer(Trace::NodeBuildTime, 40, 7);
-    start_production(&mut h, UnitHandle::from_raw(1), sim_world);
+    start_production(&mut h, Some(UnitHandle::fixture(1)), sim_world);
     assert!(h.log.contains(&(Trace::PlayEffect, 0, 300, 0)));
     assert!(h.log.contains(&(Trace::SetProductionTime, 0, 10, 0)), "7 * 1.5 rounds to even");
     assert_eq!(h.jit_count, 0);
@@ -446,11 +446,11 @@ fn aircraft_admission_precedes_the_citizen_draw() {
         .answer(Trace::Read(Query::SelectedClass(None, ClassField::UnsignedType)), 120, UNIT_TYPE_CITIZEN)
         .answer(Trace::Random, 0, bits(0.5))
         .sequence(Trace::Read(Query::AtcCargoRoom(None)), 120, &[3, 4]);
-    start_production(&mut host, UnitHandle::from_raw(1), sim_world);
+    start_production(&mut host, Some(UnitHandle::fixture(1)), sim_world);
     assert_eq!(host.count(Trace::Random), 0);
     assert_eq!(host.count(Trace::PlayEffect), 0);
     assert_eq!(host.count(Trace::SetRemoveProduction), 0);
-    start_production(&mut host, UnitHandle::from_raw(1), sim_world);
+    start_production(&mut host, Some(UnitHandle::fixture(1)), sim_world);
     assert_eq!(host.count(Trace::Random), 1);
     let ops = host.ops();
     let at = |op| ops.iter().position(|&x| x == op).unwrap();
@@ -469,14 +469,14 @@ fn production_notifications_precede_refunds_and_final_queue_removal() {
         .answer(Trace::NodeAvailable, 41, 1)
         .answer(Trace::CanProduce, 0, 1);
     let Some(ProductionPause::Notice(_, refund)) =
-        ProductionPhase::Start.advance(&mut (&mut host, UnitHandle::from_raw(1), &mut *sim_world))
+        ProductionPhase::Start.advance(&mut (&mut host, Some(UnitHandle::fixture(1)), &mut *sim_world))
     else {
         panic!("missing removal notice")
     };
     assert_eq!(host.count(Trace::SetRemoveProduction), 1);
     assert_eq!(host.count(Trace::RefundTechnology), 0);
     let Some(ProductionPause::Play { technology: 301, time, .. }) =
-        refund.advance(&mut (&mut host, UnitHandle::from_raw(1), &mut *sim_world))
+        refund.advance(&mut (&mut host, Some(UnitHandle::fixture(1)), &mut *sim_world))
     else {
         panic!("missing next order")
     };
@@ -484,13 +484,13 @@ fn production_notifications_precede_refunds_and_final_queue_removal() {
     assert_eq!(host.count(Trace::Read(Query::Built)), 2);
     assert_eq!(host.count(Trace::SetProductionTime), 0);
     let Some(ProductionPause::Notice(_, remove)) =
-        ProductionPhase::SetTime(time).advance(&mut (&mut host, UnitHandle::from_raw(1), &mut *sim_world))
+        ProductionPhase::SetTime(time).advance(&mut (&mut host, Some(UnitHandle::fixture(1)), &mut *sim_world))
     else {
         panic!("missing start notice")
     };
     assert_eq!(host.count(Trace::SetProductionTime), 1);
     assert_eq!(host.count(Trace::SetRemoveProduction), 1);
-    assert!(remove.advance(&mut (&mut host, UnitHandle::from_raw(1), &mut *sim_world)).is_none());
+    assert!(remove.advance(&mut (&mut host, Some(UnitHandle::fixture(1)), &mut *sim_world)).is_none());
     assert_eq!(host.count(Trace::SetRemoveProduction), 2);
 }
 
@@ -502,7 +502,7 @@ fn start_production_refunds_unavailable_entries() {
         .sequence(Trace::Read(Query::Technology(0)), 0, &[300, 301])
         .sequence(Trace::ResearchNode, 0, &[40, 41])
         .sequence(Trace::Read(Query::QueueEmpty), 0, &[0, 1, 1]);
-    start_production(&mut h, UnitHandle::from_raw(1), sim_world);
+    start_production(&mut h, Some(UnitHandle::fixture(1)), sim_world);
     assert_eq!(h.count(Trace::RefundTechnology), 2);
     assert!(h.log.contains(&(Trace::RefundTechnology, 41, bits(1.0), 0)));
     assert_eq!(h.jit_count, 2);
@@ -642,14 +642,14 @@ fn completion_resolves_the_live_granary_id_after_notification() {
 fn a_dying_unit_refuses_other_actions() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::HasCommand), 0, 1).answer(Trace::CommandType, 0, 6001);
-    start_action(&mut h, UnitHandle::from_raw(1), 2000, sim_world);
+    start_action(&mut h, Some(UnitHandle::fixture(1)), 2000, sim_world);
     assert_eq!(h.count(Trace::SetCommand), 0);
     h = h.answer(Trace::SetCommand, 0, 73);
-    start_action(&mut h, UnitHandle::from_raw(1), 6005, sim_world);
+    start_action(&mut h, Some(UnitHandle::fixture(1)), 6005, sim_world);
     assert_eq!(h.log.last(), Some(&(Trace::ApplyCommand, 73, 0, 0)));
     assert!(h.log.contains(&(Trace::SetCommand, 0, 6005, 0)));
     let mut h = h.answer(Trace::IsLandBuilding, 0, 1);
-    start_action(&mut h, UnitHandle::from_raw(1), 2000, sim_world);
+    start_action(&mut h, Some(UnitHandle::fixture(1)), 2000, sim_world);
     assert!(h.log.contains(&(Trace::SetCommand, 0, 2000, 0)));
 }
 
@@ -664,13 +664,13 @@ fn set_animation_plays_the_frames_sound() {
         .answer(Trace::ModelSound2Frame, 30, 4)
         .answer(Trace::ModelSound1Frame, 30, 3)
         .answer(Trace::ModelSound2, 30, 44);
-    set_animation(&mut h, UnitHandle::from_raw(1), 3, -1, false, sim_world);
+    set_animation(&mut h, Some(UnitHandle::fixture(1)), 3, -1, false, sim_world);
     assert!(h.log.contains(&(Trace::SetModelFrame, 0, 4, 0)));
     assert!(h.log.contains(&(Trace::SetNextFrame, 0, 5, 0)));
     assert!(h.log.contains(&(Trace::PlayFrameSound, 44, 0, 0)));
     // the same death animation again: nothing
     let mut h = Mock::default().answer(Trace::Read(Query::Animation), 0, 0xd);
-    set_animation(&mut h, UnitHandle::from_raw(1), 0xd, 2, false, sim_world);
+    set_animation(&mut h, Some(UnitHandle::fixture(1)), 0xd, 2, false, sim_world);
     assert_eq!(h.ops(), [Trace::Model, Trace::Read(Query::Animation)]);
 }
 
@@ -684,7 +684,7 @@ fn insurance_notices_pass_the_thresholds() {
         .sequence(Trace::InsuranceSound, 0, &[120, 0])
         // food 90 -> 150 (passes 100: shown 100), wood 0 -> 10 (under 20: shown as is), the rest unchanged
         .sequence(Trace::RefundTotal, 60, &[90, 0, 0, 0, 0, 90, 0, 0, 0, 0, 150, 10, 0, 0, 0]);
-    pay_insurance(&mut h, UnitHandle::from_raw(1), 0.5, sim_world);
+    pay_insurance(&mut h, Some(UnitHandle::fixture(1)), 0.5, sim_world);
     // one notice each for food and wood (units round 22: the text is cu_small.rs insurance_text's)
     assert_eq!(h.count(Trace::SInsuranceChatLine), 2);
     let cues: Vec<_> = h

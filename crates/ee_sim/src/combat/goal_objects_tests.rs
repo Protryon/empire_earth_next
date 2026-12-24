@@ -50,7 +50,7 @@ impl GoalHost for Mock {
 }
 
 const GOAL: Option<GoalId> = Some(GoalId::fixture(0x5000));
-const UNIT: Option<UnitHandle> = UnitHandle::from_raw(0x600);
+const UNIT: Option<UnitHandle> = Some(UnitHandle::fixture(0x600));
 
 #[test]
 fn the_destination_is_the_unit_when_the_tile_is_reachable_else_the_target() {
