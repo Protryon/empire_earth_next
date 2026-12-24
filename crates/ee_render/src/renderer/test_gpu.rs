@@ -1,5 +1,5 @@
-//! The pass tests' device: wgpu's fallback adapter (WARP on Windows, llvmpipe on Linux) when there is one, else the
-//! test is skipped with a message. One device at a time ([`device_lock`]).
+//! The pass tests' device: wgpu's fallback adapter (WARP on Windows, llvmpipe on Linux) when there is one, on macOS,
+//! which has none, the GPU itself (Metal); else the test is skipped with a message. One device at a time ([`device_lock`]).
 
 use std::sync::MutexGuard;
 
@@ -33,13 +33,13 @@ pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
     }
 }
 
-/// The fallback adapter's device, or None (and a "skipped" line) where there is none.
+/// The fallback adapter's device (macOS: the GPU's), or None (and a "skipped" line) where there is none.
 pub fn fallback() -> Option<TestGpu> {
     let guard = device_lock();
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::default(),
-        force_fallback_adapter: true,
+        force_fallback_adapter: !cfg!(target_os = "macos"),
         compatible_surface: None,
     }));
     let Ok(adapter) = adapter else {
