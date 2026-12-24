@@ -66,6 +66,10 @@ is `324d758fe9`, "after" `7f8bcd0700`; the next two rows add one commit each. Th
 | + samples as wide as their files | 312 MB (307-316) | 511 MB (495-526) |
 | + decoded texture levels dropped | 298 MB (292-305) | 492 MB (486-498) |
 
+In batch 21, a later build with other lanes' work in it, two starts reached the main menu with 302 and 308 MB, and one
+game ended with 500 MB, which was its peak too (403 MB of it anonymous). Batch 22 had 300 and 305 MB in the main menu;
+its game was not measured. These are single runs, so differences of a few MB between them mean nothing.
+
 Counters in one game of each build say where the rest goes. All of this is what was decoded during the run:
 
 | | Before | After |
