@@ -501,6 +501,10 @@ pictures, and each commit says what a mod could do or no longer do after it.
 25. Done. The terrain plan of a frame (`renderer/terrain_visible.rs`) says what it holds: a corner is a point of the window,
     of the skirt or of a cliff, a row of tiles is a `TileRow`, the cliffs' directions and the ground's sets are types.
     The click's choice ranks by `PickPriority`, an effect's region is an `Option`.
+26. Done. The detail of a model is a `ModelDetail`, and the selection rings are lists of their shades instead of arrays with
+    a count. A smoke's tick has its unit as `Option<SmokeUnit>`.
+27. Done. The lints against needless casts run on every system in `ee_render`. They were off outside Windows because of
+    `c_long`; nothing uses it any more, and only GitHub's Windows job showed the faults.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.
