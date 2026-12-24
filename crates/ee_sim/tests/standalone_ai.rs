@@ -175,11 +175,17 @@ fn session_offline(
                 end
                 if memory.width == 24 then
                     local buildings = {0x01000002}
+                    local opening = ai.stock()
                     local status, _, count = ai.train(buildings, 17, 2)
                     memory.trained = status == "ok" and count == 1
+                    local spent = ai.stock()
                     memory.exhausted = ai.research(buildings, 1074) == "refused"
                     memory.cancelled = ai.cancel(buildings, 1074) == "ok"
+                    local refunded = ai.stock()
                     memory.replaced = ai.research(buildings, 1074) == "ok"
+                    local left = memory.trained and 0 or 7
+                    memory.balances = opening.wood == 7 and spent.wood == left
+                        and refunded.wood == 7 and ai.stock().wood == left
                 end
                 if memory.width == 22 then
                     local status, why, count = ai.farm({0x01000001}, 0x01000002, {queue=true})
@@ -2041,7 +2047,9 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
         let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
-        for (name, expected) in [("trained", built), ("exhausted", true), ("cancelled", built), ("replaced", built)] {
+        for (name, expected) in
+            [("trained", built), ("exhausted", true), ("cancelled", built), ("replaced", built), ("balances", true)]
+        {
             assert!(values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Bool(expected))), "{values:?}");
         }
         store.inspect(|world| {
