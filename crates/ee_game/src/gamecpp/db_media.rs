@@ -56,8 +56,8 @@ pub struct EeGameTerrainMembers {
     pub first_texture: i32,
     /// The mesh's texture set index (set on a published terrain).
     pub texture_set_id: AtomicI32,
-    /// Ambient unit class indices in the order defined by the terrain record.
-    pub unit_classes: Box<[i32]>,
+    /// Ambient unit classes in the order defined by the terrain record.
+    pub unit_classes: Box<[ClassId]>,
 }
 
 /// An `EETerrainTable` (db\dbterrain.dat's row): the record, the use count, the members. A terrain is filled while
@@ -149,7 +149,7 @@ pub(crate) struct TerrainAmbient {
     pub(crate) color_type: i32,
     pub(crate) chance: i32,
     pub(crate) ambients_only: bool,
-    pub(crate) classes: Box<[i32]>,
+    pub(crate) classes: Box<[ClassId]>,
     name_id: i32,
 }
 
@@ -165,7 +165,7 @@ impl TerrainAmbient {
     }
 
     pub(crate) fn class(&self, index: i32) -> Option<ClassId> {
-        self.classes.get(index as usize).and_then(|&class| u16::try_from(class).ok()).map(ClassId::new)
+        self.classes.get(usize::try_from(index).ok()?).copied()
     }
 }
 
@@ -307,14 +307,15 @@ pub(super) fn cliff_name(i: u32) -> Option<Vec<u8>> {
 
 /// Each nonzero range is inclusive. Repeated classes affect the editor's
 /// random selection, so preserve overlaps and the order of the three ranges.
-fn ambient_classes(extra: &EeDataTerrainExtra) -> Box<[i32]> {
+fn ambient_classes(extra: &EeDataTerrainExtra) -> Box<[ClassId]> {
     extra
         .first
         .into_iter()
         .zip(extra.last)
         .filter(|&(first, last)| first != 0 && last != 0)
-        .flat_map(|(first, last)| first..=last)
-        .map(|id| id as i32)
+        .flat_map(|(first, last)| first..=last.min(u16::MAX.into()))
+        .filter_map(|id| u16::try_from(id).ok())
+        .map(ClassId::new)
         .collect()
 }
 
@@ -540,8 +541,7 @@ fn preview_name(terrain: &EeGameTerrain, sim_world: &ee_sim::World) -> Option<St
         return stem(&texture_file(terrain, 1));
     }
     let first = terrain.members.unit_classes[0];
-    let class = crate::tech_tree::objects::class_at(i64::from(first), sim_world)?;
-    let button = crate::gamecpp::records::with_class(class, |rec| rec.links.button, sim_world)?;
+    let button = sim_world.class(first)?.links.button?;
     stem(&database::data().button(button.raw())?.name().to_string_lossy())
 }
 
@@ -764,7 +764,7 @@ mod tests {
         terrain.fields.name_id = 57;
         terrain.fields.ambient_unit_chance = 12;
         terrain.fields.is_ambients_only = true;
-        terrain.members.unit_classes = vec![9, 3, 9].into_boxed_slice();
+        terrain.members.unit_classes = [9, 3, 9].map(ClassId::new).into();
         let snapshot = TerrainAmbient::capture(&terrain);
         drop(terrain);
         assert_eq!((snapshot.name_id, snapshot.chance, snapshot.ambients_only), (57, 12, true));
@@ -829,7 +829,7 @@ mod tests {
         let ranges = EeDataTerrainExtra { first: [7, 2, 8], last: [9, 2, 9], ..Default::default() };
         let classes = &mut terrain.members.unit_classes;
         *classes = ambient_classes(&ranges);
-        assert_eq!(classes.as_ref(), &[7, 8, 9, 2, 8, 9]);
+        assert_eq!(classes.as_ref(), &[7, 8, 9, 2, 8, 9].map(ClassId::new));
         *classes = ambient_classes(&EeDataTerrainExtra { first: [0, 1, 5], last: [2, 0, 4], ..Default::default() });
         assert!(classes.is_empty());
     }

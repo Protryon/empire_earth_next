@@ -68,7 +68,8 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
     match op {
         // 0xe4b47: the size as the radius, age 0, a random turn (int param 1 of 0) and brightness, the media
         EffectOp::SetUp => {
-            let s = EeGfxParticleSetUp { int_param1: g.int_param1, param2: g.param2, param3: g.param3 };
+            let s =
+                EeGfxParticleSetUp { fixed_turn: g.int_param1 != 0, brightness: g.param2, brightness_spread: g.param3 };
             {
                 r.base.bounding_radius = g.size;
                 particle_set_up(&h.effect_random(), r, &s);
@@ -134,6 +135,7 @@ pub(crate) fn particle_file<H: EffectHost + ParticleHost, F: FileIo>(
 
 /// The decal: flat on the ground, fading over the last fifth of its life, nothing while hidden (0xdebba).
 pub(crate) fn draw_decal(r: Shown<'_, EeGfxEffectAmbient>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let &EeGfxGraphicFacts { param1: brightness, alpha: opacity, .. } = g;
     let a = *r.own;
     if a.hidden != 0.0 {
         return;
@@ -142,23 +144,24 @@ pub(crate) fn draw_decal(r: Shown<'_, EeGfxEffectAmbient>, g: &EeGfxGraphicFacts
     let t = a.transformation;
     let p = t.position();
     let white = EeGfxColor::WHITE;
-    x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, g.alpha * fade, g.param1, g.alpha_reference());
+    x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, opacity * fade, brightness, g.alpha_reference());
 }
 
 /// The particle: in the effect's colour, from the start size to the size, fading with age, glowing with flag 1
 /// (0xe5078).
 pub(crate) fn draw_particle(r: Shown<'_, ParticleState>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let &EeGfxGraphicFacts { param1: opacity, param5: red, param6: green, param7: blue, flag1: glows, .. } = g;
     let p = r.own.display();
-    let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
+    let color = EeGfxColor { red, green, blue };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
-    let kind = if g.flag1 { SpriteKind::Glow } else { SpriteKind::Blended };
+    let kind = if glows { SpriteKind::Glow } else { SpriteKind::Blended };
     x.sprite(
         kind,
         &p.draw_position,
         color,
         p.yaw,
         size,
-        (1.0 - p.draw_age) * g.param1,
+        (1.0 - p.draw_age) * opacity,
         p.brightness,
         g.alpha_reference(),
     );

@@ -8,9 +8,7 @@
 //! Determinism (RUST_PLAN 2.1): the range is the original's `unsigned long` (wrapping sums and square), compared with
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
 
-use crate::ids::CalamityId;
-use crate::ids::TechnologyId;
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::{CalamityId, ClassId, GoalId, TechnologyId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
@@ -117,7 +115,7 @@ pub struct CastClass {
     pub target: Option<crate::tech::calamity_class::TargetKind>,
     pub range: i32,
     pub cost: i32,
-    pub volcano_unit: Option<i32>,
+    pub volcano_unit: Option<ClassId>,
 }
 
 /// Missing class data uses the original long-range fallback. Read the
@@ -177,7 +175,7 @@ pub trait CalamityHost: GoalHost {
     }
     /// Select the live command and enter casting physics for Cast and Face.
     fn next_step(&mut self, goal: GoalId, unit: UnitHandle, sim_world: &mut crate::World) -> Option<CastStep>;
-    fn place_volcano(&mut self, unit_class: i32, unit: UnitHandle, x: i32, y: i32, sim_world: &mut crate::World);
+    fn place_volcano(&mut self, unit_class: ClassId, unit: UnitHandle, x: i32, y: i32, sim_world: &mut crate::World);
     /// Always drop the path after animation. Only the cast animation issues an order.
     fn after_animation(&mut self, unit: UnitHandle, order: Option<Cast>, sim_world: &mut crate::World);
     fn evaluate_cast(&mut self, goal: GoalId, unit: UnitHandle, trigger: CastTrigger, sim_world: &crate::World)
@@ -302,7 +300,7 @@ fn target_location_of(c: Cast, host: &mut dyn CalamityHost, sim_world: &crate::W
 /// The order is copied before animation. The class, player and power are resolved again afterwards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CastStep {
-    Place { index: i32, at: [i32; 2] },
+    Place { class: ClassId, at: [i32; 2] },
     Cast(Cast),
     Face,
 }
@@ -315,7 +313,7 @@ impl Cast {
     ) -> Option<CastStep> {
         match command {
             EEUnitActionID::kActionCalamityPreCast => {
-                Some(CastStep::Place { index: class(self.technology)?.volcano_unit?, at: [self.x, self.y] })
+                Some(CastStep::Place { class: class(self.technology)?.volcano_unit?, at: [self.x, self.y] })
             }
             EEUnitActionID::kActionCastCalamity => Some(CastStep::Cast(self)),
             EEUnitActionID::kActionFaceEnemyUnit => Some(CastStep::Face),
@@ -353,7 +351,7 @@ impl Cast {
 pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn CalamityHost, sim_world: &mut crate::World) {
     let order = match host.next_step(goal, unit, sim_world) {
         None => return,
-        Some(CastStep::Place { index, at: [x, y] }) => return host.place_volcano(index, unit, x, y, sim_world),
+        Some(CastStep::Place { class, at: [x, y] }) => return host.place_volcano(class, unit, x, y, sim_world),
         Some(CastStep::Cast(order)) => Some(order),
         Some(CastStep::Face) => None,
     };
@@ -786,7 +784,7 @@ mod tests {
         class: (u64, CalamityId),
         /// GetTargetKind, GetCost, range
         info: (Option<TargetKind>, i32, i32),
-        volcano_unit: Option<i32>,
+        volcano_unit: Option<ClassId>,
         made: bool,
         in_set: bool,
         stats_range: f32,
@@ -928,8 +926,8 @@ mod tests {
             }
             Some(step)
         }
-        fn place_volcano(&mut self, c: i32, u: UnitHandle, x: i32, y: i32, _sim_world: &mut crate::World) {
-            self.log.push(format!("place {c:x} {u:x} {x} {y}"));
+        fn place_volcano(&mut self, c: ClassId, u: UnitHandle, x: i32, y: i32, _sim_world: &mut crate::World) {
+            self.log.push(format!("place {:x} {u:x} {x} {y}", c.raw()));
         }
         fn after_animation(&mut self, unit: UnitHandle, order: Option<Cast>, _sim_world: &mut crate::World) {
             let Some(order) = order else { return self.drop_path(unit) };
@@ -1024,7 +1022,7 @@ mod tests {
         let mut w = World {
             class: (0xc1a5, CalamityId::new(40)),
             info: (Some(TargetKind::Location), 75, 12),
-            volcano_unit: Some(25),
+            volcano_unit: Some(ClassId::new(25)),
             made: true,
             hp: 100,
             ..Default::default()

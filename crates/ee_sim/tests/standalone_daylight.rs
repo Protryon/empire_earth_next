@@ -1,12 +1,13 @@
 //! Accepted day/night commands run before daylight advances on the next tick.
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::netmsg::bodies::DaylightCommand;
 use ee_sim::units::tick_driver::offline::{Server, Turn};
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::World;
 use std::rc::Rc;
 
-const TOGGLE: u8 = 0x62;
-const SNAP: u8 = 0x63;
+const TOGGLE: GameMessageKind = GameMessageKind::ToggleDayNight;
+const SNAP: GameMessageKind = GameMessageKind::SnapToDaylight;
 
 #[test]
 fn wire_order_controls_the_daylight_applied_by_the_offline_tick() {
@@ -59,5 +60,5 @@ fn toggles_are_session_local_and_do_not_replace_a_pending_hour() {
         assert_eq!(first.inspect(|world| world.saved_physics()).time_of_day_runs, expected);
         assert!(!other.saved_physics().time_of_day_runs);
     }
-    assert_eq!(DaylightCommand::decode(0xff), None);
+    assert_eq!(DaylightCommand::decode(GameMessageKind::EndCinematic), None);
 }

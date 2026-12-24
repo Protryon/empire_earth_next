@@ -197,7 +197,7 @@ fn hud_reads_over_the_views() {
             let data = s.new_data();
             s.fields_mut(id).data = Some(data);
             let d = s.node_data_mut(id).unwrap();
-            d.fields.unit_class = 0;
+            d.fields.unit_class = Some(ee_sim::ids::ClassId::default());
             d.fields.makes_unit = false;
         });
         assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(unit, id, sim_world)), None);

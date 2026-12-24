@@ -26,7 +26,7 @@ use crate::gfx::effect_reads::{terrain, EffectScope};
 use crate::gfx::effect_state::{load_point, save_point, EffectBase, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
+use crate::gfx::mesh::{Mesh, MeshTriangle, MeshVertex};
 use crate::gfx::raster::EeGfxModel;
 use crate::gfx::volcano::{self, sizes, EeGfxVolcanoArea, VolcanoTerrain};
 use crate::renderer::built_models::ModelCounts;
@@ -45,8 +45,8 @@ pub struct EeGfxVolcanoMesh {
 /// A volcano's mesh on the terrain.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeGfxVolcanoShape {
-    pub vertices: Vec<EeGfxMeshVertex>,
-    pub triangles: Vec<EeGfxMeshTriangle>,
+    pub vertices: Vec<MeshVertex>,
+    pub triangles: Vec<MeshTriangle>,
     /// Whether it wears the graphic object's texture 0.
     pub textured: bool,
 }
@@ -225,24 +225,25 @@ pub fn volcano<H: VolcanoHost>(
         }
         // 0x500c7e: rise over time 1, hold for the duration, sink over time 1; 7 when the time is out
         EffectOp::Step => {
+            let &EeGfxGraphicFacts { time1: growth_time, .. } = g;
             let v = &mut *r.own;
             let mut elapsed = float_to_long(g.tick_time);
             if elapsed <= 0 {
                 elapsed = 1;
             }
             if !v.grown {
-                v.growth += g.tick_time / g.time1 as f32;
+                v.growth += g.tick_time / growth_time as f32;
                 v.time = v.time.wrapping_add(elapsed);
                 if v.growth >= 1.0 {
                     v.growth = 1.0;
-                    v.time_left = g.duration.wrapping_add(g.time1) as i32;
+                    v.time_left = g.duration.wrapping_add(growth_time) as i32;
                     v.grown = true;
                 }
             } else {
                 v.time_left = v.time_left.wrapping_sub(elapsed);
-                if v.time_left < g.time1 as i32 {
+                if v.time_left < growth_time as i32 {
                     v.done = false;
-                    v.growth = v.time_left as f32 / g.time1 as f32;
+                    v.growth = v.time_left as f32 / growth_time as f32;
                 }
                 if v.time_left < 0 {
                     return Err(Stop::Ended);
@@ -367,8 +368,8 @@ pub(crate) fn shape_on_map(
     let result = if loaded == Err(not_found.code()) { Err(not_found.into()) } else { Ok(()) };
     let pixels = loaded.unwrap_or_default();
     volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, &mut mesh.heights);
-    let mut vertices = vec![EeGfxMeshVertex::default(); sizes.vertices as u32 as usize];
-    let mut triangles = vec![EeGfxMeshTriangle::default(); sizes.polygons as u32 as usize];
+    let mut vertices = vec![MeshVertex::default(); sizes.vertices as u32 as usize];
+    let mut triangles = vec![None; sizes.polygons as u32 as usize];
     let built = volcano::build(
         area,
         &colors,
@@ -378,7 +379,7 @@ pub(crate) fn shape_on_map(
         &mut Mesh::new(&mut vertices, &mut triangles),
     );
     area.center.z = built.center_z;
-    let points: Vec<Ge3DPoint> = vertices.iter().map(|v| v.point).collect();
+    let points: Vec<Ge3DPoint> = vertices.iter().map(|v| v.point.unwrap_or_default()).collect();
     let center = bounds::center(&[bounds::frame_box(&points)]);
     let mut transformation = GeTransformation::IDENTITY;
     (transformation.m[0][3], transformation.m[1][3], transformation.m[2][3]) = (center.x, center.y, center.z);

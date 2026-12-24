@@ -13,10 +13,9 @@ use ee_data::known;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 use ee_data::world_constants::EEWorldConstant as W;
 
-fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
+fn class_has_rally_point(world: &crate::World, class: ClassId) -> bool {
     use crate::unit_ids::EEUnitCategory;
-    let Ok(index) = u16::try_from(index) else { return false };
-    let Some(view) = crate::world::ClassView::from_world(world, crate::ids::ClassId::new(index)) else { return false };
+    let Some(view) = crate::world::ClassView::from_world(world, class) else { return false };
     let f = &view.unit_class().fields;
     (crate::units::player_views::land_building(&view) && f.can_set_rally_point)
         || ((f.category == EEUnitCategory::kUnitCategoryNavalBuilding
@@ -25,13 +24,18 @@ fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
         || f.unit_type == known::unit::CP_MISSILE_BASE
 }
 
+/// The producing class as the traces and the mods have it: 0, which no row of the table has, for none.
+pub(crate) fn producer_number(unit_class: Option<ClassId>) -> i32 {
+    unit_class.unwrap_or_default().raw().into()
+}
+
 /// Fields needed to price one technology for a given producing class.
 /// A class-specific cost table replaces all seven default entries.
 struct CostSource {
     costs: [i32; 7],
     technology: TechnologyId,
-    unit_class: i32,
-    product: Option<i32>,
+    unit_class: Option<ClassId>,
+    product: Option<ClassId>,
     wonder_epoch: Option<i32>,
     owner: Option<crate::ids::PlayerHandle>,
     player_index: i32,
@@ -40,15 +44,15 @@ struct CostSource {
 }
 
 impl CostSource {
-    fn read(store: &store::TechStore, node: TechNodeId, unit_class: i32) -> Self {
+    fn read(store: &store::TechStore, node: TechNodeId, unit_class: Option<ClassId>) -> Self {
         let n = store.node(node).expect("a live tech node");
         let tree = store.tree_fields(n.fields.tree.expect("a live tech tree"));
         let d = store.node_data(node).expect("a loaded tech node's data");
         Self {
-            costs: *d.class_costs(unit_class).unwrap_or(&d.fields.costs),
+            costs: *unit_class.and_then(|class| d.class_costs(class)).unwrap_or(&d.fields.costs),
             technology: d.fields.id,
             unit_class,
-            product: d.fields.makes_unit.then_some(d.fields.unit_class),
+            product: d.fields.unit_class.filter(|_| d.fields.makes_unit),
             wonder_epoch: (d.fields.kind() == Some(EETechKind::kTechKindWonder) && n.fields.epoch != 0)
                 .then_some(n.fields.epoch),
             owner: tree.player,
@@ -92,7 +96,7 @@ impl CostSource {
                 None => world.player_key(crate::ids::PlayerId::from_index(self.player_index as usize)?),
             });
             let player = world.player_by_handle(owner);
-            let stats = player.and_then(|p| p.objects.upgrades.get(product as usize)).copied().flatten();
+            let stats = player.and_then(|p| p.objects.upgrades.get(product.index())).copied().flatten();
             if let Some(epoch) = self.wonder_epoch {
                 input.wonder_epoch_scaled = true;
                 input.epochs_since = self.current_epoch - epoch;
@@ -102,9 +106,7 @@ impl CostSource {
             let variant = variant.as_ref().expect("variant for product or epoch");
             // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
             input.in_cost_set = usize::try_from(variant.cost_set)
-                .ok()
-                .zip(ClassId::from_record(product))
-                .is_some_and(|(set, product)| crate::app::unit_sets::contains_in(world, set, product));
+                .is_ok_and(|set| crate::app::unit_sets::contains_in(world, set, product));
             if input.in_cost_set {
                 input.cost_set_factor = variant.cost_set_factor;
             }
@@ -118,7 +120,7 @@ impl CostSource {
             };
             input.jit = player.is_some_and(|p| p.fields.jit_manufacturing)
                 && in_roster
-                && class_has_rally_point(world, self.unit_class);
+                && self.unit_class.is_some_and(|class| class_has_rally_point(world, class));
             if input.jit {
                 // a deathmatch's (resources 4) or the other games' factor
                 let deathmatch = match view {
@@ -166,11 +168,11 @@ pub struct PreparedCost {
     technology: TechnologyId,
     player_index: i32,
     current_epoch: i32,
-    unit_class: i32,
+    unit_class: Option<ClassId>,
 }
 
 impl PreparedCost {
-    pub fn in_world(world: &crate::World, node: TechNodeId, unit_class: i32) -> Self {
+    pub fn in_world(world: &crate::World, node: TechNodeId, unit_class: Option<ClassId>) -> Self {
         CostSource::read(world.tech(), node, unit_class).prepare(world)
     }
 
@@ -204,7 +206,7 @@ impl PreparedCost {
                     .i32(self.player_index.into())
                     .i32(self.technology.raw().into())
                     .i32(self.current_epoch.into());
-                r.i32(resource.raw().into()).i32(self.unit_class.into()).f32(scale).i32(cost.into());
+                r.i32(resource.raw().into()).i32(producer_number(self.unit_class).into()).f32(scale).i32(cost.into());
                 owner.commit(tag(b"TCST"), &r.0);
             }
         });
@@ -237,9 +239,9 @@ mod tests {
         let data = store.data_mut(d).unwrap();
         data.fields.id = TechnologyId::new(1042);
         data.fields.costs = [0, 0, 10, 20, 30, 40, 50];
-        data.classes.costs.push((7, [0, 0, 3, 4, 5, 6, 7]));
-        let special = CostSource::read(&store, n, 7);
-        let default = CostSource::read(&store, n, 8);
+        data.classes.costs.push((ClassId::new(7), [0, 0, 3, 4, 5, 6, 7]));
+        let special = CostSource::read(&store, n, Some(ClassId::new(7)));
+        let default = CostSource::read(&store, n, Some(ClassId::new(8)));
         drop(store);
         let world = crate::World::new();
         let special = special.prepare(&world);
@@ -258,8 +260,8 @@ mod tests {
         let source = || CostSource {
             costs: [100; 7],
             technology: TechnologyId::new(120),
-            unit_class: 2,
-            product: Some(1),
+            unit_class: Some(ClassId::new(2)),
+            product: Some(ClassId::new(1)),
             wonder_epoch: None,
             owner: None,
             player_index: 1,
@@ -311,7 +313,7 @@ mod tests {
         let source = || CostSource {
             costs: [100; 7],
             technology: TechnologyId::new(1),
-            unit_class: 2,
+            unit_class: Some(ClassId::new(2)),
             product: None,
             wonder_epoch: None,
             owner: None,
@@ -364,7 +366,7 @@ mod tests {
             technology: TechnologyId::new(2),
             player_index: 1,
             current_epoch: 1,
-            unit_class: 35,
+            unit_class: Some(ClassId::new(35)),
         };
         let mut calls = Vec::new();
         assert_eq!(cost.calculate(ResourceType::FOOD, 0.5, |k, s, c| calls.push((k, s, c))), 75);

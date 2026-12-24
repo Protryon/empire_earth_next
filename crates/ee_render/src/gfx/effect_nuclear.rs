@@ -124,12 +124,13 @@ pub(crate) fn blast<H: BlastHost>(
             Ok(())
         }
         EffectOp::Step => {
+            let &EeGfxGraphicFacts { param1: rise_time, param2: scroll_time, .. } = g;
             let elapsed = g.tick_seconds * 1000.0;
             {
                 let b = &mut r.own.blast;
                 b.flash += elapsed / g.duration as f32;
-                b.rise += elapsed / g.param1;
-                b.scroll = elapsed / g.param2;
+                b.rise += elapsed / rise_time;
+                b.scroll = elapsed / scroll_time;
                 if b.flash > 1.0 {
                     b.flash = 1.0;
                 }
@@ -245,10 +246,11 @@ fn wave<H: BlastHost>(op: EffectOp, r: &mut EffectOf<'_, BlastState>, g: &EeGfxG
             Ok(())
         }
         EffectOp::Step => {
+            let &EeGfxGraphicFacts { param1: wave_time, .. } = g;
             let elapsed = g.tick_seconds * 1000.0;
             {
                 let b = &mut r.own.blast;
-                b.phase += elapsed / g.param1;
+                b.phase += elapsed / wave_time;
                 if b.phase >= 1.0 {
                     b.phase = b.phase.fract();
                 }
@@ -296,15 +298,16 @@ pub(crate) fn save_blast<F: FileIo>(r: &EffectOf<'_, BlastState>, f: &mut F) -> 
 
 /// The energy wave: a square on the ground, nothing while its unit is hidden.
 fn draw_wave(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let &EeGfxGraphicFacts { param4: brightness, param5: raised, .. } = g;
     let (hidden, t, draw_phase, heights) =
         (r.own.blast.hidden, r.base.transformation, r.own.blast.draw_phase, r.own.blast.heights);
     if hidden {
         return;
     }
-    let center = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: g.param5 + t.m[2][3] };
+    let center = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: raised + t.m[2][3] };
     let reference = g.alpha_reference();
     let white = EeGfxColor::WHITE;
-    x.ground_quad(&center, white, 0.0, g.size * draw_phase * 2.0, &heights, g.param4, reference);
+    x.ground_quad(&center, white, 0.0, g.size * draw_phase * 2.0, &heights, brightness, reference);
 }
 
 /// The nuclear explosion or the energy wave.

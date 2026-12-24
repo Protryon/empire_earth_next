@@ -132,7 +132,7 @@ impl EeGameCivFields {
         if crate::save_versions::EESaveHasReplacedUnits(major, minor) {
             for _ in 0..f.read_u32()? {
                 let (old, new) = (f.read_i32()?, f.read_i32()?);
-                self.replaced_units.push(crate::tech::traits::ReplacedUnit { old, new });
+                self.replaced_units.extend(crate::tech::traits::ReplacedUnit::from_numbers(old, new));
             }
         }
         Ok(())
@@ -152,8 +152,8 @@ impl EeGameCivFields {
         self.name.save(f)?;
         f.write_u32(self.replaced_units.len() as u32)?;
         for unit in &self.replaced_units {
-            f.write_i32(unit.old)?;
-            f.write_i32(unit.new)?;
+            f.write_i32(unit.old.raw().into())?;
+            f.write_i32(unit.new.raw().into())?;
         }
         Ok(())
     }
@@ -205,7 +205,7 @@ mod tests {
         civ.purchased_upgrades.push(0x10017);
         civ.purchased_upgrades.push(0x30001);
         civ.name.assign_bytes(b"Rome");
-        civ.replaced_units.push(crate::tech::traits::ReplacedUnit { old: 27, new: 412 });
+        civ.replaced_units.push(crate::tech::traits::ReplacedUnit::from_numbers(27, 412).unwrap());
         let file = GameFile::of_memory(&mut data);
         assert_eq!(civ.save(file), Ok(()));
         assert_eq!(file.as_file_mut().set_position(0, 0, false), Ok(()));

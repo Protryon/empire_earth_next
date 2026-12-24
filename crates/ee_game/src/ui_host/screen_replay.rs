@@ -1,13 +1,8 @@
 //! Decode historical operation numbers only for the recording host.
 use super::*;
-use crate::civilization::civ_choice::*;
 use crate::hud::main_game::*;
-use crate::input::hot_keys::*;
-use crate::lobby::lobby_form::*;
-use crate::menu::{
-    chat::*, main_game_options::*, menus::*, post_game::*, save_load::*, scenario_screens::*, settings_form::*,
-};
 use crate::ui_host::game_cpp::Fake;
+use crate::ui_host::screen_numbers::*;
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::app::options_fields::{LobbyOption, SlotField};
 /// The original chat form installed an edit trigger and a hot key together.
@@ -119,7 +114,6 @@ pub(crate) fn call(
             }
             0
         }
-        EE_SCREENS_GAME_LE_FIND_GENERATOR => le_find_generator(c, LobbySource::from_number(a), sim_world),
         EE_SCREENS_GAME_GO_TO_EDITOR => {
             go_to_editor(c, world_cell);
             0
@@ -153,14 +147,6 @@ pub(crate) fn call(
         EE_SCREENS_GAME_MG_SELECTED_COMMAND => mg_selected_command(c, a, sim_world),
         EE_SCREENS_GAME_MG_SET_FORMATION => {
             mg_set_formation(c, a as i32, sim_world);
-            0
-        }
-        EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => {
-            pgs_campaign_setup(c);
-            0
-        }
-        EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR => {
-            pgs_campaign_clear(c);
             0
         }
         EE_SCREENS_GAME_PDCS_REQUEST => {
@@ -204,18 +190,6 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_MG_ZOOM_STYLE => {
             mg_zoom_style(c, world_cell);
-            0
-        }
-        EE_SCREENS_GAME_PGS_SET_PAGE => {
-            pgs_set_page(c, a as i32);
-            0
-        }
-        EE_SCREENS_GAME_PGS_SCI_DELETE => {
-            c.intro_forget_scenario();
-            0
-        }
-        EE_SCREENS_GAME_PGS_SAVE => {
-            pgs_save(c);
             0
         }
         EE_SCREENS_GAME_PDCS_PAUSE => {
@@ -346,7 +320,6 @@ pub(crate) fn call(
             le_save_last_options(c, sim_world);
             0
         }
-        EE_SCREENS_GAME_LE_RULE => le_rule(c, LobbyRule::from_host(a, b).expect("a recorded rule")),
         EE_SCREENS_GAME_GO_REQUEST_PAUSE => {
             go_request_pause(c);
             0
@@ -406,9 +379,6 @@ mod tests {
             EE_SCREENS_GAME_MG_SET_HIDDEN_MODE,
             EE_SCREENS_GAME_MG_SET_CAMERA_MODE,
             EE_SCREENS_GAME_MG_ZOOM_STYLE,
-            EE_SCREENS_GAME_PGS_SET_PAGE,
-            EE_SCREENS_GAME_PGS_SCI_DELETE,
-            EE_SCREENS_GAME_PGS_SAVE,
             EE_SCREENS_GAME_PDCS_PAUSE,
             EE_SCREENS_GAME_SINGLE,
             EE_SCREENS_GAME_LE_SEND_OPTION,
@@ -481,7 +451,6 @@ mod tests {
             EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM,
             EE_SCREENS_GAME_LE_DISCONNECT,
             EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS,
-            EE_SCREENS_GAME_LE_RULE,
             EE_SCREENS_GAME_GO_REQUEST_PAUSE,
             EE_SCREENS_GAME_GO_BRIEFING,
             EE_SCREENS_GAME_GO_EXIT,

@@ -9,6 +9,7 @@
 use super::*;
 use crate::ai::CpHandle;
 use crate::game_ids::ResourceType;
+use crate::rmap::kinds::MapCharacteristics;
 use crate::world::UnitView;
 
 /// Lua reads and affordability checks are complete before the first debit.
@@ -87,9 +88,9 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
         let Some(table) = map.standalone_influence.as_deref() else { return false };
         (crate::world::MapView::from_map(map), table, table.region_size())
     };
-    let flags: u32 = map.as_map().fields.map_characteristics;
     let height: i32 = map.as_map().rts.l195610;
-    let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
+    let small =
+        map.as_map().fields.map_characteristics.has_any(MapCharacteristics::ISLANDS_OR_PLANETS) && height <= 0x2a;
     let r = if small { 1 } else { size };
     let (left, right, top, bottom) = (x - r, x + r, y - r, y + r);
     let regions = crate::cp::influence::EeCpRect {

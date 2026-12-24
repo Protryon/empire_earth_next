@@ -21,8 +21,8 @@ pub struct DamageTick {
     /// the unit's hit points and its stats' maximum
     pub hit_points: i32,
     pub max_hit_points: i32,
-    /// the graphic effect's `GetParam2()` (the health share below which the damage shows) and linked effect 2
-    pub param2: f32,
+    /// the graphic effect's: the health share below which the damage shows, and whether it has a linked effect 2
+    pub health_limit: f32,
     pub has_linked2: bool,
     /// the unit is on the map, cloaked, and the current player is not its ally: no child effects
     pub hidden: bool,
@@ -51,8 +51,8 @@ pub struct Changes {
 impl DamageTick {
     fn wanted(&self) -> u32 {
         let ratio = self.hit_points as f32 / self.max_hit_points as f32;
-        if ratio <= self.param2 && self.hit_points > 0 {
-            let amount = (1.0 - ratio * (1.0 / self.param2)) * self.tag_count as f32;
+        if ratio <= self.health_limit && self.hit_points > 0 {
+            let amount = (1.0 - ratio * (1.0 / self.health_limit)) * self.tag_count as f32;
             let rounded = um::lrintf(amount) as u32;
             rounded.wrapping_add(u32::from((rounded as f32) < amount))
         } else {
@@ -75,7 +75,7 @@ impl DamageTick {
             changes.count = count;
         } else if self.has_unit {
             let wanted = self.wanted();
-            if wanted == 0 && self.param2 < 1.0 {
+            if wanted == 0 && self.health_limit < 1.0 {
                 *finished = true;
             }
             if self.hidden {
@@ -132,7 +132,7 @@ mod tests {
             has_unit: true,
             hit_points: 100,
             max_hit_points: 100,
-            param2: 0.5,
+            health_limit: 0.5,
             has_linked2: true,
             ..Default::default()
         };
@@ -154,7 +154,7 @@ mod tests {
             tag_count: 4,
             hit_points: 45,
             max_hit_points: 100,
-            param2: 0.5,
+            health_limit: 0.5,
             ..Default::default()
         };
         let mut children = Children::default();

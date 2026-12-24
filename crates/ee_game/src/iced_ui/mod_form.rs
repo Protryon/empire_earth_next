@@ -17,9 +17,6 @@ use super::mod_form_widgets::{Drawn, Piece, Touch, Touched};
 use super::theme::{self, HelpDelay, HelpKey};
 use super::toolkit_text::{Align, ControlFont, Face, FontCache, FontScale, TextLayout, ToggleBox};
 
-/// The number of the screen that all of the mods' forms are: none of `dbuiforms`' rows.
-pub const FORM_MOD_FORM: u32 = 0x7e00;
-
 const EDIT_ID: &str = "mod_form_edit";
 /// How long a blinking button keeps each of its looks, in milliseconds.
 const BLINK: u64 = 500;

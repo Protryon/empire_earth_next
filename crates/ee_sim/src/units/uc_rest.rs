@@ -50,8 +50,8 @@ impl ScenarioUnitCatalog {
         ScenarioUnitCatalog { slots, registered: table.sorted_types().to_vec() }
     }
 
-    pub fn class_name(&self, slot: i32) -> Option<i32> {
-        self.slots.get(usize::try_from(slot).ok()?)?.map(|c| c.name)
+    pub fn class_name(&self, class: ClassId) -> Option<i32> {
+        self.slots.get(class.index())?.map(|c| c.name)
     }
 
     pub fn favorites(&self) -> Vec<ScenarioUnitType> {
@@ -61,7 +61,7 @@ impl ScenarioUnitCatalog {
     /// Class zero means "any class" even when the table has no slot zero.
     pub fn objects(&self) -> Vec<(ClassId, Option<i32>)> {
         use EEUnitCategory::{kUnitCategoryMissile, kUnitCategoryProjectile};
-        let mut entries = vec![(ClassId::new(0), self.class_name(0))];
+        let mut entries = vec![(ClassId::new(0), self.class_name(ClassId::new(0)))];
         for (index, slot) in self.slots.iter().enumerate().skip(1) {
             let Some(class) = slot else { continue };
             if class.selectable.is_some() && !matches!(class.category, kUnitCategoryProjectile | kUnitCategoryMissile) {

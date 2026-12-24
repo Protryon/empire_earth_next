@@ -25,7 +25,7 @@ pub(super) struct Production {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Job {
     technology: TechnologyId,
-    product: i32,
+    product: Option<ClassId>,
     kind: i32,
     duration: i32,
     scale: u32,
@@ -48,7 +48,7 @@ impl Job {
     fn resolve(
         world: &World,
         owner: PlayerId,
-        producer: i32,
+        producer: ClassId,
         technology: TechnologyId,
     ) -> Result<(TechNodeId, Self), &'static str> {
         let player = world.player(owner).ok_or("missing producer seat")?;
@@ -80,13 +80,13 @@ impl Job {
             }
         }
         let product = data.unit_class;
-        let class = u16::try_from(product).ok().map(ClassId::new).filter(|&id| world.class(id).is_some());
+        let class = product.filter(|&id| world.class(id).is_some());
         let scale = if data.makes_unit {
             let class = class.ok_or("missing product class")?;
             let stats = player
                 .objects
                 .upgrades
-                .get(product as usize)
+                .get(class.index())
                 .and_then(|&h| world.upgrade(h))
                 .filter(|stats| stats.links.unit_class == Some(class))
                 .ok_or("missing product stats")?;
@@ -108,7 +108,7 @@ impl Job {
         } else {
             None
         };
-        let costs = PreparedCost::in_world(world, id, producer)
+        let costs = PreparedCost::in_world(world, id, Some(producer))
             .reservation_costs(world)
             .map(|cost| player.computer().map_or(cost, |cp| cp.fields.scale_cost(cost)));
         let flags = u8::from(data.makes_unit)
@@ -127,7 +127,7 @@ impl Job {
     }
 
     fn write(&self, file: &mut MemoryBuffer) -> fs::Result<()> {
-        for value in [self.technology.raw(), self.product, self.kind, self.duration] {
+        for value in [self.technology.raw(), ClassId::to_record(self.product), self.kind, self.duration] {
             file.write_i32(value)?;
         }
         file.write_u32(self.scale)?;
@@ -146,7 +146,7 @@ impl Job {
 
     fn read(file: &mut MemoryBuffer) -> fs::Result<Self> {
         let technology = TechnologyId::from_record(file.read_i32()?).filter(|id| id.raw() > 0).ok_or(Error::Failed)?;
-        let product = file.read_i32()?;
+        let product = ClassId::from_record(file.read_i32()?);
         let kind = file.read_i32()?;
         let duration = file.read_i32()?;
         let scale = file.read_u32()?;
@@ -215,7 +215,7 @@ impl Production {
         let kind =
             world.class(unit.unit.unit_class.ok_or("classless producer")?).ok_or("unknown producer")?.fields.unit_type;
         let resolve = |technology| {
-            let (node, job) = Job::resolve(world, owner, kind.raw() as i32, technology)?;
+            let (node, job) = Job::resolve(world, owner, kind, technology)?;
             if world.tech().fields(node).is_allowed == job.locked() {
                 return Err("invalid paid production permission");
             }
@@ -303,7 +303,7 @@ impl UnitArchive {
                 return Err("production ledger mismatch");
             }
             for saved in jobs.jobs() {
-                let (node, live) = Job::resolve(world, owner, kind.raw().into(), saved.technology)?;
+                let (node, live) = Job::resolve(world, owner, kind, saved.technology)?;
                 if &live != saved {
                     return Err("production definition mismatch");
                 }

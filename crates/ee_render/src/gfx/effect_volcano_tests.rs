@@ -5,7 +5,6 @@ use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom};
-use crate::gfx::mesh::EE_GFX_MESH_POINT;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
 use ee_sim::world::graphic_effects::GraphicKind;
 
@@ -55,9 +54,8 @@ impl VolcanoHost for Host {
             *p = Ge3DPoint { x: i as f32, y: 21.0, z: 2.0 };
         }
         mesh.heights.fill(10.0);
-        let vertices =
-            mesh.points.iter().map(|&point| EeGfxMeshVertex { set: EE_GFX_MESH_POINT, point, ..Default::default() });
-        let triangles = vec![EeGfxMeshTriangle { set: 1, v: [0, 1, 2] }];
+        let vertices = mesh.points.iter().map(|&point| MeshVertex { point: Some(point), ..Default::default() });
+        let triangles = vec![Some([0, 1, 2])];
         mesh.due = Some(EeGfxVolcanoShape { vertices: vertices.collect(), triangles, textured: true });
         Ok(())
     }

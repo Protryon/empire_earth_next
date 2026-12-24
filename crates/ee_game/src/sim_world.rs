@@ -234,6 +234,7 @@ pub struct WorldCell {
     pub(crate) graphics_run: crate::graphics_owner::RunGraphics,
     /// The thread that draws, for whoever pauses it or asks something of it.
     pub(crate) graphics_thread: crate::rts::graphics::GraphicsLink,
+    pub(crate) window: ee_render::window::GameWindow,
     /// The game's pointer in the window.
     pub(crate) mouse: crate::rts::mouse::GameMouse,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
@@ -391,6 +392,7 @@ impl WorldCell {
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             graphics_thread: Default::default(),
+            window: Default::default(),
             mouse: Default::default(),
             voices: Default::default(),
             music: Default::default(),
@@ -456,6 +458,7 @@ impl WorldCell {
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             graphics_thread: Default::default(),
+            window: Default::default(),
             mouse: Default::default(),
             has_teams: AtomicBool::new(false),
             world: Some(Locked::new(access)),
@@ -1969,14 +1972,20 @@ mod tests {
         });
         assert_ne!(handle_a, handle_b);
 
-        assert_eq!(owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.handle())), Some(handle_a));
-        assert_eq!(owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.handle())), Some(handle_b));
         assert_eq!(
-            owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())),
+            owner_a.inspect(caller, |world| with_class_at_in(world, ClassId::new(3), |c| c.handle())),
+            Some(handle_a)
+        );
+        assert_eq!(
+            owner_b.inspect(caller, |world| with_class_at_in(world, ClassId::new(3), |c| c.handle())),
+            Some(handle_b)
+        );
+        assert_eq!(
+            owner_a.inspect(caller, |world| with_class_at_in(world, ClassId::new(3), |c| c.unit_type())),
             Some(ee_sim::ids::ClassId::new(101))
         );
         assert_eq!(
-            owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())),
+            owner_b.inspect(caller, |world| with_class_at_in(world, ClassId::new(3), |c| c.unit_type())),
             Some(ee_sim::ids::ClassId::new(202))
         );
         assert_eq!(
@@ -2005,11 +2014,11 @@ mod tests {
         );
 
         owner_a.inspect(caller, |world| {
-            assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.unit_type, ClassId::new(101));
+            assert_eq!(world.class(ClassId::new(3)).unwrap().fields.unit_type, ClassId::new(101));
             assert!(ClassRef::Handle(Some(handle_b)).resolve(world).is_none());
         });
         owner_b.inspect(caller, |world| {
-            assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.unit_type, ClassId::new(202));
+            assert_eq!(world.class(ClassId::new(3)).unwrap().fields.unit_type, ClassId::new(202));
             assert!(ClassRef::Handle(Some(handle_a)).resolve(world).is_none());
         });
     }

@@ -887,16 +887,6 @@ recorded_calls! {
     fn upb_button_down(button: usize);
     fn upb_label_set_dirty(label: usize);
     fn upb_base_set_dirty(button: usize, dirty: bool);
-    fn cu_set_listener(cu: usize, listener: usize);
-    fn cu_listener_reference(cu: usize);
-    fn cu_always_dirty(cu: usize);
-    fn cu_model_new(cu: usize);
-    fn cu_model_reference(cu: usize);
-    fn cu_load_texture() -> u64;
-    fn cu_set_texture(cu: usize, texture: u64);
-    fn cu_listener_dereference(cu: usize);
-    fn cu_model_dereference(cu: usize);
-    fn cu_texture_dereference(cu: usize);
 
 }
 
@@ -1056,8 +1046,8 @@ shims! {
     @world_cell: &crate::sim_world::WorldCell; fn physics_timer(timer: PhysicsTimer) = es_direct::physics_timer;
     fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
     fn post_user_pause() = ui15a_direct::post_user_pause;
-    fn form_music(form: u32, out: EeScreensShimOut) = scr_direct::form_music;
-    fn form_set_music(form: u32, text: EeScreensShimText) = scr_direct::form_set_music;
+    fn form_music(screen: ScreenId, out: EeScreensShimOut) = scr_direct::form_music;
+    fn form_set_music(screen: ScreenId, text: EeScreensShimText) = scr_direct::form_set_music;
     @sim_world: &mut ee_sim::World; fn manager_pop() = scr_direct::manager_pop;
     @sim_world: &mut ee_sim::World; fn manager_swap(screen: ScreenId) = scr_direct::manager_swap;
     fn save_main_game_form() = crate::menu::scenario_intro::live::keep_game_form;
@@ -1192,7 +1182,7 @@ shims! {
     fn ui_has_keyboard() -> bool = input_direct::ui_has_keyboard;
     fn ui_has_mouse() -> bool = input_direct::ui_has_mouse;
     @world_cell: &crate::sim_world::WorldCell; fn ui_has_window_and_mouse() -> bool = input_direct::ui_has_window_and_mouse;
-    fn ui_has_window() -> bool = obj_direct::ui_has_window;
+    @world_cell: &crate::sim_world::WorldCell; fn ui_has_window() -> bool = obj_direct::ui_has_window;
     fn ui_lobby_open() -> bool = crate::lobby::entry::lobby_open;
     fn ui_lobby_shutdown() = crate::lobby::entry::lobby_shutdown;
     fn ui_set_music_volume(volume: f32) = ui15a_direct::ui_set_music_volume;
@@ -1565,7 +1555,6 @@ shims! {
     @sim_world: &ee_sim::World; fn gt_player_name_of(player: PlayerHandle, out: EeScreensShimOut) = es_direct::gt_player_name_of;
     @sim_world: &ee_sim::World; fn gt_player_civilization(player: PlayerHandle, out: EeScreensShimOut) = es_direct::gt_player_civilization;
     @sim_world: &ee_sim::World; fn gt_map_type(source: LobbySource, out: EeScreensShimOut) = lobby_form_ffi::map_type;
-    // EEUICCommandUnits.cpp's (command_units_calls.rs)
     // EEScreens.cpp's lobby (lobby_calls.rs)
     fn lobby_has_save() -> bool = lobby_form_ffi::has_save;
     @sim_world: &ee_sim::World; fn read_player(source: LobbySource, index: u32) -> LobbyPlayer = lobby_form_ffi::read_player;
@@ -1576,7 +1565,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn lobby_player_set_name(seat: LobbySeat, name: EeScreensShimText) = es_direct::lobby_player_set_name;
     @sim_world: &ee_sim::World; fn ll_problems(header: &SaveHeader, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>) = ui15a_direct::ll_problems;
     fn lobby_missing_set(lines: &[Vec<u8>]) = crate::lobby::lobby_form_ffi::set_missing;
-    @sim_world: &ee_sim::World; fn le_map_display(source: LobbySource, out: EeScreensShimOut) = lobby_form_ffi::map_display;
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     @sim_world: &mut ee_sim::World; fn sc_hk_reset_saved() = ui15a_direct::sc_hk_reset_saved;
@@ -1853,7 +1841,7 @@ shims! {
     @world_cell: &crate::sim_world::WorldCell; fn uim_post_gfx_all() = gfx_direct::post_graphics_all;
     @sim_world: &mut ee_sim::World; fn uim_show_information(main: Option<FormKey>, key: usize, dialog: crate::ui_runtime::ui_objects::QueuedDialog) = ui15a_direct::uim_show_information;
     @sim_world: &ee_sim::World; fn uim_show_epoch_name() = ui_direct::show_epoch_name;
-    fn uim_show_loading_text(text: i32) = ui_direct::show_loading_text;
+    fn uim_show_loading_text(text: u32) = ui_direct::show_loading_text;
     @sim_world: &mut ee_sim::World; fn uim_update_lobby(update: crate::ui_runtime::ui_thread::LobbyUpdate) = crate::ui_runtime::ui_thread_ffi::update_lobby;
     @sim_world: &mut ee_sim::World; fn uim_show_lag_status(player: u32, lagging: bool) = crate::ui_runtime::ui_game_ffi::ui_show_lag_status;
     @sim_world: &mut ee_sim::World; fn uim_select_tab(tab: u8, page: i32) = ui15a_direct::uim_select_tab;

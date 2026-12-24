@@ -166,7 +166,7 @@ pub enum Query {
     Class(ClassField),
     SelectedClass(Option<crate::ids::UnitClassHandle>, ClassField),
     #[cfg(test)]
-    LookupClass(i32),
+    LookupClass(Option<ClassId>),
     AtcCargoRoom(Option<crate::ids::UnitClassHandle>),
     Stance(Option<UnitHandle>),
     EnemyState(Option<PlayerHandle>),
@@ -614,10 +614,7 @@ impl Query {
             Self::SelectedClass(other, field) => return selected(other).map_or(0, |cls| field.get(cls)),
             #[cfg(test)]
             Self::LookupClass(index) => {
-                return u16::try_from(index)
-                    .ok()
-                    .and_then(|id| world.class(crate::ids::ClassId::new(id)))
-                    .map_or(0, |cls| cls.as_handle().raw_u64() as i64);
+                return index.and_then(|id| world.class(id)).map_or(0, |cls| cls.as_handle().raw_u64() as i64);
             }
             Self::InSpace => {
                 let tile = |axis: f32| i64::from(ee_base::math::um::floor_unsigned(axis) as i32);
@@ -1670,8 +1667,8 @@ mod recording {
                     Query::AtcCargoRoom(None)
                 }
                 Query::LookupClass(index) => {
-                    b = i64::from(index);
-                    Query::LookupClass(0)
+                    b = i64::from(ClassId::to_record(index));
+                    Query::LookupClass(None)
                 }
                 Query::Stance(value) => {
                     a = UnitHandle::opt_u64(value);
@@ -2045,8 +2042,8 @@ mod tests {
         class.fields.unit_type = ClassId::new(u16::MAX);
         class.fields.weight = -7;
         let handle = world.unit_classes_mut().insert(id, class);
-        assert_eq!(Query::LookupClass(2).get(&world, None::<UnitHandle>) as u64, handle.raw_u64());
-        assert_eq!(Query::LookupClass(-1).get(&world, None::<UnitHandle>), 0);
+        assert_eq!(Query::LookupClass(Some(ClassId::new(2))).get(&world, None::<UnitHandle>) as u64, handle.raw_u64());
+        assert_eq!(Query::LookupClass(None).get(&world, None::<UnitHandle>), 0);
         assert_eq!(Query::SelectedClass(Some(handle), ClassField::Weight).get(&world, None::<UnitHandle>), -7);
         assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, None::<UnitHandle>), 0);
         let mut unit = Box::new(Unit::new(true));

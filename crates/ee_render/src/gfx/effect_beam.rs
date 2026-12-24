@@ -42,13 +42,14 @@ pub(crate) fn beam<H: BeamHost>(
 ) -> OpResult {
     match op {
         EffectOp::Start(EffectStart::OnUnit(_)) | EffectOp::Start(EffectStart::At(_)) => {
+            let &EeGfxGraphicFacts { param1: raised, .. } = g;
             // the line is the original member's default (`GE3DLine()`: from the origin along +x) until the beam aims,
             // and an unaimed beam saves it so
             let s = &mut *r.own;
             if let EffectOp::Start(EffectStart::At(target)) = op {
                 s.end = target;
             }
-            s.end.z = g.param1 + s.end.z;
+            s.end.z = raised + s.end.z;
             s.path.direction = ee_base::math::types::GeVector { x: 1.0, y: 0.0, z: 0.0 };
             s.active = false;
             Ok(())
@@ -70,9 +71,10 @@ pub(crate) fn beam<H: BeamHost>(
             Ok(())
         }
         EffectOp::Step => {
+            let &EeGfxGraphicFacts { int_param1: animation, int_param2: first_frame, int_param3: end_frame, .. } = g;
             let mut active = false;
             let u = h.beam_unit();
-            if u.complex && u.animation == g.int_param1 && u.frame >= g.int_param2 && u.frame < g.int_param3 {
+            if u.complex && u.animation == animation && u.frame >= first_frame && u.frame < end_frame {
                 active = true;
                 if h.beam_hidden() {
                     active = false;

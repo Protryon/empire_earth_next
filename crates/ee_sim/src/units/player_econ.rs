@@ -10,6 +10,7 @@
 #[cfg(test)]
 use crate::game_ids::EEImprovementKind;
 use crate::ids::{ClassId, PlayerHandle, TechNodeId};
+use crate::tech::pricing::producer_number;
 #[cfg(test)]
 use crate::units::player::ImprovementOrder;
 use std::thread::{self, ThreadId};
@@ -208,7 +209,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         node: Option<TechNodeId>,
-        order: (i32, i32),
+        order: (Option<ClassId>, i32),
         sim_world: &crate::World,
     ) -> bool {
         let s = Decision::new(self.e, sim_world);
@@ -225,13 +226,13 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
             #[cfg(not(test))]
             crate::units::player::PlayerBacking::_Marker(_) => unreachable!(),
         };
-        s.finish(Trace::Afford, &[id, ty, count], ok, sim_world)
+        s.finish(Trace::Afford, &[id, producer_number(ty), count], ok, sim_world)
     }
     #[cfg(test)]
-    pub fn pay(self, node: Option<TechNodeId>, ty: i32, fraction: f32, sim_world: &mut crate::World) {
+    pub fn pay(self, node: Option<TechNodeId>, ty: Option<ClassId>, fraction: f32, sim_world: &mut crate::World) {
         let s = Decision::new(self.e, sim_world);
         self.p.pay(node, ty, fraction, sim_world);
-        s.record(Trace::Pay, &[ty, fraction.to_bits() as i32], 0, None, Some(node), sim_world);
+        s.record(Trace::Pay, &[producer_number(ty), fraction.to_bits() as i32], 0, None, Some(node), sim_world);
     }
     #[cfg(test)]
     pub fn pay_improvement(
@@ -248,13 +249,13 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         node: Option<TechNodeId>,
-        ty: i32,
+        ty: Option<ClassId>,
         fraction: f32,
         sim_world: &mut crate::World,
     ) {
         let s = Decision::new(self.e, sim_world);
         self.p.refund_technology(owner, node, ty, fraction, sim_world);
-        s.record(Trace::Refund, &[ty, fraction.to_bits() as i32], 0, None, Some(node), sim_world);
+        s.record(Trace::Refund, &[producer_number(ty), fraction.to_bits() as i32], 0, None, Some(node), sim_world);
     }
     #[cfg(test)]
     pub fn can_buy(self, order: ImprovementOrder, text: Option<&mut ByteText>, sim_world: &crate::World) -> bool {
@@ -300,7 +301,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     ) -> bool {
         let s = Decision::new(self.e, sim_world);
         let (ty, other_type, ok) = self.p.h.live().read(super::player::RepairCost { unit, other, amount });
-        s.finish(Trace::Repair, &[ty, other_type, amount as i32], ok, sim_world)
+        s.finish(Trace::Repair, &[producer_number(ty), producer_number(other_type), amount as i32], ok, sim_world)
     }
     #[cfg(test)]
     pub fn total_population(self, pending: bool, garrisoned: bool, sim_world: &crate::World) -> i32 {
@@ -497,7 +498,7 @@ pub mod game {
     pub(crate) fn approved_production(
         world: &mut crate::World,
         player: Option<PlayerHandle>,
-        order: (Option<TechnologyId>, i32, i32),
+        order: (Option<TechnologyId>, Option<ClassId>, i32),
         check: bool,
         wonder: i32,
         text: Option<&mut ByteText>,
@@ -514,7 +515,14 @@ pub mod game {
         let (tech, class, count) = order;
         decision.explain(
             Trace::Produce,
-            &[TechnologyId::to_record(tech), class, count, check as i32, wonder, text.is_some() as i32],
+            &[
+                TechnologyId::to_record(tech),
+                producer_number(class),
+                count,
+                check as i32,
+                wonder,
+                text.is_some() as i32,
+            ],
             approved.is_some(),
             text,
             why,
@@ -529,7 +537,7 @@ pub mod game {
         world: &mut crate::World,
         player: Option<PlayerHandle>,
         node: Option<TechNodeId>,
-        kind: i32,
+        kind: Option<ClassId>,
         fraction: f32,
     ) {
         let Some(player) = player else { return };
@@ -537,7 +545,7 @@ pub mod game {
         let mut host = borrowed_host(world, Some(player));
         Decision::new(&mut host, world).record(
             Trace::Refund,
-            &[kind, fraction.to_bits() as i32],
+            &[producer_number(kind), fraction.to_bits() as i32],
             0,
             None,
             Some(node),
@@ -554,7 +562,7 @@ pub mod game {
         let mut host = borrowed_host(world, player);
         let decision = Decision::new(&mut host, world);
         let (ty, other_type, ok) = crate::units::player::RepairCost { unit, other, amount }.read(world, player);
-        decision.finish(Trace::Repair, &[ty, other_type, amount as i32], ok, world)
+        decision.finish(Trace::Repair, &[producer_number(ty), producer_number(other_type), amount as i32], ok, world)
     }
 
     /// No economy call or callback occurs inside settlement. Like refund,
@@ -563,7 +571,7 @@ pub mod game {
         world: &mut crate::World,
         player: PlayerHandle,
         node: Option<TechNodeId>,
-        unit_type: i32,
+        unit_type: Option<ClassId>,
         fraction: f32,
     ) {
         if node.is_some() {
@@ -572,7 +580,7 @@ pub mod game {
         let mut host = borrowed_host(world, Some(player));
         Decision::new(&mut host, world).record(
             Trace::Pay,
-            &[unit_type, fraction.to_bits() as i32],
+            &[producer_number(unit_type), fraction.to_bits() as i32],
             0,
             None,
             Some(node),
@@ -698,7 +706,7 @@ pub mod game {
         let decision = Decision::new(&mut host, world);
         let quote = crate::units::player::AffordQuote { node, unit_class: unit_type, count };
         let (id, ok) = if player.is_none() { (-1, false) } else { quote.read(world, player) };
-        decision.finish(Trace::Afford, &[id, unit_type, count], ok, world)
+        decision.finish(Trace::Afford, &[id, producer_number(unit_type), count], ok, world)
     }
 
     pub(crate) struct Purchase {

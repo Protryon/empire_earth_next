@@ -5,7 +5,7 @@
 pub(crate) mod model;
 pub(crate) mod request;
 
-use crate::iced_ui::modal_dialog::DialogMode;
+use crate::iced_ui::modal_dialog::{DialogButton, DialogMode};
 use ee_base::string_ids;
 
 /// The box to show.
@@ -73,15 +73,14 @@ impl Display {
         }
     }
 
-    /// The button shown as `control` (`CTL_OK`, `CTL_NO` or `CTL_CANCEL`).
-    pub(crate) fn button(self, control: u32) -> Option<Button> {
-        let index = control.checked_sub(crate::iced_ui::modal_dialog::CTL_OK)?;
-        self.buttons().get(index as usize).copied().flatten()
+    /// What `button` shows and replies.
+    pub(crate) fn button(self, button: DialogButton) -> Option<Button> {
+        self.buttons()[button as usize]
     }
 
     /// The reply of the `pressed` button; a box closed without one replies nothing.
-    pub(crate) fn reply(self, pressed: Option<u32>) -> Reply {
-        pressed.and_then(|control| self.button(control)).map_or(Reply::None, |button| button.reply)
+    pub(crate) fn reply(self, pressed: Option<DialogButton>) -> Reply {
+        pressed.and_then(|button| self.button(button)).map_or(Reply::None, |button| button.reply)
     }
 }
 

@@ -248,7 +248,7 @@ impl Snapshot {
             unit_players_label,
             unit_filters,
             unit_status: host.unit_status(),
-            armor_title: host.string(crate::editor::editor_unit::status::ARMOR),
+            armor_title: host.string(ee_base::string_ids::IDS_GAME_ARMOR),
             cargo: host.cargo(),
             cargo_title: host.string(string_ids::IDS_CARGO),
             cargo_remove: host.string(ee_base::string_ids::IDS_SE_REMOVE),

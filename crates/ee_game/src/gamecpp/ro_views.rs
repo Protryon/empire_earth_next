@@ -414,15 +414,14 @@ fn te_terrain_frame(
                 }
                 if !grid_runs.is_empty() {
                     let area_load = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-                    let area_tex =
-                        match decoded_as(r, r.game_scene().area_effect_texture().material().map(|m| m.texture)) {
-                            Some((file, packed)) => r
-                                .texture_library()
-                                .named(&file, packed, || pass_texture_png(r.texture_library(), &file, true)),
-                            None => r
-                                .texture_library()
-                                .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect")),
-                        };
+                    let area_tex = match decoded_as(r, r.game_scene().area_effect.material().map(|m| m.texture)) {
+                        Some((file, packed)) => r
+                            .texture_library()
+                            .named(&file, packed, || pass_texture_png(r.texture_library(), &file, true)),
+                        None => r
+                            .texture_library()
+                            .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect")),
+                    };
                     let start = draw.grid_corners.len() as u32;
                     draw.grid_corners.extend(grid_line_corners(
                         grid_runs,
@@ -532,9 +531,8 @@ pub fn te_place_sky(g: &mut System) {
     }
 }
 
-/// EEROTerrain::CreateSkyModel: the sky dome, the stars, the clouds (when on) and the area-effect textures (ee_gfx
-/// ro_terrain.rs).
-pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList) -> ro_terrain::EeGfxTerrainTextures {
+/// The textures of the stars, the clouds (when on) and the area effects on the ground (returned).
+pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList) -> ee_render::gfx::raster::EeGfxTexture {
     ro_terrain::create_sky_model(l, &te_media())
 }
 

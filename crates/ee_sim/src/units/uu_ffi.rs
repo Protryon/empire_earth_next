@@ -1102,7 +1102,7 @@ pub fn plan_wall_in(
                             let allowed = super::player_kind::can_produce_in(
                                 world,
                                 player,
-                                (tech, known::unit::CITIZEN.raw().into(), 1),
+                                (tech, Some(known::unit::CITIZEN), 1),
                                 true,
                                 3,
                                 None,

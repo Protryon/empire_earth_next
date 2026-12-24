@@ -321,7 +321,7 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
 fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_complex(Some(UnitHandle::fixture(77)));
-    h.class_by_unit.insert(77, 33);
+    h.class_by_unit.insert(UnitHandle::fixture(77), UnitClassHandle::fixture(33));
     h.velocity = 2.5;
     launch_shot(
         &mut h,

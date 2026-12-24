@@ -1088,7 +1088,8 @@ impl HeroCounts {
             let Some(node) = tree.and_then(|id| store.tree_get(id, tech)).and_then(|id| store.node_data(id)) else {
                 return false;
             };
-            ClassId::from_record(node.fields.unit_class)
+            node.fields
+                .unit_class
                 .filter(|&class| class != ClassId::new(0))
                 .and_then(|class| super::player_upgrades::ClassAt(class).read(w, Some(player)))
                 .is_some_and(|c| c.hero)

@@ -1,7 +1,7 @@
 //! The inputs the mutator starts from, written by hand or by our own encoders. Never add retail game data or
 //! anything made from it (the project's rule), the committed `data/db` included.
 
-use crate::targets::{data::documents, network::classes};
+use crate::targets::{data::documents, network::class};
 use ee_base::codec::compression;
 use ee_base::fs::field_io::BufferIo;
 use ee_base::fs::{Archive, Chunk, FatEntry, FsWrite, MemoryBuffer};
@@ -14,10 +14,8 @@ use ee_sim::astar::graph::{GraphKind, GraphStorage};
 use ee_sim::astar::pm::{FileOut, Item, RunningState};
 use ee_sim::astar::storage::{Storage, StorageKind};
 use ee_sim::ids::{AreaHandle, PlayerId, SavedUnitId};
-use ee_sim::message_ids::EEMessageID;
-use ee_sim::netmsg::classes::TYPES;
+use ee_sim::message_ids::{EngineMessageKind, GameMessageKind, MessageKind};
 use ee_sim::netmsg::codec::Input;
-use ee_sim::netmsg::engine::ENGINE_TYPES;
 use ee_sim::netmsg::ffi::{self, Member, Outgoing};
 use ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use ee_sim::netmsg::schema::Kind;
@@ -31,8 +29,8 @@ use ee_sim::World;
 // ------------------------------------------------------------------------------------------------- network
 
 /// One message of a type, every member filled with small values.
-fn message(kind: u8, class: u32, inputs: &[Vec<u8>]) -> Vec<u8> {
-    let layout = classes().find(|c| c.0 == class).expect("a listed class").1;
+fn message(kind: MessageKind, inputs: &[Vec<u8>]) -> Vec<u8> {
+    let layout = class(kind);
     let filler: Vec<u8> = (0..0x401).map(|i| (i % 7) as u8).collect();
     let members = layout.fields.iter().enumerate().map(|(i, field)| match field.kind {
         Kind::WStr => Member::Str(b"player"),
@@ -48,20 +46,29 @@ fn message(kind: u8, class: u32, inputs: &[Vec<u8>]) -> Vec<u8> {
             Member::Fixed(if before_blob { &[5] } else { &filler[1..1 + size] })
         }
     });
-    let message = Outgoing { header: [0, kind, 0xff, 1], members: members.collect() };
-    let mut out = vec![0; ffi::export_size(class, &message) as usize];
-    ffi::export(class, &message, &mut out);
+    let message = Outgoing { header: [0, kind.byte(), 0xff, 1], members: members.collect() };
+    let mut out = vec![0; ffi::export_size(layout, &message) as usize];
+    ffi::export(layout, &message, &mut out);
     out
+}
+
+/// The game's types that come from the network.
+fn received() -> impl Iterator<Item = GameMessageKind> {
+    GameMessageKind::ALL.into_iter().filter(|kind| kind.is_received())
 }
 
 /// Every message type once; the ticks with inputs, one of them a tick itself.
 pub fn netmsg() -> Vec<Vec<u8>> {
-    let plain = vec![vec![0, 0x21, 0xff, 1]];
-    let types = TYPES.iter().chain(&ENGINE_TYPES);
-    let mut seeds: Vec<Vec<u8>> = types.map(|&(kind, class)| message(kind, class, &[])).collect();
-    let of_type = |kind: u8, inputs: &[Vec<u8>]| message(kind, ffi::class_of_type(kind), inputs);
-    let nested = [0x4c, 0x24, 0x26].map(|kind| of_type(kind, &plain));
-    seeds.extend([0x26, 0x27].map(|kind| of_type(kind, &nested)));
+    use EngineMessageKind::{
+        AddPlayerResponse, ClientDisconnectionNotification, CommunicationsTick, CommunicationsTickResponse,
+    };
+    let plain = vec![vec![0, AddPlayerResponse.byte(), 0xff, 1]];
+    let types = received().map(MessageKind::from).chain(EngineMessageKind::ALL.map(MessageKind::from));
+    let mut seeds: Vec<Vec<u8>> = types.map(|kind| message(kind, &[])).collect();
+    let nested: [MessageKind; 3] =
+        [GameMessageKind::AttackUnit.into(), ClientDisconnectionNotification.into(), CommunicationsTick.into()];
+    let nested = nested.map(|kind| message(kind, &plain));
+    seeds.extend([CommunicationsTick, CommunicationsTickResponse].map(|kind| message(kind.into(), &nested)));
     seeds
 }
 
@@ -78,11 +85,12 @@ pub fn unit_lists() -> Vec<Vec<u8>> {
 
 /// A box selection (its packed units: the owner, then two runs) and an unload.
 pub fn commands() -> Vec<Vec<u8>> {
-    const SELECT_UNITS: u8 = 0x4e;
-    const UNLOAD: u8 = 0x95;
-    [(SELECT_UNITS, &b"\x01\x02\x05\x06\x81\x12\x34\x07"[..]), (UNLOAD, b"")]
-        .map(|(kind, list)| [&[1, kind], &[1; EE_NETMSG_RECORD_BYTES][..], list].concat())
-        .to_vec()
+    [
+        (GameMessageKind::SelectUnits, &b"\x01\x02\x05\x06\x81\x12\x34\x07"[..]),
+        (GameMessageKind::ImmediateCargoUnload, b""),
+    ]
+    .map(|(kind, list)| [&[1, kind.byte()], &[1; EE_NETMSG_RECORD_BYTES][..], list].concat())
+    .to_vec()
 }
 
 /// A `.cem` model with a part, and one alone: two materials that share a vertex, two frames, two levels of detail and
@@ -167,18 +175,18 @@ pub fn run_host_messages() -> Vec<Vec<u8>> {
     messages_of(|kind| !players_send(kind))
 }
 
-fn messages_of(sent: fn(u8) -> bool) -> Vec<Vec<u8>> {
+fn messages_of(sent: fn(MessageKind) -> bool) -> Vec<Vec<u8>> {
     use crate::targets::orders::{unit_id, CLASSES};
     let me = PlayerId::new(1).expect("a player's number");
     let other = PlayerId::new(2).expect("a player's number");
     let mine: Vec<u8> = (1..=CLASSES.len() as u32).flat_map(|n| unit_id(me, n).to_le_bytes()).collect();
-    let select = EEMessageID::kMessageSelectTheseUnits as u8;
-    let select = filled(select, ffi::class_of_type(select), [1, 0, 0, 0], &mine);
+    let select = GameMessageKind::SelectTheseUnits;
+    let select = filled(select, [1, 0, 0, 0], &mine);
     let fillings = [1, unit_id(me, 1), unit_id(other, 2), CLASSES[1].0.into(), 8.5_f32.to_bits()];
     let mut seeds = Vec::new();
-    for &(kind, class) in TYPES.iter().filter(|(kind, _)| *kind >= 0x41 && sent(*kind)) {
+    for kind in received().filter(|&kind| sent(kind.into())) {
         for filling in fillings {
-            let order = filled(kind, class, filling.to_le_bytes(), &mine);
+            let order = filled(kind, filling.to_le_bytes(), &mine);
             seeds.push(wire(&[(1, &select), (1, &order), (2, &order)]));
         }
     }
@@ -186,8 +194,8 @@ fn messages_of(sent: fn(u8) -> bool) -> Vec<Vec<u8>> {
 }
 
 /// A message with every member of four bytes the same, and `list` where it has one.
-fn filled(kind: u8, class: u32, member: [u8; 4], list: &[u8]) -> Vec<u8> {
-    let layout = classes().find(|c| c.0 == class).expect("a listed class").1;
+fn filled(kind: GameMessageKind, member: [u8; 4], list: &[u8]) -> Vec<u8> {
+    let layout = class(kind.into());
     let words = member.repeat(16);
     let members = layout.fields.iter().enumerate().map(|(i, field)| match field.kind {
         Kind::WStr => Member::Str(b"player"),
@@ -203,9 +211,9 @@ fn filled(kind: u8, class: u32, member: [u8; 4], list: &[u8]) -> Vec<u8> {
             Member::Fixed(if before_blob { &[5] } else { &words[..size] })
         }
     });
-    let message = Outgoing { header: [0, kind, 0xff, 1], members: members.collect() };
-    let mut out = vec![0; ffi::export_size(class, &message) as usize];
-    ffi::export(class, &message, &mut out);
+    let message = Outgoing { header: [0, kind.byte(), 0xff, 1], members: members.collect() };
+    let mut out = vec![0; ffi::export_size(layout, &message) as usize];
+    ffi::export(layout, &message, &mut out);
     out
 }
 

@@ -177,7 +177,8 @@ pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hu
 pub(crate) fn read_hud_snapshot(sim_world: &mut ee_sim::World) -> hud::Snapshot {
     // Take a consistent copy of the model in one lock. Localized strings and the minimap
     // resolve outside the lock, and the immutable layout is shared across frames.
-    let (db, model) = mailbox(|m| (super::super::hud_model::layout(m).clone(), m.hud.draw_snapshot()));
+    let db = super::super::hud_model::layout();
+    let model = mailbox(|m| m.hud.draw_snapshot());
     let size = super::super::hud_model::form_size();
     let mods = crate::mods::presentation::hud();
     let mut host = LiveHudHost { db: &db, model, size, mods: mods.clone() };
@@ -339,13 +340,13 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
         InGameAction::ModForm(action) => super::mod_form::act(action, sim_world),
         InGameAction::ChatInput(act) => match act {
             chat_input::Action::SetEditText(text) => {
-                crate::iced_ui::nav_set_edit_text(chat_input::CTL_EDIT, text.as_bytes());
+                crate::iced_ui::nav_set_edit_text(chat_input::Control::Edit.number(), text.as_bytes());
             }
             // the radio checked on the screen's model, which fires the event its open hung on the radio's check
             // (the recipients' chat type), as the toolkit's radio did
-            chat_input::Action::SelectRecipient(control) => {
+            chat_input::Action::SelectRecipient(recipient) => {
                 if let Some(screen) = crate::iced_ui::nav_top() {
-                    crate::menu::menus_ffi::pick_on_model(screen, |m| m.check_radio(control));
+                    crate::menu::menus_ffi::pick_on_model(screen, |m| m.check_radio(recipient.control()));
                 }
             }
             chat_input::Action::Event(event) => {

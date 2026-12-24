@@ -443,7 +443,8 @@ fn small_unit_bodies() {
 #[test]
 fn the_parts_follow_their_links() {
     let mut h = Mock::default();
-    h.previous_parts.extend([(3, 2), (2, 1)]);
+    h.previous_parts
+        .extend([(3, 2), (2, 1)].map(|(part, previous)| (UnitHandle::fixture(part), UnitHandle::fixture(previous))));
     assert_eq!(first_part(&mut h, Some(UnitHandle::fixture(3))), Some(UnitHandle::fixture(1)));
 }
 
@@ -726,10 +727,8 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     assert_eq!(ScenarioUnitCatalog::snapshot(&table).objects(), expected);
 
     let catalog = ScenarioUnitCatalog::snapshot(&table);
-    assert_eq!(catalog.class_name(5), Some(105));
-    assert_eq!(catalog.class_name(-1), None);
-    assert_eq!(catalog.class_name(8), None);
-    assert_eq!(catalog.class_name(65543), None);
+    assert_eq!(catalog.class_name(ClassId::new(5)), Some(105));
+    assert_eq!(catalog.class_name(ClassId::new(8)), None);
     let mut zero = crate::world::UnitClass::new();
     zero.fields.name_string_id = 42;
     zero.fields.is_scenario_selectable = true;

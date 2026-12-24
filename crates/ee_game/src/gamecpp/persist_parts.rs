@@ -15,10 +15,10 @@ use ee_base::fs::{self, Error, FsFile as _, FsWrite as _, GameFile};
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
 use ee_sim::app::options::GameOptions;
 use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle, PlayerId};
+use ee_sim::scenario::elements::EESMMediaStrings;
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::calamity_record::RepairedCasts;
 use ee_sim::units::player_units;
-use ee_sim::wide_text::WideText;
 
 use crate::physics;
 
@@ -371,7 +371,7 @@ pub struct EeGameSaveHeaderFields {
 /// A saved game's header with the options it holds.
 pub(crate) struct Header {
     pub(crate) fields: EeGameSaveHeaderFields,
-    pub(crate) media: [WideText; 7],
+    pub(crate) media: EESMMediaStrings,
     options: GameOptions,
 }
 
@@ -381,8 +381,7 @@ impl Header {
         let mut fields = EeGameSaveHeaderFields { minor_version: 1, num_players: 3, ..Default::default() };
         fields.name.assign_bytes(b"Load game name");
         fields.description.assign_bytes(b"Load game description");
-        // The media names are empty, not null: a null [`WideText`] would drop what is written to it.
-        Self { fields, media: std::array::from_fn(|_| WideText::new()), options }
+        Self { fields, media: EESMMediaStrings::new(), options }
     }
 
     /// The version the file was written with.
@@ -435,24 +434,14 @@ fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: &mut GameFile) -> fs
     Ok(())
 }
 
-/// `mMediaStrings.Load` / `Save` (ee_scenario entry.rs): the header's seven strings through a scenario media
-/// record; what the record holds after it.
-fn media_io(strings: &[WideText; 7], file: &mut GameFile, save: bool) -> fs::Result<[WideText; 7]> {
+/// The header's media strings read from or written to `file`; what they are after it. A failed load gives none.
+fn media_io(strings: &EESMMediaStrings, file: &mut GameFile, save: bool) -> fs::Result<EESMMediaStrings> {
+    let mut media = strings.clone();
     #[cfg(not(test))]
-    {
-        let mut media = ee_sim::scenario::elements::EESMMediaStrings::new();
-        for (k, src) in strings.iter().enumerate() {
-            *media.string(k) = src.clone();
-        }
-        let status = ee_sim::scenario::entry::media_strings_io(&mut media, file, save);
-        Error::check(status)?;
-        Ok(media.as_array().map(|text| WideText::from_bytes(text.bytes())))
-    }
+    Error::check(ee_sim::scenario::entry::media_strings_io(&mut media, file, save))?;
     #[cfg(test)]
-    {
-        let _ = (file, save);
-        Ok(strings.clone())
-    }
+    let _ = (&mut media, file, save);
+    Ok(media)
 }
 
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
@@ -815,12 +804,12 @@ mod tests {
         assert_eq!(a.fields.num_players, 3);
         assert_eq!(a.version(), (0, 1));
         a.fields.name.assign_bytes(b"First");
-        a.media[6].assign_str("intro");
+        a.media.map_file.assign_str("intro");
         a.fields.chunk_types.push(77);
         assert_eq!(a.fields.chunk_types, [77]);
         drop(a);
         assert_eq!(b.fields.name.bytes(), b"Load game name");
-        assert_eq!(b.media[6].length(), 0);
+        assert_eq!(b.media.map_file.length(), 0);
         assert!(b.fields.chunk_types.is_empty());
     }
 

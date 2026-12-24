@@ -40,7 +40,8 @@ fn world_with_technologies() -> WorldStore {
         }
         let node = tech.prepare_node(epochs[0]);
         let data = &mut tech.node_data_mut(node).expect("a new node").fields;
-        (data.id, data.makes_unit, data.unit_class) = (TechnologyId::new(117), true, CLASSES[0].0.into());
+        (data.id, data.makes_unit, data.unit_class) =
+            (TechnologyId::new(117), true, Some(ee_sim::ids::ClassId::new(CLASSES[0].0)));
         tech.index_database_node(epochs[0], 0, node);
     });
     store

@@ -14,7 +14,7 @@ use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use crate::gfx::effect_volcano::{load_area, save_area};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
+use crate::gfx::mesh::{Mesh, MeshTriangle, MeshVertex};
 use crate::gfx::raster::EeGfxModel;
 use crate::gfx::volcano::EeGfxVolcanoArea;
 use crate::renderer::built_models::ModelCounts;
@@ -37,8 +37,8 @@ pub struct EeGfxFarmMesh {
 /// One surface: the triangles the simulation built and moves, and what the model needs besides them.
 #[derive(Clone, Debug, PartialEq)]
 struct Layer {
-    vertices: Vec<EeGfxMeshVertex>,
-    triangles: Vec<EeGfxMeshTriangle>,
+    vertices: Vec<MeshVertex>,
+    triangles: Vec<MeshTriangle>,
     place: GeTransformation,
     size: f32,
     /// The graphic object's texture
@@ -55,8 +55,8 @@ impl Layer {
         texture: u32,
         build: impl FnOnce(&mut Mesh) -> Ge3DPoint,
     ) -> Self {
-        let mut vertices = vec![EeGfxMeshVertex::default(); vertices as usize];
-        let mut triangles = vec![EeGfxMeshTriangle::default(); polygons as usize];
+        let mut vertices = vec![MeshVertex::default(); vertices as usize];
+        let mut triangles = vec![None; polygons as usize];
         let place = at(build(&mut Mesh::new(&mut vertices, &mut triangles)));
         Self { vertices, triangles, place, size, texture, stored: false }
     }
@@ -269,10 +269,11 @@ fn build_ground<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, h: &mut H, s
 /// `BuildCrops` (0x4ef5fa): the crop rows on the ground (as many rows a tile row as the effect's first int
 /// parameter), also for the display, textured with the variant's crop frame.
 fn build_crops<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, h: &mut H) {
+    let &EeGfxGraphicFacts { int_param1: rows, .. } = g;
     let u = h.farm_unit();
     let a = f(r);
     let field = field(a, &u);
-    let rows = g.int_param1 as u32;
+    let rows = rows as u32;
     let mut built = None;
     let crops = Layer::new(field.crop_counts(rows), field.tile_size, crop_frame(&u), |mesh| {
         let (mut surface, mut place) = farm::Surface::crops(&field, rows, g.size, h.farm_terrain(), Some(mesh));
@@ -351,7 +352,7 @@ fn show_sway<H: FarmHost>(a: &mut EeGfxEffectFarm, h: &mut H, x: &mut DrawList) 
     h.with_farm(|geometry, _| {
         let Some(geometry) = geometry else { return };
         for (i, (vertex, point)) in crops.vertices.iter_mut().zip(geometry.crop_points()).enumerate() {
-            vertex.point = point;
+            vertex.point = Some(point);
             if crops.stored {
                 x.set_vertex_point(a.crops, i as u32, &point);
             }

@@ -280,7 +280,7 @@ mod tests {
                             build_time: food_cost + 10,
                             ..Default::default()
                         },
-                        classes: vec![17],
+                        classes: vec![crate::ids::ClassId::new(17)],
                         button: None,
                     },
                 );

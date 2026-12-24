@@ -2,6 +2,7 @@
 //! effects and orders go, so that whatever follows from it follows here as well.
 
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, TechNodeId, TechTreeId};
 use crate::tech::nodes::{active_tree, BoundTree};
@@ -37,8 +38,7 @@ impl PlayerChange<'_> {
 
     /// Whether the technology is that of a unit the player has in place of another, which the other's makes.
     fn is_replacing(self, technology: TechnologyId, world: &World) -> bool {
-        let class = |unit: i32| world.class(crate::ids::ClassId::new(u16::try_from(unit).ok()?));
-        let mut made = world.replaced_units(self.player).iter().filter_map(|r| class(r.new));
+        let mut made = world.replaced_units(self.player).iter().filter_map(|r| world.class(r.new));
         made.any(|class| class.fields.technology == Some(technology))
     }
 
@@ -75,7 +75,7 @@ impl PlayerChange<'_> {
     /// Takes the units that a technology makes out of the player's queues.
     fn leave_queues(self, node: TechNodeId, world: &mut World) {
         let made = world.tech().node_data(node).map(|d| &d.fields).filter(|d| d.makes_unit);
-        let class = made.and_then(|d| world.unit_classes().handle_at(usize::try_from(d.unit_class).ok()?));
+        let class = made.and_then(|d| world.class(d.unit_class?)).map(|class| class.as_handle());
         if class.is_some() {
             let mut game = crate::units::uu_body::game::Game::for_owner(self.owner);
             crate::units::uu_body::replace_queued_technology(&mut game, Some(self.player), class, None, world);
@@ -159,11 +159,11 @@ impl PlayerChange<'_> {
         Ok(())
     }
 
-    fn has_class(self, unit: i32, world: &World) -> Result<(), String> {
+    fn has_class(self, unit: ClassId, world: &World) -> Result<(), String> {
         let upgrades = world.player_by_handle(self.player).map(|p| &p.objects.upgrades);
-        let known = usize::try_from(unit).ok().zip(upgrades).and_then(|(at, upgrades)| upgrades.get(at));
-        let known = known.is_some_and(|stats| stats.is_some()) && world.unit_classes().at(unit as usize).is_some();
-        known.then_some(()).ok_or_else(|| format!("there is no unit {unit}"))
+        let known = upgrades.and_then(|upgrades| upgrades.get(unit.index())).is_some_and(|stats| stats.is_some());
+        let known = known && world.class(unit).is_some();
+        known.then_some(()).ok_or_else(|| format!("there is no unit {}", unit.raw()))
     }
 
     pub fn add_tag(self, tag: String, world: &mut World) {

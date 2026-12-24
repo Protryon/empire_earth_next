@@ -12,7 +12,7 @@
 //!   the camera updated until it settled (the halted simulation runs no camera update).
 //!
 //! - `loadhold <form> 0 <on>` (test profile): the game's load (preload.rs `load_game`) stops once it has loaded and
-//!   reported 100 percent, before it tells the server so (`kMessageStartLoadingResponse`): in a multiplayer game
+//!   reported 100 percent, before it tells the server so (`GameMessageKind::StartLoadingResponse`): in a multiplayer game
 //!   every end stands on the loading screen, its bars full and "Waiting for players", until `on` 0 lets it go on.
 //!   The ui-state line `loadhold <set> <reached>`.
 //! - `loadhold <form> 1 <on>` (test profile): the load stops before it begins, before its first progress or status

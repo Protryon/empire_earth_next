@@ -8,7 +8,7 @@ use crate::gfx::draw_list::{DrawItem, FogAnswer, SceneReads, ScreenAnswer};
 use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::gobj_media::LoadedGraphic;
 use crate::gfx::lighting::EeGfxLightingInputs;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_POINT};
+use crate::gfx::mesh::MeshVertex;
 use crate::gfx::raster::LogRaster;
 use crate::media::GameMedia;
 use crate::renderer::built_models::ModelCounts;
@@ -170,13 +170,9 @@ fn drawn_together(kinds: &[GraphicKind]) -> Vec<ModelState> {
         g.renderer().begin_frame((128, 128));
         let built = g.renderer().built_models_mut();
         let id = built.create(ModelCounts { polygons: 1, vertices: 3 }, "plane", false);
-        let corner = |x, z| EeGfxMeshVertex {
-            set: EE_GFX_MESH_POINT,
-            point: Ge3DPoint { x, y: 5.0, z },
-            ..EeGfxMeshVertex::default()
-        };
+        let corner = |x, z| MeshVertex { point: Some(Ge3DPoint { x, y: 5.0, z }), ..MeshVertex::default() };
         let corners = [corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0)];
-        built.store_mesh(id, &corners, &[EeGfxMeshTriangle { set: 1, v: [0, 1, 2] }]);
+        built.store_mesh(id, &corners, &[Some([0, 1, 2])]);
         built.material_ranges(id, 1, 3);
         built.compute_bounds(id);
         for &kind in kinds {

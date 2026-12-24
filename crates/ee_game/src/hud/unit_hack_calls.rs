@@ -122,11 +122,8 @@ mod tests {
     #[test]
     fn a_call_of_the_tool_leaves_its_slot_free_for_a_replacement() {
         use crate::ui_runtime::world_form;
-        let form = world_form::register_hud(
-            world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
-            crate::sim_world::cell(),
-            Default::default(),
-        );
+        let form =
+            world_form::register_hud(world_form::FormSpec::default(), crate::sim_world::cell(), Default::default());
         let address = Some(form);
         let mut state = Box::<UnitHackState>::default();
         state.units.names.push(b"Market".to_vec());

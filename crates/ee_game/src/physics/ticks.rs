@@ -103,7 +103,7 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
             )
         })
     {
-        chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
+        chat(ee_base::string_ids::IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
     let area = update_weather(weather, frame.owner).after_weather_connected(frame.owner);
     if area.area_due {
@@ -285,7 +285,7 @@ fn deliver_civ_timer(timer: CivTimer, sim_world: &mut ee_sim::World) {
     }
     if let Some(notice) = timer.notice {
         let warning = i64::from(notice == CivNotice::Warning);
-        let message = int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[warning]);
+        let message = int_record(ee_sim::message_ids::GameMessageKind::CivTimerExpired, &[warning]);
         gc::net::global().local_input(message, None).ok();
     }
 }
@@ -299,7 +299,7 @@ fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
         return;
     };
     if ee_base::input::bindings::shift_key_up() {
-        let message = int_record(ee_sim::message_ids::EEMessageID::kMessageExitShiftMode, &[i64::from(game_time)]);
+        let message = int_record(ee_sim::message_ids::GameMessageKind::ExitShiftMode, &[i64::from(game_time)]);
         gc::net::global().local_input(message, None).ok();
     }
 }

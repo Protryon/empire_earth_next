@@ -253,13 +253,13 @@ fn can_train(world: &World, p: PlayerView<'_>) -> bool {
         super::player_econ::game::affordable(
             world,
             Some(p.key()),
-            crate::cp::player_game::AffordQuery { node: Some(node), unit_type: unit_type.raw().into(), count: 1 },
+            crate::cp::player_game::AffordQuery { node: Some(node), unit_type: Some(unit_type), count: 1 },
         )
     }
     #[cfg(test)]
     {
         use super::player::{AffordQuote, PlayerQuery};
-        AffordQuote { node: Some(node), unit_class: unit_type.raw().into(), count: 1 }.read(world, Some(p.key())).1
+        AffordQuote { node: Some(node), unit_class: Some(unit_type), count: 1 }.read(world, Some(p.key())).1
     }
 }
 

@@ -11,7 +11,7 @@ use ee_sim::ids::{
     CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle,
     UnitHandle,
 };
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
 
@@ -144,7 +144,7 @@ pub(super) struct Pointed {
 /// The message that stands for the log's message `number` (0: none).
 pub(super) fn numbered(number: usize) -> Option<NetMessage> {
     let value = mrecord::EeGamecppMrValue::integer(number as i64);
-    (number != 0).then(|| mrecord::new_record(EEMessageID::kMessageReplantFarms as u8, &[value]))
+    (number != 0).then(|| mrecord::new_record(GameMessageKind::ReplantFarms, &[value]))
 }
 
 pub(super) fn number_of(message: &NetMessage) -> usize {
@@ -158,7 +158,7 @@ pub(super) trait Numbered {
     fn pointed(&mut self) -> &mut Pointed;
     fn view(&mut self, command: ViewCommand);
     fn zoom(&mut self) -> f32;
-    fn select(&mut self, rectangle: GeRectangle, class: Option<ClassId>, kind: EEMessageID) -> usize;
+    fn select(&mut self, rectangle: GeRectangle, class: Option<ClassId>, kind: GameMessageKind) -> usize;
     fn editor(&mut self, call: EditorCall) -> i64;
     /// An action put in the queue, after the question that stands for it in the log.
     fn posted(&mut self, action: GameAction);
@@ -190,7 +190,7 @@ pub(super) trait Numbered {
 }
 
 impl<T: Numbered> SelectHost for T {
-    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> NetMessage {
+    fn record(&mut self, kind: GameMessageKind, values: &[ActionValue]) -> NetMessage {
         numbered(self.message(kind as u32, values)).unwrap()
     }
     fn select_units(
@@ -198,7 +198,7 @@ impl<T: Numbered> SelectHost for T {
         _: &mut EeScreensGaFields,
         rectangle: GeRectangle,
         class: Option<ClassId>,
-        kind: EEMessageID,
+        kind: GameMessageKind,
         _: &mut World,
     ) -> Option<NetMessage> {
         numbered(self.select(rectangle, class, kind))

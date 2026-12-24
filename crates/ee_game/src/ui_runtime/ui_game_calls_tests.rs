@@ -134,7 +134,10 @@ fn the_builder_music_and_choice() {
         music
     });
     assert_eq!(music, b"menu.mp3");
-    assert_eq!(calls_made, "form_music(7, out)\nform_set_music(7, \"\")\nform_set_music(7, \"menu.mp3\")");
+    assert_eq!(
+        calls_made,
+        "form_music(CivBuilder, out)\nform_set_music(CivBuilder, \"\")\nform_set_music(CivBuilder, \"menu.mp3\")"
+    );
     assert_eq!(
         calls(|h, w| h.choose_civilization(w)),
         "civ_builder_button_blinking(false)\ncbh_set_civ_chosen(true)\ncbh_set_civ_locked(true)\nciv_choice_push()"
