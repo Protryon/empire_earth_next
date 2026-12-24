@@ -38,11 +38,23 @@ use crate::sim_world::{ReleasedWorld, WorldScope};
 pub(crate) struct CommandContext<'a> {
     owner: Option<&'static crate::sim_world::WorldCell>,
     queued_session: Option<&'a SharedWorld>,
+    given: Option<&'a mut GivenOrder>,
+}
+
+/// A test's order without a picture and a network: it names the unit under the pointer, and the messages stay with it.
+#[derive(Debug, Default)]
+pub(crate) struct GivenOrder {
+    pub(crate) under_pointer: Option<UnitHandle>,
+    pub(crate) messages: Vec<MessageRef>,
 }
 
 impl<'a> CommandContext<'a> {
     pub(crate) fn new(scope: &'a crate::sim_world::WorldScope<'_>) -> Self {
-        Self { owner: scope.owner, queued_session: None }
+        Self { owner: scope.owner, queued_session: None, given: None }
+    }
+
+    pub(crate) fn with_given(owner: &'static crate::sim_world::WorldCell, given: &'a mut GivenOrder) -> Self {
+        Self { owner: Some(owner), queued_session: None, given: Some(given) }
     }
 }
 
@@ -137,7 +149,11 @@ impl SelectHost for CommandContext<'_> {
             world,
         ))
     }
-    fn post(&mut self, action: GameAction) {
+    fn post(&mut self, mut action: GameAction) {
+        if let Some(given) = &mut self.given {
+            given.messages.extend(action.mMessage.take());
+            return;
+        }
         crate::commands::runtime::post(action);
     }
     fn mouse(&mut self) -> [f32; 2] {
@@ -145,6 +161,11 @@ impl SelectHost for CommandContext<'_> {
         [position.x, position.y]
     }
     fn pick(&mut self, at: [f32; 2], prefer_resources: bool, world: &mut World) -> Option<UnitHandle> {
+        if let Some(given) = &self.given {
+            let unit = given.under_pointer?;
+            self.reference(unit, world);
+            return Some(unit);
+        }
         crate::gamecpp::picker::pick_default_at(self.owner?, at, prefer_resources.into(), true, world)
     }
     fn reference(&mut self, unit: UnitHandle, world: &mut World) {
@@ -160,6 +181,10 @@ impl SelectHost for CommandContext<'_> {
 
 impl OrderHost for CommandContext<'_> {
     fn send(&mut self, message: MessageRef) {
+        if let Some(given) = &mut self.given {
+            given.messages.push(message);
+            return;
+        }
         net::global().local_input(message.get(), NESlot::kSlotNone as u8).ok();
     }
     fn release_message(&mut self, message: MessageRef) {
@@ -1019,7 +1044,9 @@ impl Preparation {
     pub(crate) fn run(&self, owner: &'static crate::sim_world::WorldCell, world: &mut ReleasedWorld<'_>) {
         match self {
             Self::OwedTicks => owner.physics().run_owed_ticks(world),
-            Self::QuickLoad(load) => load.run(&mut CommandContext { owner: Some(owner), queued_session: None }, world),
+            Self::QuickLoad(load) => {
+                load.run(&mut CommandContext { owner: Some(owner), queued_session: None, given: None }, world)
+            }
             Self::PauseGraphics => crate::gamecpp::startup::pause_graphics(),
         }
     }
