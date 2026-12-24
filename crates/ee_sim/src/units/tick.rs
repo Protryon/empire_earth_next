@@ -123,13 +123,13 @@ fn disabled_units_skip_ai_but_still_receive_their_class_update() {
     let class = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut record = Box::new(crate::world::Unit::new(true));
-    record.unit.mUnitClass = Some(class);
+    record.unit.unit_class = Some(class);
     let (key, unit) = world.units_mut().insert(record, false);
     let id = 0xf1000001;
     world.unit_ids.register(id, Some(unit));
     world.update_order.reset(&[id]);
     assert!(matches!(step_target(&mut world, 0).2, UnitTurn::Ai));
-    world.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
+    world.units_mut().get_mut(key).unwrap().complex.is_disabled = true;
     assert!(matches!(step_target(&mut world, 0).2, UnitTurn::Class(Some(_))));
 }
 
@@ -140,7 +140,7 @@ fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
     let handle = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
     let unit = UnitRef { handle, id: world.units().id_of_handle(handle) };
     let turn = match unit.id.and_then(|id| world.units().get(id)) {
-        Some(row) if !row.complex.mIsDisabled => UnitTurn::Ai,
+        Some(row) if !row.complex.is_disabled => UnitTurn::Ai,
         Some(_) => UnitTurn::Class(super::uck_kinds::ClassUpdate::for_unit(world, unit)),
         None => UnitTurn::Class(None),
     };
@@ -154,25 +154,25 @@ fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
 /// attacked, dead or off the map, has a goal, or has given some of its food. `physics_replay.rs` compares both turns.
 pub(super) fn swim(world: &mut World, unit: UnitRef) -> bool {
     let Some(row) = unit.get_in(world.units()) else { return false };
-    let Some(class) = row.unit.mUnitClass.and_then(|class| world.class(class)) else { return false };
-    let fish = class.fields.mCategory == EEUnitCategory::kUnitCategoryNaval
-        && class.fields.mUnitType == ee_data::known::unit::RES_FISH as u32;
+    let Some(class) = row.unit.unit_class.and_then(|class| world.class(class)) else { return false };
+    let fish = class.fields.category == EEUnitCategory::kUnitCategoryNaval
+        && class.fields.unit_type == ee_data::known::unit::RES_FISH as u32;
     if !fish {
         return false;
     }
     let state = &row.complex;
-    let undisturbed = row.unit.mHitPoints > 0
-        && row.unit.mResourceAmount == class.fields.mResourceAmount
-        && row.rts.mTileX != super::update::OFF_MAP
-        && !row.rts.mIsQueuedForDelete
-        && !state.mIsDisabled
-        && state.mNumAttackers == 0
-        && state.mGoalState.is_none();
-    if !undisturbed || !super::script::idles_without_checks(world, state.mCommand) {
+    let undisturbed = row.unit.hit_points > 0
+        && row.unit.resource_amount == class.fields.resource_amount
+        && row.rts.tile_x != super::update::OFF_MAP
+        && !row.rts.is_queued_for_delete
+        && !state.is_disabled
+        && state.num_attackers == 0
+        && state.goal_state.is_none();
+    if !undisturbed || !super::script::idles_without_checks(world, state.command) {
         return false;
     }
     let time = world.game_time_ms();
-    if state.mNextTriggerTime >= time {
+    if state.next_trigger_time >= time {
         let next = time.wrapping_add(super::ai::IDLE_TRIGGER_DELAY);
         super::eu_more::record::UnitEdit::NextTriggerTime(next).apply_in(world, unit);
     }

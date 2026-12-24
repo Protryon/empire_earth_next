@@ -305,14 +305,14 @@ impl NativeComplex {
         if status != 0 {
             return Err("invalid complex unit");
         }
-        let live = dop_load::live_state(&mut reader, true, unit.complex.mTurretAngles.clone())
+        let live = dop_load::live_state(&mut reader, true, unit.complex.turret_angles.clone())
             .map_err(|_| "invalid live unit state")?;
         let pose = reader.pose.ok_or("missing complex unit pose")?;
         pose.install(&mut unit);
         for edit in reader.edits {
             match edit {
-                UnitEdit::Variable(index, value) if index == unit.complex.mUnitVariables.len() => {
-                    unit.complex.mUnitVariables.push(value)
+                UnitEdit::Variable(index, value) if index == unit.complex.unit_variables.len() => {
+                    unit.complex.unit_variables.push(value)
                 }
                 UnitEdit::Variable(..) => return Err("invalid unit variable index"),
                 other => other.apply(&mut unit),

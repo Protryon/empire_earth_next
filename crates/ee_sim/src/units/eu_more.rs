@@ -32,18 +32,18 @@ pub(super) trait Lifecycle: UnitRecords {
 /// RTSUnit::Reset preserves dynamic kind and store membership.
 fn reset_rts(u: &mut crate::world::Unit) {
     let f = &mut u.rts;
-    f.mUnitID = u32::MAX;
-    f.mTileNode = None;
-    f.mTile = None;
-    f.mTileX = -10000;
-    f.mTileY = -10000;
-    f.mNext = None;
-    f.mPrevious = None;
-    f.mPlayer = None;
-    f.mIsQueuedForDelete = false;
-    f.mIsEditorSelected = false;
-    f.mIsValid = false;
-    f.mIsNodeFreed = false;
+    f.unit_id = u32::MAX;
+    f.tile_node = None;
+    f.tile = None;
+    f.tile_x = -10000;
+    f.tile_y = -10000;
+    f.next = None;
+    f.previous = None;
+    f.player = None;
+    f.is_queued_for_delete = false;
+    f.is_editor_selected = false;
+    f.is_valid = false;
+    f.is_node_freed = false;
     u.tile_node = None;
 }
 
@@ -53,9 +53,9 @@ fn initialize_rts(w: &mut crate::World, unit: UnitHandle, linked: bool) {
     reset_rts(u);
     if linked {
         u.tile_node = Some(Default::default());
-        u.rts.mTileNode = Some(id);
+        u.rts.tile_node = Some(id);
     }
-    u.rts.mIsValid = true;
+    u.rts.is_valid = true;
 }
 
 /// Invalidation removes the live ID. Final release clears its deferred entry.
@@ -74,18 +74,18 @@ pub(super) fn release_node(
         rec::unit_id_in(w, unit).expect("live unit")
     };
     let record = w.units().get(id).expect("live unit");
-    if verified.is_none() && record.rts.mIsValid {
+    if verified.is_none() && record.rts.is_valid {
         return Err(id);
     }
-    let key = record.rts.mUnitID;
+    let key = record.rts.unit_id;
     if key != u32::MAX {
         w.unit_ids.unregister(key, unit);
     }
     w.remove_stored_unit(unit);
     let u = w.units_mut().get_mut(id).expect("live unit");
     u.tile_node = None;
-    u.rts.mTileNode = None;
-    u.rts.mIsNodeFreed = true;
+    u.rts.tile_node = None;
+    u.rts.is_node_freed = true;
     Ok(())
 }
 
@@ -101,13 +101,13 @@ pub(super) fn release_verified(world: &mut crate::World, unit: UnitHandle, id: c
 }
 
 fn reset_unit(u: &mut crate::world::Unit) {
-    u.unit.mUnitClass = None;
-    u.unit.mComplexUnit = None;
-    u.unit.mResourceAmount = 0;
-    u.unit.mResourceType = record::CU_VIEW_RESOURCE_NONE;
-    u.unit.mHitPoints = 0;
+    u.unit.unit_class = None;
+    u.unit.complex_unit = None;
+    u.unit.resource_amount = 0;
+    u.unit.resource_type = record::CU_VIEW_RESOURCE_NONE;
+    u.unit.hit_points = 0;
     u.hidden_flags.set(Default::default());
-    u.unit.mStats = None;
+    u.unit.stats = None;
 }
 
 /// Unlinked defaults shared by a freshly published allocation and a recycled complex unit.
@@ -136,7 +136,7 @@ fn publish(
     run_constructors: bool,
 ) -> (crate::ids::UnitId, UnitHandle) {
     if run_constructors {
-        record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+        record.rts.object_kind.value = EE_OBJECT_UNIT;
     } else if complex {
         prepare_complex(&mut record);
     }
@@ -148,8 +148,8 @@ fn publish(
         if complex {
             let record = w.units_mut().get_mut(id).expect("new unit");
             prepare_complex(record);
-            record.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            record.complex.mDisabledReason = 0;
+            record.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            record.complex.disabled_reason = 0;
             reset_base(record);
         }
     }
@@ -216,7 +216,7 @@ impl Retirement {
             }
             Self::Begin(id) => {
                 let Some(record) = world.units_mut().get_mut(id) else { return Ok(None) };
-                record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+                record.rts.object_kind.value = EE_OBJECT_UNIT;
                 let Some(handle) = record.key() else { return Ok(None) };
                 (BaseNode { id, handle }, false)
             }
@@ -230,8 +230,8 @@ impl Retirement {
             return Err(Self::RetryNode(base));
         }
         let record = world.units_mut().get_mut(base.id).expect("released base unit");
-        record.rts.mObjectKind.mValue = 0;
-        if record.rts.mIsValid {
+        record.rts.object_kind.value = 0;
+        if record.rts.is_valid {
             return Err(Self::RetryDetach(base.id));
         }
         Ok(detach(world, base.id))
@@ -269,7 +269,7 @@ pub(super) fn remove(h: &mut impl Lifecycle, unit: UnitHandle, sim_world: &mut c
 /// the roster entry. Queue the deactivation before any validity warning.
 pub(super) fn deactivate(world: &mut crate::World, unit: UnitHandle) {
     UnitEdit::HitPoints(0).apply_in(world, unit);
-    if let Some(complex) = rec::unit_in(world, unit).and_then(|u| u.unit.mComplexUnit) {
+    if let Some(complex) = rec::unit_in(world, unit).and_then(|u| u.unit.complex_unit) {
         crate::app::active_ffi::queue_unit_in(world, world.units().key_of(complex), false);
     }
 }
@@ -279,15 +279,15 @@ fn scaled_health(points: i32, source_max: i32, target_max: i32) -> i32 {
     lrintf(target_max as f32 * fraction)
 }
 pub(super) fn copy_from(w: &mut crate::World, unit: UnitHandle, other: Option<UnitHandle>) {
-    let other = rec::unit_in(w, other).filter(|x| x.rts.mObjectKind.mValue >= EE_OBJECT_UNIT);
+    let other = rec::unit_in(w, other).filter(|x| x.rts.object_kind.value >= EE_OBJECT_UNIT);
     let (points, kind, amount) =
-        other.map_or((0, 0, 0), |u| (u.unit.mHitPoints, u.unit.mResourceType, u.unit.mResourceAmount));
+        other.map_or((0, 0, 0), |u| (u.unit.hit_points, u.unit.resource_type, u.unit.resource_amount));
     let source_max = other.and_then(|u| player_upgrades::max_hit_points_in(w, u.key()?)).unwrap_or_default();
     let target_max = player_upgrades::max_hit_points_in(w, unit).unwrap_or_default();
     if let Some(dst) = rec::unit_mut_in(w, unit) {
-        dst.unit.mResourceType = kind;
-        dst.unit.mHitPoints = scaled_health(points, source_max, target_max);
-        dst.unit.mResourceAmount = amount;
+        dst.unit.resource_type = kind;
+        dst.unit.hit_points = scaled_health(points, source_max, target_max);
+        dst.unit.resource_amount = amount;
     }
 }
 
@@ -315,9 +315,9 @@ fn init_start(
     }
     if linked {
         let u = rec::unit_mut_in(w, unit).expect("live unit");
-        u.unit.mResourceAmount = 0;
-        u.unit.mResourceType = record::CU_VIEW_RESOURCE_NONE;
-        u.unit.mHitPoints = 0;
+        u.unit.resource_amount = 0;
+        u.unit.resource_type = record::CU_VIEW_RESOURCE_NONE;
+        u.unit.hit_points = 0;
     }
 }
 
@@ -349,10 +349,10 @@ pub(super) fn create_simple(
 /// Publish the allocation before the EE constructors, which look it up again.
 fn new_record(complex: bool) -> Box<crate::world::Unit> {
     let mut unit = Box::new(crate::world::unit::Unit::new(complex));
-    unit.rts.mUnitID = u32::MAX;
-    unit.rts.mTileX = -10000;
-    unit.rts.mTileY = -10000;
-    unit.rts.mIsNodeFreed = true;
+    unit.rts.unit_id = u32::MAX;
+    unit.rts.tile_x = -10000;
+    unit.rts.tile_y = -10000;
+    unit.rts.is_node_freed = true;
     unit
 }
 /// Bare simulation tests allocate the same arena storage without live resets.
@@ -378,7 +378,7 @@ pub(super) fn unlink_unit(
     id: crate::ids::UnitId,
 ) -> Option<crate::world::unit::UnitEntry> {
     let unit = units.get_mut(id)?;
-    unit.rts.mTileNode = None;
+    unit.rts.tile_node = None;
     unit.tile_node = None;
     units.remove(id)
 }

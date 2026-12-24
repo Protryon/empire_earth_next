@@ -93,7 +93,7 @@ pub struct MatchArchive<'a> {
 
 fn check_improvements(world: &World) -> Result<(), &'static str> {
     for (_, player) in world.players() {
-        player.fields.mQueued.check_classes(world, player)?;
+        player.fields.queued.check_classes(world, player)?;
     }
     Ok(())
 }
@@ -297,7 +297,7 @@ impl<'a> MatchArchive<'a> {
             return Err("missing player progress or terrain");
         }
         self.install_rules(world);
-        let difficulty = world.standalone_options.as_ref().ok_or("missing match options")?.mDifficulty;
+        let difficulty = world.standalone_options.as_ref().ok_or("missing match options")?.difficulty;
         self.roster.install_catalog(world, difficulty)?;
         self.install_terrain_and_units(world)
     }

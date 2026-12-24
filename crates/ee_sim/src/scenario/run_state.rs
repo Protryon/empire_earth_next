@@ -2,7 +2,6 @@
 //! camera points, groups and pending unit lists.
 
 // the record keeps the C++ member names
-#![allow(non_snake_case)]
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
@@ -13,25 +12,25 @@ use crate::ids::{GoalId, GroupId, ScenarioElementId, UnitHandle};
 /// point, the ground's transformation, Create Units' location and transformation; the group, found units and held unit.
 #[derive(Debug, PartialEq)]
 pub struct EeScenarioRunState {
-    pub mPoint: Ge3DPoint,
-    pub mEnd: Ge3DPoint,
-    pub mStart: Ge3DPoint,
-    pub mPlace: Ge2DPoint,
-    pub mTransformation: GeTransformation,
-    pub mRoll: f32,
-    pub mPitch: f32,
-    pub mFace: GeTransformation,
-    pub mGround: GeTransformation,
-    pub mCreateLocation: Ge2DPoint,
-    pub mCreateTransform: GeTransformation,
+    pub point: Ge3DPoint,
+    pub end: Ge3DPoint,
+    pub start: Ge3DPoint,
+    pub place: Ge2DPoint,
+    pub transformation: GeTransformation,
+    pub roll: f32,
+    pub pitch: f32,
+    pub face: GeTransformation,
+    pub ground: GeTransformation,
+    pub create_location: Ge2DPoint,
+    pub create_transform: GeTransformation,
     /// Active group for the current task.
-    pub mGroup: Option<GroupId>,
+    pub group: Option<GroupId>,
     /// The calamity's class.
-    pub mCalamity: Option<crate::ids::CalamityClassHandle>,
+    pub calamity: Option<crate::ids::CalamityClassHandle>,
     /// The load goal may be reused from the target unit.
-    pub mGoal: Option<GoalId>,
-    pub mGroupGoal: Option<GoalId>,
-    pub mUnitGoal: Option<GoalId>,
+    pub goal: Option<GoalId>,
+    pub group_goal: Option<GoalId>,
+    pub unit_goal: Option<GoalId>,
     /// the run's Rust lists (allocated lazily on first use)
     lists: Option<Box<EeScenarioRunLists>>,
 }
@@ -50,7 +49,7 @@ pub struct EeScenarioRunLists {
 
 impl EeScenarioRunState {
     pub(super) fn task_group(&self) -> GroupId {
-        self.mGroup.expect("group created for task")
+        self.group.expect("group created for task")
     }
 
     /// The run's lists, made at their first use.
@@ -65,22 +64,22 @@ impl Default for EeScenarioRunState {
         let i = GeTransformation::IDENTITY;
         let p = Ge3DPoint::default();
         EeScenarioRunState {
-            mPoint: p,
-            mEnd: p,
-            mStart: p,
-            mPlace: Ge2DPoint::default(),
-            mTransformation: i,
-            mRoll: 0.0,
-            mPitch: 0.0,
-            mFace: i,
-            mGround: i,
-            mCreateLocation: Ge2DPoint::default(),
-            mCreateTransform: i,
-            mGroup: None,
-            mCalamity: None,
-            mGoal: None,
-            mGroupGoal: None,
-            mUnitGoal: None,
+            point: p,
+            end: p,
+            start: p,
+            place: Ge2DPoint::default(),
+            transformation: i,
+            roll: 0.0,
+            pitch: 0.0,
+            face: i,
+            ground: i,
+            create_location: Ge2DPoint::default(),
+            create_transform: i,
+            group: None,
+            calamity: None,
+            goal: None,
+            group_goal: None,
+            unit_goal: None,
             lists: None,
         }
     }
@@ -121,16 +120,16 @@ impl Drop for EeScenarioRun {
 
 impl EeScenarioRunState {
     pub(super) fn reset_ground(&mut self) {
-        self.mGround = GeTransformation::IDENTITY;
+        self.ground = GeTransformation::IDENTITY;
         for row in 0..3 {
-            self.mGround.m[row][3] = self.mTransformation.m[row][3];
+            self.ground.m[row][3] = self.transformation.m[row][3];
         }
     }
     pub(super) fn set_camera_point(&mut self, start: bool, point: Ge3DPoint) {
         if start {
-            self.mStart = point;
+            self.start = point;
         } else {
-            self.mEnd = point;
+            self.end = point;
         }
     }
 }
@@ -139,17 +138,17 @@ impl EeScenarioRunState {
 fn ground_copies_translation_only_and_preserves_float_bits() {
     let mut state = EeScenarioRunState::default();
     let x = f32::from_bits(0x7fc0_1234);
-    state.mGround.m[0][0] = 5.0;
-    state.mTransformation.m[0][0] = -2.0;
-    state.mTransformation.m[0][3] = x;
-    state.mTransformation.m[1][3] = -0.0;
-    state.mTransformation.m[2][3] = 9.0;
+    state.ground.m[0][0] = 5.0;
+    state.transformation.m[0][0] = -2.0;
+    state.transformation.m[0][3] = x;
+    state.transformation.m[1][3] = -0.0;
+    state.transformation.m[2][3] = 9.0;
     state.reset_ground();
-    assert_eq!(state.mGround.m[0][0], 1.0);
-    assert_eq!(state.mGround.m[0][3].to_bits(), x.to_bits());
-    assert_eq!(state.mGround.m[1][3].to_bits(), (-0.0f32).to_bits());
-    assert_eq!(state.mGround.m[2][3], 9.0);
+    assert_eq!(state.ground.m[0][0], 1.0);
+    assert_eq!(state.ground.m[0][3].to_bits(), x.to_bits());
+    assert_eq!(state.ground.m[1][3].to_bits(), (-0.0f32).to_bits());
+    assert_eq!(state.ground.m[2][3], 9.0);
     state.set_camera_point(true, Ge3DPoint { x: 1., y: 2., z: 3. });
     state.set_camera_point(false, Ge3DPoint { x: 4., y: 5., z: 6. });
-    assert_eq!((state.mStart.z, state.mEnd.x), (3., 4.));
+    assert_eq!((state.start.z, state.end.x), (3., 4.));
 }

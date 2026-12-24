@@ -326,7 +326,7 @@ pub(crate) fn label_changed(index: u32, text: &[u8]) -> bool {
     super::mailbox::mailbox(|m| m.hud.label(index).unwrap_or_default().as_bytes() != text)
 }
 
-/// The writer knows the form slot. A control's mIndex can differ.
+/// The writer knows the form slot. A control's index can differ.
 pub(crate) fn record_label(index: u32, line: &[u8]) {
     let text = String::from_utf8_lossy(line).into_owned();
     super::mailbox::mailbox(|m| m.hud.set_label(index, text));

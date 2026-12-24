@@ -58,7 +58,7 @@ fn sync_players<'w>(
     use std::io::Write;
     let mut checksum = 0u32;
     for p in players {
-        let caps = &p.saved.mResourceCaps;
+        let caps = &p.saved.resource_caps;
         let mut sum = 0u32;
         for &v in &caps[2..7] {
             sum = sum.wrapping_mul(31).wrapping_add(v as u32);
@@ -68,7 +68,7 @@ fn sync_players<'w>(
         }
         // Standalone computers own their records directly. A published
         // roster still follows its link, including a staged alias.
-        let cp = p.objects.mComputerPlayer;
+        let cp = p.objects.computer_player;
         let computer = if installed {
             p.computer()
         } else if cp.is_some() {
@@ -77,10 +77,10 @@ fn sync_players<'w>(
             None
         };
         if let Some(computer) = computer {
-            let cap = computer.fields.mPopulationCap;
+            let cap = computer.fields.population_cap;
             let town = computer.objects.placement.as_ref().map(|place| place.town_tile());
             // Micro-only standalone players need no strategy lists.
-            let lists = if installed { computer.fields.mLists.as_deref() } else { Some(computer.fields.lists()) };
+            let lists = if installed { computer.fields.lists.as_deref() } else { Some(computer.fields.lists()) };
             let danger = lists.map_or(0, |lists| lists.zones.len());
             sum = sum.wrapping_mul(31).wrapping_add(cap as u32);
             if let Some([x, y]) = town {
@@ -94,13 +94,13 @@ fn sync_players<'w>(
                 }
                 write!(text, " danger={danger} rc=").unwrap();
                 for (k, c) in lists.into_iter().flat_map(|lists| &lists.centers).enumerate() {
-                    let id = crate::units::ffi::resolve_unit_in(w, c.main).map_or(0, |u| u.rts.mUnitID);
+                    let id = crate::units::ffi::resolve_unit_in(w, c.main).map_or(0, |u| u.rts.unit_id);
                     write!(text, "{}{id}:{}:{}", if k > 0 { "," } else { "" }, c.active as i32, c.units.len()).unwrap();
                 }
                 let started = if installed {
-                    computer.fields.mIsStarted
+                    computer.fields.is_started
                 } else {
-                    w.player_id_of_addr(cp).and_then(|pid| w.computer_player(pid)).is_some_and(|c| c.fields.mIsStarted)
+                    w.player_id_of_addr(cp).and_then(|pid| w.computer_player(pid)).is_some_and(|c| c.fields.is_started)
                 };
                 write!(text, " started={}", started as i64).unwrap();
             }
@@ -118,16 +118,16 @@ fn installed_checksum_follows_owned_computer_records_without_live_links() {
     let mut w = crate::World::new();
     let id = crate::ids::PlayerId::new(2).unwrap();
     let mut p = Box::new(crate::world::Player::new_computer());
-    p.rts.mPlayerID = 2;
-    p.saved.mResourceCaps[6] = 5;
+    p.rts.player_id = 2;
+    p.saved.resource_caps[6] = 5;
     let mut place = crate::cp::placement::EeCpPlacementObj::new(w.name_player(&mut p));
     place.town = [2, 3];
-    p.computer_mut().unwrap().fields.mPopulationCap = 12;
+    p.computer_mut().unwrap().fields.population_cap = 12;
     w.set_player(id, p);
     assert_eq!(installed_checksum(&w), (5 * 31 + 12) * 31 * 3);
     let cp = w.player_mut(id).unwrap().computer_mut().unwrap();
-    cp.fields.mIsStarted = true;
-    cp.fields.mLists = Some(Box::default());
+    cp.fields.is_started = true;
+    cp.fields.lists = Some(Box::default());
     cp.fields.lists_mut().zones.push(Default::default());
     cp.objects.placement = Some(std::sync::Arc::new(place));
     let expected = (((5 * 31 + 12) * 31 + 2051) * 31 + 1) * 3;
@@ -143,28 +143,28 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     use crate::world::player::Player;
     let mut world = crate::World::new();
     let mut ai = Box::new(Player::new_computer());
-    ai.rts.mPlayerID = 3;
-    ai.saved.mResourceCaps[6] = -1;
+    ai.rts.player_id = 3;
+    ai.saved.resource_caps[6] = -1;
     let cp = ai.computer_mut().unwrap();
-    cp.fields.mPopulationCap = 12;
-    cp.fields.mLists = Some(Box::default());
+    cp.fields.population_cap = 12;
+    cp.fields.lists = Some(Box::default());
     let mut center = crate::cp::lists::new_center();
     center.active = true;
     cp.fields.lists_mut().centers.push(center);
-    cp.fields.mIsStarted = true;
+    cp.fields.is_started = true;
     let a = world.name_player(&mut ai);
-    ai.objects.mComputerPlayer = Some(a);
+    ai.objects.computer_player = Some(a);
     world.set_player(crate::ids::PlayerId::new(3).unwrap(), ai);
     let mut human = Box::new(Player::new());
-    human.rts.mPlayerID = 1;
-    human.saved.mResourceCaps[6] = 5;
+    human.rts.player_id = 1;
+    human.saved.resource_caps[6] = 5;
     let b = world.register_unplaced_player(human);
     let mut dump = Vec::new();
     let mut published = crate::world::view_tests::FakeWorld::default();
-    published.rts.mNumPlayers = 3;
-    published.rts.mPlayers[0] = Some(a);
-    published.rts.mPlayers[2] = Some(b);
-    published.rts.mPlayers[3] = published.rts.mPlayers[0];
+    published.rts.num_players = 3;
+    published.rts.players[0] = Some(a);
+    published.rts.players[2] = Some(b);
+    published.rts.players[3] = published.rts.players[0];
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
     assert_eq!(computer_players(Some(view)), [super::CpHandle(a)]);
     assert!(computer_players(None).is_empty());
@@ -175,7 +175,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     assert_eq!(sync_state_in(&world, slots.iter().copied(), Some(&mut dump)), expected);
     assert_eq!(sync_state_in(&world, slots.into_iter(), None), expected);
     // A stale controller link must never redirect an AI turn to another seat.
-    world.player_by_handle_mut(a).unwrap().objects.mComputerPlayer = Some(b);
+    world.player_by_handle_mut(a).unwrap().objects.computer_player = Some(b);
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
     assert!(computer_players(Some(view)).is_empty());
     assert_eq!(dump, b"AI 3 res=0,0,0,0,-1 popcap=12 danger=0 rc=0:1:0 started=1\nAI 1 res=0,0,0,0,5\n");

@@ -188,7 +188,7 @@ impl Altitude {
                 return;
             }
         }
-        target[2] = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
+        target[2] = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude);
     }
 }
 
@@ -327,7 +327,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, handle) = world.units_mut().insert(unit, false);
         let seed = world.gameplay_seed();
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));

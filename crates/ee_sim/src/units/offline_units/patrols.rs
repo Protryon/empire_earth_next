@@ -29,10 +29,10 @@ fn town_handle(world: &World, seat: PlayerId, id: i32) -> Result<TownHandle, &'s
     let mut found = None;
     for &handle in lists.towns.iter().flatten() {
         let town = &world.towns().get(handle).ok_or("missing patrol town")?.town;
-        if town.mTownID != id {
+        if town.town_id != id {
             continue;
         }
-        if town.mPlayer != player.key() || found.is_some() {
+        if town.player != player.key() || found.is_some() {
             return Err("ambiguous patrol town");
         }
         found = Some(handle);
@@ -59,11 +59,11 @@ impl Patrols {
             let mut links = BTreeMap::<PatrolGroupId, Vec<i32>>::new();
             for &handle in lists.towns.iter().flatten() {
                 let town = &world.towns().get(handle).ok_or("missing patrol town")?.town;
-                if let Some(group) = town.mPatrolGroup {
-                    if town_handle(world, seat, town.mTownID)? != handle {
+                if let Some(group) = town.patrol_group {
+                    if town_handle(world, seat, town.town_id)? != handle {
                         return Err("mismatched patrol town");
                     }
-                    links.entry(group).or_default().push(town.mTownID);
+                    links.entry(group).or_default().push(town.town_id);
                 }
             }
             for &group in &lists.patrols {
@@ -77,7 +77,7 @@ impl Patrols {
                 let mut points = Vec::new();
                 for &handle in route.points() {
                     let point = world.units().get_by_handle(handle).ok_or("missing patrol point")?;
-                    if point.complex.mPatrolGroup != Some(group) || point.rts.mPlayer != Some(seat) {
+                    if point.complex.patrol_group != Some(group) || point.rts.player != Some(seat) {
                         return Err("mismatched patrol point");
                     }
                     points.push(ids.saved(world, handle).map_err(|_| "unknown patrol point")?);
@@ -104,7 +104,7 @@ impl Patrols {
             != world
                 .units()
                 .iter()
-                .filter(|(_, u)| u.complex.mPatrolGroup.is_some() && player.is_none_or(|id| u.rts.mPlayer == Some(id)))
+                .filter(|(_, u)| u.complex.patrol_group.is_some() && player.is_none_or(|id| u.rts.player == Some(id)))
                 .count()
         {
             return Err("unlisted patrol point");
@@ -172,7 +172,7 @@ impl Patrols {
         for (&seat, routes) in &self.lists {
             for &id in routes.iter().flat_map(|route| &route.towns) {
                 let handle = town_handle(world, seat, id)?;
-                if world.towns().get(handle).unwrap().town.mPatrolGroup.is_some() {
+                if world.towns().get(handle).unwrap().town.patrol_group.is_some() {
                     return Err("town already has a patrol");
                 }
             }
@@ -190,11 +190,11 @@ impl Patrols {
                 world.player_mut(seat).unwrap().lists.as_deref_mut().unwrap().patrols.push(group);
                 for &id in &route.towns {
                     let handle = town_handle(world, seat, id).expect("validated patrol town");
-                    world.towns_mut().get_mut(handle).unwrap().town.mPatrolGroup = Some(group);
+                    world.towns_mut().get_mut(handle).unwrap().town.patrol_group = Some(group);
                     world.patrol_groups_mut().get_mut(group).unwrap().retain();
                 }
                 for key in keys {
-                    world.units_mut().get_mut(key).unwrap().complex.mPatrolGroup = Some(group);
+                    world.units_mut().get_mut(key).unwrap().complex.patrol_group = Some(group);
                 }
             }
         }

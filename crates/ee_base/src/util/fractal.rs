@@ -1,6 +1,6 @@
 //! `U2DFractal` whole in Rust (LLE lane round 7): a square height map filled by diamond-square subdivision. The
 //! random map's `PaintTiles` and the terrain mesh's detail noise use it, so it is simulation code (RUST_PLAN 2.1):
-//! the C++'s float operations in order, its `URandom` stream seeded raw (`theRandom.mSeed = inSeed`, no 0 -> 1
+//! the C++'s float operations in order, its `URandom` stream seeded raw (`theRandom.seed = inSeed`, no 0 -> 1
 //! fix-up) and drawn once per value, its clamp's comparisons.
 //!
 //! The C++ class holds one [`Fractal`] pointer. Its values were `new float[]` rows the computation does not

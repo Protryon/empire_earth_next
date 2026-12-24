@@ -38,7 +38,7 @@ impl Airports {
             if player.is_some_and(|p| p != seat) {
                 continue;
             }
-            for (index, key) in owner.objects.mAirTraffic.into_iter().enumerate() {
+            for (index, key) in owner.objects.air_traffic.into_iter().enumerate() {
                 let Some(key) = key else { continue };
                 let control = world.atcs().get(key).ok_or("stale air traffic control")?;
                 if control.slots.is_empty() {
@@ -54,8 +54,8 @@ impl Airports {
                 let mut capacity = 0i32;
                 for slot in &control.slots {
                     let airport = slot.airport.live().and_then(|id| world.units().get(id)).ok_or("stale airport")?;
-                    let class = airport.unit.mUnitClass.and_then(|id| world.class(id)).ok_or("classless airport")?;
-                    let room = class.fields.mTransportCapacity;
+                    let class = airport.unit.unit_class.and_then(|id| world.class(id)).ok_or("classless airport")?;
+                    let room = class.fields.transport_capacity;
                     capacity = capacity.checked_add(room).ok_or("airport capacity overflow")?;
                     if slot.landing.iter().any(|x| x.kind != 1) {
                         return Err("invalid landing request");
@@ -131,7 +131,7 @@ impl Airports {
         for (&(seat, index), slots) in &self.0 {
             let key = world
                 .player(seat)
-                .and_then(|p| p.objects.mAirTraffic[index as usize])
+                .and_then(|p| p.objects.air_traffic[index as usize])
                 .ok_or("missing airport controller")?;
             totals.entry(key).or_default();
             for slot in slots {
@@ -143,8 +143,8 @@ impl Airports {
                     .ok_or("missing airport class")?;
                 let c = &class.fields;
                 if !c.is_air_base()
-                    || c.mAirTrafficType != i32::from(index) + 1
-                    || c.mTransportCapacity != slot.capacity
+                    || c.air_traffic_type != i32::from(index) + 1
+                    || c.transport_capacity != slot.capacity
                 {
                     return Err("incompatible airport definition");
                 }
@@ -158,7 +158,7 @@ impl Airports {
             if prior.is_some_and(|p| p.0.contains_key(&(seat, index))) {
                 continue;
             }
-            let key = world.player(seat).unwrap().objects.mAirTraffic[index as usize].unwrap();
+            let key = world.player(seat).unwrap().objects.air_traffic[index as usize].unwrap();
             let mut retain = |id| {
                 let unit = ids.resolve(id).expect("installed air traffic member");
                 world.units_mut().add_holder(unit).unwrap();

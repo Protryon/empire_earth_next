@@ -31,16 +31,16 @@ pub struct EeUnitsPlayerEvent {
     /// `mSource` (the tile the event is about: the camera jumps there)
     pub source_x: i32,
     pub source_y: i32,
-    /// `mLocation` (an attack: the attacker's tile, where the sight is shared)
+    /// `location` (an attack: the attacker's tile, where the sight is shared)
     pub x: i32,
     pub y: i32,
-    /// `mType`
+    /// `kind`
     pub kind: i32,
     /// `mTimeRemaining` (ms)
     pub time: f32,
     /// `mTextID` (-1 none)
     pub text: i32,
-    /// `mActive`
+    /// `active`
     pub active: bool,
 }
 
@@ -503,7 +503,7 @@ pub(super) enum UnitAlert {
 
 impl UnitAlert {
     fn prepare(self, world: &crate::World, unit: &crate::world::Unit) -> Option<DeferredAdd> {
-        let coords = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
+        let coords = |u: &crate::world::Unit| (u.rts.tile_x, u.rts.tile_y);
         let tile = coords(unit);
         let (from, kind, text) = match self {
             Self::Text(text) => ((-10000, -10000), 2, text),
@@ -516,14 +516,14 @@ impl UnitAlert {
                 }
                 let other = crate::units::rec::unit_in(world, attacker);
                 let owner = other
-                    .filter(|o| o.rts.mTileNode.is_some())
-                    .and_then(|o| world.units().get(o.unit.mComplexUnit?))
-                    .and_then(|cx| world.units().get(cx.complex.mOwner?));
-                let source = owner.and_then(|o| world.units().get(o.complex.mContainer?)).or(owner).or(other);
+                    .filter(|o| o.rts.tile_node.is_some())
+                    .and_then(|o| world.units().get(o.unit.complex_unit?))
+                    .and_then(|cx| world.units().get(cx.complex.owner?));
+                let source = owner.and_then(|o| world.units().get(o.complex.container?)).or(owner).or(other);
                 (crate::units::eu_hit::event_origin(tile, source.map(coords)), 1, -1)
             }
         };
-        let player = world.player_key(unit.rts.mPlayer?)?;
+        let player = world.player_key(unit.rts.player?)?;
         Some(DeferredAdd { local: None, tile, from, kind, player, text, force: false })
     }
 
@@ -531,7 +531,7 @@ impl UnitAlert {
     /// Reentrant alerts are queued on the same placeholder as direct adds.
     fn begin(self, world: &mut crate::World, handle: crate::ids::UnitHandle) -> Option<(ListAccess, DeferredAdd)> {
         let unit = crate::units::rec::unit_in(world, handle)?;
-        let owner = unit.rts.mPlayer?;
+        let owner = unit.rts.player?;
         let add = self.prepare(world, unit)?;
         let access = ListAccess::take(world.player_mut(owner)?, Some(add))?;
         Some((access, add))
@@ -694,10 +694,10 @@ impl EventHost for LiveEvents<'_> {
 fn allied_sight(world: &crate::World, local: PlayerHandle, player: PlayerHandle) -> bool {
     let placed = |handle: PlayerHandle| world.player_id_of_addr(handle).and_then(|id| world.player(id));
     let (Some(l), Some(p)) = (placed(local), placed(player)) else { return false };
-    l.saved.mEnemies[p.raw_id() as usize] == 0
-        && p.saved.mEnemies[l.raw_id() as usize] == 0
-        && l.saved.mSharedLOS
-        && p.saved.mSharedLOS
+    l.saved.enemies[p.raw_id() as usize] == 0
+        && p.saved.enemies[l.raw_id() as usize] == 0
+        && l.saved.shared_los
+        && p.saved.shared_los
 }
 
 impl EeUnitsPlayerEventList {
@@ -947,7 +947,7 @@ impl EventBatch {
         target: Option<crate::ids::UnitHandle>,
         repair: bool,
     ) -> Self {
-        let tile = crate::units::rec::unit_in(world, target).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+        let tile = crate::units::rec::unit_in(world, target).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
         Self::message(player, tile, if repair { 0x7c42 } else { 0x273a })
     }
 

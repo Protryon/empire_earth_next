@@ -139,7 +139,7 @@ pub(crate) struct SearchMap {
 pub(crate) fn search_map_in(world: &crate::World) -> SearchMap {
     SearchMap {
         dimensions: search_terrain(world).map(|r| (r.width, r.height)),
-        limits: world.map().map(|map| [map.rts.mL195614, map.rts.mL195610]).unwrap_or_default(),
+        limits: world.map().map(|map| [map.rts.l195614, map.rts.l195610]).unwrap_or_default(),
     }
 }
 
@@ -355,7 +355,7 @@ impl TileFacts {
             terrain: tile.terrain_type(),
             ai: i32::from(tile.ai_value()),
             height: tile.height(),
-            step: map.rts.mF1955F4,
+            step: map.rts.f1955f4,
             // A node counts even when the associated unit is null.
             occupied: !tile.units().is_empty(),
         })
@@ -466,7 +466,7 @@ impl<'a> SearchView<'a> {
 
 /// `IsFoundation()` (the complex unit's member; a plain unit is none).
 fn foundation(u: &UnitView<'_>) -> bool {
-    u.is_complex() && u.complex_fields().mIsFoundation
+    u.is_complex() && u.complex_fields().is_foundation
 }
 
 /// The original view treats the map handle as an enabled flag and reads
@@ -503,15 +503,15 @@ fn mover(world: &crate::World, u: &UnitView<'_>) -> Mover {
     let complex = u.complex_fields();
     Mover {
         handle: u.key(),
-        collidable: f.is_some_and(|f| f.mIsCollidable),
+        collidable: f.is_some_and(|f| f.is_collidable),
         foundation: foundation(u),
-        active_group: complex.mActiveGroup,
-        collision_radius: complex.mCollisionRadius,
+        active_group: complex.active_group,
+        collision_radius: complex.collision_radius,
         command_type: u.command_type(),
-        velocity: complex.mVelocity,
-        domains: f.map_or(Domains::NONE, |f| f.mDomains),
+        velocity: complex.velocity,
+        domains: f.map_or(Domains::NONE, |f| f.domains),
         category: c.map(|c| c.category()),
-        air_traffic_type: f.map_or(0, |f| f.mAirTrafficType as i64),
+        air_traffic_type: f.map_or(0, |f| f.air_traffic_type as i64),
     }
 }
 
@@ -526,7 +526,7 @@ fn tile_movers<'w>(world: &'w crate::World, v: &SearchView<'_>, x: i32, y: i32) 
 }
 
 fn walker_sphere(world: &crate::World, w: &UnitView<'_>) -> f32 {
-    w.class_in(world).map_or(0.0, |c| c.unit_class().fields.mInnerCollisionSphere)
+    w.class_in(world).map_or(0.0, |c| c.unit_class().fields.inner_collision_sphere)
 }
 
 fn can_move_on_terrain(world: &crate::World, w: &UnitView<'_>, terrain: i32) -> bool {
@@ -547,7 +547,7 @@ pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_
     }
     for u in tl.units_in(world).flatten() {
         let Some(c) = u.class_in(world) else { continue };
-        let r: i32 = c.unit_class().fields.mResourceType;
+        let r: i32 = c.unit_class().fields.resource_type;
         if r as i64 == RESOURCE_WOOD {
             return resource_kind(c.unit_type());
         }
@@ -578,7 +578,7 @@ fn path_area_info_in(world: &crate::World, h: Option<AreaHandle>) -> EeAStarPath
 }
 
 fn terrain_mask_bit14(w: &UnitView<'_>) -> bool {
-    w.stats().is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0)
+    w.stats().is_some_and(|s| (s.upgrade().fields.terrain_mask >> 14) & 1 != 0)
 }
 
 impl View for SearchView<'_> {
@@ -607,7 +607,7 @@ impl View for SearchView<'_> {
         }
         let a = self.selected_map.is_some_and(|m| {
             let r = &m.rts;
-            let (a, b, c): (i32, i32, i32) = (r.mL195608, r.mL19560C, r.mL195610);
+            let (a, b, c): (i32, i32, i32) = (r.l195608, r.l19560c, r.l195610);
             x.wrapping_add(y) == a || y.wrapping_sub(x) == c || x.wrapping_add(y) == b || x.wrapping_sub(y) == c
         });
         note_bool(self, Q_EDGE, x, y, a, 0, 0)
@@ -680,20 +680,20 @@ impl ModView for SearchView<'_> {
             // `ArePassableExcept` is a modifier's read: not noted
             return a;
         }
-        let id = self.unit(walker).map_or(0, |u| u.rts.mUnitID as i32);
+        let id = self.unit(walker).map_or(0, |u| u.rts.unit_id as i32);
         note_bool(self, Q_ARE_PASSABLE, x, y, a, id, 0)
     }
 
     fn formation_rank(&mut self, walker: Option<UnitId>) -> i32 {
         let (rank, id) =
-            self.unit(walker).map(|u| (u.complex.mFormationRank, u.rts.mUnitID as i32)).unwrap_or_default();
+            self.unit(walker).map(|u| (u.complex.formation_rank, u.rts.unit_id as i32)).unwrap_or_default();
         note(self, Q_FORMATION_RANK, 0, 0, rank, id, 0)
     }
 
     fn step_blocker(&mut self, walker: Option<UnitId>, sea: bool, x: i32, y: i32) -> bool {
         let world = self.world;
         let Some(w) = self.walker(walker) else { return false };
-        let (handle, group) = (w.key(), w.complex_fields().mActiveGroup);
+        let (handle, group) = (w.key(), w.complex_fields().active_group);
         let category = w.class_in(world).map(|c| c.category());
         tile_movers(world, self, x, y).any(|m| {
             if sea {
@@ -722,31 +722,31 @@ impl ModView for SearchView<'_> {
         let world = self.world;
         let Some(tech) = self
             .unit(walker)
-            .and_then(|u| u.rts.mPlayer)
+            .and_then(|u| u.rts.player)
             .and_then(|id| world.player(id))
-            .and_then(|p| p.objects.mTechnologies)
+            .and_then(|p| p.objects.technologies)
         else {
             return world.tech().era(0);
         };
-        world.tech().era(world.tech().tree_fields(tech).mCurrentEpoch)
+        world.tech().era(world.tech().tree_fields(tech).current_epoch)
     }
 
     fn is_alone(&mut self, walker: Option<UnitId>) -> bool {
         let world = self.world;
         let Some(w) = self.walker(walker) else { return true };
-        let group = w.complex_fields().mActiveGroup.and_then(|id| world.groups().get(id));
+        let group = w.complex_fields().active_group.and_then(|id| world.groups().get(id));
         group.is_none_or(|g| g.units.len() <= 1)
     }
 
     fn water_state(&mut self, walker: Option<UnitId>) -> i32 {
-        self.unit(walker).map_or(0, |u| u.complex.mWaterState)
+        self.unit(walker).map_or(0, |u| u.complex.water_state)
     }
 
     fn is_sea_going(&mut self, walker: Option<UnitId>) -> bool {
         let world = self.world;
         self.walker(walker)
             .and_then(|w| w.class_in(world))
-            .is_some_and(|c| c.unit_class().fields.mDomains.has(Domains::SEA))
+            .is_some_and(|c| c.unit_class().fields.domains.has(Domains::SEA))
     }
 
     fn has_hill(&mut self, x: i32, y: i32) -> bool {
@@ -766,7 +766,7 @@ impl PathView for SearchView<'_> {
         }
         let world = self.world;
         let (group, small, id) = self.walker(walker).map_or((None, false, 0), |w| {
-            (w.complex_fields().mActiveGroup, walker_sphere(world, &w) < FULL, w.id() as i32)
+            (w.complex_fields().active_group, walker_sphere(world, &w) < FULL, w.id() as i32)
         });
         let handle = self.walker_handle(walker);
         let cost = tile_movers(world, self, x, y)

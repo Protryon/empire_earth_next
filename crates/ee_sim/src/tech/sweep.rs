@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 
 fn indexes_safe(data: &TechNodeData, count: usize) -> bool {
     let count = count as u32;
-    (data.unit_class(0) as u32) < count && (!data.fields.mMakesUnit || (data.fields.mUnitClass as u32) < count)
+    (data.unit_class(0) as u32) < count && (!data.fields.makes_unit || (data.fields.unit_class as u32) < count)
 }
 
 /// SumCosts dereferences each id inside the technology range. A missing
@@ -36,7 +36,7 @@ fn sum_safe(
     }
     visiting.insert(id);
     let d = &data.fields;
-    let safe = [d.mPrerequisite1, d.mPrerequisite2, d.mPrerequisite3, d.mPrerequisite4]
+    let safe = [d.prerequisite1, d.prerequisite2, d.prerequisite3, d.prerequisite4]
         .into_iter()
         .chain(classes.get(data.unit_class(0) as usize).copied().flatten())
         .all(|next| sum_safe(store, tree, next, visiting, classes));
@@ -58,11 +58,11 @@ impl SumCostsView for Prices<'_> {
         let data = s.node_data(node).expect("loaded technology");
         let d = &data.fields;
         Some(SumCostsNode {
-            id: d.mID,
+            id: d.id,
             unit_class: data.unit_class(0),
-            prerequisites: [d.mPrerequisite1, d.mPrerequisite2, d.mPrerequisite3, d.mPrerequisite4],
+            prerequisites: [d.prerequisite1, d.prerequisite2, d.prerequisite3, d.prerequisite4],
             available: self.world.tech_available(node),
-            researched: s.fields(node).mIsResearched,
+            researched: s.fields(node).is_researched,
         })
     }
 
@@ -90,7 +90,7 @@ impl SumCostsView for Prices<'_> {
 pub(super) fn sum_record(world: &World, tree: TechTreeId, id: i32, class: i32) -> [i32; 7] {
     let mut costs = [0; 7];
     let mut r = Bytes::default();
-    r.i32(world.tech().tree_fields(tree).mPlayerIndex.into()).i32(id.into()).i32(class.into());
+    r.i32(world.tech().tree_fields(tree).player_index.into()).i32(id.into()).i32(class.into());
     for c in costs {
         r.i32(c.into());
     }
@@ -114,16 +114,16 @@ pub struct Sweep {
 
 impl Sweep {
     pub fn prepare(world: &World, player: impl crate::ids::PlayerKey, slot: i32) -> Option<(Self, TreeChecksum)> {
-        let tree = world.player(world.player_id_of_addr(player)?)?.objects.mTechnologies?;
+        let tree = world.player(world.player_id_of_addr(player)?)?.objects.technologies?;
         let s = world.tech();
         let fields = s.tree_fields(tree);
         let mut ids: Vec<_> = s.node_keys(tree, None).collect();
         for &epoch in fields.epochs() {
-            ids.push(s.node_data(epoch).expect("loaded epoch").fields.mID);
+            ids.push(s.node_data(epoch).expect("loaded epoch").fields.id);
         }
         let mut head = Bytes::default();
         head.u32(0);
-        head.0.extend(tree_bytes(fields, fields.mPlayerIndex).0);
+        head.0.extend(tree_bytes(fields, fields.player_index).0);
         head.u32(ids.len() as u32);
         Some((Self { tree, slot, ids, head, recording: world.shared.recording.clone() }, s.tree_checksum(tree)))
     }
@@ -144,7 +144,7 @@ impl Sweep {
         let f = store.fields(node);
         let mut r = Bytes::default();
         r.u32(1).i32(self.slot.into());
-        r.0.extend(node_bytes(f, Some(&data.fields), f.mTree.map(|t| store.tree_fields(t)), store.epochs.count).0);
+        r.0.extend(node_bytes(f, Some(&data.fields), f.tree.map(|t| store.tree_fields(t)), store.epochs.count).0);
         r.u32(store.is_available(node) as u32).u32(store.is_obsolete(node) as u32);
         let class = data.unit_class(0);
         r.i32(class.into());
@@ -193,24 +193,24 @@ mod tests {
         for (id, cost, prerequisite) in [(1000, 15, 1001), (1001, 23, TECH_NONE)] {
             let n = s.prepare_node(epoch);
             let d = &mut s.node_data_mut(n).unwrap().fields;
-            d.mID = id;
-            d.mCosts[2] = cost;
-            d.mPrerequisite1 = prerequisite;
-            d.mPrerequisite2 = TECH_NONE;
-            d.mPrerequisite3 = TECH_NONE;
-            d.mPrerequisite4 = TECH_NONE;
+            d.id = id;
+            d.costs[2] = cost;
+            d.prerequisite1 = prerequisite;
+            d.prerequisite2 = TECH_NONE;
+            d.prerequisite3 = TECH_NONE;
+            d.prerequisite4 = TECH_NONE;
             let fields = s.fields_mut(n);
-            fields.mIsAvailable = true;
-            fields.mIsResearched = false;
-            fields.mIsObsolete = false;
-            fields.mScenEditorObsoleted = false;
-            fields.mObsoleteEpoch = 10;
+            fields.is_available = true;
+            fields.is_researched = false;
+            fields.is_obsolete = false;
+            fields.scen_editor_obsoleted = false;
+            fields.obsolete_epoch = 10;
             s.index_database_node(epoch, 0, n);
         }
         assert!(sum_safe(s, tree, 1000, &mut BTreeSet::new(), &[None]));
         let prereq = s.tree_get(tree, 1001).unwrap();
         assert_eq!(sum_record(&world, tree, 1000, 0), [0, 0, 38, 0, 0, 0, 0]);
-        world.tech_mut().fields_mut(prereq).mIsResearched = true;
+        world.tech_mut().fields_mut(prereq).is_researched = true;
         assert_eq!(sum_record(&world, tree, 1000, 0), [0, 0, 15, 0, 0, 0, 0]);
     }
 

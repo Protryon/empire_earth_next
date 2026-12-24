@@ -24,7 +24,7 @@ pub struct NodeView<'t> {
 impl<'t> PlayerView<'t> {
     /// Resolving the ID in the player record requires its technology store.
     pub fn tech_tree_id(&self) -> Option<TechTreeId> {
-        self.player().objects.mTechnologies
+        self.player().objects.technologies
     }
 
     pub fn tech_tree_in<'w>(&self, world: &'w crate::World) -> Option<TechTreeView<'w>> {
@@ -32,7 +32,7 @@ impl<'t> PlayerView<'t> {
     }
 
     pub fn epoch_in(&self, world: &crate::World) -> Option<i32> {
-        Some(world.tech().tree_fields(self.tech_tree_id()?).mCurrentEpoch)
+        Some(world.tech().tree_fields(self.tech_tree_id()?).current_epoch)
     }
 
     /// The computer player's record (`EeCpFields`), when this player object is a computer player.
@@ -62,9 +62,9 @@ impl<'t> TechTreeView<'t> {
     pub fn with_fields<R>(&self, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
         f(self.store.tree_fields(self.id))
     }
-    /// `mCurrentEpoch`
+    /// `current_epoch`
     pub fn current_epoch(&self) -> i64 {
-        self.with_fields(|t| t.mCurrentEpoch as i64)
+        self.with_fields(|t| t.current_epoch as i64)
     }
 
     pub fn node(&self, id: i64) -> Option<NodeView<'t>> {
@@ -93,17 +93,17 @@ impl<'t> NodeView<'t> {
     pub fn fields(&self) -> EeTechNodeFields {
         *self.store.fields(self.id)
     }
-    /// `mData`'s record (`EeTechNodeDataFields`, a copy; None while the node has no data)
+    /// `data`'s record (`EeTechNodeDataFields`, a copy; None while the node has no data)
     pub fn data(&self) -> Option<EeTechNodeDataFields> {
         self.store.node_data(self.id).map(|d| d.fields)
     }
     /// `mData->mID` (-1 without data)
     pub fn id(&self) -> i64 {
-        self.data().map_or(-1, |d| d.mID as i64)
+        self.data().map_or(-1, |d| d.id as i64)
     }
-    /// `mIsResearched`
+    /// `is_researched`
     pub fn researched(&self) -> bool {
-        self.fields().mIsResearched
+        self.fields().is_researched
     }
 }
 

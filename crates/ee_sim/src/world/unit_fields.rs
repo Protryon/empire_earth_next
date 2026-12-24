@@ -8,8 +8,6 @@
 //! These records are the only copy of a unit's state. Every reader, the views (view.rs) and the unit store
 //! (ee_sim::units::store) included, goes to them.
 
-#![allow(non_snake_case)]
-
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 use crate::ids::{
@@ -23,270 +21,270 @@ use crate::ids::{
 pub struct EeUnitsRtsUnitFields {
     /// +0x08 the unit whose link in the world's tile chain this is, its own (`None`: not a valid target; the unit
     /// calamities' Virtual4C)
-    pub mTileNode: Option<UnitId>,
+    pub tile_node: Option<UnitId>,
     /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
-    pub mNext: Option<UnitId>,
-    pub mPrevious: Option<UnitId>,
+    pub next: Option<UnitId>,
+    pub previous: Option<UnitId>,
     /// +0x14 its tile (`None`: off the map / not selectable by the hot keys)
-    pub mTile: Option<TilePos>,
+    pub tile: Option<TilePos>,
     /// +0x18 its owner
-    pub mPlayer: Option<PlayerId>,
+    pub player: Option<PlayerId>,
     /// the unit's tile (-10000: off the map)
-    pub mTileX: i32,
-    pub mTileY: i32,
+    pub tile_x: i32,
+    pub tile_y: i32,
     /// the unit's id (0xffffffff: none; the owner in its top byte)
-    pub mUnitID: u32,
+    pub unit_id: u32,
     /// saved
-    pub mIsQueuedForDelete: bool,
+    pub is_queued_for_delete: bool,
     /// saved as false; Load clears it
-    pub mIsEditorSelected: bool,
+    pub is_editor_selected: bool,
     /// true after the constructor
-    pub mIsNodeFreed: bool,
+    pub is_node_freed: bool,
     /// named by the asserts "this->mIsValid == true"
-    pub mIsValid: bool,
+    pub is_valid: bool,
     /// New (port): RTSUnit 0, EEUnit 1, EEComplexUnit 2 (ee/EEUnitKind.h; ee_sim::units::kinds' `EE_OBJECT_*`)
-    pub mObjectKind: EeUnitsObjectKind,
+    pub object_kind: EeUnitsObjectKind,
     /// New (port): it has an entry in the unit store (ee_sim::units::store)
-    pub mInUnitStore: bool,
+    pub in_unit_store: bool,
 }
 
 /// A unit object's class as data: each constructor sets its class's value first thing and each destructor its own on entry.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsObjectKind {
-    pub mValue: u8,
+    pub value: u8,
 }
 
 /// `EEUnit`'s plain members (ee/EEUnit.h), then its class, complex unit and stats handles (units round 10).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitFields {
     /// saved
-    pub mResourceType: u32,
+    pub resource_type: u32,
     /// > 0: alive (a load holds the saved fraction's float bits here until `FinishLoad`)
-    pub mHitPoints: i32,
+    pub hit_points: i32,
     /// what a resource has left (saved)
-    pub mResourceAmount: i32,
+    pub resource_amount: i32,
     /// +0x2c
-    pub mUnitClass: Option<ClassId>,
+    pub unit_class: Option<ClassId>,
     /// +0x30: the complex unit this unit belongs to (`Some(self_id)` for a complex unit, `None` for a plain `EEUnit`)
-    pub mComplexUnit: Option<UnitId>,
+    pub complex_unit: Option<UnitId>,
     /// +0x34 (provisional name)
-    pub mStats: Option<StatsHandle>,
+    pub stats: Option<StatsHandle>,
 }
 
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), pointer members, collision tile, effect handles, points, orientations,
 /// color, patrol group, and owned arrays.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitsComplexUnitFields {
-    pub mHeight: f32,
-    pub mInitialContactHeading: f32,
-    pub mOpacity: f32,
-    pub mF21C: f32,
-    pub mF220: f32,
-    pub mLaunchYaw: f32,
-    pub mOpenFraction: f32,
-    pub mHealSearchTimer: f32,
-    pub mPushVelocityX: f32,
-    pub mPushVelocityY: f32,
-    pub mVelocity: f32,
-    pub mAnimationFraction: f32,
-    pub mGrowth: f32,
-    pub mCollisionRadius: f32,
-    pub mCollisionResolutionCount: f32,
-    pub mF24C: f32,
-    pub mSight: f32,
-    pub mCalamityFlags: u32,
+    pub height: f32,
+    pub initial_contact_heading: f32,
+    pub opacity: f32,
+    pub f21c: f32,
+    pub f220: f32,
+    pub launch_yaw: f32,
+    pub open_fraction: f32,
+    pub heal_search_timer: f32,
+    pub push_velocity_x: f32,
+    pub push_velocity_y: f32,
+    pub velocity: f32,
+    pub animation_fraction: f32,
+    pub growth: f32,
+    pub collision_radius: f32,
+    pub collision_resolution_count: f32,
+    pub f24c: f32,
+    pub sight: f32,
+    pub calamity_flags: u32,
     /// unsigned: AIStep compares it with the game time unsigned
-    pub mNextTriggerTime: u32,
-    pub mCurrentResearch: i32,
-    pub mAnimation: u32,
-    pub mCurrentPhysicsAction: u32,
-    pub mCurrentPhysicsOrder: u32,
-    pub mFacing: u32,
-    pub mGateDirection: u32,
-    pub mNumBuilders: i32,
-    pub mCrewHitPoints: i32,
-    pub mProductionTime: i32,
-    pub mTrailEffectTimer: i32,
+    pub next_trigger_time: u32,
+    pub current_research: i32,
+    pub animation: u32,
+    pub current_physics_action: u32,
+    pub current_physics_order: u32,
+    pub facing: u32,
+    pub gate_direction: u32,
+    pub num_builders: i32,
+    pub crew_hit_points: i32,
+    pub production_time: i32,
+    pub trail_effect_timer: i32,
     /// a load holds the saved fraction's float bits here until `FinishLoad`
-    pub mGarrisonCount: i32,
-    pub mGarrisonPopulation: i32,
+    pub garrison_count: i32,
+    pub garrison_population: i32,
     /// a load holds the saved fraction's float bits here until `FinishLoad`
-    pub mFlightTime: i32,
-    pub mRegenerationTimer: i32,
-    pub mExitingUnitID: i32,
-    pub mFormationSlot: u32,
+    pub flight_time: i32,
+    pub regeneration_timer: i32,
+    pub exiting_unit_id: i32,
+    pub formation_slot: u32,
     /// a load holds the saved fraction's float bits here until `FinishLoad`
-    pub mLastHitPoints: i32,
-    pub mReloadTimer: i32,
-    pub mCargoRoom: i32,
-    pub mRottingAwayTime: i32,
-    pub mTargetSearchTimer: i32,
-    pub mNumAreaEffects: u32,
-    pub mWakeTimer: i32,
-    pub mWorkTimer: i32,
-    pub mPositiveMorale: i32,
-    pub mNegativeMorale: i32,
-    pub mPowerRegenTimer: i32,
+    pub last_hit_points: i32,
+    pub reload_timer: i32,
+    pub cargo_room: i32,
+    pub rotting_away_time: i32,
+    pub target_search_timer: i32,
+    pub num_area_effects: u32,
+    pub wake_timer: i32,
+    pub work_timer: i32,
+    pub positive_morale: i32,
+    pub negative_morale: i32,
+    pub power_regen_timer: i32,
     /// a load holds the saved fraction's float bits here until `FinishLoad`
-    pub mPower: i32,
-    pub mNumPathRequests: i32,
-    pub mIsCollidable: i32,
-    pub mFormationRank: i32,
-    pub mWaterState: i32,
-    pub mAmmunition: u32,
-    pub mWeaponTagPoint: u32,
-    pub mNumOrbitals: u32,
-    pub mNumWheels: u32,
-    pub mNumTurretAngles: i32,
-    pub mU2FC: u32,
-    pub mAnimationTime: u32,
-    pub mConversionStartTime: u32,
-    pub mTimesUpdated: u32,
-    pub mNextFrame: i32,
-    pub mGrazeTime: u32,
-    pub mGrowTime: u32,
-    pub mNumAttackers: u32,
+    pub power: i32,
+    pub num_path_requests: i32,
+    pub is_collidable: i32,
+    pub formation_rank: i32,
+    pub water_state: i32,
+    pub ammunition: u32,
+    pub weapon_tag_point: u32,
+    pub num_orbitals: u32,
+    pub num_wheels: u32,
+    pub num_turret_angles: i32,
+    pub u2fc: u32,
+    pub animation_time: u32,
+    pub conversion_start_time: u32,
+    pub times_updated: u32,
+    pub next_frame: i32,
+    pub graze_time: u32,
+    pub grow_time: u32,
+    pub num_attackers: u32,
     /// the cloak's timer (the cloaking calamity sets it)
-    pub mCloaked: u32,
+    pub cloaked: u32,
     /// a game time (compared unsigned)
-    pub mPushImmuneUntil: u32,
-    pub mCamouflageTimer: u32,
-    pub mU32C: u32,
-    pub mAIState: i32,
-    pub mL334: i32,
-    pub mL338: i32,
-    pub mCollisionState: u16,
-    pub mExperience: u16,
-    pub mIsDeletable: bool,
-    pub mIsCommandable: bool,
-    pub mIsClearanceGranted: bool,
-    pub mIsAnimationPaused: bool,
-    pub mIsPaidFor: bool,
-    pub mIsCloakable: bool,
-    pub mIsCloaked: bool,
-    pub mIsDisabled: bool,
-    pub mIsLocked: bool,
-    pub mIsTinted: bool,
-    pub mIsPathDone: bool,
-    pub mHasArrived: bool,
-    pub mIsBuilt: bool,
-    pub mIsDetachedFromAI: bool,
-    pub mIsFiringHigh: bool,
-    pub mB34F: bool,
-    pub mIsRegrowing: bool,
-    pub mIsFoundation: bool,
-    pub mCanBeHidden: bool,
-    pub mIsCitizen: bool,
-    pub mIsPacked: bool,
-    pub mIsSpecialAttack: bool,
+    pub push_immune_until: u32,
+    pub camouflage_timer: u32,
+    pub u32c: u32,
+    pub ai_state: i32,
+    pub l334: i32,
+    pub l338: i32,
+    pub collision_state: u16,
+    pub experience: u16,
+    pub is_deletable: bool,
+    pub is_commandable: bool,
+    pub is_clearance_granted: bool,
+    pub is_animation_paused: bool,
+    pub is_paid_for: bool,
+    pub is_cloakable: bool,
+    pub is_cloaked: bool,
+    pub is_disabled: bool,
+    pub is_locked: bool,
+    pub is_tinted: bool,
+    pub is_path_done: bool,
+    pub has_arrived: bool,
+    pub is_built: bool,
+    pub is_detached_from_ai: bool,
+    pub is_firing_high: bool,
+    pub b34f: bool,
+    pub is_regrowing: bool,
+    pub is_foundation: bool,
+    pub can_be_hidden: bool,
+    pub is_citizen: bool,
+    pub is_packed: bool,
+    pub is_special_attack: bool,
     /// untouched by the constructor and Load/Save
-    pub mU356: u16,
-    pub mDisabledReason: u32,
-    pub mPlanetID: u16,
-    pub mU35E: u16,
-    pub mRoll: f32,
+    pub u356: u16,
+    pub disabled_reason: u32,
+    pub planet_id: u16,
+    pub u35e: u16,
+    pub roll: f32,
     /// port: a human shift-queued a build or repair (EEMBuildUnit, EEMRepairUnit)
-    pub mHasShiftQueuedBuild: bool,
+    pub has_shift_queued_build: bool,
     /// +0x1b8 owned copies of the model's orbitals (was `EEOrbital**`)
-    pub mOrbitals: Vec<EeUnitsOrbital>,
+    pub orbitals: Vec<EeUnitsOrbital>,
     /// +0x1bc owned copies of the model's wheels (was `EEWheel**`)
-    pub mWheels: Vec<EeUnitsWheel>,
+    pub wheels: Vec<EeUnitsWheel>,
     /// +0x1c0 provisional name (drop object: the dropped class)
-    pub mLauncherClass: Option<ClassId>,
+    pub launcher_class: Option<ClassId>,
     /// +0x1c8 provisional name (0x5e407 and the teleport calamity call into it; the unit store reads it)
-    pub mActiveGroup: Option<GroupId>,
+    pub active_group: Option<GroupId>,
     /// +0x1cc: the unit carrying this one (None: selectable by the aircraft hot key; the fire and plague
     /// functors walk the chain to the outermost carrier)
-    pub mPreviousPart: Option<UnitId>,
+    pub previous_part: Option<UnitId>,
     /// +0x1d0 the next unit of a linked group (EEDoppelgangerManager 0x20278c walks it)
-    pub mNextPart: Option<UnitId>,
+    pub next_part: Option<UnitId>,
     /// +0x1d4
-    pub mHomeBase: Option<UnitId>,
+    pub home_base: Option<UnitId>,
     /// +0x1d8 provisional name (aircraft in an airport: its position is the holder's; the unit store reads it)
-    pub mContainer: Option<UnitId>,
+    pub container: Option<UnitId>,
     /// +0x1dc (released by Virtual04)
-    pub mLastAttacker: Option<UnitId>,
+    pub last_attacker: Option<UnitId>,
     /// +0x1e0 provisional name (SetOwner; referenced)
-    pub mOwner: Option<UnitId>,
-    /// +0x1e4 (Virtual04: mRegeneration->ReleaseHeld(this))
-    pub mHolder: Option<UnitId>,
+    pub owner: Option<UnitId>,
+    /// +0x1e4 (Virtual04: regeneration->ReleaseHeld(this))
+    pub holder: Option<UnitId>,
     /// +0x1e8 the unit's current script action (ee/EEUnitAction.h; the unit store reads it)
-    pub mCommand: Option<ActionHandle>,
-    /// +0x1ec: a goal (EECPASGUHero::CheckCondition tests its mKind == 0xb; EECPASGUProphet::CanStillCast casts it
+    pub command: Option<ActionHandle>,
+    /// +0x1ec: a goal (EECPASGUHero::CheckCondition tests its kind == 0xb; EECPASGUProphet::CanStillCast casts it
     /// to EEUnitGoal)
-    pub mActiveGoal: Option<GoalId>,
-    /// +0x1f0: the unit's goal (EEMAddPatrolPoint casts it to EEUGPatrol; mKind 0xb: not to be cloaked); the unit
+    pub active_goal: Option<GoalId>,
+    /// +0x1f0: the unit's goal (EEMAddPatrolPoint casts it to EEUGPatrol; kind 0xb: not to be cloaked); the unit
     /// store reads it
-    pub mGoalState: Option<GoalId>,
+    pub goal_state: Option<GoalId>,
     /// +0x1f4
-    pub mLastResource: Option<UnitId>,
+    pub last_resource: Option<UnitId>,
     /// +0x1f8 (SetGatheredResource: referenced, its +0x2b tested)
-    pub mGatheredResource: Option<UnitId>,
+    pub gathered_resource: Option<UnitId>,
     /// +0x1fc (a unit: the mining building tests its +0x2b/+0x40; provisional name)
-    pub mMine: Option<UnitId>,
+    pub mine: Option<UnitId>,
     /// +0x200 the unit's herd (EEHerd AddUnit 0xa1b45 sets it, RemoveUnit 0xa3749 clears it; the unit store reads
     /// it)
-    pub mHerd: Option<HerdHandle>,
+    pub herd: Option<HerdHandle>,
     /// +0x204 (ResizeTurretAngles: owned Vec<f32> of turret angles)
-    pub mTurretAngles: Vec<f32>,
+    pub turret_angles: Vec<f32>,
     /// +0x208 the unit's behaviour index into `EEUnitBehavior::sTable`
-    pub mBehavior: Option<BehaviorId>,
+    pub behavior: Option<BehaviorId>,
     /// +0x20c
-    pub mBlockingUnit: Option<UnitId>,
+    pub blocking_unit: Option<UnitId>,
     /// +0x25c
-    pub mSound: Option<SoundInstanceHandle>,
+    pub sound: Option<SoundInstanceHandle>,
     /// the tile of the last collision (-10000: none; units round 12, with the handles below)
-    pub mCollisionTile: EeUnitsTilePoint,
+    pub collision_tile: EeUnitsTilePoint,
     /// saved; -1: none (`ReleaseConversionEffect`)
-    pub mConversionEffect: EeUnitsEffectHandle,
+    pub conversion_effect: EeUnitsEffectHandle,
     /// saved; -1: none (`ReleaseHealEffect`)
-    pub mHealEffect: EeUnitsEffectHandle,
+    pub heal_effect: EeUnitsEffectHandle,
     /// the fire functor's effect on the unit (saved; 0: none)
-    pub mFireEffect: EeUnitsEffectHandle,
+    pub fire_effect: EeUnitsEffectHandle,
     // ---- units round 17: the math members, declared in the records header with their C++ classes
     /// +0x0dc (Set2DPosition; the teleport floors it; saved; -10000: none)
-    pub mU0DC: U2DPointFloat,
+    pub u0dc: U2DPointFloat,
     /// +0x10c provisional name (SetPosition; saved)
-    pub mProjectileStart: Ge3DPoint,
+    pub projectile_start: Ge3DPoint,
     /// +0x118 (three fldz; not saved)
-    pub mInitialContactLocation: Ge3DPoint,
+    pub initial_contact_location: Ge3DPoint,
     /// +0x124 (saved)
-    pub mLastMapPosition: Ge3DPoint,
+    pub last_map_position: Ge3DPoint,
     /// +0x17c (saved)
-    pub mAngularVelocity: GeOrientation,
+    pub angular_velocity: GeOrientation,
     /// +0x188 (saved)
-    pub mOrientation: GeOrientation,
+    pub orientation: GeOrientation,
     /// +0x1ac (1, 1, 1; saved)
-    pub mColor: GeColor,
+    pub color: GeColor,
     /// +0x1c4 (referenced; ee/EEPPatrolGroup.h names the type `EEPPatrolGroup`)
-    pub mPatrolGroup: Option<PatrolGroupId>,
+    pub patrol_group: Option<PatrolGroupId>,
     // ---- units round 18 / Phase 3 Step E3: owned Vec containers (were std::vector / std::deque)
     /// +0x06c the cargo
-    pub mCargo: Vec<Option<UnitId>>,
+    pub cargo: Vec<Option<UnitId>>,
     /// +0x048 the production queue
-    pub mBuildQueue: Vec<EeUnitsProductionEntry>,
+    pub build_queue: Vec<EeUnitsProductionEntry>,
     /// +0x0b4
-    pub mHeldUnits: Vec<Option<UnitId>>,
+    pub held_units: Vec<Option<UnitId>>,
     /// +0x0cc the script's unit variables (3 when made)
-    pub mUnitVariables: Vec<i32>,
+    pub unit_variables: Vec<i32>,
     /// +0x194 the tiles the path is bounded to
-    pub mBoundedPathTiles: Vec<EeUnitsTilePoint>,
+    pub bounded_path_tiles: Vec<EeUnitsTilePoint>,
     /// +0x058 the citizen's build targets (was a `std::deque<EEUnit*>`: pushed at either end, popped at the front)
-    pub mCitizenBuildQueue: Vec<Option<UnitId>>,
+    pub citizen_build_queue: Vec<Option<UnitId>>,
     /// +0x0a0 the attackers the unit ignores (`IgnoreTarget`; was a `std::deque`: the newest first)
-    pub mIgnoredTargets: Vec<EeUnitsIgnoredTarget>,
+    pub ignored_targets: Vec<EeUnitsIgnoredTarget>,
     // ---- player/tech round 8: the area-effect lists (were `EEUnitAreaEffectList` members at +0x0e4, +0x0f8)
     /// the unit's own area effects (ee_game area_effect_store.rs owns the array; freed by `~EEComplexUnit`)
-    pub mAreaEffects: crate::tech::area_effect::EeAreaEffectList,
+    pub area_effects: crate::tech::area_effect::EeAreaEffectList,
     /// the effects acting on the unit (likewise)
-    pub mAffectingAreaEffects: crate::tech::area_effect::EeAreaEffectList,
+    pub affecting_area_effects: crate::tech::area_effect::EeAreaEffectList,
 }
 
 impl EeUnitsComplexUnitFields {
     /// Disabled by a priest's or a hacker's spell: such a unit is left alone.
     pub fn is_in_a_spell(&self) -> bool {
         use ee_data::known::calamity::{LOGIC_BOMB, MIND_CONTROL};
-        self.mIsDisabled && matches!(self.mDisabledReason as i32, MIND_CONTROL | LOGIC_BOMB)
+        self.is_disabled && matches!(self.disabled_reason as i32, MIND_CONTROL | LOGIC_BOMB)
     }
 }
 
@@ -332,8 +330,8 @@ pub fn behavior_id_from_index(world: &crate::World, index: usize) -> Option<Beha
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsTilePoint {
-    pub mX: i32,
-    pub mY: i32,
+    pub x: i32,
+    pub y: i32,
 }
 
 /// An effect's handle (units round 12: the C++ `EEEffectHandle`, rust/cbindgen.toml's rename; ee/EEEffect.h has its
@@ -341,7 +339,7 @@ pub struct EeUnitsTilePoint {
 /// memory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsEffectHandle {
-    pub mValue: u32,
+    pub value: u32,
 }
 
 /// `EEComplexUnit::mBuildQueue`'s element (units round 11: the C++ `EEProductionEntry`, rust/cbindgen.toml's rename): a
@@ -349,8 +347,8 @@ pub struct EeUnitsEffectHandle {
 /// build entry stride and offsets are derived from it (layout.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsProductionEntry {
-    pub mTechnology: i32,
-    pub mFlag: i32,
+    pub technology: i32,
+    pub flag: i32,
 }
 
 /// `EEComplexUnit::mIgnoredTargets`' element (units round 11: the C++ `EEComplexUnitAttacker`, rust/cbindgen.toml's
@@ -358,14 +356,14 @@ pub struct EeUnitsProductionEntry {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsIgnoredTarget {
     /// the attacked unit's tile
-    pub mTileX: i32,
-    pub mTileY: i32,
+    pub tile_x: i32,
+    pub tile_y: i32,
     /// the attacker's tile
-    pub mFromX: i32,
-    pub mFromY: i32,
-    pub mUnitID: u32,
+    pub from_x: i32,
+    pub from_y: i32,
+    pub unit_id: u32,
     /// the game time the entry runs out (the tick's time plus 30000)
-    pub mTime: u32,
+    pub time: u32,
 }
 
 const _: fn() = || {
@@ -384,7 +382,7 @@ mod tests {
         let make = |handle, can_flee| {
             let mut data = SimulationData::default();
             data.behaviors.resize(4, None);
-            data.behaviors[1] = Some((handle, EeDataUnitBehaviorFields { mCanFlee: can_flee, ..Default::default() }));
+            data.behaviors[1] = Some((handle, EeDataUnitBehaviorFields { can_flee, ..Default::default() }));
             let mut world = crate::World::new();
             world.install_data(data.into());
             world
@@ -393,8 +391,8 @@ mod tests {
         let other = make(0x2000, false);
         let id = behavior_id_from_index(&first, 1);
         assert_eq!(id, Some(BehaviorId::new(1)));
-        assert!(behavior_fields(&first, id).unwrap().mCanFlee);
-        assert!(!behavior_fields(&other, id).unwrap().mCanFlee);
+        assert!(behavior_fields(&first, id).unwrap().can_flee);
+        assert!(!behavior_fields(&other, id).unwrap().can_flee);
         assert_eq!(behavior_handle(&first, id), 0x1000);
         assert_eq!(behavior_handle(&other, id), 0x2000);
         assert_eq!(other.data.behavior_index(0x1000), None);
@@ -411,16 +409,16 @@ mod tests {
         let (r, u, c) =
             (EeUnitsRtsUnitFields::default(), EeUnitsUnitFields::default(), EeUnitsComplexUnitFields::default());
         assert!(
-            r.mTileNode.is_none()
-                && r.mTile.is_none()
-                && r.mPlayer.is_none()
-                && u.mUnitClass.is_none()
-                && u.mStats.is_none()
-                && c.mLauncherClass.is_none()
-                && c.mOwner.is_none()
-                && c.mCommand.is_none()
-                && c.mHerd.is_none()
-                && c.mSound.is_none()
+            r.tile_node.is_none()
+                && r.tile.is_none()
+                && r.player.is_none()
+                && u.unit_class.is_none()
+                && u.stats.is_none()
+                && c.launcher_class.is_none()
+                && c.owner.is_none()
+                && c.command.is_none()
+                && c.herd.is_none()
+                && c.sound.is_none()
         );
     }
 }

@@ -43,7 +43,7 @@ impl ProjectileLaunch {
         match (entry, kind.0) {
             (UnitToPoint | BetweenUnits, 0x40) => {
                 let shooter = from.expect("beam source").complex_unit_in(world).expect("beam shooter");
-                Some(Self::Beam { tag: shooter.complex_fields().mWeaponTagPoint as i32 })
+                Some(Self::Beam { tag: shooter.complex_fields().weapon_tag_point as i32 })
             }
             (BetweenUnits, 0x21 | 0x26) => {
                 let target = to.expect("shot target").complex_unit_in(world).expect("complex target");
@@ -192,7 +192,7 @@ pub struct Tracer {
     pub timed: bool,
     /// `mIsImpactCreated`
     pub impact_created: bool,
-    /// `mWeaponTagPoint`: the shooter's (saved from 0.250)
+    /// `weapon_tag_point`: the shooter's (saved from 0.250)
     pub weapon_tag_point: i32,
 }
 
@@ -386,9 +386,9 @@ impl ProjectileClock {
         Self::Beam(BeamClock::new(
             beam,
             &TracerTick {
-                duration: fields.mDuration,
-                hit_age: fields.mParam5,
-                impact_age: fields.mParam7,
+                duration: fields.duration,
+                hit_age: fields.param5,
+                impact_age: fields.param7,
                 has_impact,
                 ..Default::default()
             },

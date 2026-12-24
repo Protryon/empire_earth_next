@@ -42,11 +42,11 @@ impl super::step::UnitStep<'_> {
         let Some(unit) = self.key.and_then(|key| self.world.units().get(key)) else {
             return BreathWeather::MissingUnit;
         };
-        let tile = unit.rts.mTile.and_then(|pos| self.world.map()?.tile_at_pos(pos));
+        let tile = unit.rts.tile.and_then(|pos| self.world.map()?.tile_at_pos(pos));
         if tile.is_some_and(|t| t.terrain_type() == TERRAIN_SNOW) {
             BreathWeather::Cold
         } else {
-            BreathWeather::CheckStorm([unit.rts.mTileX, unit.rts.mTileY])
+            BreathWeather::CheckStorm([unit.rts.tile_x, unit.rts.tile_y])
         }
     }
 }
@@ -65,7 +65,7 @@ impl AnimationSnapshot {
         // Only an explicit standalone rate supplies an unpublished clock.
         let tick = match crate::world::WorldView::from_world(world) {
             Some(view) => Some(view.tick_ms() as u32),
-            None => world.standalone_physics().map(|clock| clock.mTickTimeMs as u32),
+            None => world.standalone_physics().map(|clock| clock.tick_time_ms as u32),
         };
         Self::read(world, unit.into().get_in(world.units()), class, tick)
     }
@@ -82,29 +82,29 @@ impl AnimationSnapshot {
         // Foundations use player-specific graphics. Keep their clock
         // sampling after the graphics lookup.
         let model = match (unit, fields, stats, tick_ms) {
-            (Some(u), Some(_), Some(stats), Some(_)) if !u.complex.mIsFoundation => stats.links.mModel,
+            (Some(u), Some(_), Some(stats), Some(_)) if !u.complex.is_foundation => stats.links.model,
             _ => None,
         };
         let fallback_model = model.or_else(|| graphic.as_ref().and_then(UnitGraphic::model));
         let foundation = unit.is_some_and(|u| {
             use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
-            u.complex.mIsFoundation && object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
+            u.complex.is_foundation && object_kinds_of(u.rts.object_kind.value) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
         });
         Self {
             model,
             fallback_model,
             foundation,
             input: EeUnitsAnimateIn {
-                paused: unit.is_some_and(|u| u.complex.mIsAnimationPaused),
-                state: unit.map_or(0, |u| u.complex.mAnimation),
-                time: unit.map_or(0, |u| u.complex.mAnimationTime),
+                paused: unit.is_some_and(|u| u.complex.is_animation_paused),
+                state: unit.map_or(0, |u| u.complex.animation),
+                time: unit.map_or(0, |u| u.complex.animation_time),
                 frame: unit.map_or(0, |u| u.physical_model.frame),
                 tick_ms: tick_ms.unwrap_or_default(),
-                can_fire_over_walls: stats.is_some_and(|s| s.fields.mCanFireOverWalls),
-                velocity: unit.map_or(0., |u| u.complex.mVelocity),
-                yaw_velocity: unit.map_or(0., |u| u.complex.mAngularVelocity.yaw),
-                max_velocity: fields.map_or(0., |c| c.mMaxVelocity),
-                max_angular_velocity: fields.map_or(0., |c| c.mMaxAngularVelocity),
+                can_fire_over_walls: stats.is_some_and(|s| s.fields.can_fire_over_walls),
+                velocity: unit.map_or(0., |u| u.complex.velocity),
+                yaw_velocity: unit.map_or(0., |u| u.complex.angular_velocity.yaw),
+                max_velocity: fields.map_or(0., |c| c.max_velocity),
+                max_angular_velocity: fields.map_or(0., |c| c.max_angular_velocity),
                 ..Default::default()
             },
         }
@@ -167,16 +167,16 @@ impl AnimationSnapshot {
 
 fn apply_animation_model(input: &mut EeUnitsAnimateIn, graphic: &ee_data::tables::EeDataGraphicObjectFields) {
     let i = input.state as usize;
-    input.loops = graphic.mLoops[i];
-    input.speed_scaled = graphic.mIsSpeedScaled[i];
-    input.shares_frames = graphic.mSharesFrames[i];
-    input.hold_time = graphic.mHoldTimes[i];
-    input.start_frame = graphic.mStartFrames[i];
-    input.last_frame = graphic.mLastFrames[i];
-    input.frame_count = graphic.mFrameCounts[i];
-    input.frame_time = graphic.mFrameTimes[i];
-    input.sound1_frame = graphic.mSound1Frames[i];
-    input.sound2_frame = graphic.mSound2Frames[i];
+    input.loops = graphic.loops[i];
+    input.speed_scaled = graphic.is_speed_scaled[i];
+    input.shares_frames = graphic.shares_frames[i];
+    input.hold_time = graphic.hold_times[i];
+    input.start_frame = graphic.start_frames[i];
+    input.last_frame = graphic.last_frames[i];
+    input.frame_count = graphic.frame_counts[i];
+    input.frame_time = graphic.frame_times[i];
+    input.sound1_frame = graphic.sound1_frames[i];
+    input.sound2_frame = graphic.sound2_frames[i];
 }
 
 /// Resolve the unit's own graphic and scale from the same borrowed upgrade.
@@ -189,47 +189,47 @@ pub struct UnitGraphic<'w> {
 
 impl<'w> UnitGraphic<'w> {
     pub fn read(world: &'w crate::World, unit: &'w crate::world::Unit) -> Self {
-        let stats = unit.unit.mStats.and_then(|id| world.upgrade(id));
+        let stats = unit.unit.stats.and_then(|id| world.upgrade(id));
         Self { world, unit, stats }
     }
 
     pub fn scale(&self) -> Option<f32> {
-        self.stats.map(|stats| stats.fields.mScale)
+        self.stats.map(|stats| stats.fields.scale)
     }
 
     /// Foundation graphics use the actual unit class even when a different
     /// class dispatched Animate. The clock still uses the dispatching class.
     pub fn model(&self) -> Option<GraphicObjectHandle> {
         let u = self.unit;
-        if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation {
-            let class = u.unit.mUnitClass.and_then(|id| self.world.class(id));
-            crate::units::uu_body::foundation_graphic(self.world, u.rts.mPlayer, class)
+        if u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.is_foundation {
+            let class = u.unit.unit_class.and_then(|id| self.world.class(id));
+            crate::units::uu_body::foundation_graphic(self.world, u.rts.player, class)
         } else {
-            self.stats.and_then(|s| s.links.mModel)
+            self.stats.and_then(|s| s.links.model)
         }
     }
 
     #[cfg(not(test))]
     pub(crate) fn attack_set(world: &'w crate::World, unit: Option<&'w crate::world::Unit>) -> u32 {
-        unit.filter(|u| u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+        unit.filter(|u| u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
             .map_or(0, |u| Self::read(world, u).attack_state())
     }
 
     pub(super) fn attack_state(&self) -> u32 {
-        let Some(class) = self.unit.unit.mUnitClass.and_then(|id| self.world.class(id)) else { return 0 };
+        let Some(class) = self.unit.unit.unit_class.and_then(|id| self.world.class(id)) else { return 0 };
         let Some(stats) = self.stats else { return 0 };
         let cx = &self.unit.complex;
         crate::units::cu_wheel::attack_frame_set(
-            cx.mIsSpecialAttack,
-            class.fields.mUnitType,
-            stats.fields.mCanFireOverWalls,
-            cx.mIsFiringHigh,
+            cx.is_special_attack,
+            class.fields.unit_type,
+            stats.fields.can_fire_over_walls,
+            cx.is_firing_high,
         ) as u32
     }
     fn attack_progress(&self) -> Option<(u32, u32)> {
         let state = self.attack_state();
         let cx = &self.unit.complex;
-        (state == cx.mAnimation && !cx.mIsAnimationPaused).then_some((state, self.unit.physical_model.frame))
+        (state == cx.animation && !cx.is_animation_paused).then_some((state, self.unit.physical_model.frame))
     }
 }
 
@@ -374,7 +374,7 @@ impl super::step::UnitStep<'_> {
     /// The goal is never called under this borrow.
     pub(super) fn aim_turrets(self, point: Option<[f32; 2]>) -> Option<GoalId> {
         let unit = self.world.units().get(self.key?)?;
-        let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
+        let class = unit.unit.unit_class.and_then(|id| self.world.class(id));
         let handle = super::uu_body::linked_graphic(self.world, unit, class);
         let row = self.world.graphics().lookup(handle)?;
         let mounts = row.turret_mounts();
@@ -386,15 +386,15 @@ impl super::step::UnitStep<'_> {
             Ok(input) => input,
             Err(goal) => return Some(goal),
         };
-        input.alive = unit.unit.mHitPoints > 0;
+        input.alive = unit.unit.hit_points > 0;
         if !input.aim && !input.alive {
             return None;
         }
-        if let Some(stats) = unit.unit.mStats.and_then(|id| self.world.upgrade(id)) {
-            input.scale = stats.fields.mScale;
-            input.turn_rate = stats.fields.mTurretMaxAngularVelocity;
+        if let Some(stats) = unit.unit.stats.and_then(|id| self.world.upgrade(id)) {
+            input.scale = stats.fields.scale;
+            input.turn_rate = stats.fields.turret_max_angular_velocity;
         }
-        input.tick_seconds = self.world.simulation_clock().map_or(0., |p| p.mTickSeconds);
+        input.tick_seconds = self.world.simulation_clock().map_or(0., |p| p.tick_seconds);
         input.location = unit.physical_model.location.m;
         let mut parts: Vec<_> = mounts
             .iter()
@@ -410,7 +410,7 @@ impl super::step::UnitStep<'_> {
 
     pub(super) fn turn_mounts(self, input: &EeUnitsTurretsIn, parts: &mut [super::turret::EeUnitsTurretPart]) {
         let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
-        let angles = &mut unit.complex.mTurretAngles;
+        let angles = &mut unit.complex.turret_angles;
         for (index, part) in parts.iter_mut().enumerate() {
             part.angle = angles[index];
         }
@@ -432,7 +432,7 @@ pub(super) enum TurretAim {
 
 impl TurretAim {
     pub(super) fn read(world: &crate::World, unit: Option<&crate::world::Unit>) -> Self {
-        let Some(id) = unit.and_then(|u| u.complex.mGoalState) else {
+        let Some(id) = unit.and_then(|u| u.complex.goal_state) else {
             return Self::Rest;
         };
         let Some(goal) = world.goals().get(id) else {
@@ -451,7 +451,7 @@ impl TurretAim {
                 } else {
                     Self::Point(
                         crate::units::rec::unit_in(world, target)
-                            .map_or([0.; 2], |u| [u.rts.mTileX as f32, u.rts.mTileY as f32]),
+                            .map_or([0.; 2], |u| [u.rts.tile_x as f32, u.rts.tile_y as f32]),
                     )
                 }
             }
@@ -519,7 +519,7 @@ impl RippleStep {
     /// Only a unit standing on water leaves ripples.
     #[cfg(not(test))]
     pub(super) fn on_water(world: &crate::World, unit: &crate::world::Unit) -> bool {
-        let tile = unit.rts.mTile.and_then(|at| world.map()?.tile_at_pos(at));
+        let tile = unit.rts.tile.and_then(|at| world.map()?.tile_at_pos(at));
         tile.is_some_and(|tile| Self::water(tile.terrain_type()))
     }
 
@@ -541,12 +541,12 @@ impl RippleStep {
                 if !Self::on_water(world, unit) {
                     return None;
                 }
-                let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.mVelocity;
-                let tick = world.simulation_clock().map_or(0, |p| p.mTickTimeMs);
-                let effect = target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect));
+                let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.velocity;
+                let tick = world.simulation_clock().map_or(0, |p| p.tick_time_ms);
+                let effect = target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.ripple_effect));
                 let model = super::host_fwd::UnitModel::linked(world, Some(unit));
                 Some((
-                    unit.complex.mWakeTimer,
+                    unit.complex.wake_timer,
                     rate,
                     tick,
                     effect,
@@ -563,7 +563,7 @@ impl RippleStep {
         }
         let interval = effect.map_or([0; 2], |r| {
             let fx = r.fields();
-            [fx.mTime1, fx.mTime2 as u32]
+            [fx.time1, fx.time2 as u32]
         });
         Some(Self { timer, rate, tick, interval, model, pose, scale })
     }
@@ -680,7 +680,7 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
                     let Some(at) = ripple(location, ground) else { continue };
                     let Some(row) = world.unit_classes().by_handle(class) else { continue };
                     world.emit_effect(EffectRequest {
-                        graphic_effect: row.links.mRippleEffect,
+                        graphic_effect: row.links.ripple_effect,
                         place: EffectPlace::Transformation(at),
                     });
                     break;
@@ -699,9 +699,9 @@ impl super::step::UnitStep<'_> {
         tick_ms: Option<i32>,
     ) -> Option<crate::combat::EeCombatRegenerateIn> {
         let unit = self.key.and_then(|key| self.world.units().get(key));
-        let stats = unit.and_then(|u| self.world.upgrade(u.unit.mStats));
+        let stats = unit.and_then(|u| self.world.upgrade(u.unit.stats));
         if garrison
-            && (stats.is_none_or(|s| s.fields.mHealingPoints == 0) || unit.is_none_or(|u| u.complex.mCargo.is_empty()))
+            && (stats.is_none_or(|s| s.fields.healing_points == 0) || unit.is_none_or(|u| u.complex.cargo.is_empty()))
         {
             return None;
         }
@@ -710,11 +710,11 @@ impl super::step::UnitStep<'_> {
             return Some(Default::default());
         };
         Some(crate::combat::EeCombatRegenerateIn {
-            timer: u.complex.mRegenerationTimer,
+            timer: u.complex.regeneration_timer,
             tick_ms,
-            hit_points: u.unit.mHitPoints,
-            regeneration: stats.fields.mRegeneration,
-            max_hit_points: stats.fields.mMaxHitPoints,
+            hit_points: u.unit.hit_points,
+            regeneration: stats.fields.regeneration,
+            max_hit_points: stats.fields.max_hit_points,
             interval: 0,
         })
     }
@@ -808,7 +808,7 @@ impl HealingPass {
                     let class = *class;
                     self.stage = HealingStage::AfterWork(class);
                     if crate::world::ClassView::from_world_handle(world, class)
-                        .is_some_and(|c| c.unit_class().fields.mIsMedic)
+                        .is_some_and(|c| c.unit_class().fields.is_medic)
                     {
                         super::ucp_people::game::heal_search(world, unit);
                         let goal = super::unit_queries::UnitQueries { class, unit }.resolve(world).current_goal();
@@ -821,7 +821,7 @@ impl HealingPass {
                 #[cfg(not(test))]
                 HealingStage::AfterWork(class) => {
                     let query = super::unit_queries::UnitQueries { class: *class, unit };
-                    if query.resolve(world).stats().is_none_or(|stats| stats.mRegeneration <= 0) {
+                    if query.resolve(world).stats().is_none_or(|stats| stats.regeneration <= 0) {
                         return None;
                     }
                     self.stage = HealingStage::Begin(Healing::Body);
@@ -832,7 +832,7 @@ impl HealingPass {
                         return None;
                     }
                     let garrison = matches!(kind, Healing::Garrison);
-                    let tick = world.unit_clock().map(|p| p.mTickTimeMs);
+                    let tick = world.unit_clock().map(|p| p.tick_time_ms);
                     let mut input = super::step::UnitStep::for_tick(world, unit).regeneration(garrison, tick)?;
                     input.interval = world.data.rules.combat.regeneration_interval;
                     self.trace = world
@@ -930,15 +930,15 @@ pub fn regenerate<H: UcHost + ?Sized>(
 /// removed from the map's unit region of its tile.
 pub(super) fn region(world: &mut crate::World, simple: Option<UnitHandle>, add: bool) {
     let Some(u) = crate::units::rec::unit_in(world, simple) else { return };
-    if u.rts.mTileNode.is_none()
-        || u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
-            [ee_data::known::unit::WAYPOINT, ee_data::known::unit::PATHPOINT].contains(&(c.fields.mUnitType as i32))
+    if u.rts.tile_node.is_none()
+        || u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| {
+            [ee_data::known::unit::WAYPOINT, ee_data::known::unit::PATHPOINT].contains(&(c.fields.unit_type as i32))
         })
     {
         return;
     }
-    let complex = world.units().key_of_opt(u.unit.mComplexUnit);
-    let tile = [u.rts.mTileX, u.rts.mTileY];
+    let complex = world.units().key_of_opt(u.unit.complex_unit);
+    let tile = [u.rts.tile_x, u.rts.tile_y];
     let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) else { return };
     let [x, y] = tile.map(|axis| axis.wrapping_div(table.size()) as u32);
     if add {

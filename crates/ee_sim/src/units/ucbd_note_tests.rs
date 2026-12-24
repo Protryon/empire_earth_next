@@ -138,19 +138,19 @@ fn a_note_belongs_to_one_world_and_takes_its_step() {
         let nested = recorded_on("class-body-nested", second.shared.recording.clone(), |_| {
             second.publish_clock();
             second.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-                mNumTicksDone: 55,
+                num_ticks_done: 55,
                 ..second.saved_physics()
             });
             Note::of(&second, 7).commit(&second);
             first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-                mNumTicksDone: 12,
+                num_ticks_done: 12,
                 ..first.saved_physics()
             });
             pending.commit(&first);
         });
         assert!(nested.is_empty());
         first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mNumTicksDone: 13,
+            num_ticks_done: 13,
             ..first.saved_physics()
         });
         Note::of(&first, 2).commit(&first);
@@ -166,8 +166,8 @@ fn a_note_belongs_to_one_world_and_takes_its_step() {
 fn note_words_read_the_live_path_then_observe_removal() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mUnitID = 17;
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.unit_id = 17;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let mut path = Box::<crate::units::waypoints::EeUnitsWaypoints>::default();
     path.push_back(crate::units::waypoints::EeUnitsWaypoint {
         location: [2.0, 3.0, 4.0],

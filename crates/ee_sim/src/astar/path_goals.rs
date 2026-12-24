@@ -41,7 +41,7 @@ pub struct EeAStarPathGoal {
     /// `mGoalTile`
     pub goal_x: i32,
     pub goal_y: i32,
-    /// `mUnit`
+    /// `unit`
     pub walker: Option<UnitId>,
     /// `mModifier` (absent for default tests and costs)
     pub modifier: Option<TileModifier>,

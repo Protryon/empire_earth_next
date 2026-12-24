@@ -20,17 +20,17 @@ const CHECKSUM_SCALE: f32 = -1000.0;
 /// The map's numbers the bodies read (`RTSMap`'s and `EEMap`'s plain members, names kept).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppMapDims {
-    /// `mSize`: the square's side in tiles
+    /// `size`: the square's side in tiles
     pub size: i32,
-    /// `mL195610` and `mL195614`: the diamond's two side lengths
+    /// `l195610` and `l195614`: the diamond's two side lengths
     pub l195610: i32,
     pub l195614: i32,
-    /// `mF1955F4`: the tile height (`GetF1955F4`)
+    /// `f1955f4`: the tile height (`GetF1955F4`)
     pub f1955f4: f32,
-    /// `mU195650`: the base terrain; `mU19565C`: the cliff terrain
+    /// `u195650`: the base terrain; `u19565c`: the cliff terrain
     pub base_terrain: i32,
     pub cliff_terrain: i32,
-    /// `mU19561C`: the player count
+    /// `u19561c`: the player count
     pub players: u32,
 }
 
@@ -47,7 +47,7 @@ pub struct Terrain {
 pub trait MapHost {
     /// `GetTile(x, y) != NULL`
     fn tile(&mut self, x: i32, y: i32) -> bool;
-    /// the tile's `mTerrainType` (the tile exists)
+    /// the tile's `terrain_type` (the tile exists)
     fn terrain_type(&mut self, x: i32, y: i32) -> i32;
     /// `GetTile(x, y)->SetTerrainType(t, (x, y), this)` (the tile exists)
     fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: i32);
@@ -218,12 +218,12 @@ pub fn compute_checksum(world: &mut crate::World) -> i32 {
         None => world.map(),
     };
     let Some(map) = map else { return 0 };
-    let size = u(map.rts.mSize);
+    let size = u(map.rts.size);
     if size == 0 {
         return 0;
     }
     let handle = map.key();
-    let before = map.fields.mChecksumCursor;
+    let before = map.fields.checksum_cursor;
     let start_x = before % size;
     let start_y = before / size;
     let mut sum: i32 = 0;
@@ -233,12 +233,12 @@ pub fn compute_checksum(world: &mut crate::World) -> i32 {
         for x in start_x..end_x {
             let Some(tile) = map.tile(i64::from(x), i64::from(y)) else { continue };
             sum = sum.wrapping_add(tile.terrain_type());
-            for player in 0..map.rts.mU19561C {
+            for player in 0..map.rts.u19561c {
                 sum = sum.wrapping_add(tile.visibility(player as usize) as i32);
             }
             for &id in tile.doppelgangers() {
                 let image = crate::units::obj_fields::DoppelgangerView::new(world, id).expect("live tile image");
-                sum = sum.wrapping_add(image.unit().expect("live image unit").rts.mUnitID as i32);
+                sum = sum.wrapping_add(image.unit().expect("live image unit").rts.unit_id as i32);
             }
             // A tile-only standalone map has no corner heights.
             if map.terrain.point_rows().is_empty() {
@@ -261,7 +261,7 @@ pub fn compute_checksum(world: &mut crate::World) -> i32 {
             next
         }
     };
-    world.map_by_handle_mut(handle).expect("sampled map").fields.mChecksumCursor = cursor;
+    world.map_by_handle_mut(handle).expect("sampled map").fields.checksum_cursor = cursor;
     let recording = &world.shared.recording;
     if recording.active() {
         let mut r = Payload::default();

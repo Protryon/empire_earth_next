@@ -95,7 +95,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
             let pending = destination.and_then(|target| {
                 read_unit_in(
                     UnitKey::of(caster),
-                    |_, unit| Some(CastOrder { class: row, caster: unit.rts.mUnitID, player, target }),
+                    |_, unit| Some(CastOrder { class: row, caster: unit.rts.unit_id, player, target }),
                     sim_world,
                 )
             });
@@ -121,8 +121,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
                 let _guard = crate::sim_world::WorldScope::read_guard();
                 owner.inspect(std::panic::Location::caller(), |world| {
                     world.active_casts.iter().rev().find_map(|cast| {
-                        let class = world.calamity_classes.class(ClassKey::Handle(cast.links.mClass))?;
-                        (i64::from(kind_number(class.kind)) == class_enum).then_some(cast.fields.mTimeAlive as i32)
+                        let class = world.calamity_classes.class(ClassKey::Handle(cast.links.class))?;
+                        (i64::from(kind_number(class.kind)) == class_enum).then_some(cast.fields.time_alive as i32)
                     })
                 })
             })

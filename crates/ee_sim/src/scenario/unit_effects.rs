@@ -22,28 +22,28 @@ impl UnitMutation for ComplexEdit {
     type Output = ();
     fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) {
         let Some(unit) = world.units().get_by_handle(part) else { return };
-        if matches!(self, Self::Stance(_)) && unit.unit.mHitPoints <= 0 {
+        if matches!(self, Self::Stance(_)) && unit.unit.hit_points <= 0 {
             return;
         }
-        let Some(id) = unit.unit.mComplexUnit else { return };
+        let Some(id) = unit.unit.complex_unit else { return };
         let Some(current) = world.units().get(id) else { return };
         match self {
             Self::Stance(Stance::Lock(locked)) => set_part_locks(world.units_mut(), id, locked),
             Self::Stance(Stance::Behavior(index)) => {
-                if !crate::world::unit_fields::behavior_matches(world, current.complex.mBehavior, index) {
+                if !crate::world::unit_fields::behavior_matches(world, current.complex.behavior, index) {
                     let behavior = crate::world::unit_fields::behavior_id_from_index(world, index);
-                    world.units_mut().get_mut(id).expect("resolved unit").complex.mBehavior = behavior;
+                    world.units_mut().get_mut(id).expect("resolved unit").complex.behavior = behavior;
                 }
             }
             Self::Deletable(value) => {
-                world.units_mut().get_mut(id).expect("resolved unit").complex.mIsDeletable = value
+                world.units_mut().get_mut(id).expect("resolved unit").complex.is_deletable = value
             }
             Self::Commandable(value) => {
-                world.units_mut().get_mut(id).expect("resolved unit").complex.mIsCommandable = value
+                world.units_mut().get_mut(id).expect("resolved unit").complex.is_commandable = value
             }
             Self::Flight(value) => {
-                if current.complex.mFlightTime != value {
-                    world.units_mut().get_mut(id).expect("resolved unit").complex.mFlightTime = value;
+                if current.complex.flight_time != value {
+                    world.units_mut().get_mut(id).expect("resolved unit").complex.flight_time = value;
                 }
             }
         }
@@ -57,8 +57,8 @@ impl UnitMutation for DetachTask {
     type Output = Option<UnitHandle>;
     fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) -> Option<UnitHandle> {
         let unit = world.units().get_by_handle(part)?;
-        let owner = unit.rts.mPlayer.and_then(|id| world.player_key(id));
-        let complex = unit.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
+        let owner = unit.rts.player.and_then(|id| world.player_key(id));
+        let complex = unit.unit.complex_unit.and_then(|id| world.units().key_of(id));
         crate::units::player_kind::detach_in(world, owner, complex);
         complex
     }
@@ -72,15 +72,15 @@ impl UnitMutation for TaskPermissions {
     type Output = ();
     fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) {
         let Some(unit) = world.units().get_by_handle(part) else { return };
-        let Some(root) = unit.unit.mComplexUnit else { return };
+        let Some(root) = unit.unit.complex_unit else { return };
         // Installed tasks read class records directly even without a published view.
         let deletable = (self.installed || crate::world::WorldView::header_of(world).is_some())
             && crate::world::UnitView::from_world_handle(world, part)
                 .and_then(|u| u.class_in(world))
-                .is_some_and(|c| c.unit_class().fields.mIsDeletable);
+                .is_some_and(|c| c.unit_class().fields.is_deletable);
         if let Some(unit) = world.units_mut().get_mut(root) {
-            unit.complex.mIsCommandable = true;
-            unit.complex.mIsDeletable = deletable;
+            unit.complex.is_commandable = true;
+            unit.complex.is_deletable = deletable;
         }
     }
 }
@@ -92,17 +92,17 @@ fn task_permissions_resolve_the_root_again_after_enabling() {
     let (old, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (part, source) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(old);
-    world.units_mut().get_mut(old).unwrap().complex.mIsCommandable = false;
+    world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(old);
+    world.units_mut().get_mut(old).unwrap().complex.is_commandable = false;
     assert_eq!(DetachTask.apply(&mut world, Some(source)), Some(handle));
-    assert!(world.units().get(old).unwrap().complex.mIsDetachedFromAI);
-    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(new);
-    world.units_mut().get_mut(new).unwrap().complex.mIsDeletable = true;
+    assert!(world.units().get(old).unwrap().complex.is_detached_from_ai);
+    world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(new);
+    world.units_mut().get_mut(new).unwrap().complex.is_deletable = true;
     TaskPermissions { installed: false }.apply(&mut world, Some(source));
-    assert!(!world.units().get(old).unwrap().complex.mIsCommandable);
+    assert!(!world.units().get(old).unwrap().complex.is_commandable);
     let updated = &world.units().get(new).unwrap().complex;
-    assert!(updated.mIsCommandable);
-    assert!(!updated.mIsDeletable);
+    assert!(updated.is_commandable);
+    assert!(!updated.is_deletable);
     world.units_mut().remove(new);
     assert_eq!(DetachTask.apply(&mut world, Some(source)), None);
     TaskPermissions { installed: false }.apply(&mut world, Some(source));
@@ -331,18 +331,18 @@ fn stance_checks_the_selected_part_and_edits_its_live_root() {
     let (root, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (part, h) = world.units_mut().insert(Box::new(Unit::new(false)), false);
     let data = &mut world.units_mut().get_mut(part).unwrap().unit;
-    data.mComplexUnit = Some(root);
-    data.mHitPoints = 0;
+    data.complex_unit = Some(root);
+    data.hit_points = 0;
     ComplexEdit::Stance(Stance::Lock(true)).apply(&mut world, Some(h));
-    assert!(!world.units().get(root).unwrap().complex.mIsLocked);
-    world.units_mut().get_mut(part).unwrap().unit.mHitPoints = 1;
+    assert!(!world.units().get(root).unwrap().complex.is_locked);
+    world.units_mut().get_mut(part).unwrap().unit.hit_points = 1;
     ComplexEdit::Stance(Stance::Lock(true)).apply(&mut world, Some(h));
     ComplexEdit::Deletable(true).apply(&mut world, Some(h));
     ComplexEdit::Commandable(true).apply(&mut world, Some(h));
     ComplexEdit::Flight(15).apply(&mut world, Some(h));
     let fields = &world.units().get(root).unwrap().complex;
-    assert!(fields.mIsLocked && fields.mIsDeletable && fields.mIsCommandable);
-    assert_eq!(fields.mFlightTime, 15);
+    assert!(fields.is_locked && fields.is_deletable && fields.is_commandable);
+    assert_eq!(fields.flight_time, 15);
     world.units_mut().remove(root);
     ComplexEdit::Stance(Stance::Behavior(1)).apply(&mut world, Some(h));
 }
@@ -352,16 +352,16 @@ fn stance_checks_the_selected_part_and_edits_its_live_root() {
 /// linked part. No game callbacks occur while walking the links.
 fn set_part_locks(units: &mut crate::world::unit::Units, gate: crate::ids::UnitId, locked: bool) {
     let mut last = gate;
-    while let Some(next) = units.get(last).and_then(|u| u.complex.mNextPart).filter(|&id| units.get(id).is_some()) {
+    while let Some(next) = units.get(last).and_then(|u| u.complex.next_part).filter(|&id| units.get(id).is_some()) {
         last = next;
     }
-    let previous = |id| units.get(id).and_then(|u| u.complex.mPreviousPart);
+    let previous = |id| units.get(id).and_then(|u| u.complex.previous_part);
     let fourth = previous(last).and_then(previous);
     let second = fourth.and_then(previous);
     for id in [Some(gate), second, fourth].into_iter().flatten() {
         if let Some(u) = units.get_mut(id) {
-            if u.complex.mIsLocked != locked {
-                u.complex.mIsLocked = locked;
+            if u.complex.is_locked != locked {
+                u.complex.is_locked = locked;
             }
         }
     }
@@ -374,16 +374,16 @@ fn gate_lock_resolves_parts_from_the_end_and_ignores_a_stale_tail() {
     let mut units = Units::new();
     let ids: [_; 6] = std::array::from_fn(|_| units.insert(Box::new(Unit::new(true)), false).0);
     for pair in ids.windows(2) {
-        units.get_mut(pair[0]).unwrap().complex.mNextPart = Some(pair[1]);
-        units.get_mut(pair[1]).unwrap().complex.mPreviousPart = Some(pair[0]);
+        units.get_mut(pair[0]).unwrap().complex.next_part = Some(pair[1]);
+        units.get_mut(pair[1]).unwrap().complex.previous_part = Some(pair[0]);
     }
     units.remove(ids[5]).unwrap();
     let replacement = units.insert(Box::new(Unit::new(true)), false).0;
     set_part_locks(&mut units, ids[0], true);
     let live = [ids[0], ids[1], ids[2], ids[3], ids[4], replacement];
-    assert_eq!(live.map(|id| units.get(id).unwrap().complex.mIsLocked), [true, true, true, false, false, false]);
+    assert_eq!(live.map(|id| units.get(id).unwrap().complex.is_locked), [true, true, true, false, false, false]);
     set_part_locks(&mut units, ids[0], false);
-    assert!(live.into_iter().all(|id| !units.get(id).unwrap().complex.mIsLocked));
+    assert!(live.into_iter().all(|id| !units.get(id).unwrap().complex.is_locked));
 }
 
 #[cfg(not(test))]
@@ -412,7 +412,7 @@ mod live {
         type Output = Option<crate::ids::GoalId>;
         fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) -> Self::Output {
             use crate::units::{goal_obj::GoalSeed, location::EeUnitsLocationGoal};
-            let root = world.units().get_by_handle(part)?.unit.mComplexUnit?;
+            let root = world.units().get_by_handle(part)?.unit.complex_unit?;
             let loc = world.units().get(root)?.physical_model.location;
             GoalSeed::Location(EeUnitsLocationGoal {
                 location: [loc.m[0][3], loc.m[1][3], loc.m[2][3]],
@@ -480,7 +480,7 @@ mod live {
                 self.scene.owner(),
                 SavedComplex(id),
                 crate::units::goals::QueueEntry {
-                    goal: self.ctx.run_state_mut().expect("effect run").mUnitGoal,
+                    goal: self.ctx.run_state_mut().expect("effect run").unit_goal,
                     index: 0,
                 },
                 false,
@@ -533,7 +533,7 @@ mod live {
                         }
                         let records = edit.snapshot();
                         let obj = records.current_lists().object(object as usize).expect("live object");
-                        scan.remaining(&obj.mUnits.items).find_map(|id| {
+                        scan.remaining(&obj.units.items).find_map(|id| {
                             let unit = records.saved(id);
                             if !super::can_face(unit.effect()?) {
                                 return None;
@@ -550,7 +550,7 @@ mod live {
                     Some(Action::Next) => Phase::Scan,
                     Some(Action::Apply(id, goal)) => {
                         if let Some(goal) = goal {
-                            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
+                            self.ctx.run_state_mut().expect("effect run").unit_goal = Some(goal);
                         }
                         self.apply_unit_goal(id, sim_world);
                         self.unit_action(id, crate::units::group::EE_ACTION_PREPARE_TO_MOVE, sim_world);
@@ -562,17 +562,17 @@ mod live {
                     Some(Action::Face(id, complex, transform)) if immediate => {
                         let state = self.ctx.run_state_mut().expect("effect run");
                         if let Some(transform) = transform {
-                            state.mFace = transform;
+                            state.face = transform;
                         }
-                        state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
+                        state.face.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
                         crate::units::u12a_small::game::set_transformation_of(
                             self.scene.owner(),
                             complex,
-                            &state.mFace.m,
+                            &state.face.m,
                             true,
                             sim_world,
                         );
-                        let m = &state.mFace.m;
+                        let m = &state.face.m;
                         Phase::Ground(id, FaceGround([m[0][3], m[1][3], m[2][3]]))
                     }
                     Some(Action::Face(id, complex, _)) => {
@@ -622,7 +622,7 @@ mod live {
             };
             self.group_keep_mobile(sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
-            state.mGroupGoal = Some(crate::units::goal_calls::patrol_in(
+            state.group_goal = Some(crate::units::goal_calls::patrol_in(
                 self.scene.owner(),
                 true,
                 Some(patrol),
@@ -684,7 +684,7 @@ impl AttributeWalk {
                 AttributeTargets::Members { object, selected } => {
                     let lists = super::store::ScenarioLists::new(world.scenario(), manager);
                     let members = lists.object(object as usize).expect("live object");
-                    self.scan.remaining(&members.mUnits.items).find_map(|id| {
+                    self.scan.remaining(&members.units.items).find_map(|id| {
                         let unit = SavedUnit::resolve(world, id);
                         let target = unit.effect()?;
                         (!selected || target.hit_points > 0 || target.tree).then(|| unit.identity())
@@ -767,7 +767,7 @@ impl MemberEffect {
                 }
                 let handle = part.handle;
                 ComplexEdit::Deletable(false).apply(world, handle);
-                if let Some(key) = world.units().get_by_handle(handle).and_then(|u| u.unit.mComplexUnit) {
+                if let Some(key) = world.units().get_by_handle(handle).and_then(|u| u.unit.complex_unit) {
                     if let Some(change) = crate::units::step::UnitStep::retained(world, key)
                         .disable(0)
                         .filter(|&(_, traffic)| traffic != 0)
@@ -783,7 +783,7 @@ impl MemberEffect {
             }
             Some(MemberAction::Kill(handle, _)) => {
                 use crate::units::player_units::{queue_kill_in, Roster};
-                if world.units().get_by_handle(handle).is_some_and(|u| u.rts.mTileNode.is_none()) {
+                if world.units().get_by_handle(handle).is_some_and(|u| u.rts.tile_node.is_none()) {
                     queue_kill_in(world, Roster::OwnerOf(Some(handle)), handle, false);
                 }
             }
@@ -793,7 +793,7 @@ impl MemberEffect {
             let (id, handle, deletable) = {
                 let lists = super::store::ScenarioLists::new(world.scenario(), manager);
                 let members = lists.object(object as usize).expect("live object");
-                let mut remaining = scan.remaining(&members.mUnits.items);
+                let mut remaining = scan.remaining(&members.units.items);
                 if let Self::Kill(kill) = self {
                     return remaining.find_map(|id| {
                         SavedUnit::resolve(world, id).living_handle().map(|handle| MemberAction::Kill(handle, kill))
@@ -809,7 +809,7 @@ impl MemberEffect {
                 return Some(MemberAction::Clear(id));
             }
             ComplexEdit::Deletable(deletable).apply(world, handle);
-            if let Some(key) = world.units().get_by_handle(handle).and_then(|u| u.unit.mComplexUnit) {
+            if let Some(key) = world.units().get_by_handle(handle).and_then(|u| u.unit.complex_unit) {
                 crate::units::step::UnitStep::retained(world, key).enable(0);
             }
             ComplexEdit::Commandable(true).apply(world, handle);
@@ -844,10 +844,10 @@ fn check_attribute_members(
     saved: u32,
     sim_world: &mut crate::World,
 ) {
-    sim_world.units_mut().get_mut(id).unwrap().complex.mUnitVariables = vec![4];
+    sim_world.units_mut().get_mut(id).unwrap().complex.unit_variables = vec![4];
     let targets = AttributeTargets::Members { object: 0, selected: true };
     let change = AttributeChange { attribute: 17, amount: 2, mode: 0, percent: false };
-    let variable = |w: &crate::World| w.units().get(id).unwrap().complex.mUnitVariables[0];
+    let variable = |w: &crate::World| w.units().get(id).unwrap().complex.unit_variables[0];
     let mut walk = AttributeWalk::new(targets, change);
     assert_eq!(scene.edit(|edit| edit.apply_attributes(&mut walk, false), sim_world), None);
     assert_eq!(variable(sim_world), 8);
@@ -856,10 +856,10 @@ fn check_attribute_members(
     assert_eq!(unit.id, saved as i32);
     assert_eq!(next, None);
     assert_eq!(variable(sim_world), 10);
-    sim_world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    sim_world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
     assert!(scene.edit(|edit| edit.apply_attributes(&mut walk, true), sim_world).is_none());
     assert_eq!(variable(sim_world), 10);
-    sim_world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
+    sim_world.units_mut().get_mut(id).unwrap().unit.hit_points = 1;
     let mut missing = AttributeWalk::new(AttributeTargets::Single(None), change);
     assert_eq!(
         scene.edit(|edit| edit.apply_attributes(&mut missing, true), sim_world),
@@ -881,31 +881,31 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     let saved = 0x0100_0007;
     let (id, held, object) = arena.update(|world| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mPlayer = Some(slot);
-        unit.rts.mUnitID = saved;
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
+        unit.rts.player = Some(slot);
+        unit.rts.unit_id = saved;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
         let class = crate::ids::ClassId::new(1);
         let mut airport = crate::world::UnitClass::new();
-        airport.fields.mAirTrafficType = 1;
+        airport.fields.air_traffic_type = 1;
         world.unit_classes_mut().insert(class, airport);
-        unit.unit.mUnitClass = Some(class);
-        unit.unit.mHitPoints = 1;
+        unit.unit.unit_class = Some(class);
+        unit.unit.hit_points = 1;
         let (id, held) = world.units_mut().insert(unit, false);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let mut owner = Box::new(crate::world::Player::new());
         owner.lists = Some(Box::<EeUnitsPlayerLists>::default());
         owner.buckets[7].first = Some(held);
         owner.buckets[7].count = 1;
-        header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = Some(world.name_player(&mut owner));
+        header.rts.num_players = 2;
+        header.rts.players[1] = Some(world.name_player(&mut owner));
         world.set_player(slot, owner);
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let object = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
-        store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
-        header.fields.mScenarioManager = Some(manager);
+        store.element_mut(object).unwrap().as_object_mut().unwrap().units.items.extend([0, saved, saved]);
+        header.fields.scenario_manager = Some(manager);
         header.publish_in(world);
         (id, held, object)
     });
@@ -921,17 +921,11 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
                     {
                         let world = &mut *_sim_world;
                         let complex = &mut world.units_mut().get_mut(id).unwrap().complex;
-                        assert!(!complex.mIsDeletable);
-                        complex.mIsCommandable = true;
+                        assert!(!complex.is_deletable);
+                        complex.is_commandable = true;
                         // Replace the next ID and append another beyond the original loop bound.
-                        let ids = &mut world
-                            .scenario_mut()
-                            .element_mut(object)
-                            .unwrap()
-                            .as_object_mut()
-                            .unwrap()
-                            .mUnits
-                            .items;
+                        let ids =
+                            &mut world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().units.items;
                         ids[2] = 0;
                         ids.push(saved);
                     }
@@ -944,16 +938,16 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         actions,
         [MemberAction::Clear(saved), MemberAction::Start(saved, 5000), MemberAction::Airport(saved, (Some(held), 1))]
     );
-    assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.mIsCommandable));
-    assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.mIsDisabled));
+    assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.is_commandable));
+    assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.is_disabled));
     arena.update(|sim_world| {
         MemberEffect::Unfreeze.walk(scene, 0, |_, _sim_world| panic!("enabling an airport is a local edit"), sim_world)
     });
-    assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.mIsDisabled));
-    assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.mIsCommandable));
+    assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.is_disabled));
+    assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.is_commandable));
 
     arena.update(|world| {
-        world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved; 3];
+        world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().units.items = vec![saved; 3];
     });
     let mut calls = 0;
     arena.update(|sim_world| {
@@ -967,10 +961,10 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
                     let world = &mut *_sim_world;
                     if calls == 2 {
                         let unit = world.units_mut().get_mut(id).unwrap();
-                        assert!(!unit.rts.mIsQueuedForDelete);
-                        unit.rts.mTileNode = None;
+                        assert!(!unit.rts.is_queued_for_delete);
+                        unit.rts.tile_node = None;
                     } else if calls == 3 {
-                        assert!(world.units_mut().remove(id).unwrap().unit.rts.mIsQueuedForDelete);
+                        assert!(world.units_mut().remove(id).unwrap().unit.rts.is_queued_for_delete);
                     }
                 }
             },
@@ -997,32 +991,32 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     let (effect, object, id, upgrade) = owner.update(|world| {
         let class = crate::ids::ClassId::new(0);
         let mut kind = crate::world::UnitClass::new();
-        kind.fields.mUnitType = 0;
-        kind.fields.mIsScenarioSelectable = true;
+        kind.fields.unit_type = 0;
+        kind.fields.is_scenario_selectable = true;
         world.unit_classes_mut().insert(class, kind);
         let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(class)));
         let mut unit = Box::new(crate::world::Unit::new(false));
-        unit.rts.mUnitID = saved;
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        unit.unit.mStats = Some(upgrade);
-        unit.unit.mHitPoints = 0;
+        unit.rts.unit_id = saved;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        unit.unit.stats = Some(upgrade);
+        unit.unit.hit_points = 0;
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut player = Box::new(crate::world::Player::new());
         player.objects.upgrades.push(Some(upgrade));
         player.buckets[7].first = Some(handle);
         player.buckets[7].count = 1;
-        header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
+        header.rts.num_players = 2;
+        header.rts.players[1] = Some(world.name_player(&mut player));
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
 
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let effect = store.new_element(Effects);
-        store.element_mut(effect).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Scout");
+        store.element_mut(effect).unwrap().as_effect_mut().unwrap().new_name.assign_str("Scout");
         let object = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
-        store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
-        header.fields.mScenarioManager = Some(manager);
+        store.element_mut(object).unwrap().as_object_mut().unwrap().units.items.extend([0, saved, saved]);
+        header.fields.scenario_manager = Some(manager);
         header.publish_in(world);
         (effect, object, id, upgrade)
     });
@@ -1043,7 +1037,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     let name = || owner.inspect(|w| w.upgrade(upgrade).unwrap().name().bytes_vec());
     assert_eq!(rename(sim_world, RenameTarget::Members(0)), RenameResult::Complete);
     assert!(name().is_empty());
-    owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mHitPoints = 12);
+    owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.hit_points = 12);
     assert_eq!(rename(sim_world, RenameTarget::Members(0)), RenameResult::Complete);
     assert_eq!(name(), b"Scout");
     owner.update(|sim_world| {
@@ -1065,8 +1059,8 @@ fn names_graphics_and_casts_resolve_only_current_members() {
             super::world_views::matching_parent_units(
                 world,
                 scene.view(world),
-                &obj.mFields,
-                &obj.mUnits.items,
+                &obj.fields,
+                &obj.units.items,
                 &[0],
                 world
             ),
@@ -1075,8 +1069,8 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         assert!(super::world_views::matching_parent_units(
             world,
             scene.view(world),
-            &obj.mFields,
-            &obj.mUnits.items,
+            &obj.fields,
+            &obj.units.items,
             &[1],
             world
         )
@@ -1113,7 +1107,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     assert!(matches!(cast(), Some(CastStep::Skip)));
     let root = owner.update(|world| {
         let (root, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(root);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(root);
         root
     });
     owner.update(|world| {
@@ -1144,11 +1138,11 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         )
     });
     owner.update(|sim_world| scene.edit(|edit| edit.set_member_stance(0, Stance::Lock(true)), sim_world));
-    assert!(owner.inspect(|w| w.units().get(root).unwrap().complex.mIsLocked));
+    assert!(owner.inspect(|w| w.units().get(root).unwrap().complex.is_locked));
     let graphic = owner.update(|w| {
         drop(w.take_outputs());
         w.shared.graphic_effects.fixture(
-            ee_data::tables::EeDataGraphicEffectFields { mKind: 0x10, mDetailLevel: 2, ..Default::default() },
+            ee_data::tables::EeDataGraphicEffectFields { kind: 0x10, detail_level: 2, ..Default::default() },
             None,
         )
     });
@@ -1164,8 +1158,8 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         if icon.source == id && icon.unit == first && icon.graphic_effect == graphic && icon.reserved.is_none()));
     owner.update(|w| {
         let store = w.scenario_mut();
-        store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.clear();
-        store.element_mut(effect).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Scout class");
+        store.element_mut(object).unwrap().as_object_mut().unwrap().units.items.clear();
+        store.element_mut(effect).unwrap().as_effect_mut().unwrap().new_name.assign_str("Scout class");
     });
     assert!(owner
         .update(|sim_world| scene.edit(|edit| edit.place_graphic(placement, graphic, &mut icons), sim_world))
@@ -1178,7 +1172,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
 
     use super::create::{Creation, Step};
     owner.update(|world| {
-        world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = false;
+        world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().fields.is_select_on_map = false;
     });
     let (target, step) =
         owner.update(|sim_world| scene.records(|records| Creation::new(effect).advance(&records), sim_world)).unwrap();
@@ -1186,7 +1180,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     match step {
         Step::Create { index, fields } => {
             assert_eq!(index, 0);
-            assert!(!fields.mIsSelectOnMap);
+            assert!(!fields.is_select_on_map);
         }
         Step::Copy(copy) => panic!("unexpected copy {copy:?}"),
     }

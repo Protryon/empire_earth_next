@@ -117,15 +117,15 @@ fn transport_world(category: EEUnitCategory, kind: i64, power: i32) -> (crate::W
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut c = UnitClass::new();
-    c.fields.mCategory = category;
-    c.fields.mUnitType = kind as u32;
-    c.fields.mTransportCapacity = 8;
+    c.fields.category = category;
+    c.fields.unit_type = kind as u32;
+    c.fields.transport_capacity = 8;
     world.unit_classes_mut().insert(class, c);
     let mut unit = Box::new(Unit::new(true));
-    unit.unit.mUnitClass = Some(class);
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.complex.mCargoRoom = 2;
-    unit.complex.mPower = power;
+    unit.unit.unit_class = Some(class);
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.cargo_room = 2;
+    unit.complex.power = power;
     let (_, handle) = world.units_mut().insert(unit, true);
     (world, handle)
 }
@@ -155,14 +155,14 @@ fn a_badly_hurt_transport_unloads_everyone() {
     let (first, a) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (last, b) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut carrier = Box::new(Unit::new(true));
-    carrier.complex.mCargo = vec![Some(first), None, Some(last)];
+    carrier.complex.cargo = vec![Some(first), None, Some(last)];
     let (id, transport) = world.units_mut().insert(carrier, false);
     let mut piece = Unit::new(false);
-    piece.unit.mComplexUnit = Some(id);
+    piece.unit.complex_unit = Some(id);
     let mut class = UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport;
+    class.fields.category = EEUnitCategory::kUnitCategoryLandTransport;
     let unload = UnloadPassengers::read(&world, &piece, Some(&class)).unwrap();
-    world.units_mut().get_mut(id).unwrap().complex.mCargo.clear();
+    world.units_mut().get_mut(id).unwrap().complex.cargo.clear();
     let mut h = Mock::default();
     unload.run(&mut h, sim_world);
     assert_eq!(h.transport.released, [(Some(transport), a), (Some(transport), b)]);
@@ -256,10 +256,10 @@ fn a_teleporter_spends_faith_by_the_cargo_unloaded() {
     // eight slots emptied, so subtract 50 from the refreshed balance.
     let id = world.units().id_of_handle(unit).unwrap();
     let cargo = &mut world.units_mut().get_mut(id).unwrap().complex;
-    cargo.mCargoRoom = 6;
-    cargo.mPower = 210;
+    cargo.cargo_room = 6;
+    cargo.power = 210;
     charge.apply_in(&mut world);
-    assert_eq!(world.units().get(id).unwrap().complex.mPower, 160);
+    assert_eq!(world.units().get(id).unwrap().complex.power, 160);
     let (world, unit) = transport_world(EEUnitCategory::kUnitCategoryFortress, UNIT_TYPE_TELEPORTER, 99);
     let mut h = Mock::default();
     assert!(unload_plan(&world, unit).run(&mut h, Some(unit), [3, 4], sim_world).is_none());

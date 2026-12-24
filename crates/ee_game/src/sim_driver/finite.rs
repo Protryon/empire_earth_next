@@ -37,7 +37,7 @@ impl Scan {
     }
 }
 
-/// The first float of the sim state that is not finite, named ("unit 123 mHeight=nan"), or None.
+/// The first float of the sim state that is not finite, named ("unit 123 height=nan"), or None.
 pub fn first_non_finite(sim_world: &ee_sim::World) -> Option<String> {
     let status = gc::records::PhysicsStatus::of(sim_world);
     if !status.game_clock.is_finite() {
@@ -49,7 +49,7 @@ pub fn first_non_finite(sim_world: &ee_sim::World) -> Option<String> {
         let Some(p) = gc::records::player_in(sim_world, i) else { continue };
         let (high_ground, heal, conversion, tribute) = gc::records::with_player(
             p,
-            |p| (p.saved.mHighGroundBonus, p.saved.mHealTimer, p.fields.mConversionFactor, p.fields.mTributeFee),
+            |p| (p.saved.high_ground_bonus, p.saved.heal_timer, p.fields.conversion_factor, p.fields.tribute_fee),
             sim_world,
         );
         s.f(|| format!("player {i} mHighGroundBonus"), high_ground);
@@ -74,41 +74,41 @@ fn unit(s: &mut Scan, u: UnitHandle, sim_world: &ee_sim::World) {
         gc::records::with_unit(x, |unit| (unit.complex.clone(), unit.physical_model.location.m), sim_world);
     let named = |field: &str| format!("unit {id} {field}");
     for (field, v) in [
-        ("mHeight", r.mHeight),
-        ("mInitialContactHeading", r.mInitialContactHeading),
-        ("mOpacity", r.mOpacity),
-        ("mF21C", r.mF21C),
-        ("mF220", r.mF220),
-        ("mLaunchYaw", r.mLaunchYaw),
-        ("mOpenFraction", r.mOpenFraction),
-        ("mHealSearchTimer", r.mHealSearchTimer),
-        ("mPushVelocityX", r.mPushVelocityX),
-        ("mPushVelocityY", r.mPushVelocityY),
-        ("mVelocity", r.mVelocity),
-        ("mAnimationFraction", r.mAnimationFraction),
-        ("mGrowth", r.mGrowth),
-        ("mCollisionRadius", r.mCollisionRadius),
-        ("mCollisionResolutionCount", r.mCollisionResolutionCount),
-        ("mF24C", r.mF24C),
-        ("mSight", r.mSight),
-        ("mRoll", r.mRoll),
-        ("mU0DC.x", r.mU0DC.x),
-        ("mU0DC.y", r.mU0DC.y),
-        ("mColor.red", r.mColor.red),
-        ("mColor.green", r.mColor.green),
-        ("mColor.blue", r.mColor.blue),
+        ("mHeight", r.height),
+        ("mInitialContactHeading", r.initial_contact_heading),
+        ("mOpacity", r.opacity),
+        ("mF21C", r.f21c),
+        ("mF220", r.f220),
+        ("mLaunchYaw", r.launch_yaw),
+        ("mOpenFraction", r.open_fraction),
+        ("mHealSearchTimer", r.heal_search_timer),
+        ("mPushVelocityX", r.push_velocity_x),
+        ("mPushVelocityY", r.push_velocity_y),
+        ("mVelocity", r.velocity),
+        ("mAnimationFraction", r.animation_fraction),
+        ("mGrowth", r.growth),
+        ("mCollisionRadius", r.collision_radius),
+        ("mCollisionResolutionCount", r.collision_resolution_count),
+        ("mF24C", r.f24c),
+        ("mSight", r.sight),
+        ("mRoll", r.roll),
+        ("mU0DC.x", r.u0dc.x),
+        ("mU0DC.y", r.u0dc.y),
+        ("mColor.red", r.color.red),
+        ("mColor.green", r.color.green),
+        ("mColor.blue", r.color.blue),
     ] {
         s.f(|| named(field), v);
     }
-    s.point(&named("mProjectileStart"), r.mProjectileStart);
-    s.point(&named("mInitialContactLocation"), r.mInitialContactLocation);
-    s.point(&named("mLastMapPosition"), r.mLastMapPosition);
-    s.orientation(&named("mAngularVelocity"), r.mAngularVelocity);
-    s.orientation(&named("mOrientation"), r.mOrientation);
+    s.point(&named("mProjectileStart"), r.projectile_start);
+    s.point(&named("mInitialContactLocation"), r.initial_contact_location);
+    s.point(&named("mLastMapPosition"), r.last_map_position);
+    s.orientation(&named("mAngularVelocity"), r.angular_velocity);
+    s.orientation(&named("mOrientation"), r.orientation);
     for (axis, row) in ["x", "y", "z"].into_iter().zip(location) {
         s.f(|| named(&format!("location.{axis}")), row[3]);
     }
-    s.f(|| named("velocity"), r.mVelocity);
+    s.f(|| named("velocity"), r.velocity);
     let waypoints = gc::records::with_unit(x, |unit| unit.waypoints.as_deref().cloned(), sim_world).unwrap_or_default();
     for (w, at) in (0..waypoints.len()).filter_map(|i| Some((i, waypoints.get(i)?))) {
         let [x, y, z] = at.location;
@@ -122,6 +122,6 @@ fn unit(s: &mut Scan, u: UnitHandle, sim_world: &ee_sim::World) {
 fn finite_scan_checks_the_supplied_world_clock_even_without_a_worker() {
     use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
     let mut world = ee_sim::World::new();
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameClock: f32::INFINITY, ..Default::default() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { game_clock: f32::INFINITY, ..Default::default() });
     assert_eq!(first_non_finite(&world).as_deref(), Some("physics mGameClock=inf"));
 }

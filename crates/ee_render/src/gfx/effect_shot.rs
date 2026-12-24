@@ -30,22 +30,22 @@ pub const EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL: EffectKind = EffectKind(0x43);
 pub struct EeGfxEffectShot {
     /// `mPath`: from the weapon point to the end (saved)
     pub path: Ge3DLine,
-    /// `mLocation`: the place the draw uses (`Queue` copies it); the end while constructing
+    /// `location`: the place the draw uses (`Queue` copies it); the end while constructing
     pub location: Ge3DPoint,
-    /// `mColor`: the shooter's player colour (the tracers')
+    /// `color`: the shooter's player colour (the tracers')
     pub color: EeGfxColor,
-    /// the ball's `mScale` and its glow's `mGlowScale` (saved) and the draw's copies
+    /// the ball's `scale` and its glow's `mGlowScale` (saved) and the draw's copies
     pub scale: f32,
     pub draw_scale: f32,
     pub glow_scale: f32,
     pub draw_glow_scale: f32,
-    /// `mPosition`: 0..1 along the path (saved; the ball goes on to 1.5) and the draw's copy
+    /// `position`: 0..1 along the path (saved; the ball goes on to 1.5) and the draw's copy
     pub position: f32,
     pub draw_position: f32,
-    /// `mSpeed`: path per millisecond (saved)
+    /// `speed`: path per millisecond (saved)
     pub speed: f32,
-    /// the citizen beam's (`effect_beam.rs`): `mEnd` (saved), `mMiddle` (saved), `mF9C` (saved, never set),
-    /// `mActive` (saved) and the draw's copy
+    /// the citizen beam's (`effect_beam.rs`): `end` (saved), `mMiddle` (saved), `mF9C` (saved, never set),
+    /// `active` (saved) and the draw's copy
     pub end: Ge3DPoint,
     pub middle: Ge3DPoint,
     pub unused: f32,

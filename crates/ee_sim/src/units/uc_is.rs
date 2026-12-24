@@ -9,13 +9,13 @@ use ee_data::unit_roles::Role;
 
 impl EeUnitsUnitClassFields {
     pub fn is_drop_site(&self) -> bool {
-        let t = self.mUnitType;
+        let t = self.unit_type;
         t == kUnitTypeMechZeusPrototype as u32
-            || crate::units::cls_dispatch::is_land_building(self.mCategory)
+            || crate::units::cls_dispatch::is_land_building(self.category)
                 && t != kUnitTypeFarm as u32
                 && t != kUnitTypeDock as u32
                 && t != kUnitTypeNavyYard as u32
-                && (1..7).contains(&self.mResourceType)
+                && (1..7).contains(&self.resource_type)
     }
 
     pub fn is_crusader(&self) -> bool {
@@ -30,12 +30,12 @@ impl EeUnitsUnitClassFields {
             kUnitCategorySpaceTransport,
             kUnitCategoryFortress,
         ]
-        .contains(&self.mCategory)
+        .contains(&self.category)
     }
 
     pub fn is_air_base(&self) -> bool {
-        self.mAirTrafficType != 0
-            && [kUnitCategoryBuilding, kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding].contains(&self.mCategory)
+        self.air_traffic_type != 0
+            && [kUnitCategoryBuilding, kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding].contains(&self.category)
     }
 
     pub fn is_priest(&self) -> bool {
@@ -73,7 +73,7 @@ mod tests {
     use super::*;
 
     fn class(unit_type: u32, category: EEUnitCategory) -> EeUnitsUnitClassFields {
-        EeUnitsUnitClassFields { mUnitType: unit_type as _, mCategory: category, ..Default::default() }
+        EeUnitsUnitClassFields { unit_type: unit_type as _, category, ..Default::default() }
     }
 
     #[test]
@@ -81,15 +81,15 @@ mod tests {
         assert!(class(kUnitTypeMechZeusPrototype as u32, kUnitCategoryAmbient).is_drop_site());
         let mut c = class(5, kUnitCategoryBuilding);
         for resource in 0..=7 {
-            c.mResourceType = resource;
+            c.resource_type = resource;
             assert_eq!(c.is_drop_site(), (1..=6).contains(&resource));
         }
-        c.mResourceType = 2;
-        c.mCategory = kUnitCategoryNavalTransport;
+        c.resource_type = 2;
+        c.category = kUnitCategoryNavalTransport;
         assert!(!c.is_drop_site());
-        c.mCategory = kUnitCategoryBuilding;
+        c.category = kUnitCategoryBuilding;
         for excluded in [kUnitTypeFarm, kUnitTypeDock, kUnitTypeNavyYard] {
-            c.mUnitType = excluded as u32;
+            c.unit_type = excluded as u32;
             assert!(!c.is_drop_site());
         }
     }
@@ -103,7 +103,7 @@ mod tests {
         assert!(class(0, kUnitCategoryBuildingPriest).is_priest());
         let mut base = class(0, kUnitCategoryNavalBuilding);
         assert!(!base.is_air_base());
-        base.mAirTrafficType = 2;
+        base.air_traffic_type = 2;
         assert!(base.is_air_base());
     }
 }

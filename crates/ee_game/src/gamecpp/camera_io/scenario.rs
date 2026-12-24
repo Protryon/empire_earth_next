@@ -181,7 +181,7 @@ fn restore_samples_after_each_follow_callback_and_keeps_the_key_together() {
                     ClearA => "a",
                     TurnReset => "turn-reset",
                     SetMode(3) => {
-                        world.scenario_mut().manager_mut(manager).unwrap().fields.mSavedZoom = 7.;
+                        world.scenario_mut().manager_mut(manager).unwrap().fields.saved_zoom = 7.;
                         "mode"
                     }
                     SetZoom(level) => {

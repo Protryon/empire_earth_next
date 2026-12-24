@@ -127,8 +127,8 @@ pub trait GhostRecords {
 
 impl GhostObj {
     pub(crate) fn tile(&mut self, x: i32, y: i32) {
-        self.fields.mTileX = x;
-        self.fields.mTileY = y;
+        self.fields.tile_x = x;
+        self.fields.tile_y = y;
     }
     pub(crate) fn position(&mut self, at: [f32; 3]) {
         for (row, v) in self.transformation.m.iter_mut().zip(at) {
@@ -139,12 +139,12 @@ impl GhostObj {
         self.transformation.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
     }
     fn height(&mut self, index: i64, z: f32) {
-        if let Some(h) = self.fields.mHeights.get_mut(index as usize) {
+        if let Some(h) = self.fields.heights.get_mut(index as usize) {
             *h = z;
         }
     }
     fn footprint(&mut self, x: i64, y: i64, on: bool) {
-        if let Some(cell) = self.fields.mFootprint.get_mut(x as usize).and_then(|r| r.get_mut(y as usize)) {
+        if let Some(cell) = self.fields.footprint.get_mut(x as usize).and_then(|r| r.get_mut(y as usize)) {
             *cell = on;
         }
     }
@@ -169,7 +169,7 @@ const TERRAIN_SHALLOW_WATER: i32 = 10;
 const TERRAIN_SPACE: i32 = 12;
 /// .rdata 0x446dc0: the four facing yaws (docks, robotic farm pieces)
 const WALL_ROTATIONS: [f32; 4] = [0.0, std::f32::consts::PI, -std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2];
-/// the footprint's row length (`mHeights` is 12 x 12)
+/// the footprint's row length (`heights` is 12 x 12)
 const ROW: i64 = 12;
 
 /// One sample of the terrain. Missing tiles and water are at sea level.
@@ -288,7 +288,7 @@ fn rim<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, p: Placement, space: bool, 
                     paint(o, sq, false);
                     valid = false;
                 }
-                o.fields.mCanPlace = valid;
+                o.fields.can_place = valid;
                 if space && valid {
                     o.yaw(yaw);
                 }
@@ -303,7 +303,7 @@ pub fn update_footprint<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, sim_world:
         |r| {
             let (p, can) = r.mining_site(g);
             r.edit(g, |o| {
-                o.fields.mCanPlace = can;
+                o.fields.can_place = can;
                 paint(o, square(p), can);
             });
         },
@@ -334,7 +334,7 @@ fn plain<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, p: Placement, volcano: bo
                 } else if let Some(at) = cells.next() {
                     (at, None)
                 } else {
-                    r.edit(g, |o| o.fields.mCanPlace = valid);
+                    r.edit(g, |o| o.fields.can_place = valid);
                     return None;
                 };
                 let (x, y) = (left + i, bottom + j);
@@ -417,10 +417,10 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
                     UNIT_TYPE_AIRPORT_RUNWAY => {
                         let d = ((initial.class.size as u32).wrapping_mul(i as u32) as f32) as i32;
                         h.edit(g, |o| match direction {
-                            0 => o.fields.mTileY = y.wrapping_add(d),
-                            1 => o.fields.mTileY = y.wrapping_sub(d),
-                            2 => o.fields.mTileX = x.wrapping_add(d),
-                            3 => o.fields.mTileX = x.wrapping_sub(d),
+                            0 => o.fields.tile_y = y.wrapping_add(d),
+                            1 => o.fields.tile_y = y.wrapping_sub(d),
+                            2 => o.fields.tile_x = x.wrapping_add(d),
+                            3 => o.fields.tile_x = x.wrapping_sub(d),
                             _ => {}
                         });
                     }
@@ -447,7 +447,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
                 h.edit(g, |o| {
                     o.position(position);
                     if !on_map {
-                        o.fields.mCanPlace = false;
+                        o.fields.can_place = false;
                     }
                 });
                 if !on_map {
@@ -463,9 +463,9 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
                 for j in 0..i {
                     if h.edit_ghosts(
                         |r| {
-                            r.edit(g, |o| o.fields.mCanPlace = true);
+                            r.edit(g, |o| o.fields.can_place = true);
                             if !r.placeable_at(j) {
-                                r.edit(g, |o| o.fields.mCanPlace = false);
+                                r.edit(g, |o| o.fields.can_place = false);
                             }
                             r.placement(g).placeable
                         },
@@ -482,7 +482,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
                     if c.kind == UNIT_TYPE_AIRPORT_RUNWAY && !r.placement(g).placeable {
                         for k in 0..i {
                             if let Some(other) = r.at(k) {
-                                r.edit(other, |o| o.fields.mCanPlace = false);
+                                r.edit(other, |o| o.fields.can_place = false);
                             }
                         }
                     }
@@ -509,12 +509,12 @@ fn judge_ghost<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, i: usize, sim_world
             if !placeable && class.kind == UNIT_TYPE_AIRPORT_RUNWAY {
                 for k in 0..i {
                     if let Some(other) = r.at(k) {
-                        r.edit(other, |o| o.fields.mCanPlace = false);
+                        r.edit(other, |o| o.fields.can_place = false);
                     }
                 }
             }
             let is_on_map = r.terrain(x.into(), y.into()).is_some();
-            r.edit(g, |o| o.fields.mCanPlace = placeable && is_on_map);
+            r.edit(g, |o| o.fields.can_place = placeable && is_on_map);
         },
         sim_world,
     );
@@ -567,7 +567,7 @@ fn place_gate(h: &mut impl GhostRecords, tile: [i32; 2], direction: &mut i64) {
             }
         }
         h.edit(g, |o| {
-            o.fields.mCanPlace = marked.is_some();
+            o.fields.can_place = marked.is_some();
             o.footprint(0, 0, marked.is_some());
         });
     }

@@ -40,7 +40,7 @@ impl ActionChange {
     fn read(target: super::unit_queries::Target<'_>) -> Self {
         let class = target.class_handle();
         let action =
-            action_for(target.dispatch_class().map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.mCategory)));
+            action_for(target.dispatch_class().map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.category)));
         #[cfg(not(test))]
         let entry = super::upd_entry::ActionEntry::read(&target);
         Self {
@@ -61,12 +61,12 @@ fn action_change_resolves_the_current_class_of_the_complex_unit() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane;
+    class.fields.category = EEUnitCategory::kUnitCategoryAirplane;
     let handle = world.unit_classes_mut().insert(id, class);
     let (cid, complex) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    world.units_mut().get_mut(cid).unwrap().unit.mUnitClass = Some(id);
+    world.units_mut().get_mut(cid).unwrap().unit.unit_class = Some(id);
     let mut part = Box::new(crate::world::Unit::new(false));
-    part.unit.mComplexUnit = Some(cid);
+    part.unit.complex_unit = Some(cid);
     let (_, part) = world.units_mut().insert(part, false);
     let change = ActionChange::for_part(&world, Some(part));
     assert_eq!(
@@ -206,7 +206,7 @@ impl ClassUpdate {
     pub(super) fn for_unit(world: &mut crate::World, unit: impl Into<UnitRef>) -> Option<Self> {
         let id = unit.into().id_in(world.units())?;
         let unit = world.units().get(id)?;
-        let class = world.class(unit.unit.mUnitClass?)?;
+        let class = world.class(unit.unit.unit_class?)?;
         let mut step = Self::read(world, unit, class);
         step.target.unit.id = Some(id);
         if step.update == Update::Bomb {
@@ -218,7 +218,7 @@ impl ClassUpdate {
     }
 
     fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
-        let update = update_for(class_kinds_of(class.fields.mCategory));
+        let update = update_for(class_kinds_of(class.fields.category));
         Self {
             #[cfg(not(test))]
             capture: world.shared.recording.active().then(|| world.shared.recording.clone()),
@@ -228,9 +228,9 @@ impl ClassUpdate {
                 .then(|| crate::combat::shots::ShotTick::read(world, unit)),
             update: match update {
                 Update::Priest
-                    if unit.complex.mIsFoundation
-                        && unit.unit.mHitPoints > 0
-                        && unit.complex.mCurrentPhysicsAction != 2 =>
+                    if unit.complex.is_foundation
+                        && unit.unit.hit_points > 0
+                        && unit.complex.current_physics_action != 2 =>
                 {
                     Update::None
                 }
@@ -313,22 +313,22 @@ fn arrival_for(k: ClassKinds, landing: impl FnOnce(bool) -> bool, base: impl FnO
 fn water_arrival(world: &crate::World, u: &crate::world::Unit, kind: Arrival, value: f32) -> bool {
     use ee_base::math::um::floor;
     let slow = value <= 0.05;
-    if u.complex.mCollisionState == 8 || (kind != Arrival::Submerged && slow) {
+    if u.complex.collision_state == 8 || (kind != Arrival::Submerged && slow) {
         return true;
     }
     let path = u.waypoints.as_deref();
     let point = path.and_then(|l| l.path_start()).map(|v| v.0).unwrap_or_default();
-    let at_tile = [u.rts.mTileX, u.rts.mTileY] == [floor(point[0]), floor(point[1])];
+    let at_tile = [u.rts.tile_x, u.rts.tile_y] == [floor(point[0]), floor(point[1])];
     if kind == Arrival::OffshoreBuilding {
         return at_tile;
     }
-    let radius = u.complex.mCollisionRadius;
+    let radius = u.complex.collision_radius;
     if at_tile
         && (path.is_some_and(|l| l.len() > 1)
             || (kind == Arrival::Naval && radius >= 2.)
             || (u.owned_goal_queue(0).is_some_and(|q| q.goal(1).is_some())
                 && u.complex
-                    .mGoalState
+                    .goal_state
                     .and_then(|id| world.goals().get(id))
                     .is_some_and(|g| g.kind == crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8)))
     {
@@ -351,9 +351,9 @@ impl Room {
     ) -> Self {
         let k = super::uck_dispatch::class_kinds(world, transport.class);
         if k.is(ClassKinds::FORTRESS) {
-            let player = super::rec::player_key_in(world, transport.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+            let player = super::rec::player_key_in(world, transport.resolve(world).unit().and_then(|u| u.rts.player));
             let weight =
-                super::rec::unit_and_class_in(world, cargo).and_then(|(_, c)| c).map_or(0, |c| c.fields.mWeight);
+                super::rec::unit_and_class_in(world, cargo).and_then(|(_, c)| c).map_or(0, |c| c.fields.weight);
             return Self::Fortress { player, weight };
         }
         Self::Decided(k.is(ClassKinds::HELICOPTER_TRANSPORT
@@ -390,7 +390,7 @@ pub mod game {
         tiles: &mut Vec<[i32; 2]>,
     ) {
         let k =
-            world.unit_classes().by_handle(objects.0).map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.mCategory));
+            world.unit_classes().by_handle(objects.0).map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.category));
         if k.is(ClassKinds::GATE) {
             crate::units::ucb_gate::game::collect_surrounding(world, objects, corners, append, tiles);
         } else if k.is(ClassKinds::BUILDING) {
@@ -547,7 +547,7 @@ pub mod game {
             |target| {
                 let ctx = target.dispatch()?;
                 let cls = &ctx.class.fields;
-                let effect = effect_for(class_kinds_of(cls.mCategory));
+                let effect = effect_for(class_kinds_of(cls.category));
                 let links = &ctx.class.links;
                 match effect {
                     Effect::None => return None,
@@ -556,27 +556,27 @@ pub mod game {
                             .map(Emission::Projectile)
                     }
                     Effect::Trail => {
-                        let trail = links.mTrailEffect;
+                        let trail = links.trail_effect;
                         trail?;
                         let u = ctx.unit?;
-                        return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
+                        return (u.unit.hit_points > 0 && u.complex.velocity != 0.0)
                             .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail)));
                     }
                     Effect::Dock
                         if ![ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD]
-                            .contains(&(cls.mUnitType as i32)) =>
+                            .contains(&(cls.unit_type as i32)) =>
                     {
                         return None
                     }
                     _ => {}
                 }
-                let ripple = links.mRippleEffect;
+                let ripple = links.ripple_effect;
                 ripple?;
                 let u = ctx.unit?;
-                let hp = u.unit.mHitPoints;
+                let hp = u.unit.hit_points;
                 let due = match effect {
                     Effect::Catalina => {
-                        ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == ee_data::known::unit::A_CATALINA as u32
+                        ctx.world.class(u.unit.unit_class?)?.fields.unit_type == ee_data::known::unit::A_CATALINA as u32
                             && hp != 0
                     }
                     Effect::Land => hp > 0,
@@ -612,10 +612,10 @@ pub mod game {
             return false;
         };
         let class = c.map(|c| c.as_handle());
-        let kinds = c.map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.mCategory));
-        note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
+        let kinds = c.map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.category));
+        note.i(c.map_or(-2, |c| i64::from(c.fields.unit_type))).i(i64::from(u.rts.unit_id)).f(value);
         if value <= 2.5
-            && c.is_some_and(|c| matches!(c.fields.mDomains, Domains::SEA | Domains::SPACE))
+            && c.is_some_and(|c| matches!(c.fields.domains, Domains::SEA | Domains::SPACE))
             && u.key().is_some_and(|key| crate::units::waypoints::near_fleet_waypoint(world, key, u, value))
         {
             return true;
@@ -627,7 +627,7 @@ pub mod game {
                 crate::units::cls_move::base_has_arrived(
                     world,
                     u,
-                    c.map_or(0.0, |c| c.fields.mInnerCollisionSphere),
+                    c.map_or(0.0, |c| c.fields.inner_collision_sphere),
                     value,
                 )
             },
@@ -644,7 +644,7 @@ pub mod game {
         unit: Option<UnitHandle>,
     ) -> Option<ucb_release::Departure> {
         let flags =
-            world.unit_classes().by_handle(class).map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.mCategory));
+            world.unit_classes().by_handle(class).map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.category));
         let naval = flags.is(ClassKinds::NAVAL_BUILDING | ClassKinds::SPACE_BUILDING);
         if !naval && !flags.is(ClassKinds::BUILDING) {
             return None;

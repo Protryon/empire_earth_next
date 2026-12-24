@@ -17,14 +17,14 @@ impl Parts {
         cx: &crate::world::unit_fields::EeUnitsComplexUnitFields,
     ) -> Result<(), &'static str> {
         let units = world.units();
-        if let Some(previous) = cx.mPreviousPart {
-            if units.get(previous).is_none_or(|p| p.complex.mNextPart != Some(key)) {
+        if let Some(previous) = cx.previous_part {
+            if units.get(previous).is_none_or(|p| p.complex.next_part != Some(key)) {
                 return Err("nonreciprocal previous part");
             }
         }
-        if let Some(next) = cx.mNextPart {
+        if let Some(next) = cx.next_part {
             let peer = units.get(next).ok_or("stale next part")?;
-            if peer.complex.mPreviousPart != Some(key) {
+            if peer.complex.previous_part != Some(key) {
                 return Err("nonreciprocal next part");
             }
             let target = ids.saved(world, peer.key()).map_err(|_| "unregistered next part")?;
@@ -78,8 +78,8 @@ impl Parts {
             let b = ids.resolve(tail).expect("installed part");
             let units = world.units_mut();
             // Row::apply reset both aliases. In-place holders survive.
-            units.get_mut(a).unwrap().complex.mNextPart = Some(b);
-            units.get_mut(b).unwrap().complex.mPreviousPart = Some(a);
+            units.get_mut(a).unwrap().complex.next_part = Some(b);
+            units.get_mut(b).unwrap().complex.previous_part = Some(a);
             if prior.is_none_or(|p| !p.0.contains_key(&head)) {
                 units.add_holder(a).unwrap();
                 units.add_holder(b).unwrap();

@@ -238,7 +238,7 @@ impl Storms {
     pub fn in_snow(&self, tile: [i32; 2]) -> bool {
         self.current.and_then(|manager| self.managers.get(&manager)).is_some_and(|list| {
             list.iter().rev().any(|storm| {
-                matches!(storm.state.fields.mType, STORM_SNOW | STORM_BLIZZARD)
+                matches!(storm.state.fields.kind, STORM_SNOW | STORM_BLIZZARD)
                     && storm.state.area.bounds().contains(tile)
             })
         })
@@ -357,7 +357,7 @@ impl Storms {
                 StormAction::Tile(i) => StormInput::Clip { index: i, at: snapshot.state.candidate(sim_world, i) },
                 StormAction::Draw { moved: changed } => {
                     moved = changed;
-                    let moving = snapshot.state.fields.mState == 3;
+                    let moving = snapshot.state.fields.state == 3;
                     StormInput::Delay { moving, delay: snapshot.state.draw_delay(sim_world) }
                 }
                 StormAction::Request => {
@@ -493,7 +493,7 @@ fn snow_tracks_only_installed_storms_as_they_move_and_load() {
     env.add_state(weather_key(1), 11, state(STORM_RAIN));
     env.add_state(weather_key(1), 12, state(STORM_HURRICANE));
     let mut staged = state(STORM_BLIZZARD);
-    staged.fields.mState = 2;
+    staged.fields.state = 2;
     env.add_state(weather_key(2), 21, staged);
     env.storms_mut(weather_key(2))[0].state.restore([1, 1], &[[1, 1]]);
     assert!(!env.in_snow([5, 5]));
@@ -508,7 +508,7 @@ fn snow_tracks_only_installed_storms_as_they_move_and_load() {
     assert!(!env.in_snow([2, 7]));
     let mut snapshot = env.active_storm_states().pop().unwrap();
     assert_eq!(snapshot.0, 21);
-    assert_eq!(snapshot.1.fields.mState, 8);
+    assert_eq!(snapshot.1.fields.state, 8);
     snapshot.1.area.set(StormRect::at([0, 1]));
     assert!(env.in_snow([3, 7]));
     assert!(!env.in_snow([0, 1]));
@@ -532,7 +532,7 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
     let env = &mut world.storms;
     let storm = |kind, phase| {
         let mut state = StormState { fields: new_fields(kind), ..Default::default() };
-        state.fields.mState = phase;
+        state.fields.state = phase;
         state.area.set(StormRect::at([4, 5]));
         state
     };
@@ -550,7 +550,7 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
         assert_eq!(ids, [(13, true), (12, false), (11, true)]);
         assert!(results[0].output.end_effect);
         assert!(!results[2].output.end_effect);
-        assert_eq!(results[1].state.fields.mState, 3);
+        assert_eq!(results[1].state.fields.state, 3);
     });
     let expected = recorded(|recording| {
         for (kind, phase) in [(STORM_BLIZZARD, 6), (STORM_RAIN, 2), (STORM_SNOW, 5)] {
@@ -567,8 +567,8 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
     let env = &mut owner.0.lock().unwrap().storms;
     assert!(!env.in_snow([4, 5]));
     assert_eq!(env.storm_handles(weather_key(1)), [12]);
-    assert_eq!(env.storm_state(weather_key(1), 12).unwrap().fields.mState, 3);
-    assert_eq!(env.storm_state(weather_key(2), 21).unwrap().fields.mState, 5);
+    assert_eq!(env.storm_state(weather_key(1), 12).unwrap().fields.state, 3);
+    assert_eq!(env.storm_state(weather_key(2), 21).unwrap().fields.state, 5);
     env.install_manager(weather_key(2));
     assert!(env.in_snow([4, 5]));
 }
@@ -583,7 +583,7 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
     let run = |recording: &Recording| {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 12;
+        map.rts.size = 12;
         map.reserve_tiles(144);
         map.reset_grid(144);
         for y in 0..12 {
@@ -601,10 +601,10 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
             path: vec![[10, 2]],
             ..Default::default()
         };
-        moving.fields.mState = 3;
+        moving.fields.state = 3;
         moving.route.goal = [10, 2];
         let mut ready = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
-        ready.fields.mState = 2;
+        ready.fields.state = 2;
         world.storms.install_manager(weather_key(1));
         world.storms.add_state(weather_key(1), 1, ready.clone());
         world.storms.add_state(weather_key(1), 2, moving);
@@ -612,20 +612,20 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
         world.restore_gameplay_seed(6000);
         world.observe_draws(|_, world| {
             let weather = &world.storms;
-            assert_eq!(weather.storm_state(weather_key(1), 3).unwrap().fields.mState, 3);
-            assert_eq!(weather.storm_state(weather_key(1), 1).unwrap().fields.mState, 2);
+            assert_eq!(weather.storm_state(weather_key(1), 3).unwrap().fields.state, 3);
+            assert_eq!(weather.storm_state(weather_key(1), 1).unwrap().fields.state, 2);
             let moving = weather.storm_state(weather_key(1), 2).unwrap();
             assert_eq!(moving.center, [3, 2]);
-            assert_eq!(moving.fields.mNextMoveTime, 0);
+            assert_eq!(moving.fields.next_move_time, 0);
             world.set_standalone_rate(3, 1.5);
         });
         let owner = Arc::new(TestOwner(std::sync::Mutex::new(world)));
         let changes = (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| Storms::step_storms(owner.as_ref(), weather_key(1), 100, recording, None, sim_world));
         assert_eq!(changes.len(), 3);
-        assert_eq!(changes[1].state.fields.mNextMoveTime, 22600);
+        assert_eq!(changes[1].state.fields.next_move_time, 22600);
         assert!(changes[1].moved);
-        assert_eq!(changes[2].state.fields.mState, 3);
+        assert_eq!(changes[2].state.fields.state, 3);
         let seed = owner.0.lock().unwrap().gameplay_seed();
         (changes[1].state.tiles.clone(), changes[1].state.fields, seed)
     };
@@ -656,7 +656,7 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
     let recording = world.shared.recording.clone();
     world.storms.install_manager(weather_key(1));
     let mut storm = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
-    storm.fields.mState = 2;
+    storm.fields.state = 2;
     world.storms.add_state(weather_key(1), 1, storm);
     let owner = Arc::new(Sweep { owner: TestOwner(std::sync::Mutex::new(world)), edits: AtomicUsize::new(0) });
     let seed = || owner.owner.0.lock().unwrap().gameplay_seed();
@@ -673,7 +673,7 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
     {
         let mut world = owner.owner.0.lock().unwrap();
         let mut storm = world.storms.remove_storm(weather_key(1), 0);
-        storm.fields.mState = 5;
+        storm.fields.state = 5;
         world.storms.add_state(weather_key(1), 1, storm);
         world.observe_draws(|_, world| {
             assert!(world.storms.storm_handles(weather_key(1)).is_empty());
@@ -689,7 +689,7 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
     // With a writer, retirement waits for STRM. It must still precede
     // the rain probe, even if the final storm was the only one.
     let mut expired = changes.into_iter().next().unwrap().state;
-    expired.fields.mState = 5;
+    expired.fields.state = 5;
     {
         let mut world = owner.owner.0.lock().unwrap();
         world.storms.add_state(weather_key(1), 2, expired);
@@ -740,7 +740,7 @@ fn paused_weather_draws_before_pending_outputs_are_delivered_and_resamples_the_c
     let recording = world.shared.recording.clone();
     world.storms.install_manager(weather_key(1));
     let mut storm = StormState { fields: crate::app::storm::new_fields(STORM_SNOW), ..Default::default() };
-    storm.fields.mState = 4;
+    storm.fields.state = 4;
     world.storms.add_state(weather_key(1), 1, storm);
     world.improvement_rejected(vec![1]);
     let owner = Probe { store: WorldStore::new(world), deliveries: Default::default() };
@@ -760,5 +760,5 @@ fn paused_weather_draws_before_pending_outputs_are_delivered_and_resamples_the_c
     assert_eq!(owner.store.inspect(|world| world.gameplay_seed()), expected.seed);
     assert_eq!(other.gameplay_seed(), 123);
     assert_eq!(owner.deliveries.load(Ordering::Relaxed), 1);
-    assert_eq!(changes[0].state.fields.mNextMoveTime, 22600);
+    assert_eq!(changes[0].state.fields.next_move_time, 22600);
 }

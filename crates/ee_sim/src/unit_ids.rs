@@ -6,7 +6,7 @@
 use crate::numbered::with_from_id;
 
 /// The line of units a class belongs to for the computer players (`mAIKind` of dbobjects): what they train together
-/// and count, and what a class counters (`mCounterKind1..3`). The table may have lines without a name here, and a mod
+/// and count, and what a class counters (`counter_kind1..3`). The table may have lines without a name here, and a mod
 /// may add its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AiKind(i32);
@@ -568,7 +568,7 @@ pub enum EEUnitTypeID {
     kUnitTypeCapitalShipYamato = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as isize,
 }
 
-/// Where a unit class moves (`mDomains`), set by its category: none for most buildings.
+/// Where a unit class moves (`domains`), set by its category: none for most buildings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Domains(u8);
 
@@ -611,7 +611,7 @@ impl core::ops::BitOrAssign for Domains {
     }
 }
 
-/// What a unit's class is for the player: `mKindFlags`, one kind by its category and what may carry it. A group holds
+/// What a unit's class is for the player: `kind_flags`, one kind by its category and what may carry it. A group holds
 /// its units' together; the pointer, the right click's order and the group's buttons are chosen by them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UnitKinds(u32);
@@ -694,7 +694,7 @@ pub enum EEUnitMediaFlag {
     kMediaSelectionSound1 = 0x10,
     /// EEUnitClassUpgrade::LoadMedia 0x63bcc3: mSounds7C[1] (provisional name)
     kMediaSelectionSound2 = 0x20,
-    /// EEUnitClassUpgrade::LoadMedia 0x63bcc3: mModel->LoadMedia() (provisional name)
+    /// EEUnitClassUpgrade::LoadMedia 0x63bcc3: model->LoadMedia() (provisional name)
     kMediaModel = 0x40,
     /// every media bit (GetUnitClassMediaMask's start value) (provisional name) [= kMediaAcknowledgeSound1 | kMediaAcknowledgeSound2 | kMediaCreationSound | kMediaDeathSound | kMediaSelectionSound1 | kMediaSelectionSound2 | kMediaModel]
     kMediaAll = 0x7f,

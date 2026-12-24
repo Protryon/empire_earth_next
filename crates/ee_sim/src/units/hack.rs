@@ -60,12 +60,12 @@ impl super::player::PlayerQuery for Request {
     fn read(self, world: &crate::World, sender: Option<PlayerHandle>) -> Self::Output {
         let unit_type = self.class(|| {
             crate::world::PlayerView::from_world_handle(world, sender)
-                .map_or(0, |p| p.player().fields.mHackUnitClass as i32)
+                .map_or(0, |p| p.player().fields.hack_unit_class as i32)
         });
         let Some(class) = usize::try_from(unit_type).ok().and_then(|slot| world.unit_classes().at(slot)) else {
             return (unit_type, None);
         };
-        let placement = self.placement(class.fields.mCategory, class.fields.mIsLandBuildingClass, |player| {
+        let placement = self.placement(class.fields.category, class.fields.is_land_building_class, |player| {
             super::host_fwd::placement_upgrade(
                 world,
                 player,

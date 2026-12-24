@@ -19,7 +19,7 @@ fn data(tree: usize, id: i64, sim_world: &ee_sim::World) -> ee_sim::tech::nodes:
 
 /// `tree->Get(technology)->mData->mID`.
 pub(crate) fn sh_tree_data_id(t: usize, technology: i64, sim_world: &ee_sim::World) -> i64 {
-    data(t, technology, sim_world).mID as i64
+    data(t, technology, sim_world).id as i64
 }
 
 /// `gWorld.GetCurrentPlayer()->mTechnologies != NULL`.

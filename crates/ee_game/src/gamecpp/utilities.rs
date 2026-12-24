@@ -132,8 +132,8 @@ pub fn play_animation_sound(
     let graphic = crate::preload_media::graphic(go, sim_world);
     let Some(graphic) = graphic.filter(|graphic| anim < graphic.sounds[0].len()) else { return result };
     let sound = |index: usize| graphic.sounds[index][anim];
-    let (first, first_frame) = (sound(0), graphic.fields.mSound1Frames[anim]);
-    let (second, second_frame) = (sound(1), graphic.fields.mSound2Frames[anim]);
+    let (first, first_frame) = (sound(0), graphic.fields.sound1_frames[anim]);
+    let (second, second_frame) = (sound(1), graphic.fields.sound2_frames[anim]);
     if start {
         let sound = if frame == first_frame {
             first
@@ -219,7 +219,7 @@ pub fn make_click_effect(
         sim_world,
     );
     let local = crate::gamecpp::map::local(sim_world);
-    let id = super::records::player_rts(local, sim_world).mPlayerID;
+    let id = super::records::player_rts(local, sim_world).player_id;
     if let Some(handle) = made {
         super::fx_world::set_local(handle, id as i32, sim_world);
     }
@@ -296,8 +296,8 @@ pub(super) fn point_unit_or_tile_on(
 pub fn exit_game(sim_world: &mut ee_sim::World) {
     if super::net::global().is_client() {
         if super::net::global().client.is_some_and(|client| client.is_connected()) {
-            if super::session_objs::with_current_client(|t| t.mIsServerLost) {
-                let me = sim_world.world_record.mCurrentPlayer;
+            if super::session_objs::with_current_client(|t| t.is_server_lost) {
+                let me = sim_world.world_record.current_player;
                 super::session_objs::remove_player(me as u8, false, false, true, sim_world);
             } else {
                 let val: u32 = 1;

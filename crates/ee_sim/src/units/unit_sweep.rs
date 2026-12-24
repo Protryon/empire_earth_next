@@ -170,7 +170,7 @@ fn producer_plan(
         return None;
     }
     let class = world.unit_classes().handle_at(index)?;
-    Some((class, (i64::from(anchor.rts.mTileX), i64::from(anchor.rts.mTileY))))
+    Some((class, (i64::from(anchor.rts.tile_x), i64::from(anchor.rts.tile_y))))
 }
 
 /// Select the first anchor once, then validate its live unit after
@@ -255,15 +255,15 @@ fn next_production(
         let Some(class) = world.unit_classes().at(index) else { continue };
         let f = &class.fields;
         let info = ClassInfo {
-            building: cls_dispatch::is_building(f.mCategory),
-            land_building: cls_dispatch::is_land_building(f.mCategory),
+            building: cls_dispatch::is_building(f.category),
+            land_building: cls_dispatch::is_land_building(f.category),
             aircraft: cls_dispatch::is_aircraft(class),
-            model: class.links.mPhysicsModel.map(|k| k as u8),
+            model: class.links.physics_model.map(|k| k as u8),
         };
-        if !swept(info, f.mCategory) {
+        if !swept(info, f.category) {
             continue;
         }
-        let from = match producer_for(info.aircraft, i64::from(f.mAirTrafficType), f.mDomains) {
+        let from = match producer_for(info.aircraft, i64::from(f.air_traffic_type), f.domains) {
             None => Some(anchor),
             Some(Some(i)) => producer_in(world, producers[i]),
             Some(None) => None,
@@ -276,13 +276,13 @@ fn next_production(
         return Some(ProductionStep::Produce(Production {
             class: class.as_handle(),
             index,
-            domains: f.mDomains,
+            domains: f.domains,
             producer: Producer {
                 unit: from,
                 class: world
                     .units()
                     .get_by_handle(from)
-                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .and_then(|u| world.class(u.unit.unit_class?))
                     .map(|c| c.as_handle()),
             },
             before,
@@ -308,8 +308,8 @@ fn produced_unit(
         }
     }
     let product = product?;
-    let stats = product.unit_fields().mStats;
-    let attack = world.upgrade(stats).is_some_and(|s| s.fields.mAttack > 0.0);
+    let stats = product.unit_fields().stats;
+    let attack = world.upgrade(stats).is_some_and(|s| s.fields.attack > 0.0);
     Some((product.key(), attack))
 }
 

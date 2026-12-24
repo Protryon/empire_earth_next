@@ -57,7 +57,7 @@ const FLT_MAX: f32 = 3.402_823_5e38;
 /// The unit, class and stats fields at the moment of the read.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsAgUnit {
-    /// `mUnitClass`, `mComplexUnit`, `mPlayer`, `mGoalState` (complex units), `mContainer` (complex units)
+    /// `unit_class`, `complex_unit`, `player`, `goal_state` (complex units), `container` (complex units)
     pub class_obj: Option<UnitClassHandle>,
     pub complex: Option<UnitHandle>,
     pub player: Option<PlayerHandle>,
@@ -70,7 +70,7 @@ pub struct EeUnitsAgUnit {
     pub resource_type: u32,
     pub power: i32,
     pub formation_slot: u32,
-    /// `mVelocity`; `mPhysicalModel.GetLocation()`; `mTile->GetHeight()` (0 without a tile)
+    /// `velocity`; `mPhysicalModel.GetLocation()`; `mTile->GetHeight()` (0 without a tile)
     pub velocity: f32,
     pub location: [f32; 3],
     pub tile_height: f32,
@@ -96,7 +96,7 @@ pub struct EeUnitsAgUnit {
     pub is_priest: u8,
     pub is_crusader: u8,
     pub is_transport: u8,
-    // `mStats`'
+    // `stats`'
     pub max_velocity: f32,
     pub acceleration: f32,
     pub max_angular_velocity: f32,
@@ -130,7 +130,7 @@ impl EeUnitsAgUnit {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsAgGroup {
     pub goal: Option<GoalId>,
-    /// the goal's `mKind` (-1: no goal)
+    /// the goal's `kind` (-1: no goal)
     pub goal_kind: i32,
     pub action: i32,
     pub count: u32,
@@ -276,7 +276,7 @@ pub trait AgRecords {
     fn can_attack_class(&self, u: UnitHandle, class: Option<UnitClassHandle>) -> bool;
     /// `GetComplexUnit()->GetNumCargoUnits()`
     fn num_cargo(&self, u: UnitHandle) -> u32;
-    /// the units on tile (x, y) (its `mUnits` chain; empty for no tile)
+    /// the units on tile (x, y) (its `units` chain; empty for no tile)
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle>;
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool;
     /// `GetPower() >= calamity->GetCost() && node->Contains(class type)`
@@ -411,7 +411,7 @@ pub trait AgHost {
         route: SplitRoute,
         sim_world: &mut crate::World,
     );
-    /// `ng->SetGoal(goal, queued)`, `mAction = action`, into g's player's pending groups, `Plan()`,
+    /// `ng->SetGoal(goal, queued)`, `action = action`, into g's player's pending groups, `Plan()`,
     /// `EESendGroupCommand(ng, target, ..., command, 0)`, then a random unit's acknowledgement when it has units
     fn launch(&mut self, source: crate::ids::GroupId, order: SplitOrder, sim_world: &mut crate::World);
     // the units
@@ -432,7 +432,7 @@ pub trait AgHost {
     fn squadron(&mut self, u: UnitHandle, goal: Option<GoalId>, flag: bool, queued: bool, sim_world: &mut crate::World);
     /// `SetGatheredResource(NULL)`
     fn clear_gathered(&mut self, u: UnitHandle, sim_world: &mut crate::World);
-    /// `mIsSpecialAttack = v`
+    /// `is_special_attack = v`
     fn set_special_attack(&mut self, u: UnitHandle, v: bool, sim_world: &mut crate::World);
     /// Set the slot's member in the formation and give a location goal at its place.
     fn place_member(
@@ -940,7 +940,7 @@ pub fn split_calamity_casters<H: AgHost + ?Sized>(
 pub(super) fn is_reserved(world: &crate::World, group: &crate::world::Group, p: [f32; 3]) -> bool {
     reserved_by(group, p, |id| {
         let unit = world.units().get_by_saved(crate::ids::SavedUnitId::new(id))?;
-        Some(world.class(unit.unit.mUnitClass?)?.fields.mInnerCollisionSphere)
+        Some(world.class(unit.unit.unit_class?)?.fields.inner_collision_sphere)
     })
 }
 

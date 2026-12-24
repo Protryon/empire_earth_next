@@ -12,11 +12,11 @@ pub(crate) fn class_present(form: &FormCallHead, class: ClassId, world: &World) 
 }
 
 pub(crate) fn class_is_gate(form: &FormCallHead, class: ClassId, world: &World) -> bool {
-    form.class_at(class, |class| class.fields.mCategory == EEUnitCategory::kUnitCategoryGate, world).unwrap_or(false)
+    form.class_at(class, |class| class.fields.category == EEUnitCategory::kUnitCategoryGate, world).unwrap_or(false)
 }
 
 pub(crate) fn class_name_id(form: &FormCallHead, class: ClassId, world: &World) -> i64 {
-    form.class_at(class, |class| i64::from(class.fields.mNameStringID), world).unwrap_or(0)
+    form.class_at(class, |class| i64::from(class.fields.name_string_id), world).unwrap_or(0)
 }
 
 /// A land building, and not a naval one.

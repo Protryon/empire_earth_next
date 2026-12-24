@@ -364,7 +364,7 @@ impl DockLaunch {
         recording.then(|| {
             crate::world::UnitView::from_world_handle(step.world, step.handle)
                 .and_then(|u| u.complex_unit_in(step.world))
-                .map_or(0., |c| c.complex_fields().mLaunchYaw)
+                .map_or(0., |c| c.complex_fields().launch_yaw)
         })
     }
 }

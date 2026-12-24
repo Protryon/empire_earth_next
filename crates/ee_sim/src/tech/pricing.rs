@@ -14,11 +14,11 @@ fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
     let Ok(index) = u16::try_from(index) else { return false };
     let Some(view) = crate::world::ClassView::from_world(world, crate::ids::ClassId::new(index)) else { return false };
     let f = &view.unit_class().fields;
-    (crate::units::player_views::land_building(&view) && f.mCanSetRallyPoint)
-        || ((f.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding
-            || f.mCategory == EEUnitCategory::kUnitCategorySpaceBuilding)
-            && f.mAirTrafficType != 0)
-        || f.mUnitType as i32 == EEUnitTypeID::kUnitTypeCpMissileBase as i32
+    (crate::units::player_views::land_building(&view) && f.can_set_rally_point)
+        || ((f.category == EEUnitCategory::kUnitCategoryNavalBuilding
+            || f.category == EEUnitCategory::kUnitCategorySpaceBuilding)
+            && f.air_traffic_type != 0)
+        || f.unit_type as i32 == EEUnitTypeID::kUnitTypeCpMissileBase as i32
 }
 
 /// Fields needed to price one technology for a given producing class.
@@ -38,19 +38,19 @@ struct CostSource {
 impl CostSource {
     fn read(store: &store::TechStore, node: TechNodeId, unit_class: i32) -> Self {
         let n = store.node(node).expect("a live tech node");
-        let tree = store.tree_fields(n.fields.mTree.expect("a live tech tree"));
+        let tree = store.tree_fields(n.fields.tree.expect("a live tech tree"));
         let d = store.node_data(node).expect("a loaded tech node's data");
         Self {
-            costs: *d.class_costs(unit_class).unwrap_or(&d.fields.mCosts),
-            technology: d.fields.mID,
+            costs: *d.class_costs(unit_class).unwrap_or(&d.fields.costs),
+            technology: d.fields.id,
             unit_class,
-            product: d.fields.mMakesUnit.then_some(d.fields.mUnitClass),
-            wonder_epoch: (d.fields.kind() == Some(EETechKind::kTechKindWonder) && n.fields.mEpoch != 0)
-                .then_some(n.fields.mEpoch),
-            owner: tree.mPlayer,
-            player_index: tree.mPlayerIndex,
-            current_epoch: tree.mCurrentEpoch,
-            epochs_advanced: n.is_epoch().then(|| tree.mCurrentEpoch.wrapping_sub(tree.mStartEpoch) as u32),
+            product: d.fields.makes_unit.then_some(d.fields.unit_class),
+            wonder_epoch: (d.fields.kind() == Some(EETechKind::kTechKindWonder) && n.fields.epoch != 0)
+                .then_some(n.fields.epoch),
+            owner: tree.player,
+            player_index: tree.player_index,
+            current_epoch: tree.current_epoch,
+            epochs_advanced: n.is_epoch().then(|| tree.current_epoch.wrapping_sub(tree.start_epoch) as u32),
         }
     }
 
@@ -62,11 +62,11 @@ impl CostSource {
                 return variant.expect("active world game variant");
             }
             variant.unwrap_or(ee_data::tables::EeDataGameVariantFields {
-                mEpochCostFactor: 1.0,
-                mFirstEpochCostFactor: 1.0,
-                mSecondEpochCostFactor: 1.0,
-                mCostSetFactor: 1.0,
-                mCostSet: -1,
+                epoch_cost_factor: 1.0,
+                first_epoch_cost_factor: 1.0,
+                second_epoch_cost_factor: 1.0,
+                cost_set_factor: 1.0,
+                cost_set: -1,
                 ..Default::default()
             })
         });
@@ -75,16 +75,16 @@ impl CostSource {
             let variant = variant.as_ref().expect("variant for product or epoch");
             EpochFactors {
                 advanced,
-                later: variant.mEpochCostFactor,
-                second: variant.mSecondEpochCostFactor,
-                first: variant.mFirstEpochCostFactor,
+                later: variant.epoch_cost_factor,
+                second: variant.second_epoch_cost_factor,
+                first: variant.first_epoch_cost_factor,
             }
         });
         if let Some(product) = self.product {
             input.makes_unit = true;
             let roster = view.as_ref().map(|v| *v.rts().get());
             let owner = self.owner.or_else(|| match &roster {
-                Some(roster) => *roster.mPlayers.get(self.player_index as usize)?,
+                Some(roster) => *roster.players.get(self.player_index as usize)?,
                 None => world.player_key(crate::ids::PlayerId::from_index(self.player_index as usize)?),
             });
             let player = world.player_by_handle(owner);
@@ -93,34 +93,34 @@ impl CostSource {
                 input.wonder_epoch_scaled = true;
                 input.epochs_since = self.current_epoch - epoch;
                 // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
-                input.epoch_cost_factor = world.data.entry(W::kWorldUnitEpochCostFactor as u32).mFloatValue;
+                input.epoch_cost_factor = world.data.entry(W::kWorldUnitEpochCostFactor as u32).float_value;
             }
             let variant = variant.as_ref().expect("variant for product or epoch");
             // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
-            input.in_cost_set = usize::try_from(variant.mCostSet)
+            input.in_cost_set = usize::try_from(variant.cost_set)
                 .ok()
                 .is_some_and(|set| crate::app::unit_sets::contains_in(world, set, product as u32));
             if input.in_cost_set {
-                input.cost_set_factor = variant.mCostSetFactor;
+                input.cost_set_factor = variant.cost_set_factor;
             }
             input.has_upgrade = stats.is_some();
             if stats.is_some() {
-                input.cost_scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mCostScale);
+                input.cost_scale = world.upgrade(stats).map_or(0.0, |s| s.fields.cost_scale);
             }
             let in_roster = match &roster {
-                Some(roster) => roster.mPlayers.iter().take(roster.mNumPlayers as usize).any(|&slot| slot == owner),
+                Some(roster) => roster.players.iter().take(roster.num_players as usize).any(|&slot| slot == owner),
                 None => world.players().any(|(_, p)| Some(p.handle()) == owner),
             };
-            input.jit = player.is_some_and(|p| p.fields.mJITManufacturing)
+            input.jit = player.is_some_and(|p| p.fields.jit_manufacturing)
                 && in_roster
                 && class_has_rally_point(world, self.unit_class);
             if input.jit {
                 // a deathmatch's (resources 4) or the other games' factor
                 let deathmatch = match view {
-                    Some(view) => view.game_options().get().mResources == 4,
+                    Some(view) => view.game_options().get().resources == 4,
                     None => world.standalone_options.as_ref().map_or_else(
                         || world.population_rules.is_some_and(|rules| rules.deathmatch),
-                        |options| options.mResources == 4,
+                        |options| options.resources == 4,
                     ),
                 };
                 let row = if deathmatch {
@@ -128,7 +128,7 @@ impl CostSource {
                 } else {
                     W::kWorldJitManufacturingCostFactor
                 };
-                input.jit_factor = world.data.entry(row as u32).mFloatValue;
+                input.jit_factor = world.data.entry(row as u32).float_value;
             }
         }
         PreparedCost {
@@ -230,11 +230,11 @@ mod tests {
         let tree = store.new_tree();
         let n = store.new_node(false);
         let d = store.new_data();
-        store.fields_mut(n).mTree = Some(tree);
-        store.fields_mut(n).mData = Some(d);
+        store.fields_mut(n).tree = Some(tree);
+        store.fields_mut(n).data = Some(d);
         let data = store.data_mut(d).unwrap();
-        data.fields.mID = 1042;
-        data.fields.mCosts = [0, 0, 10, 20, 30, 40, 50];
+        data.fields.id = 1042;
+        data.fields.costs = [0, 0, 10, 20, 30, 40, 50];
         data.classes.costs.push((7, [0, 0, 3, 4, 5, 6, 7]));
         let special = CostSource::read(&store, n, 7);
         let default = CostSource::read(&store, n, 8);
@@ -269,18 +269,18 @@ mod tests {
         let normal = W::kWorldJitManufacturingCostFactor as usize;
         let deathmatch = W::kWorldJitManufacturingCostFactorDeathmatch as usize;
         data.world_entries.resize(normal.max(deathmatch) + 1, Default::default());
-        data.world_entries[normal].mFloatValue = 1.25;
-        data.world_entries[deathmatch].mFloatValue = 1.5;
+        data.world_entries[normal].float_value = 1.25;
+        data.world_entries[deathmatch].float_value = 1.5;
         world.install_data(data.into());
         let mut producer = crate::world::UnitClass::new();
-        producer.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase as u32;
+        producer.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase as u32;
         world.unit_classes_mut().insert(crate::ids::ClassId::new(2), producer);
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.mPlayerID = 1;
-        player.fields.mJITManufacturing = true;
+        player.rts.player_id = 1;
+        player.fields.jit_manufacturing = true;
         let mut header = crate::world::view_tests::FakeWorld::default();
-        header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
+        header.rts.num_players = 2;
+        header.rts.players[1] = Some(world.name_player(&mut player));
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         world.population_rules = Some(crate::units::player_econ::PopulationRules {
             deathmatch: true,
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(source().prepare(&world).resource(&world, 3, 1.), 150);
         world.standalone_options = Some(Default::default());
         assert_eq!(source().prepare(&world).resource(&world, 3, 1.), 125);
-        world.standalone_options.as_mut().unwrap().mResources = 4;
+        world.standalone_options.as_mut().unwrap().resources = 4;
         let installed = source().prepare(&world);
         crate::world::game_hooks::GameSession::publish(
             &mut world,
@@ -320,15 +320,15 @@ mod tests {
         let fallback = source().prepare(&world);
         let mut data = ee_data::tables::SimulationData::default();
         data.variants.push(ee_data::tables::EeDataGameVariantFields {
-            mEpochCostFactor: 2.0,
-            mFirstEpochCostFactor: 0.25,
-            mSecondEpochCostFactor: 0.75,
+            epoch_cost_factor: 2.0,
+            first_epoch_cost_factor: 0.25,
+            second_epoch_cost_factor: 0.75,
             ..Default::default()
         });
         data.variants.push(ee_data::tables::EeDataGameVariantFields {
-            mEpochCostFactor: 4.0,
-            mFirstEpochCostFactor: 0.5,
-            mSecondEpochCostFactor: 1.25,
+            epoch_cost_factor: 4.0,
+            first_epoch_cost_factor: 0.5,
+            second_epoch_cost_factor: 1.25,
             ..Default::default()
         });
         world.install_data(std::sync::Arc::new(data));

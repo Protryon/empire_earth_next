@@ -84,8 +84,8 @@ fn write_back_numbers<F: Copy, K: PartialEq + core::fmt::Debug>(
 fn effect_key(
     mut fields: ee_sim::scenario::fields::EeScenarioEffectFields,
 ) -> (u32, ee_sim::scenario::fields::EeScenarioEffectFields) {
-    let bits = fields.mFloatValue.to_bits();
-    fields.mFloatValue = 0.0;
+    let bits = fields.float_value.to_bits();
+    fields.float_value = 0.0;
     (bits, fields)
 }
 
@@ -146,7 +146,7 @@ impl ConditionScreen {
             ({
                 let world = &mut *sim_world;
                 if let Some(c) = world.scenario_mut().element_mut(id).and_then(|element| element.as_condition_mut()) {
-                    write_back_numbers(&mut c.mFields, before, local, std::convert::identity);
+                    write_back_numbers(&mut c.fields, before, local, std::convert::identity);
                 }
             });
         }
@@ -205,7 +205,7 @@ impl ConditionScreen {
                             store_texts(c, [RecordText::ConditionName, RecordText::ConditionText], sim_world);
                             self.types.call(c, self.ty.get(), DetailEvent::Store, sim_world);
                             if let Some(kind) = self.ty.get() {
-                                c.fields.mType = kind.code();
+                                c.fields.kind = kind.code();
                             }
                         }
                     },
@@ -244,7 +244,7 @@ impl ConditionScreen {
             Some(e),
             |c, sim_world| {
                 show_texts(c, [RecordText::ConditionName, RecordText::ConditionText], sim_world);
-                ConditionKind::from_code(c.fields.mType)
+                ConditionKind::from_code(c.fields.kind)
             },
             sim_world,
         );
@@ -333,7 +333,7 @@ impl EffectScreen {
         sim_world: &mut ee_sim::World,
     ) -> R {
         // as the condition screen's: the entry's numbers a copy out of the scenario store by id, the body's changes
-        // written back (the Switch Trigger type's Change Action sets `mTrigger` / `mTriggerState` here)
+        // written back (the Switch Trigger type's Change Action sets `trigger` / `trigger_state` here)
         let before = entry.and_then(|id| Fields::read(self.owner, id, sim_world)?.effect()).unwrap_or_default();
         let mut c = Fx { h, model: self.types.model.clone(), entry, fields: before };
         let r = f(&mut c, sim_world);
@@ -342,7 +342,7 @@ impl EffectScreen {
             ({
                 let world = &mut *sim_world;
                 if let Some(ef) = world.scenario_mut().element_mut(id).and_then(|element| element.as_effect_mut()) {
-                    write_back_numbers(&mut ef.mFields, before, local, effect_key);
+                    write_back_numbers(&mut ef.fields, before, local, effect_key);
                 }
             });
         }
@@ -399,7 +399,7 @@ impl EffectScreen {
                         store_texts(c, [RecordText::EffectName, RecordText::EffectText], sim_world);
                         self.types.call(c, self.ty.get(), DetailEvent::Store, sim_world);
                         if let Some(kind) = self.ty.get() {
-                            c.fields.mType = kind.code();
+                            c.fields.kind = kind.code();
                         }
                     },
                     sim_world,
@@ -459,7 +459,7 @@ impl EffectScreen {
             Some(e),
             |c, sim_world| {
                 show_texts(c, [RecordText::EffectName, RecordText::EffectText], sim_world);
-                EffectKind::from_code(c.fields.mType)
+                EffectKind::from_code(c.fields.kind)
             },
             sim_world,
         );
@@ -516,14 +516,14 @@ mod tests {
             let store = world.scenario_mut();
             let effect = store.new_element(ee_sim::scenario::lists::ScenarioElementKind::Effects);
             let e = store.element_mut(effect).unwrap().as_effect_mut().unwrap();
-            e.mFields = EeScenarioEffectFields { mType: ty, ..Default::default() };
+            e.fields = EeScenarioEffectFields { kind: ty, ..Default::default() };
             effect
         });
         Log { owner, edits: Vec::new(), lookups: Vec::new(), player_requests: 0, effect }
     }
 
     fn effect_type(h: &Log, sim_world: &ee_sim::World) -> u32 {
-        Fields::read(h.owner, h.effect, sim_world).unwrap().effect().unwrap().mType
+        Fields::read(h.owner, h.effect, sim_world).unwrap().effect().unwrap().kind
     }
 
     #[test]
@@ -541,18 +541,18 @@ mod tests {
 
     #[test]
     fn effect_edits_preserve_float_payloads_and_other_fields() {
-        let mut stored = EeScenarioEffectFields { mFloatValue: f32::from_bits(0x7fc0_0012), ..Default::default() };
+        let mut stored = EeScenarioEffectFields { float_value: f32::from_bits(0x7fc0_0012), ..Default::default() };
         let before = stored;
         let mut local = before;
-        local.mPlayer = 4;
+        local.player = 4;
         super::write_back_numbers(&mut stored, before, local, super::effect_key);
-        assert_eq!(stored.mPlayer, 4);
-        assert_eq!(stored.mFloatValue.to_bits(), 0x7fc0_0012);
+        assert_eq!(stored.player, 4);
+        assert_eq!(stored.float_value.to_bits(), 0x7fc0_0012);
         for bits in [0x7fc0_0013, 0, 0x8000_0000] {
             let before = stored;
-            local.mFloatValue = f32::from_bits(bits);
+            local.float_value = f32::from_bits(bits);
             super::write_back_numbers(&mut stored, before, local, super::effect_key);
-            assert_eq!(stored.mFloatValue.to_bits(), bits);
+            assert_eq!(stored.float_value.to_bits(), bits);
         }
     }
 
@@ -616,7 +616,7 @@ mod tests {
         screen.owner.command(|sim_world| screen.change_action(&mut h, 0, sim_world));
         let numbers =
             screen.owner.command(|sim_world| Fields::read(owner, h.effect, sim_world)).unwrap().effect().unwrap();
-        assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 3, 3));
+        assert_eq!((numbers.trigger, numbers.trigger_state, numbers.kind), (5, 3, 3));
     }
 
     #[test]

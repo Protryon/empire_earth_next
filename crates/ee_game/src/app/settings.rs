@@ -348,24 +348,24 @@ const fn text(block: &'static str, key: &'static str, id: u32) -> Row {
 /// The last game options' rows (config.yaml's game_options block).
 fn option_rows() -> Vec<Row> {
     vec![
-        int("game_options.map", "size", o_long!(mMapSize)),
+        int("game_options.map", "size", o_long!(map_size)),
         text("game_options.map", "type", EE_APP_SETTINGS_MAP_TYPE),
-        int("game_options", "starting_resources", o_long!(mResources)),
-        int("game_options.epochs", "start", o_long!(mEpochStart)),
-        int("game_options.epochs", "end", o_long!(mEpochEnd)),
-        int("game_options", "unit_limit", o_long!(mUnitLimit)),
-        int("game_options", "wonders_for_victory", o_long!(mWondersForVictory)),
-        int("game_options", "variant", o_long!(mVariant)),
-        int("game_options", "difficulty", o_long!(mDifficulty)),
-        int("game_options", "speed", o_long!(mGameSpeed)),
-        flag("game_options", "record_game", o_bool!(mRecordGames)),
-        flag("game_options", "reveal_map", o_bool!(mRevealMap)),
-        flag("game_options", "allow_custom_civs", o_bool!(mAllowCustomCivs)),
-        flag("game_options", "lock_teams", o_bool!(mLockTeams)),
-        flag("game_options", "lock_speed", o_bool!(mLockSpeed)),
-        flag("game_options", "lock_difficulty", o_bool!(mLockDifficulty)),
-        flag("game_options", "cheat_codes", o_bool!(mCheatCodes)),
-        flag("game_options", "victory_allowed", o_bool!(mVictory)),
+        int("game_options", "starting_resources", o_long!(resources)),
+        int("game_options.epochs", "start", o_long!(epoch_start)),
+        int("game_options.epochs", "end", o_long!(epoch_end)),
+        int("game_options", "unit_limit", o_long!(unit_limit)),
+        int("game_options", "wonders_for_victory", o_long!(wonders_for_victory)),
+        int("game_options", "variant", o_long!(variant)),
+        int("game_options", "difficulty", o_long!(difficulty)),
+        int("game_options", "speed", o_long!(game_speed)),
+        flag("game_options", "record_game", o_bool!(record_games)),
+        flag("game_options", "reveal_map", o_bool!(reveal_map)),
+        flag("game_options", "allow_custom_civs", o_bool!(allow_custom_civs)),
+        flag("game_options", "lock_teams", o_bool!(lock_teams)),
+        flag("game_options", "lock_speed", o_bool!(lock_speed)),
+        flag("game_options", "lock_difficulty", o_bool!(lock_difficulty)),
+        flag("game_options", "cheat_codes", o_bool!(cheat_codes)),
+        flag("game_options", "victory_allowed", o_bool!(victory)),
     ]
 }
 
@@ -670,23 +670,23 @@ pub const EE_APP_SETTINGS_ERROR_NOT_FOUND: i32 = 3;
 
 /// The last game options' defaults, used until a player's preferences have been saved.
 pub fn last_options_default(o: &mut EeAppOptionsFields, epochs: i32) {
-    o.mMapSize = 1;
-    o.mResources = 0;
-    o.mEpochStart = 0;
-    o.mEpochEnd = epochs.wrapping_sub(1);
-    o.mUnitLimit = crate::app::game_options::DEFAULT_UNIT_LIMIT;
-    o.mWondersForVictory = 3;
-    o.mVariant = 2;
-    o.mDifficulty = 1;
-    o.mGameSpeed = 1;
-    o.mRecordGames = false;
-    o.mRevealMap = false;
-    o.mAllowCustomCivs = true;
-    o.mLockTeams = false;
-    o.mLockSpeed = false;
-    o.mLockDifficulty = false;
-    o.mCheatCodes = true;
-    o.mVictory = true;
+    o.map_size = 1;
+    o.resources = 0;
+    o.epoch_start = 0;
+    o.epoch_end = epochs.wrapping_sub(1);
+    o.unit_limit = crate::app::game_options::DEFAULT_UNIT_LIMIT;
+    o.wonders_for_victory = 3;
+    o.variant = 2;
+    o.difficulty = 1;
+    o.game_speed = 1;
+    o.record_games = false;
+    o.reveal_map = false;
+    o.allow_custom_civs = true;
+    o.lock_teams = false;
+    o.lock_speed = false;
+    o.lock_difficulty = false;
+    o.cheat_codes = true;
+    o.victory = true;
 }
 
 /// `Load`'s rest after the rows: a texture resolution other than 0, 2 or 4 is the default's (written back: returns

@@ -33,7 +33,7 @@ pub(crate) fn exchange_in(world: &mut crate::World, sender: Option<PlayerHandle>
         let price = player_trade_price_in(world, sender, resource, sell != 0);
         let have = world
             .player_by_handle(sender)
-            .and_then(|p| p.saved.mResourceCaps.get(payment as usize))
+            .and_then(|p| p.saved.resource_caps.get(payment as usize))
             .copied()
             .unwrap_or_default();
         let (price, have) = (i64::from(price), i64::from(have));
@@ -59,7 +59,7 @@ pub(crate) fn exchange_in(world: &mut crate::World, sender: Option<PlayerHandle>
         }
         let delta = if sell != 0 { quantity.wrapping_neg() } else { quantity };
         if let Some(player) = world.player_by_handle_mut(sender) {
-            let total = &mut player.saved.mResourceTrade[balance];
+            let total = &mut player.saved.resource_trade[balance];
             *total = total.wrapping_add(delta);
         }
     }

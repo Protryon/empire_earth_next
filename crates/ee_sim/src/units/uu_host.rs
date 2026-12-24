@@ -91,7 +91,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         continent_by_id(crate::astar::world_view::search_terrain(self.0), id)
     }
     fn selected_region(&mut self, player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)> {
-        let group = self.0.player_by_handle(player)?.objects.mActiveGroup?;
+        let group = self.0.player_by_handle(player)?.objects.active_group?;
         if self.0.groups().get(group)?.units.is_empty() {
             return None;
         }
@@ -125,7 +125,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn container_continent(&mut self, container: Option<UnitHandle>, unit: Option<UnitHandle>) -> Option<AreaHandle> {
         let (u, class) = rec::unit_and_class_in(self.0, container)?;
         let cls = class.map(crate::world::UnitClass::as_handle);
-        let cx = self.0.units().key_of_opt(u.unit.mComplexUnit);
+        let cx = self.0.units().key_of_opt(u.unit.complex_unit);
         crate::units::uc_rest::container_continent(self, cls, cx, unit)
     }
     fn linked(&mut self, a: Option<AreaHandle>, b: Option<AreaHandle>) -> bool {
@@ -151,7 +151,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     }
     fn unit_tile(&mut self, obj: Option<UnitHandle>) -> (bool, Tile) {
         crate::world::UnitView::from_world_handle(self.0, obj)
-            .map_or_else(Default::default, |u| (u.has_tile_node(), [u.rts_fields().mTileX, u.rts_fields().mTileY]))
+            .map_or_else(Default::default, |u| (u.has_tile_node(), [u.rts_fields().tile_x, u.rts_fields().tile_y]))
     }
     fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         crate::units::unit_geom::position_of_in(self.0, obj)
@@ -323,7 +323,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     }
     fn line_of_sight(&mut self, complex: Option<UnitHandle>) -> f32 {
         let u = crate::world::UnitView::from_world_handle(self.0, complex).expect("a live unit");
-        let base = self.0.upgrade(u.unit_fields().mStats).map_or(0.0, |s| s.fields.mLineOfSight);
+        let base = self.0.upgrade(u.unit_fields().stats).map_or(0.0, |s| s.fields.line_of_sight);
         base + u.sight()
     }
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<UnitHandle> {

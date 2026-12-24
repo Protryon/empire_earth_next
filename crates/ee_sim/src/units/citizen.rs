@@ -27,17 +27,17 @@ const CITIZEN_FARM_RANGE: f32 = 20.0;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsCzUnit {
     pub obj: Option<UnitHandle>,
-    /// `mComplexUnit`, `mPlayer`, `mGoalState` (a complex unit's)
+    /// `complex_unit`, `player`, `goal_state` (a complex unit's)
     pub complex: Option<UnitHandle>,
     pub player: Option<PlayerHandle>,
     pub goal_state: Option<GoalId>,
-    /// the goal's `mKind` (-1: none)
+    /// the goal's `kind` (-1: none)
     pub goal_kind: i32,
     pub tile_x: i32,
     pub tile_y: i32,
     pub hit_points: i32,
     pub resource_type: u32,
-    /// `mTileNode != NULL`; a complex unit's `mIsDisabled`, `mIsBuilt`, `IsFoundation()`
+    /// `tile_node != NULL`; a complex unit's `is_disabled`, `is_built`, `IsFoundation()`
     pub on_map: u8,
     pub disabled: u8,
     pub built: u8,

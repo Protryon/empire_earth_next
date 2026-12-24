@@ -84,7 +84,7 @@ fn population_exemption_differs_from_an_empty_roster() {
     h.wonder_teams = vec![true];
     h.players = vec![(false, 0), (true, 1)];
     assert_eq!(h.policy(false), PopulationPolicy::OwnLimit(100));
-    h.rec.mIgnoreOthers = true;
+    h.rec.ignore_others = true;
     assert_eq!(h.policy(false), PopulationPolicy::KeepCap);
     assert_eq!(h.human_seats(), vec![PlayerHandle::fixture(0x501)]);
 }
@@ -98,13 +98,13 @@ fn work_out_population(h: &mut Fake) {
         || h.cheats.has(AiCheats::POPULATION_BAND),
     );
     if let Some(cap) = cap {
-        h.rec.mPopulationCap = cap;
+        h.rec.population_cap = cap;
     }
 }
 
 #[test]
 fn population_counts_all_humans_before_consulting_band_even_when_disabled() {
-    let fields = EeCpFields { mPopLimitAdjustmentEasy: 100, ..Default::default() };
+    let fields = EeCpFields { pop_limit_adjustment_easy: 100, ..Default::default() };
     let queries = std::cell::RefCell::new(Vec::new());
     let policy = PopulationPolicy::Humans {
         own: 100,
@@ -131,31 +131,31 @@ fn population_counts_all_humans_before_consulting_band_even_when_disabled() {
 #[test]
 fn population_cap_scales_and_respects_exemptions() {
     let mut h = Fake::default();
-    h.rec.mPopLimitAdjustmentEasy = 100;
+    h.rec.pop_limit_adjustment_easy = 100;
     h.players = vec![(false, 0), (true, 60), (false, 500)];
     // without the band cheat no pull toward the human population
     work_out_population(&mut h);
-    assert_eq!(h.rec.mPopulationCap, 100);
+    assert_eq!(h.rec.population_cap, 100);
     h.cheats = AiCheats::POPULATION_BAND;
     work_out_population(&mut h);
-    assert_eq!(h.rec.mPopulationCap, 80);
+    assert_eq!(h.rec.population_cap, 80);
     // the difficulty's scale, capped by the own limit
-    h.rec.mPopLimitAdjustmentEasy = 50;
+    h.rec.pop_limit_adjustment_easy = 50;
     work_out_population(&mut h);
-    assert_eq!(h.rec.mPopulationCap, 40);
-    h.rec.mPopLimitAdjustmentEasy = 200;
+    assert_eq!(h.rec.population_cap, 40);
+    h.rec.pop_limit_adjustment_easy = 200;
     work_out_population(&mut h);
-    assert_eq!(h.rec.mPopulationCap, 100);
+    assert_eq!(h.rec.population_cap, 100);
     // another team winning by wonders: the own limit
-    h.rec.mPopLimitAdjustmentEasy = 50;
+    h.rec.pop_limit_adjustment_easy = 50;
     h.wonder_teams = vec![false, true];
     work_out_population(&mut h);
-    assert_eq!(h.rec.mPopulationCap, 100);
+    assert_eq!(h.rec.population_cap, 100);
     // ignoring the others: unchanged
-    h.rec.mIgnoreOthers = true;
-    h.rec.mPopulationCap = 7;
+    h.rec.ignore_others = true;
+    h.rec.population_cap = 7;
     work_out_population(&mut h);
-    assert_eq!(h.rec.mPopulationCap, 7);
+    assert_eq!(h.rec.population_cap, 7);
 }
 
 #[test]
@@ -180,11 +180,11 @@ fn regroup_uses_the_scanned_fishing_threshold_even_if_the_roster_changed() {
     layout.map_flags = Some(CP_MAP_ISLANDS);
     for (fish, expected) in [(10, true), (9, false)] {
         regroup(&mut h, Resources { layout, units: vec![], fish });
-        assert_eq!(h.rec.mUsesFishing, expected);
+        assert_eq!(h.rec.uses_fishing, expected);
     }
     layout.has_gaia = false;
     regroup(&mut h, Resources { layout, units: vec![], fish: 10 });
-    assert!(!h.rec.mUsesFishing);
+    assert!(!h.rec.uses_fishing);
 }
 
 #[test]
@@ -257,11 +257,11 @@ fn transport_avoidance_requires_a_live_citizen_in_every_slot() {
     let mut insert = |index, category| {
         let class_id = crate::ids::ClassId::new(index);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mCategory = category;
+        class.fields.category = category;
         world.unit_classes_mut().insert(class_id, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(class_id);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(class_id);
         world.units_mut().insert(unit, false)
     };
     let (boat_id, boat) = insert(1, kUnitCategoryLandTransport);
@@ -270,11 +270,11 @@ fn transport_avoidance_requires_a_live_citizen_in_every_slot() {
     assert!(avoids_enemies(&world, citizen));
     assert!(!avoids_enemies(&world, boat));
     assert!(!avoids_enemies(&world, soldier));
-    world.units_mut().get_mut(boat_id).unwrap().complex.mCargo.push(Some(citizen_id));
+    world.units_mut().get_mut(boat_id).unwrap().complex.cargo.push(Some(citizen_id));
     assert!(avoids_enemies(&world, boat));
-    world.units_mut().get_mut(boat_id).unwrap().complex.mCargo.push(Some(soldier_id));
+    world.units_mut().get_mut(boat_id).unwrap().complex.cargo.push(Some(soldier_id));
     assert!(!avoids_enemies(&world, boat));
-    world.units_mut().get_mut(boat_id).unwrap().complex.mCargo.pop();
+    world.units_mut().get_mut(boat_id).unwrap().complex.cargo.pop();
     world.units_mut().remove(citizen_id).unwrap();
     assert!(!avoids_enemies(&world, boat));
 }
@@ -285,24 +285,28 @@ fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings()
     let mut player = crate::world::Player::new_computer();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
+    class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mUnitClass = Some(class_id);
-    unit.unit.mHitPoints = 10;
-    unit.complex.mCurrentResearch = CP_TECH_NONE;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.unit_class = Some(class_id);
+    unit.unit.hit_points = 10;
+    unit.complex.current_research = CP_TECH_NONE;
     let (id, handle) = world.units_mut().insert(unit, false);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    player.objects.mFirstUnit = Some(handle);
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
+    player.objects.first_unit = Some(handle);
     assert_eq!(pending_epoch(&world, &player), CP_TECH_NONE);
-    world.units_mut().get_mut(id).unwrap().complex.mBuildQueue.extend(
-        [2000, 7].map(|tech| crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: tech, mFlag: 0 }),
-    );
+    world
+        .units_mut()
+        .get_mut(id)
+        .unwrap()
+        .complex
+        .build_queue
+        .extend([2000, 7].map(|tech| crate::world::unit_fields::EeUnitsProductionEntry { technology: tech, flag: 0 }));
     assert_eq!(pending_epoch(&world, &player), 7);
-    world.units_mut().get_mut(id).unwrap().complex.mCurrentResearch = 4;
+    world.units_mut().get_mut(id).unwrap().complex.current_research = 4;
     assert_eq!(pending_epoch(&world, &player), 4);
-    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
     assert_eq!(pending_epoch(&world, &player), CP_TECH_NONE);
 }
 
@@ -324,45 +328,45 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     let tree = store.new_tree();
     let epoch = store.prepare_epoch(tree, 0);
     let node = store.prepare_node(epoch);
-    store.node_data_mut(node).unwrap().fields.mID = 120;
+    store.node_data_mut(node).unwrap().fields.id = 120;
     store.index_database_node(epoch, 0, node);
     store.finish_database(tree, 1);
-    store.tree_fields_mut(tree).mCurrentEpoch = 9;
-    store.fields_mut(node).mIsObsolete = true;
+    store.tree_fields_mut(tree).current_epoch = 9;
+    store.fields_mut(node).is_obsolete = true;
     let class = ClassId::new(1);
     let mut row = UnitClass::new();
-    row.fields.mUnitType = 0x8b;
-    row.fields.mTechnology = 120;
+    row.fields.unit_type = 0x8b;
+    row.fields.technology = 120;
     world.unit_classes_mut().insert(class, row);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.rts.mPlayer = Some(slot);
-    unit.unit.mHitPoints = 10;
-    unit.unit.mUnitClass = Some(class);
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.player = Some(slot);
+    unit.unit.hit_points = 10;
+    unit.unit.unit_class = Some(class);
     let (key, handle) = world.units_mut().insert(unit, false);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     let mut player = Box::new(Player::new_computer());
-    player.kind.mKind = EeUnitsPlayerKindTag::Computer;
-    player.rts.mPlayerID = 1;
-    player.objects.mTechnologies = Some(tree);
-    player.objects.mFirstUnit = Some(handle);
+    player.kind.kind = EeUnitsPlayerKindTag::Computer;
+    player.rts.player_id = 1;
+    player.objects.technologies = Some(tree);
+    player.objects.first_unit = Some(handle);
     let owner = world.name_player(&mut player);
     world.set_player(slot, player);
     let mut human = Box::new(Player::new());
-    human.kind.mKind = EeUnitsPlayerKindTag::Human;
-    human.rts.mPlayerID = 7;
-    human.rts.mSaveVisMap = true;
+    human.kind.kind = EeUnitsPlayerKindTag::Human;
+    human.rts.player_id = 7;
+    human.rts.save_vis_map = true;
     world.set_player(observer, human);
 
     assert!(retirement_targets(&world, owner, 1).is_empty());
     world.population_rules =
         Some(PopulationRules { player_limit: 100, deathmatch: false, lobby_difficulty: 1, wonders_to_win: 1 });
     assert_eq!(retirement_targets(&world, owner, 1), [handle]);
-    world.player_mut(observer).unwrap().rts.mSaveVisMap = false;
+    world.player_mut(observer).unwrap().rts.save_vis_map = false;
     assert!(retirement_targets(&world, owner, 1).is_empty());
-    world.player_mut(observer).unwrap().rts.mSaveVisMap = true;
-    world.tech_mut().fields_mut(node).mIsObsolete = false;
-    world.tech_mut().fields_mut(node).mObsoleteEpoch = 9 + 1;
+    world.player_mut(observer).unwrap().rts.save_vis_map = true;
+    world.tech_mut().fields_mut(node).is_obsolete = false;
+    world.tech_mut().fields_mut(node).obsolete_epoch = 9 + 1;
     assert!(retirement_targets(&world, owner, 1).is_empty());
 }
 
@@ -387,12 +391,12 @@ fn favorite_history_records_the_retained_type_when_no_class_passes() {
     use crate::units::player::PlayerMutation;
     let mut world = crate::World::new();
     let mut p = Box::new(crate::world::Player::new_computer());
-    p.computer_mut().unwrap().fields.mLists = Some(Box::default());
+    p.computer_mut().unwrap().fields.lists = Some(Box::default());
     let player = world.register_unplaced_player(p);
     for selected in [Some(23), None] {
         FavoriteChoice { player, domain: Domain::Sea, selected }.apply_in(&mut world);
     }
     let fields = &world.player_by_handle(player).unwrap().computer().unwrap().fields;
-    assert_eq!(fields.mFavoriteSeaType, 23);
+    assert_eq!(fields.favorite_sea_type, 23);
     assert_eq!(fields.lists().history, [(23, 0), (23, 0)]);
 }

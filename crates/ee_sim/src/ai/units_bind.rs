@@ -43,13 +43,13 @@ pub struct EeAiUnitsFacts {
     pub ty: i32,
     /// a gather goal: the resource kind it carries (0..4; -1 none or not a gather goal)
     pub gathers: i32,
-    /// a gather goal waiting for room (`IsGatherWaiting() && mCurrentPhysicsAction != 0`)
+    /// a gather goal waiting for room (`IsGatherWaiting() && current_physics_action != 0`)
     pub waiting: bool,
     /// a build goal stalled (`kActionWaitForBuildSiteToClear`, the target unbuilt, `IsBuildSiteTaken`)
     pub stalled: bool,
     /// the goal's target unit id (gathered, built or attacked; valid; 0: none)
     pub target: i32,
-    /// `mHomeBase`'s id when valid (0: none)
+    /// `home_base`'s id when valid (0: none)
     pub home_base: i32,
     /// not a building and its class moves (`GetMaxVelocity() > 0`): then the two terrain flags
     pub moves: bool,
@@ -57,7 +57,7 @@ pub struct EeAiUnitsFacts {
     pub crosses_cliff: bool,
     /// the behaviour's index in `EEUnitBehavior::sTable` (-1: none)
     pub stance: i32,
-    /// `mGarrisonCount`
+    /// `garrison_count`
     pub garrisoned: i32,
     /// The outer unit's script ownership and the complex unit's container.
     held: bool,
@@ -398,8 +398,8 @@ impl Actor {
             sees_all: p.sees_all(),
             tree: p.tech_tree_id(),
             enemies: std::array::from_fn(|i| p.enemy(i) != 0),
-            mining_limit: p.player().fields.mMiningLimit,
-            caps: p.player().saved.mResourceCaps,
+            mining_limit: p.player().fields.mining_limit,
+            caps: p.player().saved.resource_caps,
             test_spawn: p.player().ai_session().inputs().test_spawn,
         }
     }
@@ -453,7 +453,7 @@ impl<'t> CommandSeat<'t> {
         self.me.allied(p)
     }
     fn game_time_in(&self, world: &crate::World) -> u32 {
-        self.t.view_in(world).map_or_else(|| world.saved_physics().mGameTime as u32, |v| v.game_time() as u32)
+        self.t.view_in(world).map_or_else(|| world.saved_physics().game_time as u32, |v| v.game_time() as u32)
     }
     fn mining_limit(&self) -> i32 {
         self.me.mining_limit.max(1)
@@ -477,7 +477,7 @@ impl<'t> Seat<'t> {
     /// differs from its kind. Installed matches own the controller kind.
     pub(super) fn human_controller(&self, player: &PlayerView<'_>) -> bool {
         if self.t.header().is_some() {
-            player.player().objects.mHumanPlayer.is_some()
+            player.player().objects.human_player.is_some()
         } else {
             player.player().is_human()
         }
@@ -611,7 +611,7 @@ fn projectile_class(class: Option<ClassView<'_>>) -> bool {
 }
 
 fn contained(world: &crate::World, unit: &UnitView<'_>) -> bool {
-    unit.complex_fields().mContainer.is_some_and(|id| world.units().get(id).is_some())
+    unit.complex_fields().container.is_some_and(|id| world.units().get(id).is_some())
 }
 
 /// `EECPUnitsCategoryClass`
@@ -649,7 +649,7 @@ fn category_class(c: &ClassView<'_>, has_resource: bool) -> &'static CStr {
 }
 
 fn attack_of(st: &StatsView<'_>) -> f32 {
-    st.upgrade().fields.mAttack
+    st.upgrade().fields.attack
 }
 
 /// `EECPUnitsArmed`
@@ -781,10 +781,10 @@ fn installed_extent(world: &crate::World) -> (i32, i32) {
     // playable extent, or the tile grid for a square fixture.
     if size != (0, 0) {
         size
-    } else if map.rts.mL195614 > 0 && map.rts.mL195610 > 0 {
-        (map.rts.mL195614, map.rts.mL195610)
+    } else if map.rts.l195614 > 0 && map.rts.l195610 > 0 {
+        (map.rts.l195614, map.rts.l195610)
     } else {
-        (map.rts.mSize, map.rts.mSize)
+        (map.rts.size, map.rts.size)
     }
 }
 
@@ -943,7 +943,7 @@ impl PlayerMutation for DamageNotice {
         let complex = u.complex_key_in(world);
         if building {
             let player = world.player_by_handle_mut(self.me.0).expect("registered player");
-            player.computer_mut().expect("computer player").fields.mBuildingDamaged = true;
+            player.computer_mut().expect("computer player").fields.building_damaged = true;
         }
         (building, complex)
     }
@@ -1130,7 +1130,7 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     me.allied(&other),
                     other.enemy(me.id() as usize) != 0,
                     seat.human_controller(&other),
-                    l.copy_bytes(other.player().names.mName.bytes()),
+                    l.copy_bytes(other.player().names.name.bytes()),
                     other.color(),
                 )
             })
@@ -1445,8 +1445,8 @@ impl<'t> CommandSeat<'t> {
                     st.max_hit_points() as i32,
                     um::lrintf(attack_of(&st)) as i32,
                     centi(st.range()),
-                    centi(st.upgrade().fields.mLineOfSight),
-                    centi(st.upgrade().fields.mMaxVelocity),
+                    centi(st.upgrade().fields.line_of_sight),
+                    centi(st.upgrade().fields.max_velocity),
                 ]
             }),
             armed: !resource && armed(u),
@@ -2340,7 +2340,7 @@ fn result(l: LuaCtx<'_>, reason: i32, count: i32, id: i32) -> i32 {
 }
 
 fn stats_velocity(c: &UnitView<'_>) -> Option<f32> {
-    c.stats().map(|s| s.upgrade().fields.mMaxVelocity)
+    c.stats().map(|s| s.upgrade().fields.max_velocity)
 }
 
 #[derive(Clone, Copy)]
@@ -2402,7 +2402,7 @@ fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(
             if (!matches!(test, Test::Gate | Test::CanAttack)
                 && g.t.header().is_none()
                 && world.unit_store.object_of(c.id() as u32) != Some(c.key()))
-                || c.complex_fields().mIsDisabled
+                || c.complex_fields().is_disabled
                 || (!inside && (contained(world, &c) || c.tile_xy().0 == NO_TILE))
                 || !passes_test(world, &c, class, test)
             {
@@ -2443,7 +2443,7 @@ fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, verb: &str, reason: i32, count: i
         for &id in &st.ids2 {
             hash = (hash ^ id as u32).wrapping_mul(16777619);
         }
-        let now = if g.t.header().is_none() { world.saved_physics().mGameTime as u32 } else { 0 };
+        let now = if g.t.header().is_none() { world.saved_physics().game_time as u32 } else { 0 };
         // A receipt alone identifies only the first worker. Capture the
         // admitted group (which can be smaller than the Lua request).
         let group = reason == OK
@@ -2648,7 +2648,7 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 s.read(|world, _| {
                     super::trace_line::TraceSample::from_player(
                         world,
-                        g.t.view_in(world).map_or(world.saved_physics().mGameTime as u32, |v| v.game_time() as u32),
+                        g.t.view_in(world).map_or(world.saved_physics().game_time as u32, |v| v.game_time() as u32),
                         g.me.view(world),
                     )
                 })
@@ -2881,7 +2881,7 @@ fn load_into(l: LuaCtx<'_>, input: BindingWorld<'_>, garrison: bool) -> i32 {
         let id = state.forward_id(raw?);
         let carrier = g.own_in(world, state, id)?;
         let class = carrier.class_in(world)?;
-        if !(if garrison { class.unit_class().fields.mGarrisonCapacity > 0 } else { is_transport(&class) }) {
+        if !(if garrison { class.unit_class().fields.garrison_capacity > 0 } else { is_transport(&class) }) {
             return None;
         }
         // Boarding resolves a live container by saved ID after the selection
@@ -3116,7 +3116,7 @@ fn place_or_unit(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, order: TargetC
                 .ok_or(BAD_ARGUMENT)?;
             if installed {
                 let data = world.tech().node_data(node).ok_or(BAD_ARGUMENT)?;
-                let class = crate::tech::calamity_class::ClassKey::Index(data.fields.mCalamity);
+                let class = crate::tech::calamity_class::ClassKey::Index(data.fields.calamity);
                 if world.calamity_classes.class(class).is_none_or(|c| c.handle.is_none()) {
                     return Err(BAD_ARGUMENT);
                 }
@@ -3213,50 +3213,50 @@ fn lua_formation(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn installed_land_class(world: &crate::World, owner: &crate::world::Player, class: &crate::world::UnitClass) -> bool {
     use crate::unit_ids::EEUnitCategory as Category;
     let c = &class.fields;
-    class.id().index() == c.mUnitType as usize
-        && c.mIsComplex == 1
-        && c.mTileSize == 1
-        && c.mDomains == Domains::LAND
+    class.id().index() == c.unit_type as usize
+        && c.is_complex == 1
+        && c.tile_size == 1
+        && c.domains == Domains::LAND
         && [
             Category::kUnitCategoryLand,
             Category::kUnitCategoryLandCitizen,
             Category::kUnitCategoryLandMilitaryHero,
             Category::kUnitCategoryLandPriest,
         ]
-        .contains(&c.mCategory)
+        .contains(&c.category)
         && crate::scenario::create::installed_class(world, owner, class)
 }
 
 fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack: bool) -> bool {
     let Some(owner) = world.player_by_handle(player) else { return false };
-    let Some(seat) = crate::ids::PlayerId::from_index(owner.rts.mPlayerID as usize) else { return false };
+    let Some(seat) = crate::ids::PlayerId::from_index(owner.rts.player_id as usize) else { return false };
     let Some(map) = world.map() else { return false };
     let mut count = 0;
     for &id in ids {
         let Some(handle) = world.unit_store.object_of(id as u32) else { return false };
         let Some(unit) = world.units().get_by_handle(handle) else { return false };
-        if unit.complex.mIsPacked == pack {
+        if unit.complex.is_packed == pack {
             continue;
         }
-        let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)) else { return false };
-        let Some(next) = class.links.mPackedClass.and_then(|id| world.class(id)) else { continue };
-        let Some(tile) = unit.rts.mTile else { return false };
+        let Some(class) = unit.unit.unit_class.and_then(|id| world.class(id)) else { return false };
+        let Some(next) = class.links.packed_class.and_then(|id| world.class(id)) else { continue };
+        let Some(tile) = unit.rts.tile else { return false };
         let x = i32::from(tile.x);
         let y = i32::from(tile.y);
-        if unit.rts.mPlayer != Some(seat)
-            || unit.unit.mComplexUnit.and_then(|id| world.units().key_of(id)) != Some(handle)
-            || unit.complex.mPreviousPart.is_some()
-            || unit.complex.mNextPart.is_some()
-            || unit.complex.mIsFoundation
-            || !unit.complex.mCargo.is_empty()
-            || !unit.complex.mHeldUnits.is_empty()
-            || unit.rts.mTileX != x
-            || unit.rts.mTileY != y
+        if unit.rts.player != Some(seat)
+            || unit.unit.complex_unit.and_then(|id| world.units().key_of(id)) != Some(handle)
+            || unit.complex.previous_part.is_some()
+            || unit.complex.next_part.is_some()
+            || unit.complex.is_foundation
+            || !unit.complex.cargo.is_empty()
+            || !unit.complex.held_units.is_empty()
+            || unit.rts.tile_x != x
+            || unit.rts.tile_y != y
             || !map.terrain.is_valid_tile(tile.x.into(), tile.y.into())
             || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle))
             || !installed_land_class(world, owner, class)
             || !installed_land_class(world, owner, next)
-            || unit.unit.mStats.map(Some) != owner.objects.upgrades.get(class.id().index()).copied()
+            || unit.unit.stats.map(Some) != owner.objects.upgrades.get(class.id().index()).copied()
         {
             return false;
         }
@@ -3659,10 +3659,10 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
             *types.entry(c.unit_type() as i32).or_insert(0) += 1;
             let f = &c.unit_class().fields;
-            if !(f.mAttack > 0) && !f.mHasCalamityPowers && !f.mIsMedic && f.mConversionRate == 0.0 {
+            if !(f.attack > 0) && !f.has_calamity_powers && !f.is_medic && f.conversion_rate == 0.0 {
                 continue;
             }
-            let domains: Domains = f.mDomains;
+            let domains: Domains = f.domains;
             let d = if domains.has(Domains::AIR) {
                 2
             } else if domains.has(Domains::SEA) {
@@ -3673,7 +3673,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 0
             };
             count[d] += 1;
-            strength[d] += f.mInfluence;
+            strength[d] += f.influence;
         }
         st.sorted.clear();
         st.sorted.extend(types.into_iter().map(|(k, n)| EeAiUnitsSortEntry { key: n as i64, id: k }));

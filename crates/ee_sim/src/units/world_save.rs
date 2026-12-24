@@ -249,8 +249,8 @@ impl ImprovedStats {
             return None;
         }
         let f = &upgrade.fields;
-        let values = [f.mAreaEffect, f.mAttack, f.mLeadership, f.mRange, f.mLineOfSight, f.mMaxVelocity];
-        Some(Self { class: upgrade.class_id()?, values: values.map(f32::to_bits), armor: f.mArmor.map(f32::to_bits) })
+        let values = [f.area_effect, f.attack, f.leadership, f.range, f.line_of_sight, f.max_velocity];
+        Some(Self { class: upgrade.class_id()?, values: values.map(f32::to_bits), armor: f.armor.map(f32::to_bits) })
     }
 
     fn load<F: SaveIo + ?Sized>(file: &mut F) -> Result<Self, i32> {
@@ -274,16 +274,16 @@ impl ImprovedStats {
         let (Some(base), projectile) = upgrade.linked_classes(table) else { return };
         let [area, attack, leadership, range, sight, speed] = self.values.map(f32::from_bits);
         let f = &mut upgrade.fields;
-        f.mAreaEffect = area;
-        f.mAttack = attack;
-        f.mArmor = self.armor.map(f32::from_bits);
-        f.mLeadership = leadership;
-        f.mLineOfSight = sight;
+        f.area_effect = area;
+        f.attack = attack;
+        f.armor = self.armor.map(f32::from_bits);
+        f.leadership = leadership;
+        f.line_of_sight = sight;
         // The setters also update launch speed and the movement coefficients.
-        if f.mRange.to_bits() != range.to_bits() {
+        if f.range.to_bits() != range.to_bits() {
             crate::units::improve::set_range(f, &base.fields, projectile.map(|p| &p.fields), range);
         }
-        if f.mMaxVelocity.to_bits() != speed.to_bits() {
+        if f.max_velocity.to_bits() != speed.to_bits() {
             crate::units::stats::set_max_velocity(f, &base.fields, speed);
         }
     }
@@ -306,9 +306,9 @@ impl TechnologyState {
             let fields = tech.fields(tech.tree_get(tree, id)?);
             Some(Self {
                 id,
-                allowed: fields.mIsAllowed,
-                available: fields.mIsAvailable,
-                prerequisites: fields.mPrerequisiteFlags,
+                allowed: fields.is_allowed,
+                available: fields.is_available,
+                prerequisites: fields.prerequisite_flags,
             })
         };
         tech.tree_ids(tree).filter_map(state).collect()
@@ -325,9 +325,9 @@ impl TechnologyState {
     fn restore(self, world: &mut crate::World, tree: crate::ids::TechTreeId) {
         let Some(node) = world.tech().tree_get(tree, self.id) else { return };
         let fields = world.tech_mut().fields_mut(node);
-        fields.mIsAllowed = self.allowed;
-        fields.mIsAvailable = self.available;
-        fields.mPrerequisiteFlags = self.prerequisites;
+        fields.is_allowed = self.allowed;
+        fields.is_available = self.available;
+        fields.prerequisite_flags = self.prerequisites;
     }
 }
 
@@ -336,12 +336,12 @@ impl PlayerRules {
         (0..player_slots(world))
             .map(|slot| {
                 player_at(world, slot).and_then(|id| world.player(id)).map_or_else(Self::default, |p| Self {
-                    population_bonus: p.fields.mShareBonus,
-                    gatherer_limit: p.fields.mMiningLimit,
-                    instant_build: p.fields.mInstantBuild,
+                    population_bonus: p.fields.share_bonus,
+                    gatherer_limit: p.fields.mining_limit,
+                    instant_build: p.fields.instant_build,
                     technologies: p
                         .objects
-                        .mTechnologies
+                        .technologies
                         .map_or_else(Vec::new, |tree| TechnologyState::capture(world, tree)),
                     improvements: p
                         .objects
@@ -429,10 +429,10 @@ impl PlayerRules {
             let Some(id) = player_at(world, slot) else { continue };
             let Some(player) = world.player_mut(id) else { continue };
             let fields = &mut player.fields;
-            fields.mShareBonus = row.population_bonus;
-            fields.mMiningLimit = row.gatherer_limit;
-            fields.mInstantBuild = row.instant_build;
-            if let Some(tree) = player.objects.mTechnologies {
+            fields.share_bonus = row.population_bonus;
+            fields.mining_limit = row.gatherer_limit;
+            fields.instant_build = row.instant_build;
+            if let Some(tree) = player.objects.technologies {
                 for technology in &row.technologies {
                     technology.restore(world, tree);
                 }
@@ -523,7 +523,7 @@ impl OrderSection {
                 steps: StepList::SAVE_ORDER.map(|list| {
                     stepped_handles(world, list)
                         .into_iter()
-                        .map(|handle| world.units().get_by_handle(handle).expect("saved unit").rts.mUnitID)
+                        .map(|handle| world.units().get_by_handle(handle).expect("saved unit").rts.unit_id)
                         .collect()
                 }),
             },
@@ -975,7 +975,7 @@ fn placed_units(world: &crate::World) -> impl Iterator<Item = Option<&crate::wor
 }
 
 pub fn chain_ids(world: &crate::World) -> Vec<u32> {
-    placed_units(world).map(|unit| unit.expect("saved unit").rts.mUnitID).collect()
+    placed_units(world).map(|unit| unit.expect("saved unit").rts.unit_id).collect()
 }
 
 fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(UnitHandle, i32)>) -> Option<Vec<UnitHandle>> {
@@ -1003,7 +1003,7 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
         let unit = world.units().get_by_handle(handle)?;
         let placed = unit.tile_node?.prev.is_some()
             || world.units().first_placed().is_some_and(|head| head.key() == Some(handle));
-        placed.then_some((handle, unit.rts.mTileX))
+        placed.then_some((handle, unit.rts.tile_x))
     });
     let Some(order) = order else { return false };
     link_chain(world, order);
@@ -1122,14 +1122,14 @@ impl TileLists {
 
     /// Resolve each node in the world that supplied its tile, before file writes.
     pub fn save(world: &crate::World, map: Option<MapHandle>) -> Vec<(u32, Vec<u32>)> {
-        Self::capture(world, map, None).ids(|u| world.units().get_by_handle(u).expect("saved unit").rts.mUnitID)
+        Self::capture(world, map, None).ids(|u| world.units().get_by_handle(u).expect("saved unit").rts.unit_id)
     }
 
     /// Stage the requested slots before replacing their order. Repeated indices
     /// compare against the order produced by the previous entry.
     pub fn restore(world: &mut crate::World, map: Option<MapHandle>, saved: &[(u32, Vec<u32>)]) -> u32 {
         let (changes, other) = Self::capture(world, map, Some(saved))
-            .changes(saved, |u| world.units().get_by_handle(u).expect("saved unit").rts.mUnitID);
+            .changes(saved, |u| world.units().get_by_handle(u).expect("saved unit").rts.unit_id);
         if let Some(map) = world.map_by_handle_mut(map) {
             for (index, units) in changes.0 {
                 if let Some(tile) = map.tile_by_grid_index_mut(index as usize) {
@@ -1283,7 +1283,7 @@ fn restored_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
     }
     // A standalone arena can load the serialized ID index before
     // installing the owner records. Never override a published roster.
-    world.units().get_by_saved(saved).filter(|unit| unit.rts.mUnitID == id)?.key()
+    world.units().get_by_saved(saved).filter(|unit| unit.rts.unit_id == id)?.key()
 }
 
 /// A standalone load can have installed owner buckets before registering
@@ -1363,7 +1363,7 @@ impl ListChange {
                 world
                     .units()
                     .get(key)
-                    .is_some_and(|unit| unit.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+                    .is_some_and(|unit| unit.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
             });
             if let Some(key) = key {
                 if !order.contains(&key) {
@@ -1388,7 +1388,7 @@ impl ListChange {
             let Some(key) = self.removed.next() else { break };
             let Some(unit) = world.units().get(key) else { continue };
             let handle = unit.key();
-            self.deactivate = stepped.then_some(unit.rts.mUnitID);
+            self.deactivate = stepped.then_some(unit.rts.unit_id);
             for _ in 0..=usize::from(stepped) {
                 if let Some(release) = FinalRelease::take(world, handle) {
                     return Some(release);
@@ -1399,7 +1399,7 @@ impl ListChange {
         for &key in &self.order {
             // A prior destructor can retire this generation.
             let Some(unit) = world.units().get(key) else { continue };
-            let id = unit.rts.mUnitID;
+            let id = unit.rts.unit_id;
             ids.push(id);
             if !self.previous.contains(&key) {
                 world.units_mut().add_holder(key);
@@ -1471,8 +1471,8 @@ impl Pending {
             let key = world.units().id_of_handle(handle)?;
             let unit = world.units().get(key)?;
             let node = unit.tile_node?;
-            (unit.rts.mIsValid && unit.rts.mTileNode == Some(key) && node == Default::default())
-                .then_some((handle, unit.rts.mTileX))
+            (unit.rts.is_valid && unit.rts.tile_node == Some(key) && node == Default::default())
+                .then_some((handle, unit.rts.tile_x))
         })
         .ok_or("invalid native unit chain")?;
         if order.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
@@ -1641,7 +1641,7 @@ pub(crate) struct GhostHandle {
 impl GhostHandle {
     fn new(unit: UnitHandle, u: &crate::world::Unit) -> Self {
         use super::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
-        let complex = object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0;
+        let complex = object_kinds_of(u.rts.object_kind.value) & EE_OBJECT_KIND_COMPLEX_UNIT != 0;
         Self { unit: Some(unit), complex: complex.then_some(unit) }
     }
 }
@@ -1659,24 +1659,24 @@ impl RecordUpdate for EeUnitsWorldGhost {
         });
         let u = world.units_mut().get_by_handle_mut(unit).expect("new ghost unit");
         if g.is_complex {
-            u.complex.mIsBuilt = g.is_built;
+            u.complex.is_built = g.is_built;
             u.physical_model.location.m = g.placement;
             if let Some(scale) = g.model_scale {
                 u.physical_model.scale = scale;
             }
         }
         if let Some(tile) = tile {
-            u.rts.mTile = tile;
+            u.rts.tile = tile;
         }
-        u.rts.mUnitID = g.id;
-        u.unit.mHitPoints = g.hit_points;
-        u.rts.mTileX = g.tile_x;
-        u.rts.mTileY = g.tile_y;
+        u.rts.unit_id = g.id;
+        u.unit.hit_points = g.hit_points;
+        u.rts.tile_x = g.tile_x;
+        u.rts.tile_y = g.tile_y;
         if g.resource_type != u32::MAX {
-            u.unit.mResourceType = g.resource_type;
-            u.unit.mResourceAmount = g.resource_amount;
+            u.unit.resource_type = g.resource_type;
+            u.unit.resource_amount = g.resource_amount;
         }
-        u.rts.mIsValid = false;
+        u.rts.is_valid = false;
         let restored = GhostHandle::new(unit, u);
         if g.id != u32::MAX {
             world.unit_ids.register(g.id, unit);
@@ -1701,7 +1701,7 @@ impl GhostInit {
         if u64::from(ghost.player) >= view.num_players() {
             return None;
         }
-        let player = *view.rts().get().mPlayers.get(ghost.player as usize)?;
+        let player = *view.rts().get().players.get(ghost.player as usize)?;
         Self::new(*ghost, Some(class), player)
     }
 
@@ -1740,7 +1740,7 @@ pub(crate) enum GhostRequest {
 pub(super) fn made_ghost(world: &crate::World, id: u32) -> Option<GhostHandle> {
     world.world_save_ghosts.made.iter().find_map(|&handle| {
         let unit = world.units().get_by_handle(handle)?;
-        (unit.rts.mUnitID == id).then(|| GhostHandle::new(handle, unit))
+        (unit.rts.unit_id == id).then(|| GhostHandle::new(handle, unit))
     })
 }
 

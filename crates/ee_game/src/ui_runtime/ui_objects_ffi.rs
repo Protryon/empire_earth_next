@@ -41,7 +41,7 @@ pub(crate) fn post_editor_civ_builder(form: FormKey) {
 }
 
 /// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread; in a game of
-/// several humans also `EEMLoadPercent(mLocalPlayer, percent)` at every new 20 percent step.
+/// several humans also `EEMLoadPercent(local_player, percent)` at every new 20 percent step.
 pub fn ee_screens_ui_set_load_progress(rec: &EeScreensUserInterfaceFields, fraction: f32) {
     let (percent, step) = rec.owner.ui.load_progress(fraction);
     if step && crate::ui_host::ui14a_direct::ui_humans() > 1 {

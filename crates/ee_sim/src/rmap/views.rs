@@ -16,9 +16,9 @@ use crate::units::rec::MapSource;
 /// the editor tests a scenario. Resolve the requested handle on every pass.
 pub(super) fn dimensions(m: &crate::world::Map) -> crate::app::map::EeAppMapDims {
     crate::app::map::EeAppMapDims {
-        size: m.rts.mSize,
-        l195610: m.rts.mL195610,
-        l195614: m.rts.mL195614,
+        size: m.rts.size,
+        l195610: m.rts.l195610,
+        l195614: m.rts.l195614,
         ..Default::default()
     }
 }
@@ -60,19 +60,19 @@ pub(super) fn classes(
     (0..table.len())
         .map(|i| {
             let c = table.at(i)?;
-            if c.fields.mIsEnabled {
+            if c.fields.is_enabled {
                 if let Some(name) = super::rmv::script_name(c.name_bytes()) {
-                    names.push((name, i as i32, c.fields.mTileSize.max(1) as u32));
+                    names.push((name, i as i32, c.fields.tile_size.max(1) as u32));
                 }
             }
-            let kinds = crate::units::kinds::class_kinds_of(c.fields.mCategory);
+            let kinds = crate::units::kinds::class_kinds_of(c.fields.category);
             Some(Class {
                 placement: super::game::EeRmapGameClass {
-                    tile_size: c.fields.mTileSize,
-                    is_wall: c.fields.mIsWall as u8,
+                    tile_size: c.fields.tile_size,
+                    is_wall: c.fields.is_wall as u8,
                     is_land_citizen: u8::from(kinds.is(crate::units::kinds::ClassKinds::LAND_CITIZEN)),
                 },
-                terrain_types: c.fields.mTerrainTypes,
+                terrain_types: c.fields.terrain_types,
             })
         })
         .collect()
@@ -95,9 +95,9 @@ pub(super) struct Placement {
 impl Placement {
     pub(super) fn read(units: &crate::world::unit::Units, u: &crate::world::unit::Unit) -> Self {
         Self {
-            complex: u.unit.mComplexUnit.and_then(|id| units.key_of(id)),
-            resource_type: u.unit.mResourceType as i32,
-            resource_amount: u.unit.mResourceAmount as i64,
+            complex: u.unit.complex_unit.and_then(|id| units.key_of(id)),
+            resource_type: u.unit.resource_type as i32,
+            resource_amount: u.unit.resource_amount as i64,
         }
     }
 }
@@ -124,12 +124,12 @@ pub(super) fn wall_site(
         Occupant {
             animation: u
                 .unit
-                .mComplexUnit
+                .complex_unit
                 .and_then(|id| world.units().get(id))
-                .map_or(0, |u| u.complex.mAnimation as i32),
-            complex: u.unit.mComplexUnit.and_then(|id| world.units().key_of(id)),
-            player: u.rts.mPlayer.and_then(|id| world.player_key(id)),
-            ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(AiKind::NONE, |c| c.fields.mAIKind),
+                .map_or(0, |u| u.complex.animation as i32),
+            complex: u.unit.complex_unit.and_then(|id| world.units().key_of(id)),
+            player: u.rts.player.and_then(|id| world.player_key(id)),
+            ai_kind: u.unit.unit_class.and_then(|id| world.class(id)).map_or(AiKind::NONE, |c| c.fields.ai_kind),
         }
     });
     Some((tile.terrain_type(), occupied))
@@ -172,7 +172,7 @@ mod tests {
             let units = world.units();
             let soldier = units.get_by_handle(f.soldier_addr).unwrap();
             assert_eq!(Placement::read(units, soldier).complex, Some(f.soldier_addr));
-            assert_eq!(PlayerHandle::opt_raw(rec::player_key_in(world, soldier.rts.mPlayer)), f.player_addr);
+            assert_eq!(PlayerHandle::opt_raw(rec::player_key_in(world, soldier.rts.player)), f.player_addr);
             let tree = Placement::read(units, units.get_by_handle(f.tree_addr).unwrap());
             assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (None, 2, 300));
             classes(world.unit_classes(), &mut names)
@@ -188,8 +188,8 @@ mod tests {
     fn script_names_keep_sparse_indices_and_clamp_small_tiles() {
         let mut w = crate::World::new();
         let mut unit_class = crate::world::UnitClass::new();
-        unit_class.fields.mIsEnabled = true;
-        unit_class.fields.mTileSize = 0;
+        unit_class.fields.is_enabled = true;
+        unit_class.fields.tile_size = 0;
         unit_class.set_name_bytes(b"Animal Herd");
         w.unit_classes_mut().insert(crate::ids::ClassId::new(4), unit_class);
         let mut names = Vec::new();

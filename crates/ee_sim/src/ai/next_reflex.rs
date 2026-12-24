@@ -34,7 +34,7 @@ struct Retreat {
 impl PlayerMutation for Retreat {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
-        let time = self.published_time.unwrap_or_else(|| world.saved_physics().mGameTime as u32);
+        let time = self.published_time.unwrap_or_else(|| world.saved_physics().game_time as u32);
         self.me.report_danger(world, self.tile, time, DANGER_RANGE);
     }
 }
@@ -59,7 +59,7 @@ pub(crate) fn enemy(
         }
         Roster::Installed(_) => {
             // A micro-only installation may omit the computer's danger lists.
-            if owner.computer()?.fields.mLists.is_none() || roster.player(owner.raw_id() as usize)?.key() != me.0 {
+            if owner.computer()?.fields.lists.is_none() || roster.player(owner.raw_id() as usize)?.key() != me.0 {
                 return None;
             }
         }
@@ -163,7 +163,7 @@ impl PlayerMutation for CitizenHit<'_> {
         }
         let g = &G::for_seat(t, me, world)?;
         let attacker =
-            UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?.complex_fields().mLastAttacker?;
+            UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?.complex_fields().last_attacker?;
         let raider = UnitView::from_world_id(world, attacker)?;
         if hp(&raider) <= 0 {
             return None;
@@ -218,11 +218,11 @@ fn attack_f(u: &UnitView<'_>) -> f32 {
 }
 
 fn disabled(c: &UnitView<'_>) -> bool {
-    c.complex_fields().mIsDisabled
+    c.complex_fields().is_disabled
 }
 
 fn detached(c: &UnitView<'_>) -> bool {
-    c.complex_fields().mIsDetachedFromAI
+    c.complex_fields().is_detached_from_ai
 }
 
 fn format_f2(v: f32) -> String {
@@ -281,7 +281,7 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
                 }
                 if category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
                     && rm_near(&u, x, y, MILITIA_RANGE)
-                    && c.complex_fields().mCitizenBuildQueue.is_empty()
+                    && c.complex_fields().citizen_build_queue.is_empty()
                 {
                     citizens.push(Fighter::sample(world, &c));
                     hp_sum += hp(&u) as f32;
@@ -578,7 +578,7 @@ impl PlayerMutation for NavalRetreat<'_> {
             leaves.then(|| c.complex_key_in(world)).flatten()
         });
         if next.is_none() && moved {
-            let time = time.unwrap_or_else(|| world.saved_physics().mGameTime as u32);
+            let time = time.unwrap_or_else(|| world.saved_physics().game_time as u32);
             me.report_danger(world, [x, y], time, DANGER_RANGE);
         }
         next

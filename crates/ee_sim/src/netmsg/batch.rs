@@ -35,12 +35,12 @@ impl TickAdvance {
     /// Replace debt and sample the preceding average from one
     /// record. No retained read can overwrite a newer tick on admission.
     pub fn admit(saved: &mut EeUnitsPhysicsSaved, ticks: u8) -> Self {
-        saved.mTicksToProcess = u32::from(ticks);
-        saved.mCurrentTick = saved.mCurrentTick.wrapping_add(saved.mTicksToProcess);
+        saved.ticks_to_process = u32::from(ticks);
+        saved.current_tick = saved.current_tick.wrapping_add(saved.ticks_to_process);
         Self {
-            current_tick: saved.mCurrentTick,
-            ticks_to_process: saved.mTicksToProcess,
-            average_update_ms: saved.mAveragePhysicsUpdateTime as u32,
+            current_tick: saved.current_tick,
+            ticks_to_process: saved.ticks_to_process,
+            average_update_ms: saved.average_physics_update_time as u32,
         }
     }
 
@@ -158,34 +158,34 @@ mod tests {
 
     #[test]
     fn tick_wraps_and_replaces_debt_even_with_no_player_input() {
-        let mut saved = EeUnitsPhysicsSaved { mCurrentTick: u32::MAX, mTicksToProcess: 12, ..Default::default() };
+        let mut saved = EeUnitsPhysicsSaved { current_tick: u32::MAX, ticks_to_process: 12, ..Default::default() };
         let header = TickHeader { inputs: 0, ticks: 3, speed_divisor: 20 };
         let batch = header.admit(&mut saved);
-        assert_eq!((saved.mCurrentTick, saved.mTicksToProcess, batch.len()), (2, 3, 0));
+        assert_eq!((saved.current_tick, saved.ticks_to_process, batch.len()), (2, 3, 0));
         assert_eq!(batch.speed, 0.05);
-        saved.mCurrentTick = 4;
+        saved.current_tick = 4;
         let zero = TickHeader { inputs: 2, ticks: 0, speed_divisor: 0 }.admit(&mut saved);
-        assert_eq!(saved.mTicksToProcess, 0);
+        assert_eq!(saved.ticks_to_process, 0);
         assert_eq!((zero.speed, zero.current_tick, zero.len()), (f32::INFINITY, 4, 2));
     }
 
     #[test]
     fn live_admission_reports_previous_timings_and_never_reinstalls_after_the_timer() {
         let mut saved = EeUnitsPhysicsSaved {
-            mCurrentTick: u32::MAX,
-            mTicksToProcess: 3,
-            mAveragePhysicsUpdateTime: -1,
+            current_tick: u32::MAX,
+            ticks_to_process: 3,
+            average_physics_update_time: -1,
             ..Default::default()
         };
         let advance = TickAdvance::admit(&mut saved, 2);
-        assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (1, 2));
+        assert_eq!((saved.current_tick, saved.ticks_to_process), (1, 2));
         assert_eq!(advance.average_update_ms, u32::MAX);
         // A timer callback can admit new work before the input count is read.
         let nested = TickHeader { inputs: 0, ticks: 4, speed_divisor: 10 }.admit(&mut saved);
         let outer = advance.batch(5, 7);
         assert_eq!((outer.current_tick, outer.ticks_to_process, outer.len()), (1, 2, 7));
-        assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (nested.current_tick, nested.ticks_to_process));
-        assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (5, 4));
+        assert_eq!((saved.current_tick, saved.ticks_to_process), (nested.current_tick, nested.ticks_to_process));
+        assert_eq!((saved.current_tick, saved.ticks_to_process), (5, 4));
     }
 
     #[test]
@@ -229,11 +229,11 @@ mod tests {
             let mut world = World::new();
             let id = PlayerId::new(2).unwrap();
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = 2;
-            player.rts.mSlot = 9;
-            player.rts.mObserverMode = observer;
-            player.rts.mSeesAll = false;
-            player.statistics.mEndTime = 91;
+            player.rts.player_id = 2;
+            player.rts.slot = 9;
+            player.rts.observer_mode = observer;
+            player.rts.sees_all = false;
+            player.statistics.end_time = 91;
             world.set_player(id, player);
             teams_ffi::append_in(&mut world, vec![vec![2]]);
             for absent in [0, 9, 0xfe, 0xff] {
@@ -242,11 +242,11 @@ mod tests {
             assert!(teams_ffi::contains_in(&world, 0, 2));
             assert!(Removal::from([2, 1, 0, 1]).apply_in(&mut world));
             let player = world.player(id).unwrap();
-            assert_eq!(player.saved.mDisconnected, !observer);
-            assert!(player.rts.mObserverMode);
-            assert_eq!(player.rts.mSlot, u8::MAX);
-            assert!(!player.rts.mSeesAll);
-            assert_eq!(player.statistics.mEndTime, 91);
+            assert_eq!(player.saved.disconnected, !observer);
+            assert!(player.rts.observer_mode);
+            assert_eq!(player.rts.slot, u8::MAX);
+            assert!(!player.rts.sees_all);
+            assert_eq!(player.statistics.end_time, 91);
             assert!(!teams_ffi::contains_in(&world, 0, 2));
             assert!(world.take_outputs().is_none());
         }

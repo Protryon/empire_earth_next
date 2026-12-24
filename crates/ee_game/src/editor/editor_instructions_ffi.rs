@@ -37,9 +37,9 @@ pub(super) fn load(model: &SharedEditorModel, sim_world: &ee_sim::World) {
         let mgr = world.scenario().manager(mid)?;
         let m = &mgr.media_strings;
         Some((
-            [m.mMapFile.bytes_vec(), m.mMovieFile.bytes_vec(), m.mSoundFile.bytes_vec()],
-            [m.mInstructions.bytes_vec(), m.mAftermath.bytes_vec(), m.mHints.bytes_vec(), m.mHistory.bytes_vec()],
-            mgr.data.mExportFileName.bytes_vec(),
+            [m.map_file.bytes_vec(), m.movie_file.bytes_vec(), m.sound_file.bytes_vec()],
+            [m.instructions.bytes_vec(), m.aftermath.bytes_vec(), m.hints.bytes_vec(), m.history.bytes_vec()],
+            mgr.data.export_file_name.bytes_vec(),
         ))
     })(sim_world) else {
         return;
@@ -63,11 +63,11 @@ pub(super) fn store(model: &SharedEditorModel, sim_world: &mut ee_sim::World) {
     (|world: &mut ee_sim::World| {
         let Some(mgr) = world.scenario_mut().manager_mut(mid) else { return };
         let m = &mut mgr.media_strings;
-        for (value, media) in [&mut m.mMapFile, &mut m.mMovieFile, &mut m.mSoundFile].into_iter().zip(&draft.files) {
+        for (value, media) in [&mut m.map_file, &mut m.movie_file, &mut m.sound_file].into_iter().zip(&draft.files) {
             value.assign_bytes(&media.name);
         }
         for (value, text) in
-            [&mut m.mInstructions, &mut m.mAftermath, &mut m.mHints, &mut m.mHistory].into_iter().zip(&draft.texts)
+            [&mut m.instructions, &mut m.aftermath, &mut m.hints, &mut m.history].into_iter().zip(&draft.texts)
         {
             value.assign_bytes(text);
         }

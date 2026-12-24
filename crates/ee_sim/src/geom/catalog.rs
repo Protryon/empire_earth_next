@@ -163,7 +163,7 @@ impl ModelCatalog {
 struct RowNames {
     shared: ModelKey,
     parts: [Option<ModelKey>; PARTS],
-    /// `mLastFrames[5]`: the top point's frame.
+    /// `last_frames[5]`: the top point's frame.
     top_frame: u32,
 }
 
@@ -182,11 +182,11 @@ impl CatalogBuilder {
 
     pub fn add_row(&mut self, index: usize, shared: &[u8], parts: [&[u8]; PARTS], fields: &EeDataGraphicObjectFields) {
         self.row_count = self.row_count.max(index + 1);
-        if fields.mMediaIndex == 0 {
+        if fields.media_index == 0 {
             return;
         }
         let (shared, parts) = row_models(shared, parts, fields);
-        self.rows.insert(index, RowNames { shared, parts, top_frame: fields.mLastFrames[5] });
+        self.rows.insert(index, RowNames { shared, parts, top_frame: fields.last_frames[5] });
     }
 
     pub fn finish(self) -> ModelCatalog {
@@ -288,10 +288,10 @@ mod tests {
 
     fn fields(shares: bool) -> EeDataGraphicObjectFields {
         let mut fields = ee_data::tables::graphic_object_default();
-        fields.mMediaIndex = 1;
-        fields.mFrameCounts[2] = 5;
-        fields.mSharesFrames[2] = shares;
-        fields.mLastFrames[2] = 4;
+        fields.media_index = 1;
+        fields.frame_counts[2] = 5;
+        fields.shares_frames[2] = shares;
+        fields.last_frames[2] = 4;
         fields
     }
 
@@ -301,10 +301,10 @@ mod tests {
         let mut parts = [b"".as_slice(); PARTS];
         parts[2] = b"walk";
         parts[7] = b"gone";
-        let empty = EeDataGraphicObjectFields { mMediaIndex: 0, ..fields(true) };
+        let empty = EeDataGraphicObjectFields { media_index: 0, ..fields(true) };
         let rows = [(0, b"body".as_slice(), fields(true)), (3, b"body", empty), (5, b"tower", fields(false))];
         let mut models = BTreeMap::new();
-        for (_, shared, fields) in rows.iter().filter(|row| row.2.mMediaIndex != 0) {
+        for (_, shared, fields) in rows.iter().filter(|row| row.2.media_index != 0) {
             let (main, named) = row_models(shared, parts, fields);
             for key in std::iter::once(main).chain(named.into_iter().flatten()).filter(|key| key.name != b"gone") {
                 let name = std::str::from_utf8(&key.name).unwrap().to_owned();

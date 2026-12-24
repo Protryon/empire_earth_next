@@ -45,27 +45,27 @@ impl Default for SeatIdentity {
 impl SeatIdentity {
     pub(super) fn capture(player: &Player) -> Self {
         Self {
-            name: player.names.mName.clone(),
-            human_name: player.names.mHumanName.clone(),
-            civilization_file: player.names.mCivilizationFile.clone(),
-            save_visibility: player.rts.mSaveVisMap,
-            color: player.objects.mColor,
-            shade: player.objects.mShadeColor,
-            statistics_name: player.statistics.mName.clone(),
-            end_time: player.statistics.mEndTime,
+            name: player.names.name.clone(),
+            human_name: player.names.human_name.clone(),
+            civilization_file: player.names.civilization_file.clone(),
+            save_visibility: player.rts.save_vis_map,
+            color: player.objects.color,
+            shade: player.objects.shade_color,
+            statistics_name: player.statistics.name.clone(),
+            end_time: player.statistics.end_time,
             statistics: player.stats_store.as_ref().clone(),
         }
     }
 
     pub(super) fn install(&self, player: &mut Player) {
-        player.names.mName.clone_from(&self.name);
-        player.names.mHumanName.clone_from(&self.human_name);
-        player.names.mCivilizationFile.clone_from(&self.civilization_file);
-        player.rts.mSaveVisMap = self.save_visibility;
-        player.objects.mColor = self.color;
-        player.objects.mShadeColor = self.shade;
-        player.statistics.mName.clone_from(&self.statistics_name);
-        player.statistics.mEndTime = self.end_time;
+        player.names.name.clone_from(&self.name);
+        player.names.human_name.clone_from(&self.human_name);
+        player.names.civilization_file.clone_from(&self.civilization_file);
+        player.rts.save_vis_map = self.save_visibility;
+        player.objects.color = self.color;
+        player.objects.shade_color = self.shade;
+        player.statistics.name.clone_from(&self.statistics_name);
+        player.statistics.end_time = self.end_time;
         player.stats_store.as_mut().clone_from(&self.statistics);
     }
 

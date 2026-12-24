@@ -52,7 +52,7 @@ impl CommandSlot {
         let restore = (mode != Execution::AsIs).then(|| {
             let saved = world.player_id_of_addr(self.player).and_then(|id| {
                 let p = world.player_mut(id)?;
-                Some((id, std::mem::replace(&mut p.rts.mSlot, BORROWED_SLOT)))
+                Some((id, std::mem::replace(&mut p.rts.slot, BORROWED_SLOT)))
             });
             RestoreSlot { saved, selection: (mode == Execution::Selection).then_some(self.player) }
         });
@@ -79,10 +79,10 @@ impl RestoreSlot {
     pub(super) fn restore_in(self, world: &mut crate::World) -> Option<crate::ids::GroupId> {
         if let Some((id, slot)) = self.saved {
             if let Some(p) = world.player_mut(id) {
-                p.rts.mSlot = slot;
+                p.rts.slot = slot;
             }
         }
-        world.player_by_handle(self.selection?)?.objects.mActiveGroup
+        world.player_by_handle(self.selection?)?.objects.active_group
     }
 }
 
@@ -142,7 +142,7 @@ mod tests {
     fn command_restores_slot_and_refreshes_selection_only_for_selection_mode() {
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new());
-        p.rts.mSlot = 5;
+        p.rts.slot = 5;
         let player = world.name_player(&mut p);
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
@@ -155,7 +155,7 @@ mod tests {
         };
         assert_eq!(sender, player);
         assert!(restore.restore_in(&mut world).is_none());
-        assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
+        assert_eq!(world.player(id).unwrap().rts.slot, 5);
         // An empty published roster takes precedence over installed players.
         let published = crate::world::view_tests::FakeWorld::default();
         let roster = Some(published.publish_in(&mut world));
@@ -164,16 +164,16 @@ mod tests {
         else {
             panic!("unchecked command must dispatch");
         };
-        assert_eq!(world.player(id).unwrap().rts.mSlot, BORROWED_SLOT);
+        assert_eq!(world.player(id).unwrap().rts.slot, BORROWED_SLOT);
         assert!(restore.restore_in(&mut world).is_none());
-        assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
-        world.player_mut(id).unwrap().objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(14, 1));
+        assert_eq!(world.player(id).unwrap().rts.slot, 5);
+        world.player_mut(id).unwrap().objects.active_group = Some(crate::ids::GroupId::from_parts(14, 1));
         let order = message(EEMessageID::kMessageExchangeResources, Execution::Selection, &[]);
         let CommandStep::Complete(Some(group)) = start(CommandSlot { roster, player }, &mut world, &order) else {
             panic!("rejected selection order should restore before cleanup");
         };
         assert_eq!(group.index(), 14);
-        assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
+        assert_eq!(world.player(id).unwrap().rts.slot, 5);
     }
 
     #[test]
@@ -182,57 +182,57 @@ mod tests {
         let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
         let mut p = Box::new(crate::world::Player::new());
-        p.rts.mSlot = 7;
-        p.objects.mActiveGroup = Some(group);
+        p.rts.slot = 7;
+        p.objects.active_group = Some(group);
         let player = world.name_player(&mut p);
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
         let mut published = crate::world::view_tests::FakeWorld::default();
-        published.rts.mNumPlayers = 2;
-        published.rts.mPlayers[1] = Some(player);
+        published.rts.num_players = 2;
+        published.rts.players[1] = Some(player);
         let roster = Some(published.publish_in(&mut world));
         let order = message(EEMessageID::kMessageLockUnlock, Execution::Selection, &[Value::I(1)]);
         let CommandStep::Complete(Some(active)) = start(CommandSlot { roster, player }, &mut world, &order) else {
             panic!("gate order should finish in the slot edit")
         };
         assert_eq!(active, group);
-        assert!(world.units().get(uid).unwrap().complex.mIsLocked);
-        assert_eq!(world.player(id).unwrap().rts.mSlot, 7);
+        assert!(world.units().get(uid).unwrap().complex.is_locked);
+        assert_eq!(world.player(id).unwrap().rts.slot, 7);
     }
 
     #[test]
     fn checked_market_orders_reject_a_slot_collision_and_restore_after_all_lots() {
         let mut world = crate::World::new();
         let mut buyer = Box::new(crate::world::Player::new());
-        buyer.rts.mSlot = 7;
-        buyer.saved.mResourceCaps[2] = 0;
-        buyer.saved.mResourceCaps[5] = 10_000;
-        buyer.saved.mResourceTrade[0] = 0;
+        buyer.rts.slot = 7;
+        buyer.saved.resource_caps[2] = 0;
+        buyer.saved.resource_caps[5] = 10_000;
+        buyer.saved.resource_trade[0] = 0;
         let player = world.name_player(&mut buyer);
         let id = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(id, buyer);
         let mut competitor = Box::new(crate::world::Player::new());
-        competitor.rts.mSlot = BORROWED_SLOT;
+        competitor.rts.slot = BORROWED_SLOT;
         let mut published = crate::world::view_tests::FakeWorld::default();
-        published.rts.mNumPlayers = 3;
+        published.rts.num_players = 3;
         let rival = crate::ids::PlayerId::new(1).unwrap();
-        published.rts.mPlayers[1] = Some(world.name_player(&mut competitor));
+        published.rts.players[1] = Some(world.name_player(&mut competitor));
         world.set_player(rival, competitor);
-        published.rts.mPlayers[2] = Some(player);
+        published.rts.players[2] = Some(player);
         let order = message(
             EEMessageID::kMessageExchangeResources,
             Execution::BorrowedChecked,
             &[Value::I(0), Value::I(2), Value::I(1)],
         );
         for (slot, food) in [(BORROWED_SLOT, 0), (6, 500)] {
-            world.player_mut(rival).unwrap().rts.mSlot = slot;
+            world.player_mut(rival).unwrap().rts.slot = slot;
             let roster = Some(published.publish_in(&mut world));
             let command = CommandSlot { roster, player };
             assert!(matches!(start(command, &mut world, &order), CommandStep::Complete(None)));
             let buyer = world.player(id).unwrap();
-            assert_eq!(buyer.rts.mSlot, 7);
-            assert_eq!(buyer.saved.mResourceCaps[2], food);
-            assert_eq!(buyer.saved.mResourceTrade[0], food);
+            assert_eq!(buyer.rts.slot, 7);
+            assert_eq!(buyer.saved.resource_caps[2], food);
+            assert_eq!(buyer.saved.resource_trade[0], food);
         }
     }
 

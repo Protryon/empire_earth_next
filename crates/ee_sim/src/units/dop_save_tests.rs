@@ -7,8 +7,8 @@ fn valid_citizens_are_counted_then_reread_in_order() {
     let mut world = crate::World::new();
     let queue = [(70, true), (71, false), (72, true)].map(|(id, valid)| {
         let mut u = Box::new(crate::world::unit::Unit::new(true));
-        u.rts.mIsValid = valid;
-        u.rts.mUnitID = id;
+        u.rts.is_valid = valid;
+        u.rts.unit_id = id;
         Some(world.units_mut().insert(u, false).0)
     });
     let counts = citizen_count(&world, &queue);
@@ -18,7 +18,7 @@ fn valid_citizens_are_counted_then_reread_in_order() {
             assert_eq!(file.log[0], I32(2));
             reads.push(i);
             if i == 0 {
-                world.units_mut().get_mut(queue[0].unwrap()).unwrap().rts.mUnitID = 90;
+                world.units_mut().get_mut(queue[0].unwrap()).unwrap().rts.unit_id = 90;
             }
             citizen_id(&world, queue[i])
         }),
@@ -50,12 +50,12 @@ fn turrets_goal_queues_and_ignored_targets() {
     tape.log.clear();
     assert_eq!(
         ignored(&mut tape, 1, |_| EeUnitsIgnoredTarget {
-            mTileX: -3,
-            mTileY: 2,
-            mFromX: 3,
-            mFromY: -4,
-            mUnitID: u32::MAX,
-            mTime: 6
+            tile_x: -3,
+            tile_y: 2,
+            from_x: 3,
+            from_y: -4,
+            unit_id: u32::MAX,
+            time: 6
         }),
         0
     );

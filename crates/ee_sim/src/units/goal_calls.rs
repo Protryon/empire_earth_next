@@ -160,9 +160,9 @@ pub fn empty_patrol_in(world: &mut crate::World, arg: bool) -> GoalId {
 pub fn explore_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, sim_world: &mut crate::World) -> GoalId {
     GoalSeed::Explore.allocate_for(owner, arg, sim_world).expect("exploration needs no targets")
 }
-/// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
+/// `NewLoad`'s order of the units: `std::sort` by `unit_id`, then `std::unique`.
 fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<UnitHandle>) {
-    let id = |u: &UnitHandle| units.get_by_handle(*u).map_or(0, |unit| unit.rts.mUnitID);
+    let id = |u: &UnitHandle| units.get_by_handle(*u).map_or(0, |unit| unit.rts.unit_id);
     crate::units::msvc_sort::sort_by(handles, |a, b| id(a) < id(b));
     handles.dedup();
 }
@@ -480,7 +480,7 @@ pub fn goal_create_in(
 }
 
 /// `EEUnitGoal::IsActive(out)` (+0x0c; units round 12, was ee/EEUnitGoal.h's body): the gather goal reports
-/// `kActionIdle` (5000) into `out` while not active; the answer is `mIsActive`.
+/// `kActionIdle` (5000) into `out` while not active; the answer is `is_active`.
 pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut u32) -> bool {
     if goal.kind == crate::units::gather::GOAL_GATHER && !goal.is_active {
         *out = 5000;
@@ -536,7 +536,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut insert = |id| {
             let mut record = Box::new(crate::world::Unit::new(true));
-            record.rts.mUnitID = id;
+            record.rts.unit_id = id;
             let (_, handle) = world.units_mut().insert(record, true);
             world.unit_ids.register(id, handle);
             handle
@@ -589,7 +589,7 @@ mod tests {
         let mut units = crate::world::unit::Units::new();
         let mut insert = |id| {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mUnitID = id;
+            unit.rts.unit_id = id;
             units.insert(unit, false).1
         };
         let late = insert(99);

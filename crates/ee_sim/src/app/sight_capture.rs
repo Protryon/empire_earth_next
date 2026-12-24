@@ -151,7 +151,7 @@ pub(crate) fn record_pass(
         return;
     }
     let Some(map) = world.map().and_then(|map| published_map(view, map)) else { return };
-    let id = world.player_by_handle(player).map_or(u32::MAX, |p| p.rts.mPlayerID);
+    let id = world.player_by_handle(player).map_or(u32::MAX, |p| p.rts.player_id);
     let record = Scope::circle(kind, player, [0.; 5]).capture_sight(map, id);
     owner.commit(tag(b"TSGT"), &record.0);
 }
@@ -202,7 +202,7 @@ impl Scope {
             return;
         }
         let Some(map) = world.map().and_then(|map| published_map(token.view_in(world), map)) else { return };
-        let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID);
+        let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.player_id);
         let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
         let sight = outer.then(|| self.capture_sight(map, player));
         if let Some(r) = map_record {
@@ -301,7 +301,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut header = crate::world::view_tests::FakeWorld::default();
         let mut map = Box::new(crate::world::Map::new(1.0));
-        header.rts.mMap = Some(world.name_map(&mut map));
+        header.rts.map = Some(world.name_map(&mut map));
         world.install_map(map);
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let token = WorldRead::for_outputs(&world);
@@ -327,7 +327,7 @@ mod tests {
         world.install_map(active);
         assert!(published_map(None, world.map().unwrap()).is_none());
         for (published, expect_sight) in [(None, false), (Some(old_ptr), false), (Some(active_ptr), true)] {
-            header.rts.mMap = published;
+            header.rts.map = published;
             let map = published_map(Some(WorldView::fixture(&header)), world.map().unwrap());
             assert_eq!(map.is_some(), expect_sight);
         }
@@ -337,8 +337,8 @@ mod tests {
     fn sight_hash_only_reads_tiles_owned_by_the_map() {
         let mut map = crate::world::Map::new(1.0);
         crate::World::new().name_map(&mut map);
-        map.rts.mSize = 4;
-        map.rts.mU19561C = 4;
+        map.rts.size = 4;
+        map.rts.u19561c = 4;
         map.reserve_tiles(16);
         map.reset_grid(16);
         let (idx, handle) = map.take_next_tile(2.5).unwrap();

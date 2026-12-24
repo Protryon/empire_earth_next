@@ -15,12 +15,12 @@ struct ClassRow([u8; ee_data::tables::EE_DATA_OBJECT_RECORD]);
 
 impl ClassRow {
     fn name(&self) -> &[u8] {
-        let start = offset_of!(D, mName);
+        let start = offset_of!(D, name);
         &self.0[start..start + 100]
     }
 
     fn script(&self) -> &[u8] {
-        let start = offset_of!(D, mAIScriptName);
+        let start = offset_of!(D, ai_script_name);
         &self.0[start..start + 52]
     }
 
@@ -31,14 +31,14 @@ impl ClassRow {
     }
 
     fn technology(&self) -> i32 {
-        self.integer(offset_of!(D, mTechnology))
+        self.integer(offset_of!(D, technology))
     }
 
     fn research(&self, index: usize) -> Option<i32> {
         if index >= 200 {
             return None;
         }
-        let off = offset_of!(D, mAttributes) + index * 4;
+        let off = offset_of!(D, attributes) + index * 4;
         Some(self.integer(off))
     }
 }
@@ -73,44 +73,44 @@ impl ClassMedia {
         use core::mem::offset_of;
         use ee_data::tables::DbUnitClass as D;
         const OFFSETS: [usize; 29] = [
-            offset_of!(D, mDeathEffect),
-            offset_of!(D, mDamageEffect),
-            offset_of!(D, mHealEffect),
-            offset_of!(D, mUnusedFireTrailEffect),
-            offset_of!(D, mTrailEffect),
-            offset_of!(D, mMuzzleFlashEffect),
-            offset_of!(D, mRippleEffect),
-            offset_of!(D, mSplashEffect),
-            offset_of!(D, mImpactSparksEffect),
-            offset_of!(D, mImpactBloodEffect),
-            offset_of!(D, mAttachedEffect),
-            offset_of!(D, mUnusedEffect1),
-            offset_of!(D, mCreationEffect),
-            offset_of!(D, mUnusedEffect2),
-            offset_of!(D, mUnusedEffect3),
-            offset_of!(D, mUnusedEffect4),
-            offset_of!(D, mUnusedEffect5),
-            offset_of!(D, mUnusedEffect6),
-            offset_of!(D, mSpecialAttackEffect),
-            offset_of!(D, mUnusedEffect7),
-            offset_of!(D, mShotEffect),
-            offset_of!(D, mLeprosyEffect),
-            offset_of!(D, mPlagueEffect),
-            offset_of!(D, mPulseCannonEffect),
-            offset_of!(D, mMoraleEffect),
-            offset_of!(D, mBattleCryEffect),
-            offset_of!(D, mShellHoleEffect),
-            offset_of!(D, mUnusedEffect8),
-            offset_of!(D, mBloodStainEffect),
+            offset_of!(D, death_effect),
+            offset_of!(D, damage_effect),
+            offset_of!(D, heal_effect),
+            offset_of!(D, unused_fire_trail_effect),
+            offset_of!(D, trail_effect),
+            offset_of!(D, muzzle_flash_effect),
+            offset_of!(D, ripple_effect),
+            offset_of!(D, splash_effect),
+            offset_of!(D, impact_sparks_effect),
+            offset_of!(D, impact_blood_effect),
+            offset_of!(D, attached_effect),
+            offset_of!(D, unused_effect1),
+            offset_of!(D, creation_effect),
+            offset_of!(D, unused_effect2),
+            offset_of!(D, unused_effect3),
+            offset_of!(D, unused_effect4),
+            offset_of!(D, unused_effect5),
+            offset_of!(D, unused_effect6),
+            offset_of!(D, special_attack_effect),
+            offset_of!(D, unused_effect7),
+            offset_of!(D, shot_effect),
+            offset_of!(D, leprosy_effect),
+            offset_of!(D, plague_effect),
+            offset_of!(D, pulse_cannon_effect),
+            offset_of!(D, morale_effect),
+            offset_of!(D, battle_cry_effect),
+            offset_of!(D, shell_hole_effect),
+            offset_of!(D, unused_effect8),
+            offset_of!(D, blood_stain_effect),
         ];
         let id = |offset: usize| u32::from_ne_bytes(bytes[offset..offset + 4].try_into().unwrap());
         Self {
-            button: id(offset_of!(D, mButton)) as i32,
-            graphic: id(offset_of!(D, mGraphic)),
-            creation: id(offset_of!(D, mCreationSound)),
-            acknowledge: [id(offset_of!(D, mAcknowledgeSound1)), id(offset_of!(D, mAcknowledgeSound2))],
-            selection: [id(offset_of!(D, mSelectionSound1)), id(offset_of!(D, mSelectionSound2))],
-            death: id(offset_of!(D, mDeathSound)),
+            button: id(offset_of!(D, button)) as i32,
+            graphic: id(offset_of!(D, graphic)),
+            creation: id(offset_of!(D, creation_sound)),
+            acknowledge: [id(offset_of!(D, acknowledge_sound1)), id(offset_of!(D, acknowledge_sound2))],
+            selection: [id(offset_of!(D, selection_sound1)), id(offset_of!(D, selection_sound2))],
+            death: id(offset_of!(D, death_sound)),
             effects: OFFSETS.map(id),
         }
     }
@@ -120,19 +120,19 @@ impl ClassMedia {
 /// consult the unit-class table to test a family's inclusion.
 fn apply_unit_sets(classes: &mut UnitClassTable, class: UnitClassHandle) -> Option<()> {
     let id = classes.id_of_handle(class)?;
-    let ty = classes.get(id)?.fields.mUnitType;
+    let ty = classes.get(id)?.fields.unit_type;
     let [wall, cyber, horse, human, medic, flare, trap, bomber, skips] =
         [9, 0x38, 0x6e, 0x71, 0x81, 0x8a, 0x97, 0x96, 0x86].map(classes.set_membership(ty));
     let k = &mut classes.get_mut(id)?.fields;
-    k.mIsWall = wall;
-    k.mIsCyber = cyber;
-    k.mIsHorse = horse;
-    k.mIsHuman = human;
-    k.mIsMedic = medic;
-    k.mIsFlare = flare;
-    k.mIsBoobyTrap = trap;
-    k.mIsParatrooperBomber = bomber;
-    k.mSkipsLineOfFireCheck = skips;
+    k.is_wall = wall;
+    k.is_cyber = cyber;
+    k.is_horse = horse;
+    k.is_human = human;
+    k.is_medic = medic;
+    k.is_flare = flare;
+    k.is_booby_trap = trap;
+    k.is_paratrooper_bomber = bomber;
+    k.skips_line_of_fire_check = skips;
     Some(())
 }
 
@@ -150,25 +150,25 @@ impl ClassRow {
     }
 
     fn enabled(self) -> Option<ClassSpec> {
-        let kind = self.integer(offset_of!(D, mUnitType));
-        if self.0[offset_of!(D, mIsEnabled)] == 0 || kind < 0 {
+        let kind = self.integer(offset_of!(D, unit_type));
+        if self.0[offset_of!(D, is_enabled)] == 0 || kind < 0 {
             return None;
         }
-        let category = EEUnitCategory::from_id(self.integer(offset_of!(D, mCategory)) as u32);
+        let category = EEUnitCategory::from_id(self.integer(offset_of!(D, category)) as u32);
         let related = [
-            offset_of!(D, mProjectileType),
-            offset_of!(D, mScaffoldingType),
-            offset_of!(D, mDeathType),
-            offset_of!(D, mDeathSpawnType),
-            offset_of!(D, mPackedType),
-            offset_of!(D, mRemainsType),
+            offset_of!(D, projectile_type),
+            offset_of!(D, scaffolding_type),
+            offset_of!(D, death_type),
+            offset_of!(D, death_spawn_type),
+            offset_of!(D, packed_type),
+            offset_of!(D, remains_type),
         ]
         .map(|offset| self.integer(offset));
         Some(ClassSpec { row: self, kind, category, related })
     }
 
     fn technologies(&self) -> impl ExactSizeIterator<Item = i32> + '_ {
-        let count = self.integer(offset_of!(D, mNumAttributes)).clamp(0, 200);
+        let count = self.integer(offset_of!(D, num_attributes)).clamp(0, 200);
         (0..count as usize).map(|i| self.research(i).expect("bounded research index"))
     }
 
@@ -218,8 +218,8 @@ impl ClassSpec {
         for (i, id) in targets.into_iter().enumerate() {
             class.set_related(i, id)
         }
-        let category = class.fields.mCategory;
-        class.fields.mIsLandBuildingClass = crate::units::cls_dispatch::is_land_building(category);
+        let category = class.fields.category;
+        class.fields.is_land_building_class = crate::units::cls_dispatch::is_land_building(category);
         Some(handle)
     }
 }
@@ -264,16 +264,16 @@ pub struct Pending<'a> {
 impl Pending<'_> {
     /// Return the pending row only when it needs an external script.
     fn publish(mut self, world: &mut crate::World, loaded: Option<Box<crate::units::script::Script>>) -> Option<Self> {
-        self.links.mBehavior = crate::world::unit_fields::behavior_id_from_index(
+        self.links.behavior = crate::world::unit_fields::behavior_id_from_index(
             world,
-            self.row.integer(offset_of!(D, mBehavior)) as usize,
+            self.row.integer(offset_of!(D, behavior)) as usize,
         );
         let mut has_patrol_action = false;
         if !self.name.is_empty() {
             let Some((key, script)) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
                 return Some(self);
             };
-            self.links.mAIScript = Some(key);
+            self.links.ai_script = Some(key);
             has_patrol_action = crate::units::unit_class_fields::has_patrol_action(script);
         }
         let tech = world.tech();
@@ -284,7 +284,7 @@ impl Pending<'_> {
         });
         input.has_patrol_action = has_patrol_action;
         let mut fields = crate::units::unit_class_fields::fill_from_bytes(&self.row.0, &input);
-        fields.mSetRoles = world.data.set_roles.get(&(fields.mUnitType as i32)).copied();
+        fields.set_roles = world.data.set_roles.get(&(fields.unit_type as i32)).copied();
         let table = world.unit_classes_mut();
         let handle = table.alloc_pending();
         let class = table.by_handle_mut(handle).expect("pending class");
@@ -312,18 +312,18 @@ pub mod game {
             let animal = world.data.find_animal_id(spec.kind);
             let tree = world.tech_mut().global_tree();
             let tech = world.tech();
-            let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).mEpoch);
-            let upgrade = world.data.upgrade_handle(row.integer(offset_of!(D, mUpgradeTableIndex)) as usize);
+            let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).epoch);
+            let upgrade = world.data.upgrade_handle(row.integer(offset_of!(D, upgrade_table_index)) as usize);
             let sound = |id| world.shared.sounds.handle(id);
             let mut links = crate::world::unit_class_fields::EeUnitsUnitClassLinks {
-                mButton: ButtonHandle::from_index(&world.data, media.button),
-                mModel: GraphicObjectHandle::from_media_index(&world.data, media.graphic),
-                mCreationSound: sound(media.creation),
-                mAcknowledgeSounds: media.acknowledge.map(sound),
-                mSelectionSounds: media.selection.map(sound),
-                mDeathSound: sound(media.death),
-                mPhysicsModel: crate::units::pm::Kind::from_index(i32::from(model_id)),
-                mImprovements: UpgradeDataHandle::from_raw(upgrade),
+                button: ButtonHandle::from_index(&world.data, media.button),
+                model: GraphicObjectHandle::from_media_index(&world.data, media.graphic),
+                creation_sound: sound(media.creation),
+                acknowledge_sounds: media.acknowledge.map(sound),
+                selection_sounds: media.selection.map(sound),
+                death_sound: sound(media.death),
+                physics_model: crate::units::pm::Kind::from_index(i32::from(model_id)),
+                improvements: UpgradeDataHandle::from_raw(upgrade),
                 ..Default::default()
             };
             let catalog = &world.shared.graphic_effects;
@@ -354,13 +354,13 @@ pub mod game {
             for spec in &self.specs {
                 let id = u16::try_from(spec.kind).map_err(|_| "invalid native class ID")?;
                 let class = classes.get(crate::ids::ClassId::new(id)).ok_or("unresolved native class")?;
-                if class.fields.mFamily as usize >= classes.damage.rows() {
+                if class.fields.family as usize >= classes.damage.rows() {
                     return Err("unresolved class damage family");
                 }
-                if class.links.mBehavior.is_none() {
+                if class.links.behavior.is_none() {
                     return Err("unresolved class behavior");
                 }
-                let upgrade = spec.row.integer(offset_of!(D, mUpgradeTableIndex));
+                let upgrade = spec.row.integer(offset_of!(D, upgrade_table_index));
                 if upgrade > 0 && world.data().upgrade_handle(upgrade as usize) == 0 {
                     return Err("unresolved class upgrade");
                 }

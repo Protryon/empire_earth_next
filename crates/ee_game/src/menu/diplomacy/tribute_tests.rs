@@ -121,19 +121,19 @@ struct Table {
 impl Table {
     fn new(fee: f32, stock: [i32; 5]) -> Self {
         let mut world = ee_sim::World::new();
-        let mut rts = EeRtsWorldFields { mNumPlayers: PLAYERS, ..Default::default() };
+        let mut rts = EeRtsWorldFields { num_players: PLAYERS, ..Default::default() };
         for index in 1..PLAYERS {
             let id = PlayerId::from_index(index as usize).unwrap();
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = index;
-            player.rts.mSlot = if id == LOCAL { SLOT } else { id.raw() };
-            player.fields.mTributeFee = fee;
-            player.saved.mResourceCaps[2..].copy_from_slice(&stock);
+            player.rts.player_id = index;
+            player.rts.slot = if id == LOCAL { SLOT } else { id.raw() };
+            player.fields.tribute_fee = fee;
+            player.saved.resource_caps[2..].copy_from_slice(&stock);
             assert!(world.set_player(id, player).is_none());
             world.initialize_player_groups(id);
-            rts.mPlayers[index as usize] = world.player_key(id);
+            rts.players[index as usize] = world.player_key(id);
         }
-        let fields = EeWorldFields { mCurrentPlayer: LOCAL.raw().into(), ..Default::default() };
+        let fields = EeWorldFields { current_player: LOCAL.raw().into(), ..Default::default() };
         let records = PublishedWorld::standalone(rts, fields, Default::default(), Default::default());
         let session = GameSession::publish(&mut world, records);
         let mut table = Self { store: WorldStore::new(world), form: Controls::default(), _session: session };
@@ -172,14 +172,14 @@ impl Table {
     fn stores(&self) -> [[i32; 5]; 3] {
         self.store.inspect(|world| {
             [1, 2, 3].map(|index| {
-                let caps = &world.player(PlayerId::new(index).unwrap()).unwrap().saved.mResourceCaps;
+                let caps = &world.player(PlayerId::new(index).unwrap()).unwrap().saved.resource_caps;
                 Resource::ALL.map(|r| caps[r as usize])
             })
         })
     }
 
     fn held(&self) -> [u32; 5] {
-        self.store.inspect(|world| world.player(LOCAL).unwrap().fields.mTributeHeld)
+        self.store.inspect(|world| world.player(LOCAL).unwrap().fields.tribute_held)
     }
 }
 

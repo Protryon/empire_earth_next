@@ -125,7 +125,7 @@ fn set_sound(slot: &mut Option<SoundNode>, sound: Option<SoundNode>) {
     }
 }
 
-/// The effect's own sound slot (`mSound`) replaced.
+/// The effect's own sound slot (`sound`) replaced.
 fn keep_sound(e: &EeGfxEffectAsk, sound: Option<SoundNode>) {
     let mut slot = e.head().sound;
     set_sound(&mut slot, sound);
@@ -148,7 +148,7 @@ fn rain_sound_level(r: &EeGfxEffectRecord, sound: Option<SoundNode>, volume: f32
     }
 }
 
-/// The world's terrain under a volcano (`gWorld.mMap`).
+/// The world's terrain under a volcano (`gWorld.map`).
 struct MapVolcanoTerrain<'a>(&'a ee_sim::terrain::TerrainField);
 
 impl VolcanoTerrain for MapVolcanoTerrain<'_> {
@@ -185,7 +185,7 @@ fn animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: bool, sim_world: &
     let source = super::records::UnitKey::Handle(e.head().unit.handle());
     let at = read_unit_in(
         source,
-        |world, unit| Some(position(&world.units().get(unit.unit.mComplexUnit?)?.physical_model.location)),
+        |world, unit| Some(position(&world.units().get(unit.unit.complex_unit?)?.physical_model.location)),
         sim_world,
     )
     .expect("live disease effect unit");
@@ -206,9 +206,9 @@ fn gate_posts(source: Option<UnitHandle>, sim_world: &ee_sim::World) -> Option<(
     read_unit_in(
         super::records::UnitKey::Handle(source),
         |world, unit| {
-            let gate = world.units().get(unit.unit.mComplexUnit?)?;
-            let class = world.class(gate.unit.mUnitClass?)?;
-            if class.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
+            let gate = world.units().get(unit.unit.complex_unit?)?;
+            let class = world.class(gate.unit.unit_class?)?;
+            if class.fields.category != EEUnitCategory::kUnitCategoryGate {
                 return None;
             }
             // Record both gate-part queries in the original order before reading
@@ -230,20 +230,20 @@ fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, sim_world: &ee_sim::World) -
     let height = {
         let world = sim_world;
         let units = world.units();
-        let wall = units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id));
-        let owner = wall.and_then(|u| u.rts.mPlayer).and_then(|id| world.player(id)).map(|p| p.raw_id());
+        let wall = units.get_by_handle(source).and_then(|u| u.unit.complex_unit).and_then(|id| units.get(id));
+        let owner = wall.and_then(|u| u.rts.player).and_then(|id| world.player(id)).map(|p| p.raw_id());
         let mut height = None;
         for handle in ee_sim::units::uu_ffi::units_on_tile_in(world, [x, y]) {
             let Some(other) = units.get_by_handle(handle) else { continue };
-            if other.rts.mObjectKind.mValue != ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
-                || other.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.raw_id()) != owner
-                || other.unit.mHitPoints <= 0
-                || other.complex.mIsFoundation
+            if other.rts.object_kind.value != ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                || other.rts.player.and_then(|id| world.player(id)).map(|p| p.raw_id()) != owner
+                || other.unit.hit_points <= 0
+                || other.complex.is_foundation
             {
                 continue;
             }
-            let Some(class) = other.unit.mUnitClass.and_then(|id| world.class(id)) else { continue };
-            let kind = class.fields.mUnitType;
+            let Some(class) = other.unit.unit_class.and_then(|id| world.class(id)) else { continue };
+            let kind = class.fields.unit_type;
             if kind == FX_TYPE_WALL_SPACE
                 || (kind == FX_TYPE_GATE_SPACE && super::records::gate_is_side_part_in(world, other))
             {
@@ -265,7 +265,7 @@ fn volcano_build(
     mesh: &mut EeGfxVolcanoMesh,
     world: &ee_sim::World,
 ) -> OpResult {
-    let height_scale = token.graphic(ask.head().graphic_effect).fields().mSize;
+    let height_scale = token.graphic(ask.head().graphic_effect).fields().size;
     let area = record.volcano.area;
     let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
@@ -308,22 +308,22 @@ fn volcano_build(
 fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<(i32, i32)> {
     let units = world.units();
     let source = units.get_by_handle(ask.head().unit.handle()?)?;
-    let farm = units.key_of(source.unit.mComplexUnit?)?;
+    let farm = units.key_of(source.unit.complex_unit?)?;
     let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, Some(farm));
     let first = units.get_by_handle(*sites.first()?)?;
-    let site = units.get(first.unit.mComplexUnit?)?;
-    Some((site.rts.mTileX, site.rts.mTileY))
+    let site = units.get(first.unit.complex_unit?)?;
+    Some((site.rts.tile_x, site.rts.tile_y))
 }
 
 fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32, world: &mut ee_sim::World) {
-    let complex = ask.head().unit.id().and_then(|id| world.units().get(id)?.unit.mComplexUnit).expect("live farm");
-    world.units_mut().get_mut(complex).expect("live complex unit").complex.mCloaked = variant as u32;
+    let complex = ask.head().unit.id().and_then(|id| world.units().get(id)?.unit.complex_unit).expect("live farm");
+    world.units_mut().get_mut(complex).expect("live complex unit").complex.cloaked = variant as u32;
 }
 
 fn farm_doppelganger_any(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> bool {
     let id = ask.head().unit.id();
     let Some(unit) = id.and_then(|id| world.units().get(id)) else { return false };
-    let Some(tile) = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)) else { return false };
+    let Some(tile) = unit.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)) else { return false };
     ee_sim::units::dm_body::has_tile_image(world, tile, unit)
 }
 
@@ -345,7 +345,7 @@ fn farm_opacity(token: EffectScope<'_>, ask: &EeGfxEffectAsk, opacity: f32, sim_
             read_unit_in(
                 super::records::UnitKey::Id(id),
                 |world, unit| {
-                    let cx = ee_sim::world::UnitView::from_world_id(world, unit.unit.mComplexUnit?)?;
+                    let cx = ee_sim::world::UnitView::from_world_id(world, unit.unit.complex_unit?)?;
                     Some(ee_sim::units::uu_cloak::Appearance::read(world, cx, false))
                 },
                 sim_world,
@@ -363,7 +363,7 @@ fn storm_sample(id: u32) -> Option<Option<SoundNode>> {
     let fields = row.fields();
     let node = ee_audio::sound::managerobj::current()
         .zip(sample)
-        .and_then(|(sm, sample)| sm.play_node(sample, fields.mVolume, 0.0, 1.0, fields.mLooping));
+        .and_then(|(sm, sample)| sm.play_node(sample, fields.volume, 0.0, 1.0, fields.looping));
     Some(node.map(held_by_effect))
 }
 
@@ -416,13 +416,13 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
     let selection = read_unit_in(
         super::records::UnitKey::Handle(unit),
         |world, source| {
-            let cx = world.units().get(source.unit.mComplexUnit?)?;
+            let cx = world.units().get(source.unit.complex_unit?)?;
             let queue = cx.owned_goal_queue(queue as usize).expect("live unit goal queue");
             let goal = queue.goals.last().copied().flatten();
             let location = world.goals().get(goal).is_some_and(|g| g.kind == EEUnitGoalKind::kGoalLocation as u8);
             let unloading = cx
                 .complex
-                .mActiveGoal
+                .active_goal
                 .and_then(|id| world.goals().get(id))
                 .is_some_and(|g| g.kind == EEUnitGoalKind::kGoalUnloadTransport as u8);
             Some((cx.key(), location.then_some(goal), unloading))
@@ -476,7 +476,7 @@ fn glow_area(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> EeGfxGlowArea {
     let (x, y) = window.origin;
     let (width, height) = window.size;
     let unit = ask.head().unit.handle();
-    let (tile_x, tile_y) = with_unit_in(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32), sim_world);
+    let (tile_x, tile_y) = with_unit_in(unit, |u| (u.rts.tile_x as i32, u.rts.tile_y as i32), sim_world);
     EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x, tile_y }
 }
 
@@ -494,7 +494,7 @@ pub(super) fn damaged_tick(
 ) -> EeGfxDamagedTick {
     let mut tick = EeGfxDamagedTick {
         has_linked2: token.graphic(geff).linked(1).is_some(),
-        param2: token.graphic(geff).fields().mParam2,
+        param2: token.graphic(geff).fields().param2,
         ..Default::default()
     };
     if let (Some(id), false) = (unit, finished) {
@@ -505,31 +505,31 @@ pub(super) fn damaged_tick(
             super::records::UnitKey::Id(id),
             |world, u| {
                 let units = world.units();
-                let damaged = if u.rts.mTileNode.is_some() { units.get(outer_part(units, id))? } else { u };
-                tick.hit_points = damaged.unit.mHitPoints;
-                let stats = world.upgrade(damaged.unit.mStats)?;
-                tick.max_hit_points = stats.fields.mMaxHitPoints;
-                let model = if damaged.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
-                    && damaged.complex.mIsFoundation
+                let damaged = if u.rts.tile_node.is_some() { units.get(outer_part(units, id))? } else { u };
+                tick.hit_points = damaged.unit.hit_points;
+                let stats = world.upgrade(damaged.unit.stats)?;
+                tick.max_hit_points = stats.fields.max_hit_points;
+                let model = if damaged.rts.object_kind.value == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                    && damaged.complex.is_foundation
                 {
-                    let class = damaged.unit.mUnitClass.and_then(|id| world.class(id));
-                    ee_sim::units::uu_body::foundation_graphic(world, damaged.rts.mPlayer, class)
+                    let class = damaged.unit.unit_class.and_then(|id| world.class(id));
+                    ee_sim::units::uu_body::foundation_graphic(world, damaged.rts.player, class)
                 } else {
-                    stats.links.mModel
+                    stats.links.model
                 };
-                if damaged.rts.mTileNode.is_none() {
+                if damaged.rts.tile_node.is_none() {
                     return Some((model, 0, None));
                 }
-                let complex = units.get(damaged.unit.mComplexUnit?)?;
-                let owner = (complex.complex.mIsCloakable && complex.complex.mIsCloaked)
-                    .then(|| complex.rts.mPlayer.and_then(|id| world.player_key(id)));
-                Some((model, complex.complex.mAnimation, owner))
+                let complex = units.get(damaged.unit.complex_unit?)?;
+                let owner = (complex.complex.is_cloakable && complex.complex.is_cloaked)
+                    .then(|| complex.rts.player.and_then(|id| world.player_key(id)));
+                Some((model, complex.complex.animation, owner))
             },
             sim_world,
         )
         .expect("live damaged unit");
         let kind =
-            ee_render::gfx::effect_reads::TagKind(token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind);
+            ee_render::gfx::effect_reads::TagKind(token.graphic(token.graphic(geff).linked(0)).fields().tag_point_kind);
         tick.tag_count = ee_render::gfx::effect_reads::Gobj::of(token.session.graphics.active(), model)
             .and_then(|g| g.tag_points(animation as usize, kind))
             .map_or(1, |list| list.len() as u32);
@@ -568,7 +568,7 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
             group,
             facts: EeGfxGoalPlayer {
                 late_epoch: world.tech().era(epoch as i32) >= Some(ee_data::era::Era::AtomicWw2),
-                shift_mode: player.player().fields.mShiftMode,
+                shift_mode: player.player().fields.shift_mode,
                 unit_count: group.and_then(|id| world.group_len(id)).unwrap_or(0) as u32,
             },
         }
@@ -576,15 +576,15 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
 
     fn unit(&self, group: ee_sim::ids::GroupId, index: u32, world: &ee_sim::World) -> EeGfxGoalUnit {
         let unit = selected_unit(world, group, index);
-        let class = &world.class(unit.unit.mUnitClass.expect("marker class id")).expect("live marker class").fields;
-        let on_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
+        let class = &world.class(unit.unit.unit_class.expect("marker class id")).expect("live marker class").fields;
+        let on_tile = unit.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
         EeGfxGoalUnit {
-            category: class.mCategory,
-            unit_type: class.mUnitType as u32,
-            air_traffic_type: class.mAirTrafficType as i32,
+            category: class.category,
+            unit_type: class.unit_type as u32,
+            air_traffic_type: class.air_traffic_type as i32,
             on_tile,
-            held: unit.complex.mContainer.is_some(),
-            queue_count: if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            held: unit.complex.container.is_some(),
+            queue_count: if unit.rts.object_kind.value == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
                 unit.goal_queue_count() as u32
             } else {
                 0
@@ -616,9 +616,9 @@ fn queued_build_sites<'a>(
     world: &'a ee_sim::World,
     unit: &'a ee_sim::world::Unit,
 ) -> impl Iterator<Item = Ge3DPoint> + 'a {
-    unit.complex.mCitizenBuildQueue.iter().flatten().filter_map(|&id| {
+    unit.complex.citizen_build_queue.iter().flatten().filter_map(|&id| {
         let site = world.units().get(id)?;
-        if !site.rts.mIsValid || site.rts.mIsQueuedForDelete {
+        if !site.rts.is_valid || site.rts.is_queued_for_delete {
             return None;
         }
         let mut at = position(&site.physical_model.location);
@@ -654,7 +654,7 @@ fn goal_step(world: &ee_sim::World, unit: &ee_sim::world::Unit, segment: GoalSeg
     step.from = match segment.previous {
         Some(index) if queue.goal(index as usize) != Some(None) => location(index)?,
         _ => {
-            let at = if segment.on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
+            let at = if segment.on_tile { unit } else { world.units().get(unit.complex.container?)? };
             position(&at.physical_model.location)
         }
     };
@@ -668,20 +668,20 @@ fn goal_step(world: &ee_sim::World, unit: &ee_sim::world::Unit, segment: GoalSeg
 fn goal_target(world: &ee_sim::World, target: ee_sim::ids::UnitId, to: &mut Ge3DPoint) -> Option<ee_sim::ids::UnitId> {
     let units = world.units();
     let unit = units.get(target)?;
-    let outer = if unit.rts.mTileNode.is_some() { outer_part(units, target) } else { target };
+    let outer = if unit.rts.tile_node.is_some() { outer_part(units, target) } else { target };
     let part = units.get(outer)?;
     if let Some(class) = part
         .unit
-        .mUnitClass
+        .unit_class
         .and_then(|id| world.class(id))
-        .filter(|class| ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory))
+        .filter(|class| ee_sim::units::cls_dispatch::is_land_building(class.fields.category))
     {
-        if part.rts.mTileNode.is_some() {
-            let at = &units.get(part.unit.mComplexUnit?)?.physical_model.location;
+        if part.rts.tile_node.is_some() {
+            let at = &units.get(part.unit.complex_unit?)?.physical_model.location;
             to.x = at.x();
             to.y = at.y();
         }
-        let size = class.fields.mTileSize as f32;
+        let size = class.fields.tile_size as f32;
         to.x = to.x + size * 0.5 - 0.25;
         to.y = to.y - size * 0.5 + 0.25;
     }
@@ -744,17 +744,17 @@ mod tests {
         let mut world = ee_sim::World::new();
         let class_id = ee_sim::ids::ClassId::new(1);
         let mut class = ee_sim::world::UnitClass::new();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
-        class.fields.mTileSize = 2;
+        class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+        class.fields.tile_size = 2;
         world.unit_classes_mut().insert(class_id, class);
         let [first, dead, last] = [6., 8., 10.].map(|x| {
             let mut site = Box::new(ee_sim::world::Unit::new(true));
-            site.rts.mIsValid = true;
-            site.unit.mUnitClass = Some(class_id);
+            site.rts.is_valid = true;
+            site.unit.unit_class = Some(class_id);
             set_position(&mut site.physical_model.location, x, 5., 0.);
             world.units_mut().insert(site, false).0
         });
-        world.units_mut().get_mut(dead).unwrap().rts.mIsValid = false;
+        world.units_mut().get_mut(dead).unwrap().rts.is_valid = false;
         let active = world.goals_mut().alloc(1, false, 0);
         world.goals_mut().set_kind_state(
             active,
@@ -764,7 +764,7 @@ mod tests {
         set_position(&mut worker.physical_model.location, 1., 2., 0.);
         worker.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(active)], ..Default::default() }));
         worker.push_owned_goal_queue(Box::default());
-        worker.complex.mCitizenBuildQueue = vec![Some(first), None, Some(dead), Some(last)];
+        worker.complex.citizen_build_queue = vec![Some(first), None, Some(dead), Some(last)];
         let (key, handle) = world.units_mut().insert(worker, false);
         let group = world.groups_mut().alloc(ee_sim::world::Group { units: vec![handle], ..Default::default() });
         let segment = |world: &ee_sim::World, goal: u32| {
@@ -788,9 +788,9 @@ mod tests {
         assert_eq!(segment(&world, 1), [3., 4., 6.75, 4.25]);
         assert_eq!(segment(&world, 2), [6.75, 4.25, 10.75, 4.25]);
         let worker = world.units_mut().get_mut(key).unwrap();
-        assert_eq!(worker.complex.mCitizenBuildQueue.len(), 4);
+        assert_eq!(worker.complex.citizen_build_queue.len(), 4);
         worker.owned_goal_queue_mut(0).unwrap().goals.clear();
-        world.units_mut().get_mut(first).unwrap().rts.mIsQueuedForDelete = true;
+        world.units_mut().get_mut(first).unwrap().rts.is_queued_for_delete = true;
         assert_eq!(Markers.goal_count(group, 0, 0, &world), 1);
         assert_eq!(segment(&world, 0), [1., 2., 10.75, 4.25]);
     }
@@ -802,10 +802,10 @@ mod tests {
         let units = [1, 2].map(|index| {
             let key = ee_sim::ids::ClassId::new(index);
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.mUnitType = index as u32;
+            class.fields.unit_type = index as u32;
             world.unit_classes_mut().insert(key, class);
             let mut unit = Box::new(ee_sim::world::Unit::new(true));
-            unit.unit.mUnitClass = Some(key);
+            unit.unit.unit_class = Some(key);
             world.units_mut().insert(unit, false).1
         });
         let group = world
@@ -830,20 +830,20 @@ mod tests {
         let source = owner.update(|world| {
             let id = ee_sim::ids::ClassId::new(1);
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
+            class.fields.category = EEUnitCategory::kUnitCategoryGate;
             world.unit_classes_mut().insert(id, class);
             let links = [1, 2, 3, 4, 5].map(|x| {
                 let mut unit = Box::new(ee_sim::world::Unit::new(true));
-                unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                unit.unit.mUnitClass = Some(id);
+                unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                unit.unit.unit_class = Some(id);
                 set_position(&mut unit.physical_model.location, x as f32, 8., 2.);
                 world.units_mut().insert(unit, false)
             });
             for pair in links.windows(2) {
-                world.units_mut().get_mut(pair[0].0).unwrap().complex.mNextPart = Some(pair[1].0);
-                world.units_mut().get_mut(pair[1].0).unwrap().complex.mPreviousPart = Some(pair[0].0);
+                world.units_mut().get_mut(pair[0].0).unwrap().complex.next_part = Some(pair[1].0);
+                world.units_mut().get_mut(pair[1].0).unwrap().complex.previous_part = Some(pair[0].0);
             }
-            world.units_mut().get_mut(links[1].0).unwrap().unit.mComplexUnit = Some(links[0].0);
+            world.units_mut().get_mut(links[1].0).unwrap().unit.complex_unit = Some(links[0].0);
             links[1].1
         });
         assert_eq!(
@@ -890,26 +890,26 @@ mod tests {
         owner.update(|world| {
             let mut table = GraphicTable::default();
             let mut row = GraphicDefinition::default();
-            row.fields.mMediaIndex = 1;
+            row.fields.media_index = 1;
             let media = GraphicMedia::new(std::sync::Arc::new(NoFiles));
             let object = table.push_with_media(row, Default::default(), Some(Box::new(media)));
             world.install_graphics(table);
             let mut map = Box::new(ee_sim::world::Map::new(1.0));
-            map.rts.mSize = 4;
+            map.rts.size = 4;
             map.terrain.create_flat_mesh(2, 2); // the ground that the rain falls on
             let map = world.install_map(map);
             let player = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
             world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), player);
-            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: Some(map), mNumPlayers: 2, ..Default::default() };
-            rts.mPlayers[1] = Some(player);
-            let fields = ee_sim::records::EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
+            let mut rts = ee_sim::records::EeRtsWorldFields { map: Some(map), num_players: 2, ..Default::default() };
+            rts.players[1] = Some(player);
+            let fields = ee_sim::records::EeWorldFields { current_player: 1, ..Default::default() };
             GameSession::publish(
                 world,
                 PublishedWorld::standalone(rts, fields, Default::default(), Default::default()),
             );
             let slot = super::super::persistent::new_effect_manager(cell, &session);
-            world.world_record.mEffectManager = slot as _;
-            let fields = EeDataGraphicEffectFields { mKind: kind, mDuration: 5000, ..Default::default() };
+            world.world_record.effect_manager = slot as _;
+            let fields = EeDataGraphicEffectFields { kind, duration: 5000, ..Default::default() };
             let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);
             let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };

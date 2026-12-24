@@ -67,7 +67,7 @@ fn text_bytes(t: EeScreensShimText) -> Vec<u8> {
 
 /// The civilization record's name (`EECivilization::mName`, a UWideString handle).
 fn civ_name(civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8> {
-    crate::civilization::civ_direct::civ(civ, |c| c.mName.bytes_vec(), sim_world)
+    crate::civilization::civ_direct::civ(civ, |c| c.name.bytes_vec(), sim_world)
 }
 
 /// `EEShimOut(out, civ->mName)`.
@@ -80,7 +80,7 @@ pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText, sim_w
     let published = crate::gamecpp::records::PublishedWorld::from_world(sim_world);
     let handle = published.at(player as i64);
     let Some(mut name) =
-        ee_sim::units::player::with_player_in(sim_world, handle, |p| p.names.mCivilizationFile.bytes_vec())
+        ee_sim::units::player::with_player_in(sim_world, handle, |p| p.names.civilization_file.bytes_vec())
     else {
         return false;
     };

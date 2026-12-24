@@ -82,7 +82,7 @@ fn record(scope: EeCpPlaceScope) -> capture_record::Record {
     r
 }
 
-/// The CPEV codec ends at `mAttackStarted`, excluding the player's owned lists.
+/// The CPEV codec ends at `attack_started`, excluding the player's owned lists.
 fn fields_hash(fields: &EeCpFields) -> u64 {
     capture_record::fnv(FNV_BASIS, &crate::combat::captured::bytes_of(fields))
 }
@@ -332,7 +332,7 @@ mod tests {
         scope_end_in(&world, Some(scope), false, sim_world);
         let (unit, id) = owner.update(|world| {
             let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            (unit, world.units().get(key).unwrap().rts.mUnitID)
+            (unit, world.units().get(key).unwrap().rts.unit_id)
         });
         let next = owner
             .update(|sim_world| {
@@ -401,7 +401,7 @@ mod tests {
     fn the_fields_hash_covers_the_record_to_its_last_member() {
         let mut f = EeCpFields::default();
         let a = fields_hash(&f);
-        f.mAttackStarted = true;
+        f.attack_started = true;
         assert_ne!(fields_hash(&f), a);
     }
 }

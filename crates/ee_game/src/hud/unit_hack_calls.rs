@@ -106,13 +106,13 @@ mod tests {
     fn class_flags_and_name() {
         let mut table = ee_sim::world::UnitClassTable::new();
         let mut class = ee_sim::world::UnitClass::new();
-        class.fields.mIsPlayerPlaceable = true;
-        class.fields.mIsEnabled = false;
+        class.fields.is_player_placeable = true;
+        class.fields.is_enabled = false;
         class.set_name_bytes(b"Arch\xffr\0extra");
         let id = ee_sim::ids::ClassId::new(3);
         table.insert(id, class);
         assert!(UnitHack::new(&table).names.is_empty());
-        table.get_mut(id).unwrap().fields.mIsEnabled = true;
+        table.get_mut(id).unwrap().fields.is_enabled = true;
         let hack = UnitHack::new(&table);
         assert_eq!(hack.class_ids, [3]);
         assert_eq!(hack.names, [b"Arch\xffr".to_vec()]);

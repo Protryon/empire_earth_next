@@ -51,7 +51,7 @@ impl World {
             .enumerate()
             .map(|(index, row)| {
                 let data = cc::EeCalamityData::from_db_bytes(row.try_into().expect("fixed calamity record size"));
-                if data.mID < 0 {
+                if data.id < 0 {
                     return None;
                 }
                 let kind = data.kind()?;
@@ -59,8 +59,12 @@ impl World {
                 cc::initialize_base(&mut fields, &data);
                 let mut media = cc::EeCalamityClassMedia::default();
                 let mut effects = [None; 4];
-                let ids =
-                    [data.mGraphicEffectID1, data.mGraphicEffectID2, data.mGraphicEffectID3, data.mGraphicEffectID4];
+                let ids = [
+                    data.graphic_effect_id1,
+                    data.graphic_effect_id2,
+                    data.graphic_effect_id3,
+                    data.graphic_effect_id4,
+                ];
                 for (slot, id) in ids.into_iter().enumerate() {
                     if !cc::get_mode(kind, slot).accepts(id) {
                         continue;
@@ -69,9 +73,9 @@ impl World {
                         continue;
                     };
                     media.present[slot] = true;
-                    media.duration[slot] = effect.mDuration;
-                    media.size[slot] = effect.mSize;
-                    media.time1[slot] = effect.mTime1;
+                    media.duration[slot] = effect.duration;
+                    media.size[slot] = effect.size;
+                    media.time1[slot] = effect.time1;
                     effects[slot] = table.id(id as u32);
                 }
                 cc::fill(&mut fields, &data, &media);
@@ -140,10 +144,10 @@ impl NativeCatalog {
             .world_entry(EEWorldConstant::kWorldDifficultyDamageScale as u32)
             .ok_or("missing difficulty damage scales")?;
         let damage: Vec<_> =
-            rows(families, DbDamageTable::SIZE)?.map(|row| DbDamageTable::from_bytes(row).mDamage).collect();
+            rows(families, DbDamageTable::SIZE)?.map(|row| DbDamageTable::from_bytes(row).damage).collect();
         let sets: Vec<_> = rows(unit_sets, std::mem::size_of::<DbUnitSet>())?.map(DbUnitSet::from_le_bytes).collect();
         crate::app::unit_sets::check_native_sets(&sets)?;
-        let damage = DamageTables::build(&damage, 0.01, scale.mFloatValue, scale.mFloatValue2);
+        let damage = DamageTables::build(&damage, 0.01, scale.float_value, scale.float_value2);
         technology.install(&mut world)?;
         damage.apply_in(&mut world);
         ReplaceSets(&sets).apply_in(&mut world);
@@ -167,9 +171,9 @@ fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
     let mut bytes = 2u32.to_le_bytes().to_vec();
     bytes.extend(row);
     for (at, value) in [
-        (std::mem::offset_of!(EeCalamityData, mClassEnum), Calamity::kCalamityAreaEffect as i32),
-        (std::mem::offset_of!(EeCalamityData, mID), 1),
-        (std::mem::offset_of!(EeCalamityData, mGraphicEffectID1), 1),
+        (std::mem::offset_of!(EeCalamityData, class_enum), Calamity::kCalamityAreaEffect as i32),
+        (std::mem::offset_of!(EeCalamityData, id), 1),
+        (std::mem::offset_of!(EeCalamityData, graphic_effect_id1), 1),
     ] {
         row[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
@@ -177,8 +181,8 @@ fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
     let mut effect = DbGraphicEffect::zeroed();
     let mut graphics = 2u32.to_le_bytes().to_vec();
     graphics.extend(effect.to_bytes());
-    effect.mID = 1;
-    effect.mDuration = 728;
+    effect.id = 1;
+    effect.duration = 728;
     graphics.extend(effect.to_bytes());
     assert!(world.install_native_calamity_templates(&bytes, &graphics[1..]).is_err());
     world.install_native_calamity_templates(&bytes, &graphics).unwrap();

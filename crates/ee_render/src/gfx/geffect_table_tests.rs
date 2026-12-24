@@ -21,7 +21,7 @@ fn media_are_filed_by_kind_in_table_order() {
 
 type Calls = Arc<Mutex<Vec<usize>>>;
 fn effect(kind: i32, id: u32, object: Option<GraphicObjectHandle>, linked: [u32; 3]) -> Option<EffectRow> {
-    Some(EffectRow { fields: EeDataGraphicEffectFields { mKind: kind, mID: id, ..Default::default() }, object, linked })
+    Some(EffectRow { fields: EeDataGraphicEffectFields { kind, id, ..Default::default() }, object, linked })
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     let mut graphics = world.graphics.next_table();
     let [a, b, c, d] = [21, 22, 51, 52].map(|id| {
         let mut row = GraphicDefinition::default();
-        row.fields.mMediaIndex = id;
+        row.fields.media_index = id;
         let media = GraphicMedia::with_loaded(Default::default());
         graphics.push_with_media(row, Default::default(), Some(media)).unwrap()
     });
@@ -54,14 +54,14 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     assert_eq!(table.index_of(second), 2);
     assert_eq!(table.index_of(unknown), 4);
     assert_eq!(table.read(first, |r| r.linked), Some([Some(follow), None, None]));
-    assert_eq!(table.active_fields(second).map(|f| f.mKind), Some(1));
+    assert_eq!(table.active_fields(second).map(|f| f.kind), Some(1));
     assert_eq!(table.active_fields(unknown), None);
     assert_eq!(table.active_fields(None), None);
     let ask = |handle| {
         for row in table.media_rows(graphics, handle) {
             // Re-enter the registry during each request.
             let _ = table.count();
-            let id = row.definition.fields.mMediaIndex;
+            let id = row.definition.fields.media_index;
             calls.lock().unwrap().push(id as usize);
         }
     };
@@ -75,13 +75,13 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     assert!(pending.next().is_some());
     assert_eq!(table.active_fields(second), None);
     assert_eq!(table.fields(1), None);
-    assert_eq!(table.read(second, |r| r.fields.mID), Some(21));
+    assert_eq!(table.read(second, |r| r.fields.id), Some(21));
     calls.lock().unwrap().clear();
     ask(second);
     assert_eq!(*calls.lock().unwrap(), vec![22]);
     table.replace(vec![effect(1, 20, Some(a), [0, 1, 1]), effect(1, 21, Some(b), [0, u32::MAX, u32::MAX])]);
     let rows: Vec<_> =
-        table.media_rows(graphics, table.id(0).unwrap()).take(4).map(|row| row.definition.fields.mMediaIndex).collect();
+        table.media_rows(graphics, table.id(0).unwrap()).take(4).map(|row| row.definition.fields.media_index).collect();
     assert_eq!(rows, [21, 22, 22]);
     table.replace(vec![]);
     assert_eq!(table.count(), 0);
@@ -93,9 +93,9 @@ fn scenario_choices_skip_hidden_and_missing_entries_in_database_order() {
     let row = |id, name, listed| {
         Some(EffectRow {
             fields: EeDataGraphicEffectFields {
-                mID: id,
-                mNameStringId: name,
-                mIsScenarioListed: listed,
+                id,
+                name_string_id: name,
+                is_scenario_listed: listed,
                 ..Default::default()
             },
             object: None,

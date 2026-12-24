@@ -88,7 +88,7 @@ impl Edit {
                     use crate::world::effects::{EffectPlace, EffectRequest};
                     let unit = step.handle;
                     let w = &mut *step.world;
-                    let Some(effect) = w.unit_classes().by_handle(action.host.class).and_then(|c| c.links.mDeathEffect)
+                    let Some(effect) = w.unit_classes().by_handle(action.host.class).and_then(|c| c.links.death_effect)
                     else {
                         return;
                     };

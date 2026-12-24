@@ -204,11 +204,11 @@ impl WorldFixup {
 fn restore_technologies(world: &mut crate::World, lists: &[Vec<i32>]) {
     for (slot, disabled) in lists.iter().enumerate() {
         let player = crate::units::world_save::player_at(world, slot).and_then(|id| world.player(id));
-        let Some(tree) = player.and_then(|p| p.objects.mTechnologies) else { continue };
+        let Some(tree) = player.and_then(|p| p.objects.technologies) else { continue };
         let nodes: Vec<_> =
             world.tech().node_keys(tree, None).filter_map(|id| Some((id, world.tech().tree_get(tree, id)?))).collect();
         for (id, node) in nodes {
-            world.tech_mut().fields_mut(node).mIsAllowed = crate::order::search(disabled, &id).is_err();
+            world.tech_mut().fields_mut(node).is_allowed = crate::order::search(disabled, &id).is_err();
         }
     }
 }
@@ -593,19 +593,19 @@ fn restoring_restrictions_uses_the_installed_tree_even_without_game_records() {
         let tree = store.new_tree();
         let epoch = store.prepare_epoch(tree, 0);
         let node = store.prepare_node(epoch);
-        store.node_data_mut(node).unwrap().fields.mID = 1000;
-        store.fields_mut(node).mIsAllowed = true;
+        store.node_data_mut(node).unwrap().fields.id = 1000;
+        store.fields_mut(node).is_allowed = true;
         store.index_database_node(epoch, 0, node);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.mTechnologies = Some(tree);
+        player.objects.technologies = Some(tree);
         w.set_player(slot, player);
         node
     });
     assert!(LoadQueue::records_for(&owner).next().is_none());
-    assert!(!owner.inspect(|w| w.tech().fields(node).mIsAllowed));
+    assert!(!owner.inspect(|w| w.tech().fields(node).is_allowed));
     owner.update(|w| w.fixups.restore_technologies(vec![vec![], vec![]]));
     assert!(LoadQueue::records_for(&owner).next().is_none());
-    assert!(owner.inspect(|w| w.tech().fields(node).mIsAllowed));
+    assert!(owner.inspect(|w| w.tech().fields(node).is_allowed));
 }
 
 #[test]

@@ -23,23 +23,23 @@ pub(super) fn improve_cost(
     let player = world.player_by_handle(handle)?;
     let class = ClassView::from_class(world.unit_classes().at(ty)?);
     let tech = world.tech();
-    let node = tech.tree_get(player.objects.mTechnologies?, world.technology_of(Some(player), class.unit_class()))?;
-    let costs = tech.node_data(node)?.fields.mCosts;
+    let node = tech.tree_get(player.objects.technologies?, world.technology_of(Some(player), class.unit_class()))?;
+    let costs = tech.node_data(node)?.fields.costs;
     if !world.tech_available(node) || tech.is_obsolete(node) {
         return None;
     }
-    let upgrade = class.links().mImprovements?.fields(&world.data)?;
+    let upgrade = class.links().improvements?.fields(&world.data)?;
     let slot = player.objects.upgrades.get(ty).copied().flatten();
-    let scale = world.upgrade(slot).map_or(0.0, |u| u.fields.mCostScale);
+    let scale = world.upgrade(slot).map_or(0.0, |u| u.fields.cost_scale);
     let modifier = player.computer().map(|cp| cp.fields.cost_scale());
-    let cost_factor = upgrade.mFactors[order.index as usize].mScale;
+    let cost_factor = upgrade.factors[order.index as usize].scale;
     let level = order.level_in(world, Some(handle));
     let factor = cost_factor * level as f32;
     let cost = std::array::from_fn(|i| {
         let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
         modifier.map_or(0, |adjust| adjust.apply(value))
     });
-    Some(more::EeAiUnitsImproveCost { level, max: upgrade.mMaxLevel as i32, cost })
+    Some(more::EeAiUnitsImproveCost { level, max: upgrade.max_level as i32, cost })
 }
 
 /// Selection, dispatch and slot restoration are one program. Continue in

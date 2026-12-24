@@ -55,18 +55,18 @@ fn pointer_position() -> Ge2DPoint {
     unreachable!("no mouse in the tests")
 }
 
-/// A player's colour (`mColor`).
+/// A player's colour (`color`).
 fn player_color(player: P, sim_world: &ee_sim::World) -> [f32; 3] {
     super::pcolor(player, sim_world)
 }
 
-/// The class's scaffolding model for player `player` (`gWorld.mPlayers[player]`'s upgrade of the scaffolding class),
+/// The class's scaffolding model for player `player` (`gWorld.players[player]`'s upgrade of the scaffolding class),
 /// none for a class without one.
 fn scaffolding_model(class: UnitClassHandle, player: usize, sim_world: &ee_sim::World) -> Option<GraphicObjectHandle> {
-    let scaffolding = sim_world.unit_classes().by_handle(class)?.links.mScaffoldingClass?;
+    let scaffolding = sim_world.unit_classes().by_handle(class)?.links.scaffolding_class?;
     let owner = ee_sim::world::WorldView::from_world(sim_world)?.player(player)?;
     let upgrade = ee_sim::units::player_upgrades::at(sim_world, Some(owner.key()), usize::from(scaffolding.raw()));
-    sim_world.upgrade(upgrade)?.links.mModel
+    sim_world.upgrade(upgrade)?.links.model
 }
 
 /// `gMusicFollowsBattle` (a reference into the preferences).
@@ -198,7 +198,7 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 
 /// The camera's yaw: the world's forward (0, 1, 0) through the camera transformation.
 fn camera_direction(sim_world: &ee_sim::World) -> GeVector {
-    let t = sim_world.rts_record.mTransformation;
+    let t = sim_world.rts_record.transformation;
     t.apply_vector(GeVector::new(0.0, 1.0, 0.0))
 }
 
@@ -301,7 +301,7 @@ pub fn frame_clocks_and_camera(
     camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) {
-    let time_of_day = sim_world.world_record.mTimeOfDay;
+    let time_of_day = sim_world.world_record.time_of_day;
     let last = *g.renderer().game_scene_mut().clocks.scene_last.get_or_insert_with(now);
     if camera.scene_current() {
         return;
@@ -310,8 +310,8 @@ pub fn frame_clocks_and_camera(
     let elapsed = now.wrapping_sub(last) as f32;
     presentation::frame(sim_world, elapsed);
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
-    let weather = sim_world.world_record.mEnvironmentManager.and_then(|manager| sim_world.environments.get(manager));
-    let wind = weather.expect("live weather").mWind;
+    let weather = sim_world.world_record.environment_manager.and_then(|manager| sim_world.environments.get(manager));
+    let wind = weather.expect("live weather").wind;
     let step = {
         let GameScene { environment: SceneEnvironment { env, fade, .. }, clocks: frame, .. } =
             g.renderer().game_scene_mut();
@@ -353,7 +353,7 @@ pub fn frame_clocks_and_camera(
         }
     }
     g.renderer().game_scene_mut().clocks.letterbox_zoom = step.zoom;
-    let transformation = sim_world.rts_record.mTransformation;
+    let transformation = sim_world.rts_record.transformation;
     let game = super::rast::update_game_viewport(|game| {
         game.set_camera(&transformation);
         *game
@@ -362,7 +362,7 @@ pub fn frame_clocks_and_camera(
     super::rast::scene_viewport(g, &game);
     camera.frame.publish(game);
     let direction = camera_direction(sim_world);
-    let wind = sim_world.world_record.mWindDirection;
+    let wind = sim_world.world_record.wind_direction;
     let wind_direction = [wind.x, wind.y, wind.z];
     let environment = &mut g.renderer().game_scene_mut().environment;
     environment.env.camera_yaw = um::um_arctan2(-direction.x, direction.y);
@@ -376,8 +376,8 @@ pub fn frame_clocks_and_camera(
         // the blend of the 17 key frames, the lit direction and the prelit colour: ee_gfx scene.rs
         let mut tables = scene::initial_tables();
         tables.ambient_color = color(ambient);
-        tables.sun = sim_world.world_record.mSunDirection;
-        tables.moon = sim_world.world_record.mMoonDirection;
+        tables.sun = sim_world.world_record.sun_direction;
+        tables.moon = sim_world.world_record.moon_direction;
         let light = scene::daylight(&tables, time_of_day);
         environment.sun = light.direction;
         let (blend, prelit) = (rgb(light.light), rgb(light.prelit));
@@ -608,12 +608,12 @@ impl<'a> GameFill<'a> {
     }
     fn complex_rec(&self, unit: UnitId) -> &'a ee_sim::world::unit::Unit {
         let u = self.unit_rec(unit);
-        u.unit.mComplexUnit.and_then(|id| self.world.units().get(id)).unwrap_or(u)
+        u.unit.complex_unit.and_then(|id| self.world.units().get(id)).unwrap_or(u)
     }
     /// The complex unit's handle, as the selected groups hold it.
     fn complex_handle(&self, unit: UnitId) -> UnitHandle {
         let units = self.world.units();
-        let complex = self.unit_rec(unit).unit.mComplexUnit.and_then(|id| units.key_of(id));
+        let complex = self.unit_rec(unit).unit.complex_unit.and_then(|id| units.key_of(id));
         complex.or_else(|| units.key_of(unit)).expect("live unit")
     }
     fn player_rec(&self, player: PlayerHandle) -> Option<&'a ee_sim::world::player::Player> {
@@ -644,16 +644,16 @@ impl FillHost for GameFill<'_> {
         self.complex_rec(unit).physical_model.frame as u32
     }
     fn tint(&mut self, unit: UnitId) -> EeGfxColor {
-        let mc = self.complex_rec(unit).complex.mColor;
+        let mc = self.complex_rec(unit).complex.color;
         color([mc.red, mc.green, mc.blue])
     }
     fn side_part(&mut self, unit: UnitId) -> bool {
         let g = self.complex_rec(unit);
-        let (next, previous) = (g.complex.mNextPart, g.complex.mPreviousPart);
+        let (next, previous) = (g.complex.next_part, g.complex.previous_part);
         previous.is_some()
             && match next {
                 None => true,
-                Some(nid) => self.world.units().get(nid).expect("live gate next").complex.mNextPart.is_none(),
+                Some(nid) => self.world.units().get(nid).expect("live gate next").complex.next_part.is_none(),
             }
     }
     fn land_building(&mut self, class: UnitClassHandle) -> bool {
@@ -663,9 +663,9 @@ impl FillHost for GameFill<'_> {
         if let Some(cls) = self.world.unit_classes().by_handle(class) {
             let f = &cls.fields;
             ee_sim::units::uck_dispatch::project_ground(
-                f.mCategory,
-                f.mUnitType,
-                f.mCruiseAltitude,
+                f.category,
+                f.unit_type,
+                f.cruise_altitude,
                 &mut point,
                 |x, y| self.mesh_z(x, y),
             );
@@ -675,7 +675,7 @@ impl FillHost for GameFill<'_> {
     fn group_contains(&mut self, player: PlayerHandle, unit: UnitId) -> bool {
         let complex = self.complex_handle(unit);
         let Some(p) = self.player_rec(player) else { return false };
-        let g = p.objects.mSelectedGroup;
+        let g = p.objects.selected_group;
         self.world.groups().get(g).is_some_and(|gr| gr.units.contains(&complex))
     }
     fn parts(&mut self, ru: &mut ListUnit, unit: UnitId) {
@@ -692,20 +692,20 @@ impl FillHost for GameFill<'_> {
                 let index = models?.wheels.iter().position(|part| part.model == id)?;
                 parts.wheels.get(index).copied()
             };
-            ru.orbital_angles = cx.mOrbitals.iter().map(|o| o.angle).collect();
-            ru.orbital_models = cx.mOrbitals.iter().map(|o| orbital(o.model)).collect();
-            ru.wheel_angles = cx.mWheels.iter().map(|w| w.angle).collect();
-            ru.wheel_models = cx.mWheels.iter().map(|w| wheel(w.model)).collect();
+            ru.orbital_angles = cx.orbitals.iter().map(|o| o.angle).collect();
+            ru.orbital_models = cx.orbitals.iter().map(|o| orbital(o.model)).collect();
+            ru.wheel_angles = cx.wheels.iter().map(|w| w.angle).collect();
+            ru.wheel_models = cx.wheels.iter().map(|w| wheel(w.model)).collect();
             ru.turret_angles.resize(parts.turrets.len(), 0.0);
             ru.turret_models.resize(parts.turrets.len(), None);
             for (i, part) in parts.turrets.iter().enumerate() {
-                ru.turret_angles[i] = cx.mTurretAngles[i];
+                ru.turret_angles[i] = cx.turret_angles[i];
                 ru.turret_models[i] = part.model;
             }
         });
     }
     fn stats_name(&mut self, unit: UnitId) -> Vec<u8> {
-        let stats = self.unit_rec(unit).unit.mStats;
+        let stats = self.unit_rec(unit).unit.stats;
         // the held World's upgrade (no second World access from inside the fill)
         self.world.upgrade(stats).map_or_else(Vec::new, |u| u.name().bytes().to_vec())
     }
@@ -717,30 +717,30 @@ impl FillHost for GameFill<'_> {
     }
     fn label(&mut self, player: PlayerHandle) {
         let Some(p) = self.player_rec(player) else { return };
-        let bytes = if !p.is_human() && !p.civilization.mUnchanged {
-            p.civilization.mName.bytes_vec()
+        let bytes = if !p.is_human() && !p.civilization.unchanged {
+            p.civilization.name.bytes_vec()
         } else {
-            p.names.mName.bytes_vec()
+            p.names.name.bytes_vec()
         };
         self.label = Some(bytes);
     }
     fn morale(&mut self, unit: UnitId) -> Option<u32> {
-        let list = &self.complex_rec(unit).complex.mAffectingAreaEffects;
+        let list = &self.complex_rec(unit).complex.affecting_area_effects;
         let records = &self.world.area_effects;
         list.items().iter().find_map(|&effect| {
             let snapshot = records.snapshot(effect);
             snapshot
                 .template
-                .mKind
+                .kind
                 .is_some_and(|kind| RO_AE_MORALE.contains(&kind))
                 .then(|| snapshot.strength_in(self.world))
         })
     }
     fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<GraphicObjectHandle> {
-        let scaffolding = self.world.unit_classes().by_handle(class)?.links.mScaffoldingClass?;
+        let scaffolding = self.world.unit_classes().by_handle(class)?.links.scaffolding_class?;
         let p = self.world.player(ee_sim::ids::PlayerId::from_index(player as usize)?)?;
         let upgrade = *p.objects.upgrades.get(usize::from(scaffolding.raw()))?;
-        self.world.upgrade(upgrade)?.links.mModel
+        self.world.upgrade(upgrade)?.links.model
     }
     fn unit(&mut self, world: &ee_sim::World, id: i32) -> Option<UnitId> {
         world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(u32::try_from(id).ok()?))
@@ -863,7 +863,7 @@ fn fill_live(
             let mut host = GameFill::new(sim_world);
             let list_u = &mut lists.units[pool_index as usize];
             list_u.inner_collision_sphere = cls.inner_collision_sphere();
-            list_u.class_scale = cls.unit_class().fields.mScale;
+            list_u.class_scale = cls.unit_class().fields.scale;
             list_u.air = cls.domains().has(Domains::AIR);
             let r = fill_unit_fields(sim_world, view, list_u, &frame, &mut host);
             host.file(lists, UnitSlot(pool_index));
@@ -875,14 +875,14 @@ fn fill_live(
                 } else {
                     sim_world.units().get_by_handle(complex).expect("complex unit")
                 };
-                (owner.physical_model.location, ee_sim::ids::StatsHandle::opt_raw(record.unit.mStats))
+                (owner.physical_model.location, ee_sim::ids::StatsHandle::opt_raw(record.unit.stats))
             });
             let is_foundation = complex.is_some()
-                && record.unit.mComplexUnit.is_some_and(|id| {
+                && record.unit.complex_unit.is_some_and(|id| {
                     if id == candidate.id {
-                        record.complex.mIsFoundation
+                        record.complex.is_foundation
                     } else {
-                        sim_world.units().get(id).is_some_and(|u| u.complex.mIsFoundation)
+                        sim_world.units().get(id).is_some_and(|u| u.complex.is_foundation)
                     }
                 });
 
@@ -912,7 +912,7 @@ fn fill_live(
                     &info.scene,
                     sim_world,
                     &location,
-                    sim_world.upgrade(stats as u64).expect("unit stats").fields.mRange,
+                    sim_world.upgrade(stats as u64).expect("unit stats").fields.range,
                 );
             }
             let head = &mut lists.units[pool_index as usize].head;
@@ -932,10 +932,10 @@ fn fill_live(
     }
 }
 
-/// GetTileHasTree: whether any unit on a tile is a map object (its class has mIsTree).
+/// GetTileHasTree: whether any unit on a tile is a map object (its class has is_tree).
 fn tile_has_tree(tile: Option<ee_sim::ids::TileHandle>, sim_world: &ee_sim::World) -> bool {
     super::map::tile_units(tile, sim_world)
-        .any(|unit| super::records::try_with_unit_class_in(unit, |c| c.fields.mIsTree, sim_world).unwrap_or(false))
+        .any(|unit| super::records::try_with_unit_class_in(unit, |c| c.fields.is_tree, sim_world).unwrap_or(false))
 }
 
 /// EERenderObject::FillDoppelgangerObject: a render object for a remembered map object on a tile the current player
@@ -949,7 +949,7 @@ fn fill_doppelganger_object(
     info: &mut FrameInfo<'_>,
     sim_world: &ee_sim::World,
 ) {
-    let unit = image.object.base.mUnit.live();
+    let unit = image.object.base.unit.live();
     let class = image.class.expect("live image class");
     let scale = class.scale;
     let id = super::unit_id(unit, sim_world) as i32;
@@ -1024,12 +1024,12 @@ fn fill_doppelganger_unit(
     info: &FrameInfo<'_>,
     sim_world: &ee_sim::World,
 ) {
-    let unit = image.object.base.mUnit.live();
+    let unit = image.object.base.unit.live();
     let class = image.class.expect("live image class");
-    let scale = image.object.complex_fields().map_or(class.scale, |c| c.mScale);
+    let scale = image.object.complex_fields().map_or(class.scale, |c| c.scale);
     let mut t;
     if let Some(c) = image.object.complex_fields() {
-        t = c.mTransformation;
+        t = c.transformation;
     } else {
         t = GeTransformation::IDENTITY;
         let size = class.tile_size as f32;
@@ -1052,7 +1052,7 @@ fn fill_doppelganger_unit(
     if lists.unit_count >= RO_UNIT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
-    let foundation = image.object.complex_fields().is_some_and(|c| c.mIsFoundation);
+    let foundation = image.object.complex_fields().is_some_and(|c| c.is_foundation);
     let shadow_scale = if !foundation { class.shadow } else { 0.0 };
     let ff4 = class.ff4;
     let u = &mut lists.units[lists.unit_count as usize];
@@ -1126,27 +1126,27 @@ fn fill_ghost_records(
         let g = &obj.fields;
         let class = obj.class.handle;
         let upgrade = obj.upgrade;
-        let source = sim_world.upgrade(upgrade).expect("ghost stats").links.mModel;
+        let source = sim_world.upgrade(upgrade).expect("ghost stats").links.model;
         record.unit.head.source = source;
-        let player_color = super::pcolor(g.mPlayer, sim_world);
+        let player_color = super::pcolor(g.player, sim_world);
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;
-        let unit_type = sim_world.unit_classes().by_handle(class).expect("ghost class").fields.mUnitType as i32 as i64;
+        let unit_type = sim_world.unit_classes().by_handle(class).expect("ghost class").fields.unit_type as i32 as i64;
         if unit_type == RO_TYPE_SPACE_TURRET {
             t.m[2][3] += SPACE_TURRET_HEIGHT;
         } else if unit_type == RO_TYPE_ORBITAL_STATION {
             t.m[2][3] += SPACE_STATION_HEIGHT;
         }
-        let frame = (g.mFrame as i64) as u32;
+        let frame = (g.frame as i64) as u32;
         record.unit.head.fraction = 0.0;
         record.unit.head.current_frame = frame;
         record.unit.head.next_frame = frame;
-        record.unit.head.animation = (g.mAnimation as i64) as i32;
+        record.unit.head.animation = (g.animation as i64) as i32;
         record.unit.head.texture = Gobj::of(owner.shared().graphics.active(), source).and_then(|graphic| {
             let own = graphic.texture(record.unit.head.animation as usize);
             textures.drawn(
                 sim_world,
-                ee_sim::ids::PlayerHandle::opt_raw(g.mPlayer) as i32,
+                ee_sim::ids::PlayerHandle::opt_raw(g.player) as i32,
                 unit_type as i32,
                 &graphic,
                 own,
@@ -1154,25 +1154,25 @@ fn fill_ghost_records(
         });
         record.unit.head.source2 = None;
         record.unit.head.is_fogged = false;
-        record.unit.head.scale = sim_world.upgrade(upgrade).expect("ghost stats").fields.mScale;
-        record.unit.head.can_place = (g.mCanPlace as i64) != 0;
+        record.unit.head.scale = sim_world.upgrade(upgrade).expect("ghost stats").fields.scale;
+        record.unit.head.can_place = (g.can_place as i64) != 0;
         let uc = &sim_world.unit_classes().by_handle(class).expect("ghost class").fields;
-        record.unit.head.grid_size = (uc.mTileSize as i64) as i32;
+        record.unit.head.grid_size = (uc.tile_size as i64) as i32;
         record.unit.head.player_color = player_color;
         record.unit.head.info = class;
-        record.unit.head.category = uc.mCategory;
+        record.unit.head.category = uc.category;
         record.unit.head.is_tinted = false;
         record.unit.head.has_sub_model_offset = false;
         record.unit.head.transformation = t;
-        record.unit.inner_collision_sphere = uc.mInnerCollisionSphere;
-        record.unit.class_scale = uc.mScale;
-        record.unit.air = uc.mDomains.has(Domains::AIR);
-        record.land_building = uc.mIsLandBuildingClass;
-        (record.tile_x, record.tile_y) = (g.mTileX, g.mTileY);
-        for (x, row) in g.mFootprint.iter().enumerate() {
+        record.unit.inner_collision_sphere = uc.inner_collision_sphere;
+        record.unit.class_scale = uc.scale;
+        record.unit.air = uc.domains.has(Domains::AIR);
+        record.land_building = uc.is_land_building_class;
+        (record.tile_x, record.tile_y) = (g.tile_x, g.tile_y);
+        for (x, row) in g.footprint.iter().enumerate() {
             for (y, &cell) in row.iter().enumerate() {
                 record.cells[x][y] = cell as u8;
-                record.heights[x][y] = g.mHeights[x * 12 + y];
+                record.heights[x][y] = g.heights[x * 12 + y];
             }
         }
         lists.ghosts.push(record.clone());
@@ -1242,13 +1242,13 @@ impl Part {
         anchor: &ee_sim::world::unit::Unit,
     ) -> Option<ee_sim::world::UnitView<'a>> {
         let units = world.units();
-        let cx = anchor.unit.mComplexUnit;
+        let cx = anchor.unit.complex_unit;
         let id = match self {
             Self::Outer(_) => match cx {
                 Some(complex) => super::records::outer_carrier(units, complex),
                 None => units.id_of_handle(anchor.key())?,
             },
-            Self::After(_) => units.get(cx?)?.complex.mNextPart?,
+            Self::After(_) => units.get(cx?)?.complex.next_part?,
         };
         ee_sim::world::UnitView::from_world_id(world, id)
     }
@@ -1285,7 +1285,7 @@ fn drawn_unit(
             let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
             let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
             let complex = u.complex_key_in(w);
-            let physical = u.unit_fields().mComplexUnit.and_then(|id| w.units().get(id)).map(|c| {
+            let physical = u.unit_fields().complex_unit.and_then(|id| w.units().get(id)).map(|c| {
                 let pm = &c.physical_model;
                 let placed = ee_render::model_cache::PlacedModel {
                     location: pm.location,
@@ -1366,7 +1366,7 @@ pub(crate) fn fill_render_lists(
     info.picked_unit = if !free_camera {
         let at = pointer_position();
         let unit = super::picker::pick_default_at(owner, [at.x, at.y], 1, false, sim_world);
-        unit.filter(|_| super::records::with_unit_in(unit, |u| u.unit.mHitPoints, sim_world) > 0)
+        unit.filter(|_| super::records::with_unit_in(unit, |u| u.unit.hit_points, sim_world) > 0)
     } else {
         None
     };
@@ -1397,7 +1397,7 @@ pub(crate) fn fill_render_lists(
             if !sight.seen(tile, sim_world) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile, sim_world) {
                     let image = dop::image(sim_world, d);
-                    if PlayerHandle::opt_raw(image.object.base.mPlayer.live()) != player
+                    if PlayerHandle::opt_raw(image.object.base.player.live()) != player
                         || (image.live_foundation && image.owner != player)
                     {
                         continue;
@@ -1425,7 +1425,7 @@ pub(crate) fn fill_render_lists(
     for u in &mut lists.units[..used] {
         u.head.second_full_opacity = u.head.unit_class_index == RO_TYPE_ROBOTIC_FARM && {
             super::map::unit_by_id(u.head.unit_id, sim_world)
-                .is_none_or(|live| super::records::with_unit_in(live, |u| u.unit.mHitPoints == 1, sim_world))
+                .is_none_or(|live| super::records::with_unit_in(live, |u| u.unit.hit_points == 1, sim_world))
         };
     }
     camera.set_lists_current(true);
@@ -1474,11 +1474,11 @@ mod tests {
         let (carrier, _) = units.insert(Box::new(Unit::new(true)), false);
         let (part, p) = units.insert(Box::new(Unit::new(true)), false);
         let cx = units.get_mut(carrier).unwrap();
-        cx.unit.mComplexUnit = Some(carrier);
-        cx.complex.mNextPart = Some(part);
+        cx.unit.complex_unit = Some(carrier);
+        cx.complex.next_part = Some(part);
         let tail = units.get_mut(part).unwrap();
-        tail.unit.mComplexUnit = Some(part);
-        tail.complex.mPreviousPart = Some(carrier);
+        tail.unit.complex_unit = Some(part);
+        tail.complex.previous_part = Some(carrier);
         let resolve = |world: &ee_sim::World, step: Part| step.resolve(world, step.anchor().resolve(world)?)?.unit_id();
         assert_eq!(resolve(&world, Part::Outer(p)), Some(carrier));
         assert_eq!(resolve(&world, Part::After(carrier)), Some(part));

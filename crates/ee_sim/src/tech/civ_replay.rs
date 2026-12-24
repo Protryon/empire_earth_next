@@ -81,11 +81,11 @@ impl Replay {
             // The player archive stores the effective bonus. Replaying purchases
             // rebuilds class stats, but must not stack this player stat on itself.
             if self.kind == Reapply {
-                self.saved_high_ground = Some(player.saved.mHighGroundBonus);
+                self.saved_high_ground = Some(player.saved.high_ground_bonus);
             }
             let civ = &player.civilization;
-            self.target = if self.kind == Level21 { 0 } else { player.rts.mPlayerID as i32 };
-            let list = if self.kind == Deferred { &civ.mDeferredUpgrades } else { &civ.mPurchasedUpgrades };
+            self.target = if self.kind == Level21 { 0 } else { player.rts.player_id as i32 };
+            let list = if self.kind == Deferred { &civ.deferred_upgrades } else { &civ.purchased_upgrades };
             self.remaining = Some(list.as_slice().to_vec().into_iter());
         } else if self.kind == Refresh {
             // Even an unknown effect completes a free purchase.
@@ -110,9 +110,9 @@ impl Replay {
         }
         if let Some(player) = edit.world.player_by_handle_mut(edit.player) {
             if let Some(bonus) = self.saved_high_ground.take() {
-                player.saved.mHighGroundBonus = bonus;
+                player.saved.high_ground_bonus = bonus;
             }
-            let list = &mut player.civilization.mDeferredUpgrades;
+            let list = &mut player.civilization.deferred_upgrades;
             match self.kind {
                 Reapply => {
                     for item in self.deferred.drain(..) {
@@ -136,9 +136,9 @@ mod tests {
         use crate::tech::civ::make_upgrade as up;
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new());
-        p.rts.mPlayerID = 3;
+        p.rts.player_id = 3;
         for item in [up(1, 1), up(2, 21), up(3, 2), up(4, 21)] {
-            p.civilization.mPurchasedUpgrades.push(item);
+            p.civilization.purchased_upgrades.push(item);
         }
         let player = world.register_unplaced_player(p);
         let mut replay = Replay::new(ReplayKind::Level21, player);
@@ -158,15 +158,15 @@ mod tests {
         for success in [true, false] {
             let mut world = crate::World::new();
             let mut p = Box::new(crate::world::Player::new());
-            p.saved.mHighGroundBonus = 0.2;
-            p.civilization.mPurchasedUpgrades.push(crate::tech::civ::make_upgrade(1, 1));
+            p.saved.high_ground_bonus = 0.2;
+            p.civilization.purchased_upgrades.push(crate::tech::civ::make_upgrade(1, 1));
             let player = world.register_unplaced_player(p);
             let mut replay = Replay::new(ReplayKind::Reapply, player);
             assert!(replay.prepare(CivilizationEdit::new(&mut world, player.into()), None).is_continue());
-            world.player_by_handle_mut(player).unwrap().saved.mHighGroundBonus += 0.2;
+            world.player_by_handle_mut(player).unwrap().saved.high_ground_bonus += 0.2;
             let result = replay.prepare(CivilizationEdit::new(&mut world, player.into()), Some(success));
             assert_eq!(result.break_value(), Some(success));
-            assert_eq!(world.player_by_handle(player).unwrap().saved.mHighGroundBonus, 0.2);
+            assert_eq!(world.player_by_handle(player).unwrap().saved.high_ground_bonus, 0.2);
         }
     }
 
@@ -177,13 +177,13 @@ mod tests {
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new());
         for item in list {
-            p.civilization.mPurchasedUpgrades.push(item);
+            p.civilization.purchased_upgrades.push(item);
         }
         let player = world.register_unplaced_player(p);
         let mut replay = Replay::new(ReplayKind::Reapply, player);
         assert!(replay.prepare(CivilizationEdit::new(&mut world, player.into()), None).is_continue());
         // Reentry may replace the live purchases. Keep the original order.
-        world.player_by_handle_mut(player).unwrap().civilization.mPurchasedUpgrades.clear();
+        world.player_by_handle_mut(player).unwrap().civilization.purchased_upgrades.clear();
         assert!(replay.prepare(CivilizationEdit::new(&mut world, player.into()), Some(true)).is_continue());
         assert_eq!(replay.deferred, [up(2, 0x15)]);
         assert_eq!(
@@ -191,8 +191,8 @@ mod tests {
             Some(false)
         );
         let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
-        assert_eq!(civ.mDeferredUpgrades.as_slice(), &[up(2, 0x15)]);
-        civ.mDeferredUpgrades.push(up(4, 0x15));
+        assert_eq!(civ.deferred_upgrades.as_slice(), &[up(2, 0x15)]);
+        civ.deferred_upgrades.push(up(4, 0x15));
 
         let mut deferred = Replay::new(ReplayKind::Deferred, player);
         assert!(deferred.prepare(CivilizationEdit::new(&mut world, player.into()), None).is_continue());
@@ -207,6 +207,6 @@ mod tests {
             retry.prepare(CivilizationEdit::new(&mut world, player.into()), Some(true)).break_value(),
             Some(true)
         );
-        assert!(world.player_by_handle(player).unwrap().civilization.mDeferredUpgrades.as_slice().is_empty());
+        assert!(world.player_by_handle(player).unwrap().civilization.deferred_upgrades.as_slice().is_empty());
     }
 }

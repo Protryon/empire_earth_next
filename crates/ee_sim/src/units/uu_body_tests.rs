@@ -674,12 +674,12 @@ fn a_unit_without_attack_searches_nothing() {
 #[test]
 fn anti_air_search_uses_the_list_only_for_nearby_queries() {
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAmmoType = AMMO_ANTI_AIR as i32;
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryBuildingPriest;
+    class.fields.ammo_type = AMMO_ANTI_AIR as i32;
+    class.fields.category = EEUnitCategory::kUnitCategoryBuildingPriest;
     let mut u = crate::world::Unit::new(true);
-    u.rts.mTileX = 10;
-    u.rts.mTileY = 20;
-    u.complex.mSight = 2.;
+    u.rts.tile_x = 10;
+    u.rts.tile_y = 20;
+    u.complex.sight = 2.;
     let profile = TargetProfile::read(&crate::World::new(), &u, Some(&class));
     assert_eq!(profile.search(None, 1., |_, _| panic!("no influence lookup")), Some(TargetSearch::AlongList([10, 20])));
     assert_eq!(
@@ -695,7 +695,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.));
-    map.rts.mSize = 8;
+    map.rts.size = 8;
     map.terrain.create_flat_mesh(4, 4);
     world.name_map(&mut map);
     map.reserve_tiles(64);
@@ -708,17 +708,17 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     }
     let (_, x, y) = crate::terrain::ground::closest_tile_in(&map, [-1.5, 2.5, 7.]);
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = Some(world.install_map(map));
+    header.rts.map = Some(world.install_map(map));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let class = crate::ids::ClassId::new(4);
     let mut aircraft = crate::world::UnitClass::new();
-    aircraft.fields.mDomains = Domains::AIR as _;
+    aircraft.fields.domains = Domains::AIR as _;
     let class_handle = world.unit_classes_mut().insert(class, aircraft);
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
-    u.unit.mUnitClass = Some(class);
-    u.rts.mTileX = 6;
-    u.rts.mTileY = 6;
+    u.unit.unit_class = Some(class);
+    u.rts.tile_x = 6;
+    u.rts.tile_y = 6;
     let original = u.physical_model.location.m;
     let mut matrix = ee_base::math::types::GeTransformation::IDENTITY.m;
     matrix[0][3] = 1.5;
@@ -742,15 +742,15 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     list.push_back(EeUnitsWaypoint { location: point, ..Default::default() });
     world.units_mut().get_mut(id).unwrap().waypoints = Some(Box::new(list));
     assert_eq!(TileUpdate::flight_waypoint(&world, Some(unit)), Some((Some(class_handle), point)));
-    world.class_mut(class).unwrap().fields.mDomains = Domains::NONE;
+    world.class_mut(class).unwrap().fields.domains = Domains::NONE;
     assert_eq!(TileUpdate::flight_waypoint(&world, Some(unit)), None);
     update.capture_result(&world, Some(unit));
 
     // The nearest tile is already occupied by this unit. The pose still
     // changes, but no second movement or collision callbacks are needed.
     let u = world.units_mut().get_mut(id).unwrap();
-    u.rts.mTileX = x;
-    u.rts.mTileY = y;
+    u.rts.tile_x = x;
+    u.rts.tile_y = y;
     matrix[0][0] = 0.5;
     let (same, movement) = TileUpdate::prepare(&mut UnitStep::for_tick(&mut world, unit), &matrix);
     assert!(matches!(movement, TileMove::Snapped));
@@ -767,12 +767,12 @@ fn recompute_area_effects_skips_the_pending_list() {
     let mut world = crate::World::new();
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let pending = world.units_mut().get_mut(id).unwrap();
-    pending.unit.mComplexUnit = Some(id);
+    pending.unit.complex_unit = Some(id);
     let effect = world.area_effects.effects.insert(crate::world::heads::AreaEffectHead {
-        count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
+        count: crate::tech::area_effect::EeAreaEffectCount { reference_count: 1 },
         template: None,
         fields: EeAreaEffectFields {
-            mKind: Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings),
+            kind: Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings),
             ..Default::default()
         },
     });
@@ -784,15 +784,15 @@ fn recompute_area_effects_skips_the_pending_list() {
     let player = world.register_unplaced_player(owner);
     mark_generated(&mut world, Some(player));
 
-    assert!(!world.area_effects.fields(effect).mDirty);
+    assert!(!world.area_effects.fields(effect).dirty);
 
     // The same effect becomes eligible on the owner's active chain.
     let owner = world.player_by_handle_mut(player).unwrap();
     owner.lists.as_mut().unwrap().pending.clear();
-    owner.objects.mFirstUnit = Some(handle);
-    owner.objects.mLastUnit = owner.objects.mFirstUnit;
+    owner.objects.first_unit = Some(handle);
+    owner.objects.last_unit = owner.objects.first_unit;
     mark_generated(&mut world, Some(player));
-    assert!(world.area_effects.fields(effect).mDirty);
+    assert!(world.area_effects.fields(effect).dirty);
 }
 
 fn health_world() -> (crate::World, u64) {
@@ -801,11 +801,11 @@ fn health_world() -> (crate::World, u64) {
     let mut world = crate::World::new();
     let class = ClassId::new(4);
     let mut row = UnitClass::new();
-    row.fields.mUnitType = 3;
-    row.fields.mHitPoints = 100;
+    row.fields.unit_type = 3;
+    row.fields.hit_points = 100;
     world.unit_classes_mut().insert(class, row);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
-    world.upgrade_mut(upgrade).unwrap().fields.mMaxHitPoints = 200;
+    world.upgrade_mut(upgrade).unwrap().fields.max_hit_points = 200;
     (world, upgrade.raw_u64())
 }
 
@@ -813,7 +813,7 @@ fn health_world() -> (crate::World, u64) {
 fn the_hit_point_upgrade_changes_the_maximum_even_without_a_player() {
     let (mut world, upgrade) = health_world();
     assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, None).is_none());
-    assert_eq!(world.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 250);
+    assert_eq!(world.upgrade(upgrade).unwrap().fields.max_hit_points, 250);
 }
 
 #[test]
@@ -851,11 +851,11 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     let mut insert = |hp, class, foundation| {
         let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         let u = world.units_mut().get_mut(id).unwrap();
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.unit.mUnitClass = Some(ClassId::new(class));
-        u.unit.mComplexUnit = Some(id);
-        u.unit.mHitPoints = hp;
-        u.complex.mIsFoundation = foundation;
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.unit_class = Some(ClassId::new(class));
+        u.unit.complex_unit = Some(id);
+        u.unit.hit_points = hp;
+        u.complex.is_foundation = foundation;
         (id, handle)
     };
     let (first, head) = insert(8, 4, false);
@@ -864,15 +864,15 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     let (site, b) = insert(8, 4, true);
     let (other, c) = insert(8, 5, false);
     let (pending, d) = insert(4, 4, false);
-    world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
+    world.units_mut().get_mut(first).unwrap().rts.next = Some(second);
     let mut player = Box::new(Player::new());
-    player.objects.mFirstUnit = Some(head);
+    player.objects.first_unit = Some(head);
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists.pending.extend([a, b, c, d, head]);
     player.lists = Some(lists);
     let player = world.register_unplaced_player(player);
     assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, Some(player)).is_none());
-    let hp = |id| world.units().get(id).unwrap().unit.mHitPoints;
+    let hp = |id| world.units().get(id).unwrap().unit.hit_points;
     // Head is intentionally also pending. Round each visit independently.
     assert_eq!([first, second, dead, site, other, pending].map(hp), [12, 2, 0, 8, 8, 5]);
 
@@ -885,7 +885,7 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
     (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| post.apply(&owner, sim_world));
     let world = owner.0.into_inner().unwrap();
-    let hp = |id| world.units().get(id).unwrap().unit.mHitPoints;
+    let hp = |id| world.units().get(id).unwrap().unit.hit_points;
     assert_eq!([first, second, pending].map(hp), [24, 2, 10]);
 }
 
@@ -928,7 +928,7 @@ fn the_class_graphic_follows_the_tile_size() {
     let id = crate::ids::PlayerId::new(1).unwrap();
     for index in [FOUNDATION_1, FOUNDATION_2, FOUNDATION_3, UNIT_TYPE_FOUNDATION6X6, UNIT_TYPE_FOUNDATION_AIRPORT] {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.links.mModel = GraphicObjectHandle::from_raw(index as usize);
+        stats.links.model = GraphicObjectHandle::from_raw(index as usize);
         let slot = index as usize;
         if p.objects.upgrades.len() <= slot {
             p.objects.upgrades.resize(slot + 1, None);
@@ -940,18 +940,18 @@ fn the_class_graphic_follows_the_tile_size() {
     for (size, upgrade) in
         [(1, FOUNDATION_1), (2, FOUNDATION_2), (3, FOUNDATION_3), (4, FOUNDATION_3), (5, UNIT_TYPE_FOUNDATION6X6)]
     {
-        class.fields.mTileSize = size;
+        class.fields.tile_size = size;
         assert_eq!(foundation_graphic(&w, Some(id), Some(&class)), GraphicObjectHandle::from_raw(upgrade as usize));
     }
-    class.fields.mUnitType = UNIT_TYPE_AIRPORT as u32;
+    class.fields.unit_type = UNIT_TYPE_AIRPORT as u32;
     assert_eq!(
         foundation_graphic(&w, Some(id), Some(&class)),
         GraphicObjectHandle::from_raw(UNIT_TYPE_FOUNDATION_AIRPORT as usize)
     );
     assert!(foundation_graphic(&w, None, Some(&class)).is_none());
-    class.fields.mUnitType = UNIT_TYPE_ROBOTIC_FARM as u32;
+    class.fields.unit_type = UNIT_TYPE_ROBOTIC_FARM as u32;
     let mut fallow = crate::world::UnitClass::new();
-    fallow.links.mModel = GraphicObjectHandle::from_raw(21);
+    fallow.links.model = GraphicObjectHandle::from_raw(21);
     w.unit_classes_mut().insert(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16), fallow);
     assert_eq!(foundation_graphic(&w, None, Some(&class)), GraphicObjectHandle::from_raw(21));
 }
@@ -1059,8 +1059,8 @@ fn complex_link_follows_changes_to_the_list_between_callbacks() {
     let (first, start) = units.insert(Box::new(Unit::new(false)), false);
     let (next, linked) = units.insert(Box::new(Unit::new(false)), false);
     let (target, complex) = units.insert(Box::new(Unit::new(true)), true);
-    units.get_mut(first).unwrap().rts.mNext = Some(next);
-    units.get_mut(next).unwrap().unit.mComplexUnit = Some(target);
+    units.get_mut(first).unwrap().rts.next = Some(next);
+    units.get_mut(next).unwrap().unit.complex_unit = Some(target);
     let next = |world: &crate::World| {
         let mut walk = HealthWalk {
             player: PlayerHandle::fixture(999),
@@ -1075,7 +1075,7 @@ fn complex_link_follows_changes_to_the_list_between_callbacks() {
     assert_eq!(next(&w), Some((linked, complex.raw_u64())));
     w.units_mut().remove(target);
     assert_eq!(next(&w), Some((linked, 0)));
-    w.units_mut().get_mut(first).unwrap().rts.mNext = None;
+    w.units_mut().get_mut(first).unwrap().rts.next = None;
     assert_eq!(next(&w), None);
 }
 
@@ -1161,14 +1161,14 @@ fn conversion_clears_only_the_new_queue_even_without_a_source_wall() {
     let mut world = crate::World::new();
     let mut create = || {
         let mut u = Box::new(Unit::new(true));
-        u.complex.mBuildQueue.push(Default::default());
+        u.complex.build_queue.push(Default::default());
         world.units_mut().insert(u, true).1
     };
     let old = create();
     let new = create();
     assert_eq!(UnitStep::new(&mut world, new, false).conversion_state(Some(old), None), None);
-    assert_eq!(world.units().get_by_handle(old).unwrap().complex.mBuildQueue.len(), 1);
-    assert!(world.units().get_by_handle(new).unwrap().complex.mBuildQueue.is_empty());
+    assert_eq!(world.units().get_by_handle(old).unwrap().complex.build_queue.len(), 1);
+    assert!(world.units().get_by_handle(new).unwrap().complex.build_queue.is_empty());
 }
 
 #[test]
@@ -1179,28 +1179,28 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
     let mut world = crate::World::new();
     let other = PlayerId::new(5).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.mPlayerID = 5;
+    player.rts.player_id = 5;
     world.set_player(other, player);
     let class = ClassId::new(2);
     let mut row = UnitClass::new();
-    row.fields.mInfluence = 7;
+    row.fields.influence = 7;
     world.unit_classes_mut().insert(class, row);
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 18;
+    map.rts.size = 18;
     map.reserve_tiles(1);
     map.reset_grid(18 * 18);
     let (idx, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(2, 2, Some(idx));
     map.init_unit_regions(6, 3);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.rts.mIsValid = true;
-    unit.rts.mPlayer = Some(other);
-    unit.rts.mTile = Some(TilePos::new(2, 2));
-    unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
-    unit.rts.mTileX = 2;
-    unit.rts.mTileY = 2;
-    unit.unit.mUnitClass = Some(class);
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.is_valid = true;
+    unit.rts.player = Some(other);
+    unit.rts.tile = Some(TilePos::new(2, 2));
+    unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
+    unit.rts.tile_x = 2;
+    unit.rts.tile_y = 2;
+    unit.unit.unit_class = Some(class);
     let (_, handle) = world.units_mut().insert(unit, false);
     map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
     world.install_map(map);
@@ -1252,26 +1252,26 @@ fn gate_walk_rejects_a_reused_predecessor_and_compares_the_live_ends() {
     let (middle, carrier) = insert(4.);
     let (last, tail) = insert(3.);
     let units = world.units_mut();
-    units.get_mut(first).unwrap().complex.mNextPart = Some(middle);
-    units.get_mut(middle).unwrap().complex.mPreviousPart = Some(first);
-    units.get_mut(middle).unwrap().complex.mNextPart = Some(last);
-    units.get_mut(last).unwrap().complex.mPreviousPart = Some(middle);
+    units.get_mut(first).unwrap().complex.next_part = Some(middle);
+    units.get_mut(middle).unwrap().complex.previous_part = Some(first);
+    units.get_mut(middle).unwrap().complex.next_part = Some(last);
+    units.get_mut(last).unwrap().complex.previous_part = Some(middle);
     assert!(matches!(TargetSite::read(&world,Some(tail)),TargetSite::Linked(next) if next==Some(carrier)));
     assert_eq!(
         crate::units::uu_cases::gate_candidates(&world, world.units().get(last).unwrap(), Some(origin)),
         [(Some(carrier), 16.), (Some(tail), 9.)]
     );
-    world.units_mut().get_mut(last).unwrap().rts.mTileX = 6;
-    world.units_mut().get_mut(middle).unwrap().rts.mTileY = 7;
+    world.units_mut().get_mut(last).unwrap().rts.tile_x = 6;
+    world.units_mut().get_mut(middle).unwrap().rts.tile_y = 7;
     assert_eq!(
         TargetSite::Linked(Some(carrier)).search(&world, Some(origin), Some(tail)),
         (Some(carrier), [0, 7], 1, None)
     );
     let gate = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
+    class.fields.category = EEUnitCategory::kUnitCategoryGate;
     world.unit_classes_mut().insert(gate, class);
-    world.units_mut().get_mut(last).unwrap().unit.mUnitClass = Some(gate);
+    world.units_mut().get_mut(last).unwrap().unit.unit_class = Some(gate);
     assert_eq!(TargetSite::Linked(Some(tail)).search(&world, Some(origin), Some(tail)), (Some(tail), [6, 0], 1, None));
     world.units_mut().get_mut(middle).unwrap().physical_model.location.m[0][3] = 2.;
     assert_eq!(
@@ -1289,12 +1289,12 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
     let mut world = crate::World::new();
     let owner = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.names.mName = crate::wide_text::WideText::from_bytes(b"after");
-    player.objects.mColor.red = 0.25;
+    player.names.name = crate::wide_text::WideText::from_bytes(b"after");
+    player.objects.color.red = 0.25;
     let recipient = world.name_player(&mut player);
     world.set_player(owner, player);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mPlayer = Some(owner);
+    unit.rts.player = Some(owner);
     let (id, handle) = world.units_mut().insert(unit, false);
     let grant = AdaptationGrant { source: Some(handle), player: Some(recipient), points: 42 };
     let (colour, name) =
@@ -1306,14 +1306,14 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
     assert!(ready.is_some());
     assert_eq!(acquired, Acquired::Unknown);
     let civ = &mut world.player_mut(owner).unwrap().civilization;
-    assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
+    assert_eq!(civ.purchased_upgrades.as_slice(), &[1]);
     // A nested effect can change the budget and remove the source owner.
-    civ.mUnchanged = true;
-    civ.mAvailablePoints = 19;
-    world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
+    civ.unchanged = true;
+    civ.available_points = 19;
+    world.units_mut().get_mut(id).unwrap().rts.player = None;
     assert!(grant.advance(&mut world, kind, Some((acquired, true))).is_none());
-    assert!(!world.player(owner).unwrap().civilization.mUnchanged);
-    assert_eq!(world.player(owner).unwrap().civilization.mAvailablePoints, 42);
+    assert!(!world.player(owner).unwrap().civilization.unchanged);
+    assert_eq!(world.player(owner).unwrap().civilization.available_points, 42);
     assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), Some(recipient)).is_none());
 }
 
@@ -1324,13 +1324,13 @@ fn conversion_preserves_a_staged_recipient_and_the_original_unit_class() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(2);
     let mut class = UnitClass::new();
-    class.fields.mTechnology = 73;
+    class.fields.technology = 73;
     world.unit_classes_mut().insert(id, class);
     let mut unit = Box::new(Unit::new(false));
-    unit.unit.mUnitClass = Some(id);
+    unit.unit.unit_class = Some(id);
     let unit = world.units_mut().insert(unit, false).1;
     let mut recipient = Box::new(Player::new());
-    recipient.civilization.mAvailablePoints = 17;
+    recipient.civilization.available_points = 17;
     let staged = world.register_unplaced_player(recipient);
     let (player, purchases, source) = ConversionSource(Some(unit)).read(&world, Some(staged));
     assert_eq!(player, Some(staged));
@@ -1353,14 +1353,14 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     world.set_player(recipient, Box::new(Player::new()));
     let destination = world.player_handle(recipient);
     let mut class = UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
-    class.fields.mUnitType = 42;
+    class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
+    class.fields.unit_type = 42;
     let class_id = ClassId::new(2);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.rts.mPlayer = Some(owner);
-    unit.unit.mUnitClass = Some(class_id);
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.player = Some(owner);
+    unit.unit.unit_class = Some(class_id);
     let (_, handle) = world.units_mut().insert(unit, true);
     record_conversion(&mut world, Some(handle), PlayerHandle::from_u64(destination));
     let previous = &world.player(owner).unwrap().stats_store;
@@ -1377,11 +1377,11 @@ fn a_copy_without_a_class_override_uses_the_source_class_and_foundation_tile() {
     let id = ClassId::new(1);
     world.unit_classes_mut().insert(id, UnitClass::new());
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mUnitClass = Some(id);
-    unit.rts.mTileX = 12;
-    unit.rts.mTileY = 17;
-    unit.complex.mIsFoundation = true;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.unit_class = Some(id);
+    unit.rts.tile_x = 12;
+    unit.rts.tile_y = 17;
+    unit.complex.is_foundation = true;
     let (_, unit) = world.units_mut().insert(unit, true);
     let copy = Creation::copy(&world, &Replacement { unit: Some(unit), player: 3, class: None });
     assert_eq!(
@@ -1419,8 +1419,8 @@ fn attack_decision_follows_the_complex_link_and_rejects_a_retired_goal() {
     world
         .goals_mut()
         .set_kind_state(id, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(target), ..Default::default() }));
-    world.units_mut().get_mut(attacker).unwrap().complex.mActiveGoal = Some(id);
-    world.units_mut().get_mut(piece).unwrap().unit.mComplexUnit = Some(root);
+    world.units_mut().get_mut(attacker).unwrap().complex.active_goal = Some(id);
+    world.units_mut().get_mut(piece).unwrap().unit.complex_unit = Some(root);
     assert_eq!(world.attack_goal(Some(unit)), Some(id));
     assert_eq!(world.attack_target(Some(id)), Some(complex));
     world.goals_mut().remove(id);

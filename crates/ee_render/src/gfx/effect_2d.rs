@@ -88,7 +88,7 @@ pub trait Effect2DHost {
     fn frames(&mut self, index: u32) -> EeGfxFrames;
     /// `MoveToPoint(at)`: the effect's region under `at` (the second half of `SetPosition`)
     fn move_to_point(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord, at: Ge3DPoint);
-    /// `MoveToPoint(mPosition)`
+    /// `MoveToPoint(position)`
     fn move_to_position(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
         let at = r.position;
         self.move_to_point(r, at);

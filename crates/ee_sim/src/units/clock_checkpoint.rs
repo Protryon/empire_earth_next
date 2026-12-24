@@ -54,7 +54,7 @@ impl World {
     /// installing seeds, creating holders or delivering any template loads.
     pub(crate) fn restore_turn_clock(&mut self, bytes: &[u8], area_ms: Option<f32>) -> Result<(), &'static str> {
         let image = ClockImage::decode(bytes)?;
-        if area_ms.is_some_and(|phase| phase.to_bits() != image.timing.saved.mAreaEffectsClock.to_bits()) {
+        if area_ms.is_some_and(|phase| phase.to_bits() != image.timing.saved.area_effects_clock.to_bits()) {
             return Err("inconsistent area clock");
         }
         self.check_pending_load()?;
@@ -90,8 +90,10 @@ impl ClockState {
 impl StandaloneTiming {
     fn checked(saved: EeUnitsPhysicsSaved, speed: f32) -> Result<Self, &'static str> {
         let s = &saved;
-        if ![speed, s.mTicksPerGameSecond, s.mTickSeconds, s.mTickTime].into_iter().all(|x| x.is_finite() && x > 0.)
-            || ![s.mGameClock, s.mTimeOfDayStep, s.mAreaEffectsClock, s.mShiftModeClock].into_iter().all(f32::is_finite)
+        if ![speed, s.ticks_per_game_second, s.tick_seconds, s.tick_time].into_iter().all(|x| x.is_finite() && x > 0.)
+            || ![s.game_clock, s.time_of_day_step, s.area_effects_clock, s.shift_mode_clock]
+                .into_iter()
+                .all(f32::is_finite)
         {
             return Err("invalid standalone timing");
         }
@@ -107,41 +109,41 @@ impl ClockImage {
         out.extend(self.effects.to_le_bytes());
         out.extend(self.jitter.to_le_bytes());
         let s = &self.timing.saved;
-        out.extend(s.mCurrentTick.to_le_bytes());
-        out.extend(s.mF84.to_le_bytes());
-        out.extend(s.mTicksPerGameSecond.to_le_bytes());
-        out.extend(s.mTickSeconds.to_le_bytes());
-        out.extend(s.mTimeOfDayStep.to_le_bytes());
-        out.extend(s.mGameClock.to_le_bytes());
-        out.extend(s.mTickTime.to_le_bytes());
-        out.extend(s.mAreaEffectsClock.to_le_bytes());
-        out.extend(s.mShiftModeClock.to_le_bytes());
-        out.extend(s.mTickTimeMs.to_le_bytes());
-        out.extend(s.mTickStartTime.to_le_bytes());
-        out.extend(s.mPreviousTickStartTime.to_le_bytes());
-        out.extend(s.mTickRandom.to_le_bytes());
-        out.extend(s.mNumTicksDone.to_le_bytes());
-        out.extend(s.mTicksToProcess.to_le_bytes());
-        out.extend(s.mTickGapSum.to_le_bytes());
-        out.extend(s.mTickGapCount.to_le_bytes());
-        out.extend(s.mTickWorkSum.to_le_bytes());
-        out.extend(s.mTickWorkCount.to_le_bytes());
-        out.extend(s.mAutoSaveClock.to_le_bytes());
-        out.extend(s.mGameTime.to_le_bytes());
-        out.extend(s.mLD4.to_le_bytes());
-        out.extend(s.mAveragePhysicsUpdateTime.to_le_bytes());
-        out.extend(s.mAverageTimeBetweenPhysicsTicks.to_le_bytes());
+        out.extend(s.current_tick.to_le_bytes());
+        out.extend(s.f84.to_le_bytes());
+        out.extend(s.ticks_per_game_second.to_le_bytes());
+        out.extend(s.tick_seconds.to_le_bytes());
+        out.extend(s.time_of_day_step.to_le_bytes());
+        out.extend(s.game_clock.to_le_bytes());
+        out.extend(s.tick_time.to_le_bytes());
+        out.extend(s.area_effects_clock.to_le_bytes());
+        out.extend(s.shift_mode_clock.to_le_bytes());
+        out.extend(s.tick_time_ms.to_le_bytes());
+        out.extend(s.tick_start_time.to_le_bytes());
+        out.extend(s.previous_tick_start_time.to_le_bytes());
+        out.extend(s.tick_random.to_le_bytes());
+        out.extend(s.num_ticks_done.to_le_bytes());
+        out.extend(s.ticks_to_process.to_le_bytes());
+        out.extend(s.tick_gap_sum.to_le_bytes());
+        out.extend(s.tick_gap_count.to_le_bytes());
+        out.extend(s.tick_work_sum.to_le_bytes());
+        out.extend(s.tick_work_count.to_le_bytes());
+        out.extend(s.auto_save_clock.to_le_bytes());
+        out.extend(s.game_time.to_le_bytes());
+        out.extend(s.ld4.to_le_bytes());
+        out.extend(s.average_physics_update_time.to_le_bytes());
+        out.extend(s.average_time_between_physics_ticks.to_le_bytes());
         out.extend(
             [
-                s.mTimeOfDayRuns,
-                s.mGameStarted,
-                s.mBE2,
-                s.mCivTimerRuns,
-                s.mCivTimerFirstWarning,
-                s.mCivTimerSecondWarning,
-                s.mGameOver,
-                s.mBE7,
-                s.mResourceTimerPending,
+                s.time_of_day_runs,
+                s.game_started,
+                s.be2,
+                s.civ_timer_runs,
+                s.civ_timer_first_warning,
+                s.civ_timer_second_warning,
+                s.game_over,
+                s.be7,
+                s.resource_timer_pending,
             ]
             .map(u8::from),
         );
@@ -164,39 +166,39 @@ impl ClockImage {
         let effects = u32::from_le_bytes(word()?);
         let jitter = u32::from_le_bytes(word()?);
         let saved = EeUnitsPhysicsSaved {
-            mCurrentTick: u32::from_le_bytes(word()?),
-            mF84: f32::from_le_bytes(word()?),
-            mTicksPerGameSecond: f32::from_le_bytes(word()?),
-            mTickSeconds: f32::from_le_bytes(word()?),
-            mTimeOfDayStep: f32::from_le_bytes(word()?),
-            mGameClock: f32::from_le_bytes(word()?),
-            mTickTime: f32::from_le_bytes(word()?),
-            mAreaEffectsClock: f32::from_le_bytes(word()?),
-            mShiftModeClock: f32::from_le_bytes(word()?),
-            mTickTimeMs: i32::from_le_bytes(word()?),
-            mTickStartTime: i32::from_le_bytes(word()?),
-            mPreviousTickStartTime: i32::from_le_bytes(word()?),
-            mTickRandom: i32::from_le_bytes(word()?),
-            mNumTicksDone: u32::from_le_bytes(word()?),
-            mTicksToProcess: u32::from_le_bytes(word()?),
-            mTickGapSum: u32::from_le_bytes(word()?),
-            mTickGapCount: u32::from_le_bytes(word()?),
-            mTickWorkSum: u32::from_le_bytes(word()?),
-            mTickWorkCount: u32::from_le_bytes(word()?),
-            mAutoSaveClock: i32::from_le_bytes(word()?),
-            mGameTime: i32::from_le_bytes(word()?),
-            mLD4: i32::from_le_bytes(word()?),
-            mAveragePhysicsUpdateTime: i32::from_le_bytes(word()?),
-            mAverageTimeBetweenPhysicsTicks: i32::from_le_bytes(word()?),
-            mTimeOfDayRuns: flags[0] != 0,
-            mGameStarted: flags[1] != 0,
-            mBE2: flags[2] != 0,
-            mCivTimerRuns: flags[3] != 0,
-            mCivTimerFirstWarning: flags[4] != 0,
-            mCivTimerSecondWarning: flags[5] != 0,
-            mGameOver: flags[6] != 0,
-            mBE7: flags[7] != 0,
-            mResourceTimerPending: flags[8] != 0,
+            current_tick: u32::from_le_bytes(word()?),
+            f84: f32::from_le_bytes(word()?),
+            ticks_per_game_second: f32::from_le_bytes(word()?),
+            tick_seconds: f32::from_le_bytes(word()?),
+            time_of_day_step: f32::from_le_bytes(word()?),
+            game_clock: f32::from_le_bytes(word()?),
+            tick_time: f32::from_le_bytes(word()?),
+            area_effects_clock: f32::from_le_bytes(word()?),
+            shift_mode_clock: f32::from_le_bytes(word()?),
+            tick_time_ms: i32::from_le_bytes(word()?),
+            tick_start_time: i32::from_le_bytes(word()?),
+            previous_tick_start_time: i32::from_le_bytes(word()?),
+            tick_random: i32::from_le_bytes(word()?),
+            num_ticks_done: u32::from_le_bytes(word()?),
+            ticks_to_process: u32::from_le_bytes(word()?),
+            tick_gap_sum: u32::from_le_bytes(word()?),
+            tick_gap_count: u32::from_le_bytes(word()?),
+            tick_work_sum: u32::from_le_bytes(word()?),
+            tick_work_count: u32::from_le_bytes(word()?),
+            auto_save_clock: i32::from_le_bytes(word()?),
+            game_time: i32::from_le_bytes(word()?),
+            ld4: i32::from_le_bytes(word()?),
+            average_physics_update_time: i32::from_le_bytes(word()?),
+            average_time_between_physics_ticks: i32::from_le_bytes(word()?),
+            time_of_day_runs: flags[0] != 0,
+            game_started: flags[1] != 0,
+            be2: flags[2] != 0,
+            civ_timer_runs: flags[3] != 0,
+            civ_timer_first_warning: flags[4] != 0,
+            civ_timer_second_warning: flags[5] != 0,
+            game_over: flags[6] != 0,
+            be7: flags[7] != 0,
+            resource_timer_pending: flags[8] != 0,
         };
         if !body.is_empty() {
             return Err("trailing clock data");
@@ -268,7 +270,7 @@ mod tests {
     fn timing_transfer_works_without_session_observers() {
         let mut source = ClockState::default();
         source.configure_rate(16, 1.5, true);
-        source.saved.mTicksToProcess = 7;
+        source.saved.ticks_to_process = 7;
         let mut target = ClockState { live: true, ..Default::default() };
         assert_eq!(target.restore_timing(source.checkpoint_timing().unwrap()), Err("clock is published"));
         assert!(target.standalone_speed.is_none());
@@ -277,7 +279,7 @@ mod tests {
         target.restore_timing(source.checkpoint_timing().unwrap()).unwrap();
         assert_eq!(target.saved, source.saved);
         assert_eq!(target.standalone_speed, source.standalone_speed);
-        target.saved.mShiftModeClock = f32::INFINITY;
+        target.saved.shift_mode_clock = f32::INFINITY;
         assert!(target.checkpoint_timing().is_err());
     }
 
@@ -285,13 +287,13 @@ mod tests {
     fn only_a_successful_clock_install_updates_the_capture_step() {
         let mut world = World::new();
         world.set_standalone_rate(16, 1.5);
-        world.update_physics(|saved| saved.mNumTicksDone = 37);
+        world.update_physics(|saved| saved.num_ticks_done = 37);
         let step = world.shared.clock.capture_step.clone();
         // A distinct sentinel detects even republication of the unchanged record.
         step.store(91, Ordering::Release);
         let image = world.checkpoint_clock().unwrap();
         assert_eq!(step.load(Ordering::Acquire), 91);
-        world.update_physics(|saved| saved.mNumTicksDone = 10);
+        world.update_physics(|saved| saved.num_ticks_done = 10);
         world.publish_clock();
         step.store(91, Ordering::Release);
         let mut invalid = image.clone();
@@ -299,7 +301,7 @@ mod tests {
         assert_eq!(world.restore_clock(&invalid), Err("invalid standalone timing"));
         assert_eq!(world.restore_clock(&image), Err("clock is published"));
         assert_eq!(step.load(Ordering::Acquire), 91);
-        assert_eq!(world.saved_physics().mNumTicksDone, 10);
+        assert_eq!(world.saved_physics().num_ticks_done, 10);
         world.retire_clock();
         world.restore_clock(&image).unwrap();
         assert_eq!(step.load(Ordering::Acquire), 37);

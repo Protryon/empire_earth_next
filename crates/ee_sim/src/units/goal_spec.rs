@@ -75,8 +75,8 @@ fn location(arg: bool, forced: bool, face: bool, point: [f32; 3], yaw: f32) -> G
 }
 
 /// The plan of `spec` (None: the C++ returned NULL, a required unit is gone).
-/// `unit(id)` is the unit's object (0 for none), `complex_of(object)` its `mComplexUnit`, `player_of(object)` its
-/// `mPlayer`.
+/// `unit(id)` is the unit's object (0 for none), `complex_of(object)` its `complex_unit`, `player_of(object)` its
+/// `player`.
 pub fn plan(
     spec: &EeGoalSpec,
     unit: &dyn Fn(u32) -> Option<UnitHandle>,
@@ -141,8 +141,8 @@ pub fn plan(
 fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
     let units = w.units();
     let unit = |id| w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
-    let complex_of = |u: UnitHandle| units.get_by_handle(u).and_then(|unit| units.key_of(unit.unit.mComplexUnit?));
-    let player_of = |u: UnitHandle| units.get_by_handle(u).and_then(|unit| w.player_key(unit.rts.mPlayer?));
+    let complex_of = |u: UnitHandle| units.get_by_handle(u).and_then(|unit| units.key_of(unit.unit.complex_unit?));
+    let player_of = |u: UnitHandle| units.get_by_handle(u).and_then(|unit| w.player_key(unit.rts.player?));
     plan(spec, &unit, &complex_of, &player_of)
 }
 
@@ -304,18 +304,18 @@ pub(super) fn can_unload_in(world: &crate::World, unit: u32) -> bool {
     let Some((_, source)) = key.resolve(world) else {
         return false;
     };
-    let carries = source.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
+    let carries = source.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| {
         matches!(
-            c.fields.mCategory,
+            c.fields.category,
             EEUnitCategory::kUnitCategoryLandTransport
                 | EEUnitCategory::kUnitCategoryHelicopterTransport
                 | EEUnitCategory::kUnitCategoryNavalTransport
                 | EEUnitCategory::kUnitCategorySpaceTransport
                 | EEUnitCategory::kUnitCategoryFortress
-        ) || c.fields.mIsParatrooperBomber
+        ) || c.fields.is_paratrooper_bomber
     });
     carries
-        && source.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| !u.complex.mCargo.is_empty())
+        && source.unit.complex_unit.and_then(|id| world.units().get(id)).is_some_and(|u| !u.complex.cargo.is_empty())
 }
 
 /// SetTransport follows the live registry, which may still refer to an
@@ -327,7 +327,7 @@ pub(super) fn transport_assignment(
 ) -> (crate::units::goal_obj::GoalCall, Option<UnitHandle>) {
     let goal = goal.into();
     let units = world.units();
-    let complex = crate::units::ffi::resolve_unit_in(world, unit).and_then(|u| units.key_of(u.unit.mComplexUnit?));
+    let complex = crate::units::ffi::resolve_unit_in(world, unit).and_then(|u| units.key_of(u.unit.complex_unit?));
     let call =
         crate::units::goal_obj::GoalCall::from_record(goal, GoalAction::UnloadSetTransport, world.goals().get(goal));
     (call, complex)

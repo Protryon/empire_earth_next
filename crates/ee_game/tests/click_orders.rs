@@ -68,20 +68,20 @@ fn id(player: u8) -> PlayerId {
 
 /// Three players on a small map. The local one is at war with the others.
 fn start(owner: &WorldCell, w: &mut World) {
-    w.world_record.mCurrentPlayer = ME.into();
+    w.world_record.current_player = ME.into();
     let players = [NATURE, ME, ENEMY].map(|player| {
         let mut record = Box::new(Player::new());
-        record.rts.mPlayerID = player as _;
-        record.rts.mSaveVisMap = true;
+        record.rts.player_id = player as _;
+        record.rts.save_vis_map = true;
         if player == ME {
-            record.saved.mEnemies[usize::from(NATURE)] = 1;
-            record.saved.mEnemies[usize::from(ENEMY)] = 1;
+            record.saved.enemies[usize::from(NATURE)] = 1;
+            record.saved.enemies[usize::from(ENEMY)] = 1;
         }
         record
     });
     seat_players(owner, players, w);
     let mut map = Box::new(Map::new(1.0));
-    map.rts.mSize = SIZE as _;
+    map.rts.size = SIZE as _;
     map.reserve_tiles(SIZE * SIZE);
     map.reset_grid(SIZE * SIZE);
     for y in 0..SIZE {
@@ -91,7 +91,7 @@ fn start(owner: &WorldCell, w: &mut World) {
             map.tile_mut(x as i64, y as i64).unwrap().resize_visibility(2);
         }
     }
-    w.rts_record.mMap = Some(w.install_map(map));
+    w.rts_record.map = Some(w.install_map(map));
     see(w, SEEN);
 }
 
@@ -107,8 +107,8 @@ fn see(w: &mut World, sight: u32) {
 /// What the player saw last where the units are.
 fn remember(w: &mut World, player: u8, unit: UnitHandle) {
     let mut image = DoppelgangerObj::default();
-    image.base.mPlayer = ImageLink::to(w.player_key(id(player)));
-    image.base.mUnit = ImageLink::Live(unit);
+    image.base.player = ImageLink::to(w.player_key(id(player)));
+    image.base.unit = ImageLink::Live(unit);
     let image = w.register_doppelganger(image);
     w.map_mut().unwrap().tile_mut(5, 5).unwrap().add_doppelganger(image);
 }
@@ -118,32 +118,32 @@ fn put(w: &mut World, thing: &Thing) -> (UnitHandle, u32) {
     let number = 1 + w.units().iter().count() as u16;
     let class = ClassId::new(number);
     let mut record = UnitClass::new();
-    record.fields.mCategory = thing.category;
-    record.fields.mResourceType = thing.stores;
-    record.fields.mIsTree = !thing.complex;
-    record.fields.mCanSetRallyPoint = thing.category == EEUnitCategory::kUnitCategoryBuilding;
+    record.fields.category = thing.category;
+    record.fields.resource_type = thing.stores;
+    record.fields.is_tree = !thing.complex;
+    record.fields.can_set_rally_point = thing.category == EEUnitCategory::kUnitCategoryBuilding;
     w.unit_classes_mut().insert(class, record);
     let mut stats = UnitClassUpgrade::new(Some(class));
-    stats.fields.mMaxHitPoints = 50;
-    stats.fields.mCarryAmount = 10;
-    stats.fields.mTerrainMask = FOREST;
+    stats.fields.max_hit_points = 50;
+    stats.fields.carry_amount = 10;
+    stats.fields.terrain_mask = FOREST;
     let stats = w.register_upgrade(stats);
     let mut unit = Box::new(Unit::new(thing.complex));
-    unit.rts.mIsValid = true;
-    unit.rts.mObjectKind.mValue = if thing.complex { 2 } else { 1 };
-    unit.rts.mUnitID = 100 + u32::from(number);
-    unit.rts.mPlayer = PlayerId::new(thing.player);
-    (unit.rts.mTileX, unit.rts.mTileY) = (5, 5);
-    unit.rts.mTile = Some(TilePos::new(5, 5));
-    unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
-    unit.unit.mUnitClass = Some(class);
-    unit.unit.mStats = Some(stats);
-    unit.unit.mHitPoints = thing.hit_points;
-    (unit.unit.mResourceType, unit.unit.mResourceAmount) = thing.resource;
-    unit.complex.mIsBuilt = true;
+    unit.rts.is_valid = true;
+    unit.rts.object_kind.value = if thing.complex { 2 } else { 1 };
+    unit.rts.unit_id = 100 + u32::from(number);
+    unit.rts.player = PlayerId::new(thing.player);
+    (unit.rts.tile_x, unit.rts.tile_y) = (5, 5);
+    unit.rts.tile = Some(TilePos::new(5, 5));
+    unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
+    unit.unit.unit_class = Some(class);
+    unit.unit.stats = Some(stats);
+    unit.unit.hit_points = thing.hit_points;
+    (unit.unit.resource_type, unit.unit.resource_amount) = thing.resource;
+    unit.complex.is_built = true;
     let (key, handle) = w.units_mut().insert(unit, false);
     if thing.complex {
-        w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        w.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     }
     (handle, 100 + u32::from(number))
 }
@@ -153,7 +153,7 @@ fn select(w: &mut World, thing: &Thing, kind: UnitKinds) {
     let units: Vec<UnitHandle> = (0..4).map(|_| put(w, thing).0).collect();
     let group = ee_sim::units::group_obj::detached(w, &units);
     w.groups_mut().get_mut(group).unwrap().kind_flags = kind;
-    w.player_mut(id(ME)).unwrap().objects.mSelectedGroup = Some(group);
+    w.player_mut(id(ME)).unwrap().objects.selected_group = Some(group);
 }
 
 fn click(owner: &'static WorldCell, w: &mut World, unit: Option<UnitHandle>, modifiers: u32) -> Order {

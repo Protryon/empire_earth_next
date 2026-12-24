@@ -23,13 +23,13 @@ pub struct EeGfxEffectWall {
     free_camera: Option<Box<EnergyWall>>,
     /// `mSeen`: seen only through a doppelganger since the last queue (the texture frame restarts)
     pub seen: bool,
-    /// `mAlpha`, `mGateAlpha`: the strips' and the gate's (the queue's)
+    /// `alpha`, `mGateAlpha`: the strips' and the gate's (the queue's)
     pub alpha: f32,
     pub gate_alpha: f32,
     /// `mTextureOffset`: the animation frame's (the queue's)
     pub offset_u: f32,
     pub offset_v: f32,
-    /// `mColor`: the owner's (the queue's; `GEColor()`'s white before)
+    /// `color`: the owner's (the queue's; `GEColor()`'s white before)
     pub color: EeGfxColor,
 }
 

@@ -65,7 +65,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
             ..Default::default()
         });
     };
-    let battle = world.player(slot).unwrap().saved.mEnemies[2] != 0;
+    let battle = world.player(slot).unwrap().saved.enemies[2] != 0;
     if battle {
         // A group attack on a point starts at PrepareToMove. The guard
         // is already in range, so take that branch before advancing.
@@ -77,40 +77,40 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     transition(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
     script::link(&mut script);
     let mut class = UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
-    class.fields.mIsComplex = 1;
-    class.fields.mIsDeletable = true;
-    class.fields.mUnitType = u32::from(id.raw());
-    class.fields.mDomains = Domains::LAND;
-    class.fields.mTileSize = 1;
-    class.fields.mTerrainTypes[0] = true;
-    class.fields.mMaxVelocity = 0.25;
-    class.fields.mInnerCollisionSphere = 0.25;
-    class.links.mAIScript = Some(script.install(world, b"worker"));
-    class.links.mPhysicsModel = Some(pm::Kind::Land);
+    class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
+    class.fields.is_complex = 1;
+    class.fields.is_deletable = true;
+    class.fields.unit_type = u32::from(id.raw());
+    class.fields.domains = Domains::LAND;
+    class.fields.tile_size = 1;
+    class.fields.terrain_types[0] = true;
+    class.fields.max_velocity = 0.25;
+    class.fields.inner_collision_sphere = 0.25;
+    class.links.ai_script = Some(script.install(world, b"worker"));
+    class.links.physics_model = Some(pm::Kind::Land);
     let mut stats = UnitClassUpgrade::new(Some(id));
-    stats.fields.mMaxVelocity = class.fields.mMaxVelocity;
-    stats.fields.mAcceleration = 2.;
-    stats.fields.mMaxAngularVelocity = 8.;
-    stats.fields.mAngularAcceleration = 8.;
-    stats.fields.mTerrainMask = 1;
-    stats.fields.mMaxHitPoints = 50;
-    stats.fields.mScale = 1.;
+    stats.fields.max_velocity = class.fields.max_velocity;
+    stats.fields.acceleration = 2.;
+    stats.fields.max_angular_velocity = 8.;
+    stats.fields.angular_acceleration = 8.;
+    stats.fields.terrain_mask = 1;
+    stats.fields.max_hit_points = 50;
+    stats.fields.scale = 1.;
     if battle {
         use ee_sim::combat::{damage_table::DamageTables, DAMAGE_COLUMNS};
-        class.fields.mAttack = 4;
-        class.fields.mCanAttackGround = true;
-        class.fields.mAreaEffect = 1.5;
-        stats.fields.mAreaEffect = class.fields.mAreaEffect;
-        class.fields.mRange = 1.;
-        stats.fields.mAttack = 4.;
-        stats.fields.mRange = 1.;
+        class.fields.attack = 4;
+        class.fields.can_attack_ground = true;
+        class.fields.area_effect = 1.5;
+        stats.fields.area_effect = class.fields.area_effect;
+        class.fields.range = 1.;
+        stats.fields.attack = 4.;
+        stats.fields.range = 1.;
         let mut data = world.data().as_ref().clone();
         data.hit_factors[0][0] = 1.;
         // A zero high-ground threshold treats level ground as elevated,
         // so a default zero height multiplier collapses hits to minimum damage.
         for row in [EEWorldConstant::kWorldHighGroundHeight, EEWorldConstant::kWorldLowGroundHeight] {
-            data.world_entries[row as usize].mFloatValue = 1.;
+            data.world_entries[row as usize].float_value = 1.;
         }
         world.install_data(data.into());
         DamageTables::build(&[[100; DAMAGE_COLUMNS]], 0.01, 1., 1.).apply_in(world);
@@ -325,50 +325,50 @@ impl Driver {
         world.collision_settings.set_unit(16);
         let mut world_entries =
             vec![EeDataWorldEntry::default(); EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as usize + 1];
-        world_entries[EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as usize].mLongValue = 264;
-        world_entries[EEWorldConstant::kWorldWonderHealEpochStep as usize].mLongValue = 3;
-        world_entries[EEWorldConstant::kWorldWonderHealAmount as usize].mLongValue = 10;
+        world_entries[EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as usize].long_value = 264;
+        world_entries[EEWorldConstant::kWorldWonderHealEpochStep as usize].long_value = 3;
+        world_entries[EEWorldConstant::kWorldWonderHealAmount as usize].long_value = 10;
         world.install_data(SimulationData { world_entries, ..Default::default() }.into());
         let slot = PlayerId::new(1).unwrap();
         let mut pl = Box::new(Player::new());
-        pl.rts.mPlayerID = 1;
-        pl.saved.mResourceCaps[2] = 24;
-        pl.fields.mHealsUnits = true;
-        pl.saved.mHealTimer = 10_000.;
+        pl.rts.player_id = 1;
+        pl.saved.resource_caps[2] = 24;
+        pl.fields.heals_units = true;
+        pl.saved.heal_timer = 10_000.;
         pl.lists = Some(Box::default());
         let player = world.name_player(&mut pl);
         world.set_player(slot, pl);
         world.initialize_player_groups(slot);
         let tree = world.tech_mut().new_tree();
-        world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+        world.player_mut(slot).unwrap().objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let technology = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(technology).unwrap().fields.mID =
+        world.tech_mut().node_data_mut(technology).unwrap().fields.id =
             ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
         world.tech_mut().index_database_node(epoch, 0, technology);
-        world.tech_mut().node_data_mut(technology).unwrap().fields.mCosts[2] = 12;
+        world.tech_mut().node_data_mut(technology).unwrap().fields.costs[2] = 12;
 
         let passengers = fire_fixture.then(|| {
             // An unrestricted fire set. The spread candidate still needs a
             // matching owner and a passing chance and range check.
             use ee_sim::app::unit_sets::{DbUnitSet, ReplaceSets};
-            ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
+            ReplaceSets(&[DbUnitSet::default(), DbUnitSet { id: 1, ..Default::default() }]).apply_in(&mut world);
             let class_id = ClassId::new(3);
             let mut class = UnitClass::new();
-            class.fields.mIsDeletable = true;
+            class.fields.is_deletable = true;
             world.unit_classes_mut().insert(class_id, class);
             let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             [101, 102].map(|id| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-                unit.rts.mUnitID = id;
-                unit.rts.mPlayer = Some(slot);
-                unit.unit.mUnitClass = Some(class_id);
-                unit.unit.mHitPoints = 100;
-                unit.complex.mIsDeletable = true;
-                unit.complex.mPreviousPart = Some(carrier);
+                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.unit_id = id;
+                unit.rts.player = Some(slot);
+                unit.unit.unit_class = Some(class_id);
+                unit.unit.hit_points = 100;
+                unit.complex.is_deletable = true;
+                unit.complex.previous_part = Some(carrier);
                 let (key, handle) = world.units_mut().insert(unit, false);
-                world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+                world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
                 handle
             })
         });
@@ -377,8 +377,8 @@ impl Driver {
         let mut script = Box::<script::Script>::default();
         script.actions.insert(action as i32, Box::new(script::Action::new(action)));
         let mut ambient_class = UnitClass::new();
-        ambient_class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
-        ambient_class.links.mAIScript = Some(script.install(&mut world, b"ambient"));
+        ambient_class.fields.category = EEUnitCategory::kUnitCategoryAmbient;
+        ambient_class.links.ai_script = Some(script.install(&mut world, b"ambient"));
         let command = script::class_action(&world, &ambient_class, action as i32).unwrap();
         let ambient_id = ClassId::new(4);
         world.unit_classes_mut().insert(ambient_id, ambient_class);
@@ -387,16 +387,16 @@ impl Driver {
             archive.roster.install_with_human(&mut world, slot)?;
             worker_definition(&mut world, slot);
             archive.install_terrain_and_units(&mut world)?;
-            if world.player(slot).is_none_or(|p| p.rts.mUnitCount != 3)
-                || world.player(PlayerId::new(2).unwrap()).is_none_or(|p| p.rts.mUnitCount != 1)
+            if world.player(slot).is_none_or(|p| p.rts.unit_count != 3)
+                || world.player(PlayerId::new(2).unwrap()).is_none_or(|p| p.rts.unit_count != 1)
             {
                 return Err("expected both restored unit lists");
             }
             let resolve = |id| {
                 let unit = world.units().get_by_saved(SavedUnitId::new(id)).ok_or("missing ambient unit")?;
-                if unit.rts.mPlayer != Some(slot)
-                    || unit.unit.mUnitClass != Some(ambient_id)
-                    || unit.complex.mCommand != Some(command)
+                if unit.rts.player != Some(slot)
+                    || unit.unit.unit_class != Some(ambient_id)
+                    || unit.complex.command != Some(command)
                 {
                     return Err("wrong restored ambient unit");
                 }
@@ -406,23 +406,23 @@ impl Driver {
         } else {
             [0, 1].map(|i| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-                unit.rts.mUnitID = AMBIENT[i];
-                unit.rts.mIsValid = true;
+                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.unit_id = AMBIENT[i];
+                unit.rts.is_valid = true;
                 unit.tile_node = Some(Default::default());
-                unit.rts.mTileX = 1;
-                unit.rts.mTileY = 1;
-                unit.rts.mPlayer = Some(slot);
-                unit.unit.mUnitClass = Some(ambient_id);
-                unit.complex.mCommand = Some(command);
+                unit.rts.tile_x = 1;
+                unit.rts.tile_y = 1;
+                unit.rts.player = Some(slot);
+                unit.unit.unit_class = Some(ambient_id);
+                unit.complex.command = Some(command);
                 // Keep one timer active throughout long runs. The other reaches
                 // zero while the fixture is still adding and removing effects.
-                unit.complex.mRottingAwayTime =
+                unit.complex.rotting_away_time =
                     if i == 1 { DECAY_MS[i].max(i32::try_from(ticks * 1000).unwrap()) } else { DECAY_MS[i] };
                 let (key, handle) = world.units_mut().insert(unit, false);
                 let actor = world.units_mut().get_mut(key).unwrap();
-                actor.unit.mComplexUnit = Some(key);
-                actor.rts.mTileNode = Some(key);
+                actor.unit.complex_unit = Some(key);
+                actor.rts.tile_node = Some(key);
                 // Real tile-chain membership makes both actors contribute to the
                 // normal network checksum once registered in the player roster.
                 ee_sim::units::placement::link_in(&mut world, handle, ee_sim::world::unit::Before::Head);
@@ -431,7 +431,7 @@ impl Driver {
         };
         let shared = &world.shared;
         shared.graphic_effects.replace(vec![Some(EffectRow {
-            fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
+            fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x3e, ..Default::default() },
             object: None,
             linked: [0; 3],
         })]);
@@ -441,12 +441,12 @@ impl Driver {
             world.restore_gameplay_seed(seed);
             world.set_physics_rate(1, 1.0);
             let mut s = world.saved_physics();
-            s.mGameClock = 238_000.;
-            s.mTicksToProcess = ticks;
-            s.mCivTimerRuns = true;
-            s.mTimeOfDayRuns = true;
-            s.mTimeOfDayStep = -0.002;
-            s.mResourceTimerPending = true;
+            s.game_clock = 238_000.;
+            s.ticks_to_process = ticks;
+            s.civ_timer_runs = true;
+            s.time_of_day_runs = true;
+            s.time_of_day_step = -0.002;
+            s.resource_timer_pending = true;
             world.install_legacy_physics(s);
             world.publish_clock();
         }
@@ -505,7 +505,7 @@ impl Driver {
         );
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
-        let n = self.store.inspect(|world| world.saved_physics()).mNumTicksDone + 1;
+        let n = self.store.inspect(|world| world.saved_physics()).num_ticks_done + 1;
         if let Some((_, _, cursor)) = round.as_mut() {
             assert_eq!(cursor.processed as u32, self.processed);
             if restored.is_none() {
@@ -643,11 +643,11 @@ impl Driver {
                 let passengers = self.passengers.expect("physics fire fixture");
                 let fire = ContagionFunctor {
                     fields: EeContagionFunctorFields {
-                        mKind: FunctorKind::Fire,
-                        mUpdates: 1,
-                        mUnitSet: 1,
-                        mChance: 0.75,
-                        mRadius: 2.,
+                        kind: FunctorKind::Fire,
+                        updates: 1,
+                        unit_set: 1,
+                        chance: 0.75,
+                        radius: 2.,
                         ..Default::default()
                     },
                     effects: [shared.graphic_effects.id(0), None, None],
@@ -657,7 +657,7 @@ impl Driver {
                     self.store.update(|sim_world| fire.infect(owner, source, Cast::default(), sim_world));
                     let params = fire.fields.params(false);
                     let spread = self.store.update(|world| {
-                        let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
+                        let player = |handle| world.units().get_by_handle(handle).unwrap().rts.player;
                         let allied = player(source) == player(near);
                         let can_infect = fire.can_infect_in(world, near);
                         // The distance is read only after a lucky draw.
@@ -677,7 +677,7 @@ impl Driver {
                 } else if n % 8 == 1 && n > 1 {
                     let burning = self.store.inspect(|world| {
                         passengers
-                            .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
+                            .map(|handle| world.units().get_by_handle(handle).unwrap().complex.fire_effect.value != 0)
                     });
                     for (unit, active) in passengers.into_iter().zip(burning).rev() {
                         if active {
@@ -739,24 +739,24 @@ impl Driver {
             time_of_day: self.time_of_day,
             next_environment: self.next_environment,
             last_effect: self.effects.last_handle(),
-            heal_ms: world.player_by_handle(self.player).unwrap().saved.mHealTimer,
+            heal_ms: world.player_by_handle(self.player).unwrap().saved.heal_timer,
             resources_due,
             area_due,
             shift_due,
             seed: world.gameplay_seed(),
-            stock: world.player_by_handle(self.player).unwrap().saved.mResourceCaps[2],
+            stock: world.player_by_handle(self.player).unwrap().saved.resource_caps[2],
             reservations: self.reservations,
             purchase,
             passengers: self.passengers.map(|pair| {
                 pair.map(|handle| {
                     let u = world.units().get_by_handle(handle).unwrap();
-                    (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
+                    (u.unit.hit_points, u.complex.is_deletable, u.complex.fire_effect.value)
                 })
             }),
             events,
             order: active_list_in(world, StepList::Update),
             holders: self.ambient.map(|handle| world.unit_holders(world.unit_id_of_handle(handle).unwrap()).unwrap()),
-            timers: self.ambient.map(|handle| world.units().get_by_handle(handle).unwrap().complex.mRottingAwayTime),
+            timers: self.ambient.map(|handle| world.units().get_by_handle(handle).unwrap().complex.rotting_away_time),
         })
     }
 
@@ -788,7 +788,7 @@ impl Driver {
 
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
         let mut archive = Archive::clock(frame);
-        assert_eq!(self.store.inspect(|world| world.saved_physics()).mNumTicksDone, frame.clock.mNumTicksDone);
+        assert_eq!(self.store.inspect(|world| world.saved_physics()).num_ticks_done, frame.clock.num_ticks_done);
         archive.write_ulong(frame.processed);
         archive.write_ulong(frame.collision.unit());
         archive.write_ulong(frame.collision.flags());
@@ -817,11 +817,11 @@ impl Driver {
         let driver = Self::new(1);
         let mut clock = EeUnitsPhysicsSaved::default();
         assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
-        archive.read_float(&mut clock.mShiftModeClock);
-        archive.read_long(&mut clock.mTickRandom);
+        archive.read_float(&mut clock.shift_mode_clock);
+        archive.read_long(&mut clock.tick_random);
         driver.store.update(|world| {
             world.install_legacy_physics(clock);
-            world.fixups.restore_tick(clock.mCurrentTick, archive.seed);
+            world.fixups.restore_tick(clock.current_tick, archive.seed);
         });
         driver.restore_state(archive)
     }
@@ -859,7 +859,7 @@ impl Driver {
         driver.store.update(|world| {
             world.fixups.restore_world(order);
             for handle in driver.ambient {
-                archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
+                archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.rotting_away_time);
             }
         });
         archive.read_float(&mut driver.time_of_day);
@@ -868,15 +868,15 @@ impl Driver {
         let mut last = 0;
         driver.store.update(|world| {
             let saved = &mut world.player_by_handle_mut(driver.player).unwrap().saved;
-            archive.read_float(&mut saved.mHealTimer);
-            archive.read_long(&mut saved.mResourceCaps[2]);
+            archive.read_float(&mut saved.heal_timer);
+            archive.read_long(&mut saved.resource_caps[2]);
             archive.read_ulong(&mut driver.reservations);
             archive.read_ulong(&mut last);
             for passenger in driver.passengers.expect("physics fire fixture") {
                 let u = world.units_mut().get_by_handle_mut(passenger).unwrap();
-                archive.read_long(&mut u.unit.mHitPoints);
-                archive.read_bool(&mut u.complex.mIsDeletable);
-                archive.read_ulong(&mut u.complex.mFireEffect.mValue);
+                archive.read_long(&mut u.unit.hit_points);
+                archive.read_bool(&mut u.complex.is_deletable);
+                archive.read_ulong(&mut u.complex.fire_effect.value);
             }
         });
         driver.effects.set_last_handle(last);
@@ -897,8 +897,8 @@ impl Archive {
         assert_eq!(physics_save::save(&mut archive, &frame.clock), 0);
         // Fixture extension only. The game's codec omits shift polling debt
         // and the current tick's draw. Allow checkpoints between polls.
-        archive.write_float(frame.clock.mShiftModeClock);
-        archive.write_long(frame.clock.mTickRandom);
+        archive.write_float(frame.clock.shift_mode_clock);
+        archive.write_long(frame.clock.tick_random);
         archive
     }
 }

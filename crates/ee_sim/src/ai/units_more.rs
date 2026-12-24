@@ -232,12 +232,12 @@ pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             s.read(|world, _| {
                 let a = class_at(world, attacker)?;
                 let b = class_at(world, target)?;
-                let ammo = a.unit_class().fields.mAmmoType;
+                let ammo = a.unit_class().fields.ammo_type;
                 let family = b.family() as i32;
                 Some(
                     ammo >= 0
                         && family >= 0
-                        && !b.unit_class().fields.mIsFlare
+                        && !b.unit_class().fields.is_flare
                         && world.unit_classes().damage_factor(family, ammo) != 0.,
                 )
             })
@@ -260,7 +260,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             Some(view) => (view.victory_enabled(), view.wonders_to_win() as u32),
             None => world.ai_schedule.round_victory.or_else(|| {
                 let options = world.standalone_options.as_ref()?;
-                Some((options.mVictory, options.mWondersForVictory))
+                Some((options.victory, options.wonders_for_victory))
             })?,
         };
         let all = g.me.capabilities(world).is_some_and(|e| e.sees_all);
@@ -352,10 +352,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let technology = world.technology_of(world.player_by_handle(g.me_handle.0), c.unit_class());
         let node = tree(&g).and_then(|tr| world.tech().tree_get(tr, technology));
         Some((
-            crate::world::unit_class_fields::EeUnitsUnitClassFields {
-                mTechnology: technology,
-                ..c.unit_class().fields
-            },
+            crate::world::unit_class_fields::EeUnitsUnitClassFields { technology, ..c.unit_class().fields },
             TypeName::read(state, unit_type),
             category_class(&c, false),
             is_building(&c),
@@ -370,33 +367,33 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.set_fields(&[
         (c"type", text(name.resolve(l, s).as_cstr())),
         (c"category", text(category)),
-        (c"family", int(f.mFamily as i32)),
-        (c"tech", int(f.mTechnology)),
+        (c"family", int(f.family as i32)),
+        (c"tech", int(f.technology)),
     ]);
     push_cost(l, &g, node, known::unit::B_TOWN_CENTER, 0);
     l.set_fields(&[
         (c"building", Scalar::Bool(building)),
-        (c"size", int(f.mTileSize)),
+        (c"size", int(f.tile_size)),
         // Tower spacing uses the class range before bonuses and improvements.
-        (c"base_range", int(centi(f.mRange))),
-        (c"garrison", int(f.mGarrisonCapacity)),
-        (c"transport", int(f.mTransportCapacity)),
-        (c"can_garrison", Scalar::Bool(f.mCanGarrison)),
-        (c"ai_kind", int(f.mAIKind.number())),
+        (c"base_range", int(centi(f.range))),
+        (c"garrison", int(f.garrison_capacity)),
+        (c"transport", int(f.transport_capacity)),
+        (c"can_garrison", Scalar::Bool(f.can_garrison)),
+        (c"ai_kind", int(f.ai_kind.number())),
     ]);
     l.create_table(3, 0);
-    let counters: [i32; 3] = [f.mCounterKind1, f.mCounterKind2, f.mCounterKind3].map(AiKind::number);
+    let counters: [i32; 3] = [f.counter_kind1, f.counter_kind2, f.counter_kind3].map(AiKind::number);
     push_ints(l, &counters);
     l.set_field(-2, c"counters");
-    let rate: f32 = f.mConversionRate;
+    let rate: f32 = f.conversion_rate;
     l.create_table(0, 4);
     for role in Role::ALL.iter().filter(|role| f.has_role(**role)) {
         l.push_boolean(true);
         l.set_field(-2, role.c_name());
     }
     l.set_field(-2, c"roles");
-    let domains: Domains = f.mDomains;
-    let domain = if domains.has(Domains::AIR) && !crate::units::cls_dispatch::flies_over(f.mCategory, domains) {
+    let domains: Domains = f.domains;
+    let domain = if domains.has(Domains::AIR) && !crate::units::cls_dispatch::flies_over(f.category, domains) {
         c"air"
     } else if domains.has(Domains::SEA) {
         c"sea"
@@ -406,29 +403,29 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         c"land"
     };
     l.set_fields(&[
-        (c"attack_unit", Scalar::Bool(f.mIsAttackUnit)),
-        (c"defense_unit", Scalar::Bool(f.mIsDefenseUnit)),
-        (c"medic", Scalar::Bool(f.mIsMedic)),
-        (c"converts", Scalar::Bool(f.mHasCalamityPowers || rate != 0.0)),
+        (c"attack_unit", Scalar::Bool(f.is_attack_unit)),
+        (c"defense_unit", Scalar::Bool(f.is_defense_unit)),
+        (c"medic", Scalar::Bool(f.is_medic)),
+        (c"converts", Scalar::Bool(f.has_calamity_powers || rate != 0.0)),
         (c"is_transport", Scalar::Bool(transport)),
         (c"planet_spaceship", Scalar::Bool(f.has_role(Role::TravelsBetweenPlanets))),
-        (c"mine", Scalar::Bool((f.mFamily as u64) == FAMILY_MINES)),
-        (c"influence", int(f.mInfluence as i32)),
-        (c"epoch", int(f.mEpoch as i32)),
-        (c"pop", int(f.mWeight as i32)),
+        (c"mine", Scalar::Bool((f.family as u64) == FAMILY_MINES)),
+        (c"influence", int(f.influence as i32)),
+        (c"epoch", int(f.epoch as i32)),
+        (c"pop", int(f.weight as i32)),
         (c"domain", text(domain)),
     ]);
     if let Some([hp, attack, range, sight, speed, reload, flight]) = s.read(|world, _| {
         let upgrade = *g.me.view(world)?.player().objects.upgrades.get(unit_type as usize)?;
         let uf = &StatsView::from_world_handle(world, upgrade)?.upgrade().fields;
         Some([
-            uf.mMaxHitPoints,
-            um::lrintf(uf.mAttack) as i32,
-            centi(uf.mRange),
-            centi(uf.mLineOfSight),
-            centi(uf.mMaxVelocity),
-            uf.mReloadTime,
-            uf.mFlightTime,
+            uf.max_hit_points,
+            um::lrintf(uf.attack) as i32,
+            centi(uf.range),
+            centi(uf.line_of_sight),
+            centi(uf.max_velocity),
+            uf.reload_time,
+            uf.flight_time,
         ])
     }) {
         l.set_fields(&[
@@ -453,7 +450,7 @@ pub(super) fn lua_tech_allowed(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         input.command_seat(l).and_then(|g| tree(&g)).is_some_and(|tr| {
             state.read(|world, _| {
                 let store = world.tech();
-                store.tree_get(tr, id).is_some_and(|node| store.fields(node).mIsAllowed)
+                store.tree_get(tr, id).is_some_and(|node| store.fields(node).is_allowed)
             })
         })
     });
@@ -479,7 +476,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         return 1 + i32::from(into);
     };
-    let mut epoch = s.read(|world, _| world.tech().tree_fields(tr).mCurrentEpoch);
+    let mut epoch = s.read(|world, _| world.tech().tree_fields(tr).current_epoch);
     let mut only: i32 = -1;
     opt_int(l, 1, c"epoch", &mut epoch);
     opt_int(l, 1, c"id", &mut only);
@@ -524,9 +521,9 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let id = store.tree_get(tr, st.ids[k])?;
                 let data = store.node_data(id)?;
                 let fields = data.fields;
-                let citizen_upgrade = world_ops::citizen_upgrade(world, fields.mResearchedEvent as i32);
-                let class = fields.mUnitClass as i32;
-                let class = (fields.mMakesUnit && class_at(world, class).is_some()).then(|| TypeName::read(st, class));
+                let citizen_upgrade = world_ops::citizen_upgrade(world, fields.researched_event as i32);
+                let class = fields.unit_class as i32;
+                let class = (fields.makes_unit && class_at(world, class).is_some()).then(|| TypeName::read(st, class));
                 let producers = data.unit_classes().len();
                 let first = if producers > 0 { data.unit_class(0) as i32 } else { known::unit::CITIZEN };
                 Some((
@@ -544,31 +541,31 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         else {
             continue;
         };
-        let did: i32 = d.mID;
+        let did: i32 = d.id;
         let price_type = class.as_ref().map_or(known::unit::CITIZEN, |name| name.id);
         let class = class.map(|name| name.resolve(l, s));
         let kept = into && push_kept(l, n + 1, did, class.as_ref());
         all_kept &= kept;
         if kept {
-            l.set_fields(&[(c"epoch", int(status.mEpoch))]);
+            l.set_fields(&[(c"epoch", int(status.epoch))]);
         } else {
             l.create_table(0, 18);
             l.set_fields(&[
                 (c"id", int(did)),
                 (c"name", text(tech_name(l, did, &mut buf))),
-                (c"epoch", int(status.mEpoch)),
-                (c"kind", int(d.mKind)),
+                (c"epoch", int(status.epoch)),
+                (c"kind", int(d.kind)),
             ]);
             if let Some(name) = class {
                 set_str(l, c"makes", name.as_cstr());
             }
-            set_bool(l, c"counts_toward_epoch", d.mCountsTowardEpoch);
+            set_bool(l, c"counts_toward_epoch", d.counts_toward_epoch);
         }
         l.set_fields(&[
-            (c"researched", Scalar::Bool(status.mIsResearched)),
+            (c"researched", Scalar::Bool(status.is_researched)),
             (c"available", Scalar::Bool(available)),
             (c"obsolete", Scalar::Bool(obsolete)),
-            (c"obsolete_epoch", int(status.mObsoleteEpoch)),
+            (c"obsolete_epoch", int(status.obsolete_epoch)),
         ]);
         let paid = if kept {
             let (paid, listed) = amounts(l, &g, Some(node), price_type);
@@ -608,8 +605,8 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             set_bool(l, c"citizen_upgrade", citizen_upgrade);
         }
         if into {
-            let flags = [status.mIsResearched, available, obsolete, producible, affordable];
-            pack_tech(&mut rest, did, flags, status.mObsoleteEpoch, paid);
+            let flags = [status.is_researched, available, obsolete, producible, affordable];
+            pack_tech(&mut rest, did, flags, status.obsolete_epoch, paid);
         }
         n += 1;
         l.raw_seti(-2, n);
@@ -670,7 +667,7 @@ fn push_producers(l: LuaCtx<'_>, s: StateRef, tr: TechTreeId, node: TechNodeId, 
             let ordinary = store
                 .tree_get(tr, tech as i32)
                 .and_then(|id| store.node_data(id))
-                .is_some_and(|other| !crate::tech::tree::is_epoch_id(other.fields.mID, store.epoch_count()))
+                .is_some_and(|other| !crate::tech::tree::is_epoch_id(other.fields.id, store.epoch_count()))
                 && producer != known::unit::CITIZEN
                 && producer != known::unit::FEMALE_CITIZEN;
             Some((TypeName::read(state, producer), ordinary))
@@ -702,14 +699,14 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 return None;
             }
             let epoch = store.tree(tr)?.epoch(index)?;
-            let id = store.node_data(epoch)?.fields.mID;
+            let id = store.node_data(epoch)?.fields.id;
             let node = store.tree_get(tr, id)?;
             Some((
                 *store.fields(epoch),
                 node,
-                store.node_data(node).map_or(-1, |d| d.fields.mID),
+                store.node_data(node).map_or(-1, |d| d.fields.id),
                 world.tech_available(node),
-                store.fields(node).mIsResearched,
+                store.fields(node).is_researched,
             ))
         })
     });
@@ -721,8 +718,8 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.create_table(0, 8);
     set_int(l, c"id", id);
     set_str(l, c"name", tech_name(l, id, &mut buf));
-    set_int(l, c"required_sol", e.mRequiredSOL);
-    set_int(l, c"current_sol", e.mCurrentSOL);
+    set_int(l, c"required_sol", e.required_sol);
+    set_int(l, c"current_sol", e.current_sol);
     push_cost(l, g, Some(node), known::unit::B_TOWN_CENTER, 5);
     set_bool(l, c"available", available);
     set_bool(l, c"researched", researched);
@@ -767,7 +764,7 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_difficulty(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let _state = StateRef::charged(l, input.player, COST_CALL);
     let Some(g) = input.command_seat(l) else { return 0 };
-    let Some(difficulty) = _state.read(|w, _| Some(g.me.view(w)?.player().computer()?.fields.mDifficulty)) else {
+    let Some(difficulty) = _state.read(|w, _| Some(g.me.view(w)?.player().computer()?.fields.difficulty)) else {
         return 0;
     };
     l.push_integer(i64::from(difficulty));
@@ -784,7 +781,7 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some((kind, difficulty, behavior)) = state.read(|w, _| {
         let me = g.me.view(w)?;
         let cp = &me.player().computer()?.fields;
-        Some((host_ops::tuning(w, input.view(w), me, &mut tu)?, cp.mDifficulty, tuning_behavior(&g, cp)))
+        Some((host_ops::tuning(w, input.view(w), me, &mut tu)?, cp.difficulty, tuning_behavior(&g, cp)))
     }) else {
         return 0;
     };
@@ -882,187 +879,187 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// The behaviour record's values (EEComputerPlayer::Init's copies, `EeCpFields`), in the C++'s order
 fn tuning_behavior(g: &CommandSeat<'_>, cp: &crate::cp::fields::EeCpFields) -> [(&'static CStr, i32); 182] {
     [
-        (c"assist_allies_delay_easy", cp.mAssistAlliesDelayEasy as i32),
-        (c"assist_allies_delay_medium", cp.mAssistAlliesDelayMedium as i32),
-        (c"assist_allies_delay_hard", cp.mAssistAlliesDelayHard as i32),
-        (c"naval_unit_weight_k", milli(cp.mNavalUnitWeight)),
-        (c"air_unit_weight_k", milli(cp.mAirUnitWeight)),
-        (c"max_flame_throwers", cp.mMaxFlameThrowers as i32),
-        (c"unit_cost_medium_k", milli(cp.mUnitCostMedium)),
-        (c"carrier_max_per_group", cp.mCarrierMaxPerGroup as i32),
-        (c"carrier_pop_percentage_k", milli(cp.mCarrierPopPercentage)),
-        (c"carrier_chance_k", milli(cp.mCarrierChance)),
-        (c"num_air_explorers", cp.mNumAirExplorers as i32),
-        (c"computer_aggression_k", milli(cp.mComputerAggression)),
-        (c"attack_enemy_chance", cp.mAttackEnemyChance as i32),
-        (c"attack_to_claim_resource_chance", cp.mAttackToClaimResourceChance as i32),
-        (c"attack_for_revenge_chance", cp.mAttackForRevengeChance as i32),
-        (c"attack_group_size_min", cp.mAttackGroupSizeMin as i32),
-        (c"attack_group_size_max", cp.mAttackGroupSizeMax as i32),
-        (c"attack_frequency_per_epoch_k", milli(cp.mAttackFrequencyPerEpoch)),
-        (c"attack_frequency_modifier_easy", cp.mAttackFrequencyModifierEasy as i32),
-        (c"attack_frequency_modifier_hard", cp.mAttackFrequencyModifierHard as i32),
-        (c"attack_frequency_floor", cp.mAttackFrequencyFloor as i32),
-        (c"attack_frequency_ceiling", cp.mAttackFrequencyCeiling as i32),
-        (c"attack_frequency_min", cp.mAttackFrequencyMin as i32),
-        (c"attack_frequency_max", cp.mAttackFrequencyMax as i32),
-        (c"initial_attack_delay_per_epoch", cp.mInitialAttackDelayPerEpoch as i32),
-        (c"attack_delay_modifier_easy", cp.mAttackDelayModifierEasy as i32),
-        (c"attack_delay_modifier_hard", cp.mAttackDelayModifierHard as i32),
-        (c"attack_delay_floor", cp.mAttackDelayFloor as i32),
-        (c"attack_delay_ceiling", cp.mAttackDelayCeiling as i32),
-        (c"initial_attack_delay_min", cp.mInitialAttackDelayMin as i32),
-        (c"initial_attack_delay_max", cp.mInitialAttackDelayMax as i32),
-        (c"specialized_unit_percentage_k", milli(cp.mSpecializedUnitPercentage)),
-        (c"attack_group_modifier_easy", cp.mAttackGroupModifierEasy as i32),
-        (c"attack_group_modifier_medium", cp.mAttackGroupModifierMedium as i32),
-        (c"attack_group_modifier_hard", cp.mAttackGroupModifierHard as i32),
-        (c"rps_selection_non_islands_k", milli(cp.mRPSSelectionNonIslands)),
-        (c"rps_selection_islands_k", milli(cp.mRPSSelectionIslands)),
-        (c"specialized_unit_chance_k", milli(cp.mSpecializedUnitChance)),
-        (c"bonzai_attack_level", cp.mBonzaiAttackLevel as i32),
-        (c"dm_early_attack_time", cp.mDMEarlyAttackTime as i32),
-        (c"dm_early_attack_scale_k", milli(cp.mDMEarlyAttackScale)),
-        (c"town_guard_percentage_k", milli(cp.mTownGuardPercentage)),
-        (c"citizen_percentage_k", milli(cp.mCitizenPercentage)),
-        (c"unit_cost_reduction_easy", cp.mUnitCostReductionEasy as i32),
-        (c"unit_cost_reduction_hard", cp.mUnitCostReductionHard as i32),
-        (c"defense_group_size_min", cp.mDefenseGroupSizeMin as i32),
-        (c"defense_group_size_max", cp.mDefenseGroupSizeMax as i32),
-        (c"epoch_frequency_min", cp.mEpochFrequencyMin as i32),
-        (c"epoch_frequency_max", cp.mEpochFrequencyMax as i32),
-        (c"epoch_catch_up_min", cp.mEpochCatchUpMin as i32),
-        (c"epoch_catch_up_max", cp.mEpochCatchUpMax as i32),
-        (c"epoch_catch_up_easy_k", milli(cp.mEpochCatchUpEasy)),
-        (c"epoch_catch_up_hard_k", milli(cp.mEpochCatchUpHard)),
-        (c"epoch_catch_up_deathmatch_k", milli(cp.mEpochCatchUpDeathmatch)),
-        (c"epoch_frequency_modifier_easy", cp.mEpochFrequencyModifierEasy as i32),
-        (c"epoch_frequency_modifier_hard", cp.mEpochFrequencyModifierHard as i32),
-        (c"expansion_timer_easy", cp.mExpansionTimerEasy as i32),
-        (c"expansion_timer_medium", cp.mExpansionTimerMedium as i32),
-        (c"expansion_timer_hard", cp.mExpansionTimerHard as i32),
-        (c"guard_continent_percentage_k", milli(cp.mGuardContinentPercentage)),
-        (c"guard_chokepoint_air_percentage_k", milli(cp.mGuardChokepointAirPercentage)),
-        (c"guard_chokepoint_percentage_k", milli(cp.mGuardChokepointPercentage)),
-        (c"guard_high_ground_percentage_k", milli(cp.mGuardHighGroundPercentage)),
-        (c"guard_town_percentage_k", milli(cp.mGuardTownPercentage)),
-        (c"guard_town_land_percentage_k", milli(cp.mGuardTownLandPercentage)),
-        (c"guard_waterway_percentage_k", milli(cp.mGuardWaterwayPercentage)),
-        (c"hero_max_per_group", cp.mHeroMaxPerGroup as i32),
-        (c"hero_pop_percentage_k", milli(cp.mHeroPopPercentage)),
-        (c"hero_chance_k", milli(cp.mHeroChance)),
-        (c"num_improved_unit_types", cp.mNumImprovedUnitTypes as i32),
-        (c"num_improved_attributes", cp.mNumImprovedAttributes as i32),
-        (c"replenish_delay_min", cp.mReplenishDelayMin as i32),
-        (c"replenish_delay_max", cp.mReplenishDelayMax as i32),
-        (c"num_land_explorers", cp.mNumLandExplorers as i32),
-        (c"num_sea_explorers", cp.mNumSeaExplorers as i32),
-        (c"num_choke_points_to_guard", cp.mNumChokePointsToGuard as i32),
-        (c"anti_air_max", cp.mAntiAirMax as i32),
-        (c"airport_max", cp.mAirportMax as i32),
-        (c"archery_range_max", cp.mArcheryRangeMax as i32),
-        (c"barracks_max", cp.mBarracksMax as i32),
-        (c"dock_max", cp.mDockMax as i32),
-        (c"granary_max", cp.mGranaryMax as i32),
-        (c"hospital_max", cp.mHospitalMax as i32),
-        (c"cyber_factory_max", cp.mCyberFactoryMax as i32),
-        (c"cyber_lab_max", cp.mCyberLabMax as i32),
-        (c"naval_yard_max", cp.mNavalYardMax as i32),
-        (c"university_max", cp.mUniversityMax as i32),
-        (c"siege_factory_max", cp.mSiegeFactoryMax as i32),
-        (c"space_dock_max", cp.mSpaceDockMax as i32),
-        (c"stable_max", cp.mStableMax as i32),
-        (c"tank_factory_max", cp.mTankFactoryMax as i32),
-        (c"temple_max", cp.mTempleMax as i32),
-        (c"tower_max", cp.mTowerMax as i32),
-        (c"defensive_unit_cap_k", milli(cp.mDefensiveUnitCap)),
-        (c"siege_weapon_percentage_k", milli(cp.mSiegeWeaponPercentage)),
-        (c"max_attack_response_range_k", milli(cp.mMaxAttackResponseRange)),
-        (c"min_military_buildings_easy", cp.mMinMilitaryBuildingsEasy as i32),
-        (c"min_military_buildings_easy_dm", cp.mMinMilitaryBuildingsEasyDM as i32),
-        (c"min_military_buildings_medium", cp.mMinMilitaryBuildingsMedium as i32),
-        (c"min_military_buildings_medium_dm", cp.mMinMilitaryBuildingsMediumDM as i32),
-        (c"min_military_buildings_hard", cp.mMinMilitaryBuildingsHard as i32),
-        (c"min_military_buildings_hard_dm", cp.mMinMilitaryBuildingsHardDM as i32),
-        (c"military_pop_percentage_k", milli(cp.mMilitaryPopPercentage)),
-        (c"aid_threat_threshold_k", milli(cp.mAidThreatThreshold)),
-        (c"pop_limit_adjustment_easy", cp.mPopLimitAdjustmentEasy as i32),
-        (c"pop_limit_adjustment_medium", cp.mPopLimitAdjustmentMedium as i32),
-        (c"pop_limit_adjustment_hard", cp.mPopLimitAdjustmentHard as i32),
-        (c"priest_max_per_group", cp.mPriestMaxPerGroup as i32),
-        (c"priest_pop_percentage_k", milli(cp.mPriestPopPercentage)),
-        (c"priest_chance_k", milli(cp.mPriestChance)),
-        (c"prophet_max_per_group", cp.mProphetMaxPerGroup as i32),
-        (c"prophet_pop_percentage_k", milli(cp.mProphetPopPercentage)),
-        (c"prophet_chance_k", milli(cp.mProphetChance)),
-        (c"research_frequency", cp.mResearchFrequency as i32),
-        (c"research_frequency_modifier_easy", cp.mResearchFrequencyModifierEasy as i32),
-        (c"research_frequency_modifier_hard", cp.mResearchFrequencyModifierHard as i32),
-        (c"drop_off_distance", cp.mDropOffDistance as i32),
-        (c"extra_resources", cp.mExtraResources as i32),
-        (c"town_center_upgrade_timer", cp.mTownCenterUpgradeTimer as i32),
-        (c"capitol_upgrade_timer", cp.mCapitolUpgradeTimer as i32),
-        (c"max_enabled_managers", cp.mMaxEnabledManagers as i32),
-        (c"manager_attack_wait", cp.mManagerAttackWait as i32),
-        (c"manager_epoch_advance_wait", cp.mManagerEpochAdvanceWait as i32),
-        (c"enable_stock_production", cp.mEnableStockProduction as i32),
-        (c"enable_stock_resource", cp.mEnableStockResource as i32),
-        (c"enable_stock_civilization", cp.mEnableStockCivilization as i32),
-        (c"enable_stock_exploration", cp.mEnableStockExploration as i32),
-        (c"enable_stock_defense", cp.mEnableStockDefense as i32),
-        (c"enable_stock_build", cp.mEnableStockBuild as i32),
-        (c"enable_stock_5", cp.mLE80 as i32),
-        (c"enable_stock_research", cp.mEnableStockResearch as i32),
-        (c"enable_stock_combat", cp.mEnableStockCombat as i32),
-        (c"enable_interval_k", milli(cp.mEnableInterval)),
-        (c"military_count_weight_k", milli(cp.mMilitaryCountWeight)),
-        (c"worker_count_weight_k", milli(cp.mWorkerCountWeight)),
-        (c"units_per_anti_air", cp.mUnitsPerAntiAirBuilding as i32),
-        (c"units_per_airport", cp.mUnitsPerAirport as i32),
-        (c"units_per_archery_range", cp.mUnitsPerArcheryRange as i32),
-        (c"units_per_barracks", cp.mUnitsPerBarracks as i32),
-        (c"units_per_dock", cp.mUnitsPerDock as i32),
-        (c"units_per_granary", cp.mUnitsPerGranary as i32),
-        (c"units_per_hospital", cp.mUnitsPerHospital as i32),
-        (c"units_per_cyber_factory", cp.mUnitsPerCyberFactory as i32),
-        (c"units_per_cyber_lab", cp.mUnitsPerCyberLab as i32),
-        (c"units_per_naval_yard", cp.mUnitsPerNavalYard as i32),
-        (c"units_per_university", cp.mUnitsPerUniversity as i32),
-        (c"units_per_siege_factory", cp.mUnitsPerSiegeFactory as i32),
-        (c"units_per_space_dock", cp.mUnitsPerSpaceDock as i32),
-        (c"units_per_stable", cp.mUnitsPerStable as i32),
-        (c"units_per_tank_factory", cp.mUnitsPerTankFactory as i32),
-        (c"units_per_temple", cp.mUnitsPerTemple as i32),
-        (c"units_per_tower", cp.mUnitsPerTower as i32),
-        (c"tower_spacing_k", milli(cp.mTowerSpacing)),
-        (c"ships_to_maintain_dm_easy", cp.mShipsToMaintainDMEasy as i32),
-        (c"ships_to_maintain_dm_medium", cp.mShipsToMaintainDMMedium as i32),
-        (c"ships_to_maintain_dm_hard", cp.mShipsToMaintainDMHard as i32),
-        (c"ships_to_maintain_easy", cp.mShipsToMaintainEasy as i32),
-        (c"ships_to_maintain_medium", cp.mShipsToMaintainMedium as i32),
-        (c"ships_to_maintain_hard", cp.mShipsToMaintainHard as i32),
-        (c"ship_maintenance_timer", cp.mShipMaintenanceTimer as i32),
-        (c"defensive_unit_update_easy", cp.mDefensiveUnitUpdateEasy as i32),
-        (c"defensive_unit_update_medium", cp.mDefensiveUnitUpdateMedium as i32),
-        (c"defensive_unit_update_hard", cp.mDefensiveUnitUpdateHard as i32),
-        (c"dm_defensive_unit_update_easy", cp.mDMDefensiveUnitUpdateEasy as i32),
-        (c"dm_defensive_unit_update_medium", cp.mDMDefensiveUnitUpdateMedium as i32),
-        (c"dm_defensive_unit_update_hard", cp.mDMDefensiveUnitUpdateHard as i32),
-        (c"town_guard_update_easy", cp.mTownGuardUpdateEasy as i32),
-        (c"town_guard_update_medium", cp.mTownGuardUpdateMedium as i32),
-        (c"town_guard_update_hard", cp.mTownGuardUpdateHard as i32),
-        (c"dm_town_guard_update_easy", cp.mDMTownGuardUpdateEasy as i32),
-        (c"dm_town_guard_update_medium", cp.mDMTownGuardUpdateMedium as i32),
-        (c"dm_town_guard_update_hard", cp.mDMTownGuardUpdateHard as i32),
-        (c"island_expansion_timer_easy", cp.mIslandExpansionTimerEasy as i32),
-        (c"island_expansion_timer_medium", cp.mIslandExpansionTimerMedium as i32),
-        (c"island_expansion_timer_hard", cp.mIslandExpansionTimerHard as i32),
-        (c"dm_attack_frequency_modifier_easy_k", milli(cp.mDMAttackFrequencyModifierEasy)),
-        (c"dm_attack_frequency_modifier_medium_k", milli(cp.mDMAttackFrequencyModifierMedium)),
-        (c"dm_attack_frequency_modifier_hard_k", milli(cp.mDMAttackFrequencyModifierHard)),
-        (c"dm_initial_attack_modifier_easy_k", milli(cp.mDMInitialAttackModifierEasy)),
-        (c"dm_initial_attack_modifier_medium_k", milli(cp.mDMInitialAttackModifierMedium)),
-        (c"dm_initial_attack_modifier_hard_k", milli(cp.mDMInitialAttackModifierHard)),
+        (c"assist_allies_delay_easy", cp.assist_allies_delay_easy as i32),
+        (c"assist_allies_delay_medium", cp.assist_allies_delay_medium as i32),
+        (c"assist_allies_delay_hard", cp.assist_allies_delay_hard as i32),
+        (c"naval_unit_weight_k", milli(cp.naval_unit_weight)),
+        (c"air_unit_weight_k", milli(cp.air_unit_weight)),
+        (c"max_flame_throwers", cp.max_flame_throwers as i32),
+        (c"unit_cost_medium_k", milli(cp.unit_cost_medium)),
+        (c"carrier_max_per_group", cp.carrier_max_per_group as i32),
+        (c"carrier_pop_percentage_k", milli(cp.carrier_pop_percentage)),
+        (c"carrier_chance_k", milli(cp.carrier_chance)),
+        (c"num_air_explorers", cp.num_air_explorers as i32),
+        (c"computer_aggression_k", milli(cp.computer_aggression)),
+        (c"attack_enemy_chance", cp.attack_enemy_chance as i32),
+        (c"attack_to_claim_resource_chance", cp.attack_to_claim_resource_chance as i32),
+        (c"attack_for_revenge_chance", cp.attack_for_revenge_chance as i32),
+        (c"attack_group_size_min", cp.attack_group_size_min as i32),
+        (c"attack_group_size_max", cp.attack_group_size_max as i32),
+        (c"attack_frequency_per_epoch_k", milli(cp.attack_frequency_per_epoch)),
+        (c"attack_frequency_modifier_easy", cp.attack_frequency_modifier_easy as i32),
+        (c"attack_frequency_modifier_hard", cp.attack_frequency_modifier_hard as i32),
+        (c"attack_frequency_floor", cp.attack_frequency_floor as i32),
+        (c"attack_frequency_ceiling", cp.attack_frequency_ceiling as i32),
+        (c"attack_frequency_min", cp.attack_frequency_min as i32),
+        (c"attack_frequency_max", cp.attack_frequency_max as i32),
+        (c"initial_attack_delay_per_epoch", cp.initial_attack_delay_per_epoch as i32),
+        (c"attack_delay_modifier_easy", cp.attack_delay_modifier_easy as i32),
+        (c"attack_delay_modifier_hard", cp.attack_delay_modifier_hard as i32),
+        (c"attack_delay_floor", cp.attack_delay_floor as i32),
+        (c"attack_delay_ceiling", cp.attack_delay_ceiling as i32),
+        (c"initial_attack_delay_min", cp.initial_attack_delay_min as i32),
+        (c"initial_attack_delay_max", cp.initial_attack_delay_max as i32),
+        (c"specialized_unit_percentage_k", milli(cp.specialized_unit_percentage)),
+        (c"attack_group_modifier_easy", cp.attack_group_modifier_easy as i32),
+        (c"attack_group_modifier_medium", cp.attack_group_modifier_medium as i32),
+        (c"attack_group_modifier_hard", cp.attack_group_modifier_hard as i32),
+        (c"rps_selection_non_islands_k", milli(cp.rps_selection_non_islands)),
+        (c"rps_selection_islands_k", milli(cp.rps_selection_islands)),
+        (c"specialized_unit_chance_k", milli(cp.specialized_unit_chance)),
+        (c"bonzai_attack_level", cp.bonzai_attack_level as i32),
+        (c"dm_early_attack_time", cp.dm_early_attack_time as i32),
+        (c"dm_early_attack_scale_k", milli(cp.dm_early_attack_scale)),
+        (c"town_guard_percentage_k", milli(cp.town_guard_percentage)),
+        (c"citizen_percentage_k", milli(cp.citizen_percentage)),
+        (c"unit_cost_reduction_easy", cp.unit_cost_reduction_easy as i32),
+        (c"unit_cost_reduction_hard", cp.unit_cost_reduction_hard as i32),
+        (c"defense_group_size_min", cp.defense_group_size_min as i32),
+        (c"defense_group_size_max", cp.defense_group_size_max as i32),
+        (c"epoch_frequency_min", cp.epoch_frequency_min as i32),
+        (c"epoch_frequency_max", cp.epoch_frequency_max as i32),
+        (c"epoch_catch_up_min", cp.epoch_catch_up_min as i32),
+        (c"epoch_catch_up_max", cp.epoch_catch_up_max as i32),
+        (c"epoch_catch_up_easy_k", milli(cp.epoch_catch_up_easy)),
+        (c"epoch_catch_up_hard_k", milli(cp.epoch_catch_up_hard)),
+        (c"epoch_catch_up_deathmatch_k", milli(cp.epoch_catch_up_deathmatch)),
+        (c"epoch_frequency_modifier_easy", cp.epoch_frequency_modifier_easy as i32),
+        (c"epoch_frequency_modifier_hard", cp.epoch_frequency_modifier_hard as i32),
+        (c"expansion_timer_easy", cp.expansion_timer_easy as i32),
+        (c"expansion_timer_medium", cp.expansion_timer_medium as i32),
+        (c"expansion_timer_hard", cp.expansion_timer_hard as i32),
+        (c"guard_continent_percentage_k", milli(cp.guard_continent_percentage)),
+        (c"guard_chokepoint_air_percentage_k", milli(cp.guard_chokepoint_air_percentage)),
+        (c"guard_chokepoint_percentage_k", milli(cp.guard_chokepoint_percentage)),
+        (c"guard_high_ground_percentage_k", milli(cp.guard_high_ground_percentage)),
+        (c"guard_town_percentage_k", milli(cp.guard_town_percentage)),
+        (c"guard_town_land_percentage_k", milli(cp.guard_town_land_percentage)),
+        (c"guard_waterway_percentage_k", milli(cp.guard_waterway_percentage)),
+        (c"hero_max_per_group", cp.hero_max_per_group as i32),
+        (c"hero_pop_percentage_k", milli(cp.hero_pop_percentage)),
+        (c"hero_chance_k", milli(cp.hero_chance)),
+        (c"num_improved_unit_types", cp.num_improved_unit_types as i32),
+        (c"num_improved_attributes", cp.num_improved_attributes as i32),
+        (c"replenish_delay_min", cp.replenish_delay_min as i32),
+        (c"replenish_delay_max", cp.replenish_delay_max as i32),
+        (c"num_land_explorers", cp.num_land_explorers as i32),
+        (c"num_sea_explorers", cp.num_sea_explorers as i32),
+        (c"num_choke_points_to_guard", cp.num_choke_points_to_guard as i32),
+        (c"anti_air_max", cp.anti_air_max as i32),
+        (c"airport_max", cp.airport_max as i32),
+        (c"archery_range_max", cp.archery_range_max as i32),
+        (c"barracks_max", cp.barracks_max as i32),
+        (c"dock_max", cp.dock_max as i32),
+        (c"granary_max", cp.granary_max as i32),
+        (c"hospital_max", cp.hospital_max as i32),
+        (c"cyber_factory_max", cp.cyber_factory_max as i32),
+        (c"cyber_lab_max", cp.cyber_lab_max as i32),
+        (c"naval_yard_max", cp.naval_yard_max as i32),
+        (c"university_max", cp.university_max as i32),
+        (c"siege_factory_max", cp.siege_factory_max as i32),
+        (c"space_dock_max", cp.space_dock_max as i32),
+        (c"stable_max", cp.stable_max as i32),
+        (c"tank_factory_max", cp.tank_factory_max as i32),
+        (c"temple_max", cp.temple_max as i32),
+        (c"tower_max", cp.tower_max as i32),
+        (c"defensive_unit_cap_k", milli(cp.defensive_unit_cap)),
+        (c"siege_weapon_percentage_k", milli(cp.siege_weapon_percentage)),
+        (c"max_attack_response_range_k", milli(cp.max_attack_response_range)),
+        (c"min_military_buildings_easy", cp.min_military_buildings_easy as i32),
+        (c"min_military_buildings_easy_dm", cp.min_military_buildings_easy_dm as i32),
+        (c"min_military_buildings_medium", cp.min_military_buildings_medium as i32),
+        (c"min_military_buildings_medium_dm", cp.min_military_buildings_medium_dm as i32),
+        (c"min_military_buildings_hard", cp.min_military_buildings_hard as i32),
+        (c"min_military_buildings_hard_dm", cp.min_military_buildings_hard_dm as i32),
+        (c"military_pop_percentage_k", milli(cp.military_pop_percentage)),
+        (c"aid_threat_threshold_k", milli(cp.aid_threat_threshold)),
+        (c"pop_limit_adjustment_easy", cp.pop_limit_adjustment_easy as i32),
+        (c"pop_limit_adjustment_medium", cp.pop_limit_adjustment_medium as i32),
+        (c"pop_limit_adjustment_hard", cp.pop_limit_adjustment_hard as i32),
+        (c"priest_max_per_group", cp.priest_max_per_group as i32),
+        (c"priest_pop_percentage_k", milli(cp.priest_pop_percentage)),
+        (c"priest_chance_k", milli(cp.priest_chance)),
+        (c"prophet_max_per_group", cp.prophet_max_per_group as i32),
+        (c"prophet_pop_percentage_k", milli(cp.prophet_pop_percentage)),
+        (c"prophet_chance_k", milli(cp.prophet_chance)),
+        (c"research_frequency", cp.research_frequency as i32),
+        (c"research_frequency_modifier_easy", cp.research_frequency_modifier_easy as i32),
+        (c"research_frequency_modifier_hard", cp.research_frequency_modifier_hard as i32),
+        (c"drop_off_distance", cp.drop_off_distance as i32),
+        (c"extra_resources", cp.extra_resources as i32),
+        (c"town_center_upgrade_timer", cp.town_center_upgrade_timer as i32),
+        (c"capitol_upgrade_timer", cp.capitol_upgrade_timer as i32),
+        (c"max_enabled_managers", cp.max_enabled_managers as i32),
+        (c"manager_attack_wait", cp.manager_attack_wait as i32),
+        (c"manager_epoch_advance_wait", cp.manager_epoch_advance_wait as i32),
+        (c"enable_stock_production", cp.enable_stock_production as i32),
+        (c"enable_stock_resource", cp.enable_stock_resource as i32),
+        (c"enable_stock_civilization", cp.enable_stock_civilization as i32),
+        (c"enable_stock_exploration", cp.enable_stock_exploration as i32),
+        (c"enable_stock_defense", cp.enable_stock_defense as i32),
+        (c"enable_stock_build", cp.enable_stock_build as i32),
+        (c"enable_stock_5", cp.le80 as i32),
+        (c"enable_stock_research", cp.enable_stock_research as i32),
+        (c"enable_stock_combat", cp.enable_stock_combat as i32),
+        (c"enable_interval_k", milli(cp.enable_interval)),
+        (c"military_count_weight_k", milli(cp.military_count_weight)),
+        (c"worker_count_weight_k", milli(cp.worker_count_weight)),
+        (c"units_per_anti_air", cp.units_per_anti_air_building as i32),
+        (c"units_per_airport", cp.units_per_airport as i32),
+        (c"units_per_archery_range", cp.units_per_archery_range as i32),
+        (c"units_per_barracks", cp.units_per_barracks as i32),
+        (c"units_per_dock", cp.units_per_dock as i32),
+        (c"units_per_granary", cp.units_per_granary as i32),
+        (c"units_per_hospital", cp.units_per_hospital as i32),
+        (c"units_per_cyber_factory", cp.units_per_cyber_factory as i32),
+        (c"units_per_cyber_lab", cp.units_per_cyber_lab as i32),
+        (c"units_per_naval_yard", cp.units_per_naval_yard as i32),
+        (c"units_per_university", cp.units_per_university as i32),
+        (c"units_per_siege_factory", cp.units_per_siege_factory as i32),
+        (c"units_per_space_dock", cp.units_per_space_dock as i32),
+        (c"units_per_stable", cp.units_per_stable as i32),
+        (c"units_per_tank_factory", cp.units_per_tank_factory as i32),
+        (c"units_per_temple", cp.units_per_temple as i32),
+        (c"units_per_tower", cp.units_per_tower as i32),
+        (c"tower_spacing_k", milli(cp.tower_spacing)),
+        (c"ships_to_maintain_dm_easy", cp.ships_to_maintain_dm_easy as i32),
+        (c"ships_to_maintain_dm_medium", cp.ships_to_maintain_dm_medium as i32),
+        (c"ships_to_maintain_dm_hard", cp.ships_to_maintain_dm_hard as i32),
+        (c"ships_to_maintain_easy", cp.ships_to_maintain_easy as i32),
+        (c"ships_to_maintain_medium", cp.ships_to_maintain_medium as i32),
+        (c"ships_to_maintain_hard", cp.ships_to_maintain_hard as i32),
+        (c"ship_maintenance_timer", cp.ship_maintenance_timer as i32),
+        (c"defensive_unit_update_easy", cp.defensive_unit_update_easy as i32),
+        (c"defensive_unit_update_medium", cp.defensive_unit_update_medium as i32),
+        (c"defensive_unit_update_hard", cp.defensive_unit_update_hard as i32),
+        (c"dm_defensive_unit_update_easy", cp.dm_defensive_unit_update_easy as i32),
+        (c"dm_defensive_unit_update_medium", cp.dm_defensive_unit_update_medium as i32),
+        (c"dm_defensive_unit_update_hard", cp.dm_defensive_unit_update_hard as i32),
+        (c"town_guard_update_easy", cp.town_guard_update_easy as i32),
+        (c"town_guard_update_medium", cp.town_guard_update_medium as i32),
+        (c"town_guard_update_hard", cp.town_guard_update_hard as i32),
+        (c"dm_town_guard_update_easy", cp.dm_town_guard_update_easy as i32),
+        (c"dm_town_guard_update_medium", cp.dm_town_guard_update_medium as i32),
+        (c"dm_town_guard_update_hard", cp.dm_town_guard_update_hard as i32),
+        (c"island_expansion_timer_easy", cp.island_expansion_timer_easy as i32),
+        (c"island_expansion_timer_medium", cp.island_expansion_timer_medium as i32),
+        (c"island_expansion_timer_hard", cp.island_expansion_timer_hard as i32),
+        (c"dm_attack_frequency_modifier_easy_k", milli(cp.dm_attack_frequency_modifier_easy)),
+        (c"dm_attack_frequency_modifier_medium_k", milli(cp.dm_attack_frequency_modifier_medium)),
+        (c"dm_attack_frequency_modifier_hard_k", milli(cp.dm_attack_frequency_modifier_hard)),
+        (c"dm_initial_attack_modifier_easy_k", milli(cp.dm_initial_attack_modifier_easy)),
+        (c"dm_initial_attack_modifier_medium_k", milli(cp.dm_initial_attack_modifier_medium)),
+        (c"dm_initial_attack_modifier_hard_k", milli(cp.dm_initial_attack_modifier_hard)),
         (c"mining_limit", g.me.mining_limit),
     ]
 }
@@ -1417,12 +1414,12 @@ impl crate::units::player::PlayerMutation for DiplomacyOrder<'_> {
             let a = world.player_by_handle(me)?;
             let b = target.player();
             if target.id() != self.other
-                || (a.rts.mSaveVisMap && b.rts.mSaveVisMap && (a.lists.is_none() || b.lists.is_none()))
+                || (a.rts.save_vis_map && b.rts.save_vis_map && (a.lists.is_none() || b.lists.is_none()))
             {
                 return None;
             }
             if world.population_rules.is_none()
-                && world.players().any(|(_, p)| p.fields.mWonderState.powers.contains(&4))
+                && world.players().any(|(_, p)| p.fields.wonder_state.powers.contains(&4))
             {
                 return None;
             }
@@ -1513,13 +1510,13 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let n = int_at(l, 2);
     let grant = s.read(|world, state| {
         let c = g.own_in(world, state, raw_id)?;
-        let capacity = c.class_in(world)?.unit_class().fields.mGarrisonCapacity;
+        let capacity = c.class_in(world)?.unit_class().fields.garrison_capacity;
         if n <= 0 || !c.is_built() || c.hit_points() <= 0 || capacity <= 0 {
             return None;
         }
         let fields = c.complex_fields();
-        let count = fields.mGarrisonCount.wrapping_add(n);
-        Some((c.key(), count, fields.mGarrisonPopulation))
+        let count = fields.garrison_count.wrapping_add(n);
+        Some((c.key(), count, fields.garrison_population))
     });
     let done = grant.is_some_and(|(unit, count, population)| {
         let command = s.command();

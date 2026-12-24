@@ -1,8 +1,8 @@
 //! The classes a unit class and a unit object are: their own and their bases, as data.
 //!
 //! - A unit class's follow from its category: the class is built from the record's category alone, and only the
-//!   constructor writes `mCategory`.
-//! - A unit object's follow from `mObjectKind`. `mComplexUnit` does not tell: `Init` sets it, a reset clears it, and a
+//!   constructor writes `category`.
+//! - A unit object's follow from `object_kind`. `complex_unit` does not tell: `Init` sets it, a reset clears it, and a
 //!   load builds orphans of either class.
 
 use crate::unit_ids::EEUnitCategory;

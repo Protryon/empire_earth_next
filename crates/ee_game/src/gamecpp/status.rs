@@ -18,7 +18,7 @@ pub(crate) struct Status {
 impl Status {
     fn of(world: &ee_sim::World) -> Self {
         let rts = world.rts_record;
-        Self { physics: PhysicsStatus::of(world), game_speed: rts.mGameSpeed, has_map: rts.mMap.is_some() }
+        Self { physics: PhysicsStatus::of(world), game_speed: rts.game_speed, has_map: rts.map.is_some() }
     }
 }
 
@@ -47,11 +47,11 @@ mod tests {
         let cell = crate::sim_world::WorldCell::isolated();
         cell.update(Location::caller(), |world| {
             world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-                mGameTime: 80,
-                mNumTicksDone: 2,
+                game_time: 80,
+                num_ticks_done: 2,
                 ..Default::default()
             });
-            (world.rts_record.mGameSpeed, world.rts_record.mMap) = (1.5, ee_sim::ids::MapHandle::from_raw(7));
+            (world.rts_record.game_speed, world.rts_record.map) = (1.5, ee_sim::ids::MapHandle::from_raw(7));
             // another thread does not wait for this edit
             let seen = std::thread::scope(|threads| threads.spawn(|| cell.status.latest()).join().unwrap());
             assert_eq!(seen, Status::default());

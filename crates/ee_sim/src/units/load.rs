@@ -119,7 +119,7 @@ impl Load {
         self.boarding_line(unit, |handle| {
             let view = crate::world::UnitView::from_world_handle(world, handle)?;
             let rts = view.rts_fields();
-            Some((view.location_in(world), (rts.mTileX, rts.mTileY)))
+            Some((view.location_in(world), (rts.tile_x, rts.tile_y)))
         })
     }
 
@@ -221,7 +221,7 @@ fn put(goal: GoalId, state: Load, sim_world: &mut crate::World) {
     GoalUpdate::Manifest(Edit::Replace(state)).apply_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world);
 }
 
-/// What a container's class answers (`mUnitClass`'s fields).
+/// What a container's class answers (`unit_class`'s fields).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LoadClass {
     pub garrison_capacity: i32,
@@ -346,7 +346,7 @@ pub trait LoadHost: GoalHost {
         sim_world: &crate::World,
     ) -> Replacement;
     fn clear_goals(&mut self, unit: UnitHandle, index: i64, sim_world: &mut crate::World);
-    /// the unit's `mContainer`
+    /// the unit's `container`
     fn holder(&mut self, unit: UnitHandle, sim_world: &crate::World) -> Option<UnitHandle>;
     /// the unit drops its resource at the container when it carries some the container takes
     fn deposit(&mut self, unit: UnitHandle, container: Option<UnitHandle>, sim_world: &mut crate::World);
@@ -519,7 +519,7 @@ impl crate::units::dop_records::RecordUpdate<UnitHandle> for RemovePassenger {
     type Output = GoalEffect;
     fn apply(self, world: &mut crate::World, container: UnitHandle) -> Self::Output {
         let cx = &world.units().get_by_handle(container).expect("a unit handle").complex;
-        let link = if self.current_kind.is_some() { cx.mGoalState } else { cx.mActiveGoal };
+        let link = if self.current_kind.is_some() { cx.goal_state } else { cx.active_goal };
         let Some(record) = link.and_then(|id| world.goals_mut().get_mut(id)) else { return GoalEffect::Done };
         let matches = self.current_kind.map_or_else(|| is_load(record.kind), |kind| record.kind == kind);
         match &mut record.state {
@@ -918,7 +918,7 @@ impl LoadingAction {
             .map(Ok);
         }
         let _ = super::uc_body::UnitEdit::PhysicsAction(3).apply_in(world, unit);
-        if matches!(world.units().get(key)?.complex.mAnimation, 7 | 8) {
+        if matches!(world.units().get(key)?.complex.animation, 7 | 8) {
             return None;
         }
         match world.try_gameplay_draw() {
@@ -930,7 +930,7 @@ impl LoadingAction {
     fn animation(world: &crate::World, key: crate::ids::UnitId, draw: f32) -> Option<Self> {
         let view = crate::world::UnitView::from_world_id(world, key)?;
         Some(Self::Animate(waiting_animation(draw, || {
-            view.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls)
+            view.stats().is_some_and(|s| s.upgrade().fields.can_fire_over_walls)
         })))
     }
 }
@@ -1880,8 +1880,8 @@ mod tests {
             w.goals_mut().set_kind_state(id, GoalKind::Load(state.into()));
         }
         let mut container = Box::new(crate::world::Unit::new(true));
-        container.complex.mActiveGoal = Some(active);
-        container.complex.mGoalState = Some(current);
+        container.complex.active_goal = Some(active);
+        container.complex.goal_state = Some(current);
         let (_, handle) = w.units_mut().insert(container, false);
         let leave =
             |world: &mut crate::World, current_kind| RemovePassenger { unit: U1, current_kind }.apply(world, handle);
@@ -1909,8 +1909,8 @@ mod tests {
         let mut register = |saved| {
             let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
             let unit = world.units_mut().get_mut(key).unwrap();
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mComplexUnit = Some(key);
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.complex_unit = Some(key);
             world.unit_ids.register(saved, Some(handle));
             (key, handle)
         };

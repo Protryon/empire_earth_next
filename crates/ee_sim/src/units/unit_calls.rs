@@ -16,17 +16,17 @@ pub(crate) fn unit_is_passable_by(
     class: Option<&crate::world::UnitClass>,
     other: Option<UnitHandle>,
 ) -> bool {
-    if unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT {
+    if unit.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT {
         return super::cu_world::is_passable_by(world, unit, class, other);
     }
     let Some(class) = class else { return false };
     let class = &class.fields;
-    !class.mBlocksTile
-        || (unit.unit.mHitPoints == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource)
-        || (class.mResourceType == EEResourceType::kResourceWood as i32
+    !class.blocks_tile
+        || (unit.unit.hit_points == 0 && class.category != EEUnitCategory::kUnitCategoryResource)
+        || (class.resource_type == EEResourceType::kResourceWood as i32
             && crate::world::UnitView::from_world_handle(world, other)
                 .and_then(|o| o.stats())
-                .is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0))
+                .is_some_and(|s| (s.upgrade().fields.terrain_mask >> 14) & 1 != 0))
 }
 
 /// The receiver of the next lifecycle callback. Never carry this choice
@@ -38,7 +38,7 @@ pub(crate) struct LifecycleUnit {
 }
 impl LifecycleUnit {
     pub(crate) fn read(handle: crate::ids::UnitHandle, row: Option<&crate::world::Unit>) -> Self {
-        Self { handle, complex: row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT) }
+        Self { handle, complex: row.is_some_and(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT) }
     }
 }
 
@@ -94,7 +94,7 @@ impl NodeRelease {
         if step
             .key
             .and_then(|id| step.world.units().get(id))
-            .is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
+            .is_some_and(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)
         {
             return Self::Model(super::cu_life::PendingModelRelease::free_parts(step));
         }
@@ -115,7 +115,7 @@ pub mod game {
     use crate::world::game_hooks::GameWorld;
 
     fn is_complex(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &crate::World) -> bool {
-        rec::with_unit_in(owner, unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, sim_world)
+        rec::with_unit_in(owner, unit, |u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT, sim_world)
             .unwrap_or(false)
     }
 
@@ -204,7 +204,7 @@ pub mod game {
         let source = crate::units::unit_queries::UnitQueries { unit: Some(unit), class: None };
         let complex = source.inspect_link_for(
             owner,
-            |_, row| row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
+            |_, row| row.is_some_and(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT),
             sim_world,
         );
         if complex {
@@ -213,7 +213,7 @@ pub mod game {
     }
     /// Give a unit that a map, a saved game or the editor brings the model it has none of yet.
     pub fn restore_model(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
-        let foundation = sim_world.units().get_by_handle(unit).is_some_and(|u| u.complex.mIsFoundation);
+        let foundation = sim_world.units().get_by_handle(unit).is_some_and(|u| u.complex.is_foundation);
         install_model(owner, unit, foundation, sim_world);
     }
 }
