@@ -200,8 +200,6 @@ fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
 // ---------------------------------------------------------------------------------------------------------------
 // The game's reads
 
-const NO_TILE: i32 = -10000;
-
 /// `kNextSiteDangerRange`, `kNextTowerRange`, `kNextHuntMax`, `kNextHomeRange`, `kNextDropReach`,
 /// `kNextDropSlack`, `kNextWoodSlack`, `kNextPatchPlaces`, `kNextHuntRange`, `kNextRouteStep`, `kNextRouteMargin`,
 /// `kNextBuildHome`
@@ -267,9 +265,9 @@ fn hp(u: &UnitView<'_>) -> i32 {
     u.hit_points() as i32
 }
 
+/// The tile to measure from: far from everything while the unit is off the map.
 fn xy(u: &UnitView<'_>) -> (i32, i32) {
-    let (x, y) = u.tile_xy();
-    (x as i32, y as i32)
+    u.rts_fields().tile_or_far().into()
 }
 
 /// hit points x attack (`EECPNextStrength`, as EECPArmyThreat weighs an army)
@@ -286,7 +284,7 @@ fn soldier_class(u: &UnitView<'_>, c: &ClassView<'_>) -> bool {
 
 /// `EECPNextResourceLeft`: some left, on the map
 fn resource_left(world: &crate::World, u: &UnitView<'_>) -> bool {
-    u.resource_amount() > 0 && u.tile_in(world).is_some() && xy(u).0 != NO_TILE
+    u.resource_amount() > 0 && u.tile_in(world).is_some() && u.tile_xy().is_some()
 }
 
 /// `EECPNextShootRange`: the range in tiles of a building that shoots (0: it does not)
@@ -323,8 +321,7 @@ impl<'t> std::ops::Deref for G<'t> {
 impl<'t> Seat<'t> {
     /// The placement can exist before a town centre has been chosen.
     fn town_tile(&self) -> Option<(i32, i32)> {
-        let [x, y] = self.me.player().computer()?.objects.placement.as_ref()?.town_tile();
-        (x != NO_TILE).then_some((x, y))
+        self.me.player().computer()?.objects.placement.as_ref()?.town.map(Into::into)
     }
 
     fn in_danger(&self, x: i32, y: i32) -> bool {
@@ -680,7 +677,7 @@ fn update_home(world: &crate::World, me: CpHandle, town: Option<(i32, i32)>, s: 
                 || !WANTED[r as usize]
                 || u.resource_amount() <= 0
                 || u.tile_in(world).is_none()
-                || xy(&u).0 == NO_TILE
+                || u.tile_xy().is_none()
             {
                 continue;
             }
@@ -1697,8 +1694,7 @@ fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i3
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class_in(world)?))) {
         kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
         kc = kclass.unit_type().raw() as i32;
-        let (kx, ky) = xy(k);
-        if kx != NO_TILE {
+        if let Some([kx, ky]) = k.rts_fields().tile_xy {
             kd = isqrt(d2(kx, ky, x, y));
         }
         kind = if kp == 0 {
@@ -1744,13 +1740,10 @@ fn around(
             continue;
         }
         for (u, c) in living(world, o) {
-            if u.stats().is_none()
-                || world.units().key_of_opt(c.complex_fields().container).is_some()
-                || xy(&u).0 == NO_TILE
-            {
+            if u.stats().is_none() || world.units().key_of_opt(c.complex_fields().container).is_some() {
                 continue;
             }
-            let (ux, uy) = xy(&u);
+            let Some([ux, uy]) = u.rts_fields().tile_xy else { continue };
             let dd = d2(ux, uy, x, y);
             let Some(k) = u.class_in(world) else { continue };
             if is_own {
@@ -1793,12 +1786,7 @@ fn around(
 
 fn town_distance(player: PlayerView<'_>, x: i32, y: i32) -> i32 {
     let Some(town) = player.player().computer().and_then(|c| c.objects.placement.as_ref()) else { return -1 };
-    let [tx, ty] = town.town_tile();
-    if tx == NO_TILE {
-        -1
-    } else {
-        isqrt(d2(x, y, tx, ty))
-    }
+    town.town.map_or(-1, |[tx, ty]| isqrt(d2(x, y, tx, ty)))
 }
 
 /// Hit bookkeeping never enters a callback. Read the live roster and unit
@@ -1814,12 +1802,11 @@ pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, un
     let Some(roster) = WorldView::from_world(world) else { return };
     let Some(u) = UnitView::from_world_handle(world, unit) else { return };
     let Some(c) = u.complex_unit_in(world) else { return };
-    if u.class_in(world).map(|k| k.category()) != Some(EEUnitCategory::kUnitCategoryLandCitizen) || xy(&u).0 == NO_TILE
-    {
+    if u.class_in(world).map(|k| k.category()) != Some(EEUnitCategory::kUnitCategoryLandCitizen) {
         return;
     }
+    let Some([x, y]) = u.rts_fields().tile_xy else { return };
     let now = roster.game_time() as i32;
-    let (x, y) = xy(&u);
     let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
     with_losses(world, id as usize, now, |_| ());

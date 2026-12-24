@@ -517,7 +517,7 @@ pub fn stop_active_group(host: &mut impl Host, selection: GroupRef, sim_world: &
 mod tests {
     use super::*;
     use crate::units::host::tests::{Call, MockHost};
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::units::players::PlayerRecord;
 
     const P: usize = 0x500;
@@ -533,7 +533,7 @@ mod tests {
             id,
             owner: id >> 24,
             player: r(player),
-            object_kind: EE_OBJECT_COMPLEX_UNIT,
+            object_kind: ObjectKind::ComplexUnit,
             unit_type: Some(unit_type),
             category: Some(category),
             hit_points: 100,

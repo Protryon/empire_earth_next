@@ -22,8 +22,9 @@ fn listed_modes(mut modes: Vec<VideoMode>) -> Vec<EeScreensVideoMode> {
 /// The current mode.
 #[cfg(not(test))]
 pub(crate) fn current_mode(_screen: u32) -> EeScreensVideoMode {
-    let graphics = crate::rts::graphics::current_graphics();
-    from_mode(graphics.and_then(|g| g.settings().with_screen(|screen| screen.mode)).unwrap_or_default())
+    let ui = crate::ui_runtime::ui_objects::ui();
+    let mode = ui.and_then(|ui| ui.owner.graphics().settings().with_screen(|screen| screen.mode));
+    from_mode(mode.unwrap_or_default())
 }
 
 fn from_mode(mode: VideoMode) -> EeScreensVideoMode {

@@ -182,7 +182,7 @@ mod tests {
         Resource::Last.stage(&mut world, id).unwrap();
         let last = world.units().get(id).unwrap().complex.last_resource.expect("the exhausted resource");
         let tree = world.units().get(last).unwrap();
-        assert_eq!((tree.rts.unit_id, tree.rts.tile_x, tree.rts.tile_y), (resource.raw(), 2, 1));
+        assert_eq!((tree.rts.unit_id, tree.rts.tile_xy), (resource.raw(), Some([2, 1])));
         assert!(!tree.rts.is_valid);
         // The load's own reference goes at the first tick, the citizen's stays.
         assert_eq!(world.units().holders(last), Some(2));
@@ -200,7 +200,7 @@ mod tests {
         assert!(world.units().is_empty());
         let mut live = Box::new(Unit::new(true));
         live.rts.unit_id = attacker.raw();
-        live.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        live.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (key, handle) = world.units_mut().insert(live, false);
         world.units_mut().register_saved_id(attacker, key);
         assert_eq!(native_target(&mut world, attacker, true), Ok(handle));

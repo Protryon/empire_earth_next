@@ -97,10 +97,10 @@ pub(crate) fn cur_t_scale(ctx: &CursorRead, sim_world: &ee_sim::World) -> f32 {
     )
 }
 pub(crate) fn cur_t_tile_x(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_x, sim_world) as i32
+    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_or_far()[0], sim_world) as i32
 }
 pub(crate) fn cur_t_tile_y(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_y, sim_world) as i32
+    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_or_far()[1], sim_world) as i32
 }
 pub(crate) fn cur_sel_air_base(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
     uc_is::is_air_base(r::class_of(selected(ctx, index, sim_world), sim_world), sim_world)
@@ -323,11 +323,8 @@ pub(crate) fn sbt_first_type(rec: &FormCallHead, sim_world: &ee_sim::World) -> C
 }
 pub(crate) fn sbt_send_unload(rec: &FormCallHead, sim_world: &ee_sim::World) {
     let first = unit_of(rec.o.first, sim_world);
-    let u = r::with_unit(first, |rec| rec.rts, sim_world);
-    send(
-        M::kMessageUnloadTransport,
-        &[id_of(first, sim_world), V::integer(u.tile_x as i64), V::integer(u.tile_y as i64)],
-    );
+    let [x, y] = r::with_unit(first, |rec| rec.rts.tile_or_far(), sim_world);
+    send(M::kMessageUnloadTransport, &[id_of(first, sim_world), V::integer(x.into()), V::integer(y.into())]);
 }
 pub(crate) fn send_research(unit: u32, technology: TechnologyId, shift: bool) {
     let values = [V::integer(unit as i64), V::integer(technology.raw().into()), V::integer(shift as i64)];
@@ -682,14 +679,14 @@ pub(crate) fn pl_gate_unhighlight(
 
 use crate::ui_host::ui_calls_ffi as uic;
 
-pub(crate) fn uim_pause() {
-    uic::ui_pause_graphics()
+pub(crate) fn uim_pause(owner: &crate::sim_world::WorldCell) {
+    owner.graphics_thread.pause()
 }
-pub(crate) fn uim_resume() {
-    crate::ui_runtime::ui_objects_ffi::resume_ui_graphics()
+pub(crate) fn uim_resume(owner: &crate::sim_world::WorldCell) {
+    owner.graphics_thread.resume()
 }
-pub(crate) fn ui_resume_graphics() {
-    crate::ui_runtime::ui_objects_ffi::resume_ui_graphics()
+pub(crate) fn ui_resume_graphics(owner: &crate::sim_world::WorldCell) {
+    owner.graphics_thread.resume()
 }
 /// `gUserInterface->OpenForm(form)`.
 pub(crate) fn ev_open_form(form: Option<FormKey>) -> i32 {
@@ -1120,7 +1117,8 @@ pub(crate) fn mf_calamity_cast(rec: &FormCallHead, sim_world: &mut ee_sim::World
 }
 /// `mScroll->Update(gMouse->mPosition)`, once a frame.
 pub(crate) fn mf_scroll(rec: &FormCallHead, _sim_world: &mut ee_sim::World) {
-    let p = crate::rts::mouse::position();
+    let Some(owner) = rec.owner else { return };
+    let p = owner.mouse.position();
     // out of its slot, as in [`dispatch_action`]
     let Some(mut scroll) = crate::hud::main_form_fields::with_scroll(form(rec), Option::take).flatten() else { return };
     let mut world = CommandContext::new(rec.scope);
@@ -1203,7 +1201,7 @@ pub(crate) fn update_command(
     use crate::input::{command_units::gesture::Gesture, cu_direct as cu};
     use crate::ui_host::obj_direct;
     use ee_base::input::bindings::MouseButton;
-    let at = crate::gamecpp::msg_direct::mouse_position();
+    let at = owner.mouse.position();
     let mut drag = hud_model::command_drag();
     let changes = MouseButton::Right.entity().map(|button| button.button_changes()).unwrap_or_default();
     if changes.is_empty() {
@@ -1264,14 +1262,14 @@ pub(crate) fn update_command(
     }
 }
 
-fn release_bounds() {
-    use crate::ui_host::{obj_direct, tk_direct};
-    tk_direct::mouse_set_bounds(0.0, 0.0, obj_direct::window_size(false) as f32, obj_direct::window_size(true) as f32);
+fn release_bounds(owner: &crate::sim_world::WorldCell) {
+    use crate::ui_host::obj_direct::window_size;
+    owner.mouse.set_bounds([0.0, 0.0, window_size(false) as f32, window_size(true) as f32]);
 }
 
-pub(crate) fn cancel_selection() {
+pub(crate) fn cancel_selection(owner: &crate::sim_world::WorldCell) {
     if crate::iced_ui::hud_model::with_selection(|s| s.cancel()) {
-        release_bounds();
+        release_bounds(owner);
     }
 }
 
@@ -1286,7 +1284,7 @@ pub(crate) fn update_selection(
     use crate::editor::editor_object::selection::{Button, Gesture, Pointer};
     use crate::input::input_direct;
     use crate::ui_host::tk_direct;
-    let at = crate::gamecpp::msg_direct::mouse_position();
+    let at = owner.mouse.position();
     let view = owner.camera.viewport().view_rectangle;
     let input = Pointer {
         view,
@@ -1301,7 +1299,7 @@ pub(crate) fn update_selection(
     let mode = input_direct::map_modifiers(ee_base::input::bindings::MouseButton::Left);
     match gesture {
         Gesture::Begin => {
-            tk_direct::mouse_set_bounds(view.left, view.top, view.right, view.bottom);
+            owner.mouse.set_bounds([view.left, view.top, view.right, view.bottom]);
             return;
         }
         Gesture::SameType => {
@@ -1324,7 +1322,7 @@ pub(crate) fn update_selection(
         }
         Gesture::Cancel => {}
     }
-    release_bounds();
+    release_bounds(owner);
 }
 
 pub(crate) fn select_world(

@@ -480,7 +480,7 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
 pub(crate) fn run_mods(world: &crate::ui_runtime::world_form::WorldForm, sim_world: &mut ee_sim::World) {
     dispatch(world.key(), |editor| {
         if !editor.model.edit().suspended {
-            crate::mods::editor::run_asked(sim_world);
+            crate::mods::editor::run_asked(&editor.requests, sim_world);
         }
     });
 }

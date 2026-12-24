@@ -179,18 +179,23 @@ def audit(lines, seat, group, gun, at, until, costs):
                                          "citizen_kills", "boat_kills", "escort_losses")})
 
 
-def verify_scripts(info, detail, seat, scripts):
-    """The candidate may change its siege orders and optionally its raid clock."""
+def verify_scripts(info, detail, seat, scripts, groups=None):
+    """Only declared changes on the selected seat may differ from the original."""
     expected = info["scripts"].copy()
     engine = duel.ENGINES[seat-1]
+    group = f"{engine}/trial_groups.lua"
+    if group not in expected or not (groups or detail.get("siege_code")):
+        raise ValueError("missing private groups module or change declaration")
+    if groups:
+        expected[group] = duel.copper.digest(groups)
     for module, key in (("siege", "siege_code"), ("army", "raid_code")):
         name = f"{engine}/{module}.lua"
         if name not in expected:
             raise ValueError(f"missing original {name}")
         if key in detail:
             expected[name] = detail[key]
-    if (not detail.get("siege_code") or expected != duel.pair.fingerprint(scripts)
-            or expected.get(f"{engine}/trial_groups.lua") != detail["group_code"]
+    if (expected != duel.pair.fingerprint(scripts)
+            or expected[group] != detail["group_code"]
             or info["manifest"] != duel.copper.digest(scripts/"ais.json")):
         raise ValueError("unexpected change to combat scripts or manifest")
 
@@ -199,7 +204,8 @@ def verified_prefix(shorter, longer):
     """A longer observation of the same tactic must also replay the short one."""
     start, finish = [json.loads((p/"branch.json").read_text()) for p in (shorter, longer)]
     if (start["end_ms"] >= finish["end_ms"]
-            or any(start[k] != finish[k] for k in ("seed", "seat", "save", "at_ms", "group_code", "siege_code"))
+            or any(start[k] != finish[k] for k in ("seed", "seat", "save", "at_ms", "group_code"))
+            or any(start.get(k) != finish.get(k) for k in ("siege_code", "raid_code"))
             or duel.pair.fingerprint(shorter/"scripts") != duel.pair.fingerprint(longer/"scripts")):
         raise ValueError("not a longer run of the same branch")
     for name in ("ticks", "game.log"):
@@ -212,7 +218,7 @@ def verified_prefix(shorter, longer):
     return ticks
 
 
-def compare(base, requested, seat, group, gun, at, seconds, branches, *, earlier=None, original=None):
+def compare(base, requested, seat, group, gun, at, seconds, branches, *, earlier=None, original=None, groups=None):
     """Check the replay before measuring either side of the first contact."""
     checkpoint = base / f"checkpoint-{requested}.sav"
     resume = base / f"resume-{requested}"
@@ -234,6 +240,8 @@ def compare(base, requested, seat, group, gun, at, seconds, branches, *, earlier
         record["repeated"] = duel.copper.compare(original, base)
     if earlier and earlier.keys() != branches.keys():
         raise ValueError("expected a shorter replay for every branch")
+    if groups and not groups.keys() <= branches.keys():
+        raise ValueError("unexpected group script label")
     costs = exchange.prices()
     lines = list(fort.audit.LOG.path_lines(base/"game.log"))
     prefix = [line for line in lines if int(line.split()[1]) <= info["at_ms"]]
@@ -247,7 +255,7 @@ def compare(base, requested, seat, group, gun, at, seconds, branches, *, earlier
             raise ValueError(f"{label} does not cover the same encounter")
         if detail["end_ms"] != duel.copper.read_result(path)["game_ms"]:
             raise ValueError(f"{label} replay ended at a different time")
-        verify_scripts(info, detail, seat, path/"scripts")
+        verify_scripts(info, detail, seat, path/"scripts", (groups or {}).get(label))
         # Either replay can start sampling on the save tick or the next one.
         # Anchor both to the original, which has both observations.
         result = duel.copper.compare(base, path, allow_drift=True,
@@ -257,9 +265,13 @@ def compare(base, requested, seat, group, gun, at, seconds, branches, *, earlier
         same = isinstance(result, int)
         sample = prefix + list(fort.audit.LOG.path_lines(path/"game.log"))
         rows.append(dict(**record, arm=label, equal=result if same else result["equal_ticks"],
-                         active=int(not same), siege_code=detail["siege_code"], raid_code=detail.get("raid_code"),
+                         active=int(not same), siege_code=detail.get("siege_code"), raid_code=detail.get("raid_code"),
                          prefix=verified_prefix(earlier[label], path) if earlier else None,
                          **audit(sample, seat, group, gun, at, end, costs)))
+    if groups:
+        for row in rows:
+            code = groups.get(row["arm"])
+            row["groups_code"] = duel.copper.digest(code) if code else None
     return rows
 
 
@@ -272,11 +284,16 @@ if __name__ == "__main__":
         parser.add_argument("--"+name, type=int, required=True)
     parser.add_argument("--branch", nargs=2, action="append", metavar=("NAME", "PATH"), required=True)
     parser.add_argument("--earlier", nargs=2, action="append", metavar=("NAME", "PATH"), default=[])
+    parser.add_argument("--groups", nargs=2, action="append", metavar=("NAME", "SCRIPT"), default=[],
+                        help="verify the declared groups.lua for a branch that changes group orders")
     parser.add_argument("--original", type=Path, help="uninterrupted game before requesting the checkpoint")
     args = parser.parse_args()
     trials = {label: Path(path) for label, path in args.branch}
     previous = {label: Path(path) for label, path in args.earlier}
-    if len(trials) != len(args.branch) or "base" in trials or len(previous) != len(args.earlier):
+    modules = {label: Path(path) for label, path in args.groups}
+    if (len(trials) != len(args.branch) or "base" in trials or len(previous) != len(args.earlier)
+            or len(modules) != len(args.groups)):
         parser.error("use distinct branch labels other than base")
     fort.panel.write(args.output, compare(args.source, args.checkpoint, args.seat, args.group, args.gun,
-                                         args.at_ms, args.seconds, trials, earlier=previous, original=args.original))
+                                         args.at_ms, args.seconds, trials, earlier=previous, original=args.original,
+                                         groups=modules))

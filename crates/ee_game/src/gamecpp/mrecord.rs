@@ -6,7 +6,7 @@ use crate::app::game_options::EeAppOptionsPlayerFields;
 use ee_sim::netmsg::classes::CLASSES;
 use ee_sim::netmsg::ffi::{fixed_size, Incoming, Member, Outgoing, Source};
 use ee_sim::netmsg::records::{
-    netmsg_record_class, netmsg_record_field, netmsg_record_member, record_rules, EeNetMsgRecordField, NumericValue,
+    netmsg_record_class, record_field, record_member, record_rules, EeNetMsgRecordField, NumericValue,
     EE_NETMSG_RECORD_FIELD_BLOB, EE_NETMSG_RECORD_FIELD_LIST, EE_NETMSG_RECORD_FIELD_NONE,
     EE_NETMSG_RECORD_FIELD_STRING,
 };
@@ -141,7 +141,7 @@ pub(super) fn new_record_from(data: &[u8]) -> Option<NetMessage> {
     r.header.import(imported.header);
     for (i, member) in imported.members.iter().enumerate() {
         // member 0 is the fast selection id, then the record's members
-        let f = netmsg_record_field(class, i as u32);
+        let f = record_field(class, i as u32);
         match *member {
             Incoming::Fixed(wire) if i == 0 => r.fast_selection_id = wire[0],
             Incoming::Fixed(wire) => {
@@ -172,7 +172,7 @@ pub(crate) fn with_outgoing<R>(m: &NetMessage, run: impl FnOnce(u32, &Outgoing<'
     let mut members = Vec::with_capacity(field_count);
     members.push(Member::Fixed(fast));
     for n in 1..field_count as u32 {
-        let f = netmsg_record_field(class, n);
+        let f = record_field(class, n);
         members.push(match f.kind {
             EE_NETMSG_RECORD_FIELD_STRING => Member::Str(&r.string),
             EE_NETMSG_RECORD_FIELD_LIST => {
@@ -226,7 +226,7 @@ pub fn export_size(m: &NetMessage) -> u32 {
 
 /// Validate the declared member and its complete range before accessing the packed payload.
 fn field_range(kind: u8, index: u32, width: usize) -> Option<std::ops::Range<usize>> {
-    let field = netmsg_record_member(kind, index);
+    let field = record_member(kind, index);
     let start = field.offset as usize;
     let end = start.checked_add(width)?;
     (field.kind != EE_NETMSG_RECORD_FIELD_NONE && field.size as usize == width && end <= MR_RECORD_BYTES)
@@ -282,7 +282,7 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> NetMessage {
     verify(netmsg_record_class(kind) != u32::MAX, 98);
     for (i, v) in values.iter().enumerate() {
         let index = i as u32 + 1;
-        let f: EeNetMsgRecordField = netmsg_record_member(kind, index);
+        let f: EeNetMsgRecordField = record_member(kind, index);
         verify(f.kind != EE_NETMSG_RECORD_FIELD_NONE, 143);
         match f.kind {
             EE_NETMSG_RECORD_FIELD_STRING => {
@@ -524,7 +524,7 @@ mod tests {
             r.header.originating_slot = 4;
             r.assign_text("René".as_bytes());
             for i in 1..CLASSES[class as usize].fields.len() as u32 {
-                let f = netmsg_record_field(class, i);
+                let f = record_field(class, i);
                 match f.kind {
                     EE_NETMSG_RECORD_FIELD_LIST => r.list = vec![42; f.size as usize * 2],
                     EE_NETMSG_RECORD_FIELD_BLOB => {
@@ -579,7 +579,7 @@ mod tests {
             }
         };
         let order = |kind: u8| {
-            let fields = (1..).map(|i| (i, netmsg_record_member(kind, i).kind));
+            let fields = (1..).map(|i| (i, record_member(kind, i).kind));
             let values: Vec<_> = fields
                 .take_while(|&(_, field)| field != EE_NETMSG_RECORD_FIELD_NONE)
                 .map(|(i, field)| match field {
@@ -597,12 +597,12 @@ mod tests {
             add(nemsg::export_msg_bytes(&order(kind)));
         }
         for kind in 0x20..=0x3a {
-            let layout = ne::ne_type(kind);
+            let layout = ne::type_info(kind);
             if layout.class_id == u32::MAX {
                 continue;
             }
             let of = |text: bool| {
-                (0..layout.fields).filter(move |&i| match ne::ne_field(kind, i).kind {
+                (0..layout.fields).filter(move |&i| match ne::field(kind, i).kind {
                     ne::EE_NETMSG_NE_FIELD_STRING => text,
                     ne::EE_NETMSG_NE_FIELD_INTEGER | ne::EE_NETMSG_NE_FIELD_BOOL => !text,
                     _ => false,

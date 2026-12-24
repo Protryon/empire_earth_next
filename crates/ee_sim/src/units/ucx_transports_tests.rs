@@ -125,7 +125,7 @@ fn transport_world(category: EEUnitCategory, kind: i64, power: i32) -> (crate::W
     world.unit_classes_mut().insert(class, c);
     let mut unit = Box::new(Unit::new(true));
     unit.unit.unit_class = Some(class);
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.cargo_room = 2;
     unit.complex.power = power;
     let (_, handle) = world.units_mut().insert(unit, true);

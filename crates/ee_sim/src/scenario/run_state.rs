@@ -86,11 +86,6 @@ impl Default for EeScenarioRunState {
     }
 }
 
-/// A new run's values (`EESMEffectRun`'s constructor).
-pub fn run_state_new() -> EeScenarioRunState {
-    EeScenarioRunState::default()
-}
-
 /// Temporary values owned by one invocation of an effect.
 pub struct EeScenarioRun {
     pub effect: ScenarioElementId,
@@ -106,7 +101,7 @@ impl EeScenarioRun {
         Self {
             effect,
             object: None,
-            state: run_state_new(),
+            state: EeScenarioRunState::default(),
             text: crate::wide_text::WideText::new(),
             wall_pieces: Vec::new(),
         }

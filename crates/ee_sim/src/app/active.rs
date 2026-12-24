@@ -153,7 +153,7 @@ fn start_placed(world: &mut crate::World) {
         let key = unit.unit.complex_unit?;
         let cx = world.units().get(key)?;
         if cx.complex.previous_part.is_some()
-            || cx.rts.tile_x == -10000
+            || cx.rts.tile_xy.is_none()
             || world.class(cx.unit.unit_class?)?.fields.unit_type == known::unit::PATHPOINT
             || (world.class(unit.unit.unit_class?)?.fields.is_inactive && cx.unit.hit_points > 0)
         {
@@ -986,7 +986,7 @@ mod swap_tests {
             world.unit_classes_mut().insert(class, record);
             let mut unit = Box::new(Unit::new(true));
             unit.rts.unit_id = id as u32;
-            unit.rts.tile_x = if id == 5 { -10000 } else { 1 };
+            unit.rts.tile_xy = (id != 5).then_some([1, 0]);
             unit.unit.hit_points = if id == 3 { 0 } else { 1 };
             unit.unit.unit_class = Some(class);
             unit.tile_node = Some(RtsUnitLink { next, prev: None });

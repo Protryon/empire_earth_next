@@ -328,12 +328,14 @@ macro_rules! chain {
 
 /// `RTSUnit::Load`: the tile, the id, the flags (the editor selection cleared). The first read error.
 pub fn rts_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields) -> i32 {
+    let [mut x, mut y] = rts.tile_or_far();
     let status = chain!(
-        host.read_long(&mut rts.tile_x),
-        host.read_long(&mut rts.tile_y),
+        host.read_long(&mut x),
+        host.read_long(&mut y),
         host.read_ulong(&mut rts.unit_id),
         host.read_bool(&mut rts.is_queued_for_delete),
     );
+    rts.tile_xy = EeUnitsRtsUnitFields::tile_from_numbers(x, y);
     if status != 0 {
         return status;
     }
@@ -936,17 +938,18 @@ pub(super) fn load_with<H: Loader>(
     let (status, depth, behavior) = records.records(
         |world| {
             let unit = super::rec::unit_mut_in(world, handle).expect("live unit");
-            let depth = unit.rts.object_kind.value;
+            let depth = unit.rts.object_kind;
             let mut status = rts_load(host, &mut unit.rts);
-            if status == 0 && depth >= 1 {
+            if status == 0 && depth.is_unit() {
                 status = unit_load_rest(host, &mut unit.unit);
             }
-            let behavior = if depth >= 2 { crate::world::unit_fields::behavior_id_from_index(world, 5) } else { None };
+            let behavior =
+                if depth.is_complex() { crate::world::unit_fields::behavior_id_from_index(world, 5) } else { None };
             (status, depth, behavior)
         },
         sim_world,
     );
-    if depth < 2 {
+    if !depth.is_complex() {
         return status;
     }
     let status = complex_load_rest(host, ArenaUnit { records, handle }, inp, status, behavior, sim_world);

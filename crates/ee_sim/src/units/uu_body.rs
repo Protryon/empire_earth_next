@@ -276,7 +276,7 @@ impl TargetProfile {
         let stats = w.upgrade(u.unit.stats);
         let player = crate::units::rec::player_key_in(w, u.rts.player);
         Self {
-            tile: [u.rts.tile_x, u.rts.tile_y],
+            tile: u.rts.tile_or_far(),
             player_id: w.player_by_handle(player).map_or(0, |p| p.raw_id()),
             range: stats.map_or(0., |s| s.fields.range),
             // Unlike the subsequent search walk, a missing upgrade gives no sight bonus here.
@@ -390,7 +390,7 @@ impl TargetSite {
         let Some(unit) = units.get_by_handle(handle) else { return Self::Single([0; 2]) };
         if units.key_of_opt(unit.complex.previous_part).is_none() && units.key_of_opt(unit.complex.next_part).is_none()
         {
-            return Self::Single([unit.rts.tile_x, unit.rts.tile_y]);
+            return Self::Single(unit.rts.tile_or_far());
         }
         let head = crate::units::cu_inline::outermost_carrier(units, unit);
         Self::Linked(head.complex.next_part.and_then(|id| units.key_of(id)))
@@ -443,7 +443,7 @@ impl TargetSite {
                         .unwrap_or_default(),
                 )
             },
-            |selected| units.get_by_handle(selected).map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]),
+            |selected| units.get_by_handle(selected).map_or([0; 2], |u| u.rts.tile_or_far()),
         );
         let goal = units.get_by_handle(unit).and_then(|u| u.complex.active_goal);
         (selected, tile, radius, goal)
@@ -465,10 +465,9 @@ impl Placement {
     pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>) -> Self {
         let Some(u) = w.units().get_by_handle(unit) else { return Self::default() };
         Self {
-            tile: [u.rts.tile_x, u.rts.tile_y],
+            tile: u.rts.tile_or_far(),
             placed: u.rts.tile_node.is_some(),
-            foundation: u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-                && u.complex.is_foundation,
+            foundation: u.rts.object_kind.is_complex() && u.complex.is_foundation,
             next: u.complex.next_part.and_then(|id| w.units().key_of(id)),
             previous: u.complex.previous_part.and_then(|id| w.units().key_of(id)),
             complex: u.unit.complex_unit.and_then(|id| w.units().key_of(id)),
@@ -1554,7 +1553,7 @@ impl TileUpdate {
         let map = MapSource::Order.select(world).expect("terrain map");
         let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
         let _ = super::uc_body::UnitEdit::Transform(*matrix).apply_in(world, unit);
-        let origin = super::eu_body::begin_move(world, unit, (x.into(), y.into()), true);
+        let origin = super::eu_body::begin_move(world, unit, Some((x.into(), y.into())), true);
         (Self { note, tile: [x, y] }, origin.map_or(TileMove::Snapped, TileMove::Snap))
     }
 
@@ -1797,8 +1796,7 @@ impl HealthWalk {
             let Some(complex) = Self::linked_unit(w, unit) else { continue };
             let kind =
                 complex.unit.unit_class.and_then(|id| w.class(id)).map(|c| c.fields.unit_type).unwrap_or_default();
-            let foundation = complex.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-                && complex.complex.is_foundation;
+            let foundation = complex.rts.object_kind.is_complex() && complex.complex.is_foundation;
             let hp = complex.unit.hit_points;
             if kind != self.unit_type || hp <= 0 || foundation {
                 continue;
@@ -1876,8 +1874,7 @@ pub fn foundation_graphic(
 /// When the unit or its upgrade is gone.
 pub fn unit_graphic(world: &crate::World, unit: Option<UnitHandle>) -> Option<GraphicObjectHandle> {
     let unit = unit.and_then(|unit| world.units().get_by_handle(unit)).expect("live unit");
-    let kinds = crate::units::kinds::EE_UNIT_OBJECT_KINDS[usize::from(unit.rts.object_kind.value)];
-    if kinds & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 && unit.complex.is_foundation {
+    if unit.rts.object_kind.is_complex() && unit.complex.is_foundation {
         return foundation_graphic(world, unit.rts.player, unit.unit.unit_class.and_then(|id| world.class(id)));
     }
     world.upgrade(unit.unit.stats).expect("live class upgrade").links.model
@@ -2000,7 +1997,9 @@ pub mod game {
                 }
                 TileMove::Snap(origin) => {
                     let [x, y] = update.tile;
-                    crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()), sim_world);
+                    let to = crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(x, y)
+                        .map(|xy| xy.map(i64::from).into());
+                    crate::units::eu_body::game::finish_move(owner, unit, origin, to, sim_world);
                     pending = Some(update);
                 }
                 TileMove::Snapped => unreachable!("a snapped move has returned"),

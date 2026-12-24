@@ -277,7 +277,7 @@ impl BuilderChange {
             assert!(unit.is_none() || matches!(self, Self::Join), "a unit handle");
             return;
         };
-        let complex = row.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let complex = row.rts.object_kind.is_complex();
         self.apply(&mut row.complex.num_builders, complex);
     }
 
@@ -642,7 +642,7 @@ impl super::goal_obj::GoalMutation for &mut FinishParts {
         let mut state = state_in(world, self.goal);
         if state.worker_counted {
             let row = world.units_mut().get_by_handle_mut(self.outer).expect("a unit handle");
-            let complex = row.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let complex = row.rts.object_kind.is_complex();
             BuilderChange::Leave.apply(&mut row.complex.num_builders, complex);
             state.worker_counted = false;
             GoalUpdate::Build(state).apply_in(world.goals_mut(), self.goal);
@@ -773,7 +773,7 @@ impl Construction for crate::World {
         let mut tiles = Vec::new();
         super::ucn_noted::surrounding_tiles_in(self, (site.0, Some(site.1)), &mut tiles, 1, false);
         let worker = self.units().get_by_handle(worker).expect("a live worker");
-        tiles.contains(&[worker.rts.tile_x, worker.rts.tile_y])
+        tiles.contains(&worker.rts.tile_or_far())
     }
     #[cfg(test)]
     fn beside(&mut self, _worker: UnitHandle, _site: (Option<UnitClassHandle>, UnitHandle)) -> bool {
@@ -2372,7 +2372,7 @@ pub(crate) mod tests {
         let (key, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.goals_mut().enable_fixture_orders();
         let mut site = Box::new(crate::world::Unit::new(false));
-        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        site.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         let target = world.units_mut().insert(site, false).1;
         let new_order =
             |world: &mut crate::World| GoalSeed::BuildByWorker { worker, target }.insert_in(world, true).unwrap();
@@ -2396,9 +2396,8 @@ pub(crate) mod tests {
         building.fields.tile_size = 4;
         world.unit_classes_mut().insert(class, building);
         let mut site = Box::new(crate::world::Unit::new(false));
-        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
-        site.rts.tile_x = 3;
-        site.rts.tile_y = 6;
+        site.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+        site.rts.tile_xy = Some([3, 6]);
         site.unit.unit_class = Some(class);
         let (key, target) = world.units_mut().insert(site, false);
         world.unit_ids.register(10, Some(target));
@@ -2429,7 +2428,7 @@ pub(crate) mod tests {
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
         let mut site = Box::new(crate::world::Unit::new(true));
-        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        site.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         site.complex.num_builders = 2;
         let (key, target) = world.units_mut().insert(site, true);
         world.units_mut().add_holder(key);
@@ -2516,7 +2515,7 @@ pub(crate) mod tests {
             world.set_player(id, Box::new(crate::world::Player::new()));
         }
         let mut site = Box::new(crate::world::Unit::new(true));
-        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        site.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (site_id, outer) = world.units_mut().insert(site, false);
         let mut builder = Box::new(crate::world::Unit::new(true));
         builder.rts.player = Some(first);
@@ -2603,7 +2602,7 @@ pub(crate) mod tests {
             stats.fields.repair_rate = repair;
             stats.fields.work_rate = rate;
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.hit_points = health;
             unit.unit.stats = Some(world.register_upgrade(stats));
             world.units_mut().insert(unit, false)
@@ -2707,7 +2706,7 @@ pub(crate) mod tests {
         let (_, worker) = world.units_mut().insert(builder, false);
         let mut farm = Box::new(crate::world::Unit::new(true));
         farm.rts.unit_id = 62;
-        farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        farm.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         farm.unit.hit_points = 1;
         let (_, outer) = world.units_mut().insert(farm, true);
         let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
@@ -2742,12 +2741,12 @@ pub(crate) mod tests {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.max_hit_points = 250;
         let mut part = Box::new(crate::world::Unit::new(true));
-        part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        part.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         part.unit.stats = Some(world.register_upgrade(stats));
         part.unit.unit_class = Some(key);
         let (part_key, target) = world.units_mut().insert(part, false);
         let mut mine = Box::new(crate::world::Unit::new(true));
-        mine.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        mine.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         mine.unit.unit_class = Some(key);
         mine.complex.next_part = Some(part_key);
         mine.complex.num_builders = 1;

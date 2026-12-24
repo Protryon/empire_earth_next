@@ -118,7 +118,10 @@ fn firing_tiles(
     range: i32,
 ) -> Vec<Tile> {
     let square = super::rec::unit_and_class_in(reader.0, target)
-        .map(|(u, class)| [u.rts.tile_x, u.rts.tile_y, class.map_or(0, |c| c.fields.tile_size)])
+        .map(|(u, class)| {
+            let [x, y] = u.rts.tile_or_far();
+            [x, y, class.map_or(0, |c| c.fields.tile_size)]
+        })
         .unwrap_or_default();
     let [x, y, size] = square;
     let [inner, outer] = [range, range.wrapping_add(1)].map(|radius| {
@@ -517,7 +520,7 @@ fn adjacent_tiles(
     let actor = UnitView::from_world_handle(world, unit).map_or(-2, |u| i64::from(u.id()));
     let dst = UnitView::from_world_handle(world, target);
     let destination = dst.as_ref().map_or(-2, |u| i64::from(u.id()));
-    let (x, y) = dst.as_ref().map_or((0, 0), UnitView::tile_xy);
+    let (x, y) = dst.as_ref().map_or((0, 0), UnitView::tile_or_far);
     let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.tile_size);
     let n = Note::begin(world, 5);
     n.i(actor).i(destination).i(1).i(0).b(false);
@@ -1519,7 +1522,7 @@ pub(crate) fn collect_matching(
     let footprint = |handle| {
         let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
         let size = u.unit.unit_class.and_then(|class| world.class(class)).map_or(0, |c| c.fields.tile_size);
-        ([u.rts.tile_x, u.rts.tile_y], u.rts.unit_id, size)
+        (u.rts.tile_or_far(), u.rts.unit_id, size)
     };
     let keep = |handle| {
         let unit = || UnitView::from_world_handle(world, handle);
@@ -1534,7 +1537,7 @@ pub(crate) fn collect_matching(
                 u.player_in(world).map(|p| p.key()) == owner
                     && u.hit_points() as i32 > 0
                     && u.is_built()
-                    && area.includes(u.tile_xy(), class.tile_size())
+                    && area.includes(u.tile_or_far(), class.tile_size())
                     && types.contains(&(class.unit_type().raw() as i32))
             }),
         }

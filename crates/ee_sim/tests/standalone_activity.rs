@@ -1,7 +1,7 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
 use ee_data::known;
-use ee_sim::astar::kinds::AreaType;
+use ee_sim::astar::kinds::{AreaType, MachineType};
 use ee_sim::ids::PathRequestId;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -11,7 +11,7 @@ use ee_sim::{
     },
     ids::{ClassId, PlayerId, SavedUnitId},
     units::{
-        kinds::EE_OBJECT_COMPLEX_UNIT,
+        kinds::ObjectKind,
         player::{refs_of, with_ref},
         tick_driver::offline::{Roster, Seat, UnitArchive},
     },
@@ -53,10 +53,9 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
     let actors = [A, B].map(|id| {
         let mut actor = Box::new(Unit::new(true));
         actor.rts.player = Some(slot());
-        actor.rts.tile_x = 1;
-        actor.rts.tile_y = 1;
+        actor.rts.tile_xy = Some([1, 1]);
         actor.rts.is_valid = true;
-        actor.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.object_kind = ObjectKind::ComplexUnit;
         actor.rts.unit_id = id;
         actor.unit.unit_class = Some(if id == A { first_class } else { CLASS });
         actor.unit.hit_points = 100;
@@ -244,7 +243,13 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
             assert_eq!(records[0].reason, 6);
         });
     }
-    assert_eq!(save(&source), save(&restored));
+    let bytes = save(&source);
+    assert_eq!(bytes, save(&restored));
+    // The passenger has no tile, also where the checkpoint is read.
+    let mut later = configured();
+    UnitArchive::decode(&bytes).unwrap().install(&mut later).unwrap();
+    let tile = |world: &World| world.units().get_by_saved(SavedUnitId::new(B)).unwrap().rts.tile_xy;
+    assert_eq!([source.inspect(tile), tile(&later)], [None; 2]);
 }
 
 #[test]
@@ -568,7 +573,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                 (0, 0),
                 (11, 11),
                 &EePathAsgFlags { player: 1, flags: [true; 17] },
-                1,
+                MachineType::LAND,
                 500,
                 None,
                 false,

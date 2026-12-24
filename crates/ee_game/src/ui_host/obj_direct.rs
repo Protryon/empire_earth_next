@@ -132,8 +132,8 @@ pub(crate) fn uim_main_form() -> Option<FormKey> {
     main_form()
 }
 /// `UMG(manager)->GetScenarioEditorForm()`.
-pub(crate) fn um_editor_form(manager: crate::ui_runtime::ui_objects::ManagerKey) -> Option<FormKey> {
-    crate::ui_runtime::ui_objects::manager_for(manager)?.editor_form()
+pub(crate) fn um_editor_form() -> Option<FormKey> {
+    crate::ui_runtime::ui_objects::editor_form()
 }
 /// `gUIManager->GetMainGameForm()->mHotKeyMode`.
 pub(crate) fn gv_hot_key_mode() -> crate::hud::main_form::HotKeyMode {
@@ -186,13 +186,14 @@ pub(crate) use round13::*;
 mod round13 {
     /// Whether the frame's view rectangle contains the point (false while the display is closed).
     pub(crate) fn rasterizer_view_contains(x: f32, y: f32) -> bool {
-        let graphics = crate::rts::graphics::current_graphics();
-        let Some(r) = graphics.and_then(|g| g.settings().with_screen(|screen| screen.view)) else { return false };
+        let ui = crate::ui_runtime::ui_objects::ui();
+        let view = ui.and_then(|ui| ui.owner.graphics().settings().with_screen(|screen| screen.view));
+        let Some(r) = view else { return false };
         x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
     }
     /// The same for `gMouse->mPosition`.
-    pub(crate) fn cur_in_view() -> bool {
-        let p = crate::rts::mouse::position();
+    pub(crate) fn cur_in_view(owner: &crate::sim_world::WorldCell) -> bool {
+        let p = owner.mouse.position();
         rasterizer_view_contains(p.x, p.y)
     }
     /// `gGameWindowWidth` / `gGameWindowHeight` (the preferences' members).

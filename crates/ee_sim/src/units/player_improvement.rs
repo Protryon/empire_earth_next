@@ -349,7 +349,7 @@ fn health_upgrade_rounds_up_and_skips_unfinished_and_dead_units() {
     let units = [(3, true), (7, false), (0, true)].map(|(hp, built)| {
         let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let u = world.units_mut().get_mut(id).unwrap();
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.complex_unit = Some(id);
         u.unit.hit_points = hp;
         u.complex.is_built = built;

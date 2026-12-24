@@ -185,8 +185,7 @@ impl Mock {
         let id = self.units.len() as u64 + 1;
         self.units.push(MockUnit {
             rts: Box::new(EeUnitsRtsUnitFields {
-                tile_x: x as _,
-                tile_y: y as _,
+                tile_xy: Some([x as i32, y as i32]),
                 unit_id: (id * 10) as _,
                 ..Default::default()
             }),
@@ -273,7 +272,7 @@ impl SearchTerrain for Mock {
 
     fn surrounding_tiles(&mut self, target: Option<UnitHandle>, _virtual_call: bool) -> Vec<Tile> {
         let u = self.u(target.unwrap());
-        square_ring(u.rts.tile_x as i32, u.rts.tile_y as i32, 1, 1)
+        square_ring(u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32, 1, 1)
     }
 
     fn container_continent(&mut self, _container: Option<UnitHandle>, _unit: Option<UnitHandle>) -> Option<AreaHandle> {
@@ -419,7 +418,7 @@ impl UuHost for Mock {
             class_obj: class_of(obj.unwrap()),
             complex: obj,
             player: Option::<PlayerHandle>::numbered(u.player as usize),
-            tile: Some(tile_handle(u.rts.tile_x as i32, u.rts.tile_y as i32)),
+            tile: Some(tile_handle(u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32)),
             player_id: u.player as i32,
             on_map: 1,
             location: u.position,
@@ -1149,11 +1148,11 @@ fn launch_commit_writes_the_actor_but_captures_its_current_producer() {
     use crate::units::{step::UnitStep, uu_place::DockLaunch};
     let mut world = crate::World::new();
     let mut producer = Box::new(crate::world::Unit::new(true));
-    producer.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    producer.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     producer.complex.launch_yaw = 1.25;
     let (parent, _) = world.units_mut().insert(producer, true);
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     actor.unit.complex_unit = Some(parent);
     let (id, unit) = world.units_mut().insert(actor, true);
     let launch = DockLaunch { found: true, yaw: Some(0.75) };
@@ -1257,13 +1256,13 @@ fn unit_snapshots_resolve_links_in_the_caller_world_and_refresh_after_mutation()
     upgrade.fields.attack = 45.0;
     let stats = world.register_upgrade(upgrade);
     let mut link = Box::new(Unit::new(true));
-    link.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    link.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     link.unit.stats = Some(stats);
     link.complex.is_built = true;
     link.physical_model.location.m[0][3] = 5.5;
     let (complex, cx) = world.units_mut().insert(link, true);
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     unit.rts.player = Some(owner);
     unit.unit.unit_class = Some(class);
     unit.unit.complex_unit = Some(complex);
@@ -1332,13 +1331,13 @@ fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
     class.fields.unit_type = known::unit::B_FARM;
     world.unit_classes_mut().insert(id, class);
     let mut farm = Box::new(crate::world::Unit::new(true));
-    farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    farm.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     farm.unit.unit_class = Some(id);
     farm.unit.hit_points = 5;
     farm.complex.is_built = true;
     let (key, f) = world.units_mut().insert(farm, true);
     let mut piece = Box::new(crate::world::Unit::new(false));
-    piece.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    piece.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     piece.rts.tile_node = Some(key);
     piece.unit.complex_unit = Some(key);
     let (_, u) = world.units_mut().insert(piece, false);
@@ -1420,11 +1419,11 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
 fn a_plain_piece_only_inherits_foundation_through_its_link() {
     let mut world = crate::World::new();
     let mut building = Box::new(crate::world::Unit::new(true));
-    building.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    building.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     building.complex.is_foundation = true;
     let (key, building) = world.units_mut().insert(building, true);
     let mut piece = Box::new(crate::world::Unit::new(false));
-    piece.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    piece.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     piece.unit.complex_unit = Some(key);
     let (_, piece) = world.units_mut().insert(piece, false);
     let linked = unit_record(&world, Some(piece));

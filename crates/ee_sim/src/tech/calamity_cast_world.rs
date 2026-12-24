@@ -310,7 +310,7 @@ fn participants(world: &World, first: Option<UnitHandle>) -> [Option<Participant
         Some(Participant {
             unit: u.key()?,
             complex: u.unit.complex_unit.and_then(|id| world.units().key_of(id)),
-            tile: [u.rts.tile_x, u.rts.tile_y],
+            tile: u.rts.tile_or_far(),
         })
     });
     std::array::from_fn(|_| living.next())
@@ -428,7 +428,10 @@ impl CastSweep {
                 };
                 let target = match self.kind {
                     Some(cc::TargetKind::Unit) => CastTarget::Unit(target.rts.unit_id),
-                    Some(cc::TargetKind::Location) => CastTarget::Location(target.rts.tile_x, target.rts.tile_y),
+                    Some(cc::TargetKind::Location) => {
+                        let [x, y] = target.rts.tile_or_far();
+                        CastTarget::Location(x, y)
+                    }
                     Some(cc::TargetKind::Global) => CastTarget::Global,
                     None => continue,
                 };

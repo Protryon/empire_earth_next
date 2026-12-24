@@ -257,7 +257,7 @@ mod tests {
         let [(original, _), (replacement, handle)] = [(); 2].map(|_| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.player = Some(seat);
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.unit_class = Some(class);
             unit.unit.hit_points = 10;
             let (id, handle) = world.units_mut().insert(unit, false);

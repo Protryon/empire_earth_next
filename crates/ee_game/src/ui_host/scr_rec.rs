@@ -113,8 +113,8 @@ pub(crate) fn sc_mg_zoom_style(owner: &crate::sim_world::WorldCell) {
 pub(crate) fn sc_pgs_set_page(page: i32) {
     global_objects::with_settings_mut(|s| s.last_open_post_game_stats_page = page);
 }
-pub(crate) fn sc_cam_freeze(frozen: bool) {
-    crate::rts::mouse::with(|m| m.set_frozen(frozen));
+pub(crate) fn sc_cam_freeze(frozen: bool, owner: &crate::sim_world::WorldCell) {
+    owner.mouse.with(|m| m.set_frozen(frozen));
 }
 // the world's camera (were EEScreens.cpp's `gWorld.mCameraControl.X()` shims)
 pub(crate) fn sc_mg_set_camera_mode(mode: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {

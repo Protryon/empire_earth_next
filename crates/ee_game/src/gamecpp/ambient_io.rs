@@ -239,7 +239,8 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     if super::records::read_unit_in(
         super::records::UnitKey::of(u),
         |world, unit| {
-            let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.tile_x, unit.rts.tile_y);
+            let [x, y] = unit.rts.tile_or_far();
+            let point = ee_sim::astar::hull::EeHullPoint::new(x, y);
             Some(ee_sim::units::player_lists::town_contains_in(world, local?, point))
         },
         sim_world,
@@ -259,7 +260,8 @@ pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
             if class.fields.resource_type == ResourceType::WOOD {
                 c.num_trees += 1;
                 if c.forest_type == 0 {
-                    let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.tile_x, y: unit.rts.tile_y };
+                    let [x, y] = unit.rts.tile_or_far();
+                    let point = ee_sim::astar::continent_grid::TilePoint { x, y };
                     if let Some(forest) = ee_sim::astar::cm_queries::forest_at_in(world, point) {
                         c.forest_type = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
                     }
@@ -340,30 +342,30 @@ impl AmbientSounds {
 // ---- the other threads' side
 
 /// The change asked of the graphics worker. It handles it before its next frame; nothing waits for that.
-fn ask(switch: Switch) {
-    crate::rts::graphics::post(crate::rts::graphics::Request::AmbientSounds(switch));
+fn ask(owner: &crate::sim_world::WorldCell, switch: Switch) {
+    owner.graphics_thread.post(crate::rts::graphics::Request::AmbientSounds(switch));
 }
 
-pub(crate) fn set_enabled(enabled: bool) {
-    ask(if enabled { Switch::On } else { Switch::Off });
+pub(crate) fn set_enabled(enabled: bool, owner: &crate::sim_world::WorldCell) {
+    ask(owner, if enabled { Switch::On } else { Switch::Off });
 }
 
 /// On or off as the settings say.
-pub(crate) fn set_enabled_by_preference() {
-    set_enabled(super::global_objects::with_settings(|p| p.ambient_sounds));
+pub(crate) fn set_enabled_by_preference(owner: &crate::sim_world::WorldCell) {
+    set_enabled(super::global_objects::with_settings(|p| p.ambient_sounds), owner);
 }
 
-pub(crate) fn stop_sounds() {
-    ask(Switch::Stop);
+pub(crate) fn stop_sounds(owner: &crate::sim_world::WorldCell) {
+    ask(owner, Switch::Stop);
 }
 
-pub(crate) fn pause() {
-    ask(Switch::Pause);
+pub(crate) fn pause(owner: &crate::sim_world::WorldCell) {
+    ask(owner, Switch::Pause);
 }
 
 /// Unpaused, the next update straight away.
-pub(crate) fn restart() {
-    ask(Switch::Restart);
+pub(crate) fn restart(owner: &crate::sim_world::WorldCell) {
+    ask(owner, Switch::Restart);
 }
 
 #[cfg(test)]

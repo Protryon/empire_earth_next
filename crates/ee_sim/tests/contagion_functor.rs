@@ -24,7 +24,7 @@ fn setup() -> (WorldStore, UnitHandle) {
     class.fields.is_deletable = true;
     world.unit_classes_mut().insert(class_id, class);
     let mut victim = Box::new(Unit::new(true));
-    victim.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    victim.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
     victim.unit.unit_class = Some(class_id);
     victim.unit.hit_points = 100;
     victim.complex.is_deletable = true;

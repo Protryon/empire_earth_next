@@ -6,6 +6,7 @@ use crate::ids::UnitHandle;
 use crate::unit_ids::Domains;
 use crate::unit_ids::{EEUnitActionID as Action, UnitKinds};
 use crate::units::group_obj;
+use crate::world::unit_fields::EeUnitsRtsUnitFields;
 use ee_data::known;
 
 /// A missing id inside the active range represents a stale member. Preserve
@@ -153,8 +154,8 @@ impl PatrolPhase {
             Self::Begin { require_on_map } => {
                 state.group_goal = Some(goal_calls::empty_patrol_in(world, true));
                 let first = group_obj::unit_at(world, state.task_group(), 0);
-                let start = world.units().get_by_handle(first).map(|u| [u.rts.tile_x, u.rts.tile_y]);
-                let tile = patrol_start(start, require_on_map)?;
+                let first = world.units().get_by_handle(first)?;
+                let tile = patrol_start(&first.rts, require_on_map)?;
                 let route = patrol::group_in(world, state.group_goal)?;
                 Some((route, tile.map(|v| v as f32), Self::Destination))
             }
@@ -691,8 +692,13 @@ fn can_gather(mut find: impl FnMut(UnitKinds) -> Option<UnitHandle>, mut can: im
     [UnitKinds::CITIZEN, UnitKinds::NAVAL_CITIZEN].map(&mut find).into_iter().flatten().any(&mut can)
 }
 
-fn patrol_start(start: Option<[i32; 2]>, require_on_map: bool) -> Option<[i32; 2]> {
-    start.filter(|tile| !require_on_map || !tile.contains(&-10000))
+/// Only a patrol of an area needs its first member on the map.
+fn patrol_start(first: &EeUnitsRtsUnitFields, require_on_map: bool) -> Option<[i32; 2]> {
+    if require_on_map {
+        first.tile_xy
+    } else {
+        Some(first.tile_or_far())
+    }
 }
 
 #[cfg(test)]
@@ -720,7 +726,7 @@ mod tests {
             world.install_map(map);
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let unit = world.units_mut().get_mut(id).unwrap();
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.unit_id = saved;
             unit.rts.player = Some(slot);
             unit.rts.tile = Some(crate::ids::TilePos::new(1, 1));
@@ -794,7 +800,7 @@ mod tests {
         let b = crate::ids::PlayerId::new(2).unwrap();
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let record = world.units_mut().get_mut(id).unwrap();
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let saved = 0x0100_0007;
         record.rts.unit_id = saved;
         record.rts.player = Some(a);
@@ -929,8 +935,7 @@ mod tests {
                 let mut unit = Box::new(Unit::new(true));
                 unit.rts.player = Some(slot);
                 unit.rts.unit_id = number;
-                unit.rts.tile_x = 4;
-                unit.rts.tile_y = 6;
+                unit.rts.tile_xy = Some([4, 6]);
                 let (_, handle) = world.units_mut().insert(unit, false);
                 world.groups_mut().get_mut(state.task_group()).unwrap().units.push(handle);
             }
@@ -993,12 +998,11 @@ mod tests {
 
     #[test]
     fn only_area_patrol_rejects_an_off_map_first_member() {
-        for tile in [[-10000, 4], [8, -10000]] {
-            assert_eq!(patrol_start(Some(tile), true), None);
-            assert_eq!(patrol_start(Some(tile), false), Some(tile));
-        }
-        assert_eq!(patrol_start(None, false), None);
-        assert_eq!(patrol_start(Some([0, 7]), true), Some([0, 7]));
+        let mut first = EeUnitsRtsUnitFields::default();
+        assert_eq!(patrol_start(&first, true), None);
+        assert_eq!(patrol_start(&first, false), Some([-10000; 2]));
+        first.tile_xy = Some([0, 7]);
+        assert_eq!(patrol_start(&first, true), Some([0, 7]));
     }
 
     #[test]

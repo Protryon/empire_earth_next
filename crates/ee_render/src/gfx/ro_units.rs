@@ -18,6 +18,7 @@ use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::frame::render_lists::{FrameLists, Layer, RenderGhost, RenderObject, RenderUnit};
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_confirm::CommandPicture;
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -102,9 +103,9 @@ const AREA_TEXTURE: usize = 5;
 fn set_texture(x: &DrawList, i: usize, t: EeGfxTexture) {
     x.media(|m| m.units_textures[i] = t);
 }
-/// One of the command confirmation textures (0 unit, 1 path, 2 click; `sTexture4E0`..`sTexture4E8`) in `media`.
-pub(crate) fn command_texture_in(media: &RoMedia, i: u32) -> EeGfxTexture {
-    media.units_textures[COMMAND0 + (i as usize).min(2)]
+/// A command confirmation's picture in `media`.
+pub(crate) fn command_texture_in(media: &RoMedia, picture: CommandPicture) -> EeGfxTexture {
+    media.units_textures[COMMAND0 + picture as usize]
 }
 
 fn vertex(set: u32) -> EeGfxMeshVertex {

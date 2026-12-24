@@ -28,7 +28,7 @@ impl Selection for AreaSite {
             Self::Unit(unit) => {
                 // Stale center entries used the default unit tile (0,0).
                 let tile = crate::world::UnitView::from_world_handle(world, unit).map_or([0, 0], |u| {
-                    let (x, y) = u.tile_xy();
+                    let (x, y) = u.tile_or_far();
                     [x as i32, y as i32]
                 });
                 Some((tile, 1))
@@ -86,7 +86,7 @@ impl crate::units::player::PlayerMutation for RecountMorale {
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
             let cm = search_terrain(world).expect("live continent manager");
             let continent = cm.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass);
-            let (tx, ty) = crate::world::UnitView::from_world_handle(world, unit).map_or((0, 0), |u| u.tile_xy());
+            let (tx, ty) = crate::world::UnitView::from_world_handle(world, unit).map_or((0, 0), |u| u.tile_or_far());
             (continent, [tx as i32, ty as i32])
         });
         let unit = crate::world::UnitView::from_world_handle(world, self.main);
@@ -111,7 +111,8 @@ impl crate::units::player::PlayerMutation for RecountMorale {
                 units
             },
             |handle| {
-                let (x, y) = crate::world::UnitView::from_world_handle(world, handle).expect("living house").tile_xy();
+                let (x, y) =
+                    crate::world::UnitView::from_world_handle(world, handle).expect("living house").tile_or_far();
                 [x as i32, y as i32]
             },
         )
@@ -636,7 +637,7 @@ fn collect_sites(world: &mut crate::World, ctx: &EeCpPlaceCtx, request: &pl::Sit
         return;
     }
     let placement = world.player_by_handle(ctx.player).and_then(|p| p.computer()?.objects.placement.as_ref());
-    let Some(town) = placement.filter(|p| !p.rust.site_tiles_collected).map(|p| p.town_tile()) else { return };
+    let Some(town) = placement.filter(|p| !p.rust.site_tiles_collected).map(|p| p.town) else { return };
     let sites = restored_sites(world, ctx, town);
     let player = world.player_by_handle_mut(ctx.player).expect("registered player");
     if let Some(placement) = &mut player.computer_mut().expect("computer player").objects.placement {
@@ -646,12 +647,10 @@ fn collect_sites(world: &mut crate::World, ctx: &EeCpPlaceCtx, request: &pl::Sit
 
 /// Build replacement site lists without retaining a player borrow during
 /// ring capture. Install both lists together after the final callback.
-pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, center: Tile) -> EeCpPlacement {
+pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, town: Option<Tile>) -> EeCpPlacement {
     let mut sites = EeCpPlacement::default();
     let grid = pw::Terrain::from_world(world);
-    if grid.map.is_none() || center.contains(&super::place_host::CP_NO_TILE) {
-        return sites;
-    }
+    let Some(center) = town.filter(|_| grid.map.is_some()) else { return sites };
     let regions = Regions.select_in(world).expect("live continent manager");
     for category in [ContinentCategory::Water, ContinentCategory::Space] {
         let shore = pw::site_shore_in(world, regions, center, category);
@@ -687,7 +686,7 @@ impl SiteSearch {
         grid.map?;
         let class = grid.classes.get(request.class)?;
         let manager = search_terrain(world)?;
-        let town = placement.town_tile();
+        let town = placement.town_or_far();
         let region = |[x, y]: Tile| manager.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass);
         let mut area = pl::SearchArea { size: class.fields.tile_size, town, ..Default::default() };
         match request.mode {

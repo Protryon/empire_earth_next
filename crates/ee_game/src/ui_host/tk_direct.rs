@@ -15,8 +15,8 @@ use ee_sim::ids::UnitHandle;
 // ---- gMouse, gUnitPicker, the sound manager
 
 /// `gMouse->SetBounds(GERectangle(left, top, right, bottom))`: the bounds kept, the position clamped to them.
-pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
-    crate::rts::mouse::with(|m| m.set_bounds(ee_base::math::types::GeRectangle { left, top, right, bottom }, true));
+pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32, owner: &crate::sim_world::WorldCell) {
+    owner.mouse.set_bounds([left, top, right, bottom]);
 }
 
 /// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced.
@@ -35,7 +35,7 @@ pub(crate) fn pick_at_mouse(
     flags: u32,
     sim_world: &mut ee_sim::World,
 ) -> Option<UnitHandle> {
-    let p = crate::rts::mouse::position();
+    let p = owner.mouse.position();
     pick_at(owner, p.x, p.y, flags, sim_world)
 }
 /// The unit under the pointer.
@@ -100,15 +100,15 @@ pub(crate) fn ui_mute(muted: bool) {
     ee_audio::sound::engine::set_output_muted(muted);
 }
 /// The game's pointer to the system's place, in the window's client pixels: false for one outside the window.
-pub(crate) fn ui_place_mouse(x: i32, y: i32) -> bool {
+pub(crate) fn ui_place_mouse(x: i32, y: i32, owner: &crate::sim_world::WorldCell) -> bool {
     let client = ee_base::plat_winit::GameWindow::current().map_or((0, 0), |window| window.client_size()).into();
     let frame = [false, true].map(|height| crate::ui_host::obj_direct::window_size(height) as i32);
-    crate::rts::mouse::with(|m| crate::rts::mouse::place(m, [x, y], client, frame)).unwrap_or(false)
+    owner.mouse.with(|m| crate::rts::mouse::place(m, [x, y], client, frame)).unwrap_or(false)
 }
 /// `gMouse->SetPosition(the game window's centre)`.
-pub(crate) fn ui_center_mouse() {
+pub(crate) fn ui_center_mouse(owner: &crate::sim_world::WorldCell) {
     let w = |height: bool| (crate::ui_host::obj_direct::window_size(height) >> 1) as f32;
-    crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) }));
+    owner.mouse.set_position(ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) });
 }
 
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)

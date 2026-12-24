@@ -886,7 +886,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.player = Some(slot);
         unit.rts.unit_id = saved;
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
         let class = crate::ids::ClassId::new(1);
         let mut airport = crate::world::UnitClass::new();
@@ -1004,7 +1004,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(class)));
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.unit_id = saved;
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         unit.unit.stats = Some(upgrade);
         unit.unit.hit_points = 0;
         let (id, handle) = world.units_mut().insert(unit, false);

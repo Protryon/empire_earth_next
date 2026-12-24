@@ -266,8 +266,7 @@ fn area_snapshot_keeps_patrol_point_order_and_stale_groups() {
     let mut world = crate::World::new();
     let mut point = Box::new(crate::world::unit::Unit::new(false));
     point.rts.unit_id = 0xfe00_0005;
-    point.rts.tile_x = -4;
-    point.rts.tile_y = 19;
+    point.rts.tile_xy = Some([-4, 19]);
     let point = world.units_mut().insert(point, false).1;
     let patrol =
         world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![point, point]));

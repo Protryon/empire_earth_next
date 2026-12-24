@@ -106,7 +106,7 @@ impl Load {
         self.boarding_line(unit, |handle| {
             let view = crate::world::UnitView::from_world_handle(world, handle)?;
             let rts = view.rts_fields();
-            Some((view.location_in(world), (rts.tile_x, rts.tile_y)))
+            Some((view.location_in(world), rts.tile_or_far().into()))
         })
     }
 
@@ -1910,7 +1910,7 @@ mod tests {
         let mut register = |saved| {
             let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
             let unit = world.units_mut().get_mut(key).unwrap();
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.complex_unit = Some(key);
             world.unit_ids.register(saved, Some(handle));
             (key, handle)

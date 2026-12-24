@@ -73,7 +73,7 @@ impl super::step::UnitStep<'_> {
         let unit = units.get(id)?;
         Some(if holders != 0 {
             Release::Retained(inspect(units, unit))
-        } else if unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        } else if unit.rts.object_kind.is_complex() {
             Release::Complex(super::cu_life::PendingModelRelease::free_parts(self))
         } else {
             Release::Simple
@@ -773,8 +773,8 @@ impl Query {
             Self::GarrisonCount => i64::from(cx.garrison_count),
             Self::GarrisonPopulation => i64::from(cx.garrison_population),
             Self::CargoCount => cx.cargo.len() as i64,
-            Self::TileX => i64::from(x.rts.tile_x),
-            Self::TileY => i64::from(x.rts.tile_y),
+            Self::TileX => i64::from(x.rts.tile_or_far()[0]),
+            Self::TileY => i64::from(x.rts.tile_or_far()[1]),
             Self::IdleOffMap => i64::from(cx.goal_state.is_some_and(|id| {
                 // A stale state still requires going idle. Only a live cast
                 // of this technology continues off map.
@@ -857,7 +857,7 @@ pub enum Change {
     },
     /// Mark the new coordinates and decide whether the hidden-unit update
     /// must run before resolving the map tile.
-    MoveCoordinates((i64, i64)),
+    MoveCoordinates(Option<(i64, i64)>),
     IgnoreTarget(Option<UnitHandle>),
     CheckIgnored {
         target: Option<UnitHandle>,
@@ -997,7 +997,7 @@ impl Change {
                 };
                 crate::units::eu_body::set_moved_coordinates(unit, to);
                 let class = unit.unit.unit_class;
-                return to.0 != crate::units::eu_body::OFF_MAP
+                return to.is_some()
                     && class.and_then(|id| world.class(id)).is_some_and(|c| {
                         let k = &c.fields;
                         k.is_obstacle && !k.domains.has(Domains::AIR) && !k.is_projectile && k.max_velocity == 0.
@@ -1018,7 +1018,7 @@ impl Change {
                     return false;
                 };
                 let exiting = airport.complex.exiting_unit_id;
-                if airport.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT || exiting == -1 {
+                if !airport.rts.object_kind.is_complex() || exiting == -1 {
                     return false;
                 }
                 if passenger(units, airport, i64::from(exiting as u32)).and_then(|(_, handle)| handle) != plane {
@@ -1743,7 +1743,11 @@ mod recording {
                 Self::ReleaseExiting(plane) => (Trace::ReleaseExiting, UnitHandle::opt_u64(plane), 0, 0),
                 Self::RestartSearch => (Trace::RestartSearch, 0, 0, 0),
                 Self::ReloadTimer { timer, .. } => (Trace::SetReloadTimer, 0, i64::from(timer), 0),
-                Self::MoveCoordinates((x, y)) => (Trace::MoveCoordinates, 0, x, y),
+                Self::MoveCoordinates(to) => {
+                    let far = i64::from(crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP);
+                    let (x, y) = to.unwrap_or((far, far));
+                    (Trace::MoveCoordinates, 0, x, y)
+                }
                 Self::IgnoreTarget(target) => (Trace::IgnoreTarget, UnitHandle::opt_u64(target), 0, 0),
                 Self::CheckIgnored { target, check_location } => {
                     (Trace::TargetIgnored, UnitHandle::opt_u64(target), i64::from(check_location), 0)
@@ -1903,7 +1907,7 @@ mod tests {
         other.rts.unit_id = u32::MAX - 1;
         let (other_id, other) = world.units_mut().insert(other, true);
         let mut airport = Box::new(Unit::new(true));
-        airport.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        airport.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         airport.complex.cargo = vec![None, Some(pid), Some(other_id)];
         airport.complex.exiting_unit_id = -2;
         let (id, carrier) = world.units_mut().insert(airport, true);
@@ -1961,10 +1965,10 @@ mod tests {
         let old = crate::ids::TilePos::new(4, 5);
         u.rts.tile = Some(old);
         let (id, handle) = w.units_mut().insert(u, true);
-        assert!(Change::MoveCoordinates((9, 8)).apply(&mut w, Some(handle)));
+        assert!(Change::MoveCoordinates(Some((9, 8))).apply(&mut w, Some(handle)));
         let u = w.units().get(id).unwrap();
-        assert_eq!((u.rts.tile_x, u.rts.tile_y, u.rts.tile), (9, 8, Some(old)));
-        assert!(!Change::MoveCoordinates((crate::units::eu_body::OFF_MAP, 0)).apply(&mut w, Some(handle)));
+        assert_eq!((u.rts.tile_xy, u.rts.tile), (Some([9, 8]), Some(old)));
+        assert!(!Change::MoveCoordinates(None).apply(&mut w, Some(handle)));
     }
 
     #[test]
@@ -2209,7 +2213,7 @@ mod tests {
         use crate::units::step::UnitStep;
         let mut world = World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.complex.num_orbitals = 1;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().add_holder(key).unwrap();

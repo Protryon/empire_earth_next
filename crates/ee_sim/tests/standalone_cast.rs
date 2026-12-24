@@ -6,7 +6,7 @@ use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
 use ee_sim::tech_consts::EEAreaEffectKind;
-use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::world::game_hooks::{GameSession, WorldStore};
 use ee_sim::world::view::PublishedWorld;
 use ee_sim::world::{Player, Unit, UnitClass};
@@ -87,7 +87,7 @@ impl Session {
             let mut unit = Box::new(Unit::new(id != PART));
             unit.rts.player = Some(seat);
             unit.rts.unit_id = id;
-            unit.rts.object_kind.value = if id == PART { EE_OBJECT_UNIT } else { EE_OBJECT_COMPLEX_UNIT };
+            unit.rts.object_kind = if id == PART { ObjectKind::Unit } else { ObjectKind::ComplexUnit };
             unit.rts.is_valid = true;
             unit.unit.unit_class = Some(class_id);
             // Give the part the opposite health so checking it instead of its parent fails.
@@ -451,8 +451,7 @@ impl Session {
         let session = Self::with_class(0, true, LINE_OF_SIGHT);
         let caster = session.store.update(|world| {
             let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
-            caster.rts.tile_x = 5;
-            caster.rts.tile_y = 5;
+            caster.rts.tile_xy = Some([5, 5]);
             caster.rts.tile = Some(ee_sim::ids::TilePos::new(5, 5));
             caster.complex.is_built = true;
             caster.complex.sight = 1.;
@@ -962,11 +961,9 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
     let [caster, parent, part] = session.ids;
     let unit = session.store.update(|world| {
         let complex = world.units_mut().get_mut(parent).unwrap();
-        complex.rts.tile_x = 14;
-        complex.rts.tile_y = 23;
+        complex.rts.tile_xy = Some([14, 23]);
         let target = world.units_mut().get_mut(part).unwrap();
-        target.rts.tile_x = 5;
-        target.rts.tile_y = 7;
+        target.rts.tile_xy = Some([5, 7]);
         world.units().key_of(caster).unwrap()
     });
     session.issue(PART, true);
@@ -974,7 +971,7 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
     // Leave presentation queued until after retirement. Movement must not change
     // the launch point, and the caster dying in flight must prevent the drop.
     session.store.update(|world| {
-        world.units_mut().get_mut(part).unwrap().rts.tile_x = 8;
+        world.units_mut().get_mut(part).unwrap().rts.tile_xy.get_or_insert_default()[0] = 8;
         world.units_mut().get_mut(caster).unwrap().unit.hit_points = 0;
     });
     session.advance_casts(9.);
@@ -1011,8 +1008,7 @@ impl Session {
         let session = Self::with_class(0, true, TELEPORT);
         session.store.update(|world| {
             let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
-            caster.rts.tile_x = 3;
-            caster.rts.tile_y = 4;
+            caster.rts.tile_xy = Some([3, 4]);
             caster.rts.tile = Some(ee_sim::ids::TilePos::new(3, 4));
             caster.physical_model.location.m[0][3] = 3.25;
             caster.physical_model.location.m[1][3] = 4.75;
@@ -1074,7 +1070,7 @@ fn teleport_rejects_a_dead_caster_at_start_and_releases_one_dying_before_hold() 
         }
         session.store.inspect(|world| {
             let caster = world.units().get(session.ids[0]).unwrap();
-            assert_eq!((caster.rts.tile_x, caster.rts.tile_y), (3, 4));
+            assert_eq!(caster.rts.tile_xy, Some([3, 4]));
         });
     }
 }
@@ -1089,7 +1085,7 @@ fn teleport_remembers_the_departure_point_and_holds_the_caster_once() {
             let caster = world.units().get(session.ids[0]).unwrap();
             assert!(caster.complex.is_disabled);
             assert_eq!((caster.complex.u0dc.x, caster.complex.u0dc.y), (3.25, 4.75));
-            assert_eq!((caster.rts.tile_x, caster.rts.tile_y), (-10000, -10000));
+            assert_eq!(caster.rts.tile_xy, None);
             let player = world.player(PlayerId::new(1).unwrap()).unwrap();
             let records = &player.lists.as_ref().unwrap().off_map;
             assert_eq!(records.len(), 1);
@@ -1118,7 +1114,7 @@ fn restored_teleport_after_arrival_skips_hold_and_damage_until_expiry() {
     session.check_teleport(false, false, 49);
     session.store.inspect(|world| {
         let caster = world.units().get(session.ids[0]).unwrap();
-        assert_eq!((caster.rts.tile_x, caster.rts.tile_y), (3, 4));
+        assert_eq!(caster.rts.tile_xy, Some([3, 4]));
         assert!(world.player(PlayerId::new(1).unwrap()).unwrap().lists.as_ref().unwrap().off_map.is_empty());
     });
 }
@@ -1129,8 +1125,7 @@ impl Session {
         session.store.update(|world| {
             let target = world.units_mut().get_mut(session.ids[1]).unwrap();
             target.complex.is_built = true;
-            target.rts.tile_x = 3;
-            target.rts.tile_y = 4;
+            target.rts.tile_xy = Some([3, 4]);
             target.rts.tile = Some(ee_sim::ids::TilePos::new(3, 4));
             target.physical_model.location.m[0][3] = 3.25;
             target.physical_model.location.m[1][3] = 4.75;
@@ -1240,7 +1235,7 @@ fn restored_time_warp_skips_both_crossed_thresholds_and_releases_at_expiry() {
     session.check_warp(false, None, false);
     session.store.inspect(|world| {
         let target = world.units().get(session.ids[1]).unwrap();
-        assert_eq!((target.rts.tile_x, target.rts.tile_y), (3, 4));
+        assert_eq!(target.rts.tile_xy, Some([3, 4]));
         assert_eq!(target.unit.hit_points, 1);
     });
 }
@@ -1258,7 +1253,7 @@ fn time_warp_holds_the_parent_off_map_and_skips_return_if_it_dies() {
         assert_eq!(records[0].location, [3, 4]);
         assert_eq!(records[0].unit.live(), world.units().key_of(session.ids[1]));
         let target = world.units_mut().get_mut(session.ids[1]).unwrap();
-        assert_eq!((target.rts.tile_x, target.rts.tile_y), (-10000, -10000));
+        assert_eq!(target.rts.tile_xy, None);
         assert!(!target.complex.is_tinted);
         target.unit.hit_points = 0;
     });
@@ -1268,7 +1263,7 @@ fn time_warp_holds_the_parent_off_map_and_skips_return_if_it_dies() {
         assert_eq!(world.units().holders(session.ids[0]), Some(1));
         assert_eq!(world.units().holders(session.ids[2]), Some(1));
         let target = world.units().get(session.ids[1]).unwrap();
-        assert_eq!((target.rts.tile_x, target.rts.tile_y), (-10000, -10000));
+        assert_eq!(target.rts.tile_xy, None);
     });
 }
 

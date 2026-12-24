@@ -57,7 +57,7 @@ pub(super) fn run(
                 crate::sim_driver::fault::install("EE-AOC");
             } else {
                 super::boxsel::LASSO_ON.store(true, std::sync::atomic::Ordering::SeqCst);
-                crate::physics::install_message_hook(message_hook);
+                fixture_owner.set_message_hook(message_hook);
             }
             0
         }
@@ -82,7 +82,7 @@ pub(super) fn run(
                     || fl(fixture_owner, Op::FxMouseX, 0, &[], sim_world) != x
                     || fl(fixture_owner, Op::FxMouseY, 0, &[], sim_world) != y
                 {
-                    gc::mouse_set_position_xy(x, y);
+                    fixture_owner.mouse.set_position(ee_base::math::types::Ge2DPoint { x, y });
                 } else {
                     result = 0;
                 }
@@ -231,7 +231,7 @@ pub(super) fn run(
                     UnitKey::of(UnitHandle::from_u64(c.h)),
                     |world, unit| {
                         let route = world.patrol_groups().get(ee_sim::ids::PatrolGroupId::from_raw(route)?)?;
-                        route.closest(world.units(), [unit.rts.tile_x, unit.rts.tile_y])
+                        route.closest(world.units(), unit.rts.tile_or_far())
                     },
                     sim_world,
                 )
@@ -253,7 +253,7 @@ pub(super) fn run(
         Op::LobbyPost => super::lobby::post(command, i[0] as u64),
         Op::LobbySnapshot => super::lobby::snapshot(sink),
         // ---- the fine operations whose C++ was a forwarder to Rust or a read of a Rust record (was the C++ host's)
-        Op::FxMousePresent => i64::from(crate::rts::mouse::present()),
+        Op::FxMousePresent => i64::from(fixture_owner.mouse.present()),
         Op::FxCommsPresent => i64::from(gc::net::present()),
         Op::FxUnitPatrolGroup => {
             crate::gamecpp::records::with_unit(UnitHandle::from_u64(c.h), |rec| rec.complex.patrol_group, sim_world)

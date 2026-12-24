@@ -8,7 +8,7 @@ use crate::units::rec;
 #[derive(Clone, Copy)]
 pub(crate) enum UnitEdit {
     Player(Option<PlayerHandle>),
-    Tile(u32, u32),
+    Tile(Option<(u32, u32)>),
     HitPoints(i32),
     Height(f32),
     ResourceAmount(i32),
@@ -41,7 +41,7 @@ impl UnitEdit {
         let Some(id) = unit.into().id_in(w.units()) else { return };
         let attacker = if let Self::LastAttacker(a) = self { rec::unit_id_in(w, a) } else { None };
         let class = if let Self::Class(a) = self { w.unit_classes().id_of_handle(a) } else { None };
-        let pos = if let Self::Tile(x, y) = self {
+        let pos = if let Self::Tile(Some((x, y))) = self {
             w.map()
                 .and_then(|m| m.tile(i64::from(x), i64::from(y)))
                 .map(|_| crate::ids::TilePos::new(x as u16, y as u16))
@@ -178,7 +178,7 @@ mod eu_world_tests {
         ResourceAmount(i32::MIN).apply_in(&mut w, src);
         TakeResource(1).apply_in(&mut w, src);
         for handle in [src, dst] {
-            rec::unit_mut_in(&mut w, handle).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            rec::unit_mut_in(&mut w, handle).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         }
         crate::units::eu_more::copy_from(&mut w, dst, Some(src));
         crate::units::eu_more::copy_from(&mut w, dst, Some(dst));

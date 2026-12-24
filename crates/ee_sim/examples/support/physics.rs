@@ -23,7 +23,7 @@ use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctor
 use ee_sim::tech::{contagion, contagion_store};
 use ee_sim::unit_ids::Domains;
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
 use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
@@ -360,7 +360,7 @@ impl Driver {
             let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             [101, 102].map(|id| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.unit_id = id;
                 unit.rts.player = Some(slot);
                 unit.unit.unit_class = Some(class_id);
@@ -406,12 +406,11 @@ impl Driver {
         } else {
             [0, 1].map(|i| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.unit_id = AMBIENT[i];
                 unit.rts.is_valid = true;
                 unit.tile_node = Some(Default::default());
-                unit.rts.tile_x = 1;
-                unit.rts.tile_y = 1;
+                unit.rts.tile_xy = Some([1, 1]);
                 unit.rts.player = Some(slot);
                 unit.unit.unit_class = Some(ambient_id);
                 unit.complex.command = Some(command);

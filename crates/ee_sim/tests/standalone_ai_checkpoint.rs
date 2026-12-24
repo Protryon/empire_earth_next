@@ -380,7 +380,7 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
     live.update(|world| {
         let cp = world.computer_player_mut(id(2)).unwrap();
         let home = Arc::make_mut(cp.objects.placement.as_mut().unwrap());
-        home.town = [9, 4];
+        home.town = Some([9, 4]);
         home.rust.types_seen.extend([31, 17].map(ClassId::new));
         home.rust.site_tiles_collected = true;
         home.rust.water_sites.extend([[3, 5], [1, 9]]);
@@ -400,7 +400,7 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
         let cp = world.computer_player(id(2)).unwrap();
         let home = cp.objects.placement.as_ref().unwrap();
         assert_eq!(home.player, world.player_key(id(2)).unwrap());
-        assert_eq!(home.town, [9, 4]);
+        assert_eq!(home.town, Some([9, 4]));
         assert_eq!(home.rust.types_seen, [17, 31].map(ClassId::new).into());
         assert!(home.rust.site_tiles_collected);
         assert_eq!(home.rust.water_sites, [[3, 5], [1, 9]]);

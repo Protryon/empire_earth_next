@@ -2,7 +2,7 @@
 //! rules and retain separate grabs until the middle mouse button releases.
 //! Camera values and mouse controls retain their native types during the gesture.
 
-use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollDirection {
@@ -73,10 +73,24 @@ const ZOOM_STEP_SCALE: f32 = 0.006_499_999_7;
 const HALF_PI: f32 = 1.570_796_4;
 const WHEEL_ZOOM_STEP: f32 = 0.05;
 
-/// A form's grab scroll: whether its middle button is held (the original's `EEUIEGrabScroll::mIsGrabbing`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CameraGrab {
-    pub grabbing: bool,
+/// The two forms' grab scrolls: whether the middle button is held over the main game form, and over the scenario
+/// editor (the original's `EEUIEGrabScroll::mIsGrabbing`). Only the UI thread uses them.
+#[derive(Debug, Default)]
+pub struct CameraGrabs([AtomicBool; 2]);
+
+impl CameraGrabs {
+    pub(crate) fn grabbing(&self, view: View) -> bool {
+        self.0[view as usize].load(Ordering::Relaxed)
+    }
+
+    fn set(&self, view: View, grabbing: bool) {
+        self.0[view as usize].store(grabbing, Ordering::Relaxed);
+    }
+
+    /// A form's grab made anew or released with its form: not grabbing.
+    pub(crate) fn reset(&self, view: View) {
+        self.set(view, false);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,9 +121,6 @@ impl CameraPointer {
         .flatten()
     }
 }
-
-/// The two forms' grab scrolls (0 the main game form's, 1 the scenario editor's).
-pub type CameraGrabs = [CameraGrab; 2];
 
 /// The camera's, the mouse's and the settings' calls of the camera events.
 pub trait CameraHost {
@@ -239,19 +250,12 @@ fn wheel_zoom<H: CameraHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) 
 
 /// `EEUIEGrabScroll`: while the middle button is held the camera scrolls by the mouse's motion (scaled by the zoom
 /// and the grab speed), the grab taking the form's mouse move events with the cursor frozen; the release gives them
-/// back. Its form's record is locked only around its own reads and writes.
-fn grab_scroll<H: CameraHost + ?Sized>(
-    h: &mut H,
-    grabs: &RefCell<CameraGrabs>,
-    view: View,
-    sim_world: &mut ee_sim::World,
-) {
-    let form = view as usize;
+/// back.
+fn grab_scroll<H: CameraHost + ?Sized>(h: &mut H, grabs: &CameraGrabs, view: View, sim_world: &mut ee_sim::World) {
     if !h.present(Axis::Middle) {
         return;
     }
-    let grabbing = grabs.borrow()[form].grabbing;
-    if grabbing {
+    if grabs.grabbing(view) {
         let x = h.value(Axis::X);
         let speed = h.grab_speed();
         let zoom = h.zoom();
@@ -262,15 +266,15 @@ fn grab_scroll<H: CameraHost + ?Sized>(
             h.scroll(dx, dy, sim_world);
         }
         if h.value(Axis::Middle) == 0 {
-            grabs.borrow_mut()[form].grabbing = false;
+            grabs.set(view, false);
             #[cfg(test)]
-            h.record_grab(form, false);
+            h.record_grab(view as usize, false);
             h.freeze(false);
         }
     } else if h.value(Axis::Middle) == 1 {
-        grabs.borrow_mut()[form].grabbing = true;
+        grabs.set(view, true);
         #[cfg(test)]
-        h.record_grab(form, true);
+        h.record_grab(view as usize, true);
         h.freeze(true);
     }
 }
@@ -278,7 +282,7 @@ fn grab_scroll<H: CameraHost + ?Sized>(
 /// Runs one of the camera events.
 pub fn dispatch<H: CameraHost + ?Sized>(
     h: &mut H,
-    grabs: &RefCell<CameraGrabs>,
+    grabs: &CameraGrabs,
     event: CameraEvent,
     sim_world: &mut ee_sim::World,
 ) {
@@ -294,13 +298,6 @@ pub fn dispatch<H: CameraHost + ?Sized>(
         CameraEvent::Zoom { out } => hot_key_zoom(h, out, sim_world),
         CameraEvent::Wheel => wheel_zoom(h, sim_world),
         CameraEvent::Grab(view) => grab_scroll(h, grabs, view, sim_world),
-    }
-}
-
-/// A form's grab made anew or released with its form: not grabbing.
-pub fn reset_grab(grabs: &RefCell<CameraGrabs>, form: usize) {
-    if let Some(grab) = grabs.borrow_mut().get_mut(form) {
-        *grab = CameraGrab::default();
     }
 }
 
@@ -339,9 +336,10 @@ mod tests {
 
     #[test]
     fn a_reset_grab_is_not_grabbing() {
-        let grabs = RefCell::new([CameraGrab { grabbing: true }; 2]);
-        reset_grab(&grabs, 1);
-        assert!(grabs.borrow()[0].grabbing && !grabs.borrow()[1].grabbing);
-        reset_grab(&grabs, 7);
+        let grabs = CameraGrabs::default();
+        grabs.set(View::Game, true);
+        grabs.set(View::Editor, true);
+        grabs.reset(View::Editor);
+        assert!(grabs.grabbing(View::Game) && !grabs.grabbing(View::Editor));
     }
 }

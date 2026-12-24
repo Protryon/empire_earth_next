@@ -112,7 +112,7 @@ pub(super) fn near_fleet_waypoint(
         }
     }
     let [tx, ty, _] = next.location.map(um::floor);
-    let from = (unit.rts.tile_x, unit.rts.tile_y);
+    let from = unit.rts.tile_or_far().into();
     let mut reader = super::uu_cases::View(world);
     clear_leg(from, (tx, ty), |pt| super::uu::can_stand_at(&mut reader, pt, Some(handle)))
 }
@@ -526,7 +526,7 @@ impl UnitStep<'_> {
         let goal = super::location::get_in(self.world, view.goal_id());
         let [x, y, _] = goal.location;
         let (tx, ty) = (um::floor(x), um::floor(y));
-        let (sx, sy) = (u.rts.tile_x, u.rts.tile_y);
+        let (sx, sy) = u.rts.tile_or_far().into();
         let [wx, wy, _] = path.front()?.location;
         let (dx, dy) = (sx.abs_diff(tx), sy.abs_diff(ty));
         if goal.auto_waypoint || dx.max(dy) > 48 || crate::astar::pm::pending_route(self) {
@@ -617,7 +617,7 @@ impl UnitStep<'_> {
         }
         let goal = super::location::get_in(self.world, view.goal_id());
         let [tx, ty, _] = goal.location.map(um::floor);
-        let start = [u.rts.tile_x, u.rts.tile_y];
+        let start = u.rts.tile_or_far();
         let distance = start[0].abs_diff(tx).max(start[1].abs_diff(ty));
         if goal.auto_waypoint || !(2..=48).contains(&distance) {
             return None;
@@ -646,12 +646,10 @@ impl UnitStep<'_> {
                 || path.len() != 1
                 || [x, y] != start
                 || crate::astar::pm::pending_route(self)
-                || !u
-                    .contacts()
-                    .iter()
-                    .filter(|&&id| Some(id) != self.handle)
-                    .filter_map(|&id| teammate(id))
-                    .any(|p| p.rts.tile_x.abs_diff(x).max(p.rts.tile_y.abs_diff(y)) <= 3)
+                || !u.contacts().iter().filter(|&&id| Some(id) != self.handle).filter_map(|&id| teammate(id)).any(|p| {
+                    let [px, py] = p.rts.tile_or_far();
+                    px.abs_diff(x).max(py.abs_diff(y)) <= 3
+                })
             {
                 return None;
             }
@@ -701,7 +699,7 @@ impl UnitStep<'_> {
         {
             return None;
         }
-        let start = [u.rts.tile_x, u.rts.tile_y];
+        let start = u.rts.tile_or_far();
         let map = self.world.map()?;
         let open = |[x, y]: [i32; 2]| {
             !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
@@ -887,7 +885,7 @@ impl crate::units::dop_records::RecordUpdate for GroupPath<'_> {
     fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Option<Route> {
         use crate::units::location::PathEdit;
         let view = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
-        let (tx, ty) = view.tile_xy();
+        let (tx, ty) = view.tile_or_far();
         if view.hit_points() < 1 || view.complex_fields().is_disabled || view.tile_in(world).is_none() {
             return None;
         }
@@ -946,7 +944,7 @@ impl crate::units::dop_records::RecordUpdate for ResumeRoute {
         let tile = |p: [f32; 3]| (um::floor(p[0]), um::floor(p[1]));
         let target = tile(order.location);
         let Some(u) = world.units().get_by_handle(unit) else { return false };
-        if (u.rts.tile_x as i64, u.rts.tile_y as i64) == (i64::from(target.0), i64::from(target.1))
+        if u.rts.tile_or_far() == <[i32; 2]>::from(target)
             || u.waypoints.as_deref().and_then(EeUnitsWaypoints::back).is_some_and(|p| tile(p.location) == target)
         {
             return false;
@@ -1044,7 +1042,7 @@ impl UnitStep<'_> {
     ) -> Option<(Swimming, crate::world::game_hooks::PendingDraw)> {
         use crate::units::kinds::*;
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle);
-        let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_xy()), path);
+        let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_or_far()), path);
         if let Some(class) = view.and_then(|u| u.class_in(self.world)) {
             let kinds = class_kinds_of(class.category());
             if kinds.is(ClassKinds::SEA_ANIMAL) {
@@ -1127,7 +1125,7 @@ fn can_advance(world: &crate::World, unit: Option<UnitHandle>) -> bool {
     }
     let back = list.back().expect("a waypoint").location;
     let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
-    let (tx, ty) = u.tile_xy();
+    let (tx, ty) = u.tile_or_far();
     let from = sector_at(world, manager, tx, ty);
     let to = sector_at(world, manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
     if from.is_none() || to.is_none() {

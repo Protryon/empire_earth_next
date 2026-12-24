@@ -393,8 +393,8 @@ pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(
     c.sc_mg_set_ui_state(form, mode, sim_world);
 }
 
-pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape) {
-    c.sc_mg_pointer(pointer);
+pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape, owner: &crate::sim_world::WorldCell) {
+    c.sc_mg_pointer(pointer, owner);
 }
 
 pub(crate) fn mg_show_dialog<C: Cpp + ?Sized>(c: &mut C) -> u32 {
@@ -471,8 +471,8 @@ pub(crate) fn music_stop<C: Cpp + ?Sized>(c: &mut C) {
     c.rc_music_stop();
 }
 
-pub(crate) fn mouse_sensitivity<C: Cpp + ?Sized>(c: &mut C, sensitivity: f32) {
-    c.rc_mouse_sensitivity(sensitivity);
+pub(crate) fn mouse_sensitivity<C: Cpp + ?Sized>(c: &mut C, sensitivity: f32, owner: &crate::sim_world::WorldCell) {
+    c.rc_mouse_sensitivity(sensitivity, owner);
 }
 
 pub(crate) fn left_handed<C: Cpp + ?Sized>(c: &mut C, enabled: bool) {
@@ -487,8 +487,8 @@ pub(crate) fn texture_resolution<C: Cpp + ?Sized>(c: &mut C, resolution: i32) {
     c.rc_texture_resolution(resolution);
 }
 
-pub(crate) fn ambient<C: Cpp + ?Sized>(c: &mut C, enabled: bool) {
-    c.rc_ambient(enabled);
+pub(crate) fn ambient<C: Cpp + ?Sized>(c: &mut C, enabled: bool, owner: &crate::sim_world::WorldCell) {
+    c.rc_ambient(enabled, owner);
 }
 
 pub(crate) fn save_preferences<C: Cpp + ?Sized>(c: &mut C) -> u32 {
@@ -504,15 +504,11 @@ pub(crate) fn screen_count<C: Cpp + ?Sized>(c: &mut C, rasterizer: u32) -> u32 {
 }
 
 pub(crate) fn create_editor<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    if let Some(manager) = c.tp_ui_manager() {
-        c.rc_create_editor(manager, sim_world);
-    }
+    c.rc_create_editor(sim_world);
 }
 
 pub(crate) fn start_editor<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    if let Some(manager) = c.tp_ui_manager() {
-        c.rc_start_editor(manager, sim_world);
-    }
+    c.rc_start_editor(sim_world);
 }
 
 pub(crate) fn show_single_player<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {

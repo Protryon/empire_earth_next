@@ -274,11 +274,13 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
             let from = unit_in(w, unit);
             let to = unit_in(w, target);
             let class = from.and_then(|u| w.class(u.unit.unit_class?));
+            let tile = |u: Option<&crate::world::Unit>| u.map_or([0; 2], |u| u.rts.tile_or_far());
+            let ([from_x, from_y], [to_x, to_y]) = (tile(from), tile(to));
             let input = EeCombatLineIn {
-                from_x: from.map_or(0, |u| u.rts.tile_x),
-                from_y: from.map_or(0, |u| u.rts.tile_y),
-                to_x: to.map_or(0, |u| u.rts.tile_x),
-                to_y: to.map_or(0, |u| u.rts.tile_y),
+                from_x,
+                from_y,
+                to_x,
+                to_y,
                 skips_check: i32::from(class.is_some_and(|c| c.fields.skips_line_of_fire_check)),
                 target_alive: i32::from(to.is_some_and(|u| u.unit.hit_points > 0)),
                 bare: i32::from(class.is_some_and(|c| c.fields.is_melee)),

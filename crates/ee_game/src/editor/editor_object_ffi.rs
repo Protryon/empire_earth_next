@@ -134,7 +134,7 @@ impl ObjectHost for Host {
     fn gesture(&mut self, gesture: Gesture, sim_world: &mut ee_sim::World) {
         match gesture {
             Gesture::Begin => {
-                Ffi.mouse_set_bounds(Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom());
+                self.0.mouse.set_bounds([Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom()]);
                 return;
             }
             Gesture::Cancel => {}
@@ -156,7 +156,7 @@ impl ObjectHost for Host {
                 }
             }
         }
-        reset_bounds();
+        reset_bounds(self.0);
     }
 
     fn unit_sets(&mut self, sim_world: &ee_sim::World) -> Vec<(u32, Vec<u8>)> {
@@ -240,16 +240,12 @@ impl ObjectPage {
 impl Drop for ObjectPage {
     fn drop(&mut self) {
         if self.0.cancel_active_selection() {
-            reset_bounds();
+            reset_bounds(self.1);
         }
     }
 }
 
-fn reset_bounds() {
-    Ffi.mouse_set_bounds(
-        0.,
-        0.,
-        crate::ui_host::obj_direct::gb_window_width(),
-        crate::ui_host::obj_direct::gb_window_height(),
-    );
+fn reset_bounds(owner: &crate::sim_world::WorldCell) {
+    let window = [crate::ui_host::obj_direct::gb_window_width(), crate::ui_host::obj_direct::gb_window_height()];
+    owner.mouse.set_bounds([0., 0., window[0], window[1]]);
 }

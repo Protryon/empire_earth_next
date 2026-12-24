@@ -198,12 +198,6 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics) {
     graphics.access(|g| g.renderer().scene_view_mut().ripple = ripple);
 }
 
-/// Waits for the graphics thread to pause after asking it to.
-pub(crate) fn pause_graphics() {
-    super::gfx_resume_pause(false);
-    crate::rts::graphics::wait_paused(true);
-}
-
 /// Stops the physics' timer and waits for it.
 fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
     let physics = owner.physics();
@@ -486,8 +480,8 @@ fn video_mode_changed_text(mode: &VideoMode) -> String {
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
 pub fn stop_sounds(owner: &crate::sim_world::WorldCell) {
     owner.music.stop();
-    super::ambient_io::stop_sounds();
-    super::ambient_io::set_enabled(false);
+    super::ambient_io::stop_sounds(owner);
+    super::ambient_io::set_enabled(false, owner);
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.stop_all_one_shots();
     }
@@ -496,11 +490,11 @@ pub fn stop_sounds(owner: &crate::sim_world::WorldCell) {
 /// EEClearGame: graphics and physics paused, the scene released, the communications deleted, the world and the
 /// game state cleared. The graphics, the last tick, the loader and the network may each need the World to finish.
 pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut ReleasedWorld<'_>) {
-    pause_graphics();
+    owner.graphics_thread.pause();
     stop_physics_timer(owner);
     // What this edit asks of the loader goes ahead of the barrier.
     world.command(|sim_world| super::render_object::release_scene(owner, sim_world));
-    crate::rts::graphics::wait_for_queue();
+    owner.graphics_thread.wait_for_queue();
     crate::preload::wait_for_queue(&owner.preload, world);
     if super::net::present() {
         super::comm_delete(true);
@@ -579,7 +573,7 @@ pub(crate) fn shut_down_workers(
 ) {
     stop_physics_timer(owner);
     super::comm_delete(false);
-    pause_graphics();
+    owner.graphics_thread.pause();
     let worker = physics.clone();
     let retiring = physics.clone();
     shut_down_physics(
@@ -604,7 +598,7 @@ fn stop_workers(
     super::preload_shutdown(preload);
     world.command(|sim_world| super::app_direct_ops::preload_delete(preload, sim_world));
     #[cfg(not(test))]
-    crate::rts::graphics::shutdown_direct();
+    owner.graphics_thread.shut_down();
     world.command(|sim_world| super::gfx_delete(owner, sim_world));
     drop(music); // its thread ends
     world.command(super::app_direct_ops::user_interface_delete);
@@ -631,7 +625,7 @@ pub fn change_screen(
     host.set_changed();
     set_game_view(&owner.camera, START_VIEW);
     render_states(&graphics);
-    super::app_direct_ops::mouse_set_window_bounds(sim_world);
+    owner.mouse.set_window_bounds();
     fp::round_to_nearest();
 }
 
@@ -1191,12 +1185,13 @@ pub(crate) fn create_game_objects(
     let epochs = sim_world.tech().epoch_count();
     super::options::set_defaults(&mut sim_world.lobby_options, &generators, epochs);
     super::options::set_defaults(&mut sim_world.game_options, &generators, epochs);
-    super::mouse_new();
-    verify(crate::rts::mouse::present(), 0x4ee);
-    super::app_direct_ops::mouse_set_window_bounds(sim_world);
-    super::mouse_set_position_xy(512.0, 384.0);
-    crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mouse_sensitivity)));
-    crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
+    #[cfg(not(test))]
+    cell.mouse.create();
+    verify(cell.mouse.present(), 0x4ee);
+    cell.mouse.set_window_bounds();
+    cell.mouse.set_position(ee_base::math::types::Ge2DPoint { x: 512.0, y: 384.0 });
+    cell.mouse.with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mouse_sensitivity)));
+    cell.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
     crate::gamecpp::sim_calls::create_unit_classes(text, cell, sim_world);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
@@ -1343,8 +1338,8 @@ mod tests {
         let input = [handles[1], handles[0]];
         sort_effect_media(&other.shared, input);
         sort_effect_media(&session.shared, input);
-        assert!(other.shared.graphic_effects.kind_list(GraphicKind(7)).is_empty());
-        assert_eq!(session.shared.graphic_effects.kind_list(GraphicKind(7)), [handles[1], handles[0]]);
+        assert!(other.shared.graphic_effects.kind_list(GraphicKind::IMPACT_BLOOD).is_empty());
+        assert_eq!(session.shared.graphic_effects.kind_list(GraphicKind::IMPACT_BLOOD), [handles[1], handles[0]]);
     }
 
     #[test]

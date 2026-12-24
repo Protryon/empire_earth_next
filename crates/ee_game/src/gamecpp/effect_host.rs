@@ -97,26 +97,26 @@ impl EffectGame for GameAroundEffects {
 #[cfg(test)]
 mod tests {
     use ee_base::math::types::Ge3DPoint;
-    use ee_render::gfx::effect_kinds::EffectKind;
     use ee_sim::world::game_hooks::GameWorld;
+    use ee_sim::world::graphic_effects::GraphicKind;
 
     /// An emitter's sound once read the head while an earlier read still held it, and the game stopped.
     #[test]
     fn an_emitters_sound_steps_through_the_games_answers() {
-        step_through_the_games_answers(EffectKind(0x3a));
+        step_through_the_games_answers(GraphicKind::EMITTER);
     }
 
     #[test]
     fn an_impact_steps_through_the_games_answers() {
-        step_through_the_games_answers(EffectKind(6));
+        step_through_the_games_answers(GraphicKind::IMPACT);
     }
 
     #[test]
     fn rains_sounds_step_through_the_games_answers() {
-        step_through_the_games_answers(EffectKind(0x2a));
+        step_through_the_games_answers(GraphicKind::RAIN);
     }
 
-    fn step_through_the_games_answers(kind: EffectKind) {
+    fn step_through_the_games_answers(kind: GraphicKind) {
         use crate::gamecpp::fx_world;
         with_an_effect(kind, |cell, made, world| {
             let manager = fx_world::current(cell, world).unwrap();
@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn a_loaded_games_manager_takes_the_place_of_the_played_ones() {
         use crate::gamecpp::fx_world;
-        with_an_effect(EffectKind(6), |cell, made, world| {
+        with_an_effect(GraphicKind::IMPACT, |cell, made, world| {
             let session = cell.shared();
             let played = world.world_record.effect_manager.unwrap();
             let staged = fx_world::new_manager(cell, &session);
@@ -156,7 +156,7 @@ mod tests {
 
     /// `test` of a game with the game's own answers and one effect, of a kind that needs no unit.
     fn with_an_effect(
-        kind: EffectKind,
+        kind: GraphicKind,
         test: impl FnOnce(&'static crate::sim_world::WorldCell, u32, &mut ee_sim::World),
     ) {
         use crate::gamecpp::fx_world::{self, EffectSite};
@@ -201,7 +201,7 @@ mod tests {
             let fields = EeDataGraphicEffectFields { kind: kind.0, duration: 5000, ..Default::default() };
             let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);
-            let site = if kind == EffectKind(0x2a) { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
+            let site = if kind == GraphicKind::RAIN { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
             let made = fx_world::create(cell, graphic, site, world).expect("an effect");
             test(cell, made, world);
         });

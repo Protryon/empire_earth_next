@@ -76,7 +76,7 @@ use placement::Placement;
 
 use crate::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
-    units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
+    units::kinds::ObjectKind,
     world::{
         unit::{pool_checkpoint::PoolCheckpoint, UnitLife, UnitsById},
         WorldView,
@@ -423,7 +423,7 @@ impl UnitArchive {
                 tile_only.push(id);
             }
             if let Some(pos) = r.tile {
-                if i32::from(pos.x) != r.tile_x || i32::from(pos.y) != r.tile_y {
+                if r.tile_xy != Some([pos.x.into(), pos.y.into()]) {
                     return Err("inconsistent unit tile");
                 }
             }
@@ -455,8 +455,8 @@ impl UnitArchive {
                 let other = world.units().get(key).ok_or("stale unit link")?;
                 ids.saved(world, other.key()).map_err(|_| "unregistered unit link")
             };
-            let idle = match (r.object_kind.value, u.is_complex_alloc(), u.unit.complex_unit) {
-                (EE_OBJECT_UNIT, false, None)
+            let idle = match (r.object_kind, u.is_complex_alloc(), u.unit.complex_unit) {
+                (ObjectKind::Unit, false, None)
                     if u.complex == Default::default()
                         && u.waypoints.is_none()
                         && u.goal_queue_count() == 0
@@ -464,7 +464,7 @@ impl UnitArchive {
                 {
                     None
                 }
-                (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
+                (ObjectKind::ComplexUnit, true, Some(root)) if root == key => {
                     let mut idle =
                         Idle::capture(world, u, u.complex.last_attacker.map(linked).transpose()?, complete_turn)?;
                     idle.status.ghost = ghost && !retired;
@@ -526,7 +526,7 @@ impl UnitArchive {
                         last: u.complex.last_resource.map(linked).transpose()?,
                     },
                     binding,
-                    tile: [r.tile_x, r.tile_y],
+                    tile: r.tile_or_far(),
                     valid: r.is_valid,
                     node_freed: r.is_node_freed,
                     dying: entry.life == UnitLife::Dying,
@@ -972,7 +972,7 @@ impl Row {
     }
 
     fn apply(&self, u: &mut crate::world::Unit, command: Option<crate::ids::ActionHandle>) {
-        [u.rts.tile_x, u.rts.tile_y] = self.tile;
+        u.rts.tile_xy = crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(self.tile[0], self.tile[1]);
         u.rts.is_valid = self.valid;
         u.rts.is_node_freed = self.node_freed;
         u.rts.is_queued_for_delete = self.retired;

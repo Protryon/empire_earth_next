@@ -40,9 +40,8 @@ mod live {
     use crate::units::save_prim::{Primitive, SaveIo};
     use crate::world::{UnitView, WorldView};
 
-    /// A unit's fields the bodies read, over the views (zeros for 0).
+    /// A unit's fields the bodies read, over the views.
     fn unit_of(world: &crate::World, v: &UnitView) -> GroupUnit {
-        let (x, y) = v.tile_xy();
         let mut u = GroupUnit {
             id: v.id(),
             hit_points: v.hit_points(),
@@ -50,8 +49,7 @@ mod live {
             has_tile: v.tile_in(world).is_some(),
             has_tile_node: v.has_tile_node(),
             resource_amount: if v.is_unit() { v.resource_amount() } else { 0 },
-            tile_x: x,
-            tile_y: y,
+            tile: v.tile_xy(),
             player: v.player_in(world).map(|p| p.key()),
             complex: if v.is_unit() { v.complex_key_in(world) } else { None },
             ..GroupUnit::default()
@@ -111,9 +109,7 @@ mod live {
         }
 
         fn is_complex(&self, unit: impl UnitHandleKey) -> bool {
-            self.units()
-                .get_by_handle(unit)
-                .is_some_and(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+            self.units().get_by_handle(unit).is_some_and(|u| u.rts.object_kind.is_complex())
         }
 
         fn path_member(&self, id: u32) -> Option<UnitHandle> {
@@ -137,7 +133,11 @@ mod live {
             }
         }
         fn snapshot(&self, unit: impl UnitHandleKey) -> GroupUnit {
-            UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
+            UnitView::from_world_handle(self, unit).map_or_else(
+                // (no unit: all zeros, its tile too)
+                || GroupUnit { tile: Some((0, 0)), ..GroupUnit::default() },
+                |view| unit_of(self, &view),
+            )
         }
 
         fn player_group_slots(&self, player: impl PlayerKey) -> go::PlayerGroupSlots {
@@ -538,7 +538,7 @@ mod tests {
     use crate::ids::{ClassId, PlayerId, UnitHandle};
     use crate::unit_ids::{EEUnitActionID, UnitKinds};
     use crate::units::group_obj;
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::world::game_hooks::GameWorld;
     use crate::world::goal::GoalKind;
     use crate::world::group::GroupKind;
@@ -581,11 +581,10 @@ mod tests {
             let selection = group_obj::new_in(world, GroupKind::Selected, player, 0);
             let expected = [1, 2, 3].map(|id| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.is_valid = true;
                 unit.rts.unit_id = id;
-                unit.rts.tile_x = 2;
-                unit.rts.tile_y = 3;
+                unit.rts.tile_xy = Some([2, 3]);
                 world.units_mut().insert(unit, true).1
             });
             world.groups_mut().get_mut(slot).unwrap().units.extend(expected);
@@ -778,7 +777,7 @@ mod tests {
             cls.fields.unit_type = ClassId::new(10);
             world.unit_classes_mut().insert(class, cls);
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
             unit.rts.is_valid = true;
             unit.unit.hit_points = 0;
             unit.unit.unit_class = Some(class);
@@ -845,7 +844,7 @@ mod tests {
 
                 let mut make_unit = |uid: u32| {
                     let mut u = Box::new(Unit::new(true));
-                    u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                    u.rts.object_kind = ObjectKind::ComplexUnit;
                     u.rts.is_valid = true;
                     u.rts.unit_id = uid;
                     u.rts.player = Some(slot);

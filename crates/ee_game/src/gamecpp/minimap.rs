@@ -27,7 +27,7 @@ fn item(
     let unit = world.units().get_by_handle(handle).expect("live mini map item");
     if matches!(dot, Dot::Unit)
         && (unit.unit.hit_points == 0
-            || [unit.rts.tile_x, unit.rts.tile_y] != cell
+            || unit.rts.tile_or_far() != cell
             || ee_sim::units::uu_reads::cloaked_enemy_in(world, unit, player))
     {
         return None;
@@ -117,11 +117,11 @@ impl MiniMapHost for MiniMapIoHost<'_> {
 
 /// Every map uses the same normalized terrain light.
 #[cfg(not(test))]
-static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
+fn light() -> GeVector {
     let mut light = GeVector { x: 0.0, y: 1.5, z: 1.0 };
     light.normalize();
     light
-});
+}
 
 /// The world has another map, or its map another size.
 pub fn minimap_set_map(
@@ -184,7 +184,7 @@ pub(crate) fn redraw_terrain(layers: &mut EeAppMiniMap, rect: [i32; 4], sim_worl
     {
         let world = PublishedWorld::from_world(sim_world);
         let mut host = MiniMapIoHost::new(&world, &sim_world.shared.camera, sim_world);
-        layers.redraw_pixels(&mut host, *LIGHT, rect, |bits, pitch| {
+        layers.redraw_pixels(&mut host, light(), rect, |bits, pitch| {
             capture_minimap_pixels(&sim_world.shared.recording, rect, bits, pitch);
         });
     }

@@ -174,7 +174,7 @@ mod tests {
         links.shot_effect = GraphicEffectId::from_handle(33);
         links.special_attack_effect = GraphicEffectId::from_handle(34);
         let mut shooter = crate::world::Unit::new(true);
-        shooter.rts.object_kind.value = 2;
+        shooter.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         shooter.unit.unit_class = Some(class_id);
         let (_, handle) = w.units_mut().insert(Box::new(shooter), true);
         let unit = Some(handle);

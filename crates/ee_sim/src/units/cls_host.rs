@@ -90,8 +90,7 @@ impl<'w> TransportView<'w> {
         Cls(crate::units::host_fwd::class_fields_in(self.world, handle).unwrap_or_default())
     }
     fn complex(&self, unit: Option<UnitHandle>) -> Option<&crate::world::Unit> {
-        rec::unit_in(self.world, unit)
-            .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        rec::unit_in(self.world, unit).filter(|u| u.rts.object_kind.is_complex())
     }
 }
 
@@ -106,14 +105,17 @@ impl tr::TransportMap for TransportView<'_> {
         super::uu::SearchHost::line_blocked(&mut self.world, x1, y1, x2, y2, sim_world)
     }
     fn unload_origin(&mut self, unit: Option<UnitHandle>) -> (Tile, crate::units::uu_line::CombatCapture) {
-        let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]);
+        let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| u.rts.tile_or_far());
         (tile, crate::units::uu_line::CombatCapture::new(&self.world.shared.recording))
     }
     fn unit(&mut self, obj: Option<UnitHandle>) -> tr::TrUnit {
-        let Some((u, cls)) = rec::unit_and_class_in(self.world, obj) else { return Default::default() };
+        let Some((u, cls)) = rec::unit_and_class_in(self.world, obj) else {
+            // (no unit: all zeros, its tile too)
+            return tr::TrUnit { tile: Some([0; 2]), ..Default::default() };
+        };
         tr::TrUnit {
             uu: crate::units::uu::unit_record(self.world, obj),
-            tile: [u.rts.tile_x, u.rts.tile_y],
+            tile: u.rts.tile_xy,
             class: cls.map(|c| c.fields).unwrap_or_default(),
             cx: u.complex.clone(),
         }
@@ -570,7 +572,7 @@ impl CondHost for ClsGame<'_> {
         target: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> f32 {
-        crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, (-10000.0, -10000.0), sim_world)
+        crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, None, sim_world)
     }
     fn enemy_in_range(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
         crate::combat::cg_query::enemy_within_range_for(self.owner, unit, sim_world)

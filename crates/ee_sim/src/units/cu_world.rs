@@ -22,7 +22,6 @@ use ee_data::known;
 use std::ops::ControlFlow;
 
 /// the sight's off-map tile
-const OFF_MAP: i64 = -10000;
 /// the walk and swim animations
 pub(super) const ANIMATION_WALK: i64 = 2;
 pub(super) const ANIMATION_SWIM: i64 = 0xd;
@@ -276,8 +275,15 @@ fn finish_replacement<H: CuHost + ?Sized>(
 /// Delivering the first change can replace the player or unit, so only
 /// retain the old coordinates for the second lookup.
 pub(super) enum SightChange {
-    Toggle { at: Option<(u32, u32)>, on: bool },
-    Move { from: (i32, i32), to: (i64, i64) },
+    Toggle {
+        at: Option<(u32, u32)>,
+        on: bool,
+    },
+    /// `None`: off the map
+    Move {
+        from: Option<(i32, i32)>,
+        to: Option<(i64, i64)>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -293,16 +299,16 @@ impl SightChange {
             Self::Move { from, to } => (from, to),
         };
         let (player, radius) = super::uu_cases::View(world).sight_source(unit)?;
-        let old = (from.0 as u32, from.1 as u32);
-        let new = (to.0 as u32, to.1 as u32);
-        if i64::from(from.0) == OFF_MAP {
-            return Some(SightPlan::Footprint { at: Some(new), on: true, remove: None });
-        }
-        if to.0 == OFF_MAP {
-            return Some(SightPlan::Footprint { at: Some(old), on: false, remove: None });
-        }
+        let old = from.map(|(x, y)| (x as u32, y as u32));
+        let new = to.map(|(x, y)| (x as u32, y as u32));
+        let (from, to) = match (from, to) {
+            (Some(from), Some(to)) => (from, to),
+            (None, Some(_)) => return Some(SightPlan::Footprint { at: new, on: true, remove: None }),
+            (Some(_), None) => return Some(SightPlan::Footprint { at: old, on: false, remove: None }),
+            (None, None) => return None,
+        };
         if Query::HitPoints.get(world, unit) <= 0 {
-            return Some(SightPlan::Footprint { at: Some(new), on: true, remove: Some(old) });
+            return Some(SightPlan::Footprint { at: new, on: true, remove: old });
         }
         let size = Query::Class(ClassField::TileSize).get(world, unit);
         let offset = if size > 1 { size as i32 as f32 * 0.5 } else { 0.5 };
@@ -515,12 +521,7 @@ impl TileReach {
         let unit = source.unit();
         let class = unit.and_then(|u| world.class(u.unit.unit_class?));
         if let (Some(actor), Some(melee)) = (unit, class.filter(|c| c.fields.is_melee)) {
-            return Self::Melee(next_to_tile(
-                world,
-                [actor.rts.tile_x, actor.rts.tile_y],
-                melee.fields.tile_size,
-                [x, y],
-            ));
+            return Self::Melee(next_to_tile(world, actor.rts.tile_or_far(), melee.fields.tile_size, [x, y]));
         }
         let (x, y) = (x as i32, y as i32);
         let projectile = class.and_then(|c| world.class(c.links.projectile_class?));
@@ -739,7 +740,8 @@ impl super::cu_records::RecordQuery for NearestTown {
         let id = unit.rts.player?;
         let owner = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)));
         let lists = owner?.lists.as_deref()?;
-        let point = crate::astar::hull::EeHullPoint::new(unit.rts.tile_x as i32, unit.rts.tile_y as i32);
+        let [x, y] = unit.rts.tile_or_far();
+        let point = crate::astar::hull::EeHullPoint::new(x, y);
         closest_town(point, lists.towns.iter().copied(), |town| {
             crate::astar::area_ops::town_outline(world, town, point, self.0)
         })
@@ -780,13 +782,13 @@ pub(super) struct ContactMove {
 impl ContactMove {
     fn start(
         step: &mut super::step::UnitStep<'_>,
-        to: (i64, i64),
+        to: Option<(i64, i64)>,
         update: bool,
     ) -> (Self, Option<super::eu_body::MoveOrigin>) {
         let row = step.key.and_then(|id| step.world.units().get(id));
         let old_tile = super::rec::tile_of(step.world, row.and_then(|u| u.rts.tile));
-        let moved = row
-            .is_some_and(|u| u.complex.is_collidable != 0 && to != (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)));
+        let moved =
+            row.is_some_and(|u| u.complex.is_collidable != 0 && to != u.rts.tile_xy.map(|xy| xy.map(i64::from).into()));
         let origin = super::eu_body::begin_move(step.world, step.unit(), to, update);
         (Self { old_tile, moved }, origin)
     }
@@ -836,12 +838,15 @@ pub fn move_to_location<H: CuHost + ?Sized>(
     let old_tile = h.unit_tile(unit, sim_world);
     let tx = h.floor_coordinate(unit, x, sim_world);
     let ty = h.floor_coordinate(unit, y, sim_world);
-    let to = (i64::from(tx), i64::from(ty));
+    // A place off the map has no tile.
+    #[cfg(not(test))]
+    let to =
+        crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(tx, ty).map(|xy| xy.map(i64::from).into());
     #[cfg(test)]
     let movement = {
         let moved = h.read_record(unit, Query::Collidable, sim_world) != 0
-            && (to.0 != h.read_record(unit, Query::TileX, sim_world)
-                || to.1 != h.read_record(unit, Query::TileY, sim_world));
+            && (i64::from(tx) != h.read_record(unit, Query::TileX, sim_world)
+                || i64::from(ty) != h.read_record(unit, Query::TileY, sim_world));
         h.move_to_update(unit, update, (tx, ty), sim_world);
         ContactMove { old_tile, moved }
     };
@@ -1810,7 +1815,7 @@ impl ContactDrain {
 pub(super) enum ContactChange {
     Clear,
     Load(u32),
-    Move { to: (i64, i64), update: bool },
+    Move { to: Option<(i64, i64)>, update: bool },
     Place,
 }
 
@@ -1838,7 +1843,7 @@ struct Contacts {
 #[cfg(not(test))]
 impl UnitTransition for Contacts {
     type Output = Option<(bool, i64)>;
-    type Call = (super::eu_body::MoveOrigin, (i64, i64));
+    type Call = (super::eu_body::MoveOrigin, Option<(i64, i64)>);
     fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
         let mut step = super::step::UnitStep::for_tick(world, self.unit);
         let unit = self.unit.handle;

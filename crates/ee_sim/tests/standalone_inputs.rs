@@ -1,7 +1,7 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
 use ee_data::known;
-use ee_sim::astar::kinds::{ContinentCategory, TileKind};
+use ee_sim::astar::kinds::{ContinentCategory, MachineType, TileKind};
 use ee_sim::game_ids::EEImprovementKind::{kImprovementArrowArmor, kImprovementHitPoints};
 use ee_sim::game_ids::{ResourceType, TerrainType};
 use ee_sim::ids::TechnologyId;
@@ -11,7 +11,7 @@ use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::unit_ids::Domains;
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
@@ -241,9 +241,10 @@ impl Session {
             [FIRST, SECOND].map(|id| {
                 let mut gate = Box::new(Unit::new(true));
                 gate.rts.player = Some(owner);
-                gate.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                gate.rts.object_kind = ObjectKind::ComplexUnit;
                 gate.rts.unit_id = id;
                 gate.rts.is_valid = true;
+                gate.rts.tile_xy = Some([0, 0]);
                 gate.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
                 gate.unit.hit_points = 50;
                 gate.unit.unit_class = Some(class);
@@ -772,7 +773,7 @@ fn register_citizen(store: &WorldStore) -> UnitHandle {
         world.unit_classes_mut().insert(class, row);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.player = Some(player_id);
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = FIRST;
         unit.rts.is_valid = true;
         unit.unit.hit_points = 50;
@@ -882,8 +883,7 @@ fn land_session_after(serial: u32) -> (Session, UnitHandle) {
         // can change its waypoint deque during this test.
         active_set_list_in(world, StepList::Activate, &[]);
         let walker = world.units_mut().get_by_handle_mut(unit).unwrap();
-        walker.rts.tile_x = from.0;
-        walker.rts.tile_y = from.1;
+        walker.rts.tile_xy = Some([from.0, from.1]);
         walker.physical_model.location.m[0][3] = from.0 as f32 + 0.5;
         walker.physical_model.location.m[1][3] = from.1 as f32 + 0.5;
         walker.waypoints = Some(Box::default());
@@ -1142,7 +1142,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
                 to: (1, 63),
                 player: 1,
                 flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-                kind: 1,
+                kind: MachineType::LAND,
                 revs: 500,
                 modifier: None,
                 unlimited: false,

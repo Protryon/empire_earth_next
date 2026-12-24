@@ -303,7 +303,7 @@ impl NativeBuckets<'_> {
             class,
             complex,
             id,
-            tile: [rts.tile_x, rts.tile_y],
+            tile: rts.tile_or_far(),
             queued_for_delete: rts.is_queued_for_delete,
             valid: rts.is_valid,
             resource_type: unit.resource_type.saved(),

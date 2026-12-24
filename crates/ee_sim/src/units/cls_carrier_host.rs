@@ -13,7 +13,7 @@ use crate::units::cls_host::ClsGame;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
 fn home_in(world: &crate::World, unit: Option<&crate::world::Unit>) -> Option<UnitHandle> {
-    unit.filter(|u| u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+    unit.filter(|u| u.rts.object_kind.is_complex())
         .and_then(|u| u.complex.home_base.and_then(|id| world.units().key_of(id)))
 }
 

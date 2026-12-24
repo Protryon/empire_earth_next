@@ -332,7 +332,7 @@ pub(crate) fn planet_available(world: &crate::World, origin: [i32; 2]) -> bool {
 
 pub(crate) fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitId) -> Option<u16> {
     let unit = world.units().get(complex)?;
-    let origin = [unit.rts.tile_x, unit.rts.tile_y];
+    let origin = unit.rts.tile_or_far();
     let planet = match planet_query(world, origin) {
         LandQuery::Fixed(id) => id,
         LandQuery::Region(x, y) => {
@@ -436,8 +436,7 @@ mod tests {
         world.install_map(map);
         let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(id).unwrap();
-        unit.rts.tile_x = 3;
-        unit.rts.tile_y = 4;
+        unit.rts.tile_xy = Some([3, 4]);
         assert!(!planet_available(&world, [3, 4]));
         assert_eq!(assign_planet(&mut world, id), None);
         let (key, area) = world.areas_mut().alloc(Table::PathAreas);
@@ -632,7 +631,7 @@ mod tests {
     fn borrowed_appearance_preserves_the_early_out_for_an_uncloaked_unit() {
         let mut w = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, _) = w.units_mut().insert(unit, true);
         let mut opacity = 0.35;
         let appearance = Appearance::read(&w, crate::world::UnitView::from_world_id(&w, id).unwrap(), true);

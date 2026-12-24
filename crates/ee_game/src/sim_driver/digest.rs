@@ -118,7 +118,7 @@ impl PlayerUnitScan for EditorDigest<'_> {
             }
             let at = |r: usize| m.map(|m| m[r][3] as f64).unwrap_or(0.0);
             let unit_type = u.class_in(arena).map(|k| k.unit_type()).unwrap_or_default().raw();
-            let (tx, ty) = u.tile_xy();
+            let (tx, ty) = u.tile_or_far();
             let selected: bool = u.rts_fields().is_editor_selected;
             let line = format!(
                 "  unit {} type={} player={} tile={},{} hp={} sel={} built={} cargo={} at={},{},{} m={}",
