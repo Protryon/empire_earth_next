@@ -47,8 +47,8 @@ One ordinary purchase in each policy left 79 wood on 1621.
 The special request that broke the rule was Metal Working
 on 1628, P2, ten extra draws. An earlier training order in
 the same turn left 162 wood and mining used 100 of it.
-Checking only the balance at the start of that turn was
-insufficient.
+The [live check](CLASSIC_RESEARCH_PAYMENT.md#what-if-training-comes-first)
+delayed that payment by three seconds and kept 107 wood.
 
 Use the [same ten minutes](results/classic_roll_ore_confirm_rates.csv)
 for both policies starting two minutes after the trial
@@ -145,8 +145,38 @@ rose from 61 to 175, including 144 on the move versus 42.
 The worst burst killed 39, of whom 33 fell to longswords.
 Only two of the 175 were [assigned to metal](results/classic_roll_ore_confirm_places.csv).
 On the same map and seat with ten extra draws, deaths
-fell from 145 to 81. More investigation of worker movement
-during attacks is warranted.
+fell from 145 to 81.
+
+## Were workers moving to new jobs?
+
+On the bad draw, 142 of the 144 moving victims had
+received a withdrawal order most recently. In the
+worst two minutes 38 of 39 were moving on a militia
+withdrawal. Of these, 13 had been ordered to the same
+destination twice and 18 had been redirected, 17 by
+more than twelve tiles. In the log the hit at (35,61)
+sent 40 of 64 nearby workers to (46,43). Just 5.757
+seconds later the hit at (36,56) sent 43 of 65 to
+(24,59). Thirty-two workers received both orders.
+
+The [order histories](results/classic_roll_ore_confirm_orders.csv)
+match each victim to the final accepted command. Use
+the [same twelve-second limit](CLASSIC_RETREAT_ORDERS.md)
+between consecutive withdrawals. Across all 89 changed
+pairs after the first ten minutes, the ordinary AI lost
+1,152 workers on the move, including 1,050 following
+withdrawals. Earlier mining lost 1,032, including 928
+following withdrawals. Of 137 deaths after a redirect
+of more than twelve tiles in these mining games, 39
+were on the one draw above. Across these games deaths
+after a turn back fell from 31 to 28 but the bad draw
+alone accounted for 19 of those 28.
+
+These counts describe the orders before death. A raid
+can force a retreat and kill workers even if running
+was their best chance. Simply [suppressing turns](CLASSIC_RETREAT_TURNS.md)
+has already performed poorly. Check whether large groups
+can get to safety on their own side of an attack.
 
 Both policies still had frequent collapses. At the
 common cutoff 25 ordinary games and 24 mining games had
@@ -232,4 +262,6 @@ cmp "$work/finalMining/food/paired.csv" docs/Ai/results/classic_roll_ore_confirm
 cmp "$work/finalMining/research.csv" docs/Ai/results/classic_roll_ore_confirm_research.csv
 cmp "$work/finalMining/rates.csv" docs/Ai/results/classic_roll_ore_confirm_rates.csv
 cmp "$work/finalMining/metals.csv" docs/Ai/results/classic_roll_ore_confirm_metals.csv
+python3 -I "$p/copper_casualties.py" "$out/paths.csv" "$out/games.csv" --orders --roots "${bank}1" "${bank}2"
+cmp "$out/paths.csv" docs/Ai/results/classic_roll_ore_confirm_orders.csv
 ```

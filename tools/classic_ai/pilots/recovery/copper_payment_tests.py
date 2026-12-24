@@ -27,6 +27,15 @@ class ReserveTests(unittest.TestCase):
         self.assertEqual(first_difference([BUILD, OBSERVE, BUY], [BUILD, OBSERVE, MOVE], 1, "build"),
                          (90, 115))
 
+    def test_train_then_metal_working_at_end_of_turn(self):
+        train = BUILD.replace("build", "train")
+        later = "EE-AI 375 p1 combat hit source=3 victim=4 | f=300 w=115 s=3 g=2 i=1"
+        self.assertEqual(first_difference([train, BUY], [train, later], 1, "train"), (90, 115))
+        for bad in (later.replace("375", "1090"), later.replace("375", "90"),
+                    later.replace("p1", "p2"), later.replace("w=115", "w=15")):
+            with self.assertRaises(ValueError):
+                first_difference([train, BUY], [train, bad], 1, "train")
+
     def test_same_event_stream(self):
         self.assertEqual(first_difference([BUILD, BUY], [BUILD, BUY], 1, None), (None, None))
         with self.assertRaises(ValueError):
