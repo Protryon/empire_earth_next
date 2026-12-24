@@ -14,33 +14,25 @@
 //! - `qhost`: the calls out that the client and the server share;
 //! - `native`: the engine's clock, events and threads the game's server and client call directly;
 //! - `protocol`: `NEProtocol`, the game's TCP/IP plug-in (`ee_net_tcp`) and the socket layer of each session;
-//! - `ffi`, `ffi_client`, `ffi_server`: the C ABI (`rust/ee_net.h`).
+//! - `message_io`, `client_handle`, `server_handle`: how the game reaches them: what it does for them with its
+//!   messages, and the handles of its client and server.
 
-/// cbindgen:ignore
 pub mod client;
-/// cbindgen:ignore
 pub mod comms;
 mod handles;
 pub use handles::{status_code, NetError};
-/// cbindgen:ignore
 pub mod msgmgr;
-/// cbindgen:ignore
 pub mod native;
 pub mod protocol;
-/// cbindgen:ignore
 pub mod qhost;
-/// cbindgen:ignore
 pub mod relay_host;
-/// cbindgen:ignore
 pub mod server;
-/// cbindgen:ignore
 pub mod tokio_host;
-/// cbindgen:ignore
 pub mod tune;
 
-pub mod ffi;
-pub mod ffi_client;
-pub mod ffi_server;
+pub mod client_handle;
+pub mod message_io;
+pub mod server_handle;
 
 #[cfg(test)]
 mod tests;

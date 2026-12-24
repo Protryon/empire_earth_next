@@ -8,14 +8,14 @@ use super::session_objs;
 use crate::lle::nemsg::{self, NetMessage};
 use ee_net::msgid;
 use ee_net::net::comms::Comms;
-use ee_net::net::ffi_server::EeNetSvEvent;
 use ee_net::net::server::GameState;
+use ee_net::net::server::SvEvent;
 use ee_net::net::NetError;
 use ee_sim::ids::NetSlot;
 use std::sync::Arc;
 
-pub type ServerHandle = ee_net::net::ffi_server::ServerHandle<NetMessage>;
-pub type ClientHandle = ee_net::net::ffi_client::ClientHandle<NetMessage>;
+pub type ServerHandle = ee_net::net::server_handle::ServerHandle<NetMessage>;
+pub type ClientHandle = ee_net::net::client_handle::ClientHandle<NetMessage>;
 
 /// A session's network objects: its shared state, and its server or client (never both).
 #[derive(Clone, Default)]
@@ -82,7 +82,7 @@ impl Input {
                         // input made while the game starts waits for the game's own first tick, as in any game.
                         let before_play = starts || net.game_state() <= GameState::Closed;
                         if before_play && ee_base::plat_core::sim::SIM_MODE.get() {
-                            s.set_event(EeNetSvEvent::ForceNextCt).ok();
+                            s.set_event(SvEvent::ForceNextCt).ok();
                         }
                         result
                     }

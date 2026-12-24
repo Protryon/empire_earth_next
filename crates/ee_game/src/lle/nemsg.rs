@@ -10,7 +10,7 @@ use std::sync::Arc;
 use super::netrecord::EngineMessage;
 use crate::gamecpp::mrecord::GameMessage;
 use ee_net::msgid;
-use ee_net::net::ffi::MessageIo;
+use ee_net::net::message_io::MessageIo;
 use ee_sim::ids::NetSlot;
 use ee_sim::netmsg::ffi::{ee_netmsg_message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
 use ee_sim::netmsg::ne_records::{ee_netmsg_ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
@@ -360,7 +360,7 @@ pub fn export_msg_bytes(msg: &NetMessage) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_net::net::ffi::QueueAdapter;
+    use ee_net::net::message_io::QueueAdapter;
     use ee_net::net::qhost::QHost;
 
     fn queue() -> QueueAdapter<NetMessage> {

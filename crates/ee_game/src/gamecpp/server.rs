@@ -19,7 +19,7 @@ use super::wstr::{self, WStr};
 use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
 use ee_net::msgid;
-use ee_net::net::ffi_server as sv;
+use ee_net::net::server_handle as sv;
 
 /// The network engine's handles of the session's communications object (the frame's).
 fn n(f: &session_objs::Frame) -> net::Net {
@@ -435,7 +435,7 @@ impl SessHost for session_objs::Frame {
     }
     fn start_game(&mut self) {
         if let Some(s) = n(self).server {
-            s.set_event(sv::EeNetSvEvent::StartGame).ok();
+            s.set_event(ee_net::net::server::SvEvent::StartGame).ok();
         }
     }
     fn pause_game(&mut self) {

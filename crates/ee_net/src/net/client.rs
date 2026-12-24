@@ -56,7 +56,14 @@ const RECONNECTION_CT: u32 = 2;
 const PAUSE_UNIQUE_ID: u32 = 0;
 
 pub use crate::net::comms::Comms;
-pub use crate::net::ffi_client::EeNetClMsgFlag as MsgFlag;
+
+/// What a message's type says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MsgFlag {
+    CountsTowardsPlayerInputThrottle,
+    CanSendWhilePaused,
+    IsAvailableToSend,
+}
 
 /// How far a client's connect to its server is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

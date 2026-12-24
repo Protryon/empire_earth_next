@@ -42,7 +42,22 @@ use parking_lot::ReentrantMutex;
 pub type TickGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, Ticking>;
 
 pub use crate::net::comms::Comms;
-pub use crate::net::ffi_server::{EeNetSvEvent as SvEvent, EeNetSvMsgFlag as MsgFlag};
+
+/// What a message's type says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MsgFlag {
+    CanSendWhilePaused,
+    IsAvailableToSend,
+}
+
+/// What the game tells the server's threads ([`Server::set_event`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SvEvent {
+    StartGame,
+    StopGame,
+    ResumeMigratedGame,
+    ForceNextCt,
+}
 
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
 pub const UNIT: u32 = 4;
@@ -425,7 +440,7 @@ impl<E> Events<E> {
     }
 }
 
-/// The constructor's arguments
+/// What a new server begins with.
 #[derive(Clone, Copy, Debug)]
 pub struct ServerArgs {
     pub max_players: u8,
