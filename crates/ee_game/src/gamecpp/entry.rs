@@ -17,6 +17,7 @@ use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 use super::global_objects as gobj;
 use super::wstr;
 
+use crate::commands::game_actions::{ActionKind, Join};
 /// `kErrorOK` / `keseOK`.
 const ENTRY_OK: i64 = 0;
 /// The checksum's read size.
@@ -54,9 +55,6 @@ pub fn entry_excluded_name() -> CString {
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     CString::new(&text[..end]).unwrap_or_default()
 }
-/// The join-or-host action's kinds (EEAJoinOrHostAGame).
-const ENTRY_HOST: i64 = 0;
-const ENTRY_JOIN_BY_IP: i64 = 2;
 
 /// A C string the C++ reads for the call's duration.
 fn cstr(s: &[u8]) -> CString {
@@ -309,7 +307,7 @@ fn start_client(tries: Option<i32>, world_cell: &'static crate::sim_world::World
 /// "hostgame" / "joinbyip": a client, the player's name, the main menu and its multiplayer screen, then the join or
 /// host action posted.
 fn host_or_join(
-    kind: i64,
+    join: Join,
     player: &[u8],
     other: &[u8],
     tries: Option<i32>,
@@ -322,7 +320,7 @@ fn host_or_join(
     let player_c = cstr(player);
     let other_c = cstr(other);
     gobj::set_network_name(gobj::NetworkName::Player, player_c.to_bytes());
-    if kind == ENTRY_HOST {
+    if join == Join::Host {
         gobj::set_network_name(gobj::NetworkName::Host, other_c.to_bytes());
     }
     push_main_menu(sim_world);
@@ -336,9 +334,8 @@ fn host_or_join(
             sim_world,
         )
     });
-    let join = crate::commands::game_actions::ActionKind::Join;
-    super::post_action(super::game_actions_cpp_host::GameAction::new_with(join, |action| {
-        action.mJoinMode = kind as i32;
+    super::post_action(super::game_actions_cpp_host::GameAction::new_with(ActionKind::Join, |action| {
+        action.mJoin = join;
         action.data.player_name = player_c.to_bytes().to_vec();
         action.data.game_name = other_c.to_bytes().to_vec();
     }));
@@ -403,10 +400,10 @@ pub fn ee_gamecpp_entry_parse_command_line(
     for command in &commands {
         match command {
             EntryCommand::Host(player, game) => {
-                world.command(|sim_world| host_or_join(ENTRY_HOST, player, game, None, sim_world, owner));
+                world.command(|sim_world| host_or_join(Join::Host, player, game, None, sim_world, owner));
             }
             EntryCommand::JoinByIp(player, address, tries) => world.command(|sim_world| {
-                host_or_join(ENTRY_JOIN_BY_IP, player, address, Some(*tries), sim_world, owner);
+                host_or_join(Join::Address, player, address, Some(*tries), sim_world, owner);
             }),
             EntryCommand::UpdateSavedGames => {
                 super::saved_games::ee_gamecpp_update_saved_games(owner, session, world);

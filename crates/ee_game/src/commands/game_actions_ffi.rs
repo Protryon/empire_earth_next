@@ -686,9 +686,9 @@ impl SessionHost for CommandContext<'_> {
             client.start_threads().ok();
         }
     }
-    fn start_server(&mut self, name: &[u8], publish: bool) {
+    fn start_server(&mut self, name: &[u8]) {
         let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: publish, adapter });
+        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: true, adapter });
         session_objs::server_new(name, network, 0, 0, self.action_owner());
         start_server_threads();
     }
@@ -701,8 +701,8 @@ impl SessionHost for CommandContext<'_> {
         global_objects::set_network_name(NetworkName::Player, player);
         global_objects::set_network_name(NetworkName::Host, game);
     }
-    fn remember_player(&mut self, name: &[u8], as_sierra_id: bool) {
-        global_objects::set_network_name(if as_sierra_id { NetworkName::Sierra } else { NetworkName::Player }, name);
+    fn remember_player(&mut self, name: &[u8]) {
+        global_objects::set_network_name(NetworkName::Player, name);
     }
     fn reset_options(&mut self, world: &mut World) {
         self.action_owner().lobby_lock.write_lock();
@@ -725,17 +725,6 @@ impl SessionHost for CommandContext<'_> {
             client.send_start_connect_message(request).ok();
         }
         net::global().local_input(request, NESlot::kSlotNone as u8).ok();
-    }
-    fn detected_count(&mut self) -> u32 {
-        // no live client has detected nothing
-        net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0)
-    }
-    fn detected_game(&mut self, index: u32) -> Option<DetectedGame> {
-        let game = net::global().client?.detected_game(index).ok()?;
-        Some(DetectedGame { name: game.name, service: game.host, address: game.address })
-    }
-    fn connect_detected(&mut self, game: &DetectedGame) -> bool {
-        net::global().client.is_some_and(|client| client.connect_text(&game.name, &game.service, &game.address).is_ok())
     }
 
     fn begin_migration(&mut self) {

@@ -93,8 +93,7 @@ pub struct GaState {
     /// The improvement and its unit (by id: `EEUnitHandle`, referenced while the action lives).
     pub mImprovement: i32,
     pub mUnit: u32,
-    /// The join's mode (0 host, 1 join a detected game, 2/3 connect to an address, 4 the WON host).
-    pub mJoinMode: i32,
+    pub mJoin: Join,
     /// The build's queue flag (`EEMBuildUnit`'s).
     pub mIsQueued: u8,
     pub mScrollLeft: bool,
@@ -119,6 +118,15 @@ pub struct GaState {
 }
 
 /// Only the plain state is snapshotted across callbacks. Strings and polling state stay with their owning action.
+/// How a game over the network begins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Join {
+    /// This machine hosts it.
+    Host,
+    /// The host is at the address in the game's name.
+    Address,
+}
+
 #[derive(Debug)]
 pub struct EeScreensGaFields {
     state: GaState,
@@ -183,7 +191,7 @@ impl GaState {
             mStringID: 0,
             mImprovement: 0,
             mUnit: 0,
-            mJoinMode: 0,
+            mJoin: Join::Host,
             mIsQueued: 0,
             mScrollLeft: false,
             mScrollRight: false,
@@ -242,10 +250,6 @@ const ANIMAL_ID_HUNTED: i32 = 1000;
 /// The key modifiers (`kModifierShift`, `kModifierControl`).
 const SHIFT: u32 = ee_base::lle_enums::ModifierState::Shift as u32;
 const CONTROL: u32 = ee_base::lle_enums::ModifierState::Control as u32;
-/// A unit off the map has no tile, and its event no place.
-const NO_TILE: i32 = -10000;
-/// The service a game of ours answers for.
-const SERVICE: &[u8] = b"EEService";
 
 /// Camera changes are applied to the owner of the dispatched action, even
 /// when the UI has switched to a different screen since posting.
@@ -1476,23 +1480,28 @@ impl<H: SessionHost> Ga<'_, H> {
             self.h.show_string(IDS_PLAYER_NAME_IS_INVALID, false);
             return;
         }
-        let mode = self.r.mJoinMode;
-        if mode != 0 && mode != 4 {
-            if !self.h.has_session() {
-                self.h.start_client();
-            } else if self.h.is_server() {
-                self.h.close_session();
-                self.h.start_client();
-            }
-        } else {
-            self.h.close_session();
-            if self.h.valid_name(SessionName::Game, &game) {
-                self.h.start_server(&game, mode != 4);
-                if !self.h.is_published() {
-                    self.h.show_string(IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, true);
+        let join = self.r.mJoin;
+        match join {
+            Join::Address => {
+                if !self.h.has_session() {
+                    self.h.start_client();
+                } else if self.h.is_server() {
                     self.h.close_session();
-                } else if mode != 4 {
-                    self.h.remember_host(&player, &game);
+                    self.h.start_client();
+                }
+            }
+            Join::Host => {
+                self.h.close_session();
+                if self.h.valid_name(SessionName::Game, &game) {
+                    self.h.start_server(&game);
+                    if self.h.is_published() {
+                        self.h.remember_host(&player, &game);
+                    } else {
+                        self.h.show_string(IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, true);
+                        self.h.close_session();
+                    }
+                } else {
+                    self.h.show_string(IDS_GAME_NAME_IS_INVALID, true);
                 }
             } else {
                 self.h.show_string(IDS_GAME_NAME_IS_INVALID, true);
@@ -1502,27 +1511,14 @@ impl<H: SessionHost> Ga<'_, H> {
             return;
         }
         self.h.reset_options(world);
-        match mode {
-            2 | 3 => {
+        match join {
+            Join::Address => {
                 if self.h.connect(&game) {
                     self.h.request_connection(&player, true);
-                    self.h.remember_player(&player, mode == 3);
+                    self.h.remember_player(&player);
                 }
             }
-            1 => {
-                for k in 0..self.h.detected_count() {
-                    let Some(found) = self.h.detected_game(k) else { break };
-                    if found.service == SERVICE && found.address == game {
-                        if self.h.connect_detected(&found) {
-                            self.h.request_connection(&player, true);
-                            self.h.remember_player(&player, false);
-                        }
-                        break;
-                    }
-                }
-            }
-            0 | 4 => self.h.request_connection(&player, false),
-            _ => {}
+            Join::Host => self.h.request_connection(&player, false),
         }
     }
 
