@@ -626,17 +626,17 @@ impl ModelStore {
         let Some(loaded) = self.models.get(id) else {
             return false;
         };
+        // (a model of one node, most effects', needs no room for a queue)
         let mut queue = VecDeque::new();
-        queue.push_back(&loaded.root);
+        let mut next = Some(&loaded.root);
         let mut idx = 0;
-        while let Some(node) = queue.pop_front() {
+        while let Some(node) = next {
             if keys.get(idx) != Some(&node.key) {
                 return false;
             }
             idx += 1;
-            for sub in &node.sub_models {
-                queue.push_back(sub);
-            }
+            queue.extend(&node.sub_models);
+            next = queue.pop_front();
         }
         idx == keys.len()
     }
