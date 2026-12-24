@@ -61,66 +61,19 @@ const BUTTONS: [Button; 5] = [
     },
     Button { key: "exit", label: 30203, help: 8599, command: MenuCommand::Quit, rect: [312.0, 637.0, 712.0, 721.0] },
 ];
-/// The form's test button (control 6, `test_form_button_credits_here`): never drawn, its event does nothing.
-const TEST_CONTROL: u32 = 6;
-/// The build label (control 5): the open event set the game's version into it.
-#[cfg(test)]
-pub(crate) const BUILD_LABEL: u32 = 5;
-/// The copyright label (control 8): the open event showed it.
-#[cfg(test)]
-pub(crate) const COPYRIGHT_LABEL: u32 = 8;
-
-/// The toolkit's key codes the hot keys name (DirectInput's).
-pub(crate) const KEY_D: u32 = 0x20;
-pub(crate) const KEY_CONTROL: u32 = 0xe0;
-pub(crate) const KEY_SHIFT: u32 = 0xe1;
-pub(crate) const KEY_NONE: u32 = 0x7fff;
-
-/// A hot key the menu's open event added to its form: the key, two modifiers, the event on the key's release.
-pub(crate) struct HotKey {
-    pub(crate) key: u32,
-    pub(crate) m1: u32,
-    pub(crate) m2: u32,
-    pub(crate) event: MainGameEvent,
-}
-
-/// The media dump (`EEUIEMGDumpLoadedMedia`): Ctrl+D the loaded media, Ctrl+Shift+D all of it.
-pub(crate) const HOT_KEYS: [HotKey; 2] = [
-    HotKey {
-        key: KEY_D,
-        m1: KEY_CONTROL,
-        m2: KEY_NONE,
-        event: MainGameEvent::DumpMedia { replace: false, leaks: true },
-    },
-    HotKey {
-        key: KEY_D,
-        m1: KEY_CONTROL,
-        m2: KEY_SHIFT,
-        event: MainGameEvent::DumpMedia { replace: true, leaks: true },
-    },
-];
-
 /// The screen event of form 12's control `control` (the fixture's `click 12 n`, EE-SIM's), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<MenuCommand> {
     match control {
-        TEST_CONTROL => Some(MenuCommand::TestButton),
+        // the form's test button, `test_form_button_credits_here`: never drawn, its event does nothing
+        6 => Some(MenuCommand::TestButton),
         n => BUTTONS.get(n as usize).map(|b| b.command),
     }
 }
 
-/// The hot key's event for a key pressed with `modifiers` (the toolkit's match: every named modifier down, and with
-/// `KEY_NONE` for the second, Shift up), if it is one of [`HOT_KEYS`].
+/// The hot keys: Ctrl+D dumps the loaded media (`EEUIEMGDumpLoadedMedia`), Ctrl+Shift+D all of it.
 pub(crate) fn hot_key_event(key: &Key, modifiers: Modifiers) -> Option<MainGameEvent> {
-    let pressed = |code: u32| match code {
-        KEY_D => matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("d")),
-        KEY_CONTROL => modifiers.control(),
-        KEY_SHIFT => modifiers.shift(),
-        _ => false,
-    };
-    HOT_KEYS
-        .iter()
-        .find(|k| pressed(k.key) && pressed(k.m1) && if k.m2 == KEY_NONE { !modifiers.shift() } else { pressed(k.m2) })
-        .map(|k| k.event)
+    let d = matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("d"));
+    (d && modifiers.control()).then(|| MainGameEvent::DumpMedia { replace: modifiers.shift(), leaks: true })
 }
 
 /// The menu's messages.
