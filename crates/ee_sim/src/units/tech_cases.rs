@@ -9,6 +9,7 @@ use super::cu_records::{Query, RecordQuery};
 use crate::ids::{PlayerHandle, TechNodeId, TechTreeId, UnitClassHandle, UnitHandle, UnitId};
 use crate::tech::nodes::BoundTree;
 use crate::tech::tree_objects as to;
+use crate::tech_tree_ids::EETechKind;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 use crate::units::player::PlayerQuery;
 use crate::units::player_units::Roster;
@@ -79,7 +80,7 @@ impl Research {
         let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
         let bundeswehr = fields.is_some_and(|f| {
             !f.mMakesUnit
-                && f.mKind == 3
+                && f.kind() == Some(EETechKind::kTechKindRepeatable)
                 && world.tech().civ.power(id).is_some_and(|p| p.mTechnology as i32 == f.mPrerequisite1)
         });
         Some(Self { owner, technology, node, product, bundeswehr })

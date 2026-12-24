@@ -3,6 +3,7 @@
 //! selection after a cast because the command can change membership.
 
 use super::host::OrderMember;
+use crate::game_ids::EECalamityEnum;
 use crate::ids::PlayerHandle;
 use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
@@ -20,8 +21,6 @@ pub const EE_ACTION_CALAMITY_PRE_CAST: i32 = 2030;
 /// `kTechTeleport`, `kTechConquistadorsSpell` (ee/EETechTreeTechID.h)
 pub const EE_TECH_TELEPORT: i32 = ee_data::known::tech::TELEPORT;
 pub const EE_TECH_CONQUISTADORS_SPELL: i32 = ee_data::known::tech::CONQUISTADORS_SPELL;
-/// the calamity class whose cast every selected caster takes a copy of (`mClassEnum` 0x12)
-pub const EE_CALAMITY_CLASS_GROUP_CAST: i32 = 0x12;
 
 fn is_granary(unit_type: i32) -> bool {
     unit_type == EE_UNIT_TYPE_GRANARY || unit_type == EE_UNIT_TYPE_GRANARY_IMPROVED
@@ -447,7 +446,7 @@ pub fn cast_calamity(
         return;
     }
     // Behaviour change: a node without a calamity class is refused (the original read through NULL)
-    let Some((class, class_enum, cast_by_all)) = host.calamity_of(player, technology, sim_world) else { return };
+    let Some((class, kind, cast_by_all)) = host.calamity_of(player, technology, sim_world) else { return };
     let target = if target_id != -1 {
         world_unit(host, target_id as u32, sim_world).map_or(EE_UNIT_ID_NONE, |_| target_id as u32)
     } else {
@@ -455,7 +454,8 @@ pub fn cast_calamity(
     };
     let mut ids = Vec::new();
     let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class, technology, scope };
-    if class_enum == EE_CALAMITY_CLASS_GROUP_CAST {
+    // every selected caster takes a copy of this cast
+    if kind == Some(EECalamityEnum::kCalamitySpecialAttack) {
         if !matches!(
             host.cast_member(player, request(OrderMember::Unit(caster), CastScope::Group), sim_world),
             Some((_, true))
@@ -899,7 +899,7 @@ mod tests {
         let mut host = host_with(&[a, b]);
         host.units.insert(caster, complex(caster));
         host.units.get_mut(&b).unwrap().unit_type = EE_UNIT_TYPE_CAPITOL.into();
-        host.calamity = Some((0x77, 3, false));
+        host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), false));
         // a cannot cast there; b can and pays
         host.cast_at.insert(b, 0);
         host.contains = vec![EE_UNIT_TYPE_CAPITOL.into()];
@@ -937,7 +937,7 @@ mod tests {
         let mut host = host_with(&[a, b]);
         host.units.insert(caster, complex(caster));
         host.units.get_mut(&a).unwrap().hit_points = 0;
-        host.calamity = Some((0x77, 3, true));
+        host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), true));
         host.cast_at.insert(b, 0);
         host.contains = vec![3];
         cast_calamity(&mut host, r(P), r(S), caster, 0x0100_0001, 5, 6, 900, sim_world);
@@ -961,7 +961,7 @@ mod tests {
         let (caster, a, b) = (0x0100_0009, 0x0100_0001, 0x0100_0002);
         let mut host = host_with(&[a, b]);
         host.units.insert(caster, complex(caster));
-        host.calamity = Some((0x77, EE_CALAMITY_CLASS_GROUP_CAST, false));
+        host.calamity = Some((0x77, Some(EECalamityEnum::kCalamitySpecialAttack), false));
         host.cast_at.insert(caster, 0);
         host.fills.insert(0, vec![a, b]);
         host.mobile = vec![b];
@@ -987,7 +987,7 @@ mod tests {
         // the caster cannot cast there: nothing more
         let mut host = host_with(&[a]);
         host.units.insert(caster, complex(caster));
-        host.calamity = Some((0x77, EE_CALAMITY_CLASS_GROUP_CAST, false));
+        host.calamity = Some((0x77, Some(EECalamityEnum::kCalamitySpecialAttack), false));
         cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
         assert_eq!(host.calls.len(), 2);
     }
@@ -1011,7 +1011,7 @@ mod tests {
         let mut host = host_with(&[]);
         host.groups.insert(0x10, vec![a]);
         host.units.insert(caster, complex(caster));
-        host.calamity = Some((0x77, 3, true));
+        host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), true));
         cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
         assert_eq!(host.calls[3], Call::ObjectHitPoints(a));
         assert_eq!(host.calls.len(), 5);

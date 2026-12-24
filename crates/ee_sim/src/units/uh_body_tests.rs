@@ -335,11 +335,15 @@ fn cheat_completes_the_placed_building() {
 fn calamities_and_ghosts() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::TechNode, 9, 0, 3, 50);
-    assert_eq!(calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 4, sim_world), (None, 0, false));
+    assert_eq!(calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 4, sim_world), (None, None, false));
     assert!(h.rust.is_empty());
     assert_eq!(
         calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 3, sim_world),
-        (Some(crate::ids::CalamityClassHandle::fixture(51)), 7, true)
+        (
+            Some(crate::ids::CalamityClassHandle::fixture(51)),
+            Some(crate::game_ids::EECalamityEnum::kCalamityPlague),
+            true
+        )
     );
     assert_eq!(h.rust, ["node_calamity"]);
 }

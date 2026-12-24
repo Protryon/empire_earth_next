@@ -17,9 +17,8 @@ use ee_sim::tech::civilization::UpgradeBudget;
 
 use crate::gamecpp::persistent::Pf;
 
-/// `kErrorOK`; Reapply's and ApplyDeferred's failure.
+/// `kErrorOK`
 const OK: i64 = 0;
-const CIV_FAILED: i32 = 0xd;
 
 pub use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -102,12 +101,8 @@ pub fn ee_gamecpp_civ_apply_deferred(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: impl PlayerKey,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    if replay(owner, player.key(), ReplayKind::Deferred, sim_world) {
-        0
-    } else {
-        CIV_FAILED
-    }
+) {
+    replay(owner, player.key(), ReplayKind::Deferred, sim_world);
 }
 
 // ---- the wonder victory of the world's team `team` (were EEVCWonder's and EEVictoryCondition's, each team's

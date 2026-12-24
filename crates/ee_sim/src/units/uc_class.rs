@@ -3,6 +3,7 @@
 //! referenced individually in constructor order before being stored.
 
 use crate::ids::UnitClassHandle;
+use crate::tech_tree_ids::EETechKind;
 use crate::units::kinds::{class_kinds_of, ClassKinds};
 use crate::units::unit_class_fields::EeUnitsUnitClassFillIn;
 use crate::world::UnitClassTable;
@@ -277,7 +278,9 @@ impl Pending<'_> {
         }
         let tech = world.tech();
         let mut input = self.row.fill_input(self.complex, self.animal, self.epoch, |id| {
-            tech.tree_get(self.tree, id).and_then(|node| tech.node_data(node)).is_some_and(|d| d.fields.mKind == 5)
+            tech.tree_get(self.tree, id)
+                .and_then(|node| tech.node_data(node))
+                .is_some_and(|d| d.fields.kind() == Some(EETechKind::kTechKindCalamity))
         });
         input.has_patrol_action = has_patrol_action;
         let mut fields = crate::units::unit_class_fields::fill_from_bytes(&self.row.0, &input);

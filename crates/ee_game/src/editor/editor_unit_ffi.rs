@@ -17,6 +17,7 @@ use crate::ui_host::sgvw::EditorOp;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::tech_tree_ids::EETechKind;
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
@@ -69,9 +70,6 @@ struct Host<'a> {
     /// The form of its class list.
     form: FormKey,
 }
-
-/// A tech tree node's kind of a wall.
-const NODE_KIND_WALL: i32 = 6;
 
 /// A line of the class list for a player.
 struct Choice<'w> {
@@ -219,8 +217,9 @@ impl UnitHost for Host<'_> {
     fn place_choice(&mut self, player: PlayerId, line: usize, sim_world: &ee_sim::World) -> PlaceChoice {
         traced(sim_world, EditorOp::PlaceInfo, [player.index() as i32, line as i32, 0, 0], |world| {
             let choice = self.choice(player, line, world);
-            let wall =
-                choice.node.is_some_and(|n| crate::tech_tree::objects::nd(n, world).mKind as i32 == NODE_KIND_WALL);
+            let wall = choice
+                .node
+                .is_some_and(|n| crate::tech_tree::objects::nd(n, world).kind() == Some(EETechKind::kTechKindWall));
             build::place_choice(choice.player, choice.class, wall)
         })
     }

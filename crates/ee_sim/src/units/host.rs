@@ -3,6 +3,7 @@
 //! so the decision layer keeps no arena borrow across them. Live goals carry an arena
 //! generation while dry runs use a local vector of simulated goals.
 
+use crate::game_ids::EECalamityEnum;
 use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::Domains;
@@ -611,13 +612,13 @@ pub trait Host {
     /// Queue the group before retiring its goal and publishing completion.
     fn finish_pending_group(&mut self, player: Option<PlayerHandle>, group: GroupRef, sim_world: &mut crate::World);
     /// the calamity class of the technology's node (`EECalamityManager::GetCalamityClass(node->mData->mCalamity)`):
-    /// the class, its `mClassEnum`, its `mIsCastByAllSelected` (None: no node, or no class)
+    /// the class, its kind, its `mIsCastByAllSelected` (None: no node, or no class)
     fn calamity_of(
         &mut self,
         player: Option<PlayerHandle>,
         technology: i32,
         sim_world: &crate::World,
-    ) -> Option<(Option<CalamityClassHandle>, i32, bool)>;
+    ) -> Option<(Option<CalamityClassHandle>, Option<EECalamityEnum>, bool)>;
     /// Check the target and the selected caster before issuing the order.
     fn cast_member(
         &mut self,
@@ -1439,9 +1440,9 @@ pub mod game {
             player: Option<PlayerHandle>,
             technology: i32,
             sim_world: &crate::World,
-        ) -> Option<(Option<CalamityClassHandle>, i32, bool)> {
-            let (class, class_enum, all) = uh::calamity_of(&mut UhGame(self.owner), player, technology, sim_world);
-            class.map(|class| (Some(class), class_enum, all))
+        ) -> Option<(Option<CalamityClassHandle>, Option<EECalamityEnum>, bool)> {
+            let (class, kind, all) = uh::calamity_of(&mut UhGame(self.owner), player, technology, sim_world);
+            class.map(|class| (Some(class), kind, all))
         }
         fn cast_member(
             &mut self,
@@ -2043,9 +2044,9 @@ pub(crate) mod tests {
         pub load_farms: BTreeMap<u32, u32>,
         pub drop_sites: BTreeMap<u32, Vec<u32>>,
         pub takes: Vec<u32>,
-        /// the calamity (class, enum, cast by all); CanCastAt's answers by unit (absent: 1); the unit types the node
+        /// the calamity (class, kind, cast by all); CanCastAt's answers by unit (absent: 1); the unit types the node
         /// contains; the units' power; the class's cost; hit points read on the objects
-        pub calamity: Option<(usize, i32, bool)>,
+        pub calamity: Option<(usize, Option<EECalamityEnum>, bool)>,
         pub cast_at: BTreeMap<u32, i32>,
         pub contains: Vec<i64>,
         pub power: BTreeMap<u32, i32>,
@@ -2566,9 +2567,9 @@ pub(crate) mod tests {
             _player: Option<PlayerHandle>,
             technology: i32,
             _sim_world: &crate::World,
-        ) -> Option<(Option<CalamityClassHandle>, i32, bool)> {
+        ) -> Option<(Option<CalamityClassHandle>, Option<EECalamityEnum>, bool)> {
             self.calls.push(Call::CalamityOf(technology));
-            self.calamity.map(|(class, class_enum, all)| (CalamityClassHandle::from_raw(class), class_enum, all))
+            self.calamity.map(|(class, kind, all)| (CalamityClassHandle::from_raw(class), kind, all))
         }
         fn cast_member(
             &mut self,

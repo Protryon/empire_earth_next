@@ -13,6 +13,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::ids::{MapHandle, PlayerHandle, TechNodeId, TechTreeId, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::Domains;
 use ee_data::unit_roles::Role;
 use std::ffi::{c_int, CStr};
@@ -300,7 +301,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     }
                     let store = world.tech();
                     let node = store.tree_get(tree, class.technology() as i32)?;
-                    if store.node_data(node)?.fields.mKind != 4 {
+                    if store.node_data(node)?.fields.kind() != Some(EETechKind::kTechKindWonder) {
                         return None;
                     }
                     let show_tile = handle == g.me.key()

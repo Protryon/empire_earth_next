@@ -70,13 +70,13 @@ pub(super) fn unit_in(w: &crate::World, handle: UnitHandle) -> Option<super::tow
         .and_then(|p| p.player().objects.mTechnologies)
         .and_then(|tree| w.tech().tree_get(tree, technology))
         .and_then(|node| w.tech().node_data(node))
-        .map_or(-1, |d| d.fields.mKind as i64);
+        .and_then(|d| d.fields.kind());
     // Keep the hull lookup even for a unit whose class has gone away.
     let (_, (area_x, area_y)) = area_tile(w, u);
     let class = class?;
     Some(super::town::EeTownUnit {
         influence: class.unit_class().fields.mInfluence as i32,
-        wonder: kind == 4,
+        wonder: kind == Some(EETechKind::kTechKindWonder),
         wall: class.wall(),
         unit_type: class.unit_type() as i32,
         area_x,
@@ -132,6 +132,7 @@ pub(crate) fn town_tile(world: &crate::World, unit: UnitHandle) -> Option<(i32, 
 use super::town::{EeTownFields, EeTownUnit, Point, TownHost};
 use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::search_terrain};
 use crate::ids::{PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 use crate::units::patrol_group::{RetainRoute, TownPatrol};
 use crate::units::player::PlayerMutation;
 

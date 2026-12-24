@@ -465,7 +465,7 @@ fn claim_target(
 ) -> Option<(Option<PlayerHandle>, bool)> {
     let other = crate::units::rec::unit_in(world, target);
     let linked = other.filter(|u| u.rts.mTileNode.is_some()).and_then(|u| world.units().get(u.unit.mComplexUnit?));
-    if linked.is_some_and(|u| u.complex.mIsDisabled && !matches!(u.complex.mDisabledReason, 0x1a | 0x1c)) {
+    if linked.is_some_and(|u| u.complex.mIsDisabled && !u.complex.is_in_a_spell()) {
         return None;
     }
     let player = crate::units::rec::player_key_in(world, other.and_then(|u| u.rts.mPlayer));
@@ -1236,7 +1236,7 @@ pub mod game {
                     }
                     let fields = u.complex_fields();
                     i.target_disabled = i32::from(fields.mIsDisabled);
-                    i.target_protected = i32::from(fields.mIsDisabled && matches!(fields.mDisabledReason, 0x1a | 0x1c));
+                    i.target_protected = i32::from(fields.is_in_a_spell());
                     i.resistance = u.stats().map_or(0., |stats| stats.upgrade().fields.mConversionResistance);
                     i.target_hit_points = u.hit_points() as i32;
                     if let Some(c) = &tc {

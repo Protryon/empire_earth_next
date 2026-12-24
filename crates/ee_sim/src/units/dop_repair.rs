@@ -2,6 +2,7 @@
 //! must end before a goal repair, media lookup or action can re-enter the game.
 
 use crate::ids::{BehaviorId, GoalId, UnitHandle, UnitId};
+use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitGoalKind as Goal;
 use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsProductionEntry};
@@ -10,7 +11,6 @@ use crate::world::Unit;
 const TECH_NONE: i32 = 100000;
 const TECH_LIMIT: i32 = 200000;
 const ACTION_IDLE: i64 = 5000;
-const NODE_KIND_WONDER: i32 = 4;
 const PHYSICS_ACTION_REPAIRED: u32 = 3;
 
 #[derive(Copy, Clone)]
@@ -203,14 +203,15 @@ fn repair_wonder(
         .and_then(|p| p.objects.mTechnologies)
         .and_then(|tree| world.tech().tree_get(tree, tech))
         .and_then(|node| world.tech().node_data(node))
-        .map(|n| n.fields.mKind);
+        .and_then(|n| n.fields.kind());
     let loading = wonder_timer(version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)?;
     let player = unit.rts.mPlayer.and_then(|id| world.player_key(id)).expect("a player host");
     Some(super::player_units::wonders::Pending::added(player, handle, loading))
 }
 
-fn wonder_timer(version: Version, kind: Option<i32>, hp: i32, built: bool) -> Option<bool> {
-    (kind == Some(NODE_KIND_WONDER) && hp > 0 && built).then_some(!(version.major == 0 && version.minor < 0xe2))
+fn wonder_timer(version: Version, kind: Option<EETechKind>, hp: i32, built: bool) -> Option<bool> {
+    (kind == Some(EETechKind::kTechKindWonder) && hp > 0 && built)
+        .then_some(!(version.major == 0 && version.minor < 0xe2))
 }
 
 #[cfg(not(test))]

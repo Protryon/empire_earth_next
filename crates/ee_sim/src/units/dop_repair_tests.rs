@@ -56,7 +56,7 @@ fn old_saves_drop_harass_and_prefer_class_behavior_to_default() {
 
 #[test]
 fn repair_restores_live_built_wonders_and_starts_timers_only_for_old_saves() {
-    let wonder = Some(NODE_KIND_WONDER);
+    let wonder = Some(EETechKind::kTechKindWonder);
     assert_eq!(wonder_timer(OLD, wonder, 1, true), Some(false));
     assert_eq!(wonder_timer(Version { major: 0, minor: 0xe2 }, wonder, 1, true), Some(true));
     assert_eq!(wonder_timer(NEW, wonder, 1, true), Some(true));
@@ -430,7 +430,7 @@ fn research_post_precedes_rereading_the_repaired_wonder() {
     store.fields_mut(node).mData = Some(data);
     let fields = &mut store.data_mut(data).unwrap().fields;
     fields.mID = 0;
-    fields.mKind = NODE_KIND_WONDER;
+    fields.mKind = EETechKind::kTechKindWonder as i32;
     player.objects.mTechnologies = Some(tree);
     world.set_player(owner, player);
     let class = crate::ids::ClassId::new(1);

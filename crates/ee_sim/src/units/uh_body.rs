@@ -398,9 +398,9 @@ pub fn calamity_of<H: UhHost + ?Sized>(
     player: Option<PlayerHandle>,
     technology: i32,
     sim_world: &crate::World,
-) -> (Option<crate::ids::CalamityClassHandle>, i32, bool) {
+) -> (Option<crate::ids::CalamityClassHandle>, Option<crate::game_ids::EECalamityEnum>, bool) {
     h.technology_calamity(player, technology, sim_world)
-        .map_or((None, 0, false), |c| (c.handle, kind_number(c.kind), c.cast_by_all))
+        .map_or((None, None, false), |c| (c.handle, c.kind, c.cast_by_all))
 }
 
 /// Delivered goods use the live RTS registry, while the amount carried by

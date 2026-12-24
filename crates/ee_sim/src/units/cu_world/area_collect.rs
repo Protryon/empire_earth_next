@@ -55,7 +55,7 @@ impl Collection {
         let effect = *crate::units::rec::unit_in(world, source)?.complex.mAreaEffects.items.get(index)?;
         let fields = records.fields(effect);
         if let Some(owner) = fields.mUnit.and_then(|owner| crate::units::rec::unit_in(world, owner)) {
-            if owner.complex.mIsDisabled && matches!(owner.complex.mDisabledReason, 0x1a | 0x1c) {
+            if owner.complex.is_in_a_spell() {
                 return None;
             }
         }

@@ -12,6 +12,7 @@ use crate::combat::walks::{
     choose_target, units_in_area, EeCombatFindTargetIn, RegionCandidate, TargetCheck, TargetHost,
 };
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 use crate::world::unit::{Before, RtsUnitLink};
 
 /// `EEFindNewTarget`'s screen (units round 19: was the C++ family EEFOFindNewTargetScreenBase, its virtual
@@ -74,7 +75,7 @@ pub(super) fn candidate(
         nature: them.is_some_and(|p| p.raw_id() == 0),
         kind_six: false,
         hp: target.unit.mHitPoints,
-        disabled: target.complex.mIsDisabled && !matches!(target.complex.mDisabledReason, 0x1a | 0x1c),
+        disabled: target.complex.mIsDisabled && !target.complex.is_in_a_spell(),
     }
 }
 
@@ -822,7 +823,7 @@ pub mod game {
                     && crate::tech::nodes::PlayerTechnology(class.fields.mTechnology)
                         .read(w, player)
                         .and_then(|node| w.tech().node_data(node))
-                        .is_some_and(|data| data.fields.mKind == 6)
+                        .is_some_and(|data| data.fields.kind() == Some(EETechKind::kTechKindWall))
             });
             Candidate { kind_six, ..candidate(w, observer, Some(target)) }
         }

@@ -10,6 +10,7 @@
 use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
 use crate::ids::{TechNodeId, UnitClassHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::Domains;
 use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
@@ -176,7 +177,7 @@ fn finish_paid_research(world: &mut crate::World, node: TechNodeId) -> bool {
     let data = world.tech().node_data(node).map(|d| &d.fields);
     let index = data.map_or(0, |d| d.mUnitClass);
     let class = u16::try_from(index).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)));
-    if class.is_some() || data.is_some_and(|d| d.mKind == 3) {
+    if class.is_some() || data.is_some_and(|d| d.kind() == Some(EETechKind::kTechKindRepeatable)) {
         return false;
     }
     world.tech_mut().fields_mut(node).mIsAllowed = false;

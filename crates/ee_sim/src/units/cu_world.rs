@@ -346,7 +346,7 @@ pub(super) fn is_passable_by(
     while let Some(previous) = carrier.complex.mPreviousPart.and_then(|id| world.units().get(id)) {
         carrier = previous;
     }
-    if carrier.complex.mIsDisabled && !matches!(carrier.complex.mDisabledReason, 0x1a | 0x1c) {
+    if carrier.complex.mIsDisabled && !carrier.complex.is_in_a_spell() {
         return false;
     }
     let handle = unit.key();

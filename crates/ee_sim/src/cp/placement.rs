@@ -9,6 +9,7 @@
 //! ties through the C++ `std::sort` ([`sort_by_key`]).
 
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 use ee_data::era::Era;
 use ee_data::known::unit;
 use ee_data::unit_roles::Role;
@@ -86,8 +87,6 @@ pub(crate) mod names {
     pub(crate) const CP_TERRAIN_SPACE: i32 = 12;
     pub(crate) const CP_MAP_ISLANDS: u32 = 1;
     pub(crate) const CP_MAP_PLANETS: u32 = 4;
-    /// `kTechNodeKindWonder`: a tech node of kind 4 builds a wonder
-    pub(crate) const CP_NODE_WONDER: i32 = 4;
 
     /// `kNextDockReach`, `kNextDockSpacing` (tiles)
     pub(crate) const CP_NEXT_DOCK_REACH: i64 = 30;
@@ -1140,7 +1139,7 @@ pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32
     let Some(class_size) = building.size else { return false };
     let kind = building.kind;
     let mut result = false;
-    if kind == Some(CP_NODE_WONDER) {
+    if kind == Some(EETechKind::kTechKindWonder) {
         let mut size: u32 = 10;
         while size != 0 && !result {
             result = find_wonder_site(h, class, size, tile);

@@ -150,7 +150,7 @@ impl PlayerHost for World {
     }
     fn node_info(&mut self, node: Option<TechNodeId>) -> Node {
         let n = self.nodes[TechNodeId::tag(node) as usize - 1];
-        Node::for_test(n.1, n.2)
+        Node::for_test(EETechKind::from_id(n.1 as u32), n.2)
     }
     fn citizen_contains(&mut self, unit_type: u32) -> bool {
         self.citizens.contains(&unit_type)
@@ -486,7 +486,7 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         players: 3,
-        nodes: vec![(900, NODE_KIND_WONDER, 0)],
+        nodes: vec![(900, EETechKind::kTechKindWonder as i32, 0)],
         ..Default::default()
     };
     let mut wonder = complex(1, unit(0x70));

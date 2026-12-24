@@ -15,6 +15,7 @@
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::Domains;
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
@@ -605,7 +606,7 @@ pub(crate) fn can_produce_in(
             wonder_mode,
             reason,
         )
-        .is_some_and(|kind| kind != 5);
+        .is_some_and(|approved| approved.kind != Some(EETechKind::kTechKindCalamity));
     if let Some(mut scope) = scope {
         scope.word(u32::from(allowed));
         scope.finish_event(world);

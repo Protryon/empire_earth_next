@@ -399,9 +399,7 @@ pub mod game {
                         let unit = if trace.is_none() {
                             let cx = u.unit.mComplexUnit.and_then(|id| world.units().get(id));
                             let cinematic = world.in_cinematic();
-                            let disabled = cx.is_some_and(|x| {
-                                x.complex.mIsDisabled && !matches!(x.complex.mDisabledReason, 0x1a | 0x1c)
-                            });
+                            let disabled = cx.is_some_and(|x| x.complex.mIsDisabled && !x.complex.is_in_a_spell());
                             defense = Defense {
                                 complex: cx.is_some(),
                                 previous: cx.and_then(|x| world.units().key_of(x.complex.mPreviousPart?)),

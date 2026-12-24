@@ -29,6 +29,7 @@
 pub(crate) mod wonders;
 
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 #[cfg(not(test))]
@@ -282,8 +283,6 @@ pub(super) const POWER_SLAVERY: i32 = 0x27;
 /// `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`
 const TYPE_CITIZEN: i64 = ee_data::known::unit::CITIZEN as i64;
 const TYPE_FEMALE_CITIZEN: i64 = ee_data::known::unit::FEMALE_CITIZEN as i64;
-/// a tech node's kind: a wonder
-pub(super) const NODE_KIND_WONDER: i32 = 4;
 /// a tile x off the map
 const OFF_MAP: i32 = -10000;
 
@@ -1643,7 +1642,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     #[cfg(test)]
     fn is_wonder_node(&mut self, node: Option<crate::ids::TechNodeId>) -> bool {
-        node.is_some() && self.h.node_info(node).kind == NODE_KIND_WONDER
+        node.is_some() && self.h.node_info(node).kind == Some(EETechKind::kTechKindWonder)
     }
 
     fn account_unit(&mut self, unit: UnitHandle, change: CapitolChange, sim_world: &mut crate::World) {
@@ -1815,7 +1814,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     let state = self.h.play_state();
                     let wonder = matches!(step, Removal::Population { .. }) && unit.complex.is_some() && {
                         let node = self.h.unit_node(x);
-                        node.is_some() && self.h.node_info(node).kind == NODE_KIND_WONDER
+                        node.is_some() && self.h.node_info(node).kind == Some(EETechKind::kTechKindWonder)
                     };
                     let hero = step == Removal::Counts
                         && unit.complex.is_some_and(|complex| self.h.unit_info(complex).ai_kind == AI_KIND_HERO);

@@ -5,6 +5,7 @@ use super::{
     rec,
 };
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 use crate::world::{view::WorldView, UnitView};
 
 fn tile(w: &crate::World, handle: TileHandle) -> Option<&crate::world::Tile> {
@@ -109,7 +110,7 @@ impl Records for crate::World {
             .and_then(|p| p.tech_tree_in(self))
             .and_then(|t| t.node(class.technology()))
             .and_then(|n| n.data())
-            .is_some_and(|d| d.mKind == 4)
+            .is_some_and(|d| d.kind() == Some(EETechKind::kTechKindWonder))
     }
     fn viewer(&self, player: Option<PlayerHandle>) -> Viewer {
         let p = player.and_then(|p| self.player(self.player_id_of_addr(p)?));
