@@ -1298,7 +1298,7 @@ impl Airport {
 
     pub(crate) fn remove(self, owner: &dyn GameWorld, world: &mut crate::World) {
         if world.units().contains(self.unit) {
-            ee_units_atc_remove_airport(owner, self.control, self.unit, world);
+            airport_removed(owner, self.control, self.unit, world);
         }
     }
 }
@@ -1461,7 +1461,7 @@ impl PendingTraffic {
 // ---- external C ABI entry points
 
 /// `RemoveAirport(airport)` (the airport is gone)
-pub fn ee_units_atc_remove_airport(owner: &dyn GameWorld, p: AtcId, airport: UnitId, sim_world: &mut crate::World) {
+pub fn airport_removed(owner: &dyn GameWorld, p: AtcId, airport: UnitId, sim_world: &mut crate::World) {
     run(owner, AtcRef(p), Airports { remove: Some(airport), ..Default::default() }, sim_world);
 }
 /// Air traffic in the player's out-of-sync report, in controller slot order.

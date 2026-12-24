@@ -196,7 +196,7 @@ impl RecordUpdate for Held {
 pub(in crate::units) fn stage_owner_and_mine(world: &mut World, id: UnitId) -> Result<(), &'static str> {
     let unit = world.units().get(id).ok_or("missing native unit")?;
     let refs = unit.pending_load_refs().ok_or("missing native unit links")?;
-    if refs.mine != u32::MAX && (unit.unit.unit_class.is_none() || ee_unit(world, refs.mine).is_none()) {
+    if refs.mine != u32::MAX && (unit.unit.unit_class.is_none() || unit_by_saved_id(world, refs.mine).is_none()) {
         return Err("missing native mine");
     }
     let handle = unit.key().ok_or("missing native unit")?;
@@ -231,13 +231,13 @@ fn owner_and_mine(world: &mut World, target: UnitHandle) -> bool {
             })
         })
         .flatten();
-    let mine = if mine == u32::MAX || unit.unit.unit_class.is_none() { None } else { ee_unit(world, mine) };
+    let mine = if mine == u32::MAX || unit.unit.unit_class.is_none() { None } else { unit_by_saved_id(world, mine) };
     // A collision can be with a resource or another player. Resolve it
     // after the rosters have loaded, before the first target check.
     let blocker = unit
         .pending_load_refs()
         .and_then(|p| p.blocking_unit)
-        .and_then(|saved| ee_unit(world, saved.raw()))
+        .and_then(|saved| unit_by_saved_id(world, saved.raw()))
         .filter(|&id| Some(id) != world.units().id_of_handle(target));
     let units = world.units_mut();
     let c = &mut units.get_by_handle_mut(target).unwrap().complex;
@@ -247,7 +247,7 @@ fn owner_and_mine(world: &mut World, target: UnitHandle) -> bool {
     }
     expected && owner.is_none()
 }
-fn ee_unit(world: &World, saved: u32) -> Option<UnitId> {
+fn unit_by_saved_id(world: &World, saved: u32) -> Option<UnitId> {
     let id = saved_unit(world, saved)?;
     let kind = world.units().get(id)?.rts.object_kind.value;
     (kinds::object_kinds_of(kind) & kinds::EE_OBJECT_KIND_UNIT != 0).then_some(id)
@@ -267,7 +267,7 @@ impl Resource {
             Self::Last => refs.last_resource,
         };
         let handle = unit.key().ok_or("missing native unit")?;
-        if saved != u32::MAX && ee_unit(world, saved).is_none() {
+        if saved != u32::MAX && unit_by_saved_id(world, saved).is_none() {
             // The save can still contain a worker's reference to an exhausted
             // resource no longer on its owner's list. Without a ghost of it
             // (older saves), drop that link without acquiring a holder.
@@ -301,7 +301,7 @@ impl RecordUpdate for Resource {
                 unit.pending_load_refs().map_or(0, |p| p.last_resource)
             }
         };
-        let live = ee_unit(world, saved);
+        let live = unit_by_saved_id(world, saved);
         let id = match self {
             Self::Gathered => live,
             // A citizen carries its load home after the resource is used up. The drop site's bonus still asks for it.

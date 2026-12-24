@@ -93,10 +93,7 @@ pub(crate) fn transport(world: &World, under: &Unit, player: Option<PlayerId>, c
     let fits = carrier.rts.player == player
         && world.class(under.unit.unit_class?)?.fields.transport_capacity > 0
         && carrier.complex.cargo_room >= passenger.weight
-        && ee_sim::units::cls_answers::ee_units_cls_can_enter(
-            passenger,
-            &world.class(carrier.unit.unit_class?)?.fields,
-        ) != 0;
+        && ee_sim::units::cls_answers::class_can_enter(passenger, &world.class(carrier.unit.unit_class?)?.fields) != 0;
     fits.then_some(id)
 }
 
