@@ -135,6 +135,51 @@ each could only count a level of nesting.
 What the mods' handlers ask of the scenario editor (`WAITING` in `mods/editor.rs`) belongs to the editor it is asked of.
 Its form has the list (`mods::editor::Requests`), and the other threads get it with the view of the editor.
 
+## Atomics and values made once
+
+The atomics that belong to the process, outside tests (24 December):
+
+| Value | Where | Verdict |
+|---|---|---|
+| `NEXT` in `PanelKey`, `FormKey`, `post_dialog`; `NEXT_ID` of the windows; `LAST` in `enter_catalog`; `COUNTER` of the temporary files; `THREADS` in `sgvw.rs` | `ee_game`, `ee_base` | stay: numbers that nothing else in the process may have. They hold no state of a game or a window |
+| `OPEN`, `SHOWN` | `lobby/shell.rs` | stay: the lobby tells them to the graphics thread, which asks at each frame. They go to the owner of the screens when there is one |
+| `LOCK_READY` | `sim_world.rs` | stays with the gate, which the process has once |
+| `ASKED`, `STARTED_IN` | `restart.rs` | stay: the program starts itself again after everything else has ended |
+| `ACTIVE`, `CURRENT` | `plat_core/sim_clock.rs` | stay: the test drivers' time scale, which every clock of the process follows |
+| `IN_VERIFY` | `error/mod.rs` | stays: a failure inside the report of a failure |
+| `ONCE`, `BEGUN`, `WRITTEN`, `RECENT`, `NOTED` | `ee_game_platform` `fault.rs`, `crash_report.rs` | stay: the handlers of a crash, which can take no lock and get no argument |
+| `PAINTED`, `BITMAP_HANDLE`, `MEMORY_DC`, `SIZE` | `ee_game_platform` `splash.rs` | stay: Windows calls the window procedure, and hands it nothing of ours without unsafe code |
+| the 13 counters of `ee_data_startup` | `ee_data` | stay: a measuring program's allocator |
+| the 19 of the UI fixture | `fixture/{boxsel,force,host,lobby,orders,poll,scene}.rs` | a test driver's; they are looked at when its operations have their types |
+
+Gone:
+
+- `SCROLL_VELOCITY_X`, `_Y`: an edge scroll and the copies of it that it posts share their speed (`ScrollVelocity`). The game's
+  and the editor's scroll have one each.
+- `CONNECTION`, the answer of the host to a client of a launched game: a field of the client's session (`accepted`). An
+  answer that comes late from a session given up cannot reach the next one any more.
+- `REPORTED`, with `rts/units.rs`: a check that a living unit has a number.
+
+What `OnceLock` and `LazyLock` hold in `ee_game` and `ee_render`:
+
+| Value | Where | Verdict |
+|---|---|---|
+| `OWNER`, twice | `lib.rs` | stays: the root, from which everything else is passed down |
+| `ACTIVE`, `NONE`, `LIMITS` | `mods.rs` | stay: the mods of this run of the program, which nothing changes |
+| `PRESENTATION` | `mods/presentation.rs` | stays for now: the mods' handlers of this machine, alive in the menus and through every game |
+| `DIR`, `AIS`, `MENU`, `HASH`, `CHOICES` | `cp_engine.rs` | stay: read once from the computer players' files |
+| `STRINGS`, `MOD_EPOCHS`, `MOD_MAP_SIZES`, `THEME`, `HEIGHTS` | `lobby/strings.rs`, `iced_ui/theme.rs`, `startup.rs` | stay: texts, colours and font sizes, the same for the whole run |
+| `DATABASE`, `SETTINGS` | `database.rs`, `global_objects.rs` | not values made once: a table and the settings behind their locks, see above |
+| `GATE` | `sim_world.rs` | stays as long as other threads than the physics thread enter the World |
+| `PLAYED` | `game_log.rs` | stays: what every exit of the program waits for, also one from a failed check |
+| `THREAD` | `rts/graphics.rs` | the window's: it can go to the `WorldCell`, which has the graphics system already |
+| `MOUSE` | `rts/ge_direct.rs` | the window's: the same |
+| `DRIVER` | `sim_driver/driver.rs` | stays: EE-SIM's own, which its program makes once |
+| `LOG`, `SINK`, `LEVEL`, `DIRECTORY`, `START` | `window_pump.rs`, `sgvw.rs`, `texture_pack_log.rs`, `fixture/poll.rs` | stay: read once from the environment, for diagnostics and the test driver |
+
+Gone: the fixture's `MESSAGE_HOOK` (a field of the `WorldCell`, beside the tick's), the minimap's `LIGHT` (computed when the
+terrain is drawn), and the mods' `ANY` (asked of the mods at each frame).
+
 ## Waiting for the main thread
 
 `plat_winit::on_main` sends a closure to the main thread and waits for its answer. The main thread takes only `INPUT` and
