@@ -14,7 +14,7 @@ use crate::scenario::fields::EeScenarioAreaSave;
 
 /// The coordinate of no tile: an area without an anchor or a cached centre, a unit off the map. The files and the
 /// units' own fields hold it.
-pub const NO_TILE: i32 = -10000;
+pub const NO_TILE: i32 = crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP;
 /// The ticks a cached tile list lives unread (`GetTiles` rebuilds it after them).
 pub const TILES_TICKS: u32 = 3000;
 

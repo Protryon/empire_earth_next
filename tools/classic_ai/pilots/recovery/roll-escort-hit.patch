@@ -1,0 +1,72 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -375,10 +375,69 @@
+     end
+ end
+
++-- If a skirmish interrupts the battery, keep challenged infantry behind
++-- the gun while the rest of the party is free to fight off the sortie.
++local function shelter(g, recs, view)
++    local h, now = g.shelter, view.time
++    if h and (not same_goal(g, h) or now >= h.until_ms) then g.shelter, h = nil, nil end
++    if not h and not view.guard_hits then return end
++    local tower, gun, hit
++    for _, u in ipairs(recs) do
++        if not G.committed[u.id] then
++            if weapon[u.type] then
++                if not gun or (u.range or 0) > gun.range then gun = u end
++            elseif view.guard_hits and view.guard_hits[u.id] and (u.attack or 0) > 0 then
++                local t = ai.unit(view.guard_hits[u.id])
++                if t and t.armed and t.type:find("^b_guard_tower_") and t.player ~= ai.me()
++                        and (g.target == 0 or g.target == t.player) then tower, hit = t, u end
++            end
++        end
++    end
++    if not gun then return end
++    if hit and tower.range+50 < gun.range and near(gun.x, gun.y, tower.x, tower.y, 15)
++            and ai.can_hurt(gun.type, tower.type) then
++        local dx, dy = gun.x-tower.x, gun.y-tower.y
++        local dist = math.max(1, math.sqrt(dx*dx+dy*dy))
++        local back = math.max(1, tower.range/100+4-dist)
++        local x, y = gun.x + round(dx*back/dist), gun.y + round(dy*back/dist)
++        if x >= 0 and y >= 0 and ai.reach(gun.x, gun.y, x, y) then
++            h = {gx=g.x, gy=g.y, task=g.task, gun=gun.id, x=x, y=y, id=tower.id,
++                 waiting=h and h.id==tower.id and h.waiting or {}, until_ms=now+8000}
++            g.shelter = h
++            for _, u in ipairs(recs) do
++                if not weapon[u.type] and (u.attack or 0) > 0 and not G.committed[u.id]
++                        and view.guard_hits[u.id]==tower.id then
++                    h.waiting[u.id] = true
++                end
++            end
++        end
++    end
++    if not h or h.gun ~= gun.id or not near(h.x,h.y,gun.x,gun.y,8) then return end
++    local pull = {}
++    for _, u in ipairs(recs) do
++        if h.waiting[u.id] and not G.committed[u.id] then
++            if (u.action == "move" and u.tx and near(u.tx, u.ty, h.x, h.y, 2))
++                    or (u.action ~= "attack" and near(u.x,u.y,h.x,h.y,3)) then
++                G.committed[u.id] = true
++            else
++                pull[#pull+1] = u.id
++            end
++        end
++    end
++    if #pull > 0 and ai.move(pull, h.x, h.y, {forced=true}) == "ok" then
++        for _, id in ipairs(pull) do G.committed[id], g.aims[id] = true, nil end
++        if hit then
++            print(string.format("classic_lua fort.withdraw group=%d gun=%d hit=%d target=%d n=%d at=%d,%d",
++                g.id, gun.id, hit.id, h.id, #pull, h.x, h.y))
++        end
++    end
++end
++
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
++    shelter(g, recs, view)
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end

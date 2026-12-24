@@ -151,7 +151,7 @@ mod tests {
     use crate::{
         formations::units::formation_fields_in,
         ids::{ClassId, SavedUnitId},
-        units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        units::kinds::ObjectKind,
         world::{Player, Unit, UnitClass, UnitClassUpgrade},
     };
 
@@ -164,7 +164,7 @@ mod tests {
         unit.unit.stats = Some(world.register_upgrade(stats));
         unit.rts.unit_id = id.raw();
         unit.rts.is_valid = true;
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.player = Some(seat);
         unit.unit.unit_class = Some(class);
         unit.unit.hit_points = hp.to_bits() as i32;
@@ -217,7 +217,7 @@ mod tests {
         let seat = PlayerId::new(1).unwrap();
         let other = PlayerId::new(2).unwrap();
         let mut class = UnitClass::new();
-        class.fields.unit_type = 2;
+        class.fields.unit_type = ClassId::new(2);
         class.fields.kind_flags = UnitKinds::PRIEST;
         world.unit_classes_mut().insert(ClassId::new(2), class);
         for owner in [seat, other] {
@@ -261,7 +261,7 @@ mod tests {
             let group = world.groups().get(raw.unwrap()).unwrap();
             assert_eq!(group.units, handles);
             assert_eq!(group.saved_group, HotKeyLink::Group(slots.hot_keys[19].unwrap()));
-            assert_eq!(group.type_counts[&2], 3);
+            assert_eq!(group.type_counts[&ClassId::new(2)], 3);
             assert_eq!(group.kind_flags, UnitKinds::PRIEST);
             assert!(group.needs_sort);
             assert_eq!(formation_fields_in(&world, group.formation).kind, kind);

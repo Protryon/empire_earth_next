@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use std::collections::{BTreeMap, VecDeque};
@@ -841,7 +842,7 @@ fn the_record_fills_the_node_and_the_epoch() {
     fill_from_record(&mut n, &mut d, &r, false);
     assert_eq!(d.costs, [0, 0, 50, 30, 40, 60, 70]);
     assert!(d.makes_unit && d.obsoleted_by_default && !d.counts_toward_epoch);
-    assert_eq!(d.calamity, 0xffff_ffff);
+    assert_eq!(d.calamity, None);
     assert_eq!(n.prerequisite_flags, 2 | 8 | 0x10);
     assert!(n.scen_editor_obsoleted && n.is_allowed);
     assert_eq!((n.epoch, n.obsolete_epoch, n.required_sol), (0, 9, 0));
@@ -872,7 +873,7 @@ fn the_media_table_files_effects_by_unit_type() {
     let mut world = crate::World::new();
     for (slot, unit_type) in [(5, 50), (6, 60)] {
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = unit_type;
+        class.fields.unit_type = ClassId::new(unit_type as u16);
         world.unit_classes_mut().insert(crate::ids::ClassId::new(slot), class);
     }
     w.with_tree_mut(|t| t.start_epoch = 1);

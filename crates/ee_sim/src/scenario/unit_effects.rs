@@ -2,6 +2,8 @@
 
 use super::effect_types::AttributeChange;
 use super::unit_change::{ChangePhase, FollowUp, UnitIdentity, UnitMutation};
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitActionID;
 /// Stance changes that need no gameplay callback. The selected part must be
@@ -460,7 +462,7 @@ mod live {
                     MemberAction::Clear(id) => self.clear_goals(id, 0, sim_world),
                     MemberAction::Start(id, action) => self.unit_action(id, action, sim_world),
                     MemberAction::Airport(_, change) => {
-                        cu_misc::finish_disabled(&mut Game::for_owner(self.scene.owner()), change, 0, sim_world)
+                        cu_misc::finish_disabled(&mut Game::for_owner(self.scene.owner()), change, None, sim_world)
                     }
                     MemberAction::Kill(handle, kill) => {
                         crate::units::unit_calls::game::kill_for(
@@ -770,7 +772,7 @@ impl MemberEffect {
                 ComplexEdit::Deletable(false).apply(world, handle);
                 if let Some(key) = world.units().get_by_handle(handle).and_then(|u| u.unit.complex_unit) {
                     if let Some(change) = crate::units::step::UnitStep::retained(world, key)
-                        .disable(0)
+                        .disable(None)
                         .filter(|&(_, traffic)| traffic != 0)
                     {
                         return Some(MemberAction::Airport(id, change));
@@ -811,7 +813,7 @@ impl MemberEffect {
             }
             ComplexEdit::Deletable(deletable).apply(world, handle);
             if let Some(key) = world.units().get_by_handle(handle).and_then(|u| u.unit.complex_unit) {
-                crate::units::step::UnitStep::retained(world, key).enable(0);
+                crate::units::step::UnitStep::retained(world, key).enable();
             }
             ComplexEdit::Commandable(true).apply(world, handle);
         }
@@ -884,7 +886,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.player = Some(slot);
         unit.rts.unit_id = saved;
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
         let class = crate::ids::ClassId::new(1);
         let mut airport = crate::world::UnitClass::new();
@@ -986,7 +988,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
 #[test]
 fn names_graphics_and_casts_resolve_only_current_members() {
     let sim_world = &mut crate::World::new();
-    use super::calamity_effects::{CalamityIndex, CastScan, CastStep, MemberTarget};
+    use super::calamity_effects::{CastScan, CastStep, MemberTarget};
     use super::lists::ScenarioElementKind::{Effects, Objects};
     use super::world_views::{ScenarioContext, TestOwner};
     use crate::world::view_tests::FakeWorld;
@@ -996,13 +998,13 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     let (effect, object, id, upgrade) = owner.update(|world| {
         let class = crate::ids::ClassId::new(0);
         let mut kind = crate::world::UnitClass::new();
-        kind.fields.unit_type = 0;
+        kind.fields.unit_type = ClassId::new(0);
         kind.fields.is_scenario_selectable = true;
         world.unit_classes_mut().insert(class, kind);
         let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(class)));
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.unit_id = saved;
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         unit.unit.stats = Some(upgrade);
         unit.unit.hit_points = 0;
         let (id, handle) = world.units_mut().insert(unit, false);
@@ -1107,7 +1109,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
 
     let state = super::run_state::EeScenarioRunState::default();
     let mut scan = CastScan::Object { object: 0, index: 0, mode: MemberTarget::Unit };
-    let mut cast = || owner.update(|world| scan.step(world, &state, CalamityIndex(1), None));
+    let mut cast = || owner.update(|world| scan.step(world, &state, crate::ids::CalamityId::new(1), None));
     assert!(matches!(cast(), Some(CastStep::Skip)));
     assert!(matches!(cast(), Some(CastStep::Skip)));
     let root = owner.update(|world| {

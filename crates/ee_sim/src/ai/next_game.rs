@@ -200,19 +200,6 @@ fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
 // ---------------------------------------------------------------------------------------------------------------
 // The game's reads
 
-const NO_TILE: i32 = -10000;
-const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
-const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
-const TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
-const TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
-const TYPE_SETTLEMENT: u64 = ee_data::known::unit::B_SETTLEMENT as u64;
-const TYPE_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
-const TYPE_FORAGE_BUSH: u64 = ee_data::known::unit::RES_FORAGE_BUSH as u64;
-const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
-const TYPE_MECH_ZEUS: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
-const TYPE_FISH: u64 = ee_data::known::unit::RES_FISH as u64;
-const TYPE_ROBOTIC_FARM: u64 = ee_data::known::unit::B_ROBOTIC_FARM as u64;
-
 /// `kNextSiteDangerRange`, `kNextTowerRange`, `kNextHuntMax`, `kNextHomeRange`, `kNextDropReach`,
 /// `kNextDropSlack`, `kNextWoodSlack`, `kNextPatchPlaces`, `kNextHuntRange`, `kNextRouteStep`, `kNextRouteMargin`,
 /// `kNextBuildHome`
@@ -242,11 +229,11 @@ fn is_land_building(c: &ClassView<'_>) -> bool {
 /// `EEUnitClass::IsDropSite`
 fn is_drop_site(c: &ClassView<'_>) -> bool {
     let t = c.unit_type();
-    t == TYPE_MECH_ZEUS
+    t == known::unit::X_MECH_ZEUS_PROTOTYPE
         || (is_land_building(c)
-            && t != TYPE_FARM
-            && t != TYPE_DOCK
-            && t != TYPE_NAVY_YARD
+            && t != known::unit::B_FARM
+            && t != known::unit::B_DOCK
+            && t != known::unit::B_NAVY_YARD
             && (ResourceType::ANY..=ResourceType::IRON).contains(&class_resource(c)))
 }
 
@@ -278,9 +265,9 @@ fn hp(u: &UnitView<'_>) -> i32 {
     u.hit_points() as i32
 }
 
+/// The tile to measure from: far from everything while the unit is off the map.
 fn xy(u: &UnitView<'_>) -> (i32, i32) {
-    let (x, y) = u.tile_xy();
-    (x as i32, y as i32)
+    u.rts_fields().tile_or_far().into()
 }
 
 /// hit points x attack (`EECPNextStrength`, as EECPArmyThreat weighs an army)
@@ -297,7 +284,7 @@ fn soldier_class(u: &UnitView<'_>, c: &ClassView<'_>) -> bool {
 
 /// `EECPNextResourceLeft`: some left, on the map
 fn resource_left(world: &crate::World, u: &UnitView<'_>) -> bool {
-    u.resource_amount() > 0 && u.tile_in(world).is_some() && xy(u).0 != NO_TILE
+    u.resource_amount() > 0 && u.tile_in(world).is_some() && u.tile_xy().is_some()
 }
 
 /// `EECPNextShootRange`: the range in tiles of a building that shoots (0: it does not)
@@ -334,8 +321,7 @@ impl<'t> std::ops::Deref for G<'t> {
 impl<'t> Seat<'t> {
     /// The placement can exist before a town centre has been chosen.
     fn town_tile(&self) -> Option<(i32, i32)> {
-        let [x, y] = self.me.player().computer()?.objects.placement.as_ref()?.town_tile();
-        (x != NO_TILE).then_some((x, y))
+        self.me.player().computer()?.objects.placement.as_ref()?.town.map(Into::into)
     }
 
     fn in_danger(&self, x: i32, y: i32) -> bool {
@@ -576,7 +562,7 @@ impl Assignments {
     pub(super) fn for_resource(world: &crate::World, me: PlayerView<'_>, resource: UnitHandle) -> Self {
         let mut counts = Self::default();
         let Some(unit) = UnitView::from_world_handle(world, resource) else { return counts };
-        if unit.class_in(world).is_some_and(|k| k.unit_type() == TYPE_FORAGE_BUSH) {
+        if unit.class_in(world).is_some_and(|k| k.unit_type() == known::unit::RES_FORAGE_BUSH) {
             return Self::collect(world, me);
         }
         // The goals lie side by side in memory, the units do not. Often no goal names the resource.
@@ -607,7 +593,7 @@ impl Assignments {
         if users >= limit || self.count(resource) >= limit {
             return false;
         }
-        if kind != Some(TYPE_FORAGE_BUSH) {
+        if kind != Some(known::unit::RES_FORAGE_BUSH) {
             return true;
         }
         // Only the first resource centre holding this patch counts.
@@ -615,7 +601,7 @@ impl Assignments {
         let mut patch = 0;
         for handle in center.units {
             let class = UnitView::from_world_handle(world, handle).and_then(|u| u.class_in(world));
-            if class.is_some_and(|k| k.unit_type() == TYPE_FORAGE_BUSH) {
+            if class.is_some_and(|k| k.unit_type() == known::unit::RES_FORAGE_BUSH) {
                 patch += self.count(handle);
             }
         }
@@ -636,7 +622,11 @@ fn ready_drops(world: &crate::World, me: PlayerView<'_>) -> Drops {
     for (u, complex) in living(world, me) {
         let Some(c) = u.class_in(world) else { continue };
         let t = c.unit_type();
-        if t != TYPE_TOWN_CENTER && t != TYPE_CAPITOL && t != TYPE_SETTLEMENT && t != TYPE_GRANARY {
+        if t != known::unit::B_TOWN_CENTER
+            && t != known::unit::B_CAPITOL
+            && t != known::unit::B_SETTLEMENT
+            && t != known::unit::B_GRANARY
+        {
             continue;
         }
         if !complex.is_built() || u.tile_in(world).is_none() {
@@ -646,7 +636,7 @@ fn ready_drops(world: &crate::World, me: PlayerView<'_>) -> Drops {
         let (x, y) = xy(&u);
         let entry = [x.wrapping_add(half), y.wrapping_add(half), half];
         out.food.extend_from_slice(&entry);
-        if t != TYPE_GRANARY {
+        if t != known::unit::B_GRANARY {
             out.regular.extend_from_slice(&entry);
         }
     }
@@ -687,11 +677,11 @@ fn update_home(world: &crate::World, me: CpHandle, town: Option<(i32, i32)>, s: 
                 || !WANTED[r as usize]
                 || u.resource_amount() <= 0
                 || u.tile_in(world).is_none()
-                || xy(&u).0 == NO_TILE
+                || u.tile_xy().is_none()
             {
                 continue;
             }
-            if r == 0 && u.class_in(world).map(|c| c.unit_type()) != Some(TYPE_FORAGE_BUSH) {
+            if r == 0 && u.class_in(world).map(|c| c.unit_type()) != Some(known::unit::RES_FORAGE_BUSH) {
                 continue;
             }
             let (x, y) = xy(&u);
@@ -976,7 +966,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             }
         }
 
-        let t = k.unit_type() as i32;
+        let t = k.unit_type().raw() as i32;
         let category = k.category();
         if category == EEUnitCategory::kUnitCategoryLandCitizen {
             v.citizens += 1;
@@ -1020,11 +1010,11 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             let half = tile_size(&k) / 2;
             let (x, y) = xy(&u);
             let place = || Place { x: x.wrapping_add(half), y: y.wrapping_add(half), reach: half, strength: 0 };
-            let ut = t as u64;
-            if ut == TYPE_TOWN_CENTER || ut == TYPE_CAPITOL || ut == TYPE_SETTLEMENT {
+            let ut = k.unit_type();
+            if matches!(ut, known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL | known::unit::B_SETTLEMENT) {
                 drops.push(place());
                 food_drops.push(place());
-            } else if ut == TYPE_GRANARY {
+            } else if ut == known::unit::B_GRANARY {
                 food_drops.push(place());
             }
             if is_tower(&k) {
@@ -1059,9 +1049,9 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             }
             any = true;
             let class = u.class_in(world);
-            let t = class.map_or(u64::MAX, |c| c.unit_type());
+            let t = class.map(|c| c.unit_type());
             let (x, y) = xy(&u);
-            if t == TYPE_TOWN_CENTER || t == TYPE_CAPITOL {
+            if matches!(t, Some(known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL)) {
                 s.seen_town_x[p as usize] = x;
                 s.seen_town_y[p as usize] = y;
             }
@@ -1204,7 +1194,8 @@ impl ViewInputs {
                     }
                     if site.units == 0 {
                         (site.x, site.y) = xy(u);
-                        site.patch = (u.class_in(world).map(|c| c.unit_type()) == Some(TYPE_FORAGE_BUSH)) as i32;
+                        site.patch =
+                            (u.class_in(world).map(|c| c.unit_type()) == Some(known::unit::RES_FORAGE_BUSH)) as i32;
                         (site.blocked, site.cause) = site_blocked(world, g, s, u);
                     }
                     site.units += 1;
@@ -1298,7 +1289,7 @@ impl ViewInputs {
         };
         let price = |id| {
             let node = store.tree_get(tr, store.node_data(id)?.fields.id)?;
-            Some(Price::prepare(world, player, node, TYPE_TOWN_CENTER as i32))
+            Some(Price::prepare(world, player, node, known::unit::B_TOWN_CENTER.raw().into()))
         };
         let missing = first.map(|id| {
             let f = store.fields(id);
@@ -1622,7 +1613,7 @@ fn trace_sites(world: &crate::World, g: &G<'_>, v: &View) {
             "next.sitecheck",
             &format!(
                 "{head} cause={} owner=p{} cat={} cd={} seen={}",
-                String::from_utf8_lossy(&class_name(&g.session, k.unit_type() as i32)),
+                String::from_utf8_lossy(&class_name(&g.session, k.unit_type().raw() as i32)),
                 owner.id(),
                 k.category() as u32,
                 isqrt(d2(site.x, site.y, cx, cy)),
@@ -1649,15 +1640,15 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
             match r.resource_type() {
                 ResourceType::FOOD => {
                     let k = r.class_in(world);
-                    let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
+                    let t = k.as_ref().map(|k| k.unit_type());
                     let f = k.as_ref().map(|k| k.family());
-                    if t == TYPE_FORAGE_BUSH {
+                    if t == Some(known::unit::RES_FORAGE_BUSH) {
                         1
                     } else if f == Some(known::family::ANIMAL) {
                         2
-                    } else if f == Some(known::family::FISH) || t == TYPE_FISH {
+                    } else if f == Some(known::family::FISH) || t == Some(known::unit::RES_FISH) {
                         3
-                    } else if t == TYPE_FARM || t == TYPE_ROBOTIC_FARM {
+                    } else if matches!(t, Some(known::unit::B_FARM | known::unit::B_ROBOTIC_FARM)) {
                         4
                     } else {
                         5
@@ -1702,9 +1693,8 @@ fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i3
     let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class_in(world)?))) {
         kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
-        kc = kclass.unit_type() as i32;
-        let (kx, ky) = xy(k);
-        if kx != NO_TILE {
+        kc = kclass.unit_type().raw() as i32;
+        if let Some([kx, ky]) = k.rts_fields().tile_xy {
             kd = isqrt(d2(kx, ky, x, y));
         }
         kind = if kp == 0 {
@@ -1750,13 +1740,10 @@ fn around(
             continue;
         }
         for (u, c) in living(world, o) {
-            if u.stats().is_none()
-                || world.units().key_of_opt(c.complex_fields().container).is_some()
-                || xy(&u).0 == NO_TILE
-            {
+            if u.stats().is_none() || world.units().key_of_opt(c.complex_fields().container).is_some() {
                 continue;
             }
-            let (ux, uy) = xy(&u);
+            let Some([ux, uy]) = u.rts_fields().tile_xy else { continue };
             let dd = d2(ux, uy, x, y);
             let Some(k) = u.class_in(world) else { continue };
             if is_own {
@@ -1799,12 +1786,7 @@ fn around(
 
 fn town_distance(player: PlayerView<'_>, x: i32, y: i32) -> i32 {
     let Some(town) = player.player().computer().and_then(|c| c.objects.placement.as_ref()) else { return -1 };
-    let [tx, ty] = town.town_tile();
-    if tx == NO_TILE {
-        -1
-    } else {
-        isqrt(d2(x, y, tx, ty))
-    }
+    town.town.map_or(-1, |[tx, ty]| isqrt(d2(x, y, tx, ty)))
 }
 
 /// Hit bookkeeping never enters a callback. Read the live roster and unit
@@ -1820,12 +1802,11 @@ pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, un
     let Some(roster) = WorldView::from_world(world) else { return };
     let Some(u) = UnitView::from_world_handle(world, unit) else { return };
     let Some(c) = u.complex_unit_in(world) else { return };
-    if u.class_in(world).map(|k| k.category()) != Some(EEUnitCategory::kUnitCategoryLandCitizen) || xy(&u).0 == NO_TILE
-    {
+    if u.class_in(world).map(|k| k.category()) != Some(EEUnitCategory::kUnitCategoryLandCitizen) {
         return;
     }
+    let Some([x, y]) = u.rts_fields().tile_xy else { return };
     let now = roster.game_time() as i32;
-    let (x, y) = xy(&u);
     let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
     with_losses(world, id as usize, now, |_| ());

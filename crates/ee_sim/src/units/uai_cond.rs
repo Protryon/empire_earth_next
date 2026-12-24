@@ -227,9 +227,7 @@ impl TargetInput for crate::World {
         crate::units::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map(|c| c.fields.category)
     }
     fn as_complex(&mut self, target: UnitHandle) -> Option<UnitHandle> {
-        super::rec::unit_in(self, target)
-            .is_some_and(|u| u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .then_some(target)
+        super::rec::unit_in(self, target).is_some_and(|u| u.rts.object_kind.is_complex()).then_some(target)
     }
 }
 
@@ -379,8 +377,7 @@ impl super::step::UnitStep<'_> {
         // Retry sooner if it failed to carry the mover off the same tile.
         let retry = kind == Some(EEUnitGoalKind::kGoalLocation)
             && u.complex.collision_state == 1
-            && u.rts.tile_x == u.complex.collision_tile.x
-            && u.rts.tile_y == u.complex.collision_tile.y;
+            && u.rts.tile_or_far() == [u.complex.collision_tile.x, u.complex.collision_tile.y];
         if !motion.wait_expired(kind, if retry { random * SHORT_WAIT } else { random }) {
             return false;
         }

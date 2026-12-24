@@ -2,18 +2,15 @@
 //! (`game_actions_numbers.rs`), the paths pinned one by one.
 
 use ee_base::math::types::GeRectangle;
+use ee_data::known;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{ClassId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::unit_ids::EEUnitTypeID;
 
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::lle::nemsg::NetMessage;
-
-/// The scroll's velocity is one static: its tests one at a time.
-static SCROLL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// A host answering from a closure and logging every question and record.
 struct Script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> {
@@ -188,9 +185,9 @@ fn an_enemy_building_in_fog_is_an_attack_target_only_if_the_player_remembers_it(
 #[test]
 fn the_lasso_picks_its_message_by_type_and_flags() {
     let sim_world = &mut ee_sim::World::new();
-    assert_eq!(lasso_type(0xdf, 0xdf), None);
-    assert_eq!(lasso_type(0xdf, 0xe0), Some(ClassId::new(0xdf)));
-    assert_eq!(lasso_type(0, 0xe0), None);
+    assert_eq!(lasso_type(ClassId::new(0xdf), 0xdf), None);
+    assert_eq!(lasso_type(ClassId::new(0xdf), 0xe0), Some(ClassId::new(0xdf)));
+    assert_eq!(lasso_type(ClassId::new(0), 0xe0), None);
     let mut r = EeScreensGaFields::zeroed(ActionKind::Lasso);
     let mut seen = Vec::new();
     let mut h = script(|op, _, i, f| match op {
@@ -201,11 +198,11 @@ fn the_lasso_picks_its_message_by_type_and_flags() {
         }
         _ => 0,
     });
-    for (flags, ty) in [(0, 5u32), (2, 5), (1, 5), (4, 5), (1, 0xffff_ffff), (0, 0xdf)] {
+    for (flags, ty) in [(0, 5), (2, 5), (1, 5), (4, 5), (1, 0xffff), (0, 0xdf)] {
         Ga::new(&mut r, &mut h).lasso_select(
             GeRectangle { left: 11., top: 22., right: 33., bottom: 44. },
             flags,
-            lasso_type(ty, 0x300),
+            lasso_type(ClassId::new(ty), 0x300),
             9,
             sim_world,
         );
@@ -282,7 +279,7 @@ fn camera_follow_resolves_the_target_again_at_dispatch() {
         (WORLD_UNIT, 0, 73) => 4,
         (UNIT, 4, U_TILE_NODE) => 1,
         (UNIT, 4, U_COMPLEX) => 5,
-        (CLASS, 5, C_TYPE) => EEUnitTypeID::kUnitTypeCameraObject as i64,
+        (CLASS, 5, C_TYPE) => known::unit::X_CAMERA_OBJECT.raw().into(),
         other => panic!("unexpected camera lookup {other:?}"),
     });
     Ga::new(&mut fields, &mut h).run(world);
@@ -295,8 +292,6 @@ fn camera_follow_resolves_the_target_again_at_dispatch() {
 #[test]
 fn the_scroll_accelerates_toward_the_edge_and_stops_off_it() {
     let sim_world = &mut ee_sim::World::new();
-    let _scroll = SCROLL_LOCK.lock().unwrap();
-    scroll_velocity_reset();
     let mut r = EeScreensGaFields::zeroed(ActionKind::Scroll);
     r.accelerate = true;
     let mut running = false;
@@ -331,13 +326,44 @@ fn the_scroll_accelerates_toward_the_edge_and_stops_off_it() {
     let stops = h.log.iter().filter(|l| l.starts_with(&format!("{SCROLL} 0x0 [{S_POLL_STOP},"))).count();
     assert_eq!(stops, 1);
     assert!(matches!(h.view.as_slice(), [ViewCommand::Scroll { dx, dy }] if *dx < 0.0 && *dy == 0.0));
-    scroll_velocity_reset();
+}
+
+/// The copy that a scroll posts runs with the speed that the last copy reached. Another scroll has its own.
+#[test]
+fn a_scroll_goes_on_with_its_own_speed() {
+    let sim_world = &mut ee_sim::World::new();
+    let mut h = script(|op, _, i, f| {
+        match (op, i[0]) {
+            (SCROLL, S_EDGES) => f[..4].copy_from_slice(&[2.0, 2.0, 100.0, 100.0]),
+            (SCROLL, S_SPEED) => f[0] = 100.0,
+            _ => {}
+        }
+        0
+    });
+    let scroll = || {
+        let mut r = EeScreensGaFields::zeroed(ActionKind::Scroll);
+        r.accelerate = true;
+        r
+    };
+    let mut scrolls = [scroll(), scroll()];
+    for which in [0, 0, 1] {
+        let r = &mut scrolls[which];
+        assert!(Ga::new(r, &mut h).scroll_update([100.0, 50.0]));
+        let mut posted = EeScreensGaFields::zeroed(ActionKind::Scroll);
+        *posted = GaState::clone(r);
+        Ga::new(&mut posted, &mut h).run(sim_world);
+    }
+    let [ViewCommand::Scroll { dx: first, .. }, ViewCommand::Scroll { dx: second, .. }, ViewCommand::Scroll { dx: other, .. }] =
+        h.view.as_slice()
+    else {
+        panic!("three scrolls")
+    };
+    assert!(*first > 0.0 && second > first && other == first, "{first} {second} {other}");
 }
 
 #[test]
 fn replays_the_golden() {
     let sim_world = &mut ee_sim::World::new();
-    let _scroll = SCROLL_LOCK.lock().unwrap();
     let calls = crate::commands::game_actions_golden::replay(crate::commands::game_actions_golden::GOLDEN, sim_world);
     assert!(calls > 2000, "{calls} calls");
 }

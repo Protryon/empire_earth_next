@@ -2,7 +2,7 @@
 //! follow the target's complex unit when the disable delay expires.
 use super::{calamity_class::ClassSnapshot, calamity_record::EeCalamityLinks};
 use crate::{
-    units::{kinds::EE_OBJECT_COMPLEX_UNIT, rec, unit_geom, uu_body},
+    units::{rec, unit_geom, uu_body},
     world::{
         effects::{EffectPlace, EffectRequest},
         Unit,
@@ -14,7 +14,7 @@ use ee_base::math::types::Ge3DPoint;
 /// GetModel selects the foundation graphic only for a complex foundation.
 /// Both effects read part zero, frame zero, regardless of the current pose.
 fn radius(world: &World, unit: &Unit) -> Option<f32> {
-    let graphic = if unit.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT && unit.complex.is_foundation {
+    let graphic = if unit.rts.object_kind.is_complex() && unit.complex.is_foundation {
         let class = unit.unit.unit_class.and_then(|id| world.class(id));
         uu_body::foundation_graphic(world, unit.rts.player, class)
     } else {
@@ -97,6 +97,7 @@ pub(super) fn disable_effect(world: &mut World, links: &EeCalamityLinks, class: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::kinds::ObjectKind;
     use crate::world::{
         effects::EffectHandle,
         game_hooks::{GameSession, GameWorld, TestOwner},
@@ -166,7 +167,7 @@ mod tests {
         let complex = world.units_mut().get_mut(id).unwrap();
         complex.unit.stats = stats;
         complex.unit.complex_unit = Some(id);
-        complex.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        complex.rts.object_kind = ObjectKind::ComplexUnit;
         complex.unit.hit_points = 1;
         let mut part = Box::new(Unit::new(false));
         part.unit.stats = stats;
@@ -180,7 +181,7 @@ mod tests {
         owner.update(|world| {
             let head = &mut world.units_mut().get_mut(id).unwrap().complex;
             head.is_disabled = true;
-            head.disabled_reason = 0x1a;
+            head.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
         });
         assert_eq!(launch(owner, &links, &ClassSnapshot::default()), None);
         assert_eq!(launch(owner, &links, &class), None);

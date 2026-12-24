@@ -272,7 +272,7 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
         // only until the final phase of the manager update, even on reload.
         let (id, handle) = owner.update(|world| {
             let mut target = Box::new(ee_sim::world::Unit::new(true));
-            target.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            target.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             target.unit.hit_points = 100;
             world.units_mut().insert(target, false)
         });

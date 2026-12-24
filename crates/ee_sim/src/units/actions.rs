@@ -1,9 +1,11 @@
 //! Unit action changes. The handlers preserve random draws and effect ordering. A callback
 //! can restart this handler or change a linked unit, so no record borrow spans a call.
 
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use ee_data::known;
 
 #[cfg(not(test))]
 type ActionHost<'a> = crate::units::unit_queries::ActionQueries<'a>;
@@ -139,8 +141,6 @@ pub(crate) enum ActionNote {
 }
 
 // the original's constants (ee/EEUnitAction.h, ee/EEUnitGoal.h, ee/EEUnitClassIDs.h)
-const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
-const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = ee_data::known::unit::SP15_SPACE_CARRIER as u32;
 
 struct ActionReads<'a> {
     host: ActionHost<'a>,
@@ -230,8 +230,8 @@ impl<'w> ActionInput<'w> {
     fn herd(&self) -> bool {
         self.live().is_some_and(|(u, _)| u.complex_fields().herd.is_some())
     }
-    fn read_unit_type(&self) -> u32 {
-        self.live().map_or(0, |(_, c)| c.unit_type() as u32)
+    fn read_unit_type(&self) -> ClassId {
+        self.live().map(|(_, c)| c.unit_type()).unwrap_or_default()
     }
 }
 
@@ -255,7 +255,7 @@ impl ActionReads<'_> {
     fn herd(&self, sim_world: &crate::World) -> bool {
         self.current(|input| input.herd(), sim_world)
     }
-    fn unit_type(&self, sim_world: &crate::World) -> u32 {
+    fn unit_type(&self, sim_world: &crate::World) -> ClassId {
         self.current(|input| input.read_unit_type(), sim_world)
     }
     fn fire_over_walls(&self, sim_world: &crate::World) -> bool {
@@ -289,10 +289,10 @@ impl ActionReads<'_> {
     fn herd(&mut self, _sim_world: &mut crate::World) -> bool {
         self.host.herd()
     }
-    fn unit_type(&mut self, _sim_world: &mut crate::World) -> u32 {
+    fn unit_type(&mut self, _sim_world: &mut crate::World) -> ClassId {
         self.read_unit_type()
     }
-    fn read_unit_type(&mut self) -> u32 {
+    fn read_unit_type(&mut self) -> ClassId {
         self.host.unit_type()
     }
     fn keep_orders(&mut self, _sim_world: &mut crate::World) -> bool {
@@ -580,7 +580,7 @@ fn idle(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
 fn land(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
     match u.command(sim_world) {
         EEUnitActionID::kActionSpecialLocation => {
-            if u.unit_type(sim_world) == UNIT_TYPE_RADIO_MAN {
+            if u.unit_type(sim_world) == known::unit::INF10_RADIO_MAN {
                 u.set_physics_action(1, sim_world);
                 u.animation(0xb, false, sim_world);
                 u.call_paratroop_plane(sim_world);
@@ -741,7 +741,7 @@ fn building(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
         }
         EEUnitActionID::kActionPrepareToMove => {
             if !u.current(
-                |input| input.host.aircraft_carrier() || input.read_unit_type() == UNIT_TYPE_SP15_SPACE_CARRIER,
+                |input| input.host.aircraft_carrier() || input.read_unit_type() == known::unit::SP15_SPACE_CARRIER,
                 sim_world,
             ) {
                 return;
@@ -1168,7 +1168,7 @@ mod tests {
         pub(super) commandable: bool,
         pub(super) command: EEUnitActionID,
         pub(super) goal_kind: Option<EEUnitGoalKind>,
-        pub(super) unit_type: u32,
+        pub(super) unit_type: ClassId,
         pub(super) herd: bool,
         pub(super) game_time: i32,
         pub(super) gather_time_2: i32,
@@ -1278,7 +1278,7 @@ mod tests {
         pub(super) fn goal_kind(&mut self) -> Option<EEUnitGoalKind> {
             self.goal_kind
         }
-        pub(super) fn unit_type(&mut self) -> u32 {
+        pub(super) fn unit_type(&mut self) -> ClassId {
             self.unit_type
         }
         pub(super) fn herd(&mut self) -> bool {
@@ -1560,7 +1560,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         // a radio man calls the plane, then the common handling
         let mut m = unit(EEUnitActionID::kActionSpecialLocation);
-        m.unit_type = UNIT_TYPE_RADIO_MAN;
+        m.unit_type = known::unit::INF10_RADIO_MAN;
         assert_eq!(
             ops(&run(ActionSequence::Land, &mut m, sim_world)),
             vec![
@@ -1630,7 +1630,7 @@ mod tests {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 77;
+        class.fields.unit_type = ClassId::new(77);
         class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
         class.fields.domains = Domains::LAND;
         class.fields.resource_amount = 0;
@@ -1641,7 +1641,7 @@ mod tests {
         let stats = w.register_upgrade(stats);
         let mut citizen = Box::new(crate::world::Unit::new(true));
         citizen.unit.unit_class = Some(cid);
-        citizen.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        citizen.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         w.units_mut().name(&mut citizen);
         citizen.unit.stats = Some(stats);
         citizen.unit.resource_amount = 12;
@@ -1658,7 +1658,7 @@ mod tests {
         let actor = ActionInput { host: queries.resolve(&w) };
         assert_eq!(
             (actor.domains(), actor.read_goal(), actor.read_unit_type()),
-            (Domains::LAND, Some(EEUnitGoalKind::kGoalLocation), 77)
+            (Domains::LAND, Some(EEUnitGoalKind::kGoalLocation), ClassId::new(77))
         );
         assert!(actor.herd() && actor.carrying() && actor.keep_orders());
         assert!(actor.read_fire_over_walls());
@@ -1731,7 +1731,7 @@ mod tests {
         // moving: carriers only
         assert!(run(ActionSequence::Building, &mut unit(EEUnitActionID::kActionPrepareToMove), sim_world).is_empty());
         let mut m = unit(EEUnitActionID::kActionPrepareToMove);
-        m.unit_type = UNIT_TYPE_SP15_SPACE_CARRIER;
+        m.unit_type = known::unit::SP15_SPACE_CARRIER;
         assert_eq!(
             ops(&run(ActionSequence::Building, &mut m, sim_world))[..2].to_vec(),
             vec![ActionNote::ReleaseHealEffect, ActionNote::PathToGoal]

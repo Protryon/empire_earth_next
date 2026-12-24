@@ -1,4 +1,5 @@
 //! Orders with a place outside the map. The map is a diamond in a square grid, so much of the grid is outside too.
+use ee_data::known;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
@@ -10,7 +11,7 @@ use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::unit_ids::{Domains, EEUnitCategory as Category};
 use ee_sim::units::cls_answers::num_goal_queues;
 use ee_sim::units::goals::grow_unit_goal_queues;
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::units::player::{refs_of, with_ref};
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Map, Player, Unit, UnitClass};
@@ -18,19 +19,19 @@ use ee_sim::World;
 use std::rc::Rc;
 
 const SIDE: i32 = 64;
-const CLASSES: [(u16, Category); 12] = [
-    (17, Category::kUnitCategoryLandCitizen),
-    (18, Category::kUnitCategoryBuilding),
-    (19, Category::kUnitCategoryLand),
-    (20, Category::kUnitCategoryNavalTransport),
-    (21, Category::kUnitCategoryAirplane),
-    (22, Category::kUnitCategorySubmergedNaval),
-    (23, Category::kUnitCategoryHelicopter),
-    (24, Category::kUnitCategoryLandPriest),
-    (25, Category::kUnitCategoryNaval),
-    (26, Category::kUnitCategorySeaAnimal),
-    (27, Category::kUnitCategoryAmbient),
-    (28, Category::kUnitCategorySpaceship),
+const CLASSES: [(ClassId, Category); 12] = [
+    (ClassId::new(17), Category::kUnitCategoryLandCitizen),
+    (ClassId::new(18), Category::kUnitCategoryBuilding),
+    (ClassId::new(19), Category::kUnitCategoryLand),
+    (ClassId::new(20), Category::kUnitCategoryNavalTransport),
+    (ClassId::new(21), Category::kUnitCategoryAirplane),
+    (ClassId::new(22), Category::kUnitCategorySubmergedNaval),
+    (ClassId::new(23), Category::kUnitCategoryHelicopter),
+    (ClassId::new(24), Category::kUnitCategoryLandPriest),
+    (ClassId::new(25), Category::kUnitCategoryNaval),
+    (ClassId::new(26), Category::kUnitCategorySeaAnimal),
+    (ClassId::new(27), Category::kUnitCategoryAmbient),
+    (ClassId::new(28), Category::kUnitCategorySpaceship),
 ];
 
 fn seat(number: u8) -> PlayerId {
@@ -40,15 +41,15 @@ fn seat(number: u8) -> PlayerId {
 fn world() -> Rc<WorldStore> {
     let mut world = World::new();
     world.set_standalone_rate(2, 1.0);
-    let point = (ee_data::known::unit::PATHPOINT as u16, Category::kUnitCategoryAmbient);
+    let point = (known::unit::PATHPOINT, Category::kUnitCategoryAmbient);
     for (class, category) in CLASSES.into_iter().chain([point]) {
         let mut row = UnitClass::new();
         row.fields.category = category;
-        row.fields.unit_type = class.into();
+        row.fields.unit_type = class;
         row.fields.terrain_types[0] = true;
         row.fields.domains = Domains::LAND;
         row.fields.is_complex = 1;
-        world.unit_classes_mut().insert(ClassId::new(class), row);
+        world.unit_classes_mut().insert(class, row);
     }
     for id in [0, 1, 2].map(seat) {
         let mut player = Box::new(Player::new());
@@ -63,7 +64,7 @@ fn world() -> Rc<WorldStore> {
             let node = world.tech_mut().prepare_node(epoch);
             let data = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
             (data.id, data.makes_unit, data.unit_class) =
-                (TechnologyId::new(i32::from(class) + 100), true, class.into());
+                (TechnologyId::new(i32::from(class.raw()) + 100), true, class.raw().into());
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.set_player(id, player);
@@ -93,18 +94,18 @@ fn world() -> Rc<WorldStore> {
         for (number, (class, _)) in (1..).zip(CLASSES) {
             let (player, unit) = store.update(|world| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.player = Some(id);
                 unit.rts.unit_id = SavedUnitId::from_parts(id, number).raw();
                 unit.rts.is_valid = true;
                 let (x, y) = (24 + number as i32, 26 + 6 * i32::from(id.raw()));
                 assert!(world.map().unwrap().tile(x.into(), y.into()).is_some());
-                (unit.rts.tile_x, unit.rts.tile_y) = (x, y);
+                unit.rts.tile_xy = Some([x, y]);
                 unit.unit.hit_points = 50;
-                unit.unit.unit_class = Some(ClassId::new(class));
+                unit.unit.unit_class = Some(class);
                 unit.complex.is_commandable = true;
                 unit.waypoints = Some(Box::default());
-                let queues = num_goal_queues(&world.unit_classes().get(ClassId::new(class)).unwrap().fields);
+                let queues = num_goal_queues(&world.unit_classes().get(class).unwrap().fields);
                 grow_unit_goal_queues(&mut unit, queues as usize);
                 unit.physical_model.location.m[0][3] = x as f32 + 0.5;
                 unit.physical_model.location.m[1][3] = y as f32 + 0.5;
@@ -157,7 +158,7 @@ impl Order {
 fn orders(at: [f32; 2], n: usize) -> Vec<Order> {
     let [x, y] = at;
     let unit = SavedUnitId::from_parts(seat(1), n as u32).raw() as i32;
-    let class = i32::from(CLASSES[n - 1].0);
+    let class = i32::from(CLASSES[n - 1].0.raw());
     let technology = class + 100;
     let inside = [32.5, 32.5];
     let mut out = vec![
@@ -210,7 +211,8 @@ fn an_order_with_a_place_outside_the_map_stops_no_game() {
     assert!(stopped.is_empty(), "{}:\n{}", stopped.len(), stopped.join("\n"));
 }
 
-/// Players 0 to 2 are there. A new unit for one of them comes into the game, and one for another player does not.
+/// Players 0 to 2 are there. A new unit for one of them comes into the game, and one for another player does not. A
+/// unit of the world's own classes is Gaia's, whoever the order names.
 #[test]
 fn a_new_unit_for_a_player_who_is_not_there_stops_no_game() {
     let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
@@ -221,12 +223,13 @@ fn a_new_unit_for_a_player_who_is_not_there_stops_no_game() {
                 let world = world();
                 let units = world.inspect(|world| world.units().len());
                 let select = Order::new(M::kMessageSelectTheseUnits).0;
-                let unit = Order::new(M::kMessageHackANewUnit).long(1, class.into()).point(2, [32.5, 32.5]);
+                let unit = Order::new(M::kMessageHackANewUnit).long(1, class.raw().into()).point(2, [32.5, 32.5]);
                 let header = TickHeader { inputs: 2, ticks: 0, speed_divisor: 1 };
                 Cursor::default().play(&world, rules, header, &mut [select, unit.byte(3, player).0]).unwrap();
                 world.inspect(|world| world.units().len()) - units
             });
-            if made.as_ref().ok() != Some(&usize::from(there)) {
+            let comes = there || category == Category::kUnitCategoryAmbient;
+            if made.as_ref().ok() != Some(&usize::from(comes)) {
                 wrong.push(format!("{category:?} for player {player}: {made:?}"));
             }
         }

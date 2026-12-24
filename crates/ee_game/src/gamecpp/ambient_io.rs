@@ -5,6 +5,7 @@
 //! The tour exercises them, no EE-SIM gate does.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -54,11 +55,6 @@ fn sound_manager() -> Option<SoundManagerId> {
 fn sample_id(object: SoundObjectHandle) -> Option<SampleId> {
     crate::preload_media::sound_sample_id(object)
 }
-
-// ee/EEUnitClassIDs.h, ee/EEUnitGoal.h
-const TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-const TYPE_RES_GOAT: u32 = ee_data::known::unit::RES_GOAT as u32;
-const TYPE_RES_EAGLE: u32 = ee_data::known::unit::RES_EAGLE as u32;
 
 /// `EEAmbientSoundRecord`'s size and its fields' offsets (ee/EEAmbientSound.h: 152 bytes on every target).
 const RECORD_SIZE: usize = 152;
@@ -200,9 +196,9 @@ pub fn count_class(c: &mut EeAppAmbientCounts, k: &EeUnitsUnitClassFields) {
         c.num_citizens += 1;
     }
     match k.unit_type {
-        TYPE_FARM => c.num_farms += 1,
-        TYPE_RES_GOAT => c.num_goats += 1,
-        TYPE_RES_EAGLE => c.num_eagles += 1,
+        known::unit::B_FARM => c.num_farms += 1,
+        known::unit::RES_GOAT => c.num_goats += 1,
+        known::unit::RES_EAGLE => c.num_eagles += 1,
         _ => {}
     }
 }
@@ -243,7 +239,8 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     if super::records::read_unit_in(
         super::records::UnitKey::of(u),
         |world, unit| {
-            let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.tile_x, unit.rts.tile_y);
+            let [x, y] = unit.rts.tile_or_far();
+            let point = ee_sim::astar::hull::EeHullPoint::new(x, y);
             Some(ee_sim::units::player_lists::town_contains_in(world, local?, point))
         },
         sim_world,
@@ -263,7 +260,8 @@ pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
             if class.fields.resource_type == ResourceType::WOOD {
                 c.num_trees += 1;
                 if c.forest_type == 0 {
-                    let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.tile_x, y: unit.rts.tile_y };
+                    let [x, y] = unit.rts.tile_or_far();
+                    let point = ee_sim::astar::continent_grid::TilePoint { x, y };
                     if let Some(forest) = ee_sim::astar::cm_queries::forest_at_in(world, point) {
                         c.forest_type = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
                     }
@@ -344,30 +342,30 @@ impl AmbientSounds {
 // ---- the other threads' side
 
 /// The change asked of the graphics worker. It handles it before its next frame; nothing waits for that.
-fn ask(switch: Switch) {
-    crate::rts::graphics::post(crate::rts::graphics::Request::AmbientSounds(switch));
+fn ask(owner: &crate::sim_world::WorldCell, switch: Switch) {
+    owner.graphics_thread.post(crate::rts::graphics::Request::AmbientSounds(switch));
 }
 
-pub(crate) fn set_enabled(enabled: bool) {
-    ask(if enabled { Switch::On } else { Switch::Off });
+pub(crate) fn set_enabled(enabled: bool, owner: &crate::sim_world::WorldCell) {
+    ask(owner, if enabled { Switch::On } else { Switch::Off });
 }
 
 /// On or off as the settings say.
-pub(crate) fn set_enabled_by_preference() {
-    set_enabled(super::global_objects::with_settings(|p| p.ambient_sounds));
+pub(crate) fn set_enabled_by_preference(owner: &crate::sim_world::WorldCell) {
+    set_enabled(super::global_objects::with_settings(|p| p.ambient_sounds), owner);
 }
 
-pub(crate) fn stop_sounds() {
-    ask(Switch::Stop);
+pub(crate) fn stop_sounds(owner: &crate::sim_world::WorldCell) {
+    ask(owner, Switch::Stop);
 }
 
-pub(crate) fn pause() {
-    ask(Switch::Pause);
+pub(crate) fn pause(owner: &crate::sim_world::WorldCell) {
+    ask(owner, Switch::Pause);
 }
 
 /// Unpaused, the next update straight away.
-pub(crate) fn restart() {
-    ask(Switch::Restart);
+pub(crate) fn restart(owner: &crate::sim_world::WorldCell) {
+    ask(owner, Switch::Restart);
 }
 
 #[cfg(test)]
@@ -431,12 +429,12 @@ mod tests {
         let mut c = EeAppAmbientCounts::default();
         let mut k = EeUnitsUnitClassFields {
             category: EEUnitCategory::kUnitCategoryLandCitizen,
-            unit_type: TYPE_FARM,
+            unit_type: known::unit::B_FARM,
             ..Default::default()
         };
         count_class(&mut c, &k);
         assert_eq!((c.num_citizens, c.num_farms, c.num_goats), (1, 1, 0));
-        k.unit_type = TYPE_RES_EAGLE;
+        k.unit_type = known::unit::RES_EAGLE;
         count_class(&mut c, &k);
         assert_eq!((c.num_citizens, c.num_eagles), (2, 1));
         k.is_human = true;

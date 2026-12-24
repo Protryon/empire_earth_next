@@ -1,5 +1,7 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
 use crate::game_ids::TerrainType;
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle, UnitSetHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -71,7 +73,7 @@ impl super::step::UnitStep<'_> {
         let unit = units.get(id)?;
         Some(if holders != 0 {
             Release::Retained(inspect(units, unit))
-        } else if unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        } else if unit.rts.object_kind.is_complex() {
             Release::Complex(super::cu_life::PendingModelRelease::free_parts(self))
         } else {
             Release::Simple
@@ -88,7 +90,6 @@ pub(super) fn production_entry(technology: TechnologyId, flag: i64) -> EeUnitsPr
 pub enum ClassField {
     Inactive,
     UnitType,
-    UnsignedType,
     Category,
     Circles,
     UnloadsAnywhere,
@@ -118,8 +119,7 @@ impl ClassField {
     fn get(self, cls: &crate::world::UnitClass) -> i64 {
         match self {
             Self::Inactive => i64::from(cls.fields.is_inactive),
-            Self::UnitType => i64::from(cls.fields.unit_type as i32),
-            Self::UnsignedType => i64::from(cls.fields.unit_type),
+            Self::UnitType => cls.fields.unit_type.raw().into(),
             Self::Category => cls.fields.category as i64,
             Self::Circles => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::Airplane)),
             Self::UnloadsAnywhere => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),
@@ -462,6 +462,11 @@ pub enum FloatField {
     ConversionResistance,
 }
 
+/// The type in the answer of [`ClassField::UnitType`]; a unit without a class answers 0.
+pub(super) fn unit_type_in(answer: i64) -> Option<crate::ids::ClassId> {
+    crate::ids::ClassId::from_record(i32::try_from(answer).ok()?)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct AffectingGraphic(pub i64);
 
@@ -591,7 +596,8 @@ impl Query {
                 let ty = units
                     .get_by_handle(handle)
                     .and_then(|u| world.class(u.unit.unit_class?))
-                    .map_or(0, |c| c.fields.unit_type);
+                    .map(|c| c.fields.unit_type)
+                    .unwrap_or_default();
                 return i64::from(crate::app::unit_sets::contains_handle_in(world, set, ty));
             }
             Self::NumPlayers => {
@@ -767,8 +773,8 @@ impl Query {
             Self::GarrisonCount => i64::from(cx.garrison_count),
             Self::GarrisonPopulation => i64::from(cx.garrison_population),
             Self::CargoCount => cx.cargo.len() as i64,
-            Self::TileX => i64::from(x.rts.tile_x),
-            Self::TileY => i64::from(x.rts.tile_y),
+            Self::TileX => i64::from(x.rts.tile_or_far()[0]),
+            Self::TileY => i64::from(x.rts.tile_or_far()[1]),
             Self::IdleOffMap => i64::from(cx.goal_state.is_some_and(|id| {
                 // A stale state still requires going idle. Only a live cast
                 // of this technology continues off map.
@@ -851,7 +857,7 @@ pub enum Change {
     },
     /// Mark the new coordinates and decide whether the hidden-unit update
     /// must run before resolving the map tile.
-    MoveCoordinates((i64, i64)),
+    MoveCoordinates(Option<(i64, i64)>),
     IgnoreTarget(Option<UnitHandle>),
     CheckIgnored {
         target: Option<UnitHandle>,
@@ -915,7 +921,7 @@ pub enum Field {
     GarrisonPopulation(i32),
     WaterState(i32),
     Disabled(bool),
-    DisabledReason(u32),
+    DisabledReason(Option<crate::ids::CalamityId>),
     CamouflageTimer(u32),
     U32C(u32),
     Growth(f32),
@@ -991,7 +997,7 @@ impl Change {
                 };
                 crate::units::eu_body::set_moved_coordinates(unit, to);
                 let class = unit.unit.unit_class;
-                return to.0 != crate::units::eu_body::OFF_MAP
+                return to.is_some()
                     && class.and_then(|id| world.class(id)).is_some_and(|c| {
                         let k = &c.fields;
                         k.is_obstacle && !k.domains.has(Domains::AIR) && !k.is_projectile && k.max_velocity == 0.
@@ -1012,7 +1018,7 @@ impl Change {
                     return false;
                 };
                 let exiting = airport.complex.exiting_unit_id;
-                if airport.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT || exiting == -1 {
+                if !airport.rts.object_kind.is_complex() || exiting == -1 {
                     return false;
                 }
                 if passenger(units, airport, i64::from(exiting as u32)).and_then(|(_, handle)| handle) != plane {
@@ -1737,7 +1743,11 @@ mod recording {
                 Self::ReleaseExiting(plane) => (Trace::ReleaseExiting, UnitHandle::opt_u64(plane), 0, 0),
                 Self::RestartSearch => (Trace::RestartSearch, 0, 0, 0),
                 Self::ReloadTimer { timer, .. } => (Trace::SetReloadTimer, 0, i64::from(timer), 0),
-                Self::MoveCoordinates((x, y)) => (Trace::MoveCoordinates, 0, x, y),
+                Self::MoveCoordinates(to) => {
+                    let far = i64::from(crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP);
+                    let (x, y) = to.unwrap_or((far, far));
+                    (Trace::MoveCoordinates, 0, x, y)
+                }
                 Self::IgnoreTarget(target) => (Trace::IgnoreTarget, UnitHandle::opt_u64(target), 0, 0),
                 Self::CheckIgnored { target, check_location } => {
                     (Trace::TargetIgnored, UnitHandle::opt_u64(target), i64::from(check_location), 0)
@@ -1792,7 +1802,9 @@ mod recording {
                     Field::GarrisonPopulation(x) => (Trace::SetGarrisonPopulation, 0, i64::from(x), 0),
                     Field::WaterState(x) => (Trace::SetWaterState, 0, i64::from(x), 0),
                     Field::Disabled(x) => (Trace::SetDisabled, 0, i64::from(x), 0),
-                    Field::DisabledReason(x) => (Trace::SetDisabledReason, 0, i64::from(x), 0),
+                    Field::DisabledReason(x) => {
+                        (Trace::SetDisabledReason, 0, i64::from(crate::ids::CalamityId::to_record(x)), 0)
+                    }
                     Field::CamouflageTimer(x) => (Trace::SetCamouflageTimer, 0, i64::from(x), 0),
                     Field::U32C(x) => (Trace::SetU32C, 0, i64::from(x), 0),
                     Field::Growth(x) => (Trace::SetGrowth, 0, i64::from(x.to_bits()), 0),
@@ -1897,7 +1909,7 @@ mod tests {
         other.rts.unit_id = u32::MAX - 1;
         let (other_id, other) = world.units_mut().insert(other, true);
         let mut airport = Box::new(Unit::new(true));
-        airport.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        airport.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         airport.complex.cargo = vec![None, Some(pid), Some(other_id)];
         airport.complex.exiting_unit_id = -2;
         let (id, carrier) = world.units_mut().insert(airport, true);
@@ -1955,10 +1967,10 @@ mod tests {
         let old = crate::ids::TilePos::new(4, 5);
         u.rts.tile = Some(old);
         let (id, handle) = w.units_mut().insert(u, true);
-        assert!(Change::MoveCoordinates((9, 8)).apply(&mut w, Some(handle)));
+        assert!(Change::MoveCoordinates(Some((9, 8))).apply(&mut w, Some(handle)));
         let u = w.units().get(id).unwrap();
-        assert_eq!((u.rts.tile_x, u.rts.tile_y, u.rts.tile), (9, 8, Some(old)));
-        assert!(!Change::MoveCoordinates((crate::units::eu_body::OFF_MAP, 0)).apply(&mut w, Some(handle)));
+        assert_eq!((u.rts.tile_xy, u.rts.tile), (Some([9, 8]), Some(old)));
+        assert!(!Change::MoveCoordinates(None).apply(&mut w, Some(handle)));
     }
 
     #[test]
@@ -2030,7 +2042,7 @@ mod tests {
         let mut world = World::new();
         let id = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = u32::MAX;
+        class.fields.unit_type = ClassId::new(u16::MAX);
         class.fields.weight = -7;
         let handle = world.unit_classes_mut().insert(id, class);
         assert_eq!(Query::LookupClass(2).get(&world, None::<UnitHandle>) as u64, handle.raw_u64());
@@ -2041,8 +2053,7 @@ mod tests {
         unit.unit.unit_class = Some(id);
         let (_, source) = world.units_mut().insert(unit, true);
         assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, source), -7);
-        assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), -1);
-        assert_eq!(Query::Class(ClassField::UnsignedType).get(&world, source), i64::from(u32::MAX));
+        assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), 0xffff);
     }
 
     #[test]
@@ -2109,14 +2120,14 @@ mod tests {
         let mut world = World::new();
         let mut linked = Box::new(Unit::new(true));
         linked.complex.is_disabled = true;
-        linked.complex.disabled_reason = 0x1c;
+        linked.complex.disabled_reason = Some(known::calamity::LOGIC_BOMB);
         let (id, _) = world.units_mut().insert(linked, true);
         let mut record = Box::new(Unit::new(false));
         record.unit.complex_unit = Some(id);
         let (_, unit) = world.units_mut().insert(record, false);
         assert_eq!(Query::ComplexDisabled.get(&world, unit), 1);
         assert_eq!(Query::ComplexProtected.get(&world, unit), 1);
-        world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0;
+        world.units_mut().get_mut(id).unwrap().complex.disabled_reason = None;
         assert_eq!(Query::ComplexProtected.get(&world, unit), 0);
     }
 
@@ -2204,7 +2215,7 @@ mod tests {
         use crate::units::step::UnitStep;
         let mut world = World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.complex.num_orbitals = 1;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().add_holder(key).unwrap();

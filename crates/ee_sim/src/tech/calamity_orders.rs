@@ -3,6 +3,7 @@
 
 use super::calamity_class::{ClassSnapshot, Phase};
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::ClassId;
 use crate::ids::{CastHandle, PlayerHandle, TechNodeId, UnitHandle};
 use crate::units::rec;
 use crate::world::{
@@ -253,7 +254,7 @@ struct Spell {
     target: UnitHandle,
     player: PlayerHandle,
     node: Option<TechNodeId>,
-    unit_type: i32,
+    unit_type: ClassId,
 }
 
 impl Spell {
@@ -262,12 +263,16 @@ impl Spell {
         #[cfg(not(test))]
         {
             use crate::units::player_econ::game::Purchase;
-            let query = crate::cp::player_game::AffordQuery { node: self.node, unit_type: self.unit_type, count: 1 };
+            let query = crate::cp::player_game::AffordQuery {
+                node: self.node,
+                unit_type: self.unit_type.raw().into(),
+                count: 1,
+            };
             Purchase { query, base: false }.read(world, Some(self.player))
         }
         #[cfg(test)]
         {
-            crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type, count: 1 }
+            crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type.raw().into(), count: 1 }
                 .read(world, Some(self.player))
                 .1
         }
@@ -279,7 +284,7 @@ impl Spell {
             return None;
         }
         let (caster, class) = rec::unit_and_class_in(world, caster)?;
-        let unit_type = class?.fields.unit_type as i32;
+        let unit_type = class?.fields.unit_type;
         let player = world.player_key(caster.rts.player?)?;
         let node = world
             .player_by_handle(player)?
@@ -419,11 +424,11 @@ mod tests {
         world.unit_classes_mut().insert(id, template);
         let (parent, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(parent).unwrap();
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.complex_unit = Some(parent);
         unit.complex.positive_morale = i32::MAX;
         let mut part = Box::new(Unit::new(false));
-        part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        part.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         part.unit.complex_unit = Some(parent);
         part.unit.unit_class = Some(id);
         let (_, target) = world.units_mut().insert(part, false);
@@ -613,7 +618,7 @@ mod tests {
         world.set_player(seat, player);
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.unit_type = 91;
+        class.fields.unit_type = ClassId::new(91);
         world.unit_classes_mut().insert(class_id, class);
         let mut caster = Box::new(Unit::new(true));
         caster.rts.player = Some(seat);
@@ -627,7 +632,12 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().unit.hit_points = 5;
         assert_eq!(
             Spell::resolve(&world, Some(caster), Some(part)),
-            Some(Spell { target, player: world.player_key(seat).unwrap(), node: Some(node), unit_type: 91 })
+            Some(Spell {
+                target,
+                player: world.player_key(seat).unwrap(),
+                node: Some(node),
+                unit_type: ClassId::new(91)
+            })
         );
         let order = |w: &crate::World| OrderPhase::Conscript.prepare(w, [Some(caster), Some(part)], [0.; 3]).0;
         world.player_mut(seat).unwrap().saved.resource_caps[3] = 14;

@@ -104,7 +104,7 @@ pub(super) fn keep_berths(world: &crate::World, slots: &mut [Slot]) {
             Domains::SPACE => PathRegion::Space,
             _ => continue,
         };
-        let (x, y) = unit.tile_xy();
+        let (x, y) = unit.tile_or_far();
         let origin = [x as i32, y as i32];
         let target = tile(&slots[i]);
         if origin == target {
@@ -133,7 +133,7 @@ pub(super) fn keep_berths(world: &crate::World, slots: &mut [Slot]) {
         if order.auto_waypoint || [x.floor() as i32, y.floor() as i32] != target {
             continue;
         }
-        let (x, y) = other.tile_xy();
+        let (x, y) = other.tile_or_far();
         let from = [x as i32, y as i32];
         let area = |[x, y]: Tile| region_id_at_in(world, grid, TilePoint { x, y }, region);
         let home = area(origin);
@@ -256,7 +256,7 @@ fn untangle(world: &crate::World, slots: &mut [Slot]) {
                 Domains::SPACE => PathRegion::Space,
                 _ => return None,
             };
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             let from = [x as i32, y as i32];
             let area = |[x, y]: Tile| region_id_at_in(world, grid, TilePoint { x, y }, region);
             let home = area(from);
@@ -343,7 +343,7 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
         let standable = |pt| super::uu::can_stand_at(&mut super::uu_cases::View(world), pt, slot.unit);
         let grid = search_terrain(world);
         let area = |[x, y]: [i32; 2]| grid.map_or(0, |g| region_id_at_in(world, g, TilePoint { x, y }, region));
-        let (x, y) = unit.tile_xy();
+        let (x, y) = unit.tile_or_far();
         let origin = [x as i32, y as i32];
         let home = area(origin);
         // A moving unit is likely to leave before this formation arrives.
@@ -545,9 +545,8 @@ mod tests {
         world.unit_classes_mut().insert(id, class);
         let slots = std::array::from_fn(|_| {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            u.rts.tile_x = if domain == Domains::LAND { 9 } else { 2 };
-            u.rts.tile_y = 5;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            u.rts.tile_xy = Some([if domain == Domains::LAND { 9 } else { 2 }, 5]);
             u.unit.unit_class = Some(id);
             let (_, unit) = world.units_mut().insert(u, true);
             Slot { unit: Some(unit), position: [7.5, 5.5, 0.0], heading: 1.0 }
@@ -580,7 +579,7 @@ mod tests {
             let mut fleet: Vec<_> = (0..252)
                 .map(|i| {
                     let mut ship = Box::new(crate::world::Unit::new(true));
-                    ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                    ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                     ship.unit.unit_class = class;
                     let (_, unit) = world.units_mut().insert(ship, true);
                     Slot { unit: Some(unit), position: [20.5, 20.5 - i as f32, 0.], heading: 1. }
@@ -625,8 +624,7 @@ mod tests {
                 cascade.iter_mut().zip([(2, 4), (2, 6), (1, 9)]).zip([(4, 5), (5, 6), (4, 3)])
             {
                 let unit = world.units_mut().get_by_handle_mut(slot.unit).unwrap();
-                unit.rts.tile_x = x;
-                unit.rts.tile_y = y;
+                unit.rts.tile_xy = Some([x, y]);
                 slot.position = [tx as f32 + 0.5, ty as f32 + 0.5, 0.];
             }
             untangle(&world, &mut cascade);
@@ -634,8 +632,7 @@ mod tests {
             assert_eq!(cascade.map(|s| s.unit), expected.map(|i| slots[i].unit));
             for slot in &slots {
                 let unit = world.units_mut().get_by_handle_mut(slot.unit).unwrap();
-                unit.rts.tile_x = 2;
-                unit.rts.tile_y = 5;
+                unit.rts.tile_xy = Some([2, 5]);
             }
             let slots = &mut slots[..2];
             slots[0].position = [2.5, 10.5, 0.];
@@ -643,13 +640,13 @@ mod tests {
             let mut crossing = slots.to_vec();
             crossing[0].position = [4.5, 8.5, 0.];
             crossing[1].position = [4.5, 5.5, 0.];
-            world.units_mut().get_by_handle_mut(crossing[1].unit).unwrap().rts.tile_y = 8;
+            world.units_mut().get_by_handle_mut(crossing[1].unit).unwrap().rts.tile_xy.get_or_insert_default()[1] = 8;
             untangle(&world, &mut crossing);
             assert_eq!(crossing[0].unit, slots[1].unit);
             assert_eq!(crossing[1].unit, slots[0].unit);
             let original = slots.to_vec();
             let peer = slots[1].unit;
-            world.units_mut().get_by_handle_mut(peer).unwrap().rts.tile_y = 8;
+            world.units_mut().get_by_handle_mut(peer).unwrap().rts.tile_xy.get_or_insert_default()[1] = 8;
             keep_berths(&world, slots);
             assert_eq!(slots, original);
             let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
@@ -662,10 +659,10 @@ mod tests {
             );
             world.units_mut().get_by_handle_mut(peer).unwrap().complex.goal_state = Some(goal);
             // Sending the other ship from y=3 to y=10 would lengthen the trip.
-            world.units_mut().get_by_handle_mut(peer).unwrap().rts.tile_y = 3;
+            world.units_mut().get_by_handle_mut(peer).unwrap().rts.tile_xy.get_or_insert_default()[1] = 3;
             keep_berths(&world, slots);
             assert_eq!(slots, original);
-            world.units_mut().get_by_handle_mut(peer).unwrap().rts.tile_y = 8;
+            world.units_mut().get_by_handle_mut(peer).unwrap().rts.tile_xy.get_or_insert_default()[1] = 8;
             keep_berths(&world, slots);
             assert_eq!(slots[0].unit, peer);
             assert_eq!(slots[1].unit, original[0].unit);
@@ -791,7 +788,7 @@ mod tests {
         class.fields.blocks_tile = true;
         world.unit_classes_mut().insert(id, class);
         let mut obstacle = Box::new(crate::world::Unit::new(true));
-        obstacle.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        obstacle.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         obstacle.unit.unit_class = Some(id);
         obstacle.unit.hit_points = 100;
         let (key, handle) = world.units_mut().insert(obstacle, true);
@@ -853,7 +850,7 @@ mod tests {
         // One destination currently holds a different member. The members on
         // either side are also in this order and will vacate their tiles.
         let mut fourth = Box::new(crate::world::Unit::new(true));
-        fourth.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        fourth.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         fourth.unit.unit_class = Some(crate::ids::ClassId::new(4));
         let extra = world.units_mut().insert(fourth, true).1;
         slots[0].position = [7.25, 5.25, 0.];
@@ -863,8 +860,7 @@ mod tests {
         group.push(Slot { unit: Some(extra), position: [8.5, 4.625, 0.], heading: 1. });
         for (slot, y) in group[1..].iter().zip([5, 4, 6]) {
             let u = world.units_mut().get_by_handle_mut(slot.unit).unwrap();
-            u.rts.tile_x = 7;
-            u.rts.tile_y = y;
+            u.rts.tile_xy = Some([7, y]);
             u.unit.hit_points = 10;
             u.complex.is_collidable = 1;
             world.map_mut().unwrap().tile_mut(7, y as i64).unwrap().add_unit_raw(slot.unit.unwrap());
@@ -880,7 +876,7 @@ mod tests {
         let original = slots;
         for (i, [x, y]) in [[7, 5], [7, 4], [7, 6]].into_iter().enumerate() {
             let mut other = Box::new(crate::world::Unit::new(true));
-            other.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            other.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             other.unit.unit_class = Some(crate::ids::ClassId::new(4));
             other.unit.hit_points = 10;
             other.complex.is_collidable = 1;

@@ -90,7 +90,7 @@ impl<T: super::host::Host> MediaEffects for T {
                 else {
                     return;
                 };
-                target.tile
+                target.tile_or_far()
             }
         };
         self.record(Trace::Flare, &[i64::from(player), i64::from(tile.0), i64::from(tile.1)]);
@@ -239,7 +239,7 @@ fn speaker(
     };
     Some(
         crate::world::UnitView::from_world_handle(world, Some(unit?))
-            .map_or((0, 0), |u| (u.class_in(world).map_or(0, |k| k.unit_type() as u32), u.id())),
+            .map_or((0, 0), |u| (u.class_in(world).map_or(0, |k| k.unit_type().raw() as u32), u.id())),
     )
 }
 

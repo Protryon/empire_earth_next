@@ -18,6 +18,7 @@ use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::frame::render_lists::{FrameLists, Layer, RenderGhost, RenderObject, RenderUnit};
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_confirm::CommandPicture;
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -59,8 +60,7 @@ const MIN_ALPHA_REF: f32 = 0.03;
 const Z_WRITE_OPACITY: f32 = 0.6;
 /// The map objects face the camera turned by this (pi / 4).
 const OBJECT_TURN: f32 = 0.7853982;
-/// `kUnitTypeWaypoint`.
-const UNIT_TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
+/// `known::unit::WAYPOINT`.
 /// `kMipFilterNone`; `kAddressingWrap`.
 /// A line batch's size (`sLines`, `new GELine[0x40]`) and the most edges a placement has.
 const LINE_BATCH: usize = 0x40;
@@ -103,9 +103,9 @@ const AREA_TEXTURE: usize = 5;
 fn set_texture(x: &DrawList, i: usize, t: EeGfxTexture) {
     x.media(|m| m.units_textures[i] = t);
 }
-/// One of the command confirmation textures (0 unit, 1 path, 2 click; `sTexture4E0`..`sTexture4E8`) in `media`.
-pub(crate) fn command_texture_in(media: &RoMedia, i: u32) -> EeGfxTexture {
-    media.units_textures[COMMAND0 + (i as usize).min(2)]
+/// A command confirmation's picture in `media`.
+pub(crate) fn command_texture_in(media: &RoMedia, picture: CommandPicture) -> EeGfxTexture {
+    media.units_textures[COMMAND0 + picture as usize]
 }
 
 fn vertex(set: u32) -> EeGfxMeshVertex {
@@ -372,7 +372,7 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &RenderUnit, mut st
                 pose.texture_frames(m, if m.frame.is_none() { textures.frame_count(m.texture) } else { 0 });
             }
             graphic.read(|loaded| loaded.set_color(pose, animation, u.player_color));
-            if u.unit_class_index == UNIT_TYPE_WAYPOINT {
+            if u.unit_class_index == ee_data::known::unit::WAYPOINT {
                 pose.color(model, 0, u.tint_color);
             }
             let parts = [

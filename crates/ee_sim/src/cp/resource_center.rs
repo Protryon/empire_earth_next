@@ -6,14 +6,12 @@
 //! retains the surviving units in the same world as the placement record.
 
 use crate::game_ids::ResourceType;
-use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use ee_base::random::float_to_long;
 use ee_data::known;
 
 use super::file::{SaveFile, OK};
-use super::place_host::{
-    distance_squared, distance_to, shuffle, sort_by_key, PlaceHost, Rect, RectFilter, Tile, CP_NO_TILE,
-};
+use super::place_host::{distance_squared, distance_to, shuffle, sort_by_key, PlaceHost, Rect, RectFilter, Tile};
 use super::placement::{can_build_at, has_tower_near, tower_class};
 
 /// `kAreaEffectMoraleFromBuildings` (the house's area effect kind)
@@ -58,7 +56,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: 
 }
 
 /// `GetMinEffectRadius`: the smallest area effect template radius of the class's upgrade (0: none).
-pub fn min_effect_radius<H: PlaceHost + ?Sized>(h: &mut H, class: i32) -> i32 {
+pub fn min_effect_radius<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId) -> i32 {
     let mut radius = 0;
     for r in h.effect_radii(class).into_iter().flatten() {
         if radius == 0 || r < radius as f32 {
@@ -234,7 +232,7 @@ pub fn find_resource_unit<H: PlaceHost + ?Sized>(
 }
 
 /// `IsInAreaEffect`: a tile under the class's footprint at (x, y) has an area effect of the kind for the player.
-pub fn is_in_area_effect<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32, kind: i32) -> bool {
+pub fn is_in_area_effect<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: ClassId, kind: i32) -> bool {
     let player = h.player_id();
     kind != 0 && h.has_area_effect(kind, super::place_host::AreaSite::Footprint(class, t), player)
 }
@@ -265,7 +263,7 @@ fn clear_of_units<H: PlaceHost + ?Sized>(h: &mut H, list: &[Option<UnitHandle>],
     found
 }
 
-fn is_production(class: i32) -> bool {
+fn is_production(class: ClassId) -> bool {
     matches!(
         class,
         known::unit::B_BARRACKS
@@ -283,7 +281,7 @@ fn is_production(class: i32) -> bool {
 /// `FindBuildSite`: towers by gold or iron (and a worked centre's food), houses in the main building's morale area,
 /// temples, universities and hospitals clear of their effects, settlements and production buildings in rings round
 /// the centre.
-pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i32, out: &mut Tile) -> bool {
+pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: ClassId, out: &mut Tile) -> bool {
     let layout = h.layout();
     let building = h.building(class);
     let range = layout.drop_off_distance;
@@ -355,12 +353,12 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
         _ if is_production(class) => {
             if main.is_some() {
                 if h.center_units(c).is_empty() {
-                    center = h.layout().town();
+                    center = h.layout().town_or_far();
                 } else {
                     get_center(h, c, &mut center);
                 }
                 let continent = h.tile_continent(center);
-                if center[0] != CP_NO_TILE && center[1] != CP_NO_TILE {
+                if super::placement::named_tile(center).is_some() {
                     let mut ring = range + 5;
                     while ring > 1 && !found {
                         let tiles = h.square_ring_tiles(center, ring);
@@ -450,17 +448,23 @@ fn find_house_site<H: PlaceHost + ?Sized>(
 /// FindBuildSite's temples, universities and hospitals: when none of the class (or the paired one) is being built
 /// in the effect's radius of the centre, square rings round its units (those in fewer effects of the kind first;
 /// the centre's units stay in that order), shuffled, clear of the kinds' effects.
-fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i32, size: i32, out: &mut Tile) -> bool {
+fn find_effect_site<H: PlaceHost + ?Sized>(
+    h: &mut H,
+    c: CenterHandle,
+    class: ClassId,
+    size: i32,
+    out: &mut Tile,
+) -> bool {
     let mut found = false;
     let mut center: Tile = [0, 0];
     get_center(h, c, &mut center);
     let continent = h.tile_continent(center);
     let (kind, kind2, other_class) = if class == known::unit::B_HOSPITAL {
-        (1, 0, 0)
+        (1, 0, ClassId::default())
     } else if class == known::unit::B_TEMPLE {
-        (3, 4, 0x3c)
+        (3, 4, known::unit::B_UNIVERSITY)
     } else {
-        (4, 3, 0x27)
+        (4, 3, known::unit::B_TEMPLE)
     };
     let player = h.player_id();
     let mut building = Vec::new();

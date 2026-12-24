@@ -142,7 +142,7 @@ fn find_spot(
     owner: &dyn GameWorld,
     world: WorldView<'_>,
     player: PlayerHandle,
-    ty: i64,
+    ty: ee_sim::ids::ClassId,
     (cx, cy): (i64, i64),
     sim_world: &ee_sim::World,
 ) -> Option<(i64, i64)> {
@@ -152,14 +152,7 @@ fn find_spot(
         x >= 0
             && y >= 0
             && map.tile(x, y).is_some()
-            && ee_sim::units::uu_ffi::can_build_at(
-                owner,
-                Some(player),
-                ty as i32,
-                [x as i32, y as i32],
-                true,
-                sim_world,
-            )
+            && ee_sim::units::uu_ffi::can_build_at(owner, Some(player), ty, [x as i32, y as i32], true, sim_world)
     })
 }
 
@@ -321,7 +314,7 @@ fn completion_runs_after_placement_and_before_grounding() {
     world.set_player(slot, p);
     let player = world.player_key(slot).unwrap();
     let mut u = Box::new(ee_sim::world::unit::Unit::new(true));
-    u.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
     u.rts.unit_id = 7;
     let (id, unit) = world.units_mut().insert(u, false);
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);

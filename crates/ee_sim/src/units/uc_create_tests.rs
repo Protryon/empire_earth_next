@@ -3,6 +3,7 @@ use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 
 #[test]
 fn a_simple_unit_is_created_on_its_tile_and_queued() {
@@ -112,7 +113,7 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
     let mut h = Mock::default()
         .complex(1)
         .allocating(Some(UnitHandle::fixture(80)))
-        .unit_type(UNIT_TYPE_AIRPORT)
+        .unit_type(known::unit::B_AIRPORT)
         .domains(crate::unit_ids::Domains::AIR);
     let player = PlayerHandle::fixture(50);
     h.placed_for = Some(player);
@@ -157,7 +158,7 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
 fn replant_farm_plants_the_eight_plots_around_the_unit() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(2).with_coords(10, 20);
-    h.farm = Some(0x2a);
+    h.farm = Some(ClassId::new(0x2a));
     h.takes = true;
     replant_farm(&mut h, Some(UnitHandle::fixture(2)), Some(PlayerHandle::fixture(3)), sim_world);
     // the 3x3 grid from (8, 22) by steps of 2; the centre plot (10, 20) is skipped
@@ -170,8 +171,14 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
 
 #[test]
 fn preview_counts_the_plots_the_granary_can_plant() {
-    let plot =
-        FarmPlot { kind: 42, class: None, center: [10, 20], size: 2, owner: 1, technology: Some(TechnologyId::new(0)) };
+    let plot = FarmPlot {
+        kind: ClassId::new(42),
+        class: None,
+        center: [10, 20],
+        size: 2,
+        owner: 1,
+        technology: Some(TechnologyId::new(0)),
+    };
     let all = |_, _| true;
     let mut tested = Vec::new();
     assert_eq!(
@@ -182,7 +189,7 @@ fn preview_counts_the_plots_the_granary_can_plant() {
         8
     );
     let mut host = Mock::default().tile_size(2).with_coords(10, 20);
-    host.farm = Some(42);
+    host.farm = Some(ClassId::new(42));
     host.takes = true;
     replant_farm(&mut host, Some(UnitHandle::fixture(2)), Some(PlayerHandle::fixture(3)), &mut crate::World::new());
     assert_eq!(tested, host.spawn_tiles.iter().map(|s| s.2).collect::<Vec<_>>());
@@ -193,7 +200,7 @@ fn preview_counts_the_plots_the_granary_can_plant() {
 
 #[test]
 fn preview_skips_occupancy_checks_for_any_partly_unexplored_plot() {
-    for kind in [42, UNIT_TYPE_ROBOTIC_FARM] {
+    for kind in [ClassId::new(42), known::unit::B_ROBOTIC_FARM] {
         let plot =
             FarmPlot { kind, class: None, center: [10, 20], size: 2, owner: 1, technology: Some(TechnologyId::new(0)) };
         let count = plot.count_available(
@@ -210,8 +217,14 @@ fn preview_skips_occupancy_checks_for_any_partly_unexplored_plot() {
 
 #[test]
 fn size_five_replant_preserves_the_double_offset_and_original_piece_indices() {
-    let plot =
-        FarmPlot { kind: 42, class: None, center: [10, 20], size: 5, owner: 0, technology: Some(TechnologyId::new(0)) };
+    let plot = FarmPlot {
+        kind: ClassId::new(42),
+        class: None,
+        center: [10, 20],
+        size: 5,
+        owner: 0,
+        technology: Some(TechnologyId::new(0)),
+    };
     assert_eq!(
         plot.positions().collect::<Vec<_>>(),
         [
@@ -240,7 +253,7 @@ fn replant_farm_stops_when_the_player_cannot_produce() {
 fn a_wall_farm_turns_its_pieces() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(1);
-    h.farm = Some(UNIT_TYPE_ROBOTIC_FARM);
+    h.farm = Some(known::unit::B_ROBOTIC_FARM);
     h.takes = true;
     replant_farm(&mut h, Some(UnitHandle::fixture(2)), Some(PlayerHandle::fixture(3)), sim_world);
     // the corner pieces (0, 2, 6, 8) are animated; the centre (4) is the unit's own tile
@@ -386,7 +399,7 @@ fn a_dying_unit_spawns_plays_and_stops() {
 #[test]
 fn an_icbm_dies_silently() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_CP_ICBM));
+    let mut h = Mock::default().unit_type(known::unit::CP_ICBM);
     h.wall = true;
     h.death_audio = 7;
     h.creation.death_effect = GraphicEffectId::from_handle(8);
@@ -453,7 +466,7 @@ fn a_created_unit_is_set_up_in_order() {
 fn a_farm_placement_preserves_signed_tile_coordinates() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(2).with_coords(-9998, 5);
-    h.farm = Some(0x2a);
+    h.farm = Some(ClassId::new(0x2a));
     h.takes = true;
     replant_farm(&mut h, Some(UnitHandle::fixture(2)), Some(PlayerHandle::fixture(3)), sim_world);
     assert_eq!(h.spawn_tiles[0].2, [-10000, 7]);
@@ -526,8 +539,7 @@ fn remains_resolve_the_original_class_size_and_live_players_kind() {
     w.set_player(id, player);
     let mut u = Box::new(Unit::new(true));
     u.rts.player = Some(id);
-    u.rts.tile_x = -1;
-    u.rts.tile_y = 5;
+    u.rts.tile_xy = Some([-1, 5]);
     u.physical_model.location.m[0][3] = 3.75;
     let (_, unit) = w.units_mut().insert(u, true);
     let query = crate::units::unit_queries::UnitQueries { class: Some(handle), unit };
@@ -557,7 +569,7 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     let fallback = world.unit_classes_mut().insert(ClassId::new(0), UnitClass::new());
     let source = ClassId::new(4);
     let mut base = UnitClass::new();
-    base.fields.unit_type = UNIT_TYPE_SP15_CAPITAL_SHIP;
+    base.fields.unit_type = known::unit::SP15_CAPITAL_SHIP;
     world.unit_classes_mut().insert(source, base);
     let bomb = ClassId::new(5);
     let mut warhead = UnitClass::new();
@@ -597,7 +609,7 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     assert_eq!((launched.velocity, launched.height), (0.625, 3.));
     let shot = UnitStep::new(&mut world, handle, false).shot(Some(class));
     assert_eq!(shot.projectile, Some(projectile));
-    assert_eq!(shot.unit_type, UNIT_TYPE_SP15_CAPITAL_SHIP);
+    assert_eq!(shot.unit_type, known::unit::SP15_CAPITAL_SHIP);
     assert!(shot.has_special && shot.bomb && shot.building && !shot.special);
     assert_eq!((shot.scale, shot.tag, shot.location.m[1][3]), (0.75, 3, 3.25));
     let prepared = shot.prepare(4, Default::default(), |index| {
@@ -702,8 +714,7 @@ fn immediate_death_uses_the_installed_gaia_seat_only_for_active_matches() {
     let death = world.unit_classes_mut().insert(ClassId::new(3), UnitClass::new());
     let mut dying = Box::new(Unit::new(true));
     dying.rts.tile = Some(TilePos::new(1, 0));
-    dying.rts.tile_x = 1;
-    dying.rts.tile_y = 0;
+    dying.rts.tile_xy = Some([1, 0]);
     dying.rts.player = PlayerId::new(1);
     dying.unit.unit_class = Some(ClassId::new(2));
     let (id, unit) = world.units_mut().insert(dying, true);
@@ -731,12 +742,12 @@ fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
     player.rts.player_id = 6;
     world.set_player(id, player);
     let mut container = Box::new(Unit::new(true));
-    container.rts.tile_x = 42;
+    container.rts.tile_xy.get_or_insert_default()[0] = 42;
     container.physical_model.location.m[1][3] = 18.0;
     let (carrier, _) = world.units_mut().insert(container, true);
     let mut unit = Box::new(Unit::new(true));
     unit.rts.player = Some(id);
-    unit.rts.tile_x = -4;
+    unit.rts.tile_xy.get_or_insert_default()[0] = -4;
     unit.unit.unit_class = Some(ClassId::new(2));
     unit.complex.container = Some(carrier);
     let (_, u) = world.units_mut().insert(unit, true);
@@ -801,7 +812,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     let lists = w.player(id).unwrap().lists.as_deref().unwrap();
     assert_eq!(lists.pending, [unit, second]);
 
-    w.unit_classes_mut().by_handle_mut(class).unwrap().fields.unit_type = UNIT_TYPE_AIRPORT as u32;
+    w.unit_classes_mut().by_handle_mut(class).unwrap().fields.unit_type = known::unit::B_AIRPORT;
     let (_, third) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let Airport { unit, keep, foundation, player: slot, plan } = Publication::Place {
         player,
@@ -829,15 +840,14 @@ fn farm_plan_reads_the_requested_slot_and_signed_plot_position() {
     class.fields.technology = Some(TechnologyId::new(98));
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(42), class);
     let mut plot = Box::new(crate::world::Unit::new(true));
-    plot.rts.tile_x = -3;
-    plot.rts.tile_y = 7;
+    plot.rts.tile_xy = Some([-3, 7]);
     let (_, unit) = world.units_mut().insert(plot, true);
-    let p = FarmPlot::read(&world, (Some(unit), None), 42).unwrap();
+    let p = FarmPlot::read(&world, (Some(unit), None), ClassId::new(42)).unwrap();
     assert_eq!(
         (p.kind, p.class, p.center, p.size, p.owner, p.technology),
-        (42, Some(handle), [-3, 7], 5, 0, Some(TechnologyId::new(98)))
+        (ClassId::new(42), Some(handle), [-3, 7], 5, 0, Some(TechnologyId::new(98)))
     );
-    assert!(FarmPlot::read(&world, (Some(unit), None), 43).is_none());
+    assert!(FarmPlot::read(&world, (Some(unit), None), ClassId::new(43)).is_none());
 }
 
 #[test]
@@ -846,7 +856,7 @@ fn tile_creation_projects_only_units_that_need_a_transform() {
     let mut simple = Mock::default().allocating(Some(UnitHandle::fixture(79)));
     base_create_unit(&mut simple, Some(UnitClassHandle::fixture(1)), 2, 3, 2, false, None, sim_world);
     assert!(simple.projections.is_empty());
-    let mut path = Mock::default().allocating(Some(UnitHandle::fixture(80))).unit_type(UNIT_TYPE_PATH_POINT);
+    let mut path = Mock::default().allocating(Some(UnitHandle::fixture(80))).unit_type(known::unit::PATHPOINT);
     path.projected = Some([2.5, 3.5, 6.25]);
     base_create_unit(&mut path, Some(UnitClassHandle::fixture(1)), 2, 3, 2, false, None, sim_world);
     assert_eq!(path.projections, [[2.5, 3.5, 0.]]);
@@ -870,7 +880,7 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
     let (launcher, source) = w.units_mut().insert(source, false);
     let (target_id, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut body = Box::new(Unit::new(true));
-    body.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    body.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     body.unit.stats = Some(w.register_upgrade(UnitClassUpgrade::new(Some(class_id))));
     w.units_mut().name(&mut body);
     crate::units::goals::grow_unit_goal_queues(&mut body, 1);
@@ -906,7 +916,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     let (launcher, source) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let (previous, old) = w.units_mut().insert(Box::new(Unit::new(false)), false);
     let mut body = Box::new(Unit::new(true));
-    body.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    body.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     body.unit.unit_class = Some(crate::ids::ClassId::new(3));
     body.complex.owner = Some(previous);
     w.units_mut().name(&mut body);

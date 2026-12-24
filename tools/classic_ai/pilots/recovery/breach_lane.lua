@@ -74,7 +74,14 @@ end
 
 local function place_attack(x, y)
     y = y + offset
-    for i = 1, guns do assert(ai.test_spawn(cat, x+i-1-guns//2, y+13, 1)) end
+    -- A single gun, one tile beyond firing distance, directly in
+    -- line with the upgraded tower. Infantry start behind the gun.
+    if layout == "axis" then
+        assert(guns == 1 and ai.test_spawn(cat, x+2, y+10, 1))
+        y = y+1
+    else
+        for i = 1, guns do assert(ai.test_spawn(cat, x+i-1-guns//2, y+13, 1)) end
+    end
     for i = 1, foot do
         local dx = (i-1)%7-3
         assert(ai.test_spawn(spear, x+dx, y+10+(i-1)//7, 1))

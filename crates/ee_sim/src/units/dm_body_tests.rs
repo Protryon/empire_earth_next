@@ -2,6 +2,7 @@ use super::publication::ImageStore;
 use super::*;
 use crate::units::obj_fields::ImageLink;
 use ee_base::fs::field_io::BufferIo;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -167,7 +168,7 @@ fn a_doppelganger_covers_its_square_and_an_airports_runways() {
     let mut w = World::with_tiles(12);
     w.dops.insert(
         image(600),
-        Image { player: PLAYER, unit: Some(unit(40)), kind: UNIT_TYPE_AIRPORT, size: 2, ..Default::default() },
+        Image { player: PLAYER, unit: Some(unit(40)), kind: known::unit::B_AIRPORT, size: 2, ..Default::default() },
     );
     w.change_tiles(image(600), Footprint::placed(1, 1, true));
     // 2 x 2 at (1, 1), then 3 runway squares up y

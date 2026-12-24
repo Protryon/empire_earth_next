@@ -366,8 +366,8 @@ impl OrderWorld for Game<'_> {
             crate::world::unit::UnitKey::from(crate::ids::SavedUnitId::new(id as u32)).resolve(self.world)?;
         let u = UnitView::from_world_id(self.world, key)?;
         let c = u.class_in(self.world)?;
-        let (x, y) = u.tile_xy();
-        Some((c.unit_type() as i64, u.player_in(self.world).map_or(0, |p| u64::from(p.id())), x, y))
+        let (x, y) = u.tile_or_far();
+        Some((c.unit_type().raw() as i64, u.player_in(self.world).map_or(0, |p| u64::from(p.id())), x, y))
     }
     fn makes_unit(&mut self, tech: TechnologyId) -> Option<i64> {
         let data = self.player.tech_tree_in(self.world)?.node(tech)?.data()?;
@@ -381,7 +381,7 @@ impl OrderWorld for Game<'_> {
             .iter()
             .map(|&handle| {
                 let u = UnitView::from_world_handle(self.world, handle)?;
-                Some((u.class_in(self.world)?.unit_type() as i64, u64::from(u.id())))
+                Some((u.class_in(self.world)?.unit_type().raw() as i64, u64::from(u.id())))
             })
             .collect()
     }

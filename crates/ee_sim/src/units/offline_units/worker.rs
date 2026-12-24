@@ -1,6 +1,7 @@
 //! Pose, collision and animation state for mobile units, gates and buildings. The installed class owns the
 //! physics model and linked script. Orders and group links are validated
 //! separately against the unit roster.
+use crate::ids::ClassId;
 use crate::unit_ids::Domains;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::{
@@ -17,6 +18,7 @@ use ee_base::{
     fs::{Error, FsFile, FsWrite, MemoryBuffer, Result},
     math::types::{Ge3DPoint, GeOrientation, U2DPointFloat},
 };
+use ee_data::known;
 use ee_data::value_codecs::{orientation_load, orientation_save, point_3d_load, point_3d_save};
 
 // The low two bits store the original variable count. Older workers only
@@ -107,14 +109,13 @@ impl Contact {
 // Units created by a scenario have motion fields before starting a
 // movement command. A newly allocated path point may also lack a command.
 fn unscripted(class: &UnitClass) -> bool {
-    class.fields.unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
-        || class.fields.category == EEUnitCategory::kUnitCategoryLand
+    class.fields.unit_type == known::unit::PATHPOINT || class.fields.category == EEUnitCategory::kUnitCategoryLand
 }
 
 fn supports(class: &UnitClass) -> bool {
     // Native patrol points have complex state and a registered idle command
     // even though the database row is ambient and has no physics model.
-    if class.fields.unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
+    if class.fields.unit_type == known::unit::PATHPOINT {
         return class.fields.category == EEUnitCategory::kUnitCategoryAmbient
             && class.fields.is_complex == 0
             && class.links.physics_model.is_none();
@@ -240,13 +241,13 @@ impl Worker {
         Ok(Some(Box::new(value)))
     }
 
-    pub(super) fn accepts_class(&self, unit_type: u32, category: EEUnitCategory) -> bool {
+    pub(super) fn accepts_class(&self, unit_type: ClassId, category: EEUnitCategory) -> bool {
         if self.ship.is_some()
             != matches!(category, EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalCitizen)
         {
             return false;
         }
-        if unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
+        if unit_type == known::unit::PATHPOINT {
             return self.ship.is_none()
                 && !self.citizen
                 && self.command.is_none_or(|(action, _)| {
@@ -828,18 +829,16 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     use EEUnitActionID::kActionGetNextPatrolPoint;
     let worker = Worker { command: Some((kActionGetNextPatrolPoint, 1)), ..Default::default() };
     assert!(worker.validate().is_ok());
-    assert!(worker.accepts_class(31, EEUnitCategory::kUnitCategoryLand));
-    assert!(!worker.accepts_class(31, EEUnitCategory::kUnitCategoryLandTransport));
-    assert!(
-        !worker.accepts_class(crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32, EEUnitCategory::kUnitCategoryLand)
-    );
+    assert!(worker.accepts_class(ClassId::new(31), EEUnitCategory::kUnitCategoryLand));
+    assert!(!worker.accepts_class(ClassId::new(31), EEUnitCategory::kUnitCategoryLandTransport));
+    assert!(!worker.accepts_class(known::unit::PATHPOINT, EEUnitCategory::kUnitCategoryLand));
     assert!(!worker.accepts_goal(None));
     assert!(!worker.accepts_goal(Some(EEUnitGoalKind::kGoalExplore)));
     assert!(worker.accepts_goal(Some(EEUnitGoalKind::kGoalPatrol)));
-    assert!(!worker.accepts_class(123, EEUnitCategory::kUnitCategoryNaval));
+    assert!(!worker.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryNaval));
     let ship = Worker { ship: Some(ShipMotion { water_state: 1, bob_phase: 0.25 }), ..worker };
-    assert!(ship.accepts_class(123, EEUnitCategory::kUnitCategoryNaval));
-    assert!(!ship.accepts_class(123, EEUnitCategory::kUnitCategoryLand));
+    assert!(ship.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryNaval));
+    assert!(!ship.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryLand));
     assert!(!ship.accepts_goal(None));
 }
 

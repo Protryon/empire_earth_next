@@ -537,13 +537,14 @@ impl WorldHost for PwCtx<'_> {
         let unit_type = super::records::try_with_unit_class_in(unit, |class| class.fields.unit_type, sim_world);
         let pl = super::records::owner_of(unit, sim_world);
         let f = crate::gamecpp::records::with_unit(unit, |rec| rec.unit, sim_world);
+        let [tile_x, tile_y] = r.tile_or_far();
         let mut ghost = EeUnitsWorldGhost {
             id: r.unit_id as u32,
-            unit_type: unit_type.map_or(u32::MAX, |unit_type| unit_type as u32),
+            unit_type,
             player: pl.map_or(u32::MAX, |pl| super::records::player_rts(pl, sim_world).player_id as u32),
             hit_points: f.hit_points as i32,
-            tile_x: r.tile_x as i32,
-            tile_y: r.tile_y as i32,
+            tile_x,
+            tile_y,
             resource_type: f.resource_type.saved(),
             resource_amount: f.resource_amount as i32,
             is_complex: complex,
@@ -825,12 +826,12 @@ mod tests {
 
     #[test]
     fn the_dead_units_of_a_cast_are_saved_the_complex_ones_first() {
-        use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+        use ee_sim::units::kinds::ObjectKind;
         let sim_world = &mut ee_sim::World::new();
         let mut dead = |id, complex| {
             let mut unit = Box::new(ee_sim::world::Unit::new(complex));
             unit.rts.unit_id = id;
-            unit.rts.object_kind.value = if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
+            unit.rts.object_kind = if complex { ObjectKind::ComplexUnit } else { ObjectKind::Unit };
             unit.unit.hit_points = -5;
             unit.complex.is_built = complex;
             unit.physical_model.scale = 1.25;

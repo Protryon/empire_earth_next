@@ -8,7 +8,6 @@ use crate::tech_tree_ids::EETechKind;
 use crate::world::game_hooks::GameWorld;
 use ee_data::known;
 
-const UNIT_TYPE_WALL_SPACE: i64 = ee_data::known::unit::B_WALL_SPACE as i64;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
 pub(super) fn play_unit_sound(world: &mut crate::World, unit: UnitHandle, id: i64) {
@@ -37,7 +36,7 @@ impl SitePhase {
         if matches!(self, Self::Start)
             && crate::world::UnitView::from_world_handle(world, building)
                 .and_then(|u| u.class_in(world))
-                .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
+                .is_some_and(|c| c.unit_type() == known::unit::B_WALL_SPACE)
             && super::tech_cases::technology_available(world, player, known::tech::B_WALL_SPACE)
         {
             return Some(Self::AfterWall);

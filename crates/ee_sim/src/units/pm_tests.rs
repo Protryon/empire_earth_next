@@ -94,8 +94,7 @@ impl World {
         u.cx.is_collidable = 1;
         u.unit.hit_points = 100;
         u.rts.unit_id = self.units.len() as _;
-        u.rts.tile_x = location.x().floor() as _;
-        u.rts.tile_y = location.y().floor() as _;
+        u.rts.tile_xy = Some([location.x().floor() as _, location.y().floor() as _]);
         u.class.cruise_altitude = 1.0;
         u.class.max_velocity = 2.0;
         u.class.slope_penalty = 1.0;
@@ -113,7 +112,7 @@ impl World {
 
     fn tile_of(&self, obj: UnitHandle) -> TileHandle {
         let u = &self.units[obj.raw() - 1];
-        tile_key(u.rts.tile_x as i32, u.rts.tile_y as i32)
+        tile_key(u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32)
     }
     fn tile(&self, x: i32, y: i32) -> Option<TileHandle> {
         self.tiles.contains_key(&(x, y)).then(|| tile_key(x, y))
@@ -235,7 +234,7 @@ impl PmHost for World {
     }
     fn rts_summary(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> (u32, i32, i32) {
         let u = self.u(obj);
-        (u.rts.unit_id as u32, u.rts.tile_x as i32, u.rts.tile_y as i32)
+        (u.rts.unit_id as u32, u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32)
     }
     fn class(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> EeUnitsPmClass {
         self.u(obj).class
@@ -706,8 +705,7 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
 fn turning_and_collisions_follow_the_parent_body_of_a_tile_occupant() {
     let mut world = crate::World::new();
     let mut occupant = Box::new(crate::world::Unit::new(false));
-    occupant.rts.tile_x = 4;
-    occupant.rts.tile_y = 9;
+    occupant.rts.tile_xy = Some([4, 9]);
     let (part, handle) = world.units_mut().insert(occupant, false);
     let plain = AttackTarget::read(&world, Some(handle));
     assert!(!plain.complex);
@@ -1284,7 +1282,7 @@ fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pa
     let mut world = crate::World::new();
     let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
     let mut peer = Box::new(crate::world::Unit::new(true));
-    peer.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    peer.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     peer.complex.is_citizen = true;
     peer.complex.goal_state = Some(goal);
     let (peer_key, other) = world.units_mut().insert(peer, false);
@@ -1445,12 +1443,12 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut carrier = Box::new(crate::world::Unit::new(true));
-    carrier.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    carrier.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     carrier.complex.velocity = 2.125;
     carrier.physical_model.location.m[0][3] = 5.;
     let (id, handle) = world.units_mut().insert(carrier, true);
     let mut plane = Box::new(crate::world::Unit::new(true));
-    plane.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     plane.complex.home_base = Some(id);
     plane.waypoints = Some(Box::default());
     plane.complex.is_clearance_granted = true;
@@ -1493,7 +1491,7 @@ fn docking_keeps_the_original_yaw_rate_but_reads_the_new_pose() {
     use crate::units::{step::UnitStep, unit_queries::UnitQueries};
     let mut world = crate::World::new();
     let mut plane = Box::new(crate::world::Unit::new(true));
-    plane.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     plane.complex.angular_velocity = GeOrientation { yaw: 1., pitch: 2., roll: 3. };
     plane.physical_model.location.m[2][3] = 6.;
     let (key, unit) = world.units_mut().insert(plane, false);
@@ -1521,7 +1519,7 @@ fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_stopping_preserves_
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit.stats = Some(w.register_upgrade(stats));
     u.unit.unit_class = Some(class);
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (id, obj) = w.units_mut().insert(u, true);
     for (z, animal, expected) in [(5., true, 3.), (-5., false, 2.), (-5., true, 1.), (20., false, 4.)] {
         w.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = z;
@@ -1753,7 +1751,7 @@ fn giving_up_stops_after_blocker_release_and_resets_collision_after_goal_clear()
     let mut world = crate::World::new();
     let (blocker, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let mut walker = Box::new(crate::world::Unit::new(true));
-    walker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    walker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     walker.complex.blocking_unit = Some(blocker);
     walker.complex.collision_resolution_count = 5.;
     walker.complex.velocity = 3.;
@@ -1937,8 +1935,7 @@ fn fleet_tick(w: &mut World, sim: &mut crate::World, kind: Kind, ships: &[UnitHa
         );
         move_unit(&mut w.ctx(), kind, ship, (Default::default(), push), sim);
         let u = w.u(id);
-        u.rts.tile_x = u.location.x().floor() as _;
-        u.rts.tile_y = u.location.y().floor() as _;
+        u.rts.tile_xy = Some([u.location.x().floor() as _, u.location.y().floor() as _]);
         if u.cx.has_arrived && !u.waypoints.is_empty() {
             u.waypoints.remove(0);
             u.cx.has_arrived = false;

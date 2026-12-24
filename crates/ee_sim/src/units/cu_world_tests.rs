@@ -2,6 +2,7 @@ use super::*;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c, f), its answer from `answers` keyed by (op, a, b) (0 else);
@@ -222,31 +223,31 @@ fn the_sight_moves_or_is_added_and_removed() {
     fields.fields.tile_size = 1;
     w.unit_classes_mut().insert(class, fields);
     let mut u = Box::new(Unit::new(true));
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.player = Some(player);
     u.unit.unit_class = Some(class);
     u.unit.hit_points = 5;
     u.complex.sight = 3.;
     let (key, unit) = w.units_mut().insert(u, true);
     let plan = |world: &crate::World, from, to| SightChange::Move { from, to }.plan(world, Some(unit));
-    assert_eq!(plan(&w, (2, 3), (4, 5)), Some(SightPlan::Circle { player: handle, path: [2.5, 3.5, 4.5, 5.5, 3.] }));
+    assert_eq!(
+        plan(&w, Some((2, 3)), Some((4, 5))),
+        Some(SightPlan::Circle { player: handle, path: [2.5, 3.5, 4.5, 5.5, 3.] })
+    );
     w.class_mut(class).unwrap().fields.tile_size = 4;
-    assert_eq!(plan(&w, (2, 3), (4, 5)), Some(SightPlan::Circle { player: handle, path: [4., 5., 6., 7., 3.] }));
     assert_eq!(
-        plan(&w, (OFF_MAP as i32, OFF_MAP as i32), (4, 5)),
-        Some(SightPlan::Footprint { at: Some((4, 5)), on: true, remove: None })
+        plan(&w, Some((2, 3)), Some((4, 5))),
+        Some(SightPlan::Circle { player: handle, path: [4., 5., 6., 7., 3.] })
     );
-    assert_eq!(
-        plan(&w, (2, 3), (OFF_MAP, OFF_MAP)),
-        Some(SightPlan::Footprint { at: Some((2, 3)), on: false, remove: None })
-    );
+    assert_eq!(plan(&w, None, Some((4, 5))), Some(SightPlan::Footprint { at: Some((4, 5)), on: true, remove: None }));
+    assert_eq!(plan(&w, Some((2, 3)), None), Some(SightPlan::Footprint { at: Some((2, 3)), on: false, remove: None }));
     w.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
     assert_eq!(
-        plan(&w, (2, 3), (4, 5)),
+        plan(&w, Some((2, 3)), Some((4, 5))),
         Some(SightPlan::Footprint { at: Some((4, 5)), on: true, remove: Some((2, 3)) })
     );
     w.sight_updates_enabled = false;
-    assert_eq!(plan(&w, (2, 3), (4, 5)), None);
+    assert_eq!(plan(&w, Some((2, 3)), Some((4, 5))), None);
     assert_eq!(
         SightChange::Toggle { at: Some((2, 3)), on: false }.plan(&w, Some(unit)),
         Some(SightPlan::Footprint { at: Some((2, 3)), on: false, remove: None })
@@ -268,7 +269,7 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
         world.unit_classes_mut().insert(class, UnitClass::new());
         let mut record = Box::new(Unit::new(true));
         record.rts.player = Some(player);
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         record.unit.unit_class = Some(class);
         record.unit.hit_points = 10;
         let (id, handle) = world.units_mut().insert(record, true);
@@ -285,14 +286,14 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     assert!(pass(&world, Some(friend)));
     assert!(!pass(&world, Some(enemy)));
     assert!(!pass(&world, None));
-    world.class_mut(other_class).unwrap().fields.unit_type = UNIT_TYPE_X04_TROJAN_HORSE as u32;
+    world.class_mut(other_class).unwrap().fields.unit_type = known::unit::X04_TROJAN_HORSE;
     assert!(pass(&world, Some(enemy)));
     world.units_mut().get_mut(gate).unwrap().complex.is_locked = true;
     assert!(!pass(&world, Some(friend)));
     assert!(pass(&world, Some(enemy)));
     world.units_mut().get_mut(gate).unwrap().complex.is_disabled = true;
     assert!(!pass(&world, Some(enemy)));
-    world.units_mut().get_mut(gate).unwrap().complex.disabled_reason = 0x1a;
+    world.units_mut().get_mut(gate).unwrap().complex.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
     assert!(pass(&world, Some(enemy)));
     let class = world.class_mut(gate_class).unwrap();
     class.fields.category = EEUnitCategory::kUnitCategoryAmbient;
@@ -397,11 +398,11 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
     world.set_player(id, player);
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.player = Some(id);
-    source.rts.tile_y = 2;
+    source.rts.tile_xy.get_or_insert_default()[1] = 2;
     let (key, unit) = world.units_mut().insert(source, true);
     let mut h = Mock { world: Some(world), ..Default::default() };
     for (x, expected) in [(8, 1), (11, 1), (7, 0), (17, 2)] {
-        h.world.as_mut().unwrap().units_mut().get_mut(key).unwrap().rts.tile_x = x;
+        h.world.as_mut().unwrap().units_mut().get_mut(key).unwrap().rts.tile_xy.get_or_insert_default()[0] = x;
         assert_eq!(find_nearest_town(&mut h, Some(unit), sim_world), Some(towns[expected]));
         assert_eq!(
             find_nearest_town_with_capture(&mut h, Some(unit), GameHost::for_sweep(()).town_capture, sim_world),
@@ -427,7 +428,7 @@ fn waypoint_height_requires_a_new_tile_a_route_and_a_flying_unit() {
     assert_eq!(moved(2, 0, Domains::AIR, 0), 0);
     assert_eq!(moved(2, 1, Domains::NONE, 0), 0);
     assert_eq!(moved(2, 1, Domains::AIR, 0), 1);
-    assert_eq!(moved(2, 1, Domains::NONE, UNIT_TYPE_SP15_SPACE_FIGHTER), 1);
+    assert_eq!(moved(2, 1, Domains::NONE, known::unit::SP15_SPACE_FIGHTER.raw().into()), 1);
 }
 
 #[test]
@@ -436,14 +437,13 @@ fn fast_moves_capture_contacts_before_the_position_write() {
     let mut w = crate::World::new();
     let mut u = Box::new(crate::world::Unit::new(true));
     u.complex.is_collidable = 1;
-    u.rts.tile_x = 3;
-    u.rts.tile_y = 4;
+    u.rts.tile_xy = Some([3, 4]);
     let (_, unit) = w.units_mut().insert(u, true);
-    let (movement, origin) = ContactMove::start(&mut UnitStep::new(&mut w, unit, false), (5, 4), false);
+    let (movement, origin) = ContactMove::start(&mut UnitStep::new(&mut w, unit, false), Some((5, 4)), false);
     assert!(movement.moved);
     assert!(origin.is_none());
     assert_eq!(Query::TileX.get(&w, unit), 5);
-    let (movement, origin) = ContactMove::start(&mut UnitStep::new(&mut w, unit, false), (5, 4), true);
+    let (movement, origin) = ContactMove::start(&mut UnitStep::new(&mut w, unit, false), Some((5, 4)), true);
     assert!(!movement.moved);
     assert!(origin.is_none());
 }
@@ -691,7 +691,7 @@ fn a_high_shot_uses_the_last_timer_and_does_not_write_to_a_replacement() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.reload_time = 1250;
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.stats = Some(world.register_upgrade(stats));
     unit.complex.reload_timer = 1;
     let (key, handle) = world.units_mut().insert(unit, false);
@@ -1080,8 +1080,7 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
     world.unit_ids.register(5, Some(handle));
     for (x, y, expected) in [(7, 2, first), (8, 2, second), (11, 2, second), (0, 0, stale)] {
         let unit = world.units_mut().get_mut(key).unwrap();
-        unit.rts.tile_x = x;
-        unit.rts.tile_y = y;
+        unit.rts.tile_xy = Some([x, y]);
         for capture in [GeometryCapture::Suppressed, GeometryCapture::TopLevel] {
             assert_eq!(NearestTown(capture).resolve(&world, Some(handle)), Some(expected));
             assert_eq!(
@@ -1197,8 +1196,7 @@ fn continent_checks_defer_flight_with_the_targets_current_tile() {
     u.unit.unit_class = Some(class);
     let (_, actor) = w.units_mut().insert(u, true);
     let mut target = Box::new(crate::world::Unit::new(true));
-    target.rts.tile_x = 5;
-    target.rts.tile_y = 7;
+    target.rts.tile_xy = Some([5, 7]);
     let (_, other) = w.units_mut().insert(target, true);
     w.class_mut(class).unwrap().fields.domains = Domains::AIR;
     assert_eq!(Continent::target(&w, Some(actor), Some(other)), Continent::Flight((5, 7)));
@@ -1250,9 +1248,8 @@ fn installed_space_targets_follow_surface_regions_and_the_docks_assigned_planet(
         let class = ClassId::new(id);
         w.unit_classes_mut().insert(class, UnitClass::new());
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.tile_x = 4;
-        unit.rts.tile_y = y;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        unit.rts.tile_xy = Some([4, y]);
         unit.unit.unit_class = Some(class);
         let (key, h) = w.units_mut().insert(unit, false);
         w.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
@@ -1264,7 +1261,7 @@ fn installed_space_targets_follow_surface_regions_and_the_docks_assigned_planet(
     assert_eq!(Continent::target(&w, Some(actor), Some(target)), Continent::Different(false));
     crate::astar::pm::install_standalone(&mut w, cm);
     assert_eq!(Continent::target(&w, Some(actor), Some(target)), Continent::Different(true));
-    w.class_mut(ClassId::new(2)).unwrap().fields.unit_type = UNIT_TYPE_SPACE_DOCK as u32;
+    w.class_mut(ClassId::new(2)).unwrap().fields.unit_type = known::unit::B_SPACE_DOCK;
     for planet in [5, 6] {
         w.units_mut().get_mut(key).unwrap().complex.planet_id = planet;
         assert_eq!(Continent::target(&w, Some(actor), Some(target)), Continent::Different(planet != 5));
@@ -1284,8 +1281,7 @@ fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     world.unit_classes_mut().insert(key, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.unit_class = Some(key);
-    unit.rts.tile_x = 0;
-    unit.rts.tile_y = 0;
+    unit.rts.tile_xy = Some([0, 0]);
     unit.physical_model.location.m[0][3] = 3.;
     unit.physical_model.location.m[1][3] = 4.;
     let (_, unit) = world.units_mut().insert(unit, true);

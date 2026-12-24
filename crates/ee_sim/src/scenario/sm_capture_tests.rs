@@ -197,8 +197,8 @@ fn placement_retry_records_the_inner_attempt_before_the_outer_seed() {
     let sim_world = &mut crate::World::new();
     let mut table = Table { seed: 9, ..Default::default() };
     let id = ScenarioElementId::from_parts(3, 1);
-    placement(&mut table, id, 41, false, true, [3.5, -1.0], 7, sim_world);
-    placement(&mut table, id, 41, true, true, [3.5, -1.0], 2, sim_world);
+    placement(&mut table, id, ClassId::new(41), false, true, [3.5, -1.0], 7, sim_world);
+    placement(&mut table, id, ClassId::new(41), true, true, [3.5, -1.0], 2, sim_world);
     for (record, flags, seed) in [(&table.committed[0], 2, 7), (&table.committed[1], 3, 2)] {
         assert_eq!(record.tag, u32::from_le_bytes(*b"SMFP"));
         assert_eq!(words(record), [u32::MAX, 41, flags, 3.5f32.to_bits(), (-1.0f32).to_bits(), seed, 9]);
@@ -330,7 +330,7 @@ fn record_checksum_follows_live_kind_and_missing_unit_fallbacks() {
         let handle = f.soldier_addr;
         assert_eq!(tile_physics_checksum(world, None), 0);
         assert_eq!(tile_physics_checksum(world, Some(handle)), soldier_checksum());
-        world.units_mut().get_mut(f.soldier_id).unwrap().rts.object_kind.value = 1;
+        world.units_mut().get_mut(f.soldier_id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         assert_eq!(tile_physics_checksum(world, Some(handle)), 0);
     });
 }

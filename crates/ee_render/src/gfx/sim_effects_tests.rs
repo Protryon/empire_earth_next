@@ -5,6 +5,7 @@ use super::sim_effects::args_of;
 use crate::gfx::effect_reads::GraphicEffectId;
 use crate::gfx::manager_obj::EeGfxEffectArgs;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
+use ee_sim::ids::ClassId;
 use ee_sim::ids::UnitHandle;
 use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::effects::{EffectPlace, EffectRequest};
@@ -106,13 +107,15 @@ fn weather_tiles_as_x_y_pairs() {
 fn decals_use_the_ambient_placement_path_and_specific_animal_offsets() {
     use super::effect_placement::TrackAnimal;
     let at = Ge3DPoint::default();
-    for place in [EffectPlace::ImpactDecal { at }, EffectPlace::TrackDecal { at, unit_type: 0x124, heading: [1., 0.] }]
-    {
+    for place in [
+        EffectPlace::ImpactDecal { at },
+        EffectPlace::TrackDecal { at, unit_type: ClassId::new(0x124), heading: [1., 0.] },
+    ] {
         assert!(args_of(&EffectRequest { graphic_effect: graphic(), place }).is_none());
     }
-    assert_eq!(TrackAnimal::of(0x124), TrackAnimal::Giraffe);
-    assert_eq!(TrackAnimal::of(0x175), TrackAnimal::Horse);
-    assert_eq!(TrackAnimal::of(0x23), TrackAnimal::Other);
+    assert_eq!(TrackAnimal::of(ClassId::new(0x124)), TrackAnimal::Giraffe);
+    assert_eq!(TrackAnimal::of(ClassId::new(0x175)), TrackAnimal::Horse);
+    assert_eq!(TrackAnimal::of(ClassId::new(0x23)), TrackAnimal::Other);
 }
 
 #[test]

@@ -31,6 +31,32 @@ def lane():
 
 
 class Lane(unittest.TestCase):
+    def test_replay_window_starts_after_loaded_tick_and_ends_before_finish(self):
+        self.assertIsNone(resume.comparison_cutoff(None, 1001, 39000))
+        self.assertEqual(resume.comparison_cutoff(24, 1001, 39000), 24000)
+        for t in (0, 1, 39, 50):
+            with self.assertRaises(ValueError):
+                resume.comparison_cutoff(t, 1001, 39000)
+
+    def test_gun_leads_on_the_tower_axis(self):
+        lines = []
+        for line in lane():
+            if "breach.member" in line and probe.GUN in line:
+                if "id=20 " not in line:
+                    continue
+                line = line.replace("at=24,38", "at=27,37")
+            elif "breach.member" in line:
+                line = line.replace(",35 hp", ",38 hp").replace(",36 hp", ",39 hp")
+            lines.append(line.replace("hp=1500", "hp=1500 range=600").replace("18000", "138000")
+                         .replace("n=17 ", "n=15 ").replace("alive=17", "alive=15"))
+        lines.insert(17, message(16000, "site", f"id=17 class={probe.OBJECTIVE} at=25,15 hp=1200", 2))
+        self.assertEqual(probe.measure(lines, "range_axis")["members"], 15)
+        for case in ("range_cross", "range_cover", "range_one"):
+            with self.assertRaises(ValueError):
+                probe.measure(lines, case)
+        with self.assertRaises(ValueError):
+            probe.measure([l.replace("at=27,37", "at=26,37") for l in lines], "range_axis")
+
     def test_range_requires_upgraded_tower_and_delayed_formation_outside_range(self):
         lines = [row.replace("hp=1500", "hp=1500 range=600").replace("18000", "138000")
                  .replace(",38 hp", ",40 hp").replace(",35 hp", ",37 hp").replace(",36 hp", ",38 hp")

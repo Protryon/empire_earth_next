@@ -86,15 +86,14 @@ impl Mock {
             commandable: 1,
             is_built: 1,
             location: [x, y, 0.0],
-            tile_x: x as i32,
-            tile_y: y as i32,
+            tile: Some((x as i32, y as i32)),
             tile_height: 0.0,
             velocity: 1.0,
             max_velocity: 1.0,
             class_max_velocity: 1.0,
             attack: 3.0,
             category: EEUnitCategory::kUnitCategoryResource,
-            unit_type: 0x10,
+            unit_type: ClassId::new(0x10),
             formation_slot: 99,
             ..Default::default()
         };
@@ -153,7 +152,10 @@ impl AgRecords for Mock {
     }
     fn nearest_footprint(&self, _u: UnitHandle, target: UnitHandle) -> (i32, i32) {
         let t = self.units[&target];
-        (t.tile_x - 1, t.tile_y)
+        {
+            let (x, y) = t.tile_or_far();
+            (x - 1, y)
+        }
     }
     fn has_tile(&self, x: i32, y: i32) -> bool {
         x >= 0 && y >= 0
@@ -168,7 +170,7 @@ impl AgRecords for Mock {
         1
     }
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle> {
-        let on = |u: &EeUnitsAgUnit| u.tile_x == x && u.tile_y == y && u.tile_size > 1;
+        let on = |u: &EeUnitsAgUnit| u.tile == Some((x, y)) && u.tile_size > 1;
         self.units.iter().filter(|(_, u)| on(u)).map(|(&unit, _)| unit).collect()
     }
     fn passable_by(&self, _o: UnitHandle, _b: UnitHandle) -> bool {
@@ -274,7 +276,7 @@ impl AgHost for Mock {
             FormationFacing::Location(goal) => Some(self.location_fields(goal).yaw),
             FormationFacing::Unload(_) => {
                 let u = &self.units[&first];
-                Some(unload_heading((10, 20), (u.tile_x, u.tile_y)))
+                Some(unload_heading((10, 20), u.tile_or_far()))
             }
         };
         self.say(format!("arrange {g_id} {center:?} {yaw:?}", g_id = g.index()));
@@ -522,7 +524,7 @@ fn keep_filters_remove_in_index_order() {
     let b = m.soldier(1.0, 0.0);
     let c = m.soldier(2.0, 0.0);
     m.set(a, |u| u.attack = 0.0);
-    m.set(b, |u| (u.attack, u.unit_type) = (0.0, UNIT_TYPE_HURRICANE));
+    m.set(b, |u| (u.attack, u.unit_type) = (0.0, known::unit::HURRICANE));
     m.set(c, |u| u.is_built = 0);
     let g = m.group_of(&[a, b, c], None, EEUnitActionID::kActionIdle);
     keep_attackers(&mut m, g, sim_world);
@@ -634,7 +636,7 @@ fn deferred_reachability_keeps_the_member_and_tile_selected_before_delivery() {
     let mut cursor = Plan::new(group);
     assert_eq!(cursor.advance(&m), None);
     // Delivery changes the resource before the continent test can run.
-    m.set(resource, |s| s.tile_x = 90);
+    m.set(resource, |s| s.tile.as_mut().unwrap().0 = 90);
     m.can_get_to = false;
     plan_from(&mut m, cursor, sim_world);
     assert_eq!(m.plan_reads.get(), 1);
@@ -732,7 +734,7 @@ fn plan_attack_unit_by_kind() {
     let goal =
         m.goal(MockGoal { kind: Some(EEUnitGoalKind::kGoalAttackUnit), target: Some(target), ..Default::default() });
     let airport = m.soldier(0.0, 0.0);
-    m.set(airport, |u| u.unit_type = UNIT_TYPE_AIRPORT);
+    m.set(airport, |u| u.unit_type = known::unit::B_AIRPORT);
     let held = m.soldier(1.0, 0.0);
     m.set(held, |u| (u.category, u.container) = (EEUnitCategory::kUnitCategoryAirplane, Some(UnitHandle::fixture(77))));
     let landed = m.soldier(2.0, 0.0);
@@ -914,7 +916,7 @@ fn spread_around_unit_splits_the_unable() {
     m.set(ranged, |u| (u.range, u.line_of_sight) = (5.0, 2.0));
     m.can_attack = false;
     m.seen = false;
-    m.set(able, |u| u.unit_type = UNIT_TYPE_CP_MISSILE_BASE);
+    m.set(able, |u| u.unit_type = known::unit::CP_MISSILE_BASE);
     let g = m.group_of(&[able, ranged], None, EEUnitActionID::kActionIdle);
     spread_around_unit(&mut m, g, SpreadTarget::Live(target.raw() as u32), [9, 9], sim_world);
     // the ranged unit is unseen: removed, kept out of the split (slow); nothing splits
@@ -967,7 +969,7 @@ fn animal_split_checks_attack_eligibility_and_destination_after_removal() {
     let group = m.group_of(&[unit], None, EEUnitActionID::kActionIdle);
     m.remove_effect = Some(|m, _| {
         m.can_attack = false;
-        m.units.values_mut().find(|u| u.family == known::family::ANIMAL).unwrap().tile_x = 7;
+        m.units.values_mut().find(|u| u.family == known::family::ANIMAL).unwrap().tile.as_mut().unwrap().0 = 7;
     });
     spread_around_resource(&mut m, group, Some(target), sim_world);
     assert_eq!(m.plan_reads.get(), 2);
@@ -1062,7 +1064,7 @@ fn plan_explore_and_patrol() {
     let mut m = Mock::new();
     let goal = m.goal(MockGoal { kind: Some(EEUnitGoalKind::kGoalExplore), ..Default::default() });
     let airport = m.soldier(3.0, 4.0);
-    m.set(airport, |u| u.unit_type = UNIT_TYPE_AIRPORT);
+    m.set(airport, |u| u.unit_type = known::unit::B_AIRPORT);
     let g = m.group_of(&[airport], goal, EEUnitActionID::kActionFindUnexploredArea);
     plan(&mut m, g, sim_world);
     let c = m.next;

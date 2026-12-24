@@ -97,7 +97,6 @@ pub trait Game: Send + Sync {
     fn wait_stopped(&self, owner: &crate::sim_world::WorldCell, limit: std::time::Duration) -> bool;
     fn set_switches(&self, owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches);
     fn cancel_game(&self);
-    fn editor_step(&self, words: &[String]) -> super::editor::Step;
     fn flare(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -174,7 +173,7 @@ pub trait Game: Send + Sync {
         &self,
         player: ee_sim::ids::PlayerHandle,
         technology: Option<ee_sim::ids::TechnologyId>,
-        unit_type: u32,
+        unit_type: ee_sim::ids::ClassId,
         sim_world: &ee_sim::World,
     ) -> i32;
 }
@@ -275,9 +274,6 @@ impl Game for CppGame {
     }
     fn cancel_game(&self) {
         super::sim_host::cancel_game()
-    }
-    fn editor_step(&self, words: &[String]) -> super::editor::Step {
-        super::sed_steps::step(words)
     }
     fn flare(
         &self,
@@ -405,7 +401,7 @@ impl Game for CppGame {
         &self,
         player: ee_sim::ids::PlayerHandle,
         technology: Option<ee_sim::ids::TechnologyId>,
-        unit_type: u32,
+        unit_type: ee_sim::ids::ClassId,
         sim_world: &ee_sim::World,
     ) -> i32 {
         super::sim_host::unit_value(player, technology, unit_type, sim_world)

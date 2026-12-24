@@ -7,6 +7,7 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
+use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::unit_ids::EEUnitActionID;
@@ -20,11 +21,6 @@ use crate::frame::render_lists::{RenderObject, RenderUnit};
 use crate::frame::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
-
-const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
-const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
-const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
-const EE_GFX_FILL_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
 
 /// The frame's values the fill reads (`EERenderFrameInfo` and the render globals).
 #[derive(Clone, Debug)]
@@ -154,7 +150,7 @@ pub fn fill_object_fields<H: FillHost>(
     let class = unit.class_in(world).expect("a unit's class");
     let size = tile_size(class);
     let stats = unit.stats().expect("a unit's stats");
-    let (tile_x, tile_y) = unit.tile_xy();
+    let (tile_x, tile_y) = unit.tile_or_far();
     let (x, y) = object_place(id as i32, size, tile_x as i32, tile_y as i32);
     out.location[0] = x;
     out.location[1] = y;
@@ -227,14 +223,14 @@ pub fn fill_unit_fields<H: FillHost>(
     let class = unit.class_in(world).expect("a unit's class");
     let stats = unit.stats().expect("a unit's stats");
     let owner = unit.player_in(world).expect("a unit's owner");
-    let (tile_x, tile_y) = unit.tile_xy();
+    let (tile_x, tile_y) = unit.tile_or_far();
     let category = class.category();
     let food = unit.resource_type() == ResourceType::FOOD && unit.resource_amount() > 0;
     let fogged = owned_food(food, complex.is_some(), category, owner.id() as i32);
     out.grid_size = tile_size(class);
     out.player_color = owner.color();
     out.category = category;
-    out.unit_class_index = class.unit_type() as u32;
+    out.unit_class_index = class.unit_type();
     let alive = unit.hit_points() > 0;
     let class_fields = &class.unit_class().fields;
     out.shadow_scale = if alive { class_fields.shadow_scale } else { 0.0 };
@@ -342,9 +338,9 @@ pub fn fill_unit_fields<H: FillHost>(
             out.transformation.scale(1.0, 1.0, ratio(unit.hit_points() as i32, max_hit_points(stats)));
             out.transformation.m[2][3] = z;
         } else if foundation {
-            if c_class.unit_type() == EE_GFX_FILL_TYPE_SPACE_TURRET {
+            if c_class.unit_type() == known::unit::B_SPACE_TURRET {
                 out.transformation.m[2][3] -= frame.space_turret_height;
-            } else if c_class.unit_type() == EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION {
+            } else if c_class.unit_type() == known::unit::W_ORBITAL_SPACE_STATION {
                 out.transformation.m[2][3] -= frame.space_station_height;
             }
         }
@@ -361,8 +357,7 @@ pub fn fill_unit_fields<H: FillHost>(
         let mut point =
             [out.grid_size as f32 * 0.5 + tile_x as i32 as f32, out.grid_size as f32 * 0.5 + tile_y as i32 as f32, 0.0];
         point[2] = host.mesh_z(point[0], point[1]);
-        let path_marker =
-            class.unit_type() == EE_GFX_FILL_TYPE_WAYPOINT || class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT;
+        let path_marker = class.unit_type() == known::unit::WAYPOINT || class.unit_type() == known::unit::PATHPOINT;
         let carrier_id = unit.hit_points() as i32;
         let carrier = if path_marker { host.unit(world, carrier_id) } else { None };
         if let Some(carrier) = carrier {
@@ -426,7 +421,7 @@ pub fn unit_drawn_facts(
     let complex = unit.complex_unit_in(world);
     let class = unit.class_in(world).expect("a unit's class");
     let owner = unit.player_in(world).expect("a unit's owner");
-    let (tile_x, tile_y) = unit.tile_xy();
+    let (tile_x, tile_y) = unit.tile_or_far();
     let mut f = EeGfxUnitFacts {
         food: unit.resource_type() == ResourceType::FOOD && unit.resource_amount() > 0,
         has_complex: complex.is_some(),
@@ -436,14 +431,14 @@ pub fn unit_drawn_facts(
         free_camera,
         scale: unit.stats().expect("a unit's stats").scale(),
         is_tree: class.tree(),
-        unit_type: class.unit_type() as u32 as i32,
+        unit_type: class.unit_type(),
         unit_count,
         object_count,
         tile_size: tile_size(class),
         mine: owner.key() == current.key(),
         // EEUnit::Fn27C0B4: the original's ICF-folded `return false`
         marker_shown: false,
-        path_marker: class.unit_type() == EE_GFX_FILL_TYPE_WAYPOINT || class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT,
+        path_marker: class.unit_type() == known::unit::WAYPOINT || class.unit_type() == known::unit::PATHPOINT,
         id: unit.id() as i32,
         tile_x: tile_x as i32,
         tile_y: tile_y as i32,
@@ -453,7 +448,7 @@ pub fn unit_drawn_facts(
         let c_class = c.class_in(world).expect("a unit's class");
         f.dead = c.command_key().is_some() && c.command_type() == EEUnitActionID::kActionDead;
         f.complex_gate = c_class.category() == EEUnitCategory::kUnitCategoryGate;
-        f.complex_path_point = c_class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT;
+        f.complex_path_point = c_class.unit_type() == known::unit::PATHPOINT;
         f.complex_flare = c_class.unit_class().fields.is_flare;
         f.foundation = c.complex_fields().is_foundation;
     }
@@ -504,7 +499,7 @@ impl EeGfxUnitOpacityFacts {
             land_building: ee_sim::units::cls_dispatch::is_land_building(class.fields.category),
             translucent,
             complex,
-            tile_xy: (i64::from(unit.rts.tile_x), i64::from(unit.rts.tile_y)),
+            tile_xy: unit.rts.tile_or_far().map(i64::from).into(),
             stats_scale,
         }
     }

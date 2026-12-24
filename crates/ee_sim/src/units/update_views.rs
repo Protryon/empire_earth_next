@@ -79,7 +79,7 @@ impl UnitStore {
     pub(super) fn apply_in(self, world: &mut crate::World, unit: impl Into<UnitRef>) -> bool {
         let Some(id) = unit.into().id_in(world.units()) else { return false };
         let Some(entry) = world.units_mut().get_mut(id) else { return false };
-        if entry.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !entry.rts.object_kind.is_complex() {
             return false;
         }
         let c = &mut entry.complex;
@@ -235,7 +235,7 @@ mod tests {
     fn goal_halt_sets_action_and_preserves_negative_zero_without_stats() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.complex.velocity = -0.0;
         unit.complex.angular_velocity.yaw = 1.0;
         unit.complex.f21c = 2.0;
@@ -253,7 +253,7 @@ mod tests {
         use crate::world::unit::Unit;
         let mut world = crate::World::new();
         let mut target = Box::new(Unit::new(true));
-        target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        target.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         target.unit.hit_points = 37;
         target.complex.f220 = -0.0;
         let (id, handle) = world.units_mut().insert(target, true);
@@ -307,7 +307,7 @@ mod tests {
         class.fields.heal_delay = 0.0;
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(7), class);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.complex.heal_search_timer = -0.0;
         unit.complex.rotting_away_time = 11;
         let (root, handle) = world.units_mut().insert(unit, true);
@@ -335,7 +335,7 @@ mod tests {
     fn gate_updates_revalidate_generations_and_preserve_signed_zero() {
         let mut world = crate::World::new();
         let mut root = Box::new(crate::world::Unit::new(true));
-        root.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        root.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         root.complex.open_fraction = -0.0;
         let (root, handle) = world.units_mut().insert(root, true);
         let mut part = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).0;
@@ -370,7 +370,7 @@ mod tests {
         }
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.hit_points = 17;
         let (id, handle) = world.units_mut().insert(unit, true);
         let owner = Owner(std::sync::Mutex::new(world));
@@ -405,7 +405,7 @@ mod tests {
         let mut world = crate::World::new();
         assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, None::<crate::ids::UnitHandle>));
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, handle) = world.units_mut().insert(unit, true);
         assert!(UnitStore::GrazeTime(u32::MAX).apply_in(&mut world, handle));
         assert_eq!(world.units().get(id).unwrap().complex.graze_time, u32::MAX);
@@ -445,7 +445,7 @@ mod tests {
             let class_handle = world.unit_classes_mut().insert(class_slot, class);
 
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.unit_id = 77;
             unit.unit.unit_class = Some(class_slot);
             unit.unit.hit_points = hp;
@@ -587,7 +587,7 @@ mod tests {
             let stats_handle = Some(world.register_upgrade(stats));
 
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.unit_id = 101;
             unit.unit.unit_class = Some(class_slot);
             unit.unit.stats = stats_handle;

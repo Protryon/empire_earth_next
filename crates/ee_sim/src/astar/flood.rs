@@ -8,6 +8,7 @@ use crate::astar::ffi::{graph_view, EeAStarNodeView};
 use crate::astar::goals::{self, EeAStarChokeFill, EeAStarContinentFill, EeAStarHillFill};
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphList, GraphMachineState, GraphNodeView, GraphStorage, Obj};
 use crate::astar::kinds::ContinentCategory;
+use crate::astar::kinds::MachineType;
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::path_search::capture_storage;
 use crate::astar::search_note::*;
@@ -20,16 +21,29 @@ use crate::ids::AreaHandle;
 /// Which goal a fill has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeAStarFloodKind {
-    /// `EEAIAStarContinentGoal` (machine type 6)
+    /// `EEAIAStarContinentGoal`
     Continent = 0,
-    /// `EEAIAStarHillGoal` (10)
+    /// `EEAIAStarHillGoal`
     Hill = 1,
-    /// `EEAIAStarPathAreaGoal` (0xe)
+    /// `EEAIAStarPathAreaGoal`
     PathArea = 2,
-    /// `EEAIAStarPathSectorGoal` (0xf)
+    /// `EEAIAStarPathSectorGoal`
     PathSector = 3,
-    /// `EEAIAStarChokePointGoal` (9)
+    /// `EEAIAStarChokePointGoal`
     Choke = 4,
+}
+
+impl EeAStarFloodKind {
+    /// The type of the machine that fills for it.
+    fn machine(self) -> MachineType {
+        match self {
+            Self::Continent => MachineType::CONTINENT,
+            Self::Hill => MachineType::HILL,
+            Self::PathArea => MachineType::PATH_AREA,
+            Self::PathSector => MachineType::PATH_SECTOR,
+            Self::Choke => MachineType::CHOKE_POINT,
+        }
+    }
 }
 
 /// The goal's members the pass reads and writes between fills: the next ids, and each kind's fill state (the one of
@@ -81,8 +95,6 @@ impl EeAStarFloodState {
 /// One fill: the machine, its storage, the goal.
 pub struct EeAStarFlood {
     kind: EeAStarFloodKind,
-    /// `EEAIAStarMachineBase::mType`
-    machine_type: i32,
     /// the machine's map's `size`
     map_size: i32,
     st: Storage,
@@ -199,10 +211,9 @@ impl Host for FloodHost<'_> {
 }
 
 impl EeAStarFlood {
-    pub fn new(kind: EeAStarFloodKind, machine_type: i32, map_size: i32) -> EeAStarFlood {
+    pub fn new(kind: EeAStarFloodKind, map_size: i32) -> EeAStarFlood {
         EeAStarFlood {
             kind,
-            machine_type,
             map_size,
             st: Storage::new(StorageKind::Terrain),
             m: MachineState::default(),
@@ -257,7 +268,7 @@ impl EeAStarFlood {
         self.goal = goal;
         let mut cap = CaptureRun::begin(&mut view.notes);
         if cap.on() {
-            cap.i32(self.machine_type);
+            cap.i32(self.kind.machine().raw());
             cap.bool(self.m.found);
             cap.bool(self.m.check_corners);
             cap.bool(false);
@@ -465,7 +476,6 @@ pub trait ChainGraph {
     fn next_chain_id(&mut self, chain_kind: ChainSlot) -> u16;
 }
 
-const CHAIN_MACHINE_TYPE: i32 = 7;
 const CHAIN_KINDS: u32 = 7;
 // the chain kinds (`EEAIChainKind`)
 const CHAIN_LAND_CLIFF: u32 = 1;
@@ -619,7 +629,7 @@ fn chain_run<G: ChainGraph>(
 ) {
     let mut cap = CaptureRun::begin(notes);
     if cap.on() {
-        cap.i32(CHAIN_MACHINE_TYPE);
+        cap.i32(MachineType::CHAIN.raw());
         cap.bool(m.found);
         cap.bool(false);
         cap.i32(goal.start_tile.0);
@@ -689,7 +699,7 @@ mod tests {
     fn continents(view: &mut EeAStarWorldView) -> (EeAStarFlood, Vec<Made>) {
         let world = crate::World::new();
         let n = view.terrain_rows.len() as i32;
-        let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, 6, n);
+        let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, n);
         f.init(n, n);
         let mut made = Vec::new();
         for x in (0..n).rev() {
@@ -776,7 +786,7 @@ mod tests {
 
     #[test]
     fn finish_resets_the_fill_for_the_next_area() {
-        let mut f = EeAStarFlood::new(EeAStarFloodKind::PathSector, 0xf, 4);
+        let mut f = EeAStarFlood::new(EeAStarFloodKind::PathSector, 4);
         f.state.sector.unit_id = 7;
         f.state.sector.tile_count = 3;
         f.state.sector.tile_bounds = AStarRect { bottom: 2, left: 1, right: 3, top: 0 };
@@ -786,7 +796,7 @@ mod tests {
         assert_eq!(f.state.sector.tile_count, 0);
         assert!(f.tiles.is_empty());
         assert_eq!(f.st.dirty, AStarRect { bottom: 2, left: 1, right: 3, top: 0 });
-        let mut c = EeAStarFlood::new(EeAStarFloodKind::Choke, 9, 4);
+        let mut c = EeAStarFlood::new(EeAStarFloodKind::Choke, 4);
         c.serials = vec![5, 3, 5, 1];
         assert_eq!(c.unique_serials(), &[1, 3, 5]);
         c.finish(Some(AStarRect { bottom: 9, left: 0, right: 0, top: 0 }));

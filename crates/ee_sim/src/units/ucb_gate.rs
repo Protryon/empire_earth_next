@@ -4,6 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, PlayerId, TechnologyId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
@@ -106,12 +107,12 @@ pub(super) trait GateSite {
     fn on_tiles(
         &mut self,
         tiles: &[[i32; 2]],
-        kind: Option<i32>,
+        kind: Option<ClassId>,
         units: &mut Vec<UnitHandle>,
         sim_world: &crate::World,
     );
     fn level(&mut self, tiles: &[[i32; 2]]) -> bool;
-    fn wall_type(&mut self, unit: Option<UnitHandle>) -> Option<u32>;
+    fn wall_type(&mut self, unit: Option<UnitHandle>) -> Option<ClassId>;
     fn all_built_alive(&mut self, units: &[UnitHandle]) -> bool;
 }
 
@@ -120,7 +121,7 @@ fn walls_on_site(
     tile: [i32; 2],
     direction: i32,
     sim_world: &crate::World,
-) -> Vec<(Option<UnitHandle>, u32)> {
+) -> Vec<(Option<UnitHandle>, ClassId)> {
     let tiles = h.gate_tiles(tile, direction);
     let mut candidates = Vec::new();
     h.on_tiles(&tiles, None, &mut candidates, sim_world);
@@ -129,12 +130,17 @@ fn walls_on_site(
 
 pub struct GateSurvey {
     plan: GatePlan,
-    walls: Vec<(Option<UnitHandle>, u32)>,
+    walls: Vec<(Option<UnitHandle>, ClassId)>,
 }
 
 pub trait GateConstruction: GateHost {
     fn survey(&mut self, order: GateOrder, sim_world: &crate::World) -> Option<GateSurvey>;
-    fn player_walls(&mut self, kind: i32, player: Option<PlayerHandle>, sim_world: &crate::World) -> Vec<UnitHandle>;
+    fn player_walls(
+        &mut self,
+        kind: ClassId,
+        player: Option<PlayerHandle>,
+        sim_world: &crate::World,
+    ) -> Vec<UnitHandle>;
     fn created(&mut self, building: UnitQueries, sim_world: &mut crate::World);
     fn close_head(&mut self, building: UnitQueries, sim_world: &mut crate::World);
     fn complete_space(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
@@ -145,7 +151,7 @@ pub trait GateConstruction: GateHost {
         &mut self,
         tile: [i32; 2],
         direction: i32,
-        kind: u32,
+        kind: ClassId,
         units: &mut Vec<UnitHandle>,
         sim_world: &crate::World,
     ) -> bool;
@@ -318,7 +324,7 @@ pub(super) fn wall_gate_fit<H: GateSite + ?Sized>(
     h: &mut H,
     tile: [i32; 2],
     direction: i32,
-    kind: i32,
+    kind: ClassId,
     out: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
@@ -338,10 +344,10 @@ pub(super) fn wall_gate_fit<H: GateSite + ?Sized>(
 pub fn clear_gate_highlights<H: GateConstruction + ?Sized>(
     h: &mut H,
     player: Option<PlayerHandle>,
-    kind: i64,
+    kind: ClassId,
     sim_world: &mut crate::World,
 ) {
-    let walls = h.player_walls(kind as i32, player, sim_world);
+    let walls = h.player_walls(kind, player, sim_world);
     if !walls.is_empty() {
         h.clear_faces(&walls, sim_world);
     }
@@ -352,15 +358,15 @@ pub fn clear_gate_highlights<H: GateConstruction + ?Sized>(
 pub fn highlight_gate_walls<H: GateConstruction + ?Sized>(
     h: &mut H,
     player: Option<PlayerHandle>,
-    kind: i64,
+    kind: ClassId,
     sim_world: &mut crate::World,
 ) {
     clear_gate_highlights(&mut *h, player, kind, sim_world);
-    for u in h.player_walls(kind as i32, player, sim_world) {
+    for u in h.player_walls(kind, player, sim_world) {
         let mut sides: [Vec<UnitHandle>; 4] = Default::default();
         let fits: [bool; 4] = std::array::from_fn(|d| {
             let tile = h.tile(Some(u), sim_world);
-            h.fits(tile, d as i32 + 1, kind as u32, &mut sides[d], sim_world)
+            h.fits(tile, d as i32 + 1, kind, &mut sides[d], sim_world)
         });
         if fits[0] ^ fits[1] ^ fits[2] ^ fits[3] {
             if let Some(d) = fits.iter().position(|&f| f) {
@@ -382,7 +388,7 @@ pub fn find_gate_wall<H: GateHost + ?Sized>(h: &mut H, tile: [i32; 2], sim_world
 /// tile.
 pub(super) fn nearest_target_building(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
     use super::rec;
-    let [x, y] = rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+    let [x, y] = rec::unit_in(world, unit).map_or([0, 0], |u| u.rts.tile_or_far());
     let map = rec::MapSource::Active(None).select(world);
     search_rings(|radius| {
         #[cfg(test)]
@@ -597,7 +603,7 @@ pub mod game {
         fn on_tiles(
             &mut self,
             tiles: &[[i32; 2]],
-            kind: Option<i32>,
+            kind: Option<ClassId>,
             units: &mut Vec<UnitHandle>,
             sim_world: &crate::World,
         ) {
@@ -610,9 +616,9 @@ pub mod game {
         fn level(&mut self, tiles: &[[i32; 2]]) -> bool {
             ucn_noted::tiles_level_in(self.0, tiles)
         }
-        fn wall_type(&mut self, unit: Option<UnitHandle>) -> Option<u32> {
+        fn wall_type(&mut self, unit: Option<UnitHandle>) -> Option<ClassId> {
             let class = crate::world::UnitView::from_world_handle(self.0, unit)?.class_in(self.0)?;
-            class.wall().then(|| class.unit_type() as u32)
+            class.wall().then(|| class.unit_type())
         }
         fn all_built_alive(&mut self, units: &[UnitHandle]) -> bool {
             units.iter().all(|&unit| {
@@ -641,7 +647,7 @@ pub mod game {
         }
         fn player_walls(
             &mut self,
-            kind: i32,
+            kind: ClassId,
             player: Option<PlayerHandle>,
             sim_world: &crate::World,
         ) -> Vec<UnitHandle> {
@@ -689,7 +695,7 @@ pub mod game {
             &mut self,
             [x, y]: [i32; 2],
             direction: i32,
-            kind: u32,
+            kind: ClassId,
             units: &mut Vec<UnitHandle>,
             sim_world: &crate::World,
         ) -> bool {
@@ -812,7 +818,7 @@ pub mod game {
             self.inspect_unit(
                 unit,
                 |_, u| {
-                    let (x, y) = u.tile_xy();
+                    let (x, y) = u.tile_or_far();
                     [x as i32, y as i32]
                 },
                 sim_world,

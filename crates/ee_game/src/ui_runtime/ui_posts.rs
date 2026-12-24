@@ -71,6 +71,8 @@ pub struct UiRegistration {
     input_requested: AtomicBool,
     /// The HUD is in its cinematic mode: the world is drawn behind the panels too.
     cinematic: AtomicBool,
+    /// The grab scrolls of the main game form and of the scenario editor.
+    pub(crate) grabs: crate::input::camera::CameraGrabs,
     /// What blinks on the HUD, saved with the game.
     pub(crate) blinking: Blinking,
     /// The volumes from before the game window was minimised.
@@ -222,33 +224,59 @@ impl UiRegistration {
 }
 
 /// The signals to one UI's thread, in the order they were posted.
-#[derive(Default)]
 pub struct UiPosts {
-    queue: Mutex<VecDeque<UiSignal>>,
+    /// None once the UI is gone: a later signal drops at once.
+    queue: Mutex<Option<VecDeque<UiSignal>>>,
     /// signalled by every post
     arrived: Condvar,
     icon_pending: AtomicBool,
 }
 
+impl Default for UiPosts {
+    fn default() -> Self {
+        Self {
+            queue: Mutex::new(Some(VecDeque::new())),
+            arrived: Condvar::default(),
+            icon_pending: AtomicBool::default(),
+        }
+    }
+}
+
 impl UiPosts {
-    fn queue(&self) -> MutexGuard<'_, VecDeque<UiSignal>> {
+    fn queue(&self) -> MutexGuard<'_, Option<VecDeque<UiSignal>>> {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn post(&self, signal: UiSignal) {
-        self.queue().push_back(signal);
+        let mut queue = self.queue();
+        if let Some(waiting) = queue.as_mut() {
+            waiting.push_back(signal);
+        } else {
+            // the signal drops without the lock: it may own an action, or a save
+            drop(queue);
+            return;
+        }
+        drop(queue);
         self.arrived.notify_all();
+    }
+
+    /// The UI is gone: what waits for it drops, and whatever is posted later.
+    pub(crate) fn close(&self) {
+        let waiting = self.queue().take();
+        drop(waiting);
     }
 
     /// Waits until a signal is there for [`next`](Self::next), at most for `limit`.
     pub(crate) fn wait(&self, limit: Duration) {
-        let waited = self.arrived.wait_timeout_while(self.queue(), limit, |queue| queue.is_empty());
+        let waited = self
+            .arrived
+            .wait_timeout_while(self.queue(), limit, |queue| queue.as_ref().is_some_and(VecDeque::is_empty));
         drop(waited.unwrap_or_else(PoisonError::into_inner));
     }
 
     /// The oldest signal, for the UI's thread.
     pub(crate) fn next(&self) -> Option<UiSignal> {
-        self.queue().pop_front()
+        self.queue().as_mut()?.pop_front()
     }
 
     /// JIT manufacturing and player changes post group refreshes in queue order.
@@ -332,6 +360,25 @@ mod tests {
             posts.refresh_group();
             assert!(waiter.join().unwrap().is_some());
         });
+    }
+
+    #[test]
+    fn a_ui_that_is_gone_keeps_no_signal() {
+        use crate::editor::editor_actions::{PaintRef, SePaintKind};
+        use crate::gamecpp::game_actions_cpp_host::GameAction;
+        use crate::menu::dialog::request::{Answer, PendingSave};
+        // an action's paint is held by the action, so it shows when the action is gone
+        let paint = PaintRef::new(SePaintKind::Bulldozer);
+        let answer = || UiSignal::Answer(Answer::Save(PendingSave::Action(GameAction::paint(&paint))));
+        let posts = UiPosts::default();
+        posts.post(answer());
+        assert_eq!(paint.holders(), 2);
+        posts.close();
+        assert_eq!(paint.holders(), 1);
+        posts.post(answer());
+        assert_eq!(paint.holders(), 1);
+        assert!(posts.next().is_none());
+        posts.wait(Duration::MAX); // at once: nothing will come
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use ee_data::known;
 use std::collections::VecDeque;
 
 use super::*;
@@ -33,6 +34,8 @@ enum Tok {
     F(u32),
     B(bool),
     Obj(&'static str, i64),
+    /// a part whose loader refuses what it read
+    Refused,
 }
 
 /// A player's C++ side over a token file: saves append, loads consume (a read past the end fails with 5 and keeps
@@ -70,6 +73,7 @@ impl Mock {
                 assert_eq!((n, i), (name, index), "the part's record");
                 0
             }
+            Some(Tok::Refused) => 1,
             Some(t) => panic!("{name} {index}: read {t:?}"),
             None => 5,
         }
@@ -585,9 +589,9 @@ fn a_short_file_keeps_the_old_values_and_the_ignored_results() {
     assert_eq!(r, 5);
     assert_eq!(got.scenario_variables, [100, 101, 102, 7, 7, 7, 7, 7, 7, 7]);
     assert_eq!(got.pop_limit, 11);
-    // the upgrades' count and version, the goal counter, the tech flag, the saved groups, the population, the
-    // end-of-game count, and era 4's free-unit counter: the reads the original makes whatever came before
-    assert_eq!(h.reads_tried, 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
+    // the upgrades' count and version, the goal counter, the tech flag, the saved groups, the population and the
+    // end-of-game count: the reads the original makes whatever came before
+    assert_eq!(h.reads_tried, 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1);
     assert!(h.log.iter().any(|e| e.0 == Trace::StorePlayerTable));
 }
 
@@ -627,14 +631,21 @@ fn off_map_records_are_made_as_they_are_read() {
 }
 
 #[test]
-fn a_failed_id_read_goes_on_to_the_next_queued_entry() {
+fn the_first_failed_queue_entry_ends_the_load() {
     let sim_world = &mut crate::World::new();
     let (file, _) = saved(0, 280, &sample(), sim_world);
     let q = file.iter().position(|x| *x == Tok::Obj("civ file", 0)).unwrap();
-    // the count says 2: the file ends after it; both entries try their id (then era 4's free-unit counter)
+    // the count says 2: the file ends after it
     let (r, _, h) = loaded(0, 280, &file[..q + 2], EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 5);
-    assert_eq!(h.reads_tried - (q + 2), 3);
+    assert_eq!(h.reads_tried - (q + 2), 1);
+    // the first entry's list is refused; the second entry after it is good
+    let list = file.iter().position(|x| matches!(x, Tok::Obj("queued list", _))).unwrap();
+    let mut refused = file.clone();
+    refused[list] = Tok::Refused;
+    let (r, _, h) = loaded(0, 280, &refused, EeUnitsPlayerSaved::default(), sim_world);
+    assert_eq!(r, 1);
+    assert_eq!(h.input.len(), file.len() - (list + 1), "nothing is read after it");
 }
 
 #[test]
@@ -725,33 +736,37 @@ impl UnitArchive for UnitIo {
 #[test]
 fn stand_in_required_for_missing_class_or_incompatible_record() {
     assert!(!class_fits(None, false));
-    assert!(class_fits(Some((5, 0)), false));
-    assert!(!class_fits(Some((5, 0)), true));
-    assert!(class_fits(Some((5, 1)), true));
-    assert!(!class_fits(Some((TYPE_PATH_POINT, 0)), false));
-    assert!(class_fits(Some((TYPE_PATH_POINT, 0)), true));
+    assert!(class_fits(Some((ClassId::new(5), 0)), false));
+    assert!(!class_fits(Some((ClassId::new(5), 0)), true));
+    assert!(class_fits(Some((ClassId::new(5), 1)), true));
+    assert!(!class_fits(Some((known::unit::PATHPOINT, 0)), false));
+    assert!(class_fits(Some((known::unit::PATHPOINT, 0)), true));
 }
 #[test]
 fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
     let snapshot = || Box::new(super::super::unit_save::UnitSnapshot::capture(&crate::world::Unit::new(true)));
-    let unit =
-        SavedUnit { snapshot: snapshot(), handle: crate::ids::UnitHandle::fixture(1), unit_type: 5, complex: true };
+    let unit = SavedUnit {
+        snapshot: snapshot(),
+        handle: crate::ids::UnitHandle::fixture(1),
+        unit_type: ClassId::new(5),
+        complex: true,
+    };
     let mut h = UnitIo::default();
     assert_eq!(save_unit(&mut h, &unit, 0, 0xe0), 7);
     assert_eq!(h.out, [5, 1, 1]);
     let path = SavedUnit {
         snapshot: snapshot(),
         handle: crate::ids::UnitHandle::fixture(2),
-        unit_type: TYPE_PATH_POINT,
+        unit_type: known::unit::PATHPOINT,
         complex: false,
     };
     let mut h = UnitIo::default();
     assert_eq!(save_unit(&mut h, &path, 0, 0xe0), 0);
-    assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 0]);
+    assert_eq!(h.out, [known::unit::PATHPOINT.raw().into(), 0]);
     assert!(h.log.is_empty());
     let mut h = UnitIo::default();
     save_unit(&mut h, &path, 0, 0x110);
-    assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 1, 0]);
+    assert_eq!(h.out, [known::unit::PATHPOINT.raw().into(), 1, 0]);
 }
 
 #[test]

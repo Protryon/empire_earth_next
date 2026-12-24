@@ -1,0 +1,10 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -339,6 +339,7 @@
+         line = {id=t.id, x=t.x, y=t.y, task=g.task, gx=g.x, gy=g.y,
+                 wall=not tower, hp=t.hp, last=now, gun=guns[1].id}
+         g.line, g.aims = line, {}
++        g.bombarded = guns[1].id
+         print(string.format("classic_lua fort.volley group=%d task=%s target=%d type=%s at=%d,%d guns=%d"
+             .. " escorts=%d range=%d reply=%d gun=%d origin=%d,%d goal=%d,%d hp=%d",
+             g.id, g.task, t.id, t.type, t.x, t.y, #guns, escorts, range, t.range or 0,

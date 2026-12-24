@@ -3,7 +3,7 @@
 use ee_sim::{
     ids::{ClassId, GraphicObjectHandle, PlayerId, SavedUnitId, StatsHandle},
     units::{
-        kinds::EE_OBJECT_COMPLEX_UNIT,
+        kinds::ObjectKind,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
         upgrade_media::MediaLink,
     },
@@ -31,7 +31,7 @@ fn bind(world: &mut World) -> [StatsHandle; 2] {
     let handles = [5, 9].map(|kind| {
         let id = ClassId::new(kind);
         let mut class = UnitClass::new();
-        class.fields.unit_type = u32::from(kind);
+        class.fields.unit_type = ClassId::new(kind);
         class.fields.is_complex = 1;
         world.unit_classes_mut().insert(id, class);
         world.register_upgrade(UnitClassUpgrade::new(Some(id)))
@@ -78,7 +78,7 @@ fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
     source.upgrade_mut(stats).unwrap().fields.max_hit_points = 150;
     let id = SavedUnitId::from_parts(player(1), 1);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.player = Some(player(1));
     unit.rts.unit_id = id.raw();
     unit.unit.hit_points = 75;
@@ -165,7 +165,7 @@ fn a_mismatched_last_class_or_alias_rejects_all_upgrades_before_installing() {
     let bytes = save(source).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
     let (mut dest, [a, b]) = fixture();
-    dest.class_mut(ClassId::new(9)).unwrap().fields.unit_type += 1;
+    dest.class_mut(ClassId::new(9)).unwrap().fields.unit_type = ClassId::new(4321);
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade definition differs"));
     assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
     dest.player_mut(player(3)).unwrap().objects.upgrades[5] = Some(b);

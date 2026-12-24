@@ -3,6 +3,7 @@
 
 use super::StormKind;
 use crate::astar::kinds::ContinentCategory;
+use crate::astar::kinds::MachineType;
 use crate::astar::{
     cm::{EeAStarCmRecord, EeAStarCmTable},
     cm_inline::{AreaResult, AreaSample, TerrainRegion},
@@ -328,7 +329,7 @@ impl StormRoute {
                 from: (start[0], start[1]),
                 to: (goal[0], goal[1]),
                 flags: EePathAsgFlags { player: 0, flags: [true; 17] },
-                kind: 1,
+                kind: MachineType::LAND,
                 revs: 500,
                 modifier: Some(GraphPlanner::storm(climate == Precipitation::Rain)),
                 unlimited: false,
@@ -364,7 +365,7 @@ impl RoutePlan {
             from: start.into(),
             to: goal.into(),
             window,
-            kind: 4,
+            kind: MachineType::BOUNDED,
             revs: 0x6e,
             modifier: Some(shaper),
             visited: true,

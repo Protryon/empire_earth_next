@@ -3,10 +3,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::units::{
-    kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
-    player_upgrades, rec,
-};
+use crate::units::{kinds::ObjectKind, player_upgrades, rec};
 use ee_base::math::um::lrintf;
 #[path = "eu_records.rs"]
 pub(super) mod record;
@@ -36,8 +33,7 @@ fn reset_rts(u: &mut crate::world::Unit) {
     f.unit_id = u32::MAX;
     f.tile_node = None;
     f.tile = None;
-    f.tile_x = -10000;
-    f.tile_y = -10000;
+    f.tile_xy = None;
     f.next = None;
     f.previous = None;
     f.player = None;
@@ -137,7 +133,7 @@ fn publish(
     run_constructors: bool,
 ) -> (crate::ids::UnitId, UnitHandle) {
     if run_constructors {
-        record.rts.object_kind.value = EE_OBJECT_UNIT;
+        record.rts.object_kind = ObjectKind::Unit;
     } else if complex {
         prepare_complex(&mut record);
     }
@@ -149,8 +145,8 @@ fn publish(
         if complex {
             let record = w.units_mut().get_mut(id).expect("new unit");
             prepare_complex(record);
-            record.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
-            record.complex.disabled_reason = 0;
+            record.rts.object_kind = ObjectKind::ComplexUnit;
+            record.complex.disabled_reason = None;
             reset_base(record);
         }
     }
@@ -217,7 +213,7 @@ impl Retirement {
             }
             Self::Begin(id) => {
                 let Some(record) = world.units_mut().get_mut(id) else { return Ok(None) };
-                record.rts.object_kind.value = EE_OBJECT_UNIT;
+                record.rts.object_kind = ObjectKind::Unit;
                 let Some(handle) = record.key() else { return Ok(None) };
                 (BaseNode { id, handle }, false)
             }
@@ -231,7 +227,7 @@ impl Retirement {
             return Err(Self::RetryNode(base));
         }
         let record = world.units_mut().get_mut(base.id).expect("released base unit");
-        record.rts.object_kind.value = 0;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
         if record.rts.is_valid {
             return Err(Self::RetryDetach(base.id));
         }
@@ -280,7 +276,7 @@ fn scaled_health(points: i32, source_max: i32, target_max: i32) -> i32 {
     lrintf(target_max as f32 * fraction)
 }
 pub(super) fn copy_from(w: &mut crate::World, unit: UnitHandle, other: Option<UnitHandle>) {
-    let other = rec::unit_in(w, other).filter(|x| x.rts.object_kind.value >= EE_OBJECT_UNIT);
+    let other = rec::unit_in(w, other).filter(|x| x.rts.object_kind.is_unit());
     let (points, kind, amount) =
         other.map_or((0, ResourceType::NONE, 0), |u| (u.unit.hit_points, u.unit.resource_type, u.unit.resource_amount));
     let source_max = other.and_then(|u| player_upgrades::max_hit_points_in(w, u.key()?)).unwrap_or_default();
@@ -337,12 +333,12 @@ pub(super) fn init_complex(
 pub(super) fn create_simple(
     world: &mut crate::World,
     class: Option<UnitClassHandle>,
-    [x, y]: [i32; 2],
+    tile: Option<[i32; 2]>,
     player: Option<PlayerHandle>,
 ) -> UnitHandle {
     let unit = publish_simple(world);
     init_start(world, unit, class, player, false);
-    super::eu_body::begin_move(world, unit, (i64::from(x), i64::from(y)), false);
+    super::eu_body::begin_move(world, unit, tile.map(|xy| xy.map(i64::from).into()), false);
     unit
 }
 
@@ -351,8 +347,7 @@ pub(super) fn create_simple(
 fn new_record(complex: bool) -> Box<crate::world::Unit> {
     let mut unit = Box::new(crate::world::unit::Unit::new(complex));
     unit.rts.unit_id = u32::MAX;
-    unit.rts.tile_x = -10000;
-    unit.rts.tile_y = -10000;
+    unit.rts.tile_xy = None;
     unit.rts.is_node_freed = true;
     unit
 }

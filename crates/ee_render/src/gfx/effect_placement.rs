@@ -8,6 +8,8 @@
 
 use crate::gfx::effect_obj::{with_record, EffectId};
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
+use ee_data::known;
+use ee_sim::ids::ClassId;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arctan2, um_cos};
@@ -219,12 +221,10 @@ pub enum TrackAnimal {
 
 impl TrackAnimal {
     /// The animal of a unit type.
-    pub fn of(unit_type: u32) -> Self {
-        const GIRAFFE: u32 = ee_data::known::unit::RES_GIRAFFE as u32;
-        const HORSE: u32 = ee_data::known::unit::RES_HORSE as u32;
+    pub fn of(unit_type: ClassId) -> Self {
         match unit_type {
-            GIRAFFE => Self::Giraffe,
-            HORSE => Self::Horse,
+            known::unit::RES_GIRAFFE => Self::Giraffe,
+            known::unit::RES_HORSE => Self::Horse,
             _ => Self::Other,
         }
     }
@@ -252,8 +252,8 @@ impl EeGfxDecalHost<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_kinds::EffectKind;
     use crate::gfx::effect_record::{own, own_mut};
+    use ee_sim::world::graphic_effects::GraphicKind;
 
     struct Log {
         rng: EffectRandom,
@@ -340,7 +340,7 @@ mod tests {
         let mut h = log(vec![effect]);
         let other = log(vec![effect]);
         let mut check = ee_base::random::URandom::new(1);
-        h.decals.push(EeGfxEffectRecord::new(crate::gfx::effect_decal::EE_GFX_EFFECT_KIND_DECAL));
+        h.decals.push(EeGfxEffectRecord::new(GraphicKind::DECAL));
         impact(&mut h, id(1), &Ge3DPoint::default(), sim_world);
         // The first placement skips both the variant and chance draws.
         // Its nearby decal triggers one scatter roll and two offsets.
@@ -364,10 +364,10 @@ mod tests {
     fn a_hole_on_a_hole_renews_it() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = log(vec![fx(1.0, 1, 0)]);
-        let mut r = EeGfxEffectRecord::new(crate::gfx::effect_decal::EE_GFX_EFFECT_KIND_DECAL);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::DECAL);
         own_mut!(r, Decal).center = Ge3DPoint { x: 10.01, y: 20.0, z: 0.0 };
         own_mut!(r, Decal).age = 0.5;
-        h.decals.push(EeGfxEffectRecord::new(EffectKind(3)));
+        h.decals.push(EeGfxEffectRecord::new(GraphicKind::EXHAUST_TRAIL));
         h.decals.push(r);
         impact(&mut h, id(1), &Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 }, sim_world);
         assert!(h.placed.is_empty());

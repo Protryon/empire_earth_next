@@ -2,6 +2,7 @@
 //! Test builds compile it too, over the recording fake.
 
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::world::{ClassView, PlayerView, UnitView};
 use ee_sim::World;
@@ -47,8 +48,8 @@ fn kinds(unit: Option<UnitView<'_>>) -> UnitKinds {
     unit.and_then(|u| u.class()).map(|c| c.unit_class().fields.kind_flags).unwrap_or_default()
 }
 
-fn unit_type(unit: Option<UnitView<'_>>) -> i32 {
-    unit.and_then(|u| u.class()).map_or(0, |c| c.unit_type() as i32)
+fn unit_type(unit: Option<UnitView<'_>>) -> ClassId {
+    unit.and_then(|u| u.class()).map(|c| c.unit_type()).unwrap_or_default()
 }
 
 fn position(unit: Option<UnitView<'_>>) -> Ge3DPoint {
@@ -65,7 +66,7 @@ fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
 
 impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     fn mouse_ok(&mut self) -> bool {
-        self.calls.cursor_on_map()
+        self.read.owner.is_some_and(|owner| self.calls.cursor_on_map(owner))
     }
     fn first(&mut self, world: &World) -> FirstUnit {
         match self.first_view(world) {
@@ -78,7 +79,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_flags(self.read, world)
     }
     fn in_view(&mut self) -> bool {
-        self.calls.cur_in_view()
+        self.read.owner.is_some_and(|owner| self.calls.cur_in_view(owner))
     }
     fn pick(&mut self, citizens: bool, world: &mut World) -> bool {
         self.calls.cur_pick(self.read, citizens.into(), world);
@@ -136,7 +137,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     fn target_attacks(&mut self, world: &World) -> bool {
         attacks(self.target(world))
     }
-    fn target_type(&mut self, world: &World) -> i32 {
+    fn target_type(&mut self, world: &World) -> ClassId {
         unit_type(self.target(world))
     }
     fn target_is_tower(&mut self, world: &World) -> bool {
@@ -186,7 +187,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     fn unit_cargo_count(&mut self, unit: u32, world: &World) -> u32 {
         self.unit(unit, world).and_then(|u| u.complex_unit()).map_or(0, |c| c.cargo_len() as u32)
     }
-    fn unit_type(&mut self, unit: u32, world: &World) -> i32 {
+    fn unit_type(&mut self, unit: u32, world: &World) -> ClassId {
         unit_type(self.unit(unit, world))
     }
     fn unit_stores_missiles(&mut self, unit: u32, world: &World) -> bool {
@@ -242,6 +243,7 @@ mod tests {
     fn with_fake(fake: &mut Fake, test: impl FnOnce(&mut LiveCursor<'_, '_, Fake>, &mut World)) {
         let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
         let mut read = EeScreensCursorRead::empty(&token);
+        read.owner = Some(crate::sim_world::cell());
         test(&mut LiveCursor { calls: fake, read: &mut read }, &mut World::new());
     }
 

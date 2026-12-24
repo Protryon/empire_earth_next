@@ -1,4 +1,5 @@
 //! The save's view answers over real [`Unit`]s in a local [`crate::World`], against a recording host.
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::units::unit_save::stream::{Field::*, Tape};
 
@@ -8,11 +9,11 @@ use crate::world::unit::Unit;
 use crate::world::unit_class::UnitClass;
 use crate::world::unit_class_upgrade::UnitClassUpgrade;
 
-fn insert_unit(world: &mut crate::World, id: u32, kind: u8) -> (UnitId, UnitHandle) {
-    let mut u = Box::new(Unit::new(kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT));
+fn insert_unit(world: &mut crate::World, id: u32, kind: crate::units::kinds::ObjectKind) -> (UnitId, UnitHandle) {
+    let mut u = Box::new(Unit::new(kind == crate::units::kinds::ObjectKind::ComplexUnit));
     u.rts.unit_id = id;
-    u.rts.object_kind.value = kind;
-    world.units_mut().insert(u, kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+    u.rts.object_kind = kind;
+    world.units_mut().insert(u, kind == crate::units::kinds::ObjectKind::ComplexUnit)
 }
 
 fn id_of(world: &crate::World, id: UnitId, key: SavedId) -> i64 {
@@ -23,9 +24,9 @@ const NONE_ID: i64 = u32::MAX as i64;
 #[test]
 fn ids_from_pointer_members() {
     let mut world = crate::World::new();
-    let (u_id, _) = insert_unit(&mut world, 5, 2);
-    let (base_id, _) = insert_unit(&mut world, 9, 2);
-    let (transport_id, _) = insert_unit(&mut world, 11, 2);
+    let (u_id, _) = insert_unit(&mut world, 5, crate::units::kinds::ObjectKind::ComplexUnit);
+    let (base_id, _) = insert_unit(&mut world, 9, crate::units::kinds::ObjectKind::ComplexUnit);
+    let (transport_id, _) = insert_unit(&mut world, 11, crate::units::kinds::ObjectKind::ComplexUnit);
     let mut tclass = UnitClass::new();
     tclass.fields.transport_capacity = 4;
     let tclass_id = crate::ids::ClassId::new(1);
@@ -74,7 +75,7 @@ fn ids_from_pointer_members() {
 #[test]
 fn queries_and_fallbacks() {
     let mut world = crate::World::new();
-    let (u_id, u_handle) = insert_unit(&mut world, 5, 2);
+    let (u_id, u_handle) = insert_unit(&mut world, 5, crate::units::kinds::ObjectKind::ComplexUnit);
     let mut stats = UnitClassUpgrade::new(None);
     stats.fields.max_hit_points = 250;
     stats.fields.power = 12;
@@ -95,16 +96,16 @@ fn queries_and_fallbacks() {
     world.units_mut().get_mut(u_id).unwrap().unit.stats = None;
     let view = UnitView::from_world_handle(&world, u_handle).unwrap();
     assert_eq!(maximum(&world, &view, Maximum::Power), None);
-    let (plain_id, _) = insert_unit(&mut world, 1, 1);
+    let (plain_id, _) = insert_unit(&mut world, 1, crate::units::kinds::ObjectKind::Unit);
     assert_eq!(saved_id(&world, &UnitView::from_world_id(&world, plain_id).unwrap(), SavedId::HomeBase), None);
 }
 
 #[test]
 fn sections_write_with_the_original_overloads() {
     let mut world = crate::World::new();
-    let (u_id, _) = insert_unit(&mut world, 5, 2);
-    let (a_id, a_h) = insert_unit(&mut world, 21, 2);
-    let (b_id, b_h) = insert_unit(&mut world, 22, 2);
+    let (u_id, _) = insert_unit(&mut world, 5, crate::units::kinds::ObjectKind::ComplexUnit);
+    let (a_id, a_h) = insert_unit(&mut world, 21, crate::units::kinds::ObjectKind::ComplexUnit);
+    let (b_id, b_h) = insert_unit(&mut world, 22, crate::units::kinds::ObjectKind::ComplexUnit);
     {
         let u = world.units_mut().get_mut(u_id).unwrap();
         u.complex.held_units = vec![Some(a_id), Some(b_id)];
@@ -139,7 +140,7 @@ fn a_failed_write_stops_the_loop() {
 #[test]
 fn load_stores_in_place() {
     let mut world = crate::World::new();
-    let (u_id, _) = insert_unit(&mut world, 5, 2);
+    let (u_id, _) = insert_unit(&mut world, 5, crate::units::kinds::ObjectKind::ComplexUnit);
     let u = world.units_mut().get_mut(u_id).unwrap();
     use crate::units::unit_load::Link;
     for link in [Link::HomeBase, Link::Owner, Link::Mine] {
@@ -157,10 +158,10 @@ fn load_stores_in_place() {
 #[test]
 fn launcher_class_uses_the_same_world_for_load_and_save() {
     let mut world = crate::World::new();
-    let (id, _) = insert_unit(&mut world, 8, 2);
+    let (id, _) = insert_unit(&mut world, 8, crate::units::kinds::ObjectKind::ComplexUnit);
     let class = crate::ids::ClassId::new(3);
     let mut record = UnitClass::new();
-    record.fields.unit_type = 37;
+    record.fields.unit_type = ClassId::new(37);
     world.unit_classes_mut().insert(class, record);
     for (index, expected) in [(3, 37), (0, 0), (3, 37), (u32::MAX, 0), (7, 0)] {
         crate::units::unit_load::restore_launcher_class(&mut world, id, index);
@@ -171,13 +172,13 @@ fn launcher_class_uses_the_same_world_for_load_and_save() {
 #[test]
 fn release_uses_the_retained_generation_and_skips_absent_links() {
     let mut world = crate::World::new();
-    let (unit, handle) = insert_unit(&mut world, 10, 2);
-    let (owner, owner_handle) = insert_unit(&mut world, 11, 2);
+    let (unit, handle) = insert_unit(&mut world, 10, crate::units::kinds::ObjectKind::ComplexUnit);
+    let (owner, owner_handle) = insert_unit(&mut world, 11, crate::units::kinds::ObjectKind::ComplexUnit);
     world.units_mut().get_mut(unit).unwrap().complex.owner = Some(owner);
     assert_eq!(RetainedLink::LastAttacker.retained_in(&world, handle), None);
     assert_eq!(RetainedLink::Owner.retained_in(&world, handle), Some(Some(owner_handle)));
     world.units_mut().remove(owner).unwrap();
-    let (replacement, _) = insert_unit(&mut world, 11, 2);
+    let (replacement, _) = insert_unit(&mut world, 11, crate::units::kinds::ObjectKind::ComplexUnit);
     assert_ne!(owner, replacement);
     assert_eq!(RetainedLink::Owner.retained_in(&world, handle), Some(None));
     assert!(world.units_mut().set_holders(replacement, 2));
@@ -189,8 +190,8 @@ fn release_uses_the_retained_generation_and_skips_absent_links() {
 #[test]
 fn only_last_holder_needs_the_retained_link_during_destruction() {
     let mut world = crate::World::new();
-    let (unit, handle) = insert_unit(&mut world, 10, 2);
-    let (target, other) = insert_unit(&mut world, 11, 1);
+    let (unit, handle) = insert_unit(&mut world, 10, crate::units::kinds::ObjectKind::ComplexUnit);
+    let (target, other) = insert_unit(&mut world, 11, crate::units::kinds::ObjectKind::Unit);
     assert!(world.units_mut().set_holders(target, 2));
     let cx = &mut world.units_mut().get_mut(unit).unwrap().complex;
     cx.last_attacker = Some(target);

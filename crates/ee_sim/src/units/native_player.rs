@@ -279,7 +279,7 @@ impl NativeBuckets<'_> {
             return Err("missing current unit body");
         }
         let complex = file.flag()?;
-        let model = self.catalog.classes.get(&class).map(|&model| (kind, i32::from(model)));
+        let model = self.catalog.classes.get(&class).map(|&model| (class, i32::from(model)));
         if !player_save::class_fits(model, complex) {
             return Err("saved unit class mismatch");
         }
@@ -303,7 +303,7 @@ impl NativeBuckets<'_> {
             class,
             complex,
             id,
-            tile: [rts.tile_x, rts.tile_y],
+            tile: rts.tile_or_far(),
             queued_for_delete: rts.is_queued_for_delete,
             valid: rts.is_valid,
             resource_type: unit.resource_type.saved(),

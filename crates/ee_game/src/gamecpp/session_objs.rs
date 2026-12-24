@@ -338,6 +338,16 @@ pub(crate) fn with_client_tail<R>(client: SessionId, f: impl FnOnce(&mut EeGamec
     f(fields)
 }
 
+/// Whether the host accepted the current session's client. None: it has not answered, or this machine is no client.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn client_accepted() -> Option<bool> {
+    let table = sessions();
+    match &table.live.get(&table.current?)?.role {
+        Role::Client(fields) => fields.accepted,
+        _ => None,
+    }
+}
+
 /// The current session's server fields. The caller has checked that this machine hosts it.
 pub(crate) fn with_current_server<R>(f: impl FnOnce(&mut EeGamecppServerTail) -> R) -> R {
     with_server_tail(current().expect("a current session"), f)
@@ -378,6 +388,7 @@ pub fn client_members(t: &mut EeGamecppClientTail) {
     t.server_lost_after_loading = false;
     t.was_booted = false;
     t.current_physics_tick = 0;
+    t.accepted = None;
 }
 
 /// EEClient::ResetFastSelection.

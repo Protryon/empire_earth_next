@@ -47,7 +47,7 @@ pub(crate) enum UiSignal {
     /// The player's own hot key chose another selection: its commands are shown.
     SelectionRecalled,
     /// The local player's dock, for its hot key (`None`: no dock on this map).
-    DockShortcut(Option<i32>),
+    DockShortcut(Option<ee_sim::ids::ClassId>),
     /// Close the top form, or every form over this one.
     CloseForm(Option<FormKey>),
     /// `SwitchToForm` or `OpenForm` of a model-backed screen (`iced_ui::nav`): it has no form to name, so the request
@@ -101,7 +101,7 @@ impl UiSignal {
 
     pub(crate) fn post(self) {
         if let Some(ui) = super::ui() {
-            self.post_to(&ui);
+            self.post_to(ui);
         }
     }
 }

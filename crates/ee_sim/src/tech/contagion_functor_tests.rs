@@ -190,7 +190,7 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     let victim = Victim::read(&world, unit).unwrap();
     let fields = EeContagionFunctorFields { kind: FunctorKind::Fire, burn: 25, ..Default::default() };
-    world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     world.shared.graphic_effects.replace(vec![Some(crate::world::graphic_effects::EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x3e, ..Default::default() },
         object: None,

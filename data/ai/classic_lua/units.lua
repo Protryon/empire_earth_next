@@ -748,6 +748,80 @@ local function relief(view, memory, um)
     end
 end
 
+-- A remembered wall or gate can justify one ranged weapon once the
+-- army is large enough. Check idle factories after normal hiring and
+-- requests. A distant advance can lend a limited share of its income.
+local function wall_gun(view, memory, um, room)
+    if view.era < ERA.bronze or view.time % 15000 >= 1050 or view.time < (um.gun_next or 0)
+        or room < 3 or not M.hire_for_jobs(memory) or view.army_count < 32
+        or M.workers(view, memory) < RECOVERY then return end
+    if #ai.units{type = C.siege_factory, built = true, limit = 1} == 0 then return end
+    local wall
+    for _, m in ipairs(ai.memory{buildings = true}) do
+        if m.type:find("^b_wall_") or m.type:find("^b_gate_") then wall = m; break end
+    end
+    if not wall then return end
+    local guns = require("lib.tactics").SIEGE
+    local best
+    for _, class in ipairs(ai.keys(guns)) do
+        if #ai.units{type = class, limit = 1} > 0 or M.in_production(view, class) then return end
+        local t = M.class_tech(view, class)
+        if t and t.producible and not t.obsolete and (not best or t.epoch > best.epoch) then best = t end
+    end
+    if not best then return end
+    local class = best.makes
+    local cost = M.cost(class)
+    local stock = ai.stock()
+    for _, res in ipairs(RES) do
+        if (cost[res] or 0) > stock[res] then return end
+    end
+    local share, goal = M.reserve_share(view, memory)
+    local delayed = goal and share > 0 and draws_on(stock, cost, 1, goal, share)
+    -- One purchase per advance can touch the reserve while another
+    -- two income windows are still needed. Only risk one window's
+    -- receipts for each resource the weapon takes from the reserve.
+    if delayed then
+        local pending = memory.rs and memory.rs.pending
+        if not pending or um.gun_age == pending or share ~= 1000 then return end
+        local distant = false
+        for _, res in ipairs(RES) do
+            local rate = view.income[res] or 0
+            local price = cost[res] or 0
+            local target = goal[res] or 0
+            if target > stock[res] + 2 * rate then distant = true end
+            if price > 0 and stock[res]-price < target and price > rate then return end
+        end
+        if not distant then return end
+    elseif not M.can_afford(view, memory, cost, 1, class) then
+        return
+    end
+    local live = ai.techs{id = best.id}[1]
+    if not live or not live.producible or not live.affordable then return end
+    local queue, index
+    for e = 1, view.epoch+1 do
+        for i, q in ipairs(um.req[e]) do
+            if q.class == class and q.n > 0 then queue, index = um.req[e], i; break end
+        end
+        if queue then break end
+    end
+    if start_production(view, memory, {class = class}, 1, true) == 0 then return end
+    if queue then
+        local q = queue[index]
+        q.n = q.n - 1
+        if q.n == 0 then table.remove(queue, index) end
+    end
+    if delayed then um.gun_age = memory.rs.pending end
+    um.gun_next = view.time + 300000
+    print(string.format("classic_lua fort.battery class=%s tech=%d army=%d wall=%d at=%d,%d"
+        .. " stock=%d/%d/%d/%d/%d share=%d pending=%d req=%d rates=%d/%d/%d/%d/%d cost=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d",
+        class, live.id, view.army_count, wall.id, wall.x, wall.y, stock.food, stock.wood, stock.stone, stock.gold, stock.iron,
+        share, delayed and um.gun_age or 0, queue and 1 or 0,
+        view.income.food, view.income.wood, view.income.stone, view.income.gold, view.income.iron,
+        cost.food or 0, cost.wood or 0, cost.stone or 0, cost.gold or 0, cost.iron or 0,
+        goal and goal.food or 0, goal and goal.wood or 0, goal and goal.stone or 0, goal and goal.gold or 0,
+        goal and goal.iron or 0))
+end
+
 -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
 -- requests of each epoch to the current one while there is room
 function M.update(view, memory)
@@ -849,6 +923,7 @@ function M.update(view, memory)
         end
     end
     if room > 0 then relief(view, memory, um) end
+    wall_gun(view, memory, um, room)
 end
 
 return M

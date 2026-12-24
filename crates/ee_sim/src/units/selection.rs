@@ -6,8 +6,10 @@
 //! selection (`active_group`, an `EESelectedGroup`) is the one these members change; `selected_group` is the network
 //! selection.
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
+use ee_data::known;
 
 /// Selection decisions use the same generation for the unit, fog of war and player.
 pub trait SelectionRecords: GroupRecords {
@@ -88,10 +90,6 @@ pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
     }
 }
 
-/// `kUnitTypePathPoint`, `kUnitTypeVolcano`, `kUnitTypeFarm`
-const TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const TYPE_VOLCANO: i64 = ee_data::known::unit::VOLCANO as i64;
-const TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
     Selection,
@@ -171,7 +169,7 @@ impl SelectionMembers<'_> {
                 let unit = records.player_unit(player, ids[index] as u32)?;
                 let complex = records.snapshot(unit).complex?;
                 let c = records.snapshot(complex);
-                if !go::contains(world, group, complex) && c.built && c.unit_type != TYPE_PATH_POINT {
+                if !go::contains(world, group, complex) && c.built && c.unit_type != known::unit::PATHPOINT {
                     Some(MemberChange::Add(group, Some(complex)))
                 } else {
                     toggle.then_some(MemberChange::Remove(group, complex))
@@ -372,10 +370,10 @@ impl SelectionStep {
                 }
                 Self::Candidate { player, unit, flag } => {
                     let u = records.selection_candidate(unit)?;
-                    if u.unit_type == TYPE_VOLCANO {
+                    if u.unit_type == known::unit::VOLCANO {
                         return None;
                     }
-                    let path = u.unit_type == TYPE_PATH_POINT;
+                    let path = u.unit_type == known::unit::PATHPOINT;
                     let visible = path
                         || (u.hit_points > 0
                             && (!flag
@@ -383,7 +381,7 @@ impl SelectionStep {
                                 || u.player == Some(player)
                                 || !records.has_doppelganger(player, unit)));
                     let first = visible.then(|| Selection::decide(world, records, player, &u, flag));
-                    let resource = !path && u.resource_amount > 0 && u.unit_type != TYPE_FARM;
+                    let resource = !path && u.resource_amount > 0 && u.unit_type != known::unit::B_FARM;
 
                     if first.is_none() && resource && !world.has_outputs() {
                         self = Self::Attempt { player, unit, flag, selected_owner: None, resource: true };
@@ -723,7 +721,7 @@ pub struct UpgradeValues {
     pub flight: i32,
     pub hit_points: i32,
     pub kind: i32,
-    pub unit_type: i64,
+    pub unit_type: ClassId,
 }
 
 /// Read the roster in the edit that finishes the upgrade. Each member is
@@ -899,14 +897,14 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let slot = PlayerId::new(1).unwrap();
     let class = ClassId::new(1);
     let mut base = crate::world::UnitClass::new();
-    base.fields.unit_type = 7;
+    base.fields.unit_type = ClassId::new(7);
     world.unit_classes_mut().insert(class, base);
     let mut stats = crate::world::UnitClassUpgrade::new(Some(class));
     stats.fields.area_effect_templates = [3, 0, 0, 0];
     let stats = Some(world.register_upgrade(stats));
     let [(first, handle), (second, other)] = [1, 2].map(|id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = super::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = id;
         unit.rts.player = Some(slot);
         unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
@@ -933,8 +931,8 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(slot, pl);
 
-    let before = UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: 7 };
-    let after = UpgradeValues { flight: 20, hit_points: 30, kind: 1, unit_type: 7 };
+    let before = UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: ClassId::new(7) };
+    let after = UpgradeValues { flight: 20, hit_points: 30, kind: 1, unit_type: ClassId::new(7) };
     let mut refresh =
         UpgradeRefresh { members: UpgradeBatch::prepare(&world, player, before, after), ..Default::default() };
     let Some(UpgradeAction::Panel(panel)) = refresh.advance(&mut world, player) else {

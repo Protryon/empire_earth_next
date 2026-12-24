@@ -243,7 +243,7 @@ pub fn dump(
         let _ = writeln!(s, "{P}**************  Unit ID: {:08x}  *************", rts.unit_id);
         let _ = writeln!(s, "{P}Times Updated:      {}", cx.times_updated);
         let _ = writeln!(s, "{P}Owner:              {:2}", d.player_id);
-        let _ = writeln!(s, "{P}Object Type:        {:4}", class.unit_type);
+        let _ = writeln!(s, "{P}Object Type:        {:4}", class.unit_type.raw());
         let _ = writeln!(s, "{P}Tile (x):           {:4}", d.tile_x);
         let _ = writeln!(s, "{P}Tile (y):           {:4}", d.tile_y);
         let _ = writeln!(s, "{P}Hit Points:         {:6}", unit.hit_points);
@@ -325,11 +325,6 @@ pub fn dump(
     let _ = writeln!(s, "{P}Is Cloaked?:\t\t{:2}", b(&cx.is_cloaked));
     let _ = writeln!(s, "OUT OF SYNCH DUMP:\tPlanet ID:          {:6}", cx.planet_id);
     s
-}
-
-/// `ResetEEComplexUnit`'s record members.
-pub fn complex_reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
-    reset(cx, input);
 }
 
 #[cfg(test)]

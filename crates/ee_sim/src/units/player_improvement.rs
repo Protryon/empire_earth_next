@@ -69,7 +69,7 @@ impl PlayerQuery for Progress {
 
 pub(crate) struct Offer {
     pub class: UnitClassHandle,
-    pub tech: Option<TechnologyId>,
+    pub tech: TechnologyId,
     pub improvement: Improvement,
     pub level: i32,
     pub points: i32,
@@ -94,7 +94,7 @@ impl Offer {
 
     pub fn can_buy(
         &self,
-        affordable: impl FnOnce(Option<TechnologyId>, f32) -> bool,
+        affordable: impl FnOnce(TechnologyId, f32) -> bool,
     ) -> Result<Option<UnitClassHandle>, Rejection> {
         let i = self.improvement;
         if !(i.step > 0. && i.can_upgrade) {
@@ -116,7 +116,7 @@ impl PlayerQuery for Order {
     type Output = Option<Offer>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = ClassAt(self.unit_type).read(world, player)?;
-        let tech = class.tech;
+        let tech = class.tech?;
         let (table, quote) = Quote(self).read(world, player)?;
         let row = table.and_then(|table| table.fields(&world.data));
         let limit = ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
@@ -137,9 +137,8 @@ impl PlayerQuery for ClassCharge {
     /// The class's type, `None` when the class is gone, and what one more level costs.
     type Output = (Option<ClassId>, Option<(TechNodeId, f32)>);
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        let unit_type = crate::units::rec::ClassRef::Handle(Some(self.class))
-            .resolve(world)
-            .and_then(|c| ClassId::from_record(c.fields.unit_type as i32));
+        let unit_type =
+            crate::units::rec::ClassRef::Handle(Some(self.class)).resolve(world).map(|c| c.fields.unit_type);
         let charge = unit_type.and_then(|unit_type| Charge(Order { unit_type, kind: self.kind }).read(world, player));
         (unit_type, charge)
     }
@@ -166,7 +165,7 @@ impl PlayerQuery for CheckBuy {
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let Some(offer) = self.0.read(world, player) else { return Ok(None) };
         offer.can_buy(|tech, scale| {
-            let Some(id) = tech.and_then(|id| PlayerNode(id).read(world, player)) else { return false };
+            let Some(id) = PlayerNode(tech).read(world, player) else { return false };
             let price = Price { node: Some(id), unit_class: 0 };
             payment::PriceCheck { price, check: Afford::Scaled(scale), count: 1 }.read(world, player)
         })
@@ -350,7 +349,7 @@ fn health_upgrade_rounds_up_and_skips_unfinished_and_dead_units() {
     let units = [(3, true), (7, false), (0, true)].map(|(hp, built)| {
         let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let u = world.units_mut().get_mut(id).unwrap();
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.complex_unit = Some(id);
         u.unit.hit_points = hp;
         u.complex.is_built = built;

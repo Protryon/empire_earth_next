@@ -12,6 +12,7 @@
 //! data (the personality, the cheats, the behaviour table) are host ops. Area queries run on the borrowed world.
 #![allow(clippy::missing_safety_doc)]
 
+use crate::astar::kinds::MachineType;
 use crate::game_ids::{EEImprovementKind, ResourceType};
 use crate::ids::{ClassId, MapHandle, PlayerHandle, TechNodeId, TechTreeId, TechnologyId, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
@@ -303,12 +304,12 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     }
                     let show_tile = handle == g.me.key()
                         || all
-                        || (c.tile_xy().0 != NO_TILE && c.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)));
+                        || (c.tile_xy().is_some() && c.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)));
                     Some((
                         c.id() as i32,
                         c.is_built(),
-                        c.tile_xy(),
-                        TypeName::read(state, class.unit_type() as i32),
+                        c.tile_or_far(),
+                        TypeName::read(state, class.unit_type().raw() as i32),
                         show_tile,
                     ))
                 })
@@ -368,7 +369,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         (c"family", int(f.family.raw())),
         (c"tech", int(TechnologyId::to_record(f.technology))),
     ]);
-    push_cost(l, &g, node, known::unit::B_TOWN_CENTER, 0);
+    push_cost(l, &g, node, known::unit::B_TOWN_CENTER.raw().into(), 0);
     l.set_fields(&[
         (c"building", Scalar::Bool(building)),
         (c"size", int(f.tile_size)),
@@ -523,7 +524,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let class = fields.unit_class as i32;
                 let class = (fields.makes_unit && class_at(world, class).is_some()).then(|| TypeName::read(st, class));
                 let producers = data.unit_classes().len();
-                let first = if producers > 0 { data.unit_class(0) as i32 } else { known::unit::CITIZEN };
+                let first = if producers > 0 { data.unit_class(0) as i32 } else { known::unit::CITIZEN.raw().into() };
                 Some((
                     id,
                     fields,
@@ -540,7 +541,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             continue;
         };
         let did = d.id.raw();
-        let price_type = class.as_ref().map_or(known::unit::CITIZEN, |name| name.id);
+        let price_type = class.as_ref().map_or(known::unit::CITIZEN.raw().into(), |name| name.id);
         let class = class.map(|name| name.resolve(l, s));
         let kept = into && push_kept(l, n + 1, did, class.as_ref());
         all_kept &= kept;
@@ -666,8 +667,7 @@ fn push_producers(l: LuaCtx<'_>, s: StateRef, tr: TechTreeId, node: TechNodeId, 
                 .and_then(|id| store.tree_get(tr, id))
                 .and_then(|id| store.node_data(id))
                 .is_some_and(|other| !store.is_epoch_id(other.fields.id))
-                && producer != known::unit::CITIZEN
-                && producer != known::unit::FEMALE_CITIZEN;
+                && !matches!(ClassId::from_record(producer), Some(known::unit::CITIZEN | known::unit::FEMALE_CITIZEN));
             Some((TypeName::read(state, producer), ordinary))
         }) else {
             continue;
@@ -718,20 +718,21 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_str(l, c"name", tech_name(l, id, &mut buf));
     set_int(l, c"required_sol", e.required_sol);
     set_int(l, c"current_sol", e.current_sol);
-    push_cost(l, g, Some(node), known::unit::B_TOWN_CENTER, 5);
+    push_cost(l, g, Some(node), known::unit::B_TOWN_CENTER.raw().into(), 5);
     set_bool(l, c"available", available);
     set_bool(l, c"researched", researched);
     1
 }
 
 /// `ai.improve_cost(class, what)` -> {food=, wood=, stone=, gold=, iron=, level=, max=}: the next level's cost of a
-/// class's improvement (what: "attack", "hit_points", "range", "speed" or its number), or nil
+/// class's improvement (what: "attack", "hit_points", "range", "speed" or its number 0..15), or nil. Number 13 is no
+/// improvement but has an answer too ([`case_ops::ImprovementPlace`])
 pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_CALL);
     let unit_type = class_arg(l, s, 1);
-    let kind = if is_int(l, 2) {
-        EEImprovementKind::from_id(int_at(l, 2) as u32)
+    let place = if is_int(l, 2) {
+        case_ops::ImprovementPlace::from_number(int_at(l, 2) as u32)
     } else if l.type_of(2) == LUA_TSTRING {
         match l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) {
             b"range" => Some(EEImprovementKind::kImprovementRange),
@@ -740,13 +741,15 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             b"speed" => Some(EEImprovementKind::kImprovementSpeed),
             _ => None,
         }
+        .map(case_ops::ImprovementPlace::Kind)
     } else {
         None
     };
-    let Some((unit_type, kind)) = ClassId::from_record(unit_type).zip(kind) else { return 0 };
+    let Some((unit_type, place)) = ClassId::from_record(unit_type).zip(place) else { return 0 };
     let Some(g) = input.command_seat(l) else { return 0 };
-    let order = crate::units::player::ImprovementOrder { unit_type, kind };
-    let Some(c) = s.read(|world, _| case_ops::improve_cost(world, g.me_handle.0, order)) else { return 0 };
+    let Some(c) = s.read(|world, _| case_ops::improve_cost(world, g.me_handle.0, unit_type, place)) else {
+        return 0;
+    };
     l.create_table(0, 7);
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
         set_int(l, name, c.cost[i]);
@@ -1190,19 +1193,22 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::charged(l, me_handle, COST_COMMAND);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let id = if is_int(l, 1) { int_at(l, 1) } else { 0 };
-    let kind =
-        if is_int(l, 2) { u32::try_from(l.to_integer(2)).ok().and_then(EEImprovementKind::from_id) } else { None };
-    let Some(kind) = kind else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let place = if is_int(l, 2) {
+        u32::try_from(l.to_integer(2)).ok().and_then(case_ops::ImprovementPlace::from_number)
+    } else {
+        None
+    };
+    let Some(place) = place else { return result(l, BAD_ARGUMENT, 0, 0) };
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
-        let unit_type = ClassId::from_record(unit.class_in(world)?.unit_type() as i32)?;
+        let unit_type = unit.class_in(world)?.unit_type();
+        let case_ops::ImprovementPlace::Kind(kind) = place else { return Some((unit.id(), None)) };
         let economy = crate::units::player_econ::game::EconomyView { world, player: Some(me_handle.0) };
-        Some((unit.id(), economy.can_buy(crate::units::player::ImprovementOrder { unit_type, kind }, None, world)))
+        let order = crate::units::player::ImprovementOrder { unit_type, kind };
+        Some((unit.id(), economy.can_buy(order, None, world).then_some(kind)))
     });
     let Some((unit_id, affordable)) = unit else { return result(l, BAD_ARGUMENT, 0, 0) };
-    if !affordable {
-        return result(l, CANNOT_AFFORD, 0, 0);
-    }
+    let Some(kind) = affordable else { return result(l, CANNOT_AFFORD, 0, 0) };
     exec(&g, s, Execution::Borrowed, EEMessageID::kMessageImproveUnit, &[V::I(i64::from(unit_id)), V::I(kind as i64)]);
     result(l, OK, 1, 0)
 }
@@ -1218,7 +1224,8 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let tile = (is_int(l, 2) && is_int(l, 3)).then(|| (int_at(l, 2), int_at(l, 3)));
     let plan = s.scan(|world, st| {
         use crate::units::kinds::{class_kinds_of, ClassKinds};
-        let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate));
+        let unit_type =
+            explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate).raw().into());
         let class = class_at(world, unit_type).filter(|c| class_kinds_of(c.category()).is(ClassKinds::GATE))?;
         let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
         let known = tree(&g).and_then(|tr| world.tech().tree_get(tr, tech?)).is_some();
@@ -1679,7 +1686,8 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let units = &ids[..count];
     let first = first.max(0);
     let last = last.min(30);
-    let mode = mode.filter(|_| unit_type >= 0);
+    let class = ClassId::from_record(unit_type);
+    let mode = mode.filter(|_| class.is_some());
     let cost = mode.map_or(COST_CALL, |mode| {
         let rings = mode.charged_rings(last);
         COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + count as i64 * 50
@@ -1693,16 +1701,9 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             st.ids.clear();
             st.ids.extend_from_slice(units);
             st.used = true;
-            let mode = mode.filter(|_| admitted)?;
-            let request = crate::cp::placement::SiteRequest {
-                class: unit_type,
-                mode,
-                at: [x, y],
-                first,
-                last,
-                site: site - 1,
-                units,
-            };
+            let (mode, class) = (mode.filter(|_| admitted)?, class?);
+            let request =
+                crate::cp::placement::SiteRequest { class, mode, at: [x, y], first, last, site: site - 1, units };
             Some(crate::cp::place_game::search_site(world, me_handle.0, request))
         })
     };
@@ -2188,7 +2189,7 @@ fn wall_path_tiles(s: StateRef, unit: UnitHandle, map: MapHandle, ends: [[i32; 2
             from,
             to,
             window,
-            1,
+            MachineType::LAND,
             0x32,
             Some(TilePlan::wall_pather()),
             sim_world,
@@ -2228,7 +2229,7 @@ impl PlayerMutation for PrepareRoute<'_> {
             crate::units::rec::MapSource::Order.select(world)?;
         }
         self.input.slot_in(world, self.enemy)?;
-        let citizen = world.unit_classes().handle_at(known::unit::CITIZEN as usize)?;
+        let citizen = world.unit_classes().handle_at(known::unit::CITIZEN.index())?;
         let key = self.input.player.units_key(world).expect("admitted route binding");
         key.clear_routes(world);
         Some((
@@ -2250,6 +2251,7 @@ fn route_request(
     from: [i32; 2],
     to: [i32; 2],
 ) -> i64 {
+    use crate::astar::kinds::MachineType;
     use crate::astar::modifier_obj::GraphPlanner;
     use crate::astar::request;
     let r = s.command().execute(|sim_world| {
@@ -2259,7 +2261,7 @@ fn route_request(
             (i64::from(from[0]), i64::from(from[1])),
             (i64::from(to[0]), i64::from(to[1])),
             &flags,
-            2,
+            MachineType::WATER,
             -1,
             Some(GraphPlanner::wall(enemy as u32, 0)),
             true,

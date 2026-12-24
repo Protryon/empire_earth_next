@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use ee_base::plat_ui::event::{Event, KeyEvent, Modifiers};
@@ -9,6 +10,7 @@ use ee_sim::world::Header;
 
 use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
+use crate::sim_driver::sed_run::EditorScript;
 
 // the renderer's TEST ONLY frame hook and read-back
 use ee_render::renderer::settings::{FrameImage, PresentedFrame};
@@ -108,9 +110,9 @@ pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_si
     Call::new(Op::Install).i(&[1]).go(worker, sim_world);
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
     let poll_loop = move || {
-        let mut last = 0u64;
+        let mut done = Done::default();
         loop {
-            let pump = pass(&dir, worker, |command, sim_world| poll(command, &mut last, worker, sim_world));
+            let pump = pass(&dir, worker, |command, sim_world| poll(command, &mut done, worker, sim_world));
             if pump && !crate::iced_ui::await_pump(PUMP_WAIT) {
                 host::stderr("TEST UI the UI thread did not pump the iced screens in time\n");
             }
@@ -326,14 +328,14 @@ fn telemetry(
             camera.i(1)
         ));
         #[cfg(not(test))]
-        out.push_str(&mouse_line(sim_world));
+        out.push_str(&mouse_line(fixture_owner, sim_world));
     }
 }
 
 /// Where the game's own pointer is in the window, and the map's tile under it.
 #[cfg(not(test))]
-fn mouse_line(sim_world: &ee_sim::World) -> String {
-    let at = crate::rts::mouse::position();
+fn mouse_line(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> String {
+    let at = owner.mouse.position();
     let ground =
         crate::gamecpp::utilities::point_unit_or_tile(&crate::ui_host::obj_direct::game_camera(), at, true, sim_world)
             .position;
@@ -365,11 +367,20 @@ fn model_action(op: &str, value: u64) -> Option<crate::iced_ui::FixtureAct> {
     }
 }
 
+/// What the driver's commands have done so far.
+#[derive(Default)]
+struct Done {
+    /// The number of the last one.
+    last: u64,
+    /// The thread of the last `editorstep`, which ends with the script's state.
+    editor: Option<JoinHandle<EditorScript>>,
+}
+
 /// Every 250 ms: the state for the driver (inside a World command, so between two passes of the UI thread), then the newest
 /// command run -> the state, None without a UI, and whether the command wants the screens pumped.
 fn poll(
     command: &[u8],
-    last: &mut u64,
+    done: &mut Done,
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> (Option<String>, bool) {
@@ -386,8 +397,8 @@ fn poll(
     let stack = crate::iced_ui::fixture_navigation();
     let top = stack.last().copied();
     let form_id = top.unwrap_or_default();
-    let mouseover = mouseover(form_id, crate::iced_ui::fixture_mouseover);
-    let mut out = format!("form {form_id}\ncommand {last}\npid {}\nstack", std::process::id());
+    let mouseover = mouseover(form_id, || crate::iced_ui::fixture_mouseover(worker));
+    let mut out = format!("form {form_id}\ncommand {}\npid {}\nstack", done.last, std::process::id());
     for id in stack {
         out.push_str(&format!(" {id}"));
     }
@@ -469,7 +480,7 @@ fn poll(
             out.push_str(&String::from_utf8_lossy(t));
         }
     }
-    let pump = top.is_some_and(|screen| execute(command, screen, last, worker, sim_world));
+    let pump = top.is_some_and(|screen| execute(command, screen, done, worker, sim_world));
     (Some(out), pump)
 }
 
@@ -481,16 +492,19 @@ fn verdict(verdict: &str, op: &str, control: u64, value: u64, form: u64, seq: u6
 
 /// `<seq> editorstep <form> 0 <words>` (the 0: a command reads at least four fields): one line of the scripted
 /// editor's language (tools/sim_editor, `sed_steps.rs`: `place`, `tab`, `blank`, ...) run in the live game's
-/// scenario editor, on a thread of its own (the step waits for the UI thread, and this poll has the World). Its
-/// end goes to stderr: `TEST UI editor-step <done|unknown|unfinished> (seq N)`, then the step's output lines.
-fn editor_step(seq: u64, line: &[u8]) -> &'static str {
+/// scenario editor, on a thread of its own (the step waits for the UI thread, and this poll has the World), which goes
+/// on with the script that the thread before it, `editor`, ended with. Its end goes to stderr:
+/// `TEST UI editor-step <done|unknown|unfinished> (seq N)`, then the step's output lines.
+fn editor_step(seq: u64, line: &[u8], editor: &mut Option<JoinHandle<EditorScript>>) -> &'static str {
     let words: Vec<String> = String::from_utf8_lossy(line).split_whitespace().skip(4).map(str::to_owned).collect();
     if words.is_empty() {
         return "rejected";
     }
-    std::thread::spawn(move || {
+    let before = editor.take();
+    *editor = Some(std::thread::spawn(move || {
         use crate::sim_driver::editor::Step;
-        let (end, out) = match crate::sim_driver::sed_steps::step(&words) {
+        let mut script = before.and_then(|before| before.join().ok()).unwrap_or_default();
+        let (end, out) = match script.step(&words) {
             Step::Done(out) => ("done", out),
             Step::Unknown => ("unknown", Vec::new()),
             Step::Unfinished => ("unfinished", Vec::new()),
@@ -501,7 +515,8 @@ fn editor_step(seq: u64, line: &[u8]) -> &'static str {
             text.push('\n');
         }
         host::stderr(&text);
-    });
+        script
+    }));
     "editor-step"
 }
 
@@ -538,7 +553,7 @@ fn mod_command(line: &[u8], sim_world: &ee_sim::World) -> &'static str {
 fn execute(
     command: &[u8],
     screen: u32,
-    last: &mut u64,
+    done: &mut Done,
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> bool {
@@ -548,10 +563,10 @@ fn execute(
         return false;
     }
     let cmd = text::command(line);
-    if cmd.fields < 4 || cmd.seq <= *last {
+    if cmd.fields < 4 || cmd.seq <= done.last {
         return false;
     }
-    *last = cmd.seq;
+    done.last = cmd.seq;
     let (seq, op, a, b, c, d) = (cmd.seq, cmd.op.as_str(), cmd.a, cmd.b, cmd.c, cmd.d);
     let five = cmd.fields >= 5;
     if op.starts_with("lobby") {
@@ -694,7 +709,7 @@ fn execute(
         super::force::dialog(forced);
         result = "dialog-shown";
     } else if op == "editorstep" && on_form {
-        result = editor_step(seq, line);
+        result = editor_step(seq, line, &mut done.editor);
     } else if op == "modcommand" && on_form {
         result = mod_command(line, sim_world);
     } else if op == "lselect"

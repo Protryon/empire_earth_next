@@ -106,7 +106,7 @@ fn load_game(
             if clear_world {
                 // `gGraphics->PostReleaseScene()`
                 #[cfg(not(test))]
-                crate::rts::graphics::release_scene_and_wait();
+                owner.graphics_thread.release_scene_and_wait();
                 let _scope = crate::sim_world::WorldScope::write_guard();
                 owner.command(|sim_world| crate::gamecpp::world::clear_g_world(owner, sim_world));
                 owner.physics().clear_server_messages();
@@ -115,7 +115,7 @@ fn load_game(
             crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
             owner.command(|sim_world| crate::gamecpp::world::start_game(owner, launch, sim_world));
             load_start_graphics(owner);
-            crate::ui_runtime::ui_objects::ui_resume_graphics();
+            owner.graphics_thread.resume();
             None
         }
         Err(error) => Some(error),

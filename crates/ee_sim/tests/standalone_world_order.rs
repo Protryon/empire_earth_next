@@ -4,7 +4,7 @@ use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
 use ee_sim::app::{active::StepList, active_ffi};
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::{
-    kinds::EE_OBJECT_COMPLEX_UNIT,
+    kinds::ObjectKind,
     placement,
     world_save::{OrderSection, SavedOrder},
 };
@@ -26,7 +26,7 @@ fn session(ids: [u32; 2]) -> WorldStore {
     player.rts.unit_count = 2;
     let [(first, a), (last, b)] = ids.map(|id| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = id;
         unit.rts.player = Some(slot);
         unit.rts.is_valid = true;

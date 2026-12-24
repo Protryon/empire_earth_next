@@ -5,7 +5,8 @@
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
 use crate::game_ids::TerrainType;
-use crate::ids::UnitHandle;
+use crate::ids::CalamityId;
+use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
@@ -62,11 +63,12 @@ pub struct EffectUnit {
     pub(super) turns: bool,
     pub hit_points: i32,
     pub damaged: bool,
-    pub tile: (i32, i32),
+    /// The tile, `None` off the map.
+    pub tile: Option<(i32, i32)>,
     pub on_tile: bool,
     pub player: i32,
     pub player_index: i32,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     /// `None`: no class
     pub category: Option<EEUnitCategory>,
     pub command: EEUnitActionID,
@@ -77,7 +79,7 @@ pub struct EffectUnit {
     pub has_goal: bool,
     pub tree: bool,
     pub container: Option<u32>,
-    pub container_type: i32,
+    pub container_type: ClassId,
     pub air: bool,
     pub land_building: bool,
     pub transport: bool,
@@ -88,6 +90,14 @@ pub struct EffectUnit {
 }
 
 impl EffectUnit {
+    /// What stands for a unit that is not there: all zeros, its tile too.
+    pub(super) fn missing() -> Self {
+        Self { tile: Some((0, 0)), ..Self::default() }
+    }
+    /// The tile for what measures from it, far from everything off the map.
+    pub(super) fn tile_or_far(&self) -> (i32, i32) {
+        self.tile.unwrap_or([crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP; 2].into())
+    }
     /// Whether it flies as an airplane does.
     pub(super) fn flies(&self) -> bool {
         self.category.is_some()
@@ -189,7 +199,7 @@ impl GraphicKind {
 const NONE: u32 = u32::MAX;
 
 pub(crate) fn unit<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) -> EffectUnit {
-    h.effect_unit(id as u32, sim_world).unwrap_or_default()
+    h.effect_unit(id as u32, sim_world).unwrap_or_else(EffectUnit::missing)
 }
 
 pub(crate) fn exists<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) -> bool {
@@ -199,7 +209,7 @@ pub(crate) fn alive_complex<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate
     unit(h, id, sim_world).alive_complex()
 }
 pub(crate) fn tile<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) -> (i64, i64) {
-    let (x, y) = unit(h, id, sim_world).tile;
+    let (x, y) = unit(h, id, sim_world).tile_or_far();
     (x.into(), y.into())
 }
 
@@ -471,7 +481,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mu
     if kind == 0 {
         kind = h.read(ScenarioRead::Random(1, 0x21), sim_world) as u32;
     }
-    let kind = super::calamity_effects::CalamityIndex(kind);
+    let Some(kind) = CalamityId::from_record(kind as i32) else { return };
     let Some(ty) = h.select_calamity(kind, sim_world) else { return };
     let object = e.place_object;
     let mut object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32), sim_world) != 0;
@@ -686,13 +696,15 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
                 );
                 return;
             }
-            let mut targets: Vec<(Option<u32>, i32)> = Vec::new();
+            let mut targets: Vec<(ClassId, i32)> = Vec::new();
             if !selects(&f) {
                 let list = players(h, f.owner, sim_world);
                 for &p in &list {
-                    let Some(class) = h.pick_object_class(e.object, sim_world) else { continue };
-                    if !targets.contains(&(Some(class), p)) {
-                        targets.push((Some(class), p));
+                    let class =
+                        h.pick_object_class(e.object, sim_world).and_then(|class| ClassId::from_record(class as i32));
+                    let Some(class) = class else { continue };
+                    if !targets.contains(&(class, p)) {
+                        targets.push((class, p));
                     }
                 }
             } else {
@@ -703,21 +715,22 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
                     if u.hit_points <= 0 {
                         continue;
                     }
-                    let target = (u32::try_from(u.unit_type).ok(), u.player);
+                    let target = (u.unit_type, u.player);
                     if !targets.contains(&target) {
                         targets.push(target);
                     }
                 }
             }
             for &(class, p) in &targets {
-                modify_unit_attribute(h, p, class, change, sim_world);
+                modify_unit_attribute(h, p, Some(class), change, sim_world);
             }
         }
         _ => {
             if of_classes {
                 // the effect's own player (none below 0) and its upgrade of the unit type (none for type 0)
                 let p = e.attribute_player;
-                let class = (p >= 0 && e.attribute_unit_type != 0).then_some(e.attribute_unit_type);
+                let class =
+                    ClassId::from_record(e.attribute_unit_type as i32).filter(|&c| p >= 0 && c != ClassId::default());
                 modify_unit_attribute(h, p, class, change, sim_world);
             } else {
                 let id = (e.attribute_unit != NONE).then_some(e.attribute_unit);

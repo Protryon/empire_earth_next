@@ -612,7 +612,8 @@ impl PlayerQuery for Areas {
                     .iter()
                     .map(|&point| {
                         let rts = &world.units().get_by_handle(point).expect("live patrol point").rts;
-                        (rts.unit_id, rts.tile_x, rts.tile_y)
+                        let [x, y] = rts.tile_or_far();
+                        (rts.unit_id, x, y)
                     })
                     .collect();
                 PatrolSnapshot { id: group.id(), town: group.is_town_patrol(), is_loop: group.is_loop(), points }

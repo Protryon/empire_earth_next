@@ -18,8 +18,9 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the i64 slot are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{HerdHandle, PlayerHandle};
+use crate::ids::{ClassId, HerdHandle, PlayerHandle};
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
+use ee_data::known;
 
 use crate::units::player::EeUnitsQueued;
 #[cfg(not(test))]
@@ -242,11 +243,14 @@ fn read_upgrade(
     OK
 }
 
-const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-pub(super) fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
-    details.is_some_and(
-        |(ty, flag)| if complex { ty == TYPE_PATH_POINT || flag == 1 } else { ty != TYPE_PATH_POINT && flag == 0 },
-    )
+pub(super) fn class_fits(details: Option<(ClassId, i32)>, complex: bool) -> bool {
+    details.is_some_and(|(ty, flag)| {
+        if complex {
+            ty == known::unit::PATHPOINT || flag == 1
+        } else {
+            ty != known::unit::PATHPOINT && flag == 0
+        }
+    })
 }
 
 #[cfg(test)]
@@ -452,9 +456,8 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                     result = read_count(h, &mut count);
                 }
                 if result == OK {
-                    // no result test in the loop's condition: a failed read goes on to the next entry
                     i = 0;
-                    while i < count {
+                    while i < count && result == OK {
                         result = h.read_ulong(&mut id);
                         if result == OK {
                             result = h.load_queue(id);
@@ -580,7 +583,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
             }
             if major == 0 && minor < 0xe9 {
                 s.free_unit_counter = 0;
-            } else {
+            } else if result == OK {
                 result = h.read_ulong(&mut s.free_unit_counter);
             }
             if result == OK {
@@ -883,7 +886,7 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
 pub(super) struct SavedUnit {
     pub(super) snapshot: Box<super::unit_save::UnitSnapshot>,
     pub handle: crate::ids::UnitHandle,
-    unit_type: u32,
+    unit_type: ClassId,
     complex: bool,
 }
 
@@ -908,11 +911,11 @@ fn save_unit_header(
     major: u32,
     minor: u32,
 ) -> Result<bool, i32> {
-    let result = h.write_ulong(unit.unit_type);
+    let result = h.write_ulong(unit.unit_type.raw().into());
     if result != OK {
         return Err(result);
     }
-    let saved = unit.unit_type != TYPE_PATH_POINT || has_live_state(major, minor);
+    let saved = unit.unit_type != known::unit::PATHPOINT || has_live_state(major, minor);
     let mut result = h.write_bool(saved);
     // The complex flag overwrites the previous result for a saved unit.
     if saved {

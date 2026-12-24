@@ -94,8 +94,8 @@ impl Records for Mock {
     fn space_wall_available(&mut self, _player: Option<PlayerHandle>) -> bool {
         self.record(SpaceWallAvailable, 0, 0) != 0
     }
-    fn class_type(&mut self, unit: Option<UnitHandle>) -> i32 {
-        self.record(ClassType, UnitHandle::opt_u64(unit), 0) as i32
+    fn class_type(&mut self, unit: Option<UnitHandle>) -> ClassId {
+        ClassId::new(self.record(ClassType, UnitHandle::opt_u64(unit), 0) as u16)
     }
     fn deletable(&mut self, unit: Option<UnitHandle>) -> bool {
         self.record(Deletable, UnitHandle::opt_u64(unit), 0) != 0
@@ -139,11 +139,11 @@ impl Records for Mock {
     fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle> {
         UnitHandle::from_u64(self.record(WorldUnit, 0, id.raw() as i32))
     }
-    fn type_weight(&mut self, kind: i32) -> i32 {
-        self.record(TypeWeight, 0, kind) as i32
+    fn type_weight(&mut self, kind: ClassId) -> i32 {
+        self.record(TypeWeight, 0, kind.raw().into()) as i32
     }
-    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: i32) -> bool {
-        self.record(TypeCanEnter, UnitHandle::opt_u64(unit), kind) != 0
+    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: ClassId) -> bool {
+        self.record(TypeCanEnter, UnitHandle::opt_u64(unit), kind.raw().into()) != 0
     }
     fn stats_scale(&mut self, unit: Option<UnitHandle>) -> f32 {
         self.log.push(('f', ComplexStatsScale, UnitHandle::opt_u64(unit), 0));
@@ -327,7 +327,7 @@ fn clear_ambient_only_a_deletable_ambient() {
 #[test]
 fn editor_transport_checks_in_order() {
     let mut m = Mock::default();
-    assert!(!editor_transport_takes(&mut m, Some(PlayerHandle::fixture(9)), 3));
+    assert!(!editor_transport_takes(&mut m, Some(PlayerHandle::fixture(9)), ClassId::new(3)));
     assert_eq!(m.which(), vec![UnitUnderMouse]);
     let mut m = Mock::default();
     m.world_any.insert(UnitUnderMouse, 4);
@@ -338,7 +338,7 @@ fn editor_transport_checks_in_order() {
     m.world_any.insert(CargoRoom, 5);
     m.world_any.insert(TypeWeight, 5);
     m.world_any.insert(TypeCanEnter, 1);
-    assert!(editor_transport_takes(&mut m, Some(PlayerHandle::fixture(9)), 3));
+    assert!(editor_transport_takes(&mut m, Some(PlayerHandle::fixture(9)), ClassId::new(3)));
     assert_eq!(m.reads, 0, "all checks use the supplied records");
     assert_eq!(m.log[1], ('w', WorldUnit, 0, 4));
     assert_eq!(m.log.last().unwrap(), &('w', TypeCanEnter, 41, 3));

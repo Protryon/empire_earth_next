@@ -7,11 +7,26 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_fort as fort
+import copper_gate_posts as gates
 import copper_guns as guns
 from playtest_pressure_tests import command, message
 
 
 class Gates(unittest.TestCase):
+    def test_allow_a_second_gun_only_with_the_tested_delay_and_army(self):
+        pair = dict(owned="1", army="64")
+        self.assertEqual(fort.battery_delay(pair, False, 60000), 60000)
+        self.assertEqual(fort.battery_delay(pair, False, 300000), 300000)
+        self.assertEqual(fort.battery_delay(dict(pair, owned="0"), False, 60000), 300000)
+        for invalid in (dict(pair, army="63"), dict(pair, owned="2"), dict(army="64"),
+                        dict(pair, standing="0")):
+            with self.assertRaises(ValueError):
+                fort.battery_delay(invalid, False, 60000)
+        for delay in (None, 1):
+            with self.assertRaises(ValueError):
+                fort.battery_delay(pair, False, delay)
+        self.assertEqual(fort.battery_delay(dict(standing="1"), True, None), 45000)
+
     def test_guarded_wall_comparison_keeps_observer_and_orders_separate(self):
         self.assertEqual(fort.policies("gatewatch", True, False), ("fundgate", fort.ESCORT))
         self.assertEqual(fort.policies("gatewatch", True, True), ("fortwatch", fort.ESCORT))
@@ -145,6 +160,48 @@ class Gates(unittest.TestCase):
         self.assertEqual((a["forward"], a["crew_dead_2m"], a["workers"], a["built"]), (1, 1, 2, 0))
         self.assertEqual((a["kills"], b["kills"], b["first_built"], b["forward"]), (0, 1, 18, 0))
         self.assertIsNone(list(fort.tower_records(lines, 3, 18))[1]["built"])
+
+    def test_forward_foundations_and_hits_at_a_common_deadline(self):
+        face = message(10, "fort.face gate=4,4 home=4,2 normal=0,1 old=-1,-1 site=6,7")
+        towers = {"9": "b_guard_tower_copper"}
+        build = command(10, "build", 9, b=25)
+        lines = [face, command(10, "build", 9, b=99, seat=2), build + " | f=10 w=3 s=0 g=1 i=4",
+                 message(10, "build.start b_guard_tower_copper"), command(11, "repair", 25),
+                 "EE-AI 12 p3 combat hit source=25 victim=45 owner=2 hp=8",
+                 "EE-AI 13 p2 cp unit.death id=45 unit=citizen killer=3:b_guard_tower_bronze:t last=25",
+                 "EE-AI 14 p3 cp building.lost unit=b_guard_tower_bronze id=25 built=1 x=6 y=7"]
+        early, = gates.sites(lines, 3, 12, towers)
+        self.assertEqual((early["id"], early["stone"], early["start"], early["repairs"]), ("25", 2, 1, 1))
+        self.assertIsNone(early["built"])
+        final, = gates.sites(lines, 3, 15, towers)
+        self.assertEqual((final["built"], final["damage"], final["kills"], final["lost_ms"]), (1, 8, 1, 14))
+        late = "EE-AI 15 p3 combat hit source=25 victim=46 owner=2 hp=6"
+        follow, = gates.sites(lines+[late], 3, 16, towers)
+        self.assertEqual((follow["hits"], follow["damage"]), (2, 14))
+        worker = "EE-AI 15 p2 next next.death unit=citizen x=6 y=7 id=46 killer=3:b_guard_tower_bronze:t"
+        credited, = gates.sites(lines+[late, worker], 3, 17, towers)
+        self.assertEqual((credited["kills"], credited["citizens"]), (2, 2))
+        for wrong in (worker.replace("15 p2", "16 p2"), worker.replace("id=46", "id=47"),
+                      worker.replace("15 p2", "15 p1"), worker.replace("6 y=7", "-10000 y=-10000")):
+            unmatched, = gates.sites(lines+[late, wrong], 3, 17, towers)
+            self.assertEqual(unmatched["kills"], 1)
+        with self.assertRaises(ValueError):
+            gates.sites(lines[:-1] + [lines[-1].replace("built=1", "built=0")], 3, 15, towers)
+
+    def test_forward_proposal_does_not_claim_later_builds(self):
+        face = message(10, "fort.face gate=4,4 home=4,2 normal=0,1 old=-1,-1 site=6,7")
+        towers = {"9": "b_guard_tower_copper"}
+        build = command(11, "build", 9, b=25)
+        rejected = command(10, "build", 9, b=25, result="blocked")
+        different = [face, command(10, "move", 7), command(10, "build", 9, b=25)]
+        for lines, result in (([face, build], "no order"), ([face, rejected, build], "blocked"),
+                              (different, "no order")):
+            row, = gates.sites(lines, 3, 12, towers)
+            self.assertEqual(row["result"], result)
+            self.assertIsNone(row["id"])
+            self.assertIsNone(row["built"])
+        with self.assertRaises(ValueError):
+            gates.sites([face, command(10, "build", 17)], 3, 12, towers)
 
     def test_repair_receipt_and_cooldown(self):
         data = "fort.mend post=20 at=12,6 hp=790/1000 worker=3 from=0,6 job=gather"

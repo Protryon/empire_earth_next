@@ -190,7 +190,7 @@ mod tests {
         stats.fields.max_velocity = 17.;
         let mut unit = Box::new(Unit::new(true));
         unit.unit.stats = Some(world.register_upgrade(stats));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         world.units_mut().name(&mut unit);
         grow_unit_goal_queues(&mut unit, 1);
         let (key, actor) = world.units_mut().insert(unit, false);

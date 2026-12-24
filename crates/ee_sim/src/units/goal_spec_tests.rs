@@ -201,8 +201,7 @@ fn combat_and_gather_constructors_retain_the_resolved_target_before_the_borrow_e
     world.goals_mut().enable_fixture_orders();
     let (key, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let unit = world.units_mut().get_mut(key).unwrap();
-    unit.rts.tile_x = 4;
-    unit.rts.tile_y = -2;
+    unit.rts.tile_xy = Some([4, -2]);
     world.unit_ids.register(8, Some(target));
     let initial = world.units().holders(key).unwrap();
     for (index, spec) in [
@@ -264,7 +263,7 @@ fn loaded_transport_holds_its_original_carrier_until_tile_search_publishes_the_b
     world.unit_classes_mut().insert(class_id, class);
     let (passenger, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let mut ship = Box::new(Unit::new(true));
-    ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     ship.unit.unit_class = Some(class_id);
     ship.complex.cargo.push(Some(passenger));
     let (carrier, handle) = world.units_mut().insert(ship, true);

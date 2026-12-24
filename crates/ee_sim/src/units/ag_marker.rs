@@ -8,6 +8,7 @@ use crate::units::{goal_calls::visual_location_in, goals::MarkerQueue, rec::MapS
 use crate::world::{GoalKind, Unit};
 use crate::World;
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -143,7 +144,7 @@ impl MarkerOrder {
             // Aircraft and space carriers and airports choose the newest nonempty queue.
             let scan = unit.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| {
                 matches!(c.fields.ai_kind, AiKind::AIRCRAFT_CARRIER | AiKind::SPACE_CARRIER)
-                    || c.fields.unit_type == ee_data::known::unit::B_AIRPORT as u32
+                    || c.fields.unit_type == known::unit::B_AIRPORT
             });
             if !scan {
                 selection.index = queue as u32;
@@ -236,7 +237,7 @@ mod tests {
             GoalKind::Location(EeUnitsLocationGoal { location: [1., 2., 3.], ..Default::default() }),
         );
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         world.units_mut().name(&mut unit);
         crate::units::goals::grow_unit_goal_queues(&mut unit, 2);
         unit.owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));

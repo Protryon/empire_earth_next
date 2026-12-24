@@ -13,6 +13,7 @@
                                       [--setting oracle|late|space|next] [--at 1000|1900]
   python -I tools/sim_oracle.py crossings NAME [--exe EXE] [--base-exe EXE] [--maps space,sea] [--seed 2] [--data open]
                                           [--dump-every SECONDS]
+  python -I tools/sim_oracle.py noweather NAME [--exe EXE] [--seed 2] [--data open]
   python -I tools/sim_oracle.py selftest
 
 `run` plays a 2-AI Hard game of 2700 game seconds per seed (no cheats) and keeps its EE-AI trace. `compare` checks the
@@ -54,6 +55,9 @@ space between the towns and one with the sea (tests/ai_units/crossings.lua): tro
 space, the sea and the air, carried to the enemy's shore and unloaded there, twice; the big ships' battle; and the
 units' powers, all but the flaming arrows and the pilum. It fails when a game reached less than CROSSINGS lists. With
 --base-exe it plays them with that program too, on the same data, and every checksum line must be the same.
+
+`noweather` loads a save that holds no weather (older files may hold none), saves that game and loads it again: the new
+file must hold none either and continue identically. About a minute.
 
 --write-expect FILE writes each save's outcome (SETTING SEED T, then END when it continues identically or the ticks it
 ran equal); --expect FILE makes the exit code that of a gate: it fails only when a save does worse than its line (fewer
@@ -627,6 +631,44 @@ def crossings(a):
     return 1 if bad else 0
 
 
+WEATHER = 12  # its chunk's tag
+
+
+def noweather(a):
+    """noweather: a game loaded from a save without weather, saved and loaded again. -> the exit code."""
+    sys.path.insert(0, str(ROOT / "tools" / "harness"))
+    import savefile
+    d = OUT / a.name
+    d.mkdir(parents=True, exist_ok=True)
+    whole, bare, again = (d / f"save-{a.seed}{kind}.ees" for kind in ("", "-bare", "-again"))
+    for path in (whole, bare, again):
+        path.unlink(missing_ok=True)
+
+    def play(suffix, seconds, *extra):
+        _, code, _ = one(a.name, a.exe, a.seed, a.data, True, suffix=suffix, unstage=True, game_seconds=seconds,
+                         extra=[str(x) for x in extra])
+        print(f"{a.name} seed {a.seed}{suffix}: exit {code}", flush=True)
+        return code == 0
+
+    def tags(path):
+        return [chunk["tag"] for chunk in savefile.parse(path)["chunks"]]
+
+    ok = play("", 90, "--save-at", f"60000={whole}") and WEATHER in tags(whole)
+    if ok:
+        bare.write_bytes(savefile.without(whole, WEATHER))
+        ok = play("-bare", 240, "--load-save", bare, "--save-at", f"120000={again}") and again.exists()
+    if ok and tags(again) != tags(bare):
+        print(f"the save of the loaded game holds the chunks {tags(again)}, not {tags(bare)}")
+        ok = False
+    ok = ok and play("-again", 240, "--load-save", again)
+    if ok:
+        status, detail = load_difference(tick_lines(d / f"ct-{a.seed}-bare.txt"), tick_lines(d / f"ct-{a.seed}-again.txt"))
+        print(f"the game loaded again: {status} {detail}")
+        ok = status == "ok"
+    print("noweather:", "PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
 def scripts(a):
     """scripts: each engine's games with the scripts of the first folder and with those of each other. -> the exit
     code."""
@@ -871,6 +913,11 @@ def main():
     x.add_argument("--jobs", type=int, default=2)
     x.add_argument("--data", default="open")
     x.add_argument("--dump-every", type=int, help="a state dump every so many seconds, dump-<seed>-<map>-<second>.txt")
+    w = sub.add_parser("noweather", help="load a save without weather, save that game and load it again")
+    w.add_argument("name")
+    w.add_argument("--exe", default=r.get_default("exe"))
+    w.add_argument("--seed", type=int, default=2)
+    w.add_argument("--data", default="open")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":
@@ -890,6 +937,8 @@ def main():
         return with_steady_data(scripts, a)
     if a.cmd == "crossings":
         return with_steady_data(crossings, a)
+    if a.cmd == "noweather":
+        return with_steady_data(noweather, a)
     if a.cmd == "saveload":
         return with_steady_data(saveload, a)
     if a.cmd == "run":

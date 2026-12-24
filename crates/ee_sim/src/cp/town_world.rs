@@ -40,7 +40,7 @@ fn patrol_in(
         let Some(tile) = map.tile(point.x as i64, point.y as i64) else { continue };
         for &handle in tile.units() {
             let Some(u) = crate::world::UnitView::from_world_handle(w, handle) else { continue };
-            if u.class_in(w).is_some_and(|c| c.unit_type() as i32 == ee_data::known::unit::PATHPOINT)
+            if u.class_in(w).is_some_and(|c| c.unit_type() == known::unit::PATHPOINT)
                 && u.player_in(w).map(|p| p.key()) == player
             {
                 if let Some(group) = u.complex_unit_in(w).and_then(|c| c.patrol_group_id()) {
@@ -80,7 +80,7 @@ pub(super) fn unit_in(w: &crate::World, handle: UnitHandle) -> Option<super::tow
         influence: class.unit_class().fields.influence as i32,
         wonder: kind == Some(EETechKind::kTechKindWonder),
         wall: class.wall(),
-        unit_type: class.unit_type() as i32,
+        unit_type: class.unit_type(),
         area_x,
         area_y,
         player: u.player_in(w).map(|p| p.key()),
@@ -413,7 +413,7 @@ mod tests {
         building.fields.category = EEUnitCategory::kUnitCategoryBuilding19;
         world.unit_classes_mut().insert(class, building);
         let mut unit = Box::new(crate::world::Unit::new(false));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         unit.unit.unit_class = Some(class);
         let (id, handle) = world.units_mut().insert(unit, false);
         assert!(!crate::cp::read_unit_in(&world, handle, is_town_unit).unwrap_or(false));
@@ -437,7 +437,7 @@ mod tests {
         hull.push(crate::astar::hull::EeHullPoint::new(0, 0));
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.unit_type = 0xdf;
+        class.fields.unit_type = ClassId::new(0xdf);
         w.unit_classes_mut().insert(class_id, class);
         let mut map = Box::new(Map::new(1.0));
         map.rts.size = 1;
@@ -447,11 +447,11 @@ mod tests {
         let tile = map.tile_mut(0, 0).unwrap();
         for i in [2, 1] {
             let mut root = Box::new(Unit::new(true));
-            root.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            root.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             root.complex.patrol_group = Some(PatrolGroupId::from_parts(i, 1));
             let (id, _) = w.units_mut().insert(root, false);
             let mut part = Box::new(Unit::new(false));
-            part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            part.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             part.rts.player = Some(owner);
             part.unit.unit_class = Some(class_id);
             part.unit.complex_unit = Some(id);
@@ -489,10 +489,9 @@ mod tests {
         wall.fields.tile_size = 1;
         w.unit_classes_mut().insert(class, wall);
         let mut unit = Box::new(Unit::new(false));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         unit.rts.tile = Some(TilePos::new(0, 0));
-        unit.rts.tile_x = 0;
-        unit.rts.tile_y = 0;
+        unit.rts.tile_xy = Some([0, 0]);
         unit.rts.player = Some(owner);
         unit.unit.unit_class = Some(class);
         let (_, handle) = w.units_mut().insert(unit, false);

@@ -1,18 +1,20 @@
 //! Technology and epoch costs. Snapshot the node, roster and producing class together
 //! and release the World before recording prices or following prerequisites.
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechNodeId;
 use crate::ids::TechnologyId;
 use crate::tech::capture_rec::{tag, Bytes};
-use crate::tech::ffi::epoch_cost_scale;
 use crate::tech::store;
+use crate::tech::tree::epoch_cost_scale;
 use crate::tech::tree::{node_cost, EeTechCostInput};
 use crate::tech_tree_ids::EETechKind;
+use ee_data::known;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 use ee_data::world_constants::EEWorldConstant as W;
 
 fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
-    use crate::unit_ids::{EEUnitCategory, EEUnitTypeID};
+    use crate::unit_ids::EEUnitCategory;
     let Ok(index) = u16::try_from(index) else { return false };
     let Some(view) = crate::world::ClassView::from_world(world, crate::ids::ClassId::new(index)) else { return false };
     let f = &view.unit_class().fields;
@@ -20,7 +22,7 @@ fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
         || ((f.category == EEUnitCategory::kUnitCategoryNavalBuilding
             || f.category == EEUnitCategory::kUnitCategorySpaceBuilding)
             && f.air_traffic_type != 0)
-        || f.unit_type as i32 == EEUnitTypeID::kUnitTypeCpMissileBase as i32
+        || f.unit_type == known::unit::CP_MISSILE_BASE
 }
 
 /// Fields needed to price one technology for a given producing class.
@@ -101,7 +103,8 @@ impl CostSource {
             // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
             input.in_cost_set = usize::try_from(variant.cost_set)
                 .ok()
-                .is_some_and(|set| crate::app::unit_sets::contains_in(world, set, product as u32));
+                .zip(ClassId::from_record(product))
+                .is_some_and(|(set, product)| crate::app::unit_sets::contains_in(world, set, product));
             if input.in_cost_set {
                 input.cost_set_factor = variant.cost_set_factor;
             }
@@ -273,7 +276,7 @@ mod tests {
         data.world_entries[deathmatch].float_value = 1.5;
         world.install_data(data.into());
         let mut producer = crate::world::UnitClass::new();
-        producer.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase as u32;
+        producer.fields.unit_type = known::unit::CP_MISSILE_BASE;
         world.unit_classes_mut().insert(crate::ids::ClassId::new(2), producer);
         let mut player = Box::new(crate::world::Player::new());
         player.rts.player_id = 1;

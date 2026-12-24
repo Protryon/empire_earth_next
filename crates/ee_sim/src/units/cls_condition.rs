@@ -24,13 +24,14 @@
 
 use crate::game_ids::TerrainType;
 use crate::ids::FamilyId;
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::cls_air::Landing;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_data::known;
 
 /// What `EvaluateCondition` answers for a class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,7 +92,8 @@ impl MapCheck {
             }
             Self::Space => super::cu_records::Query::InSpace.get(world, source.and_then(crate::world::Unit::key)) != 0,
             Self::Stray => source.is_some_and(|u| {
-                let point = Ge3DPoint::new(u.rts.tile_x as f32 + 0.5, u.rts.tile_y as f32 + 0.5, u.complex.height);
+                let [x, y] = u.rts.tile_or_far().map(|v| v as f32 + 0.5);
+                let point = Ge3DPoint::new(x, y, u.complex.height);
                 let distance = world
                     .data
                     .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
@@ -99,10 +101,7 @@ impl MapCheck {
                 u.physical_model.location.distance_to_point(point) > distance
             }),
             Self::BelowGround => {
-                let [x, y, z] = source
-                    .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-                    .map(position)
-                    .unwrap_or_default();
+                let [x, y, z] = source.filter(|u| u.rts.object_kind.is_complex()).map(position).unwrap_or_default();
                 let map = MapSource::Order.select(world).expect("terrain map");
                 z < crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
             }
@@ -177,7 +176,7 @@ impl ActiveGoal {
         source: Option<&crate::world::Unit>,
         event: EEUnitTriggerID,
     ) -> Option<Self> {
-        let unit = source.filter(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)?;
+        let unit = source.filter(|u| u.rts.object_kind.is_complex())?;
         let id = unit.complex.active_goal?;
         let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
         Some(Self { goal: Goal::from_record(id, link.record), trigger: link.evaluate(unit, event) })
@@ -188,7 +187,7 @@ impl ActiveGoal {
 #[derive(Clone, Copy, Default)]
 pub struct ClassFacts {
     kinds: ClassKinds,
-    unit_type: u32,
+    unit_type: ClassId,
     heal_delay: f32,
     min_range: f32,
 }
@@ -359,7 +358,7 @@ impl TriggerState {
                 ..Default::default()
             };
         }
-        if u.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !u.rts.object_kind.is_complex() {
             return TriggerState::default();
         }
         let cx = &u.complex;
@@ -722,9 +721,6 @@ fn asks_citizen_goal(event: EEUnitTriggerID) -> bool {
             | EEUnitTriggerID::kTriggerGoalIsWaitingArea
     )
 }
-const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-#[cfg(test)]
-const UNIT_TYPE_SPACE_DOCK: u32 = ee_data::known::unit::B_SPACE_DOCK as u32;
 /// the "no heading" marker of `initial_contact_heading` (EEUnitAI.cpp `kUnitAINoHeading`)
 const NO_HEADING: f32 = -10000.0;
 /// `kUnitAIDiveDepth`: the bottom of space
@@ -1192,7 +1188,7 @@ fn building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
         EEUnitTriggerID::kTriggerAirplaneAvailableToLaunch => return Check::Member(Member::SelectRelease),
         EEUnitTriggerID::kTriggerChooseRandomVolcanoTarget => return Check::Member(Member::EruptVolcano),
         EEUnitTriggerID::kTriggerSecondaryTargetFound => r.state(u, Focus::Orders).secondary_target,
-        EEUnitTriggerID::kTriggerCalamityTargetStillValid => x.cls.unit_type == UNIT_TYPE_CAPITOL,
+        EEUnitTriggerID::kTriggerCalamityTargetStillValid => x.cls.unit_type == known::unit::B_CAPITOL,
         EEUnitTriggerID::kTriggerNoLaunchRequests => return Check::Launch { clearance: false },
         EEUnitTriggerID::kTriggerTakeoffClearanceGranted => return Check::Launch { clearance: true },
         EEUnitTriggerID::kTriggerLaunchedAirplane => true,

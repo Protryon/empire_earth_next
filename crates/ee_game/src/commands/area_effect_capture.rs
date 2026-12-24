@@ -252,7 +252,7 @@ mod tests {
         let units = [30, 77].map(|id| {
             let mut unit = Box::new(ee_sim::world::Unit::new(true));
             unit.rts.unit_id = id;
-            unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.hit_points = 9;
             unit.complex.is_cloaked = true;
             w.units_mut().insert(unit, false)

@@ -2,6 +2,8 @@
 //! preview entry and only run when the simulation reaches the corresponding pick.
 
 use ee_base::math::types::Ge2DPoint;
+#[cfg(test)]
+use ee_data::known;
 use ee_sim::app::ghosts::{self, GhostPreview};
 use ee_sim::ids::{GhostId, PlayerHandle, UnitHandle};
 use ee_sim::units::ghost_body::{fill_square, Class, GhostHost, Placement};
@@ -47,7 +49,7 @@ impl GhostHost for Preview<'_> {
     }
     fn create(&mut self, class: Class, player: Option<PlayerHandle>, sim_world: &mut ee_sim::World) -> Option<GhostId> {
         class.handle?;
-        Some(ghosts::create_in(sim_world, class.kind as u32 as usize, player))
+        Some(ghosts::create_in(sim_world, class.kind.index(), player))
     }
     fn wall_piece(&mut self, index: i32) -> (usize, bool) {
         let (part, corner) = ee_sim::units::ucb_release::wall_piece_part(i64::from(index));
@@ -59,7 +61,7 @@ impl GhostHost for Preview<'_> {
                 ee_sim::units::uu_adapt::can_place_at(
                     world,
                     p.free_camera,
-                    (p.player, p.class.kind as i32),
+                    (p.player, p.class.kind),
                     at,
                     [x, y],
                     false,
@@ -115,7 +117,7 @@ impl GhostHost for Preview<'_> {
     #[cfg(not(test))]
     fn judge(&mut self, p: Placement, sim_world: &ee_sim::World) -> bool {
         let player = sim_world.script_player(p.player);
-        crate::mods::editor::can_place(sim_world, p.class.kind as i32, player, p.tile, p.placeable)
+        crate::mods::editor::can_place(sim_world, p.class.kind.raw().into(), player, p.tile, p.placeable)
     }
 }
 
@@ -172,7 +174,7 @@ mod tests {
         let world = &mut World::new();
         let host = &mut footprint(&owner, &preview);
         let count = |world: &World| world.parts::<0>(0).0;
-        ghost_make::create(host, i64::from(ee_data::known::unit::B_AIRPORT), None, 0., false, world);
+        ghost_make::create(host, known::unit::B_AIRPORT, None, 0., false, world);
         assert_eq!(count(world), 0);
         ghost_make::create_gate(host, 0., None, None, world);
         assert_eq!(count(world), 0);

@@ -7,15 +7,15 @@
 //!
 //! Growth and timers are saved, so the effect step checks for space even when the crack is off screen.
 
-use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
+use crate::gfx::effect_host::{EffectHost, MeshHost};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
@@ -23,9 +23,6 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE
 use crate::gfx::quake::{build_rows, hold_time, rows, segment_polygons, EE_GFX_QUAKE_ROW_U};
 use crate::gfx::raster::EeGfxModel;
 use crate::renderer::built_models::ModelCounts;
-
-/// `kEffect3DEarthquake`
-pub const EE_GFX_EFFECT_KIND_EARTHQUAKE: EffectKind = EffectKind(0x1a);
 
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): the reshaped rows' lift over the ground.
 const HEIGHT_EPSILON: f32 = 0.01;
@@ -65,6 +62,12 @@ impl Default for EeGfxEffectQuake {
     }
 }
 
+/// What the earthquake's crack asks of the ground.
+pub trait QuakeHost: EffectHost + MeshHost {
+    fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint;
+    fn space_tile(&mut self, x: u32, y: u32) -> bool;
+}
+
 /// `UMCeil`: round to nearest, then up when below.
 fn ceil(value: f32) -> i32 {
     let r = um::lrintf(value);
@@ -77,7 +80,7 @@ fn ceil(value: f32) -> i32 {
 
 /// `BuildModel` (0x4ec8bc): five ground-hugging vertices across per row, eight triangles a segment, the first row on
 /// the ground and the others at the origin until the queue moves them; textured with the graphic's first texture.
-fn build<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mut DrawList) {
+fn build<H: QuakeHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mut DrawList) {
     let (t, segments) = (r.base.transformation, r.own.segment_count);
     let vertices = segments.wrapping_add(1).wrapping_mul(5);
     let polygons = segments.wrapping_mul(8);
@@ -125,7 +128,7 @@ fn build<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: 
 
 /// Sample the middle vertex of each distinct row. Ground projection only
 /// changes z, so the transformed x/y are already the tile coordinates.
-fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl Effect3DHost) -> bool {
+fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl QuakeHost) -> bool {
     for row in rows(q.distance, q.segment_count as usize) {
         let point = t.apply_point(Ge3DPoint { x: 0.0, y: row.y, z: 0.0 });
         if h.space_tile(um::floor_unsigned(point.x), um::floor_unsigned(point.y)) {
@@ -139,8 +142,8 @@ fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl Effect
 }
 
 /// The crack's virtuals.
-pub fn quake<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
+pub fn quake<H: QuakeHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectQuake>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -148,7 +151,7 @@ pub fn quake<H: Effect3DHost>(
 ) -> OpResult {
     match op {
         // 0x4ec727: from the start towards the end, one segment per unit of length, at the duration's speed
-        EeGfxEffect3DOp::CreateBetween { from, to } => {
+        EffectOp::Start(EffectStart::Between { from, to }) => {
             let mut direction = GeVector { x: to.x - from.x, y: to.y - from.y, z: 0.0 };
             let q = &mut *r.own;
             q.distance = 0.0;
@@ -174,15 +177,15 @@ pub fn quake<H: Effect3DHost>(
             Ok(())
         }
         // 0x4ed365: the graphic
-        EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
+        EffectOp::SetUp => Ok(h.load_media()?),
         // 0x4ed4d4: after the base's pointers, the speed (the original computed it in Load)
-        EeGfxEffect3DOp::Repair => {
+        EffectOp::Repair => {
             let q = &mut *r.own;
             q.speed = q.length / g.duration as f32;
             Ok(())
         }
         // 0x4ecf53: the model on first use, its rows reshaped over the ground up to the front
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             if r.own.model.is_null() {
                 if !h.media_loaded() {
@@ -212,11 +215,11 @@ pub fn quake<H: Effect3DHost>(
             x.store_mesh(q.model, &coords, &[]);
             x.model_normals(q.model);
             x.model_bounds(q.model);
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0x4ed56c: grow, hold 15 s, close; 7 once closed
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let q = &mut *r.own;
             if q.growing {
                 q.distance += g.tick_time * q.speed;
@@ -243,13 +246,13 @@ pub fn quake<H: Effect3DHost>(
                 Ok(())
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// `Load` (0x4ed424: the graphic reloaded, the crack's state; the speed waits for `Repair`) or `Save` (0x4ed4e9)
 /// after the base's, whose result both ignore.
-pub fn quake_file<H: Effect3DHost, F: FileIo>(
+pub fn quake_file<H: QuakeHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectQuake>,
     f: &mut F,

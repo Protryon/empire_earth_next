@@ -1,7 +1,7 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
 use ee_data::known;
-use ee_sim::astar::kinds::AreaType;
+use ee_sim::astar::kinds::{AreaType, MachineType};
 use ee_sim::ids::PathRequestId;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -11,7 +11,7 @@ use ee_sim::{
     },
     ids::{ClassId, PlayerId, SavedUnitId},
     units::{
-        kinds::EE_OBJECT_COMPLEX_UNIT,
+        kinds::ObjectKind,
         player::{refs_of, with_ref},
         tick_driver::offline::{Roster, Seat, UnitArchive},
     },
@@ -32,7 +32,7 @@ fn empty() -> World {
     Roster { seats: vec![Seat::human(slot())], teams: vec![] }.install(&mut w).unwrap();
     let mut class = UnitClass::new();
     class.fields.is_complex = 1;
-    class.fields.unit_type = 91;
+    class.fields.unit_type = ClassId::new(91);
     class.fields.is_inactive = false;
     w.unit_classes_mut().insert(CLASS, class);
     w
@@ -53,10 +53,9 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
     let actors = [A, B].map(|id| {
         let mut actor = Box::new(Unit::new(true));
         actor.rts.player = Some(slot());
-        actor.rts.tile_x = 1;
-        actor.rts.tile_y = 1;
+        actor.rts.tile_xy = Some([1, 1]);
         actor.rts.is_valid = true;
-        actor.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.object_kind = ObjectKind::ComplexUnit;
         actor.rts.unit_id = id;
         actor.unit.unit_class = Some(if id == A { first_class } else { CLASS });
         actor.unit.hit_points = 100;
@@ -195,7 +194,7 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
         worker.links.physics_model = Some(pm::Kind::Land);
         let mut carrier = UnitClass::new();
         carrier.fields.is_complex = 1;
-        carrier.fields.unit_type = 0x2a0;
+        carrier.fields.unit_type = ClassId::new(0x2a0);
         carrier.fields.category = EEUnitCategory::kUnitCategoryFortress;
         carrier.fields.transport_capacity = 5;
         world.unit_classes_mut().insert(FORTRESS, carrier);
@@ -244,7 +243,13 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
             assert_eq!(records[0].reason, 6);
         });
     }
-    assert_eq!(save(&source), save(&restored));
+    let bytes = save(&source);
+    assert_eq!(bytes, save(&restored));
+    // The passenger has no tile, also where the checkpoint is read.
+    let mut later = configured();
+    UnitArchive::decode(&bytes).unwrap().install(&mut later).unwrap();
+    let tile = |world: &World| world.units().get_by_saved(SavedUnitId::new(B)).unwrap().rts.tile_xy;
+    assert_eq!([source.inspect(tile), tile(&later)], [None; 2]);
 }
 
 #[test]
@@ -329,7 +334,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
                 let g = w.groups().get(key.unwrap()).unwrap();
                 assert_eq!(g.saved_group, ee_sim::world::group::HotKeyLink::Group(hot.unwrap()));
                 assert_eq!(g.units, saved.units);
-                assert_eq!(g.type_counts.get(&91), Some(&1));
+                assert_eq!(g.type_counts.get(&ClassId::new(91)), Some(&1));
             }
             let active = w.groups().get(p.active_group).unwrap();
             assert_eq!(active.formation, saved.formation);
@@ -568,7 +573,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                 (0, 0),
                 (11, 11),
                 &EePathAsgFlags { player: 1, flags: [true; 17] },
-                1,
+                MachineType::LAND,
                 500,
                 None,
                 false,

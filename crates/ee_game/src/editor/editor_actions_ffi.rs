@@ -109,7 +109,7 @@ impl SeaHost for Host<'_> {
             return;
         }
         let player = player_in(world, 0);
-        if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class.raw().into(), tile, false, world) {
+        if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class, tile, false, world) {
             let player = crate::gamecpp::player_id(player, world) as i32;
             let class = world.unit_classes().handle_at(class.index());
             ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);
@@ -127,7 +127,7 @@ impl SeaHost for Host<'_> {
         crate::gamecpp::minimap::minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
     }
     fn store_tile(&mut self, world: &mut World) {
-        crate::editor::editor_groups_ffi::store_mouse_tile(world);
+        crate::editor::editor_groups_ffi::store_mouse_tile(self.owner(), world);
     }
     fn elevation_changed(&mut self, r: SeaRect, world: &mut World) {
         if let Some(fx) = crate::gamecpp::fx_world::current(self.owner(), world) {

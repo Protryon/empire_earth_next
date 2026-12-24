@@ -364,7 +364,7 @@ fn call(
     // Historic replays read the class bound as their first lasso operation.
     let selection_type = if (kind, a[0]) == (ActionKind::Lasso, "L") {
         let count = host.ask(CLASS_COUNT, 0, &[]);
-        lasso_type(n(6) as u32, count as usize)
+        ClassId::from_record(n(6) as i32).and_then(|class| lasso_type(class, count as usize))
     } else {
         None
     };
@@ -428,7 +428,8 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
     let lines: Vec<&str> = golden.lines().collect();
     let mut k = 0;
     let mut calls = 0;
-    scroll_velocity_reset();
+    // the recorded game had one velocity for all its scrolls
+    let velocity = std::sync::Arc::<ScrollVelocity>::default();
     while k < lines.len() {
         let head = lines[k];
         assert!(head.starts_with("case "), "{head}");
@@ -441,6 +442,7 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
         let mut last: Option<String> = None;
         while lines[k].starts_with("w ") {
             let mut r = load(&mut handles, lines[k]);
+            r.velocity = Some(velocity.clone());
             let call_line = lines[k + 1];
             assert!(call_line.starts_with("> "), "{call_line}");
             k += 2;

@@ -109,7 +109,7 @@ impl<'a> Host<'a> {
 
     /// The tile under the mouse.
     fn mouse_tile(&self, world: &ee_sim::World) -> [i32; 2] {
-        let mouse = crate::gamecpp::msg_direct::mouse_position();
+        let mouse = self.owner.mouse.position();
         let at = crate::gamecpp::utilities::point_unit_or_tile(&self.owner.camera, mouse, true, world).position;
         [at.x as i32, at.y as i32]
     }
@@ -153,7 +153,7 @@ impl<'a> Host<'a> {
         );
         // The preview can turn the gate from the direction of the wall it was found on.
         let mut direction = found as i32;
-        let mouse = crate::gamecpp::msg_direct::mouse_position();
+        let mouse = self.owner.mouse.position();
         crate::gamecpp::ghost_preview::preview_gate_at(self.owner, self.session, mouse, &mut direction, sim_world);
         self.tools.gate.set(|tool| tool.direction = direction);
     }
@@ -235,7 +235,7 @@ impl UnitHost for Host<'_> {
                     let wall_type = crate::tech_tree::objects::unit_class(node, 0, world);
                     gate.set(|gate| {
                         gate.technology = Some(technology);
-                        gate.wall_type = wall_type;
+                        gate.wall_type = ClassId::from_record(wall_type);
                         gate.unit_class = class;
                     });
                     gate_initialize(self.owner, gate, player, world);
@@ -281,7 +281,7 @@ impl UnitHost for Host<'_> {
                 if player.is_some() {
                     let node = get(player_tree(player, world), technology, world).expect("the tree's tech node");
                     let wall_type = unit_class(node, 0, world);
-                    gate.set(|tool| tool.wall_type = wall_type);
+                    gate.set(|tool| tool.wall_type = ClassId::from_record(wall_type));
                 }
             }
             let class = crate::gamecpp::records::class_of(unit, world);
@@ -296,7 +296,9 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::GateHighlights, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
             let player = gate.player.and_then(|player| player_in(world, player.index()));
-            ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
+            if let Some(wall_type) = gate.wall_type {
+                ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, wall_type, world);
+            }
         });
     }
 
@@ -313,7 +315,7 @@ impl UnitHost for Host<'_> {
     fn preview(&mut self, what: Placing, sim_world: &mut ee_sim::World) {
         match what {
             Placing::Unit => {
-                let mouse = crate::gamecpp::msg_direct::mouse_position();
+                let mouse = self.owner.mouse.position();
                 crate::gamecpp::ghost_preview::preview_at(self.owner, self.session, mouse, sim_world);
             }
             Placing::Wall => self.preview_wall(sim_world),
@@ -445,12 +447,11 @@ impl UnitHost for Host<'_> {
         self.owner.camera.viewport().view_rectangle
     }
     fn selection_bounds(&mut self, rect: Option<ee_base::math::types::GeRectangle>) {
-        use crate::ui_host::{obj_direct::window_size, tk_direct::mouse_set_bounds};
-        if let Some(view) = rect {
-            mouse_set_bounds(view.left, view.top, view.right, view.bottom);
-        } else {
-            mouse_set_bounds(0.0, 0.0, window_size(false) as f32, window_size(true) as f32);
-        }
+        use crate::ui_host::obj_direct::window_size;
+        self.owner.mouse.set_bounds(match rect {
+            Some(view) => [view.left, view.top, view.right, view.bottom],
+            None => [0.0, 0.0, window_size(false) as f32, window_size(true) as f32],
+        });
     }
     fn select_world(&mut self, rect: Option<ee_base::math::types::GeRectangle>, sim_world: &mut ee_sim::World) {
         let mut action =

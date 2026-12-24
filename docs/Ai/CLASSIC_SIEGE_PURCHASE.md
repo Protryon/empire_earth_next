@@ -1,5 +1,9 @@
 # When a Siege Factory should make its first ranged weapon
 
+Classic now uses the purchase tested below. See the
+[additional 16 maps and weapon losses](CLASSIC_SIEGE_RELEASE.md)
+for the decision and the cost of protecting the guns.
+
 In [the fourth playtest](CLASSIC_GAME_4_WALLS.md), Yellow kept a
 Siege Factory for much of the game and never trained a unit there.
 The [new orders](CLASSIC_SIEGE_LIVE.md) need a weapon before they
@@ -84,7 +88,7 @@ The [25 payments](results/classic_factory_live_orders.csv) bought
 drew on a reserve and three filled an existing request. Each
 payment is checked against the producer, price, stock after training
 and recorded recent income. Only the paid order can be the first
-different command. See the [tests](../../tools/classic_ai/pilots/recovery/battery_tests.lua)
+different command. See the [tests](../../tools/classic_ai/siege_purchase_tests.lua)
 for queues, refusal, advance distance, timing and worker recovery.
 
 ### Results with the released tactics
@@ -187,3 +191,6 @@ Rerun just those games through minute 300 and score with
 checks both players' orders and the point where game checksums
 begin to differ. Print the loss table for a single self-play game
 with `playtest_walls.py LOG OUT --self-play`.
+
+[The combat follow-up](CLASSIC_COUNTERFIRE.md) holds this purchase fixed
+and compares the same raiders under tower fire.

@@ -9,7 +9,6 @@ use super::{
 use crate::ids::{AreaEffectHandle, CastHandle, UnitHandle, UnitId};
 use crate::tech_consts::EEAreaEffectKind;
 use crate::units::{
-    kinds::EE_OBJECT_COMPLEX_UNIT,
     rec,
     step::{StepUnit, UnitStep},
 };
@@ -18,6 +17,8 @@ use crate::world::{
     game_hooks::GameWorld,
 };
 use ee_base::math::types::Ge3DPoint;
+#[cfg(test)]
+use ee_data::known;
 use std::sync::Arc;
 
 /// The area effect of a cloaked capitol.
@@ -32,7 +33,7 @@ pub(super) struct Cloak {
 impl Cloak {
     pub(super) fn prepare(world: &crate::World, caster: Option<UnitHandle>) -> Option<Self> {
         let (caster, unit) = rec::UnitKey::from(caster).resolve(world)?;
-        if unit.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT {
+        if !unit.rts.object_kind.is_complex() {
             return None;
         }
         Some(Self { caster, records: world.shared.areas.clone(), variant: AreaVariant::capture(world, CLOAK_TEMPLATE) })
@@ -136,6 +137,7 @@ impl Stop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::kinds::ObjectKind;
     use crate::world::graphic_effects::GraphicEffectId;
     use crate::{
         tech::area_effect::EeAreaEffectTemplateFields,
@@ -193,7 +195,7 @@ mod tests {
         }
         let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.complex.cloaked = 1;
         let (key, caster) = world.units_mut().insert(unit, false);
         add_template(&mut world);
@@ -214,7 +216,7 @@ mod tests {
         let at = Ge3DPoint::new(1.25, 3.5, -7.);
         let (key, caster, records) = owner.update(|world| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
             crate::units::pm::set_position(&mut unit.physical_model.location, at);
             let (key, caster) = world.units_mut().insert(unit, false);
             (key, caster, world.shared.areas.clone())
@@ -257,7 +259,7 @@ mod tests {
         owner.update(|world| {
             let id = crate::ids::ClassId::new(4);
             let mut capitol = crate::world::UnitClass::new();
-            capitol.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32;
+            capitol.fields.unit_type = known::unit::B_CAPITOL;
             world.unit_classes_mut().insert(id, capitol);
             let slot = crate::ids::PlayerId::new(1).unwrap();
             let mut player = Box::new(crate::world::Player::new());

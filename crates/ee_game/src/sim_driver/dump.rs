@@ -5,8 +5,7 @@
 
 use crate::gamecpp as gc;
 use ee_sim::game_ids::ResourceType;
-use ee_sim::ids::TechnologyId;
-use ee_sim::ids::{GoalId, PlayerHandle, UnitHandle};
+use ee_sim::ids::{ClassId, GoalId, PlayerHandle, TechnologyId, UnitHandle};
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
 /// commands and update counts (2), calamities (0x10), air traffic (0x40), the continent manager's checksum (0x100).
@@ -133,14 +132,14 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
         tile.x,
         tile.y,
         r.player.map_or(u8::MAX, |id| id.raw()),
-        r.tile_x,
-        r.tile_y,
+        r.tile_or_far()[0],
+        r.tile_or_far()[1],
         r.unit_id,
         u8::from(r.is_queued_for_delete),
         u8::from(r.is_editor_selected),
         u8::from(r.is_node_freed),
         u8::from(r.is_valid),
-        r.object_kind.value,
+        r.object_kind as u8,
         u8::from(r.in_unit_store),
         u8::from(u.tile_node.is_some()),
         ee_sim::ids::UnitHandle::opt_raw(link.next),
@@ -238,7 +237,14 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
             u8::from(c.is_special_attack),
             c.u356
         );
-        put!(c.disabled_reason, c.planet_id, c.u35e, c.roll, u8::from(c.has_shift_queued_build), c.orbitals.len());
+        put!(
+            u32::from(ee_sim::ids::CalamityId::to_record(c.disabled_reason)),
+            c.planet_id,
+            c.u35e,
+            c.roll,
+            u8::from(c.has_shift_queued_build),
+            c.orbitals.len()
+        );
         put!(
             c.wheels.len(),
             c.launcher_class.map_or(0, |id| u32::from(id.raw()) + 1),
@@ -459,8 +465,8 @@ fn player_dump(world: &ee_sim::World, slots: &[Option<PlayerHandle>]) -> String 
 }
 
 /// `(long)unit->mUnitClass->mUnitType`
-pub(super) fn unit_type_raw(u: UnitHandle, sim_world: &ee_sim::World) -> i64 {
-    gc::records::try_with_unit_class_in(u, |rec| rec.fields.unit_type, sim_world).expect("live unit class") as i64
+pub(super) fn unit_type(u: UnitHandle, sim_world: &ee_sim::World) -> ClassId {
+    gc::records::try_with_unit_class_in(u, |rec| rec.fields.unit_type, sim_world).expect("live unit class")
 }
 
 /// Resolve contacts in prepend order under the same arena borrow as the other unit references.
@@ -475,14 +481,15 @@ fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee
 fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, sim_world: &mut ee_sim::World) {
     let player = gc::records::owner_of(u, sim_world)
         .map_or(-1, |player| i64::from(gc::records::player_rts(player, sim_world).player_id));
+    let [x, y] = gc::records::with_unit(u, |rec| rec.rts.tile_or_far(), sim_world);
     let mut s = format!(
         "U {} type={} player={} hp={} tile={},{}",
         lu(gc::unit_id(u, sim_world)),
-        ld(unit_type_raw(u, sim_world)),
+        ld(unit_type(u, sim_world).raw().into()),
         ld(player),
         hexf(gc::records::with_unit_in(u, |un| un.unit.hit_points, sim_world) as f64),
-        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_x, sim_world) as i64),
-        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_y, sim_world) as i64)
+        ld(x.into()),
+        ld(y.into())
     );
     let c = gc::complex_cast(u, sim_world);
     let Some(x) = crate::gamecpp::records::complex_unit(c, sim_world) else {

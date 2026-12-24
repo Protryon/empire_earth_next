@@ -71,7 +71,7 @@ fn live_pool_slot_and_overflow_rebind_by_saved_identity_across_seats() {
     use ee_sim::{
         ids::{ClassId, PlayerId, SavedUnitId},
         units::{
-            kinds::EE_OBJECT_COMPLEX_UNIT,
+            kinds::ObjectKind,
             tick_driver::offline::{Roster, Seat},
         },
         world::UnitClass,
@@ -83,7 +83,7 @@ fn live_pool_slot_and_overflow_rebind_by_saved_identity_across_seats() {
         let mut world = World::new();
         Roster { seats: seats.map(Seat::human).into(), teams: vec![] }.install(&mut world).unwrap();
         let mut data = UnitClass::new();
-        data.fields.unit_type = 12;
+        data.fields.unit_type = ClassId::new(12);
         data.fields.is_complex = 1;
         world.unit_classes_mut().insert(class, data);
         world
@@ -94,7 +94,7 @@ fn live_pool_slot_and_overflow_rebind_by_saved_identity_across_seats() {
     // and is allocated first during installation.
     for i in [1, 0] {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.player = Some(seats[i]);
         unit.rts.unit_id = ids[i].raw();
         unit.rts.is_valid = true;

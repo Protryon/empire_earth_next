@@ -27,7 +27,7 @@ struct Fake {
     media: Vec<(crate::ids::StatsHandle, MediaLink)>,
     groups: Vec<usize>,
     paths: Vec<u32>,
-    path_members: Vec<u32>,
+    path_members: Vec<ClassId>,
     copies: Vec<(Option<crate::ids::StatsHandle>, Option<crate::ids::StatsHandle>)>,
     queued: Vec<(PlayerHandle, u64, Option<TechnologyId>)>,
     replaced: Vec<(Option<UnitHandle>, i32, u64)>,
@@ -60,7 +60,7 @@ const UPGRADE: Option<crate::ids::StatsHandle> = Some(crate::ids::StatsHandle::f
 impl Fake {
     fn new() -> Fake {
         let class = EeUnitsUnitClassFields {
-            unit_type: 7,
+            unit_type: ClassId::new(7),
             attack: 10,
             hit_points: 100,
             technology: Some(TechnologyId::new(55)),
@@ -156,7 +156,7 @@ impl EvHost for Fake {
     fn rescale(&mut self, what: i32, unit: u32, value: i32, _old: u32, _new: i32, _amount: f32) {
         self.rescales.push((what, unit, value));
     }
-    fn units_of_type(&mut self, _unit_type: i32, _index: i32, _sim_world: &crate::World) -> Vec<UnitHandle> {
+    fn units_of_type(&mut self, _unit_type: ClassId, _index: i32, _sim_world: &crate::World) -> Vec<UnitHandle> {
         UnitHandle::list(self.of_type.clone())
     }
     type Records = Self;
@@ -237,7 +237,7 @@ impl EventRoster for Fake {
             class: self.group_class,
             complex: complex.then(|| UnitHandle::from_u64(unit + 1)).flatten(),
             view: EeTechUnitView {
-                unit_type: 7,
+                unit_type: ClassId::new(7),
                 hit_points: hp as i32,
                 on_tile: true,
                 carried: Some(unit) == self.carried,
@@ -286,7 +286,7 @@ impl EventEdits for Fake {
         })
     }
     fn set_tree_media(&mut self, _player: PlayerHandle, _media: i32) {}
-    fn conversion_source(&self, _player: PlayerHandle, _source: ConversionSource) -> Option<(u32, bool)> {
+    fn conversion_source(&self, _player: PlayerHandle, _source: ConversionSource) -> Option<(ClassId, bool)> {
         None
     }
 
@@ -300,7 +300,7 @@ impl EventEdits for Fake {
     ) -> (EeUnitsUnitClassFields, Option<crate::ids::StatsHandle>) {
         self.visited_classes.push(UnitClassHandle::opt_u64(class));
         let fields = *self.class;
-        (fields, self.upgrade(player, fields.unit_type as usize))
+        (fields, self.upgrade(player, fields.unit_type.index()))
     }
     fn change_max_hp(
         &mut self,
@@ -325,9 +325,9 @@ impl EventEdits for Fake {
         }
         walk.units.next().map(|u| (u, self.unit_state(u)))
     }
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (Option<UnitClassHandle>, Option<TechnologyId>) {
-        let destination = self.upgrade(source.player, to as usize);
-        let origin = self.upgrade(source.player, source.unit_type as usize);
+    fn convert_levels(&mut self, source: ClassTarget, to: ClassId) -> (Option<UnitClassHandle>, Option<TechnologyId>) {
+        let destination = self.upgrade(source.player, to.index());
+        let origin = self.upgrade(source.player, source.unit_type.index());
         self.copies.push((origin, destination));
         (Some(CLASS), self.class.technology)
     }
@@ -336,15 +336,15 @@ impl EventEdits for Fake {
         upgrade.map(|_| self.upgrade.as_mut())
     }
     fn class_upgrade(&mut self, target: ClassTarget) -> Option<crate::ids::StatsHandle> {
-        if target.unit_type < 10 {
-            self.upgrade(target.player, target.unit_type as usize)
+        if target.unit_type < ClassId::new(10) {
+            self.upgrade(target.player, target.unit_type.index())
         } else {
             None
         }
     }
     fn set_range(&mut self, _upgrade: Option<crate::ids::StatsHandle>, _value: f32) {}
     fn set_velocity(&mut self, _upgrade: Option<crate::ids::StatsHandle>, _value: f32) {}
-    fn unit_types_in_set(&mut self, set: u32) -> Vec<u32> {
+    fn unit_types_in_set(&mut self, set: u32) -> Vec<ClassId> {
         self.paths.push(set);
         self.path_members.clone()
     }
@@ -621,12 +621,15 @@ fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() 
     let mut player = Box::new(Player::new());
     player.objects.upgrades = vec![Some(handle), Some(handle)];
     let player = world.register_unplaced_player(player);
-    let source = ClassTarget { player, unit_type: 0 };
-    assert_eq!(world.convert_levels(source, 1), (Some(class_handle), Some(TechnologyId::new(203))));
-    assert_eq!(world.convert_levels(source, 2), (Some(class_handle), Some(TechnologyId::new(0))));
-    assert_eq!(world.convert_levels(ClassTarget { player, unit_type: 2 }, 0), (None, Some(TechnologyId::new(203))));
+    let source = ClassTarget { player, unit_type: ClassId::new(0) };
+    assert_eq!(world.convert_levels(source, ClassId::new(1)), (Some(class_handle), Some(TechnologyId::new(203))));
+    assert_eq!(world.convert_levels(source, ClassId::new(2)), (Some(class_handle), Some(TechnologyId::new(0))));
+    assert_eq!(
+        world.convert_levels(ClassTarget { player, unit_type: ClassId::new(2) }, ClassId::new(0)),
+        (None, Some(TechnologyId::new(203)))
+    );
     let _removed = world.remove_upgrade(handle);
-    assert_eq!(world.convert_levels(source, 1), (None, Some(TechnologyId::new(0))));
+    assert_eq!(world.convert_levels(source, ClassId::new(1)), (None, Some(TechnologyId::new(0))));
 }
 
 #[test]
@@ -645,18 +648,18 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     world.set_player(slot, player);
     let handle = world.player_key(slot);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 42;
+    class.fields.unit_type = ClassId::new(42);
     let class_id = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     unit.unit.unit_class = Some(class_id);
     let (_, unit) = world.units_mut().insert(unit, false);
     let source = || ConversionSource { technology: TechnologyId::new(0), unit: Some(unit), set: 0 };
     world.tech_mut().data_mut(data).unwrap().fields.kind = 2;
     assert_eq!(source().read(&world, handle), None);
     world.tech_mut().data_mut(data).unwrap().fields.kind = 3;
-    assert_eq!(source().read(&world, handle), Some((42, false)));
+    assert_eq!(source().read(&world, handle), Some((ClassId::new(42), false)));
 }
 
 #[test]
@@ -681,16 +684,16 @@ fn single_conversions_delay_research_and_mass_conversions_move_queued_improvemen
     *p.fields.queued.entry(ClassId::new(1)) = (4.0, vec![kImprovementShockArmor, kImprovementFlightTimeOrPower]);
     let player = world.register_unplaced_player(p);
     let single = effects::conversion(true, true, true, TechnologyId::new(0));
-    assert_eq!(prepare_conversion(&mut world, (Some(player), 1), 2, single), Some(handle));
+    assert_eq!(prepare_conversion(&mut world, (Some(player), ClassId::new(1)), ClassId::new(2), single), Some(handle));
     assert_eq!(world.tech().fields(epoch).research_delay, i32::MIN);
     assert_eq!(
         world.player_by_handle(player).unwrap().fields.queued.first_improvement(ClassId::new(1)),
         Some(kImprovementShockArmor)
     );
     let mass = effects::conversion(false, false, true, TechnologyId::new(0));
-    assert_eq!(prepare_conversion(&mut world, (Some(player), 1), 2, mass), Some(handle));
+    assert_eq!(prepare_conversion(&mut world, (Some(player), ClassId::new(1)), ClassId::new(2), mass), Some(handle));
     assert_eq!(world.tech().fields(epoch).research_delay, i32::MIN);
-    assert_eq!(prepare_conversion(&mut world, (Some(player), 2), 3, mass), None);
+    assert_eq!(prepare_conversion(&mut world, (Some(player), ClassId::new(2)), ClassId::new(3), mass), None);
     let queue = &world.player_by_handle(player).unwrap().fields.queued;
     assert_eq!(queue.map.len(), 1);
     assert_eq!(queue.map[&ClassId::new(3)], (4.0, vec![kImprovementShockArmor, kImprovementFlightTimeOrPower]));
@@ -724,7 +727,7 @@ fn event_targets_sample_current_units_between_capture_steps() {
     let owner = crate::scenario::world_views::TestOwner::new();
     let (id, handle) = owner.update(|world| {
         let mut u = Box::new(crate::world::Unit::new(false));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         u.unit.hit_points = 18;
         world.units_mut().insert(u, false)
     });
@@ -814,7 +817,7 @@ fn sparse_rescale_emits_misses_only_when_capturing() {
         records.units.insert(10, (0, true, 20));
         records.units.insert(20, (40, true, 30));
         records.units.insert(30, (0, true, 0));
-        let change = Rescale { flight: false, unit_type: 7, old: 100, new: 200 };
+        let change = Rescale { flight: false, unit_type: ClassId::new(7), old: 100, new: 200 };
         Ev { h: &mut records }.rescale_units(PLAYER, change, capture, 1, sim_world);
         assert_eq!(records.hp, [(20, 80)]);
         if capture {
@@ -898,7 +901,7 @@ fn terrain_changes_the_mask_and_walks_the_set() {
     assert_eq!(h.upgrade.terrain_mask as u32, effects::terrain_mask(0, TerrainType::new(3), true));
     assert_eq!(h.paths, [4]);
     // Visit every member in order, skipping missing upgrades without stopping.
-    h.path_members = vec![2, 12, 1];
+    h.path_members = [2, 12, 1].map(ClassId::new).to_vec();
     h.upgrades.clear();
     h.effects[0].value = 2.0;
     trigger(&mut h, 0, 1, TechnologyId::new(0), Some(PLAYER), None, sim_world);
@@ -1146,7 +1149,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(0);
     let mut class = UnitClass::new();
-    class.fields.unit_type = 2;
+    class.fields.unit_type = ClassId::new(2);
     let class_handle = world.unit_classes_mut().insert(id, class);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let slot = crate::ids::PlayerId::new(1).unwrap();
@@ -1190,7 +1193,7 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(0);
     let mut class = UnitClass::new();
-    class.fields.unit_type = 0;
+    class.fields.unit_type = ClassId::new(0);
     let handle = world.unit_classes_mut().insert(id, class);
     let stats = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     world.upgrade_mut(stats).unwrap().fields.attack = 12.;
@@ -1220,7 +1223,7 @@ fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
         ..Default::default()
     }));
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 1;
+    class.fields.unit_type = ClassId::new(1);
     let id = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(id, class);
     let [_, present] = [0, 1].map(|_| world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id))));

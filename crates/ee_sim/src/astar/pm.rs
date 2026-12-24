@@ -22,6 +22,7 @@
 //! time `unsigned long` (`u32`). No random draw, no float but the host's.
 
 use super::search_pool::{GraphSearchId, TileSearchId};
+use crate::astar::kinds::MachineType;
 use crate::astar::request;
 use crate::ids::{MapHandle, PathRequestId, UnitHandle};
 use std::collections::VecDeque;
@@ -86,7 +87,7 @@ pub struct TileRequest {
     /// Available even when the unit is omitted from path history.
     pub walker: Option<u32>,
     pub to: (i32, i32),
-    pub kind: i64,
+    pub kind: MachineType,
     /// Accepted request's unit id and time, sampled before cancellation.
     pub history: Option<(u32, u32)>,
 }
@@ -860,7 +861,7 @@ impl PathManager {
     fn new_path_machine(
         &mut self,
         host: &mut dyn PathHost,
-        kind: i64,
+        kind: MachineType,
         map: Option<MapHandle>,
         sim_world: &mut crate::World,
     ) -> TileSearchId {
@@ -1509,7 +1510,8 @@ impl PathManager {
                     player,
                     unlimited,
                 };
-                let started = self.start_graph_path(host, start, GraphSpec { kind: 1, count }, -1, sim_world);
+                let started =
+                    self.start_graph_path(host, start, GraphSpec { kind: MachineType::LAND, count }, -1, sim_world);
                 let attempt = if started { GraphAttempt::Started } else { GraphAttempt::Failed };
                 // Graph callbacks can replace both the unit's goal and its path.
                 let origin = PathOrigin::AfterGraph { endpoints: input.endpoints, attempt };
@@ -3697,7 +3699,7 @@ pub enum PathCall {
         from: (i32, i32),
         to: (i32, i32),
         flags: crate::astar::request::EePathAsgFlags,
-        kind: i64,
+        kind: MachineType,
         revs: i64,
         modifier: Option<super::modifier_obj::GraphPlanner>,
         unlimited: bool,
@@ -3920,7 +3922,7 @@ impl PathManager {
                     player,
                     unlimited,
                 };
-                CallPlan::Graph { start, spec: GraphSpec { kind: kind as i32, count }, revs }
+                CallPlan::Graph { start, spec: GraphSpec { kind, count }, revs }
             }
             _ => CallPlan::Callbacks(c),
         })
@@ -4474,7 +4476,9 @@ impl PathManager {
                         let _ = writeln!(
                             s,
                             "{P} Revs completed: {}. Tile Cap is: {} Pathfinder Type is: {}",
-                            i.revs, i.max_revs, i.machine_type
+                            i.revs,
+                            i.max_revs,
+                            i.machine_type.raw()
                         );
                     }
                     Some(SearchId::Graph(id)) => {

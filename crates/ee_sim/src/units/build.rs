@@ -6,6 +6,7 @@
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -44,7 +45,7 @@ pub struct Build {
     pub(super) class: Option<UnitClassHandle>,
     pub(super) node: Option<TechNodeId>,
     pub(super) technology: Option<TechnologyId>,
-    pub(super) target_type: i32,
+    pub(super) target_type: ClassId,
     pub(super) scale: i32,
     pub(super) first_tick_amount: i32,
     pub(super) worker_counted: bool,
@@ -67,7 +68,7 @@ impl Build {
             class: None,
             node: None,
             technology: None,
-            target_type: 0,
+            target_type: ClassId::default(),
             scale: 0,
             first_tick_amount: 0,
             worker_counted: false,
@@ -134,7 +135,7 @@ fn get(goal: GoalId, sim_world: &crate::World) -> Build {
 pub fn target_type_and_class_in(
     world: &crate::World,
     goal: impl Into<Option<GoalId>>,
-) -> (i32, Option<UnitClassHandle>) {
+) -> (ClassId, Option<UnitClassHandle>) {
     let s = state_in(world, goal);
     (s.target_type, s.class)
 }
@@ -179,7 +180,7 @@ impl BuildIdentity {
             _ => None,
         };
         let class_type =
-            crate::world::ClassView::from_world_handle(world, state.class).map_or(0, |c| c.unit_type() as i32);
+            crate::world::ClassView::from_world_handle(world, state.class).map_or(0, |c| c.unit_type().raw() as i32);
         let node = state.node.map_or(0, |id| super::tech_cases::node_info(world, id).0.raw());
         Self { state, player, target, class_type, node }
     }
@@ -276,7 +277,7 @@ impl BuilderChange {
             assert!(unit.is_none() || matches!(self, Self::Join), "a unit handle");
             return;
         };
-        let complex = row.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let complex = row.rts.object_kind.is_complex();
         self.apply(&mut row.complex.num_builders, complex);
     }
 
@@ -326,7 +327,7 @@ pub trait BuildHost: GoalHost {
     /// the unbuilt building finished by the worker's player (research, built, the space wall's energy wall, the
     /// AI's gates, the local sound, the panel), `target_type` the goal's building's class type
     #[cfg(test)]
-    fn complete_building(&mut self, worker: UnitHandle, outer: UnitHandle, target_type: i32);
+    fn complete_building(&mut self, worker: UnitHandle, outer: UnitHandle, target_type: ClassId);
     /// the unit's `PlayEffect`, `SetProductionTime`, `SetWorkTimer`, `FaceTarget`
     fn play_effect(&mut self, unit: UnitHandle, effect: Option<TechnologyId>, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -641,7 +642,7 @@ impl super::goal_obj::GoalMutation for &mut FinishParts {
         let mut state = state_in(world, self.goal);
         if state.worker_counted {
             let row = world.units_mut().get_by_handle_mut(self.outer).expect("a unit handle");
-            let complex = row.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let complex = row.rts.object_kind.is_complex();
             BuilderChange::Leave.apply(&mut row.complex.num_builders, complex);
             state.worker_counted = false;
             GoalUpdate::Build(state).apply_in(world.goals_mut(), self.goal);
@@ -755,7 +756,7 @@ impl Construction for crate::World {
             return refund.destination(self);
         };
         let pricing =
-            crate::tech::pricing::PreparedCost::in_world(self, refund.node, ee_data::known::unit::CITIZEN as _);
+            crate::tech::pricing::PreparedCost::in_world(self, refund.node, known::unit::CITIZEN.raw().into());
         let computer =
             self.player_by_handle(player).and_then(|p| p.computer.as_deref()).map(|cp| cp.fields.cost_scale());
         BuildAction::Price(RefundPrice { refund, resource, pricing, computer })
@@ -772,7 +773,7 @@ impl Construction for crate::World {
         let mut tiles = Vec::new();
         super::ucn_noted::surrounding_tiles_in(self, (site.0, Some(site.1)), &mut tiles, 1, false);
         let worker = self.units().get_by_handle(worker).expect("a live worker");
-        tiles.contains(&[worker.rts.tile_x, worker.rts.tile_y])
+        tiles.contains(&worker.rts.tile_or_far())
     }
     #[cfg(test)]
     fn beside(&mut self, _worker: UnitHandle, _site: (Option<UnitClassHandle>, UnitHandle)) -> bool {
@@ -840,7 +841,7 @@ impl Construction for crate::World {
     fn pay(&mut self, player: Option<PlayerHandle>, node: Option<TechNodeId>, fraction: f32) {
         #[cfg(not(test))]
         if let Some(player) = player {
-            crate::cp::player_game::pay_in(self, player, node, 0x20, fraction);
+            crate::cp::player_game::pay_in(self, player, node, known::unit::CITIZEN.raw().into(), fraction);
         }
         #[cfg(test)]
         let _ = (player, node, fraction);
@@ -860,7 +861,7 @@ impl Construction for crate::World {
             super::player_kind::can_produce_in(
                 self,
                 player,
-                (technology, ee_data::known::unit::CITIZEN as _, 1),
+                (technology, known::unit::CITIZEN.raw().into(), 1),
                 true,
                 3,
                 None,
@@ -1611,7 +1612,7 @@ impl BuildIdentity {
         for v in [
             target,
             TechnologyId::to_record(b.technology),
-            b.target_type,
+            b.target_type.raw().into(),
             b.scale,
             b.first_tick_amount,
             class_type,
@@ -1638,7 +1639,7 @@ impl BuildIdentity {
         host.append(&format!("{g} Target Class {class_type}\n"));
         host.append(&format!("{g} Target Tech Tree Node ID {node}\n"));
         host.append(&format!("{g} Target Tech Tree ID {}\n", TechnologyId::to_record(b.technology)));
-        host.append(&format!("{g} Target Type {}\n", b.target_type));
+        host.append(&format!("{g} Target Type {}\n", b.target_type.raw()));
         host.append(&format!("{g} Target Scale {}\n", b.scale));
         host.append(&format!("{g} Amount added to First Tick {}\n", b.first_tick_amount));
         host.append(&format!("{g} Construction Worker Count Incremented Flag Value {}\n", i32::from(b.worker_counted)));
@@ -1667,7 +1668,7 @@ pub fn debug_line(goal: GoalId, host: &mut dyn BuildHost, sim_world: &crate::Wor
         "build at {},{}, obj {} ({}):",
         um_floor(b.location[0]),
         um_floor(b.location[1]),
-        b.target_type,
+        b.target_type.raw(),
         flag(b.worker_counted)
     ));
 }
@@ -2217,9 +2218,9 @@ pub(crate) mod tests {
                 self.log.push(format!("builders {u:x} {d}"));
             }
         }
-        fn complete_building(&mut self, w: UnitHandle, o: UnitHandle, t: i32) {
+        fn complete_building(&mut self, w: UnitHandle, o: UnitHandle, t: ClassId) {
             self.unit(o).built = true;
-            self.log.push(format!("complete {w:x} {o:x} {t}"));
+            self.log.push(format!("complete {w:x} {o:x} {}", t.raw()));
         }
         fn play_effect(&mut self, u: UnitHandle, e: Option<TechnologyId>, _sim_world: &mut crate::World) {
             self.log.push(format!("effect {u:x} {}", TechnologyId::to_record(e)));
@@ -2323,7 +2324,7 @@ pub(crate) mod tests {
             unit_class: Some(CLASS),
             player: Some(P),
             first: Some(B),
-            unit_type: 11,
+            unit_type: ClassId::new(11),
             tile_size: 2,
             category: EEUnitCategory::kUnitCategoryAirplane,
             table_technology: Some(TechnologyId::new(500)),
@@ -2371,7 +2372,7 @@ pub(crate) mod tests {
         let (key, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.goals_mut().enable_fixture_orders();
         let mut site = Box::new(crate::world::Unit::new(false));
-        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        site.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         let target = world.units_mut().insert(site, false).1;
         let new_order =
             |world: &mut crate::World| GoalSeed::BuildByWorker { worker, target }.insert_in(world, true).unwrap();
@@ -2390,14 +2391,13 @@ pub(crate) mod tests {
         world.goals_mut().enable_fixture_orders();
         let class = crate::ids::ClassId::new(2);
         let mut building = crate::world::UnitClass::new();
-        building.fields.unit_type = 2;
+        building.fields.unit_type = ClassId::new(2);
         building.fields.technology = Some(TechnologyId::new(71));
         building.fields.tile_size = 4;
         world.unit_classes_mut().insert(class, building);
         let mut site = Box::new(crate::world::Unit::new(false));
-        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
-        site.rts.tile_x = 3;
-        site.rts.tile_y = 6;
+        site.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+        site.rts.tile_xy = Some([3, 6]);
         site.unit.unit_class = Some(class);
         let (key, target) = world.units_mut().insert(site, false);
         world.unit_ids.register(10, Some(target));
@@ -2428,7 +2428,7 @@ pub(crate) mod tests {
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
         let mut site = Box::new(crate::world::Unit::new(true));
-        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        site.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         site.complex.num_builders = 2;
         let (key, target) = world.units_mut().insert(site, true);
         world.units_mut().add_holder(key);
@@ -2471,7 +2471,7 @@ pub(crate) mod tests {
         assert_eq!(b.location, [10.5, 20.5, 0.0]);
         assert_eq!(b.center, [11.5, 21.5, 0.0]);
         assert_eq!(
-            (b.technology, b.target_type, b.scale, b.node, b.repair),
+            (b.technology, b.target_type.raw(), b.scale, b.node, b.repair),
             (Some(TechnologyId::new(500)), 11, 2, Some(NODE), false)
         );
         assert_eq!(w.refs[&B], 1);
@@ -2515,7 +2515,7 @@ pub(crate) mod tests {
             world.set_player(id, Box::new(crate::world::Player::new()));
         }
         let mut site = Box::new(crate::world::Unit::new(true));
-        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        site.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (site_id, outer) = world.units_mut().insert(site, false);
         let mut builder = Box::new(crate::world::Unit::new(true));
         builder.rts.player = Some(first);
@@ -2602,7 +2602,7 @@ pub(crate) mod tests {
             stats.fields.repair_rate = repair;
             stats.fields.work_rate = rate;
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.hit_points = health;
             unit.unit.stats = Some(world.register_upgrade(stats));
             world.units_mut().insert(unit, false)
@@ -2706,7 +2706,7 @@ pub(crate) mod tests {
         let (_, worker) = world.units_mut().insert(builder, false);
         let mut farm = Box::new(crate::world::Unit::new(true));
         farm.rts.unit_id = 62;
-        farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        farm.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         farm.unit.hit_points = 1;
         let (_, outer) = world.units_mut().insert(farm, true);
         let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
@@ -2736,17 +2736,17 @@ pub(crate) mod tests {
         let key = crate::ids::ClassId::new(10);
         let mut mine = crate::world::UnitClass::new();
         mine.fields.category = EEUnitCategory::kUnitCategoryMiningBuilding;
-        mine.fields.unit_type = 10;
+        mine.fields.unit_type = ClassId::new(10);
         world.unit_classes_mut().insert(key, mine);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.max_hit_points = 250;
         let mut part = Box::new(crate::world::Unit::new(true));
-        part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        part.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         part.unit.stats = Some(world.register_upgrade(stats));
         part.unit.unit_class = Some(key);
         let (part_key, target) = world.units_mut().insert(part, false);
         let mut mine = Box::new(crate::world::Unit::new(true));
-        mine.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        mine.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         mine.unit.unit_class = Some(key);
         mine.complex.next_part = Some(part_key);
         mine.complex.num_builders = 1;

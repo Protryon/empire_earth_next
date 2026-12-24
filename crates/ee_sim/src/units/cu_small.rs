@@ -737,10 +737,10 @@ mod tests {
     #[test]
     fn complex_last_release_enters_the_destructor_in_the_same_edit() {
         use super::super::{cu_life::PendingModelRelease, step::UnitStep};
-        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        use crate::units::kinds::ObjectKind;
         let mut world = crate::World::new();
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.object_kind = ObjectKind::ComplexUnit;
         actor.complex.affecting_area_effects.items.push(crate::ids::AreaEffectHandle::fixture(1));
         actor.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
             goals: vec![None],
@@ -778,11 +778,11 @@ mod tests {
 
     #[test]
     fn pool_sweep_skips_a_replacement_and_continues_after_a_model_callback() {
-        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        use crate::units::kinds::ObjectKind;
         let mut world = crate::World::new();
         let (first, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.object_kind = ObjectKind::ComplexUnit;
         let (old, handle) = world.units_mut().insert(actor, false);
         let mut order = Some(ReleaseOrder::default());
         let Some(Boundary::Model(target, model)) = Destruction::Pool.advance(&mut world, &mut order) else {
@@ -871,11 +871,11 @@ mod tests {
 
     #[test]
     fn only_units_without_goal_callbacks_enter_the_base_destructor_during_detach() {
-        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        use crate::units::kinds::ObjectKind;
         for queued in [false, true] {
             let mut world = crate::World::new();
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = ObjectKind::ComplexUnit;
             if queued {
                 u.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
                     goals: vec![Some(crate::ids::GoalId::fixture(7))],
@@ -886,7 +886,7 @@ mod tests {
             let step = detach(&mut world, id, &mut std::iter::empty(), Some(ModelPlacement::cleared())).unwrap();
             if queued {
                 assert!(matches!(step,Detached::Queues(q) if q.len()==1));
-                assert_eq!(world.units().get(id).unwrap().rts.object_kind.value, EE_OBJECT_COMPLEX_UNIT);
+                assert_eq!(world.units().get(id).unwrap().rts.object_kind, ObjectKind::ComplexUnit);
             } else {
                 assert!(matches!(step, Detached::Base(_)));
                 assert!(!world.units().contains(id));
