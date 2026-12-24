@@ -4355,8 +4355,16 @@ impl LoadedPaths {
     }
 
     /// Stage searches and their repair in the same destination edit. No
-    /// file I/O, callbacks or path request resolution while staging.
+    /// file I/O, callbacks or path request resolution while staging. A tile
+    /// search that cannot go on on the loaded map is an error.
     pub fn install(self, world: &mut crate::World) -> i32 {
+        if let Self::Searches(searches) = &self {
+            let map = world.map_by_handle(crate::units::world_save::restore_map(world));
+            let size = map.map_or(0, |map| map.rts.size);
+            if searches.iter().any(|search| search.storage_on(size).is_none()) {
+                return EE_PATH_ERROR_BEYOND_END;
+            }
+        }
         let Some(installed) = &mut world.path_manager else { return -1 };
         let Some(manager) = installed.queues_mut() else { return -1 };
         self.stage(manager, &mut world.fixups);

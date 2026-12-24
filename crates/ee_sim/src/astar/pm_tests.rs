@@ -531,7 +531,21 @@ fn native_pending_walkers_skip_saved_searches_before_retrying_in_reverse() {
     install(&mut world);
     let installed = world.path_manager.as_mut().unwrap();
     installed.stage_walkers((4..=7).map(|unit| Pending { unit, x: unit as i32, y: 1 })).unwrap();
-    assert_eq!(LoadedPaths::Searches(vec![SavedSearch { unit: 5, ..Default::default() }]).install(&mut world), 0);
+    let mut map = crate::world::Map::new(1.0);
+    map.rts.size = 4;
+    world.install_map(Box::new(map));
+    let mut storage = crate::astar::storage::Storage::new(crate::astar::storage::StorageKind::Hashed);
+    storage.init(4, 4, crate::astar::storage::GridKind::Hashed);
+    let mut search = SavedSearch { unit: 5, ..Default::default() };
+    search.lists.storage = storage.to_bytes();
+    search.m.fields[4..].fill(4);
+    // A search on a map of another size, or from beyond it, stays out.
+    for edit in [|s: &mut SavedSearch| s.m.fields[6] = 5, |s: &mut SavedSearch| s.m.start = [0, 4]] {
+        let mut other = search.clone();
+        edit(&mut other);
+        assert_ne!(LoadedPaths::Searches(vec![other]).install(&mut world), 0);
+    }
+    assert_eq!(LoadedPaths::Searches(vec![search]).install(&mut world), 0);
     assert_eq!(LoadedPaths::Graphs(vec![SavedGraph { unit: 6, ..Default::default() }]).install(&mut world), 0);
 
     let installed = world.path_manager.as_mut().unwrap();
