@@ -8,21 +8,12 @@ use ee_net_tcp::plugin::{Connection, ProtocolError};
 
 use crate::net::client::*;
 use crate::net::comms::Comms;
-use crate::net::ffi::{MessageIo, QueueAdapter};
 use crate::net::handles::{NetError, Slot};
+use crate::net::message_io::{MessageIo, QueueAdapter};
 use crate::net::native;
 use crate::net::protocol::Plugin;
 use crate::net::qhost::{Message, QHost, ThreadBody, Wait, WaitAny};
 use ee_base::net_slot::NetSlot;
-
-/// A message's virtual flags
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeNetClMsgFlag {
-    CountsTowardsPlayerInputThrottle = 0,
-    CanSendWhilePaused = 1,
-    IsAvailableToSend = 2,
-}
 
 /// What the game serves the lock-step client: its messages' members and flags, and the game's `EEClient`
 /// members. The transport (the protocol, its connections), the clock, the events
@@ -66,13 +57,13 @@ pub trait ClientServices<M>: Send + Sync {
 
 /// The game's client: the game's [`ClientServices`], its session's network plug-in, the engine's clock, events and
 /// threads.
-pub struct ClFfiHost<M: Message> {
+pub struct ClientAdapter<M: Message> {
     services: Box<dyn ClientServices<M>>,
     q: QueueAdapter<M>,
     plugin: Arc<Plugin>,
 }
 
-impl<M: Message> QHost for ClFfiHost<M> {
+impl<M: Message> QHost for ClientAdapter<M> {
     type Event = native::Event;
     type Thread = native::Thread;
     type Msg = M;
@@ -111,7 +102,7 @@ impl<M: Message> QHost for ClFfiHost<M> {
     }
 }
 
-impl<M: Message> ClientHost for ClFfiHost<M> {
+impl<M: Message> ClientHost for ClientAdapter<M> {
     type Connection = Connection;
     fn wait_any(&self, events: &[&native::Event], timeout: Option<Duration>) -> WaitAny {
         native::wait_any(events, timeout)
@@ -210,7 +201,7 @@ impl<M: Message> ClientHost for ClFfiHost<M> {
 /// A handle to the lock-step client (`NESynchronousClient`): shared by its copies. A freed client's calls do
 /// nothing: its reads answer `None` and its operations [`NetError::Gone`].
 #[derive(Clone)]
-pub struct ClientHandle<M: Message>(Slot<Client<ClFfiHost<M>>>);
+pub struct ClientHandle<M: Message>(Slot<Client<ClientAdapter<M>>>);
 
 impl<M: Message> fmt::Debug for ClientHandle<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -223,7 +214,7 @@ impl<M: Message> ClientHandle<M> {
     /// `plugin` ([`Protocol::begin_session`](crate::net::protocol::Protocol::begin_session)).
     pub fn new(plugin: Arc<Plugin>, services: Box<dyn ClientServices<M>>, io: MessageIo<M>, comms: Arc<Comms>) -> Self {
         let q = QueueAdapter { io };
-        let h = ClFfiHost { services, q, plugin };
+        let h = ClientAdapter { services, q, plugin };
         let client = Client::new(h, comms);
         Self(Slot::new(client))
     }
@@ -233,17 +224,17 @@ impl<M: Message> ClientHandle<M> {
         Self(Slot::closed())
     }
 
-    fn live(&self) -> Option<Arc<Client<ClFfiHost<M>>>> {
+    fn live(&self) -> Option<Arc<Client<ClientAdapter<M>>>> {
         self.0.get()
     }
 
     /// An operation on the live client: [`NetError::Gone`] (nothing done) when there is none.
-    fn op(&self, f: impl FnOnce(&Arc<Client<ClFfiHost<M>>>)) -> Result<(), NetError> {
+    fn op(&self, f: impl FnOnce(&Arc<Client<ClientAdapter<M>>>)) -> Result<(), NetError> {
         self.live().map(|client| f(&client)).ok_or(NetError::Gone)
     }
 
     /// Bind to this exact transport: a later client never receives local input meant for this one.
-    pub fn downgrade(&self) -> Weak<Client<ClFfiHost<M>>> {
+    pub fn downgrade(&self) -> Weak<Client<ClientAdapter<M>>> {
         self.live().as_ref().map(Arc::downgrade).unwrap_or_default()
     }
 
@@ -302,9 +293,9 @@ impl<M: Message> ClientHandle<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::ffi::tests::io;
-    use crate::net::ffi_server::tests::sockets;
+    use crate::net::message_io::tests::io;
     use crate::net::protocol::tests::unused_plugin;
+    use crate::net::server_handle::tests::sockets;
     use std::sync::Mutex;
 
     /// One typed call the client made on the game.
@@ -401,9 +392,9 @@ mod tests {
         }
     }
 
-    fn host() -> (ClFfiHost<usize>, Arc<Log>) {
+    fn host() -> (ClientAdapter<usize>, Arc<Log>) {
         let log = Arc::new(Log::default());
-        (ClFfiHost { services: Box::new(log.clone()), q: QueueAdapter { io: io() }, plugin: unused_plugin() }, log)
+        (ClientAdapter { services: Box::new(log.clone()), q: QueueAdapter { io: io() }, plugin: unused_plugin() }, log)
     }
 
     /// A freed client's handle: reads `None`, operations [`NetError::Gone`], nothing done.
@@ -545,8 +536,8 @@ mod tests {
     /// one packet each time. An input that is longer than that alone is left out.
     #[test]
     fn waiting_inputs_go_in_answers_that_the_server_can_read() {
-        use crate::net::client::{MSG_COMMUNICATIONS_TICK, MSG_COMMUNICATIONS_TICK_RESPONSE};
-        use crate::net::server::{self, MSG_CLIENT_CONNECTION_REQUEST};
+        use crate::msgid::{MSG_CLIENT_CONNECTION_REQUEST, MSG_COMMUNICATIONS_TICK, MSG_COMMUNICATIONS_TICK_RESPONSE};
+        use crate::net::server;
         const INPUT: u8 = 0x4d;
         const TOO_LONG: u8 = 4;
         let runtime = crate::runtime::NetRuntime::new().unwrap();

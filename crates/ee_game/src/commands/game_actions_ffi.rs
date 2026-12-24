@@ -636,7 +636,7 @@ impl game_actions_host::Promotion for Promoted<'_> {
     }
     fn start_migrated_server(&mut self, state: ClientState) {
         let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        let network = Some(ee_net::net::server_handle::NetworkGame { adapter });
         session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
@@ -703,7 +703,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn start_server(&mut self) {
         let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        let network = Some(ee_net::net::server_handle::NetworkGame { adapter });
         session_objs::server_new(network, 0, 0, self.action_owner());
         start_server_threads();
     }
@@ -804,7 +804,7 @@ impl SessionHost for CommandContext<'_> {
         }
         let turns = i64::from(session.cts_processed());
         let player = i64::from(world.world_record.current_player);
-        let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
+        let kind = ee_net::msgid::MSG_CLIENT_RECONNECTION_REQUEST;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
         session.local_input(request, None).ok();
     }

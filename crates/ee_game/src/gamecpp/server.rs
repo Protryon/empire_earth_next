@@ -18,8 +18,7 @@ use super::server_direct as sd;
 use super::wstr;
 use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
-use ee_net::msgid::NEMessageID;
-use ee_net::net::ffi_server as sv;
+use ee_net::msgid;
 
 /// The network engine's handles of the session's communications object (the frame's).
 fn n(f: &session_objs::Frame) -> net::Net {
@@ -242,10 +241,10 @@ impl SessHost for session_objs::Frame {
         net::global().local_input(message, None).ok();
     }
     fn physics_tick(&mut self, values: [u32; 5]) -> NetMessage {
-        nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, &values)
+        nemsg::make_fixed(msgid::MSG_PHYSICS_TICK, &values)
     }
     fn check_response(&mut self, id: u32) {
-        let response = nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &[id]);
+        let response = nemsg::make_fixed(msgid::MSG_PLAYER_CONNECTION_CHECK_RESPONSE, &[id]);
         n(self).local_input(response, None).ok();
     }
 
@@ -422,7 +421,7 @@ impl SessHost for session_objs::Frame {
     }
     fn start_game(&mut self) {
         if let Some(s) = n(self).server {
-            s.set_event(sv::EeNetSvEvent::StartGame).ok();
+            s.set_event(ee_net::net::server::SvEvent::StartGame).ok();
         }
     }
     fn pause_game(&mut self) {

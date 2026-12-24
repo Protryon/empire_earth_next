@@ -887,19 +887,16 @@ pub fn gv_client_playback() -> bool {
     crate::gamecpp::session_objs::with_current_client(|t| t.is_migrating)
 }
 
-/// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause))`.
+/// `gCommunications->ProcessLocalUserInput(new NEMRecord(MSG_CLIENT_REQUEST_PAUSE))`.
 pub fn rc_go_request_pause() {
-    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8, &[]);
+    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_REQUEST_PAUSE, &[]);
     net::global().local_input(message, None).ok();
 }
 
-/// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}))`.
+/// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(MSG_CLIENT_DISCONNECTION_NOTIFICATION, {false}))`.
 pub fn rc_le_disconnect() {
     let values = [0u32];
-    let message = crate::lle::nemsg::make_fixed(
-        ee_net::msgid::NEMessageID::kNetMessageClientDisconnectionNotification as u8,
-        &values,
-    );
+    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_DISCONNECTION_NOTIFICATION, &values);
     guaranteed_local(message);
 }
 

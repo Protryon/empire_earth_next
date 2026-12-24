@@ -150,20 +150,6 @@ impl Ge3DLine {
         (direction != 0.0).then(|| (z - self.start.z) / direction)
     }
 
-    /// `SolveForX(x, t, point)`: the parameter and the point (its x is `x` itself).
-    pub fn solve_for_x_point(&self, x: f32) -> Option<(f32, Ge3DPoint)> {
-        let t = self.solve_for_x(x)?;
-        let d = self.direction;
-        Some((t, Ge3DPoint { x, y: d.y * t + self.start.y, z: d.z * t + self.start.z }))
-    }
-
-    /// `SolveForY(y, t, point)`.
-    pub fn solve_for_y_point(&self, y: f32) -> Option<(f32, Ge3DPoint)> {
-        let t = self.solve_for_y(y)?;
-        let d = self.direction;
-        Some((t, Ge3DPoint { x: d.x * t + self.start.x, y, z: d.z * t + self.start.z }))
-    }
-
     /// `SolveForZ(z, t, point)`.
     pub fn solve_for_z_point(&self, z: f32) -> Option<(f32, Ge3DPoint)> {
         let t = self.solve_for_z(z)?;
@@ -205,11 +191,6 @@ impl Ge3DPlane {
         delta.dot(self.normal)
     }
 
-    /// `IsPointAbovePlane`: strictly on the normal's side.
-    pub fn is_point_above(&self, point: Ge3DPoint) -> bool {
-        self.side(point) > 0.0
-    }
-
     /// `IsPointBelowPlane`.
     pub fn is_point_below(&self, point: Ge3DPoint) -> bool {
         self.side(point) < 0.0
@@ -223,14 +204,6 @@ impl Ge3DPlane {
     /// `IsPointOnOrBelowPlane`.
     pub fn is_point_on_or_below(&self, point: Ge3DPoint) -> bool {
         self.side(point) <= 0.0
-    }
-
-    /// `IsPointOnPlane`: the normalized direction from the plane's point within 1e-6 of perpendicular to the normal.
-    pub fn is_point_on(&self, point: Ge3DPoint) -> bool {
-        let mut delta = GeVector::new(point.x - self.point.x, point.y - self.point.y, point.z - self.point.z);
-        delta.normalize();
-        let dot = delta.dot(self.normal);
-        dot > -0.000001 && dot < 0.000001
     }
 }
 
@@ -273,10 +246,6 @@ mod tests {
         assert_eq!(l.solve_for_z(4.0), Some(3.0));
         assert_eq!(l.solve_for_x(4.0), None);
         assert_eq!(l.solve_for_z_point(4.0), Some((3.0, Ge3DPoint::new(0.0, 0.0, 4.0))));
-        assert_eq!(
-            line((1.0, 2.0, 3.0), (1.0, 1.0, 1.0)).solve_for_y_point(4.0),
-            Some((2.0, Ge3DPoint::new(3.0, 4.0, 5.0)))
-        );
     }
 
     #[test]
@@ -289,11 +258,8 @@ mod tests {
         // (p2 - p3) x (p1 - p2): counter-clockwise points give a normal facing -z
         assert_eq!(p.normal, GeVector::new(0.0, 0.0, -1.0));
         assert!(p.is_point_below(Ge3DPoint::new(3.0, 3.0, 1.0)));
-        assert!(p.is_point_above(Ge3DPoint::new(3.0, 3.0, -1.0)));
         assert!(p.is_point_on_or_above(Ge3DPoint::new(3.0, 3.0, 0.0)));
         assert!(p.is_point_on_or_below(Ge3DPoint::new(3.0, 3.0, 0.0)));
-        assert!(p.is_point_on(Ge3DPoint::new(3.0, 3.0, 0.0)));
-        assert!(!p.is_point_on(Ge3DPoint::new(3.0, 3.0, 0.1)));
         // collinear points: a zero normal
         let flat =
             Ge3DPlane::through(Ge3DPoint::default(), Ge3DPoint::new(1.0, 0.0, 0.0), Ge3DPoint::new(2.0, 0.0, 0.0));

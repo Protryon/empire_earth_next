@@ -76,10 +76,28 @@ pub fn f32_to_u32(x: f32) -> u32 {
     v as u32
 }
 
+/// How the last ticks were answered, as the tuning goes on from it (the record has the numbers).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NetState {
+    /// After a late tick, and at first: a new episode.
+    #[default]
+    Start,
+    /// The ticks are answered in time.
+    Watch,
+    /// The last tick is late.
+    Late,
+    /// The late tick was sent again.
+    Resent,
+    /// Whoever has not answered the late tick has to go.
+    BootLaggers,
+    /// The send interval cannot grow any more: whoever answers slowest has to go.
+    BootSlowest,
+}
+
 /// What the tuning remembers from one tick to the next.
 #[derive(Clone, Debug, Default)]
 pub struct Tuning {
-    pub net_tune_state: u32,
+    pub net_state: NetState,
     consecutive_late: u32,
     resend_count: u32,
     late_episodes: u32,
@@ -235,8 +253,6 @@ impl<H: TuneHost> Tune<H> {
     /// step that depends on it); a late tick is waited for, resent, warned about, and its laggers or the slowest
     /// responder booted. Answers false while the tick is late.
     fn slow_network(&self, t: &mut Tuning) -> bool {
-        let mut changed = false;
-        let mut result = true;
         let interval = self.host.send_interval();
         t.send_interval_decrement = if interval < 500 {
             10
@@ -245,139 +261,140 @@ impl<H: TuneHost> Tune<H> {
         } else {
             100
         };
-        let last_ct = || self.host.last_ct_message_id();
-        let mut state = t.net_tune_state;
-        if state == 0 {
-            t.late_episodes = t.late_episodes.wrapping_add(1);
-            let episodes = t.late_episodes;
-            t.net_tune_state = 1;
-            if episodes == 2 {
-                result = false;
-                state = u32::MAX; // (break)
-            } else {
-                state = 1; // (falls through)
+        match t.net_state {
+            NetState::Start => {
+                t.late_episodes = t.late_episodes.wrapping_add(1);
+                t.net_state = NetState::Watch;
+                t.late_episodes != 2 && self.watch(t)
+            }
+            NetState::Watch => self.watch(t),
+            NetState::Late => self.resend_the_late_tick(t),
+            NetState::Resent => self.wait_for_the_late_tick(t),
+            NetState::BootLaggers | NetState::BootSlowest => {
+                self.boot(t);
+                false
             }
         }
-        match state {
-            1 => 'case: {
-                if self.host.mm_outstanding(last_ct()) > 0 {
-                    result = false;
-                    t.consecutive_late = t.consecutive_late.wrapping_add(1);
-                    let late = t.consecutive_late;
-                    t.late_count = t.late_count.wrapping_add(1);
-                    if late >= 2 {
-                        t.consecutive_late = 0;
-                        t.net_tune_state = 2;
-                    }
-                    break 'case;
-                }
+    }
+
+    /// Whether a client has not answered the last tick.
+    fn last_tick_is_late(&self) -> bool {
+        self.host.mm_outstanding(self.host.last_ct_message_id()) > 0
+    }
+
+    fn note_laggers(&self, t: &mut Tuning) {
+        t.laggers.extend(self.laggers(self.host.last_ct_message_id()));
+    }
+
+    /// The new send interval, and the physics ticks that fit into it.
+    fn change_pace(&self, interval: u32) {
+        self.set_send_interval(interval);
+        self.set_pts_per_ct();
+    }
+
+    /// Every tick is answered in time so far: the send interval follows the slowest answer.
+    fn watch(&self, t: &mut Tuning) -> bool {
+        if self.last_tick_is_late() {
+            t.consecutive_late = t.consecutive_late.wrapping_add(1);
+            t.late_count = t.late_count.wrapping_add(1);
+            if t.consecutive_late >= 2 {
                 t.consecutive_late = 0;
-                let highest = self.host.mm_highest_response_time();
-                let interval = self.host.send_interval();
-                if highest > interval {
-                    let increment = self.host.send_interval_increment();
-                    let max = self.host.max_send_interval();
-                    if highest.wrapping_add(increment) > max {
-                        if t.at_max_count >= 20 {
-                            t.net_tune_state = 5;
-                            t.at_max_count = 0;
-                        } else {
-                            t.at_max_count = t.at_max_count.wrapping_add(1);
-                            self.set_send_interval(self.host.max_send_interval());
-                            self.set_pts_per_ct();
-                            changed = true;
-                        }
-                    } else {
-                        self.set_send_interval(highest.wrapping_add(self.host.send_interval_increment()));
-                        self.set_pts_per_ct();
-                    }
-                } else if t.late_count >= 10 {
-                    let increment = self.host.send_interval_increment();
-                    let interval = self.host.send_interval();
-                    if increment.wrapping_add(interval) > self.host.max_send_interval() {
-                        t.net_tune_state = 5;
-                    } else {
-                        self.set_send_interval(increment.wrapping_add(interval));
-                        self.set_pts_per_ct();
-                        changed = true;
-                    }
-                } else {
-                    let interval = self.host.send_interval();
-                    let decrement = t.send_interval_decrement;
-                    if interval.wrapping_sub(decrement) > 350 {
-                        if t.at_max_count > 0 {
-                            t.at_max_count -= 1;
-                        }
-                        self.set_send_interval(interval.wrapping_sub(decrement));
-                        self.set_pts_per_ct();
-                    }
-                }
-                t.late_count = 0;
+                t.net_state = NetState::Late;
             }
-            2 => {
-                if self.host.mm_outstanding(last_ct()) > 0 {
-                    self.host.mm_resend(last_ct());
-                    t.resend_count = t.resend_count.wrapping_add(1);
-                    result = false;
-                    t.net_tune_state = 3;
-                } else {
-                    t.resend_count = 0;
-                    t.net_tune_state = 0;
-                    t.late_episodes = 0;
-                }
-            }
-            3 => {
-                if self.host.mm_outstanding(last_ct()) > 0 {
-                    if t.resend_count.is_multiple_of(3) {
-                        t.lag_warning = true;
-                        self.host.mm_resend(last_ct());
-                    }
-                    t.resend_count = t.resend_count.wrapping_add(1);
-                    let resends = t.resend_count;
-                    result = false;
-                    if resends > 10 {
-                        t.resend_count = 0;
-                        t.net_tune_state = 4;
-                    }
-                    let increment = self.host.send_interval_increment();
-                    let interval = self.host.send_interval();
-                    if increment.wrapping_add(interval) <= self.host.max_send_interval() {
-                        t.at_max_count = t.at_max_count.wrapping_add(1);
-                        self.set_send_interval(self.host.max_send_interval());
-                        self.set_pts_per_ct();
-                    }
-                    changed = true;
-                } else {
-                    t.resend_count = 0;
-                    t.net_tune_state = 0;
-                    t.late_episodes = 0;
-                }
-            }
-            4 | 5 => 'case: {
-                t.net_tune_state = 0;
-                let game_state = self.host.game_state();
-                if t.late_episodes < 2 && game_state > GameState::Closed {
-                    t.lag_warning = true;
-                    result = false;
-                    break 'case;
-                }
-                if state == 4 {
-                    self.boot_all_laggers(last_ct());
-                    self.set_send_interval(self.host.default_send_interval());
-                } else {
-                    self.boot_the_slowest_responder();
-                }
-                self.set_send_interval(self.host.default_send_interval());
-                t.late_episodes = 0;
-                result = false;
-            }
-            _ => {}
+            return false;
         }
-        if !changed {
-            return result;
+        t.consecutive_late = 0;
+        let highest = self.host.mm_highest_response_time();
+        let interval = self.host.send_interval();
+        if highest > interval {
+            let increment = self.host.send_interval_increment();
+            let max = self.host.max_send_interval();
+            if highest.wrapping_add(increment) <= max {
+                self.change_pace(highest.wrapping_add(self.host.send_interval_increment()));
+            } else if t.at_max_count >= 20 {
+                t.net_state = NetState::BootSlowest;
+                t.at_max_count = 0;
+            } else {
+                t.at_max_count += 1;
+                self.change_pace(self.host.max_send_interval());
+                self.note_laggers(t);
+            }
+        } else if t.late_count >= 10 {
+            let longer = self.host.send_interval_increment().wrapping_add(self.host.send_interval());
+            if longer > self.host.max_send_interval() {
+                t.net_state = NetState::BootSlowest;
+            } else {
+                self.change_pace(longer);
+                self.note_laggers(t);
+            }
+        } else {
+            let shorter = self.host.send_interval().wrapping_sub(t.send_interval_decrement);
+            if shorter > 350 {
+                t.at_max_count = t.at_max_count.saturating_sub(1);
+                self.change_pace(shorter);
+            }
         }
-        t.laggers.extend(self.laggers(last_ct()));
-        result
+        t.late_count = 0;
+        true
+    }
+
+    /// The late tick has come after all.
+    fn caught_up(t: &mut Tuning) -> bool {
+        t.resend_count = 0;
+        t.net_state = NetState::Start;
+        t.late_episodes = 0;
+        true
+    }
+
+    fn resend_the_late_tick(&self, t: &mut Tuning) -> bool {
+        if !self.last_tick_is_late() {
+            return Self::caught_up(t);
+        }
+        self.host.mm_resend(self.host.last_ct_message_id());
+        t.resend_count = t.resend_count.wrapping_add(1);
+        t.net_state = NetState::Resent;
+        false
+    }
+
+    /// The tick was sent again: it is sent once more every third time, and after ten times its laggers have to go.
+    fn wait_for_the_late_tick(&self, t: &mut Tuning) -> bool {
+        if !self.last_tick_is_late() {
+            return Self::caught_up(t);
+        }
+        if t.resend_count.is_multiple_of(3) {
+            t.lag_warning = true;
+            self.host.mm_resend(self.host.last_ct_message_id());
+        }
+        t.resend_count = t.resend_count.wrapping_add(1);
+        if t.resend_count > 10 {
+            t.resend_count = 0;
+            t.net_state = NetState::BootLaggers;
+        }
+        let longer = self.host.send_interval_increment().wrapping_add(self.host.send_interval());
+        if longer <= self.host.max_send_interval() {
+            t.at_max_count = t.at_max_count.wrapping_add(1);
+            self.change_pace(self.host.max_send_interval());
+        }
+        self.note_laggers(t);
+        false
+    }
+
+    /// Who holds the game up goes, but not in the first late episode of a running game: that one warns.
+    fn boot(&self, t: &mut Tuning) {
+        let state = std::mem::take(&mut t.net_state);
+        let game_state = self.host.game_state();
+        if t.late_episodes < 2 && game_state > GameState::Closed {
+            t.lag_warning = true;
+            return;
+        }
+        if state == NetState::BootLaggers {
+            self.boot_all_laggers(self.host.last_ct_message_id());
+            self.set_send_interval(self.host.default_send_interval());
+        } else {
+            self.boot_the_slowest_responder();
+        }
+        self.set_send_interval(self.host.default_send_interval());
+        t.late_episodes = 0;
     }
 
     /// `TuneServer`: the network tuned (a late tick forces the next one), the CPU while the game runs, and the

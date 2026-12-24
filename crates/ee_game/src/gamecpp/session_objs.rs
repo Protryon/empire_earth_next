@@ -24,10 +24,11 @@ use crate::app::game_options::EeAppOptionsPlayerFields;
 use crate::lle::nemsg::{self, NetMessage};
 use crate::sim_world::{Closing, WorldCell};
 use ee_net::net::client::ConnectionState;
+use ee_net::net::client_handle::ClientAdapter;
 use ee_net::net::comms::Comms;
-use ee_net::net::ffi_client::ClFfiHost;
-use ee_net::net::ffi_server::{NetworkGame, SvFfiHost};
 use ee_net::net::server::GameState;
+use ee_net::net::server::ServerArgs;
+use ee_net::net::server_handle::{NetworkGame, ServerAdapter};
 
 /// `kConnectionRemovedByHost` (ee_net msgid.rs).
 const CONNECTION_REMOVED_BY_HOST: i64 = 5;
@@ -111,8 +112,8 @@ enum Role {
 // recycled when a client is replaced by a migrated server.
 #[derive(Clone)]
 pub(crate) enum FarmTransport {
-    Server(Weak<ee_net::net::server::Server<SvFfiHost<NetMessage>>>),
-    Client(Weak<ee_net::net::client::Client<ClFfiHost<NetMessage>>>),
+    Server(Weak<ee_net::net::server::Server<ServerAdapter<NetMessage>>>),
+    Client(Weak<ee_net::net::client::Client<ClientAdapter<NetMessage>>>),
     #[cfg(test)]
     Probe {
         slot: u8,
@@ -441,34 +442,21 @@ pub fn server_new(network: Option<NetworkGame>, ct: u32, pt: u32, world_cell: &'
         comms.clone(),
         Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default()),
     );
-    let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_settings(|p| {
-        (
-            p.max_pts_per_second as u32,
-            p.min_pts_per_second as u32,
-            100.0f32 / p.pt_rate_tuning_threshold as f32,
-            p.max_ct_send_interval as u32,
-            p.ct_send_interval_step_up as u32,
-            p.ct_send_interval_step_down as u32,
-        )
+    let args = super::global_objects::with_settings(|p| ServerArgs {
+        max_players: 16,
+        default_send_interval: 350,
+        pts_per_ct: 60,
+        max_pts_per_second: p.max_pts_per_second as u32,
+        min_pts_per_second: p.min_pts_per_second as u32,
+        cost_factor: 100.0 / p.pt_rate_tuning_threshold as f32,
+        max_send_interval: p.max_ct_send_interval as u32,
+        send_interval_increment: p.ct_send_interval_step_up as u32,
+        send_interval_decrement: p.ct_send_interval_step_down as u32,
+        current_communications_tick: ct,
+        current_physics_tick: pt,
     });
-    let server = ServerHandle::new_game(
-        plugin,
-        Box::new(GameServer(id, owner, closing(id))),
-        nemsg::message_io(recording),
-        comms,
-        16,
-        0x15e,
-        0x3c,
-        max_pts,
-        min_pts,
-        pt_thresh,
-        max_ct,
-        ct_up,
-        ct_down,
-        ct as u32,
-        pt as u32,
-        network,
-    );
+    let services = Box::new(GameServer(id, owner, closing(id)));
+    let server = ServerHandle::new(plugin, services, nemsg::message_io(recording), comms, args, network);
     let farms = FarmTransport::Server(server.downgrade());
     sessions().live.get_mut(&id).expect("new session").net.server = Some(server);
     server_init(id);
@@ -751,7 +739,7 @@ fn server_field(message: &NetMessage, index: u32) -> u32 {
     }
 }
 
-impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
+impl ee_net::net::server_handle::ServerServices<NetMessage> for GameServer {
     fn msg_type(&self, m: &NetMessage) -> u8 {
         nemsg::message_type(m)
     }
@@ -822,7 +810,7 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
             // The host joins through the local input filter: the tick lock first (see `edit`). The answer that it
             // has joined is sent inside that edit, waits for its end (`before_local_delivery`) and is filtered here
             // by the same thread, still with the tick lock: the same order.
-            let passed = if nemsg::message_type(m) == ee_net::net::server::MSG_CLIENT_CONNECTION_REQUEST {
+            let passed = if nemsg::message_type(m) == ee_net::msgid::MSG_CLIENT_CONNECTION_REQUEST {
                 let server = handles(self.0).server;
                 server.and_then(|s| s.with_communications_tick(|| self.edit(edit))).flatten()
             } else {
@@ -891,7 +879,7 @@ pub(crate) fn client_notice(session: SessionId, notice: ClientNotice, sim_world:
     }
 }
 
-impl ee_net::net::ffi_client::ClientServices<NetMessage> for GameClient {
+impl ee_net::net::client_handle::ClientServices<NetMessage> for GameClient {
     fn msg_type(&self, m: &NetMessage) -> u8 {
         nemsg::message_type(m)
     }
@@ -981,7 +969,7 @@ mod tests {
     /// answer stands in for its own, and one loader fewer is waited for.
     #[test]
     fn a_player_removed_by_two_threads_at_once_leaves_once() {
-        use ee_net::net::ffi_server::ServerServices;
+        use ee_net::net::server_handle::ServerServices;
         use std::sync::Barrier;
         const ROUNDS: usize = 1000;
         let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
@@ -992,22 +980,25 @@ mod tests {
         // (a single player server: no sockets; its threads are not started, so what is sent stays in its queue)
         let sockets: Box<dyn ee_net_tcp::host::Host> =
             Box::new(ee_net::net::tokio_host::TokioHost::new(runtime.net_handle()));
-        let server = ServerHandle::new_game(
+        let args = ServerArgs {
+            max_players: 16,
+            default_send_interval: 350,
+            pts_per_ct: 60,
+            max_pts_per_second: 20,
+            min_pts_per_second: 10,
+            cost_factor: 1.0,
+            max_send_interval: 1000,
+            send_interval_increment: 1,
+            send_interval_decrement: 1,
+            current_communications_tick: 0,
+            current_physics_tick: 0,
+        };
+        let server = ServerHandle::new(
             Arc::new(ee_net::net::protocol::Plugin::new(sockets)),
             Box::new(GameServer(id, owner, closing(id))),
             nemsg::message_io(recording),
             comms,
-            16,
-            0x15e,
-            0x3c,
-            20,
-            10,
-            1.0,
-            1000,
-            1,
-            1,
-            0,
-            0,
+            args,
             None,
         );
         server.set_game_state(GameState::Closed).unwrap();
@@ -1207,7 +1198,7 @@ mod tests {
     /// The host leaves: the game has the World and sends to every player.
     #[test]
     fn the_server_finds_a_players_slot_while_its_caller_edits_the_world() {
-        use ee_net::net::ffi_server::ServerServices;
+        use ee_net::net::server_handle::ServerServices;
         let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
         let server = GameServer(SessionId::fixture(1), owner, Closing::default());
         let player = owner.command(|world| {
@@ -1241,7 +1232,7 @@ mod tests {
     #[test]
     fn a_message_in_work_does_not_hold_up_the_end_of_its_session() {
         use crate::sim_world::{ready_on_this_thread, WorldScope};
-        use ee_net::net::ffi_client::ClientServices;
+        use ee_net::net::client_handle::ClientServices;
         let _ready = ready_on_this_thread();
         let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
         let (id, _) = create_session(owner, Arc::new(Comms::new(0)), Role::Client(client_record()));
@@ -1250,8 +1241,7 @@ mod tests {
         let world = WorldScope::write_guard();
         std::thread::spawn(move || {
             let _ready = ready_on_this_thread();
-            let m =
-                nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientDisconnectionNotification as u8, &[0]);
+            let m = nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_DISCONNECTION_NOTIFICATION, &[0]);
             said.send(false).unwrap();
             client.handle_message(&m);
             let entered = client.1.command_until(&client.2, |_| ()).is_some();
@@ -1273,7 +1263,7 @@ mod tests {
     #[test]
     fn a_boot_in_the_open_lobby_waits_for_the_world_alone_and_ends_with_its_session() {
         use crate::sim_world::{ready_on_this_thread, WorldScope};
-        use ee_net::net::ffi_server::ServerServices;
+        use ee_net::net::server_handle::ServerServices;
         let _ready = ready_on_this_thread();
         let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
         let role = Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default());
