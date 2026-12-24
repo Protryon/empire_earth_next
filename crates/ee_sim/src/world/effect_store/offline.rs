@@ -109,7 +109,7 @@ impl Attachment {
                     duration: *duration as f32,
                     ..Default::default()
                 };
-                matches!(particle.step(GraphicKind(0x2e), tick.game_clock), super::lifetime::Motion::Finished)
+                matches!(particle.step(GraphicKind::PARTICLE_2D, tick.game_clock), super::lifetime::Motion::Finished)
             }
         }
     }

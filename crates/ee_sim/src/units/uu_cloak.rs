@@ -634,7 +634,7 @@ mod tests {
     fn borrowed_appearance_preserves_the_early_out_for_an_uncloaked_unit() {
         let mut w = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, _) = w.units_mut().insert(unit, true);
         let mut opacity = 0.35;
         let appearance = Appearance::read(&w, crate::world::UnitView::from_world_id(&w, id).unwrap(), true);

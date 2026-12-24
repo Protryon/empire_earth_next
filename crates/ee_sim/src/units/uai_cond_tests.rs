@@ -483,7 +483,7 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     airport.complex.exiting_unit_id = 0x0100_0001;
     let (key, unit) = world.units_mut().insert(airport, true);
     let mut plane = Box::new(crate::world::Unit::new(true));
-    plane.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     plane.rts.unit_id = 0x0100_0001;
     let (id, plane) = world.units_mut().insert(plane, true);
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
@@ -607,7 +607,7 @@ fn a_priest_defers_goal_allocation_until_after_conversion() {
     actor.unit.unit_class = Some(class);
     let (id, unit) = world.units_mut().insert(actor, true);
     let mut candidate = Box::new(crate::world::Unit::new(true));
-    candidate.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    candidate.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (_, target) = world.units_mut().insert(candidate, true);
     world.goals_mut().set_counter(17);
     assert!(matches!(NearbyTarget{unit,target}.prepare_in(&mut world),TargetDecision::Convert(other) if other==target));

@@ -119,7 +119,7 @@ mod tests {
         let geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&asset, &shared));
         let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = 2;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.stats = install_model(&mut world, geometry);
         unit.physical_model.location = GeTransformation::IDENTITY;
         unit.physical_model.location.m[1][3] = 5.;
@@ -148,7 +148,7 @@ mod tests {
         let stats = install_model(&mut world, geometry);
         let [from, to] = std::array::from_fn(|_| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = 2;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.stats = stats;
             let (id, _) = world.units_mut().insert(unit, true);
             world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
@@ -169,9 +169,14 @@ mod tests {
             graphic_effect: table.id(1),
             place: EffectPlace::BetweenUnits { from: Some(from.key()), to: Some(to.key()) },
         };
-        let launch =
-            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x40), Some(&from), Some(&to))
-                .unwrap();
+        let launch = ProjectileLaunch::prepare(
+            &world,
+            EffectEntry::BetweenUnits,
+            GraphicKind::TRACER_BEAM,
+            Some(&from),
+            Some(&to),
+        )
+        .unwrap();
         world.shared.clock.set_presentation_ms(2);
         for (time, expected) in [(0, Ge3DPoint::new(1.5, 0., 0.)), (1, Ge3DPoint::new(2., 2., 3.))] {
             world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
@@ -212,7 +217,7 @@ mod tests {
         let stats = Some(world.register_upgrade(stats));
         let [from, to] = [1., 11.].map(|y| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = 2;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.stats = stats;
             unit.physical_model.location = GeTransformation::IDENTITY;
             unit.physical_model.location.m[1][3] = y;
@@ -224,7 +229,7 @@ mod tests {
         let from = UnitView::from_world_id(&world, from).unwrap();
         let to = UnitView::from_world_id(&world, to).unwrap();
         let Some(ProjectileLaunch::Shot { target, .. }) =
-            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x21), Some(&from), Some(&to))
+            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind::TRACERS, Some(&from), Some(&to))
         else {
             panic!("shot")
         };
@@ -267,7 +272,7 @@ mod tests {
         let mut store = EffectStore::new();
         let shot = Projectile::from_request(&world, request).unwrap();
         let launch =
-            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x21), Some(&from), Some(&to))
+            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind::TRACERS, Some(&from), Some(&to))
                 .unwrap();
         let (live, view) = launch.resolve(&world, request).unwrap();
         assert_eq!(live, shot);

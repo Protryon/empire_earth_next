@@ -1236,7 +1236,7 @@ mod tests {
                 model_tree::ModelTree,
             },
             ids::{ClassId, PlayerId},
-            units::kinds::EE_OBJECT_COMPLEX_UNIT,
+            units::kinds::ObjectKind,
             world::{Player, Unit, UnitClass, UnitClassUpgrade},
         };
         const FOUNDATION_1: usize = 0x136;
@@ -1279,7 +1279,7 @@ mod tests {
             world.set_player(seat, start);
             let units = [false, true, false].map(|site| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.is_valid = true;
                 unit.rts.player = Some(seat);
                 unit.unit.unit_class = Some(class);

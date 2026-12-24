@@ -507,8 +507,7 @@ impl Placement {
         Self {
             tile: [u.rts.tile_x, u.rts.tile_y],
             placed: u.rts.tile_node.is_some(),
-            foundation: u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-                && u.complex.is_foundation,
+            foundation: u.rts.object_kind.is_complex() && u.complex.is_foundation,
             next: u.complex.next_part.and_then(|id| w.units().key_of(id)),
             previous: u.complex.previous_part.and_then(|id| w.units().key_of(id)),
             complex: u.unit.complex_unit.and_then(|id| w.units().key_of(id)),
@@ -1826,8 +1825,7 @@ impl HealthWalk {
         while let Some(unit) = self.next(w) {
             let Some(complex) = Self::linked_unit(w, unit) else { continue };
             let kind = complex.unit.unit_class.and_then(|id| w.class(id)).map_or(0, |c| c.fields.unit_type);
-            let foundation = complex.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-                && complex.complex.is_foundation;
+            let foundation = complex.rts.object_kind.is_complex() && complex.complex.is_foundation;
             let hp = complex.unit.hit_points;
             if kind != self.unit_type || hp <= 0 || foundation {
                 continue;
@@ -1905,8 +1903,7 @@ pub fn foundation_graphic(
 /// When the unit or its upgrade is gone.
 pub fn unit_graphic(world: &crate::World, unit: Option<UnitHandle>) -> Option<GraphicObjectHandle> {
     let unit = unit.and_then(|unit| world.units().get_by_handle(unit)).expect("live unit");
-    let kinds = crate::units::kinds::EE_UNIT_OBJECT_KINDS[usize::from(unit.rts.object_kind.value)];
-    if kinds & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 && unit.complex.is_foundation {
+    if unit.rts.object_kind.is_complex() && unit.complex.is_foundation {
         return foundation_graphic(world, unit.rts.player, unit.unit.unit_class.and_then(|id| world.class(id)));
     }
     world.upgrade(unit.unit.stats).expect("live class upgrade").links.model

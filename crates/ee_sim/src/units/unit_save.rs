@@ -569,12 +569,16 @@ pub(super) struct UnitSnapshot {
 impl UnitSnapshot {
     #[cfg(test)]
     pub(super) fn depth(&self) -> i32 {
-        i32::from(self.rts.object_kind.value)
+        self.rts.object_kind as i32
     }
 
     pub(super) fn capture(u: &crate::world::Unit) -> Self {
-        let depth = u.rts.object_kind.value;
-        Self { rts: u.rts, unit: (depth >= 1).then_some(u.unit), complex: (depth >= 2).then(|| u.complex.clone()) }
+        let depth = u.rts.object_kind;
+        Self {
+            rts: u.rts,
+            unit: depth.is_unit().then_some(u.unit),
+            complex: depth.is_complex().then(|| u.complex.clone()),
+        }
     }
 
     #[cfg(test)]

@@ -425,11 +425,7 @@ pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> i64 {
 
 /// The unit, when it is a complex one.
 pub(crate) fn complex_cast(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
-    use ee_sim::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
-    u.key().filter(|&u| {
-        let kind = records::with_unit_in(u, |unit| unit.rts.object_kind.value as usize, sim_world);
-        EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0
-    })
+    u.key().filter(|&u| records::with_unit_in(u, |unit| unit.rts.object_kind.is_complex(), sim_world))
 }
 
 /// `cx->mGoalQueues[index].mGoals`.

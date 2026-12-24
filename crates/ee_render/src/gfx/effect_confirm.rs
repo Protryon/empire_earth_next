@@ -1,4 +1,4 @@
-//! The command confirmation (kind 0x41) whole in Rust on `EEE2DRust` (`EEE3DCommandConfirmation`, deleted: despite
+//! The command confirmation (kind 0x41) whole in Rust (`EEE3DCommandConfirmation`, deleted: despite
 //! its name an `EEEffect2D`): the ring under a commanded unit or at a commanded point.
 //! - Made on a unit for one of its goal queues (state 2, no size), or at a point (moved there).
 //! - Set up: the state is int param 1; the colour by the state (4 attack: yellow, red on an enemy's unit; 3 green;
@@ -15,21 +15,19 @@
 //! - Not saved: Load, Save and RepairPointers return 0 (not even the base's).
 
 use crate::gestate::CompareFunction;
-use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost};
+use crate::gfx::effect_record::EffectBase;
+use ee_base::fs::Result;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-
-/// `kEffect3DCommandConfirmation`
-pub const EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION: EffectKind = EffectKind(0x41);
 
 const GREEN: EeGfxColor = EeGfxColor { red: 0.37, green: 1.0, blue: 0.37 };
 const ORANGE: EeGfxColor = EeGfxColor { red: 0.94, green: 0.61, blue: 0.26 };
@@ -39,14 +37,51 @@ const PINK: EeGfxColor = EeGfxColor { red: 1.0, green: 0.5, blue: 1.0 };
 /// `GEColor()`
 const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 
+/// Which command a confirmation answers: its row's first whole number.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Confirms {
+    /// a move: coloured by the goal that it left with the unit
+    Move,
+    Attack,
+    #[default]
+    GatherOrOther,
+    /// a click on the ground
+    Click,
+    /// a click on a unit
+    ClickUnit,
+}
+
+impl Confirms {
+    /// The command of a row's number; none for a number that the game does not know. Such a ring is white and as large as
+    /// its row says.
+    fn of(number: i32) -> Option<Self> {
+        Some(match number {
+            0 => Self::Move,
+            1 => Self::Attack,
+            2 => Self::GatherOrOther,
+            3 => Self::Click,
+            4 => Self::ClickUnit,
+            _ => return None,
+        })
+    }
+}
+
+/// The pictures that the confirmations are drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandPicture {
+    Unit,
+    Path,
+    Click,
+}
+
 /// The command confirmation's state.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxEffectConfirm {
     /// `color`
     pub color: EeGfxColor,
-    /// `state`: 0 the unit's goal, 1..4 fixed colours; `mDrawState` the queue's copy
-    pub state: i32,
-    pub draw_state: i32,
+    /// the command it answers, and the queue's copy
+    pub confirms: Option<Confirms>,
+    pub draw_confirms: Option<Confirms>,
     /// `mAge` (ms) and the queue's copy
     pub age: f32,
     pub draw_age: f32,
@@ -60,23 +95,40 @@ pub struct EeGfxEffectConfirm {
     pub goal_index: u32,
 }
 
-/// The goal a state-0 confirmation shows.
-#[repr(u32)]
+impl Default for EeGfxEffectConfirm {
+    fn default() -> Self {
+        EeGfxEffectConfirm {
+            color: WHITE,
+            confirms: Some(Confirms::default()),
+            draw_confirms: None,
+            age: 0.0,
+            draw_age: 0.0,
+            start_size: 0.0,
+            end_size: 0.0,
+            time: 0.0,
+            frame: 0,
+            draw_frame: 0,
+            goal_index: 0,
+        }
+    }
+}
+
+/// The goal that a confirmed move left with its unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EeGfxConfirmGoal {
     /// no unit or no complex unit
     #[default]
-    NoUnit = 0,
+    NoUnit,
     /// a location goal on a tile the unit cannot stand on and its player sees
-    Blocked = 1,
+    Blocked,
     /// a forced move
-    Forced = 2,
+    Forced,
     /// another location goal
-    Move = 3,
+    Move,
     /// no location goal, unloading a transport
-    Unloading = 4,
+    Unloading,
     /// no location goal
-    Other = 5,
+    Other,
 }
 
 /// Where the unit stands for the confirmation: its position; a tree's id, class tile size and tile; else whether it
@@ -94,26 +146,37 @@ pub struct EeGfxConfirmUnit {
     pub scale: f32,
 }
 
+/// What the command confirmation asks of the order it confirms.
+pub trait ConfirmHost: EffectHost + PlaceHost + FramesHost {
+    fn own_media(&mut self) -> Result<()>;
+    fn selection_size(&mut self) -> f32;
+    fn confirm_enemy(&mut self) -> bool;
+    fn confirm_goal(&mut self, goal_index: u32, tile: [i32; 2]) -> EeGfxConfirmGoal;
+    fn confirm_unit(&mut self) -> EeGfxConfirmUnit;
+    fn terrain_z(&mut self, x: f32, y: f32) -> f32;
+    fn effect_queue(&mut self, r: &mut EffectBase) -> OpResult;
+}
+
 /// The sizes of a ring on a unit: its selection circle's.
-fn unit_sizes<H: Effect2DHost>(c: &mut EeGfxEffectConfirm, h: &mut H) {
+fn unit_sizes<H: ConfirmHost>(c: &mut EeGfxEffectConfirm, h: &mut H) {
     let selection = h.selection_size();
     c.start_size = selection * 1.25 * c.start_size;
     c.end_size = selection * 1.25;
 }
 
 /// `SetUp`.
-fn set_up<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn set_up<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     let c = &mut *r.own;
     c.start_size = g.start_size;
     let height = g.size;
-    let state = g.int_param1;
+    let confirms = Confirms::of(g.int_param1);
     c.end_size = g.size;
-    let _ = h.load_media();
+    let _ = h.own_media();
     let c = &mut *r.own;
-    c.state = state;
+    c.confirms = confirms;
     r.base.bounding_radius = height;
-    match state {
-        4 => {
+    match confirms {
+        Some(Confirms::ClickUnit) => {
             r.own.color = YELLOW;
             if g.has_unit {
                 unit_sizes(r.own, h);
@@ -122,13 +185,17 @@ fn set_up<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGr
                 }
             }
         }
-        1..=3 => {
-            r.own.color = [RED, YELLOW, GREEN][state as usize - 1];
+        Some(fixed @ (Confirms::Attack | Confirms::GatherOrOther | Confirms::Click)) => {
+            r.own.color = match fixed {
+                Confirms::Attack => RED,
+                Confirms::Click => GREEN,
+                _ => YELLOW,
+            };
             if g.has_unit {
                 unit_sizes(r.own, h);
             }
         }
-        0 => {
+        Some(Confirms::Move) => {
             let (index, position) = (r.own.goal_index, r.base.position);
             let goal = h.confirm_goal(index, [um::floor(position.x), um::floor(position.y)]);
             if goal != EeGfxConfirmGoal::NoUnit && index == 0 {
@@ -142,7 +209,7 @@ fn set_up<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGr
                 EeGfxConfirmGoal::NoUnit | EeGfxConfirmGoal::Other => PINK,
             };
         }
-        _ => {}
+        None => {}
     }
     let start = h.frames(0).start;
     let c = &mut *r.own;
@@ -153,9 +220,9 @@ fn set_up<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGr
 }
 
 /// `Step`.
-fn step<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn step<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     let frames = h.frames(0);
-    let (current, state) = (r.own.frame, r.own.state);
+    let current = r.own.frame;
     let mut frame = current;
     let age = {
         r.own.age += g.speed * 1000.0;
@@ -165,7 +232,7 @@ fn step<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGrap
     if !(age <= g.duration as f32) {
         return Err(Stop::Ended);
     }
-    if state != 0 && g.has_unit {
+    if r.own.confirms != Some(Confirms::Move) && g.has_unit {
         let u = h.confirm_unit();
         let mut at = u.position;
         if u.tree {
@@ -198,7 +265,7 @@ fn step<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGrap
     Ok(())
 }
 
-/// The ring, facing the camera, in the texture of its state.
+/// The ring, facing the camera, in its command's picture.
 pub(crate) fn draw(
     r: Shown<'_, EeGfxEffectConfirm>,
     g: &EeGfxGraphicFacts,
@@ -224,52 +291,53 @@ pub(crate) fn draw(
     x.model_transform(model, &t);
     x.model_scale(model, size);
     x.model_opacity(model, value);
-    if c.draw_state == 0 {
-        let texture = pictures.command_texture(x, 1);
-        x.model_texture(model, texture);
-    } else if c.draw_state == 3 {
-        let texture = pictures.command_texture(x, 2);
+    let picture = match c.draw_confirms {
+        Some(Confirms::Move) => CommandPicture::Path,
+        Some(Confirms::Click) => CommandPicture::Click,
+        _ => CommandPicture::Unit,
+    };
+    let texture = pictures.command_texture(x, picture);
+    if picture == CommandPicture::Click {
         x.model_texture_at(model, texture, c.draw_frame);
     } else {
-        let texture = pictures.command_texture(x, 0);
         x.model_texture(model, texture);
     }
     x.model_draw(model, 1.0);
 }
 
-/// The command confirmation's virtuals.
-pub fn confirm<H: Effect2DHost>(
-    op: EeGfxEffect3DOp,
+/// The command confirmation's operations.
+pub fn confirm<H: ConfirmHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectConfirm>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
-        EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateAt(_) => {
-            if let EeGfxEffect3DOp::CreateAt(at) = op {
+        EffectOp::Start(EffectStart::OnUnit(_)) | EffectOp::Start(EffectStart::At(_)) => {
+            if let EffectOp::Start(EffectStart::At(at)) = op {
                 r.base.position = at;
                 h.move_to_position(r.base);
             }
             let c = &mut *r.own;
             c.age = 0.0;
-            c.state = 2;
+            c.confirms = Some(Confirms::default());
             c.start_size = 0.0;
             c.end_size = 0.0;
             c.color = WHITE;
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => set_up(r, g, h),
-        EeGfxEffect3DOp::Queue => {
-            h.base_queue(r.base)?;
+        EffectOp::SetUp => set_up(r, g, h),
+        EffectOp::Queue => {
+            h.effect_queue(r.base)?;
             let c = &mut *r.own;
             c.draw_age = c.age;
             c.draw_frame = c.frame;
-            c.draw_state = c.state;
-            h.queue(r.base.kind.queue());
+            c.draw_confirms = c.confirms;
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        EeGfxEffect3DOp::Step => step(r, g, h),
-        _ => Ok(()),
+        EffectOp::Step => step(r, g, h),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

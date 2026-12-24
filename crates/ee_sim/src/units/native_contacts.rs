@@ -3,7 +3,7 @@
 use super::NativeComplex;
 use crate::{
     ids::{SavedUnitId, UnitId},
-    units::{cu_cargo, ffi::UnitLookup, kinds::EE_OBJECT_COMPLEX_UNIT},
+    units::{cu_cargo, ffi::UnitLookup},
     World,
 };
 
@@ -20,7 +20,7 @@ pub(super) fn repair_contacts(world: &mut World, unit: UnitId, saved: &NativeCom
     for &id in ids {
         let peer = world.units().get_by_saved(SavedUnitId::new(id)).ok_or("missing native contact")?;
         if !peer.is_complex_alloc()
-            || peer.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT
+            || !peer.rts.object_kind.is_complex()
             || peer.rts.unit_id != id
             || UnitLookup::Live.resolve_in(world, id) != peer.key()
         {
@@ -44,13 +44,14 @@ pub(super) fn repair_contacts(world: &mut World, unit: UnitId, saved: &NativeCom
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::kinds::ObjectKind;
     use crate::world::Unit;
 
     fn register(world: &mut World, id: u32) -> (UnitId, crate::ids::UnitHandle) {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.unit_id = id;
         unit.rts.is_valid = true;
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
         world.unit_ids.register(id, handle);

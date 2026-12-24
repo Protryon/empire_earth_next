@@ -210,9 +210,7 @@ impl SavedFootprint {
     pub(crate) fn read(input: &mut &[u8], effect: u32, kind: GraphicKind) -> Result<Self, &'static str> {
         use crate::units::save_prim::NativeFields;
         use ee_base::fs::MemoryBuffer;
-        const RAIN: GraphicKind = GraphicKind(0x2a);
-        const SNOW: GraphicKind = GraphicKind(0x3d);
-        if !matches!(kind, RAIN | SNOW) || effect == 0 {
+        if !matches!(kind, GraphicKind::RAIN | GraphicKind::SNOW) || effect == 0 {
             return Err("invalid native weather effect");
         }
         let mut file = NativeFields(input);
@@ -231,7 +229,7 @@ impl SavedFootprint {
         file.number()?; // intensity
         file.flag()?; // sustained
         file.number()?; // drop count
-        if kind == RAIN {
+        if kind == GraphicKind::RAIN {
             file.number()?; // rumble delay
         }
         file.take::<20>().ok_or("truncated native weather position, radius or drop list size")?;
@@ -247,7 +245,7 @@ impl SavedFootprint {
 #[test]
 fn saved_rain_and_snow_leave_the_next_effect_aligned() {
     use ee_base::fs::MemoryBuffer;
-    for kind in [GraphicKind(0x2a), GraphicKind(0x3d)] {
+    for kind in [GraphicKind::RAIN, GraphicKind::SNOW] {
         let mut buffer = MemoryBuffer::new(128, true, 1);
         let tiles = [[3, 4], [8, 7]];
         assert_eq!(save_footprint(&mut buffer, &tiles, [5, 6]), Ok(()));
@@ -256,7 +254,7 @@ fn saved_rain_and_snow_leave_the_next_effect_aligned() {
         bytes.extend(0.7f32.to_le_bytes());
         bytes.push(1);
         bytes.extend(17u32.to_le_bytes());
-        if kind == GraphicKind(0x2a) {
+        if kind == GraphicKind::RAIN {
             bytes.extend(0.1f32.to_le_bytes());
         }
         bytes.extend([0; 20]);
