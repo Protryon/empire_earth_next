@@ -440,9 +440,9 @@ impl SettingsHost for Driver {
     fn set_rasterizer_setting(&mut self, name: &[u8]) {
         self.settings.rasterizer = text(name);
     }
-    fn modes(&mut self, rasterizer: u32, screen: u32) -> Vec<EeScreensVideoMode> {
+    fn modes(&mut self, rasterizer: u32, screen: Option<u32>) -> Vec<EeScreensVideoMode> {
         for r in self.displays.iter().filter(|r| r.index == rasterizer) {
-            if let Some(s) = r.screens.iter().find(|s| s.index == screen) {
+            if let Some(s) = r.screens.iter().find(|s| Some(s.index) == screen) {
                 return s.modes.clone();
             }
         }
