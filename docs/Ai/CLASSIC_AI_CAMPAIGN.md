@@ -14,6 +14,9 @@ The [weapon tests](CLASSIC_WEAPON_TARGETS.md) found 4,063
 choices that could do zero damage. Following two Sampsons
 through the same battle with eleven different draws exposed
 the cost of abandoning a barracks to demolish a settlement.
+On [128 fresh pairs](CLASSIC_WEAPON_TARGETS.md#fresh-maps-and-both-sides),
+the targeting and movement changes together saved some workers and
+buildings but lost military value even after dropping any one map.
 The [Canine Scout tests](CLASSIC_DOG_DRAFT.md) separate army
 orders from the route the dog follows when it can explore.
 
