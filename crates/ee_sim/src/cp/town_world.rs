@@ -503,7 +503,8 @@ mod tests {
         cm.width = 1;
         cm.height = 1;
         cm.continent_ids = Some(Box::new([1]));
-        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, crate::ids::AreaHandle::from_raw(11)];
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] =
+            vec![None, Some(crate::ids::AreaHandle::fixture(11))];
         let mut land = Box::<objects::EeAStarContinentObj>::default();
         land.rec.id = 1;
         land.rec.category = 1;

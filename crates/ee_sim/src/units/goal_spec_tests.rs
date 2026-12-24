@@ -7,10 +7,10 @@ fn unit(id: u32) -> Option<UnitHandle> {
     matches!(id, 7 | 8).then(|| UnitHandle::fixture((id as usize) << 8))
 }
 fn complex_of(u: UnitHandle) -> Option<UnitHandle> {
-    UnitHandle::from_raw(u.raw() + 0x1000)
+    Some(UnitHandle::fixture(u.raw() + 0x1000))
 }
 fn player_of(u: UnitHandle) -> Option<PlayerHandle> {
-    PlayerHandle::from_raw(u.raw() + 0x2000)
+    Some(PlayerHandle::fixture(u.raw() + 0x2000))
 }
 fn plan_of(spec: &EeGoalSpec) -> Option<GoalPlan> {
     plan(spec, &unit, &complex_of, &player_of)

@@ -117,7 +117,7 @@ mod eu_world_tests {
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.player, None);
         Player(Some(handle)).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.player, Some(slot));
-        Player(PlayerHandle::from_u64(u64::MAX)).apply_in(&mut w, unit);
+        Player(Some(PlayerHandle::fixture(usize::MAX))).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.player, None);
     }
 

@@ -618,7 +618,7 @@ fn read_stats<R>(
     read: impl FnOnce(&ee_sim::world::unit_class_upgrade::UnitClassUpgrade) -> R,
     sim_world: &ee_sim::World,
 ) -> Option<R> {
-    r::read_unit_in(r::UnitKey::of(unit), |world, u| world.upgrade(u.unit.stats?.raw() as u64).map(read), sim_world)
+    r::read_unit_in(r::UnitKey::of(unit), |world, u| world.upgrade(u.unit.stats?).map(read), sim_world)
 }
 
 pub(crate) fn portrait_unit_building(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {

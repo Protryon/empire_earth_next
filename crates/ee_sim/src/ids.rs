@@ -494,8 +494,8 @@ impl PlayerKey for usize {
     }
 }
 
-/// What a unit lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
-/// passes on. The integer forms go with the last `unit: u64`. A handle outlives its unit and then finds nothing.
+/// What a unit lookup takes: a handle, or a handle that may be missing. A handle outlives its unit and then finds
+/// nothing.
 pub trait UnitHandleKey: Copy {
     fn key(self) -> Option<UnitHandle>;
 }
@@ -514,8 +514,8 @@ impl UnitHandleKey for Option<UnitHandle> {
     }
 }
 
-/// What a lookup of a herd, a town, a pathing area, a map, a tile or a unit-class upgrade takes: the handle, a handle
-/// that may be missing, or the integer that code not yet converted passes on. The integer forms go with the last `u64` that names one of them.
+/// What a lookup of a herd, a town, a pathing area, a map, a tile or a unit-class upgrade takes: the handle, or a handle
+/// that may be missing.
 pub trait HandleKey<H>: Copy {
     fn key(self) -> Option<H>;
 }
@@ -537,12 +537,6 @@ macro_rules! handle_keys {
                 }
             }
 
-            impl HandleKey<$name> for u64 {
-                #[inline]
-                fn key(self) -> Option<$name> {
-                    $name::from_u64(self)
-                }
-            }
         )*
     };
 }

@@ -170,7 +170,7 @@ pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64, sim_world: &e
     read_unit_in(
         UnitKey::Id(id),
         |world, unit| {
-            let stats = world.upgrade(unit.unit.stats?.raw() as u64)?;
+            let stats = world.upgrade(unit.unit.stats?)?;
             let class = world.class(stats.class_id()?)?;
             class.fields.armor.get(usize::try_from(index).ok()?).copied().map(i64::from)
         },
@@ -184,7 +184,7 @@ pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim:
     read_unit_in(
         UnitKey::Id(id),
         |world, unit| {
-            let stats = world.upgrade(unit.unit.stats?.raw() as u64)?;
+            let stats = world.upgrade(unit.unit.stats?)?;
             stats.fields.armor.get(usize::try_from(index).ok()?).copied()
         },
         sim_world,

@@ -535,11 +535,8 @@ pub(crate) fn hot_key_units(
                             r.category = class.fields.category;
                         }
                         r.command = c.command_type();
-                        r.max_velocity = u
-                            .unit
-                            .stats
-                            .and_then(|id| world.upgrade(id.raw() as u64))
-                            .map_or(0.0, |s| s.fields.max_velocity);
+                        r.max_velocity =
+                            u.unit.stats.and_then(|id| world.upgrade(id)).map_or(0.0, |s| s.fields.max_velocity);
                     }
                     r.selected = selected.contains(&c.key());
                     // the aircraft's fields (of the complex unit)
@@ -559,7 +556,7 @@ pub(crate) fn hot_key_units(
                     r.c_max_hit_points = c
                         .unit_fields()
                         .stats
-                        .and_then(|id| world.upgrade(id.raw() as u64))
+                        .and_then(|id| world.upgrade(id))
                         .map_or(0, |s| s.fields.max_hit_points as i32);
                     if aircraft {
                         let at = c.container().unwrap_or(c).location();
@@ -713,7 +710,7 @@ pub(crate) fn status_box_view(
             UnitKey::of(unit),
             |world, u| {
                 let class = world.class(u.unit.unit_class?)?;
-                let stats = world.upgrade(u.unit.stats?.raw() as u64)?;
+                let stats = world.upgrade(u.unit.stats?)?;
                 let sc = stats.class_id().and_then(|id| world.class(id));
                 let c = &class.fields;
                 let s = &stats.fields;

@@ -8,8 +8,8 @@ use crate::world::unit::Unit;
 use crate::world::unit_class::UnitClass;
 
 /// The upgrades (fake addresses) at unit type 2 of the old world's player 1 and of the reload's.
-const OLD_UPGRADE: Option<StatsHandle> = StatsHandle::from_raw(0x0a1d_0000);
-const NEW_UPGRADE: Option<StatsHandle> = StatsHandle::from_raw(0x0e40_0000);
+const OLD_UPGRADE: Option<StatsHandle> = Some(StatsHandle::fixture(0x0a1d_0000));
+const NEW_UPGRADE: Option<StatsHandle> = Some(StatsHandle::fixture(0x0e40_0000));
 
 fn player(upgrade: Option<StatsHandle>) -> Box<Player> {
     let mut p = Box::new(Player::new());
@@ -44,7 +44,7 @@ fn init_stats_are_the_given_players_while_a_reload_shares_the_id() {
         u.unit.unit_class = Some(class);
         (loaded_handle, handle)
     });
-    assert_eq!(with_world(|w| w.player_handle(id)), with_world(|w| w.player(id).unwrap().as_handle()));
+    assert_eq!(with_world(|w| w.player_key(id)), with_world(|w| w.player(id).unwrap().key()));
 
     assert_eq!(with_world_mut(|w| assign_stats_in(w, unit, Some(loaded_handle))), Some(()));
     assert_eq!(stats(unit), NEW_UPGRADE);

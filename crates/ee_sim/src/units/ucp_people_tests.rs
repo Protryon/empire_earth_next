@@ -406,7 +406,7 @@ impl ConversionHost for Priest {
     ) -> Option<Option<crate::ids::PlayerHandle>> {
         target?;
         self.release(priest.unit, sim_world);
-        Some(crate::ids::PlayerHandle::from_raw(3))
+        Some(Some(crate::ids::PlayerHandle::fixture(3)))
     }
     fn play_full(&mut self, sound: crate::units::audio::Cue, _sim_world: &mut crate::World) {
         self.events.push(Play(sound.handle.raw_u64()))
@@ -425,7 +425,7 @@ impl ConversionHost for Priest {
             ConversionQuery::Direct(target) => (target, target),
             ConversionQuery::Area(area) => {
                 assert_eq!(area.converted, Some(UnitHandle::fixture(50)));
-                if area.stats.replace(StatsHandle::from_raw(60)).is_none() && self.area {
+                if area.stats.replace(Some(StatsHandle::fixture(60))).is_none() && self.area {
                     area.near = [11, 12].map(UnitHandle::fixture).to_vec();
                 }
                 loop {
@@ -433,7 +433,7 @@ impl ConversionHost for Priest {
                         self.edit_unit(priest, UnitEdit::SpendFaith(5), sim_world);
                         assert_eq!(
                             (area.stats, area.old_player),
-                            (Some(StatsHandle::from_raw(60)), crate::ids::PlayerHandle::from_raw(3))
+                            (Some(Some(StatsHandle::fixture(60))), Some(crate::ids::PlayerHandle::fixture(3)))
                         );
                         return ConversionProgress::Break(Some(crate::units::audio::Cue::mock(70)));
                     };
@@ -849,11 +849,8 @@ fn conversion_claim_rechecks_disable_reason_before_queuing_indicator_release() {
     assert_eq!(claim_target(&mut world, Some(priest), Some(target)), None);
     assert!(!world.has_outputs());
     world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0x1c;
-    let owner = world.player_handle(slot);
-    assert_eq!(
-        claim_target(&mut world, Some(priest), Some(target)),
-        Some((crate::ids::PlayerHandle::from_u64(owner), true))
-    );
+    let owner = world.player_key(slot);
+    assert_eq!(claim_target(&mut world, Some(priest), Some(target)), Some((owner, true)));
     assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(19))]);
     assert_eq!(world.units().get_by_handle(priest).unwrap().complex.conversion_effect.value, 19);
 }
@@ -874,7 +871,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     let mut area = ConversionArea {
         converted: Some(unit),
         old_player: None,
-        stats: Some(StatsHandle::from_raw(5)),
+        stats: Some(Some(StatsHandle::fixture(5))),
         near: vec![unit, unit, unit, UnitHandle::fixture(usize::MAX)],
     };
     let next = |area: &mut ConversionArea, world: &crate::World| {
@@ -887,7 +884,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     world.player_mut(owner).unwrap().rts.sees_all = false;
     assert_eq!(next(&mut area, &world), None);
     assert!(area.near.is_empty());
-    assert_eq!(area.stats, Some(StatsHandle::from_raw(5)));
+    assert_eq!(area.stats, Some(Some(StatsHandle::fixture(5))));
 }
 
 #[test]

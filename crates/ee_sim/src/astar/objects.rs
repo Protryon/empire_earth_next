@@ -549,8 +549,8 @@ pub fn free_object(owner: &dyn crate::world::game_hooks::GameWorld, h: AreaHandl
     owner.update(|w| w.areas_mut().free_by_handle(h));
 }
 
-/// What a lookup of a record that all three owners share takes: an area of a known owner, or the integer that code not
-/// yet converted passes on, whose owner is the table that lists it.
+/// What a lookup of a record that all three owners share takes: an area of a known owner, or one that may
+/// be missing.
 pub trait AreaKey: Copy {
     fn find(self, areas: &AreaTable, towns: &TownTable) -> Option<AreaRef>;
 }
@@ -574,20 +574,6 @@ macro_rules! area_keys {
 }
 
 area_keys! { AreaRef AreaHandle HerdHandle TownHandle }
-
-impl AreaKey for u64 {
-    fn find(self, areas: &AreaTable, towns: &TownTable) -> Option<AreaRef> {
-        let (town, area, herd) =
-            (TownHandle::from_u64(self)?, AreaHandle::from_u64(self)?, HerdHandle::from_u64(self)?);
-        if towns.contains(town) {
-            Some(town.into())
-        } else if areas.id_of(area).is_some() {
-            Some(area.into())
-        } else {
-            areas.herd_by_handle.contains(herd).then_some(herd.into())
-        }
-    }
-}
 
 /// An area handle can name one of three independently owned record types.
 /// Resolve it once, then project the requested fields within the same borrow.
@@ -1493,17 +1479,22 @@ mod tests {
         let herd = owner.update(|sim_world| new_herd(owner, 9, sim_world));
         for (h, serial) in [(AreaRef::Town(town), 17), (AreaRef::Herd(herd), 23)] {
             owner.update(|w| with_area_in(w, h, |a, _| a.serial = serial)).expect("area base");
-            assert!(owner.inspect(|w| inspect_continent_in(w, h.raw_u64(), |_| ())).is_none());
+            assert!(owner
+                .inspect(|w| inspect_continent_in(w, AreaHandle::fixture(h.raw_u64() as usize), |_| ()))
+                .is_none());
             assert_eq!(owner.inspect(|w| inspect_area_in(w, h, |a, _| a.serial)), Some(serial));
         }
-        assert!(owner.inspect(|w| w.towns().get(herd.raw_u64()).is_none()));
-        assert!(owner.inspect(|w| w.areas().herd_fields(town.raw_u64()).is_none()));
+        assert!(owner.inspect(|w| w.towns().get(TownHandle::fixture(herd.raw())).is_none()));
+        assert!(owner.inspect(|w| w.areas().herd_fields(HerdHandle::fixture(town.raw())).is_none()));
         owner.update(|sim_world| delete_town_storage(owner, town, sim_world));
         owner.update(|sim_world| delete_herd_storage(owner, herd, sim_world));
-        for h in [0, town.raw_u64(), herd.raw_u64()] {
-            assert!(owner.inspect(|w| inspect_area_in(w, h, |_, _| ())).is_none());
-            assert!(owner.inspect(|w| w.towns().get(h).is_none()));
-            assert!(owner.inspect(|w| w.areas().herd_fields(h).is_none()));
+        for h in [town.raw(), herd.raw()] {
+            let (town, herd) = (TownHandle::fixture(h), HerdHandle::fixture(h));
+            for area in [AreaRef::Town(town), AreaRef::Herd(herd), AreaRef::Pathing(AreaHandle::fixture(h))] {
+                assert!(owner.inspect(|w| inspect_area_in(w, area, |_, _| ())).is_none());
+            }
+            assert!(owner.inspect(|w| w.towns().get(town).is_none()));
+            assert!(owner.inspect(|w| w.areas().herd_fields(herd).is_none()));
         }
     }
 
@@ -1560,7 +1551,7 @@ mod tests {
         world.areas_mut().herd_fields_mut(h_herd).unwrap().id = 432;
         let fields = world.areas().herd_fields(h_herd).unwrap();
         assert_eq!(fields.id, 432);
-        assert!(world.areas().herd_fields(h_town.raw_u64()).is_none());
+        assert!(world.areas().herd_fields(HerdHandle::fixture(h_town.raw())).is_none());
         assert!(world.towns().get(h_town).is_some());
         assert!(area_ref_in(world.areas(), world.towns(), h_herd).is_some());
         assert!(area_ref_in(world.areas(), world.towns(), h_town).is_some());
@@ -1743,10 +1734,10 @@ mod tests {
             assert!(inspect_area_in(w, None::<AreaRef>, |_, _| ()).is_none());
             assert!(inspect_area_in(w, SEC, |_, _| ()).is_none());
             assert!(inspect_continent_in(w, SEC, |_| ()).is_none());
-            assert!(inspect_continent_in(w, TOWN.raw_u64(), |_| ()).is_none());
-            assert!(inspect_continent_in(w, HERD.raw_u64(), |_| ()).is_none());
+            assert!(inspect_continent_in(w, AreaHandle::fixture(TOWN.raw()), |_| ()).is_none());
+            assert!(inspect_continent_in(w, AreaHandle::fixture(HERD.raw()), |_| ()).is_none());
             assert!(inspect_sector_in(w, CONT, |_| ()).is_none());
-            assert!(inspect_sector_in(w, TOWN.raw_u64(), |_| ()).is_none());
+            assert!(inspect_sector_in(w, AreaHandle::fixture(TOWN.raw()), |_| ()).is_none());
         }
         assert!(with_area_in(&mut first, None::<AreaRef>, |_, _| ()).is_none());
         assert!(with_area_in(&mut first, SEC, |_, _| ()).is_none());

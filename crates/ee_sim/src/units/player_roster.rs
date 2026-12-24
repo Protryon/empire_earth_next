@@ -628,7 +628,7 @@ mod tests {
             pl.group_lists = Some(Default::default());
             let id = crate::ids::PlayerId::new(slot).unwrap();
             world.set_player(id, pl);
-            world.player(id).unwrap().as_handle()
+            world.player(id).unwrap().handle()
         };
         let first = install(&mut world, 2);
         let mut empty = RosterWalk::additions(5);
@@ -644,12 +644,12 @@ mod tests {
             world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running.push(id);
             goal
         };
-        let first_goal = running(&mut world, PlayerHandle::from_u64(first));
+        let first_goal = running(&mut world, Some(first));
         let mut walk = RosterWalk::removals(5);
         assert!(walk.advance(&mut world));
-        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==PlayerHandle::from_u64(first)));
+        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==Some(first)));
         let second = install(&mut world, 4);
-        let second_goal = running(&mut world, PlayerHandle::from_u64(second));
+        let second_goal = running(&mut world, Some(second));
         let store = crate::world::game_hooks::WorldStore::new(world);
         let mut host = super::super::group_host::GameGroups::for_owner(&store);
         store.update(|sim_world| walk.groups.as_mut().unwrap().deliver(&mut host, sim_world));
@@ -658,7 +658,7 @@ mod tests {
             assert!(w.goals().get(first_goal).is_none());
             assert!(w.goals().get(second_goal).is_some());
         });
-        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==PlayerHandle::from_u64(second)));
+        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==Some(second)));
         store.update(|sim_world| walk.groups.as_mut().unwrap().deliver(&mut host, sim_world));
         store.update(|w| {
             assert!(!walk.advance(w));

@@ -260,7 +260,7 @@ pub(super) fn run(
         }
         Op::FxTownPatrolGroup => sim_world
             .towns()
-            .get(c.h)
+            .get(ee_sim::ids::TownHandle::from_u64(c.h))
             .and_then(|obj| obj.town.patrol_group)
             .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
         Op::FxCommsValue => {
