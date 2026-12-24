@@ -118,11 +118,8 @@ impl Network<'_> {
         };
         let mut sequence = FastSelection::new(framing, frame.kind, frame.fast, server, local);
         let mut frame = Some(frame);
-        let mut selection = None;
         while let Some(step) = sequence.next_step() {
             match step {
-                SelectionStep::Lock => selection = Some(super::msg_direct::fast_selection_lock()),
-                SelectionStep::Unlock => drop(selection.take().expect("selection sequence holds its lock")),
                 SelectionStep::Decision(decision) => decision.record(&self.shared.recording),
                 SelectionStep::CurrentId => sequence.provide_id(with_selection_ids(|current, _| current)),
                 SelectionStep::LastId => {

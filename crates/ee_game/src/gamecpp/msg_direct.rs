@@ -87,14 +87,6 @@ pub(crate) fn system_mouse_buffered(used: bool) {
     }
 }
 
-// ---- the lobby's options (`gWorld.lobby_options`) and the communications' locks
-
-/// Hold the current server or client's selection lock until the selection sequence releases it.
-pub(super) fn fast_selection_lock() -> super::session_objs::SectionGuard {
-    let session = super::session_objs::current().expect("a current session");
-    super::session_objs::session_lock(session, super::session_objs::SessionLock::Fast)
-}
-
 // ---- the threads (the physics', the graphics', the data preloading's)
 
 /// Update the scenario with the received chat text.
