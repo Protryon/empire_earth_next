@@ -17,88 +17,6 @@ pub mod rts;
 // the Low-Level Engine's network messages
 pub mod lle;
 
-use ee_base as _;
-use ee_base as _;
-// the Input System's devices (ee_input/src/ffi.rs), called by ISKeyboard and ISMouse and the start-up; its entry
-// points import the window layer's PlatMouseSetRelative (absent from a test binary)
-#[cfg(not(test))]
-use ee_base as _;
-// the Error System (ee_error): Filter.txt, ESVerify, the native error, the checksum sets
-use ee_base as _;
-// the Time Manager (ee_time): TMPoll, TMTimer, the clocks
-use ee_base as _;
-// the Thread System (ee_ts): the locks, the events, the threads and their registry
-use ee_base as _;
-// the Utilities (ee_util): UGraph, U2DFractal, the shutdown list
-use ee_base as _;
-// the string classes' searches and tokenizers (ee_ustring)
-use ee_base as _;
-// the Graphics Engine's math and the table trigonometry (ee_ge/src/ffi.rs), called by the C++ GE classes and UMath.cpp
-use ee_render as _;
-// the Graphics Thread's and the camera's math (ee_gfx/src/ffi.rs), called by EECameraControl.cpp
-#[cfg(not(test))] // its FFI imports the C++ shim
-use ee_audio as _;
-#[cfg(not(test))] // its FFI imports the platform layer, absent from a test binary
-use ee_net_tcp as _;
-use ee_render as _;
-#[cfg(not(test))]
-use ee_render as _;
-#[cfg(not(test))] // its FFI imports the platform layer's window functions (absent from a test binary)
-use ee_render as _;
-// the Network Engine's whole classes (ee_net/src/ffi.rs), called by NESynchronousServer.cpp
-#[cfg(not(test))]
-// the sound manager behind SESoundManager.cpp: its FFI imports the C++ trampolines (ee_soundcpp_*)
-use ee_audio as _;
-use ee_base as _;
-#[cfg(not(test))] // its protocol imports the TCP plug-in's C ABI (ee_net_tcp, absent from a test binary)
-use ee_net as _;
-// the random map generator's `extern "C"` API (ee_rmap/src/ffi.rs) reaches the staticlib through this dependency
-use ee_sim as _;
-// formations (ee_formations/src/ffi.rs): the geometry the formation classes call
-use ee_sim as _;
-// the tile A* searches' storage and machine (ee_astar/src/ffi.rs), called by the C++ EEAIAStar* classes
-use ee_sim as _;
-// the combat and unit formulas (ee_combat/src/ffi.rs) the C++ unit methods call (ee/EECombatFormulas.h)
-use ee_sim as _;
-// the tech tree's research and prerequisites, the event effects' arithmetic, the calamities' timing (ee_tech/src/ffi.rs),
-// called by the C++ tech tree, EEEvent.cpp and the calamity classes
-use ee_sim as _;
-// the scenario manager's conditions, player choices and triggers (ee_scenario/src/ffi.rs), called by the C++
-// EESMCondition, EESMTrigger and EEScenarioManager over their host (Scenario Manager/EEScenarioHost.cpp)
-use ee_sim as _;
-// the app and world lane's classes (ee_app): the game options, settings, camera and ambient sounds behind their C++ classes
-// the data layer's `extern "C"` API (ee_data/src/ffi.rs) reaches the staticlib through this dependency
-use ee_data as _;
-
-// glTF -> .cem and PNG -> .sst (ee_openformats/src/ffi.rs): the open-format readers GEOpenFormatsFile.cpp calls
-use ee_render as _;
-
-// The platform layer (PlatFile, PlatThread, PlatSocket, PlatWindow on winit, PlatFont).
-use ee_base as _;
-
-// the unit registry behind EEUnitHandle<T> and the unit store (ee_units/src/ffi.rs), called by RTSUnit.cpp and
-// EEComplexUnit.cpp (EEUnitStoreMoved); its host imports the C++ world calls (EEUnitHost.cpp), absent from a test binary
-#[cfg(not(test))]
-use ee_sim as _;
-
-// the game messages' wire codec (ee_netmsg/src/ffi.rs), called by EEMessage.cpp's ExportMessage/ImportMessage
-use ee_sim as _;
-// the game screens' decisions (ee_screens: the settings form's presets and value tables) behind the C++ event classes
-// (the menus' FFI imports the C++ host's calls, absent from a test binary)
-// the computer player's leaves (ee_ai/src/ffi.rs): the next engine's save blocks, the AI manifest and the seat choice,
-// the name tables, called by EECPNextLua.cpp, EECPNextUnits.cpp, EECPEngine.cpp and EECPNext.cpp (the Lua runtime
-// imports the vendored Lua the C++ build compiles, absent from a test binary)
-#[cfg(not(test))]
-use ee_sim as _;
-
-/// Version of the Rust library's C interface; bumped when a seam changes incompatibly.
-pub const EE_RUST_ABI_VERSION: u32 = 1;
-
-/// Returns `EE_RUST_ABI_VERSION`.
-pub fn ee_rust_abi_version() -> u32 {
-    EE_RUST_ABI_VERSION
-}
-
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
 pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world::game_hooks::GameSession {
     init_with_owner(log).1
@@ -146,16 +64,6 @@ fn init_game(
     #[cfg(test)]
     let session = Default::default();
     (owner, session)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn abi_version_is_exported_unchanged() {
-        assert_eq!(ee_rust_abi_version(), EE_RUST_ABI_VERSION);
-    }
 }
 
 /// The crate ee_app before the restructure.
