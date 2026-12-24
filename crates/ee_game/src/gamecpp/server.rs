@@ -175,9 +175,6 @@ impl SessHost for session_objs::Frame {
         // (no live client: slot 0; nothing reaches a slot without one)
         n(self).client.and_then(|c| c.my_send_to_slot()).unwrap_or(0)
     }
-    fn num_players(&self) -> u8 {
-        n(self).sv_get(EeNetSvGet::NumberOfPlayers) as u8
-    }
     fn world_players(&self, sim_world: &ee_sim::World) -> u32 {
         sim_world.rts_record.mNumPlayers
     }

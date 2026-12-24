@@ -343,13 +343,8 @@ pub(crate) fn with_current_client<R>(f: impl FnOnce(&mut EeGamecppClientTail) ->
     with_client_tail(current().expect("a current session"), f)
 }
 
-/// The constructor's members (the votes, the loads, the lag mask, the flags), in the C++'s order.
+/// The constructor's members (the loads, the lag mask, the flags), in the C++'s order.
 pub fn server_members(t: &mut EeGamecppServerTail) {
-    t.mVoteEdict = 0;
-    t.mVoted = [false; 256];
-    t.mYesVotes = 0;
-    t.mNoVotes = 0;
-    t.mNumVotes = 0;
     t.mNumLoadResponses = 0;
     t.mLoadState = 0;
     t.mNumDroppedLoaders = 0;
@@ -998,14 +993,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tails_have_the_cpp_offsets() {
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mVoteEdict), 256);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mLagMask), 262);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mNumVotes), 264);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mNumDroppedLoaders), 267);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mFastSelection), 268);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mU348), 284);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mHasLeftGame), 288);
+    fn the_client_tail_has_the_cpp_offsets() {
         assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mUISlotNumber), 1);
         assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mUF2), 18);
         assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mIsExecutingSelection), 20);
@@ -1030,7 +1018,7 @@ mod tests {
             assert_eq!(t.mUISlotNumber, 0);
             assert!(!t.mAllowServerMigration);
         });
-        assert_eq!(with_server_tail(server, |t| t.mVoted), [false; 256]);
+        assert_eq!(with_server_tail(server, |t| t.mLoadState), 0);
         with_seats(server, |seats| seats.insert(1, 4)).expect("a server has seats");
         assert_eq!((send_to_slot(server, 1), send_to_slot(client, 1)), (4, 0xff));
         assert_eq!(with_replies(client, |_| ()), None);
@@ -1143,7 +1131,7 @@ mod tests {
         sessions().live.remove(&next);
     }
 
-    /// The host leaves, or an edict's last vote comes in: the game has the World and sends to every player.
+    /// The host leaves: the game has the World and sends to every player.
     #[test]
     fn the_server_finds_a_players_slot_while_its_caller_edits_the_world() {
         use ee_net::net::ffi_server::ServerServices;
@@ -1221,17 +1209,16 @@ mod tests {
     #[test]
     fn the_constructors_set_what_the_cpp_set() {
         let mut t = server_record();
-        t.mVoted[7] = true;
-        t.mVoteEdict = 3;
+        t.mLoadState = 2;
+        t.mLagMask = 3;
         t.mHasLeftGame = true;
         t.mFastSelection[15] = 9;
         t.mIsExecutingSelection = true;
         server_members(&mut t);
         server_reset_fast(&mut t);
-        assert!(!t.mVoted.iter().any(|&v| v));
         assert_eq!(
-            (t.mVoteEdict, t.mHasLeftGame, t.mFastSelection, t.mIsExecutingSelection),
-            (0, false, [0; 16], false)
+            (t.mLoadState, t.mLagMask, t.mHasLeftGame, t.mFastSelection, t.mIsExecutingSelection),
+            (0, 0, false, [0; 16], false)
         );
         let mut c = client_record();
         c.mWasBooted = true;

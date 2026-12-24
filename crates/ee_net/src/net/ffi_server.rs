@@ -31,7 +31,6 @@ pub enum EeNetSvGet {
     GameWasPublished,
     LastCtMessageId,
     MaxPlayers,
-    NumberOfPlayers,
     ProcessingSendToAllAndWait,
     PTsPerCt,
     SendInterval,

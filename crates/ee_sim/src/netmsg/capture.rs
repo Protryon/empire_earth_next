@@ -24,6 +24,9 @@ const SWEEP_TYPES: [u8; 107] = [
     0x90, 0x82, 0x93, 0x83, 0x84, 0xa0, 0xa2, 0x74, 0xa1, 0x96, 0x48, 0x4e, 0xa5, 0x9c, 0x80, 0x99, 0x66, 0x54, 0x8f,
     0x5d, 0x5e, 0x8a, 0x63, 0x65, 0x62, 0x4b, 0x7a, 0x77, 0x6f, 0x9e, 0xae,
 ];
+/// The types of the edict votes and their lengths, gone from the game. The capture draws their random bytes all the same,
+/// so that the types after them keep the payloads the C++ made.
+const GONE: [(u8, u32); 5] = [(0x41, 7), (0x42, 9), (0x43, 12), (0x46, 7), (0x47, 9)];
 const STRING_LENGTHS: [u32; 8] = [0, 1, 2, 7, 31, 64, 255, 300];
 const IDS: [u32; 15] = [
     0, 1, 0xff, 0x100, 0x1ff, 0xffff, 0x10000, 0xffff00, 0xffffff, 0x1000000, 0x7fffffff, 0x80000000, 0xffffffff,
@@ -277,6 +280,11 @@ impl Sweep {
             EE_NETMSG_SWEEP_CIV_UPGRADES, EE_NETMSG_SWEEP_FIXED, EE_NETMSG_SWEEP_STRING, EE_NETMSG_SWEEP_THESE_UNITS,
         };
         for &message_type in &SWEEP_TYPES {
+            if let Some(&(_, length)) = GONE.iter().find(|(gone, _)| *gone == message_type) {
+                // (the last four of the nine patterns are random)
+                self.pattern(&mut Vec::new(), 4 * length, 5);
+                continue;
+            }
             let row = ee_netmsg_sweep_shape(message_type);
             for p in 0..9u32 {
                 match row.kind {

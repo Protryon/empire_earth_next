@@ -535,7 +535,6 @@ pub struct Server<H: ServerHost> {
     reconnects: Mutex<Reconnects>,
     pts_per_ct: AtomicU8,
     max_players: u8,
-    number_of_players: AtomicU8,
     ping: AtomicBool,
     /// The original's record is older than the rule that only a seated client sends: its clients have no seats.
     #[cfg(test)]
@@ -585,7 +584,6 @@ impl<H: ServerHost> Server<H> {
             reconnects: Mutex::default(),
             pts_per_ct: AtomicU8::new(a.pts_per_ct),
             max_players: a.max_players,
-            number_of_players: AtomicU8::new(0),
             ping: AtomicBool::new(false),
             #[cfg(test)]
             takes_from_all: AtomicBool::new(false),
@@ -678,7 +676,6 @@ impl<H: ServerHost> Server<H> {
             SvGet::GameWasPublished => self.published as u32,
             SvGet::LastCtMessageId => self.last_ct_message_id.load(SeqCst),
             SvGet::MaxPlayers => self.max_players as u32,
-            SvGet::NumberOfPlayers => self.number_of_players.load(SeqCst) as u32,
             SvGet::ProcessingSendToAllAndWait => self.awaited().is_some().into(),
             SvGet::PTsPerCt => self.pts_per_ct.load(SeqCst) as u32,
             SvGet::SendInterval => self.send_interval.load(SeqCst),

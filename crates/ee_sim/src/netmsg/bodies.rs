@@ -213,7 +213,6 @@ const UNIT_SET_FANATICS: usize = 0x2f;
 
 /// The message types (ee/EEMessageID.h).
 pub mod t {
-    pub const EDICT_PROPOSAL: u8 = 0x41;
     pub const PAY_TRIBUTE: u8 = 0x44;
     pub const SELECT_UNIT: u8 = 0x48;
     pub const ADD_UNIT_TO_SELECTED_GROUP: u8 = 0x49;
@@ -2299,37 +2298,6 @@ mod tests {
                 notice.deliver(h, sim_world);
             }
         }
-    }
-
-    #[test]
-    fn a_busy_edict_keeps_the_first_vote_but_still_resets_the_timer() {
-        let sim_world = &mut crate::World::new();
-        let mut live = Script::default();
-        let mut replay = crate::World::new();
-        let kind = t::EDICT_PROPOSAL;
-        for edict in [0x8003u16, 42] {
-            live.simulation_owner().update(|world| {
-                let mut saved = world.physics_snapshot(None);
-                saved.mF84 = 3.5;
-                world.install_legacy_physics(saved);
-            });
-            let mut saved = replay.physics_snapshot(None);
-            saved.mF84 = 5.0;
-            replay.install_legacy_physics(saved);
-            let mut bytes = record(kind, &[(1, &edict.to_le_bytes())]);
-            run(&mut live, kind, &mut bytes, &[], sim_world);
-            AcceptedCommand::decode(3, kind, &mut bytes).unwrap().apply_in(&mut replay);
-            live.simulation_owner().inspect(|world| {
-                assert_eq!((world.voting.mEdict, world.voting.mU06), (-0x7ffd, 15));
-                assert_eq!(world.saved_physics().mF84, 0.0);
-                assert_eq!(replay.voting, world.voting);
-                assert_eq!(replay.saved_physics().mF84, 0.0);
-            });
-        }
-        assert!(live.world.is_empty());
-        replay.clear();
-        assert_eq!(replay.voting, Default::default());
-        assert_ne!(live.simulation_owner().inspect(|world| world.voting), replay.voting);
     }
 
     #[test]
