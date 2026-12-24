@@ -1,0 +1,36 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -969,6 +969,33 @@
+     end
+     local cands = candidates(g, cx, cy, radius)
+     local fighting, land = fight(g, recs, cands)
++    if full_post and g.task == "defend" and g.role == "pool" and not g.sea
++        and tx >= 0 and #recs >= 6 then
++        local freq, first, force = {}, nil, 0
++        for _, u in ipairs(recs) do
++            local target = g.aims[u.id] or (u.action == "attack" and u.target)
++            if target and target > 0 then
++                freq[target] = (freq[target] or 0) + 1
++                if freq[target] > force then first, force = target, freq[target] end
++            end
++        end
++        if force >= 3 then
++            local f = ai.unit(first)
++            local want, active, x, y, workers, kind = 0, 0, -1, -1, -1, "-"
++            if f then
++                x, y, kind = f.x, f.y, f.type
++                workers = #ai.units{category = "citizen", near = {x, y, (f.range or 0) // 100 + 3}, limit = 1}
++            end
++            for _, u in ipairs(recs) do
++                if g.aims[u.id] == first then want = want + 1 end
++                if u.action == "attack" and u.target == first then active = active + 1 end
++            end
++            print(string.format("classic_lua pool.trace gid=%d n=%d x=%d y=%d home=%d,%d cap=%d"
++                .. " target=%d class=%s at=%d,%d count=%d want=%d active=%d worker=%d",
++                g.id, #recs, cx, cy, tx, ty, view.claim_range or 0, first, kind, x, y,
++                force, want, active, workers))
++        end
++    end
+     if fighting > 0 then
+         set_state(g, "fighting")
+         local others = false
