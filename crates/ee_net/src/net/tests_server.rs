@@ -577,6 +577,49 @@ fn the_server_golden_replays() {
     }
 }
 
+/// A client out of sync is told of its removal while its connection still stands: no tick reaches it afterwards.
+#[test]
+fn a_removed_client_is_told_before_its_connection_goes() {
+    let mut lines: Vec<String> = sequences().swap_remove(0).into_iter().take_while(|line| line != "ret 0").collect();
+    lines.extend(TOLD_REMOVAL.lines().map(str::to_string));
+    std::thread::spawn(move || replay(lines)).join().expect("the removal's calls");
+}
+
+/// Player 2 of the client on slot 1 is removed as out of sync.
+const TOLD_REMOVAL: &str = "ret 0
+call slot 1 1
+ret 0
+call remove 1 1 1 0
+op s30 1
+= 0
+op s33 1
+= 1
+op s30 1
+= 0
+op s30 2
+= 1
+op s33 2
+= 1
+op s30 2
+= 1
+op s19 43 2 1 0 1
+= m1
+op x5 1 m1
+= 0
+op x5 1 m1
+= 0
+op x5 1 m1
+= 0
+op x17 1
+= 0
+op s17 m1 1
+= 0
+op 13 m1
+= 0
+ret 0
+call free
+ret 0";
+
 #[test]
 fn the_record_reaches_the_lockstep_paths() {
     let s: Vec<String> = sequences().into_iter().flatten().collect();
