@@ -984,12 +984,14 @@ pub fn chain_ids(world: &crate::World) -> Vec<u32> {
     placed_units(world).map(|unit| unit.expect("saved unit").rts.unit_id).collect()
 }
 
+/// The units of a saved chain: each once, in nondecreasing X order.
 fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(UnitHandle, i32)>) -> Option<Vec<UnitHandle>> {
     let mut last_x = i32::MIN;
     let mut units = Vec::with_capacity(saved.len());
+    let mut seen = std::collections::BTreeSet::new();
     for &id in saved {
         let (unit, x) = lookup(id)?;
-        if x < last_x {
+        if x < last_x || !seen.insert(unit) {
             return None;
         }
         last_x = x;
@@ -999,7 +1001,7 @@ fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(UnitHandle, i32)
 }
 
 /// Validate against the loading world's own player buckets. No links change
-/// until every saved ID resolves to a placed unit in nondecreasing X order.
+/// until every saved ID resolves to another placed unit in nondecreasing X order.
 pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
     if placed_units(world).count() != saved.len() {
         return false;
@@ -1478,9 +1480,6 @@ impl Pending {
                 .then_some((handle, unit.rts.tile_or_far()[0]))
         })
         .ok_or("invalid native unit chain")?;
-        if order.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
-            return Err("duplicate native chain member");
-        }
         let mut steps = Vec::with_capacity(lists.len());
         for (list, ids) in StepList::SAVE_ORDER.into_iter().zip(&lists) {
             let change = ListChange::begin(world, list, ids, &mut String::new());

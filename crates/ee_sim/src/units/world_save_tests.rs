@@ -493,6 +493,10 @@ fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
     assert!(warnings.contains("loaded units are not the saved ones"));
     assert!(warnings.contains("saved stepped unit 77"));
     assert_eq!(chain_ids(&w), [2, 5, 9]);
+    // A unit named twice leaves the chain as it is, too.
+    let warnings = Pending::UnitOrder(vec![2, 2, 9], [vec![5, 9], vec![], vec![2]]).apply(&mut w).unwrap().warnings;
+    assert!(warnings.contains("loaded units are not the saved ones"));
+    assert_eq!(chain_ids(&w), [2, 5, 9]);
 }
 
 /// A map of two by two tiles, with these units on the tile at (1, 0).
