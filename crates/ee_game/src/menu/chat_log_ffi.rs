@@ -28,15 +28,15 @@ pub(crate) fn lines(owner: &WorldCell) -> Vec<crate::menu::chat::ChatEntry> {
 }
 
 #[cfg(not(test))]
-struct HostFile(ee_base::fs::FileHandle);
+struct HostFile<'f>(&'f mut ee_base::fs::GameFile);
 
 #[cfg(not(test))]
-impl crate::menu::chat_log::ChatLogFile for HostFile {
+impl crate::menu::chat_log::ChatLogFile for HostFile<'_> {
     fn read_u32(&mut self) -> (i32, u32) {
         es_direct::cl_read_ulong(self.0)
     }
     fn read_string(&mut self) -> (i32, Vec<u8>) {
-        es_direct::cl_read_string(&mut self.0)
+        es_direct::cl_read_string(self.0)
     }
     fn read_colour(&mut self) -> (i32, [f32; 3]) {
         es_direct::cl_read_colour(self.0)
@@ -53,7 +53,7 @@ impl crate::menu::chat_log::ChatLogFile for HostFile {
 }
 
 #[cfg(not(test))]
-pub(crate) fn chat_log_io(owner: &WorldCell, file: crate::gamecpp::persistent::Pf, save: bool) -> i32 {
+pub(crate) fn chat_log_io(owner: &WorldCell, file: &mut crate::gamecpp::persistent::Pf<'_>, save: bool) -> i32 {
     let mut file = HostFile(file.0);
     if save {
         crate::menu::chat_log::save(&owner.ui.chat_log, &mut file)

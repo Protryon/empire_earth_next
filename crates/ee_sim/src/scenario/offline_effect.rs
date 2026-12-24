@@ -15,6 +15,8 @@ use crate::scenario::lists::ScenarioElementKind::Effects;
 use crate::scenario::player::{Plan, SetAttribute};
 use crate::scenario::player_effects::change_trigger_in;
 use crate::scenario::{round::PopulationRules, trigger_members::OfflineTrigger, world_views::ScenarioEdit};
+#[cfg(not(test))]
+use crate::unit_ids::Domains;
 use crate::units::game_over::OfflineVictory;
 use crate::world::game_hooks::GameWorld;
 
@@ -483,7 +485,7 @@ fn check_object(
                 return Err(unsupported);
             }
             if world.upgrade(root.unit.mStats).is_none()
-                || class.fields.mDomains & crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8 != 0
+                || class.fields.mDomains.has(Domains::AIR)
                 || class.fields.has_role(ee_data::unit_roles::Role::Airplane)
                 || unit.air
                 || unit.flies()

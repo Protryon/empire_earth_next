@@ -219,7 +219,7 @@ mod tests {
         let mut player = crate::world::Player::new();
         player.statistics.mName = crate::wide_text::WideText::from_bytes(b"player");
         player.statistics.mEndTime = 12;
-        player.stats_store.set(3, 17, 5, 0);
+        player.stats_store.set(3, 17, 5, crate::units::player_stats::Recording::On);
         assert_eq!(player.stats_store.last(3), 17);
         clear_statistics(&mut player);
         assert_eq!(player.stats_store.last(3), 0);

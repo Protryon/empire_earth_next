@@ -1,6 +1,5 @@
-//! Archive members and persistent chunk I/O.
+//! Persistent chunk I/O.
 
-use crate::fs::archive_obj::ArchiveFile;
 use crate::fs::chunk::Chunk;
 use crate::fs::error::{Error, Result};
 use crate::fs::memfile::MemoryBuffer;
@@ -30,14 +29,6 @@ impl Chunk {
         self.finish_save(major, minor, tag);
         Ok(())
     }
-}
-
-/// `FSArchive::FindFile`: the member of the lower-cased name, decompressed into a new `FSMemoryFile` named after
-/// the archive, and whether the decompression succeeded (the file is made on any hit); `None` on a miss.
-pub fn archive_find_file(a: &ArchiveFile, name: &[u8]) -> Option<(crate::fs::path_obj::FoundFile, Result<()>)> {
-    let lower = super::path::archive_key(name);
-    let (member, result) = a.find_member(&lower)?;
-    Some((crate::fs::path_obj::new_archive_member(a, &lower, member), result))
 }
 
 #[cfg(test)]

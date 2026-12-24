@@ -11,7 +11,7 @@ use super::save;
 use super::store::ScenarioStore;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::save_versions::LoadSource;
-use ee_base::fs::{Error, FileHandle, FsFile, FsWrite, MemoryBuffer};
+use ee_base::fs::{Error, FsFile, FsWrite, GameFile, MemoryBuffer};
 
 use super::trigger_members::TriggerList;
 use ee_base::fs::ResultCode as _;
@@ -88,7 +88,7 @@ enum StreamTarget {
     Message(ScenarioManagerId, usize),
 }
 
-/// Check lengths before allocating from an untrusted snapshot. FileHandle
+/// Check lengths before allocating from an untrusted snapshot. GameFile
 /// keeps the legacy loader's partial-read and error behavior.
 pub(super) trait ScenarioFile: FsFile + FsWrite {
     fn remaining_bytes(&self) -> Option<&[u8]> {
@@ -111,7 +111,7 @@ pub(super) trait ScenarioFile: FsFile + FsWrite {
     }
 }
 
-impl ScenarioFile for FileHandle {}
+impl ScenarioFile for GameFile {}
 
 impl ScenarioFile for MemoryBuffer {
     fn remaining_bytes(&self) -> Option<&[u8]> {
@@ -119,7 +119,7 @@ impl ScenarioFile for MemoryBuffer {
     }
 }
 
-struct EeScenarioStream<'a, F = FileHandle> {
+struct EeScenarioStream<'a, F = GameFile> {
     store: &'a mut ScenarioStore,
     file: &'a mut F,
     target: StreamTarget,
@@ -772,11 +772,11 @@ mod tests {
             assert_eq!(stream.write_float(1.25), 0);
             assert_eq!(stream.write_bool(true), 0);
             assert_eq!(stream.write_bool(false), 0);
-            assert_eq!(stream.file.set_position(0, 0, false), Ok(()));
+            assert_eq!(stream.file.as_file_mut().set_position(0, 0, false), Ok(()));
             let mut bytes = [0u8; 14];
             assert_eq!(stream.file.read_bytes(&mut bytes).code(), 0);
             assert_eq!(&bytes, &[0x67, 0x45, 0x23, 0x81, 0xfe, 0xff, 0xff, 0xff, 0, 0, 0xa0, 0x3f, 1, 0]);
-            assert_eq!(stream.file.set_position(0, 0, false), Ok(()));
+            assert_eq!(stream.file.as_file_mut().set_position(0, 0, false), Ok(()));
             let (mut u, mut i, mut f, mut flag) = (0, 0, 0., false);
             assert_eq!(stream.read_ulong(&mut u), 0);
             assert_eq!(stream.read_long(&mut i), 0);
@@ -793,8 +793,9 @@ mod tests {
     fn scenario_file(scenario: bool, test: impl FnOnce(&mut EeScenarioStream<'_>, ScenarioManagerId)) {
         use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
         let owner = crate::scenario::world_views::TestOwner::new();
-        let mut memory = MemoryFile::new(MemoryBuffer::new(1024, true, 1)).into_spec();
-        FileHandle::lend_spec(&mut memory.0, |mut file| {
+        let mut memory = MemoryFile::new(MemoryBuffer::new(1024, true, 1));
+        {
+            let file = GameFile::of_memory(&mut memory);
             // The non-reentrant fixture catches any attempt to reacquire the World
             // during scalar, child record, or manager I/O.
             let source = if scenario { LoadSource::Scenario } else { LoadSource::SavedGame };
@@ -804,7 +805,7 @@ mod tests {
                 test(
                     &mut EeScenarioStream {
                         store,
-                        file: &mut file,
+                        file,
                         target: StreamTarget::Manager(mid, source),
                         version: (1, 300),
                     },
@@ -812,7 +813,7 @@ mod tests {
                 );
                 store.remove_manager(mid);
             });
-        });
+        }
     }
 
     #[test]
@@ -828,20 +829,20 @@ mod tests {
             let mut expected = vec![2, 0, 0, 0, b'A', 0, 2, 0, 0, 0, b'H', 0];
             expected.extend([1, 0, 0, 0, 0].repeat(4));
             expected.extend([2, 0, 0, 0, b'X', 0]);
-            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+            assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
             let mut read = vec![0; expected.len()];
             assert_eq!(s.file.read_bytes(&mut read).code(), 0);
             assert_eq!(read, expected);
             // Standalone campaign media uses the same bytes as a manager record.
             let mut media = super::super::elements::EESMMediaStrings::new();
-            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+            assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
             assert_eq!(media_io(&mut media, s.file, false), 0);
             assert_eq!(media.mAftermath.bytes(), b"A");
             assert_eq!(media.mHints.bytes(), b"H");
             assert_eq!(media.mMapFile.bytes(), b"X");
             media.destroy();
             s.store.manager_mut(mid).unwrap().media_strings.mHints.assign_str("changed");
-            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+            assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
             assert_eq!(s.media(false), 0);
             assert_eq!(s.store.manager(mid).unwrap().media_strings.mHints.bytes(), b"H");
         });
@@ -878,7 +879,7 @@ mod tests {
                 };
                 assert_eq!(record_io_in(s.store, kind, id, s.file, s.version, true), 0);
                 s.store.remove_element(id);
-                assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+                assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
                 assert_eq!(s.element_load(kind), 0);
                 assert_eq!(s.element_count(kind), u32::from(keep));
                 if kind == Triggers {
@@ -916,10 +917,10 @@ mod tests {
                 msg.mFields.mIsCinematic = true;
             }
             assert_eq!(s.messages(true), 0);
-            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+            assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
             // A three-message count followed by only the first complete record.
             assert_eq!(s.write_ulong(3), 0);
-            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+            assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
             s.store.manager_mut(mid).unwrap().messages.resize(0);
             assert_ne!(s.messages(false), 0);
             let msgs = &s.store.manager(mid).unwrap().messages.items;
@@ -1010,12 +1011,12 @@ mod tests {
             s.version = crate::save_versions::CURRENT;
             let bytes = manager_save_bytes(s.store, mid).unwrap();
             assert_eq!(manager_save_in(s.store, mid, s.file, s.version), 0);
-            assert_eq!(s.file.length().unwrap() as usize, bytes.len());
-            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+            assert_eq!(s.file.as_file().length().unwrap() as usize, bytes.len());
+            assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
             let mut written = vec![0; bytes.len()];
             s.file.read_value(&mut written).unwrap();
             assert_eq!(written, bytes);
-            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+            assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
             let copy = s.store.new_manager();
             super::super::lists::reset(s.store, copy, Some(copy));
             assert_eq!(manager_load_in(s.store, copy, s.file, s.version, LoadSource::SavedGame), 0);
@@ -1046,7 +1047,7 @@ mod tests {
             let copy = s.store.new_manager();
             for source in [LoadSource::SavedGame, LoadSource::Scenario, LoadSource::SavedGame] {
                 super::super::lists::reset(s.store, copy, Some(copy));
-                assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+                assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
                 assert_eq!(manager_load_in(s.store, copy, s.file, s.version, source), 0);
                 let loaded = s.store.manager(copy).unwrap().lists.list(Pending);
                 assert_eq!(loaded.len(), usize::from(source == LoadSource::SavedGame));
@@ -1064,7 +1065,7 @@ mod tests {
             }
             assert_eq!(s.write_bool(true), 0);
             assert_eq!(s.write_ulong(10), 0);
-            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+            assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
             assert_ne!(manager_load_in(s.store, mid, s.file, s.version, LoadSource::SavedGame), 0);
             let entries = &s.store.manager(mid).unwrap().timed.entries;
             assert_eq!(entries.len(), 1);

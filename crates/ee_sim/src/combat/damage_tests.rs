@@ -4,6 +4,7 @@ use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
 use crate::combat::EeCombatDamageOut;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::Domains;
 use ee_base::math::types::GeTransformation;
 use std::collections::BTreeMap;
 
@@ -712,7 +713,7 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(2);
     let mut ship = UnitClass::new();
-    ship.fields.mDomains = 8;
+    ship.fields.mDomains = Domains::SPACE;
     world.unit_classes_mut().insert(class, ship);
     let (attacker, source) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut stats = UnitClassUpgrade::new(None);

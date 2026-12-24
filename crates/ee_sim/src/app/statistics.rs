@@ -9,7 +9,7 @@
 
 use crate::ids::PlayerHandle;
 use crate::units::player_stats::{
-    EeUnitsPlayerStats, EeUnitsStatsHistoryTail, EeUnitsStatsRecordTail, RecordContext, STATS_RECORD_CLEAR,
+    EeUnitsPlayerStats, EeUnitsStatsHistoryTail, EeUnitsStatsRecordTail, RecordContext, Recording, STATS_RECORD_CLEAR,
 };
 
 /// One player's end-of-game record (`EEStatisticsRecord`; record 0 is gaia's).
@@ -74,7 +74,7 @@ pub struct ScoreSheet {
     match_state: StatsWorld,
     slots: Vec<ScoreData>,
     time: u32,
-    flags: u32,
+    recording: Recording,
 }
 
 pub struct ArchiveSettings {
@@ -138,7 +138,7 @@ impl ScoreSheet {
             },
             slots,
             time,
-            flags: settings.recording.flags(),
+            recording: settings.recording.recording(),
         }
     }
 
@@ -148,9 +148,9 @@ impl ScoreSheet {
 
     /// Only draws from `world`. Its players keep their statistics until the scores are published.
     pub fn calculate(self, world: &mut crate::World) -> FinalScores {
-        let Self { match_state, slots, time, flags } = self;
+        let Self { match_state, slots, time, recording } = self;
         let session = world.shared.clone();
-        let mut scoring = Scoring { slots, time, flags, world };
+        let mut scoring = Scoring { slots, time, recording, world };
         let scores = record_statistics(&mut scoring, &match_state);
         FinalScores { session, slots: scoring.slots, scores, end_time: time }
     }
@@ -181,7 +181,7 @@ impl FinalScores {
                 let pl = world.player_by_handle(roster[score.slot]).expect("history player");
                 let mut statistics = (*pl.stats_store).clone();
                 if let Some(played) = score.play_time {
-                    statistics.set(0x18, played as u32, time, archive.recording.flags());
+                    statistics.set(0x18, played as u32, time, archive.recording.recording());
                 }
                 let statistics_end_time = pl.statistics.mEndTime;
                 let color = pl.objects.mColor;
@@ -265,7 +265,7 @@ pub(super) struct ScoreData {
 pub(super) struct Scoring<'a> {
     pub slots: Vec<ScoreData>,
     pub time: u32,
-    pub flags: u32,
+    pub recording: Recording,
     pub world: &'a mut crate::World,
 }
 impl StatsHost for Scoring<'_> {
@@ -289,7 +289,7 @@ impl StatsHost for Scoring<'_> {
         self.slots[slot].stats.compact_epochs();
     }
     fn set(&mut self, slot: usize, series: i32, value: i32) {
-        self.slots[slot].stats.set(series as usize, value as u32, self.time, self.flags);
+        self.slots[slot].stats.set(series as usize, value as u32, self.time, self.recording);
     }
     fn cap(&self, slot: usize, r: usize) -> i32 {
         self.slots[slot].caps[r]

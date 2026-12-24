@@ -210,7 +210,6 @@ const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const UNIT_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
 const CATEGORY_AIRPLANE: u32 = 3;
 const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
-const MOVEMENT_SEA: u8 = 4;
 const UNIT_SET_FANATICS: usize = 0x2f;
 
 /// The message types (ee/EEMessageID.h).

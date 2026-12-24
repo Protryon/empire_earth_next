@@ -4,6 +4,7 @@ use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Error, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
+use ee_sim::unit_ids::Domains;
 use ee_sim::units::game_over::OfflineVictory;
 use ee_sim::world::{game_hooks::WorldStore, Group, GroupKind, Player, Unit, UnitClass};
 
@@ -59,7 +60,7 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
     let class = ClassId::new(4);
     let units = store.update(|world| {
         let mut row = UnitClass::new();
-        row.fields.mDomains = 4;
+        row.fields.mDomains = Domains::SEA;
         row.fields.mInnerCollisionSphere = 1.;
         row.fields.mOuterCollisionSphere = 2.;
         world.unit_classes_mut().insert(class, row);

@@ -7,6 +7,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut, LaunchKind};
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 #[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
@@ -36,7 +37,7 @@ pub struct ClassProfile {
     pub physics: bool,
     pub unit_type: i64,
     pub orbits_planet: bool,
-    pub domains: u8,
+    pub domains: Domains,
     pub pitch: bool,
     pub roll: bool,
     pub goal_queues: u32,
@@ -88,7 +89,7 @@ impl ClassProfile {
     }
 
     pub(super) fn reaches_planet(self) -> bool {
-        i64::from(self.domains) & MOVEMENT_AIR != 0 || self.orbits_planet
+        self.domains.has(Domains::AIR) || self.orbits_planet
     }
 }
 
@@ -263,7 +264,6 @@ const CATEGORY_MINING_BUILDING: i64 = 0x18;
 const CATEGORY_GATE: i64 = 0x19;
 const CATEGORY_FORTRESS: i64 = 0x1d;
 pub(super) const CATEGORY_BOMB: i64 = 0xb;
-const MOVEMENT_AIR: i64 = 1;
 pub(super) const ACTION_IDLE: u32 = 5000;
 const ACTION_PREPARE_TO_MOVE: u32 = 8000;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`

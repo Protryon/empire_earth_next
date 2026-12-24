@@ -146,13 +146,13 @@ impl ImpactRequest {
         let kinds = super::uck_dispatch::class_kinds(world, class);
         let actor = rec::unit_in(world, unit);
         let mut input = EeCombatImpactIn::default();
-        if kinds & EE_CLASS_KIND_TORPEDO != 0 {
+        if kinds.is(ClassKinds::TORPEDO) {
             if water {
                 return None;
             }
             input.kind = ImpactKind::TorpedoGround;
             input.position = super::unit_geom::position_of_in(world, unit);
-        } else if kinds & EE_CLASS_KIND_MISSILE != 0 {
+        } else if kinds.is(ClassKinds::MISSILE) {
             input.kind = if water { ImpactKind::MissileWater } else { ImpactKind::MissileGround };
             if let Some(u) = actor {
                 let m = &u.physical_model.location.m;
@@ -167,7 +167,7 @@ impl ImpactRequest {
                 input.launcher_cp_base = i32::from(launcher == 749);
                 input.launcher_missile_base = i32::from(launcher == 67);
             }
-        } else if kinds & EE_CLASS_KIND_PROJECTILE != 0 {
+        } else if kinds.is(ClassKinds::PROJECTILE) {
             if water {
                 input.kind = ImpactKind::ProjectileWater;
                 input.flight_time = actor.map_or(0, |u| u.complex.mFlightTime);

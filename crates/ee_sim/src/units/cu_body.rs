@@ -8,6 +8,7 @@
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitSetHandle};
+use crate::unit_ids::Domains;
 use crate::units::cu_records::{
     Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery, SlotPlayer,
 };
@@ -23,8 +24,6 @@ const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
 const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// the building categories of the dead-unit statistics (building, building 19, gate, mining building, fortress)
 const BUILDING_CATEGORIES: [i64; 5] = [2, 0x13, 0x19, 0x18, 0x1d];
-/// `kMovementSpace`
-const MOVEMENT_SPACE: i64 = 8;
 /// `kTechNone`
 const TECH_NONE: i64 = 100000;
 /// `kActionDying`, `kActionKill` (the dying actions' range)
@@ -3239,7 +3238,7 @@ pub(super) fn find_contacts_in(world: &mut crate::World, unit: Option<UnitHandle
 struct Layer {
     flies: bool,
     air: bool,
-    domains: i64,
+    domains: Domains,
     interplanetary: bool,
 }
 impl Layer {
@@ -3247,9 +3246,9 @@ impl Layer {
         // A missing peer class falls back to the source, as in SelectedClass.
         let read = |field| Query::SelectedClass(selected, field).get(world, unit);
         let category = read(ClassField::Category);
-        let domains = read(ClassField::Domains);
+        let domains = Domains::from_bits(read(ClassField::Domains) as u8);
         Self {
-            flies: super::cls_dispatch::flies_over(category as usize, domains as u8),
+            flies: super::cls_dispatch::flies_over(category as usize, domains),
             air: read(ClassField::AirCategory) != 0,
             domains,
             interplanetary: read(ClassField::TravelsBetweenPlanets) != 0,
@@ -3258,8 +3257,8 @@ impl Layer {
     fn overlaps(&self, peer: Self) -> bool {
         self.flies == peer.flies
             && self.air == peer.air
-            && (self.domains ^ peer.domains) & 0xc == 0
-            && !(self.domains & MOVEMENT_SPACE != 0 && (self.interplanetary || peer.interplanetary))
+            && [Domains::SEA, Domains::SPACE].iter().all(|&d| self.domains.has(d) == peer.domains.has(d))
+            && !(self.domains.has(Domains::SPACE) && (self.interplanetary || peer.interplanetary))
     }
 }
 

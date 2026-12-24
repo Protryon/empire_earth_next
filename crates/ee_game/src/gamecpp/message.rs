@@ -26,56 +26,36 @@ use crate::input::mouse_modes::MouseMode;
 use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::math::types::Ge3DPoint;
+use ee_base::string_ids::{
+    IDS_CARBON, IDS_CHANGES_DIPLOMATIC_STANCE_TO, IDS_COMPUTER, IDS_FRIENDLY, IDS_HOSTILE, IDS_MSG_GAME,
+    IDS_NEW_HOST_ESTABLISHED, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, IDS_PLAYER_HAS_RESIGNED_FROM_GAME,
+    IDS_SAVING_GAME_AS, IDS_TRIBUTES_YOU, IDS_YOU_TRIBUTE,
+};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
+use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use ee_sim::app::options_fields::SlotField;
+use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{PlayerHandle, PlayerKey};
 use ee_sim::netmsg::bodies::*;
 
 use ee_sim::units::{group_host as gh, group_obj, selection};
 
-// ---- the constants the bodies pass (EEMessage.cpp static_asserts them)
-/// `kGraphicEffectCommandConfirmationMove`, `...Attack`, `...GatherOther`.
-const EFFECT_MOVE: i64 = 0xb8;
-const EFFECT_ATTACK: i64 = 0xb9;
-const EFFECT_TARGET: i64 = 0xba;
-/// `kSoundButton2`, `kSoundIncomingChatMessage`, `kSoundClockTick`, `kSoundCashRegister`.
-const SOUND_BUTTON2: i64 = 0x208;
-const SOUND_INCOMING_CHAT: i64 = 0x3ae;
-fn message_sound_id(sound: MessageSound) -> i64 {
+fn message_sound_id(sound: MessageSound) -> EESoundID {
     match sound {
-        MessageSound::ClockTick => 0x3a8,
-        MessageSound::CashRegister => 0xe,
+        MessageSound::ClockTick => EESoundID::kSoundClockTick,
+        MessageSound::CashRegister => EESoundID::kSoundCashRegister,
     }
 }
-/// `kSlotNone`, `kSlotServer`.
-const MSG_SLOT_NONE: u8 = 0xff;
-const MSG_SLOT_SERVER: u8 = 0xfe;
 /// The original's debug display of collision spheres. Nothing ever turns it on, so the message that would show the
 /// selected unit's sphere always reads 0.
 pub(crate) const COLLISION_SPHERE_MODE: i32 = 0;
-/// `kEECPChoiceClassic`.
-const ENGINE_CLASSIC: u32 = 0;
-/// the resource strings (ee/EEStringIDs.h; EEMessage.cpp static_asserts them)
-const IDS_SAVING_GAME_AS: i64 = 30661;
-const IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME: i64 = 30612;
-const IDS_NEW_HOST_ESTABLISHED: i64 = 30634;
-const IDS_HOSTILE: i64 = 29514;
-const IDS_FRIENDLY: i64 = 29513;
-const IDS_CHANGES_DIPLOMATIC_STANCE_TO: i64 = 31601;
-const IDS_YOU_TRIBUTE: i64 = 31602;
-const IDS_TRIBUTES_YOU: i64 = 31600;
-const IDS_CARBON: i64 = 30121;
-const IDS_PLAYER_HAS_RESIGNED_FROM_GAME: i64 = 31808;
-const IDS_MSG_GAME: i64 = 31813;
 /// port: "%s (computer): difficulty changed to %s" (%s the computer's civilization)
-const IDS_COMPUTER_DIFFICULTY: i64 = 33177;
+const IDS_COMPUTER_DIFFICULTY: u32 = 33177;
 /// port: "%s (computer): AI changed to %s (%s)"
-const IDS_COMPUTER_AI: i64 = 33178;
-/// "Computer": the classic's name in the computer menu (the lobby's)
-const IDS_COMPUTER: i64 = 30241;
+const IDS_COMPUTER_AI: u32 = 33178;
 /// `kNames`: the tribute's resource names (food, wood, stone, gold, iron by resource 2..6)
-const RESOURCE_NAMES: [i64; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
+const RESOURCE_NAMES: [u32; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
 
 /// Use a single borrow for the player, the selection and its members.
 pub(crate) fn with_selected_members<R>(
@@ -129,7 +109,7 @@ fn new_str() -> WStr {
     WStr::new()
 }
 
-fn res(s: &WStr, id: i64) -> i64 {
+fn res(s: &WStr, id: impl Into<i64>) -> i64 {
     wstr::resource(s.0, id)
 }
 
@@ -297,7 +277,7 @@ fn load_main_screen(
                 super::mrecord::EeGamecppMrValue::integer(sim_world.world_record.mCurrentPlayer as i64),
             ],
         );
-        super::net::global().local_input(response, MSG_SLOT_SERVER).ok();
+        super::net::global().local_input(response, SLOT_SERVER).ok();
     }
 }
 
@@ -325,9 +305,9 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_
     let format = new_str();
     let index = get_byte(m, 1) as i64;
     let migration = ee_sim::units::game_over::Migration { seat: index as u8, slot: get_byte(m, 2) };
-    if migration.slot == MSG_SLOT_NONE {
+    if migration.slot == SLOT_NONE {
         let slot = super::records::player_rts(world_player(index, sim_world), sim_world).mSlot;
-        if slot != MSG_SLOT_NONE && slot != MSG_SLOT_SERVER {
+        if slot != SLOT_NONE && slot != SLOT_SERVER {
             res(&format, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME);
             format_into(
                 text.0,
@@ -451,7 +431,7 @@ fn apply_start_seed(
 /// the host (the server's slot: the server stamps its clients' messages with their own), so every machine decides
 /// alike from the message and the world's options.
 fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &mut ee_sim::World) {
-    let from_host = crate::lle::nemsg::originating_slot(m) == MSG_SLOT_SERVER;
+    let from_host = crate::lle::nemsg::originating_slot(m) == SLOT_SERVER;
     let multiplayer = super::records::world_options(world(sim_world)).mIsMultiplayer;
     if crate::computer_menu::difficulty_locked(sim_world) || (multiplayer && !from_host) {
         crate::cp_engine::log(&sim_world.shared.log, b"computer change ignored: Lock Difficulty, or not the host's");
@@ -490,7 +470,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &
             ),
         );
     }
-    let string = |id: i64| {
+    let string = |id: u32| {
         let s = new_str();
         res(&s, id);
         wstr::bytes(s.0)
@@ -498,7 +478,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &
     let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
     let player_name =
         if civilization.is_empty() { crate::gamecpp::player_name(player, sim_world) } else { civilization };
-    let difficulty_name = string(i64::from(difficulty_id));
+    let difficulty_name = string(difficulty_id as u32);
     let text = WStr::new();
     if switched {
         let ai_name = if choice == crate::cp_engine::CHOICE_CLASSIC { string(IDS_COMPUTER) } else { ai.name.clone() };
@@ -534,7 +514,7 @@ pub fn msg_start_loading(
 /// The simulation only returns a rejection for the local owner. Even a
 /// rejection without a reason plays the button sound.
 pub(crate) fn improvement_feedback(bytes: &[u8]) {
-    if let Some(button) = super::gameops_direct::sound_object_get(SOUND_BUTTON2 as u32) {
+    if let Some(button) = super::gameops_direct::sound_object_get(EESoundID::kSoundButton2 as u32) {
         super::gameops_direct::so_play_once(button, [1.0, 0.0, 1.0]);
     }
     if !bytes.is_empty() {
@@ -645,7 +625,7 @@ pub fn msg_world_act(
                     s.mEngine = if (value as i64) < crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64 {
                         value as u32
                     } else {
-                        ENGINE_CLASSIC
+                        crate::cp_engine::CHOICE_CLASSIC as u32
                     };
                 }
                 SlotField::Ready => s.mIsReady = value > 0,
@@ -672,7 +652,7 @@ pub fn msg_world_act(
             let message =
                 crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
             with_host_tail(|t| t.mLoadState = 0);
-            super::net::global().local_input(message, MSG_SLOT_NONE).ok();
+            super::net::global().local_input(message, SLOT_NONE).ok();
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
         WorldCommand::ClearSendToSlots => {
@@ -698,7 +678,7 @@ pub fn msg_world_act(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
             );
-            super::net::global().local_input(message, MSG_SLOT_NONE).ok();
+            super::net::global().local_input(message, SLOT_NONE).ok();
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
@@ -721,7 +701,9 @@ pub fn msg_world_act(
             line.extend_from_slice(super::mrecord::string(m));
             wstr::add_chat_player_line(Some(sender), &line, sim_world);
             if sender != local {
-                if let Some(sound) = crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32) {
+                if let Some(sound) =
+                    crate::gamecpp::gameops_direct::sound_object_get(EESoundID::kSoundIncomingChatMessage as u32)
+                {
                     md::sound_play(sound);
                 }
             }
@@ -839,14 +821,18 @@ pub(crate) fn group_marker(
     let (effect, unit, point) = match marker.placement {
         MarkerPlacement::Move { unit, point } => {
             let Some(handle) = resolve(unit, sim_world) else { return };
-            (EFFECT_MOVE, Some(handle), Some(point))
+            (EEGraphicEffectID::kGraphicEffectCommandConfirmationMove, Some(handle), Some(point))
         }
-        MarkerPlacement::AttackGround(point) => (EFFECT_ATTACK, None, Some(point)),
+        MarkerPlacement::AttackGround(point) => {
+            (EEGraphicEffectID::kGraphicEffectCommandConfirmationAttack, None, Some(point))
+        }
         MarkerPlacement::TargetUnit(id) => {
             let Some(handle) = resolve(id, sim_world) else { return };
-            (EFFECT_TARGET, Some(handle), None)
+            (EEGraphicEffectID::kGraphicEffectCommandConfirmationGatherOther, Some(handle), None)
         }
-        MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, None, Some(point)),
+        MarkerPlacement::TargetPoint(point) => {
+            (EEGraphicEffectID::kGraphicEffectCommandConfirmationGatherOther, None, Some(point))
+        }
     };
     let Some(effect) = owner.shared().graphic_effects.id(effect as u32) else { return };
     let queue = marker.queue;
@@ -913,8 +899,8 @@ mod tests {
     #[test]
     fn the_tribute_names_and_sounds_are_the_tables() {
         assert_eq!(RESOURCE_NAMES[2..].len(), 5);
-        assert_eq!(message_sound_id(MessageSound::ClockTick), 0x3a8);
-        assert_eq!(message_sound_id(MessageSound::CashRegister), 0xe);
+        assert_eq!(message_sound_id(MessageSound::ClockTick) as i64, 0x3a8);
+        assert_eq!(message_sound_id(MessageSound::CashRegister) as i64, 0xe);
         assert_eq!(
             [
                 ChatText::RunningOut,
@@ -929,7 +915,5 @@ mod tests {
             .map(chat_text_id),
             [31811, 31812, 10067, 7174, 7171, 7172, 7173, 7202]
         );
-        assert_eq!(EFFECT_MOVE + 1, EFFECT_ATTACK);
-        assert_eq!(EFFECT_ATTACK + 1, EFFECT_TARGET);
     }
 }

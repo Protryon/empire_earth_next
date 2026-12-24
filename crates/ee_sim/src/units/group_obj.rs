@@ -8,6 +8,7 @@
 
 use crate::astar::request;
 use crate::formations::units::{self as formations, FormationSource};
+use crate::unit_ids::Domains;
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 
 use crate::units::msvc_sort;
@@ -207,7 +208,7 @@ pub struct GroupUnit {
     pub kind_flags: i64,
     pub category: i64,
     pub land_building: bool,
-    pub domains: u8,
+    pub domains: Domains,
     pub melee: bool,
     pub set_roles: Option<Roles>,
     pub stats: Option<crate::ids::StatsHandle>,
@@ -829,8 +830,6 @@ const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 /// `kUnitCategoryBuilding`, `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
 const CATEGORY_BUILDING: i64 = 2;
-/// `kMovementAir`
-const MOVEMENT_AIR: u8 = 1;
 /// `EESGUnitSorter`'s wounded share
 const WOUNDED: f32 = 0.1;
 
@@ -2420,7 +2419,7 @@ pub(super) fn clusters_in(
         let u = records.snapshot(unit);
         if u.land_building {
             continents.entry(continent).or_default().push(unit);
-        } else if u.domains & MOVEMENT_AIR != 0 {
+        } else if u.domains.has(Domains::AIR) {
             flyers.entry(continent).or_default().push(unit);
         } else {
             let flags = records.terrain_flags(unit);

@@ -137,7 +137,7 @@ mod live {
             })
         }
         fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class {
-            Class::resolve(self, host_fwd::class_of_kind_in(self, handle, crate::units::kinds::EE_CLASS_KIND_GATE))
+            Class::resolve(self, host_fwd::class_of_kind_in(self, handle, crate::units::kinds::ClassKinds::GATE))
         }
         fn wall_class(&self, player: Option<PlayerHandle>, tech: i64) -> Class {
             Class::resolve(self, crate::units::tech_cases::wall_class_in(self, player, tech))

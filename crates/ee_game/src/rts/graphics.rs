@@ -170,8 +170,6 @@ struct GraphicsThread {
     requests: Sender<Request>,
     state: Arc<GraphicsState>,
     graphics: Weak<Graphics>,
-    #[cfg(not(test))]
-    thread: Arc<ee_base::ts::MessageThread>,
 }
 
 static THREAD: OnceLock<GraphicsThread> = OnceLock::new();
@@ -704,19 +702,18 @@ pub fn construct_direct(
     let run = move || {
         ee_rtsgcpp_main(Plat(queue), worker);
     };
-    let thread = ee_base::ts::SCHEDULER.spawn("graphics", 0, run).expect("registered graphics thread");
+    let thread = ee_base::ts::MessageThread::spawn("graphics", 0, run).expect("a started graphics thread");
     thread.set_priority(priority);
-    let made = GraphicsThread { requests, state, graphics: Arc::downgrade(&graphics), thread };
+    let made = GraphicsThread { requests, state, graphics: Arc::downgrade(&graphics) };
     assert!(THREAD.set(made).is_ok(), "the graphics thread is made once");
 }
 
-/// `EEGraphics::~EEGraphics`: the game's teardown, then the thread's place in the registry given back. The thread ended
-/// in [`shutdown_direct`].
+/// `EEGraphics::~EEGraphics`: the game's teardown. The thread ended in [`shutdown_direct`].
 #[cfg(not(test))]
 pub fn destruct_direct(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let Some(thread) = THREAD.get() else { return };
-    crate::gamecpp::render_object::release_scene(owner, sim_world);
-    let _ = ee_base::ts::SCHEDULER.unregister(&thread.thread);
+    if exists() {
+        crate::gamecpp::render_object::release_scene(owner, sim_world);
+    }
 }
 
 /// `RTSGraphics::Render`.

@@ -87,7 +87,7 @@ impl PlacementHost for Host<'_> {
 
     fn clear_ghosts(&mut self, world: &mut World) {
         if self.placement.is_some() {
-            crate::gamecpp::world::clear_ghosts(world);
+            ee_sim::app::ghosts::clear_in(world);
         }
     }
 

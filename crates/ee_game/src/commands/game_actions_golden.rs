@@ -2,7 +2,8 @@
 //! actions round's golden driver (`build/ga/drv`, the original units against `EEARust` over one fake world), replayed
 //! against `game_actions.rs`: each call's record loaded, the call made, every op and record message checked in order
 //! and answered from the log, the record compared after it; the destructor's ops after the last call. The log has the
-//! original's numbers (`game_actions_numbers.rs`), less what the game never read of them ([`read_arguments`]).
+//! original's numbers (`game_actions_numbers.rs`), less what the game never read of them ([`read_arguments`])
+//! and the joins of a detected game, of the WON lobby and by a Sierra id, which nothing begins.
 
 use std::collections::HashMap;
 
@@ -237,7 +238,7 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     let mut r = EeScreensGaFields::zeroed(kind);
     r.mMessage = numbered(h.value(t[1]) as usize);
     r.mCalamityClass = core::num::NonZeroUsize::new(h.value(t[2]) as usize);
-    r.mFile = (h.value(t[3]) != 0).then(|| ee_base::fs::FileHandle::from_raw(h.value(t[3]) as usize));
+    r.saved = (h.value(t[3]) != 0).then(|| numbered_file(h.value(t[3])));
     r.mTechnology = n(4) as i32;
     r.mTargetID = n(5) as i32;
     r.mCasterID = n(6) as i32;
@@ -252,7 +253,11 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     r.mStringID = n(17) as i32;
     r.mImprovement = n(18) as i32;
     r.mUnit = n(19) as u32;
-    r.mJoinMode = n(20) as i32;
+    r.mJoin = match n(20) {
+        0 => Join::Host,
+        2 => Join::Address,
+        other => panic!("unknown join {other}"),
+    };
     r.mIsQueued = n(21) as u8;
     r.mScrollLeft = b(22);
     r.mScrollRight = b(23);
@@ -279,7 +284,7 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
         r.mKind as u32,
         h.name(r.mMessage.as_ref().map_or(0, number_of) as i64),
         p(r.mCalamityClass),
-        if r.mFile.is_none() { "0".to_string() } else { "file".to_string() },
+        if r.saved.is_none() { "0".to_string() } else { "file".to_string() },
         r.mTechnology,
         r.mTargetID,
         r.mCasterID,
@@ -296,7 +301,7 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
         r.mStringID,
         r.mImprovement,
         r.mUnit,
-        r.mJoinMode,
+        if r.mJoin == Join::Host { 0 } else { 2 },
         r.mIsQueued,
         r.mScrollLeft as u8,
         r.mScrollRight as u8,

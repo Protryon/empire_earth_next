@@ -1,6 +1,5 @@
-//! The data pre-loading thread's queue and media loader. The scheduler owns the
-//! worker registration. The preloader and its waiters share its events. The
-//! session's queue names the active worker.
+//! The data pre-loading thread's queue and media loader. The preloader and its
+//! waiters share its events. The session's queue names the active worker.
 
 use crate::preload_queue::{
     PreloadQueue, Worker, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE, MESSAGE_QUIT,
@@ -8,7 +7,7 @@ use crate::preload_queue::{
 use crate::sim_world::ReleasedWorld;
 use ee_sim::units::graphics_needed::GraphicsNeeded;
 
-use ee_base::ts::{Event, MessageThread, SCHEDULER};
+use ee_base::ts::{Event, MessageThread};
 use ee_base::util::fp;
 
 #[derive(Clone, Copy)]
@@ -206,7 +205,7 @@ fn needed(
 
 /// One `Receive` of the thread: its result, the message and the two parameters.
 fn receive(thread: &MessageThread) -> (i64, u32, usize, usize) {
-    match thread.receive(&SCHEDULER) {
+    match thread.receive() {
         Ok(m) => (0, m.message, m.first, m.second),
         Err(_) => (3, 0, 0, 0),
     }
@@ -234,7 +233,7 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
 }
 
 /// Publish the worker before its first receive. The worker takes the same
-/// mutex at startup. No scheduler or event wait holds this mutex.
+/// mutex at startup. No event wait holds this mutex.
 pub fn ee_preload_construct(
     owner: &'static crate::sim_world::WorldCell,
     priority: ee_base::ts::ThreadPriority,
@@ -244,11 +243,10 @@ pub fn ee_preload_construct(
     let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));
     let loader = owner.preload.start(|| {
         let queue = owner.preload.clone();
-        let thread = SCHEDULER
-            .spawn("loader", 0, move || {
-                ee_preload_main(Dispatch { owner, queue: &queue });
-            })
-            .map_err(|_| ())?;
+        let thread = MessageThread::spawn("loader", 0, move || {
+            ee_preload_main(Dispatch { owner, queue: &queue });
+        })
+        .map_err(|_| ())?;
         Ok(Worker { thread, created, done, queue_done })
     });
     let loader = match loader {
@@ -262,11 +260,10 @@ pub fn ee_preload_construct(
     loader.created.wait();
 }
 
-/// Unregister the preloader that was shut down.
+/// Forget the preloader that was shut down.
 pub fn ee_preload_destruct(preload: &PreloadQueue) {
-    let old = preload.current().and_then(|worker| preload.remove(&worker));
-    if let Some(loader) = old {
-        let _ = SCHEDULER.unregister(&loader.thread);
+    if let Some(worker) = preload.current() {
+        drop(preload.remove(&worker));
     }
 }
 
@@ -306,8 +303,7 @@ mod tests {
     fn queue_wait_ignores_a_worker_from_another_session() {
         let first = PreloadQueue::default();
         let second = PreloadQueue::default();
-        let scheduler = ee_base::ts::Scheduler::new();
-        let thread = scheduler.register_current();
+        let thread = std::sync::Arc::new(MessageThread::new("test"));
         let start = || {
             Ok::<_, ()>(Worker {
                 thread: thread.clone(),
@@ -321,10 +317,9 @@ mod tests {
         assert_eq!(waited, i64::from(crate::preload_queue::POST_NOT_FOUND));
         // The first session's thread got no barrier: its own post is the next message.
         assert_eq!(first.load_game(true, false), crate::preload_queue::POST_OK);
-        assert_eq!(thread.receive(&scheduler).unwrap().message, MESSAGE_LOAD_GAME);
+        assert_eq!(thread.receive().unwrap().message, MESSAGE_LOAD_GAME);
         ee_preload_destruct(&second);
         assert!(first.current().is_some_and(|worker| std::sync::Arc::ptr_eq(&worker, &other)));
-        scheduler.shutdown();
     }
 
     #[test]
@@ -347,7 +342,7 @@ mod tests {
             let worker = queue
                 .start(|| {
                     let run = move || ee_preload_main(Dispatch { owner: crate::sim_world::cell(), queue: &own });
-                    let thread = SCHEDULER.spawn("loader", 0, run).map_err(|_| ())?;
+                    let thread = MessageThread::spawn("loader", 0, run).map_err(|_| ())?;
                     let [created, done, queue_done] = std::array::from_fn(|_| Event::new(true));
                     Ok::<_, ()>(Worker { thread, created, done, queue_done })
                 })

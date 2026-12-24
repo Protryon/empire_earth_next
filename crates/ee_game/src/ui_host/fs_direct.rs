@@ -5,92 +5,40 @@
 //! `ArchiveFile`), so the member calls are ee_base's own functions on them. The archives the screens make and
 //! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do).
 
-use crate::menu::file_archive::{self, ArchiveKey};
-use ee_base::fs::path_obj;
+use ee_base::fs;
 use ee_base::fs::spec::{FsFileMut, TempSpec};
-use ee_base::fs::{self, FileHandle, FsFile};
-use ee_base::ustring::{startup_path, until_nul};
+use ee_base::ustring::until_nul;
 
-use crate::ui_host::game_cpp::{EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText};
+use crate::ui_host::data_file::DataFile;
+use crate::ui_host::game_cpp::EeScreensShimText;
 use crate::ui_host::str_direct::{CAMPAIGNS, SCENARIOS};
 
-// ---- the file specs
+// ---- the files the screens ask for
 
-/// `spec->SetVolume(gStartupVolume)`.
-pub(crate) fn set_volume_startup(s: FileHandle) {
-    s.with(|f| f.spec_mut().volume = startup_path(false).clone());
+/// The file opened to be read.
+pub(crate) fn data_file_open(file: &mut DataFile) -> fs::Result<()> {
+    file.file().as_file_mut().open(ee_base::lle_enums::FileAccess::Read)
 }
 
-/// `spec->SetDirectory(gStartupDirectory + tail)`.
-pub(crate) fn set_directory_startup(s: FileHandle, tail: &[u8]) {
-    let mut d = startup_path(true).bytes().to_vec();
-    d.extend_from_slice(tail);
-    s.with(|f| f.spec_mut().directory.assign_bytes(&d));
+/// Whether the file `name` of `directory`, below the startup one, opens.
+pub(crate) fn startup_file_opens(directory: EeScreensShimText, name: EeScreensShimText) -> bool {
+    TempSpec::startup_file(until_nul(directory.bytes()), name.bytes())
+        .0
+        .as_file_mut()
+        .open(ee_base::lle_enums::FileAccess::Read)
+        .is_ok()
 }
 
-/// `spec->SetFile(text)`.
-fn set_file(s: FileHandle, t: EeScreensShimText) {
-    s.with(|f| f.spec_mut().file.assign_bytes(t.bytes()));
-}
-
-/// `EEShimOut(out, spec->GetFile())`.
-pub(crate) fn spec_file(s: FileHandle, o: EeScreensShimOut) {
-    o.0.extend_from_slice(&s.file_name());
-}
-
-pub(crate) fn spec_set_file(s: FileHandle, t: EeScreensShimText) {
-    set_file(s, t)
-}
-
-pub(crate) fn spec_set_volume_startup(s: FileHandle) {
-    set_volume_startup(s)
-}
-
-pub(crate) fn spec_set_directory_startup(s: FileHandle, t: EeScreensShimText) {
-    set_directory_startup(s, until_nul(t.bytes()))
-}
-
-/// `spec->Open(kFileAccessRead)`.
-pub(crate) fn spec_open_read(s: FileHandle) -> fs::Result<()> {
-    s.open(1)
-}
-
-/// `spec->Close()`.
-pub(crate) fn spec_close(s: FileHandle) {
-    let _ = s.close();
-}
-
-/// `spec->Delete()`.
-pub(crate) fn spec_delete_file(s: FileHandle) -> fs::Result<()> {
-    s.delete()
-}
-
-/// `spec->Create()`.
-pub(crate) fn spec_create(s: FileHandle) {
-    let _ = s.create();
-}
-
-fn fopen(s: FileHandle, mode: &core::ffi::CStr) -> fs::Result<()> {
-    s.with(|f| f.as_file_mut().fopen(mode))
-}
-
-/// `spec->FOpen("a+")`.
-pub(crate) fn spec_fopen_append(s: FileHandle) -> fs::Result<()> {
-    fopen(s, c"a+")
-}
-
-/// `spec->FOpen("r")`.
-pub(crate) fn tt_spec_fopen_read(s: FileHandle) -> fs::Result<()> {
-    fopen(s, c"r")
-}
-
-/// `new FSFileSpec` (made by the C++ calls table every path has: ee_base path_obj.rs `spec_object_new`).
-pub(crate) fn spec_new() -> FileHandle {
-    path_obj::spec_object_new()
-}
-/// `FSDeleteFile(spec)` (a memory file too; NULL: nothing).
-pub(crate) fn spec_delete(s: FileHandle) {
-    s.free();
+/// The media dump's file, open at its end: a new one with `replace`.
+pub(crate) fn media_dump_open(replace: bool) -> fs::Result<DataFile> {
+    let mut dump = TempSpec::startup_file(b"", b"Media Dump.txt");
+    let mut file = dump.0.as_file_mut();
+    if replace {
+        let _ = file.delete();
+    }
+    let _ = file.create();
+    file.fopen(c"a+")?;
+    Ok(DataFile(dump))
 }
 
 use crate::gamecpp::persist_parts::Header;
@@ -99,76 +47,21 @@ pub(crate) fn header_new(sim_world: &ee_sim::World) -> Header {
     Header::new(sim_world)
 }
 
-/// `gDataPath->FindFile(UString(file), spec)`: the file found on the data path (its name cut at its first NUL).
-pub(crate) fn find_data_file(file: &[u8]) -> fs::Result<FileHandle> {
-    let found =
-        crate::gamecpp::startup::with_data_path(|path| path.find_owned(file)).unwrap_or(Err(fs::Error::NotFound))?;
-    Ok(found.into_handle())
+/// The file on the data path.
+pub(crate) fn data_find_file(file: EeScreensShimText) -> fs::Result<DataFile> {
+    DataFile::find(file.bytes())
 }
 
-/// `gDataPath->FindFile(UString(file), *spec)` (`*spec` left as it was when the file is not found).
-pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimFileOut) -> fs::Result<()> {
-    *out.0 = find_data_file(file.bytes())?;
-    Ok(())
+/// The archive `file` added to the data path.
+pub(crate) fn data_add_archive(file: &DataFile) {
+    file.add_to_data_path();
 }
-
-/// `gDataPath->AddArchive(*archive, true)`.
-pub(crate) fn data_add_archive(archive: ArchiveKey, sim_world: &mut ee_sim::World) {
-    crate::gamecpp::app_direct_ops::data_add_archive(archive, sim_world);
-}
-
-// ---- the archives (Rust-made: `new FSArchive`, `new FSArchive(spec)`, `delete archive`)
-
-pub(crate) fn archive_new() -> ArchiveKey {
-    file_archive::create(None)
-}
-
-pub(crate) fn archive_delete(archive: ArchiveKey) {
-    file_archive::delete(archive);
-}
-
-/// `archive->SetArchive(*spec)`.
-pub(crate) fn archive_set_file(archive: ArchiveKey, s: FileHandle) {
-    s.with(|file| file_archive::with(archive, |a| a.set_archive(file.spec())));
-}
-
-pub(crate) fn cem_archive_new(campaign: FileHandle) -> ArchiveKey {
-    campaign.with(|file| file_archive::create(Some(file.spec())))
-}
-
-pub(crate) fn cem_archive_open(archive: ArchiveKey) -> fs::Result<()> {
-    file_archive::with(archive, |a| a.open())
-}
-
-pub(crate) fn cem_archive_close(archive: ArchiveKey) {
-    file_archive::with(archive, |a| a.close());
-}
-
-pub(crate) use archive_delete as cem_archive_delete;
 
 // ---- the campaign editor's and the custom campaigns' folders
 
 /// Deletes the campaign file `name`; whether it did.
 pub(crate) fn cem_delete(name: EeScreensShimText) -> bool {
     TempSpec::startup_file(CAMPAIGNS, name.bytes()).0.as_file_mut().delete().is_ok()
-}
-
-// ---- the campaign editor's scenario file, in the campaign's archive
-
-pub(crate) fn cem_file_open(file: FileHandle) -> fs::Result<()> {
-    file.open(1)
-}
-
-pub(crate) fn cem_file_length(file: FileHandle) -> fs::Result<u32> {
-    file.length()
-}
-
-pub(crate) fn cem_file_byte(mut file: FileHandle) -> fs::Result<u32> {
-    file.read_u8().map(u32::from)
-}
-
-pub(crate) fn cem_file_close(file: FileHandle) {
-    let _ = file.close();
 }
 
 /// Checksum of the editor's selected scenario file.

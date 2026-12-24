@@ -209,7 +209,7 @@ impl super::dop_records::CreatedImage {
 pub(crate) mod game {
     use super::*;
     use crate::units::dm_dop;
-    use ee_base::fs::{field_io::FileFieldIo, FileHandle};
+    use ee_base::fs::{field_io::FileFieldIo, GameFile};
 
     /// The save owns the image fields and graphics library until the tail is written.
     pub struct ImageSave(dm_dop::SaveRecord<<crate::World as dm_dop::SaveView>::Tail>);
@@ -220,10 +220,7 @@ pub(crate) mod game {
             let image = crate::units::obj_fields::DoppelgangerView::new(world, id)?;
             image.saved_on(tile).then(|| Self(world.save_record(id)))
         }
-        pub fn write(self, file: FileHandle) -> ee_base::fs::Result<()> {
-            if file.is_null() {
-                return Err(ee_base::fs::Error::Failed);
-            }
+        pub fn write(self, file: &mut GameFile) -> ee_base::fs::Result<()> {
             let mut file = FileFieldIo(file);
             let Some((fields, graphics)) = dm_dop::save(self.0, &mut file)? else {
                 return Ok(());

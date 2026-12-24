@@ -10,7 +10,7 @@ use ee_sim::units::ghost_body::{preview_gate, preview_placement};
 use ee_sim::World;
 
 /// An editor action can run after its originating tab has gone away.
-/// Keep its preview paired with the arena that owns those ghosts.
+/// Keep its session's World paired with the switch that shows those ghosts.
 #[derive(Clone)]
 pub(crate) struct PlacementOwner {
     pub(crate) world: &'static crate::sim_world::WorldCell,

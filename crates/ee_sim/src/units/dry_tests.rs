@@ -85,13 +85,14 @@ fn route_queries_use_the_dry_selection_and_skip_missing_slots() {
 #[test]
 fn a_carrier_part_logs_the_complex_id_before_its_load_goal() {
     let sim_world = &mut crate::World::new();
-    use crate::units::{boarding::GOAL_LOAD_TRANSPORT, host::EE_UNITS_LOAD_TRANSPORT};
+    use crate::units::{boarding::GOAL_LOAD_TRANSPORT, host::LoadTraits};
+    let transport = LoadTraits { transport: true, ..Default::default() };
     let mut h = dry(&[]);
     h.game.complex_of.insert(5, 9);
-    h.game.load_traits.insert(9, EE_UNITS_LOAD_TRANSPORT);
+    h.game.load_traits.insert(9, transport);
     h.game.load_goals.insert(9, 0x7000);
     let carrier = h.load_carrier(5, GOAL_LOAD_TRANSPORT, sim_world).unwrap();
-    assert_eq!((carrier.id, carrier.traits), (9, EE_UNITS_LOAD_TRANSPORT));
+    assert_eq!((carrier.id, carrier.traits), (9, transport));
     assert_eq!(h.load_goal(carrier.goal).real.index(), 0x7000);
     h.game.complex_of.insert(5, EE_UNIT_ID_NONE);
     assert!(h.load_carrier(5, GOAL_LOAD_TRANSPORT, sim_world).is_none());

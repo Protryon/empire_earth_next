@@ -6,7 +6,9 @@
 
 use core::num::NonZeroUsize;
 
-use ee_base::fs::FileHandle;
+use crate::gamecpp::persistent::MemFile;
+use ee_base::fs::spec::TempSpec;
+use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
 use ee_net::msgid::NESlot;
@@ -127,7 +129,7 @@ pub trait OrderHost: SelectHost {
     fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64;
     fn category(&mut self, unit: UnitHandle, world: &World) -> i64;
     fn family(&mut self, unit: UnitHandle, world: &World) -> i64;
-    fn animal_id(&mut self, unit: UnitHandle, world: &World) -> i32;
+    fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn can_rally(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn is_tower(&mut self, unit: UnitHandle, world: &World) -> bool;
@@ -235,21 +237,19 @@ pub trait SessionHost {
     fn has_session(&mut self) -> bool;
     fn close_session(&mut self);
     fn start_client(&mut self);
-    fn start_server(&mut self, name: &[u8], publish: bool);
+    /// A server whose game the local network finds.
+    fn start_server(&mut self, name: &[u8]);
     fn is_published(&mut self) -> bool;
     /// Both names of a game this machine hosts kept in the settings.
     fn remember_host(&mut self, player: &[u8], game: &[u8]);
-    /// The player's name kept in the settings: as itself, or as the Sierra user id.
-    fn remember_player(&mut self, name: &[u8], as_sierra_id: bool);
+    /// The player's name kept in the settings.
+    fn remember_player(&mut self, name: &[u8]);
     /// The lobby's options from the last game's: multiplayer, no cheats.
     fn reset_options(&mut self, world: &mut World);
     /// Whether the client is connected to the game at `address`.
     fn connect(&mut self, address: &[u8]) -> bool;
     /// The connection request of `player` given as local input; `start`: announced first.
     fn request_connection(&mut self, player: &[u8], start: bool);
-    fn detected_count(&mut self) -> u32;
-    fn detected_game(&mut self, index: u32) -> Option<DetectedGame>;
-    fn connect_detected(&mut self, game: &DetectedGame) -> bool;
 
     /// The owed ticks run, the client marked as migrating.
     fn begin_migration(&mut self);
@@ -279,14 +279,6 @@ pub enum SessionName {
     Game,
 }
 
-/// A game found on the network.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct DetectedGame {
-    pub name: Vec<u8>,
-    pub service: Vec<u8>,
-    pub address: Vec<u8>,
-}
-
 /// The player who hosts after a migration: where the others connect, and the name they are told.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NewHost {
@@ -294,11 +286,31 @@ pub struct NewHost {
     pub name: Vec<u8>,
 }
 
+/// Who has a player's slot of the network session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MigrationSlot {
+    /// The host that is gone.
+    Server,
+    #[default]
+    Client,
+    /// Not connected.
+    Free,
+}
+
+impl MigrationSlot {
+    pub(super) fn of(slot: u8) -> Self {
+        match slot {
+            slot if slot == NESlot::kSlotServer as u8 => Self::Server,
+            slot if slot == NESlot::kSlotNone as u8 => Self::Free,
+            _ => Self::Client,
+        }
+    }
+}
+
 /// A player as the host migration sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MigrationPlayer {
-    /// `NESlot`'s values, or a client's slot.
-    pub slot: u8,
+    pub slot: MigrationSlot,
     pub behind_firewall: bool,
     pub human: bool,
     pub current: bool,
@@ -331,10 +343,10 @@ pub trait EditorHost {
     /// The scenario `file` of the editor's folder loaded, an error shown.
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>);
     /// The game saved into a new memory file, under the name `file`.
-    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<FileHandle>;
+    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<MemFile>;
     /// That memory file written to `file` in the editor's folder.
-    fn write_quick_save(&mut self, saved: FileHandle, file: &[u8]);
-    fn delete_file(&mut self, file: FileHandle);
+    fn write_quick_save(&mut self, saved: &mut MemFile, file: &[u8]);
+    fn delete_file(&mut self, file: MemFile);
 
     /// The held unit by its handle's id, unless it is gone.
     fn held_unit(&mut self, id: u32, world: &World) -> Option<UnitHandle>;
@@ -398,7 +410,7 @@ pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, cu
     let Some(player) = player else { return MigrationPlayer { current, ..Default::default() } };
     let p = player.player();
     MigrationPlayer {
-        slot: p.rts.mSlot,
+        slot: MigrationSlot::of(p.rts.mSlot),
         behind_firewall: p.fields.mBehindFirewall,
         human: p.objects.mHumanPlayer.is_some(),
         current,
@@ -445,15 +457,12 @@ pub(super) fn mute(volume: impl Fn(bool) -> f32, mut set: impl FnMut(bool, f32))
 }
 
 /// The memory file written to `spec`, behind its length; nothing when the file does not open.
-pub(super) fn write_memory_file(memory: FileHandle, mut spec: FileHandle) {
-    let _ = spec.create();
-    if spec.open(2).is_ok() {
-        memory.with(|source| {
-            if let Some(memory) = source.as_memory_mut() {
-                let _ = memory.state_mut().save_prefixed(&mut spec);
-            }
-        });
-        let _ = spec.close();
+pub(super) fn write_memory_file(memory: &mut MemFile, spec: &mut TempSpec) {
+    let file = GameFile::of_temp(spec);
+    let _ = file.as_file_mut().create();
+    if file.as_file_mut().open(ee_base::lle_enums::FileAccess::Write).is_ok() {
+        let _ = memory.save(file);
+        let _ = file.as_file_mut().close();
     }
 }
 
@@ -497,7 +506,8 @@ mod tests {
         p.fields.mBehindFirewall = true;
         World::new().name_player(&mut p);
         let view = PlayerView::from_player(&p);
-        let expected = MigrationPlayer { slot: 0xfe, behind_firewall: true, human: false, current: true };
+        let expected =
+            MigrationPlayer { slot: MigrationSlot::Server, behind_firewall: true, human: false, current: true };
         assert_eq!(migration_player(Some(view), Some(view.handle())), expected);
     }
 
@@ -533,23 +543,21 @@ mod tests {
     fn quick_write_saves_only_when_open() {
         let folder = std::env::temp_dir().join(format!("ee_quick_write_{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let memory = crate::gamecpp::persistent::MemFile::new(0x40, 100).into_handle();
-        memory.write_text(b"game").unwrap();
-        let write = |path: &std::path::Path| {
-            let spec = crate::gamecpp::file_spec_new();
+        let mut memory = MemFile::new(0x40, 100);
+        memory.file().write_text(b"game").unwrap();
+        let mut write = |path: &std::path::Path| {
+            let mut spec = TempSpec::startup();
             // (the game's form of the path: the POSIX layer maps it back)
             let native = path.display().to_string();
             let game = if cfg!(windows) { native } else { format!("C:{}", native.replace('/', "\\")) };
-            spec.with(|spec| spec.spec_mut().init_path(game.as_bytes(), b"", b""));
-            write_memory_file(memory, spec);
-            assert!(!spec.is_open());
-            crate::gamecpp::file_spec_delete(spec);
+            spec.0.init_path(game.as_bytes(), b"", b"");
+            write_memory_file(&mut memory, &mut spec);
+            assert!(!spec.0.as_file().is_open());
         };
         write(&folder.join("no folder").join("quick.scn"));
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
         write(&folder.join("quick.scn"));
         assert_eq!(std::fs::read(folder.join("quick.scn")).unwrap(), b"\x04\0\0\0game");
-        crate::gamecpp::file_spec_delete(memory);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

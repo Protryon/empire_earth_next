@@ -45,6 +45,8 @@ use crate::sim_world::ReleasedWorld;
 pub trait Game: Send + Sync {
     fn top_form(&self) -> u32;
     fn top_form_class(&self) -> String;
+    /// The text of the message box on top that waits for its OK.
+    fn message(&self) -> Option<String>;
     /// The control's trigger fired on the UI thread: 0, 1 not on top or no such control, 2 no trigger. None: the UI
     /// thread did not answer.
     fn click(&self, form: u32, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32>;
@@ -184,6 +186,9 @@ impl Game for CppGame {
     }
     fn top_form_class(&self) -> String {
         super::sim_host::top_form_class()
+    }
+    fn message(&self) -> Option<String> {
+        super::sim_host::message()
     }
     fn click(&self, form: u32, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32> {
         super::sed_run::on_ui(released, move |sim_world| super::sim_host::click(form, control, sim_world))

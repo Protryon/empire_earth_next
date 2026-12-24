@@ -13,6 +13,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::ids::{MapHandle, PlayerHandle, TechNodeId, TechTreeId, UnitHandle};
+use crate::unit_ids::Domains;
 use ee_data::unit_roles::Role;
 use std::ffi::{c_int, CStr};
 
@@ -149,9 +150,6 @@ const TYPE_TOWN_CENTER_L: i32 = ee_data::known::unit::B_TOWN_CENTER;
 const TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
 const TYPE_CITIZEN_2: i32 = ee_data::known::unit::FEMALE_CITIZEN;
 const FAMILY_MINES: u64 = 0x16;
-const MOVE_AIR: u8 = 1;
-const MOVE_SEA: u8 = 4;
-const MOVE_SPACE: u8 = 8;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
 fn exec(g: &CommandSeat<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
@@ -397,13 +395,13 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.set_field(-2, role.c_name());
     }
     l.set_field(-2, c"roles");
-    let domains: u8 = f.mDomains;
-    let domain = if (domains & MOVE_AIR) != 0 && !crate::units::cls_dispatch::flies_over(f.mCategory as usize, domains)
+    let domains: Domains = f.mDomains;
+    let domain = if domains.has(Domains::AIR) && !crate::units::cls_dispatch::flies_over(f.mCategory as usize, domains)
     {
         c"air"
-    } else if (domains & MOVE_SEA) != 0 {
+    } else if domains.has(Domains::SEA) {
         c"sea"
-    } else if (domains & MOVE_SPACE) != 0 {
+    } else if domains.has(Domains::SPACE) {
         c"space"
     } else {
         c"land"
@@ -1225,10 +1223,9 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let explicit = (!named || tree(&g).is_none()).then(|| class_arg(l, s, 1));
     let tile = (is_int(l, 2) && is_int(l, 3)).then(|| (int_at(l, 2), int_at(l, 3)));
     let plan = s.scan(|world, st| {
-        use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
+        use crate::units::kinds::{class_kinds_of, ClassKinds};
         let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate));
-        let class = class_at(world, unit_type)
-            .filter(|c| c.category() < 256 && EE_UNIT_CLASS_KINDS[c.category() as usize] & EE_CLASS_KIND_GATE != 0)?;
+        let class = class_at(world, unit_type).filter(|c| class_kinds_of(c.category() as u32).is(ClassKinds::GATE))?;
         let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
         let known = tree(&g).and_then(|tr| world.tech().tree_get(tr, tech as i32)).is_some();
         let (x, y) = tile?;

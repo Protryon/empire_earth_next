@@ -647,7 +647,6 @@ impl LoadName {
 pub(crate) enum NetworkName {
     Player,
     Host,
-    Sierra,
 }
 
 /// Change one preference without borrowing the other fields of the live settings.
@@ -655,7 +654,6 @@ pub(crate) fn set_network_name(which: NetworkName, value: &[u8]) {
     let offset = match which {
         NetworkName::Player => SET_PLAYER_NAME,
         NetworkName::Host => SET_HOST_GAME_NAME,
-        NetworkName::Sierra => SET_SIERRA_USER_ID,
     };
     edit_wide(settings_addr() + offset, |name| name.assign_bytes(value));
 }

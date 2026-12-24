@@ -325,7 +325,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn clear_ghosts(&mut self, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::world::clear_ghosts(sim_world);
+        ee_sim::app::ghosts::clear_in(sim_world);
     }
 
     fn set_game_view(&mut self, beside_panel: bool) {

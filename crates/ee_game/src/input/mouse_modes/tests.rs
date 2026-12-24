@@ -3,7 +3,7 @@
 //! floats and answer; after the call the records) and a few scripted modes.
 
 use super::*;
-use crate::hud::main_form::golden::{mode_state, mouse_mode, set_ghost_locks_aside, Field, Io, Op, Trace};
+use crate::hud::main_form::golden::{mode_state, mouse_mode, Field, Io, Op, Trace, GHOST_LOCK};
 
 const GOLDEN: &str = include_str!("../golden_mouse_modes.txt");
 
@@ -141,18 +141,19 @@ fn replays_the_golden() {
                 (Some(t[3].parse().unwrap()), Vec::new(), &t[4..])
             };
             assert_eq!(rest[6], "=");
-            calls.push(Call {
-                op,
-                a,
-                b,
-                tiles,
-                io_in: io(&rest[..6]),
-                ret: rest[7].parse().unwrap(),
-                io_out: io(&rest[8..14]),
-            });
+            if i64::from(op) != GHOST_LOCK {
+                calls.push(Call {
+                    op,
+                    a,
+                    b,
+                    tiles,
+                    io_in: io(&rest[..6]),
+                    ret: rest[7].parse().unwrap(),
+                    io_out: io(&rest[8..14]),
+                });
+            }
         }
         calls_seen += calls.len();
-        set_ghost_locks_aside(&mut calls, |call| (call.op.into(), call.a));
         let end: Vec<&str> = lines.next().unwrap().split(' ').collect();
         assert_eq!(end[0], "=");
         let mut host = Replay { calls: calls.into_iter(), at, orders };

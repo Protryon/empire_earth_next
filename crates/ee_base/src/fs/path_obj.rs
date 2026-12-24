@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use crate::fs::archive_obj::ArchiveFile;
 use crate::fs::error::{Error, Result};
-use crate::fs::handle::FileHandle;
 use crate::fs::memfile::MemoryBuffer;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{startup_directory, startup_volume, FileSpec, FsFileMut, FsFileRef, MemoryFile, TempSpec};
+use crate::lle_enums::FileAccess;
 use crate::plat_sys::game_file::open_with;
 use crate::ustring::compare;
 
@@ -39,11 +39,6 @@ impl FoundFile {
     pub fn into_spec(self) -> TempSpec {
         self.0
     }
-
-    /// The file as a handle the caller owns (freed by [`FileHandle::free`]).
-    pub fn into_handle(self) -> FileHandle {
-        FileHandle::own(self.0)
-    }
 }
 
 /// A file of the path opened to be read whole ([`FsPath::open_whole`]).
@@ -57,7 +52,6 @@ pub enum WholeFile {
 impl WholeFile {
     /// The file's bytes; None when it cannot be read.
     pub fn read(self) -> Option<Vec<u8>> {
-        const K_FILE_ACCESS_READ: u32 = 1;
         match self {
             WholeFile::Disk(mut file) => {
                 let mut data = Vec::new();
@@ -65,7 +59,7 @@ impl WholeFile {
                 Some(data)
             }
             WholeFile::Found(mut found) => {
-                found.as_file_mut().open(K_FILE_ACCESS_READ).ok()?;
+                found.as_file_mut().open(FileAccess::Read).ok()?;
                 let data = found.as_file().length().ok().and_then(|length| {
                     let mut data = vec![0; length as usize];
                     (length == 0 || found.as_file_mut().read(&mut data) == Ok(length as usize)).then_some(data)
@@ -88,20 +82,6 @@ pub(super) fn new_archive_member(archive: &ArchiveFile, name: &[u8], member: Mem
     let mut spec = TempSpec::startup();
     archive.name_member(&mut spec.0, name);
     FoundFile(MemoryFile::with_spec(spec, member).into_spec())
-}
-
-/// `new FSFileSpec` (a fresh spec: the startup volume and directory, no file, closed) as a handle (freed by
-/// [`FileHandle::free`]).
-pub fn spec_object_new() -> FileHandle {
-    let mut fresh = TempSpec::new();
-    fresh.0.basic_init();
-    fresh.0.init(startup_volume(), startup_directory());
-    FileHandle::own(TempSpec::clone_from(&fresh.0))
-}
-
-/// `new FSMemoryFile(member, true)` as a handle (freed by [`FileHandle::free`]).
-pub fn new_memory_file(member: MemoryBuffer) -> FileHandle {
-    FileHandle::own_memory(MemoryFile::with_spec(TempSpec::startup(), member))
 }
 
 /// The search path. Shared as [`SharedPath`] by the game and its resource managers.

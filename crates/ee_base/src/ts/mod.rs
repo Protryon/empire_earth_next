@@ -1,20 +1,20 @@
 //! The game's threads and their synchronization, on `std::thread` and `std::sync` (the Low-Level Engine's Thread
-//! System before): a reentrant mutex, events, a read/write lock, message threads with their queues, and the
-//! scheduler's thread registry with the window-event pump of the UI thread.
+//! System before): events, a read/write lock, message threads with their queues, and the window-event pump of the
+//! UI thread.
 
 mod sync;
 mod thread;
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::ThreadId;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-pub use sync::{Event, ReadWriteLock, ReentrantArcGuard, ReentrantGuard, ReentrantMutex, INFINITE};
+pub use sync::{Event, ReadWriteLock, INFINITE};
 pub use thread::{MessageThread, Posted, ThreadPriority, MESSAGE_QUIT, MESSAGE_USER};
 
 /// Why a thread operation failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    /// No such thread, or no message.
+    /// No message.
     NotFound,
     /// The system could not start a thread.
     Spawn(std::io::ErrorKind),
@@ -32,260 +32,73 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// A window-event pump: true when it dispatched an event.
-pub type Pump = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
+pub type Pump = Rc<dyn Fn() -> bool>;
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+thread_local! {
+    /// The window-event pump, only on the thread that installed it (the game's).
+    static PUMP: RefCell<Option<Pump>> = const { RefCell::new(None) };
 }
 
-/// The registry of the game's message threads (in registration order) and the window-event pump with its thread.
-pub struct Scheduler {
-    threads: Mutex<Vec<Arc<MessageThread>>>,
-    pump: Mutex<Option<(Pump, ThreadId)>>,
-}
-
-impl Default for Scheduler {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Scheduler {
-    pub const fn new() -> Self {
-        Scheduler { threads: Mutex::new(Vec::new()), pump: Mutex::new(None) }
-    }
-    fn threads(&self) -> MutexGuard<'_, Vec<Arc<MessageThread>>> {
-        lock(&self.threads)
-    }
-
-    /// The registered threads, in order.
-    pub fn list(&self) -> Vec<Arc<MessageThread>> {
-        self.threads().clone()
-    }
-
-    /// Whether `thread` is registered (the object itself, not an equal one).
-    pub fn is_registered(&self, thread: &MessageThread) -> bool {
-        self.threads().iter().any(|t| std::ptr::eq(&**t, thread))
-    }
-
-    /// Registers a thread object and starts `body` on a new thread called `name` (`stack` bytes, 0 for the default).
-    /// Linux shows the name's first 15 bytes.
-    pub fn spawn(
-        &self,
-        name: &str,
-        stack: u32,
-        body: impl FnOnce() + Send + 'static,
-    ) -> Result<Arc<MessageThread>, Error> {
-        self.spawn_with(name, stack, |_| {}, body)
-    }
-
-    /// As [`Scheduler::spawn`], with `publish` given the registered object before the thread starts (a worker may
-    /// read where its creator keeps it at once). A thread that could not be started is unregistered again.
-    pub fn spawn_with(
-        &self,
-        name: &str,
-        stack: u32,
-        publish: impl FnOnce(&Arc<MessageThread>),
-        body: impl FnOnce() + Send + 'static,
-    ) -> Result<Arc<MessageThread>, Error> {
-        let thread = Arc::new(MessageThread::new(name, None));
-        self.threads().push(Arc::clone(&thread));
-        publish(&thread);
-        if let Err(e) = thread.spawn(stack, Box::new(body)) {
-            let _ = self.unregister(&thread);
-            return Err(e);
-        }
-        Ok(thread)
-    }
-
-    /// Registers the calling thread (one not started by the scheduler, such as the main thread).
-    pub fn register_current(&self) -> Arc<MessageThread> {
-        let current = std::thread::current();
-        let thread = Arc::new(MessageThread::new(current.name().unwrap_or_default(), Some(current.id())));
-        self.threads().push(Arc::clone(&thread));
-        thread
-    }
-
-    /// Unregisters a thread (the object itself, not an equal one); the thread itself runs on.
-    pub fn unregister(&self, thread: &MessageThread) -> Result<(), Error> {
-        let mut threads = self.threads();
-        let index = threads.iter().position(|t| std::ptr::eq(&**t, thread)).ok_or(Error::NotFound)?;
-        threads.remove(index);
-        Ok(())
-    }
-
-    /// The calling thread's registry index.
-    pub fn current_index(&self) -> Option<usize> {
-        let id = std::thread::current().id();
-        self.threads().iter().position(|t| t.id() == Some(id))
-    }
-    /// The calling thread's object.
-    pub fn current(&self) -> Option<Arc<MessageThread>> {
-        let id = std::thread::current().id();
-        self.threads().iter().find(|t| t.id() == Some(id)).cloned()
-    }
-
-    /// Sets (or clears) the window-event pump; the calling thread becomes its thread.
-    pub fn set_pump(&self, pump: Option<Pump>) {
-        *lock(&self.pump) = pump.map(|p| (p, std::thread::current().id()));
-    }
-    /// Whether the calling thread is the pump's (the window events' thread; false before a pump is set).
-    pub fn is_pump_thread(&self) -> bool {
-        lock(&self.pump).as_ref().is_some_and(|(_, id)| *id == std::thread::current().id())
-    }
-    /// One pump call on the pump's thread -> it dispatched an event (false elsewhere or without a pump).
-    pub fn pump_here(&self) -> bool {
-        let Some((pump, id)) = lock(&self.pump).clone() else { return false };
-        id == std::thread::current().id() && pump()
-    }
-    /// The window events waiting now, dispatched on the pump's thread.
-    pub fn dispatch(&self) {
-        while self.pump_here() {}
-    }
-
-    /// Registers the calling (main) thread.
-    pub fn initialize(&self) {
-        self.register_current();
-    }
-    /// Unregisters the calling thread.
-    pub fn shutdown(&self) {
-        if let Some(thread) = self.current() {
-            let _ = self.unregister(&thread);
-        }
-    }
-}
-
-/// The game's scheduler.
-pub static SCHEDULER: Scheduler = Scheduler::new();
-
-/// Whether the calling thread is the game's window pump thread (the UI thread).
-pub fn on_pump_thread() -> bool {
-    SCHEDULER.is_pump_thread()
-}
-
-/// Installs the window-event pump on the calling thread.
+/// Installs (or removes) the window-event pump on the calling thread.
 pub fn set_event_pump(pump: Option<Pump>) {
-    SCHEDULER.set_pump(pump)
+    PUMP.set(pump);
+}
+
+/// Whether the calling thread has a window-event pump (the game's UI thread).
+pub fn on_pump_thread() -> bool {
+    PUMP.with_borrow(|pump| pump.is_some())
+}
+
+/// One call of the calling thread's pump -> it dispatched an event (false without a pump). An event may install another
+/// pump or come back here, so the pump is not borrowed while it runs.
+pub fn pump_event() -> bool {
+    let pump = PUMP.with_borrow(Clone::clone);
+    pump.is_some_and(|pump| pump())
 }
 
 /// Dispatches the window events waiting now (on the pump's thread; nothing elsewhere).
 pub fn dispatch_window_events() {
-    SCHEDULER.dispatch()
-}
-
-/// The thread system's start: the calling (main) thread registered. Its end is [`shutdown`].
-pub fn initialize() {
-    SCHEDULER.initialize();
-}
-
-/// The thread system's shutdown: unregisters the calling thread.
-pub fn shutdown() {
-    SCHEDULER.shutdown()
+    while pump_event() {}
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+    use std::cell::Cell;
 
-    #[test]
-    fn spawned_threads_find_themselves_and_run_once() {
-        static SCHED: Scheduler = Scheduler::new();
-        let ran = Arc::new(AtomicU32::new(0));
-        let done = Arc::new(Event::new(true));
-        let (r, d) = (Arc::clone(&ran), Arc::clone(&done));
-        let mut published = None;
-        let thread = SCHED
-            .spawn_with(
-                "worker",
-                0,
-                |t| published = Some(Arc::as_ptr(t)),
-                move || {
-                    let me = SCHED.current().expect("registered before it runs");
-                    assert!(me.is_current());
-                    assert_eq!(SCHED.current_index(), Some(0));
-                    r.fetch_add(1, SeqCst);
-                    d.set();
-                },
-            )
-            .unwrap();
-        assert_eq!(published, Some(Arc::as_ptr(&thread)));
-        done.wait();
-        assert_eq!(ran.load(SeqCst), 1);
-        assert!(SCHED.is_registered(&thread));
-        assert!(SCHED.current().is_none(), "the test thread is not registered");
-        assert_eq!(SCHED.unregister(&thread), Ok(()));
-        assert_eq!(SCHED.unregister(&thread), Err(Error::NotFound));
-        assert!(SCHED.list().is_empty());
-    }
-
-    #[test]
-    fn a_worker_receives_what_is_posted_to_it() {
-        static SCHED: Scheduler = Scheduler::new();
-        let got = Arc::new(Mutex::new(Vec::new()));
-        let g = Arc::clone(&got);
-        let worker = SCHED
-            .spawn("receiver", 64 * 1024, move || {
-                assert_eq!(std::thread::current().name(), Some("receiver"));
-                let me = SCHED.current().unwrap();
-                assert_eq!(me.name(), "receiver");
-                loop {
-                    match me.receive(&SCHED) {
-                        Ok(Posted { message: MESSAGE_QUIT, .. }) => break,
-                        Ok(posted) => g.lock().unwrap().push(posted),
-                        Err(_) => std::thread::yield_now(),
-                    }
-                }
-            })
-            .unwrap();
-        worker.post(MESSAGE_USER + 2, 7, 8, true);
-        worker.post(MESSAGE_QUIT, 0, 0, true);
-        while SCHED.is_registered(&worker) && got.lock().unwrap().is_empty() {
-            std::thread::yield_now();
-        }
-        assert_eq!(got.lock().unwrap()[0], Posted { message: 0x402, first: 7, second: 8 });
-        SCHED.unregister(&worker).unwrap();
-    }
-
-    #[test]
-    fn the_registry_finds_the_registered_main_thread() {
-        let sch = Scheduler::new();
-        sch.initialize();
-        let me = sch.current().unwrap();
-        assert!(me.is_current());
-        me.post(MESSAGE_USER, 1, 2, true);
-        assert_eq!(me.receive(&sch), Ok(Posted { message: MESSAGE_USER, first: 1, second: 2 }));
-        sch.shutdown();
-        assert!(sch.current().is_none());
-    }
-
+    /// Every test has a thread of its own, and so its own pump.
     #[test]
     fn the_pump_thread_is_the_one_that_set_a_pump() {
-        fn pump() -> bool {
-            false
-        }
-        let s = Arc::new(Scheduler::new());
-        assert!(!s.is_pump_thread(), "no pump set");
-        s.set_pump(None);
-        assert!(!s.is_pump_thread(), "a thread without a pump");
-        s.set_pump(Some(std::sync::Arc::new(pump)));
-        assert!(s.is_pump_thread());
-        let other = Arc::clone(&s);
-        assert!(!std::thread::spawn(move || other.is_pump_thread()).join().unwrap(), "another thread");
+        assert!(!on_pump_thread(), "no pump set");
+        set_event_pump(None);
+        assert!(!on_pump_thread(), "a thread without a pump");
+        set_event_pump(Some(Rc::new(|| true)));
+        assert!(on_pump_thread() && pump_event());
+        assert!(!std::thread::spawn(|| on_pump_thread() || pump_event()).join().unwrap(), "another thread");
     }
 
     #[test]
-    fn the_pump_runs_on_its_thread_when_nothing_is_posted() {
-        static PUMPED: AtomicU32 = AtomicU32::new(0);
-        fn pump() -> bool {
-            PUMPED.fetch_add(1, SeqCst) < 2
-        }
-        let s = Scheduler::new();
-        s.set_pump(Some(std::sync::Arc::new(pump)));
-        let me = s.register_current();
+    fn the_pump_runs_when_nothing_is_posted() {
+        let pumped = Rc::new(Cell::new(0));
+        let count = Rc::clone(&pumped);
+        set_event_pump(Some(Rc::new(move || {
+            count.set(count.get() + 1);
+            count.get() < 3
+        })));
+        let me = MessageThread::new("test");
         // a dispatched event with no queued id: nothing to report
-        assert_eq!(me.receive(&s), Err(Error::NotFound));
-        s.dispatch();
-        assert_eq!(PUMPED.load(SeqCst), 3, "one in the receive, two in the dispatch");
+        assert_eq!(me.receive(), Err(Error::NotFound));
+        dispatch_window_events();
+        assert_eq!(pumped.get(), 3, "one in the receive, two in the dispatch");
+    }
+
+    #[test]
+    fn a_pump_can_replace_itself() {
+        set_event_pump(Some(Rc::new(|| {
+            set_event_pump(None);
+            true
+        })));
+        dispatch_window_events();
+        assert!(!on_pump_thread());
     }
 }

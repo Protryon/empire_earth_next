@@ -1114,7 +1114,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = 2;
     class.fields.mTileSize = 3;
-    class.fields.mDomains = 4;
+    class.fields.mDomains = Domains::SEA;
     class.fields.mWaterKind = 2;
     class.fields.mIsCollidable = true;
     class.fields.mMaxVelocity = 1.;

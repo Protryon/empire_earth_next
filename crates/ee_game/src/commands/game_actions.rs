@@ -15,6 +15,7 @@ use ee_base::string_ids::{
     IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, IDS_GAME_NAME_IS_INVALID, IDS_PLAYER_NAME_IS_INVALID,
 };
 use ee_net::msgid::NESlot;
+use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{ClassId, PlayerHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
@@ -24,6 +25,7 @@ use ee_sim::World;
 
 use crate::commands::game_actions_host::*;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+use crate::gamecpp::persistent::MemFile;
 use crate::lle::nemsg::NetMessage;
 use crate::sim_world::ReleasedWorld;
 
@@ -66,8 +68,6 @@ pub struct GaState {
     pub mMessage: Option<NetMessage>,
     /// The calamity's class (`EECalamityClass*`).
     pub mCalamityClass: Option<NonZeroUsize>,
-    /// The quick save's memory file (`FSMemoryFile*`; the host's quick save sets it).
-    pub mFile: Option<ee_base::fs::FileHandle>,
     /// The editor paint's record (`EESEAPaintRust`'s: `editor_actions.rs`).
     pub mPaint: Option<crate::editor::editor_actions::PaintRef>,
     /// The editor's whole action (`EESEARust`'s: `editor_whole.rs`).
@@ -94,8 +94,7 @@ pub struct GaState {
     /// The improvement and its unit (by id: `EEUnitHandle`, referenced while the action lives).
     pub mImprovement: i32,
     pub mUnit: u32,
-    /// The join's mode (0 host, 1 join a detected game, 2/3 connect to an address, 4 the WON host).
-    pub mJoinMode: i32,
+    pub mJoin: Join,
     /// The build's queue flag (`EEMBuildUnit`'s).
     pub mIsQueued: u8,
     pub mScrollLeft: bool,
@@ -119,17 +118,28 @@ pub struct GaState {
     pub mWriteToFile: bool,
 }
 
+/// How a game over the network begins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Join {
+    /// This machine hosts it.
+    Host,
+    /// The host is at the address in the game's name.
+    Address,
+}
+
 /// Only the plain state is snapshotted across callbacks. Strings and polling state stay with their owning action.
 #[derive(Debug)]
 pub struct EeScreensGaFields {
     state: GaState,
+    /// The quick save in memory.
+    pub(crate) saved: Option<MemFile>,
     pub(crate) selection_tail: Vec<NetMessage>,
     pub(crate) data: crate::gamecpp::game_actions_cpp_host::ActionData,
 }
 
 impl EeScreensGaFields {
     pub fn zeroed(kind: ActionKind) -> Self {
-        Self { state: GaState::zeroed(kind), selection_tail: Vec::new(), data: Default::default() }
+        Self { state: GaState::zeroed(kind), saved: None, selection_tail: Vec::new(), data: Default::default() }
     }
 }
 
@@ -167,7 +177,6 @@ impl GaState {
             mKind: kind,
             mMessage: None,
             mCalamityClass: None,
-            mFile: None,
             mPaint: None,
             mAction: None,
             mTechnology: 0,
@@ -184,7 +193,7 @@ impl GaState {
             mStringID: 0,
             mImprovement: 0,
             mUnit: 0,
-            mJoinMode: 0,
+            mJoin: Join::Host,
             mIsQueued: 0,
             mScrollLeft: false,
             mScrollRight: false,
@@ -238,15 +247,9 @@ impl From<[f32; 2]> for ActionValue {
     }
 }
 
-/// The animals' id (a hunted animal).
-const ANIMAL_ID_HUNTED: i32 = 1000;
 /// The key modifiers (`kModifierShift`, `kModifierControl`).
 const SHIFT: u32 = ee_base::lle_enums::ModifierState::Shift as u32;
 const CONTROL: u32 = ee_base::lle_enums::ModifierState::Control as u32;
-/// A unit off the map has no tile, and its event no place.
-const NO_TILE: i32 = -10000;
-/// The service a game of ours answers for.
-const SERVICE: &[u8] = b"EEService";
 
 /// Camera changes are applied to the owner of the dispatched action, even
 /// when the UI has switched to a different screen since posting.
@@ -370,7 +373,7 @@ impl<H: GaHost> Ga<'_, H> {
                 self.h.release(unit, world);
             }
         }
-        if let Some(file) = self.r.mFile.take() {
+        if let Some(file) = self.r.saved.take() {
             self.h.delete_file(file);
         }
     }
@@ -975,13 +978,13 @@ impl<H: OrderHost> Ga<'_, H> {
         world: &mut World,
     ) -> Order {
         let shift = ActionValue::from(click.shift());
-        let hunted = self.h.animal_id(target, world) == ANIMAL_ID_HUNTED;
+        let animal = self.h.is_animal(target, world);
         if self.h.has_resource(target, world)
             && owner_id == 0
             && self.h.resource_amount(target, world) > 0
-            && (!can_drop || self.h.animal_id(target, world) == ANIMAL_ID_HUNTED)
+            && (!can_drop || !self.h.is_animal(target, world))
         {
-            if citizens || !hunted {
+            if citizens || animal {
                 return self.order(EEMessageID::kMessageGatherResource, &[target_id, shift]);
             }
             let Some(selected) = self.h.first_selected(world) else { return Order::Nothing };
@@ -1172,7 +1175,8 @@ impl<H: ViewHost> Ga<'_, H> {
     /// `EEAPlayerEvent::Virtual4`: the camera to the next player event's source tile.
     fn player_event(&mut self, world: &mut World) {
         let Some([x, y]) = self.h.next_event(world) else { return };
-        if x == NO_TILE || y == NO_TILE {
+        // the event of a unit off the map has no place
+        if x == OFF_MAP || y == OFF_MAP {
             return;
         }
         let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -1398,11 +1402,12 @@ impl<H: GaHost> Ga<'_, H> {
     fn quick_save(&mut self, world: &mut World) {
         let held = HeldGame::hold(self.h);
         let file = crate::gamecpp::persist_text::quick_save_name(&self.r.data.name);
-        if let Some(old) = self.r.mFile.take() {
+        if let Some(old) = self.r.saved.take() {
             self.h.delete_file(old);
         }
-        self.r.mFile = self.h.quick_save(&file, world);
-        if let Some(saved) = self.r.mFile.filter(|_| self.r.mWriteToFile) {
+        self.r.saved = self.h.quick_save(&file, world);
+        let written = self.r.mWriteToFile;
+        if let Some(saved) = self.r.saved.as_mut().filter(|_| written) {
             self.h.write_quick_save(saved, &file);
         }
         held.release(self.h);
@@ -1471,61 +1476,49 @@ impl<H: SessionHost> Ga<'_, H> {
             self.h.show_string(IDS_PLAYER_NAME_IS_INVALID, false);
             return;
         }
-        let mode = self.r.mJoinMode;
-        if mode != 0 && mode != 4 {
-            if !self.h.has_session() {
-                self.h.start_client();
-            } else if self.h.is_server() {
-                self.h.close_session();
-                self.h.start_client();
-            }
-        } else {
-            self.h.close_session();
-            if self.h.valid_name(SessionName::Game, &game) {
-                self.h.start_server(&game, mode != 4);
-                if !self.h.is_published() {
-                    self.h.show_string(IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, true);
+        let join = self.r.mJoin;
+        match join {
+            Join::Address => {
+                if !self.h.has_session() {
+                    self.h.start_client();
+                } else if self.h.is_server() {
                     self.h.close_session();
-                } else if mode != 4 {
-                    self.h.remember_host(&player, &game);
+                    self.h.start_client();
                 }
-            } else {
-                self.h.show_string(IDS_GAME_NAME_IS_INVALID, true);
+            }
+            Join::Host => {
+                self.h.close_session();
+                if self.h.valid_name(SessionName::Game, &game) {
+                    self.h.start_server(&game);
+                    if self.h.is_published() {
+                        self.h.remember_host(&player, &game);
+                    } else {
+                        self.h.show_string(IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, true);
+                        self.h.close_session();
+                    }
+                } else {
+                    self.h.show_string(IDS_GAME_NAME_IS_INVALID, true);
+                }
             }
         }
         if !self.h.has_session() {
             return;
         }
         self.h.reset_options(world);
-        match mode {
-            2 | 3 => {
+        match join {
+            Join::Address => {
                 if self.h.connect(&game) {
                     self.h.request_connection(&player, true);
-                    self.h.remember_player(&player, mode == 3);
+                    self.h.remember_player(&player);
                 }
             }
-            1 => {
-                for k in 0..self.h.detected_count() {
-                    let Some(found) = self.h.detected_game(k) else { break };
-                    if found.service == SERVICE && found.address == game {
-                        if self.h.connect_detected(&found) {
-                            self.h.request_connection(&player, true);
-                            self.h.remember_player(&player, false);
-                        }
-                        break;
-                    }
-                }
-            }
-            0 | 4 => self.h.request_connection(&player, false),
-            _ => {}
+            Join::Host => self.h.request_connection(&player, false),
         }
     }
 
     /// `Virtual4`: after the server dropped, the first human who can host (not behind a firewall, unless no other
     /// human can) becomes the server; the current player restarts as the server or reconnects to the new one.
     fn migrate(&mut self, world: &mut World) {
-        const SERVER: u8 = NESlot::kSlotServer as u8;
-        const NONE: u8 = NESlot::kSlotNone as u8;
         let mut old_host = Vec::new();
         let mut new_host = NewHost::default();
         self.h.begin_migration();
@@ -1534,7 +1527,7 @@ impl<H: SessionHost> Ga<'_, H> {
             let mut k = 1;
             while !human_available && k < self.h.player_count(world) {
                 let p = self.h.migration_player(k, world);
-                human_available = p.human && !p.behind_firewall && p.slot != SERVER && p.slot != NONE;
+                human_available = p.human && !p.behind_firewall && p.slot == MigrationSlot::Client;
                 k += 1;
             }
             if !self.h.loading_saved_game(world) {
@@ -1554,7 +1547,7 @@ impl<H: SessionHost> Ga<'_, H> {
                     continue;
                 }
                 let hosts = !found && (!p.behind_firewall || !human_available);
-                if p.slot == SERVER {
+                if p.slot == MigrationSlot::Server {
                     self.h.set_player_slot(k, NESlot::kSlotNone, world);
                     old_host = self.h.player_name(k, world);
                 } else if p.current {
@@ -1564,7 +1557,7 @@ impl<H: SessionHost> Ga<'_, H> {
                         self.h.set_player_slot(k, NESlot::kSlotServer, world);
                     }
                     count += 1;
-                } else if p.slot != NONE {
+                } else if p.slot == MigrationSlot::Client {
                     if hosts {
                         is_host = false;
                         found = true;

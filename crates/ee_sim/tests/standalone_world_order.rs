@@ -1,12 +1,11 @@
 //! Exercise the production order sections and the first-tick queue without
 //! publishing an RTS header or prepopulating the live unit registry.
-use ee_base::fs::{spec::MemoryFile, FileHandle, MemoryBuffer};
+use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
 use ee_sim::app::{active::StepList, active_ffi};
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::{
     kinds::EE_OBJECT_COMPLEX_UNIT,
     placement,
-    player_save::SaveCtx,
     world_save::{OrderSection, SavedOrder},
 };
 use ee_sim::world::{
@@ -65,7 +64,7 @@ fn session(ids: [u32; 2]) -> WorldStore {
 fn encode(owner: &WorldStore, part: OrderSection) -> MemoryFile {
     let saved = owner.inspect(|world| part.capture(world));
     let mut file = MemoryFile::new(MemoryBuffer::new(256, true, 1));
-    assert_eq!(FileHandle::lend_memory(&mut file, |file| saved.write(&mut SaveCtx::of(file))), 0);
+    assert_eq!(saved.write(GameFile::of_memory(&mut file)), 0);
     file
 }
 
@@ -88,7 +87,7 @@ fn restore_order_sections_between_independent_worlds_without_duplicate_holders()
     for _ in 0..2 {
         for (part, file) in &mut files {
             file.state_mut().rewind();
-            let record = FileHandle::lend_memory(file, |file| part.read(&mut SaveCtx::of(file))).unwrap();
+            let record = part.read(GameFile::of_memory(file)).unwrap();
             target.update(|world| world.fixups.restore_world(record));
         }
         assert!(target.update(|sim_world| LoadQueue::records_for(&target, sim_world).next().is_none()));
@@ -122,7 +121,7 @@ fn unit_order_can_be_restored_from_the_saved_id_index_before_players_are_install
         }
     });
     file.state_mut().rewind();
-    let record = FileHandle::lend_memory(&mut file, |h| OrderSection::Units.read(&mut SaveCtx::of(h))).unwrap();
+    let record = OrderSection::Units.read(GameFile::of_memory(&mut file)).unwrap();
     target.update(|world| world.fixups.restore_world(record));
     assert!(target.update(|sim_world| LoadQueue::records_for(&target, sim_world).next().is_none()));
     assert_eq!(

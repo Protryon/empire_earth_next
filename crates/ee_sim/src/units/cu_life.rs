@@ -9,6 +9,7 @@
 
 use crate::ids::GraphicObjectHandle;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::cu_body::*;
 #[cfg(test)]
 use crate::units::cu_records::Field;
@@ -1236,9 +1237,9 @@ pub(super) struct CollisionFlags {
 
 impl CollisionFlags {
     pub(super) fn read(k: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
-        use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+        use crate::unit_ids::{EEUnitFamily, EEUnitTypeID};
 
-        let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
+        let air = k.mDomains.has(Domains::AIR);
         let collidable = k.mIsCollidable
             && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
             && !k.mIsProjectile

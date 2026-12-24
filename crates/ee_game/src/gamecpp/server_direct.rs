@@ -3,8 +3,6 @@
 //! C++ statement; game core round 24). Network code: only a LAN game runs most of it.
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_base::fs::FileHandle;
-
 use super::wstr;
 use super::P;
 use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
@@ -211,13 +209,6 @@ pub(crate) fn load_sound(name: &[u8]) {
 pub(crate) fn load_session_sound(out_of_synch: bool) {
     let name = sound_name(out_of_synch);
     load_sound(&name[..name.len() - 1]);
-}
-
-// ---- the files (FSFileSpec: its Rust record FileSpec at the object's address)
-
-/// `file->SetFile(name)`.
-pub(crate) fn file_set_file(file: FileHandle, name: &[u8]) {
-    file.with(|f| f.as_file_mut().as_spec_mut().file.assign_bytes(name));
 }
 
 #[cfg(test)]

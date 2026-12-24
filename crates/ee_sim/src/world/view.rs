@@ -13,6 +13,7 @@ use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
+use crate::unit_ids::Domains;
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -1076,7 +1077,7 @@ impl<'t> ClassView<'t> {
     pub fn inner_collision_sphere(&self) -> f32 {
         self.unit_class().fields.mInnerCollisionSphere
     }
-    pub fn domains(&self) -> u8 {
+    pub fn domains(&self) -> Domains {
         self.unit_class().fields.mDomains
     }
 }

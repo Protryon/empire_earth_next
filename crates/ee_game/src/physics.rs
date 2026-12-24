@@ -22,6 +22,7 @@ use ee_sim::units::game_over::{VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
 use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherManager, WeatherStep};
 
+use ee_base::fs::spec::FileSpec;
 #[cfg(test)]
 use ee_base::math::transform::RotationOrder;
 #[cfg(test)]
@@ -251,10 +252,10 @@ mod sys {
     pub fn physics_handle_message(_: &super::EePhysicsObject, _: u32) {
         panic!("no engine in the tests")
     }
-    pub fn physics_load(_: &super::EePhysicsObject, _: usize, _: &mut ee_sim::World) -> i32 {
+    pub fn physics_load(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _: &mut ee_sim::World) -> i32 {
         panic!("no engine in the tests")
     }
-    pub fn physics_save(_: &super::EePhysicsObject, _: usize, _seed: u32) -> i32 {
+    pub fn physics_save(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _seed: u32) -> i32 {
         panic!("no engine in the tests")
     }
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>, _sim_world: &mut ee_sim::World) {
@@ -479,7 +480,7 @@ impl EePhysicsObject {
 struct SaveFile<'w> {
     world: &'w mut ee_sim::World,
     physics: &'w EePhysicsObject,
-    file: ee_sim::units::player_save::SaveCtx,
+    file: &'w mut ee_base::fs::GameFile,
 }
 
 impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
@@ -489,10 +490,10 @@ impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
 }
 impl ee_sim::units::physics_save::PhysicsSave for SaveFile<'_> {
     fn load_rts(&mut self) -> i32 {
-        sys::physics_load(self.physics, self.file.0.raw(), self.world)
+        sys::physics_load(self.physics, self.file, self.world)
     }
     fn save_rts(&mut self) -> i32 {
-        sys::physics_save(self.physics, self.file.0.raw(), self.world.gameplay_seed())
+        sys::physics_save(self.physics, self.file, self.world.gameplay_seed())
     }
 }
 
@@ -525,7 +526,7 @@ fn network_counters(file: &mut impl ee_sim::units::save_prim::SaveIo) -> Result<
 
 pub(crate) fn load_multiplayer(
     p: &EePhysicsObject,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     version: (u32, u32),
     destination: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
@@ -536,7 +537,7 @@ pub(crate) fn load_multiplayer(
     }
     // Copy the physics fields before reading the RTS block into this world.
     let mut saved = begin_load(p, sim_world)?;
-    let mut c = SaveFile { world: sim_world, physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
+    let mut c = SaveFile { world: sim_world, physics: p, file };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
     let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
@@ -551,8 +552,8 @@ pub(crate) fn load_multiplayer(
 }
 
 /// `EEPhysics::Save`: the physics record preceding the network counters.
-pub fn physics_save(p: &EePhysicsObject, file: ee_base::fs::FileHandle, sim_world: &mut ee_sim::World) -> i32 {
-    let mut c = SaveFile { world: sim_world, physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
+pub fn physics_save(p: &EePhysicsObject, file: &mut ee_base::fs::GameFile, sim_world: &mut ee_sim::World) -> i32 {
+    let mut c = SaveFile { world: sim_world, physics: p, file };
     let saved = match p.timing_snapshot(c.world) {
         Ok(saved) => saved,
         Err(status) => return status,
@@ -654,8 +655,8 @@ fn show_local_result(frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
 }
 
 /// One line of the out-of-synch dump.
-fn put(file: ee_base::fs::FileHandle, line: &str, sim_world: &mut ee_sim::World) {
-    gc::write_dump_text(file, line, sim_world);
+fn put(file: &mut FileSpec, line: &str) {
+    file.write_stream(ee_base::ustring::until_nul(line.as_bytes()));
 }
 
 /// `GetOutOfSynchChecksum`'s dump to "OOS <date>.log".
@@ -679,8 +680,7 @@ fn dump_out_of_synch(p: &EePhysicsObject, flags: u32, frame: PhysicsFrame<'_>, s
     if !opened {
         return;
     }
-    // the dump's lines go to its FOpen stream (`fwrite_bytes` of the spec)
-    ee_base::fs::FileHandle::lend_spec(&mut dump.0, |file| write_out_of_synch(p, flags, frame, file, sim_world));
+    write_out_of_synch(p, flags, frame, &mut dump.0, sim_world);
 }
 
 /// The out-of-synch dump's lines, to `file`'s stream.
@@ -688,72 +688,57 @@ fn write_out_of_synch(
     p: &EePhysicsObject,
     flags: u32,
     frame: PhysicsFrame<'_>,
-    file: ee_base::fs::FileHandle,
+    file: &mut FileSpec,
     sim_world: &mut ee_sim::World,
 ) {
     for i in 0..frame.view(sim_world).num_players() as usize {
         let pl = frame.view(sim_world).in_arena(sim_world).player(i).expect("installed player");
         let (player, id) = (pl.key(), pl.id());
-        put(file, "\n", sim_world);
-        put(
-            file,
-            &format!("OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n", id as i32),
-            sim_world,
-        );
+        put(file, "\n");
+        put(file, &format!("OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n", id as i32));
         let (dump, traffic) = {
             let world = &*sim_world;
             let groups = PlayerGroups::in_world(world, player).expect("live player in synchronization dump").dump();
             (groups, ee_sim::units::atc::dump_player(world, player))
         };
         if let Some(ids) = dump.selected {
-            put(file, "\n", sim_world);
+            put(file, "\n");
             let count = ids.len();
             put(
                 file,
                 &format!("OUT OF SYNCH DUMP:  **************  Selected Group Count: {}  *************\n", count as i32),
-                sim_world,
             );
             for (j, id) in ids.into_iter().enumerate() {
-                put(
-                    file,
-                    &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", j as i32, id as i32, id),
-                    sim_world,
-                );
+                put(file, &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", j as i32, id as i32, id));
             }
         }
-        put(file, "\n", sim_world);
+        put(file, "\n");
         let running = dump.running.len() as u32;
         put(
             file,
             &format!("OUT OF SYNCH DUMP:  **************  Active Group Count: {}  *************\n", running as i32),
-            sim_world,
         );
         for (j, ids) in dump.running.into_iter().enumerate() {
-            put(file, "\n", sim_world);
+            put(file, "\n");
             let count = ids.len();
             put(
                 file,
                 &format!("OUT OF SYNCH DUMP:  Active Group #{} has a unit count of {}\n", j as i32, count as i32),
-                sim_world,
             );
             for (m, id) in ids.into_iter().enumerate() {
-                put(
-                    file,
-                    &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", m as i32, id as i32, id),
-                    sim_world,
-                );
+                put(file, &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", m as i32, id as i32, id));
             }
         }
         for line in traffic {
-            put(file, &line, sim_world);
+            put(file, &line);
         }
     }
     for line in sim_world.mods.dump() {
-        put(file, &format!("{line}\n"), sim_world);
+        put(file, &format!("{line}\n"));
     }
     let pm_dump = ee_sim::astar::pm::dump_out_of_synch(sim_world).into_text();
     if !pm_dump.is_empty() {
-        put(file, &pm_dump, sim_world);
+        put(file, &pm_dump);
     }
     if flags & 4 != 0 {
         crate::gamecpp::map::map_dump(p.owner, sim_world.rts_record.mMap.expect("installed map"), file, sim_world);
@@ -763,8 +748,8 @@ fn write_out_of_synch(
             let world = &*sim_world;
             (crate::gamecpp::calamity_objects::calamity_dump_all(world), world.contagions.archive(world.units()))
         };
-        put(file, &casts, sim_world);
-        contagions.dump(&mut crate::gamecpp::calamity_io::GameContagion, file, sim_world);
+        put(file, &casts);
+        put(file, &contagions.dump(&mut crate::gamecpp::calamity_io::GameContagion, sim_world));
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
@@ -777,28 +762,23 @@ fn write_out_of_synch(
             |goal, world| crate::gamecpp::unit_ai_host::goal_dump(goal, world, owner),
             sim_world,
         );
-        put(file, &text, sim_world);
+        put(file, &text);
         next = read_unit_in(UnitKey::Id(id), UnitDump::following, sim_world);
     }
     let (timing, continents) = {
         let world = &*sim_world;
         (world.saved_physics(), ee_sim::astar::world_view::continent_checksum(world))
     };
-    put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", timing.mNumTicksDone as i32), sim_world);
-    put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", timing.mCurrentTick as i32), sim_world);
-    put(
-        file,
-        &format!("OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n", continents as i32),
-        sim_world,
-    );
-    put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0), sim_world);
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", timing.mNumTicksDone as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", timing.mCurrentTick as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n", continents as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0));
     put(
         file,
         &format!(
             "OUT OF SYNCH DUMP: ******* this->mRandomNumberGenerator.GetSeed(): {} *******\n",
             sim_world.gameplay_seed() as i32
         ),
-        sim_world,
     );
     put(
         file,
@@ -806,7 +786,6 @@ fn write_out_of_synch(
             "OUT OF SYNCH DUMP: ******* Number of user-input messages processed: {} *******\n",
             p.members.mInputMessagesProcessed.get()
         ),
-        sim_world,
     );
     put(
         file,
@@ -814,7 +793,6 @@ fn write_out_of_synch(
             "OUT OF SYNCH DUMP: ******* Number of Messages in Server Queue: {} *******\n",
             crate::rts::physics::server_queue_len(p)
         ),
-        sim_world,
     );
     put(
         file,
@@ -822,7 +800,6 @@ fn write_out_of_synch(
             "OUT OF SYNCH DUMP: ******* Number of CT Physics Ticks To Process: {} *******\n",
             timing.mTicksToProcess as i32
         ),
-        sim_world,
     );
 }
 

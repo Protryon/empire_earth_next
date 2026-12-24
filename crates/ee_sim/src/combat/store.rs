@@ -6,6 +6,7 @@
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
+use crate::unit_ids::Domains;
 
 /// Fields used by combat queries and goal evaluation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,7 +34,7 @@ pub struct EeCombatStoredUnit {
     pub wall: bool,
     pub projectile: bool,
     pub melee: bool,
-    pub domains: u8,
+    pub domains: Domains,
     pub land_building: u8,
     /// `mGoalState->mKind`, -1 for none
     pub goal_kind: i32,

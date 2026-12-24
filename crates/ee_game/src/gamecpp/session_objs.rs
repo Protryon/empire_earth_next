@@ -943,7 +943,7 @@ impl ee_net::net::ffi_client::ClientServices<NetMessage> for GameClient {
     }
     fn handle_stop_game(&self) {}
     fn handle_connection_timeout_warning(&self, remaining: u32) {
-        super::server::ee_gamecpp_client_timeout_warning(remaining);
+        logic::connection_silent(&mut Frame::new(self.0, false).session(), remaining);
     }
 }
 

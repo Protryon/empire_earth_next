@@ -5,6 +5,8 @@
 //! The tour exercises them, no EE-SIM gate does.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use ee_sim::game_ids::EEResourceType;
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitGoalKind};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use crate::app::ambient::{
@@ -12,7 +14,7 @@ use crate::app::ambient::{
 };
 
 use ee_audio::sound::managerobj::{Node, SampleId, SoundManagerId};
-use ee_base::fs::{FileHandle, FsFile};
+use ee_base::fs::{FsFile, GameFile};
 use ee_base::random::LcgRandom;
 use ee_data::era::Era;
 
@@ -55,13 +57,9 @@ fn sample_id(object: SoundObjectHandle) -> Option<SampleId> {
 }
 
 // ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h, ee/EEResourceType.h
-const CATEGORY_LAND_CITIZEN: u32 = 6;
 const TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const TYPE_RES_GOAT: u32 = ee_data::known::unit::RES_GOAT as u32;
 const TYPE_RES_EAGLE: u32 = ee_data::known::unit::RES_EAGLE as u32;
-const FAMILY_BOMBER: u32 = 0x14;
-const GOAL_ATTACK_UNIT: i64 = 2;
-const RESOURCE_WOOD: i32 = 3;
 
 /// `EEAmbientSoundRecord`'s size and its fields' offsets (ee/EEAmbientSound.h: 152 bytes on every target).
 const RECORD_SIZE: usize = 152;
@@ -170,29 +168,28 @@ impl AmbientHost for AmbientIoHost<'_> {
 
 /// The sound records of `file`, each in its slot (a slot can be unused; a negative one is left out) -> the last read's
 /// status.
-fn read_records(file: FileHandle) -> (i32, Vec<Option<EeAppAmbientRecord>>) {
+fn read_records(file: &mut GameFile) -> (i32, Vec<Option<EeAppAmbientRecord>>) {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
     let mut records = Vec::new();
-    let mut cf = file;
-    let _ = cf.open(1);
-    let mut result = cf.read_u32().store_in(&mut count) as i64;
+    let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
+    let mut result = file.read_u32().store_in(&mut count) as i64;
     if result == 0 {
         records.resize(count as usize, None);
         for _ in 0..count {
-            result = cf.read_bytes(&mut record).code() as i64;
+            result = file.read_bytes(&mut record).code() as i64;
             let slot = i32_at(&record, RECORD_INDEX);
             if let Some(slot) = usize::try_from(slot).ok().and_then(|slot| records.get_mut(slot)) {
                 *slot = Some(record_of(&record));
             }
         }
     }
-    let _ = cf.close();
+    let _ = file.as_file_mut().close();
     (result as i32, records)
 }
 
 /// Reads the sounds' records and publishes them for the next graphics worker -> the last read's status.
-pub(crate) fn load_records(file: FileHandle) -> i32 {
+pub(crate) fn load_records(file: &mut GameFile) -> i32 {
     let (status, records) = read_records(file);
     super::database::set_ambient(records);
     status
@@ -200,7 +197,7 @@ pub(crate) fn load_records(file: FileHandle) -> i32 {
 
 /// What the analyzer counts of a visible unit's class: citizens, farms, goats, eagles.
 pub fn count_class(c: &mut EeAppAmbientCounts, k: &EeUnitsUnitClassFields) {
-    if k.mCategory == CATEGORY_LAND_CITIZEN {
+    if k.mCategory == EEUnitCategory::kUnitCategoryLandCitizen as u32 {
         c.mNumCitizens += 1;
     }
     match k.mUnitType {
@@ -212,8 +209,8 @@ pub fn count_class(c: &mut EeAppAmbientCounts, k: &EeUnitsUnitClassFields) {
 }
 
 /// An attacker the ambient sounds hear: a man or horse of the stone to the industrial epoch attacking a unit.
-pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields, era: Option<Era>) -> bool {
-    goal_kind == Some(GOAL_ATTACK_UNIT)
+pub fn is_attacker(goal_kind: Option<EEUnitGoalKind>, k: &EeUnitsUnitClassFields, era: Option<Era>) -> bool {
+    goal_kind == Some(EEUnitGoalKind::kGoalAttackUnit)
         && (k.mIsHuman || k.mIsHorse)
         && era.is_some_and(|era| (Era::Stone..=Era::Industrial).contains(&era))
 }
@@ -225,11 +222,11 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     let k = super::records::try_with_unit_class_in(u, |c| c.fields, sim_world).expect("live unit class");
     count_class(c, &k);
     let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.mGoalState, sim_world);
-    let goal_kind = goal.map(|goal| crate::gamecpp::goal_kind(goal, sim_world) as i64);
+    let goal_kind = goal.and_then(|goal| EEUnitGoalKind::from_id(crate::gamecpp::goal_kind(goal, sim_world) as u32));
     if is_attacker(goal_kind, &k, sim_world.tech().era(k.mEpoch)) {
         c.mNumAttackers += 1;
     }
-    if k.mFamily != FAMILY_BOMBER || k.mIsParatrooperBomber {
+    if k.mFamily != EEUnitFamily::kUnitFamilyBomber as u32 || k.mIsParatrooperBomber {
         return;
     }
     let local = crate::gamecpp::map::local(sim_world);
@@ -264,7 +261,7 @@ pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
         super::records::UnitKey::of(u),
         |world, unit| {
             let class = world.class(unit.unit.mUnitClass?)?;
-            if class.fields.mResourceType == RESOURCE_WOOD {
+            if class.fields.mResourceType == EEResourceType::kResourceWood as i32 {
                 c.mNumTrees += 1;
                 if c.mForestType == 0 {
                     let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
@@ -433,17 +430,20 @@ mod tests {
     #[test]
     fn the_counted_classes_and_attackers() {
         let mut c = EeAppAmbientCounts::default();
-        let mut k =
-            EeUnitsUnitClassFields { mCategory: CATEGORY_LAND_CITIZEN, mUnitType: TYPE_FARM, ..Default::default() };
+        let mut k = EeUnitsUnitClassFields {
+            mCategory: EEUnitCategory::kUnitCategoryLandCitizen as u32,
+            mUnitType: TYPE_FARM,
+            ..Default::default()
+        };
         count_class(&mut c, &k);
         assert_eq!((c.mNumCitizens, c.mNumFarms, c.mNumGoats), (1, 1, 0));
         k.mUnitType = TYPE_RES_EAGLE;
         count_class(&mut c, &k);
         assert_eq!((c.mNumCitizens, c.mNumEagles), (2, 1));
         k.mIsHuman = true;
-        assert!(is_attacker(Some(GOAL_ATTACK_UNIT), &k, Some(Era::Industrial)));
+        assert!(is_attacker(Some(EEUnitGoalKind::kGoalAttackUnit), &k, Some(Era::Industrial)));
         assert!(!is_attacker(None, &k, Some(Era::Industrial)));
-        assert!(!is_attacker(Some(GOAL_ATTACK_UNIT), &k, Some(Era::AtomicWw1)));
-        assert!(!is_attacker(Some(GOAL_ATTACK_UNIT), &k, None));
+        assert!(!is_attacker(Some(EEUnitGoalKind::kGoalAttackUnit), &k, Some(Era::AtomicWw1)));
+        assert!(!is_attacker(Some(EEUnitGoalKind::kGoalAttackUnit), &k, None));
     }
 }

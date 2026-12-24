@@ -19,7 +19,7 @@ use ee_sim::game_ids::EESoundID;
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
-/// The recorded calls. 130 and 141 are retired and never asked.
+/// The recorded calls. 130 and 141 are retired and never asked, nor is [`GHOST_LOCK`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub(crate) enum Op {
@@ -44,7 +44,6 @@ pub(crate) enum Op {
     Release = 19,
     FindGateWall = 20,
     PreviewGate = 21,
-    GhostLock = 22,
     ClearGhosts = 23,
     WallStart = 24,
     PreviewWall = 25,
@@ -209,6 +208,9 @@ pub(crate) enum Op {
     MdCinematic = 186,
 }
 
+/// The recorded call that entered and left the original's `mGhostUnitsLock`, which is gone.
+pub(crate) const GHOST_LOCK: i64 = 22;
+
 /// The form's fields ([`Op::Field`], [`Op::SetField`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -231,22 +233,6 @@ pub(crate) enum Field {
     B5f0 = 16,
     HotKeyMode = 17,
     BuildTech = 18,
-}
-
-/// The original locked its ghosts around some of the recorded calls. Whoever has the World has the ghosts now, so these
-/// calls are checked to be in pairs and set aside.
-pub(crate) fn set_ghost_locks_aside<C>(calls: &mut Vec<C>, call: impl Fn(&C) -> (i64, i64)) {
-    let mut held = false;
-    calls.retain(|recorded| {
-        let (op, on) = call(recorded);
-        if op != Op::GhostLock as i64 {
-            return true;
-        }
-        assert_eq!(on, i64::from(!held), "the recording's lock comes in pairs");
-        held = !held;
-        false
-    });
-    assert!(!held, "the recording left the ghosts locked");
 }
 
 /// The in and out values of one recorded call.

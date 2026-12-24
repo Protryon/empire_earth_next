@@ -282,7 +282,7 @@ impl SewActionRef {
 }
 
 #[test]
-fn posted_move_retains_the_preview_after_pickup_returns() {
+fn posted_move_retains_its_placement_after_pickup_returns() {
     let action = SewActionRef::new(SewKind::MoveUnit(SepMove::default()));
     let queued = action.clone();
     let session = ee_sim::world::game_hooks::SharedWorld::default();
@@ -299,7 +299,6 @@ fn posted_move_retains_the_preview_after_pickup_returns() {
     assert!(std::ptr::eq(preview.world, crate::sim_world::cell()));
     assert!(std::sync::Arc::ptr_eq(&preview.preview, &session.ghost_units));
     drop(session);
-    preview.preview.set_visible(true);
 }
 
 impl core::fmt::Debug for SewActionRef {
@@ -1052,7 +1051,7 @@ mod tests {
         h.ghosts_ok = false;
         h.log.clear();
         assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: player(1), technology: 3, direction: 2 }, world));
-        assert!(h.log.is_empty());
+        assert_eq!(h.log, [""; 0]);
         h.log.clear();
         h.ghosts_ok = true;
         assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: player(1), technology: 3, direction: 0 }, world));

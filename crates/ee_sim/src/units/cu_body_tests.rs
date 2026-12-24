@@ -736,7 +736,7 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
     let ((actor, unit), (first, a), (last, b), (hidden, c), (other, d)) = (make(), make(), make(), make(), make());
     world.units_mut().get_mut(hidden).unwrap().complex.mIsFoundation = true;
     let mut second = UnitClass::new();
-    second.fields.mDomains = 8;
+    second.fields.mDomains = Domains::SPACE;
     world.unit_classes_mut().insert(ClassId::new(2), second);
     world.units_mut().get_mut(other).unwrap().unit.mUnitClass = Some(ClassId::new(2));
     let mut map = Box::new(Map::new(1.));
