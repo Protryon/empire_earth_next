@@ -187,9 +187,9 @@ An explosion on the ground is cut along a straight line, in the base build too.
 | 2 | 386 MB | 1.2 GB |
 | 4 | 735 MB | 2.1 GB |
 
-So the 4x pack costs about 420 MB on the GPU and about 700 MB more outside it. The second part is probably textures no frame
-has drawn yet: `textures.rs` decodes a texture when it loads, frees the pixels when it uploads them, and uploads at the first draw
-(read in the code, not measured). BC7 files would shrink both parts to about a quarter.
+So the 4x pack costs about 420 MB on the GPU and about 700 MB more outside it. **Most of that is the interface**: of the
+420 MB only about 170 are the world's textures (a log of every upload: 142 textures, 64 MB as BC7, about 230 MB as RGBA). iced's
+pictures at four times their size, on the device and decoded beside it, are the likely rest; they were not logged.
 
 **AddressSanitizer** (the pinned toolchain with `RUSTC_BOOTSTRAP=1`, no nightly): no error in a computer players' game (3 minutes of
 game time), nor in `crowd.ees` loaded and drawn for some seconds with the simulation held.
@@ -208,14 +208,31 @@ the unchanged game; only the top level went through BC7, the game made the MIP l
 - All sizes are multiples of 4. The whole pack encodes in 36 s on ten threads. By arithmetic, with MIP levels: 501 to 125 MB for
   these 286 textures, 4.8 to 1.2 GB for the pack. Memory in the game and load time with real BC7 files are not measured.
 
+**The BC7 pack in the game** (2026-12-25, `80c7dfab15`; docs/DATA_FORMATS.md "Compressed files", `tools/upscale/bc7.py`). 1,452
+textures as `.dds`, 1,184 left as PNG (interface, pointers, space cliffs); median 45 dB; the zip is 1.07 GB, before 1.3 GB. The
+encoder is `intel_tex_2` in place of the sample's bc7enc: on the sample's textures 44.6 dB in the middle, before 44.2.
+`battle`, 3456x2234, one run each:
+
+| | PNG pack | BC7 pack |
+|---|---|---|
+| GPU memory at 4x (Metal's HUD) | 735 MB | 575 MB |
+| the whole process at 4x | 2.05 GB | 1.57 GB |
+| the same at 2x: GPU, process | 386 MB, 1.24 GB | 343 MB, 1.03 GB |
+| loading the save at 4x (3 runs) | 3.5 to 3.6 s | 2.9 to 3.0 s |
+
+`RESULT PASS` for the tour (without `--input-check`, which macOS lacks) and the editor with the pack, no wgpu error, and no AddressSanitizer error in `crowd.ees`.
+GPU and processor time a frame stay within these runs' spread. The picture, over 8 levels off below row 360: 1,450 of 6.5 million
+pixels at zoom 200, 4,722 at zoom 70. The next step for the memory is the interface's pictures, not more BC7. The pack is not
+released. A game without this change finds no PNG for the compressed names and draws the originals, so it must not go out under
+the tag prefix `open-textures-4x-` before the branch is merged.
+
 **Not checked:** full screen, a minimized, resized or moved window, the menus' and a restarted match's pictures, anything
 that needs Xcode's tools (load and store actions, overdraw, bandwidth).
 
 ## Not done; in the order I would try them
 
-- **Texture compression.** All textures are raw RGBA8; the 4x pack's memory and bandwidth would fall to a quarter with
-  BC7 (Apple Silicon Macs support BC on macOS; ASTC as well). It needs an offline converter and a new media release, so
-  measure the texture memory with the 4x pack first (done, above), and propose it before building.
+- **The interface's pictures at 4x.** The larger part of the 4x pack's memory; see "Texture memory". (The world's textures are
+  BC7 now.)
 - **Pipelines and textures at first use.** Textures, meshes and iced's own pipelines are still made when first drawn.
 - **Memoryless depth.** The depth is never loaded or stored now, so on Metal it could live in tile memory alone. We
   found no usage flag for it in wgpu 27.
