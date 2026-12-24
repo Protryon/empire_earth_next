@@ -1457,7 +1457,7 @@ fn draw_frame_into(
             if let Some(rect) = rect {
                 let lines = ee_render::gfx::select::box_lines(&rect);
                 let segments = lines.points.map(|[a, b]| [a.x, a.y, b.x, b.y]);
-                crate::gamecpp::ro_models::held::record_selection_box(g, &segments);
+                g.draw_selection_box(&segments);
             }
             *kept = gesture;
         }

@@ -1,99 +1,19 @@
-//! Assemble the renderer services, effect manager and save-file adapters.
-//! Per-effect queries and goal projections live in [`super::effect_host`].
-//!
-//! The session token supplies clock and display fields. Every map query
-//! borrows the world that issued the operation, including during load.
-//! Queueing samples ground positions while that borrow is live so replay
-//! can draw marching icons without retaining a borrow of the map.
+//! The game's effect manager: its slot, its saves, and the entry points that make effects from the UI, the editor and the
+//! storms. What the effects ask of the game is in [`super::effect_host`].
 
 use ee_base::fs::{GameFile, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_arena::LiveEffects;
-use ee_render::gfx::effect_obj::{EeGfxEffectTick, EeGfxEffectWorld};
 use ee_render::gfx::effect_reads::GraphicEffectId;
 use ee_render::gfx::effect_state::SaveVersion;
-use ee_render::gfx::manager_obj::{EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
-use ee_sim::ids::{EffectManagerHandle, GraphicObjectHandle, PlayerId, UnitHandle};
+use ee_render::gfx::manager_obj::{EeGfxEffectArgs, EeGfxEffectManager};
+use ee_sim::ids::{EffectManagerHandle, PlayerId, UnitHandle};
 use ee_sim::world::effect_store::EffectEntry;
+use ee_sim::world::game_hooks::SharedWorld;
 use std::sync::Arc;
 
 use super::effect_host;
 use crate::sim_world::{WorldCell, WorldScope};
-
-use ee_sim::world::game_hooks::{GameWorld, SharedWorld};
-
-fn regions(world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
-    ee_sim::world::WorldView::from_world(world)?.map()?.as_map().effect_regions()
-}
-fn in_view(scope: ee_render::gfx::effect_reads::EffectScope<'_>, point: &Ge3DPoint, radius: f32) -> bool {
-    let (viewport, orthographic) = scope.graphics.media().camera.projection();
-    ee_render::gfx::view::effect_in_view(&viewport, orthographic, *point, radius)
-}
-
-// Creation and queue construction run outside the admitted update. The manager reads the clock of its own session's
-// World, including while a staged game loads. One that outlives its session has no time left.
-fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>, world: &ee_sim::World) -> EeGfxEffectTick {
-    let own = std::ptr::eq(&**world.shared.effect_resources(), scope.session);
-    if own {
-        with_display(world.effect_tick(), world)
-    } else {
-        Default::default()
-    }
-}
-
-pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
-    let (w, viewer) = {
-        let fields = world.world_record;
-        (fields.wind_direction, usize::try_from(fields.current_player).ok().and_then(PlayerId::from_index))
-    };
-    let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
-    let world_speed = world.rts_record.game_speed;
-    effect_frame(timing, viewer, wind, world_speed)
-}
-
-/// The admitted timing and any projectile deadlines remain frozen even
-/// when a presentation callback changes speed or advances another frame.
-fn effect_frame(
-    timing: EeGfxEffectTick,
-    viewer: Option<PlayerId>,
-    wind: Ge3DPoint,
-    world_speed: f32,
-) -> EeGfxEffectTick {
-    EeGfxEffectTick { viewer, world_speed, wind, ..timing }
-}
-fn screen(preferences: bool) -> u32 {
-    let _ = preferences;
-    super::rast::screen_index()
-}
-pub(super) fn terrain(world: &ee_sim::World) -> &ee_sim::terrain::TerrainField {
-    &ee_sim::world::WorldView::from_world(world).and_then(|view| view.map()).expect("effect map").as_map().terrain
-}
-fn unit_graphic(
-    _owner: &dyn GameWorld,
-    u: Option<UnitHandle>,
-    sim_world: &ee_sim::World,
-) -> Option<GraphicObjectHandle> {
-    crate::gamecpp::gameops_direct::unit_model_in(u, sim_world)
-}
-
-fn world() -> EeGfxEffectWorld {
-    EeGfxEffectWorld {
-        sound_release: effect_host::sound_release,
-        regions,
-        tile_seen: effect_host::tile_seen,
-        doppelganger: effect_host::doppelganger,
-        in_view,
-        tick,
-        screen,
-        raster: super::ro_raster::raster_table(),
-        unit_graphic,
-        storm: effect_host::storms(),
-        answers3d: effect_host::effects_3d(),
-        answers2d: effect_host::effects_2d(),
-    }
-}
-
-// ---- the manager's world (ee_gfx manager_obj.rs EeGfxManagerWorld)
 
 /// An empty manager for a new or a loaded game. The session's live effects keep it.
 pub(super) fn new_manager(owner: &'static WorldCell, session: &SharedWorld) -> EffectManagerHandle {
@@ -126,20 +46,9 @@ pub(super) fn install_manager(owner: &WorldCell, manager: Option<EffectManagerHa
     }
 }
 
-fn manager_world() -> EeGfxManagerWorld {
-    EeGfxManagerWorld {
-        damaged_tick: effect_host::damaged_tick,
-        goals: &effect_host::Markers,
-        save_version: SaveVersion::new(
-            super::global_objects::kSaveGameMajorVersion as u32,
-            super::global_objects::kSaveGameMinorVersion as u32,
-        ),
-    }
-}
-
-/// No effects yet, answered by the game's adapters here.
+/// No effects yet, in the game that is played.
 pub(crate) fn live_effects() -> LiveEffects {
-    LiveEffects::new(world(), manager_world())
+    LiveEffects::new(Box::new(effect_host::GameAroundEffects))
 }
 
 fn manager_io(
@@ -277,42 +186,6 @@ pub(crate) fn set_local(owner: &WorldCell, handle: u32, player: PlayerId, sim_wo
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn admitted_effect_time_is_independent_of_later_creation_and_both_display_rates() {
-        use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
-        let mut world = ee_sim::World::new();
-        world.install_legacy_physics(EeUnitsPhysicsSaved {
-            game_time: -1,
-            game_clock: 50.25,
-            tick_seconds: 0.125,
-            ..Default::default()
-        });
-        assert_eq!(world.effect_tick().speed, 1.);
-        world.shared.clock.set_timer_seconds(1.5);
-        let admitted = world.effect_tick();
-        world.shared.clock.set_timer_seconds(2.);
-        world.install_legacy_physics(EeUnitsPhysicsSaved {
-            game_time: 201,
-            game_clock: 201.5,
-            tick_seconds: 0.25,
-            ..Default::default()
-        });
-        let wind = Ge3DPoint::new(1., 2., 3.);
-        let [two, three] = [2, 3].map(PlayerId::new);
-        let frame = effect_frame(admitted, two, wind, 1.25);
-        let created = effect_frame(world.effect_tick(), three, Ge3DPoint::default(), 1.);
-        assert_eq!((created.speed, created.world_speed), (2., 1.));
-        assert_eq!((frame.game_time, frame.game_time_bits, frame.game_clock), (-1, u32::MAX, 50.25));
-        assert_eq!(
-            (frame.tick_seconds, frame.viewer, frame.wind, frame.speed, frame.world_speed),
-            (0.125, two, wind, 1.5, 1.25)
-        );
-        assert_eq!(
-            (created.game_time, created.game_clock, created.tick_seconds, created.viewer),
-            (201, 201.5, 0.25, three)
-        );
-    }
 
     #[test]
     fn the_tiles_are_pairs_of_32_bits_and_the_arguments_start_at_zero() {

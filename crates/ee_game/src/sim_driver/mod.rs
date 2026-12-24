@@ -37,7 +37,7 @@ pub mod sed_steps;
 pub mod sim_host;
 /// cbindgen:ignore
 pub mod stdio;
-mod unit_sweep;
+pub(crate) mod unit_sweep;
 
 /// The headless interface finished a pass: the driver waits for what it brings.
 pub(crate) fn interface_passed() {

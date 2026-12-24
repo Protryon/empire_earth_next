@@ -1,0 +1,14 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -130,7 +130,10 @@
+         return false
+     end
+     local tx, ty = R.town(view)
+-    if not tx or view.time > 300000 or (ex.survey_count or 0) >= 4 then
++    -- A trained scout can arrive more than ten minutes into the
++    -- opening. Start its five-minute search on the first assignment.
++    ex.survey_start = ex.survey_start or view.time
++    if not tx or view.time - ex.survey_start > 300000 or (ex.survey_count or 0) >= 4 then
+         ex.survey_done = true
+         return false
+     end

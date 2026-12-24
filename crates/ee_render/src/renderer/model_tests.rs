@@ -1269,9 +1269,9 @@ fn model_store_material_overrides_specular_and_handle_lifecycle() {
         color_mode: StageOp::Modulate,
         alpha_mode: StageOp::Texture,
     };
-    let anim_default = MaterialTexture::current(animated.insert(vec![Some(tex_default)], 0, stage));
+    let anim_default = MaterialTexture::current(animated.insert(vec![Some(tex_default)], stage));
     let mirror = TextureStage { address_mode: AddressMode::Mirror, ..TextureStage::default() };
-    let anim_override = MaterialTexture::current(animated.insert(vec![Some(tex_override)], 0, mirror));
+    let anim_override = MaterialTexture::current(animated.insert(vec![Some(tex_override)], mirror));
 
     let (mesh, key, lods) = unit_quad_mesh(&mut meshes, b"mat_test", &[2]);
     let root = LoadedNode {
@@ -1695,7 +1695,7 @@ fn model_draw_state_propagates_animation_and_composes_sparse_overrides() {
     assert_eq!(draws.pieces[2].diffuse, [1.0, 1.0, 1.0, 0.5]);
 }
 
-/// R4.5b step 1: the raster table's setters keep the original's semantics on [`ModelDrawState`]: values stay until
+/// R4.5b step 1: a draw list's setters keep the original's semantics on [`ModelDrawState`]: values stay until
 /// set again, the identity is stored as `None`, opacity/frames/fraction set on a node reach its sub-models (dropping
 /// what was set below it before), and the beam's frame-0 internal transform override applies at frame 0 only.
 #[test]
@@ -1723,8 +1723,7 @@ fn draw_state_setters_keep_the_originals_semantics_through_the_walk() {
     assert_eq!(d.node(&[0, 0]).and_then(|o| o.current_frame), None, "the root's frame reaches every node");
     d.set_tween(&[], 2, 0.5);
     assert_eq!((d.current_frame, d.next_frame, d.fraction), (1, 2, 0.5));
-    d.set_internal_frame0(&[1], None);
-    assert!(d.node(&[1]).is_none(), "giving back an override never set makes none");
+    assert!(d.node(&[1]).is_none(), "a node nothing was set on has no override");
 
     // the walk: root -> [0] -> [0, 0], and [1] with the stretched internal transform
     let mut meshes = MeshTable::default();
@@ -1771,7 +1770,7 @@ fn draw_state_setters_keep_the_originals_semantics_through_the_walk() {
     let mut d = ModelDrawState::default();
     d.set_opacity(&[0], 0.25);
     d.set_frame(&[0], 2);
-    d.set_internal_frame0(&[1], Some(translate(0.5)));
+    d.set_internal_frame0(&[1], translate(0.5));
     let pieces = walk(&d);
     let opacities: Vec<f32> = pieces.iter().map(|p| p.diffuse[3]).collect();
     let frames: Vec<u32> = pieces.iter().map(|p| p.frame).collect();
@@ -1783,9 +1782,7 @@ fn draw_state_setters_keep_the_originals_semantics_through_the_walk() {
     let pieces = walk(&d);
     assert_eq!(pieces.iter().map(|p| p.frame).collect::<Vec<_>>(), [1, 1, 1, 1]);
     assert_eq!(pieces[3].world[0][3], 1.0 + 1.0, "other frames keep the loaded internal transform");
-    d.set_internal_frame0(&[1], None);
-    d.set_frame(&[], 0);
-    assert_eq!(walk(&d)[3].world[0][3], 1.0 + 1.0, "the stretch given back");
+    assert_eq!(walk(&ModelDrawState::default())[3].world[0][3], 1.0 + 1.0, "the next pose has no stretch");
 }
 
 /// R4.5b step 2: the player colour, the material colours, opacities and textures the draws set are kept per material
@@ -1795,7 +1792,7 @@ fn draw_state_materials_are_kept_per_material() {
     use super::model_store::{MaterialDrawOverride, ModelDrawState};
 
     let mut animated = AnimatedTextures::default();
-    let fire = MaterialTexture::current(animated.insert(vec![None], 0, TextureStage::default()));
+    let fire = MaterialTexture::current(animated.insert(vec![None], TextureStage::default()));
     let mut d = ModelDrawState::default();
     d.set_material_color(&[], 2, [1.0, 0.0, 0.0]);
     d.set_material_opacity(&[], 0, 0.5);
@@ -1810,26 +1807,17 @@ fn draw_state_materials_are_kept_per_material() {
 }
 
 #[test]
-fn draw_state_vertex_edits_push_pop_and_drop_when_given_back() {
+fn an_edit_of_a_node_s_vertices_keeps_the_points_it_does_not_name() {
     use super::model_store::{EditedVertices, ModelDrawState};
 
     let mut d = ModelDrawState::default();
-    // a pop with nothing pushed changes nothing
-    d.pop_vertex_edit(&[]);
-    assert!(d.vertex_edits.is_empty());
-    // a scroll pushed and popped leaves the node as loaded (no edit left)
-    d.push_vertex_edit(&[0], None, vec![[0.0, 0.5]]);
+    d.edit_vertices(&[0], None, vec![[0.0, 0.5]]);
     assert_eq!(d.vertex_edit(&[0]).unwrap().shown, EditedVertices { points: None, uvs: Some(vec![[0.0, 0.5]]) });
-    d.pop_vertex_edit(&[0]);
-    assert!(d.vertex_edits.is_empty());
-    // a kept shift stays; a stretch over it gives the shift back at its pop
-    d.set_vertex_uvs(&[], vec![[0.0, 0.25]]);
-    d.push_vertex_edit(&[], Some(vec![[1.0, 2.0, 3.0]]), vec![[4.0, 5.0]]);
-    let stretched = EditedVertices { points: Some(vec![[1.0, 2.0, 3.0]]), uvs: Some(vec![[4.0, 5.0]]) };
-    assert_eq!(d.vertex_edit(&[]).unwrap().shown, stretched);
-    d.pop_vertex_edit(&[]);
-    assert_eq!(d.vertex_edit(&[]).unwrap().shown, EditedVertices { points: None, uvs: Some(vec![[0.0, 0.25]]) });
-    assert!(d.vertex_edit(&[0]).is_none());
+    let points = Some(vec![[1.0, 2.0, 3.0]]);
+    d.edit_vertices(&[], points.clone(), vec![[4.0, 5.0]]);
+    d.edit_vertices(&[], None, vec![[4.5, 5.0]]);
+    assert_eq!(d.vertex_edit(&[]).unwrap().shown, EditedVertices { points, uvs: Some(vec![[4.5, 5.0]]) });
+    assert_eq!(d.vertex_edits.len(), 2);
 }
 
 #[test]
@@ -2078,7 +2066,7 @@ fn effects_draw_never_mutates_static_model_store_or_models_pass_pieces() {
     );
     assert_ne!(tex_static, tex_effect);
     let held = |ren: &mut Renderer, tex| {
-        Some(MaterialTexture::current(ren.texture_library().animated().insert(vec![tex], 0, TextureStage::default())))
+        Some(MaterialTexture::current(ren.texture_library().animated().insert(vec![tex], TextureStage::default())))
     };
     let (held_static, held_effect) = (held(&mut ren, tex_static), held(&mut ren, tex_effect));
 

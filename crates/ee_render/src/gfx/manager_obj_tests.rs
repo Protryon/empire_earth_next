@@ -1,50 +1,12 @@
 //! manager_obj.rs' tests: the manager as a Rust object over effect_obj.rs' fake world (the effects' calls logged
-//! there) and a fake manager world: the entry points' plans and registrations under new handles, the lookups, the
+//! there): the entry points' plans and registrations under new handles, the lookups, the
 //! destruction queue at the next update, the clear and the free; the sweep's case table.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
 use super::*;
-use crate::gfx::effect_obj::tests::{never, setup, take};
-
-use crate::gfx::goal_markers::{EeGfxGoalStep, EeGfxGoalUnit, GoalSegment, MarkerSelection};
-use ee_sim::ids::GroupId;
-
-struct EmptySelection;
-
-impl GoalQueries for EmptySelection {
-    fn player_count(&self, _: &ee_sim::World) -> u32 {
-        0
-    }
-    fn selection(&self, _: &ee_sim::World) -> MarkerSelection {
-        MarkerSelection { player: ee_sim::ids::PlayerId::GAIA, group: None, facts: Default::default() }
-    }
-    fn unit(&self, _: GroupId, _: u32, _: &ee_sim::World) -> EeGfxGoalUnit {
-        never()
-    }
-    fn goal_count(&self, _: GroupId, _: u32, _: u32, _: &ee_sim::World) -> u32 {
-        never()
-    }
-    fn goal(&self, _: GroupId, _: GoalSegment, _: &ee_sim::World) -> EeGfxGoalStep {
-        never()
-    }
-    fn ground(
-        &self,
-        _: &ee_sim::World,
-        _: &ee_base::math::types::Ge3DPoint,
-    ) -> Option<ee_base::math::types::Ge3DPoint> {
-        never()
-    }
-}
-
-pub(crate) fn game() -> EeGfxManagerWorld {
-    EeGfxManagerWorld {
-        damaged_tick: |_, _, _, _, _, _| never(),
-        goals: &EmptySelection,
-        save_version: SaveVersion::minor(0x100),
-    }
-}
+use crate::gfx::effect_obj::tests::{setup, take, world_with_a_map};
 
 #[test]
 fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
@@ -52,8 +14,11 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
     let mut world = ee_sim::World::new();
     let worker = std::sync::Arc::downgrade(&world.shared.clock);
     world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 42, ..Default::default() });
-    let manager =
-        EeGfxEffectManager::new(&obj::tests::MockUnits, Default::default(), world.shared.effect_resources().clone());
+    let manager = EeGfxEffectManager::new(
+        &obj::tests::MockUnits,
+        std::sync::Arc::new(crate::renderer::system::Graphics::new(Default::default())),
+        world.shared.effect_resources().clone(),
+    );
     assert!(std::sync::Arc::ptr_eq(&manager.session().graphics, &world.shared.graphics));
     // Each sample is a copy.
     let sample = world.effect_tick();
@@ -66,7 +31,7 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
 
 #[test]
 fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
-    let sim_world = &mut ee_sim::World::new();
+    let sim_world = &mut world_with_a_map();
     let (_l, g, _o) = setup();
     let graphics = &obj::tests::stage();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
@@ -94,12 +59,12 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let (first, second) = (m.find(1).unwrap(), m.find(2).unwrap());
     assert_ne!(first, second);
     assert_eq!((m.first(), m.next(second)), (Some(second), Some(first)));
-    let refs = m.effect(first).with(|fx| (fx.head.references, fx.record.handle));
+    let refs = m.effect(first).with(|fx| (fx.head.references, fx.record.base.handle));
     assert_eq!(refs, (2, 1), "the store's reference");
     m.destroy(1);
     assert_eq!(m.count(true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
-    m.update(token.world, (token.effects().world().tick)(token, sim_world), sim_world);
+    m.update(token.world, effect_world::tick(token, sim_world), sim_world);
     assert_eq!((m.count(false), m.count(true)), (0, 0));
     assert!(m.find(1).is_none() && m.find(2).is_none());
     assert_eq!(m.create_in(token, &args, None, sim_world), (Ok(()), Some(3)));
