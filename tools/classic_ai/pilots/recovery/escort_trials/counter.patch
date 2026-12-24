@@ -1,0 +1,60 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -448,6 +448,49 @@
+     end
+ end
+
++-- When a tower is hitting this group, finish the reachable one first.
++-- Never chase a target from the fallback point.
++local function counter(g, recs, view)
++    local h = g.shelter
++    if not h or G.committed[h.gun] or h.until_ms <= view.time then return end
++    local gun = ai.unit(h.gun)
++    if not gun or not weapon[gun.type] or gun.range < 300 then return end
++    if G.defended(G.defences_near(gun.x, gun.y, 24, 1), gun.x, gun.y) then return end
++    local n = 0
++    for _, u in ipairs(recs) do
++        if not weapon[u.type] and (u.attack or 0) > 0 and near(gun.x, gun.y, u.x, u.y, 9) then
++            n = n+1
++        end
++    end
++    if n < 3 then return end
++    local function reachable(t)
++        if t and t.armed and t.type:find("^b_guard_tower_") and t.player ~= ai.me()
++                and (g.target == 0 or g.target == t.player) then
++            local dd = d2(gun.x, gun.y, t.x, t.y)*10000
++            return dd > (t.range+100)^2 and dd <= gun.range^2 and ai.can_hurt(gun.type, t.type)
++        end
++    end
++    local t = h.firing and ai.unit(h.firing)
++    if not reachable(t) then
++        t = ai.unit(h.id)
++        if not reachable(t) then
++            t = nil
++            for _, id in ipairs(ai.seen{enemy=true,category="building",near={gun.x,gun.y,gun.range//100}}) do
++                local b = ai.unit(id)
++                if reachable(b) and (not t or b.hp < t.hp) then t = b end
++            end
++        end
++    end
++    if not t then return end
++    if gun.action ~= "attack" or gun.target ~= t.id then
++        if ai.attack({gun.id}, t.id) ~= "ok" then return end
++        print(string.format("classic_lua fort.reply group=%d gun=%d target=%d at=%d,%d range=%d reply=%d n=%d",
++            g.id, gun.id, t.id, gun.x, gun.y, gun.range, t.range, n))
++    end
++    h.firing = t.id
++    G.committed[gun.id], g.aims[gun.id] = true, nil
++end
++
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+@@ -456,6 +499,7 @@
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end
++    counter(g, recs, view)
+     if g.task == "raid" then return end
+     local now, towers = view.time, nil
+     for _, c in ipairs(cands) do

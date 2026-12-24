@@ -31,6 +31,68 @@ def score(log):
 
 
 class SiegeRaid(unittest.TestCase):
+    def test_regular_roster_uses_all_chunks_and_excludes_removals_and_later_replacements(self):
+        lines = [event(1, "next next.print group id=3 task=attack units=3"),
+                 event(1, "next next.print group.roster id=3 units=61,62"),
+                 event(1, "next next.print group.roster id=3 units=63"),
+                 event(2, "cp unit.death id=62 unit=foot"),
+                 event(5, "next next.print group id=3 task=attack units=1"),
+                 event(5, "next next.print group.roster id=3 units=77")]
+        self.assertEqual(escort.regular_roster(lines, 1, 3, 61, 5), (1, {"61", "63"}))
+        for log, gun, end in ((lines, 62, 5), (lines[:2], 61, 5), (lines, 77, 46000),
+                              (lines[:2]+[lines[1].replace("61,62", "61")], 61, 5)):
+            with self.assertRaisesRegex(ValueError, "pre-save"):
+                escort.regular_roster(log, 1, 3, gun, end)
+
+    def test_regular_army_follows_one_gun_and_keeps_other_losses_separate(self):
+        lines = [event(40, "combat hit source=61 victim=22 owner=2 x=7 y=4 hp=6"),
+                 event(49, "combat hit source=22 victim=61 owner=1 x=7 y=4 hp=4", 2),
+                 trace(52, "fort.draw group=3 gun=61"),
+                 trace(53, "fort.draw group=9 gun=62"),
+                 event(80, "combat hit source=61 victim=22 owner=2 x=7 y=4 hp=9"),
+                 event(84, "cp building.lost unit=b_gate_bronze id=22 last=61 last_owner=1 built=1", 2),
+                 event(85, "cp building.lost unit=b_guard_tower_middle id=23 last=61 last_owner=1 built=0", 2),
+                 event(87, "cp unit.death id=62 unit=gun_siege_a last=27 killer=2:b_guard_tower_middle:t"),
+                 event(88, "cp unit.death id=27 unit=foot last=61 killer=1:gun_siege_a:s", 2),
+                 event(90, "cp unit.death id=61 unit=gun_siege_a last=28 killer=2:foot:s")]
+        report = escort.field(lines, 1, 3, 61, 48, 90, {"gun_siege_a": 200, "foot": 45}, (35, {"61", "62"}))
+        self.assertEqual((report["party_cost"], report["party_tower"], report["party_damage"]), (200, 1, 9))
+        self.assertIsNone(report["lost_ms"])
+        self.assertEqual((report["moves"], report["moved_ms"], report["gun_received"], report["gun_dealt"]),
+                         (1, 52, 4, 9))
+        self.assertEqual((report["guns_lost"], report["army_lost"], report["enemy_lost"]), (1, 200, 45))
+        self.assertEqual((report["towers"], report["barriers"], report["tower_losses"]), (0, 1, 1))
+        self.assertEqual((report["foundations"], report["gun_foundations"], report["gun_towers"]), (1, 1, 0))
+
+    def test_repairs_only_during_fire_at_the_same_guard_tower(self):
+        def repair(t, target=22, result="ok", seat=2):
+            return event(t, f"next next.cmd repair n=1 a={target} b=0 result={result}", seat)
+        hit = "combat hit source=61 victim=22 owner=2 hp=70"
+        lines = [repair(2), event(3, hit), repair(4), repair(5, 23), repair(6, seat=1),
+                 repair(7, result="rejected"), event(8, hit), repair(9),
+                 event(10, "cp building.lost unit=b_guard_tower_middle id=22 last=61 last_owner=1 built=1", 2)]
+        r = escort.field(lines, 1, 3, 61, 1, 11, {}, (0, {"61"}))
+        self.assertEqual((r["repair_orders"], r["gun_to_tower"], r["gun_towers"], r["foundations"]),
+                         (1, 140, 1, 0))
+
+    def test_later_tower_identification_belongs_to_one_combat_window(self):
+        lines = [trace(1, "fort.withdraw group=3 target=20 n=2"),
+                 event(2, "combat hit source=20 victim=61 owner=1 hp=200", 2),
+                 event(4, "combat hit source=61 victim=22 owner=2 hp=70"),
+                 event(5, "combat hit source=61 victim=23 owner=2 hp=60"),
+                 event(6, "combat hit source=20 victim=62 owner=1 hp=10", 2),
+                 event(7, "combat hit source=20 victim=63 owner=1 hp=30", 2),
+                 event(8, "combat hit source=22 victim=61 owner=1 hp=5", 2),
+                 trace(9, "fort.reply group=3 target=22"),
+                 trace(10, "fort.reform group=3 target=22"),
+                 trace(11, "fort.stand group=4 target=22"),
+                 trace(12, "fort.volley group=3 target=23 type=b_wall_stone"),
+                 trace(13, "fort.reply group=3 target=23")]
+        r = escort.field(lines, 1, 3, 61, 3, 13, {}, (1, {"61", "62"}))
+        self.assertEqual((r["gun_dealt"], r["gun_to_tower"]), (130, 70))
+        self.assertEqual((r["towers_firing"], r["tower_to_party"]), (2, 15))
+        self.assertEqual((r["reforms"], r["responses"], r["withdrawn"]), (1, 1, 0))
+
     def test_score_the_same_members_after_disband_and_upgrades(self):
         data = departure()+[
             event(30, "next next.cmd build n=1 a=18 b=26 result=ok", 2),
@@ -116,6 +178,25 @@ class SiegeRaid(unittest.TestCase):
             (enemy/"army.lua").write_text("-- clock")
             with self.assertRaises(ValueError):
                 escort.verify_scripts(info, detail, 2, scripts, replacement)
+
+    def test_only_a_siege_change_with_no_private_groups(self):
+        with TemporaryDirectory() as temp:
+            scripts = Path(temp)
+            digest = escort.duel.copper.digest
+            us = scripts/escort.duel.ENGINES[0]
+            us.mkdir()
+            (scripts/"ais.json").write_text("{}")
+            (us/"army.lua").write_text("-- army")
+            (us/"siege.lua").write_text("-- original")
+            info = dict(scripts=escort.duel.pair.fingerprint(scripts), manifest=digest(scripts/"ais.json"))
+            (us/"siege.lua").write_text("-- pilot")
+            detail = dict(siege_code=digest(us/"siege.lua"), group_code=None)
+            escort.verify_scripts(info, detail, 1, scripts)
+            with self.assertRaises(ValueError):
+                escort.verify_scripts(info, detail, 1, scripts, us/"army.lua")
+            detail["group_code"] = "undeclared"
+            with self.assertRaises(ValueError):
+                escort.verify_scripts(info, detail, 1, scripts)
 
     def test_longer_replay_must_preserve_events_as_well_as_ticks(self):
         with TemporaryDirectory() as temp:

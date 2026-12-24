@@ -1,0 +1,16 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -480,10 +480,10 @@
+         local u = ai.unit(id)
+         if u and u.armed then
+             if u.type:find("^b_guard_tower_") then
+-                -- A retreat must lead away from each visible tower.
+-                -- A route along the wall gives the towers more shots.
++                -- Only call the escort back to a gun already clear
++                -- of the fire. Do not run past another tower to get home.
+                 local ax, ay = gun.x-u.x, gun.y-u.y
+-                if dx*ax + dy*ay <= math.abs(dx*ay - dy*ax) then return end
++                if dx*ax + dy*ay <= 0 or near(gun.x, gun.y, u.x, u.y, (u.range or 0)/100 + 1) then return end
+                 towers = towers + 1
+             elseif u.category == "soldier" and near(gun.x, gun.y, u.x, u.y, 10) then foes = foes + 1 end
+         end
