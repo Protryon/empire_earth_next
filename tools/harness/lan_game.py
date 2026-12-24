@@ -909,8 +909,7 @@ def add_computer(a, host, summary):
 
 
 def check_computer(out, summary, stages):
-    """The computer player of --computer played on both machines, and they did not part. (Without a stage of its own
-    for the joiner, both write a log named by the second into one: then one may be left.)"""
+    """The computer player of --computer played on both machines, and they did not part."""
     engines = [p.get('engine') for path in sorted(out.rglob('game-*.log')) for p in
                fixture_driver.game_log_of(path)['players'].values() if p.get('kind') == 'computer']
     summary['engines'] = engines

@@ -865,6 +865,7 @@ def order_step(g, form, name, timeout=None):
     verdict."""
     if timeout is None:   # gather may first walk to a resource out of view (up to 60 s, "scouting"); a click with no
         timeout = 120 if name == 'gather' else 60   # message is retried once from a fresh view (note "retry", ~20 s)
+    focus_game(g)   # a window without the focus has its mouse suspended: the click would never reach the game
     seq = g.command(f'order {form} {ORDER_KINDS[name]}')
     end = time.monotonic() + timeout
     while g.verdict(seq) not in ('order-done', 'order-refused', 'order-busy', 'rejected') and time.monotonic() < end:

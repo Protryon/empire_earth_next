@@ -45,6 +45,34 @@ local function fixture(gold, iron, age)
     return {time=100000,epoch=age,era=age,stock={gold=0,iron=0,stone=0,food=300,wood=200}},m,rs
 end
 
+if arg[2] == "axe" then
+    names[3061] = "hand_axe_tech_from_town_center"
+    tech(3061,2)
+    data[3061].cost.food = 100
+    for _, args in ipairs({{15,2,250,true}, {16,3,250,true}, {16,2,249,true}, {16,2,250,false}, {16,2,250,true}}) do
+        local cutters, age, food, regular = table.unpack(args)
+        local view, m, rs = fixture(0,0,age)
+        jobs = regular
+        m.rm.lists.wood = {}
+        for i=1,cutters do m.rm.lists.wood[i]=i end
+        view.stock.food, rs.candidates = food, {3061}
+        M.update(view,m)
+        if cutters == 16 and age == 2 and food == 250 and regular then
+            assert(rs.ids[3][1] == 3061 and rs.axe_request == 3061 and #paid == 0)
+            view.time, view.stock.wood = 101000,199
+            M.update(view,m)
+            assert(#paid == 0 and rs.axe_request == 3061)
+            view.time, view.stock.wood = 102000,200
+            M.update(view,m)
+            assert(#paid == 1 and paid[1] == 3061 and not rs.axe_request)
+        else
+            assert(not rs.axe_request and #paid == 0)
+        end
+    end
+    print("Hand Axe checks passed")
+    return
+end
+
 -- Nothing before Bronze, without eight miners or against the budget.
 for _, args in ipairs({{8,8,2}, {7,7,3}, {10,10,3}}) do
     local view,m,rs=fixture(table.unpack(args))

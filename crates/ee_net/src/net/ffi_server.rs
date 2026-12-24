@@ -797,6 +797,16 @@ mod tests {
         services: Box<dyn ServerServices>,
         messages: MessageIo,
     ) -> ServerHandle {
+        server_with_sizes(plugin, network, services, Box::new(Arc::new(QueueLog::default())), messages)
+    }
+
+    fn server_with_sizes(
+        plugin: &Arc<Plugin>,
+        network: Option<NetworkGame>,
+        services: Box<dyn ServerServices>,
+        queue: Box<dyn QueueServices>,
+        messages: MessageIo,
+    ) -> ServerHandle {
         let args = EeNetSvArgs {
             max_players: 16,
             default_send_interval: 0x15e,
@@ -812,8 +822,7 @@ mod tests {
             name: b"game".to_vec(),
             network,
         };
-        let queue = Arc::new(QueueLog::default());
-        ServerHandle::new(plugin.clone(), services, Box::new(queue), messages, &args, Arc::new(Comms::new(0)))
+        ServerHandle::new(plugin.clone(), services, queue, messages, &args, Arc::new(Comms::new(0)))
     }
 
     #[test]
@@ -882,6 +891,9 @@ mod tests {
         inputs: Mutex<Vec<(u8, u8)>>,
         /// What the server did not take, the same.
         refused: Mutex<Vec<(u8, u8)>>,
+        /// Whether the game lets an input into a tick, and the types of those that went.
+        takes: std::sync::atomic::AtomicBool,
+        sent: Mutex<Vec<u8>>,
         /// The requests to join that the game answers: the sender of each.
         requests: Mutex<Vec<u8>>,
         /// The server that sends the answers (none are sent without it).
@@ -909,8 +921,9 @@ mod tests {
         fn msg_get(&self, m: Msg, i: u32) -> u32 {
             u32::from(i == 3 && m >> 16 != 0)
         }
-        fn msg_add_input(&self, _: Msg, _: Msg) -> bool {
-            false
+        fn msg_add_input(&self, _: Msg, input: Msg) -> bool {
+            self.sent.lock().unwrap().push(input as u8);
+            true
         }
         fn msg_set_s2aw_id(&self, _: Msg, _: u32) {}
         fn msg_is_response(&self, _: Msg, _: Msg) -> bool {
@@ -936,7 +949,7 @@ mod tests {
         }
         fn filter_player_input(&self, m: Msg) -> bool {
             self.inputs.lock().unwrap().push((self.msg_type(m), self.msg_slot(m)));
-            false
+            self.takes.load(SeqCst)
         }
         fn refuse_player_input(&self, m: Msg) {
             self.refused.lock().unwrap().push((self.msg_type(m), self.msg_slot(m)));
@@ -975,6 +988,10 @@ mod tests {
 
     impl Hosted {
         fn new() -> Self {
+            Self::with(Box::new(Arc::new(QueueLog::default())), io())
+        }
+
+        fn with(queue: Box<dyn QueueServices>, messages: MessageIo) -> Self {
             let runtime = crate::runtime::NetRuntime::new().unwrap();
             let port = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
             let received = Arc::new(Received::default());
@@ -986,10 +1003,11 @@ mod tests {
                 }),
                 // (a number of its own: the same bytes can come alone as well)
                 player_input: |m, _| Some(m >> 16 | 1 << 40),
-                ..io()
+                ..messages
             };
             let network = Some(NetworkGame { announce: false, adapter: 0 });
-            let server = server_with(&sockets(&runtime, port), network, Box::new(received.clone()), messages);
+            let services = Box::new(received.clone());
+            let server = server_with_sizes(&sockets(&runtime, port), network, services, queue, messages);
             assert_eq!(server.get(EeNetSvGet::GameWasPublished), Some(1));
             assert_eq!(server.start_threads(), Ok(()));
             Self { server, received, port, runtime }
@@ -1095,6 +1113,69 @@ mod tests {
         }
         assert_eq!(server.stop_threads(), Ok(()));
         assert_eq!(orders(), [(ORDER, 0xfe); 2]);
+        server.free();
+    }
+
+    const LARGE: u8 = 0x96;
+
+    /// Message sizes: [`LARGE`] is longer than a tick can be.
+    struct Sizes;
+
+    impl QueueServices for Sizes {
+        fn msg_reference(&self, _: Msg) {}
+        fn msg_dereference(&self, _: Msg) {}
+        fn msg_export_size(&self, m: Msg) -> u32 {
+            if m as u8 == LARGE {
+                0x300
+            } else {
+                20
+            }
+        }
+    }
+
+    /// The same for an order that another machine sent, as a packet of its own or inside its answer to a tick.
+    #[test]
+    fn a_players_order_too_large_for_a_tick_is_refused() {
+        let hosted = Hosted::with(Box::new(Sizes), MessageIo { make_fixed: |kind, _| Msg::from(kind), ..io() });
+        hosted.received.takes.store(true, SeqCst);
+        let send = hosted.client();
+        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        send(&[0, LARGE, 0xff, 0]);
+        send(&[0, MSG_COMMUNICATIONS_TICK_RESPONSE, 0xff, 0, LARGE, 0]);
+        send(&[0, ORDER, 0xff, 0]);
+        hosted.wait(3, 0);
+        assert_eq!(hosted.server.sim_communications_tick(), Ok(()));
+        let [_, refused] = hosted.wait(3, 2);
+        assert_eq!(refused, [(LARGE, 0); 2]);
+        let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while hosted.received.sent.lock().unwrap().is_empty() {
+            assert!(std::time::Instant::now() < patience, "the order behind the large ones never went");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(*hosted.received.sent.lock().unwrap(), [ORDER]);
+        hosted.stop();
+    }
+
+    /// An order that no tick can carry stayed first in the queue: the game took no order after it.
+    #[test]
+    fn an_order_too_large_for_a_tick_holds_up_no_other() {
+        let received = Arc::new(Received::default());
+        received.takes.store(true, SeqCst);
+        let messages = MessageIo { make_fixed: |kind, _| Msg::from(kind), ..io() };
+        let server = server_with_sizes(&unused_plugin(), None, Box::new(received.clone()), Box::new(Sizes), messages);
+        for order in [ORDER, LARGE, ORDER + 1] {
+            assert_eq!(server.process_local_user_input(order.into(), 0), Ok(()));
+        }
+        assert_eq!(server.start_threads(), Ok(()));
+        assert_eq!(server.set_event(EeNetSvEvent::StartGame), Ok(()));
+        let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while received.sent.lock().unwrap().len() < 2 {
+            assert!(std::time::Instant::now() < patience, "the order behind the large one never went");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(server.stop_threads(), Ok(()));
+        assert_eq!(*received.sent.lock().unwrap(), [ORDER, ORDER + 1]);
+        assert_eq!(*received.refused.lock().unwrap(), [(LARGE, SLOT_SERVER)]);
         server.free();
     }
 
