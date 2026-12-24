@@ -662,7 +662,7 @@ mod tests {
             w.unit_classes_mut().insert(class_id, class);
             let mut unit = Box::new(crate::world::unit::Unit::new(true));
             unit.unit.mUnitClass = Some(class_id);
-            members.push(UnitHandle::from_u64(w.units_mut().insert(unit, false).1).unwrap());
+            members.push(w.units_mut().insert(unit, false).1);
         }
         members.push(members[0]);
         for kind in 0..=7 {
@@ -702,7 +702,7 @@ mod tests {
                 let mut unit = Box::new(crate::world::Unit::new(true));
                 unit.rts.mPlayer = Some(owner);
                 unit.unit.mUnitClass = Some(class_id);
-                UnitHandle::from_u64(w.units_mut().insert(unit, false).1).unwrap()
+                w.units_mut().insert(unit, false).1
             })
             .collect();
         let center = [16., 28., 0.];
@@ -836,9 +836,9 @@ mod tests {
             scan.per_player,
             [
                 vec![
-                    (UnitHandle::from_u64(second), [8., 0., 0.], 0.25),
-                    (UnitHandle::from_u64(first), [3., 0., 0.], 0.25),
-                    (UnitHandle::from_u64(second), [8., 0., 0.], 0.25)
+                    (Some(second), [8., 0., 0.], 0.25),
+                    (Some(first), [3., 0., 0.], 0.25),
+                    (Some(second), [8., 0., 0.], 0.25)
                 ],
                 vec![]
             ]

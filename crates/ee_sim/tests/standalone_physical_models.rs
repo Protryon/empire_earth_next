@@ -62,10 +62,10 @@ fn populate(world: &mut World, model: Option<ModelId>) -> UnitId {
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().register_saved_id(id, key);
     let player = world.player_mut(seat()).unwrap();
-    player.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.buckets[1].first = Some(handle);
     player.buckets[1].count = 1;
-    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
-    player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.objects.mFirstUnit = Some(handle);
+    player.objects.mLastUnit = Some(handle);
     player.rts.mUnitCount = 1;
     key
 }

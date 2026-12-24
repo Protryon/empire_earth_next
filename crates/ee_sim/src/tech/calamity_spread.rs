@@ -144,7 +144,7 @@ mod tests {
         let handles = [1, 2, 2, 1].map(|slot| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mPlayer = PlayerId::new(slot);
-            world.units_mut().insert_unit(unit, false).1
+            world.units_mut().insert(unit, false).1
         });
         (world, handles)
     }

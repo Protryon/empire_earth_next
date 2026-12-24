@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn staging_preserves_order_and_counter_without_resolving_or_activating() {
         let mut world = World::new();
-        let (owner, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.goals_mut().set_counter(u32::MAX);
         let saved = orders();
         saved.stage_queues(&mut world, owner).unwrap();
@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn foreign_order_in_last_queue_rejects_entire_unit() {
         let mut world = World::new();
-        let (owner, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let mut saved = orders();
         let NativeOrder::Gather(g) = &mut saved.queues[2].goals[1].1 else { panic!() };
         g.resource = Held::Object(handle);
@@ -288,7 +288,7 @@ mod tests {
         unit.rts.mUnitID = id;
         unit.rts.mTileX = 8;
         unit.rts.mTileY = 3;
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
         world.unit_ids.register(id, handle);
         (key, handle.raw_u64())

@@ -49061,6 +49061,18 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **An order's sender is not always the one who wants it.** Before a check reads the sender, list every place that sends
   the message, the simulation's outputs as well as the interface (`Output::ProposeReplant` is the only one that does).
 
+## Rewriting 700 calls by the compiler's messages: what looked done and was not (2026-12-24)
+
+- **Seen:** `Units::insert` gave a number, and `insert_unit` beside it the handle. One function was left, and a script
+  rewrote its callers from rustc's JSON messages, round after round, in about 290 files.
+- **A killed compiler looks like a clean tree.** It writes no error message, so a script that counts errors reads
+  zero. Look at the `build-finished` line too: no line, or no success without an error, means the compile has to run
+  again.
+- **One round does not show every place.** rustc names one element of an array at a time, and it checks a crate only
+  when the crates below it compile.
+- **How to see that no test was weakened:** compare the number literals, the `assert`s and the `#[test]` lines of each
+  changed hunk before and after. Here eight hunks differed, each a 0 for "no unit" that is `None` now.
+
 ## The click that brings the game back acted in the middle of the view (2026-12-24)
 
 - **Seen:** back in the window after Alt+Tab, with units selected, a right click sent them to the middle of the view.

@@ -617,11 +617,7 @@ mod tests {
         assert_eq!(snapshot().sample(), Some(0));
         assert!(second.inspect(|world| UnitAudio::read(world, b).sample()).is_none());
         first.update(|sim_world| {
-            UnitAudio::read(sim_world, a).animation(true, sound(7), params).apply(
-                &first,
-                UnitHandle::from_u64(a),
-                sim_world,
-            )
+            UnitAudio::read(sim_world, a).animation(true, sound(7), params).apply(&first, Some(a), sim_world)
         });
         drop(row);
         let _next = install(&sounds);
@@ -667,8 +663,7 @@ mod tests {
             }
         }
         let world = WorldStore::default();
-        let unit =
-            world.update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false).1);
+        let unit = world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
         let host = Host { world, unit, seen: Mutex::default() };
         let sounds = host.world.shared().sounds.clone();
         let _row = install(&sounds);
@@ -677,7 +672,7 @@ mod tests {
         let frame_params = [0., 0., 1.];
         host.world.update(|sim_world| VoiceChange::Frame(sound(7)).apply(&host, Some(unit), sim_world));
         let copy =
-            host.world.update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false).1);
+            host.world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
         host.world.update(|sim_world| VoiceChange::Copy(Some(unit)).apply(&host, Some(copy), sim_world));
         let old = host.world.inspect(|world| {
             let old = UnitAudio::read(world, unit).current.unwrap();

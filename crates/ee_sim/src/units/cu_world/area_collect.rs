@@ -224,7 +224,7 @@ mod tests {
         unit.physical_model.location.m[0][3] = 7.;
         let (key, source) = w.units_mut().insert(unit, true);
         let (owner, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        records.effects.update(scaled, |r| r.fields.mUnit = crate::ids::UnitHandle::from_raw(handle as usize));
+        records.effects.update(scaled, |r| r.fields.mUnit = Some(handle));
         assert!(Collection::read(&w, w.units().get_by_handle(source).unwrap(), &records).is_none());
         w.units_mut().get_mut(key).unwrap().complex.mIsBuilt = true;
         assert_eq!(records.radius_in(&w, scaled), 0.);
@@ -235,12 +235,12 @@ mod tests {
         w.units_mut().get_mut(owner).unwrap().unit.mStats = Some(id);
         let (collection, count) = Collection::read(&w, w.units().get_by_handle(source).unwrap(), &records).unwrap();
         assert_eq!((collection.radius, collection.point.x, count), (6., 7., 2));
-        assert_eq!(Collection::generated(&w, UnitHandle::from_u64(source), &records, 0).unwrap().0, scaled);
+        assert_eq!(Collection::generated(&w, Some(source), &records, 0).unwrap().0, scaled);
         let cx = &mut w.units_mut().get_mut(owner).unwrap().complex;
         cx.mIsDisabled = true;
         cx.mDisabledReason = 0x1c;
-        assert!(Collection::generated(&w, UnitHandle::from_u64(source), &records, 0).is_none());
-        assert_eq!(Collection::generated(&w, UnitHandle::from_u64(source), &records, 1).unwrap().0, plain);
+        assert!(Collection::generated(&w, Some(source), &records, 0).is_none());
+        assert_eq!(Collection::generated(&w, Some(source), &records, 1).unwrap().0, plain);
     }
 
     #[test]
@@ -265,10 +265,7 @@ mod tests {
         );
         let scope = Scope::of(&crate::World::new(), &records, effect);
         assert!(matches!(scope, Scope::AllPlayers { .. }));
-        assert_eq!(
-            scope.apply(&mut records, &mut units, effect, UnitHandle::from_u64(source), UnitHandle::from_u64(source)),
-            None
-        );
+        assert_eq!(scope.apply(&mut records, &mut units, effect, Some(source), Some(source)), None);
         assert_eq!(units.get_by_handle(source).unwrap().complex.mAffectingAreaEffects.items, [effect]);
     }
 
@@ -306,11 +303,10 @@ mod tests {
         }
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
+        p.objects.mFirstUnit = Some(head);
         world.set_player(pid, p);
         let player = world.player_handle(pid);
-        let collection =
-            Collection { source: UnitHandle::from_u64(head), radius: 0., point: Ge2DPoint::default(), player: 1 };
+        let collection = Collection { source: Some(head), radius: 0., point: Ge2DPoint::default(), player: 1 };
         collection.apply_roster(
             &mut world,
             effect,
@@ -369,21 +365,12 @@ mod tests {
         world.units_mut().get_by_handle_mut(source).unwrap().complex.mAreaEffects.items = vec![heal, heal];
         let (area, count) =
             Collection::read(&world, world.units().get_by_handle(source).unwrap(), &world.area_effects).unwrap();
-        let mut cursor = Cursor {
-            area,
-            effects: 0..count,
-            alive: vec![
-                UnitHandle::from_u64(source),
-                UnitHandle::from_u64(a),
-                UnitHandle::from_u64(b),
-                UnitHandle::from_u64(c),
-            ],
-            nearby: None,
-        };
-        assert_eq!(cursor.advance(&mut world), Some((UnitHandle::from_u64(a), graphic)));
+        let mut cursor =
+            Cursor { area, effects: 0..count, alive: vec![Some(source), Some(a), Some(b), Some(c)], nearby: None };
+        assert_eq!(cursor.advance(&mut world), Some((Some(a), graphic)));
         world.units_mut().get_by_handle_mut(b).unwrap().unit.mComplexUnit = None;
         world.units_mut().get_by_handle_mut(source).unwrap().complex.mAreaEffects.items.pop();
-        assert_eq!(cursor.advance(&mut world), Some((UnitHandle::from_u64(c), graphic)));
+        assert_eq!(cursor.advance(&mut world), Some((Some(c), graphic)));
         assert_eq!(cursor.advance(&mut world), None);
         assert_eq!(world.area_effects.effects.read(heal, |e| e.count.mReferenceCount), 3);
     }
@@ -403,21 +390,12 @@ mod tests {
             },
         );
         let scope = Scope::of(&crate::World::new(), &records, heal);
-        assert_eq!(
-            scope.apply(&mut records, &mut units, heal, UnitHandle::from_u64(source), UnitHandle::from_u64(source)),
-            None
-        );
+        assert_eq!(scope.apply(&mut records, &mut units, heal, Some(source), Some(source)), None);
         assert!(units.get_by_handle(source).unwrap().complex.mAffectingAreaEffects.items.is_empty());
-        assert_eq!(
-            scope.apply(&mut records, &mut units, heal, UnitHandle::from_u64(source), UnitHandle::from_u64(target)),
-            None
-        );
+        assert_eq!(scope.apply(&mut records, &mut units, heal, Some(source), Some(target)), None);
         let graphic = GraphicEffectId::from_handle(40);
         records.replace_graphic(heal, graphic);
-        assert_eq!(
-            scope.apply(&mut records, &mut units, heal, UnitHandle::from_u64(source), UnitHandle::from_u64(target)),
-            graphic
-        );
+        assert_eq!(scope.apply(&mut records, &mut units, heal, Some(source), Some(target)), graphic);
         assert_eq!(records.effects.read(heal, |e| e.count.mReferenceCount), 3);
         assert!(!units.get_by_handle(target).unwrap().complex.mIsCloakable);
         let cloak = make(
@@ -433,8 +411,8 @@ mod tests {
                 &mut records,
                 &mut units,
                 cloak,
-                UnitHandle::from_u64(source),
-                UnitHandle::from_u64(target)
+                Some(source),
+                Some(target)
             ),
             None
         );

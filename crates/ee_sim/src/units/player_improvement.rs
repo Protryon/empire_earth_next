@@ -344,7 +344,7 @@ fn health_upgrade_rounds_up_and_skips_unfinished_and_dead_units() {
         u.unit.mComplexUnit = Some(id);
         u.unit.mHitPoints = hp;
         u.complex.mIsBuilt = built;
-        (id, UnitHandle::from_u64(handle).unwrap())
+        (id, handle)
     });
     let mut change = HealthChange { units: units.map(|(_, handle)| handle).to_vec().into_iter(), old: 10, new: 15 };
     assert!(change.resume(&mut world).is_none());

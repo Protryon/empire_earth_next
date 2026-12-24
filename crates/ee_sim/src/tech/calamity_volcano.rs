@@ -209,7 +209,7 @@ mod tests {
     fn glow_precedes_smoke_and_missing_units_still_get_glow() {
         use crate::world::outputs::Output;
         let mut world = crate::World::new();
-        let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let record = world.units_mut().get_mut(key).unwrap();
         record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         record.unit.mComplexUnit = Some(key);

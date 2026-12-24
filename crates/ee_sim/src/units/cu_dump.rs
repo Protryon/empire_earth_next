@@ -393,16 +393,13 @@ mod tests {
             let effect = w.area_effects.effects.insert(crate::world::heads::AreaEffectHead {
                 template: None,
                 count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
-                fields: crate::tech::area_effect::EeAreaEffectFields {
-                    mUnit: crate::ids::UnitHandle::from_raw(unit as usize),
-                    ..Default::default()
-                },
+                fields: crate::tech::area_effect::EeAreaEffectFields { mUnit: Some(unit), ..Default::default() },
             });
             (id, unit, a, b, effect)
         });
         let report = UnitDump {
             id,
-            unit: UnitHandle::from_u64(unit),
+            unit: Some(unit),
             parts: ["first section\n".into(), "second section\n".into()],
             action: 0,
             group_action: Some(77),
@@ -478,7 +475,7 @@ mod tests {
         let base = crate::units::eu_describe::DescribeFields::read(&w, w.units().get(id).unwrap(), false);
         assert_eq!((base.unit_type, base.max_hit_points), (42, 75));
         let mut simple = Box::new(crate::world::Unit::new(false));
-        simple.tile_node = Some(crate::world::unit::RtsUnitLink { next: UnitHandle::from_u64(unit), prev: None });
+        simple.tile_node = Some(crate::world::unit::RtsUnitLink { next: Some(unit), prev: None });
         let (first, _) = w.units_mut().insert(simple, false);
         let report = UnitDump::first(&w, w.units().get(first).unwrap()).unwrap();
         assert_eq!(report.id(), id);

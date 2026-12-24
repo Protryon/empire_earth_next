@@ -188,7 +188,7 @@ mod tests {
     /// A player with the units `ids`, played as the network plays the ticks it gets: the messages of each tick by their
     /// kind, field 1 and list. The units of the player's selection and those of control group 3 afterwards.
     fn played(ids: &[i32], ticks: &[Vec<(u8, u8, Vec<u8>)>]) -> [Vec<u32>; 2] {
-        use ee_sim::ids::{GroupId, PlayerId, UnitHandle};
+        use ee_sim::ids::{GroupId, PlayerId};
         use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
         use ee_sim::records::{EeRtsUnitBucket, EeRtsWorldFields, EeWorldFields};
         use ee_sim::world::{game_hooks, unit::Unit, view::PublishedWorld};
@@ -209,8 +209,7 @@ mod tests {
             (record.rts.mIsValid, record.unit.mComplexUnit) = (true, Some(unit));
             (record.rts.mPlayer, record.rts.mUnitID, record.rts.mNext) = (Some(me), id as u32, next);
             (record.unit.mHitPoints, record.complex.mIsBuilt) = (10, true);
-            world.player_mut(me).unwrap().buckets[bucket] =
-                EeRtsUnitBucket { first: UnitHandle::from_u64(handle), count: count + 1 };
+            world.player_mut(me).unwrap().buckets[bucket] = EeRtsUnitBucket { first: Some(handle), count: count + 1 };
         }
         let mut rts = EeRtsWorldFields { mNumPlayers: 3, ..Default::default() };
         rts.mPlayers[2] = world.player_key(me);

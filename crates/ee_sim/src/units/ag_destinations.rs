@@ -466,7 +466,6 @@ fn nearest(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
 
     #[test]
     fn deep_sea_rows_leave_a_passing_lane_only_when_the_whole_fleet_fits() {
@@ -544,7 +543,7 @@ mod tests {
             u.rts.mTileY = 5;
             u.unit.mUnitClass = Some(id);
             let (_, unit) = world.units_mut().insert(u, true);
-            Slot { unit: UnitHandle::from_u64(unit), position: [7.5, 5.5, 0.0], heading: 1.0 }
+            Slot { unit: Some(unit), position: [7.5, 5.5, 0.0], heading: 1.0 }
         });
         (world, slots)
     }
@@ -577,7 +576,7 @@ mod tests {
                     ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                     ship.unit.mUnitClass = class;
                     let (_, unit) = world.units_mut().insert(ship, true);
-                    Slot { unit: UnitHandle::from_u64(unit), position: [20.5, 20.5 - i as f32, 0.], heading: 1. }
+                    Slot { unit: Some(unit), position: [20.5, 20.5 - i as f32, 0.], heading: 1. }
                 })
                 .collect();
             fit_fleet(&world, &mut fleet, [20.5, 20.5, 0.]);
@@ -792,7 +791,7 @@ mod tests {
         obstacle.unit.mUnitClass = Some(id);
         obstacle.unit.mHitPoints = 100;
         let (key, handle) = world.units_mut().insert(obstacle, true);
-        world.map_mut().unwrap().tile_mut(7, 5).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
+        world.map_mut().unwrap().tile_mut(7, 5).unwrap().add_unit_raw(handle);
         adjust(&world, &mut slots, false);
         assert_eq!(slots[2], original[2]);
         assert_ne!(tile(&slots[0]), tile(&slots[1]));
@@ -857,7 +856,7 @@ mod tests {
         slots[1].position = [7.875, 5.25, 0.];
         slots[2].position = [8.5, 5.25, 0.];
         let mut group = slots.to_vec();
-        group.push(Slot { unit: UnitHandle::from_u64(extra), position: [8.5, 4.625, 0.], heading: 1. });
+        group.push(Slot { unit: Some(extra), position: [8.5, 4.625, 0.], heading: 1. });
         for (slot, y) in group[1..].iter().zip([5, 4, 6]) {
             let u = world.units_mut().get_by_handle_mut(slot.unit).unwrap();
             u.rts.mTileX = 7;
@@ -883,7 +882,7 @@ mod tests {
             other.complex.mIsCollidable = 1;
             other.complex.mVelocity = 0.5;
             let (id, h) = world.units_mut().insert(other, true);
-            world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(UnitHandle::from_u64(h).unwrap());
+            world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(h);
             adjust(&world, &mut slots, true);
             assert_eq!(slots, original);
             world.units_mut().get_mut(id).unwrap().complex.mVelocity = 0.;

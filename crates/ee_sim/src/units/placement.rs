@@ -488,7 +488,7 @@ mod tests {
         let [a, b, c] = [10, 20, 30].map(|x| {
             let mut unit = Unit::new(true);
             unit.rts.mTileX = x;
-            units.insert_unit(Box::new(unit), false).1
+            units.insert(Box::new(unit), false).1
         });
         set_first(&mut units, Some(a));
         for (prev, current, next) in [(Head, a, Some(b)), (Before::Unit(a), b, Some(c)), (Before::Unit(b), c, None)] {
@@ -512,7 +512,7 @@ mod tests {
         let [(first, a), (second, b)] = [(); 2].map(|_| {
             let mut u = crate::world::Unit::new(true);
             u.rts.mIsValid = true;
-            w.units_mut().insert_unit(Box::new(u), true)
+            w.units_mut().insert(Box::new(u), true)
         });
         queue_in(&mut w, Some(a), None);
         queue_in(&mut w, Some(b), Some(a));
@@ -535,7 +535,7 @@ mod tests {
             let mut u = crate::world::Unit::new(true);
             u.rts.mIsValid = true;
             u.tile_node = Some(Default::default());
-            w.units_mut().insert_unit(Box::new(u), true)
+            w.units_mut().insert(Box::new(u), true)
         });
         let start = w.units().holders(id).unwrap();
         Change::Queue(None).apply_in(&mut w, Some(a));
@@ -569,7 +569,7 @@ mod tests {
             let mut u = crate::world::Unit::new(true);
             u.rts.mIsValid = true;
             u.tile_node = Some(Default::default());
-            w.units_mut().insert_unit(Box::new(u), true).1
+            w.units_mut().insert(Box::new(u), true).1
         });
         for (unit, after) in [(a, Before::Head), (b, Before::Head), (c, Before::Unit(b))] {
             Change::Link(after).apply_in(&mut w, Some(unit));
