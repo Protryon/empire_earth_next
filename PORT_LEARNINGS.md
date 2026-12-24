@@ -49185,3 +49185,12 @@ first, its stack walk can fault again before ASan can resolve the original acces
   real `DrawQueuedHost`.
 - **In a scripted click test** the first click after a picture gets lost when the picture's pointer was parked over an
   open panel. Click twice, or place the pointer again, before you call it a fault of the game.
+
+## The editor's live check sometimes stops at the quick load (branch rust-harness-iclick, 2026-12-24)
+
+- **Symptom:** `fixture_game.py`'s editor run failed once with `the fixture says 'rejected' for 'iclick 4294967295 26'`,
+  before any game had started. The same run had passed half an hour earlier.
+- **Cause:** a click names a widget by its index in the last listing. Under load the two listings that `settled_widget`
+  compares can both be of the panel shown before `tab 0`; the new panel had no widget 26.
+- **Fix:** a rejected click has done nothing, so `click_widget` reads the listing again and tries up to three times. A
+  widget that stays rejected fails the run as before.
