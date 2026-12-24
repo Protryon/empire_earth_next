@@ -74,7 +74,13 @@ computer player's overrides, both open:**
 | C++ | Here | What a player would notice |
 |---|---|---|
 | `EEPlayer:768, 770`, `EEUnitClass:1251` GetExtraPopulation; `EEComputerPlayer:999` answers 50, not 1, for the two citizens while it fills a garrison or a fortress is due | `units/uc_produce.rs` `production_route`, `units/player.rs` `extra`: 1 for everyone | a computer player at its limit trains no citizens above it to fill a settlement or capitol |
-| `EESMEffect:1018` NoticeTargetPlayer; `EEComputerPlayer:430` takes the attack groups against that player out of the fight | `scenario/player_effects.rs` `notice_target`: nothing | after a trigger makes peace, an attack group already on its way may go on |
+| `EESMEffect:1018` NoticeTargetPlayer; `EEComputerPlayer:430` takes the attack groups against that player out of the fight | `scenario/player_effects.rs` `notice_target`: nothing | Classic's group on its way walks on to the former enemy's town, stands there for about a minute and walks home. It kills nobody |
+
+The second was played in EE-SIM, each game once with peace and once without, up to that moment the same game: peace by
+`ai.diplomacy` in a random map, and by a trigger in a scenario made with the editor's script. A running attack ends by
+itself in both, as in the original: the attack order's `kTriggerCeaseFire` asks for the stance (`combat/goals.rs`). A
+move goes on, since it has no enemy to ask about. What the group then does is its script's decision: Age of AI and Boom
+turn round at once; Classic's raid notices only when it has arrived. Not played: its larger attacks and its landings.
 
 The same, each class with its own answer:
 
