@@ -1916,7 +1916,7 @@ pub mod game {
         make_building(
             &mut Game::for_owner(owner),
             player,
-            unit_type.into(),
+            unit_type,
             x.into(),
             y.into(),
             |_, player, class, sim_world| crate::units::host_fwd::pay_class(owner, player, class, sim_world),
