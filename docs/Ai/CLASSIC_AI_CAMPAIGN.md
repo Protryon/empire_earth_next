@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+[Buying a substitute defender](CLASSIC_SUBSTITUTES.md)
+changed only two of 32 games on the next eight maps.
+Both towns lost fewer citizens but more buildings.
+Farms accounted for 27 of 30 net additional completed
+building losses. Check the same rule on sixteen more maps.
+
 [Where the worker died](CLASSIC_MINE_RECOVERY.md) matters.
 The two targeting rules each killed 38 citizens doing metal
 work within three tiles of a mine. Of 26 distinct incidents
