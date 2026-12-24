@@ -3,6 +3,7 @@
 use super::class_attribute::Adjustment;
 use super::effect_types::AttributeChange;
 use super::kinds::{AmountMode, ClassAttribute, EffectAction, ObjectAction, UnitAttribute};
+use crate::ids::PlayerId;
 use crate::ids::{ClassId, HerdHandle, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields as Upgrade;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields as Class;
@@ -10,7 +11,7 @@ use crate::world::unit_class_fields::EeUnitsUnitClassFields as Class;
 pub trait ClassEffects {
     fn change_class(
         &mut self,
-        slot: i32,
+        slot: Option<PlayerId>,
         ty: Option<ClassId>,
         change: AttributeChange,
         seed: Option<u32>,
@@ -22,7 +23,7 @@ pub trait ClassEffects {
 impl<T: super::host::Host> ClassEffects for T {
     fn change_class(
         &mut self,
-        slot: i32,
+        slot: Option<PlayerId>,
         ty: Option<ClassId>,
         c: AttributeChange,
         seed: Option<u32>,
@@ -156,7 +157,7 @@ fn apply_change(upgrade: &mut Upgrade, class: Option<&Class>, projectile: Option
 fn queue_change(
     store: &mut super::store::ScenarioStore,
     manager: crate::ids::ScenarioManagerId,
-    player: i32,
+    player: Option<PlayerId>,
     unit_type: ClassId,
     c: AttributeChange,
 ) {
@@ -165,7 +166,7 @@ fn queue_change(
     e.attribute_unit = u32::MAX;
     e.set_action(EffectAction::Object(ObjectAction::UnitAttribute));
     e.attribute_unit_type = unit_type.raw().into();
-    e.attribute_player = player;
+    e.attribute_player = player.map_or(0, |player| player.raw().into());
     e.object = 0;
     e.attribute = c.attribute;
     e.uses_percent = c.percent;
@@ -175,11 +176,11 @@ fn queue_change(
     store.remove_element(effect);
 }
 
-fn capture_args(change: AttributeChange, player: i32, unit_type: Option<ClassId>) -> [i32; 7] {
+fn capture_args(change: AttributeChange, player: Option<PlayerId>, unit_type: Option<ClassId>) -> [i32; 7] {
     [
         change.attribute as i32,
         i32::from(change.percent),
-        player,
+        player.map_or(-1, |player| player.raw().into()),
         unit_type.map_or(-1, |ty| ty.raw() as i32),
         change.amount,
         change.mode,
@@ -230,12 +231,12 @@ impl SightChange {
 #[derive(Default)]
 struct ClassTarget {
     player: Option<PlayerHandle>,
-    id: i32,
+    id: Option<PlayerId>,
     upgrade: Option<StatsHandle>,
 }
 
 impl ClassTarget {
-    fn resolve(world: &crate::World, player: Option<(PlayerHandle, i32)>, ty: Option<ClassId>) -> Self {
+    fn resolve(world: &crate::World, player: Option<(PlayerHandle, Option<PlayerId>)>, ty: Option<ClassId>) -> Self {
         let Some((player, id)) = player else { return Self::default() };
         let upgrade = ty.and_then(|ty| *world.player_by_handle(player)?.objects.upgrades.get(ty.index())?);
         Self { player: Some(player), id, upgrade }
@@ -273,7 +274,7 @@ impl ClassTarget {
 
 #[derive(Default)]
 pub(super) struct ClassRecord {
-    id: i32,
+    id: Option<PlayerId>,
     unit_type: Option<ClassId>,
     fields: Option<Upgrade>,
 }
@@ -313,7 +314,7 @@ impl Phase {
     pub(super) fn advance(
         self,
         world: &mut crate::World,
-        player: Option<(PlayerHandle, i32)>,
+        player: Option<(PlayerHandle, Option<PlayerId>)>,
         manager: Option<crate::ids::ScenarioManagerId>,
         ty: Option<ClassId>,
         change: AttributeChange,
@@ -341,7 +342,7 @@ impl Phase {
             }
         }
         if let Some(record) = record {
-            record.id = if target.player.is_none() { -1 } else { target.id };
+            record.id = target.player.and(target.id);
             record.unit_type = unit_type;
             record.fields =
                 target.upgrade.map(|upgrade| world.upgrade(upgrade).map_or_else(Upgrade::default, |u| u.fields));
@@ -354,7 +355,7 @@ impl Phase {
 impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
     fn change_class(
         &mut self,
-        slot: i32,
+        slot: Option<PlayerId>,
         ty: Option<ClassId>,
         change: AttributeChange,
         seed: Option<u32>,

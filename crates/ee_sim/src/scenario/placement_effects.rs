@@ -3,6 +3,7 @@
 //! before a callback can run another effect.
 use super::run_state::EeScenarioRunState;
 use super::unit_change::UnitMutation;
+use crate::ids::PlayerId;
 use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::unit_ids::EEUnitActionID;
@@ -789,7 +790,7 @@ mod live {
     #[derive(Clone, Copy)]
     struct Request {
         object: crate::ids::ScenarioElementId,
-        player: i32,
+        player: PlayerId,
         unit_type: ClassId,
         copy_from: Option<u32>,
     }
@@ -861,7 +862,7 @@ mod live {
                 }
                 Self::Prepare(request, unit, stage) => match phase.unit(unit.into(), stage) {
                     Some(action) => SpawnAction::Prepare(request, unit, action),
-                    None => SpawnAction::Publish(request.object, unit, phase.roster_slot(request.player as usize)),
+                    None => SpawnAction::Publish(request.object, unit, phase.roster_slot(request.player)),
                 },
                 Self::Ground(object, unit) => match phase.unit(unit.into(), GroundCreated(object)) {
                     Ok(created) => SpawnAction::Done(created),
@@ -874,7 +875,7 @@ mod live {
 
     pub(in crate::scenario) fn create_unit(
         host: &mut EeScenarioHost<'_>,
-        player: i32,
+        player: PlayerId,
         unit_type: ClassId,
         sim_world: &mut crate::World,
     ) {

@@ -4,6 +4,7 @@ use super::effect_types::AttributeChange;
 use super::unit_change::{ChangePhase, FollowUp, UnitIdentity, UnitMutation};
 #[cfg(test)]
 use crate::ids::ClassId;
+use crate::ids::PlayerId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitActionID;
 /// Stance changes that need no gameplay callback. The selected part must be
@@ -165,7 +166,7 @@ fn member_scan_resumes_with_the_live_ids_and_original_count() {
 
 pub enum RenameTarget {
     Members(u32),
-    Class { slot: i32, class: u32 },
+    Class { slot: PlayerId, class: u32 },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -180,7 +181,7 @@ pub trait UnitEffects {
     fn unit_action(&mut self, id: u32, action: crate::unit_ids::EEUnitActionID, sim_world: &mut crate::World);
     fn change_members(&mut self, object: u32, effect: MemberEffect, sim_world: &mut crate::World);
     fn apply_unit_goal(&mut self, id: u32, sim_world: &mut crate::World);
-    fn convert_unit(&mut self, id: u32, player: i32, sim_world: &mut crate::World);
+    fn convert_unit(&mut self, id: u32, player: PlayerId, sim_world: &mut crate::World);
     fn face_members(&mut self, object: u32, yaw: f32, immediate: bool, sim_world: &mut crate::World);
     fn rename(&mut self, target: RenameTarget, sim_world: &mut crate::World) -> RenameResult;
     fn refresh_panel(&mut self, sim_world: &mut crate::World);
@@ -237,8 +238,8 @@ impl<T: super::host::Host> UnitEffects for T {
     fn apply_unit_goal(&mut self, id: u32, _sim_world: &mut crate::World) {
         self.record(Trace::UnitSetGoal, &[i64::from(id)]);
     }
-    fn convert_unit(&mut self, id: u32, player: i32, _sim_world: &mut crate::World) {
-        self.record(Trace::Convert, &[i64::from(id), i64::from(player)]);
+    fn convert_unit(&mut self, id: u32, player: PlayerId, _sim_world: &mut crate::World) {
+        self.record(Trace::Convert, &[i64::from(id), player.raw().into()]);
     }
     fn face_members(&mut self, object: u32, yaw: f32, immediate: bool, sim_world: &mut crate::World) {
         use super::effect::{count, unit_at};
@@ -267,7 +268,7 @@ impl<T: super::host::Host> UnitEffects for T {
                 }
             }
             RenameTarget::Class { slot, class } => {
-                self.record(Trace::RenameClass, &[i64::from(slot), i64::from(class)]);
+                self.record(Trace::RenameClass, &[slot.raw().into(), i64::from(class)]);
             }
         }
         RenameResult::Complete
@@ -490,7 +491,7 @@ mod live {
                 sim_world,
             );
         }
-        fn convert_unit(&mut self, id: u32, player: i32, sim_world: &mut crate::World) {
+        fn convert_unit(&mut self, id: u32, player: PlayerId, sim_world: &mut crate::World) {
             if self.ctx.run_mut().is_some() {
                 crate::units::uu_body::game::convert(
                     self.scene.owner(),
@@ -1174,7 +1175,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     assert!(cast().is_none());
     assert!(next(sim_world,).is_none());
     assert_eq!(rename(sim_world, RenameTarget::Members(0)), RenameResult::EmptySelection);
-    rename(sim_world, RenameTarget::Class { slot: 1, class: 0 });
+    rename(sim_world, RenameTarget::Class { slot: PlayerId::new(1).unwrap(), class: 0 });
     assert_eq!(name(), b"Scout class");
 
     use super::create::{Creation, Step};

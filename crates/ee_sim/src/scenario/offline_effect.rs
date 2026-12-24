@@ -446,7 +446,7 @@ fn check_object(
             }
             // Stance groups follow the root owner. Movement buckets use
             // the selected part's seat, even if its owner differs.
-            let slot = if stance_order { root.rts.player } else { PlayerId::from_index(unit.player_index as usize) };
+            let slot = if stance_order { root.rts.player } else { unit.player_index };
             let slot = slot.ok_or(unsupported)?;
             let owner = world.player(slot).ok_or(unsupported)?;
             if tasked && task == TaskAction::Patrol && !crate::scenario::create::installed_patrol(world, slot, root) {
@@ -942,7 +942,7 @@ impl TimedEffect {
                 let action = SeatAction::read(&e, inputs.population.or(world.population_rules))?;
                 let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
                 let choice = PlayerChoice::read((e.player as i32).into(), count, |slot, human| {
-                    PlayerId::from_index(slot as usize).and_then(|id| world.player(id)).is_some_and(|p| {
+                    world.player(slot).is_some_and(|p| {
                         if human {
                             p.is_human()
                         } else {

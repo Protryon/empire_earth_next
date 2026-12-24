@@ -5,6 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::PlayerId;
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
@@ -170,8 +171,8 @@ pub(super) trait Members {
     fn selection(&mut self, member: Option<MemberCheck>) -> Selection;
     fn edit_object(&mut self, edit: ObjectEdit<'_>);
     fn units(&self) -> Vec<u32>;
-    fn selected(&self, player: i32, unit: i32) -> bool;
-    fn visible(&self, player: i32, unit: i32) -> bool;
+    fn selected(&self, player: PlayerId, unit: i32) -> bool;
+    fn visible(&self, player: PlayerId, unit: i32) -> bool;
 }
 
 pub(super) struct Scan {
@@ -186,9 +187,9 @@ pub(super) struct Scan {
 pub(super) enum Resume {
     Start(EeScenarioObjectFields),
     Parent(usize),
-    Owners { from_parent: bool, players: Vec<i32> },
-    Selected(Candidate, Vec<i32>),
-    Visible(i32, Vec<i32>),
+    Owners { from_parent: bool, players: Vec<PlayerId> },
+    Selected(Candidate, Vec<PlayerId>),
+    Visible(i32, Vec<PlayerId>),
     Area(i32, i64),
     Near(i64),
     Shuffled(Vec<u32>),
@@ -543,10 +544,10 @@ mod tests {
     }
 
     impl Members for World {
-        fn selected(&self, player: i32, id: i32) -> bool {
+        fn selected(&self, player: PlayerId, id: i32) -> bool {
             self.selected.contains(&(player, id))
         }
-        fn visible(&self, player: i32, _: i32) -> bool {
+        fn visible(&self, player: PlayerId, _: i32) -> bool {
             player != 1
         }
         fn units(&self) -> Vec<u32> {

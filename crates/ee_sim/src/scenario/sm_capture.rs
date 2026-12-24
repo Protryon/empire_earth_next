@@ -14,6 +14,7 @@
 use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::ids::ClassId;
+use crate::ids::PlayerId;
 use crate::ids::{ScenarioElementId, ScenarioManagerId, UnitHandle};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
@@ -461,8 +462,8 @@ pub(super) fn players<W: CaptureWorld>(
     scope: CaptureScope,
     kind: i32,
     single: bool,
-    result: i32,
-    players: Option<&[i32]>,
+    result: Option<PlayerId>,
+    players: Option<&[PlayerId]>,
     seed: u32,
     sim_world: &crate::World,
 ) {
@@ -472,11 +473,11 @@ pub(super) fn players<W: CaptureWorld>(
     let mut r = R::new(w, b"SMCP");
     r.i32(kind);
     r.u32(b(single));
-    r.i32(result);
+    r.i32(result.map_or(-1, |player| player.raw().into()));
     if let Some(players) = players {
         r.u32(players.len() as u32);
         for &player in players {
-            r.i32(player);
+            r.i32(player.raw().into());
         }
     } else {
         r.u32(0xffff_ffff);
@@ -869,7 +870,7 @@ pub(super) fn round_in(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn player_attribute<W: CaptureWorld>(
     w: &mut W,
-    player: i32,
+    player: PlayerId,
     attribute: u32,
     mode: i32,
     amount: i32,
@@ -878,17 +879,14 @@ pub(super) fn player_attribute<W: CaptureWorld>(
     sim_world: &mut crate::World,
 ) {
     let mut r = R::new(w, b"SMPA");
-    r.i32(player as i32);
+    r.i32(player.raw().into());
     r.u32(attribute as u32);
     r.i32(mode as i32);
     r.i32(amount as i32);
     r.u32(seed);
     let now = r.seed(sim_world);
     r.u32(now);
-    let slot = usize::try_from(player)
-        .ok()
-        .filter(|&i| i < crate::world::view::EE_WORLD_PLAYER_SLOTS)
-        .and_then(|i| r.w.source().0.roster_slot(i, sim_world));
+    let slot = r.w.source().0.roster_slot(player, sim_world);
     if let Some(slot) = slot {
         r.serialize(
             version,
@@ -957,7 +955,7 @@ pub(super) fn placement<W: CaptureWorld>(
 /// Class fields are resolved alongside the player and class ID.
 pub enum ChangeTarget<'a> {
     Unit(Option<crate::world::unit::UnitKey>),
-    Class { player_id: i32, upgrade: Option<&'a EeUnitsUnitClassUpgradeFields> },
+    Class { player: Option<PlayerId>, upgrade: Option<&'a EeUnitsUnitClassUpgradeFields> },
 }
 pub(super) fn unit_change<W: CaptureWorld>(
     w: &mut W,
@@ -1042,8 +1040,8 @@ fn change_fields(r: &mut Record, world: &crate::World, identity: UnitIdentity) {
     }
 }
 
-fn class_change(r: &mut Record, player_id: i32, upgrade: Option<&EeUnitsUnitClassUpgradeFields>) {
-    r.i32(player_id);
+fn class_change(r: &mut Record, player: Option<PlayerId>, upgrade: Option<&EeUnitsUnitClassUpgradeFields>) {
+    r.i32(player.map_or(-1, |player| player.raw().into()));
     r.u32(u32::from(upgrade.is_some()));
     if let Some(u) = upgrade {
         for a in u.armor {

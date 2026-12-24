@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::ClassId;
+use crate::ids::PlayerId;
 use crate::scenario::sm_capture::{self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapVersion};
 
 use super::world_views::ScenarioContext;
@@ -108,8 +109,8 @@ pub(crate) fn capture_players(
     scene: ScenarioContext<'_>,
     kind: i32,
     single: bool,
-    result: i32,
-    players: Option<&[i32]>,
+    result: Option<PlayerId>,
+    players: Option<&[PlayerId]>,
     seed: u32,
     sim_world: &crate::World,
 ) {
@@ -132,7 +133,7 @@ pub(crate) fn capture_effect(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn capture_player_attribute(
     scene: ScenarioContext<'_>,
-    player: i32,
+    player: PlayerId,
     attribute: u32,
     mode: i32,
     amount: i32,

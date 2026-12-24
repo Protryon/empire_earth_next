@@ -6,6 +6,7 @@
 
 use crate::game_ids::TerrainType;
 use crate::ids::CalamityId;
+use crate::ids::PlayerId;
 use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
@@ -65,8 +66,8 @@ pub struct EffectUnit {
     pub damaged: bool,
     pub tile: (i32, i32),
     pub on_tile: bool,
-    pub player: i32,
-    pub player_index: i32,
+    pub player: Option<PlayerId>,
+    pub player_index: Option<PlayerId>,
     pub unit_type: ClassId,
     /// `None`: no class
     pub category: Option<EEUnitCategory>,
@@ -220,7 +221,7 @@ pub(crate) fn evaluate<H: EffectHost>(h: &mut H, object: u32, sim_world: &mut cr
 }
 
 /// The chosen players of a choice that takes them (`ChoosePlayer(kind, &players, true)`).
-pub(crate) fn players<H: EffectHost>(h: &mut H, kind: u32, sim_world: &mut crate::World) -> Vec<i32> {
+pub(crate) fn players<H: EffectHost>(h: &mut H, kind: u32, sim_world: &mut crate::World) -> Vec<PlayerId> {
     choose_player_recorded(h, kind as i32, true, true, sim_world).1
 }
 
@@ -318,12 +319,12 @@ fn player_effect<H: EffectHost>(
             // Done above for all of the players at once.
             PlayerAction::AwardCivPoints | PlayerAction::VisibilityOn | PlayerAction::VisibilityOff => {}
             PlayerAction::ScriptCamera => {
-                if h.current_player(sim_world) == p {
+                if h.current_player(sim_world) == Some(p) {
                     script_camera(h, e, sim_world);
                 }
             }
             PlayerAction::Victory | PlayerAction::Defeat => {
-                if p != 0 && exists(h) {
+                if p != PlayerId::GAIA && exists(h) {
                     if !h.player_observer(p, sim_world) {
                         h.player_result(p, action == PlayerAction::Victory, sim_world);
                     }
@@ -348,12 +349,12 @@ fn player_effect<H: EffectHost>(
                 }
             }
             PlayerAction::FadeIn => {
-                if p == h.current_player(sim_world) {
+                if Some(p) == h.current_player(sim_world) {
                     h.fade_screen(true, sim_world);
                 }
             }
             PlayerAction::FadeOut => {
-                if h.in_cinematic(sim_world) && p == h.current_player(sim_world) {
+                if h.in_cinematic(sim_world) && Some(p) == h.current_player(sim_world) {
                     h.fade_screen(false, sim_world);
                 }
             }
@@ -410,7 +411,7 @@ fn media_effect<H: EffectHost>(
             h.expand_message(message, sim_world);
             let list = players(h, *recipients, sim_world);
             for &p in &list {
-                if p == h.current_player(sim_world) {
+                if Some(p) == h.current_player(sim_world) {
                     h.deliver_message(MessageTarget::Dialogue { cinematic }, sim_world);
                 } else {
                     h.display_empty(sim_world);
@@ -421,7 +422,7 @@ fn media_effect<H: EffectHost>(
             h.expand_message(message, sim_world);
             let list = players(h, *recipients, sim_world);
             for &p in &list {
-                if p != h.current_player(sim_world) {
+                if Some(p) != h.current_player(sim_world) {
                     continue;
                 }
                 if *log {
@@ -687,15 +688,15 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
                 );
                 return;
             }
-            let mut targets: Vec<(ClassId, i32)> = Vec::new();
+            let mut targets: Vec<(ClassId, Option<PlayerId>)> = Vec::new();
             if !selects(&f) {
                 let list = players(h, f.owner, sim_world);
                 for &p in &list {
                     let class =
                         h.pick_object_class(e.object, sim_world).and_then(|class| ClassId::from_record(class as i32));
                     let Some(class) = class else { continue };
-                    if !targets.contains(&(class, p)) {
-                        targets.push((class, p));
+                    if !targets.contains(&(class, Some(p))) {
+                        targets.push((class, Some(p)));
                     }
                 }
             } else {
@@ -719,9 +720,9 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
         _ => {
             if of_classes {
                 // the effect's own player (none below 0) and its upgrade of the unit type (none for type 0)
-                let p = e.attribute_player;
-                let class =
-                    ClassId::from_record(e.attribute_unit_type as i32).filter(|&c| p >= 0 && c != ClassId::default());
+                let p = usize::try_from(e.attribute_player).ok().and_then(PlayerId::from_index);
+                let class = ClassId::from_record(e.attribute_unit_type as i32)
+                    .filter(|&c| p.is_some() && c != ClassId::default());
                 modify_unit_attribute(h, p, class, change, sim_world);
             } else {
                 let id = (e.attribute_unit != NONE).then_some(e.attribute_unit);

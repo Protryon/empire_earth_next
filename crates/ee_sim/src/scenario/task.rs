@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
 use crate::ids::CalamityId;
+use crate::ids::PlayerId;
 use crate::scenario::area_fields::NO_TILE;
 use crate::scenario::effect::*;
 use crate::scenario::effect_types::{LoadKind, TaskTarget};
@@ -55,20 +56,19 @@ fn for_group<H: EffectHost>(
     }
 }
 
-/// Splits units by their player's index (the originals' 16 lists; an index outside them is dropped).
-fn by_player<H: EffectHost>(h: &mut H, units: &[i64], sim_world: &crate::World) -> Vec<Vec<i64>> {
-    let mut per = vec![Vec::new(); 16];
+/// Splits units by their player's index (the originals' 16 lists; a player outside them is dropped).
+fn by_player<H: EffectHost>(h: &mut H, units: &[i64], sim_world: &crate::World) -> Vec<(PlayerId, Vec<i64>)> {
+    let mut per: Vec<_> = (0..16).filter_map(PlayerId::from_index).map(|player| (player, Vec::new())).collect();
     for &id in units {
-        let p = unit(h, id, sim_world).player_index;
-        if (0..16).contains(&p) {
-            per[p as usize].push(id);
+        if let Some((_, units)) = unit(h, id, sim_world).player_index.and_then(|player| per.get_mut(player.index())) {
+            units.push(id);
         }
     }
     per
 }
 
 /// Each unit of the group that may cast, given the kept class and technologies: `valid` tests it.
-fn cast_group<H: EffectHost>(h: &mut H, player: u32, target: TaskTarget, sim_world: &mut crate::World) {
+fn cast_group<H: EffectHost>(h: &mut H, player: PlayerId, target: TaskTarget, sim_world: &mut crate::World) {
     for_group(
         h,
         |h, id, sim_world| {
@@ -108,11 +108,10 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
             continue;
         }
         let per = by_player(h, &buckets[t], sim_world);
-        for (p, units) in per.iter().enumerate() {
+        for (p, units) in per.iter().map(|(p, units)| (*p, units)) {
             if units.is_empty() {
                 continue;
             }
-            let p = p as u32;
             let spell = calamity(action);
             h.task_group(p, units, true, spell, sim_world);
             let next = object_order(h, action, p, target, (tx, ty), sim_world);
@@ -171,7 +170,7 @@ fn calamity(action: TaskAction) -> Option<CalamityId> {
 fn object_order<H: EffectHost>(
     h: &mut H,
     action: TaskAction,
-    p: u32,
+    p: PlayerId,
     target: i64,
     (tx, ty): (i64, i64),
     sim_world: &mut crate::World,
@@ -190,11 +189,11 @@ fn object_order<H: EffectHost>(
         h.group_gather(target as u32, sim_world);
         return Next::Done;
     }
-    let target_player = i64::from(unit(h, target, sim_world).player);
-    let me = h.read(ScenarioRead::PlayerId(p as i32), sim_world);
+    let target_player = unit(h, target, sim_world).player;
+    let me = PlayerId::from_index(h.read(ScenarioRead::PlayerId(p), sim_world) as usize);
     let first = h.group_slot(0, sim_world).id;
     if target_player != me
-        && h.read(ScenarioRead::Enemy(p as i32, target_player as i32), sim_world) != 0
+        && target_player.is_some_and(|target| h.read(ScenarioRead::Enemy(p, target), sim_world) != 0)
         && first.is_some_and(|id| !unit(h, i64::from(id), sim_world).is(EEUnitCategory::kUnitCategoryNavalCitizen))
     {
         if action != TaskAction::Normal {
@@ -317,14 +316,13 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
         let normal = action == TaskAction::Normal;
         let (tx, ty) = target;
         let (ix, iy) = (tx as i64 as i32, ty as i64 as i32);
-        for (p, units) in per.iter().enumerate() {
+        for (p, units) in per.iter().map(|(p, units)| (*p, units)) {
             if unset || h.read(ScenarioRead::AreaOffMap(area), sim_world) != 0 {
                 break;
             }
             if units.is_empty() {
                 continue;
             }
-            let p = p as u32;
             let spell = calamity(action);
             h.task_group(p, units, false, spell, sim_world);
             h.group_keep_mobile(sim_world);

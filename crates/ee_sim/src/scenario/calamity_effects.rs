@@ -4,6 +4,7 @@
 use super::effect_types::TaskTarget;
 use super::run_state::{EeScenarioRunLists, EeScenarioRunState};
 use crate::ids::CalamityId;
+use crate::ids::PlayerId;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::tech::calamity_class::{target_kind, ClassSnapshot, TargetKind};
@@ -59,7 +60,7 @@ pub trait CalamityEffects {
     fn select_calamity(&mut self, kind: CalamityId, sim_world: &crate::World) -> Option<TargetKind>;
     fn cast_immediate(&mut self, kind: CalamityId, request: ImmediateCast, sim_world: &mut crate::World);
     fn task_calamity_target(&mut self, kind: CalamityId, sim_world: &crate::World) -> Option<TargetKind>;
-    fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, sim_world: &mut crate::World);
+    fn order_calamity(&mut self, caster: u32, player: PlayerId, target: TaskTarget, sim_world: &mut crate::World);
 }
 
 fn select(state: &mut EeScenarioRunState, class: Option<ClassSnapshot>) -> Option<TargetKind> {
@@ -220,9 +221,9 @@ struct CastGoal {
 }
 
 impl<'a> CalamityChoices<'a> {
-    pub(super) fn new(world: &'a crate::World, published: Option<crate::ids::PlayerHandle>, slot: u32) -> Self {
+    pub(super) fn new(world: &'a crate::World, published: Option<crate::ids::PlayerHandle>, slot: PlayerId) -> Self {
         use crate::units::player_units::Roster;
-        Self { world, player: published.or_else(|| Roster::Slot(slot as usize).resolve_key(world)) }
+        Self { world, player: published.or_else(|| Roster::Slot(slot.index()).resolve_key(world)) }
     }
 
     fn node(&self, id: TechnologyId) -> crate::ids::TechNodeId {
@@ -303,7 +304,7 @@ mod live {
             self.select_calamity(kind, sim_world)
         }
 
-        fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, sim_world: &mut crate::World) {
+        fn order_calamity(&mut self, caster: u32, player: PlayerId, target: TaskTarget, sim_world: &mut crate::World) {
             let state = self.ctx.run_state_mut().expect("effect run");
             let scene = self.scene;
             let Some(goal) = scene.records(|records| records.calamities(player).goal(state, caster, target), sim_world)
@@ -388,7 +389,7 @@ impl<T: super::host::Host> CalamityEffects for T {
     fn task_calamity_target(&mut self, kind: CalamityId, _: &crate::World) -> Option<TargetKind> {
         recorded_target(self.record(Trace::CalTargetKind, &[kind.raw().into()]))
     }
-    fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, _sim_world: &mut crate::World) {
+    fn order_calamity(&mut self, caster: u32, player: PlayerId, target: TaskTarget, _sim_world: &mut crate::World) {
         let valid = match target {
             TaskTarget::Unit(id) => self.record(Trace::CalValidTarget, &[i64::from(caster), i64::from(id)]),
             TaskTarget::Tile(x, y) => {
@@ -402,7 +403,7 @@ impl<T: super::host::Host> CalamityEffects for T {
             TaskTarget::Unit(id) => (i64::from(id), -10000, -10000),
             TaskTarget::Tile(x, y) => (-1, i64::from(x), i64::from(y)),
         };
-        self.record(Trace::Cast, &[i64::from(caster), id, x, i64::from(player), y]);
+        self.record(Trace::Cast, &[i64::from(caster), id, x, player.raw().into(), y]);
     }
 }
 
@@ -470,7 +471,10 @@ mod tests {
         });
         let mut state = EeScenarioRunState::default();
         owner.update(|sim_world| {
-            owner.scene().records(|records| records.calamities(0).collect(&mut state, CalamityId::new(1)), sim_world)
+            owner.scene().records(
+                |records| records.calamities(PlayerId::GAIA).collect(&mut state, CalamityId::new(1)),
+                sim_world,
+            )
         });
         assert!(state.lists().calamities.is_empty());
         state.calamity = Some(CalamityClassHandle::fixture(9));
@@ -577,10 +581,10 @@ mod tests {
         world.set_player(slot, player);
         let published = world.player_key(slot);
         let mut state = EeScenarioRunState::default();
-        CalamityChoices::new(&world, published, 0).collect(&mut state, CalamityId::new(7));
+        CalamityChoices::new(&world, published, PlayerId::GAIA).collect(&mut state, CalamityId::new(7));
         assert_eq!(state.lists().calamities, [100].map(TechnologyId::new));
         world.tech_mut().fields_mut(node).is_available = false;
-        let choices = CalamityChoices::new(&world, published, 0);
+        let choices = CalamityChoices::new(&world, published, PlayerId::GAIA);
         choices.collect(&mut state, CalamityId::new(7));
         assert_eq!(state.lists().node_ids, [100, 100].map(TechnologyId::new));
         assert!(state.lists().calamities.is_empty());

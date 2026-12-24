@@ -2,6 +2,7 @@
 //! choice (`EEScenarioManager::ChoosePlayer`) over the host's reads, in the original's order of reads and draws.
 
 use crate::game_ids::ResourceType;
+use crate::ids::PlayerId;
 use crate::ids::TechnologyId;
 use crate::scenario::ftol;
 use crate::scenario::host::ScenarioRead;
@@ -71,7 +72,7 @@ pub fn choose_player_recorded<H: Host>(
     single: bool,
     listed: bool,
     sim_world: &mut crate::World,
-) -> (i32, Vec<i32>) {
+) -> (Option<PlayerId>, Vec<PlayerId>) {
     let seed = host.read(ScenarioRead::CaptureSeed, sim_world);
     let (result, players) = choose_player(host, kind, single, sim_world);
     if seed >= 0 {
@@ -82,8 +83,13 @@ pub fn choose_player_recorded<H: Host>(
 
 /// `EEScenarioManager::ChoosePlayer`: a scenario player choice (0 nature, 1/3 a random/every human, 2/4 a
 /// random/every computer, 5/6 a random player with/without nature, 7+ player n-6) as the players and the chosen one
-/// (-1 for none or a group).
-pub fn choose_player<H: Host>(host: &mut H, kind: i32, single: bool, sim_world: &mut crate::World) -> (i32, Vec<i32>) {
+/// (none for no player or a group).
+pub fn choose_player<H: Host>(
+    host: &mut H,
+    kind: i32,
+    single: bool,
+    sim_world: &mut crate::World,
+) -> (Option<PlayerId>, Vec<PlayerId>) {
     host.select_players(kind.into(), single, sim_world)
 }
 
@@ -93,7 +99,7 @@ pub fn choose_player<H: Host>(host: &mut H, kind: i32, single: bool, sim_world: 
 #[derive(Clone, Copy)]
 pub enum PlayerSelector {
     Nature,
-    Seat(i32),
+    Seat(Option<PlayerId>),
     ByController { human: bool, random: bool },
     Random { include_nature: bool },
 }
@@ -104,7 +110,7 @@ impl From<i32> for PlayerSelector {
             0 => Self::Nature,
             1..=4 => Self::ByController { human: matches!(value, 1 | 3), random: value <= 2 },
             5 | 6 => Self::Random { include_nature: value == 5 },
-            _ => Self::Seat(value.wrapping_sub(6)),
+            _ => Self::Seat(usize::try_from(value.wrapping_sub(6)).ok().and_then(PlayerId::from_index)),
         }
     }
 }
@@ -113,7 +119,7 @@ impl From<i32> for PlayerSelector {
 pub(super) struct PlayerChoice {
     selector: PlayerSelector,
     count: u32,
-    players: Vec<i32>,
+    players: Vec<PlayerId>,
 }
 
 impl PlayerChoice {
@@ -133,53 +139,33 @@ impl PlayerChoice {
         world: &crate::World,
         selector: PlayerSelector,
     ) -> impl Iterator<Item = &crate::world::Player> {
-        Self::installed_slots(world, selector)
-            .into_iter()
-            .filter_map(move |slot| crate::ids::PlayerId::from_index(slot as usize).and_then(|id| world.player(id)))
+        Self::installed_slots(world, selector).into_iter().filter_map(move |slot| world.player(slot))
     }
     #[cfg(not(test))]
-    pub(super) fn installed_slots(world: &crate::World, selector: PlayerSelector) -> Vec<i32> {
+    pub(super) fn installed_slots(world: &crate::World, selector: PlayerSelector) -> Vec<PlayerId> {
         Self::installed(world, selector).players
     }
 
     pub(super) fn installed(world: &crate::World, selector: PlayerSelector) -> Self {
         let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
         Self::read(selector, count, |slot, human| {
-            crate::ids::PlayerId::from_index(slot as usize).and_then(|id| world.player(id)).is_some_and(|p| {
-                if human {
-                    p.is_human()
-                } else {
-                    p.is_computer()
-                }
-            })
+            world.player(slot).is_some_and(|p| if human { p.is_human() } else { p.is_computer() })
         })
     }
-    pub(super) fn read(selector: PlayerSelector, count: u32, mut matches: impl FnMut(i32, bool) -> bool) -> Self {
-        let mut players = Vec::new();
-        match selector {
-            PlayerSelector::Nature => players.push(0),
-            PlayerSelector::Seat(slot) => {
-                if slot < count as i32 {
-                    players.push(slot);
-                }
-            }
-            PlayerSelector::ByController { human, .. } => {
-                for i in 1..count {
-                    if matches(i as i32, human) {
-                        players.push(i as i32);
-                    }
-                }
-            }
-            PlayerSelector::Random { include_nature } => {
-                players.extend((u32::from(!include_nature)..count).map(|slot| slot as i32))
-            }
-        }
+    pub(super) fn read(selector: PlayerSelector, count: u32, mut matches: impl FnMut(PlayerId, bool) -> bool) -> Self {
+        let seats = |first: usize| (first..count as usize).filter_map(PlayerId::from_index);
+        let players = match selector {
+            PlayerSelector::Nature => vec![PlayerId::GAIA],
+            PlayerSelector::Seat(slot) => slot.filter(|slot| slot.index() < count as usize).into_iter().collect(),
+            PlayerSelector::ByController { human, .. } => seats(1).filter(|&slot| matches(slot, human)).collect(),
+            PlayerSelector::Random { include_nature } => seats(usize::from(!include_nature)).collect(),
+        };
         Self { selector, count, players }
     }
 
     /// A fixed seat or roster needs no RNG observer boundary. A controller
     /// shuffle of zero or one entry also leaves the order unchanged.
-    pub(super) fn fixed(self) -> Result<Vec<i32>, Self> {
+    pub(super) fn fixed(self) -> Result<Vec<PlayerId>, Self> {
         match self.selector {
             PlayerSelector::Random { .. } => Err(self),
             PlayerSelector::ByController { random: true, .. } if self.players.len() > 1 => Err(self),
@@ -187,21 +173,25 @@ impl PlayerChoice {
         }
     }
 
-    pub(super) fn resolve(self, single: bool, mut draw: impl FnMut(i32, i32) -> i32) -> (i32, Vec<i32>) {
+    pub(super) fn resolve(
+        self,
+        single: bool,
+        mut draw: impl FnMut(i32, i32) -> i32,
+    ) -> (Option<PlayerId>, Vec<PlayerId>) {
         let Self { selector, count, mut players } = self;
         let result = match selector {
             PlayerSelector::ByController { random: true, .. } if !players.is_empty() => {
                 shuffle_with(&mut players, draw);
-                players[0]
+                players.first().copied()
             }
-            PlayerSelector::ByController { .. } => return (-1, players),
-            PlayerSelector::Random { include_nature } => draw(i32::from(!include_nature), count.wrapping_sub(1) as i32),
-            PlayerSelector::Nature | PlayerSelector::Seat(_) => {
-                return (players.first().copied().unwrap_or(-1), players)
+            PlayerSelector::ByController { .. } => return (None, players),
+            PlayerSelector::Random { include_nature } => {
+                PlayerId::from_index(draw(i32::from(!include_nature), count.wrapping_sub(1) as i32) as usize)
             }
+            PlayerSelector::Nature | PlayerSelector::Seat(_) => return (players.first().copied(), players),
         };
         if single {
-            players = vec![result];
+            players = result.into_iter().collect();
         }
         (result, players)
     }
@@ -209,7 +199,7 @@ impl PlayerChoice {
 
 /// `EESMCondition::GetPlayerValue`: a player's value for a condition (a resource, a random one, population,
 /// units, difficulty, a scenario variable, tribute, a statistic, the mining limit); 0 without the player.
-pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32, sim_world: &mut crate::World) -> u32 {
+pub fn player_value<H: Host>(host: &mut H, player: PlayerId, kind: u32, sim_world: &mut crate::World) -> u32 {
     if host.read(ScenarioRead::PlayerExists(player), sim_world) == 0 {
         return 0;
     }
@@ -251,7 +241,7 @@ pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32, sim_world: &m
 pub(super) trait ConditionHost: Host {
     fn matches_technology(
         &mut self,
-        players: &[i32],
+        players: &[PlayerId],
         technology: TechnologyId,
         any: bool,
         sim_world: &crate::World,
@@ -273,7 +263,7 @@ pub(super) fn technology_matches(results: impl Iterator<Item = bool>, any: bool)
 impl ConditionHost for EeScenarioHost<'_> {
     fn matches_technology(
         &mut self,
-        players: &[i32],
+        players: &[PlayerId],
         technology: TechnologyId,
         any: bool,
         sim_world: &crate::World,
@@ -396,7 +386,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
     sim_world: &mut crate::World,
 ) -> bool {
     let (chosen, players) = choose_player_recorded(host, c.player as i32, false, true, sim_world);
-    let any = chosen == -1;
+    let any = chosen == None;
     if c.kind == Some(ConditionKind::PlayerTechnology) {
         return !players.is_empty() && host.matches_technology(&players, c.technology, any, sim_world);
     }
@@ -410,7 +400,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
             if host.read(ScenarioRead::PlayerExists(p), sim_world) != 0 {
                 let (other_chosen, others) =
                     choose_player_recorded(host, c.other_player as i32, false, true, sim_world);
-                let any_other = other_chosen == -1;
+                let any_other = other_chosen == None;
                 for (j, &q) in others.iter().enumerate() {
                     if any_other {
                         player_result = host.read(ScenarioRead::Enemy(p, q), sim_world) as u32 == c.diplomacy;
@@ -433,7 +423,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
             if c.uses_player_attribute {
                 let (other_chosen, others) =
                     choose_player_recorded(host, c.other_player as i32, false, true, sim_world);
-                let any_other = other_chosen == -1;
+                let any_other = other_chosen == None;
                 player_result = false;
                 for (j, &q) in others.iter().enumerate() {
                     let other_value = player_value(host, q, c.other_attribute, sim_world);
@@ -483,7 +473,7 @@ mod tests {
     impl ConditionHost for World {
         fn matches_technology(
             &mut self,
-            players: &[i32],
+            players: &[PlayerId],
             technology: TechnologyId,
             any: bool,
             _sim_world: &crate::World,
