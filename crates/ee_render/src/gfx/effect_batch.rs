@@ -182,7 +182,10 @@ impl<'a> BatchRecorder<'a> {
     }
     fn lighting(&mut self, kind: EeGfxLighting) {
         match &mut self.target {
-            Target::Live { table, system } => (table.lighting)(system, kind),
+            Target::Live { table, system } => {
+                let inputs = (table.lighting_inputs)(system.renderer());
+                (table.lighting)(system, kind, &inputs);
+            }
             #[cfg(test)]
             Target::Log(lines, ..) => lines.push(format!("lighting {kind:?}")),
         }

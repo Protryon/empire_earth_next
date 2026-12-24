@@ -544,7 +544,12 @@ pub(super) fn lighting_inputs(renderer: &Renderer) -> EeGfxLightingInputs {
 
 /// The lighting set-up `kind`, from the frame's inputs, made in the 3D scene's draw state and lights.
 pub(super) fn apply_lighting(r: &mut Renderer, kind: EeGfxLighting) {
-    lighting(kind, &lighting_inputs(r), |op| match op {
+    let inputs = lighting_inputs(r);
+    apply_lighting_from(r, kind, &inputs);
+}
+
+fn apply_lighting_from(r: &mut Renderer, kind: EeGfxLighting, inputs: &EeGfxLightingInputs) {
+    lighting(kind, inputs, |op| match op {
         LightingOp::Fog(on) => r.scene_state_mut().fog_on = on,
         LightingOp::FogColor(color) => r.scene_state_mut().set_fog_color(color),
         LightingOp::FogRange(start, end) => r.scene_state_mut().set_fog_range(start, end),
@@ -561,10 +566,13 @@ pub(super) fn apply_lighting(r: &mut Renderer, kind: EeGfxLighting) {
     });
 }
 
-/// The raster table's `lighting`: the set-up `kind` applied in the graphics system the replay holds. The lighting's
-/// inputs are leaf reads (the settings, the viewport), which never take the system.
-pub(crate) fn apply_lighting_kind_in(g: &mut ee_render::renderer::system::System, kind: EeGfxLighting) {
-    apply_lighting(g.renderer(), kind);
+/// The raster table's `lighting`: the set-up `kind` applied in the graphics system the replay holds.
+pub(crate) fn apply_lighting_kind_in(
+    g: &mut ee_render::renderer::system::System,
+    kind: EeGfxLighting,
+    inputs: &EeGfxLightingInputs,
+) {
+    apply_lighting_from(g.renderer(), kind, inputs);
 }
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the

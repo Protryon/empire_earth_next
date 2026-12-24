@@ -474,7 +474,7 @@ impl RasterTables<'_> {
 
 impl RasterTables<'_> {
     /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its models' materials.
-    pub(crate) fn group_color(&mut self, object: Gobj, c: EeGfxColor, part: u32) {
+    pub(crate) fn group_color(&mut self, object: &Gobj, c: EeGfxColor, part: u32) {
         object.read(|loaded| loaded.set_color(self.models, part as usize, [c.red, c.green, c.blue]));
     }
 }

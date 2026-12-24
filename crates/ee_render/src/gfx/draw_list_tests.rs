@@ -118,7 +118,7 @@ fn replayed_texts_end_at_their_first_nul() {
 /// A raster table whose replay calls do nothing and whose reads answer defaults.
 fn quiet_table() -> EeGfxRaster {
     EeGfxRaster {
-        lighting: |_, _| {},
+        lighting: |_, _, _| {},
         model_draw: |_, _, _| {},
         depth_range: |_, _, _| {},
         frame_view: |_| (GeViewport::default(), false),

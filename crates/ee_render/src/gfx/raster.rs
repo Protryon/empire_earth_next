@@ -10,7 +10,7 @@
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 
-use crate::gfx::draw_list::{DrawList, FogAnswer, Resources, SceneReads, ScreenAnswer};
+use crate::gfx::draw_list::{DrawList, FogAnswer, ListMemory, Resources, SceneReads, ScreenAnswer};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 #[cfg(test)]
@@ -148,8 +148,8 @@ impl EeGfxTextureLoad {
 /// holds (`DrawList::replay`) and lock nothing; the reads and the texture loads stay plain (a list takes them while
 /// it is made, outside the system).
 pub struct EeGfxRaster {
-    /// one of the capture's lighting set-ups (`SetWhiteLighting` ...)
-    pub lighting: fn(system: &mut System, kind: EeGfxLighting),
+    /// one of the capture's lighting set-ups (`SetWhiteLighting` ...) from its inputs ([`Self::lighting_inputs`])
+    pub lighting: fn(system: &mut System, kind: EeGfxLighting, inputs: &EeGfxLightingInputs),
     /// `Draw(model, screen, opacity, gOrthographicView)`
     pub model_draw: fn(system: &mut System, model: EeGfxModel, opacity: f32),
     /// the main viewport's depth range, then the viewport set on the rasterizer (`gU4E8F08`)
@@ -281,6 +281,29 @@ impl EeGfxRaster {
         let result = f(&mut list);
         list.replay_held(self);
         result
+    }
+
+    /// The memory of the draws of one pass, drawn one after the other by [`Self::drawn_next`]: what they read that no
+    /// draw changes (the camera, the lighting's inputs, the viewport) is read once, here.
+    pub(crate) fn pass_memory(&self, system: &mut System) -> ListMemory {
+        ListMemory::new(self.scene_reads_from(system.renderer()))
+    }
+
+    /// [`Self::drawn_in`] for the next draw of the pass `memory` was made for; it reads the scene's state as the draw
+    /// before left it.
+    pub(crate) fn drawn_next<T>(
+        &self,
+        system: &mut System,
+        memory: ListMemory,
+        f: impl FnOnce(&mut DrawList<'_>) -> T,
+    ) -> (T, ListMemory) {
+        let mut memory = memory;
+        if let Some(reads) = memory.reads.as_mut() {
+            reads.state.clone_from(system.renderer().scene_state());
+        }
+        let mut list = DrawList::held_again(self.resources(), memory, system);
+        let result = f(&mut list);
+        (result, list.replay_held(self))
     }
 }
 

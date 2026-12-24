@@ -28,7 +28,7 @@ use ee_base::math::um;
 use ee_sim::ids::{GraphicObjectHandle, UnitHandle, UnitId};
 use ee_sim::world::graphic_effects::EffectMediaSetup;
 
-use crate::gfx::draw_list::DrawList;
+use crate::gfx::draw_list::{DrawList, ListMemory};
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
@@ -2068,13 +2068,19 @@ struct QueuedEffect {
     /// The effect, holding the queue's reference until [`LiveEffects::clear_queues`].
     effect: EffectId,
     is_2d: bool,
-    graphic_object: Option<Gobj>,
-    unit_model: Option<Gobj>,
-    plane_model: EeGfxModel,
+    media: QueuedMedia,
     /// the record without the lists no draw reads (the damage controller's children, the storm's tiles and drops, the
     /// volcano's and the farm's meshes)
     record: EeGfxEffectRecord,
     facts: EeGfxGraphicFacts,
+}
+
+/// What a queued effect's draws ask its host for.
+#[derive(Clone, Debug)]
+struct QueuedMedia {
+    graphic_object: Option<Gobj>,
+    unit_model: Option<Gobj>,
+    plane_model: EeGfxModel,
     parts: Vec<(Part, Option<Gobj>)>,
     marching_grounds: Vec<EeGfx2DPoint>,
 }
@@ -2112,13 +2118,15 @@ impl QueuedEffect {
         Self {
             effect: e.id(),
             is_2d: h.is_2d,
-            graphic_object: Gobj::of(token.session.graphics.active(), h.graphic_object),
-            unit_model: Gobj::of(token.session.graphics.active(), h.unit_model),
-            plane_model: h.model,
+            media: QueuedMedia {
+                graphic_object: Gobj::of(token.session.graphics.active(), h.graphic_object),
+                unit_model: Gobj::of(token.session.graphics.active(), h.unit_model),
+                plane_model: h.model,
+                parts: fx.parts.iter().map(|p| (*p, Gobj::of(token.session.graphics.active(), p.object))).collect(),
+                marching_grounds,
+            },
             record,
             facts,
-            parts: fx.parts.iter().map(|p| (*p, Gobj::of(token.session.graphics.active(), p.object))).collect(),
-            marching_grounds,
         }
     }
 }
@@ -2184,9 +2192,10 @@ fn queue_snapshot(
     // A zero handle is intentional for effects without a model. A nonzero
     // handle that failed to resolve belongs to a retired catalog. Discard
     // that draw before acquiring any queue references.
-    if (fx.head.graphic_object.is_some() && snapshot.graphic_object.is_none())
-        || (fx.head.unit_model.is_some() && snapshot.unit_model.is_none())
-        || snapshot.parts.iter().any(|(part, object)| part.object.is_some() && object.is_none())
+    let media = &snapshot.media;
+    if (fx.head.graphic_object.is_some() && media.graphic_object.is_none())
+        || (fx.head.unit_model.is_some() && media.unit_model.is_none())
+        || media.parts.iter().any(|(part, object)| part.object.is_some() && object.is_none())
     {
         return;
     }
@@ -2251,18 +2260,22 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
     // All visibility decisions, timing facts and queued draw copies in
     // this pass observe the same viewer and clock, including after reentry.
     let frame = (token.effects().world().tick)(token, sim_world);
+    let mut listed = Vec::new();
     for (&key, &(first, last)) in &keyed {
         for x in first..=last {
-            let Some(effects) = live.with_regions(table, |t| t.region(x, key).map(|l| l.clone())).flatten() else {
-                continue;
-            };
-            for id in effects {
+            // (a copy: the queue operation of one may move it to another region)
+            listed.clear();
+            live.with_regions(table, |t| t.region(x, key).map(|l| listed.extend_from_slice(l)));
+            for &id in &listed {
                 let e = live.at(id);
-                if e.try_with(|fx| fx.record.local_only && fx.record.player != frame.viewer).unwrap_or(true) {
-                    continue;
-                }
-                let _ =
-                    call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, frame, Some(&mut *system), sim_world);
+                // (none: a concurrent update of the manager has retired it since the list was copied)
+                let _ = e.try_with(|fx| {
+                    if fx.head.references == 0 || (fx.record.local_only && fx.record.player != frame.viewer) {
+                        return;
+                    }
+                    let system = Some(&mut *system);
+                    let _ = call_in(token, e, fx, EeGfxEffect3DOp::Queue, EffectArg::None, frame, system, sim_world);
+                });
             }
         }
     }
@@ -2271,7 +2284,7 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
 /// Pure snapshot-backed host for Passes 2-3 (`DrawPass2..DrawPass6`): never touches `World` or live tick-mutated
 /// effect state.
 struct DrawQueuedHost<'a> {
-    queued: &'a QueuedEffect,
+    queued: &'a QueuedMedia,
     world: &'a EeGfxEffectWorld,
     ground_cursor: usize,
 }
@@ -2429,16 +2442,27 @@ fn resolve_texture(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
     EeGfxTexture::loaded(texture)
 }
 
-fn draw_queued_effect(system: &mut System, queued: &QueuedEffect, op: EeGfxEffect3DOp, world: &EeGfxEffectWorld) {
-    let mut record = queued.record.clone();
-    let mut host = DrawQueuedHost { queued, world, ground_cursor: 0 };
-    world.raster.drawn_in(system, op.draws(), |l| {
-        if queued.is_2d {
-            let _ = effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
+/// `queued` drawn; `memory` is its pass's (`EeGfxRaster::pass_memory`).
+fn draw_queued_effect(
+    system: &mut System,
+    queued: &mut QueuedEffect,
+    op: EeGfxEffect3DOp,
+    world: &EeGfxEffectWorld,
+    memory: ListMemory,
+) -> ListMemory {
+    let QueuedEffect { is_2d, media, record, facts, .. } = queued;
+    let mut host = DrawQueuedHost { queued: media, world, ground_cursor: 0 };
+    // The one field of the record that a draw writes (the splash's), put back: a queue may be drawn again.
+    let draw_age = record.aged.draw_age;
+    let ((), memory) = world.raster.drawn_next(system, memory, |l| {
+        if *is_2d {
+            let _ = effect_2d::effect2d(op, record, facts, &mut host, l);
         } else {
-            let _ = effect_rising::effect3d(op, &mut record, &queued.facts, &mut host, l);
+            let _ = effect_rising::effect3d(op, record, facts, &mut host, l);
         }
     });
+    record.aged.draw_age = draw_age;
+    memory
 }
 
 /// One pass's draws over its queue (2..6: queues 0..4), batched per texture but the units' overlays (pass 3), in the
@@ -2455,16 +2479,21 @@ pub fn queues_draw(system: &mut System, pass: u32) {
         _ => EeGfxEffect3DOp::DrawPass6,
     };
     let effects = system.renderer().media().effects.clone();
-    let entries: Vec<(Option<AnimatedTextureId>, Vec<Arc<QueuedEffect>>)> =
-        effects.queues.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().cloned().collect())).collect();
     let world = effects.world();
-    for (texture, queued_effects) in entries {
+    // Held over the draws: they read the snapshots alone and queue nothing.
+    let queue = &mut effects.queues.lock()[index];
+    if queue.groups.is_empty() {
+        return;
+    }
+    let mut memory = world.raster.pass_memory(system);
+    for (texture, queued_effects) in &mut queue.groups {
         if pass != 3 {
-            let texture = resolve_texture(texture);
+            let texture = resolve_texture(*texture);
             system.renderer().effect_batches_mut().begin(texture);
         }
-        for queued in &queued_effects {
-            draw_queued_effect(system, queued, op, world);
+        for queued in queued_effects {
+            // (a copy only of one that other passes draw too)
+            memory = draw_queued_effect(system, Arc::make_mut(queued), op, world, memory);
         }
         if pass != 3 {
             crate::gfx::effect_batch::BatchRecorder::new(world.raster, system).flush_all();
