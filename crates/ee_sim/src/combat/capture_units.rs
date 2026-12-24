@@ -6,12 +6,13 @@
 use crate::combat::cg_query::{ActionRecord, ShotRecord};
 use crate::combat::goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT};
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitActionID;
 
 /// What a shot's and an action's record read of a unit (`EEComplexUnit`'s members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UnitFacts {
     pub id: u32,
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub animation: u32,
     pub physics_action: u32,
     pub hit_points: u32,
@@ -45,7 +46,7 @@ pub fn shot_words(func: ShotRecord, u: &UnitFacts, before: u32) -> [u32; 22] {
     r[0] = func as u32;
     r[1] = u.id;
     r[2] = before;
-    r[3] = u.command;
+    r[3] = u.command as u32;
     r[4] = u.animation;
     r[5] = u.physics_action;
     r[6] = u.hit_points;
@@ -75,7 +76,7 @@ pub fn action_words(func: ActionRecord, u: &UnitFacts, target: Option<&UnitFacts
         u.id,
         target.map_or(0, |t| t.id),
         before,
-        u.command,
+        u.command as u32,
         u.animation,
         u.hit_points,
         u.reload_timer,
@@ -278,7 +279,7 @@ pub(crate) mod game {
     pub(crate) struct ShotCapture {
         pub func: ShotRecord,
         pub unit: Option<UnitHandle>,
-        pub before: u32,
+        pub before: EEUnitActionID,
     }
 
     impl ShotCapture {
@@ -303,7 +304,7 @@ pub(crate) mod game {
                 )
             });
             if let Some(u) = facts {
-                recording.fold_combat(Batch::Shots, &bytes(&shot_words(self.func, &u, self.before)));
+                recording.fold_combat(Batch::Shots, &bytes(&shot_words(self.func, &u, self.before as u32)));
             }
         }
     }

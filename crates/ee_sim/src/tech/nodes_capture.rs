@@ -292,7 +292,7 @@ fn walk_record(
     if let Some(t) = tree {
         r.0.extend_from_slice(&tree_bytes(t, player as i32).0);
     }
-    owner.commit(capture_rec::ee_tech_capture_walk_tag(kind as i32), &r.0);
+    owner.commit(capture_rec::capture_walk_tag(kind as i32), &r.0);
 }
 
 pub(super) struct Walk {

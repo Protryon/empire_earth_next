@@ -66,7 +66,7 @@ impl UnitCommand {
                 crate::units::cu_body::start_action(
                     &mut game,
                     unit,
-                    crate::unit_ids::EEUnitActionID::kActionIdle as i64,
+                    crate::unit_ids::EEUnitActionID::kActionIdle,
                     sim_world,
                 );
                 crate::units::uck_kinds::game::current_action(owner, unit, false, sim_world);

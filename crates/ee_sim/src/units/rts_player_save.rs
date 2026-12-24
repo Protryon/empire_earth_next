@@ -434,7 +434,7 @@ impl PlayerRecordIo for PlayerRecord<'_> {
 }
 
 #[cfg(not(test))]
-pub(super) fn ee_units_rts_player_load(
+pub(super) fn rts_player_load(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
     file: SaveFile<'_>,
@@ -477,7 +477,7 @@ fn load_player(
 }
 
 #[cfg(not(test))]
-pub(super) fn ee_units_rts_player_save(
+pub(super) fn rts_player_save(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
     file: SaveFile<'_>,

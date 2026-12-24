@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -309,7 +310,7 @@ fn a_released_unit_copies_its_own_queue_and_takes_off() {
     release_unit(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.orientation(Some(UnitHandle::fixture(70))).yaw, std::f32::consts::PI);
     assert_eq!(h.goals_queued, [(70, GoalId::tagged(88)), (70, GoalId::tagged(88))]);
-    assert_eq!(h.start_actions, [(70, ACTION_TAKEOFF)]);
+    assert_eq!(h.start_actions, [(70, EEUnitActionID::kActionTakeoff)]);
     assert_eq!(h.building.home, Some((70, 2, h.action_at)));
 }
 
@@ -375,7 +376,7 @@ fn a_disabled_armed_building_skips_its_tick() {
 #[test]
 fn an_armed_building_ticks_and_rots() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().physics().with_command(ACTION_UNIT_ROTTING);
+    let mut h = Mock::default().physics().with_command(EEUnitActionID::kActionUnitRotting);
     update_armed(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert!(h.building.turned);
     assert_eq!(
@@ -394,7 +395,7 @@ fn an_armed_building_ticks_and_rots() {
 #[test]
 fn a_converting_temple_keeps_its_conversion_effects() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_command(ACTION_CONVERT_ENEMY_UNIT);
+    let mut h = Mock::default().with_command(EEUnitActionID::kActionConvertEnemyUnit);
     assert!(priest_update(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world));
     assert_eq!(h.building.healing, Some((1, 2)));
     assert_eq!(h.building.power, Some((1, 2)));

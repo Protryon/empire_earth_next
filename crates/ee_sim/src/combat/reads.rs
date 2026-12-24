@@ -617,7 +617,7 @@ fn gate_closed_in(world: &crate::World, target: Option<UnitHandle>) -> bool {
     }
     let complex = complex_in(world, target, record.complex);
     let carrier = first_part_in(world, complex);
-    store::unit_of_in(world, carrier).is_none_or(|r| r.command != EEUnitActionID::kActionClosed as u32)
+    store::unit_of_in(world, carrier).is_none_or(|r| r.command != EEUnitActionID::kActionClosed)
 }
 
 /// A single goal read supplies both the current class range and the positions.

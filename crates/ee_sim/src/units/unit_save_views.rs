@@ -98,7 +98,7 @@ pub(super) fn saved_id(world: &crate::World, u: &UnitView<'_>, key: SavedId) -> 
             Some(c) if c.class_in(world)?.unit_class().fields.transport_capacity != 0 => c.id(),
             _ => NONE,
         },
-        SavedId::Command => u.command_type(),
+        SavedId::Command => u.command_type() as u32,
         SavedId::GatheredResource => saved_unit_id(world, u.gathered_resource_id()),
         SavedId::LastAttacker => saved_unit_id(world, u.last_attacker_id()),
         SavedId::BlockingUnit => saved_unit_id(world, u.complex_fields().blocking_unit),

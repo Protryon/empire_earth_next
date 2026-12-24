@@ -698,7 +698,7 @@ pub(crate) fn start_game(
     super::app_direct_ops::w_create_minimap(&owner.minimap, sim_world);
     progress(20);
     sim_world.world_record.using_carbon = sim_world.staged_game.fields.using_carbon;
-    ee_sim::ai::trace_stats::ee_ai_new_game(sim_world);
+    ee_sim::ai::trace_stats::ai_new_game(sim_world);
     world_create_players(owner, w, sim_world);
     progress(21);
     install_roster_size(owner, sim_world);

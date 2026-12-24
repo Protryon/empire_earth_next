@@ -10,6 +10,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::field_reassign_with_default)]
 
 use crate::ids::{AreaRef, HerdHandle, PathRequestId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_data::tables::EeDataAnimalFields;
@@ -398,7 +399,7 @@ pub struct EeHerdUnit {
     pub graze_time: u32,
     pub grow_time: u32,
     /// `mCommand ? mCommand->mType : 0`
-    pub command: i32,
+    pub command: EEUnitActionID,
     /// `mWaypoints.size()`
     pub waypoints: i64,
     /// `held_units.size()`
@@ -489,9 +490,6 @@ pub struct MoveGoal {
     pub keep: bool,
 }
 
-/// `kActionIdle`, `kActionCircle` (ee/EEUnitAction.h).
-const ACTION_IDLE: i32 = 5000;
-const ACTION_CIRCLE: i32 = 1008;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ShipSearch {
     Hunt,
@@ -675,7 +673,7 @@ impl GrazingWalk {
     pub(super) fn due(&self, fields: &EeHerdFields, u: &EeHerdUnit) -> bool {
         !u.disabled
             && u.tile_x != OFF_MAP
-            && matches!(u.command, ACTION_IDLE | ACTION_CIRCLE)
+            && matches!(u.command, EEUnitActionID::kActionIdle | EEUnitActionID::kActionCircle)
             && fields.state == 0
             && u.initialized
             && u.graze_time < self.time

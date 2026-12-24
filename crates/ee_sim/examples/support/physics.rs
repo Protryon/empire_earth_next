@@ -56,7 +56,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     let mut script = Box::<script::Script>::default();
     let mut transition = |from: &[u8], event: &[u8], yes: &[u8], no: &[u8]| {
         let id = script::action_id(from);
-        let action = script.actions.entry(id).or_insert_with(|| Box::new(script::Action::new(id as u32)));
+        let action = script.actions.entry(id).or_insert_with(|| Box::new(script::Action::new(id)));
         action.push_trigger(script::Trigger {
             conditions: vec![script::trigger_id(event)],
             any_of: true,
@@ -373,13 +373,13 @@ impl Driver {
             })
         });
 
-        let action = EEUnitActionID::kActionUnitRotting as u32;
+        let action = EEUnitActionID::kActionUnitRotting;
         let mut script = Box::<script::Script>::default();
-        script.actions.insert(action as i32, Box::new(script::Action::new(action)));
+        script.actions.insert(action, Box::new(script::Action::new(action)));
         let mut ambient_class = UnitClass::new();
         ambient_class.fields.category = EEUnitCategory::kUnitCategoryAmbient;
         ambient_class.links.ai_script = Some(script.install(&mut world, b"ambient"));
-        let command = script::class_action(&world, &ambient_class, action as i32).unwrap();
+        let command = script::class_action(&world, &ambient_class, action).unwrap();
         let ambient_id = ClassId::new(4);
         world.unit_classes_mut().insert(ambient_id, ambient_class);
         let fresh = archive.is_none();

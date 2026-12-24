@@ -4050,12 +4050,12 @@ impl<const K: usize> Callback for Traced<K> {
 
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the
 /// EEComputerPlayer). Makes the player's per-unit state.
-pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: CpHandle) {
+pub(crate) fn ai_units_open(l: LuaCtx<'_>, player: CpHandle) {
     crate::ai::lua_host::with_bindings(l, |l, _| {
         StateRef::of(l, player);
     });
     let session = crate::ai::lua_host::session(l);
-    let trace = crate::ai::binding_trace::ee_ai_binding_trace_on(&session);
+    let trace = crate::ai::binding_trace::binding_trace_on(&session);
     drop(session);
     // Specialize by binding index without holding a borrow across a Lua budget error.
     macro_rules! dispatch_table {

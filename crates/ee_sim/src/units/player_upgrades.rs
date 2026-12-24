@@ -152,7 +152,7 @@ impl PlayerQuery for Quote {
         let can = up
             .class_id()
             .and_then(|id| w.class(id))
-            .is_some_and(|linked| super::improve::ee_units_improve_can_upgrade_class(&linked.fields, self.1));
+            .is_some_and(|linked| super::improve::improve_can_upgrade_class(&linked.fields, self.1));
         Some((
             class.links.improvements,
             Improvement {

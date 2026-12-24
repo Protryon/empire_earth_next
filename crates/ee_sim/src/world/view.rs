@@ -13,6 +13,7 @@ use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
@@ -750,7 +751,7 @@ impl<'t> UnitView<'t> {
         self.complex_fields().command
     }
     /// `mCommand ? mCommand->mType : 0`
-    pub fn command_type(&self) -> u32 {
+    pub fn command_type(&self) -> EEUnitActionID {
         crate::units::script::command_kind(self.world, self.complex_fields().command)
     }
     /// Number of queued waypoints in the unit's movement path.

@@ -3,8 +3,8 @@ use super::nemsg;
 use super::nemsg::{MessageHeader, NetMessage};
 use ee_sim::netmsg::ffi::{Incoming, Input, Member, Outgoing};
 use ee_sim::netmsg::ne_records::{
-    ee_netmsg_ne_field, ee_netmsg_ne_type, EeNetMsgNeField, EE_NETMSG_NE_FIELD_BOOL, EE_NETMSG_NE_FIELD_INPUTS,
-    EE_NETMSG_NE_FIELD_INTEGER, EE_NETMSG_NE_FIELD_NONE, EE_NETMSG_NE_FIELD_STRING, EE_NETMSG_NE_NONE,
+    ne_field, ne_type, EeNetMsgNeField, EE_NETMSG_NE_FIELD_BOOL, EE_NETMSG_NE_FIELD_INPUTS, EE_NETMSG_NE_FIELD_INTEGER,
+    EE_NETMSG_NE_FIELD_NONE, EE_NETMSG_NE_FIELD_STRING, EE_NETMSG_NE_NONE,
 };
 
 #[derive(Clone)]
@@ -21,7 +21,7 @@ fn text(bytes: &[u8]) -> Vec<u8> {
 
 impl EngineMessage {
     fn new(message_type: u8) -> Self {
-        let ty = ee_netmsg_ne_type(message_type);
+        let ty = ne_type(message_type);
         verify(ty.class_id != u32::MAX, c"theType.class_id != 0xffffffffu");
         Self {
             header: MessageHeader::new(message_type),
@@ -44,7 +44,7 @@ impl EngineMessage {
 /// Build an engine message from a received packet or the remaining part of a tick. None: the bytes are no message.
 pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> Option<NetMessage> {
     let &t = data.get(1)?;
-    let class = ee_netmsg_ne_type(t).class_id;
+    let class = ne_type(t).class_id;
     // The type byte is the sender's: a type that names no message is dropped, not a fault in this process.
     if class == u32::MAX {
         return None;
@@ -90,8 +90,7 @@ pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -
 
 /// Whether a message is a list of other messages: the communications tick and its response.
 fn carries_inputs(t: u8) -> bool {
-    matches!(t, 0x20..=0x3a)
-        && (0..ee_netmsg_ne_type(t).wire_fields).any(|i| field(t, i).kind == EE_NETMSG_NE_FIELD_INPUTS)
+    matches!(t, 0x20..=0x3a) && (0..ne_type(t).wire_fields).any(|i| field(t, i).kind == EE_NETMSG_NE_FIELD_INPUTS)
 }
 
 pub fn new_filled(message_type: u8, values: &[i64], strings: &[&[u8]]) -> NetMessage {
@@ -128,12 +127,12 @@ pub(crate) fn verify_at(ok: bool, line: u32, expression: &core::ffi::CStr) {
 }
 
 fn field(t: u8, i: u32) -> EeNetMsgNeField {
-    ee_netmsg_ne_field(t, i)
+    ne_field(t, i)
 }
 
 fn fill(r: &mut EngineMessage, values: &[i64], strings: &[&[u8]]) {
     let t = r.header.message_type;
-    let ty = ee_netmsg_ne_type(t);
+    let ty = ne_type(t);
     let slice = &mut r.record;
     let (mut v, mut s) = (values.iter(), strings.iter());
     let (mut v_left, mut s_left) = (values.len(), strings.len());
@@ -188,13 +187,13 @@ pub fn string(m: &NetMessage, index: u32) -> Vec<u8> {
 
 /// `GetSendToAllAndWaitMessageID`: the type's id member, if it has one.
 pub fn s2aw_id(m: &NetMessage) -> Option<u32> {
-    let ty = ee_netmsg_ne_type(nemsg::message_type(m));
+    let ty = ne_type(nemsg::message_type(m));
     (ty.s2aw_field != EE_NETMSG_NE_NONE).then(|| get_u32(m, ty.s2aw_field as u32))
 }
 
 /// `SetSendToAllAndWaitMessageID`.
 pub fn set_s2aw_id(m: &mut NetMessage, id: u32) {
-    let ty = ee_netmsg_ne_type(nemsg::message_type(m));
+    let ty = ne_type(nemsg::message_type(m));
     if ty.s2aw_field != EE_NETMSG_NE_NONE {
         let r = m.engine_mut();
         let place = r.fixed(ty.s2aw_field as u32, 4);
@@ -205,7 +204,7 @@ pub fn set_s2aw_id(m: &mut NetMessage, id: u32) {
 /// `IsResponse`: the type's rule (a tick and the response for its tick, a pause or an unpause and the response with
 /// its unique id).
 pub fn is_response(m: &NetMessage, other: &NetMessage) -> bool {
-    let ty = ee_netmsg_ne_type(nemsg::message_type(m));
+    let ty = ne_type(nemsg::message_type(m));
     ty.response_type != 0
         && nemsg::message_type(other) == ty.response_type
         && get_u32(m, ty.response_mine as u32) == get_u32(other, ty.response_theirs as u32)
@@ -245,7 +244,7 @@ pub(super) fn with_outgoing<R>(m: &NetMessage, encode: bool, run: impl FnOnce(u3
         })
         .collect();
 
-    let ty = ee_netmsg_ne_type(header.message_type);
+    let ty = ne_type(header.message_type);
     let mut members = Vec::with_capacity(ty.wire_fields as usize);
     for i in 0..ty.wire_fields {
         let f = field(header.message_type, i);
@@ -310,7 +309,7 @@ mod tests {
     fn every_engine_layout_round_trips_with_owned_fields() {
         let mut checked = 0;
         for t in 0x20..=0x3a {
-            let ty = ee_netmsg_ne_type(t);
+            let ty = ne_type(t);
             if ty.class_id == u32::MAX {
                 continue;
             }
@@ -400,7 +399,7 @@ mod tests {
     fn filling_truncates_integers_and_normalises_bools() {
         // the client connection request (0x22): its fixed members and strings per ne_records.rs
         let t = 0x22u8;
-        let ty = ee_netmsg_ne_type(t);
+        let ty = ne_type(t);
         assert_ne!(ty.class_id, u32::MAX);
         let mut r = EngineMessage::new(t);
         let ints: Vec<i64> = (0..ty.fields)

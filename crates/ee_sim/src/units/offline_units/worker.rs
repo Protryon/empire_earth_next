@@ -29,7 +29,7 @@ const FIRING_HIGH: u8 = 0x04;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Worker {
-    command: Option<(u32, u64)>,
+    command: Option<(EEUnitActionID, u64)>,
     rot_time: i32,
     action: u32,
     order: u32,
@@ -249,7 +249,7 @@ impl Worker {
             return self.ship.is_none()
                 && !self.citizen
                 && self.command.is_none_or(|(action, _)| {
-                    category == EEUnitCategory::kUnitCategoryAmbient && action == EEUnitActionID::kActionIdle as u32
+                    category == EEUnitCategory::kUnitCategoryAmbient && action == EEUnitActionID::kActionIdle
                 });
         }
         use EEUnitActionID::*;
@@ -267,16 +267,15 @@ impl Worker {
                     kActionClosing,
                     kActionShouldIReturnToInitialContactLocation,
                 ]
-                .map(|id| id as u32)
                 .contains(&kind)
             }),
             // An impacted projectile can outlive its flight for the class's
             // UnitRotting countdown. Its motion record still belongs to the projectile.
             EEUnitCategory::kUnitCategoryProjectile => {
                 !self.citizen
-                    && self.command.is_none_or(|(kind, _)| {
-                        [kActionAdvance, kActionUnitRotting, kActionDead].map(|id| id as u32).contains(&kind)
-                    })
+                    && self
+                        .command
+                        .is_none_or(|(kind, _)| [kActionAdvance, kActionUnitRotting, kActionDead].contains(&kind))
             }
             EEUnitCategory::kUnitCategoryNavalCitizen => self.command.is_none_or(|(kind, _)| {
                 [
@@ -287,25 +286,24 @@ impl Worker {
                     kActionReacquireGoal,
                     kActionLookForEnemies,
                 ]
-                .map(|id| id as u32)
                 .contains(&kind)
                     || Self::gather_action(kind)
             }),
             EEUnitCategory::kUnitCategoryBuilding | EEUnitCategory::kUnitCategoryLandPriest => {
-                !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32)
+                !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle)
             }
             EEUnitCategory::kUnitCategoryGate => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
                         [kActionIdle, kActionClosed, kActionOpen, kActionOpening, kActionClosing]
                             .iter()
-                            .any(|&action| action as u32 == kind)
+                            .any(|&action| action == kind)
                     })
             }
             EEUnitCategory::kUnitCategoryAirAnimal => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
-                        [kActionIdle, kActionFly, kActionContinueToFly, kActionCircle].map(|a| a as u32).contains(&kind)
+                        [kActionIdle, kActionFly, kActionContinueToFly, kActionCircle].contains(&kind)
                     })
             }
             EEUnitCategory::kUnitCategoryLand
@@ -315,7 +313,7 @@ impl Worker {
                     && self.command.is_none_or(|(kind, _)| {
                         [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint]
                             .into_iter()
-                            .any(|id| id as u32 == kind)
+                            .any(|id| id == kind)
                             || (matches!(
                                 category,
                                 EEUnitCategory::kUnitCategoryLand | EEUnitCategory::kUnitCategoryNaval
@@ -330,15 +328,15 @@ impl Worker {
                                 kActionTurnToUnitFacing,
                             ]
                             .iter()
-                            .any(|&action| action as u32 == kind))
+                            .any(|&action| action == kind))
                             || (category == EEUnitCategory::kUnitCategoryLand
-                                && kind == kActionShouldIReturnToInitialContactLocation as u32)
+                                && kind == kActionShouldIReturnToInitialContactLocation)
                             || (category == EEUnitCategory::kUnitCategoryLandTransport
-                                && kind == kActionUnloadTransport as u32)
+                                && kind == kActionUnloadTransport)
                     })
             }
             kind if super::flight::domain(kind).is_some() => {
-                !self.citizen && self.command.is_none_or(|(action, _)| action == kActionIdle as u32)
+                !self.citizen && self.command.is_none_or(|(action, _)| action == kActionIdle)
             }
             _ => false,
         }
@@ -353,19 +351,16 @@ impl Worker {
         let Some((kind, _)) = self.command else {
             return true;
         };
-        if kind == kActionGetNextPatrolPoint as u32 {
+        if kind == kActionGetNextPatrolPoint {
             return goal == Some(crate::units::rust_goal::GOAL_PATROL);
         }
-        if kind == kActionFindUnexploredArea as u32 {
+        if kind == kActionFindUnexploredArea {
             return goal == Some(crate::units::rust_goal::GOAL_EXPLORE);
         }
-        if kind == kActionUnloadTransport as u32 {
+        if kind == kActionUnloadTransport {
             return goal == Some(crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT);
         }
-        if [kActionRepairBuilding, kActionMoveToRepairSite, kActionWaitForBuildSiteToClear]
-            .map(|a| a as u32)
-            .contains(&kind)
-        {
+        if [kActionRepairBuilding, kActionMoveToRepairSite, kActionWaitForBuildSiteToClear].contains(&kind) {
             return goal == Some(crate::units::build::GOAL_BUILD_REPAIR);
         }
         if [
@@ -374,7 +369,6 @@ impl Worker {
             kActionWaitForTransport,
             kActionCannotReachContainer,
         ]
-        .map(|a| a as u32)
         .contains(&kind)
         {
             use crate::units::load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
@@ -383,20 +377,20 @@ impl Worker {
         if Self::gather_action(kind) {
             return goal == Some(crate::units::gather::GOAL_GATHER);
         }
-        if kind == kActionAttackLocation as u32 {
+        if kind == kActionAttackLocation {
             return goal == Some(GOAL_ATTACK_GROUND);
         }
-        if kind == kActionAttackEnemyUnit as u32 || kind == kActionFaceEnemyUnit as u32 {
+        if kind == kActionAttackEnemyUnit || kind == kActionFaceEnemyUnit {
             return goal == Some(GOAL_ATTACK_UNIT);
         }
-        if [kActionInitialAttackState, kActionCheckRange, kActionWaitForReload].map(|id| id as u32).contains(&kind) {
+        if [kActionInitialAttackState, kActionCheckRange, kActionWaitForReload].contains(&kind) {
             matches!(goal, Some(GOAL_ATTACK_GROUND | GOAL_ATTACK_UNIT))
         } else {
-            kind != kActionTurnToFaceHealee as u32 || goal == Some(GOAL_HEAL_UNIT)
+            kind != kActionTurnToFaceHealee || goal == Some(GOAL_HEAL_UNIT)
         }
     }
 
-    fn gather_action(kind: u32) -> bool {
+    fn gather_action(kind: EEUnitActionID) -> bool {
         use EEUnitActionID::*;
         [
             kActionCheckPreviousResource,
@@ -415,11 +409,11 @@ impl Worker {
             kActionCheckResourceAccessibility,
         ]
         .into_iter()
-        .any(|id| id as u32 == kind)
+        .any(|id| id == kind)
     }
     fn rotting(&self) -> bool {
         self.command.is_some_and(|(kind, _)| {
-            kind == EEUnitActionID::kActionResourcesRotting as u32 || kind == EEUnitActionID::kActionUnitRotting as u32
+            kind == EEUnitActionID::kActionResourcesRotting || kind == EEUnitActionID::kActionUnitRotting
         })
     }
 
@@ -464,14 +458,13 @@ impl Worker {
             kActionReacquireLoadContainer,
             kActionWaitForTransport,
             kActionCannotReachContainer,
-        ]
-        .map(|a| a as u32);
+        ];
         if self.command.is_some_and(|(kind, _)| !actions.contains(&kind) && !Self::gather_action(kind))
             || self.contact.as_ref().is_some_and(|c| !c.valid())
             // Resources accumulate up to one four-second interval. Corpses
             // count down from a class-specific lifetime that can be longer.
             || self.rot_time < 0
-            || (self.rot_time > 4000 && self.command.is_some_and(|(kind, _)| kind == kActionResourcesRotting as u32))
+            || (self.rot_time > 4000 && self.command.is_some_and(|(kind, _)| kind == kActionResourcesRotting))
             || (self.rot_time != 0 && !self.rotting())
             || self.action > 6
             || self.ship.as_ref().is_some_and(|s| {
@@ -615,7 +608,7 @@ impl Worker {
             f.write_i32(self.path_requests)?;
         }
         if let Some((kind, hash)) = self.command {
-            f.write_u32(kind)?;
+            f.write_u32(kind as u32)?;
             f.write_u32(hash as u32)?;
             f.write_u32((hash >> 32) as u32)?;
         }
@@ -725,7 +718,7 @@ impl Worker {
             0
         };
         let command = if flags & 1 != 0 {
-            let kind = f.read_u32()?;
+            let kind = EEUnitActionID::from_id(f.read_u32()?).ok_or(Error::Failed)?;
             let hash = u64::from(f.read_u32()?) | (u64::from(f.read_u32()?) << 32);
             Some((kind, hash))
         } else {
@@ -840,7 +833,7 @@ fn list_count(file: &mut MemoryBuffer, stride: usize) -> Result<usize> {
 #[test]
 fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     use EEUnitActionID::kActionGetNextPatrolPoint;
-    let worker = Worker { command: Some((kActionGetNextPatrolPoint as u32, 1)), ..Default::default() };
+    let worker = Worker { command: Some((kActionGetNextPatrolPoint, 1)), ..Default::default() };
     assert!(worker.validate().is_ok());
     assert!(worker.accepts_class(31, EEUnitCategory::kUnitCategoryLand));
     assert!(!worker.accepts_class(31, EEUnitCategory::kUnitCategoryLandTransport));

@@ -7,14 +7,13 @@
 //! gathering's effects and the goal calls are host operations.
 
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::build::BuildHost;
 use crate::units::gather::GatherHost;
 use crate::units::rust_goal::EeUnitsBuildUnit;
 use ee_data::known;
 
-/// `kActionMoveToRepairSite`
-const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 /// the build/repair search radius (0x447404)
 const BUILD_REPAIR_RADIUS: f32 = 4.0;
 
@@ -64,7 +63,7 @@ pub fn help_build_nearby(h: &mut dyn WorldHost, unit: UnitHandle, target: UnitHa
         if !r.built && u != target && r.hit_points > 0 && r.land_building && r.paid_for && r.player == player {
             let goal = h.new_build_goal(r.player, Some(u), sim_world);
             h.set_goal(unit, goal, 0, 0, sim_world);
-            h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE, sim_world);
+            h.start_action(unit, EEUnitActionID::kActionMoveToRepairSite, sim_world);
             return;
         }
     }

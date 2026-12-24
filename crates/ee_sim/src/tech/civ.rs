@@ -690,7 +690,7 @@ impl CivDatabase {
 
 /// `mCategoryCount`
 #[cfg(test)]
-pub fn ee_tech_civ_category_count() -> u32 {
+pub fn civ_category_count() -> u32 {
     catalog().category_count()
 }
 
@@ -721,7 +721,7 @@ impl CivTables {
 }
 
 /// `CountInCategory`: the upgrades of `list` in `upgrade`'s category.
-pub fn ee_tech_civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCivUpgrade]) -> i32 {
+pub fn civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCivUpgrade]) -> i32 {
     list.iter().filter(|&&u| u >> LEVEL_BITS == upgrade >> LEVEL_BITS).count() as i32
 }
 
@@ -839,7 +839,7 @@ impl UpgradePlan {
 
 /// `GetCategoryLevel`: false for an unknown category.
 #[cfg(test)]
-pub fn ee_tech_civ_category_level(category: u32, index: u32, value: &mut f32, bonus: &mut f32) -> bool {
+pub fn civ_category_level(category: u32, index: u32, value: &mut f32, bonus: &mut f32) -> bool {
     let Some(UpgradeInfo { level, .. }) = upgrade_info(category, index) else {
         return false;
     };
@@ -869,6 +869,6 @@ pub fn premade_civilizations() -> Vec<EeTechCivEntry> {
 
 /// The number of eras (`mEraNameIDs`).
 #[cfg(test)]
-pub fn ee_tech_civ_era_count() -> u32 {
+pub fn civ_era_count() -> u32 {
     catalog().eras.len() as u32
 }

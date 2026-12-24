@@ -16,6 +16,7 @@
 
 use crate::ids::AiScriptHandle;
 use crate::ids::{ActionHandle, KeyIssuer};
+use crate::unit_ids::EEUnitActionID;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -24,12 +25,9 @@ use crate::world::handle_map::HandleMap;
 
 include!("script_names.rs");
 
-/// `kActionIdle`
-const ACTION_IDLE: i32 = 5000;
-
 /// The action id of a name (0 unknown): the first registration.
-pub fn action_id(name: &[u8]) -> i32 {
-    lookup_id(&ACTION_NAMES, name).map_or(0, |id| id as i32)
+pub fn action_id(name: &[u8]) -> EEUnitActionID {
+    lookup_id(&ACTION_NAMES, name).unwrap_or_default()
 }
 
 /// The trigger of a name (`kTriggerInvalid` for an unknown one, which nothing answers).
@@ -42,7 +40,7 @@ fn lookup_id<T: Copy>(table: &[(&[u8], T)], name: &[u8]) -> Option<T> {
 }
 
 /// The NUL-terminated name of an action id ("" unknown).
-pub fn action_name(id: u32) -> &'static [u8] {
+pub fn action_name(id: EEUnitActionID) -> &'static [u8] {
     ACTION_NAMES.iter().find(|(_, v)| *v == id).map_or(b"\0", |(n, _)| n)
 }
 
@@ -52,26 +50,24 @@ pub struct Trigger {
     pub conditions: Vec<EEUnitTriggerID>,
     pub any_of: bool,
     pub all_of: bool,
-    pub true_id: i32,
-    pub false_id: i32,
+    pub true_id: EEUnitActionID,
+    pub false_id: EEUnitActionID,
     pub true_action: Option<ActionHandle>,
     pub false_action: Option<ActionHandle>,
 }
-
-pub(super) const DEPARTURE: u32 = crate::unit_ids::EEUnitActionID::kActionSendParatrooperPlaneOffMap as u32;
 
 /// A script action and its triggers. The triggers never change once the script is linked, so an evaluation
 /// shares them while its conditions run game code.
 #[derive(Debug)]
 pub struct Action {
-    pub kind: u32,
+    pub kind: EEUnitActionID,
     pub triggers: Arc<Vec<Trigger>>,
     /// Issued by the session that publishes the script.
     key: Option<ActionHandle>,
 }
 
 impl Action {
-    pub fn new(kind: u32) -> Self {
+    pub fn new(kind: EEUnitActionID) -> Self {
         Self { kind, triggers: Arc::default(), key: None }
     }
 
@@ -86,14 +82,14 @@ impl Action {
     }
 }
 
-fn new_action(kind: i32) -> Box<Action> {
-    Box::new(Action::new(kind as u32))
+fn new_action(kind: EEUnitActionID) -> Box<Action> {
+    Box::new(Action::new(kind))
 }
 
 /// A script: its actions by id.
 #[derive(Debug, Default)]
 pub struct Script {
-    pub actions: BTreeMap<i32, Box<Action>>,
+    pub actions: BTreeMap<EEUnitActionID, Box<Action>>,
 }
 
 #[derive(Debug)]
@@ -114,7 +110,7 @@ pub(crate) struct Scripts {
 #[derive(Debug)]
 struct Registered {
     script: Vec<u8>,
-    id: i32,
+    id: EEUnitActionID,
     triggers: Arc<Vec<Trigger>>,
 }
 
@@ -209,7 +205,7 @@ pub fn add_trigger(triggers: &mut Vec<Trigger>, t: Trigger) {
                 continue;
             }
             replaced = true;
-            if t.true_id == 0 && t.false_id == 0 {
+            if t.true_id == EEUnitActionID::kActionInvalid && t.false_id == EEUnitActionID::kActionInvalid {
                 triggers.remove(i);
             } else {
                 triggers[i] = t.clone();
@@ -228,7 +224,7 @@ pub trait ScriptSource {
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>>;
 }
 
-fn ensure_action(script: &mut Script, id: i32) {
+fn ensure_action(script: &mut Script, id: EEUnitActionID) {
     script.actions.entry(id).or_insert_with(|| new_action(id));
 }
 
@@ -252,7 +248,7 @@ fn parse<E>(
     let mut delimiters: &[u8] = b" ";
     let mut state = 0;
     let mut pending: Vec<u8> = Vec::new();
-    let mut current_action = 0i32;
+    let mut current_action = EEUnitActionID::kActionInvalid;
     let mut trigger = Trigger::default();
     let mut include: Vec<u8> = Vec::new();
     let mut action_name: Vec<u8> = Vec::new();
@@ -341,10 +337,10 @@ pub fn link(script: &mut Script) {
     let mut needed = Vec::new();
     for act in script.actions.values() {
         for t in act.triggers.iter() {
-            if t.true_id != 0 {
+            if t.true_id != EEUnitActionID::kActionInvalid {
                 needed.push(t.true_id);
             }
-            if t.false_id != 0 {
+            if t.false_id != EEUnitActionID::kActionInvalid {
                 needed.push(t.false_id);
             }
         }
@@ -363,7 +359,7 @@ pub fn prepare_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) ->
 
 fn finish(mut script: Box<Script>) -> Box<Script> {
     link(&mut script);
-    script.actions.entry(ACTION_IDLE).or_insert_with(|| new_action(ACTION_IDLE));
+    script.actions.entry(EEUnitActionID::kActionIdle).or_insert_with(|| new_action(EEUnitActionID::kActionIdle));
     script
 }
 
@@ -420,14 +416,14 @@ impl Script {
         for act in self.actions.values_mut() {
             act.key = Some(keys.issue());
         }
-        let handles: BTreeMap<i32, Option<ActionHandle>> =
+        let handles: BTreeMap<EEUnitActionID, Option<ActionHandle>> =
             self.actions.iter().map(|(&id, a)| (id, a.handle())).collect();
         for act in self.actions.values_mut() {
             for t in Arc::make_mut(&mut act.triggers) {
-                if t.true_id != 0 {
+                if t.true_id != EEUnitActionID::kActionInvalid {
                     t.true_action = handles[&t.true_id];
                 }
-                if t.false_id != 0 {
+                if t.false_id != EEUnitActionID::kActionInvalid {
                     t.false_action = handles[&t.false_id];
                 }
             }
@@ -487,26 +483,25 @@ pub(super) fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized))
 }
 
 /// Read the script of a class already resolved in this world.
-pub fn class_action(world: &crate::World, class: &crate::world::UnitClass, id: i32) -> Option<ActionHandle> {
+pub fn class_action(world: &crate::World, class: &crate::world::UnitClass, id: EEUnitActionID) -> Option<ActionHandle> {
     find_action_in(&world.scripts, class.links.ai_script?, id)
 }
 
 /// Register a leaf command with the same world that will execute the test unit.
 #[cfg(any(test, feature = "test-world"))]
-pub fn fixture_command(world: &mut crate::World, kind: u32) -> ActionHandle {
+pub fn fixture_command(world: &mut crate::World, kind: EEUnitActionID) -> ActionHandle {
     let mut script = Box::<Script>::default();
-    let id = kind as i32;
-    script.actions.insert(id, new_action(id));
-    let script = script.install(world, format!("fixture command {kind}").as_bytes());
-    find_action_in(&world.scripts, script, id).expect("installed fixture command")
+    script.actions.insert(kind, new_action(kind));
+    let script = script.install(world, format!("fixture command {}", kind as u32).as_bytes());
+    find_action_in(&world.scripts, script, kind).expect("installed fixture command")
 }
 
 #[cfg(test)]
-pub(super) fn find_action(script: AiScriptHandle, id: i32) -> Option<ActionHandle> {
+pub(super) fn find_action(script: AiScriptHandle, id: EEUnitActionID) -> Option<ActionHandle> {
     crate::world::game_hooks::with_world(|w| find_action_in(&w.scripts, script, id))
 }
 
-fn find_action_in(scripts: &Scripts, script: AiScriptHandle, id: i32) -> Option<ActionHandle> {
+fn find_action_in(scripts: &Scripts, script: AiScriptHandle, id: EEUnitActionID) -> Option<ActionHandle> {
     scripts.by_name.values().find(|s| s.key == script).and_then(|s| s.script.actions.get(&id)).and_then(|a| a.handle())
 }
 
@@ -516,22 +511,22 @@ fn find_action_in(scripts: &Scripts, script: AiScriptHandle, id: i32) -> Option<
 pub(super) fn command_signature(
     world: &crate::World,
     class: &crate::world::UnitClass,
-    kind: u32,
+    kind: EEUnitActionID,
 ) -> Option<(ActionHandle, u64)> {
-    let handle = class_action(world, class, kind as i32)?;
+    let handle = class_action(world, class, kind)?;
     let Registered { script: name, id, .. } = world.scripts.by_action.get(handle)?;
     let script = &world.scripts.by_name.get(name)?.script;
-    if name.is_empty() || *id != kind as i32 {
+    if name.is_empty() || *id != kind {
         return None;
     }
     let mut hash = crate::app::capture_record::Fnv::default();
     hash.u32(u32::try_from(name.len()).ok()?);
     hash.bytes(name);
     for (&id, action) in &script.actions {
-        if action.kind != id as u32 || action.kind == DEPARTURE {
+        if action.kind != id || action.kind == EEUnitActionID::kActionSendParatrooperPlaneOffMap {
             return None;
         }
-        hash.i32(id);
+        hash.i32(id as i32);
         hash.u32(u32::try_from(action.triggers.len()).ok()?);
         for trigger in action.triggers.iter() {
             hash.u8(trigger.any_of.into());
@@ -541,11 +536,12 @@ pub(super) fn command_signature(
                 hash.bytes(&(condition as i64).to_le_bytes());
             }
             for (target, link) in [(trigger.true_id, trigger.true_action), (trigger.false_id, trigger.false_action)] {
-                let expected = if target == 0 { None } else { script.actions.get(&target)?.handle() };
+                let expected =
+                    if target == EEUnitActionID::kActionInvalid { None } else { script.actions.get(&target)?.handle() };
                 if expected != link {
                     return None;
                 }
-                hash.i32(target);
+                hash.i32(target as i32);
             }
         }
     }
@@ -558,31 +554,34 @@ pub(super) fn command_signature(
 pub(super) fn leaf_command<'w>(
     world: &'w crate::World,
     class: &crate::world::UnitClass,
-    kind: u32,
+    kind: EEUnitActionID,
 ) -> Option<(&'w [u8], ActionHandle)> {
     let scripts = &world.scripts;
-    let handle = class_action(world, class, kind as i32)?;
+    let handle = class_action(world, class, kind)?;
     let Registered { script: name, id, .. } = scripts.by_action.get(handle)?;
     let action = scripts.by_name.get(name)?.script.actions.get(id)?;
-    if action.kind != kind || !action.triggers.is_empty() || action.kind == DEPARTURE {
+    if action.kind != kind
+        || !action.triggers.is_empty()
+        || action.kind == EEUnitActionID::kActionSendParatrooperPlaneOffMap
+    {
         return None;
     }
     Some((name, handle))
 }
 
 /// The kind (`kind`) of a registered action (`None` for no or an unknown one), using a borrowed [`Scripts`].
-pub(crate) fn action_kind_in(scripts: &Scripts, action: Option<ActionHandle>) -> Option<u32> {
-    scripts.by_action.get(action?).map(|a| a.id as u32)
+pub(crate) fn action_kind_in(scripts: &Scripts, action: Option<ActionHandle>) -> Option<EEUnitActionID> {
+    scripts.by_action.get(action?).map(|a| a.id)
 }
 
 /// The registered action, distinguishing an unknown command from action zero.
-pub fn registered_command(world: &crate::World, command: Option<ActionHandle>) -> Option<u32> {
+pub fn registered_command(world: &crate::World, command: Option<ActionHandle>) -> Option<EEUnitActionID> {
     action_kind_in(&world.scripts, command)
 }
 
 /// Resolve an optional unit command while its owning world is already borrowed.
-pub fn command_kind(world: &crate::World, command: Option<ActionHandle>) -> u32 {
-    registered_command(world, command).unwrap_or(0)
+pub fn command_kind(world: &crate::World, command: Option<ActionHandle>) -> EEUnitActionID {
+    registered_command(world, command).unwrap_or_default()
 }
 
 /// The triggers of a registered action. Evaluating their conditions can run arbitrary game code, so the caller
@@ -594,7 +593,7 @@ pub(super) fn action_triggers(world: &crate::World, action: Option<ActionHandle>
 /// Whether the command is an idle one whose script checks no condition.
 pub(super) fn idles_without_checks(world: &crate::World, command: Option<ActionHandle>) -> bool {
     let action = command.and_then(|command| world.scripts.by_action.get(command));
-    action.is_some_and(|a| a.id == ACTION_IDLE && a.triggers.is_empty())
+    action.is_some_and(|a| a.id == EEUnitActionID::kActionIdle && a.triggers.is_empty())
 }
 
 /// `EEUnitAction::DeleteScripts`: every script and its actions freed.
@@ -639,11 +638,11 @@ mod tests {
         assert!(scripts.insert(b"WORKER", vec![]).is_err());
         scripts.insert(b"BASE", b"Idle { AlwaysTrue true(MoveToRepairSite) }".to_vec()).unwrap();
         let script = scripts.prepare(b"worker").unwrap();
-        let branch = &script.actions[&ACTION_IDLE].triggers[0];
+        let branch = &script.actions[&EEUnitActionID::kActionIdle].triggers[0];
         assert_eq!(branch.true_id, action_id(b"MoveToRepairSite"));
         let mut published = Scripts::default();
         let script = published.get_or_publish(b"worker", Some(script)).unwrap().1;
-        let branch = &script.actions[&ACTION_IDLE].triggers[0];
+        let branch = &script.actions[&EEUnitActionID::kActionIdle].triggers[0];
         assert!(branch.true_action.is_some());
         assert_eq!(branch.true_action, script.actions[&branch.true_id].handle());
         scripts.insert(b"loop", br#"#include("Loop.tai")"#.to_vec()).unwrap();
@@ -658,11 +657,11 @@ mod tests {
         }
     }
 
-    fn script_action_kind(script: &Script, action: Option<ActionHandle>) -> u32 {
-        script.actions.values().find(|a| a.handle() == action).map_or(0, |a| a.kind)
+    fn script_action_kind(script: &Script, action: Option<ActionHandle>) -> EEUnitActionID {
+        script.actions.values().find(|a| a.handle() == action).map(|a| a.kind).unwrap_or_default()
     }
 
-    fn triggers(script: &Script, id: i32) -> Vec<Trigger> {
+    fn triggers(script: &Script, id: EEUnitActionID) -> Vec<Trigger> {
         script.actions[&id].triggers.to_vec()
     }
 
@@ -672,13 +671,13 @@ mod tests {
 
     #[test]
     fn the_name_tables_keep_the_first_registration() {
-        assert_eq!(action_id(b"Idle"), 5000);
-        assert_eq!(action_id(b"MoveToRepairSite"), 8017);
-        assert_eq!(action_id(b"NoSuchAction"), 0);
+        assert_eq!(action_id(b"Idle"), EEUnitActionID::kActionIdle);
+        assert_eq!(action_id(b"MoveToRepairSite"), EEUnitActionID::kActionMoveToRepairSite);
+        assert_eq!(action_id(b"NoSuchAction"), EEUnitActionID::kActionInvalid);
         assert_eq!(trigger_id(b"BuildingDestroyed"), EEUnitTriggerID::kTriggerBuildingDestroyed);
         assert_eq!(trigger_id(b"NoSuchTrigger"), EEUnitTriggerID::kTriggerInvalid);
-        assert_eq!(action_name(5000), b"Idle\0");
-        assert_eq!(action_name(123_456), b"\0");
+        assert_eq!(action_name(EEUnitActionID::kActionIdle), b"Idle\0");
+        assert_eq!(action_name(EEUnitActionID::kActionInvalid), b"\0");
         // two triggers share 12007: the first registered keeps the id's name
         assert_eq!(trigger_id(b"GarrisonUpgrade") as u32, 12007);
         assert_eq!(trigger_id(b"LoadableUnitLoaded") as u32, 12007);
@@ -690,8 +689,9 @@ mod tests {
     fn every_name_is_a_header_enumerator_comment() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let text = String::from_utf8_lossy(&std::fs::read(root.join("unit_ids.rs")).expect("unit_ids.rs")).into_owned();
+        let actions = ACTION_NAMES.iter().map(|&(name, id)| (name, id as u32));
         let triggers = TRIGGER_NAMES.iter().map(|&(name, id)| (name, id as u32));
-        for (name, id) in ACTION_NAMES.into_iter().chain(triggers) {
+        for (name, id) in actions.chain(triggers) {
             let n = std::str::from_utf8(&name[..name.len() - 1]).unwrap();
             assert!(text.contains(&format!("Register(\"{n}\", {id})")), "{n} {id}");
         }
@@ -725,41 +725,44 @@ mod tests {
         load(b"main", &mut s, &mut files);
         link(&mut s);
         s.bind(&mut KeyIssuer::default());
-        assert_eq!(s.actions.keys().copied().collect::<Vec<_>>(), [4002, 5000, 8017]);
-        let idle = triggers(&s, 5000);
+        const REPAIR: EEUnitActionID = EEUnitActionID::kActionRepairBuilding;
+        const MOVE: EEUnitActionID = EEUnitActionID::kActionMoveToRepairSite;
+        assert_eq!(s.actions.keys().copied().collect::<Vec<_>>(), [REPAIR, EEUnitActionID::kActionIdle, MOVE]);
+        let idle = triggers(&s, EEUnitActionID::kActionIdle);
         assert_eq!(idle.len(), 2);
         assert!(idle[0].all_of && !idle[0].any_of);
         assert_eq!(
             idle[0].conditions,
             [EEUnitTriggerID::kTriggerBuildingDestroyed, EEUnitTriggerID::kTriggerAlwaysTrue]
         );
-        assert_eq!((idle[0].true_id, script_action_kind(&s, idle[0].true_action)), (8017, 8017));
-        assert_eq!((idle[1].false_id, script_action_kind(&s, idle[1].false_action)), (4002, 4002));
+        assert_eq!((idle[0].true_id, script_action_kind(&s, idle[0].true_action)), (MOVE, MOVE));
+        assert_eq!((idle[1].false_id, script_action_kind(&s, idle[1].false_action)), (REPAIR, REPAIR));
         // the include's BuildingDestroyed trigger: "remove()" is skipped, so the next trigger closes it with no
         // actions and removes it; BuildingRepaired with no actions removes the include's too
-        let repair = triggers(&s, 4002);
+        let repair = triggers(&s, REPAIR);
         assert!(repair.is_empty(), "{repair:?}");
         // the made action (MoveToRepairSite) has no triggers
-        assert!(triggers(&s, 8017).is_empty());
+        assert!(triggers(&s, MOVE).is_empty());
         free(s);
     }
 
     #[test]
     fn a_single_event_trigger_replaces_the_one_before() {
+        use EEUnitActionID::{kActionFly as FLY, kActionIdle as IDLE, kActionInvalid as NONE, kActionLand as LAND};
         use EEUnitTriggerID::{kTriggerAlwaysTrue as A, kTriggerBuildingDestroyed as B, kTriggerBuildingRepaired as C};
-        let one = |c: EEUnitTriggerID, t: i32| Trigger {
+        let one = |c: EEUnitTriggerID, t: EEUnitActionID| Trigger {
             conditions: vec![c],
             any_of: true,
             true_id: t,
             ..Default::default()
         };
         let mut v =
-            vec![one(A, 10), Trigger { conditions: vec![A, B], any_of: true, ..Default::default() }, one(A, 11)];
-        add_trigger(&mut v, one(A, 12));
-        assert_eq!(v.iter().map(|t| t.true_id).collect::<Vec<_>>(), [12, 0, 12]);
-        add_trigger(&mut v, one(A, 0));
+            vec![one(A, IDLE), Trigger { conditions: vec![A, B], any_of: true, ..Default::default() }, one(A, FLY)];
+        add_trigger(&mut v, one(A, LAND));
+        assert_eq!(v.iter().map(|t| t.true_id).collect::<Vec<_>>(), [LAND, NONE, LAND]);
+        add_trigger(&mut v, one(A, NONE));
         assert_eq!(v.len(), 1);
-        add_trigger(&mut v, one(C, 0));
+        add_trigger(&mut v, one(C, NONE));
         assert_eq!(v.len(), 2);
     }
 
@@ -768,13 +771,13 @@ mod tests {
         let name = b"linked departure";
         let mut files = Files(vec![("linked departure", "Idle\n{\n AlwaysTrue true(SendParatrooperPlaneOffMap)\n}\n")]);
         let script = get_script(name, &mut files);
-        let idle = find_action(script, ACTION_IDLE);
-        let depart = find_action(script, 1023);
+        let idle = find_action(script, EEUnitActionID::kActionIdle);
+        let depart = find_action(script, EEUnitActionID::kActionSendParatrooperPlaneOffMap);
         crate::world::game_hooks::with_world(|world| {
-            assert_ne!(action_kind_in(&world.scripts, idle), Some(DEPARTURE));
+            assert_ne!(action_kind_in(&world.scripts, idle), Some(EEUnitActionID::kActionSendParatrooperPlaneOffMap));
             assert_eq!(action_kind_in(&world.scripts, None), None);
             assert_eq!(action_triggers(world, idle).unwrap()[0].true_action, depart);
-            assert_eq!(action_kind_in(&world.scripts, depart), Some(DEPARTURE));
+            assert_eq!(action_kind_in(&world.scripts, depart), Some(EEUnitActionID::kActionSendParatrooperPlaneOffMap));
             assert_eq!(action_kind_in(&Scripts::default(), depart), None);
         });
     }
@@ -787,21 +790,21 @@ mod tests {
         let second = prepare_script(name, &mut Files(vec![("recursive script", "GetNextPatrolPoint\n{\n}\n")]));
         let registered = scripts.get_or_publish(name, Some(first)).unwrap().0;
         assert_eq!(scripts.get_or_publish(name, Some(second)).unwrap().0, registered);
-        let idle = find_action_in(&scripts, registered, ACTION_IDLE);
-        assert_eq!(action_kind_in(&scripts, idle), Some(ACTION_IDLE as u32));
+        let idle = find_action_in(&scripts, registered, EEUnitActionID::kActionIdle);
+        assert_eq!(action_kind_in(&scripts, idle), Some(EEUnitActionID::kActionIdle));
     }
 
     #[test]
     fn class_script_is_resolved_only_in_the_supplied_world() {
         let mut owner = crate::World::new();
         let mut class = crate::world::UnitClass::new();
-        assert_eq!(class_action(&owner, &class, ACTION_IDLE), None);
+        assert_eq!(class_action(&owner, &class, EEUnitActionID::kActionIdle), None);
         let name = b"world-owned action";
         let (key, script) = owner.scripts.get_or_publish(name, Some(prepare_script(name, &mut Files(vec![])))).unwrap();
         class.links.ai_script = Some(key);
-        let idle = script.actions[&ACTION_IDLE].handle();
-        assert_eq!(class_action(&owner, &class, ACTION_IDLE), idle);
-        assert_eq!(class_action(&crate::World::new(), &class, ACTION_IDLE), None);
+        let idle = script.actions[&EEUnitActionID::kActionIdle].handle();
+        assert_eq!(class_action(&owner, &class, EEUnitActionID::kActionIdle), idle);
+        assert_eq!(class_action(&crate::World::new(), &class, EEUnitActionID::kActionIdle), None);
     }
 
     #[test]
@@ -809,13 +812,13 @@ mod tests {
         let mut scripts = Scripts::default();
         let name = b"worker".to_vec();
         let mut script = Box::new(Script::default());
-        ensure_action(&mut script, ACTION_IDLE);
+        ensure_action(&mut script, EEUnitActionID::kActionIdle);
         let (key, script) = scripts.get_or_publish(&name, Some(script)).unwrap();
         let handle = key;
-        let action = script.actions[&ACTION_IDLE].handle();
-        assert_eq!(find_action_in(&scripts, handle, ACTION_IDLE), action);
+        let action = script.actions[&EEUnitActionID::kActionIdle].handle();
+        assert_eq!(find_action_in(&scripts, handle, EEUnitActionID::kActionIdle), action);
         delete_all(&mut scripts);
-        assert_eq!(find_action_in(&scripts, handle, ACTION_IDLE), None);
+        assert_eq!(find_action_in(&scripts, handle, EEUnitActionID::kActionIdle), None);
         assert_eq!(action_kind_in(&scripts, action), None);
         // The same script published again gets new keys, so the old ones stay dead.
         let again = scripts.get_or_publish(&name, Some(prepare_script(&name, &mut Files(vec![])))).unwrap().0;
@@ -828,23 +831,23 @@ mod tests {
         let mut files = Files(vec![("cached test script", "Idle\n{\n  AlwaysTrue true(Idle)\n}\n")]);
         let h = get_script(b"cached test script", &mut files);
         assert_eq!(get_script(b"cached test script", &mut Files(vec![])), h);
-        let idle = find_action(h, 5000);
+        let idle = find_action(h, EEUnitActionID::kActionIdle);
         crate::world::game_hooks::with_world(|world| {
-            assert_eq!(registered_command(world, idle), Some(5000));
+            assert_eq!(registered_command(world, idle), Some(EEUnitActionID::kActionIdle));
             assert_eq!(registered_command(world, None), None);
             assert_eq!(registered_command(world, Some(ActionHandle::fixture(1))), None);
-            assert_eq!(command_kind(world, idle), 5000);
-            assert_eq!(command_kind(world, None), 0);
+            assert_eq!(command_kind(world, idle), EEUnitActionID::kActionIdle);
+            assert_eq!(command_kind(world, None), EEUnitActionID::kActionInvalid);
             let triggers = action_triggers(world, idle).unwrap();
             assert_eq!(triggers.len(), 1);
             let first = &triggers[0];
             assert_eq!((first.true_action, first.any_of, first.conditions.len()), (idle, true, 1));
             assert!(action_triggers(world, Some(ActionHandle::fixture(1))).is_none());
         });
-        assert_eq!(find_action(h, 1), None);
+        assert_eq!(find_action(h, EEUnitActionID::kActionFly), None);
         // a missing file: only the idle action
         let empty = get_script(b"no such script", &mut Files(vec![]));
-        assert!(find_action(empty, 5000).is_some());
+        assert!(find_action(empty, EEUnitActionID::kActionIdle).is_some());
     }
 }
 
