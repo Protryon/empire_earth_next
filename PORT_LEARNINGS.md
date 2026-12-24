@@ -49180,7 +49180,10 @@ what: run the script on an old and a new image, each with the `data/` and `tools
 - **"The scenario editor was used on thread driver".** Since 420ffab3b1 only the UI thread finds the editor. The driver
   now asks it for the load thread (`sed_run.rs`). A release build only logs such a use; a debug build stops.
 - **Other digests of the mesh and the save chunks.** The ground's shades come from the game's seed since 6dd4ab043e
-  (meant), and the save version is 302 since efa6f2a589. The reference still has the old values.
+  (meant), and the save version is 302 since efa6f2a589. The reference is renewed. Proof that nothing else changed: a
+  build of the new code with the old shades (seeded by the clock, which the script pins) and version 301 gave the old
+  reference, all 9,358 lines. In a quick save from before and after the change only the points' colour indices and the
+  4 bytes of the seed after them differ in the map's chunk.
 
 A single run says little about a race. Thirty rounds of the same few steps in one script gave a rate for each image.
 
