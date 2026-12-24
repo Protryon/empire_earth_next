@@ -467,7 +467,7 @@ fn media_io(header: &Header, file: &mut GameFile, save: bool) -> fs::Result<()> 
                 *media.string(k) = src.clone();
             }
         });
-        let status = ee_sim::scenario::entry::ee_scenario_en_media_io(&mut media, file, save);
+        let status = ee_sim::scenario::entry::media_strings_io(&mut media, file, save);
         if !save {
             header.media(|strings| {
                 for (src, dst) in media.as_array().into_iter().zip(strings.iter_mut()) {

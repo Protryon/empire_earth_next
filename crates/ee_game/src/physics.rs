@@ -1224,7 +1224,7 @@ fn physics_log(
     let kind = nemsg::message_type(message);
     let record = nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
     let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-    let entry = ee_sim::units::order_log::ee_units_order_log(sim_world, player, kind, bytes, time as u32, select);
+    let entry = ee_sim::units::order_log::order_log(sim_world, player, kind, bytes, time as u32, select);
     if let Some(line) = entry.and_then(|entry| entry.finish(sim_world)) {
         log.line(line.split('\0').next().unwrap_or_default().as_bytes());
     }

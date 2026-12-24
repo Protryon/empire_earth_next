@@ -457,7 +457,7 @@ fn militia(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle, plan: Militia, sim_worl
 }
 
 /// `EECPRMNoteDanger`: a citizen hit by a player's unit: the militia or a danger zone and its defenders.
-pub(crate) fn ee_ai_next_note_danger(
+pub(crate) fn next_note_danger(
     cp: &Cp<'_>,
     t: &WorldRead<'_>,
     me: CpHandle,
@@ -587,7 +587,7 @@ impl PlayerMutation for NavalRetreat<'_> {
 
 /// Emit the dock search even when it found no refuge. Once movement
 /// starts, resume each roster scan after the preceding order's callbacks.
-pub(crate) fn ee_ai_next_naval_flee(
+pub(crate) fn next_naval_flee(
     cp: &Cp<'_>,
     t: &WorldRead<'_>,
     me: CpHandle,

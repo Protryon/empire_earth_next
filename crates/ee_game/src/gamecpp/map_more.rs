@@ -7,7 +7,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::app::map as terrain;
 use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
 use ee_sim::terrain::raise::{terrain_location_on_line, terrain_tile_on_line, Terrain};
-use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, MapChange, MapIo, MapRecords};
+use ee_sim::units::map_save::{map_load, map_save, GridHeader, MapChange, MapIo, MapRecords};
 
 use ee_sim::world::map_fields::EeUnitsRtsMapFields;
 
@@ -413,7 +413,7 @@ pub fn load(
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let mut c = context(owner, map, file, major, minor);
-    ee_units_map_load(&mut c, major, minor, sim_world)
+    map_load(&mut c, major, minor, sim_world)
 }
 
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
@@ -426,7 +426,7 @@ pub fn save(
     sim_world: &ee_sim::World,
 ) -> i32 {
     let mut c = context(owner, map, file, major, minor);
-    ee_units_map_save(&mut c, sim_world)
+    map_save(&mut c, sim_world)
 }
 
 impl ee_sim::units::save_prim::SaveIo for MapTransfer<'_> {

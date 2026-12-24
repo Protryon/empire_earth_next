@@ -97,7 +97,7 @@ impl<C: Cpp> CivCatalog for Host<C> {
         self.tables(sim_world).extra_cost(upgrade)
     }
     fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
-        ee_sim::tech::civilization::ee_tech_civ_base_cost(self.tables(sim_world), upgrade)
+        ee_sim::tech::civilization::civ_base_cost(self.tables(sim_world), upgrade)
     }
     fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<u32> {
         self.tables(sim_world).category(category).map(|category| category.name_id as u32)

@@ -96,7 +96,7 @@ pub fn set_max_velocity(u: &mut EeUnitsUnitClassUpgradeFields, c: &EeUnitsUnitCl
 }
 
 /// `SetMaxVelocity` ([`set_max_velocity`]).
-pub fn ee_units_upgrade_set_max_velocity(
+pub fn upgrade_set_max_velocity(
     upgrade: &mut EeUnitsUnitClassUpgradeFields,
     class: &EeUnitsUnitClassFields,
     value: f32,

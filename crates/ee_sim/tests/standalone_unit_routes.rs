@@ -149,7 +149,7 @@ fn worker_content(world: &mut World, arrival: bool) {
     let mut script = Box::<script::Script>::default();
     let mut transition = |from: &[u8], event: &[u8], to: &[u8]| {
         let id = script::action_id(from);
-        let mut action = script::Action::new(id as u32);
+        let mut action = script::Action::new(id);
         action.push_trigger(script::Trigger {
             conditions: vec![script::trigger_id(event)],
             any_of: true,
@@ -178,7 +178,7 @@ fn worker_content(world: &mut World, arrival: bool) {
         b"ResourcesDepleting",
     ] {
         let action = script::action_id(name);
-        script.actions.insert(action, Box::new(script::Action::new(action as u32)));
+        script.actions.insert(action, Box::new(script::Action::new(action)));
     }
     script::link(&mut script);
     let installed = script.install(world, b"worker");
@@ -218,7 +218,7 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
         archive.install(&mut target).unwrap();
         let unit = target.units().get_by_saved(saved()).unwrap();
         assert_ne!(unit.complex.command, handle);
-        assert_eq!(script::registered_command(&target, unit.complex.command), Some(action as u32));
+        assert_eq!(script::registered_command(&target, unit.complex.command), Some(action));
         assert_eq!(unit.hidden_flags.get(), HiddenFlags::MOVED);
         assert_eq!(unit.complex.velocity, 0.875);
         assert_eq!(unit.complex.angular_velocity.yaw, 0.125);
@@ -264,7 +264,7 @@ fn issued_route() -> (World, UnitId) {
     let [auto, order, later] = [1u32, 2, 3].map(|n| {
         let id = world.goals_mut().alloc(GOAL_LOCATION, n == 2, 100 + n);
         let goal = world.goals_mut().get_mut(id).unwrap();
-        goal.action = 8000;
+        goal.action = ee_sim::unit_ids::EEUnitActionID::kActionPrepareToMove;
         goal.start_time = 200 + n;
         goal.path_attempts = 2;
         goal.b1d = n == 3;
@@ -814,7 +814,7 @@ fn active_ground_attack_rebinds_script_and_target_point() {
     assert_eq!(g.target, target.map(f32::to_bits));
     assert_eq!(
         script::registered_command(&dest, actor.complex.command),
-        Some(script::action_id(b"InitialAttackState") as u32)
+        Some(script::action_id(b"InitialAttackState"))
     );
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     let mut bad = bytes;
@@ -946,7 +946,7 @@ fn fishing_boat_rebinds_resource_and_goal_reacquisition_commands() {
         fishing_boat(&mut world);
         UnitArchive::decode(&bytes).unwrap().install(&mut world).unwrap();
         let command = world.units().get_by_saved(saved()).unwrap().complex.command;
-        assert_eq!(script::registered_command(&world, command), Some(kind as u32));
+        assert_eq!(script::registered_command(&world, command), Some(kind));
         assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
     }
 }
@@ -1639,7 +1639,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     fn configure(w: &mut World) {
         let mut script = Box::<script::Script>::default();
         let action = script::action_id(b"UnloadTransport");
-        script.actions.insert(action, Box::new(script::Action::new(action as u32)));
+        script.actions.insert(action, Box::new(script::Action::new(action)));
         script::link(&mut script);
         let installed = script.install(w, b"transport");
         let carrier = w.unit_classes_mut().get_mut(CLASS).unwrap();
@@ -1708,7 +1708,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     for _ in 0..2 {
         archive.restore(&mut dest).unwrap();
         let cx = &dest.units().get(key).unwrap().complex;
-        assert_eq!(script::registered_command(&dest, cx.command), Some(script::action_id(b"UnloadTransport") as u32));
+        assert_eq!(script::registered_command(&dest, cx.command), Some(script::action_id(b"UnloadTransport")));
         assert_eq!(dest.units().holders(key), Some(4));
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     }
@@ -1993,7 +1993,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         assert_eq!(ship.complex.exiting_unit_id == -1, initialized);
         assert_eq!(ship.complex.velocity, 0.75);
         assert_eq!(ship.complex.unit_variables, [7, -3, 1]);
-        assert_eq!(script::registered_command(&target, ship.complex.command), Some(action as u32));
+        assert_eq!(script::registered_command(&target, ship.complex.command), Some(action));
         assert_ne!(ship.complex.command, command);
         assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
         let rebound = ship.as_handle();
@@ -2045,7 +2045,7 @@ fn resource_actions_resume_the_exact_decay_interval_on_the_destination_script() 
         worker_content(&mut target, true);
         UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
         let peer = target.units().get_by_saved(saved()).unwrap();
-        assert_eq!(script::registered_command(&target, peer.complex.command), Some(action as u32));
+        assert_eq!(script::registered_command(&target, peer.complex.command), Some(action));
         assert_ne!(peer.complex.command, handle);
         assert_eq!(peer.complex.rotting_away_time, time);
         if time == 4000 {

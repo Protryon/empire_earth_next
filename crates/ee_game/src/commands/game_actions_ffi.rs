@@ -347,8 +347,8 @@ impl OrderHost for CommandContext<'_> {
         crate::mods::presentation::gathers(world, target)
     }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
-        use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
-        self.owner.is_some_and(|owner| ee_units_lf_can_heal(owner, healer, patient, world) != 0)
+        use ee_sim::units::uu_fill::game::unit_can_heal;
+        self.owner.is_some_and(|owner| unit_can_heal(owner, healer, patient, world) != 0)
     }
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
         match ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm)[..] {
@@ -551,7 +551,7 @@ impl ViewHost for CommandContext<'_> {
     fn next_event(&mut self, world: &mut World) -> Option<[i32; 2]> {
         let player = records::current_player_in(world);
         let events = world.player_by_handle_mut(player)?.events.events.as_deref_mut()?;
-        ee_sim::units::player_events::ee_units_events_next(events).map(<[i32; 2]>::from)
+        ee_sim::units::player_events::events_next(events).map(<[i32; 2]>::from)
     }
     fn container(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
         unit_view(unit, world)?.container_key()
