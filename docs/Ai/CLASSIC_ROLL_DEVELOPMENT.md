@@ -1502,3 +1502,141 @@ citizen losses for both players. If current visibility is too
 rare to steer raids, test a short memory of observed crews.
 Do not pick winners on this sample. Use other maps before any
 decision about defaults.
+
+## Give a party one minute and a half to use a mine sighting
+
+On the four selected maps, several parties made a new choice
+while almost no enemy workers were still visible. On 1559,
+the first change turned toward six workers at 85,65.
+The ordinary party named a spot just over three tiles from the mine
+about 51 seconds later. Another change shifted the destination
+only one tile along each axis.
+
+Try a second destination rule on the same sample. Require
+three citizens of the same opponent last seen within two
+tiles of the same mine and within two seconds of each
+other in the last 90 seconds. Memory has positions but
+no activities. Discard a sighting contradicted by current
+vision. Leave an ordinary goal within six tiles alone.
+Keep the reach, previous destination, arrival and tower
+checks. Do not change where a fight is pursued. Check the
+first different target and all the ordinary metrics. A hit
+taken by the party locates one of its members and a hit
+delivered locates its victim. Neither proves that the
+whole group arrived.
+
+## What could a Bronze town buy before the cavalry arrived?
+
+Across the five games where paying earlier for a Copper guard
+changed play on 1545–1560, citizens lost in the first ten
+minutes fell by 21 while later deaths rose by 171. The largest
+two-minute loss on 1549 P1 offset one included 45 victims of
+Knights while the defender was in Bronze. The defender had
+food and wood and very little gold. The army was already
+outnumbered by a wide margin. A late collapse cannot by itself
+show whether the early guard should have been purchased.
+
+Replay the five changed pairs with the existing observation
+of land requests, available classes, producer queues and the
+actual post-order stock. Require the observation to preserve
+ticks and orders. Inspect the ten minutes before each side's
+worst later two-minute interval. Look for interrupted mining,
+budget and queue constraints, an idle producer that could
+make a different class, and the age and force gap before the
+first deaths. Treat these games as diagnosis. Use neither the
+timing of a later loss nor the opponent's accounts in a rule.
+
+## Train in a second building when one queue is full
+
+On 1549 P1, before one of the larger cavalry losses, one
+building was already training a land soldier. The town
+still had outstanding requests and a free building able to
+train a Phalanx with food and iron. Counting all soldiers in
+a queue as available protection can leave another building
+idle. This is distinct from the [empty queue test](CLASSIC_SUBSTITUTES.md).
+
+Test a change to the ordinary Bronze policy only. Require
+exactly one producer actively training a land soldier,
+an outmatched army with fewer than four soldiers, a
+regular land request and no ready requested class. Count
+active producers separately from the paid orders behind
+them. At an idle producer try the cheapest eligible regular
+soldier without an existing request. Respect the normal
+budget and keep food for two citizens. When both the new
+unit and a pending request need the same resource, leave
+enough for one unit of each requested class considered
+individually. A shortage of one resource should not freeze
+an idle producer that needs none of it.
+
+Use ordinary home controls on 1546, 1549, 1551 and 1557
+with the four Copper offsets. These are diagnostics selected
+from the earlier guard study. Count purchases, active
+production, exposure, the first ten minutes and the rest
+of the game. Also check food and iron, civilian and building
+losses, army strength, military trade and outcomes. Do not
+change what the AI trains before Bronze. If the second
+building helps, try the rule on other maps before any
+decision about a default.
+
+## Pay for a defender before an attack empties a town
+
+In ten selected [production histories](CLASSIC_NEW_GUARDS.md#which-defenses-failed-later)
+the ordinary budget denied an affordable, requested soldier
+at an idle producer in 206 checks before severe citizen loss.
+In 169 the military queue was empty. The late attack on 1549
+had almost no gold income while some iron was still available.
+
+Test only the second chance to fill an existing request.
+Preserve every ordinary and relief purchase. Require an
+outmatched town with fewer than four soldiers, at least
+twelve workers, no military training active or queued, full
+savings for the next age and a shortfall beyond three income
+periods. Allow this only in Bronze and the Dark Ages. Keep
+food for two citizens. Respect affordability, technology,
+idle production and ordinary land unit restrictions.
+
+* `earn` requires twice each price from the latest income
+  if paying would touch savings. Drop the requirement to
+  refill the entire age shortfall in one period.
+* `buffer` keeps that option. When income is too low,
+  also allow the purchase if the current stock of each
+  affected resource covers six such payments. This tests
+  a temporary reserve against a shortage of income.
+  It can spend again after a unit finishes.
+
+Check the ordinary openings on 1546, 1549, 1551, 1557
+at offsets 0, 1, 5 and 10. Compare the first different
+payment with stock, price, reserve and income. Measure
+danger reports, citizen losses and the flow of resources
+over ten minutes, then later losses, military cost, age
+progress and the worst draw on each map. Use a separate
+comparison on other maps before accepting either rule.
+
+## Ordinary attack groups under tower cover on both seats
+
+The first 16 maps for `shade` (1545–1560) showed fewer
+citizen deaths on ten maps, more on four, two flat.
+Completed building losses also fell. Military casualties
+rose, and the economy changed direction across the two sets
+of eight. The earlier comparison with `breaker` stays in
+development. Freeze `roll-shade.patch` as tested. Use
+the same ordinary game, player scripts, hospital policy
+and simulator as on 1545–1560, without other candidates.
+
+Confirm on 1601–1616, both seats on every map as the
+tested player, both policies, 0, 1, 5, 10 draws from
+Copper, through minute 150. Extend one-sided timeouts to
+minute 300 with full prefix checks. Use the original
+map-level comparison, keeping all games and all unchanged
+pairs. Compare the weakest rolls within a seat first.
+Report both seats, ordinary draws and whole-map results.
+
+Check the direct cost of soldiers killed by armed
+buildings and firing towers. Count military units lost,
+replacement cost, enemy economy, citizen deaths on both
+sides, completed farm and other building losses, troops
+left and adjusted deposit lead. Winning by avoiding
+unprofitable pursuits is plausible. Losing pressure while
+leaving the enemy economy alone is a risk. Require support
+from fresh maps before any promotion. No tuning on this
+set. If the result is mixed, keep the pilot separate.
