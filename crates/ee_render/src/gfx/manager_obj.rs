@@ -302,25 +302,19 @@ fn with_current(handle: u32, token: EffectScope<'_>, world: &ee_sim::World, f: i
 /// the rally flags of a building, a fighter, a bomber, an atomic bomber and a paratrooper.
 const GOAL_EFFECTS: [u32; 7] = [0x60, 0x62, 0xd2, 0xd4, 0xd5, 0xd6, 0xf5];
 
-/// `EEGraphicalGoal`'s constructor: type 0 a marching line, 1 a waypoint icon, 2..6 the rally flags, at the origin,
-/// shown only to `player` and not saved; its handle (0: none).
+/// The effect of a new goal marker, at the origin, shown only to `player` and not saved: its handle.
 pub(super) fn goal_create(
     token: EffectScope<'_>,
     marker: MarkerType,
     player: PlayerId,
     sim_world: &mut ee_sim::World,
-) -> u32 {
-    let Some(m) = current(token, sim_world) else { return 0 };
-    let mut handle = 0u32;
-    if let Some(&effect) = GOAL_EFFECTS.get(marker.index()) {
-        let g = token.session.graphic_effects.id(effect);
-        let entry = if marker == MarkerType::LINE { EffectEntry::Between } else { EffectEntry::Placed };
-        let args = EeGfxEffectArgs { entry, graphic_effect: g, ..EeGfxEffectArgs::default() };
-        if let (_, Some(made)) = m.create_in(token, &args, None, sim_world) {
-            handle = made;
-        }
-    }
-    if let Some(e) = m.find(handle) {
+) -> Option<u32> {
+    let m = current(token, sim_world)?;
+    let entry = if marker == MarkerType::Line { EffectEntry::Between } else { EffectEntry::Placed };
+    let graphic_effect = token.session.graphic_effects.id(GOAL_EFFECTS[marker.index()]);
+    let args = EeGfxEffectArgs { entry, graphic_effect, ..EeGfxEffectArgs::default() };
+    let (_, handle) = m.create_in(token, &args, None, sim_world);
+    if let Some(e) = handle.and_then(|handle| m.find(handle)) {
         m.effect(e).set_local_to(player);
     }
     handle
