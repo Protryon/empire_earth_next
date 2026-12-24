@@ -375,7 +375,7 @@ impl EffectPass {
         let vertex_bytes: Vec<u8> =
             draws.quad_vertices.iter().flat_map(|v| v.gpu()).flat_map(|w| w.to_le_bytes()).collect();
         let (vertices, _) = self.vertices.write(targets, &vertex_bytes);
-        let stride = BATCH_BYTES.next_multiple_of(u64::from(device.limits().min_uniform_buffer_offset_alignment));
+        let stride = BATCH_BYTES.next_multiple_of(self.batches.alignment(device));
         let mut uniform_bytes = Vec::with_capacity(batch_indices.len() * stride as usize);
         for &i in batch_indices {
             let b = &draws.batches[i];

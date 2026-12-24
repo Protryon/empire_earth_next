@@ -3,7 +3,7 @@
 
 use crate::gestate::{CompareFunction, CullMode};
 use crate::renderer::capture;
-use crate::renderer::commands::{BoundBuffer, FrameCommands, GpuCounts};
+use crate::renderer::commands::{BoundBuffer, FrameCommands, GpuCounts, Recording};
 use crate::renderer::effect_pass::EffectPass;
 use crate::renderer::effects::{EffectBatchKind, EffectDraws, EffectVertex};
 use crate::renderer::model_pass::ModelPass;
@@ -226,6 +226,32 @@ fn the_depth_is_far_only_at_a_pass_s_beginning_and_not_when_it_is_kept() {
     assert_eq!(commands.take_counts(), GpuCounts { passes: 2, submits: 1 });
     commands.keep_depth(true);
     frame(&gpu, &commands, |targets| assert!(!targets.depth_is_far(), "an earlier frame's"));
+}
+
+#[test]
+fn uploads_that_follow_one_another_in_a_buffer_are_one_write() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let buffer = |size| {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX,
+            mapped_at_creation: false,
+        })
+    };
+    let (a, b) = (buffer(64), buffer(64));
+    let mut recording = Recording::default();
+    recording.stage(&a, 0, &[1; 4]);
+    recording.stage(&b, 8, &[2; 4]);
+    recording.stage(&a, 8, &[3; 4]);
+    recording.stage(&b, 0, &[4; 4]);
+    let writes: Vec<_> = recording.writes.iter().map(|w| (w.buffer == a, w.offset, w.bytes.clone())).collect();
+    let joined = vec![1, 1, 1, 1, 0, 0, 0, 0, 3, 3, 3, 3];
+    assert_eq!(writes, [(true, 0, joined), (false, 8, vec![2; 4]), (false, 0, vec![4; 4])], "never over one before it");
+    recording.write_staged(&gpu.queue);
+    assert!(recording.writes.is_empty());
+    recording.stage(&a, 4, &[5; 4]);
+    assert_eq!(recording.writes[0].bytes, [5; 4], "reused memory begins empty");
 }
 
 #[test]

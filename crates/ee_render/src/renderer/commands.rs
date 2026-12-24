@@ -148,6 +148,13 @@ impl OpenPass {
     }
 }
 
+/// Bytes for a buffer, written at the submit.
+struct StagedWrite {
+    buffer: wgpu::Buffer,
+    offset: u64,
+    bytes: Vec<u8>,
+}
+
 #[derive(Default)]
 struct Recording {
     /// (dropped before the encoder: a pass ends when it is dropped)
@@ -157,6 +164,35 @@ struct Recording {
     before: Vec<wgpu::CommandBuffer>,
     /// whole targets cleared to a colour, with no pass begun on them since
     clears: Vec<(wgpu::TextureView, wgpu::Color)>,
+    /// the uploads since the last submit
+    writes: Vec<StagedWrite>,
+    /// the memory of written ones
+    spare: Vec<Vec<u8>>,
+}
+
+impl Recording {
+    fn stage(&mut self, buffer: &wgpu::Buffer, offset: u64, bytes: &[u8]) {
+        let behind = |w: &StagedWrite| w.buffer == *buffer && w.offset + w.bytes.len() as u64 <= offset;
+        match self.writes.iter_mut().rev().find(|w| behind(w)) {
+            Some(write) => {
+                write.bytes.resize((offset - write.offset) as usize, 0);
+                write.bytes.extend_from_slice(bytes);
+            }
+            None => {
+                let mut memory = self.spare.pop().unwrap_or_default();
+                memory.extend_from_slice(bytes);
+                self.writes.push(StagedWrite { buffer: buffer.clone(), offset, bytes: memory });
+            }
+        }
+    }
+
+    fn write_staged(&mut self, queue: &wgpu::Queue) {
+        for StagedWrite { buffer, offset, mut bytes } in self.writes.drain(..) {
+            queue.write_buffer(&buffer, offset, &bytes);
+            bytes.clear();
+            self.spare.push(bytes);
+        }
+    }
 }
 
 /// The frame's commands.
@@ -225,6 +261,13 @@ impl FrameCommands {
         self.count(1, 0);
     }
 
+    /// Writes `bytes` at `offset` of `buffer` before the next submit. A queue write takes a buffer of its own for its
+    /// bytes, so the writes of a submit that follow one another in a buffer ([`super::upload::UploadBuffer`]'s) are
+    /// made as one; the gaps between them are zeroed.
+    pub(crate) fn write(&self, buffer: &wgpu::Buffer, offset: u64, bytes: &[u8]) {
+        self.recording.borrow_mut().stage(buffer, offset, bytes);
+    }
+
     /// Ends the open pass and submits what was recorded; None when nothing was.
     pub(crate) fn submit(&self, queue: &wgpu::Queue) -> Option<wgpu::SubmissionIndex> {
         let mut recording = self.recording.borrow_mut();
@@ -234,6 +277,7 @@ impl FrameCommands {
         if own.is_none() && recording.before.is_empty() {
             return None;
         }
+        recording.write_staged(queue);
         let submission = queue.submit(recording.before.drain(..).chain(own));
         self.submits.set(self.submits.get() + 1);
         self.count(0, 1);

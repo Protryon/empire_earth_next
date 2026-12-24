@@ -12,6 +12,8 @@ pub struct UploadBuffer {
     /// the bytes written since submit `submits`
     used: u64,
     submits: u64,
+    /// what the device wants a binding's offset to be a multiple of (0: not asked yet)
+    alignment: u64,
 }
 
 /// Bytes written: a range of a buffer.
@@ -43,7 +45,17 @@ impl Upload {
 
 impl UploadBuffer {
     pub const fn new(label: &'static str, usage: wgpu::BufferUsages) -> UploadBuffer {
-        UploadBuffer { label, usage, buffer: None, used: 0, submits: 0 }
+        UploadBuffer { label, usage, buffer: None, used: 0, submits: 0, alignment: 0 }
+    }
+
+    /// What a binding's offset in the buffer is a multiple of.
+    pub fn alignment(&mut self, device: &wgpu::Device) -> u64 {
+        if self.alignment == 0 {
+            let limits = device.limits();
+            let align = limits.min_uniform_buffer_offset_alignment.max(limits.min_storage_buffer_offset_alignment);
+            self.alignment = u64::from(align);
+        }
+        self.alignment
     }
 
     /// Writes `bytes` (a multiple of 4, not empty) where nothing recorded reads; the range, and whether a new buffer
@@ -54,9 +66,7 @@ impl UploadBuffer {
             (self.used, self.submits) = (0, submits);
         }
         let size = bytes.len() as u64;
-        let limits = targets.device.limits();
-        let align = limits.min_uniform_buffer_offset_alignment.max(limits.min_storage_buffer_offset_alignment);
-        let mut offset = self.used.next_multiple_of(u64::from(align));
+        let mut offset = self.used.next_multiple_of(self.alignment(targets.device));
         let capacity = self.buffer.as_ref().map_or(0, wgpu::Buffer::size);
         let grows = offset + size > capacity;
         if grows {
@@ -71,7 +81,7 @@ impl UploadBuffer {
                 mapped_at_creation: false,
             })
         });
-        targets.queue.write_buffer(buffer, offset, bytes);
+        targets.commands.write(buffer, offset, bytes);
         self.used = offset + size;
         (Upload { buffer: buffer.clone(), offset, size }, grows)
     }
