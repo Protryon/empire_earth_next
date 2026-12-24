@@ -556,8 +556,8 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
 }
 
 const POSITIVE: CalamityId = CalamityId::new(0);
-const NEGATIVE: u32 = 1;
-const EXPIRES_BEFORE_DELAY: u32 = 2;
+const NEGATIVE: CalamityId = CalamityId::new(1);
+const EXPIRES_BEFORE_DELAY: CalamityId = CalamityId::new(2);
 
 impl Session {
     fn advance_casts(&self, elapsed: f32) {
