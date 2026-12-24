@@ -308,7 +308,7 @@ fn atlas_256() -> Rgba {
 
 #[test]
 fn a_texture_pack_cuts_the_original_rectangles() {
-    // The playtest: with `texture_resolution: 4` the HUD cut its db rectangles (`dbuiback` `mTexture*`, original
+    // The playtest: with `texture_resolution: 4` the HUD cut its db rectangles (`dbuiback` `texture*`, original
     // pixels) out of the 4x pack file's pixels, so every piece was a part of the file's top-left quarter. A cut is in
     // logical pixels: the pack's piece is the original's piece, 4x (or 2x) as fine.
     let original = atlas_256();

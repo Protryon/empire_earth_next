@@ -153,16 +153,12 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     graphic.fields.mFrameCounts[13] = 6;
     graphic.fields.mLastFrames[2] = 9;
     graphic.fields.mLoops[3] = true;
-    loaded.mTextures[1] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
-    loaded.mModels[2] = h(0x7200);
-    loaded.mModel = h(0x7300);
+    loaded.textures[1] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
+    loaded.models[2] = h(0x7200);
+    loaded.model = h(0x7300);
     loaded.parts = GraphicParts {
         turrets: [0x8100, 0x8200]
-            .map(|id| EeTurretPart {
-                mModel: h(id),
-                mPosition: Default::default(),
-                mTransformation: Default::default(),
-            })
+            .map(|id| EeTurretPart { model: h(id), position: Default::default(), transformation: Default::default() })
             .into(),
         orbitals: vec![h(0x9100).unwrap()],
         ..Default::default()
@@ -176,7 +172,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     ));
     let media: Box<dyn ee_sim::geom::graphic_store::RowMedia> = GraphicMedia::with_loaded(loaded);
     let graphic = table.push_with_media(graphic, geometry, Some(media));
-    let plane = LoadedGraphic { mModel: h(0x7400), ..Default::default() };
+    let plane = LoadedGraphic { model: h(0x7400), ..Default::default() };
     let effect_object = push_loaded(&mut table, Default::default(), plane);
     table.install_models(turret_models(&graphic_fields));
     owner.update(|w| w.install_graphics(table));
@@ -578,7 +574,7 @@ fn the_first_drawing_of_an_unloaded_graphic_asks_for_its_media_once_and_does_not
             self.0.lock().unwrap().push(row);
         }
         fn load(&self, _: &GraphicRow) -> LoadedGraphic {
-            LoadedGraphic { mModel: h(0x7300), ..Default::default() }
+            LoadedGraphic { model: h(0x7300), ..Default::default() }
         }
         fn unload(&self, _: &GraphicRow, _: LoadedGraphic) {
             panic!("a drawing does not unload")
