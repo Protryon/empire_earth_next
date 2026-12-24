@@ -16,9 +16,8 @@
 use std::sync::{Mutex, PoisonError};
 
 pub use crate::net::ffi_tune::EeNetTuField as Field;
+use crate::net::msgmgr::SLOT_SERVER;
 
-pub const SLOT_SERVER: u8 = 0xfe;
-pub const SLOT_NONE: u8 = 0xff;
 pub const STATE_OPEN: u8 = 0;
 pub const STATE_CLOSED: u8 = 1;
 pub const STATE_RUNNING: u8 = 3;
@@ -35,16 +34,17 @@ pub trait TuneHost {
     fn set(&self, f: Field, value: u32);
     fn event_set(&self, which: u32);
     // the message manager (ee_net msgmgr.rs, through the server's pointer)
-    fn mm_outstanding(&self, number: u32) -> u8;
+    // (no number: no tick was sent yet)
+    fn last_ct_message_id(&self) -> Option<u32>;
+    fn mm_outstanding(&self, number: Option<u32>) -> u8;
     fn mm_highest_response_time(&self) -> u32;
     fn mm_highest_cpu(&self) -> u16;
     fn mm_lowest_ct(&self) -> u32;
-    fn mm_resend(&self, number: u32);
-    fn mm_who(&self, number: u32) -> u8;
-    fn mm_who_next(&self, slot: u8, number: u32) -> u8;
-    fn mm_num_clients(&self) -> u8;
-    fn mm_slowest_responder(&self) -> u8;
-    fn mm_slowest_client_cpu(&self) -> u8;
+    fn mm_resend(&self, number: Option<u32>);
+    fn mm_who(&self, number: Option<u32>) -> Option<u8>;
+    fn mm_who_next(&self, slot: u8, number: Option<u32>) -> Option<u8>;
+    fn mm_slowest_responder(&self) -> Option<u8>;
+    fn mm_slowest_client_cpu(&self) -> Option<u8>;
     fn mm_set_force_ct(&self, on: bool);
     // the server's members and the game's callbacks
     fn unregister_slot(&self, slot: u8);
@@ -138,34 +138,25 @@ impl<H: TuneHost> Tune<H> {
     }
 
     /// `GetSlowestClientCPU`
-    pub fn slowest_client_cpu(&self) -> u8 {
+    pub fn slowest_client_cpu(&self) -> Option<u8> {
         self.host.mm_slowest_client_cpu()
+    }
+
+    /// The clients that have not answered the message.
+    fn laggers(&self, number: Option<u32>) -> Vec<u8> {
+        std::iter::successors(self.host.mm_who(number), |&slot| self.host.mm_who_next(slot, number)).collect()
     }
 
     /// `BootAllLaggers`: every client that has not answered the message booted, the game paused around it when
     /// running.
-    pub fn boot_all_laggers(&self, number: u32) {
+    pub fn boot_all_laggers(&self, number: Option<u32>) {
         if self.host.get(Field::GameState) as u8 == STATE_RUNNING {
             self.host.event_set(EVENT_PAUSE);
             self.host.before_removing_players();
             self.host.event_set(EVENT_UNPAUSE);
         }
-        // (the original's array of mm_num_clients() entries: a list here)
-        self.host.mm_num_clients();
-        let mut laggers = Vec::new();
-        let mut slot = self.host.mm_who(number);
-        if slot != SLOT_NONE {
-            laggers.push(slot);
-        }
-        loop {
-            slot = self.host.mm_who_next(slot, number);
-            if slot == SLOT_NONE {
-                break;
-            }
-            laggers.push(slot);
-        }
-        for s in laggers {
-            self.host.boot_player(s, true, false);
+        for slot in self.laggers(number) {
+            self.host.boot_player(slot, true, false);
         }
     }
 
@@ -175,12 +166,10 @@ impl<H: TuneHost> Tune<H> {
         if self.host.get(Field::IsMultiplayerSession) == 0 {
             return;
         }
-        let slot = self.slowest_client_cpu();
-        if slot == SLOT_NONE || slot == SLOT_SERVER {
-            return;
+        if let Some(slot) = self.slowest_client_cpu().filter(|&slot| slot != SLOT_SERVER) {
+            self.host.unregister_slot(slot);
+            self.host.remove_player_input(slot);
         }
-        self.host.unregister_slot(slot);
-        self.host.remove_player_input(slot);
     }
 
     /// `BootTheSlowestResponder`
@@ -190,8 +179,7 @@ impl<H: TuneHost> Tune<H> {
             self.host.before_removing_players();
             self.host.event_set(EVENT_UNPAUSE);
         }
-        let slot = self.host.mm_slowest_responder();
-        if slot != SLOT_NONE {
+        if let Some(slot) = self.host.mm_slowest_responder() {
             self.host.boot_player(slot, true, false);
         }
     }
@@ -230,10 +218,7 @@ impl<H: TuneHost> Tune<H> {
         }
         if t.slow_cpu_count >= 15 {
             t.slow_cpu_count = 0;
-            if self.slowest_client_cpu() != SLOT_NONE {
-                let slot = self.slowest_client_cpu();
-                t.laggers.push(slot);
-            }
+            t.laggers.extend(self.slowest_client_cpu());
         }
         self.set_pts_per_ct();
         true
@@ -253,7 +238,7 @@ impl<H: TuneHost> Tune<H> {
         } else {
             100
         };
-        let last_ct = || self.host.get(Field::LastCtMessageId);
+        let last_ct = || self.host.last_ct_message_id();
         let mut state = t.net_tune_state;
         if state == 0 {
             t.late_episodes = t.late_episodes.wrapping_add(1);
@@ -384,15 +369,7 @@ impl<H: TuneHost> Tune<H> {
         if !changed {
             return result;
         }
-        let mut slot = self.host.mm_who(last_ct());
-        if slot != SLOT_NONE {
-            t.laggers.push(slot);
-        }
-        slot = self.host.mm_who_next(slot, last_ct());
-        while slot != SLOT_NONE {
-            t.laggers.push(slot);
-            slot = self.host.mm_who_next(slot, last_ct());
-        }
+        t.laggers.extend(self.laggers(last_ct()));
         result
     }
 

@@ -151,8 +151,8 @@ impl QHost for Replay {
     fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        recorded::wait(self.num(format!("8 e{e} {timeout}")))
+    fn event_wait(&self, e: &usize, timeout: Option<Duration>) -> Wait {
+        recorded::wait(self.num(format!("8 e{e} {}", recorded::timeout(timeout))))
     }
     fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
@@ -228,9 +228,9 @@ impl Replay {
 
 impl ClientHost for Replay {
     type Connection = usize;
-    fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
+    fn wait_any(&self, events: &[&usize], timeout: Option<Duration>) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        recorded::wait_any(self.num(format!("c0 {} {timeout}", list.join(","))))
+        recorded::wait_any(self.num(format!("c0 {} {}", list.join(","), recorded::timeout(timeout))))
     }
     fn thread_priority(&self, t: &usize) {
         self.num(format!("c1 t{t}"));

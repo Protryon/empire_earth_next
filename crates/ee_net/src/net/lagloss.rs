@@ -15,6 +15,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ee_base::random::URandom;
 
@@ -131,7 +132,7 @@ impl<H: LagHost> LagLoss<H> {
         let (me, lost) = (Arc::clone(self), Arc::clone(self));
         let lost = move || [&lost.thread_started, &lost.thread_finished].into_iter().for_each(|e| e.set(&lost.host));
         self.thread.put(self.host.thread_new(THREAD_LAG, "CommLagLoss", thread_body(move || me.lag_thread(), lost)));
-        self.thread_started.wait(&self.host, WAIT_INFINITE);
+        self.thread_started.wait(&self.host, None);
         self.thread.with(|t| self.host.thread_name(t, "CommLagLoss"));
     }
 
@@ -144,7 +145,7 @@ impl<H: LagHost> LagLoss<H> {
         self.flush_on_disable.store(flush, SeqCst);
         self.thread_exit.set(&self.host);
         self.queue_changed.set(&self.host);
-        self.thread_finished.wait(&self.host, WAIT_INFINITE);
+        self.thread_finished.wait(&self.host, None);
         self.queue_changed.free(&self.host);
         self.thread_exit.free(&self.host);
         self.thread_finished.free(&self.host);
@@ -164,7 +165,7 @@ impl<H: LagHost> LagLoss<H> {
     /// The lag thread's body (`LagThreadFunction`): waits for the list's change or its first message's release
     /// time, delivers that message, and on exit delivers the rest when told to flush.
     pub fn lag_thread(&self) {
-        let mut timeout = WAIT_INFINITE;
+        let mut timeout = None;
         let mut exiting = false;
         let mut running = true;
         self.thread_started.set(&self.host);
@@ -173,7 +174,7 @@ impl<H: LagHost> LagLoss<H> {
             match self.queue_changed.wait(&self.host, timeout) {
                 Wait::Set => {
                     self.queue_changed.clear(&self.host);
-                    if self.thread_exit.wait(&self.host, 0) == Wait::Set {
+                    if self.thread_exit.wait(&self.host, Some(Duration::ZERO)) == Wait::Set {
                         self.thread_exit.clear(&self.host);
                         exiting = true;
                         running = false;
@@ -187,11 +188,8 @@ impl<H: LagHost> LagLoss<H> {
             }
             let _g = self.lock.lock();
             let due = self.with_list(|l| l.first().map(|(t, _)| *t));
-            timeout = match due {
-                // a release time already past: no wait
-                Some(due) => due.saturating_sub(self.host.time()),
-                None => WAIT_INFINITE,
-            };
+            // (a release time already past: no wait)
+            timeout = due.map(|due| Duration::from_millis(due.saturating_sub(self.host.time()).into()));
         }
         if exiting && self.flush_on_disable.load(SeqCst) {
             let _g = self.lock.lock();

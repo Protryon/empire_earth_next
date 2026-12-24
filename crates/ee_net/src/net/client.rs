@@ -13,11 +13,13 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::time::Duration;
 
 use ee_net_tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
 use crate::net::lagloss::LagLoss;
+pub use crate::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use crate::net::qhost::*;
 use crate::net::server;
 use parking_lot::ReentrantMutex;
@@ -25,8 +27,6 @@ use parking_lot::ReentrantMutex;
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
 pub const UNIT: u32 = 3;
 
-pub const SLOT_SERVER: u8 = 0xfe;
-pub const SLOT_NONE: u8 = 0xff;
 /// `kConnectionAccepted`
 pub const CONNECTION_ACCEPTED: i32 = 1;
 
@@ -89,13 +89,13 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     /// An open connection to the server (`NEConnection`).
     type Connection: Copy + Send + Sync + 'static;
     /// `TSEvent::WaitAny`
-    fn wait_any(&self, events: &[&Self::Event], timeout: u32) -> WaitAny;
+    fn wait_any(&self, events: &[&Self::Event], timeout: Option<Duration>) -> WaitAny;
     /// Real-time (unscaled) millisecond clock for transport timeouts.
     fn real_time(&self) -> u32 {
         self.time()
     }
     /// Real-time (unscaled) `TSEvent::WaitAny` for transport timeouts.
-    fn wait_any_real(&self, events: &[&Self::Event], timeout: u32) -> WaitAny {
+    fn wait_any_real(&self, events: &[&Self::Event], timeout: Option<Duration>) -> WaitAny {
         self.wait_any(events, timeout)
     }
     /// `SetPriority(TimeCritical)`
@@ -186,7 +186,7 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn event_clear(&self, e: &H::Event) {
         self.c().host.event_clear(e)
     }
-    fn event_wait(&self, e: &H::Event, timeout: u32) -> Wait {
+    fn event_wait(&self, e: &H::Event, timeout: Option<Duration>) -> Wait {
         self.c().host.event_wait(e, timeout)
     }
     fn thread_new(&self, _kind: u32, name: &str, body: ThreadBody) -> Option<H::Thread> {
@@ -418,9 +418,9 @@ impl<H: ClientHost> Client<H> {
     /// `SendExitMessage` and `StopThreads`: the receive thread, then the main thread, told to exit and waited for.
     pub fn stop_threads(&self) {
         self.host.event_set(self.ev(EV_RECEIVE_EXIT));
-        self.host.event_wait(self.ev(EV_RECEIVE_FINISHED), WAIT_INFINITE);
+        self.host.event_wait(self.ev(EV_RECEIVE_FINISHED), None);
         self.host.event_set(self.ev(EV_MAIN_EXIT));
-        self.host.event_wait(self.ev(EV_MAIN_FINISHED), WAIT_INFINITE);
+        self.host.event_wait(self.ev(EV_MAIN_FINISHED), None);
     }
 
     /// `StartThreads`: the main and receive threads made at time-critical priority, waited for and named.
@@ -440,8 +440,8 @@ impl<H: ClientHost> Client<H> {
         self.receive_thread.put(t);
         self.main_thread.with(|t| self.host.thread_priority(t));
         self.receive_thread.with(|t| self.host.thread_priority(t));
-        self.host.event_wait(self.ev(EV_MAIN_STARTED), WAIT_INFINITE);
-        self.host.event_wait(self.ev(EV_RECEIVE_STARTED), WAIT_INFINITE);
+        self.host.event_wait(self.ev(EV_MAIN_STARTED), None);
+        self.host.event_wait(self.ev(EV_RECEIVE_STARTED), None);
         self.main_thread.with(|t| self.host.thread_name(t, "CommMain"));
         self.receive_thread.with(|t| self.host.thread_name(t, "CommRecv"));
     }
@@ -494,7 +494,7 @@ impl<H: ClientHost> Client<H> {
     /// `Main`: the received messages handed to the lag simulator (dropped when not connected), the exit, and the
     /// connect request's timing: 10 s after its start, then a retry every 5 s while tries are left, else it fails.
     pub fn main_thread(&self) {
-        let mut timeout = WAIT_INFINITE;
+        let mut timeout = None;
         self.host.event_set(self.ev(EV_MAIN_STARTED));
         let events = [
             self.ev(EV_INCOMING_MESSAGE_AVAILABLE),
@@ -524,18 +524,18 @@ impl<H: ClientHost> Client<H> {
                 }
                 WaitAny::Set(2) => {
                     self.host.event_clear(events[2]);
-                    timeout = 10000;
+                    timeout = Some(Duration::from_secs(10));
                 }
                 WaitAny::Set(3) => {
                     self.host.event_clear(events[3]);
                     self.host.set_connection_state(ConnectionState::Connected);
-                    timeout = WAIT_INFINITE;
+                    timeout = None;
                 }
                 WaitAny::TimedOut => {
                     let trys = self.num_connection_trys.load(SeqCst).wrapping_add(1);
                     self.num_connection_trys.store(trys, SeqCst);
                     if trys < self.max_num_connection_trys.load(SeqCst) {
-                        timeout = 5000;
+                        timeout = Some(Duration::from_secs(5));
                         let m = lock(&self.start_connect_message).clone();
                         if let Some(m) = m {
                             self.local_user_input(m, SLOT_NONE);
@@ -543,7 +543,7 @@ impl<H: ClientHost> Client<H> {
                     } else {
                         self.max_num_connection_trys.store(1, SeqCst);
                         self.num_connection_trys.store(0, SeqCst);
-                        timeout = WAIT_INFINITE;
+                        timeout = None;
                         drop(lock(&self.start_connect_message).take());
                         self.host.set_connection_state(ConnectionState::Failed);
                     }
@@ -569,10 +569,10 @@ impl<H: ClientHost> Client<H> {
         loop {
             self.host.round_to_nearest();
             self.host.real_time();
-            match self.host.wait_any_real(&events, timeout) {
+            match self.host.wait_any_real(&events, Some(Duration::from_millis(timeout.into()))) {
                 WaitAny::Set(0) => 'packets: {
                     self.host.event_clear(events[0]);
-                    self.host.event_wait(self.ev(EV_RECEIVE_CAN_GO), WAIT_INFINITE);
+                    self.host.event_wait(self.ev(EV_RECEIVE_CAN_GO), None);
                     self.host.event_clear(self.ev(EV_RECEIVE_CAN_GO));
                     let mut count = 0u32;
                     if let Some(c) = self.connection() {

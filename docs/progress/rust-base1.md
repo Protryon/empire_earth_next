@@ -186,10 +186,10 @@ Counted outside the tests, 2026-12-24 (two files' test modules are in the first 
 | Indexing | 103 | `plugin.rs` 30, `msgmgr.rs` 17, `server.rs` 16 |
 | Process globals | 4 | `PROTOCOL`, and three `OnceLock`s |
 | Locks | 30 | the table above |
-| Atomics (fields) | 41, before 63 | `server.rs` 15, `lagloss.rs` 8, `client.rs` 6; the rest in the lobby's client side and `plugin.rs` |
+| Atomics (fields) | 34, before 56 | `server.rs` 15, `lagloss.rs` 8, `client.rs` 6; `plugin.rs` 3 |
 | `as` between integers | 134 | `server.rs` 51, `tune.rs` 19, `client.rs` 15 |
 | Numbered constants | 154 | `server.rs` 55, `client.rs` 48 |
-| 0, -1 or 0xff for "none" | `Msg` 0, `SLOT_NONE` in 28 places, `NONE32`, the last tick's -1 and -2, `WAIT_INFINITE` in 27 | `server.rs`, `client.rs`, `msgmgr.rs`, `tune.rs` |
+| 0, -1 or 0xff for "none" | `SLOT_NONE` where the game gives or gets a slot, `NO_TICKS` for the send interval, the last tick's -1 and -2, `u32::MAX` in the stored number of the last tick's message | `server.rs`, `client.rs`, `comms.rs` |
 | `unsafe` | 0 | |
 
 **Can a broken packet end the game?** Read for it, from the socket to the message: the cipher and the plug-in, both hosts
@@ -240,8 +240,9 @@ Proposed order:
 1. Done: the engine's own search for games on the LAN (below).
 2. Done: in `ee_net_tcp` a datagram's key byte, kind and requests to join have names. No lock is held while a name is
    resolved (the search held one).
-3. Once the messages are values (`rust-game1-gfxqueue`), in the server and the client: `Option<Slot>`, `Option` for a
-   message's number and the last tick, `Option<Duration>` for a wait, the events as fields in place of numbers.
+3. Done inside `ee_net`: `Option` for the slot the message manager and the tuning answer, and for a message's number,
+   `Option<Duration>` for every wait. Left until `ee_game` is renamed: the slots in the calls between the two, the last tick
+   (`Comms`). Left besides: the events as fields in place of numbers.
 4. Done: `pause_lock`, the client's `outgoing_lock` and `Tune.slots`. Left: the step that only checks a thread's name.
 5. Done: the atomics that only one thread uses. The tuning's are one value, the next checksum's tick is the send
    thread's, and what was written and never read is gone (the restart's and the lowest reconnecting client's tick, the

@@ -2,6 +2,10 @@
 //! equal the original C++ members'): each recorded call is made again on a fresh `Tune` whose host answers from the
 //! record; every op must be the next recorded one, and the state after each call the recorded one. Then the
 //! conversions' edges.
+//!
+//! The record was edited where the tuning now asks less: how many clients there are, the last tick's number before each
+//! next lagger, who comes after nobody (where the recorder's random answer was a client, it is the first one's answer),
+//! and the slowest client twice (the second answer stays; 6 times it was nobody, pushed as slot 255, and is 254 now).
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -9,6 +13,14 @@ use std::collections::VecDeque;
 use crate::net::tune::*;
 
 const GOLDEN: &str = include_str!("golden_tune.txt");
+
+/// The record's number for a message's, 0xffffffff for none, and its slot, 0xff for none.
+fn recorded(number: Option<u32>) -> u32 {
+    number.unwrap_or(u32::MAX)
+}
+fn slot(answer: i64) -> Option<u8> {
+    Some(answer as u8).filter(|&slot| slot != 0xff)
+}
 
 struct Replay {
     lines: RefCell<VecDeque<String>>,
@@ -36,8 +48,11 @@ impl TuneHost for Replay {
     fn event_set(&self, which: u32) {
         self.op(format!("2 {which}"));
     }
-    fn mm_outstanding(&self, number: u32) -> u8 {
-        self.op(format!("3 {number}")) as u8
+    fn last_ct_message_id(&self) -> Option<u32> {
+        Some(self.op("0 8".into()) as u32).filter(|&number| number != u32::MAX)
+    }
+    fn mm_outstanding(&self, number: Option<u32>) -> u8 {
+        self.op(format!("3 {}", recorded(number))) as u8
     }
     fn mm_highest_response_time(&self) -> u32 {
         self.op("4".into()) as u32
@@ -48,23 +63,20 @@ impl TuneHost for Replay {
     fn mm_lowest_ct(&self) -> u32 {
         self.op("6".into()) as u32
     }
-    fn mm_resend(&self, number: u32) {
-        self.op(format!("7 {number}"));
+    fn mm_resend(&self, number: Option<u32>) {
+        self.op(format!("7 {}", recorded(number)));
     }
-    fn mm_who(&self, number: u32) -> u8 {
-        self.op(format!("8 {number}")) as u8
+    fn mm_who(&self, number: Option<u32>) -> Option<u8> {
+        slot(self.op(format!("8 {}", recorded(number))))
     }
-    fn mm_who_next(&self, slot: u8, number: u32) -> u8 {
-        self.op(format!("9 {slot} {number}")) as u8
+    fn mm_who_next(&self, previous: u8, number: Option<u32>) -> Option<u8> {
+        slot(self.op(format!("9 {previous} {}", recorded(number))))
     }
-    fn mm_num_clients(&self) -> u8 {
-        self.op("10".into()) as u8
+    fn mm_slowest_responder(&self) -> Option<u8> {
+        slot(self.op("11".into()))
     }
-    fn mm_slowest_responder(&self) -> u8 {
-        self.op("11".into()) as u8
-    }
-    fn mm_slowest_client_cpu(&self) -> u8 {
-        self.op("12".into()) as u8
+    fn mm_slowest_client_cpu(&self) -> Option<u8> {
+        slot(self.op("12".into()))
     }
     fn mm_set_force_ct(&self, on: bool) {
         self.op(format!("13 {}", on as u32));
@@ -108,7 +120,7 @@ fn replay(lines: Vec<String>) {
             "1" => t.tune_for_slow_network() as i64,
             "2" => t.tune_for_slow_cpu() as i64,
             "3" => {
-                t.boot_all_laggers(w[1].parse().unwrap());
+                t.boot_all_laggers(Some(w[1].parse().unwrap()));
                 0
             }
             "4" => {
@@ -119,7 +131,7 @@ fn replay(lines: Vec<String>) {
                 t.boot_the_slowest_client_cpu();
                 0
             }
-            _ => t.slowest_client_cpu() as i64,
+            _ => t.slowest_client_cpu().unwrap_or(0xff) as i64,
         };
         let ret = t.host.pop();
         assert_eq!(ret, format!("ret {r}"), "the call's answer");
@@ -187,7 +199,10 @@ impl TuneHost for Pace {
         self.fields.borrow_mut().insert(f as u32, value);
     }
     fn event_set(&self, _: u32) {}
-    fn mm_outstanding(&self, _: u32) -> u8 {
+    fn last_ct_message_id(&self) -> Option<u32> {
+        None
+    }
+    fn mm_outstanding(&self, _: Option<u32>) -> u8 {
         0
     }
     fn mm_highest_response_time(&self) -> u32 {
@@ -199,21 +214,18 @@ impl TuneHost for Pace {
     fn mm_lowest_ct(&self) -> u32 {
         0
     }
-    fn mm_resend(&self, _: u32) {}
-    fn mm_who(&self, _: u32) -> u8 {
-        0xff
+    fn mm_resend(&self, _: Option<u32>) {}
+    fn mm_who(&self, _: Option<u32>) -> Option<u8> {
+        None
     }
-    fn mm_who_next(&self, _: u8, _: u32) -> u8 {
-        0xff
+    fn mm_who_next(&self, _: u8, _: Option<u32>) -> Option<u8> {
+        None
     }
-    fn mm_num_clients(&self) -> u8 {
-        1
+    fn mm_slowest_responder(&self) -> Option<u8> {
+        None
     }
-    fn mm_slowest_responder(&self) -> u8 {
-        0xff
-    }
-    fn mm_slowest_client_cpu(&self) -> u8 {
-        0xff
+    fn mm_slowest_client_cpu(&self) -> Option<u8> {
+        None
     }
     fn mm_set_force_ct(&self, _: bool) {}
     fn unregister_slot(&self, _: u8) {}

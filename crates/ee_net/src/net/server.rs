@@ -18,11 +18,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Duration;
 
 use ee_net_tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
-use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr, NONE32};
+use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr};
+pub use crate::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use crate::net::qhost::*;
 use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneHost};
 use parking_lot::ReentrantMutex;
@@ -39,10 +41,6 @@ pub use crate::net::ffi_server::{
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
 pub const UNIT: u32 = 4;
 
-/// The server's own slot, and none
-pub const SLOT_SERVER: u8 = 0xfe;
-pub const SLOT_NONE: u8 = 0xff;
-
 /// The thread kinds this object starts (`QHost::thread_new`; 0 to 5 are the queues' and the client's)
 pub const THREAD_SV_MAIN: u32 = 7;
 pub const THREAD_SV_SEND: u32 = 8;
@@ -57,6 +55,8 @@ pub const STATE_PAUSED: u8 = 4;
 const CHECKSUM_INTERVAL: u32 = 1;
 /// The first tick that asks for one
 const FIRST_CHECKSUM: u32 = 40;
+/// The send interval of a server that sends no ticks
+const NO_TICKS: u32 = u32::MAX;
 
 // message types (rust/net/msgid.h)
 pub const MSG_ADD_PLAYER_RESPONSE: u8 = 0x21;
@@ -98,13 +98,13 @@ const TICK_PACKET: u32 = 0x240;
 /// message manager's calls that reach the C++ and the C++ class's virtual members.
 pub trait ServerHost: QHost + Send + Sync + 'static {
     /// `TSEvent::WaitAny`
-    fn wait_any(&self, events: &[&Self::Event], timeout: u32) -> WaitAny;
+    fn wait_any(&self, events: &[&Self::Event], timeout: Option<Duration>) -> WaitAny;
     /// Real-time (unscaled) millisecond clock for transport timeouts, pings, and RTT measurement.
     fn real_time(&self) -> u32 {
         self.time()
     }
     /// Real-time (unscaled) `TSEvent::WaitAny` for transport timeouts.
-    fn wait_any_real(&self, events: &[&Self::Event], timeout: u32) -> WaitAny {
+    fn wait_any_real(&self, events: &[&Self::Event], timeout: Option<Duration>) -> WaitAny {
         self.wait_any(events, timeout)
     }
     /// `SetPriority(TimeCritical)`
@@ -249,8 +249,8 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
         let s = self.s();
         s.host.event_set(s.ev(EV_SEND_FORCE_CT));
     }
-    fn last_ct_message_id(&self) -> u32 {
-        self.s().last_ct_message_id.load(SeqCst)
+    fn last_ct_message_id(&self) -> Option<u32> {
+        self.s().last_ct_message_id()
     }
     fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32) {
         let s = self.s();
@@ -278,7 +278,6 @@ impl<H: ServerHost> TuneHost for Back<H> {
             TuField::MinPTsPerSecond => s.min_pts_per_second,
             TuField::CostFactor => s.cost_factor.to_bits(),
             TuField::DefaultSendInterval => s.default_send_interval,
-            TuField::LastCtMessageId => s.last_ct_message_id.load(SeqCst),
             TuField::GameState => s.game_state.load(SeqCst) as u32,
             TuField::IsMultiplayerSession => s.comms.get(BaseField::IsMultiplayerSession),
             TuField::CurrentCommunicationsTick => s.current_ct.load(SeqCst),
@@ -303,8 +302,11 @@ impl<H: ServerHost> TuneHost for Back<H> {
         };
         s.signal(e);
     }
-    fn mm_outstanding(&self, number: u32) -> u8 {
-        self.s().mm().outstanding(number)
+    fn last_ct_message_id(&self) -> Option<u32> {
+        self.s().last_ct_message_id()
+    }
+    fn mm_outstanding(&self, number: Option<u32>) -> u8 {
+        number.map_or(0, |number| self.s().mm().outstanding(number))
     }
     fn mm_highest_response_time(&self) -> u32 {
         self.s().mm().highest_response_time()
@@ -315,22 +317,21 @@ impl<H: ServerHost> TuneHost for Back<H> {
     fn mm_lowest_ct(&self) -> u32 {
         self.s().mm().lowest_ct()
     }
-    fn mm_resend(&self, number: u32) {
-        self.s().mm().resend(number);
+    fn mm_resend(&self, number: Option<u32>) {
+        if let Some(number) = number {
+            self.s().mm().resend(number);
+        }
     }
-    fn mm_who(&self, number: u32) -> u8 {
-        self.s().mm().who_has_not_responded(number)
+    fn mm_who(&self, number: Option<u32>) -> Option<u8> {
+        self.s().mm().who_has_not_responded(number?)
     }
-    fn mm_who_next(&self, slot: u8, number: u32) -> u8 {
-        self.s().mm().who_has_not_responded_next(slot, number)
+    fn mm_who_next(&self, slot: u8, number: Option<u32>) -> Option<u8> {
+        self.s().mm().who_has_not_responded_next(slot, number?)
     }
-    fn mm_num_clients(&self) -> u8 {
-        self.s().mm().num_clients()
-    }
-    fn mm_slowest_responder(&self) -> u8 {
+    fn mm_slowest_responder(&self) -> Option<u8> {
         self.s().mm().slowest_responder()
     }
-    fn mm_slowest_client_cpu(&self) -> u8 {
+    fn mm_slowest_client_cpu(&self) -> Option<u8> {
         self.s().mm().slowest_client_cpu()
     }
     fn mm_set_force_ct(&self, on: bool) {
@@ -464,6 +465,11 @@ struct Awaited {
     retries: u32,
 }
 
+/// A wait of as many milliseconds as a send interval (without an end while no ticks are sent)
+fn wait_ms(interval: u32) -> Option<Duration> {
+    (interval != NO_TICKS).then(|| Duration::from_millis(interval.into()))
+}
+
 struct PlayerInputs<M> {
     queued: VecDeque<M>,
     restored: Vec<M>,
@@ -514,6 +520,7 @@ pub struct Server<H: ServerHost> {
     current_ct: AtomicU32,
     send_interval: AtomicU32,
     default_send_interval: u32,
+    /// `u32::MAX` before the first tick ([`Self::last_ct_message_id`])
     last_ct_message_id: AtomicU32,
     last_ping_time: AtomicU32,
     max_pts_per_second: u32,
@@ -559,9 +566,9 @@ impl<H: ServerHost> Server<H> {
             game_state: AtomicU8::new(STATE_OPEN),
             current_physics_tick: AtomicU32::new(a.current_physics_tick),
             current_ct: AtomicU32::new(a.current_communications_tick),
-            send_interval: AtomicU32::new(WAIT_INFINITE),
+            send_interval: AtomicU32::new(NO_TICKS),
             default_send_interval: a.default_send_interval,
-            last_ct_message_id: AtomicU32::new(0xffff_ffff),
+            last_ct_message_id: AtomicU32::new(u32::MAX),
             last_ping_time: AtomicU32::new(0),
             max_pts_per_second: a.max_pts_per_second,
             min_pts_per_second: a.min_pts_per_second,
@@ -641,9 +648,9 @@ impl<H: ServerHost> Server<H> {
             self.host.event_set(e);
         }
     }
-    fn wait_event(&self, i: usize, timeout: u32) {
+    fn wait_event(&self, i: usize) {
         if let Some(e) = self.event(i) {
-            self.host.event_wait(e, timeout);
+            self.host.event_wait(e, None);
         }
     }
     fn free_event(&self, i: usize) {
@@ -677,6 +684,9 @@ impl<H: ServerHost> Server<H> {
     }
     fn with_s2aw<R>(&self, f: impl FnOnce(&mut Vec<S2aw<H::Msg>>) -> R) -> R {
         f(&mut self.s2aw.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    fn last_ct_message_id(&self) -> Option<u32> {
+        Some(self.last_ct_message_id.load(SeqCst)).filter(|&number| number != u32::MAX)
     }
     fn awaited(&self) -> Awaited {
         *self.awaited.lock().unwrap_or_else(|e| e.into_inner())
@@ -780,7 +790,7 @@ impl<H: ServerHost> Server<H> {
     // ---- the members
 
     pub fn boot_all_laggers(&self, number: u32) {
-        self.tune().boot_all_laggers(number)
+        self.tune().boot_all_laggers(Some(number))
     }
 
     /// BroadcastMessage: the message to every present player's slot; the first send error stops it and is answered
@@ -1145,7 +1155,7 @@ impl<H: ServerHost> Server<H> {
         }
         self.host.msg_set_slot(&mut tick, true, SLOT_SERVER);
         let id = self.mm().send(&tick, true);
-        self.last_ct_message_id.store(id.unwrap_or(NONE32), SeqCst);
+        self.last_ct_message_id.store(id.unwrap_or(u32::MAX), SeqCst);
         self.current_ct.fetch_add(1, SeqCst);
         self.remove_oos_players();
     }
@@ -1223,8 +1233,8 @@ impl<H: ServerHost> Server<H> {
         }
         self.main_thread.with(|t| self.host.thread_priority(t));
         self.send_thread.with(|t| self.host.thread_priority(t));
-        self.wait_event(EV_MAIN_STARTED, WAIT_INFINITE);
-        self.wait_event(EV_SEND_STARTED, WAIT_INFINITE);
+        self.wait_event(EV_MAIN_STARTED);
+        self.wait_event(EV_SEND_STARTED);
         self.main_thread.with(|t| self.host.thread_name(t, "CommMain"));
         self.send_thread.with(|t| self.host.thread_name(t, "CommSend"));
     }
@@ -1236,7 +1246,7 @@ impl<H: ServerHost> Server<H> {
         }
         for (exit, finished) in [(EV_SEND_EXIT, EV_SEND_FINISHED), (EV_MAIN_EXIT, EV_MAIN_FINISHED)] {
             self.signal(exit);
-            self.wait_event(finished, WAIT_INFINITE);
+            self.wait_event(finished);
         }
     }
 
@@ -1255,7 +1265,7 @@ impl<H: ServerHost> Server<H> {
     /// send-to-all-and-wait's answers awaited (the send interval 3 s meanwhile in a multiplayer game; resent at each
     /// timeout, the laggers booted after the retries); reconnecting clients awaited (20 s, cut to 3 s once all came)
     pub fn main_thread(&self) {
-        let mut saved_send_interval = WAIT_INFINITE;
+        let mut saved_send_interval = NO_TICKS;
         let mut exit = false;
         let mut deadline: u32 = 0;
         let mut timed_out = false;
@@ -1276,7 +1286,7 @@ impl<H: ServerHost> Server<H> {
         self.game_state.store(STATE_OPEN, SeqCst);
         self.send_interval.store(self.default_send_interval, SeqCst);
         self.signal(EV_CHANGE_SEND_INTERVAL);
-        let mut timeout = WAIT_INFINITE;
+        let mut timeout = None;
         loop {
             self.host.round_to_nearest();
             match self.host.wait_any_real(&events, timeout) {
@@ -1286,7 +1296,7 @@ impl<H: ServerHost> Server<H> {
                     self.send_interval.store(self.default_send_interval, SeqCst);
                     self.signal(EV_CHANGE_SEND_INTERVAL);
                     if wait_state == 2 {
-                        timeout = WAIT_INFINITE;
+                        timeout = None;
                         wait_state = 0;
                     }
                 }
@@ -1306,7 +1316,7 @@ impl<H: ServerHost> Server<H> {
                         self.host.msg_set_slot(&mut m, true, SLOT_SERVER);
                         self.mm().send(&m, true);
                         self.game_state.store(STATE_OPEN, SeqCst);
-                        self.send_interval.store(WAIT_INFINITE, SeqCst);
+                        self.send_interval.store(NO_TICKS, SeqCst);
                         self.signal(EV_CHANGE_SEND_INTERVAL);
                     }
                 }
@@ -1331,14 +1341,14 @@ impl<H: ServerHost> Server<H> {
                         self.send_interval.store(3000, SeqCst);
                         self.signal(EV_CHANGE_SEND_INTERVAL);
                     }
-                    timeout = saved_send_interval;
+                    timeout = wait_ms(saved_send_interval);
                     deadline = self.host.real_time().wrapping_add(self.awaited().timeout);
                     retries = 0;
                     wait_state = 1;
                 }
                 WaitAny::Set(6) => {
                     self.host.event_clear(events[6]);
-                    timeout = 1000;
+                    timeout = Some(Duration::from_secs(1));
                     deadline = self.host.real_time().wrapping_add(20000);
                     wait_state = 2;
                 }
@@ -1377,7 +1387,7 @@ impl<H: ServerHost> Server<H> {
                             self.processing_s2aw.store(false, SeqCst);
                             self.send_interval.store(saved_send_interval, SeqCst);
                             self.signal(EV_CHANGE_SEND_INTERVAL);
-                            timeout = WAIT_INFINITE;
+                            timeout = None;
                             wait_state = 0;
                         } else if self.host.real_time() > deadline {
                             retries = retries.wrapping_add(1);
@@ -1385,7 +1395,7 @@ impl<H: ServerHost> Server<H> {
                                 self.boot_all_laggers(number);
                                 self.send_interval.store(self.default_send_interval, SeqCst);
                                 self.signal(EV_CHANGE_SEND_INTERVAL);
-                                timeout = WAIT_INFINITE;
+                                timeout = None;
                             } else {
                                 self.mm().resend(number);
                                 deadline = self.host.real_time().wrapping_add(self.awaited().timeout);
@@ -1407,35 +1417,27 @@ impl<H: ServerHost> Server<H> {
     /// The send thread ("CommSend"): a tick every send interval (50 ms early, the lateness carried to the next),
     /// with a checksum from [`FIRST_CHECKSUM`] on; a forced tick at once; a new interval from the change event
     pub fn send_thread(&self) {
-        let wait = |interval: u32| -> i32 {
-            // (long arithmetic: 32 bits, as on Windows)
-            if interval == WAIT_INFINITE {
-                WAIT_INFINITE as i32
-            } else {
-                let t = interval.wrapping_sub(50) as i32;
-                if t < 0 {
-                    1
-                } else {
-                    t
-                }
-            }
+        // 50 ms early; `drift` is what the last tick was off by (32 bits, as on Windows)
+        let wait = |interval: u32, drift: i32| {
+            let early = (drift as u32).wrapping_add(interval).wrapping_sub(50) as i32;
+            (interval != NO_TICKS).then(|| Duration::from_millis(u64::try_from(early).unwrap_or(1)))
         };
         let mut send_interval = self.send_interval.load(SeqCst);
-        let mut timeout: i32 = wait(send_interval);
+        let mut timeout = wait(send_interval, 0);
         let mut last_time = self.host.time();
         let mut next_checksum = FIRST_CHECKSUM;
         self.signal(EV_SEND_STARTED);
         let events = [self.ev(EV_CHANGE_SEND_INTERVAL), self.ev(EV_SEND_EXIT), self.ev(EV_SEND_FORCE_CT)];
         loop {
             self.host.round_to_nearest();
-            let result = self.host.wait_any(&events, timeout as u32);
+            let result = self.host.wait_any(&events, timeout);
             let now = self.host.time();
             let drift = last_time.wrapping_sub(now).wrapping_add(send_interval) as i32;
             match result {
                 WaitAny::Set(0) => {
                     self.host.event_clear(events[0]);
                     send_interval = self.send_interval.load(SeqCst);
-                    timeout = wait(send_interval);
+                    timeout = wait(send_interval, 0);
                     last_time = now;
                 }
                 WaitAny::Set(1) => {
@@ -1449,12 +1451,12 @@ impl<H: ServerHost> Server<H> {
                         self.send_communications_tick(false, true);
                     }
                     self.mm().set_force_ct(false);
-                    timeout = wait(send_interval);
+                    timeout = wait(send_interval, 0);
                     last_time = now;
                 }
                 WaitAny::TimedOut => {
                     if self.host.sim_mode() && self.sim_game_running() {
-                        timeout = 50;
+                        timeout = Some(Duration::from_millis(50));
                         last_time = now;
                         continue;
                     }
@@ -1464,13 +1466,7 @@ impl<H: ServerHost> Server<H> {
                     } else {
                         self.send_communications_tick(false, true);
                     }
-                    timeout = WAIT_INFINITE as i32;
-                    if send_interval != WAIT_INFINITE {
-                        timeout = (drift as u32).wrapping_add(send_interval).wrapping_sub(50) as i32;
-                        if timeout < 0 {
-                            timeout = 1;
-                        }
-                    }
+                    timeout = wait(send_interval, drift);
                     last_time = (drift as u32).wrapping_add(now);
                 }
                 _ => {}

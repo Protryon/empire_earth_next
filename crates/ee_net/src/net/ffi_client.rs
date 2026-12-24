@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use ee_net_tcp::plugin::{Connection, ProtocolError};
 
@@ -93,7 +94,7 @@ impl<M: Message> QHost for ClFfiHost<M> {
     fn event_clear(&self, e: &native::Event) {
         self.q.event_clear(e)
     }
-    fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
+    fn event_wait(&self, e: &native::Event, timeout: Option<Duration>) -> Wait {
         self.q.event_wait(e, timeout)
     }
     fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<native::Thread> {
@@ -115,13 +116,13 @@ impl<M: Message> QHost for ClFfiHost<M> {
 
 impl<M: Message> ClientHost for ClFfiHost<M> {
     type Connection = Connection;
-    fn wait_any(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
+    fn wait_any(&self, events: &[&native::Event], timeout: Option<Duration>) -> WaitAny {
         native::wait_any(events, timeout)
     }
     fn real_time(&self) -> u32 {
         native::real_time()
     }
-    fn wait_any_real(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
+    fn wait_any_real(&self, events: &[&native::Event], timeout: Option<Duration>) -> WaitAny {
         native::wait_any_real(events, timeout)
     }
     fn thread_priority(&self, t: &native::Thread) {

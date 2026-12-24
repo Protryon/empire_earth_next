@@ -2,6 +2,7 @@
 
 use crate::net::native;
 use crate::net::qhost::{Message, QHost, ThreadBody, Wait};
+use std::time::Duration;
 
 /// A received packet is decoded by the session that owns the network queue. None: it is no message.
 pub type MessageImporter<M> = dyn Fn(&[u8]) -> Option<M> + Send + Sync;
@@ -48,7 +49,7 @@ impl<M: Message> QHost for QueueAdapter<M> {
     fn event_clear(&self, e: &native::Event) {
         native::event_clear(e)
     }
-    fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
+    fn event_wait(&self, e: &native::Event, timeout: Option<Duration>) -> Wait {
         native::event_wait(e, timeout)
     }
     fn thread_new(&self, _kind: u32, name: &str, body: ThreadBody) -> Option<native::Thread> {

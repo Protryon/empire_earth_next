@@ -137,8 +137,8 @@ impl QHost for Replay {
     fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        recorded::wait(self.num(format!("8 e{e} {timeout}")))
+    fn event_wait(&self, e: &usize, timeout: Option<Duration>) -> Wait {
+        recorded::wait(self.num(format!("8 e{e} {}", recorded::timeout(timeout))))
     }
     fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
@@ -334,7 +334,7 @@ impl QHost for Plain {
         self.log(format!("set {e}"));
     }
     fn event_clear(&self, _e: &usize) {}
-    fn event_wait(&self, _e: &usize, _timeout: u32) -> Wait {
+    fn event_wait(&self, _e: &usize, _timeout: Option<Duration>) -> Wait {
         Wait::Set
     }
     fn thread_new(&self, _kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {

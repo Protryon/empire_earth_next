@@ -3,6 +3,7 @@
 //! the client.
 
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use crate::net::handles::NetError;
 
@@ -11,9 +12,6 @@ use crate::net::handles::NetError;
 pub trait Message: Clone + Send + Sync + 'static {}
 
 impl<T: Clone + Send + Sync + 'static> Message for T {}
-
-/// `kTSWaitInfinite`
-pub const WAIT_INFINITE: u32 = 0xffff_ffff;
 
 /// What a wait on one event ended with (`TSEvent::Wait`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +35,12 @@ pub enum WaitAny {
 #[cfg(test)]
 pub(crate) mod recorded {
     use super::{Wait, WaitAny};
+    use std::time::Duration;
+
+    /// A timeout in milliseconds, 0xffffffff for none.
+    pub fn timeout(timeout: Option<Duration>) -> u32 {
+        timeout.map_or(u32::MAX, |timeout| timeout.as_millis().try_into().unwrap())
+    }
 
     /// 0 set, 0x11 (`kErrorTimeout`) timed out, any other failed.
     pub fn wait(status: i64) -> Wait {
@@ -93,8 +97,8 @@ impl<E: Clone> EventSlot<E> {
             host.event_clear(&e);
         }
     }
-    /// `Wait(timeout)`: failed while empty (the original's wait on no event).
-    pub fn wait<H: QHost<Event = E> + ?Sized>(&self, host: &H, timeout: u32) -> Wait {
+    /// `Wait(timeout)` (none: until it is set): failed while empty (the original's wait on no event).
+    pub fn wait<H: QHost<Event = E> + ?Sized>(&self, host: &H, timeout: Option<Duration>) -> Wait {
         self.get().map_or(Wait::Failed, |e| host.event_wait(&e, timeout))
     }
     /// `DestroyEvent`: emptied.
@@ -192,7 +196,7 @@ pub trait QHost {
     fn event_set(&self, e: &Self::Event);
     fn event_clear(&self, e: &Self::Event);
     /// `TSEvent::Wait`
-    fn event_wait(&self, e: &Self::Event, timeout: u32) -> Wait;
+    fn event_wait(&self, e: &Self::Event, timeout: Option<Duration>) -> Wait;
     /// `TSScheduler::CreateThread` of `kind` over `body`: None when it could not start
     fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<Self::Thread>;
     fn thread_name(&self, t: &Self::Thread, name: &str);
