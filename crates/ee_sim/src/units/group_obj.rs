@@ -7,6 +7,7 @@
 
 use crate::astar::request;
 use crate::formations::units::{self as formations, FormationSource};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, UnitKinds};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 
@@ -1807,7 +1808,7 @@ impl PlayerMutation for Arrange {
     fn apply_in(self, world: &mut World) -> Self::Output {
         use super::ag::{unload_heading, Arrangement, FormationFacing, FormationMember, Slot};
         use super::goal_obj::GoalOrder;
-        use super::rust_goal::{BodySnapshot, GOAL_UNLOAD_TRANSPORT};
+        use super::rust_goal::BodySnapshot;
         let Self { group, center, facing } = self;
         let first = *world.groups().get(group)?.units.first()?;
         let yaw = match facing {
@@ -1816,7 +1817,9 @@ impl PlayerMutation for Arrange {
             FormationFacing::Unload(goal) => {
                 let order = GoalOrder::read_in(world.goals(), goal);
                 let destination = match (order.base, order.body) {
-                    (Some(base), BodySnapshot::Unload(u)) if base.kind == GOAL_UNLOAD_TRANSPORT => u.destination(),
+                    (Some(base), BodySnapshot::Unload(u)) if base.kind == EEUnitGoalKind::kGoalUnloadTransport => {
+                        u.destination()
+                    }
                     _ => (0, 0),
                 };
                 let origin = crate::world::UnitView::from_world_handle(world, first).map_or((0, 0), |unit| {
@@ -4598,7 +4601,7 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
 
     // Removing the original first member exposes the simple unit's tile
     // (3,4), not its linked complex unit's physical position.
-    let goal = super::goal_obj::goal_new_in(&mut w, super::rust_goal::GOAL_UNLOAD_TRANSPORT, false, 0);
+    let goal = super::goal_obj::goal_new_in(&mut w, EEUnitGoalKind::kGoalUnloadTransport, false, 0);
     w.goals_mut().set_kind_state(goal, crate::world::GoalKind::Unload(super::unload::EMPTY));
     w.groups_mut().get_mut(g).unwrap().units.remove(0);
     let facing = super::ag::FormationFacing::Unload(Some(goal));

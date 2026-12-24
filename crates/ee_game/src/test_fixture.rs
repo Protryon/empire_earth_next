@@ -258,7 +258,9 @@ pub fn fixture_direct(
             c.f[4] = pick.position.z;
             i64::from(pick.hit)
         }
-        Op::FxGoalKind => GoalId::from_raw(c.h).map_or(0, |goal| gc::goal_kind(goal, sim_world) as i64),
+        Op::FxGoalKind => {
+            GoalId::from_raw(c.h).and_then(|goal| gc::goal_kind(goal, sim_world)).map_or(0, |kind| kind as i64)
+        }
         Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
         Op::FxGoalGatherResource => {
             UnitHandle::opt_u64(ee_sim::units::gather::gather_units_in(sim_world, GoalId::from_raw(c.h)).0) as i64

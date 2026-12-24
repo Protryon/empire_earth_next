@@ -2,6 +2,7 @@ const ACTION_IDLE: u32 = crate::unit_ids::EEUnitActionID::kActionIdle as u32;
 use super::fixture::Event;
 use super::*;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_mock::Mock;
 
 #[test]
@@ -112,7 +113,7 @@ fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
     let mut victim = Box::new(Unit::new(true));
     victim.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
     let (key, target) = world.units_mut().insert(victim, false);
-    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
             target: Some(target),
@@ -138,7 +139,7 @@ fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
     world.class_mut(id).unwrap().fields.unit_type = 0;
     assert!(!update(&mut world, 2700));
     world.class_mut(id).unwrap().fields.unit_type = UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
-    world.goals_mut().get_mut(goal).unwrap().kind = 0;
+    world.goals_mut().get_mut(goal).unwrap().kind = EEUnitGoalKind::kGoalLocation;
     assert!(!update(&mut world, 2700));
     world.goals_mut().remove(goal).unwrap();
     assert!(!update(&mut world, 2700));

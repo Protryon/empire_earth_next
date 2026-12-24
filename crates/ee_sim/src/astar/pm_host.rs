@@ -13,6 +13,7 @@ use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
 use crate::astar::world_view::search_terrain;
 use crate::ids::{GroupId, MapHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::step::{StepUnit, UnitStep};
 use crate::world::UnitView;
@@ -421,7 +422,7 @@ pub(super) fn path_budget(w: &crate::World, unit: Option<UnitHandle>, [from, to]
     if (2..=3).contains(&distance)
         && u.complex_fields().active_group.is_some()
         && u.class_in(w).is_some_and(|c| matches!(c.domains(), Domains::SEA | Domains::SPACE))
-        && u.goal_in(w).is_some_and(|g| g.0 == crate::units::location::GOAL_LOCATION)
+        && u.goal_in(w).is_some_and(|g| g.0 == EEUnitGoalKind::kGoalLocation)
     {
         let order = crate::units::location::get_in(w, u.goal_id());
         if !order.auto_waypoint && (order.location[0].floor() as i64, order.location[1].floor() as i64) == to {
@@ -647,7 +648,7 @@ impl PathRoute {
 }
 /// Resolve the goal header and location from the same borrowed simulation.
 fn auto_waypoint(world: &crate::World, u: &UnitView<'_>) -> Option<[f32; 3]> {
-    if u.goal_in(world)?.0 != crate::units::location::GOAL_LOCATION {
+    if u.goal_in(world)?.0 != EEUnitGoalKind::kGoalLocation {
         return None;
     }
     let crate::world::goal::GoalKind::Location(g) = world.goals().kind_state(u.goal_id())? else {
@@ -707,9 +708,9 @@ mod tests {
 
     #[test]
     fn failed_graph_uses_the_auto_waypoint_and_counts_detached_requests_without_history() {
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::units::location::EeUnitsLocationGoal;
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         let waypoint = EeUnitsLocationGoal { location: [3.75, -2.5, 0.], auto_waypoint: true, ..Default::default() };
         world.goals_mut().set_kind_state(goal, crate::world::goal::GoalKind::Location(waypoint));
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -737,7 +738,7 @@ mod tests {
 
     #[test]
     fn only_nearby_group_berths_at_a_corner_use_the_local_budget() {
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::units::location::EeUnitsLocationGoal;
         for (domain, terrain) in [(Domains::SEA, 1), (Domains::SPACE, 12)] {
             let mut world = crate::World::new();
             let mut map = Box::new(crate::world::Map::new(1.));
@@ -761,7 +762,7 @@ mod tests {
             class.fields.domains = domain;
             class.fields.terrain_types[terrain as usize] = true;
             world.unit_classes_mut().insert(id, class);
-            let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+            let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
             let order = EeUnitsLocationGoal { location: [6.5, 6.5, 0.], ..Default::default() };
             world.goals_mut().set_kind_state(goal, crate::world::goal::GoalKind::Location(order));
             let mut ship = Box::new(crate::world::Unit::new(true));

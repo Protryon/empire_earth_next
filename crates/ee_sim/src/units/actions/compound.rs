@@ -274,7 +274,7 @@ impl ActionReads<'_> {
                 |world, unit| {
                     let id = unit?.complex.goal_state?;
                     let goal = world.goals().get(id)?;
-                    if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+                    if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit {
                         return None;
                     }
                     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };

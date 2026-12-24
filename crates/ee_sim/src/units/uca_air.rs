@@ -31,7 +31,7 @@ pub struct FlightOrder {
     targets_enemies: bool,
     cruise: f32,
     goal: Option<GoalId>,
-    kind: u8,
+    kind: Option<K>,
     flag: bool,
     target: Option<UnitHandle>,
     projectile: bool,
@@ -40,7 +40,7 @@ pub struct FlightOrder {
 
 impl FlightOrder {
     fn secondary_tile(&self) -> Option<Option<[i32; 2]>> {
-        if self.goal.is_none() || self.kind != K::kGoalAttackUnit as u8 {
+        if self.goal.is_none() || self.kind != Some(K::kGoalAttackUnit) {
             return None;
         }
         Some(self.target.is_some().then_some(if self.target_tile[0] == NO_TILE {
@@ -58,7 +58,7 @@ impl FlightOrder {
         let aircraft = crate::units::rec::unit_and_class_in(world, unit);
         let goal = retained.unwrap_or_else(|| aircraft?.0.complex.goal_state);
         let record = world.goals().get(goal);
-        let kind = record.map_or(0, |g| g.kind);
+        let kind = record.map(|g| g.kind);
         let state = world.goals().kind_state(goal);
         let target = match state {
             Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
@@ -66,15 +66,15 @@ impl FlightOrder {
             _ => None,
         };
         let destination = super::rec::unit_and_class_in(world, target);
-        let point = if kind == K::kGoalLocation as u8 || kind == K::kGoalHealUnit as u8 {
+        let point = if kind == Some(K::kGoalLocation) || kind == Some(K::kGoalHealUnit) {
             let p = crate::units::goal_calls::goal_location_point_any_in(world, goal);
             [p.x, p.y, p.z]
-        } else if kind == K::kGoalAttackGround as u8 {
+        } else if kind == Some(K::kGoalAttackGround) {
             match state {
                 Some(crate::world::GoalKind::AttackGround(g)) => g.target.map(f32::from_bits),
                 _ => [0.; 3],
             }
-        } else if kind == K::kGoalAttackUnit as u8 {
+        } else if kind == Some(K::kGoalAttackUnit) {
             destination.map_or([0.; 3], |(u, c)| FlightTarget::read(world, u, c).point)
         } else {
             [0.; 3]
@@ -200,7 +200,7 @@ impl BombLaunch {
             gravity: projectile.map_or(0., |c| c.fields.acceleration),
             speed: stats.map_or(0., |s| s.fields.launch_speed),
             scale: stats.map_or(0., |s| s.fields.scale),
-            attack: goal.is_some_and(|g| g.kind == K::kGoalAttackUnit as u8),
+            attack: goal.is_some_and(|g| g.kind == K::kGoalAttackUnit),
         }
     }
 }
@@ -417,12 +417,12 @@ fn follow_order<H: UcaRust + ?Sized>(
     let UnitQueries { unit, class } = actor;
     let mut target = [0.; 3];
     let FlightOrder { goal, kind, projectile, point, target_tile, .. } = order;
-    if kind == K::kGoalLocation as u8 || kind == K::kGoalHealUnit as u8 || kind == K::kGoalAttackGround as u8 {
+    if kind == Some(K::kGoalLocation) || kind == Some(K::kGoalHealUnit) || kind == Some(K::kGoalAttackGround) {
         target = point;
-    } else if kind == K::kGoalPatrol as u8 {
+    } else if kind == Some(K::kGoalPatrol) {
         let [x, y] = target_tile;
         target = [x as f32 + 0.5, y as f32 + 0.5, 0.];
-    } else if kind == K::kGoalExplore as u8 {
+    } else if kind == Some(K::kGoalExplore) {
         target = h.explore_center(goal, sim_world);
         if target[0] <= 0.5 && target[1] <= 0.5 {
             h.start_action(unit, ACTION_FIND_UNEXPLORED_AREA, sim_world);
@@ -432,12 +432,12 @@ fn follow_order<H: UcaRust + ?Sized>(
                 if matches!(h.traffic_type(unit, sim_world), 2 | 4) { ACTION_CONTINUE_TO_TAXI } else { ACTION_TAKEOFF };
             h.start_action(unit, action, sim_world);
         }
-    } else if kind == K::kGoalUnloadTransport as u8 {
+    } else if kind == Some(K::kGoalUnloadTransport) {
         target = h.goal_location(goal, sim_world);
     } else {
         if projectile {
             h.drop_location(unit, &mut target, sim_world);
-        } else if kind == K::kGoalAttackUnit as u8 {
+        } else if kind == Some(K::kGoalAttackUnit) {
             target = point;
         }
     }
@@ -613,7 +613,7 @@ pub(crate) fn landable_path<H: UcaRust + ?Sized>(
 ) {
     let FlightOrder { goal, kind, origin: position, .. } = h.flight_order((class, unit), None, sim_world);
     let mut target = [0.0f32; 3];
-    if kind == K::kGoalAttackUnit as u8 {
+    if kind == Some(K::kGoalAttackUnit) {
         let enemy = h.drop_location(unit, &mut target, sim_world);
         let AttackProfile { range, moving, .. } = h.attack_profile(unit, enemy, sim_world);
         if moving && h.hit_distance_squared(unit, enemy, sim_world) > range * range {
@@ -622,7 +622,7 @@ pub(crate) fn landable_path<H: UcaRust + ?Sized>(
     } else {
         h.destination(unit, goal, &mut target, sim_world);
         let after = h.flight_order((class, unit), Some(goal), sim_world);
-        if after.kind == K::kGoalExplore as u8 {
+        if after.kind == Some(K::kGoalExplore) {
             target[2] = after.cruise;
         }
     }
@@ -939,7 +939,7 @@ pub fn air_animal_path<H: UcaRust + ?Sized>(
 ) {
     let mut target = [0.0f32; 3];
     let FlightOrder { goal, kind, origin: position, .. } = h.flight_order((class, unit), None, sim_world);
-    if kind == K::kGoalAttackUnit as u8 {
+    if kind == Some(K::kGoalAttackUnit) {
         let enemy = h.drop_location(unit, &mut target, sim_world);
         let range = h.attack_profile(unit, enemy, sim_world).range;
         if h.hit_distance_squared(unit, enemy, sim_world) > range * range {
@@ -949,7 +949,7 @@ pub fn air_animal_path<H: UcaRust + ?Sized>(
         h.destination(unit, goal, &mut target, sim_world);
     }
     let after = h.flight_order((class, unit), Some(goal), sim_world);
-    if after.kind == K::kGoalExplore as u8 {
+    if after.kind == Some(K::kGoalExplore) {
         target[2] = after.cruise;
     }
     h.path_toward(unit, position, target, true, sim_world);
@@ -996,7 +996,7 @@ pub fn helicopter_path<H: UcaRust + ?Sized>(
     let (position, target) = {
         let mut target = [0.0f32; 3];
         let FlightOrder { goal, kind, origin: position, .. } = h.flight_order((class, unit), None, sim_world);
-        if kind == K::kGoalAttackUnit as u8 {
+        if kind == Some(K::kGoalAttackUnit) {
             let mut enemy = [0.0f32; 3];
             h.drop_location(unit, &mut enemy, sim_world);
             target = h.aim_point(unit, enemy);
@@ -1004,7 +1004,7 @@ pub fn helicopter_path<H: UcaRust + ?Sized>(
             h.destination(unit, goal, &mut target, sim_world);
         }
         let after = h.flight_order((class, unit), Some(goal), sim_world);
-        if after.kind == K::kGoalExplore as u8 {
+        if after.kind == Some(K::kGoalExplore) {
             target[2] = after.cruise;
         }
         h.landing_point(unit, &mut target);

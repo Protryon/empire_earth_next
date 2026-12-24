@@ -3,6 +3,7 @@
 //! can run without retaining an arena borrow.
 
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::graphic_effects::GraphicEffectId;
@@ -625,9 +626,7 @@ impl SiteData for crate::World {
     fn calamity_cast(&self, unit: Option<UnitHandle>) -> Option<Cast> {
         let goal = super::unit_queries::UnitQueries { unit, class: None }.resolve(self).current_goal();
         let (target, technology) = match goal.record.map(|record| &record.state) {
-            Some(crate::world::GoalKind::Calamity(cast))
-                if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) =>
-            {
+            Some(crate::world::GoalKind::Calamity(cast)) if goal.is_kind(EEUnitGoalKind::kGoalCastCalamity) => {
                 (cast.goal_location_in(self), cast.technology())
             }
             _ => ([0.; 3], 0),
@@ -648,7 +647,7 @@ impl SiteData for crate::World {
     fn attack_goal(&self, unit: Option<UnitHandle>) -> Option<GoalId> {
         let goal = self.units().get_by_handle(unit)?.complex.active_goal?;
         let kind = crate::units::goal_obj::goal_kind_at_in(self, goal);
-        (kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8).then_some(goal)
+        (kind == Some(EEUnitGoalKind::kGoalAttackUnit)).then_some(goal)
     }
     fn attack_target(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
         let Some(crate::world::goal::GoalKind::AttackUnit(attack)) = self.goals().kind_state(goal) else { return None };
@@ -1610,7 +1609,7 @@ impl WaitingWorkers for super::uu_cases::View<'_> {
             return None;
         }
         let goal = complex.complex.goal_state?;
-        if goal_obj::goal_kind_at_in(w, goal) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
+        if goal_obj::goal_kind_at_in(w, goal) != Some(EEUnitGoalKind::kGoalGather) {
             return None;
         }
         Some((complex.key(), gather::resource_of_in(w, goal)))

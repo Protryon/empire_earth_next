@@ -9,11 +9,11 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::host::LoadTraits;
 
 const NONE: u32 = u32::MAX;
 const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-const GOAL_LOAD_GARRISON: u8 = 12;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 
@@ -127,7 +127,7 @@ pub trait UhHost: PlacementServices + UnitOrders {
     fn pg_dereference(&mut self, group: PatrolGroupId, sim_world: &mut crate::World);
     fn new_load(
         &mut self,
-        kind: u8,
+        kind: EEUnitGoalKind,
         carrier: u32,
         passengers: &[u32],
         arg: bool,
@@ -311,9 +311,10 @@ impl Target<'_> {
     }
 
     /// Garrison orders use the queued state. Transports use the active goal.
-    pub(super) fn load_goal(&self, kind: u8) -> Option<GoalId> {
+    pub(super) fn load_goal(&self, kind: EEUnitGoalKind) -> Option<GoalId> {
         let unit = self.unit()?;
-        let goal = if kind == GOAL_LOAD_GARRISON { unit.complex.goal_state } else { unit.complex.active_goal };
+        let goal =
+            if kind == EEUnitGoalKind::kGoalLoadGarrison { unit.complex.goal_state } else { unit.complex.active_goal };
         goal.filter(|&id| self.world.goals().get(id).is_some_and(|goal| goal.kind == kind))
     }
 }
@@ -500,7 +501,7 @@ pub fn garrison_rally_load<H: UhHost + ?Sized>(
     garrison: u32,
     sim_world: &mut crate::World,
 ) -> Option<GoalId> {
-    let load = h.new_load(GOAL_LOAD_GARRISON, garrison, &[], true, sim_world);
+    let load = h.new_load(EEUnitGoalKind::kGoalLoadGarrison, garrison, &[], true, sim_world);
     if !h.load_valid(load, sim_world) {
         h.delete_goal(load, sim_world);
         return None;
@@ -602,7 +603,7 @@ pub(crate) mod game {
         }
         fn new_load(
             &mut self,
-            kind: u8,
+            kind: EEUnitGoalKind,
             carrier: u32,
             passengers: &[u32],
             arg: bool,

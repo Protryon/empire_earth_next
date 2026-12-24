@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::ids::{UnitClassHandle, UnitHandle};
-use crate::units::cls_move::k::MV_GOAL_LOCATION;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cls_move::path_toward;
 use crate::units::cls_move::tests::{Mock, MockGoal};
 
@@ -229,7 +229,11 @@ fn take_off_from_the_deck() {
 fn away_from_goal_beyond_one() {
     let sim_world = &mut crate::World::new();
     let (mut m, _c, plane, carrier) = carrier_world();
-    let g = m.goal(MockGoal { kind: MV_GOAL_LOCATION, location: at(20.5, 21.0, 1.0), ..Default::default() });
+    let g = m.goal(MockGoal {
+        kind: Some(EEUnitGoalKind::kGoalLocation),
+        location: at(20.5, 21.0, 1.0),
+        ..Default::default()
+    });
     m.u(plane).goal = g;
     assert!(!is_away_from_goal(&mut m, UnitHandle::from_u64(plane), sim_world));
     m.tags.insert((carrier, 0), at(23.0, 20.0, 1.0));
@@ -318,7 +322,7 @@ fn deck_update_never_moves_a_reused_goal_slot() {
     use crate::units::{location::EeUnitsLocationGoal, step::UnitStep};
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    let kind = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
+    let kind = crate::unit_ids::EEUnitGoalKind::kGoalLocation;
     let id = world.goals_mut().alloc(kind, false, 0);
     world.units_mut().get_mut(key).unwrap().complex.goal_state = Some(id);
     world.goals_mut().set_kind_state(id, crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));

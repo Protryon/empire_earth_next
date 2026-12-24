@@ -9,6 +9,7 @@ use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
 
@@ -20,9 +21,6 @@ use crate::renderer::textures::AnimatedTextureId;
 
 const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
 const EE_GFX_FILL_TECH_NONE: i32 = 100000;
-const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
-const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
-const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
 const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
 const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
@@ -345,9 +343,9 @@ pub fn fill_unit_fields<H: FillHost>(
         if frame.music_follows_battle
             && c.hit_points() != 0
             && c.active_goal_in(world).is_some_and(|(kind, _)| {
-                kind == EE_GFX_FILL_GOAL_ATTACK_UNIT
-                    || kind == EE_GFX_FILL_GOAL_ATTACK_GROUND
-                    || kind == EE_GFX_FILL_GOAL_CAST_CALAMITY
+                kind == EEUnitGoalKind::kGoalAttackUnit
+                    || kind == EEUnitGoalKind::kGoalAttackGround
+                    || kind == EEUnitGoalKind::kGoalCastCalamity
             })
         {
             result.fighting += 1.0;

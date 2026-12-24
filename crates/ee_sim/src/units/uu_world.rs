@@ -15,6 +15,7 @@
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use ee_data::known;
 use std::collections::BTreeMap;
@@ -51,7 +52,6 @@ pub enum WallPlacement<'a> {
 pub mod k2 {
     pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
-    pub const UU_GOAL_BUILD_REPAIR: i32 = 4;
     pub const UU_ACTION_GATHER_RESOURCE: i32 = 4004;
     pub const UU_ACTION_WAIT_FOR_OPEN_POSITION: i32 = 4026;
     pub const UU_ACTION_IDLE: i32 = 5000;
@@ -865,8 +865,7 @@ impl WallCrew {
         _sim_world: &crate::World,
     ) -> Option<UnitHandle> {
         let unit = reader.group_unit(self.group, index);
-        let kind = reader.goal(unit);
-        if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
+        if reader.goal(unit).is_some_and(|kind| kind != EEUnitGoalKind::kGoalBuildRepair) {
             restart.insert(reader.id(unit), unit);
         }
         reader.record_assignment(unit, piece);

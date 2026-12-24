@@ -19,6 +19,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -399,7 +400,7 @@ pub trait PlacementReader {
     fn hostile(&mut self, player: Option<PlayerHandle>, other_id: i32) -> bool;
     fn human(&mut self, player: Option<PlayerHandle>) -> bool;
     fn height(&mut self, tile: Option<TileHandle>) -> f32;
-    fn goal(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn goal(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitGoalKind>;
     fn range(&mut self, unit: Option<UnitHandle>) -> f32;
     fn placement_visible(&mut self, tile: TileHandle, player: Option<PlayerHandle>) -> bool;
     fn linked_part(&mut self, complex: Option<UnitHandle>, next: bool) -> Option<UnitHandle>;
@@ -489,8 +490,8 @@ impl PlacementReader for super::uu_cases::View<'_> {
             .in_world(self.0)
             .map_or(0., |t| crate::world::TileView::from_tile(t).height())
     }
-    fn goal(&mut self, unit: Option<UnitHandle>) -> i32 {
-        UnitView::from_world_handle(self.0, unit).and_then(|u| u.goal_in(self.0)).map_or(-1, |g| i32::from(g.0))
+    fn goal(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitGoalKind> {
+        UnitView::from_world_handle(self.0, unit).and_then(|u| u.goal_in(self.0)).map(|g| g.0)
     }
     fn range(&mut self, unit: Option<UnitHandle>) -> f32 {
         super::unit_queries::UnitQueries { unit, class: None }.resolve(self.0).stats().map_or(0.0, |s| s.range)
@@ -624,7 +625,7 @@ impl<H: UuHost> PlacementReader for H {
     fn height(&mut self, tile: Option<TileHandle>) -> f32 {
         tile.map_or(0., |tile| self.tile_height(tile))
     }
-    fn goal(&mut self, unit: Option<UnitHandle>) -> i32 {
+    fn goal(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitGoalKind> {
         let sim_world = &mut crate::World::new();
         self.goal_kind(unit, sim_world)
     }
@@ -852,7 +853,7 @@ pub trait UuHost {
     #[cfg(test)]
     fn naval_occupied(&mut self, x: i32, y: i32) -> bool;
     /// a complex unit's goal's `kind` (-1: none), `mStats->GetRange()`
-    fn goal_kind(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> i32 {
+    fn goal_kind(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         self.read_placement(|reader| reader.goal(unit), sim_world)
     }
     #[cfg(test)]

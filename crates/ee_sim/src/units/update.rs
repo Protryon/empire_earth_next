@@ -4,6 +4,7 @@
 //! to live unit queries. Timer arithmetic uses the original 32-bit widths.
 
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::physics::lrintf;
 
@@ -49,8 +50,6 @@ const ACTION_UNIT_ROTTING: u32 = 6002;
 const ACTION_FADING_OUT_IN_SPACE: u32 = 6009;
 const ACTION_OPENING: u32 = 15002;
 const ACTION_CLOSING: u32 = 15003;
-/// `kGoalHealUnit` (ee/EEUnitGoal.h; the twelfth round's 13 was wrong: a land medic never worked its heal goal)
-const GOAL_HEAL_UNIT: i32 = 15;
 const UNIT_TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
 const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
 const UNIT_TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
@@ -94,7 +93,7 @@ pub(super) trait TickData {
     fn owner(&self) -> u32;
     fn tile_x(&self) -> i32;
     fn command(&self) -> u32;
-    fn goal_kind(&self) -> i32;
+    fn goal_kind(&self) -> Option<EEUnitGoalKind>;
     fn unit_type(&self) -> u32;
     fn hit_points(&self) -> i32;
     fn family(&self) -> u32;
@@ -463,7 +462,7 @@ impl Read {
             Self::Medic(steps) => {
                 let goal = if t.host.medic() {
                     t.host.heal_search_timer();
-                    (t.host.goal_kind() == GOAL_HEAL_UNIT).then(|| t.host.prepare_heal())
+                    (t.host.goal_kind() == Some(EEUnitGoalKind::kGoalHealUnit)).then(|| t.host.prepare_heal())
                 } else {
                     None
                 };
@@ -705,7 +704,7 @@ mod tests {
         owner: u32,
         tile_x: i32,
         command: u32,
-        goal_kind: i32,
+        goal_kind: Option<EEUnitGoalKind>,
         unit_type: u32,
         hit_points: i32,
         family: u32,
@@ -833,7 +832,7 @@ mod tests {
         fn command(&self) -> u32 {
             self.command
         }
-        fn goal_kind(&self) -> i32 {
+        fn goal_kind(&self) -> Option<EEUnitGoalKind> {
             self.goal_kind
         }
         fn unit_type(&self) -> u32 {
@@ -1157,7 +1156,7 @@ mod tests {
         let mut m = soldier();
         m.tile_x = OFF_MAP;
         m.medic = true;
-        m.goal_kind = 15; // kGoalHealUnit
+        m.goal_kind = Some(EEUnitGoalKind::kGoalHealUnit);
         m.regenerates = true;
         run(UpdateSequence::Land, &mut m, sim_world);
         let o = ops(&m);

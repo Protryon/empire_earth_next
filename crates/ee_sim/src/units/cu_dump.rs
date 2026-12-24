@@ -98,7 +98,10 @@ impl QueueCursor {
                     self.phase = GoalPhase::Waypoints;
                     if let Some(goal) = goal {
                         let kind = goal_obj::goal_kind_at_in(target.world, goal);
-                        text.push_str(&format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32));
+                        text.push_str(&format!(
+                            "OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n",
+                            kind.map_or(0, |kind| kind as i32)
+                        ));
                         return Some(GoalLine::Location(target.current_goal().prepare(GoalAction::Location)));
                     }
                     break;
@@ -126,7 +129,7 @@ impl QueueCursor {
                     text.push_str(&format!(
                         "OUT OF SYNCH DUMP:  Goal Number({:6}) Has a type of:\t{:6}\n",
                         self.index as i32,
-                        i32::from(kind)
+                        kind.map_or(0, |kind| kind as i32)
                     ));
                     self.phase = GoalPhase::Location;
                     GoalLine::Detail(raw)
@@ -342,11 +345,12 @@ impl Description {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::unit_ids::EEUnitGoalKind;
 
     #[test]
     fn diagnostic_queue_length_survives_an_entry_removed_by_a_formatter() {
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(1, true, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
         let mut actor = Box::new(crate::world::Unit::new(true));
         actor
             .push_owned_goal_queue(Box::new(goals::EeUnitsGoalQueue { goals: vec![Some(goal)], ..Default::default() }));
@@ -370,8 +374,8 @@ mod tests {
         use crate::world::game_hooks::GameWorld;
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
         let (id, unit, a, b, effect) = owner.update(|w| {
-            let a = w.goals_mut().alloc(1, true, 0);
-            let b = w.goals_mut().alloc(1, true, 0);
+            let a = w.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
+            let b = w.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
             w.goals_mut().set_kind_state(
                 b,
                 crate::world::GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
@@ -488,7 +492,7 @@ mod tests {
     #[test]
     fn description_outlives_the_unit_and_keeps_the_original_goal_generation() {
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(6, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let mut record = Box::new(crate::world::Unit::new(true));
         record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         record.rts.unit_id = 0x0200_000b;
@@ -507,7 +511,7 @@ mod tests {
         world.units_mut().remove(id);
         world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.goals_mut().remove(goal);
-        let replacement = world.goals_mut().alloc(6, false, 0);
+        let replacement = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         assert!(Description::read(&world, id).is_none());
         assert_eq!(description.goal, Some(goal));
         assert_ne!(description.goal, Some(replacement));

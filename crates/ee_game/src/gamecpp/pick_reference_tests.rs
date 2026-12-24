@@ -5,6 +5,7 @@ use crate::lle::nemsg::{make_fixed, NetMessage};
 use crate::sim_world::WorldCell;
 use ee_sim::ids::{ClassId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use std::panic::Location;
 
 struct Host {
@@ -69,10 +70,9 @@ fn host(state: usize, female: bool) -> Host {
         let goal = ee_sim::units::goal_obj::goal_new_in(
             w,
             match state {
-                1 => 3,
-                2 => 4,
-                3 => 5,
-                _ => 0,
+                0 => EEUnitGoalKind::kGoalLocation,
+                1 => EEUnitGoalKind::kGoalGather,
+                _ => EEUnitGoalKind::kGoalBuildRepair,
             },
             false,
             0,

@@ -3,6 +3,7 @@
 //! Trigger times use wrapping 32-bit arithmetic.
 
 use crate::ids::UnitClassHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cls_condition::{Asked, TriggerReader};
 use crate::units::eu_more::record::UnitEdit;
 use crate::units::rec::UnitRef;
@@ -24,8 +25,8 @@ struct EeUnitsAIState {
     command: i64,
     /// `next_trigger_time`
     next_trigger_time: i64,
-    /// `mGoalState ? mGoalState->mKind : -1`
-    goal_kind: i32,
+    /// the goal's kind
+    goal_kind: Option<EEUnitGoalKind>,
 }
 
 /// Unit fields consumed together before AIStep can invoke any game callbacks.
@@ -50,7 +51,7 @@ impl AIUnit {
             state: EeUnitsAIState {
                 command: i64::from(unit.command_type()),
                 next_trigger_time: i64::from(cx.next_trigger_time),
-                goal_kind: unit.goal_in(world).map_or(-1, |(kind, _)| i32::from(kind)),
+                goal_kind: unit.goal_in(world).map(|(kind, _)| kind),
             },
         }
     }
@@ -60,20 +61,14 @@ impl UnitStep<'_> {
     /// A unit that is gone reads as one with no command and no goal.
     fn read_ai(&self) -> AIUnit {
         self.key.and_then(|key| crate::world::UnitView::from_world_id(self.world, key)).map_or(
-            AIUnit {
-                id: 0,
-                is_citizen: false,
-                command: None,
-                goal: None,
-                state: EeUnitsAIState { goal_kind: -1, ..Default::default() },
-            },
+            AIUnit { id: 0, is_citizen: false, command: None, goal: None, state: EeUnitsAIState::default() },
             |unit| AIUnit::read(self.world, unit),
         )
     }
 
     /// The idle action of a citizen whose gather goal is no longer active.
     fn gather_action(&self, unit: &AIUnit) -> Option<u32> {
-        let gather = unit.is_citizen && unit.state.goal_kind == i32::from(crate::units::gather::GOAL_GATHER);
+        let gather = unit.is_citizen && unit.state.goal_kind == Some(EEUnitGoalKind::kGoalGather);
         if gather {
             inactive_action(self.world, unit.goal)
         } else {
@@ -382,7 +377,7 @@ impl AiStep {
                 }
                 Phase::AfterDrop => {
                     let unit = step.read_ai();
-                    if unit.state.goal_kind < 0 {
+                    if unit.goal.is_none() {
                         self.phase = Phase::AfterStart { check_idle: true };
                         return Some(Effect::Start(EEUnitActionID::kActionIdle as u32));
                     }
@@ -472,18 +467,25 @@ mod tests {
         unit.rts.unit_id = 55;
         unit.complex.is_citizen = true;
         unit.complex.next_trigger_time = u32::MAX;
-        let goal = crate::units::goal_obj::goal_new_in(&mut world, 6, false, 12);
+        let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalGather, false, 12);
         unit.complex.goal_state = Some(goal);
         let (id, _) = world.units_mut().insert(unit, true);
         let read = |w: &crate::World| AIUnit::read(w, crate::world::UnitView::from_world_id(w, id).unwrap());
         let first = read(&world);
         assert_eq!(first.id, 55);
         assert!(first.is_citizen);
-        assert_eq!(first.state, EeUnitsAIState { command: 0, next_trigger_time: i64::from(u32::MAX), goal_kind: 6 });
+        assert_eq!(
+            first.state,
+            EeUnitsAIState {
+                command: 0,
+                next_trigger_time: i64::from(u32::MAX),
+                goal_kind: Some(EEUnitGoalKind::kGoalGather)
+            }
+        );
         let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
         cx.goal_state = None;
         cx.next_trigger_time = 9;
-        assert_eq!(read(&world).state, EeUnitsAIState { command: 0, next_trigger_time: 9, goal_kind: -1 });
+        assert_eq!(read(&world).state, EeUnitsAIState { command: 0, next_trigger_time: 9, goal_kind: None });
     }
     #[test]
     fn gather_inactivity_does_not_reuse_a_previous_action() {
@@ -491,7 +493,7 @@ mod tests {
         let (id, object) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.goal_state), None);
-        let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::gather::GOAL_GATHER, false, 0);
+        let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalGather, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
         assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.goal_state), None);
         world.goals_mut().get_mut(goal).unwrap().is_active = false;
@@ -691,7 +693,7 @@ mod tests {
         );
         let answer = Some(Answer { trigger: OBSTACLE, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
-        let goal = w.goals_mut().alloc(6, false, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         w.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
         UnitEdit::Command(replacement).apply_in(&mut w, handle);
         assert_eq!(
@@ -717,7 +719,7 @@ mod tests {
         );
         let answer = Some(Answer { trigger: OBSTACLE, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
-        let goal = w.goals_mut().alloc(6, false, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         w.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
         UnitEdit::Command(replacement).apply_in(&mut w, handle);
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Camouflage(idle)));
@@ -776,7 +778,7 @@ mod tests {
         let mut ai = AiStep::new();
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!(ai.out.path, 2);
-        let goal = crate::units::goal_obj::goal_new_in(&mut w, crate::units::gather::GOAL_GATHER, false, 0);
+        let goal = crate::units::goal_obj::goal_new_in(&mut w, EEUnitGoalKind::kGoalGather, false, 0);
         w.goals_mut().get_mut(goal).unwrap().is_active = false;
         let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
         cx.goal_state = Some(goal);

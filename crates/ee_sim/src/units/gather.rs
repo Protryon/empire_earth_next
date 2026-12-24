@@ -12,6 +12,7 @@
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
@@ -24,9 +25,6 @@ use crate::units::load::um_floor;
 use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::world::goal::GoalKind;
-
-/// `kGoalGather`
-pub const GOAL_GATHER: u8 = 6;
 
 const ACTION_ADD_RESOURCE_TO_STORAGE: i64 = 4005;
 pub(super) const ACTION_FIND_NEW_RESOURCE: i64 = 4006;
@@ -91,7 +89,9 @@ pub(crate) fn resource_of_in(world: &crate::World, goal: impl Into<Option<GoalId
 /// Every gather goal for `resource`, a unit's active one or not.
 pub(crate) fn goals_for(world: &crate::World, resource: UnitHandle) -> impl Iterator<Item = GoalId> + '_ {
     world.goals().iter().filter_map(move |(id, goal)| match &goal.state {
-        GoalKind::Gather(g) if g.resource.object() == Some(resource) && goal.kind == GOAL_GATHER => Some(id),
+        GoalKind::Gather(g) if g.resource.object() == Some(resource) && goal.kind == EEUnitGoalKind::kGoalGather => {
+            Some(id)
+        }
         _ => None,
     })
 }
@@ -1304,7 +1304,7 @@ impl GatherRead {
     ) -> i64 {
         match (self, args.unit()) {
             (Self::Clone, _) => {
-                let copy = host.new_goal(GOAL_GATHER, args.copy(), sim_world);
+                let copy = host.new_goal(EEUnitGoalKind::kGoalGather, args.copy(), sim_world);
                 create(copy, g.resource.object(), g.storage.object(), host, sim_world);
                 Edit::CopyMotion(g).apply_for(host, copy, sim_world);
                 io.goal = Some(copy);
@@ -1390,7 +1390,7 @@ mod tests {
     fn stopping_reads_the_current_resource_and_resuming_preserves_its_replacement() {
         use crate::units::goal_obj::GoalMutation;
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let gather = Gather { resource: Held::Object(R), waiting: true, ..Gather::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
         let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -1409,7 +1409,7 @@ mod tests {
     #[test]
     fn path_activation_uses_the_last_waypoint_on_the_worker() {
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let gather = Gather { waiting: true, waiting_area: [3., 4., 2.], ..Gather::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
         let mut worker = Box::new(crate::world::Unit::new(true));
@@ -1428,7 +1428,7 @@ mod tests {
     #[test]
     fn reservation_updates_the_original_gather_goal_even_if_the_unit_has_left_its_group() {
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let gather = Gather { resource: Held::Object(R), ..Gather::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
         let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -1447,8 +1447,8 @@ mod tests {
     fn finishing_after_reentry_resets_the_active_path_and_preserves_the_original_order_links() {
         use crate::units::dop_records::RecordUpdate;
         let mut world = crate::World::new();
-        let gather = world.goals_mut().alloc(GOAL_GATHER, false, 0);
-        let next = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+        let gather = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
+        let next = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         for id in [gather, next] {
             let g = world.goals_mut().get_mut(id).unwrap();
             g.path_attempts = 5;
@@ -1477,7 +1477,7 @@ mod tests {
     #[test]
     fn resource_lookup_is_scoped_to_the_goal_arena() {
         let mut world = crate::World::new();
-        let id = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+        let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let goal = id;
         assert_eq!(resource_of_in(&world, goal), None);
         for (resource, expected) in [(Held::Saved(42), None), (Held::Object(R), Some(R)), (Held::None, None)] {
@@ -1755,7 +1755,7 @@ mod tests {
     fn last_resource_release_keeps_old_link_until_resume() {
         use crate::units::goal_obj::GoalMutation;
         let mut w = crate::World::new();
-        let goal = w.goals_mut().alloc(GOAL_GATHER, false, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let (_, old) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let (key, next) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let before = w.units().holders(key).unwrap();
@@ -1789,7 +1789,7 @@ mod tests {
         let (key, unit) = w.units_mut().insert(u, false);
         let before = w.units().holders(key).unwrap();
         for (resource, inc) in [(None, 1), (Some(unit), 3)] {
-            let goal = w.goals_mut().alloc(GOAL_GATHER, false, 0);
+            let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
             NewGather { goal, resource, storage: Some(unit) }.prepare_in(&mut w);
             let Some(GoalKind::Gather(g)) = w.goals().kind_state(goal) else { panic!("missing gather") };
             assert_eq!(g.handles(), (resource, Some(unit)));
@@ -1835,7 +1835,7 @@ mod tests {
     #[test]
     fn live_gather_field_edits_preserve_previous_updates() {
         let sim_world = &mut crate::World::new();
-        let goal = crate::units::goal_obj::goal_new(GOAL_GATHER, false, sim_world);
+        let goal = crate::units::goal_obj::goal_new(EEUnitGoalKind::kGoalGather, false, sim_world);
         Edit::Resource(Held::Object(R)).apply(goal, sim_world);
         Edit::Storage(Held::Object(B)).apply(goal, sim_world);
         assert_eq!(gather_units(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world), (Some(R), Some(B)));
@@ -1946,7 +1946,7 @@ mod tests {
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, unit) = world.units_mut().insert(worker, true);
-        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let arrival = Arrival { goal, center: [12., 0.] };
         Edit::WaitingArea([30., 0., 0.]).apply_in(world.goals_mut(), goal);
         crate::units::step::UnitStep::for_tick(&mut world, unit).acquire_resource(Some(r));

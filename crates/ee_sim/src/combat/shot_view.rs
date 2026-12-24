@@ -260,7 +260,7 @@ impl Shot<'_> {
             .map_or(0, |c| c.unit_set as usize);
         let Some(cx) = UnitView::from_world_handle(w, unit).and_then(|v| v.complex_unit_in(w)) else { return false };
         let Some(goal) = cx.goal_id().and_then(|id| w.goals().get(id)) else { return false };
-        if goal.kind != EEUnitGoalKind::kGoalAttackUnit as u8 {
+        if goal.kind != EEUnitGoalKind::kGoalAttackUnit {
             return false;
         }
         let target = attack_target(w, cx.goal_id());
@@ -636,7 +636,7 @@ mod tests {
             let container_handle = Some(handle);
             let (cargo_id, _) = w.units_mut().insert(Box::new(Unit::new(true)), true);
 
-            let goal_id = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
+            let goal_id = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
             w.goals_mut().get_mut(goal_id).unwrap().state =
                 GoalKind::AttackUnit(EeCombatAttackGoal { target: target_handle, ..Default::default() });
 

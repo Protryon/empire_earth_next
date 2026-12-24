@@ -1,6 +1,7 @@
 //! Unit action changes. The handlers preserve random draws and effect ordering. A callback
 //! can restart this handler or change a linked unit, so no record borrow spans a call.
 
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 
 #[cfg(not(test))]
@@ -244,12 +245,6 @@ const ACTION_EMERGENCY_TAKEOFF: u32 = 1016;
 const ACTION_REQUEST_LANDING: u32 = 1021;
 const ACTION_WAIT_FOR_LANDING_CLEARANCE: u32 = 1009;
 const ACTION_INITIAL_ATTACK_STATE: u32 = 2016;
-const GOAL_NONE: i32 = -1;
-const GOAL_ATTACK_GROUND: i32 = 3;
-const GOAL_LOCATION: i32 = 1;
-const GOAL_LOAD_TRANSPORT: i32 = 7;
-const GOAL_PATROL: i32 = 9;
-const GOAL_EXPLORE: i32 = 10;
 const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
 const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = ee_data::known::unit::SP15_SPACE_CARRIER as u32;
 
@@ -276,7 +271,10 @@ impl ActionReads<'_> {
     }
 
     fn queue_previous_goal(&mut self, sim_world: &crate::World) -> bool {
-        matches!(self.goal(sim_world), GOAL_PATROL | GOAL_LOCATION | GOAL_EXPLORE)
+        matches!(
+            self.goal(sim_world),
+            Some(EEUnitGoalKind::kGoalPatrol | EEUnitGoalKind::kGoalLocation | EEUnitGoalKind::kGoalExplore)
+        )
     }
 }
 
@@ -328,8 +326,12 @@ impl<'w> ActionInput<'w> {
     fn mining_timer(&self) -> Option<i32> {
         (self.command() == ACTION_GATHER_RESOURCE).then(|| self.stats().map_or(0, |s| s.gather_times[2]))
     }
-    fn read_goal(&self) -> i32 {
-        self.live().map_or(0, |(u, _)| u.goal_in(self.host.world).map_or(-1, |g| i32::from(g.0)))
+    fn read_goal(&self) -> Option<EEUnitGoalKind> {
+        self.live()?.0.goal_in(self.host.world).map(|(kind, _)| kind)
+    }
+    /// Only a unit that is still there can lack a goal: one that is gone counts as one that has some goal.
+    fn read_without_goal(&self) -> bool {
+        self.live().is_some_and(|(u, _)| u.goal_id().is_none())
     }
     fn herd(&self) -> bool {
         self.live().is_some_and(|(u, _)| u.complex_fields().herd.is_some())
@@ -347,8 +349,11 @@ impl ActionReads<'_> {
     fn command(&self, sim_world: &crate::World) -> u32 {
         self.current(|input| input.command(), sim_world)
     }
-    fn goal(&self, sim_world: &crate::World) -> i32 {
+    fn goal(&self, sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         self.current(|input| input.read_goal(), sim_world)
+    }
+    fn without_goal(&self, sim_world: &crate::World) -> bool {
+        self.current(|input| input.read_without_goal(), sim_world)
     }
     fn resource_amount(&self, sim_world: &crate::World) -> i32 {
         self.current(|input| input.resource_amount(), sim_world)
@@ -415,11 +420,14 @@ impl ActionReads<'_> {
     fn command(&mut self, _sim_world: &mut crate::World) -> u32 {
         self.host.command()
     }
-    fn goal(&mut self, _sim_world: &crate::World) -> i32 {
-        self.read_goal()
-    }
-    fn read_goal(&mut self) -> i32 {
+    fn goal(&mut self, _sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         self.host.goal_kind()
+    }
+    fn without_goal(&mut self, _sim_world: &crate::World) -> bool {
+        self.read_without_goal()
+    }
+    fn read_without_goal(&mut self) -> bool {
+        self.host.goal_kind().is_none()
     }
     /// a land citizen carrying resources of a class that carries none
     fn carrying(&mut self) -> bool {
@@ -496,7 +504,7 @@ fn base(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
             u.unit_died(sim_world);
         }
         ACTION_REACQUIRE_GOAL => {
-            if u.goal(sim_world) == GOAL_LOAD_TRANSPORT {
+            if u.goal(sim_world) == Some(EEUnitGoalKind::kGoalLoadTransport) {
                 u.goal_step(sim_world);
             }
         }
@@ -532,7 +540,7 @@ fn base(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
         }
         ACTION_GET_NEXT_PATROL_POINT => {
             u.clear_heading(sim_world);
-            if u.goal(sim_world) == GOAL_PATROL {
+            if u.goal(sim_world) == Some(EEUnitGoalKind::kGoalPatrol) {
                 u.goal_step(sim_world);
             }
         }
@@ -554,7 +562,7 @@ fn base(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
             }
         }
         ACTION_TURN_TO_UNIT_FACING => {
-            if !(u.goal(sim_world) == GOAL_LOCATION && u.face_yaw(sim_world)) {
+            if !(u.goal(sim_world) == Some(EEUnitGoalKind::kGoalLocation) && u.face_yaw(sim_world)) {
                 u.set_physics_action(5, sim_world);
                 let animation = u.current(
                     |input| {
@@ -610,14 +618,14 @@ fn base(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
         | ACTION_WAIT_FOR_TRANSPORT
         | ACTION_CANNOT_REACH_CONTAINER
         | ACTION_TURN_TO_FACE_HEALEE => {
-            if u.goal(sim_world) != GOAL_NONE {
+            if !u.without_goal(sim_world) {
                 u.goal_step(sim_world);
             }
         }
         ACTION_SPECIAL_LOCATION => {}
         _ => return,
     }
-    if u.current(|input| input.read_goal() != GOAL_NONE && !input.host.world_clearing(), sim_world) {
+    if u.current(|input| !input.read_without_goal() && !input.host.world_clearing(), sim_world) {
         u.goal_start_time(sim_world);
     }
 }
@@ -668,7 +676,7 @@ fn idle(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
         u.clear_goals(sim_world);
     }
     u.clear_heading(sim_world);
-    if u.goal(sim_world) == GOAL_NONE {
+    if u.without_goal(sim_world) {
         u.cancel_paths(sim_world);
     }
 }
@@ -758,8 +766,7 @@ impl ActionReads<'_> {
     }
     /// a goal other than exploring dropped (`ClearGoals(0)`)
     fn drop_unless_exploring(&mut self, sim_world: &mut crate::World) {
-        let goal = self.goal(sim_world);
-        if goal != GOAL_NONE && goal != GOAL_EXPLORE {
+        if !self.without_goal(sim_world) && self.goal(sim_world) != Some(EEUnitGoalKind::kGoalExplore) {
             self.clear_goals(sim_world);
         }
     }
@@ -785,13 +792,13 @@ fn citizen(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
         | ACTION_MOVE_TO_RESOURCE
         | ACTION_MOVE_TO_STORAGE
         | ACTION_MOVE_TO_REPAIR_SITE => {
-            if u.goal(sim_world) != GOAL_NONE {
+            if !u.without_goal(sim_world) {
                 u.goal_step(sim_world);
             }
             return;
         }
         ACTION_FIND_NEW_STORAGE | ACTION_FIND_STORAGE => {
-            if u.goal(sim_world) != GOAL_NONE {
+            if !u.without_goal(sim_world) {
                 u.goal_step(sim_world);
             } else if u.resource_amount(sim_world) > 0 {
                 u.find_storage_goal(command == ACTION_FIND_NEW_STORAGE, sim_world);
@@ -799,7 +806,7 @@ fn citizen(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
             return;
         }
         ACTION_TASK_SMART_CITIZEN => {
-            if u.current(|input| input.read_goal() != GOAL_NONE && input.host.is_human(), sim_world) {
+            if u.current(|input| !input.read_without_goal() && input.host.is_human(), sim_world) {
                 u.goal_step(sim_world);
             }
             return;
@@ -1079,8 +1086,7 @@ fn landable(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
             // (the attack falls through to facing)
             if command == ACTION_ATTACK_ENEMY_UNIT && u.host.bomber(sim_world) {
                 u.set_commandable(false, sim_world);
-                let goal = u.goal(sim_world);
-                if goal != GOAL_NONE && goal != GOAL_ATTACK_GROUND {
+                if !u.without_goal(sim_world) && u.goal(sim_world) != Some(EEUnitGoalKind::kGoalAttackGround) {
                     u.bomber_ground_goal(sim_world);
                 }
             }
@@ -1261,7 +1267,7 @@ mod tests {
         pub(super) bomber: bool,
         pub(super) commandable: bool,
         pub(super) command: u32,
-        pub(super) goal_kind: i32,
+        pub(super) goal_kind: Option<EEUnitGoalKind>,
         pub(super) unit_type: u32,
         pub(super) herd: bool,
         pub(super) game_time: i32,
@@ -1369,7 +1375,7 @@ mod tests {
         pub(super) fn command(&mut self) -> u32 {
             self.command
         }
-        pub(super) fn goal_kind(&mut self) -> i32 {
+        pub(super) fn goal_kind(&mut self) -> Option<EEUnitGoalKind> {
             self.goal_kind
         }
         pub(super) fn unit_type(&mut self) -> u32 {
@@ -1387,7 +1393,7 @@ mod tests {
         }
     }
     fn unit(command: u32) -> Mock {
-        Mock { command, goal_kind: GOAL_NONE, ..Default::default() }
+        Mock { command, goal_kind: None, ..Default::default() }
     }
     #[test]
     fn missing_death_cues_do_not_skip_later_edits() {
@@ -1419,11 +1425,11 @@ mod tests {
     fn unhandled_commands_skip_the_start_time() {
         let sim_world = &mut crate::World::new();
         let mut m = unit(12345);
-        m.goal_kind = GOAL_LOCATION;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalLocation);
         assert_eq!(ops(&run(ActionSequence::Base, &mut m, sim_world)), vec![ActionNote::ReleaseHealEffect]);
         // a handled one with a goal restarts it, not while the world is cleared
         let mut m = unit(ACTION_SPECIAL_LOCATION);
-        m.goal_kind = GOAL_LOCATION;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalLocation);
         assert_eq!(
             ops(&run(ActionSequence::Base, &mut m, sim_world)),
             vec![ActionNote::ReleaseHealEffect, ActionNote::GoalStartTime]
@@ -1483,7 +1489,7 @@ mod tests {
         m.category = EEUnitCategory::kUnitCategoryNavalCitizen;
         m.container = true;
         m.queued_goals = true;
-        m.goal_kind = GOAL_PATROL;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalPatrol);
         let log = run(ActionSequence::Base, &mut m, sim_world);
         assert_eq!(m.random_reads, 0);
         assert!(log.contains(&(ActionNote::SetAnimation, 2, 0)));
@@ -1553,7 +1559,7 @@ mod tests {
         assert!(run(ActionSequence::Base, &mut m, sim_world).contains(&(ActionNote::SetAnimation, 0xd, 0)));
         // turning: the location goal's yaw ends it; a carrier already walking loaded falls to the next tests
         let mut m = unit(ACTION_TURN_TO_UNIT_FACING);
-        m.goal_kind = GOAL_LOCATION;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalLocation);
         m.face_yaw = true;
         assert_eq!(
             ops(&run(ActionSequence::Base, &mut m, sim_world)),
@@ -1587,7 +1593,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         // returning to the contact location behind a patrol
         let mut m = unit(ACTION_RETURN_TO_INITIAL_CONTACT_LOCATION);
-        m.goal_kind = GOAL_PATROL;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalPatrol);
         assert_eq!(
             run(ActionSequence::Base, &mut m, sim_world)[1..].to_vec(),
             vec![
@@ -1614,7 +1620,7 @@ mod tests {
         let mut m = unit(ACTION_UNLOAD_TRANSPORT);
         assert_eq!(run(ActionSequence::Base, &mut m, sim_world).len(), 1);
         m.log.clear();
-        m.goal_kind = 7;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalLoadTransport);
         assert_eq!(
             ops(&run(ActionSequence::Base, &mut m, sim_world))[1..].to_vec(),
             vec![ActionNote::GoalStep, ActionNote::GoalStartTime]
@@ -1736,14 +1742,17 @@ mod tests {
         citizen.complex.container = Some(crate::ids::UnitId::from_parts(9, 1));
         citizen.complex.herd = crate::ids::HerdHandle::from_raw(1);
         citizen.complex.command = Some(crate::units::script::fixture_command(&mut w, ACTION_GATHER_RESOURCE));
-        let goal = crate::units::goal_obj::goal_new_in(&mut w, GOAL_LOCATION as u8, false, 12);
+        let goal = crate::units::goal_obj::goal_new_in(&mut w, EEUnitGoalKind::kGoalLocation, false, 12);
         citizen.complex.goal_state = Some(goal);
         goals::grow_unit_goal_queues(&mut citizen, 1);
         citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2].map(crate::ids::GoalId::tagged));
         let (key, unit) = w.units_mut().insert(citizen, false);
         let queries = UnitQueries { unit, class: None };
         let actor = ActionInput { host: queries.resolve(&w) };
-        assert_eq!((actor.domains(), actor.read_goal(), actor.read_unit_type()), (Domains::LAND, GOAL_LOCATION, 77));
+        assert_eq!(
+            (actor.domains(), actor.read_goal(), actor.read_unit_type()),
+            (Domains::LAND, Some(EEUnitGoalKind::kGoalLocation), 77)
+        );
         assert!(actor.herd() && actor.carrying() && actor.keep_orders());
         assert!(actor.read_fire_over_walls());
         assert_eq!(actor.mining_timer(), Some(123));
@@ -1760,7 +1769,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         // a work action steps the goal and ends (no common handling)
         let mut m = unit(ACTION_GATHER_RESOURCE);
-        m.goal_kind = 6;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalGather);
         assert_eq!(ops(&run(ActionSequence::Citizen, &mut m, sim_world)), vec![ActionNote::GoalStep]);
         assert!(run(ActionSequence::Citizen, &mut unit(ACTION_MOVE_TO_REPAIR_SITE), sim_world).is_empty());
         // the storage search with no goal and a load: the new storage flag
@@ -1773,7 +1782,7 @@ mod tests {
         assert!(run(ActionSequence::Citizen, &mut unit(ACTION_FIND_STORAGE), sim_world).is_empty());
         // the smart task: a human's goal only
         let mut m = unit(ACTION_TASK_SMART_CITIZEN);
-        m.goal_kind = 4;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalBuildRepair);
         assert!(run(ActionSequence::Citizen, &mut m, sim_world).is_empty());
         m.is_human = true;
         assert_eq!(ops(&run(ActionSequence::Citizen, &mut m, sim_world)), vec![ActionNote::GoalStep]);
@@ -1906,7 +1915,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         // circling: the goal dropped unless exploring, the side by the draw, the height
         let mut m = unit(ACTION_CIRCLE);
-        m.goal_kind = GOAL_PATROL;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalPatrol);
         m.random = 0.75;
         assert_eq!(
             run(ActionSequence::AirAnimal, &mut m, sim_world),
@@ -1920,7 +1929,7 @@ mod tests {
             ]
         );
         let mut m = unit(ACTION_CIRCLE);
-        m.goal_kind = GOAL_EXPLORE;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalExplore);
         assert!(!ops(&run(ActionSequence::AirAnimal, &mut m, sim_world)).contains(&ActionNote::ClearGoals));
         // taking off: then flying and the waypoint's height
         assert_eq!(
@@ -2014,7 +2023,7 @@ mod tests {
         // a bomber's attack: not commandable, a ground goal, then facing's order and the common handling
         let mut m = unit(ACTION_ATTACK_ENEMY_UNIT);
         m.bomber = true;
-        m.goal_kind = 2;
+        m.goal_kind = Some(EEUnitGoalKind::kGoalAttackUnit);
         assert_eq!(
             ops(&run(ActionSequence::Landable, &mut m, sim_world))[..4].to_vec(),
             vec![

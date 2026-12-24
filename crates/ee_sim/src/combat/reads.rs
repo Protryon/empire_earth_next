@@ -8,6 +8,7 @@
 //! where and when the original makes them (several reach C++ code that records captures of its own). The facing test
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
+use crate::unit_ids::EEUnitGoalKind;
 use crate::world::UnitView;
 use std::cell::RefCell;
 #[cfg(test)]
@@ -308,7 +309,8 @@ impl Projectile {
         let position = Ge3DPoint { x, y, z };
         let [x, y, z] = u.contact_location();
         let goal = Ge3DPoint { x, y, z };
-        let attack = u.class_in(world).is_some() && u.goal_in(world).is_some_and(|g| g.0 == 2);
+        let attack =
+            u.class_in(world).is_some() && u.goal_in(world).is_some_and(|g| g.0 == EEUnitGoalKind::kGoalAttackUnit);
         Self {
             position,
             goal,

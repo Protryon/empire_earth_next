@@ -1,20 +1,18 @@
 //! Complex unit staging for saved unit goals. Read through
 //! the live section without publishing a unit, starting its action, or
 //! looking up another unit before all of the saved IDs have been decoded.
+use crate::unit_ids::EEUnitGoalKind;
 use crate::{
-    combat::{
-        goal_attack::{EeCombatAttackGoal, SavedAttack},
-        goal_dispatch::GOAL_ATTACK_UNIT,
-    },
+    combat::goal_attack::{EeCombatAttackGoal, SavedAttack},
     units::{
-        build::{Build, GOAL_BUILD_REPAIR},
+        build::Build,
         dop_load::{self, EeUnitsLiveState, Restore},
         dop_records::UnitEdit,
         explore::Explore,
-        gather::{Gather, GOAL_GATHER},
+        gather::Gather,
         goals::GoalTimer,
-        location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        rust_goal::{GoalBase, Held, GOAL_EXPLORE},
+        location::EeUnitsLocationGoal,
+        rust_goal::{GoalBase, Held},
         save_prim::{NativeFields, Primitive, SaveIo},
         unit_load::{self, Loader, SavedPose},
         unit_save::EeUnitsUnitSaveIn,
@@ -70,8 +68,9 @@ impl NativeQueue {
                 },
                 inactive: crate::save_versions::EESaveHasInactiveGoals(version.0, version.1) && file.flag()?,
             };
+            let kind = EEUnitGoalKind::from_id(kind.into()).ok_or("unsupported active native goal")?;
             let order = match kind {
-                GOAL_LOCATION => NativeOrder::Location(EeUnitsLocationGoal {
+                EEUnitGoalKind::kGoalLocation => NativeOrder::Location(EeUnitsLocationGoal {
                     location: point(file)?,
                     forced_move: file.flag()?,
                     yaw: f32::from_bits(file.number()?),
@@ -80,7 +79,7 @@ impl NativeQueue {
                     group_movement: file.flag()?,
                     group_path_state: file.number()?.try_into().map_err(|_| "invalid group path state")?,
                 }),
-                GOAL_ATTACK_UNIT => NativeOrder::Attack(EeCombatAttackGoal {
+                EEUnitGoalKind::kGoalAttackUnit => NativeOrder::Attack(EeCombatAttackGoal {
                     target: None,
                     attacker: None,
                     saved: Some(SavedAttack { target: file.number()?, attacker: file.number()? }),
@@ -89,7 +88,7 @@ impl NativeQueue {
                     location: [file.number()?, file.number()?, file.number()?],
                     sidestep: file.number()?,
                 }),
-                GOAL_GATHER => NativeOrder::Gather(Gather {
+                EEUnitGoalKind::kGoalGather => NativeOrder::Gather(Gather {
                     resource: Held::Saved(file.number()?),
                     storage: Held::Saved(file.number()?),
                     gathering: file.flag()?,
@@ -99,7 +98,7 @@ impl NativeQueue {
                 }),
                 // All supported save versions carry the saved construction
                 // site. The target's class and technology need pointer repair.
-                GOAL_BUILD_REPAIR => NativeOrder::Build(Build {
+                EEUnitGoalKind::kGoalBuildRepair => NativeOrder::Build(Build {
                     target: Held::Saved(file.number()?),
                     worker_counted: file.flag()?,
                     first_tick_adjusted: file.flag()?,
@@ -109,7 +108,7 @@ impl NativeQueue {
                     center: point(file)?,
                     ..Build::empty()
                 }),
-                GOAL_EXPLORE => NativeOrder::Explore(Explore::read_native(file)?),
+                EEUnitGoalKind::kGoalExplore => NativeOrder::Explore(Explore::read_native(file)?),
                 _ => return Err("unsupported active native goal"),
             };
             goals.push((base, order));
@@ -346,17 +345,17 @@ mod tests {
     fn staged_goals_preserve_ids_path_attempts_and_timer() {
         for minor in [283, 284, 285] {
             let mut bytes = 2u32.to_le_bytes().to_vec();
-            for kind in [GOAL_LOCATION, GOAL_ATTACK_UNIT] {
-                bytes.push(kind);
+            for kind in [EEUnitGoalKind::kGoalLocation, EEUnitGoalKind::kGoalAttackUnit] {
+                bytes.push(kind as u8);
                 words(&mut bytes, &[5000]);
                 bytes.push(1);
-                words(&mut bytes, &[u32::from(kind)]);
+                words(&mut bytes, &[kind as u32]);
                 bytes.push(0);
                 words(&mut bytes, &[30, 22]);
                 if minor >= 284 {
                     words(&mut bytes, &[7]);
                 }
-                if kind == GOAL_LOCATION {
+                if kind == EEUnitGoalKind::kGoalLocation {
                     words(&mut bytes, &[1f32.to_bits(), 2f32.to_bits(), 0]);
                     bytes.push(1);
                     words(&mut bytes, &[3f32.to_bits()]);
@@ -388,18 +387,18 @@ mod tests {
     #[test]
     fn staged_ai_goals_keep_ghost_ids_construction_flags_and_search_tiles() {
         let mut bytes = 3u32.to_le_bytes().to_vec();
-        for kind in [GOAL_GATHER, GOAL_BUILD_REPAIR, GOAL_EXPLORE] {
-            bytes.push(kind);
+        for kind in [EEUnitGoalKind::kGoalGather, EEUnitGoalKind::kGoalBuildRepair, EEUnitGoalKind::kGoalExplore] {
+            bytes.push(kind as u8);
             bytes.extend([0; 22]);
             match kind {
-                GOAL_GATHER => {
+                EEUnitGoalKind::kGoalGather => {
                     words(&mut bytes, &[42, u32::MAX]);
                     bytes.push(1);
                     words(&mut bytes, &[1f32.to_bits(), 0, 0]);
                     bytes.push(0);
                     words(&mut bytes, &[2f32.to_bits(), 0, 0]);
                 }
-                GOAL_BUILD_REPAIR => {
+                EEUnitGoalKind::kGoalBuildRepair => {
                     words(&mut bytes, &[9]);
                     bytes.extend([1, 0]);
                     words(&mut bytes, &[(-7i32) as u32]);

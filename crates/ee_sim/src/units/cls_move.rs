@@ -21,6 +21,7 @@
 use crate::combat::goal_attack::Sidestep;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitGoalKind;
 
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 use crate::units::uu::EeUnitsUuUnit;
@@ -31,9 +32,6 @@ use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2};
 /// The C++ enums the bodies test.
 /// cbindgen:ignore
 pub mod k {
-    pub const MV_GOAL_LOCATION: i32 = 1;
-    pub const MV_GOAL_ATTACK_UNIT: i32 = 2;
-    pub const MV_GOAL_EXPLORE: i32 = 10;
     pub const MV_ACTION_FIND_NEW_RESOURCE: i32 = 4006;
     pub const MV_ACTION_IDLE: i32 = 5000;
     pub const MV_ACTION_PREPARE_TO_MOVE: i32 = 8000;
@@ -152,7 +150,7 @@ impl super::step::UnitStep<'_> {
         }
         const RESOURCE_WOOD: u32 = 3;
         let link = super::goal_obj::GoalLink::read(self.world, goal);
-        let wood = link.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather)
+        let wood = link.is_kind(EEUnitGoalKind::kGoalGather)
             && self
                 .world
                 .units()
@@ -167,7 +165,7 @@ impl super::step::UnitStep<'_> {
         class: Option<UnitClassHandle>,
         attack: Option<GoalId>,
     ) -> (i32, Option<Ge3DPoint>) {
-        if self.world.goals().get(attack).is_some_and(|g| i32::from(g.kind) == MV_GOAL_ATTACK_UNIT) {
+        if self.world.goals().get(attack).is_some_and(|g| g.kind == EEUnitGoalKind::kGoalAttackUnit) {
             Sidestep::Reset.apply_in(self.world, attack);
         }
         Route::read(self.world, class, self.world.units().get_by_handle(self.handle)).start()
@@ -183,7 +181,7 @@ impl super::goal_obj::GoalMutation for FleeGoal {
     type Pending = (GoalId, bool);
 
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
-        let keep = world.goals().get(self.previous).is_some_and(|goal| i32::from(goal.kind) == MV_GOAL_EXPLORE);
+        let keep = world.goals().get(self.previous).is_some_and(|goal| goal.kind == EEUnitGoalKind::kGoalExplore);
         let goal = super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
             location: [self.to[0], self.to[1], 0.],
             forced_move: true,
@@ -908,9 +906,10 @@ pub(super) fn base_has_arrived(world: &crate::World, unit: &crate::world::Unit, 
     let count = path.map_or(0, |list| list.len() as i32);
     let intermediate = count > 1
         || unit.complex.goal_state.and_then(|id| world.goals().get(id)).is_some_and(|goal| {
-            let kind = i32::from(goal.kind);
-            kind == MV_GOAL_EXPLORE
-                || (kind == MV_GOAL_LOCATION && unit.owned_goal_queue(0).is_some_and(|q| q.goals.len() as i32 > 1))
+            let kind = goal.kind;
+            kind == EEUnitGoalKind::kGoalExplore
+                || (kind == EEUnitGoalKind::kGoalLocation
+                    && unit.owned_goal_queue(0).is_some_and(|q| q.goals.len() as i32 > 1))
         });
     if !intermediate {
         return count == 1 && value < 0.05;
@@ -1055,7 +1054,7 @@ fn retry_final_leg(world: &crate::World, handle: Option<UnitHandle>, path: &mut 
     if !matches!(unit.complex.collision_state, 1 | 2)
         || from != [unit.rts.tile_x, unit.rts.tile_y]
         || view.class_in(world).is_none_or(|c| c.domains() != Domains::LAND)
-        || view.goal_in(world).is_none_or(|g| g.0 != super::location::GOAL_LOCATION)
+        || view.goal_in(world).is_none_or(|g| g.0 != EEUnitGoalKind::kGoalLocation)
         || super::location::get_in(world, view.goal_id()).auto_waypoint
     {
         return true;
@@ -1212,7 +1211,7 @@ impl crate::units::step::UnitStep<'_> {
         let player = crate::units::rec::player_key_in(self.world, owner);
         let record = self.world.goals_mut().get_mut(goal);
         let b1d = record.as_ref().is_some_and(|g| g.b1d);
-        let location_order = record.filter(|g| i32::from(g.kind) == MV_GOAL_LOCATION);
+        let location_order = record.filter(|g| g.kind == EEUnitGoalKind::kGoalLocation);
         let options = match location_order {
             Some(g) => match &mut g.state {
                 crate::world::GoalKind::Location(l) => {

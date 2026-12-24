@@ -15,7 +15,7 @@ struct MockUnit {
     container: u64,
     cargo: Vec<u64>,
     waypoints: Vec<Ge3DPoint>,
-    goal: i32,
+    goal: Option<EEUnitGoalKind>,
     queued: i32,
     load_goal: Option<Tile>,
 }
@@ -88,7 +88,7 @@ impl Mock {
             container: 0,
             cargo: Vec::new(),
             waypoints: Vec::new(),
-            goal: -1,
+            goal: None,
             queued: 0,
             load_goal: None,
         });
@@ -232,7 +232,7 @@ impl TransportMap for Mock {
     fn queue_goals(&mut self, unit: Option<crate::ids::UnitHandle>, _index: i32) -> i32 {
         self.u(crate::ids::UnitHandle::opt_u64(unit)).queued
     }
-    fn goal_kind(&mut self, unit: Option<crate::ids::UnitHandle>, _sim_world: &crate::World) -> i32 {
+    fn goal_kind(&mut self, unit: Option<crate::ids::UnitHandle>, _sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         self.u(crate::ids::UnitHandle::opt_u64(unit)).goal
     }
 }

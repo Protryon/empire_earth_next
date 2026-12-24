@@ -14,6 +14,7 @@
 //! and write nothing.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalArgs};
 use std::f32::consts::{PI, TAU};
@@ -26,8 +27,6 @@ use crate::units::goal_obj::GoalOrder;
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
 
-/// `kGoalLocation`
-pub const GOAL_LOCATION: u8 = 1;
 /// `kActionPrepareToMove`, `kActionIdle`, `kActionTurnToUnitFacing`
 pub const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 pub const ACTION_IDLE: i64 = 5000;
@@ -88,14 +87,13 @@ impl BodySnapshot {
         }
     }
 
-    fn movement(&self, kind: u8) -> Option<EeUnitsLocationGoal> {
-        use crate::combat::goal_heal::GOAL_HEAL_UNIT;
+    fn movement(&self, kind: EEUnitGoalKind) -> Option<EeUnitsLocationGoal> {
         match (kind, self) {
-            (GOAL_LOCATION, _) => Some(self.location()),
-            (GOAL_HEAL_UNIT, Self::Heal(bits)) => {
+            (EEUnitGoalKind::kGoalLocation, _) => Some(self.location()),
+            (EEUnitGoalKind::kGoalHealUnit, Self::Heal(bits)) => {
                 Some(EeUnitsLocationGoal { location: bits.map(f32::from_bits), ..Default::default() })
             }
-            (GOAL_HEAL_UNIT, _) => Some(EeUnitsLocationGoal::default()),
+            (EEUnitGoalKind::kGoalHealUnit, _) => Some(EeUnitsLocationGoal::default()),
             _ => None,
         }
     }
@@ -145,7 +143,7 @@ impl PathEdit {
         };
         if let Self::MovementPoint(point) = self {
             match record.kind {
-                crate::combat::goal_heal::GOAL_HEAL_UNIT => {
+                EEUnitGoalKind::kGoalHealUnit => {
                     let location = point.map(f32::to_bits);
                     if let GoalKind::Heal(h) = &mut record.state {
                         h.location = location;
@@ -157,7 +155,7 @@ impl PathEdit {
                     }
                     return;
                 }
-                GOAL_LOCATION => {}
+                EEUnitGoalKind::kGoalLocation => {}
                 _ => return,
             }
         }
@@ -166,7 +164,7 @@ impl PathEdit {
                 record.b1d = true;
                 return;
             }
-            if record.kind != GOAL_LOCATION {
+            if record.kind != EEUnitGoalKind::kGoalLocation {
                 return;
             }
         }
@@ -226,7 +224,7 @@ fn create_for(host: &dyn LocationHost, goal: GoalId, x: EeUnitsLocationGoal, sim
 /// `Clone`: a new goal with the location, the settings and the group movement flag (`b1c` the base goal's flag).
 pub fn clone_goal(goal: GoalId, b1c: bool, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> GoalId {
     let x = state(host, goal, sim_world);
-    let copy = host.new_goal(GOAL_LOCATION, b1c, sim_world);
+    let copy = host.new_goal(EEUnitGoalKind::kGoalLocation, b1c, sim_world);
     put_for(host, copy, x, sim_world);
     copy
 }

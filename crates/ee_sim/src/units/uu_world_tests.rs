@@ -25,7 +25,7 @@ struct Unit {
     player: u64,
     location: [f32; 3],
     command: i32,
-    goal: i32,
+    goal: Option<crate::unit_ids::EEUnitGoalKind>,
 }
 
 /// A map of `w` x `h` flat tiles at height 0, the units on it, and every write the bodies make (`acts`).
@@ -89,7 +89,7 @@ impl World {
             player,
             location: [x as f32 + 0.5, y as f32 + 0.5, 0.0],
             command: UU_ACTION_IDLE,
-            goal: -1,
+            goal: None,
         });
         let obj = UnitHandle::from_u64(id * 0x100).unwrap();
         if let Some(t) = self.tiles.get_mut(&(x, y)) {
@@ -367,7 +367,11 @@ impl UuHost for World {
     fn naval_occupied(&mut self, _x: i32, _y: i32) -> bool {
         false
     }
-    fn goal_kind(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> i32 {
+    fn goal_kind(
+        &mut self,
+        unit: Option<UnitHandle>,
+        _sim_world: &crate::World,
+    ) -> Option<crate::unit_ids::EEUnitGoalKind> {
         self.u(unit.unwrap()).goal
     }
     fn stats_range(&mut self, _unit: Option<UnitHandle>) -> f32 {
@@ -815,7 +819,7 @@ fn the_wall_builders_spread_then_step_along() {
     let mut w = World::new(8, 8);
     let pieces: Vec<_> = (0..5).map(|i| Some(w.add(i, 0, 0x60, 1, |_| {}))).collect();
     w.group = (0..3).map(|i| w.add(i, 5, 1, 1, |_| {})).collect();
-    w.units[h_of(w.group[1])].goal = 7;
+    w.units[h_of(w.group[1])].goal = Some(crate::unit_ids::EEUnitGoalKind::kGoalLoadTransport);
     build_wall(&mut w, GroupId::from_raw(1 << 32 | 9).unwrap(), &pieces, sim_world);
     assert_eq!(w.acts, vec!["build 5 0", "build 6 2", "build 7 4", "build 5 1", "build 6 1", "build 7 3", "restart 6"]);
     w.acts.clear();
@@ -830,7 +834,7 @@ fn wall_rechecks_the_next_builder_and_goal_after_each_assignment() {
     let pieces: Vec<_> = (0..2).map(|i| Some(w.add(i, 0, 0x60, 1, |_| {}))).collect();
     w.group = (0..2).map(|i| w.add(i, 5, 1, 1, |_| {})).collect();
     let next = w.add(2, 5, 1, 1, |_| {});
-    w.units[h_of(next)].goal = 7;
+    w.units[h_of(next)].goal = Some(crate::unit_ids::EEUnitGoalKind::kGoalLoadTransport);
     w.replacement_builder = Some(next);
     build_wall(&mut w, GroupId::from_raw(1 << 32 | 9).unwrap(), &pieces, sim_world);
     assert_eq!(w.search_reads, 2, "crew, first assignment and IDs share a borrow");

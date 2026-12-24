@@ -45,6 +45,7 @@ use crate::ids::{
 };
 use crate::scenario::store::ScenarioStore;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
@@ -977,8 +978,8 @@ impl World {
     }
 
     /// Returns the kind tag of a live goal, if present.
-    pub fn goal_kind(&self, id: GoalId) -> Option<u8> {
-        self.goals.get(id).map(|goal| goal.kind)
+    pub fn goal_kind(&self, id: GoalId) -> Option<EEUnitGoalKind> {
+        self.goals.kind(id)
     }
 
     /// Returns the monotonic `sGoalCounter` value.
@@ -1380,8 +1381,8 @@ mod tests {
     #[test]
     fn world_owns_goals_groups_and_patrol_groups() {
         let mut w = World::new();
-        let gid = w.goals_mut().alloc(4, true, 123);
-        assert_eq!(w.goal_kind(gid), Some(4));
+        let gid = w.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, true, 123);
+        assert_eq!(w.goal_kind(gid), Some(crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair));
         assert_eq!(w.goal_counter(), 1);
 
         let group_id = w.groups_mut().alloc(crate::world::Group {

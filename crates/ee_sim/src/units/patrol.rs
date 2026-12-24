@@ -2,6 +2,7 @@
 //! route and its current point. Save records hold IDs until repair.
 use super::patrol_group::Release;
 use crate::ids::{GoalId, PatrolGroupId, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::goal_obj::{detach_for, GoalMutation, GoalOrder, GoalSeed};
 use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{hex8, EeUnitsGoalIo, GoalHost, Held};
@@ -367,8 +368,8 @@ struct NewPatrol(GoalId);
 impl GoalMutation for NewPatrol {
     type Pending = ();
     fn prepare_in(self, world: &mut crate::World) {
-        let state = super::goal_calls::empty_goal(world, super::rust_goal::GOAL_PATROL);
-        let _ = world.goals_mut().replace_kind_state(self.0, state);
+        let state = super::goal_calls::empty_goal(world, EEUnitGoalKind::kGoalPatrol);
+        let _ = world.goals_mut().replace_kind_state(self.0, Some(state));
     }
 }
 
@@ -774,7 +775,7 @@ mod tests {
         fn set_physics_action(&mut self, _u: UnitHandle, _a: i64) {}
         fn set_animation(&mut self, _u: UnitHandle, _a: i64, _sim_world: &mut crate::World) {}
         fn drop_path(&mut self, _u: UnitHandle) {}
-        fn new_goal(&mut self, _k: u8, _a: bool, _sim_world: &mut crate::World) -> GoalId {
+        fn new_goal(&mut self, _k: EEUnitGoalKind, _a: bool, _sim_world: &mut crate::World) -> GoalId {
             GoalId::fixture(0x7a7e_0f00)
         }
         fn file_open(&mut self) -> bool {
@@ -827,7 +828,7 @@ mod tests {
     fn changing_routes_preserves_the_existing_point_reference() {
         let mut world = crate::World::new();
         let (key, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_PATROL, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalPatrol, false, 0);
         let before = world.units().holders(key).unwrap();
         let mut patrol = Patrol { group: Held::None, target: Held::Object(target), forward: false };
         InstallRoute { goal, patrol, retain_point: true }.prepare_in(&mut world);
@@ -861,7 +862,7 @@ mod tests {
         let group =
             world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![unit]));
         let id = world.patrol_groups().get(group).unwrap().id() as i32;
-        let goal = goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
+        let goal = goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 0);
         world.goals_mut().set_kind_state(
             goal,
             GoalKind::Patrol(Patrol { group: Held::Object(group), target: Held::Object(unit), forward: true }),
@@ -892,7 +893,7 @@ mod tests {
     #[test]
     fn the_empty_patrol_and_its_goal_share_the_same_world() {
         let mut world = crate::World::new();
-        let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
+        let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 0);
         NewPatrol(goal).prepare_in(&mut world);
         let Some(GoalKind::Patrol(state)) = world.goals().kind_state(goal) else { panic!("patrol state") };
         let route = world.patrol_groups().get(state.group.object().unwrap()).unwrap();
@@ -941,7 +942,7 @@ mod tests {
             let group = world
                 .patrol_groups_mut()
                 .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test([first, last].map(|p| p).to_vec()));
-            let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
+            let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 0);
             let patrol = Patrol { group: Held::Object(group), target: Held::Object(last), forward: true };
             world.goals_mut().set_kind_state(goal, GoalKind::Patrol(patrol));
             world.goals_mut().get_mut(goal).unwrap().path_attempts = 7;
@@ -985,7 +986,7 @@ mod tests {
         };
         let first = point(&mut world, 8);
         let last = point(&mut world, 12);
-        let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
+        let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 0);
         for points in [vec![last], vec![first, last]] {
             let count = points.len();
             let group =
@@ -1146,7 +1147,7 @@ mod tests {
         fn copy_route(&mut self, p: Patrol, arg: bool, sim_world: &mut crate::World) -> GoalId {
             let group = p.group.object();
             let start = group.and_then(|_| self.group_previous(p.target.object()));
-            let copy = self.new_goal(super::super::rust_goal::GOAL_PATROL, arg, sim_world);
+            let copy = self.new_goal(EEUnitGoalKind::kGoalPatrol, arg, sim_world);
             create(copy, group, start, self, sim_world);
             copy
         }
@@ -1216,7 +1217,7 @@ mod tests {
         for (index, (saved, expected, result)) in
             [(route, Some(group), 0), (route + 1, None, 3), (u32::MAX, None, 0)].into_iter().enumerate()
         {
-            let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_PATROL, false, 0);
+            let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalPatrol, false, 0);
             let p = Patrol { group: Held::Saved(saved), target: Held::Saved(12), forward: false };
             world.goals_mut().set_kind_state(goal, GoalKind::Patrol(p));
             assert_eq!(restore(&mut world, goal), result);
@@ -1231,7 +1232,7 @@ mod tests {
         let mut w = crate::World::new();
         let route = crate::units::patrol_group::EeUnitsPatrolGroup::for_test(UnitHandle::known([11, 22, 33]).to_vec());
         let group = w.patrol_groups_mut().alloc(route);
-        let goal = w.goals_mut().alloc(9, false, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalPatrol, false, 0);
         let mut p =
             Patrol { group: Held::Object(group), target: Held::Object(UnitHandle::fixture(11)), forward: false };
         w.goals_mut().set_kind_state(goal, GoalKind::Patrol(p));

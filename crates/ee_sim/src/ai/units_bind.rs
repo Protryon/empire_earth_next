@@ -13,6 +13,7 @@
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use ee_data::known;
 use std::ffi::{c_int, CStr, CString};
@@ -670,7 +671,7 @@ fn action(
     c: &UnitView<'_>,
     inside: bool,
     class: Option<ClassView<'_>>,
-    goal: impl FnOnce() -> Option<(u8, u32)>,
+    goal: impl FnOnce() -> Option<(EEUnitGoalKind, u32)>,
 ) -> &'static CStr {
     if inside {
         return c"inside";
@@ -684,19 +685,18 @@ fn action(
     match goal() {
         None => c"idle",
         Some((kind, _)) => match kind {
-            1 => c"move",
-            2 => c"attack",
-            3 => c"attack_ground",
-            4 => c"build",
-            6 => c"gather",
-            7 => c"load",
-            8 => c"unload",
-            9 => c"patrol",
-            10 => c"explore",
-            11 => c"cast",
-            12 => c"garrison",
-            15 => c"heal",
-            _ => c"other",
+            EEUnitGoalKind::kGoalLocation => c"move",
+            EEUnitGoalKind::kGoalAttackUnit => c"attack",
+            EEUnitGoalKind::kGoalAttackGround => c"attack_ground",
+            EEUnitGoalKind::kGoalBuildRepair => c"build",
+            EEUnitGoalKind::kGoalGather => c"gather",
+            EEUnitGoalKind::kGoalLoadTransport => c"load",
+            EEUnitGoalKind::kGoalUnloadTransport => c"unload",
+            EEUnitGoalKind::kGoalPatrol => c"patrol",
+            EEUnitGoalKind::kGoalExplore => c"explore",
+            EEUnitGoalKind::kGoalCastCalamity => c"cast",
+            EEUnitGoalKind::kGoalLoadGarrison => c"garrison",
+            EEUnitGoalKind::kGoalHealUnit => c"heal",
         },
     }
 }
@@ -2266,7 +2266,7 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             {
                 continue;
             }
-            if c.goal_in(world).is_none_or(|(kind, _)| kind != host_ops::GOAL_GATHER) {
+            if c.goal_in(world).is_none_or(|(kind, _)| kind != EEUnitGoalKind::kGoalGather) {
                 continue;
             }
             let target = crate::units::gather::resource_of_in(world, c.goal_id());

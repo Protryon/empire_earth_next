@@ -5,12 +5,12 @@
 use super::host::OrderMember;
 use crate::game_ids::EECalamityEnum;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 use ee_data::known;
 
 /// `kGoalBuildRepair` (`EEUnitGoal::mKind`)
-pub const EE_GOAL_KIND_VALUE_BUILD_REPAIR: i32 = 4;
 /// `kActionIdle`, `kActionMoveToStorage`, `kActionCalamityPreCast` (ee/EEUnitAction.h)
 pub const EE_ACTION_IDLE: i32 = 5000;
 pub const EE_ACTION_MOVE_TO_STORAGE: i32 = 8009;
@@ -243,8 +243,8 @@ impl BuildJob<'_> {
         let Self { queued, building, farms, ordinal, .. } = self;
         if queued {
             host.unit_add_build_target(worker, building, sim_world);
-            let kind = host.unit(worker, sim_world).map_or(-1, |u| u.goal_kind);
-            if kind != -1 && kind != EE_GOAL_KIND_VALUE_BUILD_REPAIR {
+            let kind = host.unit(worker, sim_world).and_then(|u| u.goal_kind);
+            if kind.is_some_and(|kind| kind != EEUnitGoalKind::kGoalBuildRepair) {
                 host.unit_start_action(worker, EE_ACTION_IDLE, sim_world);
             }
         } else {
@@ -606,7 +606,7 @@ mod tests {
             hit_points: 10,
             tile_x: (id & 0xff) as i64,
             tile_y: 7,
-            goal_kind: -1,
+            goal_kind: None,
             unit_type: 3,
             ..Default::default()
         }
@@ -695,8 +695,8 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let (a, b) = (0x0100_0001, 0x0100_0002);
         let mut host = host_with(&[a, b]);
-        host.units.get_mut(&a).unwrap().goal_kind = 6;
-        host.units.get_mut(&b).unwrap().goal_kind = EE_GOAL_KIND_VALUE_BUILD_REPAIR;
+        host.units.get_mut(&a).unwrap().goal_kind = Some(EEUnitGoalKind::kGoalGather);
+        host.units.get_mut(&b).unwrap().goal_kind = Some(EEUnitGoalKind::kGoalBuildRepair);
         host.fills.insert(0, vec![a, b]);
         host.citizens = vec![a, b];
         host.tech_classes.insert(5, 0x25);

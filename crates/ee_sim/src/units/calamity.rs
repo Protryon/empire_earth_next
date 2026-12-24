@@ -9,6 +9,7 @@
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::physics::lrintf;
@@ -599,7 +600,7 @@ impl CastRead {
         let point = |io: &mut EeUnitsGoalIo, p: [f32; 3]| io.f[..3].copy_from_slice(&p);
         match self {
             Self::Clone => {
-                let copy = host.new_goal(GOAL_CAST_CALAMITY, args.copy(), sim_world);
+                let copy = host.new_goal(EEUnitGoalKind::kGoalCastCalamity, args.copy(), sim_world);
                 create(copy, c.source.object(), c.target.object(), c.x, c.y, c.technology, host, sim_world);
                 io.goal = Some(copy);
             }
@@ -677,7 +678,7 @@ mod tests {
         target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
         target.unit.hit_points = 0;
         let (_, target) = world.units_mut().insert(target, false);
-        let goal = world.goals_mut().alloc(GOAL_CAST_CALAMITY, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalCastCalamity, false, 0);
         let cast = Cast::new(Some(caster), Some(target), [2, 3], 5);
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(cast);
         world.units_mut().get_mut(key).unwrap().complex.active_goal = Some(goal);
@@ -706,10 +707,7 @@ mod tests {
 
     #[test]
     fn repair_requires_a_live_source_before_retaining_a_held_target() {
-        use crate::units::{
-            goal_obj::{GoalLinks, GoalMutation, GoalSeed},
-            rust_goal::GOAL_CAST_CALAMITY,
-        };
+        use crate::units::goal_obj::{GoalLinks, GoalMutation, GoalSeed};
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
         let (src, caster) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -718,7 +716,7 @@ mod tests {
         world.unit_ids.register(11, Some(target));
         world.unit_ids.unregister(11, Some(target));
         let saved = Cast { source: Held::Saved(10), target: Held::Saved(11), ..EMPTY };
-        let goal = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, true).unwrap();
+        let goal = GoalSeed::Bare(EEUnitGoalKind::kGoalCastCalamity).insert_in(&mut world, true).unwrap();
         world.goals_mut().set_kind_state(goal, GoalKind::Calamity(saved));
         assert_eq!((goal, GoalLinks::SavedCast).prepare_in(&mut world), 0);
         assert_eq!(world.units().holders(src), Some(2));
@@ -729,7 +727,7 @@ mod tests {
             matches!(world.goals().get(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==5)
         );
         world.unit_ids.unregister(10, Some(caster));
-        let missing = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, false).unwrap();
+        let missing = GoalSeed::Bare(EEUnitGoalKind::kGoalCastCalamity).insert_in(&mut world, false).unwrap();
         world.goals_mut().set_kind_state(missing, GoalKind::Calamity(saved));
         assert_eq!((missing, GoalLinks::SavedCast).prepare_in(&mut world), 3);
         assert!(
@@ -763,7 +761,7 @@ mod tests {
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let idle = |world: &crate::World| Query::IdleOffMap.get(world, unit);
         assert_eq!(idle(&world), 0);
-        let goal = world.goals_mut().alloc(GOAL_CAST_CALAMITY, true, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalCastCalamity, true, 0);
         world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
         assert_eq!(idle(&world), 1);
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(Cast { technology: 0x77c, ..EMPTY });
@@ -841,8 +839,8 @@ mod tests {
         fn drop_path(&mut self, u: UnitHandle) {
             self.log.push(format!("drop path {u:x}"));
         }
-        fn new_goal(&mut self, k: u8, a: bool, _sim_world: &mut crate::World) -> GoalId {
-            self.log.push(format!("new goal {k} {a}"));
+        fn new_goal(&mut self, k: EEUnitGoalKind, a: bool, _sim_world: &mut crate::World) -> GoalId {
+            self.log.push(format!("new goal {} {a}", k as u8));
             GoalId::fixture(0xca57_0f00)
         }
         fn file_open(&mut self) -> bool {

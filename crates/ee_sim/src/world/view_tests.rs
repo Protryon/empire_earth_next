@@ -92,8 +92,9 @@ pub(crate) fn fixture(sim_world: &mut crate::World) -> Fixture {
 }
 
 pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut crate::World) -> Fixture {
-    let goal =
-        crate::world::game_hooks::with_world_mut(|sim_world| crate::units::goal_obj::goal_new(11, false, sim_world));
+    let goal = crate::world::game_hooks::with_world_mut(|sim_world| {
+        crate::units::goal_obj::goal_new(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity, false, sim_world)
+    });
     crate::units::goal_obj::goal_set_id(goal, 0x1234);
     let (tree_id, tree_h, soldier_id, soldier_h, cargo_id, _cargo_h) = crate::world::game_hooks::with_world_mut(|w| {
         let (tid, th) = w.units_mut().insert(Box::new(Unit::new(false)), false);
@@ -354,7 +355,10 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         assert!(s.is_built(), "the byte 2 is true");
         assert_eq!((s.height(), s.sight(), s.facing(), s.experience(), s.power()), (1.5, 8.0, 3, 7, -2));
         assert_eq!(s.location(), [10.0, 20.0, 30.0]);
-        assert_eq!((s.command_type(), s.goal(), s.active_goal()), (5000, Some((11, 0x1234)), None));
+        assert_eq!(
+            (s.command_type(), s.goal(), s.active_goal()),
+            (5000, Some((crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity, 0x1234)), None)
+        );
         assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
         assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
         assert_eq!(

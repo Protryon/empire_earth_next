@@ -19,6 +19,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -41,7 +42,6 @@ pub mod k {
     pub const TR_CONTINENT_WATER: u8 = 2;
     pub const TR_CONTINENT_CLIFF: u8 = 3;
     pub const TR_CONTINENT_SPACE: u8 = 4;
-    pub const TR_GOAL_LOCATION: i32 = 1;
     /// `EEGetPathLengthTo`'s "no path"
     pub const TR_NO_PATH: f32 = 10000.0;
     /// the off-map tile
@@ -108,7 +108,7 @@ pub trait TransportMap {
     fn waypoints(&mut self, unit: Option<UnitHandle>) -> i32;
     fn next_waypoint(&mut self, unit: Option<UnitHandle>) -> Ge3DPoint;
     fn queue_goals(&mut self, unit: Option<UnitHandle>, index: i32) -> i32;
-    fn goal_kind(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> i32;
+    fn goal_kind(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<EEUnitGoalKind>;
 }
 
 /// Commands that may enter other simulation systems must release the map first.
@@ -1080,7 +1080,8 @@ pub fn naval_has_arrived<H: TransportMap + ?Sized>(
     let t = Un(h.unit(unit)).tile();
     if t[0] == floor(point.x)
         && t[1] == floor(point.y)
-        && (count > 1 || (h.queue_goals(unit, 0) > 1 && h.goal_kind(unit, sim_world) == TR_GOAL_LOCATION))
+        && (count > 1
+            || (h.queue_goals(unit, 0) > 1 && h.goal_kind(unit, sim_world) == Some(EEUnitGoalKind::kGoalLocation)))
     {
         let radius = Un(h.unit(unit)).cx().collision_radius;
         !(radius < value)

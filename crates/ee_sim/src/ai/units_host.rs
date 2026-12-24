@@ -22,8 +22,6 @@ mod k {
     pub(super) const TILE_FOREST: usize = 4;
 }
 
-pub(super) const GOAL_GATHER: u8 = 6;
-
 pub(super) fn land_building(class: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_land_building(class.category())
 }

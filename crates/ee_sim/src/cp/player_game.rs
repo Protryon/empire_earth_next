@@ -17,6 +17,7 @@ use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
@@ -1109,12 +1110,14 @@ impl IdleTransport {
     fn read(world: &crate::World, owner: &crate::world::Player, unit: &UnitView<'_>) -> Option<Self> {
         let goal = unit.active_goal_id()?;
         match unit.active_goal_in(world)?.0 {
-            ops::GOAL_LOAD_TRANSPORT if !crate::units::load::passengers_in(world, goal).is_empty() => {
+            EEUnitGoalKind::kGoalLoadTransport if !crate::units::load::passengers_in(world, goal).is_empty() => {
                 let roster: Vec<_> =
                     PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
                 Some(Self::Load { goal, roster: roster.into_iter(), changed: false })
             }
-            ops::GOAL_UNLOAD_TRANSPORT if unit.complex_fields().is_detached_from_ai && unit.cargo_len() > 0 => {
+            EEUnitGoalKind::kGoalUnloadTransport
+                if unit.complex_fields().is_detached_from_ai && unit.cargo_len() > 0 =>
+            {
                 Some(Self::RetryUnload(goal))
             }
             _ => None,

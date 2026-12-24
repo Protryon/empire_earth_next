@@ -26,6 +26,7 @@
 )]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -309,7 +310,7 @@ impl super::goal_obj::GoalMutation for FlightGoal {
             && super::unit_queries::UnitQueries { unit: self.unit, class: None }
                 .resolve(world)
                 .current_goal()
-                .is_kind(crate::unit_ids::EEUnitGoalKind::kGoalExplore);
+                .is_kind(EEUnitGoalKind::kGoalExplore);
         (goal, keep)
     }
 }
@@ -521,7 +522,7 @@ pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> 
     use crate::world::{goal::GoalKind, UnitView};
     let goal = world.goals().get(unit.complex.goal_state?)?;
     match goal.kind {
-        k if k == K::kGoalAttackGround as u8 || k == K::kGoalLocation as u8 => {
+        K::kGoalAttackGround | K::kGoalLocation => {
             // GetGroundTargetPoint also handles location goals using its
             // zero fallback for any record without an attack-ground state.
             Some(match &goal.state {
@@ -529,7 +530,7 @@ pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> 
                 _ => [0.; 3],
             })
         }
-        k if k == K::kGoalAttackUnit as u8 => {
+        K::kGoalAttackUnit => {
             let GoalKind::AttackUnit(attack) = &goal.state else { return None };
             let target = attack.target?;
             let at = world.units().get_by_handle(target).and_then(|target| {
@@ -541,14 +542,14 @@ pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> 
             });
             Some(at.unwrap_or_default())
         }
-        k if k == K::kGoalPatrol as u8 => {
+        K::kGoalPatrol => {
             let target = match &goal.state {
                 GoalKind::Patrol(p) => p.target_handle(),
                 _ => None,
             };
             Some(UnitView::from_world_handle(world, target).map(|u| u.location_in(world)).unwrap_or_default())
         }
-        k if k == K::kGoalExplore as u8 => {
+        K::kGoalExplore => {
             let (x, y) = match &goal.state {
                 GoalKind::Explore(e) => e.tile(),
                 _ => (0, 0),
@@ -688,7 +689,7 @@ pub(super) fn landing_condition(
         EEUnitTriggerID::kTriggerAirportDestroyed => home().is_none_or(|base| base.unit.hit_points == 0),
         EEUnitTriggerID::kTriggerSecondaryTargetFound => {
             let goal = source.current_goal();
-            goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit)
+            goal.is_kind(EEUnitGoalKind::kGoalAttackUnit)
                 && matches!(
                     goal.record.map(|g|&g.state),
                     Some(crate::world::GoalKind::AttackUnit(attack))
@@ -756,7 +757,7 @@ mod tests {
         use crate::world::{goal::GoalKind, Map, Unit};
         let mut world = crate::World::new();
         let mut flyer = Unit::new(true);
-        let goal = world.goals_mut().alloc(K::kGoalAttackUnit as u8, false, 0);
+        let goal = world.goals_mut().alloc(K::kGoalAttackUnit, false, 0);
         flyer.complex.goal_state = Some(goal);
         assert_eq!(flight_target(&world, &flyer), None);
         let mut map = Box::new(Map::new(1.));
@@ -778,7 +779,7 @@ mod tests {
         assert_eq!(flight_target(&world, &flyer), Some([1.5, 0.5, 3.5]));
         world.units_mut().remove(id);
         assert_eq!(flight_target(&world, &flyer), Some([0.; 3]));
-        world.goals_mut().get_mut(goal).unwrap().kind = K::kGoalExplore as u8;
+        world.goals_mut().get_mut(goal).unwrap().kind = K::kGoalExplore;
         assert_eq!(flight_target(&world, &flyer), Some([0.5, 0.5, 0.]));
         world.goals_mut().remove(goal);
         assert_eq!(flight_target(&world, &flyer), None);
@@ -1048,7 +1049,7 @@ mod tests {
         let mut plane = Box::new(crate::world::Unit::new(true));
         plane.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
         plane.complex.goal_state =
-            Some(world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8, false, 0));
+            Some(world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore, false, 0));
         let (_, unit) = world.units_mut().insert(plane, true);
         let mut map = Box::new(crate::world::Map::new(1.));
         map.rts.size = 1;
@@ -1309,7 +1310,7 @@ mod tests {
         let query = crate::units::unit_queries::UnitQueries { unit, class: None };
         let check = |world: &crate::World, event| landing_condition(query.resolve(world), event, false, sim_world);
         assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirtrafficControllerMoved), Some(Landing::Answer(false)));
-        let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8, false, 0);
+        let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, false, 0);
         world.units_mut().get_mut(plane).unwrap().complex.goal_state = Some(goal);
         assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirtrafficControllerMoved), Some(Landing::CheckCarrier));
         assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirportDestroyed), Some(Landing::Answer(false)));

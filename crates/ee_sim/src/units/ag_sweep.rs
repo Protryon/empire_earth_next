@@ -614,7 +614,7 @@ impl<'a> CapturePass<'a> {
             }
             let (kind, id, call) =
                 GoalRecord::in_world(world, goal).prepare(goal, super::rust_goal::GoalAction::Location);
-            r.i32(i32::from(kind));
+            r.i32(kind.map_or(0, |kind| kind as i32));
             r.u32(id);
             return CaptureStep::Location(call);
         }

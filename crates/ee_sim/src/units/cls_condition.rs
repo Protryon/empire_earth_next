@@ -23,6 +23,7 @@
 #![allow(clippy::float_cmp, clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::cls_air::Landing;
 use crate::units::kinds::*;
@@ -265,7 +266,7 @@ impl HerdTrigger {
 /// A secondary target only counts for a live attack goal with a surviving target.
 fn has_secondary_target(world: &crate::World, u: &crate::world::Unit) -> bool {
     let Some(goal) = u.complex.goal_state.and_then(|id| world.goals().get(id)) else { return false };
-    if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+    if goal.kind != EEUnitGoalKind::kGoalAttackUnit {
         return false;
     }
     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return false };
@@ -276,7 +277,7 @@ fn has_secondary_target(world: &crate::World, u: &crate::world::Unit) -> bool {
 fn attack_goal(world: &crate::World, unit: Option<UnitHandle>, id: GoalId) -> Option<AttackGoal> {
     use crate::units::{cu_records::Query, rec};
     let goal = world.goals().get(id)?;
-    if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+    if goal.kind != EEUnitGoalKind::kGoalAttackUnit {
         return None;
     }
     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
@@ -720,13 +721,6 @@ fn asks_citizen_goal(event: EEUnitTriggerID) -> bool {
     )
 }
 
-const GOAL_LOCATION: u32 = 1;
-const GOAL_ATTACK_UNIT: u32 = 2;
-const GOAL_ATTACK_GROUND: u32 = 3;
-const GOAL_BUILD_REPAIR: u32 = 4;
-const GOAL_PATROL: u32 = 9;
-const GOAL_EXPLORE: u32 = 10;
-const GOAL_CAST_CALAMITY: u32 = 11;
 const FAMILY_BUILDING: u32 = 3;
 const TERRAIN_SPACE: i32 = 12;
 const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
@@ -746,14 +740,14 @@ const GATE_CLOSED: f32 = 0.0;
 #[derive(Clone, Copy, Debug)]
 pub struct Goal {
     pub(super) obj: GoalId,
-    kind: u32,
+    kind: Option<EEUnitGoalKind>,
     b1c: bool,
     forced: bool,
 }
 
 impl Goal {
     pub(crate) fn is_unforced_location(self) -> bool {
-        self.kind == GOAL_LOCATION && !self.forced
+        self.kind == Some(EEUnitGoalKind::kGoalLocation) && !self.forced
     }
 
     pub(crate) fn from_world(world: &crate::World, obj: GoalId) -> Self {
@@ -762,12 +756,11 @@ impl Goal {
 
     pub(super) fn from_record(obj: GoalId, record: Option<&crate::world::Goal>) -> Self {
         let Some(goal) = record else {
-            return Self { obj, kind: 0, b1c: false, forced: false };
+            return Self { obj, kind: None, b1c: false, forced: false };
         };
-        let kind = u32::from(goal.kind);
-        let forced =
-            kind == GOAL_LOCATION && matches!(&goal.state, crate::world::GoalKind::Location(l) if l.forced_move);
-        Self { obj, kind, b1c: goal.b1c, forced }
+        let forced = goal.kind == EEUnitGoalKind::kGoalLocation
+            && matches!(&goal.state, crate::world::GoalKind::Location(l) if l.forced_move);
+        Self { obj, kind: Some(goal.kind), b1c: goal.b1c, forced }
     }
 }
 
@@ -1139,7 +1132,7 @@ fn citizen(r: &mut impl TriggerRecords, x: &Condition) -> Check {
         // true while the citizen still has a goal (EEUnitClassPeople.cpp's note on the original's sense)
         EEUnitTriggerID::kTriggerSmartTaskNotAssigned => r.goal_info(x.unit, true).is_some(),
         EEUnitTriggerID::kTriggerGoalIsRepairSite => {
-            r.goal_info(x.unit, false).is_some_and(|g| g.kind == GOAL_BUILD_REPAIR)
+            r.goal_info(x.unit, false).is_some_and(|g| g.kind == Some(EEUnitGoalKind::kGoalBuildRepair))
         }
         e if asks_citizen_goal(e) => return Check::CitizenGoal,
         _ => return Check::Base,
@@ -1306,8 +1299,8 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
     let Condition { unit: u, event, ref cls, .. } = *x;
     let last_attacker = |r: &mut T| r.state(u, Focus::Unit).last_attacker;
     let elapsed = |r: &mut T, ms: u32| g.is_some_and(|g| r.goal_elapsed(u, g.obj, ms));
-    let is_goal = |kind: u32| g.is_some_and(|g| g.kind == kind);
-    let attacks = is_goal(GOAL_ATTACK_UNIT) || is_goal(GOAL_ATTACK_GROUND);
+    let is_goal = |kind: EEUnitGoalKind| g.is_some_and(|g| g.kind == Some(kind));
+    let attacks = is_goal(EEUnitGoalKind::kGoalAttackUnit) || is_goal(EEUnitGoalKind::kGoalAttackGround);
     let player_initiated = g.is_some_and(|g| g.b1c);
     BasePredicate::Known(match event {
         EEUnitTriggerID::kTriggerEnemyUnitInLOS
@@ -1326,17 +1319,19 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
         EEUnitTriggerID::kTriggerShouldMoveToNextAutoWaypoint if g.is_some() => return BasePredicate::Ask,
         // Goal flags belong to the original generation, even if the callback replaced it.
         EEUnitTriggerID::kTriggerAttackMoveEnabled => {
-            g.is_some_and(|g| g.kind == GOAL_LOCATION && !g.forced) && can_attack_move(cls.kinds)
+            g.is_some_and(|g| g.kind == Some(EEUnitGoalKind::kGoalLocation) && !g.forced) && can_attack_move(cls.kinds)
         }
-        EEUnitTriggerID::kTriggerGoalIsLocation | EEUnitTriggerID::kTriggerSafeLocationFound => is_goal(GOAL_LOCATION),
-        EEUnitTriggerID::kTriggerGoalIsUnit => is_goal(GOAL_ATTACK_UNIT),
+        EEUnitTriggerID::kTriggerGoalIsLocation | EEUnitTriggerID::kTriggerSafeLocationFound => {
+            is_goal(EEUnitGoalKind::kGoalLocation)
+        }
+        EEUnitTriggerID::kTriggerGoalIsUnit => is_goal(EEUnitGoalKind::kGoalAttackUnit),
         EEUnitTriggerID::kTriggerGoalIsPlayerInitiated => player_initiated,
-        EEUnitTriggerID::kTriggerGoalIsAttackLocation => is_goal(GOAL_ATTACK_GROUND),
+        EEUnitTriggerID::kTriggerGoalIsAttackLocation => is_goal(EEUnitGoalKind::kGoalAttackGround),
         EEUnitTriggerID::kTriggerUnitHasGoal => g.is_some(),
-        EEUnitTriggerID::kTriggerGoalIsCalamity => is_goal(GOAL_CAST_CALAMITY),
-        EEUnitTriggerID::kTriggerGoalIsExplore => is_goal(GOAL_EXPLORE),
-        EEUnitTriggerID::kTriggerGoalIsNotCalamity => !is_goal(GOAL_CAST_CALAMITY),
-        EEUnitTriggerID::kTriggerGoalIsPatrol => is_goal(GOAL_PATROL),
+        EEUnitTriggerID::kTriggerGoalIsCalamity => is_goal(EEUnitGoalKind::kGoalCastCalamity),
+        EEUnitTriggerID::kTriggerGoalIsExplore => is_goal(EEUnitGoalKind::kGoalExplore),
+        EEUnitTriggerID::kTriggerGoalIsNotCalamity => !is_goal(EEUnitGoalKind::kGoalCastCalamity),
+        EEUnitTriggerID::kTriggerGoalIsPatrol => is_goal(EEUnitGoalKind::kGoalPatrol),
         EEUnitTriggerID::kTriggerGoalIsNotAttack => !attacks,
         EEUnitTriggerID::kTriggerGoalIsNotPlayerInitiated => !player_initiated,
         EEUnitTriggerID::kTriggerAlwaysTrue => true,
@@ -1365,7 +1360,9 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
         EEUnitTriggerID::kTriggerCanIMoveFreely => {
             if r.move_freely(u) || r.state(u, Focus::Orders).location_queued {
                 true
-            } else if r.permits(u, OrderRule::Guard) && g.is_some_and(|goal| goal.kind == GOAL_ATTACK_UNIT) {
+            } else if r.permits(u, OrderRule::Guard)
+                && g.is_some_and(|goal| goal.kind == Some(EEUnitGoalKind::kGoalAttackUnit))
+            {
                 // A guard closes on a live attacker only while that unit
                 // remains the target of the goal we evaluated.
                 let attacker = last_attacker(r);
@@ -1464,7 +1461,7 @@ fn ask<H: CondHost + ?Sized>(h: &mut H, x: &Condition, g: Option<Goal>, sim_worl
         EEUnitTriggerID::kTriggerEnemyWithinMinimumRange => {
             let (target, drop) = h.drop_location(u, sim_world);
             let range = cls.min_range;
-            let distance = if g.is_some_and(|g| g.kind == GOAL_ATTACK_UNIT) {
+            let distance = if g.is_some_and(|g| g.kind == Some(EEUnitGoalKind::kGoalAttackUnit)) {
                 h.hit_distance(u, target, sim_world)
             } else {
                 h.distance_3d(u, drop, sim_world)
@@ -1506,7 +1503,7 @@ fn defenseless(r: &mut impl TriggerRecords, unit: Option<UnitHandle>, building: 
 /// unit when another attacker hits it. Reach is tested after releasing the read.
 fn idle_or_defenseless(r: &mut impl TriggerRecords, u: Option<UnitHandle>, g: Option<Goal>) -> BasePredicate {
     let Some(g) = g else { return BasePredicate::Known(true) };
-    if g.kind != GOAL_ATTACK_UNIT {
+    if g.kind != Some(EEUnitGoalKind::kGoalAttackUnit) {
         return BasePredicate::Known(false);
     }
     let target = r.goal_target(u, g.obj);
@@ -1539,7 +1536,7 @@ fn should_retaliate<H: CondHost + ?Sized>(
                     return false;
                 }
                 if let Some(g) = g {
-                    if g.kind != GOAL_ATTACK_UNIT {
+                    if g.kind != Some(EEUnitGoalKind::kGoalAttackUnit) {
                         return false;
                     }
                     let target = r.goal_target(u, g.obj);

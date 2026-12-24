@@ -4,6 +4,7 @@
 
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
@@ -18,8 +19,6 @@ const FAMILY_FISH: u32 = 0x12;
 const TERRAIN_CLIFF: i32 = 9;
 const TERRAIN_DEEP_WATER: i32 = 1;
 const TERRAIN_SHALLOW_WATER: i32 = 10;
-const GOAL_GATHER: i32 = 6;
-const GOAL_BUILD_REPAIR: i32 = 4;
 /// the range from a farm to its drop site within which a citizen counts it the farm's (0x446fdc)
 const CITIZEN_FARM_RANGE: f32 = 20.0;
 
@@ -32,7 +31,7 @@ pub struct EeUnitsCzUnit {
     pub player: Option<PlayerHandle>,
     pub goal_state: Option<GoalId>,
     /// the goal's `kind` (-1: none)
-    pub goal_kind: i32,
+    pub goal_kind: Option<EEUnitGoalKind>,
     pub tile_x: i32,
     pub tile_y: i32,
     pub hit_points: i32,
@@ -300,7 +299,7 @@ pub(super) fn storage_search(r: &mut impl CitizenRecords, u: UnitHandle, any_sto
         own: None,
         best: None,
     };
-    if s.goal_state.is_some() && s.goal_kind == GOAL_GATHER {
+    if s.goal_state.is_some() && s.goal_kind == Some(EEUnitGoalKind::kGoalGather) {
         let (resource, storage) = r.gather_units(s.goal_state);
         if let Some(storage) = storage.filter(|_| !any_storage) {
             search.own = Some(storage);
@@ -435,8 +434,11 @@ pub fn find_gather_point(
     size_y: i32,
 ) -> [f32; 3] {
     let s = r.unit(u);
-    let farm =
-        if s.goal_kind == GOAL_GATHER && s.goal_state.is_some() { r.active_resource(s.goal_state) } else { None };
+    let farm = if s.goal_kind == Some(EEUnitGoalKind::kGoalGather) && s.goal_state.is_some() {
+        r.active_resource(s.goal_state)
+    } else {
+        None
+    };
     let f = farm.map(|farm| r.unit(farm));
     let mut tiles: Vec<CzTile> = Vec::new();
     match f {
@@ -459,9 +461,13 @@ pub fn find_gather_point(
     let water = center.is_some_and(|center| is_water(r.tile_terrain(center)));
     // A fishing boat still has an Explore goal while checking a newly
     // revealed school. The shore-building fallback would reject every water tile.
-    let scouting_boat = s.category == EEUnitCategory::kUnitCategoryNavalCitizen
-        && s.goal_kind == i32::from(super::rust_goal::GOAL_EXPLORE);
-    if s.goal_state.is_some() && s.goal_kind != GOAL_GATHER && !scouting_boat && (water || tiles.is_empty()) {
+    let scouting_boat =
+        s.category == EEUnitCategory::kUnitCategoryNavalCitizen && s.goal_kind == Some(EEUnitGoalKind::kGoalExplore);
+    if s.goal_state.is_some()
+        && s.goal_kind != Some(EEUnitGoalKind::kGoalGather)
+        && !scouting_boat
+        && (water || tiles.is_empty())
+    {
         r.ring_corners(0, origin[0], origin[1], size_x, size_y, &mut tiles);
         filter_tiles(r, &mut tiles, water);
     }
@@ -479,7 +485,7 @@ fn filter_tiles(r: &mut impl CitizenRecords, tiles: &mut Vec<CzTile>, avoid_wate
 }
 
 fn nearest_point(h: &mut impl CitizenRecords, s: &EeUnitsCzUnit, [x, y]: CzTile, tiles: &mut Vec<CzTile>) -> [f32; 3] {
-    if s.goal_kind == GOAL_BUILD_REPAIR && s.goal_state.is_some() {
+    if s.goal_kind == Some(EEUnitGoalKind::kGoalBuildRepair) && s.goal_state.is_some() {
         if let Some(wall) = h.wall_type(s.goal_state) {
             tiles.retain(|t| {
                 let Some(tile) = h.tile(t[0], t[1]) else { return true };

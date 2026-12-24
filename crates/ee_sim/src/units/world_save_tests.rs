@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::save_prim::Primitive;
 use std::collections::VecDeque;
 
@@ -681,7 +682,7 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
         );
     }
     use crate::units::{gather, goal_obj::GoalMutation};
-    let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
     for target in [SavedTarget::Resource(42), SavedTarget::Storage(42)] {
         assert!(
             matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==Some(ghost))

@@ -7,6 +7,7 @@
 
 use ee_sim::ids::{PlayerHandle, UnitHandle};
 use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::unit_ids::EEUnitGoalKind;
 pub use ee_sim::world::game_log::Kind;
 use ee_sim::world::game_log::{GameLog, LogRecord, Schedule, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
 use ee_sim::world::{PlayerView, WorldView};
@@ -159,9 +160,6 @@ fn native(path: &str) -> Option<std::path::PathBuf> {
 }
 
 const EE_GAME_LOG_SAMPLE_MS: u64 = 30000;
-
-const EE_GAME_LOG_GOAL_BUILD_REPAIR: u8 = 4;
-const EE_GAME_LOG_GOAL_GATHER: u8 = 6;
 
 /// A text as one word: blanks, tabs, '=' and new lines as '_'; "-" for none.
 pub fn narrow(text: &str) -> String {
@@ -340,14 +338,14 @@ pub struct Counts {
     pub gather: [i32; 7],
 }
 
-/// One living unit of the player's counted: its kind, whether it is built and a tower, its active goal's kind
-/// (None: idle) and a gather goal's resource type.
+/// One living unit of the player's counted: its kind, whether it is built and a tower, its active goal
+/// (None: idle; the goal's kind is None when it is gone) and a gather goal's resource type.
 pub fn count(
     c: &mut Counts,
     kind: Kind,
     built: bool,
     tower: bool,
-    goal: Option<u8>,
+    goal: Option<Option<EEUnitGoalKind>>,
     gather_type: impl FnOnce() -> u64,
 ) {
     if !kind.counted() {
@@ -360,11 +358,11 @@ pub fn count(
         }
         match goal {
             None => c.idle += 1,
-            Some(EE_GAME_LOG_GOAL_GATHER) => {
+            Some(Some(EEUnitGoalKind::kGoalGather)) => {
                 let t = gather_type();
                 c.gather[if t < 7 { t as usize } else { 0 }] += 1;
             }
-            Some(EE_GAME_LOG_GOAL_BUILD_REPAIR) => c.builders += 1,
+            Some(Some(EEUnitGoalKind::kGoalBuildRepair)) => c.builders += 1,
             _ => {}
         }
     } else if kind.building() {
@@ -473,8 +471,7 @@ fn sample(
                 }
                 let tower = u.class().is_some_and(|k| k.unit_class().fields.is_tower);
                 let goal = x.active_goal_id();
-                let goal_kind = x.active_goal().map(|g| g.0);
-                let goal_kind = if goal.is_none() { None } else { goal_kind.or(Some(0xff)) };
+                let goal_kind = goal.map(|goal| world.goals().kind(goal));
                 count(&mut c, kind, x.is_built(), tower, goal_kind, || {
                     let resource = ee_sim::units::gather::resource_type_in(world, goal);
                     if resource == 2 {
@@ -736,9 +733,9 @@ mod tests {
         let house = Kind { category: EEUnitCategory::kUnitCategoryBuilding, land_building: true };
         let tower = Kind { category: EEUnitCategory::kUnitCategoryFortress, land_building: false };
         count(&mut c, citizen, true, false, None, || 0);
-        count(&mut c, citizen, true, false, Some(EE_GAME_LOG_GOAL_GATHER), || 3);
-        count(&mut c, boat, true, false, Some(EE_GAME_LOG_GOAL_GATHER), || 99);
-        count(&mut c, citizen, true, false, Some(EE_GAME_LOG_GOAL_BUILD_REPAIR), || 0);
+        count(&mut c, citizen, true, false, Some(Some(EEUnitGoalKind::kGoalGather)), || 3);
+        count(&mut c, boat, true, false, Some(Some(EEUnitGoalKind::kGoalGather)), || 99);
+        count(&mut c, citizen, true, false, Some(Some(EEUnitGoalKind::kGoalBuildRepair)), || 0);
         count(&mut c, house, false, false, None, || 0);
         count(&mut c, tower, true, true, None, || 0);
         count(

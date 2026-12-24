@@ -13,6 +13,7 @@ use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
@@ -762,11 +763,11 @@ impl<'t> UnitView<'t> {
         self.complex_fields().goal_state
     }
     /// `goal_state`'s `kind` and `id` (None: no goal)
-    pub fn goal(&self) -> Option<(u8, u32)> {
+    pub fn goal(&self) -> Option<(EEUnitGoalKind, u32)> {
         self.goal_in(self.world)
     }
     /// `goal_state`'s `kind` and `id` resolved against `world` (no re-entrant lock).
-    pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
+    pub fn goal_in(&self, world: &crate::World) -> Option<(EEUnitGoalKind, u32)> {
         goal_kind_id_in(world, self.goal_id())
     }
     /// The number of goal queues, resolved against `world`; 0 for a unit that is not complex.
@@ -781,11 +782,11 @@ impl<'t> UnitView<'t> {
         self.complex_fields().active_goal
     }
     /// `active_goal`'s `kind` and `id` (None: none)
-    pub fn active_goal(&self) -> Option<(u8, u32)> {
+    pub fn active_goal(&self) -> Option<(EEUnitGoalKind, u32)> {
         self.active_goal_in(self.world)
     }
     /// `active_goal`'s `kind` and `id` resolved against `world` (no re-entrant lock).
-    pub fn active_goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
+    pub fn active_goal_in(&self, world: &crate::World) -> Option<(EEUnitGoalKind, u32)> {
         goal_kind_id_in(world, self.active_goal_id())
     }
     /// `active_group`'s [`crate::ids::GroupId`]
@@ -985,9 +986,9 @@ impl<'t> UnitView<'t> {
     }
 }
 
-/// A goal's `kind` and `id` resolved against `world` (None for 0).
-fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(u8, u32)> {
-    goal.map(|id| world.goals().kind_id(id))
+/// A goal's `kind` and `id` resolved against `world` (`None` without a live goal).
+fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(EEUnitGoalKind, u32)> {
+    world.goals().get(goal).map(|g| (g.kind, g.id))
 }
 
 // ============================================================================

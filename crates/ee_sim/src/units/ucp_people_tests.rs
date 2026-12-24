@@ -5,7 +5,7 @@ use crate::units::uc_mock::Mock;
 #[derive(Default)]
 struct Citizen {
     base: Mock,
-    goals: Vec<u8>,
+    goals: Vec<crate::unit_ids::EEUnitGoalKind>,
     research: i64,
     due: Option<(i64, bool)>,
     due_reads: usize,
@@ -139,7 +139,7 @@ impl CitizenHost for Citizen {
             _ => unreachable!(),
         };
         let stop = self.living(unit, sim_world).then(|| {
-            let stop = self.goals.iter().copied().rev().any(idle_for_goal);
+            let stop = self.goals.iter().rev().any(|&kind| idle_for_goal(Some(kind)));
             self.edit_unit(unit, UnitEdit::ClearResourceAmount, sim_world);
             stop
         });
@@ -158,7 +158,11 @@ impl CitizenHost for Citizen {
 #[test]
 fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
     let sim_world = &mut crate::World::new();
-    let mut h = Citizen { base: Mock::default().with_life(&[true, true]), goals: vec![4, 1], ..Default::default() };
+    let mut h = Citizen {
+        base: Mock::default().with_life(&[true, true]),
+        goals: vec![crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair, crate::unit_ids::EEUnitGoalKind::kGoalLocation],
+        ..Default::default()
+    };
     update_citizen(&mut h, UnitHandle::fixture(2).into(), CitizenStage::ExplicitEffect(77), sim_world);
     assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
     assert_eq!(h.completed, [77]);
@@ -172,7 +176,11 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
     let sim_world = &mut crate::World::new();
     let mut h = Citizen {
         base: Mock::default().with_life(&[true, false]).with_number(4),
-        goals: vec![2, 7, 10],
+        goals: vec![
+            crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit,
+            crate::unit_ids::EEUnitGoalKind::kGoalLoadTransport,
+            crate::unit_ids::EEUnitGoalKind::kGoalExplore,
+        ],
         ..Default::default()
     };
     update_citizen(&mut h, UnitHandle::fixture(2).into(), CitizenStage::ExplicitEffect(77), sim_world);
@@ -204,7 +212,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         [(ACTION_REPAIR_BUILDING, 400, 1), (ACTION_GATHER_RESOURCE, 100, 250), (ACTION_IDLE, 400, 0)]
     {
         let mut world = Box::new(crate::World::new());
-        let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, true, 0);
+        let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather, true, 0);
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.complex.command = Some(crate::units::script::fixture_command(&mut world, command));
@@ -473,7 +481,7 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
     let mut other = Box::new(Unit::new(true));
     other.rts.player = Some(theirs);
     let (_, target) = world.units_mut().insert(other, true);
-    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, true, 0);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit, true, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
             target: Some(target),
@@ -778,17 +786,17 @@ fn combat_timers_count_down_and_capture_in_order() {
 fn queued_goal_kinds_follow_the_first_queue_without_mutating_it() {
     let mut world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);
-    assert_eq!(queued_kind(&world, &unit, 0), 0);
-    let a = crate::units::goal_obj::goal_new_in(&mut world, 1, false, 0);
-    let b = crate::units::goal_obj::goal_new_in(&mut world, 4, false, 0);
+    assert_eq!(queued_kind(&world, &unit, 0), None);
+    let a = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalLocation, false, 0);
+    let b = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalBuildRepair, false, 0);
     unit.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
         goals: vec![Some(a), None, Some(b)],
         ..Default::default()
     }));
-    assert_eq!(queued_kind(&world, &unit, 2), 4);
-    assert_eq!(queued_kind(&world, &unit, 1), 0);
-    assert_eq!(queued_kind(&world, &unit, 0), 1);
-    assert_eq!(queued_kind(&world, &unit, 3), 0);
+    assert_eq!(queued_kind(&world, &unit, 2), Some(EEUnitGoalKind::kGoalBuildRepair));
+    assert_eq!(queued_kind(&world, &unit, 1), None);
+    assert_eq!(queued_kind(&world, &unit, 0), Some(EEUnitGoalKind::kGoalLocation));
+    assert_eq!(queued_kind(&world, &unit, 3), None);
     use crate::units::step::UnitStep;
     unit.unit.hit_points = 0;
     unit.unit.resource_amount = 9;

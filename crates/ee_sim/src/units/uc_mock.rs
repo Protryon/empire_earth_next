@@ -2,6 +2,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitActionHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
@@ -110,7 +111,7 @@ pub struct Mock {
     pub queue_reads: Vec<(u64, usize)>,
     pub first_goal: Option<GoalId>,
     pub goal_location: Option<[f32; 3]>,
-    pub goal_kind: u8,
+    pub goal_kind: Option<EEUnitGoalKind>,
     pub goal_handle: Option<GoalId>,
     pub goal_queries: Vec<Option<GoalId>>,
     pub linked_unit: u64,
@@ -265,8 +266,8 @@ impl Mock {
         self.goal_handle = goal;
         self
     }
-    pub fn with_goal_kind(mut self, kind: u8) -> Self {
-        self.goal_kind = kind;
+    pub fn with_goal_kind(mut self, kind: EEUnitGoalKind) -> Self {
+        self.goal_kind = Some(kind);
         self
     }
     pub fn with_complex(mut self, unit: Option<UnitHandle>) -> Self {
@@ -957,7 +958,7 @@ impl UcHost for Mock {
         self.shots.events.push(crate::units::ucs_shots::fixture::Event::Goal);
         self.goal_handle
     }
-    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> u8 {
+    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         self.goal_queries.push(goal);
         self.goal_kind
     }

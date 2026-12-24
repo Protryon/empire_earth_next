@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ids::{MapHandle, PathRequestId, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::world::game_hooks::{GameWorld, TestOwner};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -3344,7 +3345,7 @@ fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
 #[test]
 fn order_edits_survive_absent_and_busy_queues() {
     let owner: &dyn GameWorld = &TestOwner::default();
-    let goal = owner.update(|w| w.goals_mut().alloc(0, false, 0));
+    let goal = owner.update(|w| w.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0));
     let issue = |sim_world: &mut crate::World| {
         issue_order(
             owner,
@@ -3373,7 +3374,7 @@ fn order_edits_survive_absent_and_busy_queues() {
 fn stationary_order_commits_edits_and_returns_the_queues_before_cleanup() {
     let cell = install_for_test();
     let owner: &dyn GameWorld = cell.as_ref();
-    let goal = owner.update(|w| w.goals_mut().alloc(0, false, 0));
+    let goal = owner.update(|w| w.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0));
     owner.update(|sim_world| {
         issue_order(
             owner,
@@ -3631,7 +3632,7 @@ fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
 #[test]
 fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
     use crate::astar::pm_host::PathUnits;
-    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    use crate::units::location::EeUnitsLocationGoal;
     use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
     let owner: &dyn GameWorld = &TestOwner::default();
     let mut services = test_services(owner);
@@ -3646,7 +3647,7 @@ fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
             map.set_grid_slot(x, y, Some(id));
         }
         world.install_map(map);
-        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         let waypoint = EeUnitsLocationGoal { location: [2.75, 3.25, 0.], auto_waypoint: true, ..Default::default() };
         world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(waypoint));
         let mut unit = Box::new(crate::world::Unit::new(true));

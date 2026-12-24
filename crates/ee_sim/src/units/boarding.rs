@@ -10,15 +10,13 @@
 //! (`EEUGRust::NewLoad` sorted the caller's vector in place).
 
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::group::{in_formation_slot, world_unit};
 use crate::units::host::{
     EeGoalSpec, GroupGoal, GroupRef, GroupStart, Host, LoadCarrier, LoadGoalRef, EE_UNIT_ID_NONE,
 };
 use crate::units::rally::selected;
 
-/// `kGoalLoadTransport`, `kGoalLoadGarrison` (ee/EEUnitGoal.h)
-pub const GOAL_LOAD_TRANSPORT: u8 = 7;
-pub const GOAL_LOAD_GARRISON: u8 = 12;
 /// `kActionPrepareToMove`, `kActionPickedUpLoadableUnits` (ee/EEUnitAction.h)
 const ACTION_PREPARE_TO_MOVE: i32 = 8000;
 const ACTION_PICKED_UP_LOADABLE_UNITS: i32 = 12003;
@@ -113,7 +111,8 @@ pub fn load_garrison(
     if !host.unit_has_tile_node(target.id, sim_world) || target.hit_points <= 0 {
         return;
     }
-    let Some(LoadCarrier { id: garrison, goal: old, .. }) = host.load_carrier(target.id, GOAL_LOAD_GARRISON, sim_world)
+    let Some(LoadCarrier { id: garrison, goal: old, .. }) =
+        host.load_carrier(target.id, EEUnitGoalKind::kGoalLoadGarrison, sim_world)
     else {
         return;
     };
@@ -138,7 +137,7 @@ pub fn load_garrison(
             old
         } else {
             sorted(&mut units);
-            let goal = host.load_goal_new(GOAL_LOAD_GARRISON, garrison, &units, false, sim_world);
+            let goal = host.load_goal_new(EEUnitGoalKind::kGoalLoadGarrison, garrison, &units, false, sim_world);
             if host.load_goal_fields(goal, sim_world).0 {
                 host.unit_take_load_goal(garrison, goal, sim_world);
                 let moves = host.unit_load_traits(garrison, sim_world).moves;
@@ -186,7 +185,7 @@ pub fn load_transport(
         return;
     }
     let Some(LoadCarrier { id: transport, goal: old, traits }) =
-        host.load_carrier(target.id, GOAL_LOAD_TRANSPORT, sim_world)
+        host.load_carrier(target.id, EEUnitGoalKind::kGoalLoadTransport, sim_world)
     else {
         return;
     };
@@ -216,7 +215,7 @@ pub fn load_transport(
             old
         } else {
             sorted(&mut units);
-            let goal = host.load_goal_new(GOAL_LOAD_TRANSPORT, transport, &units, true, sim_world);
+            let goal = host.load_goal_new(EEUnitGoalKind::kGoalLoadTransport, transport, &units, true, sim_world);
             host.unit_take_load_goal(transport, goal, sim_world);
             let moves = host.unit_load_traits(transport, sim_world).moves;
             host.unit_start_action(
@@ -266,7 +265,7 @@ mod tests {
             tile_x: 10,
             tile_y: 20,
             domains,
-            goal_kind: -1,
+            goal_kind: None,
             ..Default::default()
         }
     }
@@ -303,7 +302,7 @@ mod tests {
         h.load_traits.insert(B, LoadTraits { can_garrison: true, ..Default::default() });
         h.mobile = vec![C];
         load_garrison(&mut h, r(P), r(S), CARRIER, sim_world);
-        assert!(h.calls.contains(&Call::NewLoad(GOAL_LOAD_GARRISON, CARRIER, vec![B, A], false)));
+        assert!(h.calls.contains(&Call::NewLoad(EEUnitGoalKind::kGoalLoadGarrison, CARRIER, vec![B, A], false)));
         assert!(h.calls.contains(&Call::TakeLoadGoal(CARRIER, 0x9001)));
         assert_eq!(
             started(&h),
@@ -353,7 +352,7 @@ mod tests {
             vec![
                 Call::TileNode(CARRIER),
                 Call::ComplexOf(CARRIER),
-                Call::LoadGoal(CARRIER, 12),
+                Call::LoadGoal(CARRIER, EEUnitGoalKind::kGoalLoadGarrison),
                 Call::GarrisonCapacity(CARRIER)
             ]
         );
@@ -375,7 +374,7 @@ mod tests {
         h.mobile = vec![C];
         load_transport(&mut h, r(P), r(S), CARRIER, -1, sim_world);
         assert!(h.calls.contains(&Call::Filter(CARRIER, vec![A, B, C])));
-        assert!(h.calls.contains(&Call::NewLoad(GOAL_LOAD_TRANSPORT, CARRIER, vec![B, A], true)));
+        assert!(h.calls.contains(&Call::NewLoad(EEUnitGoalKind::kGoalLoadTransport, CARRIER, vec![B, A], true)));
         assert_eq!(
             started(&h),
             vec![(CARRIER, ACTION_PREPARE_TO_MOVE), (B, ACTION_PREPARE_TO_MOVE), (A, ACTION_PREPARE_TO_MOVE)]

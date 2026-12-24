@@ -330,7 +330,7 @@ fn water_arrival(world: &crate::World, u: &crate::world::Unit, kind: Arrival, va
                 && u.complex
                     .goal_state
                     .and_then(|id| world.goals().get(id))
-                    .is_some_and(|g| g.kind == crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8)))
+                    .is_some_and(|g| g.kind == crate::unit_ids::EEUnitGoalKind::kGoalLocation)))
     {
         return radius.partial_cmp(&value) != Some(std::cmp::Ordering::Less);
     }

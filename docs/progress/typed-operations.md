@@ -708,3 +708,17 @@ December 24, on `rust-units-small`.
 - `the_unit_kinds_keep_their_bits` pins `UnitKinds`: saved groups and selections write the number, and the recorded pointers and clicks hold it.
 - `the_ai_kinds_keep_their_numbers` pins `AiKind`.
 - `the_cheats_keep_their_bits_and_names` pins `AiCheats`: gameoptions.yaml's list becomes the number.
+
+## Twenty-sixth round: the kinds of goals
+
+December 24, on `rust-sim-goals`.
+
+| Was | Now |
+| --- | --- |
+| `Goal.kind` as a `u8`, read as `u8`, `i32`, `i64` and `u32`, with the numbers copied as constants (`GOAL_*`) in about ten files and written bare in tests | `EEUnitGoalKind` (`unit_ids.rs`) |
+| `Goals::kind_id`, whose (0, 0) meant a goal that is gone | `Goals::kind`, an `Option` |
+| A unit's answers about its goal: -1 without a goal, 0 for one that is gone | `Option<EEUnitGoalKind>` where the rule treats both alike |
+
+- The numbers stay in the saves, the checksums, the captures and their dumps. There -1 (no goal) and 0 (the goal is gone) also stay apart, and so does the count of idle citizens in the game log.
+- `a_stored_number_of_no_kind_fails_the_load_before_any_goal_is_made` walks all 256 numbers of the byte in a save. The failure is the same as before, but it now comes where the byte is read, so no code below it sees a number.
+- `units/header_consts.rs` compares copied constants with their enum by name. It no longer looks for `GOAL_*`: there are none.

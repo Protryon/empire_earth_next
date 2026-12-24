@@ -3,6 +3,7 @@
 use super::*;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::*;
 use ee_base::math::types::GeTransformation;
@@ -63,8 +64,8 @@ impl GoalHost for World {
     fn set_physics_action(&mut self, _u: UnitHandle, _a: i64) {}
     fn set_animation(&mut self, _u: UnitHandle, _a: i64, _sim_world: &mut crate::World) {}
     fn drop_path(&mut self, _u: UnitHandle) {}
-    fn new_goal(&mut self, kind: u8, arg: bool, _sim_world: &mut crate::World) -> GoalId {
-        self.log.push(format!("new {kind} {arg}"));
+    fn new_goal(&mut self, kind: EEUnitGoalKind, arg: bool, _sim_world: &mut crate::World) -> GoalId {
+        self.log.push(format!("new {} {arg}", kind as u8));
         GoalId::fixture(self.next_goal)
     }
     fn file_open(&mut self) -> bool {
@@ -530,8 +531,8 @@ fn base_goal_record() {
 #[test]
 fn formation_placement_marks_immediate_goals_and_only_resets_queued_locations() {
     let mut goals = crate::world::goal::Goals::new();
-    let movement = goals.alloc(GOAL_LOCATION, true, 0);
-    let unload = goals.alloc(GOAL_UNLOAD_TRANSPORT, false, 0);
+    let movement = goals.alloc(EEUnitGoalKind::kGoalLocation, true, 0);
+    let unload = goals.alloc(EEUnitGoalKind::kGoalUnloadTransport, false, 0);
     let location = EeUnitsLocationGoal { group_path_state: 3, forced_move: true, ..Default::default() };
     PathEdit::Location(location).apply_in(&mut goals, movement);
     PathEdit::Formation { behind: true }.apply_in(&mut goals, movement);
@@ -543,7 +544,7 @@ fn formation_placement_marks_immediate_goals_and_only_resets_queued_locations() 
     PathEdit::Formation { behind: false }.apply_in(&mut goals, unload);
     assert!(goals.get(unload).unwrap().b1d);
     goals.remove(movement);
-    let replacement = goals.alloc(GOAL_LOCATION, false, 0);
+    let replacement = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     PathEdit::Formation { behind: false }.apply_in(&mut goals, movement);
     assert!(!goals.get(replacement).unwrap().b1d);
 }

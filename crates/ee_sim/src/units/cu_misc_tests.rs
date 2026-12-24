@@ -570,7 +570,7 @@ fn killing_preserves_motion_and_keeps_goals_until_effect_callbacks_return() {
     use crate::units::step::UnitStep;
     use crate::world::{effects::EffectHandle, outputs::Output, Unit};
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(0, true, 12);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, true, 12);
     let mut piece = Box::new(Unit::new(true));
     piece.complex.conversion_effect.value = u32::MAX;
     piece.complex.heal_effect.value = 22;
@@ -699,7 +699,7 @@ fn claim_refresh_waits_for_airport_queues_and_preserves_classless_units() {
     airport.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
     airport.fields.air_traffic_type = 1;
     world.unit_classes_mut().insert(class, airport);
-    let goal = world.goals_mut().alloc(2, false, 0);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit, false, 0);
     let mut piece = Box::new(Unit::new(true));
     piece.complex.goal_state = Some(goal);
     let (key, _) = world.units_mut().insert(piece, false);

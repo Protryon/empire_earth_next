@@ -419,12 +419,12 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
             let cx = world.units().get(source.unit.complex_unit?)?;
             let queue = cx.owned_goal_queue(queue as usize).expect("live unit goal queue");
             let goal = queue.goals.last().copied().flatten();
-            let location = world.goals().get(goal).is_some_and(|g| g.kind == EEUnitGoalKind::kGoalLocation as u8);
+            let location = world.goals().get(goal).is_some_and(|g| g.kind == EEUnitGoalKind::kGoalLocation);
             let unloading = cx
                 .complex
                 .active_goal
                 .and_then(|id| world.goals().get(id))
-                .is_some_and(|g| g.kind == EEUnitGoalKind::kGoalUnloadTransport as u8);
+                .is_some_and(|g| g.kind == EEUnitGoalKind::kGoalUnloadTransport);
             Some((cx.key(), location.then_some(goal), unloading))
         },
         sim_world,
@@ -632,7 +632,7 @@ fn goal_step(world: &ee_sim::World, unit: &ee_sim::world::Unit, segment: GoalSeg
     use ee_sim::units::goal_calls;
     let queue = unit.owned_goal_queue(segment.queue as usize)?;
     let goal = queue.goal(segment.goal as usize).flatten();
-    let kind = world.goals().get(goal).map_or(0, |r| i64::from(r.kind));
+    let kind = world.goals().get(goal).map_or(0, |r| r.kind as i64);
     let mut step = EeGfxGoalStep { kind: GoalKind::of(kind), ..Default::default() };
     if step.kind == GoalKind::Location && goal_calls::location_goal_of_in(world, goal).auto_waypoint {
         step.auto_waypoint = true;
@@ -755,7 +755,7 @@ mod tests {
             world.units_mut().insert(site, false).0
         });
         world.units_mut().get_mut(dead).unwrap().rts.is_valid = false;
-        let active = world.goals_mut().alloc(1, false, 0);
+        let active = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         world.goals_mut().set_kind_state(
             active,
             ee_sim::world::GoalKind::Location(EeUnitsLocationGoal { location: [3., 4., 0.], ..Default::default() }),
