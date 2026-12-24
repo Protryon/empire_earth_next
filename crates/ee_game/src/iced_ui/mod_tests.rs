@@ -1310,8 +1310,16 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             _target: crate::lobby::lobby_form::TextTarget,
             _text: &[u8],
             _sim_world: &mut ee_sim::World,
-        ) -> u32 {
-            0
+        ) {
+        }
+        fn check_file(
+            &mut self,
+            _load: crate::lobby::lobby_form::LobbyLoad,
+            _file: &[u8],
+            _directory: &[u8],
+            _sim_world: &mut ee_sim::World,
+        ) -> crate::lobby::lobby_form::LoadOutcome {
+            panic!("unexpected file check while reading snapshot")
         }
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
@@ -1321,7 +1329,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn player(
             &mut self,
-            _source: u32,
+            _source: crate::lobby::lobby_form::LobbySource,
             _index: u32,
             _sim_world: &ee_sim::World,
         ) -> crate::lobby::lobby_form::LobbyPlayer {
@@ -1329,7 +1337,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn put_player(
             &mut self,
-            _source: u32,
+            _source: crate::lobby::lobby_form::LobbySource,
             _index: u32,
             _player: &crate::lobby::lobby_form::LobbyPlayer,
             _sim_world: &ee_sim::World,
@@ -1337,7 +1345,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn options(
             &mut self,
-            _source: u32,
+            _source: crate::lobby::lobby_form::LobbySource,
             _sim_world: &ee_sim::World,
         ) -> crate::lobby::lobby_form::EeScreensLobbyOptionsRecord {
             crate::lobby::lobby_form::EeScreensLobbyOptionsRecord::default()
@@ -2489,7 +2497,8 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
 
 #[test]
 fn only_the_load_screen_keeps_an_open_event_here() {
-    for event in [19, 27, 0] {
+    use crate::lobby::lobby_form::LobbyEvent::{ActivateSingle, OpenLoadScenario};
+    for event in [Some(ActivateSingle), Some(OpenLoadScenario), None] {
         for screen in
             [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::InGameLoad, ScreenId::Campaign, ScreenId::PauseMenu]
         {
@@ -2498,7 +2507,7 @@ fn only_the_load_screen_keeps_an_open_event_here() {
         for screen in [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::Campaign, ScreenId::PauseMenu] {
             assert_eq!(nav_open_event(screen), None, "{screen:?}");
         }
-        assert_eq!(nav_open_event(ScreenId::InGameLoad), (event != 0).then_some(event));
+        assert_eq!(nav_open_event(ScreenId::InGameLoad), event);
     }
 }
 

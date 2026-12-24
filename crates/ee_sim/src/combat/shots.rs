@@ -2,29 +2,18 @@
 //! effect, goal transition or shot may immediately change the unit.
 #[cfg(not(test))]
 use super::shot_view::Shot;
+use crate::app::minimap::OFF_MAP;
 use crate::combat::{heal, heal_step, EeCombatHealIn, EeCombatHealStepIn};
 use crate::ids::UnitHandle;
+use crate::unit_ids::{EEUnitActionID, EEUnitGoalKind};
 use crate::world::graphic_effects::GraphicEffectId;
 #[cfg(test)]
 use tests::Shot;
 
-// the original's constants (ee/EEUnitAction.h, ee/EEUnitGoal.h, ee/EEUnitClassIDs.h)
-const A_SWITCH_TO_ATTACK_GROUND: u32 = 2033;
-const A_DYING: i32 = 6000;
-pub(super) const A_UNIT_ROTTING: u32 = 6002;
-const A_DEAD: i32 = 6003;
-const A_HIT_TARGET: u32 = 6007;
-const A_FADING_OUT_IN_SPACE: u32 = 6009;
-const A_ADVANCE: i32 = 10003;
-const A_SELECT_NEW_TARGET: u32 = 14000;
-const A_HEAL_UNIT: u32 = 16001;
-pub(super) const GOAL_ATTACK_UNIT: i32 = 2;
-const GOAL_ATTACK_GROUND: i32 = 3;
 const TYPE_PARACHUTE_BOMB: i32 = ee_data::known::unit::PARACHUTE_BOMB;
 pub(super) const TYPE_FLAMING_ARROW: i32 = ee_data::known::unit::FLAMING_ARROW;
 const TYPE_ICBM: i32 = ee_data::known::unit::CP_ICBM;
 pub(super) const TYPE_BOMB_FOR_SAS: i32 = ee_data::known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
-const OFF_MAP: i32 = -10000;
 
 /// The draw is made once, before looking up the power's current chance.
 pub(super) struct IgnitionRoll(f32);
@@ -43,9 +32,9 @@ impl IgnitionRoll {
 /// that can change its order, target, contents, model or health.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Flight {
-    pub command: u32,
+    pub command: Option<EEUnitActionID>,
     pub location: [f32; 3],
-    pub goal: i32,
+    pub goal: Option<EEUnitGoalKind>,
     pub unit_type: i32,
     pub health: i32,
     pub flight_time: i32,
@@ -53,7 +42,7 @@ pub(super) struct Flight {
 }
 impl Flight {
     pub(super) fn untints_target(self) -> bool {
-        self.unit_type == TYPE_BOMB_FOR_SAS && self.goal == GOAL_ATTACK_UNIT
+        self.unit_type == TYPE_BOMB_FOR_SAS && self.goal == Some(EEUnitGoalKind::kGoalAttackUnit)
     }
 
     pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>) -> Self {
@@ -66,9 +55,9 @@ impl Flight {
 
     fn from_record(record: super::store::EeCombatStoredUnit) -> Self {
         Self {
-            command: record.command,
+            command: EEUnitActionID::from_id(record.command),
             location: record.location.map(f32::from_bits),
-            goal: record.goal_kind,
+            goal: EEUnitGoalKind::from_id(record.goal_kind as u32),
             unit_type: record.unit_type.map_or(-1, |id| id as i32),
             health: record.hit_points,
             flight_time: record.flight_time,
@@ -126,7 +115,7 @@ pub(super) enum ImpactEffect {
 /// releases cargo at this original point even if it was projected onto land.
 fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact, sim_world: &mut crate::World) -> Flight {
     let z = flight.location[2];
-    let on_water = z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT;
+    let on_water = z < 0.0 && impact.tile_height < 0.0 && flight.goal != Some(EEUnitGoalKind::kGoalAttackUnit);
     let effect = if let Some(graphic) = impact.splash.filter(|_| on_water) {
         let [x, y, _] = impact.position;
         Some(ImpactEffect::Splash { graphic, at: [x, y, 0.] })
@@ -140,10 +129,10 @@ fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact, sim_world: &mut crat
 fn projectile_action(shot: &mut Shot<'_>, start: ShotStart, sim_world: &mut crate::World) -> ShotEnd {
     let initial = start.flight;
     match initial.command {
-        A_UNIT_ROTTING => {
+        Some(EEUnitActionID::kActionUnitRotting) => {
             shot.animate(ShotAnimation::Rotting, sim_world);
         }
-        A_HIT_TARGET => {
+        Some(EEUnitActionID::kActionHitTarget) => {
             let current = hit(shot, initial, start.impact, sim_world);
             if current.unit_type == TYPE_PARACHUTE_BOMB {
                 let [x, y, _] = initial.location;
@@ -155,12 +144,16 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart, sim_world: &mut crat
             }
             shot.announce_hit(sim_world);
             let goal = shot.settle_projectile(sim_world);
-            let action = if goal == GOAL_ATTACK_UNIT { A_DEAD } else { A_DYING };
+            let action = if goal == Some(EEUnitGoalKind::kGoalAttackUnit) {
+                EEUnitActionID::kActionDead
+            } else {
+                EEUnitActionID::kActionDying
+            };
             shot.start_action(action, sim_world);
             shot.action_changed(sim_world);
             shot.create_remains(sim_world);
         }
-        A_SELECT_NEW_TARGET => {
+        Some(EEUnitActionID::kActionSelectNewTarget) => {
             let target = start.target;
             if target.health < 1 {
                 shot.attack_ground(target.tile, sim_world);
@@ -176,29 +169,29 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart, sim_world: &mut crat
 fn missile_action(shot: &mut Shot<'_>, start: ShotStart, sim_world: &mut crate::World) -> ShotEnd {
     let initial = start.flight;
     match initial.command {
-        A_SWITCH_TO_ATTACK_GROUND => {
+        Some(EEUnitActionID::kActionSwitchToAttackGround) => {
             shot.switch_to_ground(start.target.goal, sim_world);
-            shot.start_action(A_ADVANCE, sim_world);
+            shot.start_action(EEUnitActionID::kActionAdvance, sim_world);
             shot.action_changed(sim_world);
         }
-        A_HIT_TARGET => {
+        Some(EEUnitActionID::kActionHitTarget) => {
             let mut current = hit(shot, initial, start.impact, sim_world);
             if current.health > 0 {
                 shot.fire(sim_world);
                 current = shot.flight(sim_world);
             }
-            if current.goal == GOAL_ATTACK_UNIT
-                || (current.unit_type == TYPE_ICBM && current.goal == GOAL_ATTACK_GROUND)
+            if current.goal == Some(EEUnitGoalKind::kGoalAttackUnit)
+                || (current.unit_type == TYPE_ICBM && current.goal == Some(EEUnitGoalKind::kGoalAttackGround))
             {
-                shot.start_action(A_DEAD, sim_world);
+                shot.start_action(EEUnitActionID::kActionDead, sim_world);
                 shot.action_changed(sim_world);
                 return ShotEnd::Retire;
             }
         }
-        A_SELECT_NEW_TARGET => {
+        Some(EEUnitActionID::kActionSelectNewTarget) => {
             let target = start.target;
             if target.health < 1 {
-                shot.start_action(A_DYING, sim_world);
+                shot.start_action(EEUnitActionID::kActionDying, sim_world);
                 shot.action_changed(sim_world);
             } else {
                 shot.retarget(target.goal, target.container, sim_world);
@@ -235,8 +228,8 @@ pub(crate) enum FlightTimer {
 }
 
 impl FlightTimer {
-    pub(super) fn fade(self, command: u32, height: impl FnOnce() -> f32) -> Option<f32> {
-        if matches!(self, Self::Projectile) && command == A_FADING_OUT_IN_SPACE {
+    pub(super) fn fade(self, command: Option<EEUnitActionID>, height: impl FnOnce() -> f32) -> Option<f32> {
+        if matches!(self, Self::Projectile) && command == Some(EEUnitActionID::kActionFadingOutInSpace) {
             let z = height();
             return (z < 0.).then_some(1.0 - z * -0.16666667);
         }
@@ -288,7 +281,7 @@ pub struct EeCombatHealWorkOut {
 /// each full second, up to the target's maximum.
 pub fn heal_work(i: &EeCombatHealWorkIn) -> EeCombatHealWorkOut {
     let mut out = EeCombatHealWorkOut::default();
-    if i.command != A_HEAL_UNIT
+    if i.command != EEUnitActionID::kActionHealUnit as u32
         || i.has_target == 0
         || i.cinematic != 0
         || i.target_hp <= 0
@@ -320,10 +313,14 @@ impl ShotAction {
         let w = source.world;
         let before = if capture { source.view().map_or(0, |u| u.command_type()) } else { 0 };
         let flight = source.unit().map_or_else(Flight::default, |u| Flight::from_unit(w, u));
-        let impact = if flight.command == A_HIT_TARGET { Shot::impact(source) } else { Impact::default() };
-        let target = if flight.command == A_SELECT_NEW_TARGET {
+        let impact = if flight.command == Some(EEUnitActionID::kActionHitTarget) {
+            Shot::impact(source)
+        } else {
+            Impact::default()
+        };
+        let target = if flight.command == Some(EEUnitActionID::kActionSelectNewTarget) {
             Shot::target(source)
-        } else if flight.command == A_SWITCH_TO_ATTACK_GROUND {
+        } else if flight.command == Some(EEUnitActionID::kActionSwitchToAttackGround) {
             AttackTarget { goal: source.view().and_then(|u| u.goal_id()), ..Default::default() }
         } else {
             AttackTarget::default()
@@ -374,9 +371,9 @@ pub(crate) mod game {
             let (capture, outer) = scope.shot(false);
             let mut shot = Shot { owner, unit, class, capture, action: Some(entry) };
             let (func, end) = match kind {
-                Action::Missile => (EE_COMBAT_SO_MISSILE_ACTION, missile_action(&mut shot, self.start, sim_world)),
+                Action::Missile => (ShotRecord::MissileAction, missile_action(&mut shot, self.start, sim_world)),
                 Action::Projectile => {
-                    (EE_COMBAT_SO_PROJECTILE_ACTION, projectile_action(&mut shot, self.start, sim_world))
+                    (ShotRecord::ProjectileAction, projectile_action(&mut shot, self.start, sim_world))
                 }
             };
             let recording = (outer && entry.capture).then(|| sim_world.shared.recording.clone());
@@ -398,9 +395,9 @@ pub(crate) mod game {
             let mut shot = Shot { owner, unit, class, capture, action: None };
             let end = advance(&mut shot, self.tile_x, timer, sim_world);
             let func = match timer {
-                FlightTimer::Missile => EE_COMBAT_SO_MISSILE_UPDATE,
-                FlightTimer::Torpedo => EE_COMBAT_SO_TORPEDO_UPDATE,
-                FlightTimer::Projectile => EE_COMBAT_SO_PROJECTILE_UPDATE,
+                FlightTimer::Missile => ShotRecord::MissileUpdate,
+                FlightTimer::Torpedo => ShotRecord::TorpedoUpdate,
+                FlightTimer::Projectile => ShotRecord::ProjectileUpdate,
             };
             finish(&shot, end, recording, func, self.before, sim_world);
         }
@@ -410,7 +407,7 @@ pub(crate) mod game {
         shot: &Shot<'_>,
         end: ShotEnd,
         recording: Option<&crate::app::capture::Recording>,
-        func: u32,
+        func: ShotRecord,
         before: u32,
         sim_world: &mut crate::World,
     ) {

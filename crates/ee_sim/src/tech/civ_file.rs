@@ -8,14 +8,13 @@
 //! The server validates requests separately over the incoming message snapshot.
 
 use crate::tech::civ::{self, EeTechCivUpgrade};
-
-/// `kErrorFailed`: a keyed text the game cannot read
-pub(crate) const CIV_FAILED: i32 = 9;
+use ee_base::fs::Error;
 
 /// What a civilization file's bytes give (`EELoadCivilization` after the file opened).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CivFile {
-    pub result: i32,
+    /// why the file did not read to its end; a keyed text the game cannot read is [`Error::Failed`]
+    pub failure: Option<Error>,
     /// the name, when the file sets it (the caller's name is kept otherwise)
     pub name: Option<Vec<u8>>,
     /// the upgrades read, appended to the caller's
@@ -39,7 +38,7 @@ pub fn read_file(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: 
     let length = match r.u32() {
         Ok(n) => n,
         Err(e) => {
-            out.result = e;
+            out.failure = Some(e);
             return out;
         }
     };
@@ -50,7 +49,7 @@ pub fn read_file(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: 
     let count = match r.u32() {
         Ok(n) => n,
         Err(e) => {
-            out.result = e;
+            out.failure = Some(e);
             return out;
         }
     };
@@ -58,7 +57,7 @@ pub fn read_file(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: 
         match r.u32() {
             Ok(legacy) => out.upgrades.push(civ::from_legacy(legacy)),
             Err(e) => {
-                out.result = e;
+                out.failure = Some(e);
                 break;
             }
         }
@@ -91,7 +90,7 @@ fn read_keyed(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: &[u
         Err(e) => out.error = Some(e),
     }
     if out.error.is_some() {
-        out.result = CIV_FAILED;
+        out.failure = Some(Error::Failed);
     }
     out
 }
@@ -191,7 +190,7 @@ mod tests {
     #[test]
     fn a_legacy_name_ends_at_its_nul() {
         let file = read(b"\x05\0\0\0Ro\0me\x01\0\0\0\x41\0\0\0");
-        assert_eq!((file.result, file.name), (0, Some(b"Ro".to_vec())));
+        assert_eq!((file.failure, file.name), (None, Some(b"Ro".to_vec())));
         assert_eq!(file.upgrades, [civ::from_legacy(0x41)]);
         assert_eq!(read(b"\0\0\0\0\0\0\0\0").name, Some(Vec::new()));
     }
@@ -200,8 +199,8 @@ mod tests {
     #[test]
     fn a_name_longer_than_the_file_is_not_set() {
         let file = read(b"\xff\xff\xff\xff\x01\0\0\0\x41\0\0\0");
-        assert_eq!((file.result, file.name), (0, None));
+        assert_eq!((file.failure, file.name), (None, None));
         assert_eq!(file.upgrades, [civ::from_legacy(0x41)]);
-        assert_ne!(read(b"\xff\xff\xff\xff").result, 0);
+        assert!(read(b"\xff\xff\xff\xff").failure.is_some());
     }
 }

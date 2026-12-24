@@ -494,6 +494,7 @@ impl PlaceHost for Game<'_> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
     }
     fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool {
+        let Some(kind) = crate::tech_consts::EEAreaEffectKind::from_id(kind as u32) else { return false };
         site.read_in(self.world, |world, (tile, size)| {
             let areas =
                 world.area_effects.search_in(world, crate::tech::area_records::Search::Effect(kind), player, None);

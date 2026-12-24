@@ -87,6 +87,8 @@ const NUMBERS: [(u32, MenuCommand); 25] = [
 ];
 
 impl MenuCommand {
+    /// Its number, for the recorded cases.
+    #[cfg(test)]
     pub(crate) fn number(self) -> u32 {
         NUMBERS.iter().find(|&&(_, command)| command == self).expect("every command has a number").0
     }
@@ -333,7 +335,7 @@ fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
         guard.hand_off(); // lobby_fill released the lock before returning
         host.set_open_event(
             ScreenId::RandomMap,
-            crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE.into(),
+            crate::lobby::lobby_form::LobbyEvent::ActivateSingle.into(),
             sim_world,
         );
         host.start_local_server(&name, sim_world);

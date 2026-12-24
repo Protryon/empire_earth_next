@@ -14,6 +14,8 @@
 
 #![allow(non_snake_case)]
 
+use ee_base::fs;
+use ee_base::string_ids::{IDS_CIV_BONUS_BASE, IDS_CIV_POWER_BASE};
 use ee_data::generated::rules_gen::{
     CivApply, CivAttribute, CivBuilderRules, CivPowerRule, K_CIV_STAT_LINE_OF_SIGHT, K_CIV_STAT_POWER,
 };
@@ -28,12 +30,6 @@ pub(crate) const LEVEL_BITS: u32 = crate::tech_consts::kCivUpgradeLevelBits;
 pub(crate) const LEVEL_MASK: u32 = crate::tech_consts::kCivUpgradeLevelMask;
 /// `kCivPowerFlamingArrows`: the first power id (the powers' records are indexed by id - 0x26)
 pub(crate) const POWER_FIRST: i32 = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-/// `IDS_CIV_BONUS_BASE`, `IDS_CIV_POWER_BASE` (ee/EEStringIDs.h)
-pub(crate) const IDS_CIV_BONUS_BASE: i32 = 29716;
-pub(crate) const IDS_CIV_POWER_BASE: i32 = 32780;
-/// `kErrorOK`, `kErrorEndOfFile` (FSMemoryFile::Read past the end)
-pub(crate) const CIV_OK: i32 = 0;
-pub(crate) const CIV_END_OF_FILE: i32 = 0x12;
 
 /// One level of a category: its value and bonus (`EECivilizationUpgradeValue`).
 #[repr(C)]
@@ -197,7 +193,7 @@ pub fn find_power_rule(rules: &Rules, row: i32) -> Option<&CivPowerRule> {
 // ------------------------------------------------------------------------------------------------ the loads
 
 /// A little-endian reader over a record stream, as `FSMemoryFile::Read` reads: a read past the end copies nothing,
-/// stays where it was and is `kErrorEndOfFile`.
+/// stays where it was and is [`fs::Error::EndOfFile`].
 pub struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -209,41 +205,30 @@ impl<'a> Reader<'a> {
     }
 
     /// The next `length` bytes; past the end the read's error, and the place stays.
-    pub fn take(&mut self, length: usize) -> Result<&'a [u8], i32> {
-        let taken = self.bytes[self.at..].get(..length).ok_or(CIV_END_OF_FILE)?;
+    pub fn take(&mut self, length: usize) -> fs::Result<&'a [u8]> {
+        let taken = self.bytes[self.at..].get(..length).ok_or(fs::Error::EndOfFile)?;
         self.at += length;
         Ok(taken)
     }
 
     /// `out.len()` bytes into `out` (left as it was past the end); the read's result.
-    pub fn bytes(&mut self, out: &mut [u8]) -> i32 {
-        match self.take(out.len()) {
-            Ok(taken) => {
-                out.copy_from_slice(taken);
-                CIV_OK
-            }
-            Err(e) => e,
-        }
+    pub fn bytes(&mut self, out: &mut [u8]) -> fs::Result<()> {
+        out.copy_from_slice(self.take(out.len())?);
+        Ok(())
     }
 
     /// A 4-byte word (`FSFile::Read(unsigned long&)`); the read's error past the end.
-    pub fn u32(&mut self) -> Result<u32, i32> {
+    pub fn u32(&mut self) -> fs::Result<u32> {
         let mut b = [0u8; 4];
-        match self.bytes(&mut b) {
-            CIV_OK => Ok(u32::from_le_bytes(b)),
-            e => Err(e),
-        }
+        self.bytes(&mut b)?;
+        Ok(u32::from_le_bytes(b))
     }
 
     /// A record of `T` (little-endian wire bytes), zeroed first.
-    pub fn record<T: CivRecord>(&mut self, out: &mut T) -> i32 {
+    pub fn record<T: CivRecord>(&mut self, out: &mut T) -> fs::Result<()> {
         *out = T::default();
-        let mut buf = vec![0u8; T::BYTE_SIZE];
-        let res = self.bytes(&mut buf);
-        if res == CIV_OK {
-            *out = T::from_le_bytes(&buf);
-        }
-        res
+        *out = T::from_le_bytes(self.take(T::BYTE_SIZE)?);
+        Ok(())
     }
 }
 
@@ -368,15 +353,12 @@ impl CivTables {
     /// `EECivilizationManager::Load` over the table's bytes (a count, then 600-byte records): the categories with
     /// an index, their texts' ids and levels, then the special powers' category (`powers_cost`: civbuilder.yaml's
     /// powers_cost as the C++ resolves it, dbworld's value by default). The load's result.
-    fn load(&mut self, bytes: &[u8], b: &CivBuilderRules, powers_cost: i32) -> i32 {
+    fn load(&mut self, bytes: &[u8], b: &CivBuilderRules, powers_cost: i32) -> fs::Result<()> {
         let mut r = Reader::new(bytes);
         let mut last_database_id = 0i32;
         let mut last_index = 0i32;
-        let count = match r.u32() {
-            Ok(n) => n,
-            Err(e) => return e,
-        };
-        let mut result = CIV_OK;
+        let count = r.u32()?;
+        let mut result = Ok(());
         for i in 0..count {
             let mut entry = EeTechCivCategory::default();
             result = r.record(&mut entry);
@@ -449,14 +431,14 @@ impl CivTables {
 
     /// `LoadPremadeCivilizations` over the table's bytes (a count, then 120-byte records): sorted by index, the
     /// distinct era name ids in order.
-    pub fn load_premade(&mut self, bytes: &[u8]) -> i32 {
+    pub fn load_premade(&mut self, bytes: &[u8]) -> fs::Result<()> {
         self.eras.clear();
         self.civilizations.clear();
         let mut r = Reader::new(bytes);
         let mut civs = Vec::new();
         let result = match r.u32() {
             Ok(count) => {
-                let mut result = CIV_OK;
+                let mut result = Ok(());
                 for _ in 0..count {
                     let mut entry = EeTechCivEntry::default();
                     result = r.record(&mut entry);
@@ -464,7 +446,7 @@ impl CivTables {
                 }
                 result
             }
-            Err(e) => e,
+            Err(e) => Err(e),
         };
         if civs.is_empty() {
             return result;
@@ -482,11 +464,11 @@ impl CivTables {
     }
 
     /// `EECivPowersManager::Load` over the table's bytes (a count, then 152-byte records, appended).
-    pub fn load_powers(&mut self, bytes: &[u8]) -> i32 {
+    pub fn load_powers(&mut self, bytes: &[u8]) -> fs::Result<()> {
         let mut r = Reader::new(bytes);
         match r.u32() {
             Ok(count) => {
-                let mut result = CIV_OK;
+                let mut result = Ok(());
                 for _ in 0..count {
                     let mut power = EeTechCivPower::default();
                     result = r.record(&mut power);
@@ -494,7 +476,7 @@ impl CivTables {
                 }
                 result
             }
-            Err(e) => e,
+            Err(e) => Err(e),
         }
     }
 
@@ -637,8 +619,8 @@ pub fn to_legacy(upgrade: EeTechCivUpgrade) -> (bool, u32) {
 pub fn level_name_id(rules: &Rules, level: u32) -> i32 {
     match find_attribute(rules, level as i32) {
         Some(a) if a.name_id != 0 => a.name_id,
-        _ if level <= 0x25 => (level as i32).wrapping_add(IDS_CIV_BONUS_BASE),
-        _ => (level as i32).wrapping_add(IDS_CIV_POWER_BASE),
+        _ if level <= 0x25 => (level as i32).wrapping_add(IDS_CIV_BONUS_BASE as i32),
+        _ => (level as i32).wrapping_add(IDS_CIV_POWER_BASE as i32),
     }
 }
 
@@ -694,7 +676,7 @@ impl CivDatabase {
     }
 
     /// The file read and the cost query finish before we mutate the destination tables.
-    pub fn install(self, store: &mut super::store::TechStore, bytes: &[u8]) -> i32 {
+    pub fn install(self, store: &mut super::store::TechStore, bytes: &[u8]) -> fs::Result<()> {
         let tables = store.civ_mut();
         match self {
             Self::Categories { powers_cost, builder, added } => {

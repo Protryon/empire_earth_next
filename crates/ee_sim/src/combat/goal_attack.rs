@@ -10,20 +10,19 @@
 use super::goal_objects::{linked_parts, Attacker, GoalCapture, GoalObservation};
 use super::goal_objects::{load_point, save_point, AttackActivity};
 use super::leaves::FiringPoint;
+use crate::app::minimap::OFF_MAP;
 #[cfg(test)]
 use crate::combat::goal_objects::goal_drop;
 use crate::combat::goal_objects::GoalHost;
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 #[cfg(test)]
 use crate::units::goal_obj::read_goal;
 use crate::units::goal_obj::{GoalFile, GoalMutation, GoalRecord};
 use crate::units::{rec, step::UnitStep};
 use crate::world::goal::GoalKind;
 
-/// `kUnitFamilyAnimal` (0x11), `kUnitCategoryGate` (0x19; ee/EEUnitClassIDs.h), the off-map tile.
-pub(super) const FAMILY_ANIMAL: u32 = 0x11;
-const CATEGORY_GATE: u32 = 0x19;
-const OFF_MAP: i32 = -10000;
+/// No unit, in a save.
 const NO_ID: u32 = 0xffff_ffff;
 
 /// An attack-unit goal's own state (the original's members).
@@ -255,7 +254,7 @@ impl TargetChange {
             TargetChange::Set(target) => (target, true),
             TargetChange::GatePart => {
                 let (_, class) = rec::unit_and_class_in(w, state.target)?;
-                if class?.fields.mCategory != CATEGORY_GATE {
+                if class?.fields.mCategory != EEUnitCategory::kUnitCategoryGate as u32 {
                     return None;
                 }
                 let complex = rec::complex_of(w, state.target);

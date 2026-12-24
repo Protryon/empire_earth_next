@@ -229,8 +229,8 @@ impl Host for Fake {
         Ok(())
     }
 
-    fn sample_is_on_a_channel(&self, s: Sample) -> bool {
-        self.s(s).mixer_channel.is_some_and(|c| c != 0)
+    fn sample_channel(&self, s: Sample) -> Option<u32> {
+        self.s(s).mixer_channel
     }
 
     fn sample_forget_channel(&mut self, s: Sample) {

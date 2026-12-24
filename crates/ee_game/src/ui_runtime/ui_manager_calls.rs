@@ -7,6 +7,7 @@ use crate::ui_runtime::ui_ids::EEFormID;
 use crate::ui_runtime::ui_manager::*;
 use crate::ui_runtime::ui_objects::ManagerKey;
 use ee_data::world_constants::EEWorldConstant;
+use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::World;
 
 /// Only gameplay loads its world input layout from the forms file.
@@ -113,7 +114,8 @@ impl<C: Cpp> EditorHost for ManagerCall<'_, C> {
         let EditorPlayer { slot, human, starting_citizens } = player;
         let name = if human { EditorName::Human } else { EditorName::Computer };
         self.c.lobby_player_reset(slot, world);
-        self.c.lobby_player_set_type(slot, human.into(), world);
+        let kind = if human { PlayerKind::Human } else { PlayerKind::Computer };
+        self.c.lobby_player_set_type(slot, kind, world);
         self.c.lobby_player_set_name(slot, EeScreensShimText::of(&self.names[name as usize]), world);
         self.c.lobby_player_set_slot(slot, slot, world);
         self.c.lobby_player_set_color(slot, slot, world);

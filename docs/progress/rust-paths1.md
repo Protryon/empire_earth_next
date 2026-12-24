@@ -89,6 +89,10 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 17. The maps that creation, placement, levelling (`cls_level`) and the tile links of a unit (`uck_dispatch`) pass on are `Option<MapHandle>`. A map answers only with its handle (`Map::key`, `MapView::key`); the forms that gave numbers are gone.
 
+18. The numbered constants of `combat/` and `tech/` are enums: [typed-operations.md](typed-operations.md), fifteenth round. It takes in the branches `rust-sim-consts` and `rust-sim-consts-2`.
+
+19. The ground that the editor levels for an airport has tests: every piece of the runway takes its own height, and a unit in the hand levels the tile it is asked for.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

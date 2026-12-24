@@ -1,5 +1,6 @@
 //! Actual timed object actions with an installed player, no published header
 //! and no game-side handler for effect evaluation or unit mutations.
+use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::CalamityClassHandle;
 use ee_sim::ids::UnitHandle;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
@@ -740,9 +741,12 @@ fn location_spell_on_object_prepares_group_without_casting() {
     use ee_sim::tech::calamity_class::ClassSnapshot;
     let (mut s, effect, _) = prepare_task(5, 26);
     let mut classes = vec![None; 21];
-    for kind in [None, Some(17)] {
-        classes[20] =
-            kind.map(|kind| ClassSnapshot { handle: CalamityClassHandle::from_u64(117), kind, ..Default::default() });
+    for kind in [None, Some(Calamity::kCalamityAEExtraDamage)] {
+        classes[20] = kind.map(|kind| ClassSnapshot {
+            handle: CalamityClassHandle::from_u64(117),
+            kind: Some(kind),
+            ..Default::default()
+        });
         s.owner.update(|world| world.calamity_classes.replace_classes(classes.clone()));
         let result = s
             .owner
@@ -2628,8 +2632,8 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
         },
         world::UnitClass,
     };
-    const PLAGUE: i32 = 7;
-    const LEPROSY: i32 = 8;
+    const PLAGUE: Calamity = Calamity::kCalamityPlague;
+    const LEPROSY: Calamity = Calamity::kCalamityLeprosy;
     for (kind, area) in [(LEPROSY, true), (LEPROSY, false), (PLAGUE, false)] {
         let mut s = Session::new();
         let effect = s.schedule(EeScenarioEffectFields {
@@ -2690,7 +2694,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
         rows[kind as usize] = Some(ClassSnapshot::read(
             CalamityClassHandle::from_u64(73),
             &EeCalamityClassFields {
-                mClassEnum: kind,
+                mClassEnum: Some(kind),
                 mClassFlags: class_flags(kind),
                 mUnitSet: 1,
                 mSpreadTime: 1000,
@@ -2706,7 +2710,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
             ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(world);
         });
         assert_eq!(s.owner.update(|sim_world| s.round.run(&s.owner, sim_world)), Ok(0));
-        assert!(s.owner.inspect(|w| w.active_casts.is_active(kind)), "class {kind}, area {area}");
+        assert!(s.owner.inspect(|w| w.active_casts.is_active(kind)), "class {kind:?}, area {area}");
         assert_eq!(s.owner.inspect(|w| w.active_casts.active_count()), 1);
         let flags = || {
             s.owner.inspect(|world| {

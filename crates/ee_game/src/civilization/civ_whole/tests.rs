@@ -430,8 +430,6 @@ fn builder_flow() {
     assert_eq!(h.stack, vec![ScreenId::CivChoice]);
 }
 
-/// The end of a campaign's scenario saves the player's own civilization over the file that is there, without a
-/// question, while the builder may be open on another edit: that one stays, with its state and its form.
 #[test]
 fn the_builder_opens_without_its_sounds() {
     let sim_world = &mut ee_sim::World::new();
@@ -441,6 +439,8 @@ fn the_builder_opens_without_its_sounds() {
     assert!(!h.model.available.lines.is_empty());
 }
 
+/// The end of a campaign's scenario saves the player's own civilization over the file that is there, without a
+/// question, while the builder may be open on another edit: that one stays, with its state and its form.
 #[test]
 fn the_players_civilization_is_saved_beside_an_open_edit() {
     let sim_world = &mut ee_sim::World::new();
