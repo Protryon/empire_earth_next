@@ -111,6 +111,11 @@ fn fnv_text(t: &str) -> u64 {
     fnv(FNV_BASIS, t.as_bytes())
 }
 
+/// The player's seat.
+fn p(slot: u8) -> PlayerId {
+    PlayerId::new(slot).unwrap()
+}
+
 #[test]
 fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
     let mut w = Table::default();
@@ -182,9 +187,9 @@ fn interleaved_worlds_keep_separate_record_streams() {
     let sim_world = &mut crate::World::new();
     let mut first = Table::default();
     let mut second = Table::default();
-    players(&mut first, CaptureScope::Scenario, 1, false, 2, None, 11, sim_world);
-    players(&mut second, CaptureScope::Scenario, 1, false, 2, None, 22, sim_world);
-    players(&mut first, CaptureScope::Scenario, 1, false, 2, None, 33, sim_world);
+    players(&mut first, CaptureScope::Scenario, 1, false, PlayerId::new(2), None, 11, sim_world);
+    players(&mut second, CaptureScope::Scenario, 1, false, PlayerId::new(2), None, 22, sim_world);
+    players(&mut first, CaptureScope::Scenario, 1, false, PlayerId::new(2), None, 33, sim_world);
     assert_eq!(first.committed.len(), 2);
     assert_eq!(second.committed.len(), 1);
     assert_eq!(words(&first.committed[0]), [1, 0, 2, u32::MAX, 0, 11, 0]);
@@ -209,14 +214,14 @@ fn placement_retry_records_the_inner_attempt_before_the_outer_seed() {
 fn player_capture_preserves_missing_empty_and_ordered_lists() {
     let sim_world = &mut crate::World::new();
     let mut w = Table { players: 8, seed: 23, ..Default::default() };
-    players(&mut w, CaptureScope::Scenario, 1, false, 2, None, 17, sim_world);
-    players(&mut w, CaptureScope::Scenario, 1, false, 2, Some(&[]), 17, sim_world);
-    players(&mut w, CaptureScope::Scenario, 1, false, 2, Some(&[3, -1, 2]), 17, sim_world);
+    players(&mut w, CaptureScope::Scenario, 1, false, PlayerId::new(2), None, 17, sim_world);
+    players(&mut w, CaptureScope::Scenario, 1, false, PlayerId::new(2), Some(&[]), 17, sim_world);
+    players(&mut w, CaptureScope::Scenario, 1, false, PlayerId::new(2), Some(&[p(3), p(0), p(2)]), 17, sim_world);
     let records = &w.committed;
     assert_eq!(records.len(), 3);
     assert_eq!(words(&records[0]), [1, 0, 2, u32::MAX, 8, 17, 23]);
     assert_eq!(words(&records[1]), [1, 0, 2, 0, 8, 17, 23]);
-    assert_eq!(words(&records[2]), [1, 0, 2, 3, 3, u32::MAX, 2, 8, 17, 23]);
+    assert_eq!(words(&records[2]), [1, 0, 2, 3, 3, 0, 2, 8, 17, 23]);
 }
 
 #[test]
@@ -253,10 +258,10 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     assert_eq!(before, EeScenarioCapObjectBefore { count: 2, hash, seed: 0 });
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| players(&mut w, nested.capture_scope, 1, true, 2, None, 0, sim_world));
+        .update(|sim_world| players(&mut w, nested.capture_scope, 1, true, PlayerId::new(2), None, 0, sim_world));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| players(&mut w, parent.capture_scope, 1, true, 2, None, 0, sim_world));
+        .update(|sim_world| players(&mut w, parent.capture_scope, 1, true, PlayerId::new(2), None, 0, sim_world));
     owner.inspect(|world| {
         let lists = ScenarioLists::new(world.scenario(), Some(mid));
         assert!(area(parent.capture_scope, &lists, oid, AreaResult::Unit { id: 0, hit: false }).is_none());
@@ -272,7 +277,7 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     write_world(|world| world.scenario_mut().remove_manager(mid));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| players(&mut w, scene.capture_scope, 1, true, 2, None, 0, sim_world));
+        .update(|sim_world| players(&mut w, scene.capture_scope, 1, true, PlayerId::new(2), None, 0, sim_world));
     let r = &w.committed;
     assert_eq!(r.len(), 2);
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMOB"));
@@ -518,11 +523,11 @@ fn class_change_preserves_signed_player_and_optional_upgrade_words() {
     let sim_world = &mut crate::World::new();
     let mut w = Table { seed: 13, ..Default::default() };
     let args = [1, 2, 3, 4, 5, 6, 7];
-    unit_change(&mut w, ChangeTarget::Class { player_id: -1, upgrade: None }, &args, 11, (0, 0), sim_world);
+    unit_change(&mut w, ChangeTarget::Class { player: None, upgrade: None }, &args, 11, (0, 0), sim_world);
     unit_change(
         &mut w,
         ChangeTarget::Class {
-            player_id: 4,
+            player: PlayerId::new(4),
             upgrade: Some(&EeUnitsUnitClassUpgradeFields {
                 attack: -0.5,
                 max_hit_points: 42,
@@ -781,10 +786,10 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
         Table { manager: Some(manager), seed: 91, header: Some(header.publish_installed()), ..Default::default() };
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| player_attribute(&mut table, 2, 1, 2, 3, 9, (0, 0), sim_world));
+        .update(|sim_world| player_attribute(&mut table, p(2), 1, 2, 3, 9, (0, 0), sim_world));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| player_attribute(&mut table, 1, 1, 2, 3, 9, (0, 0), sim_world));
+        .update(|sim_world| player_attribute(&mut table, p(1), 1, 2, 3, 9, (0, 0), sim_world));
     assert_eq!(&words(&table.committed[0])[..8], &[2, 1, 2, 3, 9, 91, 1, 72]);
     assert_eq!(&words(&table.committed[1])[..7], &[1, 1, 2, 3, 9, 91, 0]);
     assert!(matches!(table.files.saved.as_slice(),
@@ -816,13 +821,13 @@ fn capture_releases_effect_reads_before_pending_saves_and_commits_in_order() {
         .update(|sim_world| effect(&mut table, pending, false, 8, (0, 0), sim_world));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| player_attribute(&mut table, -1, 1, 2, 3, 9, (0, 0), sim_world));
+        .update(|sim_world| player_attribute(&mut table, p(3), 1, 2, 3, 9, (0, 0), sim_world));
     let tags: Vec<_> = table.committed.iter().map(|r| r.tag).collect();
     assert_eq!(tags, [tag(b"SMTK"), tag(b"SMEX"), tag(b"SMEW"), tag(b"SMPA")]);
     assert_eq!(&words(&table.committed[0])[4..], &[7, 91]);
     assert_eq!(words(&table.committed[1])[0], 17);
     assert_eq!(words(&table.committed[2])[0], 17);
-    assert_eq!(&words(&table.committed[3])[..8], &[u32::MAX, 1, 2, 3, 9, 91, 0, 1]);
+    assert_eq!(&words(&table.committed[3])[..8], &[3, 1, 2, 3, 9, 91, 0, 1]);
     assert!(matches!(table.files.saved.as_slice(), [
         CaptureSave::Element(ScenarioElementKind::Effects, first),
         CaptureSave::Element(ScenarioElementKind::Effects, second)

@@ -341,7 +341,8 @@ fn player_effect<H: EffectHost>(
                             continue;
                         }
                         let id = h.read(ScenarioRead::PlayerId(p), sim_world);
-                        h.set_stance([id as i32, o], e.diplomacy as u32, sim_world);
+                        let Some(id) = PlayerId::from_index(id as usize) else { continue };
+                        h.set_stance([id, o], e.diplomacy as u32, sim_world);
                         if e.diplomacy != 1 {
                             h.notice_target(p, o);
                         }
@@ -577,7 +578,7 @@ fn set_units_owner<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wor
             continue;
         }
         let player = choose_player_recorded(h, e.new_owner as i32, true, false, sim_world).0;
-        if player != -1 && player != 0 {
+        if let Some(player) = player.filter(|&player| player != PlayerId::GAIA) {
             h.convert_unit(id as u32, player, sim_world);
         }
     }

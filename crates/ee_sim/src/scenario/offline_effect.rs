@@ -118,7 +118,7 @@ fn attribute(
         Plan::Apply(change) => {
             let mut edit = ScenarioEdit::new(world, None);
             edit.offline = Some(trigger);
-            edit.attribute(i32::from(slot.raw()), Some(source), change);
+            edit.attribute(slot, Some(source), change);
         }
         Plan::Skip => {}
     }
@@ -1026,7 +1026,7 @@ impl TimedEffect {
         if let Some((slot, request)) = drawn.take() {
             let _ = attribute(world, slot, request, 0, trigger, id);
         }
-        for slot in targets.by_ref().filter_map(|index| PlayerId::from_index(index as usize)) {
+        for slot in targets.by_ref() {
             match *action {
                 SeatAction::Attribute(request, limit) => {
                     if let Some(draw) = attribute(world, slot, request, limit, trigger, id) {
@@ -1055,7 +1055,7 @@ impl TimedEffect {
                 SeatAction::Visibility(enabled) => {
                     let mut edit = ScenarioEdit::new(world, None);
                     edit.offline = Some(trigger);
-                    edit.visibility(i32::from(slot.raw()), enabled, victory.local == Some(slot));
+                    edit.visibility(slot, enabled, victory.local == Some(slot));
                 }
             }
         }

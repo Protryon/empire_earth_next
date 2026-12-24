@@ -916,8 +916,11 @@ mod tests {
             group
         });
         let mut repair = Finishing::new(GroupFinish::Repair(42));
-        let mut step =
-            || owner.update(|sim_world| owner.scene().edit(|edit| edit.finish_group(&mut repair, group, 1), sim_world));
+        let mut step = || {
+            owner.update(|sim_world| {
+                owner.scene().edit(|edit| edit.finish_group(&mut repair, group, PlayerId::new(1).unwrap()), sim_world)
+            })
+        };
         let first = step().unwrap();
         assert_eq!((first.id, first.unit, first.target), (18, None, None));
         owner.update(|world| world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::fixture(999)]);

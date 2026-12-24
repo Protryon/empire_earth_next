@@ -156,7 +156,7 @@ mod tests {
         let mut w = World::default();
         modify_unit_attribute(
             &mut w,
-            2,
+            PlayerId::new(2),
             Some(ClassId::new(7)),
             AttributeChange { attribute: 26, percent: true, amount: 10, mode: 0 },
             sim_world,
@@ -165,7 +165,7 @@ mod tests {
         let mut w = World::default();
         modify_unit_attribute(
             &mut w,
-            2,
+            PlayerId::new(2),
             Some(ClassId::new(7)),
             AttributeChange { attribute: 5, percent: false, amount: 1, mode: 0 },
             sim_world,
@@ -174,14 +174,14 @@ mod tests {
         let mut w = World { no_upgrade: true, ..Default::default() };
         modify_unit_attribute(
             &mut w,
-            2,
+            PlayerId::new(2),
             Some(ClassId::new(7)),
             AttributeChange { attribute: 26, percent: false, amount: 1, mode: 0 },
             sim_world,
         );
         modify_unit_attribute(
             &mut w,
-            -1,
+            None,
             Some(ClassId::new(7)),
             AttributeChange { attribute: 26, percent: false, amount: 1, mode: 0 },
             sim_world,
@@ -195,7 +195,7 @@ mod tests {
         let mut w = World { seed: Some(u32::MAX), ..Default::default() };
         modify_unit_attribute(
             &mut w,
-            2,
+            PlayerId::new(2),
             Some(ClassId::new(7)),
             AttributeChange { attribute: 27, percent: true, amount: -15, mode: 2 },
             sim_world,
@@ -203,7 +203,7 @@ mod tests {
         w.no_upgrade = true;
         modify_unit_attribute(
             &mut w,
-            2,
+            PlayerId::new(2),
             Some(ClassId::new(7)),
             AttributeChange { attribute: 27, percent: true, amount: -15, mode: 2 },
             sim_world,

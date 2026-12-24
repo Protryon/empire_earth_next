@@ -480,8 +480,8 @@ mod tests {
         ) -> bool {
             technology_matches(
                 players.iter().map(|&player| {
-                    self.exists[player as usize]
-                        && player == 1
+                    self.exists[player.index()]
+                        && player.raw() == 1
                         && (technology == TechnologyId::new(4)
                             || (technology == TechnologyId::new(100) && self.available))
                 }),
@@ -495,9 +495,9 @@ mod tests {
             self.log.push(op);
             match op {
                 ScenarioRead::NumPlayers => self.players as i64,
-                ScenarioRead::PlayerExists(a) => *self.exists.get(a as usize).unwrap_or(&false) as i64,
-                ScenarioRead::PlayerHuman(a) => self.human[a as usize] as i64,
-                ScenarioRead::PlayerComputer(a) => self.computer[a as usize] as i64,
+                ScenarioRead::PlayerExists(a) => *self.exists.get(a.index()).unwrap_or(&false) as i64,
+                ScenarioRead::PlayerHuman(a) => self.human[a.index()] as i64,
+                ScenarioRead::PlayerComputer(a) => self.computer[a.index()] as i64,
                 ScenarioRead::CaptureSeed => -1,
                 ScenarioRead::Random(a, b) => {
                     let d = self.draws.remove(0);
@@ -507,6 +507,10 @@ mod tests {
                 _ => *self.values.get(&op).unwrap_or(&0),
             }
         }
+    }
+
+    fn p(slot: u8) -> PlayerId {
+        PlayerId::new(slot).unwrap()
     }
 
     fn world() -> World {
@@ -548,25 +552,25 @@ mod tests {
     fn choose_player_covers_every_kind() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        assert_eq!(choose_player(&mut w, 0, false, sim_world), (0, vec![0]));
-        assert_eq!(choose_player(&mut w, 3, false, sim_world), (-1, vec![1]));
-        assert_eq!(choose_player(&mut w, 4, true, sim_world), (-1, vec![2, 3]));
+        assert_eq!(choose_player(&mut w, 0, false, sim_world), (PlayerId::new(0), vec![p(0)]));
+        assert_eq!(choose_player(&mut w, 3, false, sim_world), (None, vec![p(1)]));
+        assert_eq!(choose_player(&mut w, 4, true, sim_world), (None, vec![p(2), p(3)]));
         w.draws = vec![0];
-        assert_eq!(choose_player(&mut w, 2, false, sim_world), (3, vec![3, 2]));
+        assert_eq!(choose_player(&mut w, 2, false, sim_world), (PlayerId::new(3), vec![p(3), p(2)]));
         w.draws = vec![1];
-        assert_eq!(choose_player(&mut w, 2, true, sim_world), (2, vec![2]));
+        assert_eq!(choose_player(&mut w, 2, true, sim_world), (PlayerId::new(2), vec![p(2)]));
         // one human: no draw
         let before = w.log.len();
-        assert_eq!(choose_player(&mut w, 1, true, sim_world), (1, vec![1]));
+        assert_eq!(choose_player(&mut w, 1, true, sim_world), (PlayerId::new(1), vec![p(1)]));
         assert!(!w.log[before..].iter().any(|r| matches!(r, ScenarioRead::Random(_, _))));
         w.draws = vec![2];
-        assert_eq!(choose_player(&mut w, 5, false, sim_world), (2, vec![0, 1, 2, 3]));
+        assert_eq!(choose_player(&mut w, 5, false, sim_world), (PlayerId::new(2), vec![p(0), p(1), p(2), p(3)]));
         w.draws = vec![3];
-        assert_eq!(choose_player(&mut w, 6, true, sim_world), (3, vec![3]));
-        assert_eq!(choose_player(&mut w, 8, false, sim_world), (2, vec![2]));
-        assert_eq!(choose_player(&mut w, 10, false, sim_world), (-1, vec![]));
-        // a negative choice is "player n - 6" as the original computes it
-        assert_eq!(choose_player(&mut w, -1, false, sim_world), (-7, vec![-7]));
+        assert_eq!(choose_player(&mut w, 6, true, sim_world), (PlayerId::new(3), vec![p(3)]));
+        assert_eq!(choose_player(&mut w, 8, false, sim_world), (PlayerId::new(2), vec![p(2)]));
+        assert_eq!(choose_player(&mut w, 10, false, sim_world), (None, vec![]));
+        // a choice below 0 names no player
+        assert_eq!(choose_player(&mut w, -1, false, sim_world), (None, vec![]));
         assert!(w.draws.is_empty());
     }
 
@@ -575,39 +579,39 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         for (r, v) in ResourceType::STOCKED.into_iter().zip([10, 20, 30, 40, 50]) {
-            w.values.insert(ScenarioRead::Resource(1, r), v);
+            w.values.insert(ScenarioRead::Resource(p(1), r), v);
         }
-        assert_eq!(player_value(&mut w, 1, 1, sim_world), 150);
-        assert_eq!(player_value(&mut w, 1, 2, sim_world), 30);
-        assert_eq!(player_value(&mut w, 1, 3, sim_world), 40);
-        assert_eq!(player_value(&mut w, 1, 4, sim_world), 20);
-        assert_eq!(player_value(&mut w, 1, 5, sim_world), 10);
-        assert_eq!(player_value(&mut w, 1, 6, sim_world), 50);
+        assert_eq!(player_value(&mut w, p(1), 1, sim_world), 150);
+        assert_eq!(player_value(&mut w, p(1), 2, sim_world), 30);
+        assert_eq!(player_value(&mut w, p(1), 3, sim_world), 40);
+        assert_eq!(player_value(&mut w, p(1), 4, sim_world), 20);
+        assert_eq!(player_value(&mut w, p(1), 5, sim_world), 10);
+        assert_eq!(player_value(&mut w, p(1), 6, sim_world), 50);
         w.draws = vec![5];
-        assert_eq!(player_value(&mut w, 1, 0, sim_world), 10);
+        assert_eq!(player_value(&mut w, p(1), 0, sim_world), 10);
         // no player: no draw
-        assert_eq!(player_value(&mut w, 3, 0, sim_world), 0);
-        w.values.insert(ScenarioRead::ComputerDifficulty(2), 2);
-        w.values.insert(ScenarioRead::ComputerDifficulty(1), -1);
-        assert_eq!(player_value(&mut w, 2, 10, sim_world), 2);
-        assert_eq!(player_value(&mut w, 1, 10, sim_world), 0);
-        w.values.insert(ScenarioRead::Tribute(1, 7), 77);
-        assert_eq!(player_value(&mut w, 1, 26, sim_world), 77);
-        w.values.insert(ScenarioRead::Variable(1, 9), 99);
-        assert_eq!(player_value(&mut w, 1, 20, sim_world), 99);
-        w.values.insert(ScenarioRead::Statistic(1, 30), 5);
-        assert_eq!(player_value(&mut w, 1, 60, sim_world), 5);
+        assert_eq!(player_value(&mut w, p(3), 0, sim_world), 0);
+        w.values.insert(ScenarioRead::ComputerDifficulty(p(2)), 2);
+        w.values.insert(ScenarioRead::ComputerDifficulty(p(1)), -1);
+        assert_eq!(player_value(&mut w, p(2), 10, sim_world), 2);
+        assert_eq!(player_value(&mut w, p(1), 10, sim_world), 0);
+        w.values.insert(ScenarioRead::Tribute(p(1), 7), 77);
+        assert_eq!(player_value(&mut w, p(1), 26, sim_world), 77);
+        w.values.insert(ScenarioRead::Variable(p(1), 9), 99);
+        assert_eq!(player_value(&mut w, p(1), 20, sim_world), 99);
+        w.values.insert(ScenarioRead::Statistic(p(1), 30), 5);
+        assert_eq!(player_value(&mut w, p(1), 60, sim_world), 5);
         // each resource's tribute: sent, then received
         for (kind, tribute) in (21..=30).zip([0, 5, 1, 6, 2, 7, 3, 8, 4, 9]) {
-            w.values.insert(ScenarioRead::Tribute(1, tribute), 100 + i64::from(tribute));
-            assert_eq!(player_value(&mut w, 1, kind, sim_world), 100 + tribute as u32);
+            w.values.insert(ScenarioRead::Tribute(p(1), tribute), 100 + i64::from(tribute));
+            assert_eq!(player_value(&mut w, p(1), kind, sim_world), 100 + tribute as u32);
         }
-        w.values.insert(ScenarioRead::MiningLimit(1), 12);
-        assert_eq!(player_value(&mut w, 1, 61, sim_world), 12);
-        assert_eq!(player_value(&mut w, 1, 62, sim_world), 0);
+        w.values.insert(ScenarioRead::MiningLimit(p(1)), 12);
+        assert_eq!(player_value(&mut w, p(1), 61, sim_world), 12);
+        assert_eq!(player_value(&mut w, p(1), 62, sim_world), 0);
         // the sum wraps as the C++ longs do
-        w.values.insert(ScenarioRead::Resource(2, ResourceType::IRON), -1);
-        assert_eq!(player_value(&mut w, 2, 1, sim_world), u32::MAX);
+        w.values.insert(ScenarioRead::Resource(p(2), ResourceType::IRON), -1);
+        assert_eq!(player_value(&mut w, p(2), 1, sim_world), u32::MAX);
     }
 
     fn condition(kind: ConditionKind) -> EeScenarioCondition {
@@ -624,7 +628,7 @@ mod tests {
     fn attribute_conditions_compare_against_the_amount_or_other_players() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        w.values.insert(ScenarioRead::Resource(3, ResourceType::STONE), 30);
+        w.values.insert(ScenarioRead::Resource(p(3), ResourceType::STONE), 30);
         w.exists[3] = true;
         let mut c = condition(ConditionKind::PlayerAttribute);
         c.player = 9; // player 3
@@ -638,9 +642,9 @@ mod tests {
         c.other_player = 4;
         c.other_attribute = 2;
         c.op = Some(Comparison::Greater);
-        w.values.insert(ScenarioRead::Resource(2, ResourceType::STONE), 20);
+        w.values.insert(ScenarioRead::Resource(p(2), ResourceType::STONE), 20);
         assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
-        w.values.insert(ScenarioRead::Resource(2, ResourceType::STONE), 40);
+        w.values.insert(ScenarioRead::Resource(p(2), ResourceType::STONE), 40);
         assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
     }
 
@@ -654,14 +658,14 @@ mod tests {
         c.other_player = 7; // player 1
         c.diplomacy = 1;
         assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
-        w.values.insert(ScenarioRead::Enemy(3, 1), 1);
+        w.values.insert(ScenarioRead::Enemy(p(3), p(1)), 1);
         assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
         // a random player with nature, not single: one chosen, so every listed player must hold
         c.player = 5;
         w.draws = vec![3];
         assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
-        for p in 0..3 {
-            w.values.insert(ScenarioRead::Enemy(p, 1), 1);
+        for slot in 0..3 {
+            w.values.insert(ScenarioRead::Enemy(p(slot), p(1)), 1);
         }
         w.draws = vec![1];
         assert!(Evaluation::Players(c).resolve(&mut w, sim_world));

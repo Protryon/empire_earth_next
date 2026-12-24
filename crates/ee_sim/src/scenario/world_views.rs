@@ -1506,7 +1506,7 @@ pub(super) fn fixed_player_condition(
             kind: super::condition::PlayerSelector,
             single: bool,
             world: &mut crate::World,
-        ) -> (i32, Vec<i32>) {
+        ) -> (Option<PlayerId>, Vec<PlayerId>) {
             self.0
                 .records(|r| r.player_choice(kind), world)
                 .resolve(single, |_, _| unreachable!("fixed player selector"))
@@ -1517,7 +1517,7 @@ pub(super) fn fixed_player_condition(
             kind: super::condition::PlayerSelector,
             single: bool,
             world: &mut crate::World,
-        ) -> (i32, Vec<i32>) {
+        ) -> (Option<PlayerId>, Vec<PlayerId>) {
             self.0.player_choice(kind, world).resolve(single, |_, _| unreachable!("random selector needs a callback"))
         }
     }

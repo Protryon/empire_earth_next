@@ -48,7 +48,7 @@ pub enum ScenarioRead {
     AreaOffMap(u32),
     AreaContainsUnit(i32, i32),
     AreaContainsTile(i32, i32, i32),
-    ObjectUnitCount(PlayerId),
+    ObjectUnitCount(i32),
     ObjectUnitAt(i32, i32),
     ObjectSelectedByCheck(i32),
     ClassTileSize(i32),

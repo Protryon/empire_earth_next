@@ -277,7 +277,7 @@ pub(super) fn advance_technology(
 fn change_technology(
     scene: super::world_views::ScenarioContext<'_>,
     source: Option<ScenarioElementId>,
-    slot: i32,
+    slot: PlayerId,
     change: TechnologyChange,
     replace_queued: impl Fn(Option<crate::ids::PlayerHandle>, Option<crate::ids::UnitClassHandle>, &mut crate::World),
     sim_world: &mut crate::World,

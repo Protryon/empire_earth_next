@@ -5,7 +5,6 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
-#[cfg(not(test))]
 use crate::ids::PlayerId;
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
@@ -813,9 +812,9 @@ mod tests {
                     b as i64
                 }
                 ScenarioRead::NumPlayers => 4,
-                ScenarioRead::PlayerExists(a) => (1..=3).contains(&a) as i64,
-                ScenarioRead::PlayerHuman(a) => (a == 1) as i64,
-                ScenarioRead::PlayerComputer(a) => (a >= 2) as i64,
+                ScenarioRead::PlayerExists(a) => (1..=3).contains(&a.raw()) as i64,
+                ScenarioRead::PlayerHuman(a) => (a.raw() == 1) as i64,
+                ScenarioRead::PlayerComputer(a) => (a.raw() >= 2) as i64,
                 ScenarioRead::CaptureSeed => -1,
                 ScenarioRead::ClassExists(a) => (a != 9) as i64,
                 _ => panic!("read {op:?}"),
@@ -840,7 +839,7 @@ mod tests {
                 alive: alive?,
             })
         })) {
-            h.log.push(format!("unit {} {} 0 {}", unit.player, unit.class.raw(), unit.index));
+            h.log.push(format!("unit {} {} 0 {}", unit.player.raw(), unit.class.raw(), unit.index));
         }
         false
     }

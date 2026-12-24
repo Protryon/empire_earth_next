@@ -1,5 +1,7 @@
 //! Presentation effects execute synchronously against the active scenario run.
 
+use crate::ids::PlayerId;
+
 /// Only the first media input is detached. Dialogue evaluation still
 /// resolves its speaker and sound filename after callbacks.
 #[derive(Debug, PartialEq)]
@@ -73,7 +75,6 @@ pub trait MediaEffects {
 
 use super::effect_trace::Trace;
 #[cfg(test)]
-use crate::ids::PlayerId;
 #[cfg(test)]
 impl<T: super::host::Host> MediaEffects for T {
     fn flare(&mut self, player: PlayerId, target: FlareTarget, sim_world: &mut crate::World) {

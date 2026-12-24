@@ -228,7 +228,7 @@ impl UnitMutation for Creation {
 struct CreatedUnit {
     id: u32,
     sound: Option<crate::ids::SoundObjectHandle>,
-    owner: Option<u32>,
+    owner: Option<PlayerId>,
 }
 
 #[cfg(not(test))]
@@ -320,7 +320,8 @@ impl<'a> CreationView<'a> {
         let world = self.0;
         let Some(u) = world.units().get_by_handle(unit) else { return CreatedUnit::default() };
         let sound = u.unit.stats.and_then(|h| world.upgrade(h)).and_then(|up| up.links.creation_sound);
-        let owner = u.rts.player.and_then(|id| world.player(id)).map(|p| p.rts.player_id);
+        let owner =
+            u.rts.player.and_then(|id| world.player(id)).and_then(|p| PlayerId::from_index(p.rts.player_id as usize));
         CreatedUnit { id: u.rts.unit_id, sound, owner }
     }
 }
@@ -927,7 +928,7 @@ mod live {
                             class,
                             None,
                             [point.x as i32, point.y as i32],
-                            request.player,
+                            request.player.raw().into(),
                             false,
                             sim_world,
                         )
@@ -977,11 +978,8 @@ mod live {
                         run.state.lists().created.push(id);
                     }
                     let heard = sound.filter(|_| {
-                        owner.is_some_and(|owner| {
-                            owner
-                                == crate::scenario::player_effects::PlayerEffects::current_player(host, sim_world)
-                                    as u32
-                        })
+                        owner.is_some()
+                            && owner == crate::scenario::player_effects::PlayerEffects::current_player(host, sim_world)
                     });
                     if let Some(sound) = heard {
                         scene.session().shared.sounds.play(

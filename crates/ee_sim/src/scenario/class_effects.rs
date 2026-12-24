@@ -32,7 +32,7 @@ impl<T: super::host::Host> ClassEffects for T {
         use super::effect_trace::Trace;
         let ty = ty.filter(|&ty| {
             let args = [
-                i64::from(slot),
+                slot.map_or(-1, |slot| slot.raw().into()),
                 i64::from(ty.raw()),
                 i64::from(c.attribute),
                 i64::from(c.percent),
@@ -49,7 +49,7 @@ impl<T: super::host::Host> ClassEffects for T {
             self.record(
                 Trace::CaCapture,
                 &[
-                    i64::from(slot),
+                    slot.map_or(-1, |slot| slot.raw().into()),
                     ty.map_or(-1, |ty| i64::from(ty.raw())),
                     i64::from(c.attribute) | (i64::from(c.percent) << 32),
                     i64::from(c.amount),
@@ -458,7 +458,7 @@ mod tests {
         while let Some(action) = arena.update(|world| {
             phase.advance(
                 world,
-                Some((player, 1)),
+                Some((player, PlayerId::new(1))),
                 Some(manager),
                 Some(ClassId::new(0)),
                 change(ClassAttribute::LineOfSight, false, 9),
@@ -511,7 +511,7 @@ mod tests {
         owner.update(|world| {
             let action = Phase::Start.advance(
                 world,
-                Some((player, 1)),
+                Some((player, PlayerId::new(1))),
                 Some(manager),
                 Some(ClassId::new(0)),
                 change(ClassAttribute::Power, false, 17),
@@ -519,7 +519,10 @@ mod tests {
             );
             assert!(action.is_none());
         });
-        assert_eq!((record.id, record.unit_type, record.fields.unwrap().power), (1, Some(ClassId::new(21)), 17));
+        assert_eq!(
+            (record.id, record.unit_type, record.fields.unwrap().power),
+            (PlayerId::new(1), Some(ClassId::new(21)), 17)
+        );
         owner.update(|world| {
             let list = world.scenario().manager(manager).unwrap().lists.list(Pending);
             assert_eq!(list.len(), 1);
@@ -550,17 +553,17 @@ mod tests {
         let mut store = crate::scenario::store::ScenarioStore::new();
         let manager = store.new_manager();
         let change = AttributeChange { mode: 2, ..change(ClassAttribute::Attack, true, -15) };
-        queue_change(&mut store, manager, 3, ClassId::new(0x2e7), change);
+        queue_change(&mut store, manager, PlayerId::new(3), ClassId::new(0x2e7), change);
         let pending = store.manager(manager).unwrap().lists.list(Pending);
         assert_eq!(pending.len(), 1);
         let e = &store.element(pending[0]).unwrap().as_effect().unwrap().fields;
         assert_eq!((e.attribute_unit, e.kind, e.object_action), (u32::MAX, 1, 8));
         assert_eq!((e.attribute_unit_type, e.attribute_player, e.object), (0x2e7, 3, 0));
         assert_eq!((e.attribute, e.uses_percent, e.attribute_amount as i32, e.attribute_mode), (27, true, -15, 2));
-        assert_eq!(capture_args(change, 3, Some(ClassId::new(0x2e7))), [27, 1, 3, 0x2e7, -15, 2, 0]);
-        assert_eq!(capture_args(change, -1, None), [27, 1, -1, -1, -15, 2, 0]);
+        assert_eq!(capture_args(change, PlayerId::new(3), Some(ClassId::new(0x2e7))), [27, 1, 3, 0x2e7, -15, 2, 0]);
+        assert_eq!(capture_args(change, None, None), [27, 1, -1, -1, -15, 2, 0]);
         store.manager_mut(manager).unwrap().fields.b234 = true;
-        queue_change(&mut store, manager, 3, ClassId::new(7), change);
+        queue_change(&mut store, manager, PlayerId::new(3), ClassId::new(7), change);
         assert_eq!(store.manager(manager).unwrap().lists.list(Pending).len(), 1);
         store.remove_manager(manager);
     }

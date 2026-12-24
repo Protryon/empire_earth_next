@@ -178,7 +178,9 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         if self.scene.offline.is_some() {
             return self.scene.offline_local;
         }
-        self.scene.view(world).map_or(0, |view| view.fields().get().current_player)
+        self.scene.view(world).map_or(Some(PlayerId::GAIA), |view| {
+            usize::try_from(view.fields().get().current_player).ok().and_then(PlayerId::from_index)
+        })
     }
 
     fn player_observer(&mut self, player: PlayerId, sim_world: &crate::World) -> bool {
@@ -225,7 +227,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
     }
 
     fn set_stance(&mut self, [player, other]: [PlayerId; 2], stance: u32, sim_world: &mut crate::World) {
-        let ids = [player as u32, other as u32];
+        let ids = [player, other].map(|player| u32::from(player.raw()));
         use crate::world::outputs::{MediaRequest, ScenarioNotice};
         let order = if self.scene.offline.is_some() {
             let Some(order) = self.scene.records(|records| records.installed_stance(ids, stance), sim_world) else {
@@ -307,7 +309,7 @@ use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> PlayerEffects for T {
     fn current_player(&mut self, world: &crate::World) -> Option<PlayerId> {
-        self.record(Trace::CurrentPlayer, &[]) as i32
+        PlayerId::from_index(self.record(Trace::CurrentPlayer, &[]) as usize)
     }
     fn player_observer(&mut self, player: PlayerId, _world: &crate::World) -> bool {
         self.record(Trace::PlayerObserver, &[player.raw().into()]) != 0
@@ -380,7 +382,7 @@ mod tests {
         let slot = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(slot, Box::new(crate::world::Player::new()));
         MediaRequest::scenario_notice(ScenarioNotice::RedrawMinimap).queue(&mut world);
-        let mut players = &[2, 4, 2][..];
+        let mut players = &[2, 4, 2].map(|slot| PlayerId::new(slot).unwrap())[..];
         for left in [2, 0] {
             let mut edit = ScenarioEdit::new(&mut world, None);
             edit.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
@@ -418,10 +420,11 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut f = crate::world::view_tests::fixture(sim_world);
         let view = WorldView::fixture(&f.world);
-        assert!(is_current(view, 1));
-        assert!(!is_current(view, 2));
+        let [one, two] = [1, 2].map(|slot| PlayerId::new(slot).unwrap());
+        assert!(is_current(view, one));
+        assert!(!is_current(view, two));
         f.world.rts.players[2] = f.world.rts.players[1];
-        assert!(is_current(WorldView::fixture(&f.world), 2));
+        assert!(is_current(WorldView::fixture(&f.world), two));
     }
 
     #[test]
@@ -446,9 +449,9 @@ mod tests {
                 time_of_day: 0.,
                 cinematic: false,
             });
-            let mut players = &[9, 7, 7][..];
+            let mut players = &[9, 7, 7].map(|slot| PlayerId::new(slot).unwrap())[..];
             assert!(RosterChange::CivPoints(u32::MAX).advance(edit, None, &mut players));
-            assert_eq!(players, &[7]);
+            assert_eq!(players, &[slot]);
             assert_eq!(world.player(slot).unwrap().civilization.available_points, u32::MAX);
             assert_eq!(
                 world.take_outputs(),

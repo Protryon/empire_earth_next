@@ -982,8 +982,8 @@ pub(super) fn unit_change<W: CaptureWorld>(
             None
         }
         ChangeTarget::Unit(key) => key,
-        ChangeTarget::Class { player_id, upgrade } => {
-            class_change(&mut r.r, player_id, upgrade);
+        ChangeTarget::Class { player, upgrade } => {
+            class_change(&mut r.r, player, upgrade);
             None
         }
     };
