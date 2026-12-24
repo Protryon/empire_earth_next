@@ -2466,3 +2466,74 @@ deliveries over two and ten minutes. Check whole-town
 deaths, deliveries, remaining forces and actual results.
 If few pairs change or the direct effect survives, fill
 in the remaining draws before planning a larger trial.
+
+## Test retreats in towns where workers actually encounter a large raid
+
+On 1705–1712 the first two draws had no `militia.exits`
+receipt. Finish the other two draws on those maps. To
+learn why the rule rarely triggers, reuse the first
+six complete `checkmine` maps from 1681–1696. This is a
+mechanism check. Do not fold these games into the result
+for 1705–1712 or a population win rate.
+
+Use the original logs, before applying `clearway`. Keep a
+seat on a map if at least one of its four draws had an
+accepted, targeted withdrawal of 20 or more workers
+with at least five attackers. Keep all four draws in
+that seat. Do not select by casualty count, return to
+work, result or direction of travel. The 48 original
+games had 223 such orders in 17 games. This selects
+1681, 1682 and 1686 on seat one and 1683, 1684 and
+1686 on seat two. Only a subset can have another
+drop site in a suitable direction.
+
+Check the same workers in the first redirected group
+and use the same measures and controls as on 1705–1712.
+Preserve the seat when matching results on 1686.
+If the rule rarely finds a destination even here, inspect
+the reason before broadening the orders.
+
+## Do costly attacks bring down the firing tower?
+
+In [the first mining test](CLASSIC_MINING_BOTH_SEATS.md)
+the change in troop exchange came almost entirely from
+tower fire, yet the opponent also lost 65 more completed
+towers. Before analyzing the live balance result, set up
+a direct check on 1681–1696. Use it for the independent
+tower pursuit test as well.
+
+* Keep both armies, all four draws and both seats. Stop
+  on the same sample as the military loss score. Reconcile
+  list price totals to the two tower columns of the score.
+* Count a soldier once, at a military loss to the enemy's
+  tower. Check positive damage credited to that soldier
+  against this opponent before death, including hits on
+  that tick. Separate damage to the killing tower in the
+  last 30 seconds, damage to other enemies only in those
+  seconds, earlier hits only and none recorded.
+* Identify a tower by owner and unit ID. Check whether the
+  firing tower fell to this opponent within two minutes,
+  whether the opponent damaged it within 30 seconds before
+  or two minutes after the casualty, or neither. Keep a
+  short follow-up, an earlier removal or a missing ID
+  separate. Never infer a tower kill from coordinates.
+  Count distinct fallen towers as well as troop costs.
+* Compare ordinary draws, maps and totals. Report losses
+  without recorded damage to either side separately from
+  costly pushes in which the tower did fall. Observation
+  windows can overlap. Attribute the cost of a soldier
+  once and avoid assigning any building's value or a
+  causal effect to each loss. A unit can absorb fire,
+  scout, distract or die before its projectile lands.
+
+After seeing the first six maps, add an exploratory
+check of direct kills. The extra cost of soldiers
+without recorded damage was only 275 of the additional
+41,240 lost under towers there. For both armies count
+the final blows of each victim of tower fire in the
+same preceding 30 seconds. Require a positive hit on
+the same tick and target ID and the same last attacker
+when recorded. Count the list price of military kills,
+citizens and completed buildings separately. These
+credits omit assists and do not measure how much
+damage a raid prevented.
