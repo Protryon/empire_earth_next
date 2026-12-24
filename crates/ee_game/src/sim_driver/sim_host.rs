@@ -381,7 +381,7 @@ fn first_building(player: u32, sim_world: &mut ee_sim::World) -> Option<UnitHand
             && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
             && ee_sim::units::cls_dispatch::is_building(
                 gc::records::try_with_unit_class_in(u, |class| class.fields.mCategory, sim_world)
-                    .expect("live unit class") as usize,
+                    .expect("live unit class"),
             )
         {
             return Some(u);
@@ -609,11 +609,11 @@ fn missile_classes_keep_slot_order_and_the_first_launcher() {
     let mut world = ee_sim::World::new();
     let table = world.unit_classes_mut();
     let mut missile = UnitClass::new();
-    missile.fields.mCategory = EEUnitCategory::kUnitCategoryMissile as _;
+    missile.fields.mCategory = EEUnitCategory::kUnitCategoryMissile;
     let id = ClassId::new(7);
     let launched = table.insert(id, missile);
     let mut torpedo = UnitClass::new();
-    torpedo.fields.mCategory = EEUnitCategory::kUnitCategoryTorpedo as _;
+    torpedo.fields.mCategory = EEUnitCategory::kUnitCategoryTorpedo;
     let unarmed = table.insert(ClassId::new(2), torpedo);
     let mut launcher = |i| {
         let mut class = UnitClass::new();
@@ -639,9 +639,8 @@ fn missile_launchers(
     table
         .iter()
         .filter_map(|(id, class)| {
-            let category = class.fields.mCategory as i64;
-            (category == EEUnitCategory::kUnitCategoryMissile as i64
-                || category == EEUnitCategory::kUnitCategoryTorpedo as i64)
+            let category = class.fields.mCategory;
+            (category == EEUnitCategory::kUnitCategoryMissile || category == EEUnitCategory::kUnitCategoryTorpedo)
                 .then(|| (class.as_handle(), first[id.index()]))
         })
         .collect()
@@ -679,8 +678,7 @@ impl ee_sim::world::view::PlayerUnitScan for MissileRoster {
                 continue;
             }
             let Some(class) = c.class_in(world) else { continue };
-            if ![EEUnitCategory::kUnitCategoryMissile as u64, EEUnitCategory::kUnitCategoryTorpedo as u64]
-                .contains(&class.category())
+            if ![EEUnitCategory::kUnitCategoryMissile, EEUnitCategory::kUnitCategoryTorpedo].contains(&class.category())
             {
                 armed.push(c.key());
             }

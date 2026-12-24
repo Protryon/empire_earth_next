@@ -43,13 +43,13 @@
 //! bad <n> skip <n> note <word>" (phase 1 choosing, 2 the input sent, 3 judged, 9 refused) and per unit
 //! "orderunit <seq> <id> <ok|bad|skip> <expected> <found>".
 
-use ee_sim::unit_ids::Domains;
+use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ee_sim::ids::{GoalId, UnitHandle};
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily};
+use ee_sim::unit_ids::EEUnitFamily;
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
@@ -168,7 +168,7 @@ fn own_complex(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
 }
 
 fn category(u: &UnitView) -> Option<EEUnitCategory> {
-    u.class().and_then(|c| EEUnitCategory::from_id(c.category() as u32))
+    u.class().map(|c| c.category())
 }
 
 fn unit_type(u: &UnitView) -> u64 {

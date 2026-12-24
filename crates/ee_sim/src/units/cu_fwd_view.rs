@@ -248,9 +248,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         rec::with_unit_and_class_in(
             self.world_owner(),
             unit,
-            |_, _, class| {
-                class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
-            },
+            |_, _, class| class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory)),
             sim_world,
         )
         .unwrap_or_default()

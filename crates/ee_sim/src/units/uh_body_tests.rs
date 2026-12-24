@@ -335,11 +335,15 @@ fn cheat_completes_the_placed_building() {
 fn calamities_and_ghosts() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::TechNode, 9, 0, 3, 50);
-    assert_eq!(calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 4, sim_world), (None, 0, false));
+    assert_eq!(calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 4, sim_world), (None, None, false));
     assert!(h.rust.is_empty());
     assert_eq!(
         calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 3, sim_world),
-        (Some(crate::ids::CalamityClassHandle::fixture(51)), 7, true)
+        (
+            Some(crate::ids::CalamityClassHandle::fixture(51)),
+            Some(crate::game_ids::EECalamityEnum::kCalamityPlague),
+            true
+        )
     );
     assert_eq!(h.rust, ["node_calamity"]);
 }
@@ -473,7 +477,7 @@ fn research_uses_the_registered_nodes_own_class() {
     fields.mMakesUnit = true;
     fields.mKind = 4;
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAIKind = crate::unit_ids::EEUnitAIKind::kAIKindHero as u32;
+    class.fields.mAIKind = crate::unit_ids::AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(7), class);
     let props = ResearchProperties::from_node(&world, node);
     assert!(props.hero && props.makes_unit);
@@ -629,7 +633,7 @@ fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport;
     class.fields.mCanGarrison = true;
     world.unit_classes_mut().insert(class_id, class);
     let mut stats = crate::world::UnitClassUpgrade::new(None);

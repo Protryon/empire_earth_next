@@ -656,3 +656,47 @@ the gate placement holds its class as `Option<UnitClassHandle>`. All were number
 the game posted the second. A number becomes an event in one place, `MenuEvent::from_number`, for the `screenevent` command of
 the live tests; the numbers it takes are the same. The recorded cases keep `Numbered` in the test build for the numbers that
 no screen has.
+
+## Twenty-third round: what a technology is, and a unit in a spell
+
+December 24, on `rust-units-consts-3`.
+
+| Was | Now |
+| --- | --- |
+| Reasons `0x1a` and `0x1c` of a disabled unit, tested in nine places | `is_in_a_spell()` |
+| A technology's and an event effect's kind as copied numbers (`KIND_*`, `EFFECT_*`, `NODE_KIND_*`, `mKind == n`) | `EETechKind`, `EETechEffectKind` |
+| `approved_production` answers a kind, or -1 | `Option<Approved>`, with the kind where the number names one |
+| The group's cast compares the number of a calamity | `EECalamityEnum` |
+| `CIV_FAILED`, which no caller read | gone |
+
+- Still numbers: `ResearchNode.kind` in `research.rs` and three buttons of the status box. They hold kinds 2, 5, 6, 8 and 10 of a table that `EETechKind` has no names for.
+
+## Twenty-fourth round: a unit's category
+
+December 24, on `rust-units-category`.
+
+| Was | Now |
+| --- | --- |
+| `mCategory` as a number, with 35 numbers copied as constants (`CATEGORY_*`, `CAT_*`) in most files of `units/`, `cp/`, `ai/` and `astar/`, and as bare numbers in tests | `EEUnitCategory` |
+| The category of a unit without a class: 0, which is also the ambient class, or -1, or `u32::MAX` | `Option<EEUnitCategory>` |
+
+- The numbers stay in the db tables, the saved scenarios' units (`offline_units`), the checksums, the hash of the land map, the table of the unit roles (`ee_data`, below the enum) and the recordings. `the_categories_keep_their_numbers` pins them. A saved unit with a number of no category is refused, as before.
+- Where a missing class had category 0 and that number was looked up in a rule (the elevation bonus, a role), `unwrap_or_default` keeps the answer.
+- Not a unit's category, and unchanged: the continent's category in `astar`, the powers' category of a civilization, and those of sounds and palettes.
+
+## Twenty-fifth round: three small sets of flags of a unit, and its line
+
+December 24, on `rust-units-small`.
+
+| Was | Now |
+| --- | --- |
+| The bits of `mHiddenFlags`, as constants in three crates over an `AtomicU8` that each reader loaded itself | `HiddenFlags` in a `HiddenCell` (`units/hidden.rs`) |
+| Six yes-or-no fields of the commands' copy of a unit (`EeUnitRecord`) as `u8`, one with its own constants for 0 and 1 | `bool` |
+| The kinds of a unit's class and of a group (`mKindFlags`, `kind_flags`), as `i32`, `i64` and `u32`, with an enum of 18 bits, a copy of it as constants and a second copy in the pointer's code | `UnitKinds` (`unit_ids.rs`) |
+| The line of a class for the computer players (`mAIKind`, `mCounterKind1..3`), as `u32`, `i32`, `i64` and `u64`, with six copies of the hero's 0x1b | `AiKind` (`unit_ids.rs`), a number of the table with names for the lines the code asks for: a mod may add lines, so it is no enum |
+| What a difficulty lets the computer players do (`ai_cheats`), as constants in two files, a list of names by position and an array of seven `bool` | `AiCheats` (`ai/switches.rs`), with its names beside its bits |
+
+- `the_flags_keep_their_bits` pins the bits of `HiddenFlags`: the checksum of the state and the drawing's recordings hold them.
+- `the_unit_kinds_keep_their_bits` pins `UnitKinds`: saved groups and selections write the number, and the recorded pointers and clicks hold it.
+- `the_ai_kinds_keep_their_numbers` pins `AiKind`.
+- `the_cheats_keep_their_bits_and_names` pins `AiCheats`: gameoptions.yaml's list becomes the number.

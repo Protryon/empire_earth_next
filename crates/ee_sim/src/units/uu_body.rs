@@ -3,7 +3,7 @@
 //! can run without retaining an arena borrow.
 
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::outputs::Acquired;
@@ -45,12 +45,6 @@ const CIV_POWER_FLAMING_ARROWS: i64 = 0x26;
 const CIV_POWER_CRUSADERS: i64 = 0x29;
 const CIV_POWER_EMISSARIES: i64 = 0x2b;
 const CIV_POWER_ADAPTATION: i64 = 0x39;
-const CATEGORY_GATE: i64 = 0x19;
-const CATEGORY_BUILDING: i64 = 2;
-const CATEGORY_BUILDING19: i64 = 0x13;
-const CATEGORY_MINING_BUILDING: i64 = 0x18;
-const CATEGORY_FORTRESS: i64 = 0x1d;
-const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
 const ACTION_IDLE: i64 = 5000;
 const ACTION_CIRCLE: i64 = 1008;
 const ACTION_CHECK_RANGE: i64 = 2013;
@@ -96,7 +90,7 @@ pub(super) fn wall_state(
     class: &crate::world::UnitClass,
 ) -> Option<WallState> {
     let old = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
-    if i64::from(class.fields.mCategory) == CATEGORY_GATE {
+    if class.fields.mCategory == EEUnitCategory::kUnitCategoryGate {
         let command = old.and_then(|u| u.complex.mCommand);
         let action = crate::units::script::action_kind_in(&w.scripts, command);
         Some(WallState::GateCommand(action.unwrap_or(0) as i32))
@@ -323,7 +317,7 @@ impl TargetProfile {
             // Unlike the subsequent search walk, a missing upgrade gives no sight bonus here.
             sight: stats.map_or(0., |s| s.fields.mLineOfSight + u.complex.mSight),
             attacks: stats.is_some_and(|s| s.fields.mAttack != 0.)
-                || class.is_some_and(|c| i64::from(c.fields.mCategory) == CATEGORY_BUILDING_PRIEST),
+                || class.is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryBuildingPriest),
             anti_air: class.is_some_and(|c| i64::from(c.fields.mAmmoType) == AMMO_ANTI_AIR),
         }
     }
@@ -374,7 +368,7 @@ impl TargetProfile {
 pub struct ClassSummary {
     pub(super) handle: Option<UnitClassHandle>,
     pub(super) kind: i64,
-    category: i64,
+    category: Option<EEUnitCategory>,
     /// its own (`World::technology_of` has a player's)
     #[cfg(test)]
     pub(super) technology: i32,
@@ -386,7 +380,7 @@ pub struct ClassSummary {
 
 impl ClassSummary {
     pub(super) fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.kind as i32, self.category as u32)
+        role.is_of(self.set_roles, self.kind as i32, self.category.unwrap_or_default() as u32)
     }
 
     pub(super) fn read(class: &crate::world::UnitClass) -> Self {
@@ -394,7 +388,7 @@ impl ClassSummary {
         Self {
             handle: Some(class.as_handle()),
             kind: i64::from(f.mUnitType),
-            category: i64::from(f.mCategory),
+            category: Some(f.mCategory),
             #[cfg(test)]
             technology: f.mTechnology,
             wall: f.mIsWall,
@@ -413,7 +407,7 @@ impl ClassSummary {
     }
 
     fn land_building(self) -> bool {
-        self.handle.is_some() && crate::units::cls_dispatch::is_land_building(self.category as usize)
+        self.handle.is_some() && self.category.is_some_and(crate::units::cls_dispatch::is_land_building)
     }
 }
 
@@ -478,7 +472,7 @@ impl TargetSite {
             target,
             |link| {
                 let class = world.class(units.get_by_handle(target)?.unit.mUnitClass?)?;
-                if i64::from(class.fields.mCategory) != CATEGORY_GATE {
+                if class.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
                     return None;
                 }
                 Some(
@@ -1029,7 +1023,13 @@ fn record_conversion(r: &mut impl SiteEdit, unit: Option<UnitHandle>, player: Op
     if class.kind != UNIT_TYPE_PATH_POINT {
         let building = matches!(
             class.category,
-            CATEGORY_BUILDING | CATEGORY_BUILDING19 | CATEGORY_GATE | CATEGORY_MINING_BUILDING | CATEGORY_FORTRESS
+            Some(
+                EEUnitCategory::kUnitCategoryBuilding
+                    | EEUnitCategory::kUnitCategoryBuilding19
+                    | EEUnitCategory::kUnitCategoryGate
+                    | EEUnitCategory::kUnitCategoryMiningBuilding
+                    | EEUnitCategory::kUnitCategoryFortress
+            )
         );
         r.raise_stat(r.placement(unit).player, if building { 1 } else { 4 });
     }
@@ -1261,7 +1261,7 @@ fn replace<H: ConstructionHost + ?Sized>(
             if class.kind == UNIT_TYPE_WALL_SPACE && !site.foundation && r.tech_available(site.player, TECH_WALL_SPACE)
             {
                 Some(false)
-            } else if class.category == CATEGORY_GATE
+            } else if class.category == Some(EEUnitCategory::kUnitCategoryGate)
                 && site.previous.is_none()
                 && site.next.is_some()
                 && r.tech_available(site.player, TECH_GATE_SPACE)
@@ -2104,7 +2104,7 @@ pub mod game {
         ) {
             use crate::units::kinds::{class_kinds_of, ClassKinds};
             let class = self.read_site(|r| r.unit_class(unit), sim_world);
-            if class_kinds_of(class.category as u32).is(ClassKinds::GATE) {
+            if class.category.is_some_and(|c| class_kinds_of(c).is(ClassKinds::GATE)) {
                 let gate = crate::units::unit_queries::UnitQueries { unit, class: class.handle };
                 crate::units::ucb_gate::game::on_replaced(
                     self.owner,

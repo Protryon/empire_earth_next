@@ -12,6 +12,7 @@
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
 
@@ -66,8 +67,6 @@ const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
 const UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
 const FAMILY_ANIMAL: i32 = 0x11;
 const FAMILY_FISH: i32 = 0x12;
-const CATEGORY_LAND_CITIZEN: i32 = 6;
-const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// the squared distance from the resource's centre within which a gatherer stops waiting (0x4475a0)
 const WAIT_RANGE_SQUARED: f32 = 36.0;
 /// the path length `EEGetPathLengthTo` reports for no path (0x447598)
@@ -824,7 +823,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn GatherHost, sim_world
             } else {
                 let worker = host.build_unit(Some(unit), sim_world);
                 // A newly launched fishing boat has never carried a resource.
-                if worker.category == CATEGORY_NAVAL_CITIZEN && worker.human {
+                if worker.category == EEUnitCategory::kUnitCategoryNavalCitizen && worker.human {
                     super::world::RESOURCE_FOOD
                 } else {
                     worker.resource_type
@@ -1283,7 +1282,7 @@ fn start(g: Gather, unit: UnitHandle, host: &mut dyn GatherHost, sim_world: &mut
 /// `Suits`: citizens only
 fn suits(unit: UnitHandle, host: &mut dyn GatherHost, sim_world: &crate::World) -> bool {
     let category = host.build_unit(Some(unit), sim_world).category;
-    category == CATEGORY_LAND_CITIZEN || category == CATEGORY_NAVAL_CITIZEN
+    category == EEUnitCategory::kUnitCategoryLandCitizen || category == EEUnitCategory::kUnitCategoryNavalCitizen
 }
 
 /// Only operations whose state is read *before* the first host call may
@@ -1748,7 +1747,7 @@ mod tests {
         *w.unit(R) = EeUnitsBuildUnit {
             complex: Some(R),
             tile_size: 2,
-            category: 3,
+            category: EEUnitCategory::kUnitCategoryAirplane,
             tile_x: 5,
             tile_y: 6,
             resource_type: 4,

@@ -2,6 +2,7 @@
 //! effects can re-enter combat. Each hit owns its captured formula result.
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Hit {
@@ -21,8 +22,8 @@ struct Defense {
 
 #[derive(Default, Clone, Copy)]
 struct Loss {
-    category: u32,
-    complex_category: u32,
+    category: Option<EEUnitCategory>,
+    complex_category: Option<EEUnitCategory>,
     owner: u32,
     first: u32,
     credited_player: Option<PlayerHandle>,
@@ -30,7 +31,10 @@ struct Loss {
 
 impl Loss {
     fn depleted(self) -> bool {
-        matches!(self.category, 0 | RESOURCE)
+        matches!(
+            self.category,
+            None | Some(EEUnitCategory::kUnitCategoryAmbient | EEUnitCategory::kUnitCategoryResource)
+        )
     }
 
     fn outcome(self, points: i32) -> Damage {
@@ -45,13 +49,19 @@ impl Loss {
         if self.depleted() || !complex || self.owner == self.first || self.owner == attacker {
             return None;
         }
-        let building = matches!(self.complex_category, 2 | 0x13 | GATE | 0x18);
+        let building = matches!(
+            self.complex_category,
+            Some(
+                EEUnitCategory::kUnitCategoryBuilding
+                    | EEUnitCategory::kUnitCategoryBuilding19
+                    | EEUnitCategory::kUnitCategoryGate
+                    | EEUnitCategory::kUnitCategoryMiningBuilding
+            )
+        );
         Some((self.credited_player, if building { 2 } else { 3 }))
     }
 }
 
-const RESOURCE: u32 = 1;
-const GATE: u32 = 0x19;
 const CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 
 pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
@@ -284,8 +294,8 @@ pub mod game {
         let credited_player = u8::try_from(attacker).ok().and_then(crate::ids::PlayerId::new);
         let loss = Loss {
             credited_player: credited_player.and_then(|id| w.player_key(id)),
-            category: c.map_or(0, |c| c.fields.mCategory),
-            complex_category: cx.and_then(|cx| w.class(cx.unit.mUnitClass?)).map_or(0, |c| c.fields.mCategory),
+            category: c.map(|c| c.fields.mCategory),
+            complex_category: cx.and_then(|cx| w.class(cx.unit.mUnitClass?)).map(|c| c.fields.mCategory),
             owner: u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.rts.mPlayerID),
             first: crate::ids::PlayerId::new(0).and_then(|id| w.player(id)).map_or(0, |p| p.rts.mPlayerID),
         };
@@ -322,7 +332,7 @@ pub mod game {
             if trace.damage_effect(&input) == 0 {
                 return None;
             }
-            let gate = class.fields.mCategory == GATE;
+            let gate = class.fields.mCategory == EEUnitCategory::kUnitCategoryGate;
             let target = if gate {
                 u.unit
                     .mComplexUnit
@@ -399,9 +409,7 @@ pub mod game {
                         let unit = if trace.is_none() {
                             let cx = u.unit.mComplexUnit.and_then(|id| world.units().get(id));
                             let cinematic = world.in_cinematic();
-                            let disabled = cx.is_some_and(|x| {
-                                x.complex.mIsDisabled && !matches!(x.complex.mDisabledReason, 0x1a | 0x1c)
-                            });
+                            let disabled = cx.is_some_and(|x| x.complex.mIsDisabled && !x.complex.is_in_a_spell());
                             defense = Defense {
                                 complex: cx.is_some(),
                                 previous: cx.and_then(|x| world.units().key_of(x.complex.mPreviousPart?)),
@@ -684,7 +692,10 @@ pub mod game {
             return None;
         }
         let source = rec::unit_and_class_in(world, unit);
-        if source.and_then(|(_, class)| class).is_some_and(|c| c.fields.mCategory == RESOURCE) {
+        if source
+            .and_then(|(_, class)| class)
+            .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryResource)
+        {
             return None;
         }
         Some(source.map_or([0.; 2], |(unit, _)| [unit.rts.mTileX as f32, unit.rts.mTileY as f32]))

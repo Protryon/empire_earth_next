@@ -269,9 +269,9 @@ fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
         return false;
     };
     let f = &class.fields;
-    let is_land = ee_sim::units::cls_dispatch::is_land_building(f.mCategory as usize);
+    let is_land = ee_sim::units::cls_dispatch::is_land_building(f.mCategory);
     (is_land && f.mCanSetRallyPoint)
-        || ((f.mCategory == kUnitCategoryNavalBuilding as u32 || f.mCategory == kUnitCategorySpaceBuilding as u32)
+        || ((f.mCategory == kUnitCategoryNavalBuilding || f.mCategory == kUnitCategorySpaceBuilding)
             && f.mAirTrafficType != 0)
         || f.mUnitType == kUnitTypeCpMissileBase as u32
 }
@@ -330,10 +330,11 @@ pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
 }
 
 use crate::hud::hud_direct::EeScreensCursorRead as CursorRead;
+use ee_sim::unit_ids::UnitKinds;
 
-/// `(int32_t)CR(ctx)->mGroup->mKindFlags` (the selected group's).
-pub(crate) fn cur_flags(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    ctx.group.and_then(|group| sim_world.groups().get(group)).map_or(0, |group| group.kind_flags)
+/// The kinds of the selected group.
+pub(crate) fn cur_flags(ctx: &CursorRead, sim_world: &ee_sim::World) -> UnitKinds {
+    ctx.group.and_then(|group| sim_world.groups().get(group)).map_or(UnitKinds::NONE, |group| group.kind_flags)
 }
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
 pub(crate) fn cur_t_disabled(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
@@ -512,14 +513,14 @@ pub(crate) fn sb_is_gate_fill(call: &BoxCallHead, sim_world: &ee_sim::World) -> 
         .and_then(|id| {
             read_unit_in(
                 UnitKey::Id(id),
-                |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mCategory == EEUnitCategory::kUnitCategoryGate as u32),
+                |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mCategory == EEUnitCategory::kUnitCategoryGate),
                 sim_world,
             )
         })
         .unwrap_or(false)
 }
 pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, class: ClassId, sim_world: &ee_sim::World) -> bool {
-    rec.class_at(class, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32, sim_world)
+    rec.class_at(class, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding, sim_world)
         .unwrap_or(false)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).

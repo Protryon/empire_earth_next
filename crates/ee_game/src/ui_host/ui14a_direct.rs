@@ -284,7 +284,7 @@ pub(crate) fn sb_is_gate(call: &BoxCallHead, sim_world: &ee_sim::World) -> bool 
         r::class_of(unit_of(call.o.mUnit, sim_world), sim_world),
         |rec| rec.fields.mCategory,
         sim_world,
-    ) == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32
+    ) == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate
 }
 pub(crate) fn sb_class_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::with_class(
@@ -308,12 +308,12 @@ pub(crate) fn sbt_unit_cloaked(unit: UnitHandle, sim_world: &ee_sim::World) -> b
 pub(crate) fn sbt_unit_is_priest(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
     uc_is::is_priest(r::class_of(unit, sim_world), sim_world)
 }
-pub(crate) fn sbt_first_category(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn sbt_first_category(rec: &FormCallHead, sim_world: &ee_sim::World) -> ee_sim::unit_ids::EEUnitCategory {
     crate::gamecpp::records::with_class(
         r::class_of(unit_of(rec.o.mFirst, sim_world), sim_world),
         |rec| rec.fields.mCategory,
         sim_world,
-    ) as i64
+    )
 }
 pub(crate) fn sbt_first_type(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::with_class(

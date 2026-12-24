@@ -4,6 +4,8 @@ use super::unit_queries::DispatchClass;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::Domains;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::{actions::ActionSequence, kinds::*, rec::UnitRef, update::UpdateSequence};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -59,7 +61,7 @@ fn action_change_resolves_the_current_class_of_the_complex_unit() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 3;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane;
     let handle = world.unit_classes_mut().insert(id, class);
     let (cid, complex) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     world.units_mut().get_mut(cid).unwrap().unit.mUnitClass = Some(id);
@@ -69,7 +71,7 @@ fn action_change_resolves_the_current_class_of_the_complex_unit() {
     let change = ActionChange::for_part(&world, Some(part));
     assert_eq!(
         (change.unit, change.class, change.action),
-        (Some(complex), Some(handle), action_for(class_kinds_of(3)))
+        (Some(complex), Some(handle), action_for(class_kinds_of(EEUnitCategory::kUnitCategoryAirplane)))
     );
     world.units_mut().remove(cid);
     let stale = ActionChange::for_part(&world, Some(part));

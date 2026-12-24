@@ -13,6 +13,7 @@
 //! there the model takes the C++'s state back from the golden after each case.
 
 use super::*;
+use ee_sim::unit_ids::EEUnitCategory;
 
 const GOLDEN: &str = include_str!("../golden_box.txt");
 
@@ -526,7 +527,7 @@ fn parse(line: &str, flags: &str) -> (Case, bool, bool) {
     let class_transport = l(trans[0]);
     let class_garrison = l(gar[0]);
     let mut u = EeScreensHudUnit {
-        category: one("cat").parse().unwrap(),
+        category: EEUnitCategory::from_id(one("cat").parse().unwrap()).unwrap(),
         unit_type: one("type").parse().unwrap(),
         class_hit_points: l(hp[0]),
         stats_class_hit_points: l(hp[1]),
@@ -583,7 +584,7 @@ fn parse(line: &str, flags: &str) -> (Case, bool, bool) {
     }
     let case = Case {
         unit: u,
-        gate: u.category == 0x19,
+        gate: u.category == EEUnitCategory::kUnitCategoryGate,
         locked: one("lock") == "1",
         name: name[0].to_string(),
         name_id: l(name[1]),

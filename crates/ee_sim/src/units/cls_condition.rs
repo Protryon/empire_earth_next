@@ -877,7 +877,7 @@ pub struct Condition {
 
 /// The class's kinds (its category's entry).
 pub fn class_kinds(cls: &EeUnitsUnitClassFields) -> ClassKinds {
-    class_kinds_of(cls.mCategory & 0xff)
+    class_kinds_of(cls.mCategory)
 }
 
 /// `EEUnitClass::CanAttackMove()` by the kinds.

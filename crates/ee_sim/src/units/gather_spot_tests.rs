@@ -152,14 +152,24 @@ fn the_gatherers_own_tile_is_taken_and_a_missing_map_tile_is_not() {
 fn accessibility_by_the_gatherers_category() {
     let mut yes = || true;
     let mut no = || false;
-    assert!(accessible(CATEGORY_LAND_CITIZEN, Some(0), &mut yes, &mut || true));
-    assert!(!accessible(CATEGORY_LAND_CITIZEN, Some(TERRAIN_DEEP_WATER), &mut yes, &mut || true));
-    assert!(accessible(CATEGORY_NAVAL_CITIZEN, Some(TERRAIN_DEEP_WATER), &mut || true, &mut || true));
-    assert!(!accessible(CATEGORY_NAVAL_CITIZEN, Some(0), &mut || true, &mut || true));
-    assert!(!accessible(CATEGORY_LAND_CITIZEN, None, &mut || true, &mut || true));
-    assert!(!accessible(9, Some(0), &mut || true, &mut || true));
+    assert!(accessible(Some(EEUnitCategory::kUnitCategoryLandCitizen), Some(0), &mut yes, &mut || true));
+    assert!(!accessible(
+        Some(EEUnitCategory::kUnitCategoryLandCitizen),
+        Some(TERRAIN_DEEP_WATER),
+        &mut yes,
+        &mut || true
+    ));
+    assert!(accessible(
+        Some(EEUnitCategory::kUnitCategoryNavalCitizen),
+        Some(TERRAIN_DEEP_WATER),
+        &mut || true,
+        &mut || { true }
+    ));
+    assert!(!accessible(Some(EEUnitCategory::kUnitCategoryNavalCitizen), Some(0), &mut || true, &mut || true));
+    assert!(!accessible(Some(EEUnitCategory::kUnitCategoryLandCitizen), None, &mut || true, &mut || true));
+    assert!(!accessible(Some(EEUnitCategory::kUnitCategoryProjectile), Some(0), &mut || true, &mut || true));
     let mut asked = false;
-    assert!(!accessible(CATEGORY_LAND_CITIZEN, Some(0), &mut no, &mut || {
+    assert!(!accessible(Some(EEUnitCategory::kUnitCategoryLandCitizen), Some(0), &mut no, &mut || {
         asked = true;
         true
     }));

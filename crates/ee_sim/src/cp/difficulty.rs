@@ -32,7 +32,7 @@ pub fn set_in(world: &mut crate::World, player: crate::ids::PlayerHandle, diffic
     let Some(pl) = world.player_by_handle_mut(player) else { return };
     let id = u64::from(pl.raw_id());
     let session = pl.ai_session();
-    let cheat_cost = session.switches_for(data).cheat_on(id, rule, super::player_ops::CHEAT_COST as i32);
+    let cheat_cost = session.switches_for(data).cheat_on(id, rule, crate::ai::switches::AiCheats::COST);
     if let Some(cp) = pl.computer_mut() {
         cp.objects.mOwnDifficulty = difficulty;
         cp.fields.mDifficulty = level;

@@ -44,6 +44,7 @@ use crate::ids::{
     PlayerKey, SavedUnitId, StatsHandle, TileHandle, UnitHandleKey, UnitId,
 };
 use crate::scenario::store::ScenarioStore;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
@@ -835,9 +836,11 @@ impl World {
 
     /// Whether units of the type have the role.
     pub fn type_has_role(&self, role: ee_data::unit_roles::Role, unit_type: i32) -> bool {
-        let category =
-            u16::try_from(unit_type).ok().and_then(|id| self.class(ClassId::new(id))).map_or(0, |c| c.fields.mCategory);
-        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, category)
+        let category = u16::try_from(unit_type)
+            .ok()
+            .and_then(|id| self.class(ClassId::new(id)))
+            .map_or(EEUnitCategory::default(), |c| c.fields.mCategory);
+        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, category as u32)
     }
 
     /// Looks up a unit class by [`ClassId`].

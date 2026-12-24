@@ -4,6 +4,8 @@
 
 use crate::ids::{BehaviorId, DoppelgangerId, GraphicObjectHandle, HerdHandle, PatrolGroupId, TileHandle, UnitHandle};
 use crate::save_versions::LoadSource;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::obj_fields::EeUnitsComplexDopFields;
 use crate::units::obj_fields::ImageLink;
 use crate::units::rec;
@@ -182,8 +184,7 @@ fn finish_fractions(world: &mut World, unit: UnitHandle, legacy: bool) {
         garrison_capacity: class.map_or(0, |c| c.fields.mGarrisonCapacity),
     };
     let kind = class.map_or(0, |c| c.fields.mUnitType);
-    let land =
-        legacy && class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+    let land = legacy && class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory));
     let Some(u) = rec::unit_mut_in(world, unit) else { return };
     crate::units::unit_load::finish_fractions(&mut u.complex, &input);
     if legacy {
@@ -320,9 +321,9 @@ impl RecordUpdate<DoppelgangerId> for ImageEdit {
             Self::PackAmount(source) => {
                 let amount = rec::unit_in(world, source).map_or(0, |u| {
                     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                    if class.is_some_and(|c| {
-                        c.fields.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryResource as u32
-                    }) {
+                    if class
+                        .is_some_and(|c| c.fields.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryResource)
+                    {
                         u.unit.mResourceAmount | i32::MIN
                     } else {
                         u.unit.mHitPoints
@@ -425,7 +426,7 @@ mod tests {
         let mut world = World::new();
         let mut class = crate::world::UnitClass::new();
         class.fields.mUnitType = 43;
-        class.fields.mCategory = 2;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         class.fields.mScale = 1.25;
         let id = crate::ids::ClassId::new(3);
         world.unit_classes_mut().insert(id, class);
@@ -580,7 +581,7 @@ mod tests {
         let id = w.register_doppelganger(Default::default());
         let cid = crate::ids::ClassId::new(3);
         let mut cls = crate::world::unit_class::UnitClass::new();
-        cls.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryResource as u32;
+        cls.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryResource;
         w.unit_classes_mut().insert(cid, cls);
         rec::unit_mut_in(&mut w, source).unwrap().unit.mUnitClass = Some(cid);
         ImageEdit::PackAmount(Some(source)).apply(&mut w, id);

@@ -17,7 +17,7 @@ const NO_QUEUE: usize = 10000;
 pub struct ResearchNode {
     /// `mData->mKind`
     pub kind: i32,
-    /// `mData->mUnitClass > 0 && gUnitClassTable[it] && its mAIKind == kAIKindHero`
+    /// `mData->mUnitClass > 0 && gUnitClassTable[it] && its mAIKind == AiKind::HERO`
     pub hero: bool,
     /// Match rule sampled with the selected technology.
     pub scenario: bool,
@@ -220,7 +220,7 @@ mod tests {
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             unit_type,
             hit_points: 100,
-            built: 1,
+            built: true,
             goal_kind: -1,
             ..Default::default()
         }
@@ -276,7 +276,7 @@ mod tests {
         let candidate = h.research_candidate(C, BARRACKS);
         assert_eq!(candidate.complex, B);
         assert!(candidate.eligible);
-        h.units.get_mut(&B).unwrap().built = 0;
+        h.units.get_mut(&B).unwrap().built = false;
         assert!(!h.research_candidate(C, BARRACKS).eligible);
         h.complex_of.insert(C, EE_UNIT_ID_NONE);
         assert!(!h.research_candidate(C, BARRACKS).eligible);
@@ -290,7 +290,7 @@ mod tests {
         research_technology(&mut h, r(P), r(S), A, 77, false, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, false), (B, 77, false), (C, 77, false)]);
         let mut h = host(1);
-        h.units.get_mut(&B).unwrap().built = 0;
+        h.units.get_mut(&B).unwrap().built = false;
         research_technology(&mut h, r(P), r(S), A, 77, true, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, false); 5]);
         // a dead building, an unknown technology: nothing

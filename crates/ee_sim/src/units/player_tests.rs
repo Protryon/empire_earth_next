@@ -129,7 +129,7 @@ impl PlayerHost for World {
             cost_resource: n.3,
             required_statistic: n.4,
             required_value: n.5,
-            kind: 0,
+            kind: Some(EETechKind::kTechKindNone),
             has_producer: !n.7.is_empty(),
         }
     }
@@ -314,11 +314,17 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     assert!(r.w.log.is_empty());
     // no wonder mode: no hero test; the cost asked through the virtual CanAfford
     r.w.log.clear();
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), true, 0, &mut reason)), Some(0));
+    assert_eq!(
+        r.p(|p| p.approved_production((1003, 0, 1), true, 0, &mut reason)),
+        Some(Approved { kind: Some(EETechKind::kTechKindNone) })
+    );
     assert_eq!(r.w.log, ["can afford"]);
     // a scenario game ignores the hero limit
     r.w.scenario = true;
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), Some(0));
+    assert_eq!(
+        r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)),
+        Some(Approved { kind: Some(EETechKind::kTechKindNone) })
+    );
     r.w.scenario = false;
     assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
     // the teleporter: one
@@ -331,7 +337,10 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     r.w.nodes[0].6 = true;
     r.w.nodes[0].1 = false;
     // The listed producer has no class record. Presence alone suffices.
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), Some(0));
+    assert_eq!(
+        r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)),
+        Some(Approved { kind: Some(EETechKind::kTechKindNone) })
+    );
     r.w.nodes[0].7.clear();
     assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
 }
@@ -339,10 +348,10 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
 #[test]
 fn production_preserves_the_kind_for_the_computer_filter() {
     let mut policy = World::default();
-    for kind in [0, 5, 12] {
+    for kind in [Some(EETechKind::kTechKindNone), Some(EETechKind::kTechKindCalamity), None] {
         let info = Node { kind, has_producer: true, ..Default::default() };
         let candidate = Candidate::new(tree_node(1), info, None, &Default::default(), &Default::default());
-        assert_eq!(candidate.check(&mut policy, None, 0, &mut None), Some(kind));
+        assert_eq!(candidate.check(&mut policy, None, 0, &mut None), Some(Approved { kind }));
     }
 }
 

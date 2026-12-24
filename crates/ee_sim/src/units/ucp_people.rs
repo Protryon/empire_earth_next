@@ -9,6 +9,7 @@ use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
 use crate::ids::{GoalId, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
@@ -22,9 +23,6 @@ const ACTION_IDLE: u32 = 5000;
 const ACTION_REPAIR_BUILDING: u32 = 4002;
 const ACTION_GATHER_RESOURCE: u32 = 4004;
 const TECH_NONE: i64 = 100000;
-const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
-#[cfg(not(test))]
-const CATEGORY_LAND_PRIEST: i64 = 0xd;
 const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
 #[cfg(not(test))]
 const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
@@ -465,7 +463,7 @@ fn claim_target(
 ) -> Option<(Option<PlayerHandle>, bool)> {
     let other = crate::units::rec::unit_in(world, target);
     let linked = other.filter(|u| u.rts.mTileNode.is_some()).and_then(|u| world.units().get(u.unit.mComplexUnit?));
-    if linked.is_some_and(|u| u.complex.mIsDisabled && !matches!(u.complex.mDisabledReason, 0x1a | 0x1c)) {
+    if linked.is_some_and(|u| u.complex.mIsDisabled && !u.complex.is_in_a_spell()) {
         return None;
     }
     let player = crate::units::rec::player_key_in(world, other.and_then(|u| u.rts.mPlayer));
@@ -560,11 +558,9 @@ impl ConversionStep {
         let other = (UnitQueries { unit: target, class: None }).resolve(world);
         let resistance = FloatField::ConversionResistance.resolve(world, target);
         let eligible = resistance == 1.
-            && !priest
-                .unit
-                .mUnitClass
-                .and_then(|id| world.class(id))
-                .is_some_and(|c| c.fields.is_crusader() || c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST)
+            && !priest.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
+                c.fields.is_crusader() || c.fields.mCategory == EEUnitCategory::kUnitCategoryBuildingPriest
+            })
             && other
                 .unit()
                 .and_then(|u| world.class(u.unit.mUnitClass?))
@@ -700,7 +696,7 @@ fn can_convert<H: ConversionHost + ?Sized>(
 
 fn temple(world: &crate::World, class: Option<UnitClassHandle>) -> bool {
     crate::world::ClassView::from_world_handle(world, class)
-        .is_some_and(|c| c.category() as i64 == CATEGORY_BUILDING_PRIEST)
+        .is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryBuildingPriest)
 }
 
 impl ConversionEffects {
@@ -1216,9 +1212,9 @@ pub mod game {
                     let (Some(p), Some(u)) = (p, u) else {
                         return ConversionProgress::Continue(ConversionCheck { units, other, input: i, trace });
                     };
-                    let category = pc.as_ref().map_or(0, |c| c.category() as i64);
+                    let category = pc.as_ref().map(|c| c.category());
                     i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
-                    i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
+                    i.building_priest = i32::from(category == Some(EEUnitCategory::kUnitCategoryBuildingPriest));
                     let (owner, victim) = (p.player_in(world), u.player_in(world));
                     i.adaptation = i32::from(owner.as_ref().is_some_and(|p| has_adaptation(world, p.player())));
                     i.same_player = i32::from(
@@ -1236,7 +1232,7 @@ pub mod game {
                     }
                     let fields = u.complex_fields();
                     i.target_disabled = i32::from(fields.mIsDisabled);
-                    i.target_protected = i32::from(fields.mIsDisabled && matches!(fields.mDisabledReason, 0x1a | 0x1c));
+                    i.target_protected = i32::from(fields.is_in_a_spell());
                     i.resistance = u.stats().map_or(0., |stats| stats.upgrade().fields.mConversionResistance);
                     i.target_hit_points = u.hit_points() as i32;
                     if let Some(c) = &tc {
@@ -1246,10 +1242,10 @@ pub mod game {
                         i.attackable = i32::from(!c.unit_class().fields.mIsFlare);
                         i.target_cyber = i32::from(c.unit_class().fields.mIsCyber);
                         let cat = c.category();
-                        i.target_land_priest = i32::from(cat as i64 == CATEGORY_LAND_PRIEST);
-                        i.target_land_building = i32::from(crate::units::cls_dispatch::is_land_building(cat as usize));
+                        i.target_land_priest = i32::from(cat == EEUnitCategory::kUnitCategoryLandPriest);
+                        i.target_land_building = i32::from(crate::units::cls_dispatch::is_land_building(cat));
                     }
-                    i.same_category = i32::from(category == tc.as_ref().map_or(0, |c| c.category() as i64));
+                    i.same_category = i32::from(category == tc.as_ref().map(|c| c.category()));
                     i.power = p.power() as i32;
                     i.at_copper = i32::from(owner.and_then(|x| x.tech_tree_in(world)).is_some_and(|tree| {
                         world.tech().era(tree.current_epoch() as i32) >= Some(ee_data::era::Era::Copper)

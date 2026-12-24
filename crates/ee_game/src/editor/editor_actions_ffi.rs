@@ -42,7 +42,7 @@ fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
     let unit = world.units().key_of(id);
     let class = world.units().get(id).and_then(|unit| world.class(unit.unit.mUnitClass?));
     let category = class.expect("live editor class").fields.mCategory;
-    if category == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource as u32 {
+    if category == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource {
         world.units_mut().get_mut(id).expect("live editor unit").unit.mResourceAmount = 0;
     }
     kill(owner, unit, world);

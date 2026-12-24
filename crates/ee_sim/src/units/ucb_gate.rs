@@ -403,7 +403,7 @@ fn targetable_building(world: &crate::World, unit: Option<UnitHandle>) -> bool {
     let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
     let Some(class) = view.class_in(world) else { return false };
     view.hit_points() > 0
-        && super::cls_dispatch::is_land_building(class.category() as usize)
+        && super::cls_dispatch::is_land_building(class.category())
         && crate::combat::leaves::targetable(&super::uh_body::targetable_input(world, None, class))
 }
 

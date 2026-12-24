@@ -4,7 +4,7 @@ use super::placement_effects::PlacementEffects;
 use super::run_state::EeScenarioRunState;
 use crate::ids::UnitHandle;
 use crate::unit_ids::Domains;
-use crate::unit_ids::{EEUnitActionID as Action, EEUnitKindFlag as Kind};
+use crate::unit_ids::{EEUnitActionID as Action, UnitKinds};
 use crate::units::group_obj;
 
 /// A missing id inside the active range represents a stale member. Preserve
@@ -604,7 +604,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
         self.scene.records(
             |records| {
                 can_gather(
-                    |kind| records.group_worker(group, kind as u32),
+                    |kind| records.group_worker(group, kind),
                     |worker| records.saved(target).can_gather(Some(worker)),
                 )
             },
@@ -699,8 +699,8 @@ fn service_aircraft(world: &mut crate::World, handle: Option<UnitHandle>) {
 }
 
 // Both searches finish before the first gather check.
-fn can_gather(mut find: impl FnMut(Kind) -> Option<UnitHandle>, mut can: impl FnMut(UnitHandle) -> bool) -> bool {
-    [Kind::kUnitKindCitizen, Kind::kUnitKindNavalCitizen].map(&mut find).into_iter().flatten().any(&mut can)
+fn can_gather(mut find: impl FnMut(UnitKinds) -> Option<UnitHandle>, mut can: impl FnMut(UnitHandle) -> bool) -> bool {
+    [UnitKinds::CITIZEN, UnitKinds::NAVAL_CITIZEN].map(&mut find).into_iter().flatten().any(&mut can)
 }
 
 fn patrol_start(start: Option<[i32; 2]>, require_on_map: bool) -> Option<[i32; 2]> {
@@ -988,8 +988,8 @@ mod tests {
             let possible = can_gather(
                 |kind| {
                     let slot = searches.get();
-                    let expected = [Kind::kUnitKindCitizen, Kind::kUnitKindNavalCitizen][slot];
-                    assert_eq!(kind as u32, expected as u32);
+                    let expected = [UnitKinds::CITIZEN, UnitKinds::NAVAL_CITIZEN][slot];
+                    assert_eq!(kind, expected);
                     searches.set(slot + 1);
                     UnitHandle::from_u64(slot as u64 + 1)
                 },

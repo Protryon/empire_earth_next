@@ -14,7 +14,7 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
+use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::group_obj;
 use ee_sim::world::game_hooks::SharedWorld;
 use ee_sim::world::{ClassView, PlayerView, TileView, UnitClass, UnitView, WorldView};
@@ -205,11 +205,11 @@ impl OrderHost for CommandContext<'_> {
     fn group_size(&mut self, world: &World) -> usize {
         selected_group(world).map_or(0, |group| group_obj::len(world, group))
     }
-    fn group_kinds(&mut self, world: &World) -> u32 {
-        selected_group(world).map_or(0, |group| group_obj::kind_flags_of(world, group) as u32)
+    fn group_kinds(&mut self, world: &World) -> UnitKinds {
+        selected_group(world).map_or(UnitKinds::NONE, |group| group_obj::kind_flags_of(world, group))
     }
     fn group_count_of(&mut self, category: EEUnitCategory, world: &World) -> usize {
-        selected_group(world).map_or(0, |group| group_obj::count_units_of_kind(world, group, category as i64) as usize)
+        selected_group(world).map_or(0, |group| group_obj::count_units_of_kind(world, group, category) as usize)
     }
     fn group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle> {
         group_obj::unit_at(world, selected_group(world)?, index)
@@ -218,10 +218,10 @@ impl OrderHost for CommandContext<'_> {
         selected_group(world).map_or(0, |group| group_obj::unit_type_count(world, group, unit_type))
     }
     fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle> {
-        group_obj::find_unit_of_category(world, selected_group(world)?, category as i64)
+        group_obj::find_unit_of_category(world, selected_group(world)?, category)
     }
-    fn group_first_with(&mut self, kind: EEUnitKindFlag, world: &World) -> Option<UnitHandle> {
-        group_obj::find_unit_with_flags(world, selected_group(world)?, kind as u32)
+    fn group_first_with(&mut self, kind: UnitKinds, world: &World) -> Option<UnitHandle> {
+        group_obj::first_of_kinds(world, selected_group(world)?, kind)
     }
     fn group_contains(&mut self, unit: Option<UnitHandle>, world: &World) -> bool {
         selected_group(world).is_some_and(|group| group_obj::contains(world, group, unit))
@@ -343,8 +343,8 @@ impl OrderHost for CommandContext<'_> {
     fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64 {
         class_view(unit, world).map_or(0, |class| i64::from(class.unit_type() as i32))
     }
-    fn category(&mut self, unit: UnitHandle, world: &World) -> i64 {
-        class_view(unit, world).map_or(0, |class| i64::from(class.category() as u32))
+    fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory> {
+        class_view(unit, world).map(|class| class.category())
     }
     fn family(&mut self, unit: UnitHandle, world: &World) -> i64 {
         class_view(unit, world).map_or(0, |class| i64::from(class.family() as u32))
@@ -365,8 +365,7 @@ impl OrderHost for CommandContext<'_> {
         of_class(unit, world, |class| class.fields.mIsTree)
     }
     fn is_land_building(&mut self, unit: UnitHandle, world: &World) -> bool {
-        class_view(unit, world)
-            .is_some_and(|class| ee_sim::units::cls_dispatch::is_land_building(class.category() as usize))
+        class_view(unit, world).is_some_and(|class| ee_sim::units::cls_dispatch::is_land_building(class.category()))
     }
     fn is_drop_site(&mut self, unit: UnitHandle, world: &World) -> bool {
         of_class(unit, world, |class| class.fields.is_drop_site())

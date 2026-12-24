@@ -11,46 +11,8 @@
 
 use crate::rts::mouse::PointerShape;
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
-
-/// The kinds a unit's class belongs to, or a selection's units together (`kUnitKind*`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct UnitKinds(pub u32);
-
-impl UnitKinds {
-    const CITIZEN: Self = Self(1);
-    const MILITARY: Self = Self(2);
-    const PRIEST: Self = Self(4);
-    const RESOURCE: Self = Self(8);
-    const BUILDING: Self = Self(0x10);
-    const PATH_POINT: Self = Self(0x20);
-    const NAVAL_CITIZEN: Self = Self(0x40);
-    const HELICOPTER_TRANSPORT: Self = Self(0x80);
-    const LAND_TRANSPORT: Self = Self(0x100);
-    const NAVAL_TRANSPORT: Self = Self(0x200);
-    const CAN_ENTER_AIR: Self = Self(0x400);
-    const CAN_ENTER_LAND: Self = Self(0x800);
-    const CAN_ENTER_SEA: Self = Self(0x1000);
-    const CAN_ENTER_FORTRESSES: Self = Self(0x2000);
-    const FORTRESS: Self = Self(0x4000);
-    const LONG_RANGE: Self = Self(0x8000);
-    const SPACE_TRANSPORT: Self = Self(0x10000);
-    const CAN_ENTER_SPACE: Self = Self(0x20000);
-
-    /// Every kind of `kinds` is here.
-    fn has_all(self, kinds: Self) -> bool {
-        self.0 & kinds.0 == kinds.0
-    }
-
-    pub fn has_any(self, kinds: Self) -> bool {
-        self.0 & kinds.0 != 0
-    }
-
-    fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-}
 
 const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
 const TYPE_MISSILE_BASE: i32 = ee_data::known::unit::X_MISSILE_BASE;
@@ -121,7 +83,7 @@ pub trait CursorHost {
     fn target_attacks(&mut self, world: &World) -> bool;
     fn target_type(&mut self, world: &World) -> i32;
     fn target_is_tower(&mut self, world: &World) -> bool;
-    fn target_category(&mut self, world: &World) -> i32;
+    fn target_category(&mut self, world: &World) -> Option<EEUnitCategory>;
     /// The target is on the map and built (`mTileNode`, `mComplexUnit->mIsBuilt`).
     fn target_enterable(&mut self, world: &World) -> bool;
     fn target_is_complex(&mut self, world: &World) -> bool;
@@ -162,10 +124,10 @@ pub trait CursorHost {
 /// `EECanEnterUnit` (0x63f5a3): whether units of the kind flags `flags` can enter a unit of the kind flags `other`.
 pub fn can_enter_unit(flags: UnitKinds, other: UnitKinds) -> bool {
     let pair = |transport, passenger| other.has_all(transport) && flags.has_all(passenger);
-    pair(UnitKinds::HELICOPTER_TRANSPORT, UnitKinds::CAN_ENTER_AIR)
-        || pair(UnitKinds::LAND_TRANSPORT, UnitKinds::CAN_ENTER_LAND)
-        || pair(UnitKinds::NAVAL_TRANSPORT, UnitKinds::CAN_ENTER_SEA)
-        || pair(UnitKinds::SPACE_TRANSPORT, UnitKinds::CAN_ENTER_SPACE)
+    pair(UnitKinds::HELICOPTER_TRANSPORT, UnitKinds::CAN_ENTER_AIR_TRANSPORTS)
+        || pair(UnitKinds::LAND_TRANSPORT, UnitKinds::CAN_ENTER_LAND_TRANSPORTS)
+        || pair(UnitKinds::NAVAL_TRANSPORT, UnitKinds::CAN_ENTER_SEA_TRANSPORTS)
+        || pair(UnitKinds::SPACE_TRANSPORT, UnitKinds::CAN_ENTER_SPACE_TRANSPORTS)
         || pair(UnitKinds::FORTRESS, UnitKinds::CAN_ENTER_FORTRESSES)
 }
 
@@ -282,7 +244,7 @@ fn command_on_unit(
             if repairable && (allow_dead || hp > 0 && hp < h.target_max_hit_points(world)) {
                 result = PointerShape::Build;
             } else if can_enter_unit(flags, command) && h.target_enterable(world) {
-                if h.target_category(world) == EEUnitCategory::kUnitCategoryFortress as i32
+                if h.target_category(world) == Some(EEUnitCategory::kUnitCategoryFortress)
                     && hp != h.target_max_hit_points(world)
                 {
                     result = PointerShape::Build;

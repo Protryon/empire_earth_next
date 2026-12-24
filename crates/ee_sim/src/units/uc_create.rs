@@ -7,7 +7,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut, LaunchKind};
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 #[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
@@ -26,7 +26,7 @@ pub struct ClassProfile {
     pub land_building: bool,
     pub projectile: Option<UnitClassHandle>,
     pub complex: i32,
-    pub category: i64,
+    pub category: EEUnitCategory,
     pub family: i64,
     pub tile_size: i32,
     pub weight: i32,
@@ -64,7 +64,7 @@ impl ClassProfile {
             land_building: k.mIsLandBuildingClass,
             projectile: record.links.mProjectileClass.and_then(|id| classes.get(id)).map(|k| k.as_handle()),
             complex: k.mIsComplex,
-            category: i64::from(k.mCategory),
+            category: k.mCategory,
             family: i64::from(k.mFamily),
             tile_size: k.mTileSize,
             weight: k.mWeight,
@@ -259,11 +259,6 @@ const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEG
 #[cfg(test)]
 const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
-pub(super) const CATEGORY_BUILDING: i64 = 2;
-const CATEGORY_MINING_BUILDING: i64 = 0x18;
-const CATEGORY_GATE: i64 = 0x19;
-const CATEGORY_FORTRESS: i64 = 0x1d;
-pub(super) const CATEGORY_BOMB: i64 = 0xb;
 pub(super) const ACTION_IDLE: u32 = 5000;
 const ACTION_PREPARE_TO_MOVE: u32 = 8000;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`
@@ -359,11 +354,11 @@ fn position(t: &GeTransformation) -> [f32; 3] {
     [t.m[0][3], t.m[1][3], t.m[2][3]]
 }
 
-fn is_building_category(category: i64) -> bool {
-    category == CATEGORY_BUILDING
-        || category == CATEGORY_MINING_BUILDING
-        || category == CATEGORY_GATE
-        || category == CATEGORY_FORTRESS
+fn is_building_category(category: EEUnitCategory) -> bool {
+    category == EEUnitCategory::kUnitCategoryBuilding
+        || category == EEUnitCategory::kUnitCategoryMiningBuilding
+        || category == EEUnitCategory::kUnitCategoryGate
+        || category == EEUnitCategory::kUnitCategoryFortress
 }
 
 /// `CreateUnitAtTile`'s and `CreateUnitAtPoint`'s body: a unit of `class` for `player` at `point` (tile `x`, `y`)
@@ -1285,8 +1280,8 @@ impl super::step::UnitStep<'_> {
             unit_type: unit.and_then(|u| self.world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType),
             special: unit.is_some_and(|u| u.complex.mIsSpecialAttack),
             has_special: launcher.is_some_and(|c| c.fields.mHasSpecialAttack),
-            building: launcher.is_some_and(|c| i64::from(c.fields.mCategory) == CATEGORY_BUILDING),
-            bomb: projectile.is_some_and(|c| i64::from(c.fields.mCategory) == CATEGORY_BOMB),
+            building: launcher.is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryBuilding),
+            bomb: projectile.is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryBomb),
             tag: unit.map_or(0, |u| u.complex.mWeaponTagPoint),
             location: unit.map_or(GeTransformation::IDENTITY, |u| u.physical_model.location),
             scale: stats.map_or(0., |s| s.fields.mScale),

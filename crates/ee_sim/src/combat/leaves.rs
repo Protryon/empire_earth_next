@@ -301,7 +301,7 @@ impl ReachKind {
         let category = crate::world::UnitView::from_world_handle(w, unit)
             .and_then(|u| u.class_in(w)?.links().mProjectileClass)
             .and_then(|id| w.class(id))
-            .and_then(|c| EEUnitCategory::from_id(c.fields.mCategory));
+            .map(|c| c.fields.mCategory);
         if !matches!(category, Some(EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)) {
             return Self::Direct;
         }
@@ -329,7 +329,7 @@ impl ReachKind {
         if h.is_melee(unit) && !special {
             return Self::Melee;
         }
-        let category = EEUnitCategory::from_id(h.projectile_category(sim_world, unit));
+        let category = h.projectile_category(sim_world, unit);
         if !matches!(category, Some(EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)) {
             return Self::Direct;
         }
@@ -582,7 +582,7 @@ pub(super) fn sight_in(
         .filter(|u| u.is_unit())
         .and_then(|u| u.class_in(world))
         .is_some_and(|c| c.tile_size() > 1);
-    if large || record.category == EEUnitCategory::kUnitCategoryGate as u32 {
+    if large || record.category == Some(EEUnitCategory::kUnitCategoryGate) {
         return Sight::Footprint(player);
     }
     Sight::Visible(crate::units::tile_sight::sees_tile_in(
@@ -966,7 +966,7 @@ pub struct EeCombatTargetableIn {
     pub land_building: i32,
     pub computer: i32,
     /// the class's `mCategory`, `mUnitType`, `mFamily`, `CanBeAttacked()`
-    pub category: i32,
+    pub category: EEUnitCategory,
     pub unit_type: u32,
     pub anti_air_damage: f32,
     pub can_be_attacked: i32,
@@ -980,13 +980,11 @@ pub fn targetable(i: &EeCombatTargetableIn) -> bool {
             return false;
         }
     } else if matches!(
-        EEUnitCategory::from_id(i.category as u32),
-        Some(
-            EEUnitCategory::kUnitCategoryProjectile
-                | EEUnitCategory::kUnitCategoryBomb
-                | EEUnitCategory::kUnitCategoryMissile
-                | EEUnitCategory::kUnitCategoryTorpedo
-        )
+        i.category,
+        EEUnitCategory::kUnitCategoryProjectile
+            | EEUnitCategory::kUnitCategoryBomb
+            | EEUnitCategory::kUnitCategoryMissile
+            | EEUnitCategory::kUnitCategoryTorpedo
     ) {
         return false;
     }

@@ -11,7 +11,9 @@
 // `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts of the favourites are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ai::switches::AiCheats;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
 use ee_base::random::float_to_long;
@@ -27,12 +29,7 @@ pub(crate) mod names {
     pub(crate) const CP_RESOURCE_STONE: i32 = 4;
     pub(crate) const CP_TYPE_FORAGE: i32 = ee_data::known::unit::RES_FORAGE_BUSH;
     pub(crate) const CP_TYPE_FISH: i32 = ee_data::known::unit::RES_FISH;
-    pub(crate) const CP_AI_KIND_NONE: i32 = 0;
     pub(crate) const CP_TECH_NONE: i32 = 100000;
-    pub(crate) const CP_CATEGORY_LAND_CITIZEN: i32 = 6;
-    pub(crate) const CP_CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
-    pub(crate) const CP_CHEAT_POP_BAND: i32 = 16;
-    pub(crate) const CP_CHEAT_RETIRE: i32 = 64;
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
     #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OTHER: i32 = 92;
@@ -483,7 +480,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
         }
     };
     let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
-    if !player.ai_session().switches_for(world.data().clone()).cheat_on(u64::from(seat), difficulty, CP_CHEAT_RETIRE)
+    if !player.ai_session().switches_for(world.data().clone()).cheat_on(u64::from(seat), difficulty, AiCheats::RETIRE)
         || world.tech().era(epoch) < Some(Era::AtomicWw1)
     {
         return Vec::new();
@@ -527,8 +524,7 @@ pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> i32
             continue;
         }
         let Some(complex) = unit.complex_unit_in(world) else { continue };
-        let category = complex.class_in(world).map_or(0, |c| c.category() as usize);
-        if !crate::units::cls_dispatch::is_building(category) {
+        if !complex.class_in(world).is_some_and(|c| crate::units::cls_dispatch::is_building(c.category())) {
             continue;
         }
         let fields = complex.complex_fields();
@@ -546,17 +542,17 @@ pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> i32
 /// A citizen, or a loaded transport carrying only citizens. A stale or
 /// empty cargo slot fails the same test as a missing class.
 pub fn avoids_enemies(world: &crate::World, unit: UnitHandle) -> bool {
-    let citizen = |category: i32| matches!(category, CP_CATEGORY_LAND_CITIZEN | CP_CATEGORY_NAVAL_CITIZEN);
+    let citizen = |category: EEUnitCategory| {
+        matches!(category, EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+    };
     let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
     let Some(class) = view.class_in(world) else { return false };
-    if citizen(class.category() as i32) {
+    if citizen(class.category()) {
         return true;
     }
     class.unit_class().fields.is_transport()
         && view.cargo_len() > 0
         && (0..view.cargo_len()).all(|index| {
-            view.cargo_in(world, index)
-                .and_then(|cargo| cargo.class_in(world))
-                .is_some_and(|c| citizen(c.category() as i32))
+            view.cargo_in(world, index).and_then(|cargo| cargo.class_in(world)).is_some_and(|c| citizen(c.category()))
         })
 }

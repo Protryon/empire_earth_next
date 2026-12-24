@@ -15,6 +15,8 @@
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::tech::area_records::ModifierPass;
 use crate::unit_ids::Domains;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::step::{self, CamouflageEvent, EeUnitsPowerIn, UnitStep};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 #[cfg(test)]
@@ -293,7 +295,7 @@ impl UnitStep<'_> {
         let land = world
             .unit_classes()
             .by_handle(class)
-            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory));
         let in_cinematic = clock.cinematic;
         let status = unit.map(|u| StatusFields::from(&u.complex)).unwrap_or_default();
         let mut words = [
@@ -767,7 +769,7 @@ mod tests {
     fn power_writes_and_notes() {
         let mut world = crate::World::new();
         let mut class = crate::world::UnitClass::new();
-        class.fields.mCategory = 2;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), class);
         let mut stats = crate::world::unit_class_upgrade::UnitClassUpgrade::new(None);
         stats.fields.mPowerRegeneration = 2;
