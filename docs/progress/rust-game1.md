@@ -528,3 +528,11 @@ could not go on, because on the one test machine the first new host already had 
 should play on alone, which was not tried. Neither player is told that the other still plays.
 
 Nothing is changed here: whether the others should try again until the 20 s are over is a question for the owner.
+
+**One desync is still possible (found by reading, not seen).** The old host sends each communications tick to the players
+one after the other. If its machine goes off in between, or the last tick is lost on the way to one player, that player
+has one tick less than the other. The request to the new host names the last tick the player has (`turns`), but the new
+host does not look at it: it answers with its own next tick, and the player goes on from there (`client.rs`,
+`MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE`). The tick that only one of them played stays missing, with its orders, and the
+games are apart. The original does the same. A cure needs each player to keep its last few ticks, and the new host to
+send the missing ones or to be sent them: a new message between the players.
