@@ -50,10 +50,12 @@ four games in 128 independent-screen pairs. It saved
 2,150 gold over the first ten minutes in those cases.
 The first two Bronze gains did not repeat consistently.
 
-On the [Hand Axe pilot](CLASSIC_HAND_AXE.md), full wood
-trips on 1559 fell from 121 to 106 seconds. The six games
-on the other three maps matched their controls. Expand
-to 64 pairs to find out when the budget permits a purchase.
+An [early Hand Axe](CLASSIC_HAND_AXE_FULL.md) raised
+wood per assigned minute by 20% across 38 affected pairs.
+The army traded better on 11 maps and worse on one. Gold
+and iron deliveries fell by 25,019. Two maps accounted
+for the drop in enemy citizens killed by raids. Test the
+purchase alongside earlier mining.
 
 [Four exact replays](CLASSIC_FIELD_DISPATCH.md) linked
 151 citizen deaths to jobs building farms. In 120 cases

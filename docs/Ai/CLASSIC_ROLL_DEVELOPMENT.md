@@ -1925,13 +1925,14 @@ maps before changing defaults.
 ## Does mining complement an early Hand Axe?
 
 The [Hand Axe pilot](CLASSIC_HAND_AXE.md) increased wood
-per assigned minute. On the larger development set
+per assigned minute. On the [larger development set](CLASSIC_HAND_AXE_FULL.md)
 the other player gained more deliveries. Test the two
 upgrades together on 1641–1648 with the same setup as
 above. Use a four-way comparison of ordinary research,
 early mining alone, an early axe alone and both. Keep
-both affordability checks and give mining first choice
-if they are due together. Use 1641–1644 with 0 and 5
+both affordability checks. New requests fall in different
+epochs, with the axe in Copper and mining from Bronze.
+Keep the usual order for pending research. Use 1641–1644 with 0 and 5
 first. Continue to the complete panel if both requests
 occur on a common map. Measure the number and timing of
 payments, the first full collection window, shortages
