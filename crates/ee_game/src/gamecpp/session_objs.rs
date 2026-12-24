@@ -180,7 +180,8 @@ impl FarmRoute {
         let Some(FarmTransport::Server(weak)) = self.capture() else { return Vec::new() };
         let Some(server) = weak.upgrade() else { return Vec::new() };
         let kind = ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8;
-        let mut ids = server.pending_local_values(kind, 1);
+        let mut ids: Vec<_> =
+            server.pending_local_inputs(kind).iter().map(|order| super::mrecord::word(order, 1)).collect();
         // All ones is the player's manual selection, not an automatic
         // order tied to a saved granary.
         ids.retain(|&id| id != u32::MAX);
@@ -985,7 +986,7 @@ mod tests {
                 start.wait();
                 end.wait();
                 let answer = ee_sim::message_ids::EEMessageID::kMessageLoadMainScreenResponse as u8;
-                let sent = queue.pending_local_values(answer, 1).len();
+                let sent = queue.pending_local_inputs(answer).len();
                 let dropped = with_server_tail(id, |tail| tail.mNumDroppedLoaders);
                 // (gathered, not asserted: a panic here would leave the two threads at the barrier)
                 left.push((round, sent, dropped));
