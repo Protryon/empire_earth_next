@@ -68,12 +68,12 @@ the loader; "device thread" is the audio callback's.
 | Lock | Guards | Taken by | Verdict |
 |---|---|---|---|
 | `Engine.mixers`, `.managers`, `.nodes` (3) | the tables behind the handles | game threads, music | belongs; short, never held across a call |
-| `Manager.state` | channels, samples, plays | game threads, the sample loader, the scavenger | belongs. Held while a sound file is read and decoded, so a play can wait for that |
-| `Manager.menu_music` | the menu's music | the UI, by its callers | belongs: every caller finds it through the current manager, so the UI could own it only in a thread's global |
+| `Manager.state` | channels, samples, plays | game threads, the sample loader, the scavenger | belongs. Held while a sound file is read and decoded, so a play can wait for that. In 4 minutes of a random game none waited over 0.5 ms; only the scavenger did (5 times, at most 8.3 ms). The sample loader held it up to 18 ms, the UI once 156 ms (the main menu's start) |
+| `Manager.menu_music` | the menu's music | the UI, and `CommSend`, which puts up the HUD when a game starts | belongs: two threads use it (seen in a live run; by the code it had looked like the UI's alone) |
 | `Manager.path` | how a sound file is found | set by `set_data_paths`, read at loads | belongs: the path can change |
 | `Manager.thread` | the scavenger's handle | who makes and who destroys the manager | gone: in the managers' table |
 | `Pace::GameClock` | game time since the last pass | the simulation, headless only | gone: the same table |
-| `SoundConductor.playback` | scores, loader, performance | UI, loader, music | belongs. Held while a score file loads |
+| `SoundConductor.playback` | scores, loader, performance | UI, loader, music | belongs. Held while a score file loads (once, 10 ms, by the music thread). No wait over 0.5 ms |
 | `SoundConductor.fields` | a copy of the volume, the state and so on | the same | belongs: the UI reads it without waiting for that load |
 | `SoundConductor.folder` | the music folder | always under `playback`, but for a getter only a test uses | gone: the engine's own value, passed to each load |
 | `Performance` | the playing music | the conductor's callers, the device thread | belongs: really shared |
