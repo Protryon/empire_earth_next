@@ -473,7 +473,7 @@ pub fn start_workers(
     sim_world: &mut ee_sim::World,
 ) {
     let shared = sim_world.shared.clone();
-    super::music_io::create(owner);
+    let music = super::music_io::create(owner);
     super::app_direct_ops::new_graphics(owner, &shared);
     let graphics = crate::rts::graphics::GraphicsId::current();
     verify(graphics.is_some(), 2018);
@@ -485,7 +485,7 @@ pub fn start_workers(
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
     let preload = owner.preload.clone();
-    shutdown.register(move || shut_down_workers(owner, &preload, physics));
+    shutdown.register(move || shut_down_workers(owner, &preload, physics, music));
     crate::sim_world::set_enforce_guard(owner, true);
 }
 
@@ -495,26 +495,20 @@ fn make_frame(graphics: &ee_render::renderer::system::Graphics, depth: bool) -> 
     graphics.access(|g| g.make_frame(size, depth))
 }
 
-/// The game's resolution: the listed mode of its size and depth made the current one (full screen), the window
-/// resized.
+/// The game's resolution: the mode of its size and depth made the current one (full screen), the window resized.
 fn set_video_mode(
     graphics: &ee_render::renderer::system::Graphics,
     [width, height]: [u32; 2],
     sim_world: &mut ee_sim::World,
 ) {
     let bits = super::records::with_settings(|s| s.mGameBitDepth as u32);
-    let matches = |mode: &VideoMode| (mode.size(), mode.bit_count) == ((width, height), bits);
+    let mode = VideoMode::new((width, height), bits);
     let display = graphics.settings();
-    if display.with_screen(|screen| matches(&screen.current_mode())) == Some(true) {
+    if display.with_screen(|screen| screen.mode) == Some(mode) {
         ee_base::error::debug_out(b"!::EESetVideoMode: Requested video mode is already active.\n");
         return;
     }
-    let selected = display
-        .with_screen(|screen| screen.modes.iter().position(matches).map(|index| (index, screen.modes[index])))
-        .flatten();
-    verify(selected.is_some(), 2477);
-    let Some((index, mode)) = selected else { return };
-    display.set_mode(index);
+    display.set_mode(mode);
     super::app_direct_ops::window_resize(width, height, sim_world);
     ee_base::error::debug_out(video_mode_changed_text(&mode).as_bytes());
 }
@@ -526,10 +520,10 @@ fn video_mode_changed_text(mode: &VideoMode) -> String {
 }
 
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
-pub fn stop_sounds() {
-    super::music_io::request_stop();
-    super::ambient_io::game_stop_sounds();
-    super::ambient_io::game_set_enabled(false);
+pub fn stop_sounds(owner: &crate::sim_world::WorldCell) {
+    owner.music.stop();
+    super::ambient_io::stop_sounds();
+    super::ambient_io::set_enabled(false);
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.stop_all_one_shots();
     }
@@ -613,10 +607,11 @@ fn shut_down_physics(quit_thread: impl FnOnce(), detach: impl FnOnce(), delete: 
 ///
 /// Each of these threads may need the World before it reads its quit message, so no wait for one holds it (holding it
 /// deadlocked Quit Game); only the deletions do.
-pub fn shut_down_workers(
+pub(crate) fn shut_down_workers(
     owner: &'static crate::sim_world::WorldCell,
     preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
+    music: super::music_io::Manager,
 ) {
     stop_physics_timer(owner);
     super::comm_delete(false);
@@ -630,7 +625,7 @@ pub fn shut_down_workers(
             done.wait();
         },
         || owner.detach_physics(&retiring),
-        move || stop_workers(owner, preload, physics, &mut ReleasedWorld::new(owner)),
+        move || stop_workers(owner, preload, physics, music, &mut ReleasedWorld::new(owner)),
     );
 }
 
@@ -639,6 +634,7 @@ fn stop_workers(
     owner: &crate::sim_world::WorldCell,
     preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
+    music: super::music_io::Manager,
     world: &mut ReleasedWorld<'_>,
 ) {
     world.command(|sim_world| physics.destroy(sim_world));
@@ -649,7 +645,7 @@ fn stop_workers(
         crate::rts::graphics::shutdown_direct(graphics);
     }
     world.command(super::gfx_delete);
-    super::music_io::shutdown();
+    drop(music); // its thread ends
     world.command(super::app_direct_ops::user_interface_delete);
     super::picker::reset(owner);
     crate::sim_world::set_enforce_guard(owner, false);
@@ -693,8 +689,7 @@ fn attach_window(graphics: &ee_render::renderer::system::Graphics) {
     graphics.access(|g| g.attach_window(window, full_screen));
 }
 
-/// EEInitializeDisplay: the fonts, the display opened, the depths and the resolution validated (800x600x16 as the
-/// fallback), the game window made.
+/// EEInitializeDisplay: the fonts, the display opened, the depths and the resolution chosen, the game window made.
 #[inline(never)]
 pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> bool {
     let graphics = owner.graphics();
@@ -718,48 +713,25 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     }
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
     // 80% of the display): the render scale fills the display's pixels. An explicit windowed size override
-    // (display.window_width / display.window_height > 0) pins both the game mode and the window's client area.
-    let pinned_window = super::global_objects::with_settings(crate::app::settings::pinned_window_size);
-    if let Some((pw, ph)) = pinned_window {
-        super::records::with_settings_mut(|s| {
-            s.mGameWindowWidth = pw;
-            s.mGameWindowHeight = ph;
-        });
-    } else {
-        super::app_direct_ops::game_size_from_preferences(sim_world);
-    }
-    let modes = ee_render::renderer::settings::video_modes(&ee_render::renderer::modes::display_info());
-    let (w, hgt, bits) =
-        super::records::with_settings(|s| (s.mGameWindowWidth, s.mGameWindowHeight, s.mGameBitDepth as u32));
-    if !modes.iter().any(|mode| (mode.size(), mode.bit_count) == ((w, hgt), bits)) {
-        super::records::with_settings_mut(|s| {
-            // gGameWindowWidth = 800, gGameWindowHeight = 600
-            s.mGameWindowWidth = 800;
-            s.mGameWindowHeight = 600;
-            // TEST ONLY: the test profile's fallback is 32-bit (the renderer runs on wgpu: tools/build.py RUST_FEATURES)
-            s.mGameBitDepth = if cfg!(feature = "test_profile") { 32 } else { 16 };
-        });
-    }
+    // (display.window_width / display.window_height > 0) pins the window's client area, and the game's size where a mode has
+    // it.
+    let display = ee_render::renderer::modes::display_info();
+    super::records::with_settings_mut(|s| {
+        let windowed = !s.mFullScreen;
+        (s.mGameWindowWidth, s.mGameWindowHeight) = crate::app::settings::game_size(s, s.mUIScale, windowed, &display);
+    });
     super::preferences::save_g_prefs();
     let r = if !super::global_objects::with_settings(|p| p.mFullScreen) {
-        // windowed: either the pinned client size (display.window_width/height) or 80% of the display
-        let (ww, wh) = if let Some((pw, ph)) = pinned_window {
-            (pw, ph)
-        } else {
-            let (mut w, mut h) = (0i32, 0i32);
-            if super::app_direct_ops::display_logical_size(&mut w, &mut h) == 0 || w <= 0 {
-                (800u32, 600u32)
-            } else {
-                ((w * 4 / 5) as u32, (h * 4 / 5) as u32)
-            }
-        };
+        let size =
+            super::global_objects::with_settings(|s| crate::app::settings::window_client_size(s, display.logical));
+        let (ww, wh) = size.unwrap_or((800, 600));
         let r = super::app_direct_ops::create_game_window(0.0, 0.0, ww, wh, 1, sim_world);
         if r == KESE_OK {
             super::window_os_op(2);
         }
         r
     } else {
-        let (dw, dh) = ee_render::renderer::modes::desktop_size(&ee_render::renderer::modes::display_info());
+        let (dw, dh) = ee_render::renderer::modes::desktop_size(&display);
         super::app_direct_ops::create_game_window(0.0, 0.0, dw, dh, 0, sim_world)
     };
     verify(r == KESE_OK, 3523);
@@ -1223,7 +1195,7 @@ fn load_database(
     let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file, sim_world);
     verify(r == KESE_OK, 0x4b3);
     verify(!file.is_null(), 0x4b4);
-    super::ambient_io::game_load(file);
+    super::ambient_io::load_records(file);
     super::file_spec_delete(file);
     if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32) {
         crate::preload_media::sound_use(alarm, true);
@@ -1308,7 +1280,6 @@ fn delete_database(
         crate::preload_media::sound_use(alarm, false);
     }
     super::db_media::animal_unload();
-    super::ambient_io::game_clear_sounds();
     drop({
         let world = &mut *sim_world;
         ee_sim::combat::damage_table::DamageTables::default().apply_in(world)

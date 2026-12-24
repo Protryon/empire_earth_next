@@ -529,27 +529,30 @@ mod tests {
 
     #[test]
     fn an_answer_drops_with_the_ui_that_never_ran_it() {
-        use crate::gamecpp::game_actions_cpp_host::{with_fields, GameAction};
+        use crate::editor::editor_actions::{PaintRef, SePaintKind};
+        use crate::gamecpp::game_actions_cpp_host::GameAction;
         use crate::menu::dialog::request::{Answer, PendingSave};
+        // an action's paint is held by the action, so it shows when the action is gone
         let answer = || {
-            let a = GameAction::new(crate::commands::game_actions::ActionKind::SaveGame);
-            (a.handle(), UiSignal::Answer(Answer::Save(PendingSave::Action(a))))
+            let paint = PaintRef::new(SePaintKind::Bulldozer);
+            let action = GameAction::paint(&paint);
+            (paint, UiSignal::Answer(Answer::Save(PendingSave::Action(action))))
         };
         let first = EeScreensUserInterfaceFields::default();
         let second = EeScreensUserInterfaceFields::default();
-        let (first_handle, first_answer) = answer();
-        let (second_handle, second_answer) = answer();
+        let (in_first, first_answer) = answer();
+        let (in_second, second_answer) = answer();
         first_answer.post_to(&first);
         second_answer.post_to(&second);
         let selected = first.posts.next().unwrap();
         assert!(first.posts.next().is_none());
         drop(first);
-        assert!(with_fields(first_handle, |_| ()).is_some());
+        assert_eq!(in_first.holders(), 2);
         drop(selected);
-        assert!(with_fields(first_handle, |_| ()).is_none());
-        assert!(with_fields(second_handle, |_| ()).is_some());
+        assert_eq!(in_first.holders(), 1);
+        assert_eq!(in_second.holders(), 2);
         drop(second);
-        assert!(with_fields(second_handle, |_| ()).is_none());
+        assert_eq!(in_second.holders(), 1);
     }
 
     #[test]

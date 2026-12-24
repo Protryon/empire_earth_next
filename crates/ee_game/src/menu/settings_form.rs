@@ -263,7 +263,7 @@ pub trait SettingsHost {
     fn modes(&mut self, rasterizer: u32, screen: u32) -> Vec<EeScreensVideoMode>;
     /// The current mode of `gRasterizer`'s screen `screen`.
     fn current_mode(&mut self, screen: u32) -> EeScreensVideoMode;
-    /// `GXGameSize(percent, windowed)`: the game's width and height.
+    /// The game's width and height for the UI scale `percent` (`app::settings::game_size`).
     fn game_size(&mut self, percent: u32, windowed: bool) -> (u32, u32);
 }
 
@@ -564,10 +564,11 @@ fn port_apply<H: SettingsActions>(
         };
         host.set_audio_device(&name);
     }
-    s.full_screen = s.window_mode == 0;
+    s.full_screen = crate::app::settings::is_full_screen(s.window_mode);
     s.wait_for_vsync = s.frame_rate_limit == 0;
-    // the game's size follows the UI scale (32 bits: the bit depth is no setting any more)
-    (s.game_window_width, s.game_window_height) = host.game_size(s.ui_scale as u32, s.window_mode != 0);
+    // the game's size follows the UI scale, or is the pinned window's, as at the start (32 bits: the bit depth is no
+    // setting any more)
+    (s.game_window_width, s.game_window_height) = host.game_size(s.ui_scale as u32, !s.full_screen);
     s.game_bit_depth = 32;
     s.texture_bit_depth = 32;
     host.put_settings(s);

@@ -54,13 +54,16 @@ def maps(rows, original, change, offsets, *, mirrored=False):
 
 
 def value(row, key):
-    if key in ("win", "loss", "cap"):
+    if key in ("win", "loss", "cap", "draw"):
         result = row.get("final_result") or row["result"]
-        if result not in ("win", "loss", "cap"):
+        if result not in ("win", "loss", "cap", "draw"):
             raise ValueError(f"unexpected result {result}")
         return int(result == key)
-    if key in ("copper", "bronze"):
+    if key in ("copper", "bronze", "dark", "middle", "renaissance"):
         return int(bool(row["got_"+key+"_ms"]))
+    if key in ("metal", "enemy_metal"):
+        prefix = key.removesuffix("metal")
+        return int(row[prefix+"deposited_gold"]) + int(row[prefix+"deposited_iron"])
     if key == "dog_lost_45":
         return int(bool(row["died_ms"]) and int(row["died_ms"]) <= 2_700_000)
     return int(row[key])

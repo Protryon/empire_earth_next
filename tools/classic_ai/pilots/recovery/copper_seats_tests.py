@@ -63,11 +63,21 @@ class Seats(unittest.TestCase):
         b = [r | dict(roll_ms="", draws="") if r["policy"] == "trial" else r for r in self.rows]
         self.assertEqual(2, len(self.grouped(b)))
 
+    def test_add_metals_before_selecting_the_worst_roll(self):
+        for row in self.rows:
+            row.update(deposited_gold=str(row["offset"]), deposited_iron=str(7-int(row["offset"])),
+                       enemy_deposited_gold="2", enemy_deposited_iron="3")
+        self.assertEqual(seats.value(self.rows[0], "enemy_metal"), 5)
+        group = self.grouped(self.rows)
+        self.assertEqual(seats.summarize(group, "metal", 20)["original_mean"], 7)
+
     def test_endpoints_use_full_budget_not_shared_sample(self):
         row = dict(result="cap", final_result="loss", bronze_ms="", got_bronze_ms="19")
         self.assertEqual([seats.value(row, k) for k in ("loss", "win", "cap", "bronze")], [1, 0, 0, 1])
         row["final_result"] = ""
         self.assertEqual(seats.value(row, "cap"), 1)
+        row["final_result"] = "draw"
+        self.assertEqual([seats.value(row, k) for k in ("draw", "cap", "win", "loss")], [1, 0, 0, 0])
 
 
 if __name__ == "__main__":

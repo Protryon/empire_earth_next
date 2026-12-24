@@ -421,7 +421,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x407 => UiSignal::StartLoading,
         0x40a => UiSignal::LoadPercent(p1 as u32),
         0x40b => UiSignal::LoadingText(p1 as i32),
-        0x40c => UiSignal::QuickLoad(Default::default()),
+        0x40c => UiSignal::QuickLoad,
         0x40d => UiSignal::OpenForm(form),
         0x40e => UiSignal::Event(UiEvent::new(Nothing)),
         0x40f => UiSignal::SaveAndTest,

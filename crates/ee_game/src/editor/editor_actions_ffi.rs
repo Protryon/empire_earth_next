@@ -324,10 +324,9 @@ impl Selection<'_> {
         }
     }
 
-    /// `EESEALasso::SelectInRectangle`: the selected units in the rectangle deselected, the action posted (the
-    /// original's second argument is unused).
-    pub(crate) fn deselect_in(&mut self, rectangle: GeRectangle, action: usize, world: &mut World) {
+    /// `EESEALasso::SelectInRectangle`: the selected units in the rectangle deselected (the original's second argument
+    /// is unused).
+    pub(crate) fn deselect_in(&mut self, rectangle: GeRectangle, world: &mut World) {
         lasso_select(self, Lasso { mode: LassoMode::Remove, rectangle, class: None }, world);
-        crate::commands::runtime::post(action);
     }
 }
