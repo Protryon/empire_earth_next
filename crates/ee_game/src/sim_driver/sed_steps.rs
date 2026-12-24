@@ -657,8 +657,7 @@ fn with_command(
             let rect = GeRectangle { left: f(2), top: f(3), right: f(4), bottom: f(5) };
             let class = u16::try_from(l(6)).ok().filter(|&class| class != 0).map(ee_sim::ids::ClassId::new);
             let mut lasso = GameAction::new(ActionKind::EditorLasso);
-            let message =
-                gc::msg_objs::ee_gamecpp_msg_select_units(&mut lasso, target().0, rect, class, kind as u8, sim_world);
+            let message = gc::msg_objs::msg_select_units(&mut lasso, target().0, rect, class, kind as u8, sim_world);
             lasso.message = Some(message);
             gc::post_action(lasso);
         }),
@@ -1606,7 +1605,7 @@ fn with_command(
                             w.start = start;
                             w.end = end;
                         });
-                        placement_ffi::ee_screens_wall_build(target().0, &tools.wall, sim_world);
+                        placement_ffi::wall_build(target().0, &tools.wall, sim_world);
                     }
                     "gate" => {
                         let (x, y, direction) = (l(2) as i32, l(3) as i32, l(4) as i32);
@@ -1615,14 +1614,14 @@ fn with_command(
                             g.tile_y = y;
                             g.direction = direction;
                         });
-                        placement_ffi::ee_screens_gate_build(target().0, &tools.gate, f(2), f(3), direction, sim_world);
+                        placement_ffi::gate_build(target().0, &tools.gate, f(2), f(3), direction, sim_world);
                     }
                     _ => {
                         if tab.state().placing_wall {
-                            placement_ffi::ee_screens_wall_cancel(&tools.wall, sim_world);
+                            placement_ffi::wall_cancel(&tools.wall, sim_world);
                         }
                         if tab.state().placing_gate {
-                            placement_ffi::ee_screens_gate_cancel(&tools.gate, sim_world);
+                            placement_ffi::gate_cancel(&tools.gate, sim_world);
                         }
                     }
                 }

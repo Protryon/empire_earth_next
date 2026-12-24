@@ -108,7 +108,7 @@ pub(crate) fn create(editor: &EditorForm, page: EditorPage, index: &mut u32, sim
         EditorPage::Map => TabObj::Map(mount_map(form, index)),
         EditorPage::Elevation => TabObj::Elevation(mount_elevation(form, index)),
         EditorPage::Terrain => TabObj::Terrain(mount_terrain(form, index, sim_world)),
-        EditorPage::Units => TabObj::Units(ee_screens_seun_new(form, index, sim_world)),
+        EditorPage::Units => TabObj::Units(units_tab_new(form, index, sim_world)),
         EditorPage::Triggers => TabObj::Triggers(Rc::new(TriggerPages::new(form, index, sim_world))),
         EditorPage::Players => TabObj::Players(editor_players_ffi::create(form, index, sim_world)),
         EditorPage::Instructions => TabObj::Instructions(editor_instructions_ffi::create(form, index)),
@@ -127,7 +127,7 @@ pub(crate) fn remove(editor: &EditorForm, page: EditorPage, sim_world: &mut ee_s
         Some(TabObj::Units(t)) => {
             sim_world.editor.unit_under_mouse = None;
             sim_world.editor.placement_yaw = 0.0;
-            ee_screens_seun_free(t)
+            units_tab_free(t)
         }
         _ => {}
     }
