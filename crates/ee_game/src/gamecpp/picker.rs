@@ -198,7 +198,7 @@ impl PickHost for Walk {
                     complex: u.unit.mComplexUnit.is_some_and(|id| world.units().get(id).is_some()),
                     gaia: owner == gaia,
                     armed: owner == gaia
-                        && ee_sim::world::UnitView::from_world_handle(world, u.as_handle())
+                        && ee_sim::world::UnitView::from_world_handle(world, u.key())
                             .and_then(|view| view.stats())
                             .is_some_and(|stats| stats.upgrade().fields.mAttack > 0.0),
                     wall: class.mIsWall,
@@ -211,7 +211,7 @@ impl PickHost for Walk {
                 Some((
                     Candidate {
                         ally: super::map::player_is_ally(super::map::local(world), owner, world),
-                        id: world.units().id_of_handle(u.as_handle())?,
+                        id: world.units().id_of_handle(u.key())?,
                         land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory),
                     },
                     EeGfxPickFindUnit { facts, tile_x: u.rts.mTileX },
@@ -272,7 +272,7 @@ impl PickHost for Walk {
             key,
             |w, u| {
                 let units = w.units();
-                let uid = units.id_of_handle(u.as_handle())?;
+                let uid = units.id_of_handle(u.key())?;
                 let oid = super::records::outer_part(units, uid);
                 let outer = units.get(oid).expect("live outer unit");
                 let class = &w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;

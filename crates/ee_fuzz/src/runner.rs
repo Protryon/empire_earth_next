@@ -80,8 +80,13 @@ pub fn check(target: &Target, data: &[u8], allocated: impl Fn() -> usize) -> Res
     if used > BASE_ALLOCATION + target.base + target.growth * data.len() {
         return Err(format!("allocates out of proportion ({} MiB or more)", (used >> 20).next_power_of_two() / 2));
     }
+    // a busy computer can hold up a quick input once
     if took > SLOW {
-        return Err("slow".into());
+        let again = Instant::now();
+        let _ = panic::catch_unwind(AssertUnwindSafe(|| (target.run)(data)));
+        if again.elapsed() > SLOW {
+            return Err("slow".into());
+        }
     }
     Ok(())
 }

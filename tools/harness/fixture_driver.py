@@ -179,6 +179,7 @@ class Game:
         text = self.raw()
         st = parse_state(text)
         st['telemetry'] = parse_telemetry(text)
+        st['window'] = parse_window(text)['window']
         return st
 
     def command(self, text):
@@ -382,9 +383,13 @@ def capture_frame(g, name):
 
 
 def window_state(g):
+    return parse_window(g.raw())
+
+
+def parse_window(text):
     """The fixture's 'window <w> <h>' and 'mouseover <i>' lines (-1 for no control, -2 for an unnamed HUD panel)"""
     out = dict(window=None, mouseover=None)
-    for line in g.raw().splitlines():
+    for line in text.splitlines():
         part = line.split()
         if part[:1] == ['window'] and len(part) == 3:
             out['window'] = (int(part[1]), int(part[2]))

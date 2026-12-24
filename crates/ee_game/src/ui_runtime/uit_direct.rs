@@ -262,7 +262,7 @@ fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
     use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase;
     let Some(class) = world
         .units()
-        .get_by_handle(unit.raw_u64())
+        .get_by_handle(unit)
         .and_then(|part| world.units().get(part.unit.mComplexUnit?))
         .and_then(|unit| world.class(unit.unit.mUnitClass?))
     else {

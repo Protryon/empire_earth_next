@@ -353,7 +353,9 @@ impl<'a> Dump<'a> {
     /// A unit record's saved id.
     fn unit_id(&self, id: Id) -> Option<u32> {
         let unit = self.field(id, "unit").filter(|&unit| self.field(unit, "rts").is_some()).unwrap_or(id);
-        self.number(self.field(self.field(unit, "rts")?, "mUnitID")?)
+        let rts = self.field(unit, "rts")?;
+        // (the C++ name, in dumps from before the fields got Rust's)
+        self.number(self.field(rts, "unit_id").or_else(|| self.field(rts, "mUnitID"))?)
     }
 }
 
