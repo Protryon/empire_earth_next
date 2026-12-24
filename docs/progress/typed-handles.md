@@ -540,17 +540,7 @@ The goals' debug text and the goal operations that nothing sent are deleted, wit
 | Conversions between numbers and player, unit and class handles (`from_raw`, `from_u64`, `opt_raw`, `opt_u64`) | 298 | 183 |
 | Uses of `P` in `gamecpp/` | 521 | 407 |
 
-A few files had open work in other lanes and still take numbers. For them these forms stay beside the typed ones. Delete a form with its last caller:
-
-| Number form | Typed form | Last callers |
-|---|---|---|
-| `records::player_at` | `player_in` | `render_object.rs`, `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `records::unit_player(_in)` | `owner_of` | `ui14a_direct.rs`, `ui15a_direct.rs` |
-| `map::local_player`, `es_direct::current_player`, `objects::world_player` | `map::local`, `records::current_player_in`, `objects::published_player` | `render_object.rs`, `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_tech.rs` |
-| `records::unit_handle_opt(_in)` | `units().key_of_opt(..)` | `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `records::complex_of(_in)`, `unit_class`, `uc_at_in` | `complex_unit`, `class_of`, `with_class_at_in` | `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `map::world_unit` | `map::unit_by_id` | `render_object.rs`, `fixture/orders.rs` |
-| `CursorRead::target_handle`, `first_handle` | `target_unit`, `first_unit` | `ui14a_direct.rs`, `ui15a_direct.rs` |
+The number forms that were kept for other lanes (`player_at`, `map::local_player`, `unit_player`, `complex_of` and their like) are gone with their last callers.
 
 ### The world's players and maps
 
@@ -562,7 +552,15 @@ A few files had open work in other lanes and still take numbers. For them these 
 - A tile looked up on the map is an `Option<TileHandle>`: `map_tile`, the picks (`closest_tile`, `pick_tile`, `location_at`, and `LinePicks` in `terrain/raise.rs`) and the tile under the mouse. Its load, save and dump (`rts/tile.rs`) take a `TileHandle`.
 - The world's virtuals (`WorldCpp`, `PlayerLifecycle` in `rts/world.rs`) are plain traits. `seam!` can only log and answer numbers.
 
-What remains there: the editor gate tool's `unit_class`, and the driver's operations, which carry every argument as a number.
+### The driver, the live tests' fixture and the render lists
+
+- `sim_driver/sim_ops.rs` is gone. It took each read as an operation number, a pointer-sized integer and four numbers, a form left from the C++ host. `dump.rs`, `finite.rs` and `sim_host.rs` read the `World` by handle.
+- A dump walks the units with `placed_units` and lists a goal queue with `queued_goals`, which keeps the empty entries. Test: `a_dump_lists_the_empty_entries_of_a_goal_queue`.
+- `test_fixture.rs` lost its numbered copies of the same reads, and the tests that called them with a null unit.
+- In `render_object.rs` a candidate's `unit` is a `UnitHandle` and its `complex` an `Option`. The set of units already drawn holds handles. It is only asked for membership, so its order does not matter.
+- `UnitHandleKey` has no form for `usize` any more.
+
+What remains there: the editor gate tool's `unit_class`, and the `player` of the render lists.
 
 ## Traps
 
@@ -593,7 +591,6 @@ Watch for mocks that returned 0 by default from a function that always creates a
 
 ## What remains
 
-- `UnitHandleKey` for `usize`, which the game crate's render lists, driver and fixture use.
 - The integer forms that tests still use: `UnitHandleKey` and `UnitAddress` for `u64`, `From<u64>` for `UnitKey` and `UnitRef`, `HandleKey` and `AreaKey` for `u64`, and `Unit::as_handle`. They go with the integer that `Units::insert` returns.
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.

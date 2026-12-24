@@ -16,7 +16,7 @@ use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL};
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::{self, FormKey};
 use crate::ui_runtime::{ui_objects, world_stack};
-use ee_audio::sound::managerobj::{current as sound_manager, SampleId};
+use ee_audio::sound::managerobj::{current as sound_manager, PlayTime, SampleId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -424,8 +424,11 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn play_sound(&mut self, sound: ee_sim::game_ids::EESoundID) {
         self.c.mf_play_sound(sound);
     }
-    fn play_time(&mut self, sample: SampleId) -> i32 {
-        sound_manager().and_then(|m| m.total_play_time(sample)).unwrap_or(-1)
+    fn play_time(&mut self, sample: SampleId) -> Option<i32> {
+        match sound_manager()?.total_play_time(sample)? {
+            PlayTime::Milliseconds(time) => Some(time),
+            PlayTime::Endless => None,
+        }
     }
 
     // ---- the dialog message

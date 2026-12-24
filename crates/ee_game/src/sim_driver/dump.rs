@@ -1,12 +1,10 @@
 //! TEST ONLY: the driver's reads of the whole state (was EESim.cpp's): the per-CT checksum line's fields
 //! (--checksum-trace) and the state dump (--dump-at, --dump-load, --dump-tick), item by item, so two dumps name the
-//! units and players that differ. Reads only; every C++ member or call is one host case ([`super::sim_ops`], the
-//! `Dm*` operations of EESim.cpp's `ee_simcpp_sim` and `ee_simcpp_sim_float`). The C runtime's `%a`, `%lu` (a 32-bit
+//! units and players that differ. Reads only. The C runtime's `%a`, `%lu` (a 32-bit
 //! `unsigned long`), `%ld` and `%08lx` are written as the C++ wrote them ([`hexf`], [`lu`], [`ld`], [`x8`]).
 
-use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
-use ee_sim::ids::{PlayerHandle, UnitHandle};
+use ee_sim::ids::{GoalId, PlayerHandle, UnitHandle};
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
 /// commands and update counts (2), calamities (0x10), air traffic (0x40), the continent manager's checksum (0x100).
@@ -326,8 +324,17 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
     text
 }
 
-fn f(op: O, p: usize, a: &[i64], sim_world: &ee_sim::World) -> String {
-    hexf(hdd(op, p, a, sim_world))
+/// The units on the map, in the order of the world's sorted chain.
+pub(super) fn placed_units(world: &ee_sim::World) -> impl Iterator<Item = UnitHandle> + '_ {
+    let first = gc::records::read_unit_in(gc::records::UnitKey::FirstPlaced, |_, unit| unit.key(), world);
+    std::iter::successors(first, |&unit| gc::records::next_placed(unit, world))
+}
+
+/// The goals of each of the unit's queues, empty entries among them.
+fn queued_goals(unit: &ee_sim::world::unit::Unit) -> Vec<Vec<Option<GoalId>>> {
+    (0..unit.goal_queue_count())
+        .map(|queue| unit.owned_goal_queue(queue).map_or_else(Vec::new, |queue| queue.goals.clone()))
+        .collect()
 }
 
 /// --dump-at / --dump-load (TEST ONLY, the save/load fidelity hunt): the state the checksum line sums, item by item.
@@ -359,10 +366,8 @@ pub fn dump_state(owner: &crate::sim_world::WorldCell, path: &str, sim_world: &m
     };
     o.push(&players);
     o.push(&searches);
-    let mut u = h(O::DmWorldFirstUnit, 0, &[], sim_world) as usize;
-    while u != 0 {
-        dump_unit(&mut o, owner, u, sim_world);
-        u = UnitHandle::opt_raw(crate::gamecpp::records::next_placed(u, sim_world));
+    for unit in placed_units(sim_world).collect::<Vec<_>>() {
+        dump_unit(&mut o, owner, unit, sim_world);
     }
     o.push(&casts);
     dump_regions(&mut o, owner, sim_world);
@@ -448,7 +453,7 @@ fn player_dump(world: &ee_sim::World, slots: &[Option<PlayerHandle>]) -> String 
 const RESOURCE_FOOD: usize = 2;
 
 /// `(long)unit->mUnitClass->mUnitType`
-pub(super) fn unit_type_raw(u: usize, sim_world: &ee_sim::World) -> i64 {
+pub(super) fn unit_type_raw(u: UnitHandle, sim_world: &ee_sim::World) -> i64 {
     gc::records::try_with_unit_class_in(u, |rec| rec.fields.mUnitType, sim_world).expect("live unit class") as i64
 }
 
@@ -461,8 +466,9 @@ fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee
     }
 }
 
-fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_world: &mut ee_sim::World) {
-    let player = h(O::DmUnitPlayerId, u, &[], sim_world);
+fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, sim_world: &mut ee_sim::World) {
+    let player = gc::records::owner_of(u, sim_world)
+        .map_or(-1, |player| i64::from(gc::records::player_rts(player, sim_world).mPlayerID));
     let mut s = format!(
         "U {} type={} player={} hp={} tile={},{}",
         lu(gc::unit_id(u, sim_world)),
@@ -473,32 +479,37 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
         ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY, sim_world) as i64)
     );
     let c = gc::complex_cast(u, sim_world);
-    let Some(cx) = crate::gamecpp::records::complex_unit(c, sim_world) else {
+    let Some(x) = crate::gamecpp::records::complex_unit(c, sim_world) else {
         s.push_str("\n  rawu ");
         s.push_str(&gc::records::with_unit_in(u, |unit| unit_hex(unit, false), sim_world));
         s.push('\n');
         o.push(&s);
         return;
     };
-    let x = cx.raw();
     let [tile_sum, physics_sum] = {
         let world = &*sim_world;
         ee_sim::units::cu_life::tile_physics_parts(world, c)
     };
-    let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone(), sim_world);
-    let waypoints = h(O::DmCxWpCount, x, &[], sim_world);
+    let (r, location, frame) = gc::records::with_unit(
+        x,
+        |unit| (unit.complex.clone(), unit.physical_model.location.m, unit.physical_model.frame as i64),
+        sim_world,
+    );
+    let command = ee_sim::units::script::registered_command(sim_world, r.mCommand);
+    let waypoints = gc::records::with_unit(x, |unit| unit.waypoints.as_deref().cloned(), sim_world).unwrap_or_default();
+    let queues = gc::records::with_unit(x, queued_goals, sim_world);
     s.push_str(&format!(
         " upd={} cmd={} grp={} loc={},{},{} h={} c1={} c2={} wp={} pathdone={} arrived={} vel={} blocked={}",
         lu(r.mTimesUpdated as i64),
-        ld(h(O::DmCxCommand, x, &[], sim_world)),
+        command.map_or(-1, |kind| kind as i32),
         i64::from(r.mActiveGroup.is_some()),
-        f(O::DmCxLocX, x, &[], sim_world),
-        f(O::DmCxLocY, x, &[], sim_world),
-        f(O::DmCxLocZ, x, &[], sim_world),
+        hexf(f64::from(location[0][3])),
+        hexf(f64::from(location[1][3])),
+        hexf(f64::from(location[2][3])),
         hexf(f64::from(r.mHeight)),
         x8(i64::from(tile_sum)),
         x8(i64::from(physics_sum)),
-        waypoints as u64,
+        waypoints.len(),
         i64::from(r.mIsPathDone),
         i64::from(r.mHasArrived),
         hexf(f64::from(r.mVelocity)),
@@ -511,25 +522,19 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
     s.push_str(&format!(
         " anim={}/{}/{}/{} reload={}",
         lu(r.mAnimation as i64),
-        lu(h(O::DmCxFrame, x, &[], sim_world)),
+        lu(frame),
         lu(r.mAnimationTime as i64),
         i64::from(r.mIsAnimationPaused),
         ld(i64::from(r.mReloadTimer))
     ));
     s.push_str(" wps="); // the path's points (location, distance, start distance)
-    for w in 0..waypoints {
-        s.push_str(&format!(
-            "{},{},{}/{}/{};",
-            f(O::DmCxWpX, x, &[w], sim_world),
-            f(O::DmCxWpY, x, &[w], sim_world),
-            f(O::DmCxWpZ, x, &[w], sim_world),
-            f(O::DmCxWpDistance, x, &[w], sim_world),
-            f(O::DmCxWpStart, x, &[w], sim_world)
-        ));
+    for w in (0..waypoints.len()).filter_map(|i| waypoints.get(i)) {
+        let [x, y, z] = w.location;
+        let [x, y, z, distance, start] = [x, y, z, w.distance, w.start_distance].map(|v| hexf(f64::from(v)));
+        s.push_str(&format!("{x},{y},{z}/{distance}/{start};"));
     }
-    let queues = ld(h(O::DmCxQueues, x, &[], sim_world));
     (|world: &ee_sim::World| {
-        let Some(unit) = world.units().get_by_handle(cx) else { return };
+        let Some(unit) = world.units().get_by_handle(x) else { return };
         for q in 0..unit.goal_queue_count() {
             let Some(queue) = unit.owned_goal_queue(q) else { continue };
             for &goal in &queue.goals {
@@ -546,10 +551,12 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
     })(sim_world);
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects
     s.push_str("\n  refs contacts=");
-    let ae = h(O::DmCxAeCount, x, &[], sim_world);
-    let affecting = h(O::DmCxAffectingCount, x, &[], sim_world);
+    let effects = |items: &[ee_sim::ids::AreaEffectHandle]| {
+        items.iter().map(|&item| sim_world.area_effects.fields(item)).collect::<Vec<_>>()
+    };
+    let (own, affecting) = (effects(r.mAreaEffects.items()), effects(r.mAffectingAreaEffects.items()));
     let [attacker, unit_owner, holder] = gc::records::read_unit_in(
-        gc::records::UnitKey::of(cx),
+        gc::records::UnitKey::of(x),
         |world, unit| {
             let units = world.units();
             append_contacts(&mut s, units, unit);
@@ -564,24 +571,26 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
     .unwrap_or_default();
     s.push_str(&format!(
         " attacker={attacker} owner={unit_owner} holder={holder} ae={}/{}",
-        ae as u64, affecting as u64
+        own.len(),
+        affecting.len()
     ));
-    for a in 0..affecting {
-        s.push_str(&format!(" {}", lu(h(O::DmCxAffectingUnitId, x, &[a], sim_world))));
+    for effect in affecting {
+        let id = gc::records::try_with_unit_in(effect.mUnit, |unit| unit.rts.mUnitID, sim_world).unwrap_or(0);
+        s.push_str(&format!(" {id}"));
     }
-    for a in 0..ae {
-        s.push_str(&format!(" own@{},{}", f(O::DmCxAeX, x, &[a], sim_world), f(O::DmCxAeY, x, &[a], sim_world)));
+    for effect in own {
+        let at = effect.mLocation;
+        s.push_str(&format!(" own@{},{}", hexf(f64::from(at.x)), hexf(f64::from(at.y))));
     }
     s.push_str("\n  raw ");
     s.push_str(&gc::records::with_unit_in(c, |unit| unit_hex(unit, true), sim_world));
     s.push('\n');
     let id = lu(gc::unit_id(u, sim_world));
     o.push(&s);
-    for q in 0..i64::from(queues) {
+    for (q, goals) in queues.into_iter().enumerate() {
         // each goal's own out-of-synch dump
-        for g in 0..h(O::DmCxQueueSize, x, &[q], sim_world) {
+        for (g, goal) in goals.into_iter().enumerate() {
             o.push(&format!("  unit {id} goal {q}.{g}\n"));
-            let goal = ee_sim::ids::GoalId::from_raw(h(O::DmCxGoal, x, &[q, g], sim_world) as u64);
             o.push(&gc::unit_ai_host::goal_dump(goal, sim_world, owner));
         }
     }
@@ -715,6 +724,19 @@ mod tests {
         }
         append_contacts(&mut line, &units, &source);
         assert_eq!(line, "4294967295,0,4294967295,0,");
+    }
+
+    #[test]
+    fn a_dump_lists_the_empty_entries_of_a_goal_queue() {
+        let mut world = ee_sim::World::new();
+        let [first, last] = [22, 44].map(|time| world.goals_mut().alloc(1, false, time));
+        let mut unit = ee_sim::world::unit::Unit::new(true);
+        assert!(super::queued_goals(&unit).is_empty());
+        unit.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
+            goals: vec![Some(first), None, Some(last)],
+            ..Default::default()
+        }));
+        assert_eq!(super::queued_goals(&unit), [vec![Some(first), None, Some(last)]]);
     }
 
     #[test]
