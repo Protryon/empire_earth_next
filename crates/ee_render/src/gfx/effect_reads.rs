@@ -1,17 +1,17 @@
 //! The effects' answers that read the graphic objects, the tag points and the units' physical models (the Graphics
 //! and LLE cluster, round 1): what `EEEffectHost.cpp`'s `Ask` answered by reading `EEGraphicObject` (its models,
 //! textures, frames, orbitals, turret parts and tag points: tags.rs), `EEGraphicEffect`'s record and the complex
-//! units' `mPhysicalModel` (location, scale, frame) and turret angles. The FFI hosts (effect_rising.rs,
-//! effect_2d.rs) answer them here; the tests' hosts answer their own.
+//! units' `mPhysicalModel` (location, scale, frame) and turret angles. The game's host
+//! (effect_live.rs) answers from here; the tests' hosts answer their own.
 //!
 //! A graphic object is read as its record ([`Gobj`]), the units through `ee_sim::world`'s views.
 
 // the C long widths differ by target (LP64): the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_kinds::EffectKind;
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::world::graphic_effects::GraphicKind;
 use std::sync::Arc;
 
 use ee_base::math::transform::RotationOrder;
@@ -411,22 +411,14 @@ impl Ask<'_> {
     pub fn plane_model(&self) -> EeGfxModel {
         self.head(|h| h.model)
     }
-    /// `mGraphicEffect->mDuration`
-    pub fn effect_duration(&self) -> u32 {
-        self.graphic_effect().fields().duration as u32
-    }
-    /// The tracer beam's target's id for a save (0xffffffff: none)
-    pub fn tracer_target_id(&self, sim_world: &ee_sim::World) -> u32 {
+    /// The tracer beam's target's id for a save
+    pub fn tracer_target_id(&self, sim_world: &ee_sim::World) -> Option<u32> {
         let t = self.target();
-        if t.handle.is_none() {
-            u32::MAX
-        } else {
-            t.read(sim_world, |_, u| u.id())
-        }
+        t.handle.map(|_| t.read(sim_world, |_, u| u.id()))
     }
     /// A marching line's end unit's id for a save
-    pub fn march_unit_id(&self, end: crate::gfx::effect_rising::LineEnd, sim_world: &ee_sim::World) -> Option<u32> {
-        use crate::gfx::effect_rising::LineEnd;
+    pub fn march_unit_id(&self, end: crate::gfx::effect_particles::LineEnd, sim_world: &ee_sim::World) -> Option<u32> {
+        use crate::gfx::effect_particles::LineEnd;
         let unit = self.head(|h| {
             match end {
                 LineEnd::From => h.from_unit,
@@ -777,9 +769,9 @@ impl Ask<'_> {
     }
 
     /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`, 0xf9a1b); the damage smoke's (kind 0x2c) whole unit
-    pub fn smoke_unit(&self, kind: EffectKind, sim_world: &ee_sim::World) -> EeGfxSmokeUnit {
+    pub fn smoke_unit(&self, kind: GraphicKind, sim_world: &ee_sim::World) -> EeGfxSmokeUnit {
         let mut facts = EeGfxSmokeUnit::default();
-        if kind == crate::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGE_SMOKE {
+        if kind == GraphicKind::DAMAGE_SMOKE {
             let (hp, max, anim, location, command) = self.unit.read(sim_world, |w, u| {
                 let c = u.complex_unit_in(w).expect("damage smoke's complex unit");
                 (

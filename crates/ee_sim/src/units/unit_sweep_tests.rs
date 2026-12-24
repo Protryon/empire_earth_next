@@ -64,7 +64,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     let stats = world.register_upgrade(armed);
     let mut insert = |id| {
         let mut u = Box::new(Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.rts.unit_id = id;
         u.unit.unit_class = Some(class_id);
         let (uid, h) = world.units_mut().insert(u, true);
@@ -115,7 +115,7 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     let mut airport = Box::new(Unit::new(true));
     airport.unit.hit_points = 1;
     airport.unit.unit_class = Some(ClassId::new(2));
-    airport.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    airport.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     airport.rts.unit_id = 42;
     airport.rts.tile_xy = Some([0, 0]);
     let (id, handle) = world.units_mut().insert(airport, false);

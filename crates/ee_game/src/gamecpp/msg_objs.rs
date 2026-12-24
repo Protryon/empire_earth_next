@@ -202,7 +202,7 @@ mod tests {
             let EeRtsUnitBucket { first, count } = world.player(me).unwrap().buckets[bucket];
             let next = first.and_then(|first| world.units().id_of_handle(first));
             let record = world.units_mut().get_mut(unit).unwrap();
-            record.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            record.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             (record.rts.is_valid, record.unit.complex_unit) = (true, Some(unit));
             (record.rts.player, record.rts.unit_id, record.rts.next) = (Some(me), id as u32, next);
             (record.unit.hit_points, record.complex.is_built) = (10, true);

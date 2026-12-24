@@ -10,7 +10,7 @@ use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::unit_ids::{Domains, EEUnitCategory as Category};
 use ee_sim::units::cls_answers::num_goal_queues;
 use ee_sim::units::goals::grow_unit_goal_queues;
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::units::player::{refs_of, with_ref};
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Map, Player, Unit, UnitClass};
@@ -93,7 +93,7 @@ fn world() -> Rc<WorldStore> {
         for (number, (class, _)) in (1..).zip(CLASSES) {
             let (player, unit) = store.update(|world| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.player = Some(id);
                 unit.rts.unit_id = SavedUnitId::from_parts(id, number).raw();
                 unit.rts.is_valid = true;

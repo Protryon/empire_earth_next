@@ -5,10 +5,7 @@ use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
-    units::{
-        kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
-        tick_driver::offline::UnitArchive,
-    },
+    units::{kinds::ObjectKind, tick_driver::offline::UnitArchive},
     world::{Player, Unit, UnitClass, UnitClassUpgrade},
     World,
 };
@@ -52,7 +49,7 @@ fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
     let mut keys = order.map(|seq| {
         let idle = complex && seq == 2;
         let mut u = Box::new(Unit::new(idle));
-        u.rts.object_kind.value = if idle { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
+        u.rts.object_kind = if idle { ObjectKind::ComplexUnit } else { ObjectKind::Unit };
         let id = SavedUnitId::from_parts(seat(), seq);
         u.rts.unit_id = id.raw();
         u.rts.player = Some(seat());
@@ -129,7 +126,7 @@ fn a_complete_classless_opponent_seat_can_resume_in_a_mixed_match() {
     player.buckets[2] = Default::default();
     player.rts.unit_count = 0;
     let mut other = Box::new(Unit::new(true));
-    other.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    other.rts.object_kind = ObjectKind::ComplexUnit;
     other.rts.player = PlayerId::new(1);
     other.rts.unit_id = 0x0100_0001;
     let key = world.units_mut().insert(other, false).0;
@@ -502,7 +499,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     let mut source = empty(0);
     let mut u = Box::new(Unit::new(false));
     u.rts.player = Some(seat());
-    u.rts.object_kind.value = EE_OBJECT_UNIT;
+    u.rts.object_kind = ObjectKind::Unit;
     u.rts.unit_id = id.raw();
     let (key, handle) = source.units_mut().insert(u, false);
     let owner = source.player_key(seat());
@@ -699,7 +696,7 @@ fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() 
     let mut unit = Box::new(Unit::new(true));
     unit.rts.unit_id = attacker.raw();
     unit.rts.player = Some(seat());
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(ClassId::new(5));
     unit.unit.hit_points = -5;
     unit.complex.experience = 12;
@@ -745,7 +742,7 @@ fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edg
             let id = SavedUnitId::from_parts(seat(), n);
             unit.rts.unit_id = id.raw();
             unit.rts.player = Some(seat());
-            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
             unit.unit.unit_class = Some(ClassId::new(5));
             let (key, _) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
@@ -848,7 +845,7 @@ fn complex_roster(reverse: bool) -> (World, [UnitId; 3]) {
         u.rts.unit_id = id.raw();
         u.rts.player = Some(seat());
         u.rts.is_valid = true;
-        u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = ObjectKind::ComplexUnit;
         u.unit.unit_class = Some(class);
         let (key, h) = world.units_mut().insert(u, false);
         world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
@@ -1255,7 +1252,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         let mut unit = Box::new(Unit::new(complex));
         unit.rts.unit_id = saved.raw();
         unit.rts.player = Some(seat());
-        unit.rts.object_kind.value = if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
+        unit.rts.object_kind = if complex { ObjectKind::ComplexUnit } else { ObjectKind::Unit };
         unit.rts.tile_xy = Some([2, 1]);
         unit.unit.unit_class = Some(class);
         if complex {

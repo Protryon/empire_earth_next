@@ -13,7 +13,6 @@ use crate::units::cu_small::game::release_checked;
 
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple};
-use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec;
 use crate::units::step::UnitStep;
 
@@ -127,7 +126,7 @@ pub(crate) fn class_for(
 use super::sight_host::{complex_sight as sight, PreparedSight};
 
 pub(crate) fn is_foundation_in(w: &crate::World, unit: Option<UnitHandle>) -> bool {
-    rec::unit_in(w, unit).is_some_and(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT && u.complex.is_foundation)
+    rec::unit_in(w, unit).is_some_and(|u| u.rts.object_kind.is_complex() && u.complex.is_foundation)
 }
 
 /// `player` (an `EEPlayer*`)
@@ -369,7 +368,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
         let reveal = |world: &crate::World, tile: Option<TileHandle>| {
             let (tile, image) = (tile?, unit?);
             let u = rec::unit_in(world, unit)?;
-            if u.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT || !u.complex.is_foundation {
+            if !u.rts.object_kind.is_complex() || !u.complex.is_foundation {
                 return None;
             }
             let owner = crate::world::UnitView::from_world_handle(world, unit)?.player_in(world);

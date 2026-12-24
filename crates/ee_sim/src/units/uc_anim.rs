@@ -81,10 +81,7 @@ impl AnimationSnapshot {
             _ => None,
         };
         let fallback_model = model.or_else(|| graphic.as_ref().and_then(UnitGraphic::model));
-        let foundation = unit.is_some_and(|u| {
-            use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
-            u.complex.is_foundation && object_kinds_of(u.rts.object_kind.value) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
-        });
+        let foundation = unit.is_some_and(|u| u.complex.is_foundation && u.rts.object_kind.is_complex());
         Self {
             model,
             fallback_model,
@@ -196,7 +193,7 @@ impl<'w> UnitGraphic<'w> {
     /// class dispatched Animate. The clock still uses the dispatching class.
     pub fn model(&self) -> Option<GraphicObjectHandle> {
         let u = self.unit;
-        if u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.is_foundation {
+        if u.rts.object_kind.is_complex() && u.complex.is_foundation {
             let class = u.unit.unit_class.and_then(|id| self.world.class(id));
             crate::units::uu_body::foundation_graphic(self.world, u.rts.player, class)
         } else {
@@ -206,8 +203,7 @@ impl<'w> UnitGraphic<'w> {
 
     #[cfg(not(test))]
     pub(crate) fn attack_set(world: &'w crate::World, unit: Option<&'w crate::world::Unit>) -> u32 {
-        unit.filter(|u| u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .map_or(0, |u| Self::read(world, u).attack_state())
+        unit.filter(|u| u.rts.object_kind.is_complex()).map_or(0, |u| Self::read(world, u).attack_state())
     }
 
     pub(super) fn attack_state(&self) -> u32 {

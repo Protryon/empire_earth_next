@@ -14,7 +14,7 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
         let mut record = Box::new(crate::world::Unit::new(index != 4));
         record.rts.unit_id = 0x0100_0000 | index;
         if index != 4 {
-            record.rts.object_kind.value = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
+            record.rts.object_kind = super::super::kinds::ObjectKind::ComplexUnit;
         }
         let (_, handle) = world.units_mut().insert(record, true);
         let bucket = &mut player.buckets[index as usize];
@@ -144,7 +144,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     owner.objects.upgrades = vec![Some(w.register_upgrade(stats)); 0x137];
     w.set_player(pid, owner);
     let mut linked = Box::new(crate::world::Unit::new(true));
-    linked.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    linked.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     linked.rts.player = Some(pid);
     linked.complex.is_foundation = true;
     linked.physical_model.frame = 11;

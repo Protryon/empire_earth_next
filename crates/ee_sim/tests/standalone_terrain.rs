@@ -155,12 +155,12 @@ fn add_seat(world: &mut World) -> PlayerId {
 fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     use ee_sim::{
         ids::{SavedUnitId, TilePos},
-        units::{kinds::EE_OBJECT_UNIT, placement::link_in},
+        units::{kinds::ObjectKind, placement::link_in},
         world::Unit,
     };
     let slot = add_seat(world);
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.object_kind.value = EE_OBJECT_UNIT;
+    unit.rts.object_kind = ObjectKind::Unit;
     unit.rts.unit_id = SavedUnitId::from_parts(slot, 1).raw();
     unit.rts.player = Some(slot);
     unit.rts.is_valid = true;

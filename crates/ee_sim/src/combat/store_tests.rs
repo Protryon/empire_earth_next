@@ -37,7 +37,7 @@ fn complex(object: Option<UnitHandle>, id: u32, player: Option<PlayerHandle>) ->
         object,
         player,
         id,
-        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
         complex: StoredComplex::Itself,
         goal_kind: None,
         unit_type: Some(0x10),
@@ -368,7 +368,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let mut unit1 = Box::new(Unit::new(true));
     unit1.rts.unit_id = 101;
     unit1.rts.player = Some(p1);
-    unit1.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit1.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit1.rts.tile_xy = Some([15, 25]);
     unit1.unit.hit_points = 180;
     unit1.unit.unit_class = Some(cid);
@@ -387,7 +387,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let mut unit2 = Box::new(Unit::new(true));
     unit2.rts.unit_id = 202;
     unit2.rts.player = Some(p2);
-    unit2.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit2.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit2.rts.tile_xy = Some([16, 26]);
     unit2.unit.hit_points = 90;
     unit2.unit.unit_class = Some(cid);

@@ -48,7 +48,7 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     f.flag(u.valid());
     f.flag(u.queued_for_delete());
     f.flag(u.node_freed());
-    f.word(u32::from(u.kind()));
+    f.word(u.kind() as u32);
     let tile = u.tile_in(world);
     f.flag(tile.is_some());
     f.word(tile.map_or(0, |t| t.terrain_type().raw() as u32));

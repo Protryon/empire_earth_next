@@ -65,7 +65,7 @@ fn world() -> World {
         world.set_player(own, player);
         let handles = [11u16, 22, 33, 44].map(|n| {
             let mut u = Box::new(Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.rts.player = Some(own);
             u.rts.unit_id = u32::from(n);
             u.rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
@@ -343,7 +343,7 @@ fn suits_an_enemy_target() {
         world.unit_classes_mut().insert(victim, UnitClass::new());
         let mut add = |player, class| {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.player = Some(player);
             unit.unit.unit_class = Some(class);
             world.units_mut().insert(unit, false).1

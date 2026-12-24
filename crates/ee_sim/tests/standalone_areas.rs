@@ -12,7 +12,7 @@ use ee_sim::{
         area_effect_save::{EeAreaEffectRunning, EeAreaEffectSavedRef},
         area_records::AreaVariant,
     },
-    units::kinds::EE_OBJECT_COMPLEX_UNIT,
+    units::kinds::ObjectKind,
     world::{
         game_hooks::{LoadQueue, WorldStore},
         graphic_effects::EffectRow,
@@ -46,7 +46,7 @@ fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
     map.init_unit_regions(1, 8);
     let mut add = |x: f32, y: f32| {
         let mut u = Box::new(Unit::new(true));
-        u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = ObjectKind::ComplexUnit;
         u.rts.tile_xy = Some([x as i32, y as i32]);
         u.physical_model.location.m[0][3] = x;
         u.physical_model.location.m[1][3] = y;
@@ -104,7 +104,7 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
     world.install_data(data.into());
     let player = PlayerId::new(2).unwrap();
     let mut u = Box::new(Unit::new(true));
-    u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = ObjectKind::ComplexUnit;
     u.rts.unit_id = ID;
     u.rts.tile_xy = Some([0, 0]);
     u.rts.player = Some(player);
@@ -291,7 +291,7 @@ impl Match {
             let slot = PlayerId::new(2).unwrap();
             let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let unit = world.units_mut().get_mut(target).unwrap();
-            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
             unit.rts.unit_id = ID + 1;
             unit.rts.tile_xy = Some([0, 0]);
             unit.rts.player = Some(slot);

@@ -16,7 +16,7 @@ fn shot(category: EEUnitCategory, height: f32) -> (crate::World, Option<UnitClas
     kind.fields.category = category;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), kind);
     let mut u = Box::new(Unit::new(true));
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.tile = Some(crate::ids::TilePos::new(0, 0));
     u.complex.flight_time = 2000;
     u.complex.projectile_start.z = 10.;

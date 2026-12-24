@@ -860,7 +860,7 @@ impl ShotEnd {
         let Some(row) = world.units().get(unit) else { return };
         let class = row.unit.unit_class.and_then(|id| world.class(id));
         let (capital, special, ammunition, tag) = class
-            .filter(|_| row.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+            .filter(|_| row.rts.object_kind.is_complex())
             .map(|c| {
                 (
                     capital(c.fields.unit_type),

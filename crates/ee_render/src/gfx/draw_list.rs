@@ -20,7 +20,7 @@ use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::gfx::effect_batch::BatchRecorder;
 use crate::gfx::effect_draw::Look;
-use crate::gfx::effect_rising::EeGfxGraphicFacts;
+use crate::gfx::effect_op::EeGfxGraphicFacts;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};

@@ -182,11 +182,11 @@ mod tests {
             crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [1., -1., 0.], ..Default::default() }),
         );
         let mut first = Box::new(crate::world::Unit::new(true));
-        first.rts.object_kind.value = kinds::EE_OBJECT_UNIT;
+        first.rts.object_kind = kinds::ObjectKind::Unit;
         first.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(goal)], ..Default::default() }));
         let (id, _) = world.units_mut().insert(first, true);
         let mut second = Box::new(crate::world::Unit::new(true));
-        second.rts.object_kind.value = kinds::EE_OBJECT_COMPLEX_UNIT;
+        second.rts.object_kind = kinds::ObjectKind::ComplexUnit;
         for goals in [vec![Some(goal), None], vec![], vec![Some(goal)]] {
             second.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals, ..Default::default() }));
         }

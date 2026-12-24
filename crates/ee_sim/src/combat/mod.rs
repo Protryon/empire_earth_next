@@ -24,7 +24,6 @@ pub mod cg_world;
 pub mod damage;
 pub mod damage_table;
 pub mod decide;
-pub mod ffi;
 pub mod flight;
 pub mod geometry;
 pub mod goal_attack;

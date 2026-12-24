@@ -20,8 +20,8 @@ pub struct EeCombatStoredUnit {
     pub player: Option<PlayerHandle>,
     /// `RTSUnit::mUnitID`
     pub id: u32,
-    /// ee_units' `EE_OBJECT_*`
-    pub object_kind: u8,
+    /// the object's class
+    pub object_kind: crate::units::kinds::ObjectKind,
     /// `complex_unit`
     pub complex: StoredComplex,
     pub built: u8,
@@ -134,7 +134,7 @@ pub fn unit_of_in(w: &crate::World, object: Option<UnitHandle>) -> Option<EeComb
 
 /// The caller already resolved the arena generation in this borrow.
 pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatStoredUnit {
-    let object_kind = u.rts.object_kind.value;
+    let object_kind = u.rts.object_kind;
     let mut out = EeCombatStoredUnit {
         object: u.key(),
         player: u.rts.player.and_then(|pid| w.player_key(pid)),
@@ -145,7 +145,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
         tile: u.rts.tile_xy,
         ..Default::default()
     };
-    if object_kind >= crate::units::kinds::EE_OBJECT_UNIT {
+    if object_kind.is_unit() {
         out.complex = if u.unit.complex_unit.is_some() { StoredComplex::Itself } else { StoredComplex::None };
         out.hit_points = u.unit.hit_points;
         out.resource_amount = u.unit.resource_amount;
@@ -167,7 +167,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
             out.melee = cf.is_melee;
         }
     }
-    if object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+    if object_kind.is_complex() {
         out.built = u8::from(u.complex.is_built);
         out.cloakable = u8::from(u.complex.is_cloakable);
         out.cloaked = u8::from(u.complex.is_cloaked);

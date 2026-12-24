@@ -464,6 +464,11 @@ pub(crate) mod session {
         players.iter().all(|player| !player.fields.kind().is_person() || player.fields.is_ready)
     }
 
+    /// The client's wait: whether the host accepted it, once it has answered.
+    pub(crate) fn accepted() -> Option<bool> {
+        crate::gamecpp::session_objs::client_accepted()
+    }
+
     /// Discards the session (a failed launch).
     pub(crate) fn abandon() {
         delete_communications();

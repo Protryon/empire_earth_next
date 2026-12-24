@@ -545,7 +545,7 @@ mod tests {
         world.unit_classes_mut().insert(id, class);
         let slots = std::array::from_fn(|_| {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.rts.tile_xy = Some([if domain == Domains::LAND { 9 } else { 2 }, 5]);
             u.unit.unit_class = Some(id);
             let (_, unit) = world.units_mut().insert(u, true);
@@ -579,7 +579,7 @@ mod tests {
             let mut fleet: Vec<_> = (0..252)
                 .map(|i| {
                     let mut ship = Box::new(crate::world::Unit::new(true));
-                    ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                    ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                     ship.unit.unit_class = class;
                     let (_, unit) = world.units_mut().insert(ship, true);
                     Slot { unit: Some(unit), position: [20.5, 20.5 - i as f32, 0.], heading: 1. }
@@ -788,7 +788,7 @@ mod tests {
         class.fields.blocks_tile = true;
         world.unit_classes_mut().insert(id, class);
         let mut obstacle = Box::new(crate::world::Unit::new(true));
-        obstacle.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        obstacle.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         obstacle.unit.unit_class = Some(id);
         obstacle.unit.hit_points = 100;
         let (key, handle) = world.units_mut().insert(obstacle, true);
@@ -850,7 +850,7 @@ mod tests {
         // One destination currently holds a different member. The members on
         // either side are also in this order and will vacate their tiles.
         let mut fourth = Box::new(crate::world::Unit::new(true));
-        fourth.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        fourth.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         fourth.unit.unit_class = Some(crate::ids::ClassId::new(4));
         let extra = world.units_mut().insert(fourth, true).1;
         slots[0].position = [7.25, 5.25, 0.];
@@ -876,7 +876,7 @@ mod tests {
         let original = slots;
         for (i, [x, y]) in [[7, 5], [7, 4], [7, 6]].into_iter().enumerate() {
             let mut other = Box::new(crate::world::Unit::new(true));
-            other.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            other.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             other.unit.unit_class = Some(crate::ids::ClassId::new(4));
             other.unit.hit_points = 10;
             other.complex.is_collidable = 1;

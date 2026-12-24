@@ -747,7 +747,7 @@ fn frame_and_contact_edits_keep_equal_signed_zeros() {
 #[test]
 fn tick_snapshot_filters_only_living_disabled_or_stationary_foundations() {
     let mut u = crate::world::Unit::new(true);
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.tile_xy = None;
     u.unit.hit_points = 10;
     u.physical_model.frame = 4;
@@ -769,7 +769,7 @@ fn tick_snapshot_filters_only_living_disabled_or_stationary_foundations() {
 #[test]
 fn animal_and_priest_tick_retains_frame_and_health_before_physics() {
     let mut u = crate::world::Unit::new(true);
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.tile_xy.get_or_insert_default()[0] = 9;
     u.physical_model.frame = 6;
     u.unit.hit_points = 80;
@@ -955,7 +955,7 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
         world.unit_classes_mut().insert(class, wall);
         let (id, part) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.unit_class = Some(class);
         u.complex.next_part = Some(id);
         (world.units_mut().insert(u, false).1, part)
@@ -1031,7 +1031,7 @@ fn health_restoration_reads_the_units_current_upgrade() {
     class.fields.ammunition = 17;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let mut record = Box::new(crate::world::Unit::new(true));
-    record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     record.unit.hit_points = 3;
     let (id, unit) = world.units_mut().insert(record, false);
     assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(Some(class)).is_none());

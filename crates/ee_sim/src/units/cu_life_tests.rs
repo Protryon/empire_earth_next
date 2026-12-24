@@ -351,7 +351,7 @@ fn final_release_prepares_parts_before_the_model_and_clears_holders_after_the_no
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.is_valid = false;
     unit.rts.unit_id = u32::MAX;
     unit.complex.turret_angles.push(0.3);
@@ -877,22 +877,22 @@ fn movement_copy_samples_owners_before_reentrant_passenger_transfers() {
 
 #[test]
 fn copy_dispatch_uses_live_kinds_before_animation() {
-    use crate::units::{kinds::EE_OBJECT_COMPLEX_UNIT, step::UnitStep};
+    use crate::units::{kinds::ObjectKind, step::UnitStep};
     use crate::world::Unit;
     let mut w = crate::World::new();
     let mut source = Box::new(Unit::new(true));
     source.complex.projectile_start.x = 9.0;
     source.unit.resource_amount = 125;
-    source.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    source.rts.object_kind = ObjectKind::ComplexUnit;
     let (src_id, src) = w.units_mut().insert(source, true);
     let (id, dst) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-    w.units_mut().get_mut(id).unwrap().rts.object_kind.value = 0;
+    w.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(Some(src)), None);
     assert_eq!(w.units().get(id).unwrap().unit.resource_amount, 125);
-    w.units_mut().get_mut(id).unwrap().rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    w.units_mut().get_mut(id).unwrap().rts.object_kind = ObjectKind::ComplexUnit;
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(Some(dst)), Some(Some(dst)));
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(Some(src)), Some(Some(src)));
-    w.units_mut().get_mut(src_id).unwrap().rts.object_kind.value = 0;
+    w.units_mut().get_mut(src_id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
     w.units_mut().get_mut(src_id).unwrap().complex.projectile_start.x = 12.0;
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(Some(src)), Some(None));
     assert_eq!(w.units().get(id).unwrap().complex.projectile_start.x, 9.0);
@@ -1088,7 +1088,7 @@ fn reset_defers_held_units_until_the_last_queue_destructor() {
 fn random_heading_is_drawn_once_even_without_a_class() {
     let mut world = crate::World::new();
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let handle = world.units_mut().insert(actor, true).1;
     let mut expected = ee_base::random::URandom::new(23);
     world.restore_gameplay_seed(expected.seed);
@@ -1114,7 +1114,7 @@ fn effect_checksum_wraps_across_both_lists() {
         })
     };
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.affecting_area_effects.items = vec![effect(i32::MAX)];
     unit.complex.area_effects.items = vec![effect(1)];
     assert_eq!(diagnostic_checksum(&world, &unit, 8), i32::MIN as u32);
@@ -1172,11 +1172,11 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
 
 #[test]
 fn copy_keeps_the_previous_frame_but_reads_the_animation_after_replacement() {
-    use crate::units::{cu_small::ModelPlacement, kinds::EE_OBJECT_COMPLEX_UNIT, step::UnitStep};
+    use crate::units::{cu_small::ModelPlacement, kinds::ObjectKind, step::UnitStep};
     let mut world = crate::World::new();
     let mut add = || {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = ObjectKind::ComplexUnit;
         world.units_mut().insert(u, true)
     };
     let (id, dst) = add();
@@ -1349,23 +1349,23 @@ fn only_clear_resets_the_base_after_held_unit_cleanup() {
 
 #[test]
 fn clearing_uses_the_live_kind_once_before_queue_callbacks() {
-    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
-    for kind in [EE_OBJECT_UNIT, EE_OBJECT_COMPLEX_UNIT] {
+    use crate::units::kinds::ObjectKind;
+    for kind in [ObjectKind::Unit, ObjectKind::ComplexUnit] {
         let mut world = crate::World::new();
         let mut record = Box::new(crate::world::Unit::new(true));
-        record.rts.object_kind.value = kind;
+        record.rts.object_kind = kind;
         record.rts.is_valid = true;
         record.unit.hit_points = 45;
         record.push_owned_goal_queue(Box::default());
         let (id, unit) = world.units_mut().insert(record, false);
         let mut clear = UnitReset::Clear;
         let first = clear.advance(&mut world, Some(unit), ResetStage::Start { identity: None });
-        if kind == EE_OBJECT_COMPLEX_UNIT {
+        if kind == ObjectKind::ComplexUnit {
             assert!(matches!(first,Some(ResetBoundary::Cleanup(_,QueueCleanup::Removed(queues))) if queues.len()==1));
             let record = world.units_mut().get_mut(id).unwrap();
             assert!(record.rts.is_valid);
             assert_eq!(record.unit.hit_points, 45);
-            record.rts.object_kind.value = EE_OBJECT_UNIT;
+            record.rts.object_kind = ObjectKind::Unit;
             let Some(ResetBoundary::Model(model)) =
                 clear.advance(&mut world, Some(unit), ResetStage::Effects { released: None })
             else {
@@ -1441,7 +1441,7 @@ fn copied_cargo_resumes_after_release_without_retaining_the_links_twice() {
     let mut world = crate::World::new();
     let mut spawn = || {
         let mut record = Box::new(crate::world::Unit::new(true));
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         world.units_mut().insert(record, true)
     };
     let (carrier, _) = spawn();

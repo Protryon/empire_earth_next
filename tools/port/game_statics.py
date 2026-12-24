@@ -4,7 +4,7 @@
     python3 -I tools/port/game_statics.py [DIRECTORY]   # with a directory: its statics, one a line
 
 Kinds: `lock` (a Mutex, RwLock, reentrant lock, or a type of ours with one in it), `atomic` (the same for atomics),
-`once` (a OnceLock, even when its value has locks of its own, or a constant), `thread` (thread_local). Test files, a
+`once` (a OnceLock, or ui_objects.rs' OnePerRun, even when its value has locks of its own, or a constant), `thread` (thread_local). Test files, a
 file's trailing test module and the items under `#[cfg(test)]` are left out. A text scan: our own types are looked up by
 their names in all the crates, so two types of one name count as the worse one.
 """
@@ -61,7 +61,7 @@ def in_thread_local(before: str) -> bool:
 def kind(before: str, type_text: str, fields: dict[str, str]) -> str:
     if in_thread_local(before):
         return "thread"
-    if re.match(r"(?:std::sync::)?OnceLock\b", type_text) and not LOCK.search(type_text):
+    if re.match(r"(?:std::sync::)?(?:OnceLock|OnePerRun)\b", type_text) and not LOCK.search(type_text):
         return "once"
     return holds(type_text, fields, set())
 

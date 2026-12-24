@@ -181,7 +181,7 @@ fn foundations_are_never_reported_hidden() {
 
 #[test]
 fn obstacle_movement_uses_the_standalone_map_only_after_admission() {
-    use crate::units::{eu_body::write_position, kinds::EE_OBJECT_COMPLEX_UNIT};
+    use crate::units::{eu_body::write_position, kinds::ObjectKind};
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Unit, UnitClass};
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
@@ -193,12 +193,12 @@ fn obstacle_movement_uses_the_standalone_map_only_after_admission() {
     obstacle.fields.tile_size = 1;
     world.unit_classes_mut().insert(class, obstacle);
     let mut item = Box::new(Unit::new(true));
-    item.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    item.rts.object_kind = ObjectKind::ComplexUnit;
     item.unit.unit_class = Some(class);
     item.complex.can_be_hidden = false;
     let (_, moving) = world.units_mut().insert(item, false);
     let mut blocker = Box::new(Unit::new(true));
-    blocker.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    blocker.rts.object_kind = ObjectKind::ComplexUnit;
     blocker.complex.can_be_hidden = true;
     blocker.unit.hit_points = 5;
     let (key, other) = world.units_mut().insert(blocker, false);

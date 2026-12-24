@@ -1,4 +1,4 @@
-//! Shared cursor state: the game's mouse owns it (ee_game `rts::mouse::signals`, the live mouse's); the input,
+//! Shared cursor state: the game's mouse owns it (ee_game `rts::mouse::GameMouse`); the input,
 //! the screens and the pointer pass read and set it through the owner.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};

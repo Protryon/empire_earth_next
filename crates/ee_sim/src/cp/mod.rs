@@ -286,7 +286,7 @@ mod access_tests {
             world.install_player_from_handle(slot, player_handle);
 
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.tile_xy.get_or_insert_default()[0] = tile_x;
             let (unit_id, unit_handle) = world.units_mut().insert(unit, false);
             (world, player_handle, unit_id, unit_handle)
@@ -344,7 +344,7 @@ mod access_tests {
             world.install_player_from_handle(slot, player_handle);
 
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.player = Some(slot);
             unit.rts.tile_xy = Some([tile_xy.0, tile_xy.1]);
             unit.unit.hit_points = hp;

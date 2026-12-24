@@ -1106,12 +1106,12 @@ impl EventEdits for crate::World {
         let Some((u, classes)) = self.upgrade_and_class_table_mut(upgrade) else { return };
         let Some(own) = u.class_id().and_then(|id| classes.get(id)) else { return };
         let projectile = own.links.projectile_class.and_then(|id| classes.get(id));
-        crate::units::improve::upgrade_set_range(&mut u.fields, &own.fields, projectile.map(|p| &p.fields), value);
+        crate::units::improve::set_range(&mut u.fields, &own.fields, projectile.map(|p| &p.fields), value);
     }
     fn set_velocity(&mut self, upgrade: Option<StatsHandle>, value: f32) {
         let Some((u, classes)) = self.upgrade_and_class_table_mut(upgrade) else { return };
         let Some(own) = u.class_id().and_then(|id| classes.get(id)) else { return };
-        crate::units::stats::upgrade_set_max_velocity(&mut u.fields, &own.fields, value);
+        crate::units::stats::set_max_velocity(&mut u.fields, &own.fields, value);
     }
     fn set_scale(&mut self, player: PlayerHandle, upgrade: StatsHandle, class: UnitClassHandle, scale: f32) {
         if let Some(u) = self.upgrade_mut(upgrade) {

@@ -253,7 +253,7 @@ impl LoadHost for Worker<'_> {
     fn quick_load(&mut self) {
         self.owner.command(|_| {
             if let Some(ui) = ui_objects::ui() {
-                UiSignal::QuickLoad.post_to(&ui);
+                UiSignal::QuickLoad.post_to(ui);
             }
         });
     }

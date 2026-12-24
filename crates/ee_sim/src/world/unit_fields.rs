@@ -37,8 +37,8 @@ pub struct EeUnitsRtsUnitFields {
     pub is_node_freed: bool,
     /// named by the asserts "this->mIsValid == true"
     pub is_valid: bool,
-    /// New (port): RTSUnit 0, EEUnit 1, EEComplexUnit 2 (ee/EEUnitKind.h; ee_sim::units::kinds' `EE_OBJECT_*`)
-    pub object_kind: EeUnitsObjectKind,
+    /// The object's class. Each constructor sets its own first, and each destructor on entry.
+    pub object_kind: crate::units::kinds::ObjectKind,
     /// New (port): it has an entry in the unit store (ee_sim::units::store)
     pub in_unit_store: bool,
 }
@@ -58,12 +58,6 @@ impl EeUnitsRtsUnitFields {
     pub fn tile_or_far(&self) -> [i32; 2] {
         self.tile_xy.unwrap_or([Self::OFF_MAP; 2])
     }
-}
-
-/// A unit object's class as data: each constructor sets its class's value first thing and each destructor its own on entry.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeUnitsObjectKind {
-    pub value: u8,
 }
 
 /// `EEUnit`'s plain members (ee/EEUnit.h), then its class, complex unit and stats handles (units round 10).

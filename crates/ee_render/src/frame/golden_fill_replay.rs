@@ -447,7 +447,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         u.unit.resource_amount = k.resource.1;
         u.unit.hit_points = k.hp;
         u.hidden_flags.set(ee_sim::units::hidden::HiddenFlags::from_bits(k.hidden));
-        u.rts.object_kind.value = 1;
+        u.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
         u.rts.tile = w
             .sim_world
             .map()
@@ -457,7 +457,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         u.unit.unit_class = Some(ee_sim::ids::ClassId::new(k.class as u16));
         u.unit.stats = ee_sim::ids::StatsHandle::from_raw(w.stats[k.stats] as usize);
         if let Some(c) = &k.complex {
-            u.rts.object_kind.value = 2;
+            u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             u.physical_model.location.m = c.transform;
             u.complex.is_tinted = c.tinted;
             u.complex.is_built = c.built;

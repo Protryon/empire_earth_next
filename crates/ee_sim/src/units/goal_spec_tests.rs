@@ -263,7 +263,7 @@ fn loaded_transport_holds_its_original_carrier_until_tile_search_publishes_the_b
     world.unit_classes_mut().insert(class_id, class);
     let (passenger, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let mut ship = Box::new(Unit::new(true));
-    ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     ship.unit.unit_class = Some(class_id);
     ship.complex.cargo.push(Some(passenger));
     let (carrier, handle) = world.units_mut().insert(ship, true);

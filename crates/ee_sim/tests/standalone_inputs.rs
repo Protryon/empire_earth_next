@@ -11,7 +11,7 @@ use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::unit_ids::Domains;
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
@@ -241,7 +241,7 @@ impl Session {
             [FIRST, SECOND].map(|id| {
                 let mut gate = Box::new(Unit::new(true));
                 gate.rts.player = Some(owner);
-                gate.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                gate.rts.object_kind = ObjectKind::ComplexUnit;
                 gate.rts.unit_id = id;
                 gate.rts.is_valid = true;
                 gate.rts.tile_xy = Some([0, 0]);
@@ -773,7 +773,7 @@ fn register_citizen(store: &WorldStore) -> UnitHandle {
         world.unit_classes_mut().insert(class, row);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.player = Some(player_id);
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = FIRST;
         unit.rts.is_valid = true;
         unit.unit.hit_points = 50;

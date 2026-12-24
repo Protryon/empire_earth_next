@@ -725,7 +725,7 @@ mod tests {
             world.install_map(map);
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let unit = world.units_mut().get_mut(id).unwrap();
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.unit_id = saved;
             unit.rts.player = Some(slot);
             unit.rts.tile = Some(crate::ids::TilePos::new(1, 1));
@@ -799,7 +799,7 @@ mod tests {
         let b = crate::ids::PlayerId::new(2).unwrap();
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let record = world.units_mut().get_mut(id).unwrap();
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let saved = 0x0100_0007;
         record.rts.unit_id = saved;
         record.rts.player = Some(a);

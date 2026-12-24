@@ -10,7 +10,7 @@ use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
     units::{
         goals::{grow_unit_goal_queues, EeUnitsGoalQueue},
-        kinds::EE_OBJECT_COMPLEX_UNIT,
+        kinds::ObjectKind,
         tick_driver::offline::UnitArchive,
         waypoints::EeUnitsWaypoint,
     },
@@ -54,7 +54,7 @@ fn add_actor(world: &mut World) -> UnitId {
     let mut unit = Box::new(Unit::new(true));
     unit.rts.player = Some(owner());
     unit.rts.unit_id = saved().raw();
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.is_valid = true;
     unit.unit.unit_class = Some(ClassId::new(18));
     unit.unit.hit_points = 75;
@@ -531,7 +531,7 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     let mut enemy = Box::new(Unit::new(true));
     enemy.rts.player = victim_id().player();
     enemy.rts.unit_id = victim_id().raw();
-    enemy.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    enemy.rts.object_kind = ObjectKind::ComplexUnit;
     enemy.rts.is_valid = true;
     enemy.rts.tile_xy = Some([12, 19]);
     enemy.unit.unit_class = Some(ClassId::new(18));
@@ -1313,7 +1313,7 @@ fn append_boarding_unit(w: &mut World, prev: UnitId, saved: SavedUnitId, class: 
     unit.rts.previous = Some(prev);
     unit.rts.player = Some(owner());
     unit.rts.unit_id = saved.raw();
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.is_valid = true;
     unit.rts.tile_xy = Some([14, 23]);
     unit.unit.unit_class = Some(class);
@@ -1729,7 +1729,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
                 let mut unit = Box::new(Unit::new(true));
                 unit.rts.player = Some(owner());
                 unit.rts.unit_id = id.raw();
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.is_valid = true;
                 unit.rts.tile_xy = Some([14, 23]);
                 let transport = id == outer_id || id == inner_id;

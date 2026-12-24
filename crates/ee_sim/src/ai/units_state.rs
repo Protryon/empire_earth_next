@@ -628,7 +628,7 @@ impl UnitsStateId {
             return;
         }
         let Some(unit) = world.units_mut().get_mut(id) else { return };
-        if unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if unit.rts.object_kind.is_complex() {
             if take {
                 crate::cp::player_ops::detach_unit(&mut unit.complex);
             } else {
@@ -1830,7 +1830,7 @@ mod tests {
         let key = cp.ensure_units(&mut world);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.unit_id = 42;
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, _) = world.units_mut().insert(unit, false);
         let update = UpdateHeld {
             key,

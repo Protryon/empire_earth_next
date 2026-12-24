@@ -809,7 +809,7 @@ mod tests {
                 cls.fields.unit_type = 0x2f6;
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
-                u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                 u.unit.unit_class = Some(cid);
                 w.units_mut().insert(u, true).1
             });

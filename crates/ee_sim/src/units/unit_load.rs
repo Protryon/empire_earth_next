@@ -938,17 +938,18 @@ pub(super) fn load_with<H: Loader>(
     let (status, depth, behavior) = records.records(
         |world| {
             let unit = super::rec::unit_mut_in(world, handle).expect("live unit");
-            let depth = unit.rts.object_kind.value;
+            let depth = unit.rts.object_kind;
             let mut status = rts_load(host, &mut unit.rts);
-            if status == 0 && depth >= 1 {
+            if status == 0 && depth.is_unit() {
                 status = unit_load_rest(host, &mut unit.unit);
             }
-            let behavior = if depth >= 2 { crate::world::unit_fields::behavior_id_from_index(world, 5) } else { None };
+            let behavior =
+                if depth.is_complex() { crate::world::unit_fields::behavior_id_from_index(world, 5) } else { None };
             (status, depth, behavior)
         },
         sim_world,
     );
-    if depth < 2 {
+    if !depth.is_complex() {
         return status;
     }
     let status = complex_load_rest(host, ArenaUnit { records, handle }, inp, status, behavior, sim_world);

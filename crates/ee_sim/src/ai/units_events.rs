@@ -308,7 +308,7 @@ mod tests {
         world.set_player(me, player);
         let mut add = |id, owner| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = 2;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.unit_id = id;
             unit.rts.player = owner;
             world.units_mut().insert(unit, false).1
@@ -481,13 +481,13 @@ mod tests {
         world.unit_classes_mut().insert(ClassId::new(3), class);
         let mut attacker = Box::new(Unit::new(true));
         attacker.rts.unit_id = 43;
-        attacker.rts.object_kind.value = 2;
+        attacker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         attacker.rts.player = Some(me);
         attacker.rts.tile_xy = Some([0, 0]);
         attacker.unit.hit_points = 0;
         let (attacker_id, _) = world.units_mut().insert(attacker, false);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = 2;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = 42;
         unit.rts.player = Some(me);
         unit.rts.tile = Some(TilePos::new(0, 0));

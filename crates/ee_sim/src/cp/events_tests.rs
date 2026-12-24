@@ -262,7 +262,7 @@ fn transport_avoidance_requires_a_live_citizen_in_every_slot() {
         class.fields.category = category;
         world.unit_classes_mut().insert(class_id, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(class_id);
         world.units_mut().insert(unit, false)
     };
@@ -290,7 +290,7 @@ fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings()
     class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(class_id);
     unit.unit.hit_points = 10;
     unit.complex.current_research = None;
@@ -337,7 +337,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     row.fields.technology = Some(TechnologyId::new(120));
     world.unit_classes_mut().insert(class, row);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.player = Some(slot);
     unit.unit.hit_points = 10;
     unit.unit.unit_class = Some(class);

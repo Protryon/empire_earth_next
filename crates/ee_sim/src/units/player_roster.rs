@@ -266,10 +266,7 @@ impl Action {
     /// queue count. Re-read it on every step. Invalidation uses the final kind.
     fn after_removal(w: &mut World, player: PlayerHandle, (unit, index): (UnitHandle, usize), queue: u32) -> Self {
         let row = w.units().get_by_handle(unit);
-        if row.is_some_and(|u| {
-            (queue != 0 || u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-                && queue < u.goal_queue_count() as u32
-        }) {
+        if row.is_some_and(|u| (queue != 0 || u.rts.object_kind.is_complex()) && queue < u.goal_queue_count() as u32) {
             return Self::ClearQueue { unit, index, queue };
         }
         let count = &mut w.player_by_handle_mut(player).unwrap().rts.unit_count;
@@ -677,7 +674,7 @@ mod tests {
         let player = w.register_unplaced_player(pl);
         let [(a, first), (b, second)] = [0, 1].map(|_| {
             let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-            w.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            w.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             (id, unit)
         });
         w.units_mut().get_mut(a).unwrap().rts.tile_node = Some(a);
@@ -722,7 +719,7 @@ mod tests {
         definition.fields.technology = Some(TechnologyId::new(1025));
         world.unit_classes_mut().insert(class, definition);
         let mut item = Box::new(crate::world::Unit::new(false));
-        item.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        item.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         item.unit.unit_class = Some(class);
         let (key, unit) = world.units_mut().insert(item, false);
         let mut pl = Box::new(crate::world::Player::new());
@@ -861,14 +858,14 @@ mod tests {
         pl.rts.unit_count = 2;
         let p = w.register_unplaced_player(pl);
         let mut record = Box::new(crate::world::Unit::new(true));
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         record.push_owned_goal_queue(Box::default());
         let (key, unit) = w.units_mut().insert(record, true);
         let mut action = Action::after_removal(&mut w, p, (unit, 4), 0);
         assert_eq!(action, ClearQueue { unit, index: 4, queue: 0 });
         let row = w.units_mut().get_mut(key).unwrap();
         row.push_owned_goal_queue(Box::default());
-        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        row.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         action = action.advance(&mut w, Some(p));
         assert_eq!(action, ClearQueue { unit, index: 4, queue: 1 });
         assert_eq!(w.player_by_handle(p).unwrap().rts.unit_count, 2);
@@ -899,7 +896,7 @@ mod tests {
             let key = w.units().id_of_handle(unit).unwrap();
             let holders = w.units().holders(key).unwrap();
             let record = w.units_mut().get_mut(key).unwrap();
-            record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            record.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             record.unit.unit_class = Some(class);
             assert!(!RosterWalk::single(p, Register { unit, keep_id: unit == c }).advance(&mut w));
             assert_eq!(w.units().holders(key), Some(holders + 1));
@@ -956,7 +953,7 @@ mod tests {
         let player = w.register_unplaced_player(owner);
         let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let u = w.units_mut().get_mut(id).unwrap();
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.complex_unit = Some(id);
         u.rts.tile_node = Some(id);
         let next = Register { unit, keep_id: false }.advance(&mut w, Some(player));

@@ -446,7 +446,7 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     world.unit_classes_mut().insert(class, gate);
     let [(head, first), (middle, target), (next, _), (tail, _)] = [(); 4].map(|_| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.unit_class = Some(class);
         world.units_mut().insert(u, false)
     });
@@ -698,7 +698,7 @@ fn plain_reads_come_from_the_unit_store() {
         object: Some(UnitHandle::fixture(61)),
         player: Some(PlayerHandle::fixture(0x500)),
         id: 900_061,
-        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
         tile: Some([9, 0]),
         hit_points: -3,
         location: [7.5f32.to_bits(), 0, 0],
@@ -768,7 +768,7 @@ fn the_damage_reads_and_the_complex_unit_come_from_the_unit_store() {
     let unit = |object, complex| EeCombatStoredUnit {
         object,
         id: UnitHandle::opt_raw(object) as u32,
-        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
         complex,
         herd: 1,
         cloak_timer: 0xffff_fff0,
@@ -819,7 +819,7 @@ fn the_stats_reads_come_from_the_stats_table() {
     );
     let unit = |object, stats| EeCombatStoredUnit {
         object,
-        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
         stats,
         ..Default::default()
     };
@@ -853,7 +853,7 @@ fn healing_uses_current_class_range_and_three_dimensional_positions() {
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let [(_, healer), (_, target)] = [0., 4.].map(|z| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(class);
         unit.physical_model.location.m[0][3] = if z == 0. { 0. } else { 3. };
         unit.physical_model.location.m[2][3] = z;
@@ -874,7 +874,7 @@ fn projectile_reads_its_launcher_and_goal_together_and_stops_at_a_stale_part() {
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let [(head, owner), (middle, part), (tail, shot)] = [1., 2., 3.].map(|x| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.unit_class = Some(class);
         u.physical_model.location.m[0][3] = x;
         u.physical_model.scale = 0.5;

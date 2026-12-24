@@ -1040,7 +1040,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             world.tech_mut().finish_database(tree, 3);
             world.tech_mut().tree_mut(tree).unwrap().end_epoch = 2;
             let mut unit = Box::new(Unit::new(false));
-            unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_UNIT;
+            unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
             unit.rts.player = Some(slot);
             unit.unit.hit_points = 10;
             let (_, head) = world.units_mut().insert(unit, false);
@@ -1136,7 +1136,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
 fn resource_on_map(world: &mut World) -> UnitHandle {
     use ee_sim::{
         ids::{ClassId, TilePos},
-        units::kinds::EE_OBJECT_UNIT,
+        units::kinds::ObjectKind,
         world::{Unit, UnitClass},
     };
     let gaia = PlayerId::new(0).unwrap();
@@ -1145,7 +1145,7 @@ fn resource_on_map(world: &mut World) -> UnitHandle {
     row.fields.unit_type = 3;
     world.unit_classes_mut().insert(class, row);
     let mut resource = Box::new(Unit::new(false));
-    resource.rts.object_kind.value = EE_OBJECT_UNIT;
+    resource.rts.object_kind = ObjectKind::Unit;
     resource.rts.unit_id = 7;
     resource.rts.player = Some(gaia);
     resource.rts.is_valid = true;
@@ -1391,7 +1391,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
 fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() {
     use ee_sim::{
         ids::{ClassId, TilePos, UnitId},
-        units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        units::kinds::ObjectKind,
         world::{Map, Unit, UnitClass, UnitClassUpgrade},
     };
     for sees_all in [false, true] {
@@ -1417,7 +1417,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             stats.fields.terrain_mask = 1 << 14;
             stats.fields.attack = 2.;
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
             unit.rts.unit_id = 0x0200_0007;
             unit.rts.player = Some(other);
             unit.rts.is_valid = true;
@@ -1434,7 +1434,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             bucket.first = Some(handle);
             bucket.count = 1;
             let mut attacker = Box::new(Unit::new(true));
-            attacker.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            attacker.rts.object_kind = ObjectKind::ComplexUnit;
             attacker.rts.unit_id = 0x0100_0001;
             attacker.rts.player = Some(me);
             attacker.rts.is_valid = true;
@@ -1460,7 +1460,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             // An armed carcass still occupies the same region. When the live
             // enemy stops searching at 2000 ms the site must become available.
             let mut carcass = Box::new(Unit::new(true));
-            carcass.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            carcass.rts.object_kind = ObjectKind::ComplexUnit;
             carcass.rts.is_valid = true;
             carcass.rts.tile_xy = Some([2, 2]);
             carcass.unit.unit_class = Some(class);
@@ -1599,7 +1599,7 @@ fn the_first_search_for_a_dock_collects_the_shore_tiles() {
 fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break() {
     use ee_sim::{
         ids::ClassId,
-        units::{cls_carrier_host::airplane_circle_side, kinds::EE_OBJECT_COMPLEX_UNIT},
+        units::{cls_carrier_host::airplane_circle_side, kinds::ObjectKind},
         world::{Map, Unit, UnitClass, UnitClassUpgrade},
     };
     let mut world = World::new();
@@ -1628,7 +1628,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     stats.fields.max_angular_velocity = 1.;
     stats.fields.terrain_mask = 1 << 12;
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.tile_xy.get_or_insert_default()[1] = 6;
     unit.unit.stats = Some(world.register_upgrade(stats));
     unit.unit.unit_class = Some(id);
@@ -1785,7 +1785,7 @@ fn citizen_fixture(
     use ee_sim::{
         ids::ClassId,
         units::{
-            kinds::EE_OBJECT_COMPLEX_UNIT,
+            kinds::ObjectKind,
             player::{refs_of, with_ref},
         },
         world::{Map, Unit, UnitClass, UnitClassUpgrade},
@@ -1888,7 +1888,7 @@ fn citizen_fixture(
         }
         let mut unit = Box::new(Unit::new(true));
         unit.rts.player = Some(me);
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = 0x0100_0001;
         unit.rts.is_valid = true;
         unit.rts.tile_xy = Some([2, 2]);
@@ -1985,7 +1985,7 @@ fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> UnitHan
     use ee_sim::{
         ids::{ClassId, TilePos},
         units::{
-            kinds::EE_OBJECT_COMPLEX_UNIT,
+            kinds::ObjectKind,
             player::{refs_of, with_ref},
         },
         world::{Unit, UnitClass},
@@ -1999,7 +1999,7 @@ fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> UnitHan
         world.unit_classes_mut().insert(class, row);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.player = PlayerId::new(1);
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = 0x0100_0002;
         unit.rts.is_valid = true;
         unit.rts.tile = Some(TilePos::new(8, 8));
@@ -2658,7 +2658,7 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
     use ee_sim::{
         ids::{ClassId, TilePos},
         units::{
-            kinds::EE_OBJECT_COMPLEX_UNIT,
+            kinds::ObjectKind,
             player::{refs_of, with_ref},
         },
         world::{Unit, UnitClass, UnitClassUpgrade},
@@ -2676,7 +2676,7 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
         upgrade.fields.max_hit_points = 50;
         let mut unit = Box::new(Unit::new(true));
         unit.rts.player = PlayerId::new(1);
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = id;
         unit.rts.is_valid = true;
         unit.rts.tile = Some(TilePos::new(x, y));
@@ -2904,7 +2904,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         astar::continent_grid::TilePoint,
         cp::placement::EeCpPlacementObj,
         ids::{ClassId, TilePos},
-        units::{eu_hit::game::run_take_hit, kinds::EE_OBJECT_COMPLEX_UNIT, player_kind::EeUnitsPlayerKindTag},
+        units::{eu_hit::game::run_take_hit, kinds::ObjectKind, player_kind::EeUnitsPlayerKindTag},
         world::{GoalKind, Unit, UnitClass},
     };
     let (store, player, worker) = citizen_session(8, false);
@@ -2931,7 +2931,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         world.unit_classes_mut().insert(ClassId::new(23), class);
         let mut ship = Box::new(Unit::new(true));
         ship.rts.unit_id = 0x0500_0001;
-        ship.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        ship.rts.object_kind = ObjectKind::ComplexUnit;
         ship.rts.player = Some(enemy);
         ship.rts.is_valid = true;
         ship.unit.unit_class = Some(ClassId::new(23));
@@ -3329,7 +3329,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
     use ee_sim::ids::UpgradeDataHandle;
     use ee_sim::{
         ids::ClassId,
-        units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        units::kinds::ObjectKind,
         world::{Unit, UnitClass, UnitClassUpgrade},
     };
     let mut header = Box::<Header>::default();
@@ -3377,7 +3377,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             let upgrade = world.register_upgrade(stats);
 
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
             unit.rts.player = Some(slot);
             unit.rts.unit_id = 0x0100_0001;
             unit.rts.is_valid = true;
@@ -3506,7 +3506,7 @@ fn a_kept_technology_list_equals_one_read_anew() {
 fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() {
     use ee_sim::{
         ids::ClassId,
-        units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        units::kinds::ObjectKind,
         world::{Unit, UnitClass},
     };
     let mut header = Box::<Header>::default();
@@ -3521,7 +3521,7 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
                     world.unit_classes_mut().insert(class, UnitClass::new());
                     world.class_mut(class).unwrap().fields.category = category;
                     let mut unit = Box::new(Unit::new(true));
-                    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                    unit.rts.object_kind = ObjectKind::ComplexUnit;
                     unit.rts.player = Some(slot);
                     unit.rts.unit_id = 0x0100_0000 | index as u32;
                     unit.rts.is_valid = true;
@@ -3647,7 +3647,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
         scenario::round::OfflineRound,
         units::{
             game_over::OfflineVictory,
-            kinds::EE_OBJECT_COMPLEX_UNIT,
+            kinds::ObjectKind,
             tick_driver::offline::{advance, Inputs as TickInputs, Scripts},
         },
         world::{Map, Unit, UnitClass},
@@ -3685,7 +3685,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             kind.fields.technology = Some(TechnologyId::new(120));
             world.unit_classes_mut().insert(class, kind);
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
             unit.rts.player = Some(slot);
             unit.rts.unit_id = 0x0400_0001;
             unit.rts.is_valid = true;
@@ -3769,7 +3769,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
 fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_roster() {
     use ee_sim::{
         ids::ClassId,
-        units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        units::kinds::ObjectKind,
         world::{Unit, UnitClass, UnitClassUpgrade},
     };
     for sees_all in [false, true] {
@@ -3789,7 +3789,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
             stats.fields.attack = 7.;
             let mut unit = Box::new(Unit::new(true));
             unit.unit.stats = Some(world.register_upgrade(stats));
-            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
             unit.rts.player = Some(slot);
             unit.rts.unit_id = 0x0500_0001;
             unit.rts.is_valid = true;
@@ -4678,7 +4678,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
         cp::lists::{CpCenter, EE_CP_LISTS_NONE},
         ids::{ClassId, SavedUnitId},
         units::{
-            kinds::EE_OBJECT_COMPLEX_UNIT,
+            kinds::ObjectKind,
             player::{refs_of, with_ref},
             tick_driver::offline::{
                 AiCheckpoint, ComputerSeat, MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, UnitArchive,
@@ -4721,7 +4721,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let player = world.player_key(owner);
     let mut site = Box::new(Unit::new(true));
     site.rts.player = Some(owner);
-    site.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    site.rts.object_kind = ObjectKind::ComplexUnit;
     site.rts.unit_id = saved.raw();
     site.rts.is_valid = true;
     site.rts.tile_xy = Some([1, 1]);

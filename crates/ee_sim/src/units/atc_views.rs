@@ -11,11 +11,8 @@ use crate::world::game_hooks::GameWorld;
 pub(super) struct Planes;
 
 fn projected_room(world: &crate::World, slot: &Slot) -> i32 {
-    let airport = slot
-        .airport
-        .live()
-        .and_then(|airport| world.units().get(airport))
-        .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT);
+    let airport =
+        slot.airport.live().and_then(|airport| world.units().get(airport)).filter(|u| u.rts.object_kind.is_complex());
     slot.room(
         airport.map_or(0, |a| a.complex.cargo_room),
         |plane| airport.is_some_and(|a| a.complex.cargo.contains(&Some(plane))),
@@ -25,7 +22,7 @@ fn projected_room(world: &crate::World, slot: &Slot) -> i32 {
 
 fn update_clearance(plane: &mut crate::world::Unit, requested: bool) -> bool {
     if requested {
-        if plane.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT || plane.unit.hit_points <= 0 {
+        if !plane.rts.object_kind.is_complex() || plane.unit.hit_points <= 0 {
             return false;
         }
         if plane.complex.is_clearance_granted {
@@ -43,7 +40,7 @@ pub(super) fn plane_weight(world: &crate::World, unit: UnitId) -> i32 {
     world
         .units()
         .get(unit)
-        .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        .filter(|u| u.rts.object_kind.is_complex())
         .and_then(|u| world.class(u.unit.unit_class?))
         .map_or(0, |c| c.fields.weight)
 }
@@ -112,9 +109,7 @@ impl PlaneRecords for Planes {
             let query = crate::units::player_units::UnitQuery::WorldComplex(id.raw());
             return units.id_of_handle(query.read_in(world, |_, h| h)?);
         }
-        units.id_by_saved(id).filter(|&unit| {
-            units.get(unit).is_some_and(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        })
+        units.id_by_saved(id).filter(|&unit| units.get(unit).is_some_and(|u| u.rts.object_kind.is_complex()))
     }
 }
 
@@ -172,7 +167,7 @@ mod tests {
         fields.fields.cruise_altitude = 25.;
         world.unit_classes_mut().insert(class, fields);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(class);
         let (plane, _) = world.units_mut().insert(unit, true);
         assert_eq!(Planes.traffic_type(&world, plane), 2);
@@ -191,7 +186,7 @@ mod tests {
         world.unit_classes_mut().insert(class, plane_class);
         let mut insert = || {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.unit_class = Some(class);
             world.units_mut().insert(unit, true).0
         };
