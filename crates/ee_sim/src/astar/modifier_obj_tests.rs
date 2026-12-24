@@ -1,5 +1,6 @@
 use super::*;
 use crate::astar::continent_grid::TilePoint;
+use crate::astar::kinds::MachineType;
 
 use std::sync::Mutex;
 
@@ -39,13 +40,13 @@ fn attackable_search_releases_both_units_on_unwind() {
 
 #[test]
 fn machine_policies_take_walker_and_bounds_from_each_expansion() {
-    assert!(new_for_machine(1, false).is_none());
+    assert!(new_for_machine(MachineType::LAND, false).is_none());
     let mut goal = EeAStarPathGoalRec::new();
     for (machine, bounded, kind) in [
-        (2, false, Kind::PlainSea),
-        (2, true, Kind::BoundedSea),
-        (0x10, false, Kind::PlainSpace),
-        (0x10, true, Kind::BoundedSpace),
+        (MachineType::WATER, false, Kind::PlainSea),
+        (MachineType::WATER, true, Kind::BoundedSea),
+        (MachineType::SPACE, false, Kind::PlainSpace),
+        (MachineType::SPACE, true, Kind::BoundedSpace),
     ] {
         let plan = new_for_machine(machine, bounded).unwrap();
         goal.unit = Some(UnitHandle::fixture(11));

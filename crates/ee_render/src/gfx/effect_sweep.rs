@@ -151,7 +151,7 @@ const SWEEP: &[Case] = &[
 /// A swept unit: on the map, alive, with stats (and a tile node), its complex unit placed.
 fn placed(world: &ee_sim::World, u: &UnitView<'_>) -> bool {
     let Some(c) = u.complex_unit_in(world) else { return false };
-    u.hit_points() > 0 && u.stats().is_some() && c.has_tile_node() && c.tile_xy().0 != -10000
+    u.hit_points() > 0 && u.stats().is_some() && c.has_tile_node() && c.tile_xy().is_some()
 }
 
 /// The simulation is stopped for the entire sweep. Model lookups and effect

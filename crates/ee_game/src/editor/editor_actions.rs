@@ -17,7 +17,6 @@ use std::collections::VecDeque;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::random::URandom;
-use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
 use ee_sim::unit_ids::EEUnitTypeID::kUnitTypePathPoint;
 use ee_sim::world::unit::Unit;
@@ -525,7 +524,7 @@ pub fn delete_units<H: SelectionHost + ?Sized>(h: &mut H, what: SeuDelete, world
     let mut update = false;
     for (id, _) in units {
         let unit = &read(world, id).rts;
-        if (unit.tile_x, unit.tile_y) == (OFF_MAP, OFF_MAP) {
+        if unit.tile_xy.is_none() {
             continue;
         }
         if unit.tile_node.is_some() {
@@ -818,6 +817,7 @@ mod tests {
     fn unit(world: &mut World, class: ClassId, edit: impl FnOnce(&mut Unit)) -> UnitId {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.unit_class = Some(class);
+        unit.rts.tile_xy = Some([0, 0]);
         edit(&mut unit);
         world.units_mut().insert(unit, false).0
     }
@@ -1037,7 +1037,7 @@ mod tests {
         assert!(h.log.is_empty());
         // the group: path points first, the off-map unit skipped, a simple unit removed whole
         let units = [
-            unit(world, SIMPLE, |unit| (unit.rts.tile_x, unit.rts.tile_y) = (OFF_MAP, OFF_MAP)),
+            unit(world, SIMPLE, |unit| unit.rts.tile_xy = None),
             unit(world, SIMPLE, |_| {}),
             unit(world, PATH_POINT, |_| {}),
         ];

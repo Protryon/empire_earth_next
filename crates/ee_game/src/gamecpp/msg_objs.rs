@@ -196,6 +196,7 @@ mod tests {
             (record.rts.is_valid, record.unit.complex_unit) = (true, Some(unit));
             (record.rts.player, record.rts.unit_id, record.rts.next) = (Some(me), id as u32, next);
             (record.unit.hit_points, record.complex.is_built) = (10, true);
+            record.rts.tile_xy = Some([0, 0]);
             world.player_mut(me).unwrap().buckets[bucket] = EeRtsUnitBucket { first: Some(handle), count: count + 1 };
         }
         let mut rts = EeRtsWorldFields { num_players: 3, ..Default::default() };

@@ -166,8 +166,7 @@ impl RecordUpdate<DoppelgangerId> for Observation {
                 }
             }
         }
-        (view.tile_x, view.tile_y) =
-            rec::unit_in(world, unit).map(|u| (u.rts.tile_x, u.rts.tile_y)).unwrap_or_default();
+        (view.tile_x, view.tile_y) = rec::unit_in(world, unit).map(|u| u.rts.tile_or_far().into()).unwrap_or_default();
         world.doppelganger_mut(id)?.complex = view;
         model
     }
@@ -612,7 +611,7 @@ mod tests {
         rec::unit_mut_in(&mut w, source).unwrap().unit.unit_class = None;
         ImageEdit::PackAmount(Some(source)).apply(&mut w, id);
         let rts = &mut rec::unit_mut_in(&mut w, source).unwrap().rts;
-        (rts.tile_x, rts.tile_y) = (-10000, 8);
+        rts.tile_xy = Some([-10000, 8]);
         let simple = Appearance::Simple { scale: 0., position: [1., 2., 3.] };
         assert_eq!(Observation { unit: Some(source), model, appearance: simple }.apply(&mut w, id), model);
         let d = &w.doppelganger(id).unwrap().complex;

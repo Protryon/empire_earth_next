@@ -328,7 +328,7 @@ impl MoveHost for ClsGame<'_> {
         .expect("a live unit")
     }
     fn unit_tile(&mut self, obj: Option<UnitHandle>, sim_world: &crate::World) -> Tile {
-        rec::with_unit_in(self.owner, obj, |u| [u.rts.tile_x, u.rts.tile_y], sim_world).unwrap_or([0, 0])
+        rec::with_unit_in(self.owner, obj, |u| u.rts.tile_or_far(), sim_world).unwrap_or([0, 0])
     }
     fn location(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GeTransformation {
         self.queries.location(unit, sim_world)
@@ -405,7 +405,7 @@ impl MoveHost for ClsGame<'_> {
                 if radius >= 2. {
                     (None, uu_ffi::unit_tiles_matching(world, b.key(), 0., None))
                 } else {
-                    (Some([b.rts.tile_x, b.rts.tile_y]), Vec::new())
+                    (Some(b.rts.tile_or_far()), Vec::new())
                 }
             } else {
                 (None, Vec::new())
@@ -498,18 +498,12 @@ impl MoveHost for ClsGame<'_> {
         // units round 19 (was the C++ case over EEFOFindNewTargetInMeleeRange): `EEFindNewTarget(the melee screen of
         // (unit, target), attack, unit, its tile, 1, target && target's class is_wall, 1)`
         use crate::units::uu_search::{game::ScreenedSearch, TargetScreen};
-        let range = crate::combat::cg_query::hit_distance_squared_for(
-            self.owner,
-            unit,
-            target,
-            (-10000.0, -10000.0),
-            sim_world,
-        );
+        let range = crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, None, sim_world);
         let (search, wall) = super::uu_cases::read_records_in(
             self.owner,
             |view| {
                 let world = view.0;
-                let tile = rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
+                let tile = rec::unit_in(world, unit).map_or((0, 0), |u| u.rts.tile_or_far().into());
                 let wall = rec::unit_in(world, target)
                     .and_then(|u| world.class(u.unit.unit_class?))
                     .is_some_and(|c| c.fields.is_wall);
@@ -544,7 +538,7 @@ impl MoveHost for ClsGame<'_> {
         let (map, kind, from, limit) = super::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
             self.owner,
             |world, u| {
-                let at = u.map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
+                let at = u.map_or((0, 0), |u| u.rts.tile_or_far().into());
                 let domains =
                     u.and_then(|u| world.class(u.unit.unit_class?)).map_or(Domains::NONE, |c| c.fields.domains);
                 let limit = u.map_or(50, |u| {

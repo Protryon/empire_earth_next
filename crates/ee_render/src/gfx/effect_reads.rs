@@ -273,7 +273,7 @@ pub(crate) fn try_unit_position_in(world: &ee_sim::World, u: &UnitView<'_>) -> O
     if u.is_complex() {
         return Some(position(&physical(u).location));
     }
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     Some(Ge3DPoint { x: x as i32 as f32 + 0.5, y: y as i32 as f32 + 0.5, z: u.tile_in(world)?.height() })
 }
 
@@ -454,7 +454,7 @@ impl Ask<'_> {
         self.unit.read(sim_world, |w, u| match u.complex_unit_in(w) {
             Some(c) => position(&physical(&c).location),
             None => {
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 Ge3DPoint {
                     x: x as i32 as f32 + 0.5,
                     y: y as i32 as f32 + 0.5,
@@ -511,7 +511,7 @@ impl Ask<'_> {
             let mut facts = EeGfxConfirmUnit { position: unit_position_in(w, &u), ..Default::default() };
             let class = u.class_in(w).expect("the unit's class");
             if class.tree() {
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 facts.tree = true;
                 facts.id = u.id() as i32;
                 facts.tile_size = class.unit_class().fields.tile_size as i32;
@@ -952,7 +952,7 @@ impl Ask<'_> {
                 (animation(&c), position(&p.location), Some((c.key(), p)))
             } else {
                 let class = u.class_in(world).expect("the unit's class");
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 let half = class.unit_class().fields.tile_size as f32 * 0.5;
                 (0, Ge3DPoint { x: half + x as f32, y: half + y as f32, z: 0.0 }, None)
             }

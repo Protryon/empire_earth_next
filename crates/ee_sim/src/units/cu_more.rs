@@ -291,7 +291,7 @@ pub fn face_toward_square<H: CuMoreHost + ?Sized>(
 /// tile, or for a walking or swimming unit, whose animation it switches by the water there.
 fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: Option<UnitHandle>) -> Option<[f32; 2]> {
     let at = [0, 1].map(|axis: usize| unit.physical_model.location.m[axis][3]);
-    if at.map(floor) != [unit.rts.tile_x, unit.rts.tile_y] {
+    if at.map(floor) != unit.rts.tile_or_far() {
         return None;
     }
     if matches!(i64::from(unit.complex.animation), super::cu_world::ANIMATION_WALK | super::cu_world::ANIMATION_SWIM) {
@@ -299,7 +299,7 @@ fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: Option
     }
     let target = world.units().get_by_handle(target)?;
     let class = target.unit.unit_class.and_then(|id| world.class(id));
-    let tile = [target.rts.tile_x, target.rts.tile_y].map(|tile| tile as f32);
+    let tile = target.rts.tile_or_far().map(|tile| tile as f32);
     let size = class.map_or(0, |c| c.fields.tile_size);
     let point = if size > 1 {
         tile.map(|corner| floor(corner + size as f32 * 0.5) as f32 + 0.5)

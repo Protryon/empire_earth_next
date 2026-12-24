@@ -147,7 +147,7 @@ impl Failure {
             .filter(|class| class.fields.is_transport())
             .map_or(0, |class| crate::units::cls_dispatch::unload_message(class.fields.category));
         let player = source.rts.player.and_then(|id| world.player_key(id));
-        Some(Failure { player, tile: (source.rts.tile_x, source.rts.tile_y), text })
+        Some(Failure { player, tile: source.rts.tile_or_far().into(), text })
     }
 }
 
@@ -193,8 +193,7 @@ mod tests {
         );
         assert_eq!(Failure::read(&world, unload.transport).unwrap().text, 0);
         let source = world.units_mut().get_mut(transport).unwrap();
-        source.rts.tile_x = 3;
-        source.rts.tile_y = 9;
+        source.rts.tile_xy = Some([3, 9]);
         source.rts.player = Some(owner);
         source.unit.unit_class = Some(class);
         assert_eq!(

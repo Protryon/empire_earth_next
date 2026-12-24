@@ -113,8 +113,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
 fn turrets_aim_at_a_simple_target_tile() {
     let mut world = crate::World::new();
     let mut simple = Box::new(crate::world::Unit::new(false));
-    simple.rts.tile_x = 3;
-    simple.rts.tile_y = 7;
+    simple.rts.tile_xy = Some([3, 7]);
     let (_, target) = world.units_mut().insert(simple, false);
     let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.goals_mut().set_kind_state(
@@ -245,8 +244,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
     w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let (id, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let u = w.units_mut().get_mut(id).unwrap();
-    u.rts.tile_x = 17;
-    u.rts.tile_y = 9;
+    u.rts.tile_xy = Some([17, 9]);
     u.unit.unit_class = Some(class);
     u.unit.complex_unit = Some(id);
     let members = |w: &crate::World| w.map().unwrap().unit_regions_ref().unwrap().region(2, 1).unwrap().clone();
@@ -379,8 +377,7 @@ fn horse_weather_preserves_daylight_edges_and_distinguishes_snow_from_storms() {
     map.tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::SNOW);
     w.install_map(map);
     let mut unit = crate::world::Unit::new(true);
-    unit.rts.tile_x = -2;
-    unit.rts.tile_y = 7;
+    unit.rts.tile_xy = Some([-2, 7]);
     let (id, handle) = w.units_mut().insert(Box::new(unit), true);
     for time in [0.075, 0.45, f32::NAN] {
         assert_eq!(UnitStep::new(&mut w, handle, false).breath_weather(time), BreathWeather::Cold);

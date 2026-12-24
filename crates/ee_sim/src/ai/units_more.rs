@@ -12,6 +12,7 @@
 //! data (the personality, the cheats, the behaviour table) are host ops. Area queries run on the borrowed world.
 #![allow(clippy::missing_safety_doc)]
 
+use crate::astar::kinds::MachineType;
 use crate::game_ids::{EEImprovementKind, ResourceType};
 use crate::ids::{ClassId, MapHandle, PlayerHandle, TechNodeId, TechTreeId, TechnologyId, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
@@ -303,11 +304,11 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     }
                     let show_tile = handle == g.me.key()
                         || all
-                        || (c.tile_xy().0 != NO_TILE && c.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)));
+                        || (c.tile_xy().is_some() && c.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)));
                     Some((
                         c.id() as i32,
                         c.is_built(),
-                        c.tile_xy(),
+                        c.tile_or_far(),
                         TypeName::read(state, class.unit_type() as i32),
                         show_tile,
                     ))
@@ -2194,7 +2195,7 @@ fn wall_path_tiles(s: StateRef, unit: UnitHandle, map: MapHandle, ends: [[i32; 2
             from,
             to,
             window,
-            1,
+            MachineType::LAND,
             0x32,
             Some(TilePlan::wall_pather()),
             sim_world,
@@ -2256,6 +2257,7 @@ fn route_request(
     from: [i32; 2],
     to: [i32; 2],
 ) -> i64 {
+    use crate::astar::kinds::MachineType;
     use crate::astar::modifier_obj::GraphPlanner;
     use crate::astar::request;
     let r = s.command().execute(|sim_world| {
@@ -2265,7 +2267,7 @@ fn route_request(
             (i64::from(from[0]), i64::from(from[1])),
             (i64::from(to[0]), i64::from(to[1])),
             &flags,
-            2,
+            MachineType::WATER,
             -1,
             Some(GraphPlanner::wall(enemy as u32, 0)),
             true,

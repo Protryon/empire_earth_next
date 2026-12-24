@@ -231,7 +231,7 @@ pub(super) fn run(
                     UnitKey::of(UnitHandle::from_u64(c.h)),
                     |world, unit| {
                         let route = world.patrol_groups().get(ee_sim::ids::PatrolGroupId::from_raw(route)?)?;
-                        route.closest(world.units(), [unit.rts.tile_x, unit.rts.tile_y])
+                        route.closest(world.units(), unit.rts.tile_or_far())
                     },
                     sim_world,
                 )

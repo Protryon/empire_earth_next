@@ -406,8 +406,7 @@ impl Driver {
                 unit.rts.unit_id = AMBIENT[i];
                 unit.rts.is_valid = true;
                 unit.tile_node = Some(Default::default());
-                unit.rts.tile_x = 1;
-                unit.rts.tile_y = 1;
+                unit.rts.tile_xy = Some([1, 1]);
                 unit.rts.player = Some(slot);
                 unit.unit.unit_class = Some(ambient_id);
                 unit.complex.command = Some(command);

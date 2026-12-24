@@ -767,7 +767,7 @@ pub mod game {
     use crate::units::uc_body::game::Game;
 
     fn square_footprint(world: &crate::World, objects: (Option<UnitClassHandle>, Option<UnitHandle>)) -> [i32; 4] {
-        let [x, y] = crate::units::rec::unit_in(world, objects.1).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+        let [x, y] = crate::units::rec::unit_in(world, objects.1).map_or([0, 0], |u| u.rts.tile_or_far());
         let size = world.unit_classes().by_handle(objects.0).map_or(0, |c| c.fields.tile_size);
         [x, y, size, size]
     }

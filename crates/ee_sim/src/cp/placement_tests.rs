@@ -30,7 +30,7 @@ pub(crate) struct Fake {
     pub terrain: Vec<TerrainType>,
     pub units: Vec<EeCpUnitInfo>,
     pub own: Vec<UnitHandle>,
-    pub town: Tile,
+    pub town: Option<Tile>,
     pub epoch: i32,
     pub threats: BTreeSet<Tile>,
     pub corner_queries: usize,
@@ -55,7 +55,7 @@ impl Default for Fake {
             terrain: vec![TerrainType::LAND; (SIZE * SIZE) as usize],
             units: Vec::new(),
             own: Vec::new(),
-            town: [CP_NO_TILE, CP_NO_TILE],
+            town: None,
             epoch: 1,
             threats: BTreeSet::new(),
             corner_queries: 0,
@@ -95,7 +95,7 @@ impl Fake {
             hit_points: 10,
             resource_amount: 100,
             complex: Some(handle),
-            complex_tile: t,
+            complex_tile: Some(t),
             complex_hit_points: 10,
             valid: 1,
             has_tile: 1,
@@ -134,7 +134,7 @@ impl PlaceHost for Fake {
             era: era(self.epoch),
             drop_off_distance: 6,
             tower_spacing: 1.0,
-            center: Some(self.town),
+            town: self.town,
             map_flags: Some(0),
         }
     }
@@ -162,7 +162,7 @@ impl PlaceHost for Fake {
                     hit_points: u.hit_points,
                     complex: u.complex,
                     foundation: (u.complex.is_some() && u.complex_built == 0 && u.complex_hit_points == 1)
-                        .then_some(u.complex_tile),
+                        .then(|| u.complex_tile.unwrap()),
                     land_building: u.land_building != 0,
                     wall: u.wall != 0,
                 }
@@ -515,17 +515,17 @@ fn town_center_and_units_near() {
     let house = h.add(known::unit::B_HOUSE, [3, 3], true);
     h.record(house).land_building = 1;
     place.unit_added(h.unit(house), Some(TerrainType::LAND));
-    assert_eq!(place.town, [CP_NO_TILE, CP_NO_TILE]);
+    assert_eq!(place.town, None);
     let citizen = h.add(known::unit::CITIZEN, [8, 9], true);
     place.unit_added(h.unit(citizen), Some(TerrainType::LAND));
-    assert_eq!(place.town, [8, 9]);
+    assert_eq!(place.town, Some([8, 9]));
     // a second class does not move it; a seen class is not asked again
     let other = h.add(0x50, [20, 20], true);
     place.unit_added(h.unit(other), Some(TerrainType::LAND));
-    assert_eq!(place.town, [8, 9]);
+    assert_eq!(place.town, Some([8, 9]));
     assert_eq!(place.rust.types_seen.len(), 3);
     place.reset();
-    assert_eq!(place.town, [CP_NO_TILE, CP_NO_TILE]);
+    assert_eq!(place.town, None);
     assert!(place.rust.types_seen.is_empty());
     h.add(tower_class(era(1)), [5, 5], true);
     assert!(has_tower_near(&mut h, [5, 8], 9.0) && !has_tower_near(&mut h, [5, 8], 8.9));
@@ -580,7 +580,7 @@ fn next_place_search_rings() {
 
 #[test]
 fn next_place_adjacent_prefers_the_touching_tile() {
-    let mut h = Fake { town: [5, 5], ..Default::default() };
+    let mut h = Fake { town: Some([5, 5]), ..Default::default() };
     let s = EeCpPlacement::default();
     let mine = h.add(0x60, [20, 20], false);
     let info = h.unit(mine);
@@ -595,7 +595,7 @@ fn next_place_adjacent_prefers_the_touching_tile() {
     };
     let area = SearchArea {
         size: h.class_size,
-        town: h.town,
+        town: h.town.unwrap(),
         continent: 1,
         adjacent: request
             .units
@@ -654,13 +654,13 @@ fn runway_search_resumes_after_threat_and_rechecks_the_remaining_tiles() {
 fn airport_end_and_wonder_rings() {
     let mut h = Fake::default();
     assert!(!is_near_airport_end(&mut h, [3, 3], 2, 2.0));
-    h.town = [20, 20];
+    h.town = Some([20, 20]);
     let mut out = [0, 0];
     // the wonder's site: ring 1 round the town; every ring listed after the find
     assert!(find_wonder_site(&mut h, 0x200, 2, &mut out));
     assert_eq!(out, [20, 22]);
     let mut out = [0, 0];
-    h.town = [CP_NO_TILE, CP_NO_TILE];
+    h.town = None;
     assert!(!find_wonder_site(&mut h, 0x200, 2, &mut out));
 }
 
@@ -671,23 +671,23 @@ fn placement_snapshots_survive_arrival_restore_and_reset() {
     let unit = EeCpUnitInfo { has_class: 1, hit_points: 1, unit_type: 12, tile: [8, 9], ..Default::default() };
     Arc::make_mut(&mut current).unit_added(unit, Some(WATER));
     Arc::make_mut(&mut current).unit_added(unit, Some(TerrainType::LAND));
-    assert_eq!(current.town, [CP_NO_TILE; 2]);
+    assert_eq!(current.town, None);
     let at_sea = current.clone();
     let live = Arc::make_mut(&mut current);
     live.unit_added(EeCpUnitInfo { unit_type: known::unit::CITIZEN, ..unit }, None);
     live.rust.site_tiles_collected = true;
     live.rust.space_sites.push([4, 5]);
     live.restore_sites(EeCpPlacement { water_sites: vec![[7, 6]], ..Default::default() });
-    assert_eq!(live.town, [8, 9]);
+    assert_eq!(live.town, Some([8, 9]));
     assert!(live.rust.site_tiles_collected);
     assert!(live.rust.space_sites.is_empty());
     assert_eq!(live.rust.types_seen.len(), 2);
-    assert_eq!(at_sea.town, [CP_NO_TILE; 2]);
+    assert_eq!(at_sea.town, None);
     assert_eq!(at_sea.rust.types_seen.len(), 1);
     let before_reset = current.clone();
     Arc::make_mut(&mut current).reset();
-    assert_eq!(before_reset.town, [8, 9]);
-    assert_eq!(current.town, [CP_NO_TILE; 2]);
+    assert_eq!(before_reset.town, Some([8, 9]));
+    assert_eq!(current.town, None);
     assert!(current.rust.types_seen.is_empty());
     assert_eq!(current.rust.water_sites, [[7, 6]]);
 }
@@ -697,7 +697,7 @@ fn placement_snapshots_survive_arrival_restore_and_reset() {
 fn placement_object_layout() {
     use super::placement::EeCpPlacementObj;
     let obj = EeCpPlacementObj::new(PlayerHandle::fixture(42));
-    assert_eq!(obj.town_tile(), [CP_NO_TILE, CP_NO_TILE]);
+    assert_eq!(obj.town_or_far(), [CP_NO_TILE, CP_NO_TILE]);
     assert_eq!(obj.player, PlayerHandle::fixture(42));
 }
 
@@ -800,7 +800,7 @@ fn farm_uses_first_unbuilt_complex_foundation_in_roster_order() {
         u.complex_hit_points = 1;
     }
     h.units[0].complex_built = 1;
-    h.units[1].complex_tile = [11, 12];
+    h.units[1].complex_tile = Some([11, 12]);
     assert!(find_site(&mut h, &sites, known::unit::B_FARM, &mut at));
     assert_eq!(at, [11, 12]);
     h.units[1].complex = None;

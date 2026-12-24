@@ -469,16 +469,16 @@ mod tests {
         fn handle(&self, id: i32) -> Option<UnitHandle> {
             UnitHandle::from_u64(id as u64)
         }
-        fn unit_tile(&self, id: i32) -> (i32, i32) {
-            match id {
+        fn unit_tile(&self, id: i32) -> Option<(i32, i32)> {
+            Some(match id {
                 0 => (0, 0),
                 1 => (5, 1),
                 3 => (5, 0),
                 _ => (20, 20),
-            }
+            })
         }
         fn nearest_tile(&self, id: i32, _: i32) -> (i32, i32) {
-            self.unit_tile(id)
+            self.unit_tile(id).expect("a placed unit")
         }
         fn line_of_sight(&self, _: i32) -> f32 {
             1.5

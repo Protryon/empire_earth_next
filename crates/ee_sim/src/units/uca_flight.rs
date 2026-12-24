@@ -390,13 +390,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         enemy: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> f32 {
-        crate::combat::cg_query::hit_distance_squared_for(
-            self.records.owner,
-            unit,
-            enemy,
-            (-10000., -10000.),
-            sim_world,
-        )
+        crate::combat::cg_query::hit_distance_squared_for(self.records.owner, unit, enemy, None, sim_world)
     }
     fn install_return(
         &mut self,

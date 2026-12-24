@@ -688,7 +688,7 @@ impl PlayerMutation for LoadTown {
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let cp = world.player_by_handle_mut(self.0)?.computer_mut()?;
         let placement = cp.objects.placement.as_mut()?;
-        Arc::make_mut(placement).town = self.1;
+        Arc::make_mut(placement).town = super::placement::named_tile(self.1);
         Some(placement.clone())
     }
 }
@@ -1229,7 +1229,7 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
         _ => return None,
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);
-    let tile = (u.rts_fields().tile_x, u.rts_fields().tile_y);
+    let tile = u.rts_fields().tile_or_far().into();
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
         let note = crate::units::uu_note::Note::begin(world, 40);
@@ -1696,8 +1696,8 @@ pub(crate) fn clear_in(cp: Cp<'_>, sim_world: &mut crate::World) {
 fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, roster: &RestoreRoster) -> i32 {
     let scope = pc::placement_in(world, &ctx.session.recording, ctx.player, plce::RESTORE);
     let player = world.player_by_handle(ctx.player).expect("registered player");
-    let center = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
-    let sites = center.map(|town| pg::restored_sites(world, ctx, town));
+    let town = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
+    let sites = town.map(|town| pg::restored_sites(world, ctx, town));
     let player = world.player_by_handle_mut(ctx.player).expect("registered player");
     let placement = &mut player.computer_mut().expect("computer player").objects.placement;
     if let (Some(p), Some(sites)) = (placement.as_mut(), sites) {
@@ -1748,7 +1748,7 @@ impl PlayerMutation for RestoreRoster {
             .units_in(world)
             .filter_map(|u| {
                 let c = u.class_in(world);
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 let terrain = match self.links {
                     ManagerLinks::Live => u.tile_in(world).map(|t| t.terrain_type()),
                     // The private arena has saved coordinates, but no
@@ -1757,7 +1757,7 @@ impl PlayerMutation for RestoreRoster {
                 };
                 ops::stranded(
                     self.version,
-                    x as i32,
+                    u.tile_xy().is_some(),
                     u.complex_key_in(world).is_some(),
                     terrain,
                     c.map_or(0, |c| c.unit_type()) as u32,
@@ -1915,7 +1915,7 @@ impl save::Sections for SaveCtx<'_> {
         placement_file(self, file, false, sim_world)
     }
     fn town_tile(&self) -> [i32; 2] {
-        self.placement.as_ref().map_or([0; 2], |p| p.town)
+        self.placement.as_ref().map_or([0; 2], |p| p.town_or_far())
     }
     fn set_town_tile(&mut self, tile: [i32; 2], sim_world: &mut crate::World) {
         self.placement = None;

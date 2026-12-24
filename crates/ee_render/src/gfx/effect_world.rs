@@ -119,7 +119,8 @@ pub(crate) fn glow_area(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> EeGfxGlo
     let (x, y) = window.origin;
     let (width, height) = window.size;
     let unit = unit_of(ask, world).expect("live unit");
-    EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x: unit.rts.tile_x, tile_y: unit.rts.tile_y }
+    let [tile_x, tile_y] = unit.rts.tile_or_far();
+    EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x, tile_y }
 }
 
 // ---- the effect's unit
@@ -196,7 +197,7 @@ pub(crate) fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Opt
     let sites = farm_drop_sites_in(world, Some(farm));
     let first = units.get_by_handle(*sites.first()?)?;
     let site = units.get(first.unit.complex_unit?)?;
-    Some((site.rts.tile_x, site.rts.tile_y))
+    Some(site.rts.tile_or_far().into())
 }
 
 /// The farm unit's crop variant stored (`cloaked`).

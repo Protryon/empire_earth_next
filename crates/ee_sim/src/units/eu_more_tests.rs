@@ -40,7 +40,7 @@ impl Lifecycle for Fixture {
         let unit = self.unit(u);
         assert_eq!(unit.rts.object_kind, ObjectKind::ComplexUnit);
         assert_eq!(unit.rts.unit_id, u32::MAX);
-        assert_eq!(unit.rts.tile_x, -10000);
+        assert_eq!(unit.rts.tile_or_far()[0], -10000);
         assert_eq!(unit.unit.hit_points, 0);
         assert!(unit.waypoints.is_some());
         self.log.push(ComplexReset)
@@ -123,9 +123,9 @@ fn copy_from_scales_the_health_fraction() {
 #[test]
 fn the_inits() {
     let mut h = Fixture::new();
-    let u = create_simple(&mut h.world, None, [-2, 3], None);
+    let u = create_simple(&mut h.world, None, Some([-2, 3]), None);
     let id = h.world.units().id_of_handle(u).unwrap();
-    assert_eq!((h.unit(u).rts.tile_x, h.unit(u).rts.tile_y), (-2, 3));
+    assert_eq!(h.unit(u).rts.tile_xy, Some([-2, 3]));
     assert_eq!(h.unit(u).rts.object_kind, ObjectKind::Unit);
     assert!(h.unit(u).rts.is_valid);
     assert!(h.unit(u).rts.tile_node.is_none());
@@ -149,7 +149,7 @@ fn clear_and_last_dereference_in_the_originals_order() {
     unit.rts.is_valid = true;
     let (id, u) = publish(&mut h.world, unit, false, true);
     assert_eq!(h.unit(u).rts.object_kind, ObjectKind::Unit);
-    assert_eq!(h.unit(u).rts.tile_y, -10000);
+    assert_eq!(h.unit(u).rts.tile_or_far()[1], -10000);
     h.world.units_mut().get_mut(id).unwrap().rts.is_valid = true;
     h.log.clear();
     clear(rec::unit_mut_in(&mut h.world, u).unwrap());
@@ -186,7 +186,7 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     assert_eq!(h.unit(u).complex.flight_time, 12);
     UnitEdit::SurvivedHit(1).apply_in(&mut h.world, u);
     assert_eq!(h.unit(u).unit.hit_points, 1);
-    UnitEdit::Tile(10, 20).apply_in(&mut h.world, u);
+    UnitEdit::Tile(Some((10, 20))).apply_in(&mut h.world, u);
     assert_eq!(h.unit(u).complex.flight_time, 0);
     assert_eq!(h.unit(u).rts.tile, None);
     h.world.units_mut().get_mut(id).unwrap().rts.is_valid = false;

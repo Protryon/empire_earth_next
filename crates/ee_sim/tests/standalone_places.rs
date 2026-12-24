@@ -98,7 +98,7 @@ fn world() -> Rc<WorldStore> {
                 unit.rts.is_valid = true;
                 let (x, y) = (24 + number as i32, 26 + 6 * i32::from(id.raw()));
                 assert!(world.map().unwrap().tile(x.into(), y.into()).is_some());
-                (unit.rts.tile_x, unit.rts.tile_y) = (x, y);
+                unit.rts.tile_xy = Some([x, y]);
                 unit.unit.hit_points = 50;
                 unit.unit.unit_class = Some(ClassId::new(class));
                 unit.complex.is_commandable = true;

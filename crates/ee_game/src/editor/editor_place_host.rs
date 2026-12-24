@@ -185,7 +185,7 @@ impl PlacementHost for Host<'_> {
     fn lift(&mut self, unit: SavedUnitId, world: &mut World) {
         let Some(owner) = self.world() else { return };
         let Some(unit) = handle(unit, world) else { return };
-        ee_sim::units::eu_body::game::move_to_in(owner, unit, (-10000, -10000), true, world);
+        ee_sim::units::eu_body::game::move_to_in(owner, unit, None, true, world);
     }
 
     fn moved_unit(&self, unit: SavedUnitId, world: &World) -> Option<MovedUnit> {
@@ -200,7 +200,8 @@ impl PlacementHost for Host<'_> {
     fn move_to(&mut self, unit: SavedUnitId, [x, y]: [i32; 2], world: &mut World) {
         let Some(owner) = self.world() else { return };
         let Some(target) = complex_handle(unit, world).or_else(|| handle(unit, world)) else { return };
-        ee_sim::units::eu_body::game::move_to_in(owner, target, (x.into(), y.into()), true, world);
+        let to = ee_sim::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(x, y);
+        ee_sim::units::eu_body::game::move_to_in(owner, target, to.map(|xy| xy.map(i64::from).into()), true, world);
     }
 
     fn set_location(&mut self, unit: SavedUnitId, t: &GeTransformation, world: &mut World) {
