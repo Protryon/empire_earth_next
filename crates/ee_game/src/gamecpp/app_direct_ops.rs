@@ -132,7 +132,7 @@ mod imp {
         }
     }
     pub(crate) fn new_data_preloading(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-        crate::preload::preload_construct(owner, ee_base::ts::ThreadPriority::Normal, sim_world);
+        crate::preload::preload_construct(owner, sim_world);
     }
     pub(crate) fn preload_delete(preload: &crate::preload_queue::PreloadQueue, sim_world: &mut ee_sim::World) {
         exec(AppCmd::PreloadDelete(preload), sim_world);
@@ -163,6 +163,6 @@ mod imp {
         owner: &'static crate::sim_world::WorldCell,
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        crate::rts::graphics::construct_direct(owner, shared.clone(), ee_base::ts::ThreadPriority::Normal);
+        crate::rts::graphics::construct_direct(owner, shared.clone());
     }
 }

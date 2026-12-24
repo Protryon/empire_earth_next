@@ -8,7 +8,7 @@ use crate::sim_world::ReleasedWorld;
 use ee_sim::ids::NetSlot;
 use ee_sim::units::graphics_needed::GraphicsNeeded;
 
-use ee_base::ts::{Event, MessageThread};
+use ee_base::ts::{set_priority, Event, MessageThread, ThreadPriority};
 use ee_base::util::fp;
 
 #[derive(Clone, Copy)]
@@ -43,8 +43,8 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
             load_technology(dispatch.owner, parameter1, ee_sim::ids::TechnologyId::new(parameter2 as isize as i32))
         }
         MESSAGE_LOAD_GAME => {
-            if let Some(loader) = dispatch.queue.current() {
-                load_game(dispatch.owner, &loader.thread, parameter1 != 0, parameter2 != 0);
+            if dispatch.queue.current().is_some() {
+                load_game(dispatch.owner, parameter1 != 0, parameter2 != 0);
             }
         }
         MESSAGE_QUEUE_DONE => {
@@ -58,20 +58,14 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
 
 /// `LoadGame`: the game world built from the current game options with the load progress, then loaded reported to
 /// the host; on failure the game exits and shows the error.
-fn load_game(
-    owner: &'static crate::sim_world::WorldCell,
-    thread: &MessageThread,
-    skip_game_media: bool,
-    clear_world: bool,
-) {
+fn load_game(owner: &'static crate::sim_world::WorldCell, skip_game_media: bool, clear_world: bool) {
     let (mut options, load_type) = owner.command(|sim_world| {
         let epochs = sim_world.tech().epoch_count();
         let mut options = crate::gamecpp::options::constructed(epochs);
         crate::gamecpp::options::assign(&mut options, &sim_world.lobby_options, epochs);
         (options, sim_world.lobby_options.fields.load_type)
     });
-    let priority = thread.priority();
-    thread.set_priority(ee_base::ts::ThreadPriority::AboveNormal);
+    set_priority(ThreadPriority::AboveNormal);
     // TEST ONLY: the fixture's start hold (the loading screen as it opens: no progress, no status yet)
     #[cfg(feature = "test_profile")]
     crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Start);
@@ -164,7 +158,7 @@ fn load_game(
             crate::gamecpp::session_objs::with_current_client(|t| t.has_loaded = true);
         }
     }
-    thread.set_priority(priority);
+    set_priority(ThreadPriority::Normal);
     drop(options);
 }
 
@@ -232,11 +226,7 @@ fn preload_main(dispatch: Dispatch<'_>) {
 
 /// Publish the worker before its first receive. The worker takes the same
 /// mutex at startup. No event wait holds this mutex.
-pub fn preload_construct(
-    owner: &'static crate::sim_world::WorldCell,
-    priority: ee_base::ts::ThreadPriority,
-    _sim_world: &mut ee_sim::World,
-) {
+pub fn preload_construct(owner: &'static crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {
     use crate::gamecpp::gameops_direct::verify;
     let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));
     let loader = owner.preload.start(|| {
@@ -254,7 +244,6 @@ pub fn preload_construct(
             return;
         }
     };
-    loader.thread.set_priority(priority);
     loader.created.wait();
 }
 

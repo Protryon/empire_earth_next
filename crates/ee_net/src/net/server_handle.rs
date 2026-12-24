@@ -149,8 +149,8 @@ impl<M: Message> ServerHost for ServerAdapter<M> {
     fn wait_any_real(&self, events: &[&native::Event], timeout: Option<Duration>) -> WaitAny {
         native::wait_any_real(events, timeout)
     }
-    fn thread_priority(&self, t: &native::Thread) {
-        native::thread_priority(t)
+    fn time_critical(&self) {
+        native::time_critical()
     }
     fn sleep(&self, ms: u32) {
         native::sleep(ms)
