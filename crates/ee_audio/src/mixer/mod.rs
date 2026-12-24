@@ -9,5 +9,7 @@ pub mod device;
 
 pub mod plugin;
 
-pub use mixer::{ChannelState, MixStats, Mixer, MusicSource, OutputSettings, Sample, SampleData, SampleState};
-pub use plugin::{MixerCode, MixerPlugin, OutputMixer};
+pub use mixer::{
+    ChannelState, MixStats, Mixer, MixerRefusal, MusicSource, OutputSettings, Sample, SampleData, SampleState,
+};
+pub use plugin::{MixerPlugin, OutputMixer};

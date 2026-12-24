@@ -380,14 +380,14 @@ impl SettingsActions for SettingsSession {
     fn ui_music_volume(&mut self, volume: f32) {
         game_calls::ui_music_volume(&mut Ffi, volume)
     }
-    fn set_conductor_volume(&mut self, volume: f32, _: &mut ee_sim::World) -> i32 {
-        game_view::set_conductor_volume(&mut Ffi, volume)
+    fn set_conductor_volume(&mut self, volume: f32, _: &mut ee_sim::World) {
+        game_view::set_conductor_volume(&mut Ffi, volume);
     }
     fn conductor_volume(&mut self, _: &mut ee_sim::World) -> f32 {
         game_view::conductor_volume(&mut Ffi)
     }
-    fn set_master_volume(&mut self, volume: f32, _: &mut ee_sim::World) -> i32 {
-        game_view::set_master_volume(&mut Ffi, volume)
+    fn set_master_volume(&mut self, volume: f32, _: &mut ee_sim::World) {
+        game_view::set_master_volume(&mut Ffi, volume);
     }
     fn master_volume(&mut self, _: &mut ee_sim::World) -> f32 {
         game_view::master_volume(&mut Ffi)

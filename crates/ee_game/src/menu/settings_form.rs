@@ -81,7 +81,7 @@ pub const EE_SCREENS_OP_SRAND_TIME: u32 = 0x136; // srand(TMGetTime())
 #[cfg(test)]
 pub const EE_SCREENS_OP_RAND: u32 = 0x137; // -> rand()
 #[cfg(test)]
-pub const EE_SCREENS_GAME_CONDUCTOR_VOLUME: u32 = 0x140; // (bits) -> SetVolume's result
+pub const EE_SCREENS_GAME_CONDUCTOR_VOLUME: u32 = 0x140; // (bits)
 #[cfg(test)]
 pub const EE_SCREENS_GAME_GET_CONDUCTOR_VOLUME: u32 = 0x141; // -> bits
 #[cfg(test)]
@@ -93,7 +93,7 @@ pub const EE_SCREENS_GAME_GET_CONDUCTOR_STATE: u32 = 0x144; // -> GetConductorSt
 #[cfg(test)]
 pub const EE_SCREENS_GAME_UI_MUSIC_VOLUME: u32 = 0x145; // (bits) gUIManager->SetMusicVolume
 #[cfg(test)]
-pub const EE_SCREENS_GAME_MASTER_VOLUME: u32 = 0x146; // (bits) -> SetMasterVolume's result
+pub const EE_SCREENS_GAME_MASTER_VOLUME: u32 = 0x146; // (bits)
 #[cfg(test)]
 pub const EE_SCREENS_GAME_GET_MASTER_VOLUME: u32 = 0x147; // -> bits
 #[cfg(test)]
@@ -303,9 +303,9 @@ pub trait SettingsActions: SettingsHost {
     fn conductor_enabled(&mut self, world: &mut ee_sim::World) -> bool;
     fn set_conductor_enabled(&mut self, enabled: bool, world: &mut ee_sim::World);
     fn ui_music_volume(&mut self, volume: f32);
-    fn set_conductor_volume(&mut self, volume: f32, world: &mut ee_sim::World) -> i32;
+    fn set_conductor_volume(&mut self, volume: f32, world: &mut ee_sim::World);
     fn conductor_volume(&mut self, world: &mut ee_sim::World) -> f32;
-    fn set_master_volume(&mut self, volume: f32, world: &mut ee_sim::World) -> i32;
+    fn set_master_volume(&mut self, volume: f32, world: &mut ee_sim::World);
     fn master_volume(&mut self, world: &mut ee_sim::World) -> f32;
 }
 
@@ -960,11 +960,10 @@ pub fn dispatch<H: SettingsActions>(
         SettingsEvent::MusicVolume => {
             // the slider's value as an unsigned long times 0.01 (a negative value wraps)
             let volume = host.range(Id::MusicVolume) as u32 as f32 * 0.01f32;
-            let result = host.set_conductor_volume(volume, sim_world);
+            host.set_conductor_volume(volume, sim_world);
             if host.conductor_enabled(sim_world) {
                 host.ui_music_volume(volume);
             }
-            return result;
         }
         SettingsEvent::AcceptInMenu => {
             let (result, _) = apply_settings(host, state, sim_world);
@@ -1004,7 +1003,7 @@ pub fn dispatch<H: SettingsActions>(
         }
         SettingsEvent::SoundVolume => {
             let volume = host.entity_range() as u32 as f32 * 0.01f32;
-            return host.set_master_volume(volume, sim_world);
+            host.set_master_volume(volume, sim_world);
         }
         SettingsEvent::TestSound => {
             let r = host.random() as i32;

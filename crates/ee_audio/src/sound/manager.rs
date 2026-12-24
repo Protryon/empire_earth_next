@@ -11,45 +11,29 @@ use std::num::NonZeroUsize;
 
 use ee_base::random::{float_to_long, URandom};
 
-use crate::mixer::{ChannelState, MixerCode, Sample};
+use crate::mixer::{ChannelState, MixerRefusal, Sample};
 use crate::sound::msvc_sort;
 
 /// The priority of a category that was given none, and of no category: below every other.
 const LOWEST_PRIORITY: u32 = u32::MAX;
-pub(crate) const OK: i32 = 0;
-pub(crate) const FAILED: i32 = 9;
-/// `SetCategoryPriority`'s answer for a category that does not exist.
-pub(crate) const NO_CATEGORY: i32 = -1;
 
-/// Why a sound manager call failed. Each engine code a caller can see stays its own variant, and [`SoundError::code`]
-/// gives it back where a caller passes it on.
+/// Why a sound manager call failed. Each number of the original's that a caller can see stays its own variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SoundError {
     /// The manager refused: `Unload` of a sample that is not loaded, `SetMaxChannels(0)` (`kErrorFailed`).
     Failed,
     /// `SetCategoryPriority` of a category that does not exist (-1).
     NoCategory,
-    /// The mixer plug-in's own non-OK code (a sample's volume, pan or pitch, the channels, the master volume, the
+    /// The mixer refused (a sample's volume, pan or pitch, the channels, the master volume, the
     /// latency, the mix-ahead).
-    Mixer(i32),
+    Mixer(MixerRefusal),
     /// The handle names no sound manager: never made, or destroyed (`kErrorFailed`, as the facade answered).
     Invalid,
 }
 
-impl SoundError {
-    /// The engine's code.
-    pub const fn code(self) -> i32 {
-        match self {
-            SoundError::Failed | SoundError::Invalid => FAILED,
-            SoundError::NoCategory => NO_CATEGORY,
-            SoundError::Mixer(code) => code,
-        }
-    }
-}
-
-impl From<MixerCode> for SoundError {
-    fn from(MixerCode(code): MixerCode) -> Self {
-        SoundError::Mixer(code)
+impl From<MixerRefusal> for SoundError {
+    fn from(refusal: MixerRefusal) -> Self {
+        SoundError::Mixer(refusal)
     }
 }
 
@@ -58,18 +42,13 @@ impl std::fmt::Display for SoundError {
         match self {
             SoundError::Failed => f.write_str("the sound manager refused the call"),
             SoundError::NoCategory => f.write_str("no such sound category"),
-            SoundError::Mixer(code) => write!(f, "the mixer failed ({code})"),
+            SoundError::Mixer(refusal) => write!(f, "the mixer refused the call ({refusal:?})"),
             SoundError::Invalid => f.write_str("no such sound manager"),
         }
     }
 }
 
 impl std::error::Error for SoundError {}
-
-/// A result as the engine's code (`kErrorOK` for success).
-pub fn result_code(r: Result<(), SoundError>) -> i32 {
-    r.map_or_else(SoundError::code, |()| OK)
-}
 
 /// An `SESMInstanceNode`: a slot of the engine's node pool, counted from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,9 +205,9 @@ pub trait Host {
     fn sample_pan(&self, s: Sample) -> f32;
     fn sample_pitch(&self, s: Sample) -> f32;
     /// Through the mixer.
-    fn sample_set_volume(&mut self, s: Sample, v: f32) -> Result<(), MixerCode>;
-    fn sample_set_pan(&mut self, s: Sample, v: f32) -> Result<(), MixerCode>;
-    fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerCode>;
+    fn sample_set_volume(&mut self, s: Sample, v: f32) -> Result<(), MixerRefusal>;
+    fn sample_set_pan(&mut self, s: Sample, v: f32) -> Result<(), MixerRefusal>;
+    fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerRefusal>;
     /// The mixer channel the sample is on.
     fn sample_channel(&self, s: Sample) -> Option<u32>;
     /// `SESample::SetMixerChannel(-1)`: the sample's own mark, without a change to the channel.
@@ -253,11 +232,11 @@ pub trait Host {
     fn playback_state(&mut self, s: Sample) -> ChannelState;
     /// `SPIMGetSamplePlayBackTime`: (total, remaining) milliseconds.
     fn playback_time(&mut self, s: Sample) -> (i32, i32);
-    fn set_channel_sample(&mut self, channel: u32, s: Sample) -> Result<(), MixerCode>;
+    fn set_channel_sample(&mut self, channel: u32, s: Sample) -> Result<(), MixerRefusal>;
     fn play_channel(&mut self, channel: u32);
     fn stop_all_channels(&mut self);
     fn destroy_channels(&mut self);
-    fn create_channels(&mut self, count: u32) -> Result<(), MixerCode>;
+    fn create_channels(&mut self, count: u32) -> Result<(), MixerRefusal>;
 }
 
 /// `SESMCategory`.
@@ -1411,7 +1390,6 @@ mod tests {
         assert_eq!(m.set_category_percentage(CategoryId(0), 0.0), 1);
         assert_eq!(m.set_category_priority(CategoryId(0), 3), Ok(()));
         assert_eq!(m.set_category_priority(CategoryId(7), 3), Err(SoundError::NoCategory));
-        assert_eq!(SoundError::NoCategory.code(), -1);
         assert_eq!(m.category_priority(Some(CategoryId(0))), 3);
         assert_eq!(m.category_priority(Some(CategoryId(9))), LOWEST_PRIORITY);
     }
@@ -1513,7 +1491,6 @@ mod tests {
         assert_eq!(h.live_samples(), 0);
         assert_eq!(m.unload(&mut h, s), Err(SoundError::Failed));
         assert_eq!(m.unload(&mut h, SampleId(5)), Err(SoundError::Failed));
-        assert_eq!(SoundError::Failed.code(), FAILED);
     }
 
     #[test]
