@@ -22,10 +22,10 @@
 pub mod boxsel;
 pub mod cast;
 pub mod comms;
-pub mod compound;
 mod effect;
 pub mod ffi;
 pub mod force;
+pub mod game;
 pub mod host;
 pub mod lobby;
 pub mod orders;

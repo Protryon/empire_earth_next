@@ -1,0 +1,44 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -455,6 +455,33 @@
+     end
+ end
+
++-- The gun may already be outside return fire while escorts are
++-- fighting a sortie. Answer a tower only from this firing position.
++local function reply(g, recs, view)
++    local h = g.shelter
++    if not h or G.committed[h.gun] or h.until_ms <= view.time then return end
++    local t = ai.unit(h.id)
++    local gun = ai.unit(h.gun)
++    if not t or not t.armed or not t.type:find("^b_guard_tower_") or not gun or not weapon[gun.type]
++            or (g.target ~= 0 and g.target ~= t.player) or t.player == ai.me() then return end
++    local dd = d2(gun.x, gun.y, t.x, t.y)*10000
++    if dd <= (t.range+100)^2 or dd > gun.range^2 or not ai.can_hurt(gun.type, t.type)
++            or G.defended(G.defences_near(gun.x, gun.y, 24, 1), gun.x, gun.y) then return end
++    local n = 0
++    for _, u in ipairs(recs) do
++        if not weapon[u.type] and (u.attack or 0) > 0 and near(gun.x, gun.y, u.x, u.y, 9) then
++            n = n+1
++        end
++    end
++    if n < 3 then return end
++    if gun.action ~= "attack" or gun.target ~= t.id then
++        if ai.attack({gun.id}, t.id) ~= "ok" then return end
++        print(string.format("classic_lua fort.reply group=%d gun=%d target=%d at=%d,%d range=%d reply=%d n=%d",
++            g.id, gun.id, t.id, gun.x, gun.y, gun.range, t.range, n))
++    end
++    G.committed[gun.id], g.aims[gun.id] = true, nil
++end
++
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+@@ -463,6 +490,7 @@
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end
++    reply(g, recs, view)
+     if g.task == "raid" then return end
+     local now, towers = view.time, nil
+     for _, c in ipairs(cands) do

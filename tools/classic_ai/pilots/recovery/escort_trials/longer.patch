@@ -1,0 +1,19 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -419,7 +419,7 @@
+                 h = {gx=g.x, gy=g.y, task=g.task, gun=gun.id, id=tower.id, waiting={}}
+                 g.shelter = h
+             end
+-            h.x, h.y, h.until_ms = x, y, now + 8000
++            h.x, h.y, h.until_ms = x, y, now + 22000
+             for _, u in ipairs(recs) do
+                 if hits[u.id] == tower.id and not G.committed[u.id]
+                         and not weapon[u.type] and (u.attack or 0) > 0 then
+@@ -454,7 +454,6 @@
+         end
+     end
+ end
+-
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)

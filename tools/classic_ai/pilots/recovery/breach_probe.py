@@ -33,6 +33,11 @@ CASES = {
     "solo": (3, 0, 4, "attack", 1, 1, 0),
     "open": (3, 14, 4, "attack", 0, 1, 0),
     "sortie": (3, 14, 4, "attack", 1, 1, 4),
+    "cover_cross": (3, 14, 4, "attack", 2, 1, 4),
+    "cover_cross_axis": (1, 14, 4, "attack", 2, 1, 4, 0, "axis", 1),
+    "cover_cross_rush": (3, 14, 4, "attack", 2, 1, 4, 0, "rush", 1),
+    "pursuit": (3, 14, 4, "attack", 2, 1, 6, 0, "pursuit", 1),
+    "pursuit_one": (1, 14, 4, "attack", 2, 1, 6, 0, "pursuit", 1),
     "lead": (3, 14, 4, "attack", 2, 1, 0, 1),
     "follow": (3, 14, 4, "attack", 2, 1, 0, 2),
     "rush": (3, 14, 4, "attack", 1, 1, 0, 0, "rush"),
@@ -103,6 +108,7 @@ def measure(lines, case):
     guns, foot, depth, task, guards, goal, riders, *split = CASES[case]
     layout = split[1] if len(split) > 1 else None
     wounded = None
+    home = retry = sortie_ms = reform = None
     other = None
     members, sites, lost, crossed, through = {}, {}, {}, {}, {}
     formation = geometry = sample = sortie = None
@@ -123,6 +129,14 @@ def measure(lines, case):
             d = fields(event)
             if name == "geometry":
                 geometry = int(d["x"]), int(d["y"]), int(d["half"])
+            elif name == "home":
+                if home or layout != "pursuit":
+                    raise ValueError("unexpected retreat point")
+                home = point(d["at"])
+            elif name == "retry":
+                if retry or not reform or ms-reform < 30000 or int(d["n"]) < 1:
+                    raise ValueError("attack resumed without regrouping")
+                retry = ms
             elif name in ("member", "site"):
                 table = members if name == "member" else sites
                 if d["id"] in table or int(d["hp"]) <= 0:
@@ -154,7 +168,14 @@ def measure(lines, case):
                     raise ValueError("missing initial tower hit")
                 wounded = ms
             elif name == "sortie":
+                if sortie:
+                    raise ValueError("duplicate sortie")
                 sortie = int(d["n"]), d["target"]
+                sortie_ms = ms
+        if event.startswith("next next.print classic_lua fort.reform "):
+            if seat != "p1" or (home and point(fields(event)["back"]) != home):
+                raise ValueError("wrong retreat point")
+            reform = reform or ms
         if event.startswith("next next.print group flee "):
             fled = fled or ms
         if event.startswith("next next.print classic_lua fort.passage "):
@@ -182,7 +203,7 @@ def measure(lines, case):
     improved = len(split) > 2
     if not formation or not geometry or not sample or formation < (138000 if improved else 18000):
         raise ValueError("missing group")
-    if bool(wounded) != (layout == "rush"):
+    if bool(wounded) != (layout in ("rush", "pursuit")):
         raise ValueError("missing or unexpected wounded soldier")
     if improved and any(int(d["range"]) != 600 for d in sites.values() if d["class"] == TOWER):
         raise ValueError("tower did not receive the range upgrade")
@@ -192,6 +213,11 @@ def measure(lines, case):
                                                 members.get(sortie[1], {}).get("class") != GUN):
         raise ValueError("missing or misdirected sortie")
     x, y, half = geometry
+    if layout == "pursuit":
+        if not home or abs(x-home[0]) > 3 or not 19 <= home[1]-y <= 22:
+            raise ValueError("missing or exposed retreat point")
+        if sortie_ms < wounded or (reform and reform < wounded):
+            raise ValueError("sortie or retreat before tower contact")
     expected = [(WALL, x+i, y) for i in range(-half, half+1)]
     if layout == "double":
         expected.extend((WALL, x+i, y-7) for i in range(-half, half+1))
@@ -231,7 +257,8 @@ def measure(lines, case):
                 deep_foot=sum(i in through and members[i]["class"] == FOOT for i in breach),
                 first_deep_ms=arrived[0] if arrived else None,
                 half_deep_ms=arrived[(guns+foot-1)//2] if len(arrived)*2 >= guns+foot else None,
-                last_deep=int(sample["arrived"]), last_beyond=int(sample["beyond"]), roster=roster)
+                last_deep=int(sample["arrived"]), last_beyond=int(sample["beyond"]), roster=roster,
+                home=home, sortie_ms=sortie_ms, reform_ms=reform, retry_ms=retry)
 
 
 def staged(path):
@@ -279,7 +306,8 @@ def check_pair(left, right, initial, candidate, case, siege_script=None):
             raise ValueError("wrong siege script for this comparison")
         versions = dict(control_siege=hashlib.sha256(before).hexdigest(),
                         trial_siege=hashlib.sha256(after).hexdigest())
-    if files != changed or any(initial[k] != candidate[k] for k in ("x", "y", "started_ms", "roster", "wounded_ms")):
+    if (files != changed or initial.get("home") != candidate.get("home")
+            or any(initial[k] != candidate[k] for k in ("x", "y", "started_ms", "roster", "wounded_ms"))):
         raise ValueError("probe script, site or formation mismatch")
     ticks = duel.copper.compare(left, right, allow_drift=True)
     if isinstance(ticks, dict):
