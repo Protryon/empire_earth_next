@@ -7,8 +7,6 @@
 //! the map type's check), and the file through typed fields (save_io.rs); the rules'
 //! limits arrive as one [`EeAppOptionsLimits`] record the C++ fills from gameoptions.yaml and the tables.
 
-#![allow(non_snake_case)]
-
 use crate::app::save_io::{SaveHost, Text};
 
 /// The records (ee_sim app options_fields.rs: the world's views read them too).

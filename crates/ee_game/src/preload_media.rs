@@ -269,8 +269,8 @@ impl GraphicMediaLoader for Loader {
             let host = self.host();
             let load = crate::gamecpp::global_objects::with_settings(|p| gobj_media::EeGfxGobjLoad {
                 data_path: data_path.as_deref(),
-                pixel_depth: p.mTextureBitDepth as u32,
-                mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
+                pixel_depth: p.texture_bit_depth as u32,
+                mip_levels_to_drop: p.mip_levels_to_drop as u32,
                 host: &host,
                 models: &self.media.models,
             });

@@ -84,7 +84,7 @@ pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8) -
 
 /// `EEGetLocalAddress(protocol, the network adapter)`: this machine's address on the network of the current session.
 pub(crate) fn local_address() -> Vec<u8> {
-    let adapter = super::global_objects::with_settings(|p| p.mNetworkAdapter as u32);
+    let adapter = super::global_objects::with_settings(|p| p.network_adapter as u32);
     ee_net::net::protocol::current().map_or_else(Vec::new, |protocol| protocol.plugin().get_local_address(adapter))
 }
 

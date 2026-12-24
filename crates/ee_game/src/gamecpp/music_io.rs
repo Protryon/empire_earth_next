@@ -190,7 +190,7 @@ impl Host for MusicHost {
         })
     }
     fn music_volume(&self) -> f32 {
-        super::records::with_settings(|s| s.mMusicVolume)
+        super::records::with_settings(|s| s.music_volume)
     }
     fn sleep(&mut self, ms: u32) {
         ee_base::plat_core::time::sleep(ms);

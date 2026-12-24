@@ -86,7 +86,7 @@ fn camera_to(owner: &WorldCell, session: &SharedWorld, location: Ge3DPoint) {
 
 /// The game window's pixels as a view.
 fn whole_window() -> GeRectangle {
-    let (width, height) = super::records::with_settings(|s| (s.mGameWindowWidth, s.mGameWindowHeight));
+    let (width, height) = super::records::with_settings(|s| (s.game_window_width, s.game_window_height));
     GeRectangle { bottom: height as f32, left: 0.0, right: width as f32, top: 0.0 }
 }
 
@@ -161,8 +161,8 @@ pub(crate) fn render_to(
         let mut source = GeRectangle::default();
         let (window_width, window_height): (u32, u32);
         if !targets.free() {
-            window_width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as u32;
-            window_height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as u32;
+            window_width = (super::records::with_settings(|s| s.game_window_width) as i64) as u32;
+            window_height = (super::records::with_settings(|s| s.game_window_height) as i64) as u32;
         } else {
             window_width = 1024;
             window_height = 768;
@@ -172,7 +172,7 @@ pub(crate) fn render_to(
             source.bottom = RT_CAPTURE_SCALE * RT_CAPTURE_BOTTOM;
             super::viewport_set_view_rect(targets, &source);
         }
-        super::global_objects::with_settings_mut(|p| p.mB5D6 = true);
+        super::global_objects::with_settings_mut(|p| p.b5d6 = true);
         super::rast::publish_projection(targets, &super::rast::game_viewport());
         move_camera(owner, session, |camera, sim_world| camera.set_zoom(1.0, sim_world));
         let mut transformation = world_transformation(owner);
@@ -317,7 +317,7 @@ pub(crate) fn render_to(
 
         super::viewport_set_view_rect(targets, &saved_view);
         super::gfxops_direct::set_viewport_ortho_rect(targets, &saved_orthographic);
-        super::global_objects::with_settings_mut(|p| p.mB5D6 = saved_orthographic_view);
+        super::global_objects::with_settings_mut(|p| p.b5d6 = saved_orthographic_view);
         super::rast::publish_projection(targets, &super::rast::game_viewport());
         move_camera(owner, session, |camera, sim_world| {
             camera.set_zoom(the_zoom, sim_world);

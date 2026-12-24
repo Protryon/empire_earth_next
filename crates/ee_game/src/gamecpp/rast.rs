@@ -5,9 +5,9 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::{HandleKey, MapHandle};
 
-/// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
+/// `gScreenIndex` (a reference to the preferences' `screen_id`: global_objects.rs).
 pub(crate) fn screen_index() -> u32 {
-    super::records::with_settings(|s| s.mScreenID) as u32
+    super::records::with_settings(|s| s.screen_id) as u32
 }
 
 /// `TransformToCamera(mesh, viewport, scale, water_only, orthographic)`: the water's ripple and its clock.

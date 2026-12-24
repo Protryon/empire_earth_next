@@ -70,8 +70,8 @@ impl EffectGame for GameAroundEffects {
 
     fn visibility(&self) -> EffectVisibility {
         global_objects::with_settings(|settings| EffectVisibility {
-            blood: settings.mShowBlood,
-            battlefield: settings.mDisplayBattlefieldAmbients,
+            blood: settings.show_blood,
+            battlefield: settings.display_battlefield_ambients,
         })
     }
 

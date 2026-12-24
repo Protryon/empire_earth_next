@@ -296,7 +296,7 @@ pub(crate) mod session {
 
     /// The default network adapter for the session's sockets.
     fn default_adapter() {
-        gobj::with_settings_mut(|settings| settings.mNetworkAdapter = 0);
+        gobj::with_settings_mut(|settings| settings.network_adapter = 0);
     }
 
     /// Any network object deleted (a new one is made for the session).

@@ -17,7 +17,7 @@ pub struct Plume {
     pub start: Ge3DPoint,
     /// `mRotation`: random 0..2 pi (saved)
     pub rotation: f32,
-    /// `mBrightness`: random round param 1 by param 2, clamped to 0..1 (saved)
+    /// `brightness`: random round param 1 by param 2, clamped to 0..1 (saved)
     pub brightness: f32,
     /// `mVelocity` (kind 0xc only): the line's direction (saved)
     pub velocity: Ge3DPoint,

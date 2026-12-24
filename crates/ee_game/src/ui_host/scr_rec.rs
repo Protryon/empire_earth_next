@@ -19,9 +19,9 @@ use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::ids::UnitHandle;
 
-// ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.mLobbyOptions`; gGameState's)
+// ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.lobby_options`; gGameState's)
 
-/// `gWorld.mLobbyOptions`' record over `f`.
+/// `gWorld.lobby_options`' record over `f`.
 fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R, sim_world: &ee_sim::World) -> R {
     crate::gamecpp::records::edit_lobby_options(&sim_world.shared, f)
 }
@@ -39,7 +39,7 @@ pub(crate) fn options_set_difficulty(level: i32, sim_world: &ee_sim::World) {
 pub(crate) fn world_lobby_single(sim_world: &ee_sim::World) {
     with_lobby(|o| o.mIsMultiplayer = false, sim_world)
 }
-/// `gGameState.mGameOptions.mIsMultiplayer = multiplayer`.
+/// `gGameState.game_options.mIsMultiplayer = multiplayer`.
 pub(crate) fn sc_game_state_multiplayer(multiplayer: bool) {
     crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = multiplayer);
 }
@@ -123,15 +123,15 @@ pub(crate) fn write_player(slot: usize, player: &LobbyPlayer) {
 // ---- the settings, the camera, the mouse
 
 pub(crate) fn gv_settings_zoom() -> bool {
-    global_objects::with_settings(|s| s.mZoomEnabled)
+    global_objects::with_settings(|s| s.zoom_enabled)
 }
-/// `mZoomStyle = gWorld.mCameraControl.mMode` (0 before the camera exists).
+/// `zoom_style = gWorld.mCameraControl.mMode` (0 before the camera exists).
 pub(crate) fn sc_mg_zoom_style(owner: &crate::sim_world::WorldCell) {
     let mode = owner.camera.snapshot().map_or(0, |s| s.mode);
-    global_objects::with_settings_mut(|s| s.mZoomStyle = mode);
+    global_objects::with_settings_mut(|s| s.zoom_style = mode);
 }
 pub(crate) fn sc_pgs_set_page(page: i32) {
-    global_objects::with_settings_mut(|s| s.mLastOpenPostGameStatsPage = page);
+    global_objects::with_settings_mut(|s| s.last_open_post_game_stats_page = page);
 }
 pub(crate) fn sc_cam_freeze(frozen: bool) {
     crate::rts::mouse::with(|m| m.set_frozen(frozen));

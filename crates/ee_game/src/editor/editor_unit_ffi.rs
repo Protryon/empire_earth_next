@@ -261,11 +261,11 @@ impl UnitHost for Host<'_> {
             crate::ui_runtime::ui_objects::main_game_form(),
             |call| match tool {
                 BuildTool::Wall => {
-                    call.o.mWall = Some(self.tools.wall.clone());
+                    call.o.wall = Some(self.tools.wall.clone());
                     ee_screens_wall_update(call, at.x, at.y, sim_world);
                 }
                 BuildTool::Gate => {
-                    call.o.mGate = Some(self.tools.gate.clone());
+                    call.o.gate = Some(self.tools.gate.clone());
                     ee_screens_gate_update(call, at.x, at.y, sim_world);
                 }
             },

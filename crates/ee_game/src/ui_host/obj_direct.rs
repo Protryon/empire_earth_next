@@ -64,7 +64,7 @@ pub(crate) fn mf_mouse_y(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
 /// not found). It takes the texture pack like every other texture (the description's zeroed `mUseTexturePack` kept it
 /// out): the arrow is a model drawn with UVs, so the pack's bigger file only makes it sharper.
 pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLibrary) -> u64 {
-    let pixel_depth = crate::gamecpp::global_objects::with_settings(|p| p.mTextureBitDepth as u32);
+    let pixel_depth = crate::gamecpp::global_objects::with_settings(|p| p.texture_bit_depth as u32);
     let load = ee_render::gfx::raster::EeGfxTextureLoad {
         request: TextureRequest {
             pixel_depth,
@@ -132,7 +132,7 @@ pub(crate) fn um_editor_form(manager: crate::ui_runtime::ui_objects::ManagerKey)
 }
 /// `gUIManager->GetMainGameForm()->mHotKeyMode`.
 pub(crate) fn gv_hot_key_mode() -> crate::hud::main_form::HotKeyMode {
-    crate::hud::main_form_fields::with_fields(main_form(), |r| r.mHotKeyMode).unwrap_or_default()
+    crate::hud::main_form_fields::with_fields(main_form(), |r| r.hot_key_mode).unwrap_or_default()
 }
 
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
@@ -166,10 +166,10 @@ pub(crate) fn mfb_scroll_dereference(form: Option<FormKey>) {
     crate::hud::main_form_fields::with_scroll(form, |slot| *slot = None);
 }
 mfb_release!(
-    mfb_mouse_click_dereference: mMouseClick,
-    mfb_lasso_dereference: mLasso,
-    mfb_build_dereference: mBuild,
-    mfb_calamity_dereference: mCalamity
+    mfb_mouse_click_dereference: mouse_click,
+    mfb_lasso_dereference: lasso,
+    mfb_build_dereference: build,
+    mfb_calamity_dereference: calamity
 );
 
 // ---- LLE/UI round 13's calls (the game's only: the FFI implementation of `Cpp`)
@@ -192,10 +192,10 @@ mod round13 {
     }
     /// `gGameWindowWidth` / `gGameWindowHeight` (the preferences' members).
     pub(crate) fn game_size_width() -> u32 {
-        crate::gamecpp::records::with_settings(|s| s.mGameWindowWidth)
+        crate::gamecpp::records::with_settings(|s| s.game_window_width)
     }
     pub(crate) fn game_size_height() -> u32 {
-        crate::gamecpp::records::with_settings(|s| s.mGameWindowHeight)
+        crate::gamecpp::records::with_settings(|s| s.game_window_height)
     }
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)
@@ -210,9 +210,9 @@ mod round13 {
     pub(crate) fn menu_width() -> u32 {
         crate::gamecpp::posix_main::ee_gamecpp_menu_width(game_size_width() as u32, game_size_height() as u32) as u32
     }
-    /// `gGamePreferences.mSettings.GetFullScreen()`.
+    /// `gGamePreferences.settings.GetFullScreen()`.
     pub(crate) fn ui_full_screen() -> bool {
-        crate::gamecpp::records::with_settings(|s| s.mFullScreen)
+        crate::gamecpp::records::with_settings(|s| s.full_screen)
     }
 
     // ---- the units' releases (`EEUnit::Dereference()`: ee_sim's unit view; LLE/UI round 13)
@@ -225,7 +225,7 @@ mod round13 {
     }
     /// Release the referenced unit only if its generation is still live.
     pub(crate) fn mf_picked_dereference(rec: &crate::hud::hud_direct::FormCallHead, sim_world: &mut ee_sim::World) {
-        let Some(id) = rec.o.mPicked else { return };
+        let Some(id) = rec.o.picked else { return };
         let owner = rec.owner.or(rec.scope.owner).expect("HUD pick requires a world");
         if let Some(picked) = sim_world.units().key_of(id) {
             crate::gamecpp::unit_dereference(owner, picked, sim_world);

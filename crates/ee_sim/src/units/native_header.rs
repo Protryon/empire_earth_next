@@ -30,7 +30,7 @@ impl NativeHeader {
         }
         file.text()?; // player names
         file.text()?; // date
-        file.number()?; // mL4E4
+        file.number()?; // l4e4
         let mut slots = [EeAppOptionsPlayerFields::default(); 16];
         for slot in &mut slots {
             let kind = file.number()?;

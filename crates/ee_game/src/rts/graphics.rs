@@ -267,7 +267,6 @@ pub(crate) fn request_pause(pause: bool) -> bool {
 }
 
 /// What the graphics thread draws with, owned by that thread. The others change it by requests.
-#[allow(non_snake_case)]
 pub struct GraphicsWorker {
     /// the thread ends: the answer to whoever asked for that
     quitting: Option<Answer>,
@@ -280,7 +279,7 @@ pub struct GraphicsWorker {
     graphics: Arc<Graphics>,
     session: Option<(&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>)>,
     /// the render objects in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`)
-    pub mRenderObjects: Vec<RenderObject>,
+    pub render_objects: Vec<RenderObject>,
     /// what the frame being drawn reads of the world, copied at its start
     pub(crate) frame: crate::gamecpp::ro_views::Snapshot,
     pub(crate) fill: FillState,
@@ -303,7 +302,7 @@ impl GraphicsWorker {
             #[cfg(not(test))]
             graphics,
             session: None,
-            mRenderObjects: Vec::new(),
+            render_objects: Vec::new(),
             frame: Default::default(),
             fill: FillState::new(&[]),
         }
@@ -514,11 +513,11 @@ pub(crate) fn handle(worker: &mut GraphicsWorker, request: Request) {
         Request::Pause => worker.state.pause.acknowledge(true),
         Request::Resume => worker.state.pause.acknowledge(false),
         Request::AddObject(object) => {
-            if worker.mRenderObjects.len() < RENDER_OBJECTS {
-                worker.mRenderObjects.push(object);
+            if worker.render_objects.len() < RENDER_OBJECTS {
+                worker.render_objects.push(object);
             }
         }
-        Request::ClearObjects => worker.mRenderObjects.clear(),
+        Request::ClearObjects => worker.render_objects.clear(),
         _ => {}
     }
 }
@@ -732,7 +731,7 @@ pub fn render_direct(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: 
 /// The render objects' passes.
 #[cfg(not(test))]
 pub fn objects_pass_direct(system: &mut FrameSystem, worker: &mut GraphicsWorker, which: RenderPass) {
-    let GraphicsWorker { session, mRenderObjects: objects, frame, fill, .. } = worker;
+    let GraphicsWorker { session, render_objects: objects, frame, fill, .. } = worker;
     let (owner, session) = session.as_ref().expect("graphics session");
     objects_pass(system, objects, frame.map.is_some(), which, |g, kind, pass| {
         crate::rts::render_objects::pass(g, frame, fill, owner, session, kind, pass)
@@ -1065,17 +1064,17 @@ mod tests {
         for &object in &objects {
             handle(&mut f, Request::AddObject(object));
         }
-        assert_eq!(f.mRenderObjects, objects[..16]);
+        assert_eq!(f.render_objects, objects[..16]);
         handle(&mut f, Request::ClearObjects);
-        assert!(f.mRenderObjects.is_empty());
+        assert!(f.render_objects.is_empty());
     }
 
     #[test]
     fn the_object_passes_call_each_object_in_order() {
         let mut f = worker();
-        f.mRenderObjects = vec![RenderObject::Water, RenderObject::UserInterface];
+        f.render_objects = vec![RenderObject::Water, RenderObject::UserInterface];
         let mut passes = Vec::new();
-        objects_pass(&mut FrameSystem, &f.mRenderObjects, true, RenderPass::RenderScene, |_, kind, pass| {
+        objects_pass(&mut FrameSystem, &f.render_objects, true, RenderPass::RenderScene, |_, kind, pass| {
             passes.push((kind, pass))
         });
         assert_eq!(
@@ -1092,9 +1091,9 @@ mod tests {
             [RenderPass::FrameStarting, RenderPass::SceneStarting, RenderPass::RenderScene, RenderPass::FrameDone]
         {
             let mut f = worker();
-            f.mRenderObjects = RenderObject::ALL.to_vec();
+            f.render_objects = RenderObject::ALL.to_vec();
             let mut drawn = Vec::new();
-            objects_pass(&mut FrameSystem, &f.mRenderObjects, false, pass, |_, kind, _| drawn.push(kind));
+            objects_pass(&mut FrameSystem, &f.render_objects, false, pass, |_, kind, _| drawn.push(kind));
             assert_eq!(drawn, [RenderObject::UserInterface]);
         }
     }

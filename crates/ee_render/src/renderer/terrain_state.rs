@@ -35,7 +35,7 @@ pub struct TextureSetId(pub u32);
 
 /// `GETextureSet`: a width x height grid of a terrain's textures.
 pub struct TerrainTextureSet {
-    /// `mTextures[x][y]` (`x * height + y`).
+    /// `textures[x][y]` (`x * height + y`).
     textures: Vec<Option<AnimatedTextureId>>,
     width: u32,
     height: u32,

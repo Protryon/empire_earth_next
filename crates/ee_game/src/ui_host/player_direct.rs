@@ -6,7 +6,7 @@
 /// `static_cast<EEUnit*>(rec->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0` (`rec` the
 /// main game form's call record, EEUIFMainGame.cpp).
 pub(crate) fn picked_owner_hostile(rec: &crate::hud::hud_direct::FormCallHead, sim_world: &ee_sim::World) -> bool {
-    let Some(id) = rec.o.mPicked else { return false };
+    let Some(id) = rec.o.picked else { return false };
     crate::hud::hud_views::unit_owner(
         crate::gamecpp::records::UnitKey::Id(id),
         |world, _, owner| {

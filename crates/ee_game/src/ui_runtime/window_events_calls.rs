@@ -23,7 +23,7 @@ impl<C: Cpp + ?Sized> WindowHost for Host<'_, C> {
         ui_objects::ui().is_some()
     }
     fn quitting(&mut self) -> bool {
-        ui_objects::ui().is_some_and(|ui| ui.mIsQuitting.load(Ordering::Acquire))
+        ui_objects::ui().is_some_and(|ui| ui.is_quitting.load(Ordering::Acquire))
     }
     fn post_quit(&mut self) {
         UiSignal::Quit.post();

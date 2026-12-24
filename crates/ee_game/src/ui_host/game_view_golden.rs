@@ -69,7 +69,7 @@ struct Recorded {
     speed_step: f32,
     speed_low: f32,
     speed_high: f32,
-    /// The manager's main game form's `mHotKeyMode` (0 without the form).
+    /// The manager's main game form's `hot_key_mode` (0 without the form).
     hot_key_mode: u32,
     // 4: a player
     present: bool,

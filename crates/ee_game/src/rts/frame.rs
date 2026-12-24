@@ -23,9 +23,9 @@ pub fn begin(g: &mut System) {
 /// What the player's settings ask of the 3D scene now.
 fn scene_settings() -> SceneSettings {
     crate::gamecpp::global_objects::with_settings(|p| SceneSettings {
-        view: DrawView::for_settings(p.mB5D6, p.mTrilinearFilter, p.mTextureFiltering as u32),
-        unit_lighting: p.mUnitLighting,
-        zoom_lock: p.mZoomLock,
+        view: DrawView::for_settings(p.b5d6, p.trilinear_filter, p.texture_filtering as u32),
+        unit_lighting: p.unit_lighting,
+        zoom_lock: p.zoom_lock,
         fog_start: crate::mods::active().camera.fog_start,
     })
 }

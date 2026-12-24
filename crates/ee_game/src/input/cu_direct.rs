@@ -18,7 +18,7 @@ use ee_render::renderer::textures::{AnimatedTextureId, MaterialTexture};
 
 /// `gOrthographicView`.
 fn cu_ortho() -> bool {
-    crate::gamecpp::records::with_settings(|s| s.mB5D6)
+    crate::gamecpp::records::with_settings(|s| s.b5d6)
 }
 /// The unit or tile (water too) under the screen point: its map point, `None` on a miss.
 pub(crate) fn point_at(at: Ge2DPoint, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {

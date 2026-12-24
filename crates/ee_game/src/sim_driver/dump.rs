@@ -71,7 +71,7 @@ pub(crate) struct Checksum {
 pub(crate) fn checksum(owner: &crate::sim_world::WorldCell, world: &ee_sim::World) -> Option<Checksum> {
     use ee_sim::units::sync_checksum::{placed_units, ChecksumParts};
     let receiver = owner.try_physics()?;
-    let inputs = receiver.worker().members.mInputMessagesProcessed.get();
+    let inputs = receiver.worker().members.input_messages_processed.get();
     // Without the map's part, which would move the map's cursor.
     let checksum = ChecksumParts::read(world, CHECKSUM_FLAGS, inputs as u32).finish_in(world, 0);
     let (count, units) = placed_units(world);

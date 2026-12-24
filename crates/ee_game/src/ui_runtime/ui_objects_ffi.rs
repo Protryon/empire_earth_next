@@ -48,7 +48,7 @@ pub fn ee_screens_ui_set_load_progress(rec: &EeScreensUserInterfaceFields, fract
         use crate::hud::hud_sends::{long, send, Msg};
         send(&Msg {
             kind: ee_sim::netmsg::bodies::t::LOAD_PERCENT,
-            values: vec![long(rec.mLocalPlayer.load(Ordering::Acquire) as i64), long(percent as i64)],
+            values: vec![long(rec.local_player.load(Ordering::Acquire) as i64), long(percent as i64)],
         });
     }
     UiSignal::LoadPercent(percent).post_to(rec);

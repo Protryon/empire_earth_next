@@ -105,7 +105,7 @@ pub trait GroupHost {
     fn reset_pending(&mut self) -> bool;
     fn clear_reset(&mut self);
 
-    /// The form's interface state (`mUIState`).
+    /// The form's interface state (`ui_state`).
     fn ui_state(&mut self) -> MouseMode;
     fn in_cinematic(&mut self, world: &World) -> bool;
     fn show_control(&mut self, control: u32, shown: bool);

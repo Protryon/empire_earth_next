@@ -69,7 +69,7 @@ fn scaffolding_model(class: UnitClassHandle, player: usize, sim_world: &ee_sim::
 
 /// `gMusicFollowsBattle` (a reference into the preferences).
 fn music_follows_battle() -> bool {
-    super::global_objects::with_settings(|p| p.mMusicEnabled)
+    super::global_objects::with_settings(|p| p.music_enabled)
 }
 
 /// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
@@ -327,8 +327,8 @@ pub fn frame_clocks_and_camera(
         frame.grid_phase = clocks.grid_phase;
         scene::step(fade, elapsed, frame.letterbox_zoom)
     };
-    let height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as i32 as f32;
-    let width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as i32 as f32;
+    let height = (super::records::with_settings(|s| s.game_window_height) as i64) as i32 as f32;
+    let width = (super::records::with_settings(|s| s.game_window_width) as i64) as i32 as f32;
     let bars = scene::letterbox(step.zoom, height);
     let mut clear = |top: f32, bottom: f32| {
         let r = GeRectangle { bottom, left: 0.0, right: width, top };
@@ -399,7 +399,7 @@ pub fn frame_clocks_and_camera(
         let lights = g.renderer().gather_terrain_lights(rows);
         super::ro_views::te_terrain_lights(g, lights);
     }
-    let hidden = super::global_objects::with_settings(|p| p.mL5BC);
+    let hidden = super::global_objects::with_settings(|p| p.l5bc);
     g.renderer().game_scene_mut().environment.env.show_hidden_units = hidden;
     camera.set_scene_current(true);
 }
@@ -1297,7 +1297,7 @@ pub(crate) fn fill_render_lists(
     let direction = camera_direction(sim_world);
     info.yaw = um::um_arctan2(-direction.x, direction.y) - RO_YAW_OFFSET;
     {
-        let ticks = if camera.counts_own_frames() { None } else { Some(owner.physics().worker().rts.mTicksRun.get()) };
+        let ticks = if camera.counts_own_frames() { None } else { Some(owner.physics().worker().rts.ticks_run.get()) };
         let clocks = &mut g.renderer().game_scene_mut().clocks;
         clocks.frame = ticks.unwrap_or(clocks.frame).wrapping_add(1);
     }

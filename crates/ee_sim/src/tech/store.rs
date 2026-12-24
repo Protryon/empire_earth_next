@@ -35,7 +35,7 @@ impl TechNode {
     }
 }
 
-/// A node's unit classes and their cost tables (the original's `mUnitClasses` vector and `mClassCosts` map of the
+/// A node's unit classes and their cost tables (the original's `unit_classes` vector and `mClassCosts` map of the
 /// node data, shared by the nodes the data is shared with).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeTechClassTable {
@@ -56,7 +56,7 @@ pub struct TechNodeData {
 }
 
 impl TechNodeData {
-    /// The unit classes (`mUnitClasses`).
+    /// The unit classes (`unit_classes`).
     pub fn unit_classes(&self) -> &[u32] {
         &self.classes.classes
     }
