@@ -19,11 +19,12 @@ ARMS.update(gunview=ARMS["firstgun"], fundview=ARMS["fundgun"])
 ARMS["sparegun"] = ARMS["fundgun"]
 ARMS["guardgate"] = ARMS["fundgun"]
 ARMS["fundgate"] = ARMS["fundgun"]
+ARMS["readygun"] = ARMS["fundgun"]
 ARMS["twingun"] = ARMS["fundgun"]
 ARMS["lineview"] = ARMS["fundgun"]
 FIRE = ("fort.fire", "fort.hold")
 BATTERY = ("fort.volley", "fort.passage")
-ESCORT = (*BATTERY, "fort.rescue", "fort.wait", "fort.extend", "fort.follow")
+ESCORT = (*BATTERY, "fort.rescue", "fort.wait", "fort.extend", "fort.follow", "fort.continue", "fort.adjust")
 FOLLOW = {"mend": ("outerpost", "fort.mend"), "wing": ("outerpost", "fort.wing"),
           "shell": ("fundview", FIRE), "shoot": ("gunview", FIRE),
           "covergun": ("gunview", BATTERY), "bringgun": ("fundview", BATTERY),
@@ -32,6 +33,7 @@ FOLLOW = {"mend": ("outerpost", "fort.mend"), "wing": ("outerpost", "fort.wing")
           "gunmix": ("fundview", "fort.mix"), "batterycap": ("fundview", "fort.mix"),
           "prepgap": ("fundview", ESCORT), "charge": ("fundview", ESCORT),
           "watchgap": ("fundview", ESCORT),
+          "staygoal": ("fundview", ESCORT), "readyfire": ("readygun", ESCORT),
           "gatewatch": ("fundgate", ESCORT),
           "gap": ("fundview", FIRE), "opengap": ("gunview", FIRE)}
 ARMS.update({trial: ARMS[base] for trial, (base, _) in FOLLOW.items()})
@@ -348,6 +350,14 @@ def responses(lines, seat, label):
                 length = sx*sx+sy*sy
                 if not (0 < dx*sx+dy*sy <= length and (dx*sy-dy*sx)**2 <= 9*length):
                     raise ValueError("wall outside the assault corridor")
+        if tag == "fort.continue":
+            if int(d["group"]) < 1 or min(*xy(d["at"]), *xy(d["goal"])) < 0:
+                raise ValueError("invalid assault objective")
+        if tag == "fort.adjust":
+            if (min(int(d[k]) for k in ("gun", "tower", "hp", "dist")) < 1
+                    or d["gun"] == d["tower"] or min(xy(d["at"])) < 0
+                    or int(d["range"]) <= int(d["reply"])):
+                raise ValueError("invalid siege retreat")
         if tag == "fort.fire":
             x, y = xy(d["at"])
             a, b = xy(d["site"])
@@ -460,6 +470,8 @@ def score(root, seeds, arm=None, offsets=(0,), reverse=None, combined=False):
                 data = audit.position(g, clock)
                 lines = list(audit.LOG.path_lines((watch if g.arm == "home" else g).path/"game.log"))
                 result, gates, orders, samples = inspect(lines, g.seat, data["sample_ms"], objects, names)
+                if g.arm in ("readyfire", "readygun") and any(int(r["army"]) < 32 for r in orders):
+                    raise ValueError("premature purchase before the escort was ready")
                 result.update(fort_losses(lines, g.seat, data["sample_ms"]))
                 actions = list(responses(lines, g.seat, change)) if change else []
                 if (g.arm in ("home", "fortwatch") and orders) or (g is base and actions):

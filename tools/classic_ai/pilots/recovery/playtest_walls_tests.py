@@ -9,6 +9,32 @@ from playtest_pressure_tests import command, message
 
 
 class Orders(unittest.TestCase):
+    def test_named_gun_only_and_opening_confirmed_after_target_loss(self):
+        order = "fort.volley group=1 task=raid gun=30 guns=2 target=8"
+        lines = [message(5, order),
+                 "EE-AI 6 p3 combat hit source=31 victim=8 owner=2 hp=80",
+                 "EE-AI 7 p3 combat hit source=30 victim=8 owner=2 hp=40",
+                 "EE-AI 8 p2 combat hit source=8 victim=30 owner=3 hp=12",
+                 message(9, "fort.adjust gun=30 tower=8"),
+                 "EE-AI 10 p2 cp building.lost id=8 last_owner=3 last=31",
+                 message(11, "fort.passage group=1 target=8"),
+                 "EE-AI 12 p3 cp unit.death id=30 last=9"]
+        row, = walls.volleys(lines)
+        self.assertEqual([row[k] for k in ("hits", "damage", "first_hit_ms", "incoming", "received",
+                                           "withdrawals", "stop", "stop_ms", "last", "passage_ms")],
+                         [1, 40, 7, 1, 12, 1, "target_lost", 10, "31", 11])
+
+    def test_order_windows_are_per_seat_and_close_on_reassignment(self):
+        first = "fort.volley group=1 gun=30 target=8"
+        lines = [message(1, first), message(1, "fort.volley group=1 gun=20 target=8", seat=4),
+                 message(2, first.replace("group=1", "group=2")),
+                 "EE-AI 3 p3 combat hit source=30 victim=8 owner=2 hp=80",
+                 message(4, "fort.volley group=2 gun=32 target=10"),
+                 "EE-AI 5 p3 cp unit.death id=32 last=9",
+                 "EE-AI 6 p4 next next.print group gone id=1 task=raid lost=3"]
+        self.assertEqual([(r["stop"], r["hits"]) for r in walls.volleys(lines)],
+                         [("reassigned", 0), ("gone", 0), ("new_order", 1), ("gun_lost", 0)])
+
     def test_finite_wall_and_orientation(self):
         segment = ((2, 3), (2, 6))
         forward = walls.relation((6, 9), segment, (1, 1))

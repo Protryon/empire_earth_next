@@ -18,6 +18,9 @@ class Gates(unittest.TestCase):
         self.assertEqual(fort.policies("gatewatch", False, True), ("home", fort.ESCORT))
         self.assertEqual(fort.policies("fundgate", True, False), ("fortwatch", None))
         self.assertEqual(fort.policies("watchgap", True, True), ("fortwatch", fort.ESCORT))
+        self.assertEqual(fort.policies("staygoal", False, False), ("fundview", fort.ESCORT))
+        self.assertEqual(fort.policies("readyfire", True, False), ("readygun", fort.ESCORT))
+        self.assertEqual(fort.policies("readyfire", False, True), ("home", fort.ESCORT))
         with self.assertRaises(ValueError):
             fort.policies("fundview", True, True)
 
@@ -62,6 +65,17 @@ class Gates(unittest.TestCase):
                     "fort.follow group=10 battery=10", "fort.wait group=3 battery=3"):
             with self.assertRaises(ValueError):
                 check(row)
+
+    def test_repositioning_guns_and_supporting_the_original_assault(self):
+        step = "fort.adjust gun=10 tower=5 range=700 reply=600 at=12,9 dist=612 hp=80"
+        keep = "fort.continue group=3 at=8,16 goal=18,4"
+        def orders(*rows):
+            return list(fort.responses([message(80, row) for row in rows], 3, fort.ESCORT))
+        self.assertEqual([r["label"] for r in orders(step, keep)], ["fort.adjust", "fort.continue"])
+        for row in (keep.replace("=3", "=0"), step.replace("=5 ", "=10 "), step.replace("700", "600"),
+                    step.replace("80", "0")):
+            with self.assertRaises(ValueError):
+                orders(row)
 
     def test_wing_requires_payment_and_elapsed_pressure(self):
         hit = "fort.wing post=42 at=7,5 hp=700/1000 worker=17 from=1,5 site=13,5 when=1000"
