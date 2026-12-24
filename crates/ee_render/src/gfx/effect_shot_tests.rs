@@ -5,11 +5,7 @@ use super::*;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut, seen};
-use crate::gfx::effect_rising::effect3d;
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 
@@ -19,17 +15,7 @@ struct Host {
     queue_stop: Option<Stop>,
 }
 
-impl Effect3DHost for Host {
-    fn unit_position(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
@@ -40,17 +26,9 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
     }
-    fn beam_unit(&mut self) -> crate::gfx::effect_beam::EeGfxBeamUnit {
-        crate::gfx::effect_beam::EeGfxBeamUnit::default()
-    }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -66,8 +44,8 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
-    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
-    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
+    let x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
+    let result = shot(op, of!(r, Shot), g, h);
     (result, x)
 }
 
@@ -323,13 +301,6 @@ fn they_save_and_load_the_path_and_the_balls_scales() {
     // the media is loaded first through the host, and its result ignored
     let mut f = WordFile::new(m.items.clone());
     let mut h = Host::default();
-    let res = crate::gfx::effect_rising::effect3d_file(
-        EeGfxEffect3DOp::Load,
-        Err(Error::NotOpen),
-        &mut back,
-        &mut f,
-        SaveVersion::default(),
-        &mut h,
-    );
+    let res = shot_file(true, of!(back, Shot), &mut f, &mut h);
     assert_eq!((res, h.calls.as_slice()), (Ok(()), &["media".to_string()][..]));
 }

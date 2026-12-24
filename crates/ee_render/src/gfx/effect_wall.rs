@@ -1,15 +1,16 @@
 //! Energy wall host queries, save format and queued appearance. The
 //! simulation determines post geometry, scan timing and neighbor order.
 
+use crate::gfx::effect_host::{EffectHost, PlaceHost, RandomHost};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_state::{OpResult, SaveVersion};
+use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion};
 use ee_base::fs::{FileIo, Result};
+use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::wall::EnergyWall;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::Shown;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{load_point, save_point, EffectOf};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect3DEnergyWall`
@@ -50,6 +51,15 @@ impl Default for EeGfxEffectWall {
 pub trait WallHost {
     /// the height of the last living, finished wall piece or gate side part of the wall's owner on the tile
     fn wall_piece(&mut self, x: i32, y: i32) -> Option<f32>;
+}
+
+/// What the energy wall asks.
+pub trait EnergyWallHost: EffectHost + RandomHost + PlaceHost + WallHost {
+    fn complex_position(&mut self) -> Ge3DPoint;
+    fn wall_gate_posts(&mut self) -> Option<(Ge3DPoint, Ge3DPoint)>;
+    fn gate_open(&mut self) -> Option<f32>;
+    fn player_color(&mut self) -> EeGfxColor;
+    fn unit_hidden(&mut self) -> bool;
 }
 
 /// `FindSegments`: the segments towards the friendly wall pieces around each post, their ends raised to the piece
@@ -117,18 +127,9 @@ pub fn save_wall<F: FileIo>(r: &EffectOf<'_, EeGfxEffectWall>, f: &mut F) -> Res
     f.write_bool(w.placed)
 }
 
-/// The segment search over the effect host's wall pieces.
-struct Pieces<'a, H: Effect3DHost>(&'a mut H);
-
-impl<H: Effect3DHost> WallHost for Pieces<'_, H> {
-    fn wall_piece(&mut self, x: i32, y: i32) -> Option<f32> {
-        self.0.wall_piece(x, y)
-    }
-}
-
 /// `Place`: the posts (a gate's two end parts, else the unit) raised by param 6, the segment ends, the effect at the
 /// unit's place with its location's orientation, its bounding radius.
-fn place<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, h: &mut H) {
+fn place<H: EnergyWallHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, h: &mut H) {
     let position = h.complex_position();
     let posts = h.wall_gate_posts();
     r.own.state.place_posts(position, posts, g.param6);
@@ -143,8 +144,8 @@ fn place<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeGfxGraphi
 }
 
 /// `FindSegments` (the posts' friendly wall pieces through the host).
-fn find_segments<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, h: &mut H) {
-    wall_find_segments(&mut r.own.state, g.param6, &mut Pieces(h))
+fn find_segments<H: EnergyWallHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, h: &mut H) {
+    wall_find_segments(&mut r.own.state, g.param6, h)
 }
 
 /// The energy wall's virtuals (kind 0x34, `EEE3DEnergyWall`, deleted):
@@ -154,7 +155,7 @@ fn find_segments<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeG
 ///   (0 for a cloaked enemy), the owner's colour and the texture frame (a random one under a free camera, 0 once
 ///   after the wall was seen only through a doppelganger, else the game time);
 /// - the draw: a ground strip from each post to each segment end found, and across a gate.
-pub fn wall<H: Effect3DHost>(
+pub fn wall<H: EnergyWallHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectWall>,
     g: &EeGfxGraphicFacts,
@@ -175,7 +176,7 @@ pub fn wall<H: Effect3DHost>(
             if g.free_camera {
                 let wall = r.own.free_camera.get_or_insert_with(Box::default);
                 **wall = r.own.state;
-                wall_find_segments(wall, g.param6, &mut Pieces(h));
+                wall_find_segments(wall, g.param6, h);
             } else {
                 r.own.free_camera = None;
             }
@@ -220,7 +221,7 @@ pub fn wall<H: Effect3DHost>(
 /// The energy wall's `Load` (after the base's, whose result is ignored: the media's result, then the wall's reads,
 /// the files before 0.250 through `load_wall_old`) and `Save` (the base's error stops it).
 #[allow(clippy::too_many_arguments)]
-pub fn wall_file<H: Effect3DHost, F: FileIo>(
+pub fn wall_file<H: EnergyWallHost, F: FileIo>(
     load: bool,
     base: Result<()>,
     r: &mut EffectOf<'_, EeGfxEffectWall>,

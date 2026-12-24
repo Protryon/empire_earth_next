@@ -4,30 +4,15 @@ use super::*;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut, seen};
-use crate::gfx::effect_rising::effect3d;
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EeGfxEffectShield;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_state::{EeGfxEffectRecord, EeGfxEffectShield, EffectBase, Stop};
 use crate::gfx::raster::LogRaster;
-use ee_base::math::types::GeVector;
 
 #[derive(Default)]
 struct Host {
     calls: Vec<String>,
 }
 
-impl Effect3DHost for Host {
-    fn unit_position(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
@@ -38,19 +23,15 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         Ok(())
     }
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
+    }
+}
+
+impl FollowHost for Host {
     fn follow_unit(&mut self, _r: &mut EffectBase) {
         self.calls.push("follow".into());
     }
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn beam_unit(&mut self) -> crate::gfx::effect_beam::EeGfxBeamUnit {
-        crate::gfx::effect_beam::EeGfxBeamUnit::default()
-    }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -72,8 +53,8 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
-    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
-    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
+    let x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
+    let result = follow(op, of!(r, Follow), g, h);
     (result, x)
 }
 

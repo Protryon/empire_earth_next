@@ -2,13 +2,13 @@
 //! Rust. The original's constructors read the shooter and the target (the weapon tag point, the target's model point,
 //! the breath's mouth point and the unit's scaled location) and hand them over in the record; the rest is here.
 
+use crate::gfx::effect_host::{EffectHost, FramesHost, RandomHost, WindHost};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{Breath, EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
@@ -33,7 +33,7 @@ fn line(s: &EeGfxEffectSprite) -> Ge3DLine {
 }
 
 /// The winter breath's and projectile's virtuals.
-pub fn trail<H: Effect2DHost>(
+pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
@@ -90,7 +90,7 @@ pub fn trail<H: Effect2DHost>(
         // 0xe6b62 (the muzzle blast's) / 0xe34c5: the media; the projectile at its first frame, its speed the duration
         // over the path's length
         EeGfxEffect3DOp::SetUp => {
-            let media = h.object_media();
+            let media = h.load_media();
             if !breath {
                 let first = h.frames(0).start;
                 let s = &mut *r.own;
@@ -206,7 +206,7 @@ fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut D
 /// `Load` (`load`) or `Save` after `EEEffect2D`'s (whose result each ignores): the breath's direction, age, rotation,
 /// drawn place and age, timings and rotation again (0xe85f1 / 0xe8725); the projectile's progress, speed, path, time,
 /// frame and path again (0xe3561 / 0xe3780).
-pub fn trail_file<H: Effect2DHost, F: FileIo>(
+pub fn trail_file<H: EffectHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     f: &mut F,
@@ -215,7 +215,7 @@ pub fn trail_file<H: Effect2DHost, F: FileIo>(
     let breath = r.base.kind == EE_GFX_EFFECT_KIND_WINTER_BREATH;
     let s = &mut *r.own;
     if load {
-        let _ = h.object_media();
+        let _ = h.load_media();
         if breath {
             s.velocity = load_point(f)?;
             s.age = f.read_f32()?;

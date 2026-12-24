@@ -1,19 +1,11 @@
 //! `effect_vent.rs`'s tests: the damage vent's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_file_mock::NoFile;
 use crate::gfx::effect_record::{of, own};
-use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::EffectRandom;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
-use ee_base::fs::Error;
-use ee_base::fs::Result;
+use ee_base::fs::{Error, Result};
 
 #[derive(Default)]
 struct Host {
@@ -25,21 +17,7 @@ struct Host {
     frames: EeGfxFrames,
 }
 
-impl Effect3DHost for Host {
-    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
-        self.rng.clone()
-    }
-    fn unit_position(&mut self) -> Ge3DPoint {
-        self.calls.push("position".into());
-        Ge3DPoint { x: 10.0, y: 20.0, z: 3.0 }
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
@@ -50,27 +28,40 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
     }
-    fn beam_unit(&mut self) -> EeGfxBeamUnit {
-        EeGfxBeamUnit::default()
+}
+
+impl RandomHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
     }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, p: &Ge3DPoint) {
-        self.calls.push(format!("place {} {} {}", p.x, p.y, p.z));
-    }
+}
+
+impl PlaceHost for Host {
     fn unit_location(&mut self) -> GeTransformation {
         self.calls.push("location".into());
         let mut t = identity();
         t.m[0][3] = 100.0;
         t
     }
-    fn vent_lists(&mut self) {
-        self.calls.push("lists".into());
+}
+
+impl FramesHost for Host {
+    fn frames(&mut self, index: u32) -> EeGfxFrames {
+        self.calls.push(format!("frames {index}"));
+        self.frames
+    }
+}
+
+impl VentHost for Host {
+    fn unit_position(&mut self) -> Ge3DPoint {
+        self.calls.push("position".into());
+        Ge3DPoint { x: 10.0, y: 20.0, z: 3.0 }
+    }
+    fn place_linked(&mut self, p: &Ge3DPoint) {
+        self.calls.push(format!("place {} {} {}", p.x, p.y, p.z));
     }
     fn vent_unit(&mut self) -> EeGfxVentUnit {
         self.unit
@@ -90,10 +81,6 @@ impl Effect3DHost for Host {
             to: Ge3DPoint { x: 1.0, y: 2.0, z: 5.0 },
             translation: GeVector::new(0.5, 0.25, 0.0),
         }
-    }
-    fn frames(&mut self, index: u32) -> EeGfxFrames {
-        self.calls.push(format!("frames {index}"));
-        self.frames
     }
     fn unit_class_scale(&mut self) -> f32 {
         self.calls.push("class scale".into());
@@ -132,8 +119,8 @@ fn host() -> Host {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
-    let mut x = LogRaster::default();
-    let res = x.drawn(false, |l| effect3d(op, r, g, h, l));
+    let x = LogRaster::default();
+    let res = damage_vent(op, of!(r, Vent), g, h);
     (res, x.calls)
 }
 
@@ -164,7 +151,7 @@ fn the_vent_ends_without_a_unit_or_once_dead_or_healed() {
         run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { unit_hit_points: 50, ..facts() }, &mut h).0,
         Err(Stop::Ended)
     );
-    assert_eq!(h.calls, ["lists", "lists"]);
+    assert!(h.calls.is_empty());
     assert!(jets(&mut r).is_empty());
 }
 
@@ -188,7 +175,7 @@ fn the_vent_adds_a_jet_every_two_seconds_up_to_the_damage() {
     assert_eq!(first[0].speed, 1.0);
     assert_eq!(
         h.calls[..6],
-        ["lists", "position", "move", "count", format!("offsets {tag}").as_str(), "frames 0"].map(String::from)
+        ["position", "move", "count", format!("offsets {tag}").as_str(), "frames 0"].map(String::from)
     );
     // grew by param 5 x 50 ms / 1000 towards (0.5 - 0.25) / 0.5 x (2 - 1) + 1 = 1.5
     assert_eq!(first[0].length, 0.5);
@@ -296,33 +283,9 @@ fn the_vent_queues_and_draws_its_jets() {
 
 #[test]
 fn the_vent_loads_its_media_and_saves_the_base() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
     let mut h = host();
-    assert_eq!(
-        effect3d_file(
-            EeGfxEffect3DOp::Load,
-            Err(Error::AlreadyOpen),
-            &mut r,
-            &mut NoFile,
-            SaveVersion::minor(268),
-            &mut h
-        ),
-        Err(Error::NotFound)
-    );
+    assert_eq!(vent_file(true, Err(Error::AlreadyOpen), &mut h), Err(Error::NotFound));
     assert_eq!(h.calls, ["media"]);
-    assert_eq!(
-        effect3d_file(
-            EeGfxEffect3DOp::Save,
-            Err(Error::AlreadyOpen),
-            &mut r,
-            &mut NoFile,
-            SaveVersion::minor(268),
-            &mut h
-        ),
-        Err(Error::AlreadyOpen)
-    );
-    assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut NoFile, SaveVersion::minor(268), &mut h),
-        Ok(())
-    );
+    assert_eq!(vent_file(false, Err(Error::AlreadyOpen), &mut h), Err(Error::AlreadyOpen));
+    assert_eq!(vent_file(false, Ok(()), &mut h), Ok(()));
 }

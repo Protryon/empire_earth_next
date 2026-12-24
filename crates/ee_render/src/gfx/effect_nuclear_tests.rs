@@ -2,18 +2,12 @@
 //! logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::Stop;
-use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
-use ee_base::math::types::GeVector;
 
 #[derive(Default)]
 struct Host {
@@ -24,17 +18,7 @@ struct Host {
     space: Vec<(u32, u32)>,
 }
 
-impl Effect3DHost for Host {
-    fn unit_position(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
@@ -45,17 +29,12 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
     }
-    fn beam_unit(&mut self) -> EeGfxBeamUnit {
-        EeGfxBeamUnit::default()
-    }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
+}
+
+impl BlastHost for Host {
     fn complex_position(&mut self) -> Ge3DPoint {
         self.calls.push("position".into());
         Ge3DPoint { x: 10.25, y: 20.5, z: 3.0 }
@@ -70,10 +49,6 @@ impl Effect3DHost for Host {
         } else {
             4.0
         }
-    }
-    fn texture_at(&mut self, index: u32) -> EeGfxTexture {
-        self.calls.push(format!("texture {index}"));
-        EeGfxTexture::NONE
     }
     fn unit_hidden(&mut self) -> bool {
         self.hidden
@@ -105,8 +80,8 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
-    let mut x = LogRaster::default();
-    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
+    let x = LogRaster::default();
+    let result = blast(op, of!(r, Blast), g, h);
     (result, x)
 }
 
@@ -280,24 +255,11 @@ fn both_save_and_load_their_two_values() {
     own_mut!(w, Blast).blast.phase = 0.125;
     for r in [&mut n, &mut w] {
         let mut m = WordFile::default();
-        assert_eq!(
-            effect3d_file(EeGfxEffect3DOp::Save, Err(Error::AlreadyOpen), r, &mut m, SaveVersion::default(), &mut h),
-            Ok(())
-        );
+        assert_eq!(blast_file(false, of!(r, Blast), &mut m, &mut h), Ok(()));
         assert_eq!(m.items.len(), 2);
         let mut back = EeGfxEffectRecord::new(r.base.kind);
         h.calls.clear();
-        assert_eq!(
-            effect3d_file(
-                EeGfxEffect3DOp::Load,
-                Err(Error::AlreadyOpen),
-                &mut back,
-                &mut WordFile::new(m.items.clone()),
-                SaveVersion::default(),
-                &mut h
-            ),
-            Ok(())
-        );
+        assert_eq!(blast_file(true, of!(back, Blast), &mut WordFile::new(m.items.clone()), &mut h), Ok(()));
         assert_eq!(h.calls, ["media"]);
         assert_eq!(
             (
@@ -311,14 +273,7 @@ fn both_save_and_load_their_two_values() {
         // one word short: the explosion's first error, the wave's phase read's
         let mut short = EeGfxEffectRecord::new(r.base.kind);
         assert_eq!(
-            effect3d_file(
-                EeGfxEffect3DOp::Load,
-                Ok(()),
-                &mut short,
-                &mut WordFile::new(m.items[..1].to_vec()),
-                SaveVersion::default(),
-                &mut h
-            ),
+            blast_file(true, of!(short, Blast), &mut WordFile::new(m.items[..1].to_vec()), &mut h),
             Err(Error::EndOfFile)
         );
     }

@@ -1,35 +1,19 @@
 //! `effect_multi.rs`'s tests: the multi-effect's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_draw::EffectQueue;
-use crate::gfx::effect_file_mock::NoFile;
-use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_record::of;
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::{Error, Result};
-use ee_base::math::types::{Ge3DPoint, GeVector};
+use ee_base::math::types::Ge3DPoint;
 
 #[derive(Default)]
 struct Host {
     calls: Vec<String>,
 }
 
-impl Effect3DHost for Host {
-    fn unit_position(&mut self) -> Ge3DPoint {
-        self.calls.push("position".into());
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.calls.push("base".into());
         Ok(())
@@ -41,25 +25,20 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
     }
-    fn beam_unit(&mut self) -> EeGfxBeamUnit {
-        EeGfxBeamUnit::default()
-    }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
+}
+
+impl MultiHost for Host {
     fn create_linked(&mut self, index: u32) {
         self.calls.push(format!("linked {index}"));
     }
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
-    let mut x = LogRaster::default();
-    let res = x.drawn(false, |l| effect3d(op, r, g, h, l));
+    let x = LogRaster::default();
+    let res = multi(op, of!(r, Multi), g, h);
     (res, x.calls)
 }
 
@@ -99,21 +78,4 @@ fn the_multi_effect_is_never_queued_and_ends_at_its_first_step() {
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, Err(Stop::Ended));
     assert!(h.calls.is_empty());
     assert_eq!(r, EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT));
-}
-
-#[test]
-fn the_multi_effect_loads_and_saves_only_the_base() {
-    let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT);
-    for base in [Ok(()), Err(Error::AlreadyOpen)] {
-        assert_eq!(
-            effect3d_file(EeGfxEffect3DOp::Load, base, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h),
-            base
-        );
-        assert_eq!(
-            effect3d_file(EeGfxEffect3DOp::Save, base, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h),
-            base
-        );
-    }
-    assert!(h.calls.is_empty());
 }

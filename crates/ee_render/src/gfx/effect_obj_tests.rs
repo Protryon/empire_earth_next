@@ -1314,6 +1314,53 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
 }
 
 #[test]
+fn the_kinds_without_a_family_of_their_own() {
+    let graphics = &stage();
+    let owner = ee_sim::world::game_hooks::WorldStore::default();
+    let session = owner.shared();
+    let sim_world = &mut ee_sim::World::new();
+    sim_world.shared = session.clone();
+    let token = EffectScope {
+        graphics,
+        world: &ee_sim::world::WorldRead::unpublished_for(&owner),
+        session: session.effect_resources(),
+    };
+    let (_lock, _g, _o) = setup();
+    let e = EffectRef::new(regions(), &MockUnits, graphics);
+    fx(e, |fx| fx.record.set_kind(kind::DAMAGED));
+    let g = EeGfxGraphicFacts::default();
+    let run = |op, sim_world: &mut ee_sim::World| {
+        with_ask(e, op, |call, r| {
+            let mut h = LiveHost { world: sim_world, call, unit: attached_unit(token, &call.head()) };
+            let result = effect_live::effect(op, r, &g, &mut h, None);
+            assert!(call.pending_queues.borrow().is_empty());
+            result
+        })
+    };
+    assert_eq!(run(EeGfxEffect3DOp::Create(None), sim_world), Ok(()));
+    assert_eq!(run(EeGfxEffect3DOp::SetUp, sim_world), Ok(()));
+    assert_eq!(run(EeGfxEffect3DOp::Queue, sim_world), Err(Stop::Unseen));
+    // the multi-effect has nothing of its own in a save: the base's result
+    fx(e, |fx| fx.record.set_kind(crate::gfx::effect_multi::EE_GFX_EFFECT_KIND_MULTI_EFFECT));
+    for base in [Ok(()), Err(Error::AlreadyOpen)] {
+        for (op, load) in [(EeGfxEffect3DOp::Load, true), (EeGfxEffect3DOp::Save, false)] {
+            let result = with_ask(e, op, |call, r| {
+                let mut h = LiveHost { world: &mut *sim_world, call, unit: attached_unit(token, &call.head()) };
+                let f = &mut crate::gfx::effect_file_mock::NoFile;
+                effect_live::effect_file(load, base, r, f, SaveVersion::default(), &mut h)
+            });
+            assert_eq!(result, base);
+        }
+    }
+    fx(e, |fx| fx.record.set_kind(kind::DAMAGED));
+    let mut x = crate::gfx::raster::LogRaster::default();
+    let pictures = crate::gfx::effect_draw::TestPictures::default();
+    fx(e, |fx| crate::gfx::effect_draw::drawn_effect(&mut x, &fx.record, &g, &pictures));
+    assert!(x.calls.is_empty());
+    e.release(sim_world);
+}
+
+#[test]
 fn selecting_a_moving_area_effect_changes_only_its_display_region() {
     let graphics = &stage();
     let sim_world = &mut ee_sim::World::new();
@@ -1337,17 +1384,15 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
                 let mut parts = LoadParts { media: None, parts: &mut Vec::new() };
                 assert_eq!(effect_state::save_base(&r.base, &mut f, 42, 2), Ok(()));
                 assert_eq!(effect_state::save_2d(&r.base, &mut f, &mut parts), Ok(()));
-                assert_eq!(
-                    effect_2d::effect2d_file(EeGfxEffect3DOp::Save, r, &mut f, SaveVersion::default(), h),
-                    Ok(())
-                );
+                let marching = crate::gfx::effect_record::of!(r, Marching);
+                assert_eq!(crate::gfx::effect_icons::marching_file(false, marching, &mut f, h), Ok(()));
                 f.items
             };
             let create = EeGfxEffect3DOp::Create(None);
-            let _ = effect_2d::effect2d(create, r, &g, &mut h);
+            let _ = crate::gfx::effect_icons::marching(create, crate::gfx::effect_record::of!(r, Marching), &g, &mut h);
             let before = save(r, &mut h);
             let step = EeGfxEffect3DOp::Step;
-            let _ = effect_2d::effect2d(step, r, &g, &mut h);
+            let _ = crate::gfx::effect_icons::marching(step, crate::gfx::effect_record::of!(r, Marching), &g, &mut h);
             if selected {
                 let at = r.base.display_position(r.base.position);
                 move_to_region(e, &mut r.base, at.x, at.y);

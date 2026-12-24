@@ -15,7 +15,6 @@
 
 pub mod beam;
 pub mod draw_list;
-pub mod effect_2d;
 #[cfg(test)]
 mod effect_2d_mock;
 pub mod effect_additive;
@@ -34,10 +33,12 @@ mod effect_file_mock;
 pub mod effect_follow;
 pub mod effect_game;
 pub mod effect_glow;
+pub mod effect_host;
 pub mod effect_hurricane;
 pub mod effect_icon;
 pub mod effect_icons;
 pub mod effect_kinds;
+mod effect_live;
 pub mod effect_manager;
 pub mod effect_multi;
 pub mod effect_nuclear;

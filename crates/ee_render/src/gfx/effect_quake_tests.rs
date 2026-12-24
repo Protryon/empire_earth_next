@@ -1,15 +1,11 @@
 //! `effect_quake.rs`'s virtuals: a crack over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::raster::LogRaster;
+use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase};
+use crate::gfx::raster::{EeGfxTexture, LogRaster};
 
 #[derive(Default)]
 struct Host {
@@ -19,17 +15,7 @@ struct Host {
     space: Option<(u32, u32)>,
 }
 
-impl Effect3DHost for Host {
-    fn unit_position(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
@@ -40,20 +26,21 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         Ok(())
     }
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
+    }
+}
+
+impl MeshHost for Host {
     fn media_loaded(&mut self) -> bool {
         !self.loading
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn texture_at(&mut self, _index: u32) -> EeGfxTexture {
+        EeGfxTexture::NONE
     }
-    fn beam_unit(&mut self) -> EeGfxBeamUnit {
-        EeGfxBeamUnit::default()
-    }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
+}
+
+impl QuakeHost for Host {
     fn ground_point(&mut self, p: &Ge3DPoint) -> Ge3DPoint {
         Ge3DPoint { x: p.x, y: p.y, z: 0.5 }
     }
@@ -67,7 +54,7 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
-    x.drawn(false, |l| effect3d(op, r, &facts(), h, l))
+    x.drawn(false, |l| quake(op, of!(r, Quake), &facts(), h, l))
 }
 
 /// What the simulation keeps of a crack: all but the queue's model.
@@ -184,10 +171,10 @@ fn a_saved_crack_loads_and_rebuilds() {
     let (mut r, mut h, mut x) = made();
     own_mut!(r, Quake).distance = 1.25;
     let mut f = WordFile::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
+    assert_eq!(quake_file(false, of!(r, Quake), &mut f, &mut h), Ok(()));
     assert_eq!(f.items.len(), 6);
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EARTHQUAKE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut l, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
+    assert_eq!(quake_file(true, of!(l, Quake), &mut f, &mut h), Ok(()));
     assert_eq!((own!(l, Quake).distance, own!(l, Quake).length, own!(l, Quake).segment_count), (1.25, 2.5, 3));
     assert_eq!(call(EeGfxEffect3DOp::Repair, &mut l, &mut h, &mut x), Ok(()));
     assert_eq!(own!(l, Quake).speed, own!(r, Quake).speed);

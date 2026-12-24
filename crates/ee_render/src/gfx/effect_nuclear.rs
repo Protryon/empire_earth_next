@@ -10,10 +10,11 @@
 //!   duration; drawn after the water by `AddGroundQuad` at its corners' heights (param 3, 0 over a space tile, taken by
 //!   the queue) raised by param 5, not for a cloaked enemy's unit (also taken by the queue).
 //!
-//! `EeGfxEffect3DHost` answers for the graphic object and the world; the draws go through the rasterizer table
+//! `effect_live.rs` answers for the graphic object and the world; the draws go through the rasterizer table
 //! (`raster.rs`).
 
 use crate::gestate::CompareFunction;
+use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::BlastState;
 use ee_base::fs::{FileIo, Result};
@@ -22,7 +23,7 @@ use ee_base::math::um::floor_unsigned;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 
@@ -67,8 +68,17 @@ pub struct EeGfxUnitTile {
     pub y: f32,
 }
 
+/// What the nuclear explosion and the energy wave ask.
+pub trait BlastHost: EffectHost {
+    fn complex_position(&mut self) -> Ge3DPoint;
+    fn unit_tile(&mut self) -> EeGfxUnitTile;
+    fn terrain_z(&mut self, x: f32, y: f32) -> f32;
+    fn unit_hidden(&mut self) -> bool;
+    fn space_tile(&mut self, x: u32, y: u32) -> bool;
+}
+
 /// The two kinds' virtuals.
-pub(crate) fn blast<H: Effect3DHost>(
+pub(crate) fn blast<H: BlastHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, BlastState>,
     g: &EeGfxGraphicFacts,
@@ -199,7 +209,7 @@ fn draw_explosion(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dy
 }
 
 /// The energy wave's virtuals.
-fn wave<H: Effect3DHost>(
+fn wave<H: BlastHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, BlastState>,
     g: &EeGfxGraphicFacts,
@@ -265,7 +275,7 @@ fn wave<H: Effect3DHost>(
 
 /// `Load` after the base's (ignored) of either kind: the media (ignored), then the explosion's flash and rise (the
 /// first read error) or the wave's age and phase (the phase read's result).
-pub(crate) fn load_blast<H: Effect3DHost, F: FileIo>(
+pub(crate) fn load_blast<H: EffectHost, F: FileIo>(
     r: &mut EffectOf<'_, BlastState>,
     f: &mut F,
     h: &mut H,
@@ -318,3 +328,17 @@ pub(crate) fn draw(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &d
 #[cfg(test)]
 #[path = "effect_nuclear_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`; the base's result is ignored.
+pub(crate) fn blast_file<H: EffectHost, F: FileIo>(
+    load: bool,
+    r: &mut EffectOf<'_, BlastState>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if load {
+        load_blast(r, f, h)
+    } else {
+        save_blast(r, f)
+    }
+}

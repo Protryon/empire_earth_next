@@ -5,6 +5,7 @@
 //! an explosion with its glow model past the end (7 at 1.5); a tracer places its impact effect and reports the hit at
 //! the end (7); a shell draws as a tracer. All on `EEE3DRust` like `effect_rising.rs`.
 
+use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
@@ -13,7 +14,7 @@ use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep}
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 
@@ -56,7 +57,7 @@ pub fn is_shot(kind: EffectKind) -> bool {
 }
 
 /// The shots' virtuals.
-pub(crate) fn shot<H: Effect3DHost>(
+pub(crate) fn shot<H: EffectHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectShot>,
     g: &EeGfxGraphicFacts,
@@ -284,3 +285,18 @@ pub(crate) fn draw(
 #[cfg(test)]
 #[path = "effect_shot_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`; the base's and the media's results are ignored.
+pub(crate) fn shot_file<H: EffectHost, F: FileIo>(
+    load: bool,
+    r: &mut EffectOf<'_, EeGfxEffectShot>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if load {
+        let _ = h.load_media();
+        load_shot(r, f)
+    } else {
+        save_shot(r, f)
+    }
+}

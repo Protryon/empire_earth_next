@@ -1,32 +1,31 @@
 //! The battlefield decal (kind 0x32, `EEE2DBattlefieldAmbient`) and the pooled 2D particle (kind 0x2e, `EEE2DParticle`)
-//! whole in Rust on `EEE2DRust` (R4.4, twenty-first round), their classes deleted. Their state was already the record's
+//! whole in Rust (R4.4, twenty-first round), their classes deleted. Their state was already the record's
 //! (`effect_state.rs`: the decal's placement on the terrain, tick, load and save; the particle's set-up, move, tick,
 //! load and save); this adds their virtuals: the queues, the draws (the decal's ground sprite fading over its last
 //! fifth, the particle's glow or blended sprite growing and fading), the set-ups and the files. The decal's placement
 //! (`EEPlaceImpactDecal`, `EEPlaceTrackDecal`), its constructor's terrain walk and the particle's pool are not here.
 
+use crate::gfx::effect_host::{EffectHost, ParticleHost, RandomHost};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_state::{OpResult, SaveVersion};
+use crate::gfx::effect_state::{
+    ambient_step, load_ambient, load_particle, particle_set_up, particle_step, particle_update, save_ambient,
+    save_particle, EeGfxEffectAmbient, EeGfxParticleSetUp, EffectOf, OpResult, SaveVersion,
+};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_common::Ground;
 use crate::gfx::effect_draw::Shown;
 use crate::gfx::effect_record::ParticleState;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::{
-    ambient_step, load_ambient, load_particle, particle_set_up, particle_step, particle_update, save_ambient,
-    save_particle, EeGfxEffectAmbient, EeGfxParticleSetUp, EffectOf,
-};
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
 pub const EE_GFX_EFFECT_KIND_DECAL: EffectKind = EffectKind(0x32);
 
 /// The decal's and the particle's virtuals.
-pub fn decal<H: Effect2DHost>(
+pub fn decal<H: EffectHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectAmbient>,
     g: &EeGfxGraphicFacts,
@@ -35,7 +34,7 @@ pub fn decal<H: Effect2DHost>(
     match op {
         // 0xdeb58: the media, the effect at its transformation's position, the effect's size as its radius
         EeGfxEffect3DOp::SetUp => {
-            let media = h.object_media();
+            let media = h.load_media();
             {
                 let t = r.own.transformation;
                 r.base.position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
@@ -62,7 +61,7 @@ pub fn decal<H: Effect2DHost>(
 }
 
 /// The particle's virtuals.
-pub(crate) fn particle<H: Effect2DHost>(
+pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, ParticleState>,
     g: &EeGfxGraphicFacts,
@@ -76,7 +75,7 @@ pub(crate) fn particle<H: Effect2DHost>(
                 r.base.bounding_radius = g.size;
                 particle_set_up(&h.effect_random(), r, &s);
             }
-            Ok(h.object_media()?)
+            Ok(h.load_media()?)
         }
         // 0xe4833: moved by the game time since the last move (`Update`), then the water's queue; 7 once it dies
         EeGfxEffect3DOp::Queue => {
@@ -91,7 +90,7 @@ pub(crate) fn particle<H: Effect2DHost>(
         EeGfxEffect3DOp::Step => {
             let now = h.particle_tick(r.base.position).now;
             if let Some(at) = particle_step(r, now)? {
-                h.move_to_point(r.base, at);
+                h.move_to(r.base, at);
             }
             Ok(())
         }
@@ -100,14 +99,14 @@ pub(crate) fn particle<H: Effect2DHost>(
 }
 
 /// `Load` or `Save` of the decal after `EEEffect2D`'s and the media's (their results ignored).
-pub fn decal_file<H: Effect2DHost, F: FileIo>(
+pub fn decal_file<H: EffectHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectAmbient>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
     if load {
-        let _ = h.object_media();
+        let _ = h.load_media();
         load_ambient(r, f)
     } else {
         save_ambient(r, f)
@@ -115,7 +114,7 @@ pub fn decal_file<H: Effect2DHost, F: FileIo>(
 }
 
 /// `Load` or `Save` of the 2D particle after `EEEffect2D`'s and the media's (their results ignored).
-pub(crate) fn particle_file<H: Effect2DHost, F: FileIo>(
+pub(crate) fn particle_file<H: EffectHost + ParticleHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, ParticleState>,
     f: &mut F,
@@ -125,7 +124,7 @@ pub(crate) fn particle_file<H: Effect2DHost, F: FileIo>(
     if !load {
         return save_particle(r, f);
     }
-    let _ = h.object_media();
+    let _ = h.load_media();
     let mut loaded = false;
     let result = load_particle(r, f, version, &mut loaded);
     if loaded {

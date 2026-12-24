@@ -35,10 +35,6 @@ impl EeGfxParticleGround<'_> {
 
 pub(crate) struct Ground<'a>(pub(crate) &'a EeGfxParticleGround<'a>);
 
-pub(crate) fn flat_ground() -> EeGfxParticleGround<'static> {
-    EeGfxParticleGround::Flat
-}
-
 impl ParticleGround for Ground<'_> {
     fn is_valid_tile(&mut self, x: u32, y: u32) -> bool {
         self.0.valid(x, y)

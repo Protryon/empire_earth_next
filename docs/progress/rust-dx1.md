@@ -454,6 +454,16 @@ pictures, and each commit says what a mod could do or no longer do after it.
     states any more: a draw's fog is its pass's, whatever its pieces have switched off before.
     - For a mod later: a look is a value of four parts (depth, blending, shading, light), which a table can hold.
 
+14. Done. What an effect asks the World is written beside the effect. Two traits had 46 and 84 questions for all kinds
+    together, nearly all with an answer of their own, and each test's host had to answer eight questions that its effect
+    never asks. Now there is one trait for what every effect does, eight for the questions of several families
+    (`gfx/effect_host.rs`) and one for each family's own, none with a default answer. One type answers them all in the
+    game (`LiveHost` in `gfx/effect_live.rs`), for flat and standing effects alike, and one function there hands an
+    operation to its family. Each family's `Load` and `Save` stand beside its state.
+    - For a mod later: a family's trait is the list of what its kinds may learn from the World. A kind described by data
+      gets the questions of the family it is built on, and no others.
+    - Gone, because nobody asked: the vent's lists and the flat effects' point on the ground.
+
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.
 

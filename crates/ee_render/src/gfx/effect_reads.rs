@@ -1,8 +1,8 @@
 //! The effects' answers that read the graphic objects, the tag points and the units' physical models (the Graphics
 //! and LLE cluster, round 1): what `EEEffectHost.cpp`'s `Ask` answered by reading `EEGraphicObject` (its models,
 //! textures, frames, orbitals, turret parts and tag points: tags.rs), `EEGraphicEffect`'s record and the complex
-//! units' `mPhysicalModel` (location, scale, frame) and turret angles. The FFI hosts (effect_rising.rs,
-//! effect_2d.rs) answer them here; the tests' hosts answer their own.
+//! units' `mPhysicalModel` (location, scale, frame) and turret angles. The game's host
+//! (effect_live.rs) answers from here; the tests' hosts answer their own.
 //!
 //! A graphic object is read as its record ([`Gobj`]), the units through `ee_sim::world`'s views.
 
@@ -410,10 +410,6 @@ impl Ask<'_> {
     /// `model`, `mVolcanoModel`
     pub fn plane_model(&self) -> EeGfxModel {
         self.head(|h| h.model)
-    }
-    /// `mGraphicEffect->mDuration`
-    pub fn effect_duration(&self) -> u32 {
-        self.graphic_effect().fields().duration as u32
     }
     /// The tracer beam's target's id for a save (0xffffffff: none)
     pub fn tracer_target_id(&self, sim_world: &ee_sim::World) -> u32 {

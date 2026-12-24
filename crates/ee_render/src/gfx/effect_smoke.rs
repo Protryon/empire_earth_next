@@ -9,15 +9,17 @@
 //! Step, Load and Save are simulation-side (the timers are saved, the puffs' random draws come from the effects'
 //! generator): RUST_PLAN 2.1.
 
+use crate::gfx::effect_host::{EffectHost, RandomHost};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_state::EeGfxEffectSmoke;
-use ee_base::math::types::{Ge3DPoint, GeVector};
-
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{
-    identity, smoke_set_up, smoke_step, EeGfxSmokeSetUp, EeGfxSmokeTick, EffectOf, OpResult, SmokeHost, Stop,
-    EE_GFX_EFFECT_KIND_DAMAGE_SMOKE, EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE, EE_GFX_EFFECT_KIND_SMOKE_GENERATOR,
+    identity, load_smoke, save_smoke, smoke_set_up, smoke_step, EeGfxEffectSmoke, EeGfxSmokeSetUp, EeGfxSmokeTick,
+    EffectOf, OpResult, SmokeHost, Stop, EE_GFX_EFFECT_KIND_DAMAGE_SMOKE, EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE,
+    EE_GFX_EFFECT_KIND_SMOKE_GENERATOR,
 };
+use ee_base::fs::{FileIo, Result};
+use ee_base::math::types::Ge3DPoint;
+
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 
 /// What a smoke generator's tick reads of its unit (`smoke_unit`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -34,6 +36,11 @@ pub struct EeGfxSmokeUnit {
     pub tag_point_count: u32,
 }
 
+/// What the smoke generators ask.
+pub trait SmokeGeneratorHost: EffectHost + RandomHost + SmokeHost {
+    fn smoke_unit(&mut self, kind: EffectKind) -> EeGfxSmokeUnit;
+}
+
 /// Whether `kind` is a smoke generator's.
 pub fn is_smoke(kind: EffectKind) -> bool {
     kind == EE_GFX_EFFECT_KIND_SMOKE_GENERATOR
@@ -41,23 +48,8 @@ pub fn is_smoke(kind: EffectKind) -> bool {
         || kind == EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE
 }
 
-/// The tick's and the set-up's world through the effect's host.
-struct Smoke<'a, H: Effect3DHost>(&'a mut H);
-
-impl<H: Effect3DHost> SmokeHost for Smoke<'_, H> {
-    fn tag_point(&mut self, i: u32) -> Ge3DPoint {
-        self.0.smoke_tag_point(i)
-    }
-    fn place(&mut self, point: Ge3DPoint) -> OpResult {
-        self.0.smoke_place(&point)
-    }
-    fn line(&mut self, start: Ge3DPoint, direction: Ge3DPoint) {
-        self.0.create_line(&start, &GeVector { x: direction.x, y: direction.y, z: direction.z }, 1);
-    }
-}
-
 /// The smoke generators' virtuals.
-pub fn smoke<H: Effect3DHost>(
+pub fn smoke<H: SmokeGeneratorHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectSmoke>,
     g: &EeGfxGraphicFacts,
@@ -82,7 +74,7 @@ pub fn smoke<H: Effect3DHost>(
                 return Ok(());
             }
             let s = EeGfxSmokeSetUp { param1: g.param1, param2: g.param2, int_param1: g.int_param1 };
-            smoke_set_up(&h.effect_random(), &*r, &s, &mut Smoke(h))
+            smoke_set_up(&h.effect_random(), &*r, &s, h)
         }
         // 0x4f9a1b: the puffs (the damage smoke's 0xea75c at its unit's tag points)
         EeGfxEffect3DOp::Step => {
@@ -103,7 +95,7 @@ pub fn smoke<H: Effect3DHost>(
                 has_tag_points: u.has_tag_points,
                 tag_point_count: u.tag_point_count,
             };
-            smoke_step(&h.effect_random(), r, &t, &mut Smoke(h))
+            smoke_step(&h.effect_random(), r, &t, h)
         }
         // nothing to draw (ICF-folded into 0x1020dc)
         EeGfxEffect3DOp::Queue => Err(Stop::Unseen),
@@ -111,16 +103,21 @@ pub fn smoke<H: Effect3DHost>(
     }
 }
 
+/// `Load` or `Save`; the base's result is ignored.
+pub(crate) fn smoke_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) -> Result<()> {
+    if load {
+        load_smoke(r, f)
+    } else {
+        save_smoke(r, f)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_beam::EeGfxBeamUnit;
-    use crate::gfx::effect_record::{own, own_mut};
-    use crate::gfx::effect_rising::effect3d;
-    use crate::gfx::effect_state::EeGfxEffectRecord;
-    use crate::gfx::effect_state::EffectBase;
-    use crate::gfx::effect_state::EffectRandom;
-    use crate::gfx::raster::LogRaster;
+    use crate::gfx::effect_host::{EffectHost, RandomHost};
+    use crate::gfx::effect_record::{of, own, own_mut};
+    use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom};
     use ee_base::fs::Result;
 
     #[derive(Default)]
@@ -130,22 +127,7 @@ mod tests {
         unit: EeGfxSmokeUnit,
     }
 
-    impl Effect3DHost for Host {
-        fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
-            self.random.clone()
-        }
-        fn unit_position(&mut self) -> Ge3DPoint {
-            Ge3DPoint::default()
-        }
-        fn model_height(&mut self) -> f32 {
-            0.0
-        }
-        fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-            self.calls.push("move".into());
-        }
-        fn create_line(&mut self, s: &Ge3DPoint, d: &GeVector, l: u32) {
-            self.calls.push(format!("line {} {} {} {l}", s.x, d.x, d.y));
-        }
+    impl EffectHost for Host {
         fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
             Ok(())
         }
@@ -153,32 +135,38 @@ mod tests {
         fn load_media(&mut self) -> Result<()> {
             Ok(())
         }
-        fn follow_unit(&mut self, _r: &mut EffectBase) {}
-        fn beam_start(&mut self) -> Ge3DPoint {
-            Ge3DPoint::default()
+        fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+            self.calls.push("move".into());
         }
-        fn beam_unit(&mut self) -> EeGfxBeamUnit {
-            EeGfxBeamUnit::default()
+    }
+
+    impl RandomHost for Host {
+        fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+            self.random.clone()
         }
-        fn beam_hidden(&mut self) -> bool {
-            false
-        }
-        fn place_linked(&mut self, _point: &Ge3DPoint) {}
-        fn smoke_unit(&mut self, _kind: EffectKind) -> EeGfxSmokeUnit {
-            self.unit
-        }
-        fn smoke_tag_point(&mut self, i: u32) -> Ge3DPoint {
+    }
+
+    impl SmokeHost for Host {
+        fn tag_point(&mut self, i: u32) -> Ge3DPoint {
             Ge3DPoint { x: i as f32, y: 0.0, z: 0.0 }
         }
-        fn smoke_place(&mut self, p: &Ge3DPoint) -> OpResult {
+        fn place(&mut self, p: Ge3DPoint) -> OpResult {
             self.calls.push(format!("place {}", p.z));
             Ok(())
+        }
+        fn line(&mut self, s: Ge3DPoint, d: Ge3DPoint) {
+            self.calls.push(format!("line {} {} {}", s.x, d.x, d.y));
+        }
+    }
+
+    impl SmokeGeneratorHost for Host {
+        fn smoke_unit(&mut self, _kind: EffectKind) -> EeGfxSmokeUnit {
+            self.unit
         }
     }
 
     fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
-        let mut x = LogRaster::default();
-        x.drawn(false, |l| effect3d(op, r, g, h, l))
+        smoke(op, of!(r, Smoke), g, h)
     }
 
     #[test]

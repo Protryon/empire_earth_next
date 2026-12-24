@@ -1,15 +1,10 @@
 //! `effect_sprite.rs`'s virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_2d::{effect2d, effect2d_file};
-use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::Stop;
-use crate::gfx::effect_state::{EffectRandom, EE_GFX_EFFECT_KIND_WATER_RIPPLE};
+use crate::gfx::effect_record::{own, own_mut, EffectState};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop, EE_GFX_EFFECT_KIND_WATER_RIPPLE};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
@@ -26,10 +21,7 @@ struct Host {
     frames: EeGfxFrames,
 }
 
-impl Effect2DHost for Host {
-    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
-        self.random.clone()
-    }
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.calls.push("base".into());
         self.base.map_or(Ok(()), Err)
@@ -38,26 +30,21 @@ impl Effect2DHost for Host {
         self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
-        panic!("the sprites load their media through object_media")
+        self.calls.push("media".into());
+        self.media.map_or(Ok(()), Err)
     }
-    fn frames(&mut self, _index: u32) -> EeGfxFrames {
-        self.frames
-    }
-    fn move_to_point(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
-    fn selection_size(&mut self) -> f32 {
-        0.0
+}
+
+impl RandomHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.random.clone()
     }
-    fn confirm_enemy(&mut self) -> bool {
-        false
-    }
-    fn confirm_goal(&mut self, _goal_index: u32, _tile: [i32; 2]) -> EeGfxConfirmGoal {
-        EeGfxConfirmGoal::NoUnit
-    }
-    fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
-        EeGfxConfirmUnit::default()
-    }
+}
+
+impl PlaceHost for Host {
     fn unit_location(&mut self) -> GeTransformation {
         let mut t = GeTransformation::IDENTITY;
         t.m[0][3] = 5.0;
@@ -65,13 +52,21 @@ impl Effect2DHost for Host {
         t.m[2][3] = 7.0;
         t
     }
-    fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
-        0.0
+}
+
+impl FramesHost for Host {
+    fn frames(&mut self, _index: u32) -> EeGfxFrames {
+        self.frames
     }
-    fn object_media(&mut self) -> Result<()> {
-        self.calls.push("media".into());
-        self.media.map_or(Ok(()), Err)
+}
+
+impl WindHost for Host {
+    fn wind(&mut self) -> Ge3DPoint {
+        Ge3DPoint { x: 0.5, y: -0.5, z: 0.0 }
     }
+}
+
+impl SpriteHost for Host {
     fn tag_count(&mut self, kind: TagKind) -> u32 {
         self.calls.push(format!("tags {}", kind.0));
         self.tags
@@ -84,9 +79,6 @@ impl Effect2DHost for Host {
         self.calls.push("weapon".into());
         Ge3DPoint { x: 9.0, y: 8.0, z: 7.0 }
     }
-    fn animation_sound(&mut self, l: Ge3DPoint, frame: u32, changed: bool, _part0: bool) {
-        self.calls.push(format!("sound {} {} {} {frame} {changed}", l.x, l.y, l.z));
-    }
     fn has_complex(&mut self) -> bool {
         self.complex
     }
@@ -96,12 +88,15 @@ impl Effect2DHost for Host {
     fn stats_scale(&mut self) -> f32 {
         2.0
     }
+    fn part_sound(&mut self, l: Ge3DPoint, frame: u32, changed: bool, _part0: bool) {
+        self.calls.push(format!("sound {} {} {} {frame} {changed}", l.x, l.y, l.z));
+    }
+}
+
+impl RippleHost for Host {
     fn tile_blocked(&mut self, x: i32, y: i32) -> bool {
         self.calls.push(format!("blocked {x} {y}"));
         self.blocked
-    }
-    fn wind(&mut self) -> Ge3DPoint {
-        Ge3DPoint { x: 0.5, y: -0.5, z: 0.0 }
     }
 }
 
@@ -129,12 +124,32 @@ fn frames() -> EeGfxFrames {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
-    effect2d(op, r, g, h)
+    effect(op, r, g, h)
 }
 
 /// The pictures of `h`'s effect.
 fn pictures(h: &Host) -> TestPictures {
     TestPictures { frames: h.frames, ..Default::default() }
+}
+
+/// One operation of the effect's family.
+fn effect(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+    let EeGfxEffectRecord { base, own } = r;
+    match own {
+        EffectState::Sprite(own) => sprite(op, &mut EffectOf { base, own }, g, h),
+        EffectState::Ripple(own) => ripple(op, &mut EffectOf { base, own }, g, h),
+        other => panic!("another family: {other:?}"),
+    }
+}
+
+/// Its `Load` or `Save`.
+fn file(load: bool, r: &mut EeGfxEffectRecord, f: &mut WordFile, version: SaveVersion, h: &mut Host) -> Result<()> {
+    let EeGfxEffectRecord { base, own } = r;
+    match own {
+        EffectState::Sprite(own) => sprite_file(load, &mut EffectOf { base, own }, f, version, h),
+        EffectState::Ripple(own) => ripple_file(load, &mut EffectOf { base, own }, f, h),
+        other => panic!("another family: {other:?}"),
+    }
 }
 
 #[test]
@@ -252,15 +267,15 @@ fn impact_files_keep_the_tag_from_0_245() {
     own_mut!(r, Sprite).tag_index = 2;
     let mut h = Host::default();
     let mut m = WordFile::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::minor(0x10c), &mut h), Ok(()));
+    assert_eq!(file(false, &mut r, &mut m, SaveVersion::minor(0x10c), &mut h), Ok(()));
     assert_eq!(m.items.len(), 7);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::minor(0x10c), &mut h), Ok(()));
+    assert_eq!(file(true, &mut back, &mut m, SaveVersion::minor(0x10c), &mut h), Ok(()));
     assert_eq!(own!(back, Sprite), own!(r, Sprite));
     let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
     own_mut!(old, Sprite).tag_index = 9;
     m.at = 0;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut old, &mut m, SaveVersion::minor(0xf4), &mut h), Ok(()));
+    assert_eq!(file(true, &mut old, &mut m, SaveVersion::minor(0xf4), &mut h), Ok(()));
     assert_eq!(own!(old, Sprite).tag_index, 0);
     assert_eq!(h.calls, ["media", "media"]);
 }
@@ -282,10 +297,7 @@ fn lightning_flickers_and_stops_on_a_failed_load() {
     assert_eq!(x.calls.len(), 12);
     let mut m = WordFile { items: vec![0, 1], ..Default::default() };
     let mut failing = Host { media: Some(Error::AlreadyOpen), ..Default::default() };
-    assert_eq!(
-        effect2d_file(EeGfxEffect3DOp::Load, &mut r, &mut m, SaveVersion::default(), &mut failing),
-        Err(Error::AlreadyOpen)
-    );
+    assert_eq!(file(true, &mut r, &mut m, SaveVersion::default(), &mut failing), Err(Error::AlreadyOpen));
     assert_eq!(m.at, 0);
 }
 
@@ -337,9 +349,9 @@ fn pulse_wave_shrinks_on_a_hit_and_grows_back() {
     assert!(x.calls.contains(&"scale 4".to_string()));
     assert!(x.calls.iter().any(|c| c.starts_with("ambient 0.49") || c.starts_with("ambient 0.50")));
     let mut m = WordFile::default();
-    let _ = effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
+    let _ = file(false, &mut r, &mut m, SaveVersion::default(), &mut h);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PULSE_WAVE);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
+    assert_eq!(file(true, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!(
         (own!(back, Sprite).age, own!(back, Sprite).radius, own!(back, Sprite).hit_points),
         (own!(r, Sprite).age, own!(r, Sprite).radius, 10)

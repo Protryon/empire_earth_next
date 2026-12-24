@@ -9,6 +9,7 @@
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
 //! operations in its order.
 
+use crate::gfx::effect_host::{EffectHost, MeshHost};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
@@ -21,7 +22,7 @@ use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_obj::{set_transformation_in, EeGfxEffectAsk};
 use crate::gfx::effect_reads::{terrain, EffectScope};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{load_point, save_point, EffectBase, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -89,8 +90,18 @@ impl Default for EeGfxEffectVolcano {
     }
 }
 
+/// What the volcano asks of the ground.
+pub trait VolcanoHost: EffectHost + MeshHost {
+    fn volcano_build(
+        &mut self,
+        r: &mut EffectBase,
+        area: &mut EeGfxVolcanoArea,
+        mesh: &mut EeGfxVolcanoMesh,
+    ) -> OpResult;
+}
+
 /// `BuildModel` (0xfe79d): the mesh's lists sized for the area (as `resize`, keeping what they held), then the host's.
-fn build<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectVolcano>, h: &mut H) -> OpResult {
+fn build<H: VolcanoHost>(r: &mut EffectOf<'_, EeGfxEffectVolcano>, h: &mut H) -> OpResult {
     let n = sizes(r.own.area.right - r.own.area.left).vertices.max(0) as usize;
     let mut m = r.own.mesh.take().unwrap_or_default();
     m.points.resize(n, Ge3DPoint::default());
@@ -101,7 +112,7 @@ fn build<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectVolcano>, h: &mut H) -
 }
 
 /// The mesh that waits for its model stored in a new one; whether the volcano can be drawn.
-fn store<H: Effect3DHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawList) -> bool {
+fn store<H: VolcanoHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawList) -> bool {
     let Some(mesh) = v.mesh.as_mut().filter(|m| m.due.is_some()) else { return true };
     if !h.media_loaded() {
         return false;
@@ -128,7 +139,7 @@ fn store<H: Effect3DHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawLis
 }
 
 /// The volcano's virtuals.
-pub fn volcano<H: Effect3DHost>(
+pub fn volcano<H: VolcanoHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectVolcano>,
     g: &EeGfxGraphicFacts,
@@ -272,7 +283,7 @@ pub(crate) fn save_area<F: FileIo>(f: &mut F, a: &EeGfxVolcanoArea) -> Result<()
 /// `Load` (0x500b46) and `Save` (0x500bf7) after `EEEffect3D`'s, whose result both ignore: the area, centre, growth,
 /// time left, rise timer and grown flag; the first error. The load loads the media (its result ignored) and marks
 /// the mesh for reshaping.
-pub fn volcano_file<H: Effect3DHost, F: FileIo>(
+pub fn volcano_file<H: VolcanoHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectVolcano>,
     f: &mut F,

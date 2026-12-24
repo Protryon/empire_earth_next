@@ -1,15 +1,10 @@
 //! `effect_parts.rs`'s virtuals over a mock host holding the parts and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_2d::effect2d;
-use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_record::own;
+use crate::gfx::effect_record::{own, EffectState};
 use crate::gfx::effect_sprite::EeGfx2DPoint;
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::EffectRandom;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::LogRaster;
 
@@ -24,10 +19,7 @@ struct Host {
     follow: bool,
 }
 
-impl Effect2DHost for Host {
-    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
-        self.random.clone()
-    }
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.calls.push("base".into());
         self.base.map_or(Ok(()), Err)
@@ -36,42 +28,27 @@ impl Effect2DHost for Host {
         self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
-        panic!("not the parts'")
-    }
-    fn frames(&mut self, _index: u32) -> EeGfxFrames {
-        panic!("the parts' frames are each part's")
-    }
-    fn move_to_point(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn selection_size(&mut self) -> f32 {
-        0.0
-    }
-    fn confirm_enemy(&mut self) -> bool {
-        false
-    }
-    fn confirm_goal(&mut self, _goal_index: u32, _tile: [i32; 2]) -> EeGfxConfirmGoal {
-        EeGfxConfirmGoal::NoUnit
-    }
-    fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
-        EeGfxConfirmUnit::default()
-    }
-    fn unit_location(&mut self) -> GeTransformation {
-        GeTransformation::IDENTITY
-    }
-    fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
-        0.0
-    }
-    fn object_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         Ok(())
     }
-    fn animation_sound(&mut self, l: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
-        self.calls.push(format!("sound {} {} {} {frame} {changed} {part0}", l.x, l.y, l.z));
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
     }
+}
+
+impl RandomHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.random.clone()
+    }
+}
+
+impl WindHost for Host {
     fn wind(&mut self) -> Ge3DPoint {
         Ge3DPoint { x: 0.1, y: 0.0, z: 0.0 }
     }
+}
+
+impl PartsHost for Host {
     fn create_parts(&mut self, lift: f32) -> EeGfx2DPlace {
         self.calls.push(format!("parts {lift}"));
         self.parts = (0..3)
@@ -110,6 +87,9 @@ impl Effect2DHost for Host {
     fn unit_point(&mut self) -> Ge3DPoint {
         Ge3DPoint { x: 4.0, y: 4.0, z: 0.0 }
     }
+    fn part_sound(&mut self, l: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
+        self.calls.push(format!("sound {} {} {} {frame} {changed} {part0}", l.x, l.y, l.z));
+    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -133,12 +113,22 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
-    effect2d(op, r, g, h)
+    effect(op, r, g, h)
 }
 
 /// The pictures of `h`'s parts.
 fn pictures(h: &Host) -> TestPictures {
     TestPictures { parts: h.parts.clone(), part_frames: h.frames, ..Default::default() }
+}
+
+/// One operation of the effect's family.
+fn effect(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+    let EeGfxEffectRecord { base, own } = r;
+    match own {
+        EffectState::Parts(own) => parts(op, &mut EffectOf { base, own }, g, h),
+        EffectState::Plume(own) => plume(op, &mut EffectOf { base, own }, g, h),
+        other => panic!("another family: {other:?}"),
+    }
 }
 
 #[test]

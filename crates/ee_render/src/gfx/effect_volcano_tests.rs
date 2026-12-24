@@ -1,18 +1,12 @@
 //! `effect_volcano.rs`'s virtuals: the volcano over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::EffectRandom;
-use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom};
 use crate::gfx::mesh::EE_GFX_MESH_POINT;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
-use ee_base::math::types::GeVector;
 
 #[derive(Default)]
 struct Host {
@@ -23,18 +17,7 @@ struct Host {
     loading: bool,
 }
 
-impl Effect3DHost for Host {
-    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
-        self.rng.clone()
-    }
-    fn unit_position(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {}
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
@@ -45,20 +28,20 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         self.media.map_or(Ok(()), Err)
     }
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {}
+}
+
+impl MeshHost for Host {
     fn media_loaded(&mut self) -> bool {
         !self.loading
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn texture_at(&mut self, index: u32) -> EeGfxTexture {
+        self.calls.push(format!("texture {index}"));
+        EeGfxTexture::NONE
     }
-    fn beam_unit(&mut self) -> EeGfxBeamUnit {
-        EeGfxBeamUnit::default()
-    }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
+}
+
+impl VolcanoHost for Host {
     fn volcano_build(
         &mut self,
         _r: &mut crate::gfx::effect_state::EffectBase,
@@ -77,10 +60,6 @@ impl Effect3DHost for Host {
         mesh.due = Some(EeGfxVolcanoShape { vertices: vertices.collect(), triangles, textured: true });
         Ok(())
     }
-    fn texture_at(&mut self, index: u32) -> EeGfxTexture {
-        self.calls.push(format!("texture {index}"));
-        EeGfxTexture::NONE
-    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -97,7 +76,7 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
-    x.drawn(false, |l| effect3d(op, r, &facts(), h, l))
+    x.drawn(false, |l| volcano(op, of!(r, Volcano), &facts(), h, l))
 }
 
 fn made() -> EeGfxEffectRecord {
@@ -242,10 +221,7 @@ fn repainting_a_rising_volcano_cannot_change_the_save_or_rng() {
         assert_eq!(x.model(own!(visible, Volcano).model).points, vertices);
         let mut save = |effect: &mut EeGfxEffectRecord| {
             let mut data = WordFile::default();
-            assert_eq!(
-                effect3d_file(EeGfxEffect3DOp::Save, Ok(()), effect, &mut data, SaveVersion::minor(0x10c), &mut h),
-                Ok(())
-            );
+            assert_eq!(volcano_file(false, of!(effect, Volcano), &mut data, &mut h), Ok(()));
             data.items
         };
         assert_eq!(save(&mut visible), save(&mut hidden));
@@ -264,31 +240,11 @@ fn load_and_save_ignore_the_base() {
     own_mut!(r, Volcano).done = true;
     let mut f = WordFile::default();
     let mut h = Host::default();
-    assert_eq!(
-        effect3d_file(
-            EeGfxEffect3DOp::Save,
-            Err(Error::AlreadyOpen),
-            &mut r,
-            &mut f,
-            SaveVersion::minor(0x10c),
-            &mut h
-        ),
-        Ok(())
-    );
+    assert_eq!(volcano_file(false, of!(r, Volcano), &mut f, &mut h), Ok(()));
     assert_eq!(f.items.len(), 4 + 3 + 4);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VOLCANO);
     own_mut!(back, Volcano).done = true;
-    assert_eq!(
-        effect3d_file(
-            EeGfxEffect3DOp::Load,
-            Err(Error::AlreadyOpen),
-            &mut back,
-            &mut f,
-            SaveVersion::minor(0x10c),
-            &mut h
-        ),
-        Ok(())
-    );
+    assert_eq!(volcano_file(true, of!(back, Volcano), &mut f, &mut h), Ok(()));
     assert_eq!(h.calls, ["media"]);
     let mut want = own!(r, Volcano).clone();
     want.done = false;
@@ -296,8 +252,5 @@ fn load_and_save_ignore_the_base() {
     assert_eq!(*own!(back, Volcano), want);
     // a short file: the first error
     let mut short = WordFile { items: f.items[..5].to_vec(), at: 0 };
-    assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut back, &mut short, SaveVersion::minor(0x10c), &mut h),
-        Err(Error::EndOfFile)
-    );
+    assert_eq!(volcano_file(true, of!(back, Volcano), &mut short, &mut h), Err(Error::EndOfFile));
 }

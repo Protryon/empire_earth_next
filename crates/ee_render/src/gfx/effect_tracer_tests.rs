@@ -1,17 +1,12 @@
 //! `effect_tracer.rs`'s virtuals: the tracer beam over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
-use ee_base::math::types::GeVector;
 
 #[derive(Default)]
 struct Host {
@@ -21,17 +16,7 @@ struct Host {
     target: bool,
 }
 
-impl Effect3DHost for Host {
-    fn unit_position(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.calls.push("base".into());
         self.base.map_or(Ok(()), Err)
@@ -43,17 +28,12 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         self.media.map_or(Ok(()), Err)
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
     }
-    fn beam_unit(&mut self) -> EeGfxBeamUnit {
-        EeGfxBeamUnit::default()
-    }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
+}
+
+impl TracerHost for Host {
     fn tracer_ends(&mut self, _weapon: u32, _target_point: Ge3DPoint) -> EeGfxTracerEnds {
         self.calls.push("ends".into());
         EeGfxTracerEnds {
@@ -91,8 +71,8 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
-    let mut x = LogRaster { fog: true, ..Default::default() };
-    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
+    let x = LogRaster { fog: true, ..Default::default() };
+    let result = tracer(op, of!(r, Tracer), g, h);
     (result, x)
 }
 
@@ -233,17 +213,17 @@ fn load_and_save_through_the_host() {
     let mut f = WordFile::default();
     // the save stops at the base's error
     assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::NotOpen), &mut r, &mut f, SaveVersion::minor(0x10c), &mut h),
+        tracer_file(false, Err(Error::NotOpen), of!(r, Tracer), &mut f, SaveVersion::minor(0x10c), &mut h),
         Err(Error::NotOpen)
     );
     assert!(f.items.is_empty() && h.calls.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, SaveVersion::minor(0x10c), &mut h), Ok(()));
+    assert_eq!(tracer_file(false, Ok(()), of!(r, Tracer), &mut f, SaveVersion::minor(0x10c), &mut h), Ok(()));
     assert_eq!((f.items[0], f.items[1], f.items.len()), (42, 0.5f32.to_bits(), 10));
     // the load ignores the base's result; its target id goes to the host
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACER_BEAM);
     let mut h = Host::default();
     assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Load, Err(Error::NotOpen), &mut back, &mut f, SaveVersion::minor(0x10c), &mut h),
+        tracer_file(true, Err(Error::NotOpen), of!(back, Tracer), &mut f, SaveVersion::minor(0x10c), &mut h),
         Ok(())
     );
     assert_eq!(h.calls, ["media", "saved 42"]);
@@ -252,7 +232,7 @@ fn load_and_save_through_the_host() {
     let mut h = Host { media: Some(Error::Other(6)), ..Default::default() };
     f.at = 0;
     assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut back, &mut f, SaveVersion::minor(0x10c), &mut h),
+        tracer_file(true, Ok(()), of!(back, Tracer), &mut f, SaveVersion::minor(0x10c), &mut h),
         Err(Error::Other(6))
     );
     assert_eq!((h.calls.len(), own!(back, Tracer).tracer.weapon_tag_point, f.at), (1, 0, 0));

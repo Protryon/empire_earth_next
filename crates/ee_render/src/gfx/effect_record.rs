@@ -219,7 +219,7 @@ pub struct VortexState {
     pub orbit: EeGfxEffectOrbit,
 }
 
-/// A kind's own state. The variant is the family that runs the kind (`effect_rising::effect3d`, `effect_2d::effect2d`).
+/// A kind's own state. The variant is the family that runs the kind (`effect_live::effect`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum EffectState {
     /// a kind no class runs

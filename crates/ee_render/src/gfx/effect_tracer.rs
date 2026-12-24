@@ -1,16 +1,16 @@
 //! Tracer endpoint lookup, event delivery, queued draw data and save format.
 //! The simulation owns beam geometry and the transition for each tick.
 
+use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::TracerState;
-use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
+use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{load_point, save_point, EffectOf};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::lighting::EeGfxLighting;
 use ee_sim::world::effect_store::tracer::{self, TracerTick};
 
@@ -35,10 +35,17 @@ pub struct EeGfxTracerEnds {
     pub has_target: bool,
 }
 
+/// What the tracer beam asks of its weapon and its target.
+pub trait TracerHost: EffectHost {
+    fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds;
+    fn tracer_saved_target(&mut self, id: u32);
+    fn tracer_target_id(&mut self) -> u32;
+}
+
 /// `Aim`: the ends from the host, the beam between them at the record's age (grown by param 5, shrunk after param
 /// 6), its length and transformation (`SetTransformation`: the record's, then the host's `move_to`); whether the beam
 /// has a target unit.
-fn aim<H: Effect3DHost>(r: &mut EffectOf<'_, TracerState>, g: &EeGfxGraphicFacts, h: &mut H) -> bool {
+fn aim<H: TracerHost>(r: &mut EffectOf<'_, TracerState>, g: &EeGfxGraphicFacts, h: &mut H) -> bool {
     let ends = h.tracer_ends(r.own.tracer.weapon_tag_point as u32, r.own.tracer.target_point);
     let a = tracer::aim(ends.start, ends.end, r.own.tracer.age, g.param5, g.param6);
     {
@@ -50,7 +57,7 @@ fn aim<H: Effect3DHost>(r: &mut EffectOf<'_, TracerState>, g: &EeGfxGraphicFacts
 }
 
 /// The tracer beam's virtuals (`RepairPointers` is the C++'s: the target's saved id).
-pub fn tracer<H: Effect3DHost>(
+pub fn tracer<H: TracerHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, TracerState>,
     g: &EeGfxGraphicFacts,
@@ -113,7 +120,7 @@ pub fn tracer<H: Effect3DHost>(
 /// `Load` (0xfcf21) and `Save` (0xfd04e) after `EEEffect3D`'s (`base`): the load ignores the base's result and stops at
 /// the media's error (the weapon tag point then 0); the read target id goes to the host. The save stops at the base's
 /// error.
-pub fn tracer_file<H: Effect3DHost, F: FileIo>(
+pub fn tracer_file<H: TracerHost, F: FileIo>(
     load: bool,
     base: Result<()>,
     r: &mut EffectOf<'_, TracerState>,

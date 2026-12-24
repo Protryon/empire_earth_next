@@ -2,7 +2,7 @@
 //! followed by its 2D parts and its map regions. This module owns its reference count and lifetime (the
 //! original base constructor's part, the destructor, `ReleaseResources`), its `Load`, `Save` and `RepairPointers`, its
 //! region on the map, its unit swaps, the base queues, the parts and one operation by its kind's class
-//! (`effect_rising.rs` for the 3D kinds, `effect_2d.rs` for the 2D ones). The map's effect regions and the render queues
+//! (`effect_live.rs`). The map's effect regions and the render queues
 //! (the original's `RTSRegionTable<EEEffect*>` and `gEffectQueues`) are here too.
 //!
 //! Every object an effect holds (its unit, graphic effect, models, graphic objects, sounds) is an opaque handle; its
@@ -15,8 +15,11 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_arena::{self as arena, LiveEffects};
-use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
-use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
+use crate::gfx::effect_reads::{self, EffectScope, EffectUnit, Gobj, GraphicEffectId};
+use crate::gfx::effect_state::{
+    self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectBase, EffectOf, EffectParts, EffectState,
+    OpResult, SaveVersion, Stop,
+};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -26,20 +29,16 @@ use ee_base::math::um;
 use ee_sim::ids::{GraphicObjectHandle, UnitHandle, UnitId};
 use ee_sim::world::graphic_effects::EffectMediaSetup;
 
-use crate::gfx::draw_list::{DrawList, Resources};
-use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
+use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{draw_effect, EffectPictures, EffectQueue};
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_icons::EeGfxEffectMarching;
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_live::{self, LiveHost};
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
-use crate::gfx::effect_reads::{self, EffectUnit, Gobj};
 use crate::gfx::effect_record::{IconState, ParticleState};
-use crate::gfx::effect_rising::{self, EeGfxEffect3DHost, EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_rising::{self, EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::{self, EeGfx2DPoint};
-use crate::gfx::effect_state::{
-    self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectBase, EffectOf, EffectParts, EffectState,
-};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::effect_world::{self, Silhouette};
 use crate::gfx::gobj_media::GraphicMedia;
@@ -1355,7 +1354,7 @@ fn facts_at(
 }
 
 // the answers this module gives (the tables' entries it replaces)
-pub(super) fn a_base_queue_3d(
+pub(super) fn a_base_queue(
     token: EffectScope<'_>,
     ask: &EeGfxEffectAsk,
     r: &mut EffectBase,
@@ -1653,25 +1652,6 @@ pub(super) fn a_emitter_place(
     set_transformation_in(ask.effect, r, t);
 }
 
-/// The 3D kinds' answers for one call.
-fn host3d<'a>(
-    ask: &'a EeGfxEffectAsk,
-    unit: EffectUnit<'a>,
-    sim_world: &'a mut ee_sim::World,
-) -> EeGfxEffect3DHost<'a> {
-    EeGfxEffect3DHost { world: sim_world, unit, call: ask }
-}
-
-/// The 2D kinds' answers for one call.
-fn host2d<'a>(
-    ask: &'a EeGfxEffectAsk,
-    unit: EffectUnit<'a>,
-    is_confirm: bool,
-    sim_world: &'a mut ee_sim::World,
-) -> EeGfxEffect2DHost<'a> {
-    EeGfxEffect2DHost { world: sim_world, unit, is_confirm, call: ask }
-}
-
 fn attached_unit<'a>(token: EffectScope<'a>, h: &EeGfxEffectHead) -> EffectUnit<'a> {
     EffectUnit { token, handle: h.unit.handle(), id: h.unit.id() }
 }
@@ -1833,19 +1813,13 @@ fn call_in(
     sim_world: &mut ee_sim::World,
 ) -> (OpResult, Option<Ge3DPoint>) {
     let ask = lend(e, fx, op, Some(tick));
-    let (unit, graphic_effect, is_2d) = {
+    let (unit, graphic_effect) = {
         let h = ask.head();
-        (attached_unit(token, &h), h.graphic_effect, h.is_2d)
+        (attached_unit(token, &h), h.graphic_effect)
     };
     let g = facts_at(token, graphic_effect, unit, fx.record.base.kind, op, tick, sim_world);
-    let res = if is_2d {
-        let is_confirm = fx.record.base.kind == kind::CONFIRMATION;
-        let mut h = host2d(&ask, unit, is_confirm, sim_world);
-        effect_2d::effect2d(op, &mut fx.record, &g, &mut h)
-    } else {
-        let mut h = host3d(&ask, unit, sim_world);
-        drawn_by(system, |l| effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l))
-    };
+    let mut h = LiveHost { world: &mut *sim_world, call: &ask, unit };
+    let res = effect_live::effect(op, &mut fx.record, &g, &mut h, system);
     let impact_at = ask.impact_at.get();
     let pending = restore(fx, ask);
     if !pending.is_empty() {
@@ -1853,15 +1827,6 @@ fn call_in(
         queue_snapshot(token, e, fx, g, pending, sim_world);
     }
     (res, impact_at)
-}
-
-/// `f` with a list in the held graphics system ([`System::drawn`]), else with one that can neither build nor
-/// read a model.
-fn drawn_by<T>(system: Option<&mut System>, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
-    match system {
-        Some(g) => g.drawn(f),
-        None => f(&mut DrawList::unread(Resources::Live)),
-    }
 }
 
 /// `Load` or `Save` of the kind's class after the base's (`base`: the 3D base's result).
@@ -1876,18 +1841,10 @@ fn file_op(
 ) -> Result<()> {
     e.with(|fx| {
         let ask = lend(e, fx, op, None);
-        let (unit, is_2d) = {
-            let h = ask.head();
-            (attached_unit(token, &h), h.is_2d)
-        };
-        let res = if is_2d {
-            let is_confirm = fx.record.base.kind == kind::CONFIRMATION;
-            let mut h = host2d(&ask, unit, is_confirm, sim_world);
-            effect_2d::effect2d_file(op, &mut fx.record, f, version, &mut h)
-        } else {
-            let mut h = host3d(&ask, unit, sim_world);
-            effect_rising::effect3d_file(op, base, &mut fx.record, f, version, &mut h)
-        };
+        let unit = attached_unit(token, &ask.head());
+        let mut h = LiveHost { world: &mut *sim_world, call: &ask, unit };
+        let load = op == EeGfxEffect3DOp::Load;
+        let res = effect_live::effect_file(load, base, &mut fx.record, f, version, &mut h);
         restore(fx, ask);
         res
     })

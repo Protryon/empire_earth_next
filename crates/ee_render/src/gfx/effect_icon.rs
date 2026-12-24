@@ -6,7 +6,10 @@
 //!
 //! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order, `lrintf` for `UMFloatToLong`.
 
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::gfx::effect_host::{EffectHost, OrbitalHost};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, update_orbitals, EeGfxAnimation};
 use crate::gfx::effect_record::IconState;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
@@ -14,9 +17,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, update_orbitals};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -92,6 +93,14 @@ pub struct EeGfxIconTick {
     pub rate: f32,
     pub int_param2: i32,
     pub param11: f32,
+}
+
+/// What the icon and the goal ask.
+pub trait IconHost: EffectHost + OrbitalHost {
+    fn animation(&mut self) -> EeGfxAnimation;
+    fn unit_raised_position(&mut self) -> Ge3DPoint;
+    fn market_unbuilt(&mut self) -> bool;
+    fn queue_screen(&mut self, queue: EffectQueue);
 }
 
 /// `EEE3DIcon::Clear`'s part: the age, scale, animation and frame (the C++ drops the orbitals and the graphic).
@@ -209,7 +218,7 @@ fn clear(r: &mut EffectOf<'_, IconState>) {
 
 /// `UpdatePosition`: at the unit (raised by its effect height while on the map and alive; the origin without one)
 /// or the fixed location, plus the graphic effect's offset (params 1..3).
-fn place<H: Effect3DHost>(r: &mut EffectOf<'_, IconState>, g: &EeGfxGraphicFacts, h: &mut H) {
+fn place<H: IconHost>(r: &mut EffectOf<'_, IconState>, g: &EeGfxGraphicFacts, h: &mut H) {
     let mut at = if r.own.icon.follow_unit { h.unit_raised_position() } else { r.own.icon.location };
     at.x += g.param1;
     at.y += g.param2;
@@ -223,7 +232,7 @@ fn place<H: Effect3DHost>(r: &mut EffectOf<'_, IconState>, g: &EeGfxGraphicFacts
 }
 
 /// Animation 13 of the kept graphic object restarted (`frame`, `frame_count`, `mFrameTime`, `time`).
-fn restart<H: Effect3DHost>(r: &mut EffectOf<'_, IconState>, h: &mut H) {
+fn restart<H: IconHost>(r: &mut EffectOf<'_, IconState>, h: &mut H) {
     let a = h.animation();
     {
         let i = &mut r.own.icon;
@@ -235,7 +244,7 @@ fn restart<H: Effect3DHost>(r: &mut EffectOf<'_, IconState>, h: &mut H) {
 }
 
 /// The icon's and goal's virtuals.
-pub(crate) fn icon<H: Effect3DHost>(
+pub(crate) fn icon<H: IconHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, IconState>,
     g: &EeGfxGraphicFacts,
@@ -263,10 +272,10 @@ pub(crate) fn icon<H: Effect3DHost>(
         }
         EeGfxEffect3DOp::SetUp => {
             clear(r);
-            let _ = h.reload_media();
+            let _ = h.load_media();
             {
                 restart(r, h);
-                copy_orbitals(&mut r.own.orbit, h, false);
+                copy_orbitals(&mut r.own.orbit, h, None);
                 r.base.bounding_radius = g.size;
                 place(r, g, h);
                 r.own.icon.scale = g.size;
@@ -279,7 +288,7 @@ pub(crate) fn icon<H: Effect3DHost>(
                 if g.has_effect {
                     r.own.icon.scale = g.size;
                 }
-                copy_orbitals(&mut r.own.orbit, h, false);
+                copy_orbitals(&mut r.own.orbit, h, None);
                 restart(r, h);
             }
             Ok(media?)
@@ -372,6 +381,21 @@ pub(crate) fn draw(r: Shown<'_, IconState>, g: &EeGfxGraphicFacts, pictures: &dy
 #[cfg(test)]
 #[path = "effect_icon_tests.rs"]
 mod virtual_tests;
+
+/// `Load` or `Save`; the base's error stops both.
+pub(crate) fn icon_file<F: FileIo>(
+    load: bool,
+    before: Result<()>,
+    r: &mut EffectOf<'_, IconState>,
+    f: &mut F,
+) -> Result<()> {
+    before?;
+    if load {
+        load_icon(r, f)
+    } else {
+        save_icon(r, f)
+    }
+}
 
 #[cfg(test)]
 mod tests {

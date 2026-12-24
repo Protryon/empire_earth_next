@@ -7,6 +7,7 @@
 //!
 //! Growth and timers are saved, so the effect step checks for space even when the crack is off screen.
 
+use crate::gfx::effect_host::{EffectHost, MeshHost};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
@@ -15,7 +16,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
@@ -65,6 +66,12 @@ impl Default for EeGfxEffectQuake {
     }
 }
 
+/// What the earthquake's crack asks of the ground.
+pub trait QuakeHost: EffectHost + MeshHost {
+    fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint;
+    fn space_tile(&mut self, x: u32, y: u32) -> bool;
+}
+
 /// `UMCeil`: round to nearest, then up when below.
 fn ceil(value: f32) -> i32 {
     let r = um::lrintf(value);
@@ -77,7 +84,7 @@ fn ceil(value: f32) -> i32 {
 
 /// `BuildModel` (0x4ec8bc): five ground-hugging vertices across per row, eight triangles a segment, the first row on
 /// the ground and the others at the origin until the queue moves them; textured with the graphic's first texture.
-fn build<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mut DrawList) {
+fn build<H: QuakeHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mut DrawList) {
     let (t, segments) = (r.base.transformation, r.own.segment_count);
     let vertices = segments.wrapping_add(1).wrapping_mul(5);
     let polygons = segments.wrapping_mul(8);
@@ -125,7 +132,7 @@ fn build<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: 
 
 /// Sample the middle vertex of each distinct row. Ground projection only
 /// changes z, so the transformed x/y are already the tile coordinates.
-fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl Effect3DHost) -> bool {
+fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl QuakeHost) -> bool {
     for row in rows(q.distance, q.segment_count as usize) {
         let point = t.apply_point(Ge3DPoint { x: 0.0, y: row.y, z: 0.0 });
         if h.space_tile(um::floor_unsigned(point.x), um::floor_unsigned(point.y)) {
@@ -139,7 +146,7 @@ fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl Effect
 }
 
 /// The crack's virtuals.
-pub fn quake<H: Effect3DHost>(
+pub fn quake<H: QuakeHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectQuake>,
     g: &EeGfxGraphicFacts,
@@ -249,7 +256,7 @@ pub fn quake<H: Effect3DHost>(
 
 /// `Load` (0x4ed424: the graphic reloaded, the crack's state; the speed waits for `Repair`) or `Save` (0x4ed4e9)
 /// after the base's, whose result both ignore.
-pub fn quake_file<H: Effect3DHost, F: FileIo>(
+pub fn quake_file<H: QuakeHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectQuake>,
     f: &mut F,

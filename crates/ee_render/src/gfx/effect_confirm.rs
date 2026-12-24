@@ -1,4 +1,4 @@
-//! The command confirmation (kind 0x41) whole in Rust on `EEE2DRust` (`EEE3DCommandConfirmation`, deleted: despite
+//! The command confirmation (kind 0x41) whole in Rust (`EEE3DCommandConfirmation`, deleted: despite
 //! its name an `EEEffect2D`): the ring under a commanded unit or at a commanded point.
 //! - Made on a unit for one of its goal queues (state 2, no size), or at a point (moved there).
 //! - Set up: the state is int param 1; the colour by the state (4 attack: yellow, red on an enemy's unit; 3 green;
@@ -15,13 +15,15 @@
 //! - Not saved: Load, Save and RepairPointers return 0 (not even the base's).
 
 use crate::gestate::CompareFunction;
+use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_record::EffectBase;
+use ee_base::fs::Result;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
@@ -94,21 +96,32 @@ pub struct EeGfxConfirmUnit {
     pub scale: f32,
 }
 
+/// What the command confirmation asks of the order it confirms.
+pub trait ConfirmHost: EffectHost + PlaceHost + FramesHost {
+    fn own_media(&mut self) -> Result<()>;
+    fn selection_size(&mut self) -> f32;
+    fn confirm_enemy(&mut self) -> bool;
+    fn confirm_goal(&mut self, goal_index: u32, tile: [i32; 2]) -> EeGfxConfirmGoal;
+    fn confirm_unit(&mut self) -> EeGfxConfirmUnit;
+    fn terrain_z(&mut self, x: f32, y: f32) -> f32;
+    fn effect_queue(&mut self, r: &mut EffectBase) -> OpResult;
+}
+
 /// The sizes of a ring on a unit: its selection circle's.
-fn unit_sizes<H: Effect2DHost>(c: &mut EeGfxEffectConfirm, h: &mut H) {
+fn unit_sizes<H: ConfirmHost>(c: &mut EeGfxEffectConfirm, h: &mut H) {
     let selection = h.selection_size();
     c.start_size = selection * 1.25 * c.start_size;
     c.end_size = selection * 1.25;
 }
 
 /// `SetUp`.
-fn set_up<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn set_up<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     let c = &mut *r.own;
     c.start_size = g.start_size;
     let height = g.size;
     let state = g.int_param1;
     c.end_size = g.size;
-    let _ = h.load_media();
+    let _ = h.own_media();
     let c = &mut *r.own;
     c.state = state;
     r.base.bounding_radius = height;
@@ -153,7 +166,7 @@ fn set_up<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGr
 }
 
 /// `Step`.
-fn step<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn step<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     let frames = h.frames(0);
     let (current, state) = (r.own.frame, r.own.state);
     let mut frame = current;
@@ -238,7 +251,7 @@ pub(crate) fn draw(
 }
 
 /// The command confirmation's virtuals.
-pub fn confirm<H: Effect2DHost>(
+pub fn confirm<H: ConfirmHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectConfirm>,
     g: &EeGfxGraphicFacts,
@@ -260,7 +273,7 @@ pub fn confirm<H: Effect2DHost>(
         }
         EeGfxEffect3DOp::SetUp => set_up(r, g, h),
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r.base)?;
+            h.effect_queue(r.base)?;
             let c = &mut *r.own;
             c.draw_age = c.age;
             c.draw_frame = c.frame;

@@ -1,4 +1,4 @@
-//! The marching icons (kinds 0x10 circle and 0xf square, `EEE2DMarchingIcons`) whole in Rust on `EEE2DRust` (R4.4,
+//! The marching icons (kinds 0x10 circle and 0xf square, `EEE2DMarchingIcons`) whole in Rust (R4.4,
 //! twenty-first round), the class deleted: icons circling a unit while an area effect of a kind is on it, shown to the
 //! unit's owner while its type is selected or ghost units are placed, each drawn on the ground where the owner's area
 //! effect of that kind does not already cover the spot. The offsets are `effect_state.rs`'s layouts; the host answers
@@ -9,6 +9,7 @@
 //! call was empty).
 
 use crate::gestate::BlendFactor;
+use crate::gfx::effect_host::{EffectHost, PlaceHost};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
@@ -17,7 +18,6 @@ use ee_sim::ids::PlayerId;
 use ee_sim::world::effect_store::IconFrame;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_draw::{EffectPictures, Look};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
@@ -88,6 +88,13 @@ pub struct EeGfxIconUnit {
     pub y: f32,
 }
 
+/// What the marching icons ask.
+pub trait MarchingIconsHost: EffectHost + PlaceHost {
+    fn icon_unit(&mut self) -> EeGfxIconUnit;
+    /// whether `at` is under an area effect of `area_type` of `player` (the unit's own left out)
+    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool;
+}
+
 /// The record's lists.
 fn lists<'a>(r: &'a mut EffectOf<'_, EeGfxEffectMarching>) -> &'a mut EeGfxMarchingLists {
     let EffectOf { base, own } = r;
@@ -105,7 +112,7 @@ fn translation(t: &GeTransformation) -> Ge3DPoint {
 
 /// `IsIconShown` (0xe3cdf): the unit has an owner, and the spot is not already under the owner's area effect of the
 /// icons' type (always, with no type).
-fn icon_shown<H: Effect2DHost>(area_type: i32, offset: Ge3DPoint, h: &mut H) -> bool {
+fn icon_shown<H: MarchingIconsHost>(area_type: i32, offset: Ge3DPoint, h: &mut H) -> bool {
     let u = h.icon_unit();
     let Some(player) = u.player.filter(|_| u.has_unit) else { return false };
     let radius = if u.land_building { u.tile_size as f32 * 0.5 } else { 0.0 };
@@ -115,7 +122,7 @@ fn icon_shown<H: Effect2DHost>(area_type: i32, offset: Ge3DPoint, h: &mut H) -> 
 
 /// `LayOutIcons` (0xe42db): the shown offsets at the current angle, the angle advanced by the tick (kept within a
 /// turn either way), the effect on the unit.
-fn lay_out<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectMarching>, g: &EeGfxGraphicFacts, h: &mut H) {
+fn lay_out<H: MarchingIconsHost>(r: &mut EffectOf<'_, EeGfxEffectMarching>, g: &EeGfxGraphicFacts, h: &mut H) {
     let (kind, count, area_type) = (r.base.kind, r.own.count, r.own.area_type);
     let layout = lists(r);
     layout.offsets.clear();
@@ -143,11 +150,11 @@ fn lay_out<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectMarching>, g: &EeGfx
     }
     let p = translation(&h.unit_location());
     r.base.show_at(p);
-    h.move_to_point(r.base, p);
+    h.move_to(r.base, p);
 }
 
 /// The marching icons' virtuals.
-pub fn marching<H: Effect2DHost>(
+pub fn marching<H: MarchingIconsHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectMarching>,
     g: &EeGfxGraphicFacts,
@@ -173,7 +180,7 @@ pub fn marching<H: Effect2DHost>(
             Ok(())
         }
         // 0xe3df8: the graphic's media
-        EeGfxEffect3DOp::SetUp => Ok(h.object_media()?),
+        EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
         // 0xe3c32: the unit's position and the offsets for the draw, the water's queue, while visible; 10 while hidden
         EeGfxEffect3DOp::Queue => {
             let seen = h.base_queue(r.base);
@@ -238,7 +245,7 @@ pub(crate) fn draw(g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut
 
 /// `Load` (`load`) or `Save` of the icons after `EEEffect2D`'s (the caller returns a failed base save itself; a load
 /// ignores the base's): the media (a load), the angle, speed, icon count and area effect type.
-pub fn marching_file<H: Effect2DHost, F: FileIo>(
+pub fn marching_file<H: MarchingIconsHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectMarching>,
     f: &mut F,
@@ -251,7 +258,7 @@ pub fn marching_file<H: Effect2DHost, F: FileIo>(
         r.base.shown = None;
         m.visible = false;
         m.area_type = 0;
-        h.object_media()?;
+        h.load_media()?;
         m.angle = f.read_f32()?;
         m.speed = f.read_f32()?;
         m.count = f.read_u32()?;

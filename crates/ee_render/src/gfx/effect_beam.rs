@@ -4,6 +4,7 @@
 //! turns on, placing the linked effect half way. On `EEE3DRust` like `effect_rising.rs`; its state is the shot
 //! part's (`effect_shot.rs`: the line, the draw location, the scale, and the beam's end, middle and flags).
 
+use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
@@ -11,7 +12,7 @@ use ee_base::math::um::{um_arccos, um_arctan2};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_shot::{load_line, save_line, EeGfxEffectShot};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult};
 
@@ -28,8 +29,16 @@ pub struct EeGfxBeamUnit {
     pub frame: i32,
 }
 
+/// What the citizen's beam asks.
+pub trait BeamHost: EffectHost {
+    fn beam_start(&mut self) -> Ge3DPoint;
+    fn beam_unit(&mut self) -> EeGfxBeamUnit;
+    fn beam_hidden(&mut self) -> bool;
+    fn place_linked(&mut self, point: &Ge3DPoint);
+}
+
 /// The beam's virtuals.
-pub(crate) fn beam<H: Effect3DHost>(
+pub(crate) fn beam<H: BeamHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectShot>,
     g: &EeGfxGraphicFacts,
@@ -92,7 +101,7 @@ pub(crate) fn beam<H: Effect3DHost>(
 
 /// `Aim`: the line from the unit's first tag point to the end, the transformation a quarter unit out along it
 /// facing along it, the middle half a unit out.
-fn aim<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectShot>, h: &mut H) {
+fn aim<H: BeamHost>(r: &mut EffectOf<'_, EeGfxEffectShot>, h: &mut H) {
     let start = h.beam_start();
     let end = r.own.end;
     let mut d = ee_base::math::types::GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
@@ -160,3 +169,20 @@ pub(crate) fn draw(
 #[cfg(test)]
 #[path = "effect_beam_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`. The base's result is ignored on loading, where the media's error stops it.
+pub(crate) fn beam_file<H: EffectHost, F: FileIo>(
+    load: bool,
+    before: Result<()>,
+    r: &mut EffectOf<'_, EeGfxEffectShot>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if load {
+        h.load_media()?;
+        load_beam(r, f)
+    } else {
+        before?;
+        save_beam(r, f)
+    }
+}

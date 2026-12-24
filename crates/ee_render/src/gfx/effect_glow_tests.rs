@@ -1,14 +1,11 @@
 //! `effect_glow.rs`'s name scan and virtuals over the scripted host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_2d_mock::Host;
 use crate::gfx::effect_draw::{drawn_effect, TestPictures};
 use crate::gfx::effect_file_mock::TypedFile;
 use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_state::{EeGfxEffectRecord, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 
@@ -66,14 +63,13 @@ fn set_up_makes_a_spot_per_tag_or_one_default() {
         ..Default::default()
     };
     let g = EeGfxGraphicFacts { size: 1.5, ..Default::default() };
-    // SAFETY (each call): the record is live and only reached through this pointer during the call
     {
-        assert_eq!(effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(glow(EeGfxEffect3DOp::SetUp, of!(r, Glow), &g, &mut h), Ok(()));
         assert_eq!(spots(of!(r, Glow)).len(), 2);
         assert_eq!(spots(of!(r, Glow))[1].start, 10);
         assert_eq!((r.base.position, r.base.bounding_radius), (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, 1.5));
         h.set_up.count = 0;
-        let _ = effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h);
+        let _ = glow(EeGfxEffect3DOp::SetUp, of!(r, Glow), &g, &mut h);
         let s = spots(of!(r, Glow)).clone();
         assert_eq!(s.len(), 1);
         assert_eq!((s[0].color, s[0].on_time, s[0].period, s[0].start), (WHITE, 500, 500, 0));
@@ -93,39 +89,38 @@ fn step_blinks_the_spots_on_screen_and_hides_off_it() {
     };
     let mut x = LogRaster::default();
     let g = EeGfxGraphicFacts { tick_time: 150.0, unit_hit_points: 3, time1: 300, size: 2.0, ..Default::default() };
-    // SAFETY (each call): as above
     {
-        let _ = effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h);
+        let _ = glow(EeGfxEffect3DOp::SetUp, of!(r, Glow), &g, &mut h);
         // age 150: the first lit (150 % 200 > 100: off), the second not started
-        assert_eq!(effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h), Ok(()));
         assert!(!own!(r, Glow).hidden);
         assert_eq!(r.base.position, Ge3DPoint { x: 5.0, y: 6.0, z: 7.0 });
         assert_eq!((spots(of!(r, Glow))[0].visible, spots(of!(r, Glow))[1].visible), (false, false));
         // age 300: (300 - 0) % 200 = 100 <= 100 lit on its tag; (300 - 300) % 100 = 0 lit
-        let _ = effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+        let _ = glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h);
         assert_eq!((spots(of!(r, Glow))[0].visible, spots(of!(r, Glow))[1].visible), (true, true));
         assert_eq!(spots(of!(r, Glow))[1].position, Ge3DPoint { x: 1.0, y: 10.0, z: 20.0 });
-        assert_eq!(effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(glow(EeGfxEffect3DOp::Queue, of!(r, Glow), &g, &mut h), Ok(()));
         assert_eq!(own!(r, Glow).draw_age, 1.0);
         drawn_effect(&mut x, &r, &g, &TestPictures::default());
         assert_eq!(x.calls.len(), 2);
         assert_eq!(x.calls[1], "sprite 0 1 10 20 color 0 1 0 rotation 0 size 2 1 1 0");
         // not shown (a cloaked enemy): every spot off
         h.place.show = false;
-        let _ = effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+        let _ = glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h);
         assert!(!spots(of!(r, Glow))[0].visible);
         // the unit's tile two past the visible area's corner is outside: hidden, the queue skips it
         h.area.tile_y = 33;
-        let _ = effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+        let _ = glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h);
         assert!(own!(r, Glow).hidden);
-        assert_eq!(effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Err(Stop::NothingShown));
+        assert_eq!(glow(EeGfxEffect3DOp::Queue, of!(r, Glow), &g, &mut h), Err(Stop::NothingShown));
         // no visible rows: hidden; no hit points: 7
         h.area.tile_y = 20;
         h.area.rows = 0;
-        let _ = effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+        let _ = glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h);
         assert!(own!(r, Glow).hidden);
         let g = EeGfxGraphicFacts { unit_hit_points: 0, ..g };
-        assert_eq!(effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
+        assert_eq!(glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h), Err(Stop::Ended));
     }
 }
 
@@ -133,14 +128,10 @@ fn step_blinks_the_spots_on_screen_and_hides_off_it() {
 fn the_file_holds_the_age() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LIGHT_GLOW);
     own_mut!(r, Glow).age = 1234.5;
-    let mut h = Host::default();
     let mut f = TypedFile::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), Ok(()));
+    assert_eq!(glow_file(false, of!(r, Glow), &mut f), Ok(()));
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LIGHT_GLOW);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), Ok(()));
+    assert_eq!(glow_file(true, of!(back, Glow), &mut f), Ok(()));
     assert_eq!(own!(back, Glow).age, 1234.5);
-    assert_eq!(
-        effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h),
-        Err(Error::EndOfFile)
-    );
+    assert_eq!(glow_file(true, of!(back, Glow), &mut f), Err(Error::EndOfFile));
 }

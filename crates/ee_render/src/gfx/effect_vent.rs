@@ -11,15 +11,17 @@
 //! - Load: the base's result ignored, the media's; Save: the base's.
 //!
 //! The jets are a list the record owns (`vent.parts`, made on first use, freed with the record). The host answers the
-//! tag points (`vent_lists`, `vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
+//! tag points (`vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
 
+use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost, RandomHost};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::Result;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -125,13 +127,24 @@ pub struct EeGfxFrames {
     pub last: u32,
 }
 
+/// What the damage vent asks of its unit.
+pub trait VentHost: EffectHost + RandomHost + PlaceHost + FramesHost {
+    fn unit_position(&mut self) -> Ge3DPoint;
+    fn place_linked(&mut self, point: &Ge3DPoint);
+    fn vent_unit(&mut self) -> EeGfxVentUnit;
+    fn vent_count(&mut self) -> u32;
+    fn vent_offsets(&mut self, tag: i32) -> (Ge3DPoint, Ge3DPoint);
+    fn vent_points(&mut self, tag: i32) -> EeGfxVentPoints;
+    fn unit_class_scale(&mut self) -> f32;
+}
+
 /// The record's jets (made on first use).
 pub(crate) fn parts<'a>(r: &'a mut EffectOf<'_, EeGfxEffectVent>) -> &'a mut Vec<EeGfxVentPart> {
     &mut r.own.parts.get_or_insert_with(Box::default).list
 }
 
 /// `Aim`: the jet's orientation from its vent's offset towards its aim's, turned to the jet axis.
-fn aim<H: Effect3DHost>(tag: i32, h: &mut H) -> GeTransformation {
+fn aim<H: VentHost>(tag: i32, h: &mut H) -> GeTransformation {
     let (from, to) = h.vent_offsets(tag);
     let rotation = GeTransformation { m: VENT_ROTATION };
     let mut look = GeTransformation::default();
@@ -140,12 +153,7 @@ fn aim<H: Effect3DHost>(tag: i32, h: &mut H) -> GeTransformation {
 }
 
 /// `Step` while the unit lives damaged: follows the unit, matches the jets to the damage every 2 s, moves them.
-fn step<H: Effect3DHost>(
-    r: &mut EffectOf<'_, EeGfxEffectVent>,
-    g: &EeGfxGraphicFacts,
-    health: f32,
-    h: &mut H,
-) -> OpResult {
+fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFacts, health: f32, h: &mut H) -> OpResult {
     let rng = h.effect_random();
     let position = h.unit_position();
     let mut t = identity();
@@ -273,7 +281,7 @@ fn step<H: Effect3DHost>(
 }
 
 /// The damage vent's virtuals.
-pub fn damage_vent<H: Effect3DHost>(
+pub fn damage_vent<H: VentHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectVent>,
     g: &EeGfxGraphicFacts,
@@ -304,7 +312,6 @@ pub fn damage_vent<H: Effect3DHost>(
             if !g.has_unit {
                 return Err(Stop::Ended);
             }
-            h.vent_lists();
             let unit = h.vent_unit();
             let mut health = g.unit_hit_points as f32;
             health /= unit.max_hit_points;
@@ -346,3 +353,12 @@ pub(crate) fn draw(
 #[cfg(test)]
 #[path = "effect_vent_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`, which keep nothing of their own: the media's result on loading, else the base's.
+pub(crate) fn vent_file<H: EffectHost>(load: bool, before: Result<()>, h: &mut H) -> Result<()> {
+    if load {
+        h.load_media()
+    } else {
+        before
+    }
+}

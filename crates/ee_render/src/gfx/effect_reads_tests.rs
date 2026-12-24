@@ -428,7 +428,6 @@ fn the_members_positions_and_ids() {
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     assert_eq!(a.plane_model(), ge(0x7500));
-    assert_eq!(a.effect_duration(), 1500);
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.tracer_target_id(sim_world), 0xffff_ffff);
     assert_eq!(a.march_unit_id(crate::gfx::effect_rising::LineEnd::From, sim_world), None);

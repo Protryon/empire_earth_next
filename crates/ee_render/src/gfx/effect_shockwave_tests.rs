@@ -1,17 +1,10 @@
 //! `effect_shockwave.rs`'s virtuals: the 2D shockwave over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_2d::{effect2d, effect2d_file};
-use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::Stop;
-use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_SHOCKWAVE;
-use crate::gfx::effect_vent::EeGfxFrames;
+use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop, EE_GFX_EFFECT_KIND_SHOCKWAVE};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 
@@ -22,7 +15,7 @@ struct Host {
     media: Option<Error>,
 }
 
-impl Effect2DHost for Host {
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.calls.push("base".into());
         self.base.map_or(Ok(()), Err)
@@ -31,39 +24,18 @@ impl Effect2DHost for Host {
         self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
-        panic!("the shockwave loads its media through object_media")
+        self.calls.push("media".into());
+        self.media.map_or(Ok(()), Err)
     }
-    fn frames(&mut self, _index: u32) -> EeGfxFrames {
-        EeGfxFrames::default()
-    }
-    fn move_to_point(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
-    fn selection_size(&mut self) -> f32 {
-        0.0
-    }
-    fn confirm_enemy(&mut self) -> bool {
-        false
-    }
-    fn confirm_goal(&mut self, _goal_index: u32, _tile: [i32; 2]) -> EeGfxConfirmGoal {
-        EeGfxConfirmGoal::NoUnit
-    }
-    fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
-        EeGfxConfirmUnit::default()
-    }
-    fn unit_location(&mut self) -> GeTransformation {
-        GeTransformation::default()
-    }
-    fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
-        0.0
-    }
+}
+
+impl ShockwaveHost for Host {
     fn spawn_point(&mut self, kind: TagKind) -> Ge3DPoint {
         self.calls.push(format!("spawn {}", kind.0));
         Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }
-    }
-    fn object_media(&mut self) -> Result<()> {
-        self.calls.push("media".into());
-        self.media.map_or(Ok(()), Err)
     }
 }
 
@@ -83,7 +55,7 @@ fn facts() -> EeGfxGraphicFacts {
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     // SAFETY: a live record, not otherwise borrowed during the call
-    let result = effect2d(op, r, g, h);
+    let result = shockwave(op, of!(r, Shockwave), g, h);
     (result, x)
 }
 
@@ -165,15 +137,12 @@ fn load_and_save_the_age() {
     own_mut!(r, Shockwave).age = 0.375;
     let mut h = Host::default();
     let mut f = WordFile::new(Vec::new());
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), Ok(()));
+    assert_eq!(shockwave_file(false, of!(r, Shockwave), &mut f, &mut h), Ok(()));
     assert_eq!(f.items, [0.375f32.to_bits()]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), Ok(()));
+    assert_eq!(shockwave_file(true, of!(back, Shockwave), &mut f, &mut h), Ok(()));
     assert_eq!((own!(back, Shockwave).age, h.calls.as_slice()), (0.375, ["media".to_string()].as_slice()));
     // a short file: the read's error (the media's result ignored)
     let mut h = Host { media: Some(Error::AlreadyOpen), ..Default::default() };
-    assert_eq!(
-        effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h),
-        Err(Error::EndOfFile)
-    );
+    assert_eq!(shockwave_file(true, of!(back, Shockwave), &mut f, &mut h), Err(Error::EndOfFile));
 }

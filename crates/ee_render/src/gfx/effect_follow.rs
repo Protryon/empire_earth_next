@@ -4,22 +4,30 @@
 //! texture between params 2 and 3, flashes to param 6 when its unit loses hit points and fades towards param 5,
 //! fading out over its last tenth. Both on `EEE3DRust` like `effect_rising.rs`.
 
+use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_record::FollowState;
-use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
+use crate::gfx::effect_record::{EffectBase, FollowState};
+use crate::gfx::effect_state::{
+    identity, load_aged, save_aged, timed_step, EeGfxTimedTick, EffectOf, OpResult, SaveVersion, Stop,
+    EE_GFX_EFFECT_KIND_BLAST_WAVE,
+};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, timed_step, EeGfxTimedTick, EffectOf, EE_GFX_EFFECT_KIND_BLAST_WAVE};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 
 /// The shield.
 pub const EE_GFX_EFFECT_KIND_SHIELD: EffectKind = EffectKind(0x45);
 
 /// The blast wave's and shield's smallest scale.
 const MIN_SCALE: f32 = 0.1;
+
+/// What the shield and the blast wave ask.
+pub trait FollowHost: EffectHost {
+    fn follow_unit(&mut self, r: &mut EffectBase);
+}
 
 /// `max(a, b)` as the Windows macro: `a > b ? a : b`.
 fn win_max(a: f32, b: f32) -> f32 {
@@ -31,7 +39,7 @@ fn win_max(a: f32, b: f32) -> f32 {
 }
 
 /// The blast wave's and shield's virtuals.
-pub(crate) fn follow<H: Effect3DHost>(
+pub(crate) fn follow<H: FollowHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, FollowState>,
     g: &EeGfxGraphicFacts,
@@ -235,3 +243,31 @@ pub(crate) fn draw(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &
 #[cfg(test)]
 #[path = "effect_follow_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`. The shield ignores the base's and the media's results; the blast wave ignores the base's only when
+/// it is loaded, and the media's error stops its load.
+pub(crate) fn follow_file<H: EffectHost, F: FileIo>(
+    load: bool,
+    before: Result<()>,
+    r: &mut EffectOf<'_, FollowState>,
+    f: &mut F,
+    version: SaveVersion,
+    h: &mut H,
+) -> Result<()> {
+    if r.base.kind == EE_GFX_EFFECT_KIND_SHIELD {
+        return if load {
+            let _ = h.load_media();
+            load_shield(r, f, version)
+        } else {
+            save_shield(r, f)
+        };
+    }
+    let aged = &mut EffectOf { base: &mut *r.base, own: &mut r.own.aged };
+    if load {
+        h.load_media()?;
+        load_aged(aged, f)
+    } else {
+        before?;
+        save_aged(aged, f)
+    }
+}

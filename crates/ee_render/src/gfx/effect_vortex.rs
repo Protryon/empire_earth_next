@@ -1,15 +1,15 @@
-//! The 2D vortex (kind 0x31, `EEE2DVortex`) whole in Rust on `EEE2DRust` (R4.4, twentieth round), its class deleted:
+//! The 2D vortex (kind 0x31, `EEE2DVortex`) whole in Rust (R4.4, twentieth round), its class deleted:
 //! the graphic object's own model spun at a point, its orbitals (copied from the graphic only by a load, as the
 //! original's: a Rust list the record owns, `effect_orbit.rs`'s) posed at the angles the draw keeps (all 0, as the
 //! original's never set).
 
+use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::VortexState;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_orbit::{orbitals, turn_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
@@ -18,8 +18,13 @@ use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 /// `kEffect2DVortex`.
 pub const EE_GFX_EFFECT_KIND_VORTEX: EffectKind = EffectKind(0x31);
 
+/// What the vortex asks.
+pub trait VortexHost: EffectHost + PlaceHost + OrbitalHost {
+    fn has_complex(&mut self) -> bool;
+}
+
 /// The vortex's virtuals.
-pub fn vortex<H: Effect2DHost>(
+pub fn vortex<H: VortexHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, VortexState>,
     g: &EeGfxGraphicFacts,
@@ -34,7 +39,7 @@ pub fn vortex<H: Effect2DHost>(
         }
         // 0xe790f: the media at age 0 and spin 0.1; the radius
         EeGfxEffect3DOp::SetUp => {
-            let media = h.object_media();
+            let media = h.load_media();
             {
                 let s = &mut r.own.sprite;
                 s.age = 0.0;
@@ -88,14 +93,14 @@ pub fn vortex<H: Effect2DHost>(
 
 /// `Load` (0xe7b50: the media, the graphic's orbitals copied, the age and spin) or `Save` (0xe7c1c) after
 /// `EEEffect2D`'s.
-pub fn vortex_file<H: Effect2DHost, F: FileIo>(
+pub fn vortex_file<H: VortexHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, VortexState>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
     if load {
-        let _ = h.object_media();
+        let _ = h.load_media();
         let count = h.orbital_count();
         r.own.orbit.count = count as i32;
         let o = orbitals(&mut r.own.orbit);

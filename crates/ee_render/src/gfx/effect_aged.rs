@@ -4,22 +4,32 @@
 //! eased, flattening with age and fading over its last tenth; the flash sits at its unit's position (from `SetUp`) and
 //! is drawn after the water as the standing plane facing the camera, additively in front of everything (the viewport's
 //! depth range 0..0), dimmed by the fog and the square of its age. `EEE3DRust` holds the graphic object and answers the
-//! world (`EeGfxEffect3DHost`); the draws go through the rasterizer table (`raster.rs`).
+//! world (`effect_live.rs`); the draws go through the rasterizer table (`raster.rs`).
 
 use crate::gestate::CompareFunction;
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::EeGfxEffectAged;
-use crate::gfx::effect_state::{aged_step, identity, EffectOf, OpResult, Stop, EE_GFX_EFFECT_KIND_SCREEN_FLASH};
+use crate::gfx::effect_host::EffectHost;
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_state::{
+    aged_step, identity, load_aged, save_aged, EeGfxEffectAged, EffectOf, OpResult, Stop,
+    EE_GFX_EFFECT_KIND_SCREEN_FLASH,
+};
 use crate::gfx::effects::EeGfxColor;
+use ee_base::fs::{FileIo, Result};
+use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::lifetime::AgeStep;
 
 /// The splash's graphics scale when its eased size is zero.
 const SPLASH_MIN_SCALE: f32 = 0.00001;
 
+/// What the splash and the flash ask.
+pub trait AgedHost: EffectHost {
+    fn complex_position(&mut self) -> Ge3DPoint;
+}
+
 /// The water splash's and the screen flash's virtuals.
-pub(crate) fn aged<H: Effect3DHost>(
+pub(crate) fn aged<H: AgedHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
@@ -127,3 +137,18 @@ pub(crate) fn draw(
 #[cfg(test)]
 #[path = "effect_aged_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`; the base's and the media's results are ignored.
+pub(crate) fn aged_file<H: EffectHost, F: FileIo>(
+    load: bool,
+    r: &mut EffectOf<'_, EeGfxEffectAged>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if load {
+        let _ = h.load_media();
+        load_aged(r, f)
+    } else {
+        save_aged(r, f)
+    }
+}

@@ -1,21 +1,14 @@
 //! `effect_weather.rs`'s virtuals: a rain and a snow over a mock map and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_common::with_storm;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::EffectRandom;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::Stop;
-use crate::gfx::effect_storm::EeGfxStormDrop;
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
+use crate::gfx::effect_storm::{EeGfxStormDrop, StormHost};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
-use ee_base::math::types::GeVector;
 use std::sync::Arc;
 
 /// A map of land tiles 0..20 square at height x + y (water where x is 7); steps go one tile in x towards the target.
@@ -26,20 +19,7 @@ struct Host {
     base: Option<Stop>,
 }
 
-impl Effect3DHost for Host {
-    fn effect_random(&self) -> Arc<EffectRandom> {
-        Arc::clone(&self.rng)
-    }
-    fn unit_position(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.base.map_or(Ok(()), Err)
     }
@@ -49,26 +29,33 @@ impl Effect3DHost for Host {
     fn load_media(&mut self) -> Result<()> {
         Ok(())
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
     }
-    fn beam_unit(&mut self) -> EeGfxBeamUnit {
-        EeGfxBeamUnit::default()
+}
+
+impl RandomHost for Host {
+    fn effect_random(&self) -> Arc<EffectRandom> {
+        Arc::clone(&self.rng)
     }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
-    fn storm_is_water(&mut self, x: i32, _y: i32) -> bool {
+}
+
+impl StormHost for Host {
+    fn is_water(&mut self, x: i32, _y: i32) -> bool {
         x == 7
     }
-    fn storm_ground_z(&mut self, x: i32, y: i32) -> f32 {
+    fn ground_z(&mut self, x: i32, y: i32) -> f32 {
         (x + y) as f32
     }
-    fn storm_ripple(&mut self, x: f32, y: f32) {
+}
+
+impl RainHost for Host {
+    fn ripple(&mut self, x: f32, y: f32) {
         self.calls.push(format!("ripple {x} {y}"));
     }
+}
+
+impl WeatherHost for Host {
     fn rain_sounds(&mut self, _r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, rumble: i32) {
         self.calls.push(format!("sounds {start} {rumble}"));
     }
@@ -107,7 +94,7 @@ fn call(
     h: &mut Host,
     x: &mut LogRaster,
 ) -> OpResult {
-    x.drawn(false, |l| effect3d(op, r, g, h, l))
+    x.drawn(false, |l| weather(op, of!(r, Storm), g, h, l))
 }
 
 #[test]
@@ -266,15 +253,12 @@ fn a_storm_saves_and_loads_after_its_base() {
     let mut r = storm(EE_GFX_EFFECT_KIND_SNOW, &mut h);
     let mut f = WordFile::default();
     let rr = &mut *r;
-    assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::NotFound), rr, &mut f, SaveVersion::default(), &mut h),
-        Err(Error::NotFound)
-    );
+    assert_eq!(weather_file(false, Err(Error::NotFound), of!(rr, Storm), &mut f), Err(Error::NotFound));
     assert!(f.items.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), rr, &mut f, SaveVersion::default(), &mut h), Ok(()));
+    assert_eq!(weather_file(false, Ok(()), of!(rr, Storm), &mut f), Ok(()));
     let mut l = Box::new(EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SNOW));
     let lr = &mut *l;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, Ok(()), lr, &mut f, SaveVersion::default(), &mut h), Ok(()));
+    assert_eq!(weather_file(true, Ok(()), of!(lr, Storm), &mut f), Ok(()));
     assert_eq!((own!(lr, Storm).center_x, own!(lr, Storm).center_y), (3, 3));
     assert_eq!(own!(l, Storm).tiles().len(), 4);
 }

@@ -1,24 +1,28 @@
-//! The 2D shockwave (kind 0x12) whole in Rust on `EEE2DRust` (`EEE2DShockwave`, 0xe6192..0xe6600, deleted): an
+//! The 2D shockwave (kind 0x12) whole in Rust (`EEE2DShockwave`, 0xe6192..0xe6600, deleted): an
 //! additive camera-facing sprite on a unit (at a random one of its kind 4 tag points, or at the unit) or at a point,
 //! swelling from the effect's start size to its size over the duration (eased in under flag 1, else out) and fading
 //! over its second half. Its age is the aged record's (`effect_state::aged_step`, `load_aged`, `save_aged`); the C++
-//! host places it (`spawn_point`), loads the media (`object_media`) and keeps `EEEffect2D`'s queue, Load and Save.
+//! host places it (`spawn_point`), loads the media (`load_media`) and keeps `EEEffect2D`'s queue, Load and Save.
 
+use crate::gfx::effect_host::EffectHost;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::EeGfxEffectAged;
-use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EffectOf, OpResult, Stop};
+use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EeGfxEffectAged, EffectOf, OpResult, Stop};
 use ee_sim::world::effect_store::lifetime::AgeStep;
 
+/// What the shockwave asks.
+pub trait ShockwaveHost: EffectHost {
+    fn spawn_point(&mut self, kind: TagKind) -> Ge3DPoint;
+}
+
 /// The shockwave's virtuals.
-pub fn shockwave<H: Effect2DHost>(
+pub fn shockwave<H: ShockwaveHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
@@ -47,7 +51,7 @@ pub fn shockwave<H: Effect2DHost>(
                 h.move_to_position(r.base);
             }
             r.base.bounding_radius = g.size;
-            Ok(h.object_media()?)
+            Ok(h.load_media()?)
         }
         // `EEEffect2D::Queue`, then the draw copy and the water's queue
         EeGfxEffect3DOp::Queue => {
@@ -69,14 +73,14 @@ pub fn shockwave<H: Effect2DHost>(
 
 /// `Load` (0xe6585: the media again, its result ignored) and `Save` (0xe65bc) after `EEEffect2D`'s, whose result both
 /// ignore: the age.
-pub fn shockwave_file<H: Effect2DHost, F: FileIo>(
+pub fn shockwave_file<H: ShockwaveHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
     if load {
-        let _ = h.object_media();
+        let _ = h.load_media();
         load_aged(r, f)
     } else {
         save_aged(r, f)

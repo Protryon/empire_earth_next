@@ -1,4 +1,4 @@
-//! The light glow (kind 0xd, `EEE2DLightGlow`) whole in Rust on `EEE2DRust` (R4.4, twenty-first round), the class
+//! The light glow (kind 0xd, `EEE2DLightGlow`) whole in Rust (R4.4, twenty-first round), the class
 //! deleted: a coloured glow sprite on each of a unit's light tag points (kind 0xd), blinking by the timing in the tag's
 //! name (`light_<red>_<green>_<blue>_<on ms>_<period ms>_<start ms>`), drawn while the unit is within two tiles of the
 //! visible terrain. The spots are a list the record owns; the host answers the unit's tags, their names and points, and
@@ -8,12 +8,12 @@
 //! at shutdown, but never drew it. A tag name's field that does not scan leaves the value at 0 (the colour's at the
 //! previous spot's: the original read an uninitialised local or the spot array's garbage).
 
+use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_draw::Shown;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
@@ -93,6 +93,16 @@ pub struct EeGfxGlowArea {
     pub height: u32,
     pub tile_x: i32,
     pub tile_y: i32,
+}
+
+/// What the light glow asks of its building.
+pub trait GlowHost: EffectHost {
+    /// the light glow's
+    fn glow_set_up(&mut self) -> EeGfxGlowSetUp;
+    fn glow_tag_name(&mut self, index: u32) -> Vec<u8>;
+    fn glow_place(&mut self) -> EeGfxGlowPlace;
+    fn glow_point(&mut self, index: u32) -> Ge3DPoint;
+    fn glow_area(&mut self) -> EeGfxGlowArea;
 }
 
 /// The record's spots (empty until the set-up).
@@ -220,7 +230,7 @@ pub fn spot_from_name(name: &[u8], rgb: &mut [f32; 3]) -> EeGfxGlowSpot {
 }
 
 /// The light glow's virtuals.
-pub fn glow<H: Effect2DHost>(
+pub fn glow<H: GlowHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectGlow>,
     g: &EeGfxGraphicFacts,
@@ -232,7 +242,7 @@ pub fn glow<H: Effect2DHost>(
         // 0xe2067 (also `RepairPointers`' after the base's): the media, a spot per light tag (one white default spot
         // without any) at the unit; the radius
         EeGfxEffect3DOp::SetUp => {
-            let media = h.object_media();
+            let media = h.load_media();
             let u = h.glow_set_up();
             let mut made = Vec::new();
             if u.count != 0 {
@@ -297,7 +307,7 @@ pub fn glow<H: Effect2DHost>(
 
 /// `PlaceGlows` (0xe266f; its result unused): the effect at the unit, aged by the tick, each spot lit by its timing
 /// on its tag point (the unit's position without tags).
-fn place<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectGlow>, g: &EeGfxGraphicFacts, h: &mut H) {
+fn place<H: GlowHost>(r: &mut EffectOf<'_, EeGfxEffectGlow>, g: &EeGfxGraphicFacts, h: &mut H) {
     let p = h.glow_place();
     r.base.position = p.position;
     h.move_to_position(r.base);

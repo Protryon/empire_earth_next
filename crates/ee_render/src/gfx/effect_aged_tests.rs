@@ -4,17 +4,11 @@
 use super::*;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::Stop;
-use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_WATER_SPLASH;
+use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop, EE_GFX_EFFECT_KIND_WATER_SPLASH};
 use crate::gfx::raster::LogRaster;
-use ee_base::fs::Error;
-use ee_base::fs::Result;
-use ee_base::math::types::{Ge3DPoint, GeVector};
+use ee_base::fs::{Error, Result};
+use ee_base::math::types::Ge3DPoint;
 
 #[derive(Default)]
 struct Host {
@@ -22,21 +16,7 @@ struct Host {
     queue_stop: Option<Stop>,
 }
 
-impl Effect3DHost for Host {
-    fn unit_position(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn complex_position(&mut self) -> Ge3DPoint {
-        self.calls.push("position".into());
-        Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 }
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
@@ -47,17 +27,16 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
     }
-    fn beam_unit(&mut self) -> crate::gfx::effect_beam::EeGfxBeamUnit {
-        crate::gfx::effect_beam::EeGfxBeamUnit::default()
+}
+
+impl AgedHost for Host {
+    fn complex_position(&mut self) -> Ge3DPoint {
+        self.calls.push("position".into());
+        Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 }
     }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -75,7 +54,7 @@ fn facts() -> EeGfxGraphicFacts {
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     x.camera.m[0][0] = 2.0;
-    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
+    let result = aged(op, of!(r, Aged), g, h);
     (result, x)
 }
 
@@ -188,30 +167,10 @@ fn both_save_and_load_their_age_ignoring_the_base_and_the_media() {
         let mut r = EeGfxEffectRecord::new(kind);
         own_mut!(r, Aged).age = 0.625;
         let mut m = WordFile::default();
-        assert_eq!(
-            effect3d_file(
-                EeGfxEffect3DOp::Save,
-                Err(Error::AlreadyOpen),
-                &mut r,
-                &mut m,
-                SaveVersion::default(),
-                &mut h
-            ),
-            Ok(())
-        );
+        assert_eq!(aged_file(false, of!(r, Aged), &mut m, &mut h), Ok(()));
         assert_eq!(m.items, [0.625f32.to_bits()]);
         let mut back = EeGfxEffectRecord::new(kind);
-        assert_eq!(
-            effect3d_file(
-                EeGfxEffect3DOp::Load,
-                Err(Error::AlreadyOpen),
-                &mut back,
-                &mut WordFile::new(m.items),
-                SaveVersion::default(),
-                &mut h
-            ),
-            Ok(())
-        );
+        assert_eq!(aged_file(true, of!(back, Aged), &mut WordFile::new(m.items), &mut h), Ok(()));
         assert_eq!((own!(back, Aged).age, h.calls.len()), (0.625, 1));
     }
 }

@@ -1,16 +1,11 @@
 //! `effect_vortex.rs`'s virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_2d::{effect2d, effect2d_file};
-use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_orbit::EeGfxOrbital;
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_vent::EeGfxFrames;
+use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase};
 use crate::gfx::raster::LogRaster;
 
 #[derive(Default)]
@@ -18,7 +13,7 @@ struct Host {
     calls: Vec<String>,
 }
 
-impl Effect2DHost for Host {
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
@@ -26,41 +21,32 @@ impl Effect2DHost for Host {
         self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
-        panic!("not the vortex's")
-    }
-    fn frames(&mut self, _index: u32) -> EeGfxFrames {
-        EeGfxFrames::default()
-    }
-    fn move_to_point(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn selection_size(&mut self) -> f32 {
-        0.0
-    }
-    fn confirm_enemy(&mut self) -> bool {
-        false
-    }
-    fn confirm_goal(&mut self, _goal_index: u32, _tile: [i32; 2]) -> EeGfxConfirmGoal {
-        EeGfxConfirmGoal::NoUnit
-    }
-    fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
-        EeGfxConfirmUnit::default()
-    }
-    fn unit_location(&mut self) -> GeTransformation {
-        GeTransformation::IDENTITY
-    }
-    fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
-        0.0
-    }
-    fn object_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         Ok(())
     }
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
+    }
+}
+
+impl PlaceHost for Host {
+    fn unit_location(&mut self) -> GeTransformation {
+        GeTransformation::IDENTITY
+    }
+}
+
+impl OrbitalHost for Host {
     fn orbital_count(&mut self) -> u32 {
         2
     }
     fn orbital(&mut self, i: u32) -> EeGfxOrbital {
         EeGfxOrbital { speed: 1.0 + i as f32, angle: 0.5 }
+    }
+}
+
+impl VortexHost for Host {
+    fn has_complex(&mut self) -> bool {
+        false
     }
 }
 
@@ -78,22 +64,21 @@ fn vortex_spins_ages_and_fades() {
         param1: 0.005,
         ..Default::default()
     };
-    // SAFETY (each call): the record is live and only reached through this pointer during the call
     {
-        let _ = effect2d(create, &mut r, &g, &mut h);
+        let _ = vortex(create, of!(r, Vortex), &g, &mut h);
         assert_eq!(
             (r.base.position, own!(r, Vortex).sprite.start),
             (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, Ge3DPoint::default())
         );
-        let _ = effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h);
+        let _ = vortex(EeGfxEffect3DOp::SetUp, of!(r, Vortex), &g, &mut h);
         assert_eq!((own!(r, Vortex).sprite.angle, r.base.bounding_radius), (0.1, 2.0));
         for _ in 0..2 {
-            assert_eq!(effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
+            assert_eq!(vortex(EeGfxEffect3DOp::Step, of!(r, Vortex), &g, &mut h), Ok(()));
         }
         // 0.1 + 0.5 + 0.5 wraps once
         assert!((own!(r, Vortex).sprite.angle - 0.1).abs() < 1e-6);
         assert_eq!(own!(r, Vortex).sprite.age, 0.2);
-        let _ = effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h);
+        let _ = vortex(EeGfxEffect3DOp::Queue, of!(r, Vortex), &g, &mut h);
         own_mut!(r, Vortex).sprite.draw_age = 0.95;
         drawn_effect(&mut x, &r, &g, &TestPictures::default());
     }
@@ -102,9 +87,9 @@ fn vortex_spins_ages_and_fades() {
     assert_eq!(x.calls.last().unwrap(), "draw 1");
     // a load copies the graphic's orbitals; the draw poses them
     let mut m = WordFile::default();
-    let _ = effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
+    let _ = vortex_file(false, of!(r, Vortex), &mut m, &mut h);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VORTEX);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
+    assert_eq!(vortex_file(true, of!(back, Vortex), &mut m, &mut h), Ok(()));
     assert_eq!(
         (own!(back, Vortex).orbit.count, own!(back, Vortex).sprite.age, own!(back, Vortex).sprite.angle),
         (2, own!(r, Vortex).sprite.age, own!(r, Vortex).sprite.angle)
@@ -113,7 +98,7 @@ fn vortex_spins_ages_and_fades() {
     // SAFETY: as above
     {
         drawn_effect(&mut x, &back, &g, &TestPictures::default());
-        let _ = effect2d(EeGfxEffect3DOp::Step, &mut back, &g, &mut h);
+        let _ = vortex(EeGfxEffect3DOp::Step, of!(back, Vortex), &g, &mut h);
         assert_eq!(orbitals(&mut own_mut!(back, Vortex).orbit).list[1].angle, 0.7);
     }
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("pre ")).count(), 2);

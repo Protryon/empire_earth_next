@@ -1,17 +1,12 @@
 //! `effect_confirm.rs`'s tests: the command confirmation's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_2d::effect2d;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_state::identity;
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::LogRaster;
-use ee_base::fs::Error;
-use ee_base::fs::Result;
+use ee_base::fs::{Error, Result};
 
 #[derive(Default)]
 struct Host {
@@ -23,7 +18,7 @@ struct Host {
     frames: EeGfxFrames,
 }
 
-impl Effect2DHost for Host {
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.calls.push("base".into());
         self.queue_stop.map_or(Ok(()), Err)
@@ -32,15 +27,33 @@ impl Effect2DHost for Host {
         self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
-        self.calls.push("media".into());
-        Err(Error::AlreadyOpen)
+        Ok(())
     }
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
+    }
+}
+
+impl PlaceHost for Host {
+    fn unit_location(&mut self) -> GeTransformation {
+        self.calls.push("location".into());
+        let mut t = identity();
+        t.m[0][3] = 100.0;
+        t
+    }
+}
+
+impl FramesHost for Host {
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         self.calls.push(format!("frames {index}"));
         self.frames
     }
-    fn move_to_point(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
+}
+
+impl ConfirmHost for Host {
+    fn own_media(&mut self) -> Result<()> {
+        self.calls.push("media".into());
+        Err(Error::AlreadyOpen)
     }
     fn selection_size(&mut self) -> f32 {
         self.calls.push("selection".into());
@@ -58,15 +71,13 @@ impl Effect2DHost for Host {
         self.calls.push("unit".into());
         self.unit
     }
-    fn unit_location(&mut self) -> GeTransformation {
-        self.calls.push("location".into());
-        let mut t = identity();
-        t.m[0][3] = 100.0;
-        t
-    }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
         self.calls.push(format!("terrain {x} {y}"));
         7.0
+    }
+    fn effect_queue(&mut self, _r: &mut EffectBase) -> OpResult {
+        self.calls.push("base".into());
+        self.queue_stop.map_or(Ok(()), Err)
     }
 }
 
@@ -89,7 +100,7 @@ fn host() -> Host {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
-    effect2d(op, r, g, h)
+    confirm(op, of!(r, Confirm), g, h)
 }
 
 fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> Vec<String> {

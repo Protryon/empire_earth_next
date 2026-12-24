@@ -1,19 +1,14 @@
 //! `effect_hurricane.rs`'s tests: the hurricane's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, EeGfxOrbitals};
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::Stop;
-use crate::gfx::effect_state::{identity, EffectBase};
+use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
-use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 #[derive(Default)]
 struct Host {
@@ -25,20 +20,7 @@ struct Host {
     spawn_stop: Option<Stop>,
 }
 
-impl Effect3DHost for Host {
-    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
-        self.rng.clone()
-    }
-    fn unit_position(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
@@ -49,23 +31,18 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
     }
-    fn beam_unit(&mut self) -> EeGfxBeamUnit {
-        EeGfxBeamUnit::default()
+}
+
+impl RandomHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
     }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
-    fn orbital_count(&mut self) -> u32 {
-        self.orbitals.len() as u32
-    }
-    fn orbital(&mut self, index: u32) -> EeGfxOrbital {
-        self.orbitals[index as usize]
-    }
+}
+
+impl PlaceHost for Host {
     fn unit_location(&mut self) -> GeTransformation {
         self.calls.push("location".into());
         let mut t = identity();
@@ -74,6 +51,18 @@ impl Effect3DHost for Host {
         t.m[2][3] = 7.0;
         t
     }
+}
+
+impl OrbitalHost for Host {
+    fn orbital_count(&mut self) -> u32 {
+        self.orbitals.len() as u32
+    }
+    fn orbital(&mut self, index: u32) -> EeGfxOrbital {
+        self.orbitals[index as usize]
+    }
+}
+
+impl HurricaneHost for Host {
     fn animation(&mut self) -> EeGfxAnimation {
         EeGfxAnimation { start: 2, frame_time: 100, frame_count: 4 }
     }
@@ -115,8 +104,8 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
-    let mut x = LogRaster::default();
-    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
+    let x = LogRaster::default();
+    let result = hurricane(op, of!(r, Hurricane), g, h);
     (result, x)
 }
 
@@ -262,37 +251,17 @@ fn the_hurricane_saves_and_loads_time_frame_timer_age_and_scale() {
     own_mut!(r, Hurricane).age = 0.5;
     own_mut!(r, Hurricane).orbit.scale = 0.75;
     let mut m = WordFile::default();
-    assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::AlreadyOpen), &mut r, &mut m, SaveVersion::default(), &mut h),
-        Ok(())
-    );
+    assert_eq!(hurricane_file(false, of!(r, Hurricane), &mut m, &mut h), Ok(()));
     assert_eq!(m.items.len(), 5);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
-    assert_eq!(
-        effect3d_file(
-            EeGfxEffect3DOp::Load,
-            Err(Error::AlreadyOpen),
-            &mut back,
-            &mut WordFile::new(m.items.clone()),
-            SaveVersion::default(),
-            &mut h
-        ),
-        Ok(())
-    );
+    assert_eq!(hurricane_file(true, of!(back, Hurricane), &mut WordFile::new(m.items.clone()), &mut h), Ok(()));
     assert_eq!(h.calls, ["media"]);
     let o = &own!(back, Hurricane).orbit;
     assert_eq!((o.time, o.frame, o.spawn_time, own!(back, Hurricane).age, o.scale), (12.5, 3, 40.0, 0.5, 0.75));
     assert_eq!((o.count, list(&back).list[0].angle), (2, 0.5));
     let mut short = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
     assert_eq!(
-        effect3d_file(
-            EeGfxEffect3DOp::Load,
-            Ok(()),
-            &mut short,
-            &mut WordFile::new(m.items[..4].to_vec()),
-            SaveVersion::default(),
-            &mut h
-        ),
+        hurricane_file(true, of!(short, Hurricane), &mut WordFile::new(m.items[..4].to_vec()), &mut h),
         Err(Error::EndOfFile)
     );
     assert_eq!(own!(short, Hurricane).orbit.time, 12.5);

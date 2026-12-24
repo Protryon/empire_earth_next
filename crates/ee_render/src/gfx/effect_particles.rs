@@ -16,24 +16,24 @@
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
 use crate::gestate::CompareFunction;
+use crate::gfx::effect_host::{EffectHost, ParticleHost, RandomHost};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
+use crate::gfx::effect_state::{
+    emitter_begin, emitter_burst, emitter_move, identity, load_emitter, load_particle, particle_set_up, particle_step,
+    particle_update, save_emitter, save_particle, EeGfxEffectEmitter, EeGfxEmitterBurst, EeGfxEmitterMove,
+    EeGfxParticleSetUp, EffectBase, EffectOf, EmitterHost, OpResult, SaveVersion, Stop,
+};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_sim::world::effect_store::emitter::Path;
+use ee_sim::world::effect_store::emitter::{EmitterUnit as EeGfxEmitterUnit, Path};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::Ground;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_record::ParticleState;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, LineEnd};
-use crate::gfx::effect_state::{
-    emitter_begin, emitter_burst, emitter_move, identity, load_particle, particle_set_up, particle_step,
-    particle_update, save_particle, EeGfxEffectEmitter, EeGfxEmitterBurst, EeGfxEmitterMove, EeGfxParticleSetUp,
-    EffectBase, EffectOf, EmitterHost,
-};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, LineEnd};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -56,8 +56,24 @@ pub struct EeGfxEffectMarch {
     pub time: f32,
 }
 
+/// What the particle emitter asks.
+pub trait ParticleEmitterHost: EffectHost + RandomHost + ParticleHost + EmitterHost {
+    fn emitter_place(&mut self, r: &mut EffectBase);
+    fn emitter_unit(&mut self, tag_point: u32) -> EeGfxEmitterUnit;
+    fn emitter_sound(&mut self, location: &Ge3DPoint, first: bool);
+}
+
+/// What the marching line asks of the units at its ends.
+pub trait MarchingLineHost: EffectHost {
+    fn effect_queue(&mut self, r: &mut EffectBase) -> OpResult;
+    fn march_media(&mut self);
+    fn march_ends(&mut self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2];
+    fn march_set_unit(&mut self, end: LineEnd, id: u32);
+    fn march_unit_id(&mut self, end: LineEnd) -> Option<u32>;
+}
+
 /// The particles' and the emitter's ground through the host.
-fn ground<H: Effect3DHost>(h: &mut H) -> crate::gfx::effect_common::EeGfxParticleGround<'_> {
+fn ground<H: ParticleHost>(h: &mut H) -> crate::gfx::effect_common::EeGfxParticleGround<'_> {
     h.particle_ground()
 }
 
@@ -68,7 +84,7 @@ fn position(r: &EffectBase) -> Ge3DPoint {
 }
 
 /// The effect moved to a fresh transformation at `p` (`SetTransformation`).
-fn place<H: Effect3DHost>(r: &mut EffectBase, h: &mut H, p: Ge3DPoint) {
+fn place<H: EffectHost>(r: &mut EffectBase, h: &mut H, p: Ge3DPoint) {
     let mut t = identity();
     t.m[0][3] = p.x;
     t.m[1][3] = p.y;
@@ -77,17 +93,8 @@ fn place<H: Effect3DHost>(r: &mut EffectBase, h: &mut H, p: Ge3DPoint) {
     h.move_to_transformation(r);
 }
 
-/// The emitter's lines through the host (`CreateLineEffect` of the graphic effect's linked effect 1).
-struct Lines<'a, H: Effect3DHost>(&'a mut H);
-
-impl<H: Effect3DHost> EmitterHost for Lines<'_, H> {
-    fn line(&mut self, start: Ge3DPoint, direction: Ge3DPoint) -> OpResult {
-        self.0.emitter_line(&start, &direction)
-    }
-}
-
 /// The 3D particle's virtuals.
-pub(crate) fn particle<H: Effect3DHost>(
+pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, ParticleState>,
     g: &EeGfxGraphicFacts,
@@ -100,7 +107,7 @@ pub(crate) fn particle<H: Effect3DHost>(
                 r.own.particle.velocity = Ge3DPoint { x: d.x, y: d.y, z: d.z };
             }
             place(r.base, h, p);
-            let now = h.particle_tick(&p).now;
+            let now = h.particle_tick(p).now;
             {
                 let s = &mut r.own.particle;
                 s.draw_position = p;
@@ -122,7 +129,7 @@ pub(crate) fn particle<H: Effect3DHost>(
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             let p = r.base.display_position(position(r.base));
-            let tick = h.particle_tick(&p);
+            let tick = h.particle_tick(p);
             let table = ground(h);
             particle_update(r, &tick, &mut Ground(&table))?;
             h.queue(r.base.kind.queue());
@@ -131,7 +138,7 @@ pub(crate) fn particle<H: Effect3DHost>(
         // 0x4f588d: 7 once outlived; the moved position applied
         EeGfxEffect3DOp::Step => {
             let p = position(r.base);
-            let now = h.particle_tick(&p).now;
+            let now = h.particle_tick(p).now;
             if let Some(at) = particle_step(r, now)? {
                 h.move_to(r.base, at);
             }
@@ -177,7 +184,7 @@ pub(crate) fn draw_particle(
 }
 
 /// The emitter's virtuals.
-pub(crate) fn emitter<H: Effect3DHost>(
+pub(crate) fn emitter<H: ParticleEmitterHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectEmitter>,
     g: &EeGfxGraphicFacts,
@@ -214,7 +221,7 @@ pub(crate) fn emitter<H: Effect3DHost>(
 
 /// `EEE3DParticleEmitter::Step` (0x4f6417): the place (the unit's tag point, else its own move), the end (its unit's
 /// death or hit points, its duration), the transformation there, the animation sound, the burst.
-fn emitter_step<H: Effect3DHost>(
+fn emitter_step<H: ParticleEmitterHost>(
     r: &mut EffectOf<'_, EeGfxEffectEmitter>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -226,7 +233,7 @@ fn emitter_step<H: Effect3DHost>(
     let unit = h.emitter_unit(r.own.tag_point);
     // `Move` (0x4f60f5): drag, gravity, wind and rise; a bounce off the terrain (7 off the map with it)
     let step = |r: &mut EffectOf<'_, EeGfxEffectEmitter>, h: &mut H, out: &mut Ge3DPoint| {
-        let wind = h.particle_tick(out).wind;
+        let wind = h.particle_tick(*out).wind;
         let m = EeGfxEmitterMove {
             wind,
             param4: g.param4,
@@ -292,7 +299,7 @@ fn emitter_step<H: Effect3DHost>(
 }
 
 /// The burst over a copy of the record (the lines it launches make other effects, not this one).
-fn on_burst<H: Effect3DHost>(
+fn on_burst<H: ParticleEmitterHost>(
     r: &mut EffectOf<'_, EeGfxEffectEmitter>,
     delta: f32,
     location: Ge3DPoint,
@@ -301,11 +308,11 @@ fn on_burst<H: Effect3DHost>(
     res: OpResult,
     h: &mut H,
 ) -> OpResult {
-    emitter_burst(&h.effect_random(), r, delta, (location, transformation), b, res, &mut Lines(h))
+    emitter_burst(&h.effect_random(), r, delta, (location, transformation), b, res, h)
 }
 
 /// The marching line's virtuals.
-pub(crate) fn march<H: Effect3DHost>(
+pub(crate) fn march<H: MarchingLineHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectMarch>,
     g: &EeGfxGraphicFacts,
@@ -352,7 +359,7 @@ pub(crate) fn march<H: Effect3DHost>(
 
 /// `Load` or `Save` of the 3D particle after `EEEffect3D`'s (0x4f53bc / 0x4f57fc: its result is ignored, the media's
 /// too).
-pub(crate) fn particle_file<H: Effect3DHost, F: FileIo>(
+pub(crate) fn particle_file<H: EffectHost + ParticleHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, ParticleState>,
     f: &mut F,
@@ -367,14 +374,14 @@ pub(crate) fn particle_file<H: Effect3DHost, F: FileIo>(
     let result = load_particle(r, f, version, &mut loaded);
     if loaded {
         r.own.particle.draw_position = position(r.base);
-        r.own.particle.duration = h.effect_duration() as f32;
+        r.own.particle.duration = h.particle_tick(r.own.particle.draw_position).duration as f32;
     }
     result
 }
 
 /// `Load` or `Save` of the marching line after `EEEffect3D`'s, whose result is `base` (0x4f3b66 / 0x4f3f56: the time,
 /// mCC, then each end's unit: a flag and its id).
-pub(crate) fn march_file<H: Effect3DHost, F: FileIo>(
+pub(crate) fn march_file<H: MarchingLineHost, F: FileIo>(
     load: bool,
     base: Result<()>,
     r: &mut EffectOf<'_, EeGfxEffectMarch>,
@@ -391,7 +398,11 @@ pub(crate) fn march_file<H: Effect3DHost, F: FileIo>(
 
 /// The marching line's reads after the base's: the time, mCC and the two units' ids (kept until
 /// `RepairPointers`).
-fn load_march<H: Effect3DHost, F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectMarch>, f: &mut F, h: &mut H) -> Result<()> {
+fn load_march<H: MarchingLineHost, F: FileIo>(
+    r: &mut EffectOf<'_, EeGfxEffectMarch>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
     r.own.time = f.read_f32()?;
     r.own.cc = f.read_f32()?;
     for end in LineEnd::BOTH {
@@ -403,7 +414,7 @@ fn load_march<H: Effect3DHost, F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectMarch>
 }
 
 /// The marching line's writes after the base's: the time, mCC and each end unit's flag and id.
-fn save_march<H: Effect3DHost, F: FileIo>(r: &EffectOf<'_, EeGfxEffectMarch>, f: &mut F, h: &mut H) -> Result<()> {
+fn save_march<H: MarchingLineHost, F: FileIo>(r: &EffectOf<'_, EeGfxEffectMarch>, f: &mut F, h: &mut H) -> Result<()> {
     f.write_f32(r.own.time)?;
     f.write_f32(r.own.cc)?;
     for end in LineEnd::BOTH {
@@ -430,3 +441,12 @@ pub(crate) fn draw_march(r: Shown<'_, EeGfxEffectMarch>, g: &EeGfxGraphicFacts, 
 #[cfg(test)]
 #[path = "effect_particles_tests.rs"]
 mod tests;
+
+/// The emitter's `Load` or `Save`; the base's result is ignored.
+pub(crate) fn emitter_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, EeGfxEffectEmitter>, f: &mut F) -> Result<()> {
+    if load {
+        load_emitter(r, f)
+    } else {
+        save_emitter(r, f)
+    }
+}
