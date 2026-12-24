@@ -35,7 +35,7 @@ ai = {
 }
 local M = dofile(assert(arg[1]))
 local function fixture(gold, iron, age)
-    local list = {gold={}, iron={}}
+    local list = {gold={}, iron={}, wood={}}
     for i=1,gold do list.gold[i]=i end
     for i=1,iron do list.iron[i]=gold+i end
     local m = {rm={lists=list}, t={epoch_count=15}}
@@ -43,6 +43,33 @@ local function fixture(gold, iron, age)
     rs.enabled,rs.started,rs.epoch,rs.next_time=false,true,age,9000000
     rs.candidates = age == 5 and {6050,6093} or {4091,4092}
     return {time=100000,epoch=age,era=age,stock={gold=0,iron=0,stone=0,food=300,wood=200}},m,rs
+end
+
+if arg[2] == "combined" then
+    names[3061] = "hand_axe_tech_from_town_center"
+    tech(3061,2)
+    data[3061].cost.food = 100
+    local v,m,q = fixture(8,12,2)
+    for i=1,16 do m.rm.lists.wood[i]=i end
+    q.candidates = {3061}
+    M.update(v,m)
+    assert(q.axe_request == 3061 and not q.mining_request)
+    -- The older job can be unpaid at the change of age.
+    v.time, v.epoch, v.era, q.epoch = 101000, 3, 3, 3
+    q.candidates, v.stock.wood = {4091,4092}, 199
+    M.update(v,m)
+    assert(#paid == 0 and not q.mining_request and q.axe_request == 3061)
+    v.stock.wood, v.time = 200, 131000
+    M.update(v,m)
+    assert(#paid == 1 and paid[1] == 3061 and not q.axe_request and q.mining_request[4092])
+    v.stock.food, v.time = 299, 132000
+    M.update(v,m)
+    assert(#paid == 1 and q.mining_request[4092])
+    v.stock.food, v.time = 300, 133000
+    M.update(v,m)
+    assert(#paid == 2 and paid[2] == 4092 and not q.mining_request[4092])
+    print("Hand Axe and mining queue checks passed")
+    return
 end
 
 if arg[2] == "axe" then

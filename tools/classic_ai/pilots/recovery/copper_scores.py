@@ -283,7 +283,10 @@ def check_replay(run, other, *, observation=None):
     names = observation or ()
     if isinstance(names, str):
         names = (names,)
-    markers = tuple(f" p{run.seat} next next.print classic_lua {name} " for name in names)
+    # A death callback can print between AI steps. The engine uses
+    # '-' in the context slot then. Keep both the seat and label exact.
+    markers = tuple(f" p{run.seat} {context} next.print classic_lua {name} "
+                    for name in names for context in ("next", "-"))
 
     def diagnostic(line):
         if any(tag in line for tag in ("rng.copper ", "rng.land ", "rng.align ", "rng.price ")):

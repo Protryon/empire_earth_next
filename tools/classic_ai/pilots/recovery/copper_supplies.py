@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_fields as fields
 import copper_panel as panel
+import matched_spending
 
 LOG = panel.audit.LOG
 HH = ("seed", "seat", "offset", "policy", "sample_ms")
@@ -14,7 +15,7 @@ RES = ("food", "wood", "stone", "gold", "iron")
 AXE = 3061
 
 
-def measure(lines, seat, end):
+def measure(lines, seat, end, *, crews=False):
     """Count each actual deposit and each snapshot once. Field reports may start later."""
     stock = Counter()
     by_age = {}
@@ -64,6 +65,12 @@ def measure(lines, seat, end):
             row["paid_axe"] += paid is not None
             row["pressure"] += wood < 100 and cutters >= 10 and paid is None
             row["budget"] += wood >= 200 and food >= 250 and cutters >= 16 and paid is None
+            if crews:
+                large = cutters >= 16
+                row["crew_samples"] += large
+                row["crew_under_100"] += large and wood < 100
+                row["crew_after"] += large and paid is not None
+                row["crew_after_under_100"] += large and paid is not None and wood < 100
         elif line.startswith("EE-AI "):
             if not any(key in line for key in (" - deposit ", "next.cmd research ", "classic_lua field.")):
                 continue
@@ -106,10 +113,29 @@ def measure(lines, seat, end):
     return totals, by_age
 
 
-def check(root, rows):
+def payments(root, rows, second=None):
+    """Use identical payment intervals for every policy and offset in the seat."""
+    clocks = {}
+    seen = set()
     for row in rows:
-        folder = root/f"rng{row['policy']}{int(row['offset']):02d}"/row["seed"]
-        summary, ages = measure(LOG.path_lines(folder/"game.log"), int(row["seat"]), int(row["sample_ms"]))
+        folder = panel.folder_for(root, row, second)
+        if folder in seen:
+            raise ValueError(f"duplicate match in {folder}")
+        seen.add(folder)
+        end = int(row["sample_ms"])
+        clock, costs = matched_spending.spending(LOG.path_lines(folder/"game.log"), int(row["seat"]), end,
+                                                 breakdown=True)
+        key = row["seed"], row["seat"]
+        if clocks.setdefault(key, (end, clock)) != (end, clock):
+            raise ValueError(f"spending clocks differ on {key}")
+        yield {k: row[k] for k in HH} | costs
+
+
+def check(root, rows, second=None, *, crews=False):
+    for row in rows:
+        folder = panel.folder_for(root, row, second)
+        summary, ages = measure(LOG.path_lines(folder/"game.log"), int(row["seat"]), int(row["sample_ms"]),
+                                crews=crews)
         if (int(row["deposited"]) != sum(summary[k] for k in RES) or
                 any(int(row["deposited_"+key]) != summary[key] for key in ("gold", "iron"))):
             raise ValueError(f"receipts do not match on {folder}")
@@ -121,10 +147,16 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
     p.add_argument("folder", type=Path)
+    p.add_argument("--second", type=Path, help="separate game directory for seat two")
+    p.add_argument("--payments", action="store_true", help="also check spending periods and split costs by resource")
+    p.add_argument("--crews", action="store_true", help="split low wood samples at 16 cutters and Hand Axe payment")
     args = p.parse_args()
     goods, ages = [], []
-    for item, samples in check(args.root, panel.stats.read([args.folder/"games.csv"])):
+    games = list(panel.stats.read([args.folder/"games.csv"]))
+    for item, samples in check(args.root, games, args.second, crews=args.crews):
         goods.append(item)
         ages.extend(samples)
     panel.write(args.folder/"supplies.csv", goods)
     panel.write(args.folder/"wood.csv", ages)
+    if args.payments:
+        panel.write(args.folder/"payments.csv", list(payments(args.root, games, args.second)))

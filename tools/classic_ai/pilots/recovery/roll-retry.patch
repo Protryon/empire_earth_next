@@ -1,0 +1,28 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1076,4 +1076,13 @@
+     if not plot(f) or view.era < ERA.copper or not require("classic_lua.units").hire_for_jobs(memory) then return end
+     rm.to_plot = rm.to_plot or {}
+-    rm.to_plot[worker.id] = {id = f.id, time = view.time}
++    local trip = {id = f.id, time = view.time}
++    rm.to_plot[worker.id] = trip
++    -- Only a dispatch made after a death can be a failed replacement.
++    for _, prior in ipairs(rm.plot_rest or {}) do
++        if view.time > prior.until_ms - PLOT_MS and view.time < prior.until_ms
++            and d2(f.x, f.y, prior.x, prior.y) <= 32 then
++            trip.retry = true
++            break
++        end
++    end
+ end
+@@ -1088,8 +1097,8 @@
+     local zones = rm.plot_rest or {}
+     rm.plot_rest = zones
+-    local confirmed = false
++    local confirmed = trip.retry
+     for k = #zones, 1, -1 do
+         local prior = zones[k]
+-        if prior.until_ms > time and d2(f.x, f.y, prior.x, prior.y) <= 32 then
++        if prior.id == trip.id and prior.until_ms > time and prior.confirmed then
+             confirmed = true
+         end
