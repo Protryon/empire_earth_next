@@ -319,7 +319,7 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
     // a 2 x 2 grid of points, orange, lit fully; the top-right point half fogged
     let grid = Grid { size: (2, 2), z: flat, color: [1.0, 0.5, 0.0], missing: vec![] };
@@ -408,7 +408,7 @@ fn a_new_grid_size_makes_the_textures_again() {
         depth: Some(&depth_view),
         physical: (4, 4),
         logical: (4, 4),
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
     let mut pass = TerrainPass::default();
     let textures = TextureLibrary::default();
@@ -468,7 +468,7 @@ fn highlights_are_drawn_over_the_terrain_without_the_depth_test() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
     let grid = Grid { size: (2, 2), z: flat, color: [1.0; 3], missing: vec![] };
     let mut cache = PointCache::default();
@@ -555,7 +555,7 @@ fn terrain_grid_and_grid_lines_draw_with_depth_less_at_zero() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
     let grid = Grid { size: (3, 3), z: flat, color: [1.0; 3], missing: vec![] };
     let mut cache = PointCache::default();

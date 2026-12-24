@@ -378,9 +378,9 @@ impl TerrainPass {
         let grid_from = highlights_from + t.highlights.len() as u32;
         let vertex_buffer =
             terrain_corner_buffer(device, &t.corners, &t.draws, t.highlights.iter().chain(&t.grid_corners));
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        {
-            let mut pass = begin(&mut encoder, targets, &frame);
+        targets.draw(|pass| {
+            let [x, y, w, h] = frame.viewport;
+            pass.set_viewport(x, y, w, h, 0.0, 1.0);
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &frame.group, &[]);
             pass.set_vertex_buffer(0, vertex_buffer.slice(..));
@@ -394,7 +394,6 @@ impl TerrainPass {
                 pass.draw(highlights_from..highlights_from + t.highlights.len() as u32, 0..1);
             }
             if let Some(grid_pipeline) = &grid_pipeline {
-                let [x, y, w, h] = frame.viewport;
                 pass.set_viewport(x, y, w, h, 0.0, 0.0);
                 pass.set_pipeline(grid_pipeline);
                 for (d, group) in t.grid_draws.iter().zip(&grid_groups) {
@@ -402,8 +401,7 @@ impl TerrainPass {
                     pass.draw(grid_from + d.corners.start..grid_from + d.corners.end, 0..1);
                 }
             }
-        }
-        targets.commands.submit(queue, encoder);
+        });
         t.draws.len() as u64 + u64::from(!t.highlights.is_empty()) + t.grid_draws.len() as u64
     }
 
@@ -420,9 +418,9 @@ impl TerrainPass {
         let groups =
             self.material_groups(targets, textures, t.sampler, water.draws.iter().map(|d| (d.texture, d.point_sample)));
         let vertex_buffer = corner_buffer(device, water.corners.iter());
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        {
-            let mut pass = begin(&mut encoder, targets, &frame);
+        targets.draw(|pass| {
+            let [x, y, w, h] = frame.viewport;
+            pass.set_viewport(x, y, w, h, 0.0, 1.0);
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &frame.group, &[]);
             pass.set_vertex_buffer(0, vertex_buffer.slice(..));
@@ -430,15 +428,14 @@ impl TerrainPass {
                 pass.set_bind_group(1, group, &[]);
                 pass.draw(d.corners.clone(), 0..1);
             }
-        }
-        targets.commands.submit(targets.queue, encoder);
+        });
         water.draws.len() as u64
     }
 
     /// The frame's bind group (the uniforms, the grid's textures) and the scaled view rectangle; None without a depth
     /// target, a grid or a view on the target.
-    fn frame_group<'t>(&mut self, targets: &FrameTargets<'t>, t: &TerrainDraw) -> Option<FrameBinding<'t>> {
-        let depth = targets.depth?;
+    fn frame_group(&mut self, targets: &FrameTargets<'_>, t: &TerrainDraw) -> Option<FrameBinding> {
+        targets.depth?;
         let viewport = scaled_viewport(t.viewport, targets.logical, targets.physical)?;
         let device = targets.device;
         self.layout(device);
@@ -463,7 +460,7 @@ impl TerrainPass {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&window_view) },
             ],
         });
-        Some(FrameBinding { group, depth, viewport })
+        Some(FrameBinding { group, viewport })
     }
 
     /// A material bind group per texture (None: the white texture, untextured), sampled as `sampler` says (or with
@@ -558,10 +555,9 @@ impl TerrainPass {
     }
 }
 
-/// A draw's frame: its bind group, the depth target, the view rectangle in physical pixels.
-struct FrameBinding<'t> {
+/// A draw's frame: its bind group, the view rectangle in physical pixels.
+struct FrameBinding {
     group: wgpu::BindGroup,
-    depth: &'t wgpu::TextureView,
     viewport: [f32; 4],
 }
 
@@ -601,31 +597,4 @@ fn corner_buffer<'c>(
         contents: &vertices,
         usage: wgpu::BufferUsages::VERTEX,
     })
-}
-
-/// A render pass loading and storing the frame's colour and depth, over the view rectangle.
-fn begin<'e>(
-    encoder: &'e mut wgpu::CommandEncoder,
-    targets: &FrameTargets<'_>,
-    frame: &FrameBinding<'_>,
-) -> wgpu::RenderPass<'e> {
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("renderer terrain"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: targets.color,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-        })],
-        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: frame.depth,
-            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-            stencil_ops: None,
-        }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-    });
-    let [x, y, w, h] = frame.viewport;
-    pass.set_viewport(x, y, w, h, 0.0, 1.0);
-    pass
 }

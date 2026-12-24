@@ -170,7 +170,7 @@ fn world2d_pass_draws_bar_quads_and_respects_depth_zero_hud_mask() {
         depth: Some(&depth_view),
         physical: (16, 8),
         logical: (16, 8),
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
 
     let mut r = Renderer::new();
@@ -222,7 +222,7 @@ fn world2d_pass_draws_clipped_floating_label() {
         depth: Some(&depth_view),
         physical: (64, 24),
         logical: (64, 24),
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
 
     let mut r = Renderer::new();
@@ -274,8 +274,11 @@ fn minimap_gpu_uploads_pixels_and_composites_trapezoid() {
         show_camera_lines: true,
         revision: 42,
     };
-    assert!(mm.upload(&desc, &gpu.device, &gpu.queue), "first upload runs");
-    assert!(!mm.upload(&desc, &gpu.device, &gpu.queue), "same revision skips redundant upload");
+    assert!(mm.upload(&desc, &gpu.device, &gpu.queue, &FrameCommands::immediate()), "first upload runs");
+    assert!(
+        !mm.upload(&desc, &gpu.device, &gpu.queue, &FrameCommands::immediate()),
+        "same revision skips redundant upload"
+    );
     assert_eq!(mm.size(), (16, 16));
     assert_eq!(mm.revision(), 42);
     assert!(mm.texture().is_some());
@@ -305,7 +308,7 @@ fn pointer_pass_draws_color_keyed_sprite_and_shift_overlay() {
         depth: Some(&depth_view),
         physical: (16, 16),
         logical: (16, 16),
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
 
     let mut r = Renderer::new();

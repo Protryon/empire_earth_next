@@ -87,25 +87,11 @@ impl QuadPass {
             contents: &bytes,
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let mut encoder = targets.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("renderer quads"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: targets.color,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
+        targets.draw_over(|pass| {
             pass.set_pipeline(&pipeline);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..vertices.len() as u32, 0..1);
-        }
-        targets.commands.submit(targets.queue, encoder);
+        });
         1
     }
 }

@@ -172,7 +172,7 @@ fn additive_glow_over_blended_smoke_keeps_its_red_whatever_the_submission_order(
         depth: Some(&depth_view),
         logical: size,
         physical: size,
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
     let order: Vec<usize> = d
         .draw_order()
@@ -304,7 +304,7 @@ fn additive_camera_batch_and_alpha_ground_batch_render_correctly() {
         depth: Some(&depth_view),
         logical: size,
         physical: size,
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
 
     assert_eq!(pass.draw_batches(&draws, &[0, 1, 2], &textures, &targets), 3);

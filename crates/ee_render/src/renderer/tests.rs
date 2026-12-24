@@ -116,7 +116,7 @@ fn the_quad_pass_draws_into_the_frame_targets_over_what_is_there() {
         depth: Some(&depth_view),
         physical: (16, 8),
         logical: (16, 8),
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
     let mut r = Renderer::new();
     let frame = r.begin_frame((16, 8));

@@ -50,8 +50,22 @@ enum BlendKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum DepthKind {
+    /// a frame without a depth buffer
     None,
+    /// over everything: the depth buffer there, but neither tested nor written
+    Over,
     TestZeroLess,
+}
+
+impl DepthKind {
+    /// A draw's depth state in `targets`' world pass: `test_zero`, the depth 0 tested against what is there.
+    fn of(test_zero: bool, targets: &FrameTargets<'_>) -> DepthKind {
+        match (targets.depth, test_zero) {
+            (None, _) => DepthKind::None,
+            (Some(_), false) => DepthKind::Over,
+            (Some(_), true) => DepthKind::TestZeroLess,
+        }
+    }
 }
 
 type PipelineKey = (wgpu::TextureFormat, wgpu::PrimitiveTopology, BlendKind, DepthKind);
@@ -153,16 +167,18 @@ impl World2dPass {
             BlendKind::Opaque => wgpu::BlendState::REPLACE,
             BlendKind::Alpha => wgpu::BlendState::ALPHA_BLENDING,
         };
-        let depth_stencil = match depth {
+        let compare = match depth {
             DepthKind::None => None,
-            DepthKind::TestZeroLess => Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
+            DepthKind::Over => Some(wgpu::CompareFunction::Always),
+            DepthKind::TestZeroLess => Some(wgpu::CompareFunction::Less),
         };
+        let depth_stencil = compare.map(|depth_compare| wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: false,
+            depth_compare,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("world2d pipeline"),
             layout: Some(pl),
@@ -268,7 +284,7 @@ impl World2dPass {
             };
             let (verts, indices) = build_quad_vertices(&quads[i..j], coord_size);
             if !verts.is_empty() && !indices.is_empty() {
-                let depth_kind = if depth_zero { DepthKind::TestZeroLess } else { DepthKind::None };
+                let depth_kind = DepthKind::of(depth_zero, targets);
                 let pipeline = self.pipeline(
                     targets.device,
                     (targets.color_format, wgpu::PrimitiveTopology::TriangleList, BlendKind::Opaque, depth_kind),
@@ -282,16 +298,7 @@ impl World2dPass {
                     contents: &ib_bytes,
                     usage: wgpu::BufferUsages::INDEX,
                 });
-                let mut encoder = targets.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-                {
-                    let depth_attachment = depth_zero.then(|| depth_load(targets.depth.expect("checked")));
-                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("world2d quads"),
-                        color_attachments: &[Some(color_load(targets.color))],
-                        depth_stencil_attachment: depth_attachment,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                    });
+                targets.draw(|pass| {
                     if let Some([vx, vy, vw, vh]) = phys_vp {
                         pass.set_viewport(vx, vy, vw, vh, 0.0, 0.0);
                     }
@@ -300,8 +307,7 @@ impl World2dPass {
                     pass.set_vertex_buffer(0, vb.slice(..));
                     pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..indices.len() as u32, 0, 0..1);
-                }
-                targets.commands.submit(targets.queue, encoder);
+                });
                 calls += 1;
             }
             i = j;
@@ -342,7 +348,7 @@ impl World2dPass {
             };
             let verts = build_line_vertices(&lines[i..j], coord_size);
             if !verts.is_empty() {
-                let depth_kind = if depth_zero { DepthKind::TestZeroLess } else { DepthKind::None };
+                let depth_kind = DepthKind::of(depth_zero, targets);
                 let blend = if blended { BlendKind::Alpha } else { BlendKind::Opaque };
                 let pipeline = self.pipeline(
                     targets.device,
@@ -351,16 +357,7 @@ impl World2dPass {
                 let view = views.get(tex).unwrap_or_else(|| self.white.as_ref().expect("white initialized"));
                 let bg = self.bind_group(targets.device, view, tex.is_some());
                 let vb = vertex_buffer(targets.device, "world2d lines vb", &verts);
-                let mut encoder = targets.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-                {
-                    let depth_attachment = depth_zero.then(|| depth_load(targets.depth.expect("checked")));
-                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("world2d lines"),
-                        color_attachments: &[Some(color_load(targets.color))],
-                        depth_stencil_attachment: depth_attachment,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                    });
+                targets.draw(|pass| {
                     if let Some([vx, vy, vw, vh]) = phys_vp {
                         pass.set_viewport(vx, vy, vw, vh, 0.0, 0.0);
                     }
@@ -368,8 +365,7 @@ impl World2dPass {
                     pass.set_bind_group(0, &bg, &[]);
                     pass.set_vertex_buffer(0, vb.slice(..));
                     pass.draw(0..verts.len() as u32, 0..1);
-                }
-                targets.commands.submit(targets.queue, encoder);
+                });
                 calls += 1;
             }
             i = j;
@@ -380,7 +376,12 @@ impl World2dPass {
     fn draw_labels(&mut self, labels: &[World2dLabel], targets: &FrameTargets<'_>) -> u64 {
         let pipeline = self.pipeline(
             targets.device,
-            (targets.color_format, wgpu::PrimitiveTopology::TriangleList, BlendKind::Alpha, DepthKind::None),
+            (
+                targets.color_format,
+                wgpu::PrimitiveTopology::TriangleList,
+                BlendKind::Alpha,
+                DepthKind::of(false, targets),
+            ),
         );
         let mut calls = 0u64;
         for label in labels {
@@ -413,15 +414,7 @@ impl World2dPass {
             if clips.is_empty() {
                 continue;
             }
-            let mut encoder = targets.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("world2d label"),
-                    color_attachments: &[Some(color_load(targets.color))],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
+            targets.draw(|pass| {
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(0, &bg, &[]);
                 pass.set_vertex_buffer(0, vb.slice(..));
@@ -430,8 +423,7 @@ impl World2dPass {
                     pass.draw(0..6, 0..1);
                     calls += 1;
                 }
-            }
-            targets.commands.submit(targets.queue, encoder);
+            });
         }
         calls
     }
@@ -508,21 +500,4 @@ fn vertex_buffer(device: &wgpu::Device, label: &str, vertices: &[World2dVertex])
         contents: &bytes,
         usage: wgpu::BufferUsages::VERTEX,
     })
-}
-
-fn color_load<'a>(view: &'a wgpu::TextureView) -> wgpu::RenderPassColorAttachment<'a> {
-    wgpu::RenderPassColorAttachment {
-        view,
-        depth_slice: None,
-        resolve_target: None,
-        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-    }
-}
-
-fn depth_load<'a>(view: &'a wgpu::TextureView) -> wgpu::RenderPassDepthStencilAttachment<'a> {
-    wgpu::RenderPassDepthStencilAttachment {
-        view,
-        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-        stencil_ops: None,
-    }
 }

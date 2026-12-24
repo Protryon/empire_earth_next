@@ -167,7 +167,7 @@ fn the_sky_pass_draws_behind_the_scene_in_its_viewport_lit_and_blended() {
         depth: Some(&depth_view),
         physical: (16, 8),
         logical: (16, 8),
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
     let textures = TextureLibrary::default();
     // a texture: left half white and opaque, right half transparent (4 texels: the linear filter between two of a

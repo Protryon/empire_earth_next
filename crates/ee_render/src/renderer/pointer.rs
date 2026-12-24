@@ -203,28 +203,14 @@ impl PointerPass {
         if bind_groups.is_empty() {
             return 0;
         }
-        let mut encoder = targets.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("pointer"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: targets.color,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
+        targets.draw_over(|pass| {
             pass.set_pipeline(&pipeline);
             pass.set_vertex_buffer(0, vb.slice(..));
             for bg in &bind_groups {
                 pass.set_bind_group(0, bg, &[]);
                 pass.draw(0..6, 0..1);
             }
-        }
-        targets.commands.submit(targets.queue, encoder);
+        });
         bind_groups.len() as u64
     }
 }

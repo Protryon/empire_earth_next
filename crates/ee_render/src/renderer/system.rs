@@ -176,6 +176,7 @@ impl System {
     /// The UI overlay (iced): `draw` gets the frame being built; false when there is none.
     pub fn draw_overlay(&mut self, draw: &mut dyn FnMut(&OverlayTarget<'_>)) -> bool {
         let Some((gpu, targets)) = self.display.targets() else { return false };
+        targets.submit(); // iced submits its own commands, which go over the frame's
         draw(&OverlayTarget {
             adapter: &gpu.adapter,
             device: &gpu.device,
@@ -217,6 +218,7 @@ impl System {
         let Some((gpu, targets)) = display.targets() else { return };
         let (width, height) = window.client_size();
         let (Ok(width @ 1..), Ok(height @ 1..)) = (u32::try_from(width), u32::try_from(height)) else {
+            targets.submit();
             return presenter.skipped(gpu); // minimized
         };
         if shown_size.replace(targets.logical) != Some(targets.logical) {
@@ -228,6 +230,7 @@ impl System {
         if let Some(p) = &mut presenter.profile {
             p.stats.prepare += p.lap();
         }
+        targets.submit();
         let settings = &display.settings;
         let shown = presenter.present(
             gpu,
@@ -250,7 +253,8 @@ impl System {
 
     /// The frame ends: the renderer's stats line when one is due.
     pub fn end_frame(&mut self) -> Option<String> {
-        self.renderer.count_gpu(self.display.commands.take_counts());
+        self.display.submit(); // (a frame drawn but not shown)
+        self.renderer.count_gpu(self.display.take_counts());
         self.renderer.end_frame()
     }
 }

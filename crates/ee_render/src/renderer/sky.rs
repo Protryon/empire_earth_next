@@ -291,7 +291,9 @@ impl SkyPass {
 
     /// Draws the sky into the targets (behind what is there: depth 1, tested); the number of draw calls.
     pub fn draw(&mut self, sky: &SkyDraw, textures: &TextureLibrary, targets: &FrameTargets<'_>) -> u64 {
-        let Some(depth) = targets.depth else { return 0 };
+        if targets.depth.is_none() {
+            return 0;
+        }
         let Some([x, y, w, h]) = scaled_viewport(sky.viewport, targets.logical, targets.physical) else { return 0 };
         let device = targets.device;
         let uniform_bytes: Vec<u8> = sky.uniforms().iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -342,24 +344,7 @@ impl SkyPass {
         if draws.is_empty() {
             return 0;
         }
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("renderer sky"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: targets.color,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
+        targets.draw(|pass| {
             // the sky lies at the far plane: the depth range 1..1
             pass.set_viewport(x, y, w, h, 1.0, 1.0);
             for (pipeline, group, vertex_buffer, index_buffer, count) in &draws {
@@ -369,8 +354,7 @@ impl SkyPass {
                 pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..*count, 0, 0..1);
             }
-        }
-        targets.commands.submit(targets.queue, encoder);
+        });
         draws.len() as u64
     }
 }

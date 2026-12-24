@@ -141,7 +141,7 @@ fn the_water_pass_blends_its_lit_fogged_colour_over_the_terrain() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
-        commands: &FrameCommands::default(),
+        commands: &FrameCommands::immediate(),
     };
     let view = PointRect { x: 0, y: 0, w: 2, h: 2 };
     let mut t = TerrainDraw {
