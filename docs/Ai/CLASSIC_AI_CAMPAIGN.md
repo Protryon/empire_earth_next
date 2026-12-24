@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+[Returning defenders](CLASSIC_GUARD_RETURNS.md) can repeat
+the same move every second. Switching them to the normal
+movement timer removed 4,058 of 4,059 rapid repeats but
+citizen deaths rose by 342. All four tested changes left
+smaller armies. Keep the existing movement rule.
+
 Raids [prioritizing mining crews](CLASSIC_MINER_RAIDS.md)
 killed 17 more metal workers across 64 games. The enemy
 delivered 266 less metal out of 1.42 million and finished

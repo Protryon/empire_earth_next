@@ -30,6 +30,7 @@ to its own [result tables](results/).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
 * [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
 * [Prevent guard assignments outside the map](CLASSIC_GUARD_POSTS.md).
+* [Test four ways to reduce repeated orders on the way back from combat](CLASSIC_GUARD_RETURNS.md).
 * [Repeat the guard and fishing changes on the newer simulator and reload around each order](CLASSIC_ROLL_RELEASE.md).
 * [Count replacement boats and losses before the first delivery](CLASSIC_DOCK_COSTS.md).
 * [Test two ways to pause production under fire](CLASSIC_DOCK_FIRE.md).

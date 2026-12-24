@@ -1414,3 +1414,65 @@ In `backpost`, require a returning land guard to get back to
 its post before that review. Use the same cases. Extend
 promising versions on the same eight training maps, then
 ask whether another eight maps support them.
+
+## Can we leave a walking guard alone?
+
+The four-map [return experiment](#why-are-land-defenders-repeating-their-orders)
+cut rapid repeats from 4,059 to one. Citizen deaths rose
+from 1,013 to 1,355. Waiting until arrival for task review
+did not recover that loss. The moving state also changes
+the timer from immediate retries to a ten-second wait, even
+when a soldier is idle or engaged.
+
+Test `stride`, a narrower rule. Preserve the state and
+task review. On a post-Copper return, skip only an exact
+repeat to the same waypoint within 2.1 seconds of an
+accepted order when every available member is still moving.
+Let a guard that has stopped, resumed fighting or changed
+direction issue another order immediately. The risk is
+losing control of a straggler. The direct measure is fewer
+rapid repeats without losing arrivals. Compare the same
+four map and seat pairs at 0, 5 and 10 draws. Include both
+sides' positions and the ten-minute loss windows. Hold the
+guard post repair out to isolate this comparison.
+
+## After the miner dies
+
+On 1545–1560 the [crew preference](CLASSIC_MINER_RAIDS.md)
+killed 17 more miners without a material change in enemy metal
+receipts. Check the same games for the speed of replacement.
+This is exploratory. Keep the two policies separate and start
+at each tested player's Copper transition. Identify raid deaths
+by party roster and final hit. Count a victim doing metal work
+or last delivering that metal in the previous five minutes.
+Trace accepted, named gathering orders against mine IDs in the
+victim's reports. Report the share of deaths we can actually
+link to a mine. Do not fill in missing jobs by distance alone.
+
+Track one five-minute interval from the first linked loss on a
+patch. Keep subsequent losses in the same interval and require a
+full five minutes before the shared cutoff for recovery rates.
+Compare workers and shipments with the previous five minutes.
+Look for the first new order after the hit, a worker absent
+from the preceding deliveries making two deliveries from that
+assignment, and a return to the preceding rate. Check other
+sites of the same metal too. Assignment, an active new worker
+and recovered production are different measures. Use receipts
+only for analysis. Neither policy can see the enemy's orders
+or accounting.
+
+## Test the substitute soldier on more towns
+
+After the two original examples, on 1553–1560 only `standin`
+placed new orders, in two games. Both towns lost fewer citizens
+but more completed buildings. Test the unchanged substitute
+rule on 1561–1576 using the same alternating seats, Low
+Continental and 150-minute clock. Use all four offsets and
+share ordinary controls with the guard and gold experiments
+if they reach these maps. Leave the separate 1577–1592
+reservation intact. Count accepted payments, exposure and
+citizen deaths in the first ten minutes, deaths and completed
+building losses through the common clock, military strength,
+iron, ages and the adjusted deposit lead. Repeat one-sided
+timeouts through minute 300. If the trigger remains rare,
+inspect the blocked classes and costs before any wider test.
