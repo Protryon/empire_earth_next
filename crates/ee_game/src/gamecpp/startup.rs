@@ -676,7 +676,8 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
         ee_base::error::verify("startup.rs", 0, "builtin_fonts_load() (the fonts built into the program)");
     }
     open_display(&graphics);
-    super::global_objects::set_rasterizer_name(super::utilities::RENDERER_NAME.as_bytes());
+    let name = super::utilities::RENDERER_NAME.as_bytes();
+    super::global_objects::set_settings_text(|texts| &mut texts.rasterizer_name, name);
     super::records::with_settings_mut(|s| s.screen_id = 0); // the only display
                                                             // a depth is 32 or 16 (TEST ONLY: the test profile's build, the `test_profile` feature, accepts and stores 32
                                                             // where 16 is)

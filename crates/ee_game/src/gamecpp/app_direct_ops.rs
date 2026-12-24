@@ -103,9 +103,8 @@ mod imp {
             AppCmd::StPlayerIsLocalName(pl) => {
                 let owned = std::ffi::CString::new(crate::civilization::profile::Text::Name.read(pl, sim_world))
                     .unwrap_or_default();
-                let other = wstr::c_string(gobj::settings_addr() + gobj::SET_PLAYER_NAME);
-                let other = other.as_deref().unwrap_or(c"");
-                ee_base::plat_core::utf8::compare_folded(owned.as_bytes(), other.to_bytes()).is_eq() as i64
+                let other = gobj::settings_text(|texts| &texts.player_name);
+                ee_base::plat_core::utf8::compare_folded(owned.as_bytes(), &other).is_eq() as i64
             }
             AppCmd::MessageShowError(text_h, title_h) => {
                 // The platform dialog can process nested UI events that change either string.
