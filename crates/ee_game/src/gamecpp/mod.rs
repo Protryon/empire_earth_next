@@ -60,7 +60,6 @@ mod player_archive;
 pub mod player_hosts;
 mod record;
 pub mod records;
-pub(crate) mod slots;
 //
 //
 

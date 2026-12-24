@@ -48,7 +48,7 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
         SavedObject::Map(super::map::map_in(sim_world).expect("a saved game has a map")).borrowed(ui.owner),
         SaveChunk::Camera(camera),
         SavedObject::Scenario(fields.scenario_manager.expect("the scenario of a game in play")).borrowed(ui.owner),
-        SavedObject::Effects(fields.effect_manager as P).borrowed(ui.owner),
+        SavedObject::Effects(fields.effect_manager).borrowed(ui.owner),
         SavedObject::Environment(weather).borrowed(ui.owner),
         SaveChunk::Players(super::persist_parts::PlayerChunk::of_world(ui.owner, sim_world)),
         super::persistent::save_world(ui.owner, &ui.owner.camera, sim_world),
@@ -891,16 +891,17 @@ fn restore_object(
         }
         SavedObject::Scenario(object) => set_scenario(object, sim_world),
         SavedObject::Effects(object) => {
-            let old = sim_world.staged_game.fields.effect_manager as P;
+            let Some(object) = object else { return };
+            let old = sim_world.staged_game.fields.effect_manager;
             replace_restorable(
                 owner,
-                (old != 0).then_some(Restorable::Effects(old)),
+                old.map(Restorable::Effects),
                 Restorable::Effects(object),
                 |sim_world| {
-                    if old != 0 {
+                    if let Some(old) = old {
                         super::app_direct_ops::st_delete_effects(old, sim_world);
                     }
-                    sim_world.staged_game.fields.effect_manager = object;
+                    sim_world.staged_game.fields.effect_manager = Some(object);
                 },
                 sim_world,
             );
