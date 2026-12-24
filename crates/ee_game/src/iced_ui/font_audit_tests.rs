@@ -321,8 +321,7 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
         false
     }
     fn stop_options_blinking(&mut self) {}
-    fn clear_hot_keys(&mut self) {}
-    fn add_hot_key(&mut self, _: u32, _: crate::menu::main_game_options::OptionsEvent) {}
+    fn set_escape_event(&mut self, _: crate::menu::main_game_options::OptionsEvent) {}
     fn set_button_event(
         &mut self,
         _: crate::menu::main_game_options::Button,

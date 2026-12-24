@@ -185,10 +185,10 @@ impl ChatInputView for ModelChatHost {
 
 impl ChatInputHost for ModelChatHost {
     fn send_on_enter(&mut self, event: ChatEvent) {
-        self.add_hot_key(HotKey { key: HotKey::KEY_RETURN, modifier: HotKey::NO_MODIFIER, event: event.into() });
+        self.add_hot_key(HotKey::Enter, event);
     }
-    fn add_hot_key(&mut self, key: HotKey) {
-        self.model.add_hot_key(key);
+    fn add_hot_key(&mut self, key: HotKey, event: ChatEvent) {
+        self.model.add_hot_key(key, event);
     }
     fn clear_hot_keys(&mut self) {}
     fn check(&mut self, recipient: Recipient) {
@@ -236,10 +236,10 @@ fn the_open_writes_the_model_and_tab_cycles_its_radios() {
     assert_eq!(input_event(&mut host, ChatEvent::Open, sim_world), 0);
     // the player's chat type (allies) checked before the radios' events were hung: nothing fired
     assert!(host.model.radio_checked(Recipient::Allies.control()) && host.fired.is_empty());
-    assert_eq!(host.model.hot_key(HotKey::KEY_RETURN, HotKey::NO_MODIFIER), Some(ChatEvent::Send.into()));
-    assert_eq!(host.model.hot_key(HotKey::KEY_ESCAPE, HotKey::NO_MODIFIER), Some(ChatEvent::Escape.into()));
-    assert_eq!(host.model.hot_key(HotKey::KEY_TAB, HotKey::NO_MODIFIER), Some(ChatEvent::NextType.into()));
-    assert_eq!(host.model.hot_key(HotKey::KEY_TAB, HotKey::KEY_SHIFT), Some(ChatEvent::PreviousType.into()));
+    assert_eq!(host.model.hot_key(HotKey::Enter), Some(ChatEvent::Send.into()));
+    assert_eq!(host.model.hot_key(HotKey::Escape), Some(ChatEvent::Escape.into()));
+    assert_eq!(host.model.hot_key(HotKey::Tab), Some(ChatEvent::NextType.into()));
+    assert_eq!(host.model.hot_key(HotKey::ShiftTab), Some(ChatEvent::PreviousType.into()));
     // the snapshot reads the model
     host.model.set_edit_text(Control::Edit.number(), b"gg");
     let snap = Snapshot::read(&mut host, sim_world);

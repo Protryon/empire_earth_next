@@ -1285,8 +1285,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             false
         }
         fn stop_options_blinking(&mut self) {}
-        fn clear_hot_keys(&mut self) {}
-        fn add_hot_key(&mut self, _: u32, _: crate::menu::main_game_options::OptionsEvent) {}
+        fn set_escape_event(&mut self, _: crate::menu::main_game_options::OptionsEvent) {}
         fn set_button_event(
             &mut self,
             _: crate::menu::main_game_options::Button,

@@ -48,10 +48,10 @@ impl ChatInputView for Form {
 
 impl ChatInputHost for Form {
     fn send_on_enter(&mut self, event: ChatEvent) {
-        self.add_hot_key(HotKey { key: HotKey::KEY_RETURN, modifier: HotKey::NO_MODIFIER, event: event.into() });
+        self.add_hot_key(HotKey::Enter, event);
     }
-    fn add_hot_key(&mut self, key: HotKey) {
-        input(|m| m.add_hot_key(key));
+    fn add_hot_key(&mut self, key: HotKey, event: ChatEvent) {
+        input(|m| m.add_hot_key(key, event));
     }
     fn clear_hot_keys(&mut self) {
         input(|m| m.clear_hot_keys());

@@ -65,9 +65,8 @@ pub(crate) struct Model {
     triggers: BTreeMap<(u32, Trigger), MenuEvent>,
     /// its controls' help strings set by its open (`SetStringTableID`)
     string_ids: BTreeMap<u32, u32>,
-    /// its form's hot keys (`AddHotKey(key, modifier, ..)`: a key with its modifier key, or none, and the event its
-    /// press fires)
-    hot_keys: Vec<HotKey>,
+    /// its form's hot keys (`AddHotKey`) and the events their presses fire
+    hot_keys: Vec<(HotKey, MenuEvent)>,
     /// its check boxes' checks (`SetChecked`: diplomacy's allied and custom chat boxes)
     checks: BTreeMap<u32, bool>,
     /// the pending tributes, by tribute button (diplomacy's: what the original kept in the buttons' texts)
@@ -115,23 +114,13 @@ struct Backdrop {
 /// its lines.
 pub(crate) type ListView = Vec<(u32, Option<u32>, Vec<Vec<u8>>)>;
 
-/// A form's hot key: a key (a DirectInput scan code), its modifier key ([`HotKey::NO_MODIFIER`]: none), and the
-/// event its press fires.
+/// A key that a screen's open hangs an event on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct HotKey {
-    pub(crate) key: u32,
-    pub(crate) modifier: u32,
-    pub(crate) event: MenuEvent,
-}
-
-impl HotKey {
-    /// No modifier key (the toolkit's `kKeyNone`).
-    pub(crate) const NO_MODIFIER: u32 = 0x7fff;
-    /// The keys the screens' hot keys name (`DIK_*` scan codes): Escape, Tab, Return, and Shift as a modifier (`lle_enums.h`).
-    pub(crate) const KEY_ESCAPE: u32 = 0x01;
-    pub(crate) const KEY_TAB: u32 = 0x0f;
-    pub(crate) const KEY_RETURN: u32 = 0x1c;
-    pub(crate) const KEY_SHIFT: u32 = 0xe1;
+pub(crate) enum HotKey {
+    Escape,
+    Enter,
+    Tab,
+    ShiftTab,
 }
 
 /// A control's trigger an event hangs on (`lle/UIControl.h`'s `kButton*`).
@@ -464,15 +453,14 @@ impl Model {
         self.hot_keys.clear();
     }
 
-    /// `AddHotKey(key, modifier, ..)`: its event fires on the key's press.
-    pub(crate) fn add_hot_key(&mut self, hot_key: HotKey) {
-        self.hot_keys.push(hot_key);
+    /// `AddHotKey`: its event fires on the key's press.
+    pub(crate) fn add_hot_key(&mut self, key: HotKey, event: impl Into<MenuEvent>) {
+        self.hot_keys.push((key, event.into()));
     }
 
-    /// The event of the first hot key on `key` with `modifier` (DirectInput scan codes; [`HotKey::NO_MODIFIER`]), if
-    /// any.
-    pub(crate) fn hot_key(&self, key: u32, modifier: u32) -> Option<MenuEvent> {
-        self.hot_keys.iter().find(|h| h.key == key && h.modifier == modifier).map(|h| h.event)
+    /// The event of the first hot key on `key`, if any.
+    pub(crate) fn hot_key(&self, key: HotKey) -> Option<MenuEvent> {
+        self.hot_keys.iter().find(|hot_key| hot_key.0 == key).map(|hot_key| hot_key.1)
     }
 
     /// A new map backdrop of `file`, with its decoded picture.

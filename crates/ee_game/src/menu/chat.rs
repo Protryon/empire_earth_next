@@ -79,7 +79,7 @@ pub(crate) trait ChatInputView {
 pub(crate) trait ChatInputHost: ChatInputView {
     /// Enter, in the edit box or not, fires `event`.
     fn send_on_enter(&mut self, event: ChatEvent);
-    fn add_hot_key(&mut self, key: HotKey);
+    fn add_hot_key(&mut self, key: HotKey, event: ChatEvent);
     fn clear_hot_keys(&mut self);
     /// The recipient's radio button checked; its event fires when it was not.
     fn check(&mut self, recipient: Recipient);
@@ -134,13 +134,9 @@ pub(crate) trait ChatLogHost {
 /// checked (all, the others hidden, for an observer); the edit box focused; the radios' and the keyboard's events.
 fn open(h: &mut impl ChatInputHost, world: &World) {
     h.send_on_enter(ChatEvent::Send);
-    for (key, modifier, event) in [
-        (HotKey::KEY_ESCAPE, HotKey::NO_MODIFIER, ChatEvent::Escape),
-        (HotKey::KEY_TAB, HotKey::NO_MODIFIER, ChatEvent::NextType),
-        (HotKey::KEY_TAB, HotKey::KEY_SHIFT, ChatEvent::PreviousType),
-    ] {
-        h.add_hot_key(HotKey { key, modifier, event: event.into() });
-    }
+    h.add_hot_key(HotKey::Escape, ChatEvent::Escape);
+    h.add_hot_key(HotKey::Tab, ChatEvent::NextType);
+    h.add_hot_key(HotKey::ShiftTab, ChatEvent::PreviousType);
     if h.has_player(world) {
         if h.observer(world) {
             h.check(Recipient::All);
