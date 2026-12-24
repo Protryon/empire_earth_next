@@ -157,7 +157,7 @@ def summary(rows, extended, original, change):
             yield info
 
 
-def panel(root, seeds, arms, offsets, original, folder):
+def panel(root, seeds, arms, offsets, original, folder, *, observation="repair.wall"):
     names = [name for name, _, _ in arms]
     if (len(set(names)) != len(names) or len(set(seeds)) != len(seeds)
             or not set(offsets) <= set(range(11))):
@@ -166,7 +166,7 @@ def panel(root, seeds, arms, offsets, original, folder):
     for seed in seeds:
         runs = [audit.load(root, seed, name, modules, i, seen, focus=focus, keep_openings=True)
                 for name, modules, focus in arms for i in offsets]
-        a, b = score(runs, original)
+        a, b = score(runs, original, observation=observation)
         rows.extend(a)
         extra.extend(b)
     folder.mkdir(parents=True, exist_ok=True)
@@ -215,6 +215,8 @@ if __name__ == "__main__":
     run.add_argument("seeds", type=int, nargs="+")
     run.add_argument("--arm", type=audit.arm, action="append", required=True)
     run.add_argument("--versus", required=True)
+    run.add_argument("--observation", choices=("repair.wall", "repair.supply", "field.loss"), default="repair.wall",
+                     help="Ignore only this diagnostic when checking an otherwise unchanged order stream.")
     run.add_argument("--offsets", nargs="+", type=int, default=[0, 1, 5, 10])
     join = commands.add_parser("combine")
     join.add_argument("output", type=Path)
@@ -229,7 +231,7 @@ if __name__ == "__main__":
     watch.add_argument("--change", default="hold")
     args = parser.parse_args()
     if args.task == "score":
-        panel(args.root, args.seeds, args.arm, args.offsets, args.versus, args.output)
+        panel(args.root, args.seeds, args.arm, args.offsets, args.versus, args.output, observation=args.observation)
     elif args.task == "repairs":
         rows = list(stats.read([args.input/"games.csv"]))
         extra = list(stats.read([args.input/"later.csv"]))

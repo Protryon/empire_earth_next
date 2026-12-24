@@ -27,6 +27,14 @@ average negative. The reinforcement trial went from +171
 to −248 because the enemy also had enough food to replace
 many workers.
 
+In the [live repair comparison](CLASSIC_FOOD_REPAIRS.md),
+skipping exposed repairs only with strong food production
+reduced early deaths from 122 to 82. There were 62 more
+citizen deaths by the common cutoff. The average resource
+lead still rose by 2,740, the median map by 3,531. Check
+the loss of completed farms and the smaller workforce on
+fresh maps. Skipping only with weak food supply lost ground.
+
 On [other maps](CLASSIC_DEFENSE_RETESTS.md) the half-income
 rule left 6.6 more troops on average, four on the median
 map. The early reduction in citizen deaths did not repeat.

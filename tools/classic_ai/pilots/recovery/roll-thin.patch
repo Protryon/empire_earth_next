@@ -1,0 +1,9 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -407,5 +407,5 @@
+ -- Split otherwise identical repair decisions by the food available
+ -- now, without tracking the future recovery in the AI itself.
+-local BLOCK_ESTABLISHED = true
++local BLOCK_ESTABLISHED = false
+ local function repair_supply(view, memory)
+     local assigned, count = ai.gatherers(), 0
