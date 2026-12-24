@@ -122,6 +122,18 @@ def parse(path):
     return dict(raw=raw,header=raw[4:start],header_offset=4,chunks=chunks)
 
 
+def without(path, tag):
+    """The bytes of the save without its chunk of this tag, in the header's list of chunks as well."""
+    S=parse(path);tags=[c['tag'] for c in S['chunks']]
+    listed=struct.pack(f'<{len(tags)+1}I',len(tags),*tags)
+    if tags.count(tag)!=1 or S['header'].count(listed)!=1:raise ValueError(f'{path}: no single chunk {tag} in a single list')
+    left=[t for t in tags if t!=tag]
+    body=S['header'].replace(listed,struct.pack(f'<{len(left)+1}I',len(left),*left))
+    for c in S['chunks']:
+        if c['tag']!=tag:body+=S['raw'][c['offset']:c['offset']+16+c['size']]
+    return struct.pack('<I',len(body))+body
+
+
 def ranges(a,b,limit=20):
     """[(start, end)] differing byte ranges of two equal-or-unequal byte strings (positional)."""
     out=[];n=min(len(a),len(b));k=0

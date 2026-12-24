@@ -924,8 +924,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 }
 
 // ---- the saved game's queue (player_save.rs's QUEUED operations) and the tick's walk
-/// `FSLoadVector<unsigned long>` into `list`: the size, then each element, up to the first read error. A number that
-/// names no improvement is read past and dropped.
+/// `FSLoadVector<unsigned long>` into `list`: the size, then each element, up to the first read error or a number
+/// that names no improvement.
 pub fn load_list(list: &mut Vec<EEImprovementKind>, file: &mut impl SaveIo) -> i32 {
     let mut size = 0;
     let mut result = file.read_ulong(&mut size);
@@ -936,7 +936,10 @@ pub fn load_list(list: &mut Vec<EEImprovementKind>, file: &mut impl SaveIo) -> i
         }
         result = file.read_ulong(&mut element);
         if result == 0 {
-            list.extend(EEImprovementKind::from_id(element));
+            match EEImprovementKind::from_id(element) {
+                Some(kind) => list.push(kind),
+                None => result = ee_base::fs::Error::Failed.code(),
+            }
         }
     }
     result
