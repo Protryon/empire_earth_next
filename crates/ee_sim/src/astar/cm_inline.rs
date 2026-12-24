@@ -180,7 +180,7 @@ impl ContinentChoice {
                 .as_ref()
                 .is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::ExploresAnyContinent));
         if ground {
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             let area = manager.continent_at_in(world, TilePoint { x: x as i32, y: y as i32 });
             return area.map(|area| Self::Ground(ContinentSample::read(world, area)));
         }

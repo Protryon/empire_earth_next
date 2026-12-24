@@ -13,7 +13,7 @@ use crate::units::{unit_geom, uu_direct};
 
 /// A unit's tile (`tile_x`, `tile_y`, 32-bit longs)
 fn tile_of(world: &crate::World, u: UnitHandle) -> (i32, i32) {
-    let (x, y) = unit_geom::geometry_in(world, u, |_, v| Some(v.tile_xy())).expect("a live unit");
+    let (x, y) = unit_geom::geometry_in(world, u, |_, v| Some(v.tile_or_far())).expect("a live unit");
     (x as i32, y as i32)
 }
 
@@ -123,7 +123,7 @@ impl StorageRecords for Arena<&mut crate::World> {
 fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCzUnit {
     let class = u.class_in(world);
     let x = u.complex_unit_in(world);
-    let (tx, ty) = u.tile_xy();
+    let (tx, ty) = u.tile_or_far();
     let mut o = EeUnitsCzUnit {
         obj: Some(u.key()),
         complex: x.as_ref().map(|x| x.key()),

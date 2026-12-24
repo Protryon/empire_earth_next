@@ -201,8 +201,7 @@ fn combat_and_gather_constructors_retain_the_resolved_target_before_the_borrow_e
     world.goals_mut().enable_fixture_orders();
     let (key, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let unit = world.units_mut().get_mut(key).unwrap();
-    unit.rts.tile_x = 4;
-    unit.rts.tile_y = -2;
+    unit.rts.tile_xy = Some([4, -2]);
     world.unit_ids.register(8, Some(target));
     let initial = world.units().holders(key).unwrap();
     for (index, spec) in [

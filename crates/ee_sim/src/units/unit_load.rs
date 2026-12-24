@@ -328,12 +328,14 @@ macro_rules! chain {
 
 /// `RTSUnit::Load`: the tile, the id, the flags (the editor selection cleared). The first read error.
 pub fn rts_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields) -> i32 {
+    let [mut x, mut y] = rts.tile_or_far();
     let status = chain!(
-        host.read_long(&mut rts.tile_x),
-        host.read_long(&mut rts.tile_y),
+        host.read_long(&mut x),
+        host.read_long(&mut y),
         host.read_ulong(&mut rts.unit_id),
         host.read_bool(&mut rts.is_queued_for_delete),
     );
+    rts.tile_xy = EeUnitsRtsUnitFields::tile_from_numbers(x, y);
     if status != 0 {
         return status;
     }

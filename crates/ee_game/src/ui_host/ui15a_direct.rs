@@ -716,7 +716,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, kinds: UnitKinds, sim_world: &ee_
     r::read_unit_in(
         r::UnitKey::of(target),
         |world, unit| {
-            let tile = (i64::from(unit.rts.tile_x), i64::from(unit.rts.tile_y));
+            let tile = unit.rts.tile_or_far().map(i64::from).into();
             let worker = ee_sim::units::group_obj::first_of_kinds(world, group, kinds);
             Some(ee_sim::units::eu_body::gather_class_in(world, (worker, target), tile, (false, false)).is_some())
         },

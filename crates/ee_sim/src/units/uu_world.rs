@@ -274,7 +274,7 @@ pub(super) fn unit_tiles_from(
     margin: f32,
     _sim_world: &crate::World,
 ) {
-    if u.tile_x() == -10000 || u.tile_y() == -10000 {
+    if u.0.rts.tile_xy.is_none() {
         return;
     }
     let class = u.class();
@@ -730,7 +730,7 @@ impl ClearanceSite {
         match self {
             Self::Current { unit } => {
                 let u = crate::world::UnitView::from_world_handle(world, unit).expect("a unit");
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 SiteInputs {
                     unit,
                     class: u.class_in(world).map(|c| c.handle()),
@@ -745,7 +745,7 @@ impl ClearanceSite {
                     unit: replacement,
                     class: super::rec::unit_class_handle_in(world, replacement),
                     player,
-                    at: [old.rts.tile_x, old.rts.tile_y],
+                    at: old.rts.tile_or_far(),
                     force: true,
                 }
             }

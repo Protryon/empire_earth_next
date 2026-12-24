@@ -227,7 +227,7 @@ impl InfluenceChange {
         let player = unit.player_in(world)?.id();
         let tile = match self {
             Self::Enter(x, y) => (x, y),
-            _ => (unit.rts_fields().tile_x, unit.rts_fields().tile_y),
+            _ => unit.rts_fields().tile_or_far().into(),
         };
         Some(UnitInfluence { player, value, tile, add: matches!(self, Self::Place | Self::Enter(..)) })
     }

@@ -68,7 +68,7 @@ impl DescribeFields {
         let complex = unit.unit.complex_unit.is_some();
         Self {
             id: unit.rts.unit_id,
-            tile: (unit.rts.tile_x, unit.rts.tile_y),
+            tile: unit.rts.tile_or_far().into(),
             resource_type: unit.unit.resource_type,
             resource_amount: unit.unit.resource_amount,
             hit_points: unit.unit.hit_points,

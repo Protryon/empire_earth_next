@@ -8,8 +8,6 @@ use crate::game_ids::TerrainType;
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
-/// the off-map tile
-pub(super) const OFF_MAP: i64 = -10000;
 /// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
 /// `kUnitCategoryResource`
 const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
@@ -19,7 +17,8 @@ const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub struct MoveOrigin {
     release: Option<super::cu_records::FinalRelease>,
-    pub coords: (i64, i64),
+    /// `None`: off the map
+    pub coords: Option<(i64, i64)>,
     pub regions: Option<crate::world::map::UnitRegionsId>,
     pub on_tile: bool,
     pub complex: bool,
@@ -30,7 +29,9 @@ pub struct MoveOrigin {
 #[derive(Default, Debug, PartialEq, Clone, Copy)]
 pub(super) struct MoveVisibility {
     pub draw: bool,
-    pub sight_origin: Option<(i32, i32)>,
+    /// a complex unit, which sees
+    pub complex: bool,
+    pub from: Option<(i32, i32)>,
 }
 
 fn finish_collision(world: &mut crate::World, unit: UnitHandle, complex: bool) -> MoveVisibility {
@@ -40,11 +41,15 @@ fn finish_collision(world: &mut crate::World, unit: UnitHandle, complex: bool) -
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return MoveVisibility::default() };
     let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
     let owner = u.rts.player.and_then(|id| world.player_key(id));
-    let sight_origin = u.rts.object_kind.is_complex().then_some((u.rts.tile_x, u.rts.tile_y));
+    let complex = u.rts.object_kind.is_complex();
     let draw = u.unit.hit_points != 0
         && !viewer.is_some_and(|v| super::uu_reads::cloaked_enemy_in(world, u, Some(v)))
-        && ((viewer.is_some() && viewer == owner) || sight_origin.is_none() || !u.complex.is_foundation);
-    MoveVisibility { draw, sight_origin }
+        && ((viewer.is_some() && viewer == owner) || !complex || !u.complex.is_foundation);
+    MoveVisibility { draw, complex, from: u.rts.tile_xy.map(Into::into) }
+}
+
+fn wide(tile: Option<[i32; 2]>) -> Option<(i64, i64)> {
+    tile.map(|xy| xy.map(i64::from).into())
 }
 
 impl MoveOrigin {
@@ -53,7 +58,7 @@ impl MoveOrigin {
         Self {
             release: None,
             visibility: MoveVisibility::default(),
-            coords: (i64::from(unit.rts.tile_x), i64::from(unit.rts.tile_y)),
+            coords: wide(unit.rts.tile_xy),
             regions: map.and_then(|m| m.unit_regions_id()),
             on_tile: unit.rts.tile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
             complex: world.units().key_of_opt(unit.unit.complex_unit).is_some(),
@@ -64,10 +69,9 @@ impl MoveOrigin {
 
 /// Marking and coordinate writes are consecutive. The map tile itself is
 /// resolved later, after the original hidden-unit check.
-pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, (x, y): (i64, i64)) {
+pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, to: Option<(i64, i64)>) {
     unit.hidden_flags.mark_moved();
-    unit.rts.tile_y = y as i32;
-    unit.rts.tile_x = x as i32;
+    unit.rts.tile_xy = to.map(|(x, y)| [x as i32, y as i32]);
 }
 
 /// The live map can be unpublished during setup or teardown. Only a
@@ -80,7 +84,7 @@ pub(super) fn movement_map_ready(world: &crate::World) -> bool {
 }
 
 /// The hidden-unit test must observe the new coordinates and the old tile.
-pub(super) fn write_position(world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Option<bool> {
+pub(super) fn write_position(world: &mut crate::World, unit: UnitHandle, to: Option<(i64, i64)>) -> Option<bool> {
     if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, Some(unit)) {
         crate::units::hidden::update_hidden_in(world, unit);
     }
@@ -88,20 +92,21 @@ pub(super) fn write_position(world: &mut crate::World, unit: UnitHandle, to: (i6
     if !movement_map_ready(world) {
         return None;
     }
-    crate::units::eu_more::record::UnitEdit::Tile(to.0 as u32, to.1 as u32).apply_in(world, unit);
+    crate::units::eu_more::record::UnitEdit::Tile(to.map(|(x, y)| (x as u32, y as u32))).apply_in(world, unit);
     Some(crate::units::rec::unit_in(world, unit)?.rts.tile.is_some())
 }
 
+/// Move `unit` to the tile `to`, or off the map.
 pub(super) fn begin_move(
     world: &mut crate::World,
     unit: impl Into<crate::units::rec::UnitRef>,
-    to: (i64, i64),
+    to: Option<(i64, i64)>,
     update: bool,
 ) -> Option<MoveOrigin> {
     let row = unit.into();
     let unit = row.handle;
     let record = row.get_in(world.units());
-    let coords = record.map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)));
+    let coords = record.map_or(Some((0, 0)), |u| wide(u.rts.tile_xy));
     if coords == to {
         return None;
     }
@@ -116,15 +121,18 @@ pub(super) fn begin_move(
 impl MoveOrigin {
     /// Only a final release interrupts the collision pass. List maintenance
     /// itself needs no callback and shares the origin read.
-    fn prepare(mut self, world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Self {
+    fn prepare(mut self, world: &mut crate::World, unit: UnitHandle, to: Option<(i64, i64)>) -> Self {
         use super::player_lists::{move_off_map, OffMapOp};
-        if to.0 == OFF_MAP {
-            let (x, y) = self.coords;
-            let time = world.simulation_time_ms();
-            let op = OffMapOp::Add { unit, x: x as i32, y: y as i32, time };
-            self.release = self.owner.and_then(|owner| move_off_map(world, owner, op));
-        } else if self.coords.0 == OFF_MAP {
-            self.release = self.owner.and_then(|owner| move_off_map(world, owner, OffMapOp::Remove { unit }));
+        match (self.coords, to) {
+            (Some((x, y)), None) => {
+                let time = world.simulation_time_ms();
+                let op = OffMapOp::Add { unit, x: x as i32, y: y as i32, time };
+                self.release = self.owner.and_then(|owner| move_off_map(world, owner, op));
+            }
+            (None, Some(_)) => {
+                self.release = self.owner.and_then(|owner| move_off_map(world, owner, OffMapOp::Remove { unit }));
+            }
+            _ => {}
         }
         if self.release.is_none() {
             self.visibility = finish_collision(world, unit, self.complex);
@@ -136,13 +144,13 @@ impl MoveOrigin {
 /// Each phase releases its world borrow before a callback can reenter movement.
 pub(super) trait Relocation {
     fn release_off_map(&mut self, release: super::cu_records::FinalRelease, sim_world: &mut crate::World);
-    fn refresh_visibility(&mut self, visibility: MoveVisibility, to: (i64, i64), sim_world: &mut crate::World);
-    fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64), sim_world: &mut crate::World) -> bool;
+    fn refresh_visibility(&mut self, visibility: MoveVisibility, to: Option<(i64, i64)>, sim_world: &mut crate::World);
+    fn leave(&mut self, origin: &MoveOrigin, to: Option<(i64, i64)>, sim_world: &mut crate::World) -> bool;
     /// A leaf edit only. No movement callbacks while the world is borrowed.
-    fn relocate(&mut self, world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Option<bool> {
+    fn relocate(&mut self, world: &mut crate::World, unit: UnitHandle, to: Option<(i64, i64)>) -> Option<bool> {
         write_position(world, unit, to)
     }
-    fn enter_region(&mut self, class: Option<UnitClassHandle>, to: (i64, i64), sim_world: &mut crate::World);
+    fn enter_region(&mut self, class: Option<UnitClassHandle>, at: (i64, i64), sim_world: &mut crate::World);
 }
 
 pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32) -> bool {
@@ -187,12 +195,18 @@ enum MoveEdit {
 enum MoveStage {
     Edit(MoveEdit),
     Origin(MoveOrigin),
-    Enter { class: Option<UnitClassHandle>, after: AfterMove },
+    Enter { class: Option<UnitClassHandle>, at: (i64, i64), after: AfterMove },
     Done,
 }
 
 impl MoveEdit {
-    fn apply(self, world: &mut crate::World, h: &mut impl Relocation, unit: UnitHandle, to: (i64, i64)) -> MoveStage {
+    fn apply(
+        self,
+        world: &mut crate::World,
+        h: &mut impl Relocation,
+        unit: UnitHandle,
+        to: Option<(i64, i64)>,
+    ) -> MoveStage {
         match self {
             Self::Begin { update } => {
                 return begin_move(world, unit, to, update).map_or(MoveStage::Done, MoveStage::Origin)
@@ -218,8 +232,8 @@ impl MoveEdit {
                 // no callback separates that edit from activation and sort.
                 let class = super::rec::unit_class_handle_in(world, unit);
                 super::uck_dispatch::add_to_tiles(world, super::unit_queries::UnitQueries { unit: Some(unit), class });
-                if !same_region {
-                    return MoveStage::Enter { class, after };
+                if let Some(at) = to.filter(|_| !same_region) {
+                    return MoveStage::Enter { class, at, after };
                 }
                 after.finish(world, unit);
             }
@@ -234,7 +248,7 @@ fn update_move(
     h: &mut impl Relocation,
     unit: UnitHandle,
     mut stage: MoveStage,
-    to: (i64, i64),
+    to: Option<(i64, i64)>,
     sim_world: &mut crate::World,
 ) {
     loop {
@@ -249,13 +263,14 @@ fn update_move(
                     let same_region = h.leave(&origin, to, sim_world);
                     let after = AfterMove {
                         activate: !origin.on_tile && origin.complex,
-                        resort: (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0,
+                        resort: (origin.on_tile || origin.coords.is_none())
+                            && origin.coords.map(|(x, _)| x) != to.map(|(x, _)| x),
                     };
                     MoveStage::Edit(MoveEdit::Place { same_region, after })
                 }
             }
-            MoveStage::Enter { class, after } => {
-                h.enter_region(class, to, sim_world);
+            MoveStage::Enter { class, at, after } => {
+                h.enter_region(class, at, sim_world);
                 // Membership and influence callbacks may move or remove
                 // the unit. Only re-resolve it if there is work left.
                 if !after.activate && !after.resort {
@@ -324,8 +339,9 @@ pub(super) enum DepartureStart {
     Marked(DeathPhase),
 }
 
+/// Where a complex unit sees from. `None` also for a simple one.
 fn sight_origin(u: &crate::world::Unit) -> Option<(u32, u32)> {
-    (u.rts.object_kind.is_complex()).then_some((u.rts.tile_x as u32, u.rts.tile_y as u32))
+    u.rts.object_kind.is_complex().then(|| u.rts.tile_or_far().map(|v| v as u32).into())
 }
 
 impl super::step::UnitStep<'_> {
@@ -337,12 +353,12 @@ impl super::step::UnitStep<'_> {
             return None;
         }
         let tile = u.rts.tile.and_then(|t| self.world.map()?.tile_at_pos(t)?.key());
-        if i64::from(u.rts.tile_x) == OFF_MAP {
+        let Some(at) = u.rts.tile_xy else {
             let player = u.rts.player.and_then(|id| self.world.player_key(id));
             return Some(DepartureStart::OffMap { tile, player });
-        }
-        if let Some((x, y)) = sight_origin(u) {
-            return Some(DepartureStart::Sight { tile, at: [x, y] });
+        };
+        if u.rts.object_kind.is_complex() {
+            return Some(DepartureStart::Sight { tile, at: at.map(|v| v as u32) });
         }
         Some(DepartureStart::Marked(self.mark_dead(killed)))
     }
@@ -606,8 +622,7 @@ pub(crate) fn area_tile_in(
     let unit = world.units().get_by_handle(unit);
     let carrier = if complex { unit.and_then(|u| world.units().get(u.complex.container?)) } else { None };
     let source = carrier.or(unit);
-    let coords =
-        |u: Option<&crate::world::Unit>| u.map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)));
+    let coords = |u: Option<&crate::world::Unit>| u.map_or((0, 0), |u| u.rts.tile_or_far().map(i64::from).into());
     let size = source.and_then(|u| world.class(u.unit.unit_class?)).map_or(0, |c| i64::from(c.fields.tile_size));
     find_area_tile(coords(source), complex.then(|| coords(unit)), size, range, (cm.width, cm.height), |x, y| {
         cm.category_at(world, x, y) == Some(land.then_some(crate::astar::kinds::ContinentCategory::Land))
@@ -675,7 +690,7 @@ pub mod game {
     pub fn move_to_in(
         owner: &dyn GameWorld,
         unit: UnitHandle,
-        to: (i64, i64),
+        to: Option<(i64, i64)>,
         update: bool,
         sim_world: &mut crate::World,
     ) {
@@ -692,7 +707,7 @@ pub mod game {
         owner: &dyn GameWorld,
         unit: Option<UnitHandle>,
         origin: MoveOrigin,
-        to: (i64, i64),
+        to: Option<(i64, i64)>,
         sim_world: &mut crate::World,
     ) {
         let Some(unit) = unit else { return };
@@ -745,7 +760,7 @@ pub mod game {
         source: Option<&crate::world::Unit>,
         other: Option<UnitHandle>,
     ) -> (f32, i64, i64) {
-        let coords = |u: &crate::world::Unit| (u.rts.tile_x, u.rts.tile_y);
+        let coords = |u: &crate::world::Unit| u.rts.tile_or_far().into();
         let target = if other.is_none() { source } else { crate::units::rec::unit_in(world, other) };
         let source = source.map(coords).unwrap_or_default();
         let (target, size) = target

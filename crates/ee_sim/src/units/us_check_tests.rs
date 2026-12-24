@@ -122,8 +122,7 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     u.unit.complex_unit = Some(id);
     u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.unit_id = 73;
-    u.rts.tile_x = 5;
-    u.rts.tile_y = 1;
+    u.rts.tile_xy = Some([5, 1]);
     u.unit.hit_points = -7;
     u.rts.tile_node = Some(parent);
     u.tile_node = Some(crate::world::unit::RtsUnitLink {

@@ -72,8 +72,8 @@ impl DeathTrace {
     }
 }
 
-fn distance_from_town(town: Option<(i32, i32)>, x: i32, y: i32) -> i32 {
-    town.filter(|_| x != NO_TILE).map_or(-1, |(tx, ty)| tiles(x, y, tx, ty))
+fn distance_from_town(town: Option<(i32, i32)>, u: &UnitView<'_>) -> i32 {
+    town.zip(u.rts_fields().tile_xy).map_or(-1, |((tx, ty), [x, y])| tiles(x, y, tx, ty))
 }
 
 fn soldier_lost(
@@ -85,15 +85,14 @@ fn soldier_lost(
     killer: Option<UnitView<'_>>,
 ) -> String {
     let (x, y) = xy(u);
-    let from_town = distance_from_town(town, x, y);
+    let from_town = distance_from_town(town, u);
     let goal = unit_goal_name(world, c);
     let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
     let (mut kgoal, mut ktarget) = ("-", '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class_in(world)?))) {
         kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
         kc = kclass.unit_type() as i32;
-        let (kx, ky) = xy(k);
-        if kx != NO_TILE && x != NO_TILE {
+        if let (Some([kx, ky]), Some([x, y])) = (k.rts_fields().tile_xy, u.rts_fields().tile_xy) {
             kd = tiles(kx, ky, x, y);
         }
         kind = if kp == 0 {
@@ -161,10 +160,7 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
     let c = u.complex_unit_in(world)?;
     let category = k.category();
     let killer = c.last_attacker_id().and_then(|id| UnitView::from_world_id(world, id));
-    let town = objects.placement.as_ref().and_then(|place| {
-        let [x, y] = place.town_tile();
-        (x != NO_TILE).then_some((x, y))
-    });
+    let town = objects.placement.as_ref().and_then(|place| place.town.map(Into::<(i32, i32)>::into));
     if category == EEUnitCategory::kUnitCategoryLandCitizen || category == EEUnitCategory::kUnitCategoryNavalCitizen {
         let by = match killer {
             None => 2,
@@ -220,7 +216,7 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
             "unit={} id={} cls={cls} x={x} y={y} d={} built={} hp={} amount={} last={last} last_owner={last_owner}",
             String::from_utf8_lossy(&name),
             u.id(),
-            distance_from_town(town, x, y),
+            distance_from_town(town, &u),
             i32::from(c.is_built()),
             u.hit_points(),
             u.resource_amount()
@@ -331,7 +327,7 @@ impl Activity {
                 citizens += 1;
                 let goal = c.active_goal_in(world);
                 if category == EEUnitCategory::kUnitCategoryLandCitizen
-                    && xy(&c).0 != NO_TILE
+                    && c.tile_xy().is_some()
                     && goal.is_none_or(|(gk, _)| gk == Some(EEUnitGoalKind::kGoalGather))
                 {
                     free += 1;
@@ -456,7 +452,7 @@ impl Activity {
                     [x, y]
                 }
                 None => {
-                    let (x, y) = r.tile_xy();
+                    let (x, y) = r.tile_or_far();
                     [x as i32 as f32, y as i32 as f32]
                 }
             };

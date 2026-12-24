@@ -75,14 +75,15 @@ impl EeUnitRecord {
 
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {
         let kind = unit.rts.object_kind;
+        let [x, y] = unit.rts.tile_or_far();
         let mut r = Self {
             id,
             owner: listing.owner,
             player: listing.player,
             object_kind: kind,
             valid: unit.rts.is_valid,
-            tile_x: unit.rts.tile_x.into(),
-            tile_y: unit.rts.tile_y.into(),
+            tile_x: x.into(),
+            tile_y: y.into(),
             unit_type: -1,
             goal_kind: None,
             ..Self::default()
@@ -373,8 +374,8 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     u.rts.unit_id = r.id;
     u.rts.object_kind = r.object_kind;
     u.rts.is_valid = r.valid;
-    u.rts.tile_x = r.tile_x as i32;
-    u.rts.tile_y = r.tile_y as i32;
+    u.rts.tile_xy =
+        crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(r.tile_x as i32, r.tile_y as i32);
     u.unit.unit_class = Some(id);
     u.unit.complex_unit = r.complex.then_some(unit);
     u.unit.hit_points = r.hit_points as i32;
@@ -539,7 +540,7 @@ mod tests {
             u.rts.tile_node = Some(unit);
             u.tile_node =
                 Some(crate::world::unit::RtsUnitLink { prev: Some(crate::world::unit::Before::Head), next: None });
-            u.rts.tile_x = 5;
+            u.rts.tile_xy.get_or_insert_default()[0] = 5;
             u.unit.hit_points = 40;
         }
         let part = |w: &crate::World, object| crate::units::cu_life::tile_physics_parts(w, object);

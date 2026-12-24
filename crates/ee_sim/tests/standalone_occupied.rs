@@ -63,8 +63,7 @@ fn generated(occupied: bool) -> WorldStore {
             unit.rts.unit_id = id.raw();
             unit.rts.is_valid = true;
             unit.rts.tile = Some(TilePos::new(2, 1));
-            unit.rts.tile_x = 2;
-            unit.rts.tile_y = 1;
+            unit.rts.tile_xy = Some([2, 1]);
             unit.unit.hit_points = 12 + i32::from(n);
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().register_saved_id(id, key);

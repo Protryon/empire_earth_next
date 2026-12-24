@@ -272,7 +272,10 @@ impl PmHost for Game<'_> {
         read_unit(
             self.owner,
             self.row(obj),
-            |u| (u.rts.unit_id as u32, u.rts.tile_x as i32, u.rts.tile_y as i32),
+            |u| {
+                let [x, y] = u.rts.tile_or_far();
+                (u.rts.unit_id, x, y)
+            },
             sim_world,
         )
         .unwrap_or((0, 0, 0))

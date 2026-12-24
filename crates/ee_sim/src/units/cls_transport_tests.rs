@@ -82,7 +82,7 @@ impl Mock {
     fn add(&mut self, x: i32, y: i32, class: Box<EeUnitsUnitClassFields>) -> crate::ids::UnitHandle {
         let id = self.units.len() + 1;
         self.units.push(MockUnit {
-            rts: Box::new(EeUnitsRtsUnitFields { tile_x: x as _, tile_y: y as _, ..Default::default() }),
+            rts: Box::new(EeUnitsRtsUnitFields { tile_xy: Some([x, y]), ..Default::default() }),
             _unit: Box::default(),
             cx: Box::new(EeUnitsComplexUnitFields { is_commandable: true, ..Default::default() }),
             class,
@@ -115,7 +115,7 @@ impl TransportMap for Mock {
         false
     }
     fn unload_origin(&mut self, unit: Option<crate::ids::UnitHandle>) -> (Tile, crate::units::uu_line::CombatCapture) {
-        (self.unit(unit).tile, Default::default())
+        (Un(self.unit(unit)).tile(), Default::default())
     }
     fn unit(&mut self, obj: Option<crate::ids::UnitHandle>) -> TrUnit {
         let u = self.u(obj);
@@ -126,7 +126,7 @@ impl TransportMap for Mock {
                 location: u.location,
                 ..Default::default()
             },
-            tile: [u.rts.tile_x as i32, u.rts.tile_y as i32],
+            tile: u.rts.tile_xy,
             class: *u.class,
             cx: (*u.cx).clone(),
         }
@@ -337,7 +337,7 @@ fn the_ring_lists_the_sides_then_the_corners() {
 fn tile_distances_square_in_long_and_sum_as_floats() {
     assert_eq!(tile_distance_squared([0, 0], [3, 4]), 25.0);
     assert_eq!(tile_distance_long([1, 1], [4, 5]), 25);
-    assert_eq!(tile_distance_squared([TR_NONE, 0], [0, 0]), 1.0e8);
+    assert_eq!(tile_distance_squared([-10000, 0], [0, 0]), 1.0e8);
 }
 
 #[test]
@@ -363,7 +363,7 @@ fn the_carry_tests_read_the_cargo_class_and_the_continents() {
     assert!(can_carry(&mut m, cls, Some(t), Some(s)));
     m.set(4, 4, TerrainType::LAND, 2);
     assert!(!can_carry(&mut m, cls, Some(t), Some(s)));
-    m.u(s).rts.tile_x = TR_NONE as _;
+    m.u(s).rts.tile_xy = None;
     assert!(!can_carry(&mut m, cls, Some(t), Some(s)));
     // a plain class carries nothing
     let plain = Cls(*Mock::class(EEUnitCategory::kUnitCategoryLand8, 0x10, |_| {}));
@@ -454,7 +454,7 @@ fn can_load_by_path_or_next_to_the_transport() {
     assert!(can_load(&mut m, cls, t, s, sim_world), "1.5 * 1.5 <= 4");
     m.path = 3.0;
     assert!(can_load(&mut m, cls, t, s, sim_world), "a surrounding tile");
-    m.u(s).rts.tile_x = 6;
+    m.u(s).rts.tile_xy.get_or_insert_default()[0] = 6;
     assert!(!can_load(&mut m, cls, t, s, sim_world));
 }
 
@@ -542,15 +542,9 @@ fn the_best_shore_tile_scans_from_the_last_tile_down() {
     // continent 2's shore in water region 3: two tiles, equally far from the target: the earlier one wins (the scan
     // runs from the last down and keeps ties)
     m.shores.insert((2, 3), vec![[6, 4], [6, 6]]);
-    let mut out = [0, 0];
-    let d = best_shore_tile(&mut m, Some(ship), [5, 2], [8, 5], [8, 5], false, &mut out, sim_world);
-    assert_eq!(out, [6, 4]);
-    assert_eq!(d, ee_base::math::um::sqrt(5.0));
-    // none: -10000 and 0
+    assert_eq!(best_shore_tile(&mut m, Some(ship), [5, 2], [8, 5], [8, 5], false, sim_world), Some([6, 4]));
     m.shores.clear();
-    let mut out = [0, 0];
-    assert_eq!(best_shore_tile(&mut m, Some(ship), [5, 2], [8, 5], [8, 5], false, &mut out, sim_world), 0.0);
-    assert_eq!(out, [TR_NONE, TR_NONE]);
+    assert_eq!(best_shore_tile(&mut m, Some(ship), [5, 2], [8, 5], [8, 5], false, sim_world), None);
 }
 
 #[test]

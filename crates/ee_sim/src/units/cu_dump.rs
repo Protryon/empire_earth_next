@@ -14,8 +14,8 @@ fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::uni
     let point = c.projectile_start;
     crate::units::unit_bulk::EeUnitsComplexDumpIn {
         player_id: record.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.rts.player_id),
-        tile_x: record.rts.tile_x,
-        tile_y: record.rts.tile_y,
+        tile_x: record.rts.tile_or_far()[0],
+        tile_y: record.rts.tile_or_far()[1],
         angular_velocity: [a.yaw, a.pitch, a.roll],
         build_queue: c.build_queue.len(),
         citizen_build_queue: c.citizen_build_queue.len(),
@@ -506,8 +506,7 @@ mod tests {
         let mut record = Box::new(crate::world::Unit::new(true));
         record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         record.rts.unit_id = 0x0200_000b;
-        record.rts.tile_x = 3;
-        record.rts.tile_y = -1;
+        record.rts.tile_xy = Some([3, -1]);
         record.unit.resource_type = ResourceType::ANY;
         record.unit.resource_amount = 4;
         record.unit.hit_points = 12;
@@ -537,8 +536,7 @@ mod tests {
     #[test]
     fn dump_includes_both_queues_and_the_full_transform() {
         let mut unit = crate::world::Unit::new(true);
-        unit.rts.tile_x = 13;
-        unit.rts.tile_y = -9;
+        unit.rts.tile_xy = Some([13, -9]);
         unit.complex.build_queue.push(Default::default());
         unit.complex.citizen_build_queue = vec![None, None];
         unit.complex.collision_tile.x = 41;
