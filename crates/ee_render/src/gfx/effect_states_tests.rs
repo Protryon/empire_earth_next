@@ -79,7 +79,7 @@ fn taken(a: &ModelState, b: &ModelState) -> Vec<&'static str> {
 /// A graphic object with one model for all its uses.
 fn object() -> Gobj {
     let model = Some(ModelHandle::new(3, std::num::NonZeroU32::MIN));
-    let loaded = LoadedGraphic { mModel: model, mModels: [model; EE_DATA_GRAPHIC_STATES], ..Default::default() };
+    let loaded = LoadedGraphic { model, models: [model; EE_DATA_GRAPHIC_STATES], ..Default::default() };
     let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = crate::gfx::effect_reads::tests::push_loaded(&mut table, Default::default(), loaded);
     Gobj::of(&table, handle).expect("the pushed object")

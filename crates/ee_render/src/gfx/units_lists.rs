@@ -29,7 +29,7 @@ fn color(c: [f32; 3]) -> EeGfxColor {
 
 /// The object's model and texture for an animation.
 fn loaded_part(g: &Gobj, animation: usize) -> (Option<ModelHandle>, Option<AnimatedTextureId>) {
-    g.read(|o| (o.mModels.get(animation).copied().flatten(), o.mTextures.get(animation).copied().flatten()))
+    g.read(|o| (o.models.get(animation).copied().flatten(), o.textures.get(animation).copied().flatten()))
 }
 
 /// One render unit as its passes read it (`UnitRecord`), strictly from the Pass 0 frame copy without touching `World`.
@@ -94,8 +94,8 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a ListUnit) -> EeGfx
     };
     if let Some(second) = graphics.and_then(|g| Gobj::of(g, u.source2)) {
         second.read(|o| {
-            r.model2 = EeGfxModel::loaded(o.mModel);
-            r.texture2 = EeGfxTexture::loaded(o.mTexture);
+            r.model2 = EeGfxModel::loaded(o.model);
+            r.texture2 = EeGfxTexture::loaded(o.texture);
         });
         r.drawn2 = second.fields().mIsDrawn;
         r.object2 = Some(second);

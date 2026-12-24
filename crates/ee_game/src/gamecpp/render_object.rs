@@ -627,7 +627,7 @@ impl FillHost for GameFill<'_> {
             ru.turret_models.resize(parts.turrets.len(), None);
             for (i, part) in parts.turrets.iter().enumerate() {
                 ru.turret_angles[i] = cx.mTurretAngles[i];
-                ru.turret_models[i] = part.mModel;
+                ru.turret_models[i] = part.model;
             }
         });
     }
@@ -1036,7 +1036,7 @@ fn fill_doppelganger_unit(
             ru.wheel_angles.clone_from(&angles.wheels);
             ru.wheel_models = parts.wheels.iter().copied().map(Some).collect();
             ru.turret_angles.clone_from(&angles.turrets);
-            ru.turret_models = parts.turrets.iter().map(|part| part.mModel).collect();
+            ru.turret_models = parts.turrets.iter().map(|part| part.model).collect();
         });
     }
     super::picker::add_unit(owner, unit, &t, 1.0, sim_world);

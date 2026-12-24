@@ -81,7 +81,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub drawn: bool,
     pub alpha_ref: f32,
     pub object_opacity: f32,
-    /// `mSource2` (None: none), its `mModel`, `mTexture`, `mIsDrawn`
+    /// `mSource2` (None: none), its `mModel`, `texture`, `mIsDrawn`
     pub object2: Option<Gobj>,
     pub model2: EeGfxModel,
     pub texture2: EeGfxTexture,
