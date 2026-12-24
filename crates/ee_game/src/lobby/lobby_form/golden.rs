@@ -753,9 +753,13 @@ fn act(w: &mut World, n: usize, action: &[String], sim_world: &mut ee_sim::World
         "open" => STATE.with(|s| lobby_open(w, s, sim_world)),
         "activate" => STATE.with(|s| dispatch(w, s, event_of(&action[1..].join(" ")), sim_world)),
         "updateplayer" => {
-            // the recording's 8 is the whole row
-            let part = SlotField::from_number(action[2].parse().unwrap());
-            assert!(part.is_some() || action[2] == "8", "case {n}: part {}", action[2]);
+            let part = match action[2].parse().unwrap() {
+                // the whole row
+                8 => None,
+                // no value of a slot. The original showed nothing for it, as for the ping.
+                7 => Some(SlotField::Ping),
+                part => Some(SlotField::from_number(part).expect("a slot's value")),
+            };
             STATE.with(|s| update_player(w, s, action[1].parse().unwrap(), part, sim_world))
         }
         "updateoptions" => update_game_options(w, sim_world),
