@@ -1,7 +1,7 @@
 //! What the conditions and effects of a trigger do. The records keep the number of the file, also one no version
 //! of the game knew (a save writes it back unchanged); everything that acts on a record reads its kind from here.
 
-use crate::game_ids::EEResourceType;
+use crate::game_ids::ResourceType;
 use crate::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 
 /// A closed set stored as a number from 0 up in the order of its names.
@@ -343,13 +343,8 @@ impl EeScenarioConditionFields {
 }
 
 /// The resources in the order of the editor's lists, where they have the numbers 2 to 6.
-const RESOURCES: [EEResourceType; 5] = [
-    EEResourceType::kResourceStone,
-    EEResourceType::kResourceGold,
-    EEResourceType::kResourceWood,
-    EEResourceType::kResourceFood,
-    EEResourceType::kResourceIron,
-];
+const RESOURCES: [ResourceType; 5] =
+    [ResourceType::STONE, ResourceType::GOLD, ResourceType::WOOD, ResourceType::FOOD, ResourceType::IRON];
 
 /// What a condition reads of one unit or an effect changes, numbered as in the editor's list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -357,7 +352,7 @@ pub enum UnitAttribute {
     HitPoints,
     /// The amount of whatever resource the unit has.
     AnyResource,
-    Resource(EEResourceType),
+    Resource(ResourceType),
     FlightTime,
     Cargo,
     Garrison,
@@ -514,7 +509,7 @@ pub enum PlayerValue {
     /// One of the resources, drawn anew at each read.
     Random,
     AllResources,
-    Resource(EEResourceType),
+    Resource(ResourceType),
     Population,
     PopulationLimit,
     UnitCount,
@@ -522,8 +517,8 @@ pub enum PlayerValue {
     /// One of the ten scenario variables.
     Variable(u32),
     /// The tribute sent and received.
-    Sent(EEResourceType),
-    Received(EEResourceType),
+    Sent(ResourceType),
+    Received(ResourceType),
     /// A line of the statistics, from 1 on.
     Statistic(u32),
     MiningLimit,
@@ -534,9 +529,6 @@ impl PlayerValue {
     pub const RESOURCES: std::ops::RangeInclusive<u32> = 2..=6;
 
     pub fn from_number(number: u32) -> Option<Self> {
-        use EEResourceType::*;
-        const TRIBUTES: [EEResourceType; 5] =
-            [kResourceFood, kResourceWood, kResourceStone, kResourceGold, kResourceIron];
         Some(match number {
             0 => Self::Random,
             1 => Self::AllResources,
@@ -547,7 +539,7 @@ impl PlayerValue {
             10 => Self::Difficulty,
             11..=20 => Self::Variable(number - 11),
             21..=30 => {
-                let resource = TRIBUTES[(number - 21) as usize / 2];
+                let resource = ResourceType::STOCKED[(number - 21) as usize / 2];
                 if number % 2 == 1 {
                     Self::Sent(resource)
                 } else {
@@ -598,7 +590,7 @@ mod tests {
         assert_eq!(of(0), Some(U::HitPoints));
         assert_eq!(
             [2, 3, 4, 5, 6].map(of),
-            [4, 5, 3, 2, 6].map(|kind| RESOURCES.into_iter().find(|&r| r as u32 == kind).map(U::Resource))
+            [4, 5, 3, 2, 6].map(|kind| RESOURCES.into_iter().find(|&r| r.raw() == kind).map(U::Resource))
         );
         assert_eq!([12, 16, 17, 19].map(of), [U::ReloadTime, U::Built, U::Variable(0), U::Variable(2)].map(Some));
         assert_eq!(

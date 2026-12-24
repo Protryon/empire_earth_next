@@ -41,7 +41,7 @@ pub struct EeScreensDiplomacyPlayer {
     pub human: bool,
     /// It has a lobby slot: a human whose slot is gone has left the game.
     pub has_slot: bool,
-    /// `GetResource(kResourceFood..kResourceIron)`.
+    /// `GetResource` of the five in [`ee_sim::game_ids::ResourceType::STOCKED`].
     pub resources: [i32; 5],
     pub enemies: [u32; 17],
     pub send_chat: [bool; 17],

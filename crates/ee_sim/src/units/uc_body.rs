@@ -2,10 +2,12 @@
 //! owned values so the world borrow ends before actions, sounds or effects run.
 
 use crate::combat::captured::FormulaTrace;
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::rec::UnitRef;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 use crate::world::graphic_effects::GraphicEffectId;
@@ -246,7 +248,7 @@ pub enum UnitEdit {
         slot: Option<u32>,
         rank: i32,
     },
-    EmptyLoad(u32),
+    EmptyLoad(ResourceType),
     WakeTimer(i32),
     TurretAngle(usize, f32),
 }
@@ -350,10 +352,10 @@ impl UnitEdit {
             }
             Self::ResourceFrom(class) => {
                 let fields = &world.unit_classes().by_handle(class)?.fields;
-                let (kind, amount) = (fields.resource_type as u32, fields.resource_amount);
+                let (kind, amount) = (fields.resource_type, fields.resource_amount);
                 let dest = &mut world.units_mut().get_mut(id)?.unit;
                 dest.resource_type = kind;
-                if kind != 0 {
+                if kind != ResourceType::NONE {
                     dest.resource_amount = amount;
                 }
             }
@@ -1465,8 +1467,8 @@ pub trait UcHost {
             .unwrap_or_default()
     }
     #[cfg(test)]
-    fn goal_type(&mut self, goal: Option<GoalId>, sim_world: &crate::World) -> u8 {
-        crate::units::goal_obj::goal_base(goal, sim_world).map_or(0, |base| base.kind)
+    fn goal_type(&mut self, goal: Option<GoalId>, sim_world: &crate::World) -> Option<EEUnitGoalKind> {
+        crate::units::goal_obj::goal_base(goal, sim_world).map(|base| base.kind)
     }
 
     #[cfg(test)]
@@ -1822,8 +1824,7 @@ pub fn heal<H: UnitActionHost + ?Sized>(
     #[cfg(test)]
     {
         let goal = h.current_goal(unit, sim_world);
-        let healing =
-            goal.is_some() && h.goal_type(goal, sim_world) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
+        let healing = goal.is_some() && h.goal_type(goal, sim_world) == Some(EEUnitGoalKind::kGoalHealUnit);
         h.drop_unit_path(unit);
         if !healing || !h.can_reach_patient(unit, goal) {
             return;
@@ -1880,7 +1881,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn begin_heal(&mut self) -> Option<GoalId> {
         let goal =
             super::unit_queries::UnitQueries { unit: self.handle, class: None }.resolve(self.world).current_goal();
-        let healing = goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit);
+        let healing = goal.is_kind(EEUnitGoalKind::kGoalHealUnit);
         let handle = goal.id.filter(|_| healing);
         self.drop_path();
         let handle = handle?;

@@ -266,14 +266,6 @@ impl FsFileMut<'_> {
             FsFileMut::Mem(m) => m.spec(),
         }
     }
-
-    /// Mutable reference to the underlying `FileSpec` record.
-    pub fn as_spec_mut(&mut self) -> &mut FileSpec {
-        match self {
-            FsFileMut::Spec(s) => s,
-            FsFileMut::Mem(m) => &mut m.0 .0,
-        }
-    }
 }
 
 impl<'a> FsFileMut<'a> {
@@ -303,11 +295,6 @@ impl FileSpec {
         } else {
             FsFileMut::Spec(self)
         }
-    }
-
-    /// Whether this is a memory file.
-    pub fn is_memory(&self) -> bool {
-        self.memory.is_some()
     }
 
     /// Whether a file is open or a search is in progress (`mHandle != NULL`).

@@ -3,6 +3,7 @@
 //! the current value, a factor of the class's base value added to the current value, or a value set outright; with
 //! all three 0 the float form gives 0 and the integer form 0.
 
+use crate::game_ids::TerrainType;
 use crate::tech::{ftol, um_ceil};
 use crate::tech_tree_ids::EETechEffectKind;
 
@@ -84,17 +85,16 @@ pub fn population_bonus(bonus: i32, effect: &EeTechEffectValues) -> i32 {
 }
 
 /// Attribute 42's terrain types (`terrain_type`): 0..16.
-pub fn terrain_type_valid(terrain: i32) -> bool {
-    (0..17).contains(&terrain)
+pub fn terrain_type_valid(terrain: TerrainType) -> bool {
+    (0..TerrainType::COUNT).contains(&terrain.raw())
 }
 
 /// Attribute 42 and the pathfinding functor: a terrain type allowed (its bit set) or forbidden in an upgrade's mask.
-pub fn terrain_mask(mask: u32, terrain: i32, allowed: bool) -> u32 {
-    let bit = 1u32 << (terrain as u32 & 31);
+pub fn terrain_mask(mask: u32, terrain: TerrainType, allowed: bool) -> u32 {
     if allowed {
-        mask | bit
+        mask | terrain.bit()
     } else {
-        mask & !bit
+        mask & !terrain.bit()
     }
 }
 
@@ -460,12 +460,12 @@ mod tests {
 
     #[test]
     fn terrain_masks() {
-        assert_eq!(terrain_mask(0, 3, true), 8);
-        assert_eq!(terrain_mask(8, 3, true), 8);
-        assert_eq!(terrain_mask(0xff, 3, false), 0xf7);
-        assert_eq!(terrain_mask(0, 16, true), 0x10000);
-        assert!(terrain_type_valid(0) && terrain_type_valid(16));
-        assert!(!terrain_type_valid(-1) && !terrain_type_valid(17));
+        assert_eq!(terrain_mask(0, TerrainType::new(3), true), 8);
+        assert_eq!(terrain_mask(8, TerrainType::new(3), true), 8);
+        assert_eq!(terrain_mask(0xff, TerrainType::new(3), false), 0xf7);
+        assert_eq!(terrain_mask(0, TerrainType::new(16), true), 0x10000);
+        assert!(terrain_type_valid(TerrainType::LAND) && terrain_type_valid(TerrainType::new(16)));
+        assert!(!terrain_type_valid(TerrainType::new(-1)) && !terrain_type_valid(TerrainType::new(17)));
         assert_eq!(population_bonus(5, &fx(0.0, 10.9, 0.0)), 15);
     }
 

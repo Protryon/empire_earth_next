@@ -70,7 +70,7 @@ mod replay_copy {
     /// `EEUIMiniMap::CopyData` (0x675585) after `gMiniMap->UpdateWorldTexture()`: the scales (the window over
     /// 800 x 600), the corners in the control, the flare.
     pub fn copy_data(c: &mut EeScreensMiniMapCopy) {
-        copy_data_at(c, ee_render::gfx::minimap::window_scale(c.window_width, c.window_height));
+        copy_data_at(c, ee_render::view::minimap::window_scale(c.window_width, c.window_height));
     }
 
     /// [`copy_data`] at the bitmaps' scale `(sx, sy)`: the game's is `map_scale`'s (the map fills its control: the
@@ -127,7 +127,7 @@ pub(crate) fn signal_point(
 
 /// Convert logical minimap pixels into fractions of the current game or editor widget.
 pub(crate) fn fractional_scale(window_w: u32, window_h: u32, rect_w: f32, rect_h: f32) -> [f32; 2] {
-    let (sx, sy) = ee_render::gfx::minimap::map_scale(window_w, window_h, rect_w, rect_h);
+    let (sx, sy) = ee_render::view::minimap::map_scale(window_w, window_h, rect_w, rect_h);
     let inv_w = if rect_w > 0.0 { sx / rect_w } else { 1.0 / 128.0 };
     let inv_h = if rect_h > 0.0 { sy / rect_h } else { 1.0 / 128.0 };
     [inv_w, inv_h]

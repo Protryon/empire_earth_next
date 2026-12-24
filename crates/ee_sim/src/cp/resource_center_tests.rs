@@ -6,6 +6,7 @@ use super::lists::CpCenter;
 use super::place_host::Tile;
 use super::placement_tests::Fake;
 use super::resource_center::*;
+use crate::game_ids::ResourceType;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use ee_data::known;
 
@@ -67,7 +68,7 @@ fn area_effects_and_radius() {
 fn drop_site_adoption_and_resource_units() {
     let mut h = Fake::default();
     let gold = h.add(0x61, [10, 10], false);
-    h.record(gold).resource_type = 5;
+    h.record(gold).resource_type = ResourceType::GOLD;
     let c = center(&mut h, &[gold], None, true);
     let camp = h.add(0x30, [12, 12], true);
     h.record(camp).player = Some(PlayerHandle::fixture(0x77));
@@ -79,10 +80,10 @@ fn drop_site_adoption_and_resource_units() {
     h.record(camp).unit_type = 0x30;
     h.record(camp).player = Some(PlayerHandle::fixture(0x78));
     assert!(!adopt_drop_site(&mut h, c, camp));
-    assert_eq!(find_resource_unit(&mut h, c, 5), Some(gold));
-    assert_eq!(find_resource_unit(&mut h, c, 6), None);
+    assert_eq!(find_resource_unit(&mut h, c, ResourceType::GOLD), Some(gold));
+    assert_eq!(find_resource_unit(&mut h, c, ResourceType::IRON), None);
     h.record(gold).resource_amount = 0;
-    assert_eq!(find_resource_unit(&mut h, c, 5), None);
+    assert_eq!(find_resource_unit(&mut h, c, ResourceType::GOLD), None);
 }
 
 #[test]

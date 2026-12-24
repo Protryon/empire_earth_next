@@ -1,11 +1,12 @@
 //! The path goals' and modifiers' tests: a small world behind the views, logging every query, so each test pins both
 //! the answer and the C++'s order of questions.
 
-use crate::astar::goals::{View, TERRAIN_CLIFF, TERRAIN_DEEP_WATER, TERRAIN_SPACE};
+use crate::astar::goals::View;
 use crate::astar::modifier_obj::{TileModifier, TilePlan};
 use crate::astar::modifiers::{self, *};
 use crate::astar::path_goals::{self, *};
 use crate::astar::storage::AStarRect;
+use crate::game_ids::TerrainType;
 use crate::ids::UnitId;
 use ee_data::era::Era;
 
@@ -73,14 +74,14 @@ impl View for World {
         self.q.push(format!("has {x} {y}"));
         self.on(x, y)
     }
-    fn terrain(&mut self, x: i32, y: i32) -> i32 {
+    fn terrain(&mut self, x: i32, y: i32) -> TerrainType {
         self.q.push(format!("terrain {x} {y}"));
         match self.at(x, y) {
-            b'~' => TERRAIN_DEEP_WATER,
-            b's' | b'b' => TERRAIN_SHALLOW_WATER,
-            b'#' => TERRAIN_CLIFF,
-            b'*' => TERRAIN_SPACE,
-            _ => 0,
+            b'~' => TerrainType::DEEP_WATER,
+            b's' | b'b' => TerrainType::SHALLOW_WATER,
+            b'#' => TerrainType::CLIFF,
+            b'*' => TerrainType::SPACE,
+            _ => TerrainType::LAND,
         }
     }
     fn is_edge(&mut self, x: i32, y: i32) -> bool {
@@ -107,10 +108,10 @@ impl ModView for World {
         self.q.push(format!("flag {x} {y}"));
         self.flags[y as usize][x as usize]
     }
-    fn can_move_on(&mut self, walker: Option<UnitId>, terrain: i32) -> bool {
+    fn can_move_on(&mut self, walker: Option<UnitId>, terrain: TerrainType) -> bool {
         assert_eq!(walker, W);
-        self.q.push(format!("move {terrain}"));
-        terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_CLIFF && terrain != TERRAIN_SPACE
+        self.q.push(format!("move {}", terrain.raw()));
+        terrain != TerrainType::DEEP_WATER && terrain != TerrainType::CLIFF && terrain != TerrainType::SPACE
     }
     fn are_passable(&mut self, walker: Option<UnitId>, x: i32, y: i32, skip: Skip) -> bool {
         assert_eq!(walker, W);

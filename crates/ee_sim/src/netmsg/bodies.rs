@@ -6,7 +6,8 @@
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
 use crate::app::options_fields::{LobbyOption, SlotField};
-use crate::ids::{GroupId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::game_ids::ResourceType;
+use crate::ids::{GroupId, LobbySeat, PlayerHandle, PlayerId, SavedUnitId, UnitClassHandle, UnitHandle};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
@@ -147,7 +148,7 @@ pub enum WorldCommand {
     /// The lobby's options changed: its form shows them again.
     OptionsChanged,
     PlayerInfo {
-        slot_index: i64,
+        seat: LobbySeat,
         field: SlotField,
         raw: i64,
         ping: f32,
@@ -177,7 +178,7 @@ pub enum WorldCommand {
         from: Option<PlayerHandle>,
         to_player: Option<PlayerHandle>,
         viewer: i64,
-        order: Vec<u8>,
+        order: Vec<ResourceType>,
         amounts: [u32; 7],
     },
     ResignText {
@@ -319,26 +320,26 @@ pub mod t {
 pub enum Order {
     AddPatrolPoint { x: f32, y: f32 },
     AttackGround { x: f32, y: f32 },
-    AttackUnit { target: u32, queued: bool, convert: bool },
+    AttackUnit { target: SavedUnitId, queued: bool, convert: bool },
     BuildUnit { technology: i32, x: i64, y: i64, queued: bool },
     BuildGate(GateOrder),
     BuildWall { technology: i32, start: (f32, f32), end: (f32, f32) },
-    CastCalamity { caster: u32, target: i32, x: i32, y: i32, technology: i32 },
+    CastCalamity { caster: SavedUnitId, target: Option<SavedUnitId>, x: i32, y: i32, technology: i32 },
     ClearAirportCommands,
-    DropoffResource { target: u32 },
+    DropoffResource { target: SavedUnitId },
     Explore,
-    Gather { target: u32, queued: bool },
-    HackNewUnit { unit_type: i32, x: f32, y: f32, player_id: i64 },
-    HealUnit { target: u32 },
-    LoadGarrison { target: u32 },
-    LoadTransport { transport: u32, passenger: i32 },
+    Gather { target: SavedUnitId, queued: bool },
+    HackNewUnit { unit_type: i32, x: f32, y: f32, player: Option<PlayerId> },
+    HealUnit { target: SavedUnitId },
+    LoadGarrison { target: SavedUnitId },
+    LoadTransport { transport: SavedUnitId, passenger: Option<SavedUnitId> },
     PathTo { x: f32, y: f32, facing: f32, forced: bool, rotating: bool, queued: bool, group_movement: bool },
-    Patrol { target: i32 },
-    Repair { target: u32, queued: bool },
-    Research { building: u32, technology: i32, five: u8 },
-    SetAirportCommand { x: f32, y: f32, command: i32, target: i32, queued: u8 },
-    SetRallyGoal { building: u32, x: f32, y: f32, target: i32, queued: u8 },
-    SmartFarmers { target: u32 },
+    Patrol { target: Option<SavedUnitId> },
+    Repair { target: SavedUnitId, queued: bool },
+    Research { building: SavedUnitId, technology: i32, five: bool },
+    SetAirportCommand { x: f32, y: f32, command: i32, target: Option<SavedUnitId>, queued: bool },
+    SetRallyGoal { building: SavedUnitId, x: f32, y: f32, target: Option<SavedUnitId>, queued: bool },
+    SmartFarmers { target: SavedUnitId },
     StopActiveGroup,
     UnloadTransport { x: i64, y: i64 },
 }
@@ -403,7 +404,7 @@ pub trait MsgHost {
     fn humans(&mut self) -> u8;
 
     fn sender(&mut self, sim_world: &crate::World) -> Option<PlayerHandle>;
-    fn player(&mut self, index: i64, sim_world: &crate::World) -> Option<PlayerHandle>;
+    fn player(&mut self, player: PlayerId, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> Option<GroupId>;
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
@@ -467,13 +468,30 @@ impl<'a> Record<'a> {
     pub fn f32(&self, index: u32) -> f32 {
         f32::from_le_bytes(self.get(index))
     }
+    /// The unit a member names.
+    fn unit(&self, index: u32) -> SavedUnitId {
+        SavedUnitId::new(self.u32(index))
+    }
+    /// The unit a member names, where -1 is none.
+    fn unit_or_none(&self, index: u32) -> Option<SavedUnitId> {
+        SavedUnitId::from_record(self.i32(index))
+    }
+    /// The player a member names. None: there is no player with this number.
+    fn player(&self, index: u32) -> Option<PlayerId> {
+        PlayerId::from_index(usize::try_from(self.i32(index)).ok()?)
+    }
     pub fn point(&self, index: u32) -> (f32, f32) {
         let b: [u8; 8] = self.get(index);
         (f32::from_le_bytes(b[..4].try_into().unwrap()), f32::from_le_bytes(b[4..].try_into().unwrap()))
     }
     pub(crate) fn gate_order(&self) -> GateOrder {
         let (x, y) = self.point(1);
-        GateOrder { tile: [x as i32, y as i32], technology: self.i32(2), direction: self.i32(3), player: self.i32(4) }
+        GateOrder {
+            tile: [x as i32, y as i32],
+            technology: self.i32(2),
+            direction: self.i32(3),
+            player: self.player(4),
+        }
     }
     fn set(&mut self, index: u32, value: &[u8]) {
         let at = self.at(index, value.len());
@@ -533,8 +551,8 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> Option<GroupId> {
         self.h.group(player, sim_world)
     }
-    fn player(&mut self, index: i64, sim_world: &crate::World) -> Option<PlayerHandle> {
-        self.h.player(index, sim_world)
+    fn player(&mut self, player: PlayerId, sim_world: &crate::World) -> Option<PlayerHandle> {
+        self.h.player(player, sim_world)
     }
     fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle> {
         self.h.current(sim_world)
@@ -676,26 +694,26 @@ pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
             Order::AddPatrolPoint { x, y }
         }
         t::ATTACK_GROUND => Order::AttackGround { x: m.f32(1), y: m.f32(2) },
-        t::ATTACK_UNIT => Order::AttackUnit { target: m.i32(1) as u32, queued: m.bool(2), convert: m.bool(3) },
+        t::ATTACK_UNIT => Order::AttackUnit { target: m.unit(1), queued: m.bool(2), convert: m.bool(3) },
         t::BUILD_UNIT => {
             // the tile: the point's (long) casts, as the original's
             let (x, y) = m.point(1);
-            Order::BuildUnit { technology: m.i32(2), x: i32(x), y: i32(y), queued: m.u8(3) != 0 }
+            Order::BuildUnit { technology: m.i32(2), x: i32(x), y: i32(y), queued: m.bool(3) }
         }
         t::CAST_CALAMITY => Order::CastCalamity {
-            caster: m.i32(1) as u32,
-            target: m.i32(2),
+            caster: m.unit(1),
+            target: m.unit_or_none(2),
             x: m.i32(3),
             y: m.i32(4),
             technology: m.i32(5),
         },
         t::CLEAR_AIRPORT_COMMANDS => Order::ClearAirportCommands,
-        t::DROPOFF_RESOURCE => Order::DropoffResource { target: m.i32(1) as u32 },
+        t::DROPOFF_RESOURCE => Order::DropoffResource { target: m.unit(1) },
         t::EXPLORE => Order::Explore,
-        t::GATHER_RESOURCE => Order::Gather { target: m.i32(1) as u32, queued: m.bool(2) },
-        t::HEAL_UNIT => Order::HealUnit { target: m.i32(1) as u32 },
-        t::LOAD_GARRISON => Order::LoadGarrison { target: m.i32(1) as u32 },
-        t::LOAD_TRANSPORT => Order::LoadTransport { transport: m.i32(1) as u32, passenger: m.i32(2) },
+        t::GATHER_RESOURCE => Order::Gather { target: m.unit(1), queued: m.bool(2) },
+        t::HEAL_UNIT => Order::HealUnit { target: m.unit(1) },
+        t::LOAD_GARRISON => Order::LoadGarrison { target: m.unit(1) },
+        t::LOAD_TRANSPORT => Order::LoadTransport { transport: m.unit(1), passenger: m.unit_or_none(2) },
         t::PATH_TO => Order::PathTo {
             facing: m.f32(1),
             x: m.f32(2),
@@ -705,27 +723,25 @@ pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
             queued: m.bool(6),
             group_movement: m.bool(7),
         },
-        t::PATROL => Order::Patrol { target: m.i32(1) },
-        t::REPAIR_UNIT => Order::Repair { target: m.i32(1) as u32, queued: m.bool(2) },
-        t::RESEARCH_TECHNOLOGY => {
-            Order::Research { building: m.i32(1) as u32, technology: m.i32(2), five: m.bool(3) as u8 }
-        }
+        t::PATROL => Order::Patrol { target: m.unit_or_none(1) },
+        t::REPAIR_UNIT => Order::Repair { target: m.unit(1), queued: m.bool(2) },
+        t::RESEARCH_TECHNOLOGY => Order::Research { building: m.unit(1), technology: m.i32(2), five: m.bool(3) },
         t::SET_AIRPORT_COMMAND => {
             let (x, y) = m.point(1);
-            Order::SetAirportCommand { x, y, command: m.i32(2), target: m.i32(3), queued: m.u8(4) }
+            Order::SetAirportCommand { x, y, command: m.i32(2), target: m.unit_or_none(3), queued: m.bool(4) }
         }
-        t::SMART_FARMERS => Order::SmartFarmers { target: m.i32(1) as u32 },
+        t::SMART_FARMERS => Order::SmartFarmers { target: m.unit(1) },
         t::STOP_ACTIVE_GROUP => Order::StopActiveGroup,
         t::UNLOAD_TRANSPORT => Order::UnloadTransport { x: m.i32(2) as i64, y: m.i32(3) as i64 },
         t::BUILD_GATE => Order::BuildGate(m.gate_order()),
         t::BUILD_WALL => Order::BuildWall { technology: m.i32(3), start: m.point(1), end: m.point(2) },
         t::SET_RALLY_GOAL => {
             let (x, y) = m.point(1);
-            Order::SetRallyGoal { building: m.i32(3) as u32, x, y, target: m.i32(2), queued: m.u8(4) }
+            Order::SetRallyGoal { building: m.unit(3), x, y, target: m.unit_or_none(2), queued: m.bool(4) }
         }
         t::HACK_A_NEW_UNIT => {
             let (x, y) = m.point(2);
-            Order::HackNewUnit { unit_type: m.i32(1), x, y, player_id: m.u8(3) as i64 }
+            Order::HackNewUnit { unit_type: m.i32(1), x, y, player: PlayerId::new(m.u8(3)) }
         }
         _ => return None,
     })
@@ -737,7 +753,8 @@ pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OrderRoute {
     Independent,
-    NamedGroup(i32),
+    /// The selection of the player that the message names, if there is such a player.
+    NamedGroup(Option<PlayerId>),
     Sender,
     SenderGroup,
 }
@@ -773,7 +790,7 @@ impl Order {
     pub(super) fn route(self, record: &Record<'_>) -> OrderRoute {
         match self {
             Self::BuildGate(_) => OrderRoute::Independent,
-            Self::BuildWall { .. } => OrderRoute::NamedGroup(record.i32(4)),
+            Self::BuildWall { .. } => OrderRoute::NamedGroup(record.player(4)),
             Self::SetRallyGoal { .. } | Self::HackNewUnit { .. } => OrderRoute::Sender,
             _ => OrderRoute::SenderGroup,
         }
@@ -800,8 +817,8 @@ fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8, sim_wo
     }
     let (player, group) = match order.route(&b.m) {
         OrderRoute::Independent => (None, None),
-        OrderRoute::NamedGroup(index) => {
-            let player = b.player(i64::from(index), sim_world);
+        OrderRoute::NamedGroup(player) => {
+            let player = player.and_then(|player| b.player(player, sim_world));
             (player, b.group(player, sim_world))
         }
         OrderRoute::Sender => (b.sender(sim_world), None),
@@ -1101,7 +1118,7 @@ enum PlayerOrder {
     ChatTarget { sender: PlayerHandle },
     LockCivilizations { local: Option<PlayerHandle> },
     Accepted(AcceptedCommand),
-    Tribute { from: Option<PlayerHandle>, to: Option<PlayerHandle>, amounts: [u32; 7], order: Vec<u8> },
+    Tribute { from: Option<PlayerHandle>, to: Option<PlayerHandle>, amounts: [u32; 7], order: Vec<ResourceType> },
 }
 
 impl PlayerOrder {
@@ -1122,16 +1139,15 @@ impl PlayerOrder {
             Self::Tribute { from, to, mut amounts, ref order } => {
                 // (no such player: nothing leaves the form)
                 to?;
-                for &r in order {
-                    let paid = from.map_or(0, |p| accepted::pay_from_held(world, p, i32::from(r), amounts[r as usize]));
-                    amounts[r as usize] = paid;
+                for &resource in order {
+                    let paid =
+                        from.map_or(0, |p| accepted::pay_from_held(world, p, resource, amounts[resource.index()]));
+                    amounts[resource.index()] = paid;
                     if paid == 0 {
                         continue;
                     }
-                    let transfer = crate::units::player_stats::Tribute {
-                        resource: i32::from(r),
-                        amount: amounts[r as usize] as i32,
-                    };
+                    let transfer =
+                        crate::units::player_stats::Tribute { resource, amount: amounts[resource.index()] as i32 };
                     transfer.transfer_in(world, from, to);
                 }
                 if amounts.iter().any(|&amount| amount > 0) {
@@ -1220,7 +1236,7 @@ fn players<H: MsgHost + ?Sized>(
         }
         t::PAY_TRIBUTE => {
             let from = b.sender(sim_world);
-            let to = b.player(b.m.u8(6) as i64, sim_world);
+            let to = PlayerId::new(b.m.u8(6)).and_then(|to| b.player(to, sim_world));
             let amounts = tribute_amounts(&b.m);
             let order = tribute_order(b.h, &amounts, false);
             PlayerOrder::Tribute { from, to, amounts, order }
@@ -1671,20 +1687,14 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::PLAYER_INFORMATION => {
             // a field no slot has changes nothing
             let Some(field) = SlotField::from_number(b.m.i32(2) as i64) else { return };
-            let (slot, value) = (b.m.i32(4) as i64, b.m.u32(1) as i64);
-            b.h.world_command(
-                WorldCommand::PlayerInfo { slot_index: slot, field, raw: value, ping: b.m.f32(3) },
-                sim_world,
-            );
+            let Some(seat) = usize::try_from(b.m.i32(4)).ok().and_then(LobbySeat::from_index) else { return };
+            let value = b.m.u32(1) as i64;
+            b.h.world_command(WorldCommand::PlayerInfo { seat, field, raw: value, ping: b.m.f32(3) }, sim_world);
         }
         t::UPDATE_PING_STAT => {
+            let Some(seat) = LobbySeat::from_index(b.m.u8(1).into()) else { return };
             b.h.world_command(
-                WorldCommand::PlayerInfo {
-                    slot_index: b.m.u8(1) as i64,
-                    field: SlotField::Ping,
-                    raw: 0,
-                    ping: b.m.f32(2),
-                },
+                WorldCommand::PlayerInfo { seat, field: SlotField::Ping, raw: 0, ping: b.m.f32(2) },
                 sim_world,
             );
         }
@@ -1761,13 +1771,13 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
 }
 
 /// `EEMPayTribute`'s order of the resources (the decision), recorded.
-fn tribute_order<H: MsgHost + ?Sized>(h: &mut H, amounts: &[u32; 7], text: bool) -> Vec<u8> {
+fn tribute_order<H: MsgHost + ?Sized>(h: &mut H, amounts: &[u32; 7], text: bool) -> Vec<ResourceType> {
     let order = crate::netmsg::execute::tribute_order(amounts, text);
     let n = order.len();
     let mut v = vec![amounts[2] as i64, amounts[3] as i64, amounts[4] as i64, amounts[5] as i64, amounts[6] as i64];
     v.push(text as i64);
     v.push(n as i64);
-    v.extend((0..5).map(|i| if i < n { order[i] as i64 } else { 0 }));
+    v.extend((0..5).map(|i| if i < n { order[i].raw() as i64 } else { 0 }));
     h.decision(DecisionKind::TributeOrder, &v);
     order
 }
@@ -2211,7 +2221,7 @@ mod tests {
         fn sender(&mut self, _sim_world: &crate::World) -> Option<PlayerHandle> {
             PlayerHandle::from_u64(self.answer(Question::Sender) as u64)
         }
-        fn player(&mut self, _index: i64, _sim_world: &crate::World) -> Option<PlayerHandle> {
+        fn player(&mut self, _player: PlayerId, _sim_world: &crate::World) -> Option<PlayerHandle> {
             PlayerHandle::from_u64(self.answer(Question::ByIndex) as u64)
         }
         fn current(&mut self, _sim_world: &crate::World) -> Option<PlayerHandle> {
@@ -2470,7 +2480,11 @@ mod tests {
         assert!(h.reads.is_empty());
         assert_eq!(
             h.orders,
-            [(0, None, Order::BuildGate(GateOrder { tile: [7, -2], technology: 91, direction: 4, player: 2 }))]
+            [(
+                0,
+                None,
+                Order::BuildGate(GateOrder { tile: [7, -2], technology: 91, direction: 4, player: PlayerId::new(2) })
+            )]
         );
     }
 
@@ -2541,12 +2555,16 @@ mod tests {
         assert_eq!(host.reads, [Question::Sender]);
         assert_eq!(
             host.orders,
-            [(0x50, None, Order::SetRallyGoal { building: 11, x: 5.0, y: 7.0, target: -1, queued: 2 })]
+            [(
+                0x50,
+                None,
+                Order::SetRallyGoal { building: SavedUnitId::new(11), x: 5.0, y: 7.0, target: None, queued: true }
+            )]
         );
 
         let mut hack = record(t::HACK_A_NEW_UNIT, &[(1, &9i32.to_le_bytes()), (2, &point(1.0, 2.5)), (3, &[5])]);
         let original = hack;
-        let command = Order::HackNewUnit { unit_type: 9, x: 1.0, y: 2.5, player_id: 5 };
+        let command = Order::HackNewUnit { unit_type: 9, x: 1.0, y: 2.5, player: PlayerId::new(5) };
         assert_eq!(decode_order(&Record::new(t::HACK_A_NEW_UNIT, &mut hack), t::HACK_A_NEW_UNIT), Some(command));
         assert_eq!(hack, original);
         let mut host = Script::default().on(Question::Sender, 0x70);
@@ -2555,6 +2573,34 @@ mod tests {
         assert_eq!(host.orders, [(0x70, None, command)]);
         assert_eq!(Record::new(t::HACK_A_NEW_UNIT, &mut hack).i32(1), 77);
         assert_eq!(decode_order(&Record::new(t::DISBAND, &mut []), t::DISBAND), None);
+    }
+
+    /// The number comes from another machine.
+    #[test]
+    fn a_number_that_names_no_player_is_read_as_none() {
+        let route = |number: i32| {
+            let mut wall = record(t::BUILD_WALL, &[(4, &number.to_le_bytes())]);
+            let m = Record::new(t::BUILD_WALL, &mut wall);
+            decode_order(&m, t::BUILD_WALL).unwrap().route(&m)
+        };
+        for number in [0u8, 1, 16] {
+            assert_eq!(route(number.into()), OrderRoute::NamedGroup(PlayerId::new(number)));
+        }
+        for number in [-1, 17, 255, 256, i32::MAX, i32::MIN] {
+            assert_eq!(route(number), OrderRoute::NamedGroup(None), "player {number}");
+        }
+    }
+
+    #[test]
+    fn only_minus_one_names_no_unit() {
+        let order = |number: i32| {
+            let mut patrol = record(t::PATROL, &[(1, &number.to_le_bytes())]);
+            decode_order(&Record::new(t::PATROL, &mut patrol), t::PATROL)
+        };
+        assert_eq!(order(-1), Some(Order::Patrol { target: None }));
+        for number in [0, 0x0100_0002, -2, i32::MIN] {
+            assert_eq!(order(number), Some(Order::Patrol { target: Some(SavedUnitId::new(number as u32)) }));
+        }
     }
 
     #[test]
@@ -2629,7 +2675,7 @@ mod tests {
                 from: Some(from),
                 to_player: Some(to),
                 viewer: 2,
-                order: vec![2, 3, 4, 5, 6],
+                order: ResourceType::STOCKED.to_vec(),
                 amounts
             }]
         );
@@ -2847,32 +2893,33 @@ mod tests {
             handle
         });
         let food = |world: &crate::World| [from, to].map(|p| world.player_by_handle(p).unwrap().saved.resource_caps[2]);
-        fn stock(world: &mut crate::World, resource: i32, amount: u32, add: u8) {
+        fn stock(world: &mut crate::World, resource: ResourceType, amount: u32, add: u8) {
             let fields: [(u32, &[u8]); 4] =
-                [(1, &amount.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &resource.to_le_bytes()), (4, &[add])];
+                [(1, &amount.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &resource.raw().to_le_bytes()), (4, &[add])];
             let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
             AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(world);
         }
         let pay = |world: &mut crate::World, amount: u32| {
             let amounts = [0, 0, amount, 0, 0, 0, 0];
-            let order = PlayerOrder::Tribute { from: Some(from), to: Some(to), amounts, order: vec![2] };
+            let order =
+                PlayerOrder::Tribute { from: Some(from), to: Some(to), amounts, order: vec![ResourceType::FOOD] };
             let mut r = record(t::PAY_TRIBUTE, &[]);
             order.apply_in(world, &Record::new(t::PAY_TRIBUTE, &mut r)).is_some()
         };
         // nothing is held yet: neither paid nor given back; more than there is: not taken
         assert!(!pay(&mut world, 100));
-        stock(&mut world, 2, 100, 1);
-        stock(&mut world, 2, 301, 0);
-        stock(&mut world, 2, 301, 1);
+        stock(&mut world, ResourceType::FOOD, 100, 1);
+        stock(&mut world, ResourceType::FOOD, 301, 0);
+        stock(&mut world, ResourceType::FOOD, 301, 1);
         assert_eq!(food(&world), [300, 300]);
-        stock(&mut world, 2, 140, 0);
+        stock(&mut world, ResourceType::FOOD, 140, 0);
         assert!(pay(&mut world, 60));
         assert_eq!(food(&world), [160, 360]);
-        stock(&mut world, 2, 140, 1);
+        stock(&mut world, ResourceType::FOOD, 140, 1);
         assert_eq!(food(&world), [216, 360]);
         assert!(!pay(&mut world, 1));
         // more than the form holds: what it holds is paid
-        stock(&mut world, 2, 50, 0);
+        stock(&mut world, ResourceType::FOOD, 50, 0);
         assert!(pay(&mut world, u32::MAX));
         assert_eq!(food(&world), [166, 410]);
     }
@@ -3071,7 +3118,7 @@ mod tests {
             panic!("expected an accepted improvement");
         };
         assert_eq!(h.inspections, 0);
-        assert_eq!(input.resolve(&world), Some(Improvement { buyer: buyer, ty: 55, kind: 4, local: true }));
+        assert_eq!(input.resolve(&world), Some(Improvement { buyer, ty: 55, kind: 4, local: true }));
         world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
         assert_eq!(input.resolve(&world), None);
     }
@@ -3513,10 +3560,15 @@ mod tests {
         assert!([18, 19, u32::MAX].iter().all(|&number| option(number, 1).is_empty()));
         // the slot's index, the value's number, the value
         let mut slot = |number| one(t::PLAYER_INFORMATION, [(4, 3), (2, number), (1, 7)]).1;
-        let taken = |field| [WorldCommand::PlayerInfo { slot_index: 3, field, raw: 7, ping: 0. }];
+        let seat = LobbySeat::from_index(3).unwrap();
+        let taken = |field| [WorldCommand::PlayerInfo { seat, field, raw: 7, ping: 0. }];
         assert_eq!(slot(0), taken(SlotField::Kind));
         assert_eq!(slot(6), taken(SlotField::Engine));
         assert!([7, 8, u32::MAX].iter().all(|&number| slot(number).is_empty()));
+        // no seat has that number
+        assert!([16, u32::MAX]
+            .iter()
+            .all(|&seat| { one(t::PLAYER_INFORMATION, [(4, seat), (2, 0), (1, 7)]).1.is_empty() }));
     }
 
     #[test]

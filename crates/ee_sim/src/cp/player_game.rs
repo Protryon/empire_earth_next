@@ -11,13 +11,16 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
-#[cfg(not(test))]
 use crate::ai::switches::AiCheats;
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
+use crate::game_ids::ResourceType;
+#[cfg(not(test))]
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
@@ -306,12 +309,12 @@ pub use crate::app::options_fields::is_deathmatch;
 
 /// The caller has already credited the stock and the game log. Both AI
 /// counters are local to this player and require no placement context.
-pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player, index: i32, amount: i32) {
+pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player, resource: ResourceType, amount: i32) {
     let session = player.ai_session();
     if crate::ai::personality::trace_on(session) {
-        crate::ai::trace_stats::trace_income(world, player.raw_id(), index, amount);
+        crate::ai::trace_stats::trace_income(world, player.raw_id(), resource, amount);
     }
-    crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
+    crate::ai::next_game::next_income_in(player, resource.stock_index(), amount);
 }
 
 fn rival_has_wonders(world: &crate::World, player_id: u32, rules: Option<PopulationRules>) -> bool {
@@ -1106,12 +1109,14 @@ impl IdleTransport {
     fn read(world: &crate::World, owner: &crate::world::Player, unit: &UnitView<'_>) -> Option<Self> {
         let goal = unit.active_goal_id()?;
         match unit.active_goal_in(world)?.0 {
-            ops::GOAL_LOAD_TRANSPORT if !crate::units::load::passengers_in(world, goal).is_empty() => {
+            Some(EEUnitGoalKind::kGoalLoadTransport) if !crate::units::load::passengers_in(world, goal).is_empty() => {
                 let roster: Vec<_> =
                     PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
                 Some(Self::Load { goal, roster: roster.into_iter(), changed: false })
             }
-            ops::GOAL_UNLOAD_TRANSPORT if unit.complex_fields().is_detached_from_ai && unit.cargo_len() > 0 => {
+            Some(EEUnitGoalKind::kGoalUnloadTransport)
+                if unit.complex_fields().is_detached_from_ai && unit.cargo_len() > 0 =>
+            {
                 Some(Self::RetryUnload(goal))
             }
             _ => None,
@@ -1747,7 +1752,7 @@ impl PlayerMutation for RestoreRoster {
                     ManagerLinks::Live => u.tile_in(world).map(|t| t.terrain_type()),
                     // The private arena has saved coordinates, but no
                     // intrusive tile links until placement completes.
-                    ManagerLinks::Staged => world.map()?.tile(x, y).map(|t| i64::from(t.terrain_type())),
+                    ManagerLinks::Staged => world.map()?.tile(x, y).map(|t| t.terrain_type()),
                 };
                 ops::stranded(
                     self.version,
@@ -1757,7 +1762,7 @@ impl PlayerMutation for RestoreRoster {
                     c.map_or(0, |c| c.unit_type()) as u32,
                     c.map_or(Domains::NONE, |c| c.domains()),
                     c.is_some_and(|c| c.unit_class().fields.is_projectile),
-                    || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
+                    || pw::can_move_on(world, &u, TerrainType::CLIFF),
                 )
                 .then(|| u.key())
             })

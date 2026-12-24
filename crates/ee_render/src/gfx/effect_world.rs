@@ -4,7 +4,6 @@
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
-use ee_sim::game_ids::EETerrainType;
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::units::dm_body;
@@ -64,8 +63,7 @@ fn tile(world: &ee_sim::World, x: i32, y: i32) -> Option<TileView<'_>> {
 
 /// Whether the tile is deep or shallow water (not off the map).
 pub(crate) fn is_water(world: &ee_sim::World, x: i32, y: i32) -> bool {
-    let water = [EETerrainType::kTerrainDeepWater, EETerrainType::kTerrainShallowWater];
-    tile(world, x, y).is_some_and(|tile| water.iter().any(|&kind| tile.terrain_type() == kind as i64))
+    tile(world, x, y).is_some_and(|tile| tile.terrain_type().is_water())
 }
 
 /// Whether a ripple stops at the tile: it lies below the water's level.
@@ -122,15 +120,7 @@ pub(crate) fn glow_area(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> EeGfxGlo
     let (x, y) = window.origin;
     let (width, height) = window.size;
     let unit = unit_of(ask, world).expect("live unit");
-    EeGfxGlowArea {
-        x,
-        y,
-        width,
-        height,
-        rows: window.rows,
-        tile_x: unit.rts.tile_x as i32,
-        tile_y: unit.rts.tile_y as i32,
-    }
+    EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x: unit.rts.tile_x, tile_y: unit.rts.tile_y }
 }
 
 // ---- the effect's unit
@@ -261,7 +251,7 @@ pub(crate) fn confirm_goal(
     };
     let kind_of = |goal| world.goals().get(goal).map(|g| g.kind);
     let last = complex.owned_goal_queue(queue as usize).expect("live unit goal queue").goals.last().copied().flatten();
-    if kind_of(last) == Some(EEUnitGoalKind::kGoalLocation as u8) {
+    if kind_of(last) == Some(EEUnitGoalKind::kGoalLocation) {
         let seen = || {
             tile(world, tx, ty).is_some_and(|tile| {
                 UnitView::from_world_handle(world, unit.key())
@@ -278,7 +268,7 @@ pub(crate) fn confirm_goal(
             EeGfxConfirmGoal::Move
         };
     }
-    if kind_of(complex.complex.active_goal) == Some(EEUnitGoalKind::kGoalUnloadTransport as u8) {
+    if kind_of(complex.complex.active_goal) == Some(EEUnitGoalKind::kGoalUnloadTransport) {
         EeGfxConfirmGoal::Unloading
     } else {
         EeGfxConfirmGoal::Other

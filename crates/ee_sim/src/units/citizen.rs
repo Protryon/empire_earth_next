@@ -2,8 +2,11 @@
 //! scan from one arena. Shuffle draws and the completion of a reachability
 //! query can reenter the simulation and execute outside that borrow.
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
@@ -15,11 +18,6 @@ const UNIT_TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
 const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const FAMILY_ANIMAL: u32 = 0x11;
 const FAMILY_FISH: u32 = 0x12;
-const TERRAIN_CLIFF: i32 = 9;
-const TERRAIN_DEEP_WATER: i32 = 1;
-const TERRAIN_SHALLOW_WATER: i32 = 10;
-const GOAL_GATHER: i32 = 6;
-const GOAL_BUILD_REPAIR: i32 = 4;
 /// the range from a farm to its drop site within which a citizen counts it the farm's (0x446fdc)
 const CITIZEN_FARM_RANGE: f32 = 20.0;
 
@@ -32,11 +30,11 @@ pub struct EeUnitsCzUnit {
     pub player: Option<PlayerHandle>,
     pub goal_state: Option<GoalId>,
     /// the goal's `kind` (-1: none)
-    pub goal_kind: i32,
+    pub goal_kind: Option<EEUnitGoalKind>,
     pub tile_x: i32,
     pub tile_y: i32,
     pub hit_points: i32,
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     /// `tile_node != NULL`; a complex unit's `is_disabled`, `is_built`, `IsFoundation()`
     pub on_map: u8,
     pub disabled: u8,
@@ -63,7 +61,7 @@ pub trait CitizenRecords {
     fn map_size(&mut self) -> (u32, u32);
     fn tile(&mut self, x: i32, y: i32) -> Option<crate::ids::TileHandle>;
     fn tile_units(&mut self, tile: crate::ids::TileHandle) -> Vec<UnitHandle>;
-    fn tile_terrain(&mut self, tile: crate::ids::TileHandle) -> i32;
+    fn tile_terrain(&mut self, tile: crate::ids::TileHandle) -> TerrainType;
     fn tile_height(&mut self, tile: crate::ids::TileHandle) -> f32;
     fn distance_2d(&mut self, u: UnitHandle, x: f32, y: f32) -> f32;
     fn tile_distance(&mut self, u: UnitHandle, center: UnitHandle) -> f32;
@@ -72,14 +70,14 @@ pub trait CitizenRecords {
     fn gather_units(&mut self, goal: Option<GoalId>) -> (Option<UnitHandle>, Option<UnitHandle>);
     fn active_resource(&mut self, goal: Option<GoalId>) -> Option<UnitHandle>;
     fn wall_type(&mut self, goal: Option<GoalId>) -> Option<u32>;
-    fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: u32) -> bool;
+    fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: ResourceType) -> bool;
     fn distance_to_unit(&mut self, a: UnitHandle, b: UnitHandle) -> f32;
     fn distance_to(&mut self, a: UnitHandle, b: UnitHandle) -> f32;
     fn player_units(&mut self, player: Option<PlayerHandle>) -> Vec<UnitHandle>;
 }
 
 pub trait StorageRecords: CitizenRecords {
-    fn empty_load(&mut self, u: UnitHandle, resource_type: u32);
+    fn empty_load(&mut self, u: UnitHandle, resource_type: ResourceType);
 }
 
 #[cfg(test)]
@@ -113,15 +111,20 @@ pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: UnitHandle, unit_type:
 
 /// `EEIsResourceOfKind`: any for kind 1, else the same sort as `wanted` (a farm, an animal or fish, a forage bush)
 /// or the kind's resource type; animals only with `farms`.
-pub fn is_resource_of_kind(unit: &EeUnitsCzUnit, wanted: Option<&EeUnitsCzUnit>, kind: u32, farms: bool) -> bool {
+pub fn is_resource_of_kind(
+    unit: &EeUnitsCzUnit,
+    wanted: Option<&EeUnitsCzUnit>,
+    kind: ResourceType,
+    farms: bool,
+) -> bool {
     let tree = wanted.is_some_and(|r| r.family == FAMILY_ANIMAL || r.family == FAMILY_FISH);
     let farm = wanted.is_some_and(|r| r.unit_type == UNIT_TYPE_FARM);
     let bush = wanted.is_some_and(|r| r.unit_type == UNIT_TYPE_RES_FORAGE_BUSH);
-    (kind == 1
-        || kind == 2 && farm && unit.unit_type == UNIT_TYPE_FARM
+    (kind == ResourceType::ANY
+        || kind == ResourceType::FOOD && farm && unit.unit_type == UNIT_TYPE_FARM
         || tree && (unit.family == FAMILY_ANIMAL || unit.family == FAMILY_FISH)
         || bush && unit.unit_type == UNIT_TYPE_RES_FORAGE_BUSH
-        || kind != 2 && unit.resource_type == kind)
+        || kind != ResourceType::FOOD && unit.resource_type == kind)
         && (farms || unit.family != FAMILY_ANIMAL)
 }
 
@@ -133,7 +136,7 @@ pub(super) struct ResourceRequest<'a> {
     pub center: UnitHandle,
     pub wanted: Option<UnitHandle>,
     pub range: i32,
-    pub kind: u32,
+    pub kind: ResourceType,
     pub taken: &'a [UnitHandle],
     pub farms: bool,
 }
@@ -228,7 +231,7 @@ impl<'a> ResourceSearch<'a> {
                         && (tx as u32) < self.bounds[0]
                         && (ty as u32) < self.bounds[1]
                 } else {
-                    (q.kind == 1 || o.resource_type == q.kind)
+                    (q.kind == ResourceType::ANY || o.resource_type == q.kind)
                         && o.category == EEUnitCategory::kUnitCategoryNaval
                         && (q.farms || o.family != FAMILY_ANIMAL)
                         && r.can_gather(q.worker, other, [tx, ty])
@@ -300,7 +303,7 @@ pub(super) fn storage_search(r: &mut impl CitizenRecords, u: UnitHandle, any_sto
         own: None,
         best: None,
     };
-    if s.goal_state.is_some() && s.goal_kind == GOAL_GATHER {
+    if s.goal_state.is_some() && s.goal_kind == Some(EEUnitGoalKind::kGoalGather) {
         let (resource, storage) = r.gather_units(s.goal_state);
         if let Some(storage) = storage.filter(|_| !any_storage) {
             search.own = Some(storage);
@@ -419,8 +422,8 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: crate::ids::TileHan
     false
 }
 
-fn is_water(terrain: i32) -> bool {
-    terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER
+fn is_water(terrain: TerrainType) -> bool {
+    terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SHALLOW_WATER
 }
 
 /// `FindGatherPoint`: where the citizen gathers or builds at a footprint: the free tile nearest it (a farm's own
@@ -435,8 +438,11 @@ pub fn find_gather_point(
     size_y: i32,
 ) -> [f32; 3] {
     let s = r.unit(u);
-    let farm =
-        if s.goal_kind == GOAL_GATHER && s.goal_state.is_some() { r.active_resource(s.goal_state) } else { None };
+    let farm = if s.goal_kind == Some(EEUnitGoalKind::kGoalGather) && s.goal_state.is_some() {
+        r.active_resource(s.goal_state)
+    } else {
+        None
+    };
     let f = farm.map(|farm| r.unit(farm));
     let mut tiles: Vec<CzTile> = Vec::new();
     match f {
@@ -459,9 +465,13 @@ pub fn find_gather_point(
     let water = center.is_some_and(|center| is_water(r.tile_terrain(center)));
     // A fishing boat still has an Explore goal while checking a newly
     // revealed school. The shore-building fallback would reject every water tile.
-    let scouting_boat = s.category == EEUnitCategory::kUnitCategoryNavalCitizen
-        && s.goal_kind == i32::from(super::rust_goal::GOAL_EXPLORE);
-    if s.goal_state.is_some() && s.goal_kind != GOAL_GATHER && !scouting_boat && (water || tiles.is_empty()) {
+    let scouting_boat =
+        s.category == EEUnitCategory::kUnitCategoryNavalCitizen && s.goal_kind == Some(EEUnitGoalKind::kGoalExplore);
+    if s.goal_state.is_some()
+        && s.goal_kind != Some(EEUnitGoalKind::kGoalGather)
+        && !scouting_boat
+        && (water || tiles.is_empty())
+    {
         r.ring_corners(0, origin[0], origin[1], size_x, size_y, &mut tiles);
         filter_tiles(r, &mut tiles, water);
     }
@@ -474,12 +484,12 @@ fn filter_tiles(r: &mut impl CitizenRecords, tiles: &mut Vec<CzTile>, avoid_wate
             return false;
         };
         let terrain = r.tile_terrain(tile);
-        terrain != TERRAIN_CLIFF && !(avoid_water && is_water(terrain))
+        terrain != TerrainType::CLIFF && !(avoid_water && is_water(terrain))
     });
 }
 
 fn nearest_point(h: &mut impl CitizenRecords, s: &EeUnitsCzUnit, [x, y]: CzTile, tiles: &mut Vec<CzTile>) -> [f32; 3] {
-    if s.goal_kind == GOAL_BUILD_REPAIR && s.goal_state.is_some() {
+    if s.goal_kind == Some(EEUnitGoalKind::kGoalBuildRepair) && s.goal_state.is_some() {
         if let Some(wall) = h.wall_type(s.goal_state) {
             tiles.retain(|t| {
                 let Some(tile) = h.tile(t[0], t[1]) else { return true };

@@ -9,11 +9,14 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
@@ -639,8 +642,8 @@ impl<'t> UnitView<'t> {
     pub fn resource_amount(&self) -> i64 {
         self.unit_fields().resource_amount as i64
     }
-    pub fn resource_type(&self) -> u64 {
-        self.unit_fields().resource_type as u64
+    pub fn resource_type(&self) -> ResourceType {
+        self.unit_fields().resource_type
     }
     pub fn hidden_flags(&self) -> HiddenFlags {
         self.need_unit();
@@ -763,11 +766,11 @@ impl<'t> UnitView<'t> {
         self.complex_fields().goal_state
     }
     /// `goal_state`'s `kind` and `id` (None: no goal)
-    pub fn goal(&self) -> Option<(u8, u32)> {
+    pub fn goal(&self) -> Option<(Option<EEUnitGoalKind>, u32)> {
         self.goal_in(self.world)
     }
     /// `goal_state`'s `kind` and `id` resolved against `world` (no re-entrant lock).
-    pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
+    pub fn goal_in(&self, world: &crate::World) -> Option<(Option<EEUnitGoalKind>, u32)> {
         goal_kind_id_in(world, self.goal_id())
     }
     /// The number of goal queues, resolved against `world`; 0 for a unit that is not complex.
@@ -782,11 +785,11 @@ impl<'t> UnitView<'t> {
         self.complex_fields().active_goal
     }
     /// `active_goal`'s `kind` and `id` (None: none)
-    pub fn active_goal(&self) -> Option<(u8, u32)> {
+    pub fn active_goal(&self) -> Option<(Option<EEUnitGoalKind>, u32)> {
         self.active_goal_in(self.world)
     }
     /// `active_goal`'s `kind` and `id` resolved against `world` (no re-entrant lock).
-    pub fn active_goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
+    pub fn active_goal_in(&self, world: &crate::World) -> Option<(Option<EEUnitGoalKind>, u32)> {
         goal_kind_id_in(world, self.active_goal_id())
     }
     /// `active_group`'s [`crate::ids::GroupId`]
@@ -986,9 +989,9 @@ impl<'t> UnitView<'t> {
     }
 }
 
-/// A goal's `kind` and `id` resolved against `world` (None for 0).
-fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(u8, u32)> {
-    goal.map(|id| world.goals().kind_id(id))
+/// A goal's `kind` and `id` resolved against `world`: `None` without a goal, no kind and 0 for one that is gone.
+fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(Option<EEUnitGoalKind>, u32)> {
+    goal.map(|goal| world.goals().get(goal).map_or((None, 0), |g| (Some(g.kind), g.id)))
 }
 
 // ============================================================================
@@ -1692,8 +1695,8 @@ impl<'t> TileView<'t> {
         self.tile.key()
     }
     /// `terrain_type`
-    pub fn terrain_type(&self) -> i64 {
-        i64::from(self.tile.terrain_type())
+    pub fn terrain_type(&self) -> TerrainType {
+        self.tile.terrain_type()
     }
     /// `height`
     pub fn height(&self) -> f32 {

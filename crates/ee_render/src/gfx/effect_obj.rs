@@ -635,7 +635,7 @@ impl EffectBase {
         }
         let radius = self.bounding_radius;
         let (viewport, orthographic) = token.graphics.media().camera.projection();
-        if !crate::gfx::view::effect_in_view(&viewport, orthographic, at, radius) {
+        if !crate::view::visible::effect_in_view(&viewport, orthographic, at, radius) {
             return Err(Stop::Unseen);
         }
         Ok(())

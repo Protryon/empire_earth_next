@@ -12,8 +12,8 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_sim::geom::viewport::GeViewport;
 
-use crate::gfx::golden_mouse::{check, Log, Rng};
 use crate::gfx::units::*;
+use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_rounits.txt");
 

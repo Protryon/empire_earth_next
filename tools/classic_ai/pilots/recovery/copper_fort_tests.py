@@ -1,6 +1,8 @@
 """Placement, reserve and casualty accounting for the wall pilots."""
 from pathlib import Path
 import sys
+import tempfile
+from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -10,6 +12,57 @@ from playtest_pressure_tests import command, message
 
 
 class Gates(unittest.TestCase):
+    def test_guarded_wall_comparison_keeps_observer_and_orders_separate(self):
+        self.assertEqual(fort.policies("gatewatch", True, False), ("fundgate", fort.ESCORT))
+        self.assertEqual(fort.policies("gatewatch", True, True), ("fortwatch", fort.ESCORT))
+        self.assertEqual(fort.policies("gatewatch", False, True), ("home", fort.ESCORT))
+        self.assertEqual(fort.policies("fundgate", True, False), ("fortwatch", None))
+        self.assertEqual(fort.policies("watchgap", True, True), ("fortwatch", fort.ESCORT))
+        with self.assertRaises(ValueError):
+            fort.policies("fundview", True, True)
+
+    def test_mix_requires_valid_credit_and_slot_count(self):
+        d = "fort.mix why=allocated first=gun_siege04_catapult ready=1 picks=23 guns=2 limit=3"
+        def mix(detail):
+            return list(fort.responses([message(20, detail)], 3, "fort.mix"))
+        self.assertEqual(mix(d)[0]["guns"], "2")
+        for a, b in (("ready=1", "ready=0"), ("limit=3", "limit=1"),
+                     ("gun_siege04_catapult", "spearman"), ("picks=23", "picks=1")):
+            with self.assertRaises(ValueError):
+                mix(d.replace(a, b))
+
+    def test_plan_change_without_any_new_simulation_orders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = [SimpleNamespace(path=Path(tmp)/s, seed=121, seat=1) for s in ("test", "base")]
+            for run in a, b:
+                run.path.mkdir()
+                (run.path/"ticks").write_text("same")
+                (run.path/"game.log").write_text("EE-AI 4 p1 next next.print classic_lua demand iron=2\n")
+            def add(s):
+                (a.path/"game.log").write_text((b.path/"game.log").read_text()+s+"\n")
+            later = "EE-AI 6 p1 next next.print classic_lua demand iron=3"
+            add(later)
+            fort.check_plan_only(a, b, 6)
+            for line in (later.replace("p1", "p2"), later.replace("6 ", "5 "),
+                         later.replace("next.print", "next.cmd"), "EE-GAME 50 chat note"):
+                add(line)
+                with self.assertRaises(ValueError):
+                    fort.check_plan_only(a, b, 6)
+            add(later)
+            (a.path/"ticks").write_text("other")
+            with self.assertRaises(ValueError):
+                fort.check_plan_only(a, b, 6)
+
+    def test_escort_links_and_radius(self):
+        def check(detail):
+            return list(fort.responses([message(80, detail)], 3, fort.ESCORT))
+        hit = "fort.rescue group=10 gun=2 target=8 at=7,10 near=7,19"
+        self.assertEqual(check(hit)[0]["label"], "fort.rescue")
+        for row in (hit.replace("19", "20"), hit.replace("target=8", "target=2"),
+                    "fort.follow group=10 battery=10", "fort.wait group=3 battery=3"):
+            with self.assertRaises(ValueError):
+                check(row)
+
     def test_wing_requires_payment_and_elapsed_pressure(self):
         hit = "fort.wing post=42 at=7,5 hp=700/1000 worker=17 from=1,5 site=13,5 when=1000"
         order = command(181000, "build", 25, first=17)
@@ -117,6 +170,11 @@ class Guns(unittest.TestCase):
                        b="1", n="1")
         spent = set()
         fort.receipt(d, payment, spent)
+        covered = d | dict(tower="303", wall="304", at="19,31", face="28,31")
+        fort.receipt(covered, payment, set())
+        for edit in (dict(tower="304"), dict(face="28,32"), dict(tower="0")):
+            with self.assertRaisesRegex(ValueError, "covering"):
+                fort.receipt(covered | edit, payment, set())
         spare = d | dict(spare="1", army="32")
         for edit in ({}, dict(army="31", goal="3168/0/0/800/1650")):
             with self.assertRaises(ValueError):

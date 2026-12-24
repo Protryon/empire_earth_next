@@ -1,6 +1,7 @@
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_records::{ClassField, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -137,7 +138,7 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         .answer(Trace::UnitGoalQueueCount, 1, 0, 1)
         .sequence(Trace::UnitGoalCount, other, 0, &[1, 1])
         .answer(Trace::UnitGoalAt, other, 0, 40)
-        .answer(Trace::GoalKindOf, 40, 0, i64::from(GOAL_UNLOAD_TRANSPORT))
+        .answer(Trace::GoalKindOf, 40, 0, EEUnitGoalKind::kGoalUnloadTransport as i64)
         .answer(Trace::Read(Query::SamePlayer(None)), other, 0, 1)
         .answer(Trace::GoalClone, 40, 0, 41)
         .answer(Trace::Linked(LinkedUnit::Container), 0, 0, 90);
@@ -513,7 +514,7 @@ fn waiting_worker_only_changes_action_when_the_gather_callback_succeeds() {
 #[test]
 fn waiting_worker_does_not_dispatch_a_recycled_goal() {
     let mut world = crate::World::new();
-    let kind = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
+    let kind = crate::unit_ids::EEUnitGoalKind::kGoalGather;
     let gather = world.goals_mut().alloc(kind, false, 0);
     let mut worker = Box::new(crate::world::Unit::new(true));
     worker.complex.goal_state = Some(gather);
@@ -662,9 +663,22 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
     unit.rts.unit_id = 0x8123_4567;
     let (_, handle) = world.units_mut().insert(unit, true);
     let mut cases = Vec::new();
-    for kind in [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15] {
+    for kind in [
+        EEUnitGoalKind::kGoalLocation,
+        EEUnitGoalKind::kGoalAttackUnit,
+        EEUnitGoalKind::kGoalAttackGround,
+        EEUnitGoalKind::kGoalBuildRepair,
+        EEUnitGoalKind::kGoalGather,
+        EEUnitGoalKind::kGoalLoadTransport,
+        EEUnitGoalKind::kGoalUnloadTransport,
+        EEUnitGoalKind::kGoalPatrol,
+        EEUnitGoalKind::kGoalExplore,
+        EEUnitGoalKind::kGoalCastCalamity,
+        EEUnitGoalKind::kGoalLoadGarrison,
+        EEUnitGoalKind::kGoalHealUnit,
+    ] {
         let goal = world.goals_mut().alloc(kind, false, 0);
-        let mut state = empty_goal(&mut world, kind).unwrap();
+        let mut state = empty_goal(&mut world, kind);
         match &mut state {
             GoalKind::Location(movement) => movement.location = [1., -3., 2.],
             GoalKind::AttackUnit(attack) => {
@@ -680,9 +694,9 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
             _ => {}
         }
         world.goals_mut().set_kind_state(goal, state);
-        cases.push((kind, Some(goal)));
+        cases.push((kind as u32, Some(goal)));
     }
-    let stale = world.goals_mut().alloc(1, false, 0);
+    let stale = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     world.goals_mut().remove(stale);
     cases.push((0, Some(stale)));
     cases.push((0, None));
@@ -1023,7 +1037,7 @@ fn garrison_transfer_runs_before_a_missing_first_queue() {
 fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link() {
     use crate::units::{goals, step::UnitStep};
     let mut w = crate::World::new();
-    let goal = w.goals_mut().alloc(GOAL_UNLOAD_TRANSPORT, false, 0);
+    let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalUnloadTransport, false, 0);
     let (owner, dst) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (other, src) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     for id in [owner, other] {

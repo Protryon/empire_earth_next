@@ -42,7 +42,7 @@ pub(super) fn run(line: &[u8], owner: &'static crate::sim_world::WorldCell, sim_
     let _ = (s.ulong(), s.word(31), s.ulong());
     let (row, site, x, y) = (s.long(), s.long(), s.long(), s.long());
     let (Some(row), Some(site), Some(x), Some(y)) = (row, site, x, y) else { return "rejected" };
-    let kind = s.long().map(|kind| GraphicKind(kind as i32));
+    let kind = s.long().map(GraphicKind);
     let Ok(row) = u32::try_from(row) else { return "rejected" };
     let Some(graphic) = sim_world.shared.graphic_effects.id(row) else { return "effect-unknown" };
     let (x, y) = (x as f32 / 100.0, y as f32 / 100.0);
@@ -92,7 +92,7 @@ pub(super) fn run_unit(line: &[u8], owner: &crate::sim_world::WorldCell, sim_wor
         0 => WorldView::from_world(sim_world).and_then(|view| view.current_player_key()),
         number => usize::try_from(number).ok().and_then(PlayerId::from_index).and_then(|id| sim_world.player_key(id)),
     };
-    let percent = s.long().unwrap_or(100) as i32;
+    let percent = s.long().unwrap_or(100);
     let class = sim_world.unit_classes().handle_at(row);
     let (Some(player), Some(class)) = (player, class) else { return "unit-unknown" };
     let tile = (x as i64 / 100, y as i64 / 100);

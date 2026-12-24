@@ -132,24 +132,6 @@ pub trait HotKeyGroups {
     fn fire(&mut self, k: Self::Key) -> bool;
 }
 
-/// The form as `UpdateKeyboard` asks about it.
-pub trait KeyboardHost: HotKeyGroups {
-    /// `mKeyboardCaptured != NULL` and, when it is, its `GetIMEEnabled()`.
-    fn captured(&self) -> bool;
-    fn captured_ime_enabled(&mut self) -> bool;
-    /// `mTabbingOn`.
-    fn tabbing(&self) -> bool;
-    /// `UIForm::sTabKey->JustPressed()`, `UIForm::sShiftKey->GetValue()`.
-    fn tab_just_pressed(&mut self) -> bool;
-    fn shift_value(&mut self) -> i32;
-    /// `ShiftTab()`, `Tab()`.
-    fn shift_tab(&mut self);
-    fn tab(&mut self);
-    /// `mKeyboardCaptured->UpdateKeyboard()`, `mControls[mTabStop]->UpdateKeyboard()`.
-    fn captured_update(&mut self) -> i32;
-    fn tab_stop_update(&mut self) -> i32;
-}
-
 /// Run the highest-priority enabled group that fires. An always-fire binding
 /// can still run after a normal binding. Only a normal binding consumes the key.
 pub fn fire_hot_keys(h: &mut impl HotKeyGroups) -> bool {
@@ -176,36 +158,6 @@ pub fn fire_hot_keys(h: &mut impl HotKeyGroups) -> bool {
     }
 
     fired
-}
-
-/// `UIForm::UpdateKeyboard`: unless an IME control holds the keyboard, the hot keys fire, the highest group first
-/// (a group is skipped once a group above it fired; after one key that is not always-fire fires, only always-fire
-/// keys are tried), then Tab and Shift+Tab move the tab stop; unhandled, the keyboard goes to the capturing control
-/// or, with tabbing, to the tab stop -> its result.
-pub fn update_keyboard(h: &mut impl KeyboardHost) -> i32 {
-    let mut result = 0;
-    let mut handled = false;
-    if !h.captured() || !h.captured_ime_enabled() {
-        if fire_hot_keys(h) {
-            handled = true;
-        } else if h.tabbing() {
-            if h.tab_just_pressed() && h.shift_value() != 0 {
-                h.shift_tab();
-                handled = true;
-            } else if h.tab_just_pressed() {
-                h.tab();
-                handled = true;
-            }
-        }
-    }
-    if !handled {
-        if h.captured() {
-            result = h.captured_update();
-        } else if h.tabbing() {
-            result = h.tab_stop_update();
-        }
-    }
-    result
 }
 
 /// `kKeyNone`: a hot key record's empty modifier.

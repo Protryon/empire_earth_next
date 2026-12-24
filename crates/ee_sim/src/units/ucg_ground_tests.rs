@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
@@ -177,7 +178,7 @@ fn land_creation_takes_resources_and_current_radio_power_from_distinct_classes()
     use crate::world::{Unit, UnitClass};
     let mut world = crate::World::new();
     let mut resource = UnitClass::new();
-    resource.fields.resource_type = 2;
+    resource.fields.resource_type = ResourceType::FOOD;
     resource.fields.resource_amount = 7;
     let creator = world.unit_classes_mut().insert(ClassId::new(1), resource);
     let id = ClassId::new(2);
@@ -190,5 +191,5 @@ fn land_creation_takes_resources_and_current_radio_power_from_distinct_classes()
     let (key, unit) = world.units_mut().insert(row, false);
     UnitEdit::LandResources(Some(creator)).apply_in(&mut world, unit).unwrap();
     let row = world.units().get(key).unwrap();
-    assert_eq!((row.unit.resource_type, row.unit.resource_amount, row.complex.power), (2, 7, 31));
+    assert_eq!((row.unit.resource_type, row.unit.resource_amount, row.complex.power), (ResourceType::FOOD, 7, 31));
 }

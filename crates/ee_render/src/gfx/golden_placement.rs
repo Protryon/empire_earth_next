@@ -13,8 +13,8 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_sim::geom::viewport::GeViewport;
 
-use crate::gfx::golden_mouse::{check, Log, Rng};
 use crate::gfx::units::*;
+use crate::view::golden_mouse::{check, Log, Rng};
 
 const PLACEMENT: &str = include_str!("golden_placement.txt");
 const LABELS: &str = include_str!("golden_labels.txt");

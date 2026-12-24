@@ -5,9 +5,9 @@
 #![allow(clippy::collapsible_if, clippy::collapsible_match, clippy::needless_late_init)]
 
 use crate::astar::flood::EeAStarFlood;
-use crate::astar::goals::{TERRAIN_CLIFF, TERRAIN_DEEP_WATER, TERRAIN_SPACE};
-use crate::astar::modifiers::{contains, ModView, TERRAIN_SHALLOW_WATER};
+use crate::astar::modifiers::{contains, ModView};
 use crate::astar::storage::AStarRect;
+use crate::game_ids::TerrainType;
 use std::sync::Arc;
 
 /// `EEAIContinentCategory`.
@@ -149,22 +149,22 @@ pub fn path_area_classify<V: AreaView + ?Sized>(
     match *kind {
         0 => {
             *kind = match terrain {
-                TERRAIN_DEEP_WATER => {
+                TerrainType::DEEP_WATER => {
                     if fill.mode != PATH_NON_SPACE {
                         2
                     } else {
                         1
                     }
                 }
-                TERRAIN_CLIFF => 3,
-                TERRAIN_SHALLOW_WATER => {
+                TerrainType::CLIFF => 3,
+                TerrainType::SHALLOW_WATER => {
                     if fill.mode != PATH_NON_SPACE && shallows_are_water {
                         2
                     } else {
                         1
                     }
                 }
-                TERRAIN_SPACE => 4,
+                TerrainType::SPACE => 4,
                 _ => 1,
             };
             if view.is_edge(x, y) {
@@ -174,10 +174,10 @@ pub fn path_area_classify<V: AreaView + ?Sized>(
         }
         1 => {
             if fill.mode == PATH_NON_SPACE {
-                terrain != TERRAIN_SPACE && !view.is_edge(x, y)
-            } else if terrain != TERRAIN_DEEP_WATER
-                && terrain != TERRAIN_CLIFF
-                && terrain != TERRAIN_SPACE
+                terrain != TerrainType::SPACE && !view.is_edge(x, y)
+            } else if terrain != TerrainType::DEEP_WATER
+                && terrain != TerrainType::CLIFF
+                && terrain != TerrainType::SPACE
                 && !view.is_edge(x, y)
             {
                 view.resource_kind(x, y) == 0
@@ -186,9 +186,9 @@ pub fn path_area_classify<V: AreaView + ?Sized>(
             }
         }
         2 => {
-            if (terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER) && !view.is_edge(x, y) {
+            if (terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SHALLOW_WATER) && !view.is_edge(x, y) {
                 let mut result = true;
-                if terrain == TERRAIN_SHALLOW_WATER && view.has_units(x, y) {
+                if terrain == TerrainType::SHALLOW_WATER && view.has_units(x, y) {
                     let area = view.path_area_at(x, y);
                     if area.found && area.kind != KIND_WATER {
                         if area.kind <= KIND_MAP_EDGE {
@@ -203,9 +203,9 @@ pub fn path_area_classify<V: AreaView + ?Sized>(
                 false
             }
         }
-        3 => terrain == TERRAIN_CLIFF && !view.is_edge(x, y),
+        3 => terrain == TerrainType::CLIFF && !view.is_edge(x, y),
         4 => {
-            if terrain == TERRAIN_SPACE && !view.is_edge(x, y) {
+            if terrain == TerrainType::SPACE && !view.is_edge(x, y) {
                 let mut result = true;
                 if view.has_units(x, y) {
                     let area = view.path_area_at(x, y);
@@ -248,13 +248,13 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                 let open = |view: &mut V| view.resource_kind(x, y) == 0 && !view.has_blocker(x, y);
                 match fill.kind {
                     KIND_LAND => {
-                        if terrain != TERRAIN_SHALLOW_WATER && terrain != TERRAIN_SPACE {
+                        if terrain != TerrainType::SHALLOW_WATER && terrain != TerrainType::SPACE {
                             result = open(view);
                         }
                     }
-                    KIND_WATER => result = terrain == TERRAIN_DEEP_WATER && view.tile_value(x, y) == 0,
-                    KIND_SPACE => result = terrain == TERRAIN_SPACE && view.tile_value(x, y) == 0,
-                    KIND_CLIFF => result = terrain == TERRAIN_CLIFF,
+                    KIND_WATER => result = terrain == TerrainType::DEEP_WATER && view.tile_value(x, y) == 0,
+                    KIND_SPACE => result = terrain == TerrainType::SPACE && view.tile_value(x, y) == 0,
+                    KIND_CLIFF => result = terrain == TerrainType::CLIFF,
                     KIND_FOREST => {
                         let resource = view.resource_kind(x, y);
                         result = resource != 0;
@@ -269,27 +269,27 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                     }
                     KIND_MAP_EDGE => result = true,
                     KIND_SHALLOWS => {
-                        if terrain == TERRAIN_SHALLOW_WATER && view.tile_value(x, y) == 0 {
+                        if terrain == TerrainType::SHALLOW_WATER && view.tile_value(x, y) == 0 {
                             result = open(view);
                         }
                     }
                     KIND_SHALLOWS_SHORE => {
-                        if terrain == TERRAIN_SHALLOW_WATER && view.tile_value(x, y) < 0 {
+                        if terrain == TerrainType::SHALLOW_WATER && view.tile_value(x, y) < 0 {
                             result = open(view);
                         }
                     }
                     KIND_SHALLOWS_NEAR_SHORE => {
-                        if terrain == TERRAIN_SHALLOW_WATER && view.tile_value(x, y) > 0 {
+                        if terrain == TerrainType::SHALLOW_WATER && view.tile_value(x, y) > 0 {
                             result = open(view);
                         }
                     }
                     KIND_SHORE => {
-                        result =
-                            (terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SPACE) && view.tile_value(x, y) < 0
+                        result = (terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SPACE)
+                            && view.tile_value(x, y) < 0
                     }
                     KIND_NEAR_SHORE => {
-                        result =
-                            (terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SPACE) && view.tile_value(x, y) > 0
+                        result = (terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SPACE)
+                            && view.tile_value(x, y) > 0
                     }
                     KIND_UNIT_OBSTACLE => {
                         if view.resource_kind(x, y) == 0 {
@@ -316,7 +316,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
             fill.continent_kind = continent.category;
             match fill.continent_kind {
                 CATEGORY_LAND => {
-                    fill.kind = if terrain == TERRAIN_SHALLOW_WATER {
+                    fill.kind = if terrain == TerrainType::SHALLOW_WATER {
                         by_value(view.tile_value(x, y), KIND_SHALLOWS_SHORE, KIND_SHALLOWS_NEAR_SHORE, KIND_SHALLOWS)
                     } else {
                         KIND_LAND
@@ -419,19 +419,19 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
         let matched;
         match fill.kind {
             KIND_LAND => {
-                if terrain == TERRAIN_SHALLOW_WATER || view.resource_kind(x, y) != 0 {
+                if terrain == TerrainType::SHALLOW_WATER || view.resource_kind(x, y) != 0 {
                     return false;
                 }
                 matched = !view.has_blocker(x, y);
             }
             KIND_WATER => {
-                if terrain != TERRAIN_DEEP_WATER || view.tile_flag(x, y) != 0 {
+                if terrain != TerrainType::DEEP_WATER || view.tile_flag(x, y) != 0 {
                     return false;
                 }
                 matched = true;
             }
             KIND_CLIFF => {
-                if terrain != TERRAIN_CLIFF {
+                if terrain != TerrainType::CLIFF {
                     return false;
                 }
                 matched = true;
@@ -445,7 +445,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
             }
             KIND_MAP_EDGE => matched = true,
             KIND_SHALLOWS | KIND_SHALLOWS_SHORE | KIND_SHALLOWS_NEAR_SHORE => {
-                if terrain != TERRAIN_SHALLOW_WATER {
+                if terrain != TerrainType::SHALLOW_WATER {
                     return false;
                 }
                 let flag = view.tile_flag(x, y);
@@ -460,7 +460,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 matched = !view.has_blocker(x, y);
             }
             KIND_SHORE | KIND_NEAR_SHORE => {
-                if terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_SPACE {
+                if terrain != TerrainType::DEEP_WATER && terrain != TerrainType::SPACE {
                     return false;
                 }
                 let flag = view.tile_flag(x, y);
@@ -488,7 +488,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 matched = view.sector_gate_owner(x, y, fill.player_id) == fill.unit_id;
             }
             KIND_SPACE => {
-                if terrain != TERRAIN_SPACE || view.tile_flag(x, y) != 0 {
+                if terrain != TerrainType::SPACE || view.tile_flag(x, y) != 0 {
                     return false;
                 }
                 matched = true;
@@ -506,7 +506,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
         fill.path_area_id = if area.found { area.id } else { 0 };
         match fill.category {
             CATEGORY_LAND => {
-                fill.kind = if terrain == TERRAIN_SHALLOW_WATER {
+                fill.kind = if terrain == TerrainType::SHALLOW_WATER {
                     by_value(view.tile_flag(x, y), KIND_SHALLOWS_SHORE, KIND_SHALLOWS_NEAR_SHORE, KIND_SHALLOWS)
                 } else {
                     KIND_LAND
