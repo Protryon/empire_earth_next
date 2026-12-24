@@ -26,44 +26,6 @@ use ee_base::fs::ResultCode as _;
 use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::world_form::FormKey;
 
-// ---- the lobby options' lock
-
-/// `->WriteLock()`.
-pub fn options_write_lock(_: &ee_sim::World) {
-    records::user_interface().owner.lobby_lock.write_lock()
-}
-
-/// `->WriteUnlock()`.
-pub fn options_write_unlock(_: &ee_sim::World) {
-    records::user_interface().owner.lobby_lock.write_unlock()
-}
-
-/// `->ReadLock()`.
-pub fn options_read_lock(_: &ee_sim::World) {
-    records::user_interface().owner.lobby_lock.read_lock()
-}
-
-/// `->ReadUnlock()`.
-pub fn options_read_unlock(_: &ee_sim::World) {
-    records::user_interface().owner.lobby_lock.read_unlock()
-}
-
-pub fn lobby_options_write_lock(sim_world: &ee_sim::World) {
-    options_write_lock(sim_world)
-}
-
-pub fn lobby_options_write_unlock(sim_world: &ee_sim::World) {
-    options_write_unlock(sim_world)
-}
-
-pub fn lobby_options_read_lock(sim_world: &ee_sim::World) {
-    options_read_lock(sim_world)
-}
-
-pub fn lobby_options_read_unlock(sim_world: &ee_sim::World) {
-    options_read_unlock(sim_world)
-}
-
 /// `set_lobby_defaults(&gWorld.mLobbyOptions)`.
 pub fn options_set_defaults(sim_world: &ee_sim::World) {
     crate::gamecpp::options::set_lobby_defaults(

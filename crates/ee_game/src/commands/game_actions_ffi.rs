@@ -694,7 +694,6 @@ impl SessionHost for CommandContext<'_> {
         global_objects::set_network_name(NetworkName::Player, name);
     }
     fn reset_options(&mut self, world: &mut World) {
-        self.action_owner().lobby_lock.write_lock();
         let options = records::lobby_options_ptr(&world.shared);
         let last = global_objects::prefs() + global_objects::SET_OPTIONS;
         crate::gamecpp::options::assign(self.action_owner(), options, last, world);
@@ -702,7 +701,6 @@ impl SessionHost for CommandContext<'_> {
             options.mIsMultiplayer = true;
             options.mCheatCodes = false;
         });
-        self.action_owner().lobby_lock.write_unlock();
     }
     fn connect(&mut self, address: &[u8]) -> bool {
         connect_to(address)

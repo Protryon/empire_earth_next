@@ -64,7 +64,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_LOBBY_BEGIN => {
-            begin_random_map(c, sim_world);
+            c.options_from_last_game(sim_world);
             0
         }
         EE_SCREENS_OP_POST_EVENT => {
@@ -100,15 +100,6 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_CS_SET_DIFFICULTY => {
             cs_set_difficulty(c, a as i32, sim_world);
-            0
-        }
-        EE_SCREENS_GAME_LE_LOCK => {
-            match a {
-                0 => le_lock(c, OptionsLock::Read, sim_world),
-                1 => le_unlock(c, OptionsLock::Read, sim_world),
-                2 => le_lock(c, OptionsLock::Write, sim_world),
-                _ => le_unlock(c, OptionsLock::Write, sim_world),
-            }
             0
         }
         EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS => {
@@ -169,10 +160,6 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR => {
             pgs_campaign_clear(c);
-            0
-        }
-        EE_SCREENS_GAME_SS_LOCK => {
-            ss_lock(c, a != 0, sim_world);
             0
         }
         EE_SCREENS_GAME_PDCS_REQUEST => {
@@ -319,10 +306,6 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_FORGET_MAIN_FORM => {
             c.rc_forget_main_form();
-            0
-        }
-        EE_SCREENS_GAME_LOBBY_END => {
-            c.lobby_options_write_unlock(sim_world);
             0
         }
         EE_SCREENS_GAME_SHOW_SINGLE_PLAYER => {
@@ -493,7 +476,6 @@ mod tests {
             EE_SCREENS_GAME_SAVE,
             EE_SCREENS_GAME_EXTERNAL_LOBBY,
             EE_SCREENS_GAME_FORGET_MAIN_FORM,
-            EE_SCREENS_GAME_LOBBY_END,
             EE_SCREENS_GAME_SHOW_SINGLE_PLAYER,
             EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN,
             EE_SCREENS_GAME_SI_BLINK_OFF,

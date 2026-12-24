@@ -309,10 +309,8 @@ pub(crate) mod session {
         }
     }
 
-    /// The lobby options written from the defaults, multiplayer, no cheats: `fill` runs under the write lock.
+    /// The lobby options written from the defaults, multiplayer, no cheats, then what `fill` adds.
     fn write_options(fill: impl FnOnce(), sim_world: &ee_sim::World) {
-        let lock = &crate::gamecpp::records::user_interface().owner.lobby_lock;
-        lock.write_lock();
         let defaults = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
         crate::gamecpp::options::assign(
             crate::gamecpp::records::user_interface().owner,
@@ -325,7 +323,6 @@ pub(crate) mod session {
             options.mCheatCodes = false;
         });
         fill();
-        lock.write_unlock();
     }
 
     fn fill_options(o: &Options, sim_world: &ee_sim::World) {
@@ -476,14 +473,10 @@ pub(crate) mod session {
 
     /// The host's wait: every human player and observer connected (the server marks a seated player ready).
     pub(crate) fn all_connected(sim_world: &ee_sim::World) -> bool {
-        let lock = &crate::gamecpp::records::user_interface().owner.lobby_lock;
-        lock.read_lock();
-        let all = (0..super::GAME_PLAYERS as u32).all(|index| {
+        (0..super::GAME_PLAYERS as u32).all(|index| {
             let player = options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index));
             !matches!(player.mType, 1 | 2) || player.mIsReady
-        });
-        lock.read_unlock();
-        all
+        })
     }
 
     /// Discards the session (a failed launch).
@@ -494,8 +487,6 @@ pub(crate) mod session {
     /// The host's start (`EELobbyStartHostedGame`): the server closed to new players and loading, the humans
     /// counted, the start-loading message sent with a fresh random seed, the options kept as the last game's.
     pub(crate) fn start_hosted_game(sim_world: &ee_sim::World) {
-        let lock = &crate::gamecpp::records::user_interface().owner.lobby_lock;
-        lock.read_lock();
         let net = crate::gamecpp::net::global();
         if let Some(server) = &net.server {
             server.allow_new_players(false).ok();
@@ -519,6 +510,5 @@ pub(crate) mod session {
         let id = ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8;
         crate::editor::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
         crate::gamecpp::preferences::set_last_lobby_options(sim_world);
-        lock.read_unlock();
     }
 }

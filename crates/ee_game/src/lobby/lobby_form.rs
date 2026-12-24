@@ -106,7 +106,6 @@ pub const EE_SCREENS_GAME_LE_HEADER_PLAYERS: u32 = 0x1e4; // -> the loaded heade
 // Historical values used only by the reference traces.
 #[cfg(test)]
 mod recorded_calls {
-    pub const EE_SCREENS_GAME_LE_LOCK: u32 = 0x1c0;
     pub const EE_SCREENS_GAME_LE_PLAYER_INFO: u32 = 0x1c2;
     pub const EE_SCREENS_GAME_LE_SEND_OPTION: u32 = 0x1c3;
     pub const EE_SCREENS_GAME_LE_SET_OPTION: u32 = 0x1c4;
@@ -147,12 +146,6 @@ pub const EE_SCREENS_TEXT_LE_MISSING: u32 = 0x69; // the last check's missing li
 pub const EE_SCREENS_TEXT_LE_BOOT_QUESTION: u32 = 0x6a; // put: the boot question on the slot copy
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_CHECK_LABEL: u32 = 0x6b; // (control) a check box's text label's first line; none: missing
-/// The lock on the lobby's options.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OptionsLock {
-    Read,
-    Write,
-}
 
 /// Where a slot or the options are read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -477,8 +470,6 @@ pub enum LobbyCall {
     ComboSelect { control: u32, line: u32 },
     TriggerHere { control: u32, trigger: Fire, event: Option<LobbyEvent> },
     Trigger { form: u32, control: u32, trigger: Fire, event: Option<LobbyEvent> },
-    Lock(OptionsLock),
-    Unlock(OptionsLock),
     Rule(LobbyRule),
     IsServer,
     PlayerInfo { field: SlotField, slot: u32, value: u32 },
@@ -558,10 +549,6 @@ impl LobbyCall {
     /// The original recording includes game operations and boot answers too.
     pub(crate) fn host_fields(self) -> (u32, [u32; 4]) {
         match self {
-            Self::Lock(OptionsLock::Read) => (EE_SCREENS_GAME_LE_LOCK, [0, 0, 0, 0]),
-            Self::Unlock(OptionsLock::Read) => (EE_SCREENS_GAME_LE_LOCK, [1, 0, 0, 0]),
-            Self::Lock(OptionsLock::Write) => (EE_SCREENS_GAME_LE_LOCK, [2, 0, 0, 0]),
-            Self::Unlock(OptionsLock::Write) => (EE_SCREENS_GAME_LE_LOCK, [3, 0, 0, 0]),
             Self::Rule(rule) => {
                 let [table, index] = rule.host_fields();
                 (EE_SCREENS_GAME_LE_RULE, [table, index, 0, 0])
@@ -736,42 +723,6 @@ fn trigger<H: LobbyHost + ?Sized>(
     } else {
         h.call(form, LobbyCall::Trigger { form, control, trigger: fire, event }, sim_world);
     }
-}
-/// Keep each lock paired with its release at the point where we enter the host.
-impl OptionsLock {
-    fn acquire<H: LobbyHost + ?Sized>(self, h: &mut H, world: &mut ee_sim::World) {
-        h.call(LE_FORM_LOBBY, LobbyCall::Lock(self), world);
-    }
-
-    fn release<H: LobbyHost + ?Sized>(self, h: &mut H, world: &mut ee_sim::World) {
-        h.call(LE_FORM_LOBBY, LobbyCall::Unlock(self), world);
-    }
-}
-pub(crate) fn read_options<H: LobbyHost + ?Sized, R>(
-    h: &mut H,
-    run: impl FnOnce(&mut H, &mut ee_sim::World) -> R,
-    sim_world: &mut ee_sim::World,
-) -> R {
-    crate::ui_host::game_calls::with_lobby_options(
-        h,
-        |h, sim_world| OptionsLock::Read.acquire(h, sim_world),
-        |h, sim_world| OptionsLock::Read.release(h, sim_world),
-        run,
-        sim_world,
-    )
-}
-fn write_options<H: LobbyHost + ?Sized>(
-    h: &mut H,
-    run: impl FnOnce(&mut H, &mut ee_sim::World),
-    sim_world: &mut ee_sim::World,
-) {
-    crate::ui_host::game_calls::with_lobby_options(
-        h,
-        |h, sim_world| OptionsLock::Write.acquire(h, sim_world),
-        |h, sim_world| OptionsLock::Write.release(h, sim_world),
-        run,
-        sim_world,
-    );
 }
 fn rule<H: LobbyHost + ?Sized>(h: &mut H, rule: LobbyRule, sim_world: &mut ee_sim::World) -> u32 {
     h.call(LE_FORM_LOBBY, LobbyCall::Rule(rule), sim_world)
@@ -1019,15 +970,9 @@ pub fn update_player<H: LobbyHost + ?Sized>(
     part: Option<SlotField>,
     sim_world: &mut ee_sim::World,
 ) {
-    read_options(
-        h,
-        |h, sim_world| {
-            let p = lobby_player(h, slot as u32, sim_world);
-            let host = lobby_player(h, 0, sim_world);
-            show_player(h, s, &p, &host, part, sim_world);
-        },
-        sim_world,
-    );
+    let p = lobby_player(h, slot as u32, sim_world);
+    let host = lobby_player(h, 0, sim_world);
+    show_player(h, s, &p, &host, part, sim_world);
 }
 
 // ---- the game options
@@ -1211,30 +1156,18 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
 
 /// `LobbyUpdateGameOptions`: the options shown from the lobby options.
 pub fn update_game_options<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    read_options(
-        h,
-        |h, sim_world| {
-            let host = lobby_player(h, 0, sim_world);
-            show_game_options(h, LobbySource::Lobby, &host, sim_world);
-        },
-        sim_world,
-    );
+    let host = lobby_player(h, 0, sim_world);
+    show_game_options(h, LobbySource::Lobby, &host, sim_world);
 }
 
 /// `LobbyRefresh`: every slot and the options, then the form.
 fn refresh<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) {
-    read_options(
-        h,
-        |h, sim_world| {
-            let host = lobby_player(h, 0, sim_world);
-            for i in 0..16 {
-                let p = lobby_player(h, i, sim_world);
-                show_player(h, s, &p, &host, None, sim_world);
-            }
-            show_game_options(h, LobbySource::Lobby, &host, sim_world);
-        },
-        sim_world,
-    );
+    let host = lobby_player(h, 0, sim_world);
+    for i in 0..16 {
+        let p = lobby_player(h, i, sim_world);
+        show_player(h, s, &p, &host, None, sim_world);
+    }
+    show_game_options(h, LobbySource::Lobby, &host, sim_world);
     update_form(h, s, sim_world);
 }
 
@@ -1272,29 +1205,23 @@ pub fn update_form<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim
     if h.call(F, LobbyCall::FormVisible(F), sim_world) == 0 {
         return;
     }
-    read_options(
-        h,
-        |h, sim_world| {
-            let titles = h.epoch_titles(sim_world);
-            update_epoch_end(h, &titles, sim_world);
-            let o = h.options(LobbySource::Lobby, sim_world);
-            let mut end = o.epoch_end;
-            if o.epoch_start != titles.count {
-                end = end.wrapping_sub(o.epoch_start);
-            }
-            select(h, F, LE_EPOCH_END, end as u32, sim_world);
-            for i in 0..16 {
-                if lobby_player(h, i, sim_world).r.is_local {
-                    set_player_events(h, s, i as u32, sim_world);
-                }
-            }
-            if is_server(h, sim_world) {
-                set_game_option_events(h, sim_world);
-                set_host_events(h, sim_world);
-            }
-        },
-        sim_world,
-    );
+    let titles = h.epoch_titles(sim_world);
+    update_epoch_end(h, &titles, sim_world);
+    let o = h.options(LobbySource::Lobby, sim_world);
+    let mut end = o.epoch_end;
+    if o.epoch_start != titles.count {
+        end = end.wrapping_sub(o.epoch_start);
+    }
+    select(h, F, LE_EPOCH_END, end as u32, sim_world);
+    for i in 0..16 {
+        if lobby_player(h, i, sim_world).r.is_local {
+            set_player_events(h, s, i as u32, sim_world);
+        }
+    }
+    if is_server(h, sim_world) {
+        set_game_option_events(h, sim_world);
+        set_host_events(h, sim_world);
+    }
 }
 
 /// `LobbySetPlayerEvents`: a slot's type, colour (both clicks: the slot's default colour), team and ready events.
@@ -1512,41 +1439,35 @@ fn find_file<H: LobbyHost + ?Sized>(
     let mut done = false;
     let mut result: i32 = 1;
     let mut name = Vec::new();
-    write_options(
-        h,
-        |h, sim_world| {
-            let selection = h.call(
-                LE_FORM_LOAD,
-                LobbyCall::FormListSelected { list_form: LE_FORM_LOAD + 1, control: LE_LOAD_LIST },
-                sim_world,
-            );
-            if selection != u32::MAX {
-                let picked = h.text(LE_FORM_LOAD, LobbyText::SelectedFile(selection), sim_world);
-                let file = [&picked[..], extension].concat();
-                let outcome = h.check_file(LobbyLoad::Lobby(load_type), &file, directory, sim_world);
-                match outcome {
-                    LoadOutcome::Loaded => {
-                        name = picked;
-                        h.call(
-                            LE_FORM_LOBBY,
-                            LobbyCall::SetOption { option: LobbyOption::LoadType, value: load_type },
-                            sim_world,
-                        );
-                        h.put_text(LE_FORM_LOBBY, TextTarget::MapType, &file, sim_world);
-                        apply_saved_game_options(h, sim_world);
-                        result = rebuild_players(h, s, sim_world);
-                        done = true;
-                    }
-                    LoadOutcome::Mismatch => {
-                        load_problem(h, outcome, sim_world);
-                        result = LE_LOAD_ERROR;
-                    }
-                    LoadOutcome::NotFound | LoadOutcome::ReadError => load_problem(h, outcome, sim_world),
-                }
-            }
-        },
+    let selection = h.call(
+        LE_FORM_LOAD,
+        LobbyCall::FormListSelected { list_form: LE_FORM_LOAD + 1, control: LE_LOAD_LIST },
         sim_world,
     );
+    if selection != u32::MAX {
+        let picked = h.text(LE_FORM_LOAD, LobbyText::SelectedFile(selection), sim_world);
+        let file = [&picked[..], extension].concat();
+        let outcome = h.check_file(LobbyLoad::Lobby(load_type), &file, directory, sim_world);
+        match outcome {
+            LoadOutcome::Loaded => {
+                name = picked;
+                h.call(
+                    LE_FORM_LOBBY,
+                    LobbyCall::SetOption { option: LobbyOption::LoadType, value: load_type },
+                    sim_world,
+                );
+                h.put_text(LE_FORM_LOBBY, TextTarget::MapType, &file, sim_world);
+                apply_saved_game_options(h, sim_world);
+                result = rebuild_players(h, s, sim_world);
+                done = true;
+            }
+            LoadOutcome::Mismatch => {
+                load_problem(h, outcome, sim_world);
+                result = LE_LOAD_ERROR;
+            }
+            LoadOutcome::NotFound | LoadOutcome::ReadError => load_problem(h, outcome, sim_world),
+        }
+    }
     if done {
         h.call(LE_FORM_LOAD, LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: None }, sim_world);
         h.call(LE_FORM_LOAD, LobbyCall::Pop, sim_world);
@@ -1703,8 +1624,7 @@ fn is_color_unique<H: LobbyHost + ?Sized>(h: &mut H, colour: u32, sim_world: &ee
 
 // ---- the option events
 
-/// An option event's change (ee_screens lobby_options.rs option_change): each message sent and its value stored,
-/// under the options' write lock (the caller's).
+/// An option event's change (ee_screens lobby_options.rs option_change): each message sent and its value stored.
 fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: LobbyOption, selection: u32, sim_world: &mut ee_sim::World) {
     let o = h.options(LobbySource::Lobby, sim_world);
     let titles = h.epoch_titles(sim_world);
@@ -1723,18 +1643,12 @@ fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: LobbyOption, selectio
         h.call(LE_FORM_LOBBY, LobbyCall::SetOption { option: m.option, value: m.value as u32 }, sim_world);
     }
 }
-/// A check box option's event: its state, under the write lock.
+/// A check box option's event: its state.
 fn change_flag<H: LobbyHost + ?Sized>(h: &mut H, option: LobbyOption, control: u32, sim_world: &mut ee_sim::World) {
-    write_options(
-        h,
-        |h, sim_world| {
-            let checked = h.call(LE_FORM_EVENT, LobbyCall::Checkbox(control), sim_world);
-            change_option(h, option, checked, sim_world);
-        },
-        sim_world,
-    );
+    let checked = h.call(LE_FORM_EVENT, LobbyCall::Checkbox(control), sim_world);
+    change_option(h, option, checked, sim_world);
 }
-/// A combo box option's event: its selection (none: nothing, not even the lock), under the write lock.
+/// A combo box option's event: its selection (none: nothing).
 fn change_selection<H: LobbyHost + ?Sized>(
     h: &mut H,
     option: LobbyOption,
@@ -1745,13 +1659,7 @@ fn change_selection<H: LobbyHost + ?Sized>(
     if !ok {
         return;
     }
-    write_options(
-        h,
-        |h, sim_world| {
-            change_option(h, option, selection, sim_world);
-        },
-        sim_world,
-    );
+    change_option(h, option, selection, sim_world);
 }
 
 /// Step the player colour up or down, wrapping in 16, and send it.
@@ -1762,32 +1670,26 @@ fn change_colour<H: LobbyHost + ?Sized>(
     up: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    write_options(
-        h,
-        |h, sim_world| {
-            let mut p = lobby_player(h, control.wrapping_sub(LE_COLOUR) as u32, sim_world);
-            let colour = {
-                let mut st = s.borrow_mut();
-                let c = &mut st.colours[control.wrapping_sub(LE_COLOUR) as usize];
-                *c = if up {
-                    if c.wrapping_add(1) >= 16 {
-                        0
-                    } else {
-                        *c + 1
-                    }
-                } else if *c == 0 {
-                    15
-                } else {
-                    *c - 1
-                };
-                *c
-            };
-            p.r.color = colour;
-            player_info(h, SlotField::Colour, p.r.slot, p.r.color as u32, sim_world);
-            put_lobby_player(h, p.r.slot, &p, sim_world);
-        },
-        sim_world,
-    );
+    let mut p = lobby_player(h, control.wrapping_sub(LE_COLOUR) as u32, sim_world);
+    let colour = {
+        let mut st = s.borrow_mut();
+        let c = &mut st.colours[control.wrapping_sub(LE_COLOUR) as usize];
+        *c = if up {
+            if c.wrapping_add(1) >= 16 {
+                0
+            } else {
+                *c + 1
+            }
+        } else if *c == 0 {
+            15
+        } else {
+            *c - 1
+        };
+        *c
+    };
+    p.r.color = colour;
+    player_info(h, SlotField::Colour, p.r.slot, p.r.color as u32, sim_world);
+    put_lobby_player(h, p.r.slot, &p, sim_world);
 }
 
 /// `EEUIELEChangePlayerType`: the host asks before booting a human from a slot, other changes apply and are sent at
@@ -1798,146 +1700,126 @@ fn change_player_type<H: LobbyHost + ?Sized>(
     control: u32,
     sim_world: &mut ee_sim::World,
 ) {
-    write_options(
-        h,
-        |h, sim_world| {
-            let mut p = lobby_player(h, control.wrapping_sub(LE_TYPE) as u32, sim_world);
-            let (ok, selection) = h.selection(LE_FORM_EVENT, control);
-            if ok {
-                let mut selection = selection as u32;
-                let mut ask = false;
-                let mut changed = false;
-                if is_server(h, sim_world) && !p.r.is_local {
-                    let mut menu = s.borrow().menus[p.r.slot as usize];
-                    // (a line past the menu's: no known kind)
-                    let kind_of = |menu: Option<TypeMenu>, line| {
-                        menu.and_then(|menu| menu.kind_of(line)).unwrap_or(PlayerKind::Unknown)
-                    };
-                    changed = kind_of(menu, selection) != p.r.kind;
-                    if changed {
-                        if p.r.kind.is_person() {
-                            ask = true;
-                            // a joined human's box lists its name first: skip that entry and map the rest through
-                            // the same menu without the name; picking the name changes nothing
-                            if let Some(without) = menu.and_then(TypeMenu::without_name) {
-                                if selection == 0 {
-                                    changed = false;
-                                }
-                                selection = selection.wrapping_sub(1);
-                                menu = Some(without);
-                            }
+    let mut p = lobby_player(h, control.wrapping_sub(LE_TYPE) as u32, sim_world);
+    let (ok, selection) = h.selection(LE_FORM_EVENT, control);
+    if ok {
+        let mut selection = selection as u32;
+        let mut ask = false;
+        let mut changed = false;
+        if is_server(h, sim_world) && !p.r.is_local {
+            let mut menu = s.borrow().menus[p.r.slot as usize];
+            // (a line past the menu's: no known kind)
+            let kind_of =
+                |menu: Option<TypeMenu>, line| menu.and_then(|menu| menu.kind_of(line)).unwrap_or(PlayerKind::Unknown);
+            changed = kind_of(menu, selection) != p.r.kind;
+            if changed {
+                if p.r.kind.is_person() {
+                    ask = true;
+                    // a joined human's box lists its name first: skip that entry and map the rest through
+                    // the same menu without the name; picking the name changes nothing
+                    if let Some(without) = menu.and_then(TypeMenu::without_name) {
+                        if selection == 0 {
+                            changed = false;
                         }
-                        if changed {
-                            p.r.kind = kind_of(menu, selection);
-                        }
-                    }
-                } else {
-                    match p.r.kind {
-                        PlayerKind::Human => changed = selection != 0,
-                        PlayerKind::Observer => changed = selection != 1,
-                        _ => {}
-                    }
-                    if changed {
-                        match selection {
-                            0 => p.r.kind = PlayerKind::Human,
-                            1 => p.r.kind = PlayerKind::Observer,
-                            _ => {}
-                        }
+                        selection = selection.wrapping_sub(1);
+                        menu = Some(without);
                     }
                 }
                 if changed {
-                    if ask {
-                        h.put_player(LobbySource::Boot, 0, &p, sim_world);
-                        let text = h.string(LE_IDS_BOOT);
-                        h.put_text(LE_FORM_LOBBY, TextTarget::BootQuestion, &text, sim_world);
-                    } else {
-                        put_lobby_player(h, p.r.slot, &p, sim_world);
-                        let host = lobby_player(h, 0, sim_world);
-                        show_player(h, s, &p, &host, Some(SlotField::Kind), sim_world);
-                        player_info(h, SlotField::Kind, p.r.slot, p.r.kind as u32, sim_world);
-                    }
+                    p.r.kind = kind_of(menu, selection);
                 }
             }
-        },
-        sim_world,
-    );
+        } else {
+            match p.r.kind {
+                PlayerKind::Human => changed = selection != 0,
+                PlayerKind::Observer => changed = selection != 1,
+                _ => {}
+            }
+            if changed {
+                match selection {
+                    0 => p.r.kind = PlayerKind::Human,
+                    1 => p.r.kind = PlayerKind::Observer,
+                    _ => {}
+                }
+            }
+        }
+        if changed {
+            if ask {
+                h.put_player(LobbySource::Boot, 0, &p, sim_world);
+                let text = h.string(LE_IDS_BOOT);
+                h.put_text(LE_FORM_LOBBY, TextTarget::BootQuestion, &text, sim_world);
+            } else {
+                put_lobby_player(h, p.r.slot, &p, sim_world);
+                let host = lobby_player(h, 0, sim_world);
+                show_player(h, s, &p, &host, Some(SlotField::Kind), sim_world);
+                player_info(h, SlotField::Kind, p.r.slot, p.r.kind as u32, sim_world);
+            }
+        }
+    }
 }
 
 /// `EEUIELEChangeReady`: the local player ready or not (the host also its computer slots), refused on a taken colour;
 /// sent, the rows redrawn, Cancel hidden while ready.
 fn change_ready<H: LobbyHost + ?Sized>(h: &mut H, control: u32, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) {
-    write_options(
-        h,
-        |h, sim_world| {
-            let mut p = lobby_player(h, control.wrapping_sub(LE_READY) as u32, sim_world);
-            let checked = |h: &mut H, sim_world: &mut ee_sim::World| {
-                h.call(LE_FORM_EVENT, LobbyCall::Checkbox(control), sim_world) != 0
-            };
-            if checked(h, sim_world) != p.r.is_ready {
-                if checked(h, sim_world) && !is_color_unique(h, p.r.color, sim_world) {
-                    let text = h.string(LE_IDS_COLOR_TAKEN);
-                    message(h, &text, sim_world);
-                    let now = checked(h, sim_world);
-                    h.call(LE_FORM_EVENT, LobbyCall::SetCheckbox { control, checked: !now }, sim_world);
-                } else if is_server(h, sim_world) {
-                    for i in 0..16 {
-                        p = lobby_player(h, i, sim_world);
-                        if !p.r.is_local && p.r.kind != PlayerKind::Computer {
-                            continue;
-                        }
-                        p.r.is_ready = checked(h, sim_world);
-                        put_lobby_player(h, p.r.slot, &p, sim_world);
-                        player_info(h, SlotField::Ready, p.r.slot, p.r.is_ready as u32, sim_world);
-                    }
-                } else {
-                    p.r.is_ready = checked(h, sim_world);
-                    put_lobby_player(h, p.r.slot, &p, sim_world);
-                    player_info(h, SlotField::Ready, p.r.slot, p.r.is_ready as u32, sim_world);
+    let mut p = lobby_player(h, control.wrapping_sub(LE_READY) as u32, sim_world);
+    let checked =
+        |h: &mut H, sim_world: &mut ee_sim::World| h.call(LE_FORM_EVENT, LobbyCall::Checkbox(control), sim_world) != 0;
+    if checked(h, sim_world) != p.r.is_ready {
+        if checked(h, sim_world) && !is_color_unique(h, p.r.color, sim_world) {
+            let text = h.string(LE_IDS_COLOR_TAKEN);
+            message(h, &text, sim_world);
+            let now = checked(h, sim_world);
+            h.call(LE_FORM_EVENT, LobbyCall::SetCheckbox { control, checked: !now }, sim_world);
+        } else if is_server(h, sim_world) {
+            for i in 0..16 {
+                p = lobby_player(h, i, sim_world);
+                if !p.r.is_local && p.r.kind != PlayerKind::Computer {
+                    continue;
                 }
-                if is_server(h, sim_world) {
-                    p = lobby_player(h, 0, sim_world);
-                    p.r.is_ready = checked(h, sim_world);
-                    for i in 1..16 {
-                        let mut other = lobby_player(h, i, sim_world);
-                        if other.r.kind == PlayerKind::Computer {
-                            other.r.is_ready = p.r.is_ready;
-                        }
-                        show_player(h, s, &other, &p, None, sim_world);
-                    }
-                    show_player(h, s, &p, &p, None, sim_world);
-                    show_game_options(h, LobbySource::Lobby, &p, sim_world);
-                } else {
-                    let other = lobby_player(h, 0, sim_world);
-                    show_player(h, s, &p, &other, None, sim_world);
-                }
-                let ready = checked(h, sim_world);
-                show(h, LE_FORM_EVENT, LE_CANCEL, !ready, sim_world);
+                p.r.is_ready = checked(h, sim_world);
+                put_lobby_player(h, p.r.slot, &p, sim_world);
+                player_info(h, SlotField::Ready, p.r.slot, p.r.is_ready as u32, sim_world);
             }
-        },
-        sim_world,
-    );
+        } else {
+            p.r.is_ready = checked(h, sim_world);
+            put_lobby_player(h, p.r.slot, &p, sim_world);
+            player_info(h, SlotField::Ready, p.r.slot, p.r.is_ready as u32, sim_world);
+        }
+        if is_server(h, sim_world) {
+            p = lobby_player(h, 0, sim_world);
+            p.r.is_ready = checked(h, sim_world);
+            for i in 1..16 {
+                let mut other = lobby_player(h, i, sim_world);
+                if other.r.kind == PlayerKind::Computer {
+                    other.r.is_ready = p.r.is_ready;
+                }
+                show_player(h, s, &other, &p, None, sim_world);
+            }
+            show_player(h, s, &p, &p, None, sim_world);
+            show_game_options(h, LobbySource::Lobby, &p, sim_world);
+        } else {
+            let other = lobby_player(h, 0, sim_world);
+            show_player(h, s, &p, &other, None, sim_world);
+        }
+        let ready = checked(h, sim_world);
+        show(h, LE_FORM_EVENT, LE_CANCEL, !ready, sim_world);
+    }
 }
 
 /// The boot question answered yes: the slot's client booted, the slot reset (not ready, default citizens, no name or
 /// team, the classic engine) to the chosen type.
 fn boot_yes<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let mut p = h.player(LobbySource::Boot, 0, sim_world);
-    write_options(
-        h,
-        |h, sim_world| {
-            p.r.is_ready = false;
-            p.r.citizens = rule(h, LobbyRule::StartingCitizens, sim_world) as u32;
-            p.name.clear();
-            p.r.ping = 0.0;
-            p.r.team = 0;
-            p.r.engine = 0; // port: kEECPChoiceClassic
-            h.put_player(LobbySource::Boot, 0, &p, sim_world);
-            h.call(LE_FORM_LOBBY, LobbyCall::BootRefuse(p.r.kind), sim_world);
-            put_lobby_player(h, p.r.slot, &p, sim_world);
-            h.call(LE_FORM_LOBBY, LobbyCall::BootFree, sim_world);
-        },
-        sim_world,
-    );
+    p.r.is_ready = false;
+    p.r.citizens = rule(h, LobbyRule::StartingCitizens, sim_world) as u32;
+    p.name.clear();
+    p.r.ping = 0.0;
+    p.r.team = 0;
+    p.r.engine = 0; // port: kEECPChoiceClassic
+    h.put_player(LobbySource::Boot, 0, &p, sim_world);
+    h.call(LE_FORM_LOBBY, LobbyCall::BootRefuse(p.r.kind), sim_world);
+    put_lobby_player(h, p.r.slot, &p, sim_world);
+    h.call(LE_FORM_LOBBY, LobbyCall::BootFree, sim_world);
 }
 
 /// The boot question answered no: the slot's type box back on its first line.
@@ -1950,26 +1832,20 @@ fn boot_no<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
 /// `EEUIELEStart`: the game started when the checks pass: the server closed to new players, start loading sent with
 /// a random seed, the options saved as the last game's, Start hidden.
 fn start<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    read_options(
-        h,
-        |h, sim_world| {
-            if check_start(h, sim_world) {
-                let mut humans = 0u8;
-                for i in 0..16 {
-                    if lobby_player(h, i, sim_world).r.kind.is_person() {
-                        humans = humans.wrapping_add(1);
-                    }
-                }
-                h.call(LE_FORM_LOBBY, LobbyCall::StartServer, sim_world);
-                h.call(LE_FORM_LOBBY, LobbyCall::SrandTime, sim_world);
-                let seed = h.call(LE_FORM_LOBBY, LobbyCall::Rand, sim_world);
-                h.call(LE_FORM_LOBBY, LobbyCall::StartLoading { humans: humans as u32, seed }, sim_world);
-                h.call(LE_FORM_LOBBY, LobbyCall::SaveLastOptions, sim_world);
-                show(h, LE_FORM_EVENT, LE_START, false, sim_world);
+    if check_start(h, sim_world) {
+        let mut humans = 0u8;
+        for i in 0..16 {
+            if lobby_player(h, i, sim_world).r.kind.is_person() {
+                humans = humans.wrapping_add(1);
             }
-        },
-        sim_world,
-    );
+        }
+        h.call(LE_FORM_LOBBY, LobbyCall::StartServer, sim_world);
+        h.call(LE_FORM_LOBBY, LobbyCall::SrandTime, sim_world);
+        let seed = h.call(LE_FORM_LOBBY, LobbyCall::Rand, sim_world);
+        h.call(LE_FORM_LOBBY, LobbyCall::StartLoading { humans: humans as u32, seed }, sim_world);
+        h.call(LE_FORM_LOBBY, LobbyCall::SaveLastOptions, sim_world);
+        show(h, LE_FORM_EVENT, LE_START, false, sim_world);
+    }
 }
 
 /// A load screen's open event: the file list on the folder (the last name preselected), Cancel and Load hooked up
@@ -2060,7 +1936,7 @@ pub(crate) fn apply_setup<H: LobbyHost + ?Sized>(
         Command::Cancel => cancel(h, sim_world),
         Command::CycleColor { seat, back } => change_colour(h, s, LE_COLOUR + seat.index(), !back, sim_world),
         Command::Set { flag, checked } => {
-            write_options(h, |h, world| change_option(h, flag.option(), u32::from(checked), world), sim_world);
+            change_option(h, flag.option(), u32::from(checked), sim_world);
         }
         Command::Select { choice, line } => {
             let control = choice.control();
@@ -2080,7 +1956,7 @@ pub(crate) fn apply_setup<H: LobbyHost + ?Sized>(
                 Choice::Difficulty => LobbyOption::Difficulty,
                 Choice::Speed => LobbyOption::Speed,
             };
-            write_options(h, |h, world| change_option(h, option, line, world), sim_world);
+            change_option(h, option, line, sim_world);
         }
     }
 }
@@ -2090,22 +1966,16 @@ fn change_citizens<H: LobbyHost + ?Sized>(
     entity: impl FnOnce(&mut H, &mut ee_sim::World) -> u32,
     sim_world: &mut ee_sim::World,
 ) {
-    write_options(
-        h,
-        |h, sim_world| {
-            let control = entity(h, sim_world);
-            let (ok, selection) = h.selection(LE_FORM_EVENT, control);
-            if ok {
-                let mut p = lobby_player(h, control.wrapping_sub(LE_CITIZENS) as u32, sim_world);
-                if (p.r.citizens as u32).wrapping_sub(1) != selection {
-                    p.r.citizens = selection.wrapping_add(1) as u32;
-                    player_info(h, SlotField::Citizens, p.r.slot, p.r.citizens as u32, sim_world);
-                    put_lobby_player(h, p.r.slot, &p, sim_world);
-                }
-            }
-        },
-        sim_world,
-    );
+    let control = entity(h, sim_world);
+    let (ok, selection) = h.selection(LE_FORM_EVENT, control);
+    if ok {
+        let mut p = lobby_player(h, control.wrapping_sub(LE_CITIZENS) as u32, sim_world);
+        if (p.r.citizens as u32).wrapping_sub(1) != selection {
+            p.r.citizens = selection.wrapping_add(1) as u32;
+            player_info(h, SlotField::Citizens, p.r.slot, p.r.citizens as u32, sim_world);
+            put_lobby_player(h, p.r.slot, &p, sim_world);
+        }
+    }
 }
 
 fn change_engine<H: LobbyHost + ?Sized>(
@@ -2113,24 +1983,18 @@ fn change_engine<H: LobbyHost + ?Sized>(
     entity: impl FnOnce(&mut H, &mut ee_sim::World) -> u32,
     sim_world: &mut ee_sim::World,
 ) {
-    write_options(
-        h,
-        |h, sim_world| {
-            let control = entity(h, sim_world);
-            if is_server(h, sim_world) {
-                let (ok, selection) = h.selection(LE_FORM_EVENT, control);
-                if let Some(&choice) = h.engine_choices().get(selection as usize).filter(|_| ok) {
-                    let mut p = lobby_player(h, control.wrapping_sub(LE_ENGINE) as u32, sim_world);
-                    if p.r.kind == PlayerKind::Computer && p.r.engine != choice {
-                        p.r.engine = choice;
-                        player_info(h, SlotField::Engine, p.r.slot, p.r.engine as u32, sim_world);
-                        put_lobby_player(h, p.r.slot, &p, sim_world);
-                    }
-                }
+    let control = entity(h, sim_world);
+    if is_server(h, sim_world) {
+        let (ok, selection) = h.selection(LE_FORM_EVENT, control);
+        if let Some(&choice) = h.engine_choices().get(selection as usize).filter(|_| ok) {
+            let mut p = lobby_player(h, control.wrapping_sub(LE_ENGINE) as u32, sim_world);
+            if p.r.kind == PlayerKind::Computer && p.r.engine != choice {
+                p.r.engine = choice;
+                player_info(h, SlotField::Engine, p.r.slot, p.r.engine as u32, sim_world);
+                put_lobby_player(h, p.r.slot, &p, sim_world);
             }
-        },
-        sim_world,
-    );
+        }
+    }
 }
 
 fn change_team<H: LobbyHost + ?Sized>(
@@ -2138,20 +2002,14 @@ fn change_team<H: LobbyHost + ?Sized>(
     entity: impl FnOnce(&mut H, &mut ee_sim::World) -> u32,
     sim_world: &mut ee_sim::World,
 ) {
-    write_options(
-        h,
-        |h, sim_world| {
-            let control = entity(h, sim_world);
-            let mut p = lobby_player(h, control.wrapping_sub(LE_TEAM) as u32, sim_world);
-            let (ok, selection) = h.selection(LE_FORM_EVENT, control);
-            if ok {
-                p.r.team = selection as u32;
-                player_info(h, SlotField::Team, p.r.slot, p.r.team as u32, sim_world);
-                put_lobby_player(h, p.r.slot, &p, sim_world);
-            }
-        },
-        sim_world,
-    );
+    let control = entity(h, sim_world);
+    let mut p = lobby_player(h, control.wrapping_sub(LE_TEAM) as u32, sim_world);
+    let (ok, selection) = h.selection(LE_FORM_EVENT, control);
+    if ok {
+        p.r.team = selection as u32;
+        player_info(h, SlotField::Team, p.r.slot, p.r.team as u32, sim_world);
+        put_lobby_player(h, p.r.slot, &p, sim_world);
+    }
 }
 
 fn cancel<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
@@ -2167,18 +2025,12 @@ fn cancel<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
 }
 
 fn change_map_type<H: LobbyHost + ?Sized>(h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
-    write_options(
-        h,
-        |h, sim_world| {
-            let name = h.text(LE_FORM_LOBBY, LobbyText::GeneratorName(selection), sim_world);
-            let current = h.text(LE_FORM_LOBBY, LobbyText::MapType, sim_world);
-            if options::map_type_changed(&name, &current) {
-                h.put_text(LE_FORM_LOBBY, TextTarget::SendMapType(selection), &name, sim_world);
-                h.put_text(LE_FORM_LOBBY, TextTarget::MapType, &name, sim_world);
-            }
-        },
-        sim_world,
-    );
+    let name = h.text(LE_FORM_LOBBY, LobbyText::GeneratorName(selection), sim_world);
+    let current = h.text(LE_FORM_LOBBY, LobbyText::MapType, sim_world);
+    if options::map_type_changed(&name, &current) {
+        h.put_text(LE_FORM_LOBBY, TextTarget::SendMapType(selection), &name, sim_world);
+        h.put_text(LE_FORM_LOBBY, TextTarget::MapType, &name, sim_world);
+    }
 }
 
 /// The lobby's events (form 26's, form 4's lobby screens).
@@ -2203,16 +2055,10 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
         LobbyEvent::CancelLoad => {
             h.call(LE_FORM_EVENT, LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: None }, sim_world);
             h.call(LE_FORM_EVENT, LobbyCall::Pop, sim_world);
-            write_options(
-                h,
-                |h, sim_world| {
-                    let load_type = s.borrow_mut().cancel_load_type;
-                    h.call(
-                        LE_FORM_LOBBY,
-                        LobbyCall::SetOption { option: LobbyOption::LoadType, value: load_type as u32 },
-                        sim_world,
-                    );
-                },
+            let load_type = s.borrow_mut().cancel_load_type;
+            h.call(
+                LE_FORM_LOBBY,
+                LobbyCall::SetOption { option: LobbyOption::LoadType, value: load_type as u32 },
                 sim_world,
             );
             refresh(h, s, sim_world);
@@ -2250,70 +2096,58 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
             change_ready(h, control, s, sim_world);
         }
         LobbyEvent::Victory => {
-            write_options(
-                h,
-                |h, sim_world| {
-                    let control = entity(h, sim_world);
-                    let checked = h.call(LE_FORM_EVENT, LobbyCall::Checkbox(control), sim_world) != 0;
-                    if checked != h.options(LobbySource::Lobby, sim_world).victory {
-                        h.call(
-                            LE_FORM_LOBBY,
-                            LobbyCall::SendOption { option: LobbyOption::Victory, value: checked as u32 },
-                            sim_world,
-                        );
-                        h.call(
-                            LE_FORM_LOBBY,
-                            LobbyCall::SetOption { option: LobbyOption::Victory, value: checked as u32 },
-                            sim_world,
-                        );
-                    }
-                },
-                sim_world,
-            );
+            let control = entity(h, sim_world);
+            let checked = h.call(LE_FORM_EVENT, LobbyCall::Checkbox(control), sim_world) != 0;
+            if checked != h.options(LobbySource::Lobby, sim_world).victory {
+                h.call(
+                    LE_FORM_LOBBY,
+                    LobbyCall::SendOption { option: LobbyOption::Victory, value: checked as u32 },
+                    sim_world,
+                );
+                h.call(
+                    LE_FORM_LOBBY,
+                    LobbyCall::SetOption { option: LobbyOption::Victory, value: checked as u32 },
+                    sim_world,
+                );
+            }
         }
         LobbyEvent::GameType => {
             let control = entity(h, sim_world);
             let (ok, selection) = h.selection(LE_FORM_EVENT, control);
             if ok {
-                write_options(
-                    h,
-                    |h, sim_world| {
+                let load_type = h.options(LobbySource::Lobby, sim_world).load_type;
+                match options::game_type_action(selection as u32, load_type) {
+                    Some(source @ (GameSource::Scenario | GameSource::SavedGame)) => {
+                        let open = if source == GameSource::Scenario {
+                            LobbyEvent::OpenLoadScenario
+                        } else {
+                            LobbyEvent::OpenLoadSavedGame
+                        };
+                        h.call(
+                            LE_FORM_EVENT,
+                            LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: Some(open) },
+                            sim_world,
+                        );
+                        h.call(LE_FORM_EVENT, LobbyCall::Push(LE_FORM_LOAD), sim_world);
                         let load_type = h.options(LobbySource::Lobby, sim_world).load_type;
-                        match options::game_type_action(selection as u32, load_type) {
-                            Some(source @ (GameSource::Scenario | GameSource::SavedGame)) => {
-                                let open = if source == GameSource::Scenario {
-                                    LobbyEvent::OpenLoadScenario
-                                } else {
-                                    LobbyEvent::OpenLoadSavedGame
-                                };
-                                h.call(
-                                    LE_FORM_EVENT,
-                                    LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: Some(open) },
-                                    sim_world,
-                                );
-                                h.call(LE_FORM_EVENT, LobbyCall::Push(LE_FORM_LOAD), sim_world);
-                                let load_type = h.options(LobbySource::Lobby, sim_world).load_type;
-                                s.borrow_mut().cancel_load_type = load_type;
-                            }
-                            Some(GameSource::RandomMap) => {
-                                h.call(
-                                    LE_FORM_LOBBY,
-                                    LobbyCall::SendOption { option: LobbyOption::LoadType, value: 0 },
-                                    sim_world,
-                                );
-                                h.call(LE_FORM_LOBBY, LobbyCall::RandomMapOptions, sim_world);
-                                let host = lobby_player(h, 0, sim_world);
-                                show_game_options(h, LobbySource::Copy, &host, sim_world);
-                                for i in 0..16 {
-                                    let p = lobby_player(h, i, sim_world);
-                                    show_player(h, s, &p, &host, None, sim_world);
-                                }
-                            }
-                            None => {}
+                        s.borrow_mut().cancel_load_type = load_type;
+                    }
+                    Some(GameSource::RandomMap) => {
+                        h.call(
+                            LE_FORM_LOBBY,
+                            LobbyCall::SendOption { option: LobbyOption::LoadType, value: 0 },
+                            sim_world,
+                        );
+                        h.call(LE_FORM_LOBBY, LobbyCall::RandomMapOptions, sim_world);
+                        let host = lobby_player(h, 0, sim_world);
+                        show_game_options(h, LobbySource::Copy, &host, sim_world);
+                        for i in 0..16 {
+                            let p = lobby_player(h, i, sim_world);
+                            show_player(h, s, &p, &host, None, sim_world);
                         }
-                    },
-                    sim_world,
-                );
+                    }
+                    None => {}
+                }
             }
         }
         LobbyEvent::MapType => {

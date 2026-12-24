@@ -684,12 +684,9 @@ pub(crate) fn refuse_slot(server: SessionId, slot: u8) {
     with_seats(server, |seats| seats.erase(slot));
 }
 
-/// A human slot's connection quality sent to everyone (under the options' read lock).
+/// A human slot's connection quality sent to everyone (the caller holds the World).
 pub(super) fn send_ping_stat(server: SessionId, player: i64, ping: f32, owner: &crate::sim_world::WorldCell) {
     let options = super::records::lobby_options_ptr(&owner.shared());
-    let lock = &owner.lobby_lock;
-    lock.read_lock();
-    // SAFETY: the options' slot's plain members, read under the lock
     let kind = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, player as u32)).kind();
     if kind.is_person() {
         // kMessageUpdatePingStat {(unsigned char) player, the ping (a float)} to the server's local input
@@ -705,7 +702,6 @@ pub(super) fn send_ping_stat(server: SessionId, player: i64, ping: f32, owner: &
             super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUpdatePingStat as u8, &values);
         handles(server).local_input(message, 0xff).ok();
     }
-    lock.read_unlock();
 }
 
 // ---- the engine's calls out to the game (were NESynchronousServer::GameHost<EEServer>,

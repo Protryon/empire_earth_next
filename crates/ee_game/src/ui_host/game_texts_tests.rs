@@ -97,8 +97,8 @@ fn the_loads() {
     assert_eq!(
         f.calls(),
         "open_save_game_file(\"g.sav\", \"Saved Games\\\\\")\ndata_file_open(DataFile(\"9\"))\nshim_message_reset()\n\
-         validate_save_game(DataFile(\"9\"))\nlobby_options_write_lock()\nlobby_options_set_defaults()\n\
-         lobby_options_set_load_type(2)\nlobby_options_set_map_type(\"9\")\nlobby_options_write_unlock()\n\
+         validate_save_game(DataFile(\"9\"))\nlobby_options_set_defaults()\n\
+         lobby_options_set_load_type(2)\nlobby_options_set_map_type(\"9\")\n\
          load_saved_game_name_from_file(\"9\")\ngame_state_single()\ndelete_communications()\n\
          new_local_server()\nserver_start_threads()\nserver_set_load_responses(false)\nset_game_state_load_type(2)\n\
          server_stop_ping()\nserver_set_load_state(true)\nsend_scenario_start_loading()"

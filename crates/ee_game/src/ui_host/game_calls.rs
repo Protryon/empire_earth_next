@@ -1,6 +1,6 @@
 //! Direct screen operations shared by live controllers and recorded host tests.
 use crate::hud::main_form::{ControlGroup, UnitMenu};
-use crate::lobby::lobby_form::{LobbyPlayer, LobbyRule, LobbySource, OptionsLock};
+use crate::lobby::lobby_form::{LobbyPlayer, LobbyRule, LobbySource};
 use crate::menu::menu_event::MenuEvent;
 use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{
@@ -17,49 +17,6 @@ pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
     if c.gv_is_server() {
         c.server_refuse_boot(player);
     }
-}
-
-/// The host can reenter while the recursive lock is held. Each acquisition owns its own release.
-pub(crate) struct LobbyOptionsGuard<'a, H: ?Sized> {
-    pub(crate) host: &'a mut H,
-    pub(crate) world: &'a mut ee_sim::World,
-    release: Option<fn(&mut H, &mut ee_sim::World)>,
-}
-
-impl<'a, H: ?Sized> LobbyOptionsGuard<'a, H> {
-    pub(crate) fn acquire(
-        host: &'a mut H,
-        acquire: fn(&mut H, &mut ee_sim::World),
-        release: fn(&mut H, &mut ee_sim::World),
-        world: &'a mut ee_sim::World,
-    ) -> Self {
-        acquire(host, world);
-        Self { host, world, release: Some(release) }
-    }
-
-    /// Only the random-map protocol splits acquisition and release between separate host calls.
-    pub(crate) fn hand_off(mut self) {
-        self.release = None;
-    }
-}
-
-impl<H: ?Sized> Drop for LobbyOptionsGuard<'_, H> {
-    fn drop(&mut self) {
-        if let Some(release) = self.release {
-            release(self.host, self.world);
-        }
-    }
-}
-
-pub(crate) fn with_lobby_options<H: ?Sized, R>(
-    host: &mut H,
-    acquire: fn(&mut H, &mut ee_sim::World),
-    release: fn(&mut H, &mut ee_sim::World),
-    run: impl FnOnce(&mut H, &mut ee_sim::World) -> R,
-    world: &mut ee_sim::World,
-) -> R {
-    let guard = LobbyOptionsGuard::acquire(host, acquire, release, world);
-    run(guard.host, guard.world)
 }
 
 /// `gResource->GetString(id, s)` (the language strings; "" for a missing id).
@@ -107,17 +64,6 @@ pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
 
 pub(crate) fn new_civilization<C: Cpp + ?Sized>(c: &mut C) {
     c.open_civ_builder();
-}
-
-pub(crate) fn begin_random_map<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    let guard = LobbyOptionsGuard::acquire(
-        c,
-        |c, sim_world| Cpp::lobby_options_write_lock(c, sim_world),
-        |c, sim_world| Cpp::lobby_options_write_unlock(c, sim_world),
-        sim_world,
-    );
-    guard.host.options_from_last_game(guard.world);
-    guard.hand_off(); // random_map now owns the release via lobby_fill or LOBBY_END
 }
 
 /// `gCommunications` replaced by a new local server (the old one deleted), its threads started, no load
@@ -208,28 +154,20 @@ pub(crate) fn si_start_game<C: Cpp + ?Sized>(
     world_cell: &'static crate::sim_world::WorldCell,
 ) {
     // Prepare the scenario options before starting the local server.
-    with_lobby_options(
-        c,
-        |c, sim_world| Cpp::options_write_lock(c, sim_world),
-        |c, sim_world| Cpp::options_write_unlock(c, sim_world),
-        |c, sim_world| {
-            c.options_set_defaults(sim_world);
-            if campaign {
-                c.options_set_load_type(4, sim_world);
-                c.options_campaign_difficulty(sim_world);
-                c.options_campaign_name(sim_world);
-                c.options_campaign_checksum(sim_world);
-                c.options_campaign_scenario(sim_world);
-                c.options_campaign_first_map(sim_world);
-            } else {
-                c.options_set_load_type(1, sim_world);
-                c.load_scenario_name_from_intro();
-            }
-            c.options_map_type_from_intro(sim_world);
-            c.options_set_multiplayer(false, sim_world);
-        },
-        sim_world,
-    );
+    c.options_set_defaults(sim_world);
+    if campaign {
+        c.options_set_load_type(4, sim_world);
+        c.options_campaign_difficulty(sim_world);
+        c.options_campaign_name(sim_world);
+        c.options_campaign_checksum(sim_world);
+        c.options_campaign_scenario(sim_world);
+        c.options_campaign_first_map(sim_world);
+    } else {
+        c.options_set_load_type(1, sim_world);
+        c.load_scenario_name_from_intro();
+    }
+    c.options_map_type_from_intro(sim_world);
+    c.options_set_multiplayer(false, sim_world);
     new_local_server(c, world_cell);
     c.server_stop_ping();
     c.server_set_load_state(true);
@@ -241,29 +179,7 @@ pub(crate) fn cs_set_difficulty<C: Cpp + ?Sized>(c: &mut C, difficulty: i32, sim
     c.campaign_set_difficulty(difficulty);
     c.set_difficulty_level(difficulty);
     c.set_difficulty_level2(difficulty);
-    with_lobby_options(
-        c,
-        |c, sim_world| Cpp::options_write_lock(c, sim_world),
-        |c, sim_world| Cpp::options_write_unlock(c, sim_world),
-        |c, sim_world| {
-            c.options_set_difficulty(difficulty, sim_world);
-        },
-        sim_world,
-    );
-}
-
-pub(crate) fn le_lock<C: Cpp + ?Sized>(c: &mut C, lock: OptionsLock, sim_world: &mut ee_sim::World) {
-    match lock {
-        OptionsLock::Read => c.options_read_lock(sim_world),
-        OptionsLock::Write => c.options_write_lock(sim_world),
-    }
-}
-
-pub(crate) fn le_unlock<C: Cpp + ?Sized>(c: &mut C, lock: OptionsLock, sim_world: &mut ee_sim::World) {
-    match lock {
-        OptionsLock::Read => c.options_read_unlock(sim_world),
-        OptionsLock::Write => c.options_write_unlock(sim_world),
-    }
+    c.options_set_difficulty(difficulty, sim_world);
 }
 
 pub(crate) fn le_difficulty_levels<C: Cpp + ?Sized>(c: &mut C, level: i32) {
@@ -437,14 +353,6 @@ pub(crate) fn pgs_campaign_clear<C: Cpp + ?Sized>(c: &mut C) {
     c.pgs_campaign_set_name(Text::of(b""));
     c.pgs_campaign_set_first(Text::of(b""));
     c.pgs_campaign_set_description(Text::of(b""));
-}
-
-pub(crate) fn ss_lock<C: Cpp + ?Sized>(c: &mut C, acquire: bool, sim_world: &mut ee_sim::World) {
-    if acquire {
-        c.lobby_options_read_lock(sim_world);
-    } else {
-        c.lobby_options_read_unlock(sim_world);
-    }
 }
 
 /// The civilization chosen requested for the current player.

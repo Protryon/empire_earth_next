@@ -3,7 +3,7 @@
 //! sends (`EEUIELEGame*`/`EEUIELEEpochEnd`: the `EEMGameOptions` messages and the values they store), and the start
 //! check (`LobbyCheckStart`: the messages it shows and whether the game may start).
 //!
-//! The lobby controller owns the order of host calls under the options lock.
+//! The lobby controller owns the order of host calls.
 //! These rules operate on values and return plans for the controller to apply.
 
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind};

@@ -13,9 +13,7 @@ case 2 kind 17 salt 875 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 a
   mode 8 0
   opensave 'Last.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -286,8 +284,6 @@ case 25 kind 0 salt 206 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 1 
   result name 'x' scenario 'Last' campaign 0 difficulty 2 0 options 4 0 'Scenario 1 S31807' '' '' 'Last.scn' intro 0 0 0 0 file 'Long scenario name.scn' files 1 last ''
 case 26 kind 3 salt 890 loads 1 progress 0 campaign 'Scenario 1' desc 0 all 0 checksum 4 difficulty 1 intro 0 0 1 1 file 'Long scenario name.scn' media 'x' '' 'Long scenario name' '' '' '' s'Long scenario name' s'été' s'été' c'Scenario 2' list2 1 list9 1 'Zoë S31807' 'Long scenario name S31807' list300 0 'Scenario 2' 'été S31807' label4 0 label7 2 label8 0 label10 1 combo 1 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'Last' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' '' '' 'Last.scn' intro 0 0 1 1 file 'Long scenario name.scn' files 1 last ''
 case 27 kind 10 salt 975 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 0 difficulty 1 intro 0 1 1 1 file 'Long scenario name.scn' media '' 'x' 'été' '' 'été' 'Scenario 1' s'Long scenario name' s'Scenario 2' s'x' s'Last' list2 0 '' 'Scenario 2' 'Scenario 1 S31807' list9 0 'Scenario 2 S31807' 'Long scenario name' list300 0 'été S31807' 'été S31807' 'x S31807' label4 1 label7 1 label8 0 label10 2 combo 0 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEBack
@@ -420,8 +416,6 @@ case 38 kind 14 salt 803 loads 1 progress 0 campaign 'Zoë' desc 0 all 1 checksu
   result name 'Zoë' scenario 'Last' campaign 1 difficulty 2 1 options 4 1 'Scenario 1 S31807' '' '' 'Last.scn' intro 1 0 1 1 file 'Long scenario name.scn' files 1 last ''
 case 39 kind 3 salt 112 loads 1 progress 1 campaign 'x' desc 0 all 0 checksum 3 difficulty 1 intro 0 1 1 1 file 'Long scenario name.scn' media 'Scenario 1 S31807' 'Scenario 2' '' '' 'Zoë' 'été' s'Scenario 2' s'été' c'Scenario 2' c'été' c'Scenario 2' list2 0 'Zoë' list9 0 'Scenario 2 S31807' ' S31807' list300 0 label4 2 label7 1 label8 1 label10 1 combo 1 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'Last' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' '' '' 'Last.scn' intro 0 1 1 1 file 'Long scenario name.scn' files 1 last ''
 case 40 kind 6 salt 832 loads 0 progress 1 campaign 'Long scenario name' desc 1 all 1 checksum 1 difficulty 1 intro 0 0 0 0 file '' media 'Long scenario name' 'Scenario 1 S31807' 'Scenario 2' '' '' 'Scenario 1' s'' s'Zoë' list2 1 ' S31807' 'Scenario 1 S31807' list9 1 'x' 'x S31807' 'Scenario 2' list300 0 'x' 'Long scenario name S31807' 'Last' label4 1 label7 1 label8 1 label10 1 combo 0 files 0 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSEFormClose
@@ -504,8 +498,6 @@ case 44 kind 1 salt 953 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 3 
   result name 'x' scenario 'Last' campaign 1 difficulty 0 1 options 4 1 'Scenario 1 S31807' '' '' 'Last.scn' intro 0 1 1 1 file 'Scenario 1 S31807.scn' files 1 last ''
 case 45 kind 3 salt 603 loads 1 progress 1 campaign 'Long scenario name' desc 1 all 0 checksum 4 difficulty 0 intro 0 1 0 0 file 'Scenario 1 S31807.scn' media 'Last' 'Scenario 1 S31807' 'Last' '' 'Scenario 2' 'Scenario 2' c'x' c'Scenario 1 S31807' c'' list2 0 list9 0 'Long scenario name' list300 0 '' label4 0 label7 2 label8 1 label10 2 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'Last' campaign 0 difficulty 0 0 options 4 0 'Scenario 1 S31807' '' '' 'Last.scn' intro 0 1 0 0 file 'Scenario 1 S31807.scn' files 1 last ''
 case 46 kind 15 salt 562 loads 0 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 2 difficulty 2 intro 0 1 0 0 file 'Scenario 1 S31807.scn' media 'Scenario 1' 'Last' '' '' 'Long scenario name' '' s'Scenario 2' s'Long scenario name' s'Zoë' list2 1 'Scenario 1' 'Last S31807' list9 0 'Scenario 1 S31807' list300 1 'Scenario 2' 'été S31807' 'Zoë' label4 1 label7 2 label8 2 label10 1 combo 2 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEMovie
@@ -573,9 +565,7 @@ case 50 kind 17 salt 733 loads 1 progress 0 campaign 'Scenario 2' desc 1 all 1 c
   mode 8 0
   opensave 'Scenario 1 S31807.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -605,8 +595,6 @@ case 52 kind 2 salt 116 loads 1 progress 1 campaign 'Scenario 1' desc 0 all 0 ch
   result name 'Scenario 1' scenario 'Last' campaign 0 difficulty 1 0 options 4 0 'Scenario 2' 'Last' '' 'Scenario 1 S31807.scn' intro 0 0 0 0 file 'Scenario 1 S31807.scn' files 2 last ''
 case 53 kind 3 salt 224 loads 0 progress 1 campaign 'été' desc 0 all 1 checksum 3 difficulty 0 intro 0 1 0 0 file 'Scenario 1 S31807.scn' media 'Scenario 1 S31807' 'Last' '' 'Scenario 2' 'x' 'été' c'Scenario 1 S31807' list2 0 '' list9 0 'Zoë' 'Long scenario name S31807' 'Zoë' list300 0 label4 1 label7 0 label8 2 label10 2 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario 'Last' campaign 0 difficulty 0 0 options 4 0 'Scenario 2' 'Last' '' 'Scenario 1 S31807.scn' intro 0 1 0 0 file 'Scenario 1 S31807.scn' files 2 last ''
 case 54 kind 18 salt 885 loads 1 progress 0 campaign 'Zoë' desc 1 all 0 checksum 4 difficulty 2 intro 1 0 1 1 file 'Scenario 1 S31807.scn' media '' 'Last' 'Last' 'Scenario 1 S31807' 'Last' '' s'Zoë' s'Scenario 2' s'Zoë' s'Last' c'Last' list2 2 '' 'x' 'x' list9 0 '' 'Scenario 2 S31807' '' list300 1 label4 2 label7 1 label8 1 label10 0 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUISIEMouse
@@ -708,8 +696,6 @@ case 62 kind 4 salt 522 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 chec
   result name 'AOCRoman' scenario 'Last' campaign 0 difficulty 1 0 options 4 0 'Scenario 2' 'Last' '' 'Scenario 1 S31807.scn' intro 1 0 1 1 file 'Scenarios\een1ve1s_.scn' files 2 last ''
 case 63 kind 3 salt 607 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 0 difficulty 2 intro 1 0 1 1 file 'Scenarios\een1ve1s_.scn' media '' '' '' '' '' '' s'été' c'été' c'été' c'Zoë' list2 1 'Scenario 2' 'Zoë' list9 1 'Last S31807' 'Scenario 1' list300 1 'Zoë' 'été' 'x S31807' label4 2 label7 2 label8 0 label10 2 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'Last' campaign 2 difficulty 2 2 options 4 2 'Scenario 2' 'Last' '' 'Scenario 1 S31807.scn' intro 1 0 1 1 file 'Scenarios\een1ve1s_.scn' files 2 last ''
 case 64 kind 10 salt 817 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 all 0 checksum 3 difficulty 0 intro 1 0 1 0 file 'Scenarios\een1ve1s_.scn' media '' 'Scenario 1' '' 'Scenario 2' 'Zoë' 'Zoë' s'Scenario 1 S31807' list2 0 '' 'Last' list9 1 'Zoë S31807' 'Zoë' list300 0 label4 2 label7 2 label8 2 label10 1 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEBack
@@ -814,8 +800,6 @@ case 72 kind 5 salt 573 loads 1 progress 1 campaign 'été' desc 1 all 1 checksu
   result name 'été' scenario 'Last' campaign 2 difficulty 0 2 options 4 2 'Scenario 2' 'Last' '' 'Scenario 1 S31807.scn' intro 0 1 1 1 file '' files 2 last ''
 case 73 kind 3 salt 888 loads 1 progress 1 campaign 'Zoë' desc 0 all 1 checksum 4 difficulty 0 intro 0 0 0 1 file 'été.scn' media '' 'Scenario 1' '' 'Zoë' 'Last' 'Scenario 1' s'Scenario 2' s'Zoë' s'Scenario 1 S31807' list2 2 'x' 'Scenario 1 S31807' 'x' list9 0 '' list300 0 'Long scenario name' label4 2 label7 0 label8 1 label10 1 combo 0 files 3 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Zoë' scenario 'Last' campaign 0 difficulty 0 0 options 4 0 'Scenario 2' 'Last' '' 'Scenario 1 S31807.scn' intro 0 0 0 1 file 'été.scn' files 3 last ''
 case 74 kind 0 salt 280 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 1 difficulty 1 intro 0 0 0 0 file 'été.scn' media '' '' '' '' '' 'Scenario 1' list2 1 'Long scenario name S31807' 'Scenario 1 S31807 S31807' list9 2 'Scenario 1' '' 'été' list300 0 'x S31807' label4 2 label7 0 label8 1 label10 2 combo 2 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSEFormOpen
@@ -1148,13 +1132,9 @@ case 107 kind 8 salt 146 loads 1 progress 1 campaign 'été' desc 0 all 0 checks
   result name 'été' scenario 'Last' campaign 0 difficulty 1 0 options 4 0 'Scenario 2' 'Last' '' 'Scenario 1 S31807.scn' intro 0 0 1 0 file 'Scenarios\een1ve1s_Scenario 1.scn' files 3 last ''
 case 108 kind 3 salt 805 loads 1 progress 0 campaign 'Scenario 2' desc 1 all 1 checksum 1 difficulty 2 intro 0 1 0 1 file 'Scenarios\een1ve1s_Scenario 1.scn' media 'x' 'Long scenario name' 'Zoë' '' 'Scenario 1 S31807' 'Scenario 2' s'Scenario 2' s'' list2 0 'Scenario 1' list9 1 'été' '' 'Scenario 1 S31807' list300 1 'x S31807' 'x' 'x' label4 1 label7 2 label8 0 label10 1 combo 2 files 4 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 2' scenario 'Last' campaign 2 difficulty 2 2 options 4 2 'Scenario 2' 'Last' '' 'Scenario 1 S31807.scn' intro 0 1 0 1 file 'Scenarios\een1ve1s_Scenario 1.scn' files 4 last ''
 case 109 kind 3 salt 418 loads 0 progress 1 campaign 'Scenario 1' desc 1 all 1 checksum 3 difficulty 0 intro 0 0 0 0 file 'Scenarios\een1ve1s_Scenario 1.scn' media '' '' '' '' '' '' s'Scenario 2' list2 0 'Last' list9 0 'Zoë' list300 2 'été' 'Scenario 1' '' label4 2 label7 1 label8 2 label10 0 combo 0 files 4 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'Last' campaign 0 difficulty 0 0 options 4 0 'Scenario 2' 'Last' '' 'Scenario 1 S31807.scn' intro 0 0 0 0 file 'Scenarios\een1ve1s_Scenario 1.scn' files 4 last ''
 case 110 kind 5 salt 841 loads 1 progress 1 campaign 'Zoë' desc 1 all 0 checksum 3 difficulty 2 intro 1 1 0 1 file '' media 'Last' 'été' '' 'Scenario 1' 'Scenario 2' 'Last' s'x' s'Scenario 2' list2 1 'Long scenario name S31807' 'Last' 'x' list9 0 'été S31807' 'Long scenario name' 'Scenario 1 S31807' list300 0 '' label4 2 label7 0 label8 0 label10 0 combo 2 files 3 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEBack
@@ -1293,9 +1273,7 @@ case 123 kind 17 salt 714 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 1 
   mode 8 0
   opensave 'Scenario 1.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -1663,8 +1641,6 @@ case 156 kind 11 salt 45 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 
   result name 'Scenario 1 S31807' scenario 'Last' campaign 0 difficulty 1 0 options 1 0 'Scenario 2' 'Last' '' 'Scenario 1.scn' intro 0 1 1 0 file '' files 1 last 'Scenario 1'
 case 157 kind 3 salt 267 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 all 0 checksum 1 difficulty 2 intro 1 0 1 1 file '' media 'x' 'Scenario 2' 'x' '' 'Scenario 2' '' s'Scenario 1 S31807' s'' c'Zoë' list2 0 ' S31807' list9 1 'Zoë' 'Long scenario name' 'x' list300 0 'Long scenario name S31807' 'Scenario 2 S31807' label4 2 label7 1 label8 1 label10 1 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1 S31807' scenario 'Last' campaign 0 difficulty 0 0 options 1 0 'Scenario 2' 'Last' '' 'Scenario 1.scn' intro 1 0 1 1 file '' files 1 last 'Scenario 1'
 case 158 kind 13 salt 541 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 0 difficulty 2 intro 0 0 1 0 file '' media '' '' '' '' '' '' list2 0 list9 0 '' 'x' 'Last' list300 0 'x S31807' '' 'Scenario 1 S31807 S31807' label4 0 label7 0 label8 2 label10 0 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEHistory
@@ -2097,8 +2073,6 @@ case 191 kind 11 salt 574 loads 0 progress 0 campaign 'AOCRoman' desc 0 all 0 ch
   result name 'AOCRoman' scenario 'Scenario 2' campaign 0 difficulty 1 0 options 1 0 'Scenario 2' 'Last' '' 'Scenario 1.scn' intro 0 0 1 0 file 'Scenario 1 S31807.scn' files 3 last 'Scenario 1'
 case 192 kind 3 salt 901 loads 1 progress 1 campaign '' desc 0 all 0 checksum 2 difficulty 2 intro 1 1 1 0 file 'Scenario 1 S31807.scn' media 'été' '' 'Zoë' '' '' '' s'Scenario 1 S31807' s'Scenario 1 S31807' s'Long scenario name' c'Scenario 2' c'été' c'Scenario 1 S31807' list2 0 list9 0 'Scenario 1' 'x' 'Scenario 1' list300 0 'été' 'x S31807' 'Last S31807' label4 2 label7 0 label8 0 label10 2 combo 1 files 3 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'Scenario 2' 'Last' '' 'Scenario 1.scn' intro 1 1 1 0 file 'Scenario 1 S31807.scn' files 3 last 'Scenario 1'
 case 193 kind 10 salt 3 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 1 checksum 3 difficulty 1 intro 0 0 0 0 file 'Scenario 1 S31807.scn' media '' '' 'Scenario 1 S31807' '' '' '' s'' s'Zoë' s'Scenario 2' s'Scenario 1' c'Zoë' c'Scenario 2' list2 0 '' list9 1 'Long scenario name S31807' 'x' 'x' list300 1 'Long scenario name' 'Last S31807' label4 1 label7 0 label8 1 label10 1 combo 0 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEBack
@@ -2155,8 +2129,6 @@ case 195 kind 15 salt 756 loads 1 progress 0 campaign 'Scenario 1 S31807' desc 0
   result name 'Scenario 1 S31807' scenario 'Scenario 2' campaign 1 difficulty 0 1 options 1 1 'Scenario 2' 'Last' '' 'Scenario 1.scn' intro 1 1 1 0 file '.scn' files 3 last 'Scenario 1'
 case 196 kind 3 salt 970 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 checksum 2 difficulty 0 intro 1 0 1 0 file '.scn' media '' 'été' 'Scenario 1' '' 'Scenario 2' '' s'x' s'' s'Last' c'x' c'Scenario 1' list2 0 'x' 'Long scenario name S31807' list9 0 'Long scenario name' list300 0 label4 2 label7 0 label8 1 label10 1 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 2' campaign 0 difficulty 0 0 options 1 0 'Scenario 2' 'Last' '' 'Scenario 1.scn' intro 1 0 1 0 file '.scn' files 2 last 'Scenario 1'
 case 197 kind 11 salt 240 loads 0 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 0 difficulty 1 intro 0 0 0 1 file '.scn' media 'été' 'x' '' 'Scenario 1 S31807' 'Scenario 2' '' s'été' s'Zoë' c'Zoë' list2 1 'Scenario 1' 'Scenario 1' list9 0 'Scenario 1 S31807' 'Last S31807' list300 0 label4 0 label7 2 label8 2 label10 0 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEBriefing
@@ -2420,8 +2392,6 @@ case 224 kind 18 salt 598 loads 1 progress 1 campaign 'été' desc 0 all 0 check
   result name 'été' scenario 'Scenario 2' campaign 0 difficulty 2 0 options 1 0 'Scenario 2' 'Last' '' 'Scenario 1.scn' intro 0 1 1 1 file '' files 0 last 'Scenario 1'
 case 225 kind 3 salt 835 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 3 difficulty 2 intro 1 0 1 1 file '' media '' '' '' '' 'x' '' c'Last' c'Last' list2 0 ' S31807' 'Scenario 1' 'Scenario 1 S31807 S31807' list9 1 'Scenario 2' 'x S31807' list300 1 'x S31807' ' S31807' label4 0 label7 2 label8 2 label10 1 combo 1 files 0 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'Scenario 2' 'Last' '' 'Scenario 1.scn' intro 1 0 1 1 file '' files 0 last 'Scenario 1'
 case 226 kind 17 salt 868 loads 1 progress 0 campaign '' desc 1 all 1 checksum 1 difficulty 2 intro 1 0 1 1 file '' media 'Scenario 1' 'Last' '' '' 'Scenario 1 S31807' 'Scenario 1' s'Scenario 2' list2 0 '' list9 1 'x' 'x' 'x' list300 1 label4 1 label7 0 label8 0 label10 1 combo 0 files 0 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEStart
@@ -2445,17 +2415,13 @@ case 230 kind 17 salt 209 loads 1 progress 1 campaign 'Zoë' desc 1 all 0 checks
   mode 8 0
   opensave 'Long scenario name.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
   result name 'Zoë' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 0 0 1 1 file 'Long scenario name.scn' files 1 last 'Scenario 1'
 case 231 kind 3 salt 997 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 0 checksum 2 difficulty 0 intro 1 0 0 1 file 'Long scenario name.scn' media 'Long scenario name' '' '' 'Scenario 2' '' 'été' s'Scenario 2' s'Scenario 1' s'Scenario 1' s'x' c'Scenario 2' c'x' list2 0 'Zoë' ' S31807' list9 0 'Scenario 2 S31807' 'Scenario 1 S31807' list300 0 'x' 'Zoë' 'Scenario 1 S31807' label4 0 label7 2 label8 0 label10 1 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 2' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 1 0 0 1 file 'Long scenario name.scn' files 1 last 'Scenario 1'
 case 232 kind 0 salt 930 loads 0 progress 1 campaign 'x' desc 0 all 1 checksum 2 difficulty 2 intro 0 0 0 0 file '' media 'Scenario 1' 'Scenario 2' '' '' 'Last' '' s'Scenario 1' s'Zoë' s'' list2 0 'Scenario 2' 'Long scenario name' list9 1 'Last' 'Scenario 1 S31807' '' list300 0 '' label4 2 label7 2 label8 2 label10 1 combo 1 files 0 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEFormOpen
@@ -2589,8 +2555,6 @@ case 243 kind 10 salt 615 loads 1 progress 1 campaign 'été' desc 0 all 0 check
   result name 'été' scenario 'Scenario 2' campaign 0 difficulty 2 0 options 4 0 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 0 0 0 1 file 'Scenario 1.scn' files 2 last 'Scenario 1'
 case 244 kind 3 salt 801 loads 0 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 1 difficulty 2 intro 1 1 1 0 file 'Scenario 1.scn' media '' 'x' 'Last' '' 'Long scenario name' 'Scenario 2' s'' s'Zoë' list2 0 'Zoë S31807' 'Long scenario name' '' list9 0 ' S31807' list300 1 label4 1 label7 2 label8 0 label10 0 combo 2 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 1 1 1 0 file 'Scenario 1.scn' files 2 last 'Scenario 1'
 case 245 kind 18 salt 734 loads 0 progress 1 campaign 'Zoë' desc 0 all 1 checksum 0 difficulty 1 intro 0 0 1 1 file 'Last.scn' media 'Last' '' 'été' 'Long scenario name' '' '' s'Long scenario name' s'été' c'Long scenario name' c'Long scenario name' list2 2 'x' 'Scenario 2' 'été' list9 0 'Scenario 1 S31807 S31807' list300 1 'x' 'Long scenario name S31807' label4 2 label7 2 label8 1 label10 0 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUISIEMouse
@@ -2600,8 +2564,6 @@ case 246 kind 7 salt 92 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 1 ch
   result name 'Scenario 2' scenario 'Scenario 2' campaign 2 difficulty 0 2 options 4 2 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 1 0 1 0 file 'Last.scn' files 2 last 'Scenario 1'
 case 247 kind 3 salt 585 loads 1 progress 1 campaign 'Last' desc 1 all 0 checksum 1 difficulty 0 intro 0 1 0 1 file 'Zoë.scn' media '' '' 'Last' 'Zoë' '' 'Scenario 1' s'Long scenario name' s'x' s'Scenario 2' c'Long scenario name' c'Scenario 2' list2 0 'Scenario 1 S31807' 'Zoë' 'été' list9 0 'Scenario 1 S31807' list300 1 'été' 'été S31807' label4 2 label7 0 label8 2 label10 1 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Last' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 0 1 0 1 file 'Zoë.scn' files 2 last 'Scenario 1'
 case 248 kind 1 salt 733 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 1 difficulty 2 intro 0 1 0 1 file 'Scenario 2.scn' media 'été' 'x' '' '' 'été' '' s'x' c'x' list2 0 '' ' S31807' 'x' list9 1 'Last' 'Scenario 1 S31807' 'Zoë' list300 0 'Scenario 1 S31807' 'x' label4 0 label7 1 label8 1 label10 1 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectCampaign
@@ -2646,8 +2608,6 @@ case 249 kind 15 salt 688 loads 0 progress 0 campaign 'AOCRoman' desc 1 all 0 ch
   result name 'AOCRoman' scenario 'Scenario 2' campaign 1 difficulty 0 1 options 4 1 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 0 0 1 0 file 'Scenario 2.scn' files 1 last 'Scenario 1'
 case 250 kind 3 salt 359 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 0 checksum 2 difficulty 2 intro 1 0 0 1 file 'Scenario 2.scn' media '' '' '' '' '' '' s'x' s'x' s'Zoë' s'x' c'x' c'x' c'' list2 0 'Scenario 1 S31807' 'Zoë' list9 0 'Last' list300 0 'Long scenario name' 'Zoë' label4 0 label7 2 label8 1 label10 2 combo 2 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 1 0 0 1 file 'Scenario 2.scn' files 1 last 'Scenario 1'
 case 251 kind 6 salt 643 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 4 difficulty 0 intro 0 0 1 0 file 'Zoë.scn' media 'Last' 'été' 'Zoë' 'Scenario 1 S31807' 'Scenario 2' 'Scenario 1' c'Last' c'Scenario 1' list2 1 'Long scenario name S31807' 'Scenario 1 S31807' list9 0 'Zoë' 'Last S31807' 'Zoë S31807' list300 0 'Scenario 2' 'été S31807' 'Scenario 1 S31807' label4 1 label7 1 label8 2 label10 0 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEFormClose
@@ -2948,8 +2908,6 @@ case 279 kind 0 salt 901 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 1 che
   result name 'AOCRoman' scenario 'été' campaign 2 difficulty 1 2 options 4 2 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 0 0 1 1 file 'Scenarios\een1ve1s_été.scn' files 2 last 'Scenario 1'
 case 280 kind 3 salt 380 loads 1 progress 1 campaign 'Long scenario name' desc 1 all 1 checksum 3 difficulty 1 intro 1 0 0 0 file 'Scenario 2.scn' media '' 'été' '' '' 'x' 'Zoë' s'Scenario 2' s'Last' s'Scenario 1' c'Scenario 2' c'Scenario 1 S31807' c'Scenario 2' list2 0 'Scenario 1 S31807' list9 0 'été' 'Scenario 2' list300 0 '' label4 1 label7 1 label8 1 label10 2 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 1 0 0 0 file 'Scenario 2.scn' files 2 last 'Scenario 1'
 case 281 kind 7 salt 450 loads 1 progress 0 campaign 'Scenario 1 S31807' desc 1 all 1 checksum 1 difficulty 1 intro 0 1 1 1 file 'Scenario 2.scn' media '' 'Scenario 2' '' 'Last' 'x' '' s'' s'Long scenario name' c'Long scenario name' list2 1 'Scenario 1 S31807' 'Long scenario name' 'Zoë' list9 0 'x' list300 1 label4 0 label7 1 label8 1 label10 1 combo 1 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   closeform 999
@@ -3137,8 +3095,6 @@ case 299 kind 16 salt 347 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1
   result name 'Scenario 1 S31807' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 1 0 1 0 file '' files 1 last 'Scenario 1'
 case 300 kind 3 salt 941 loads 1 progress 1 campaign '' desc 0 all 0 checksum 2 difficulty 0 intro 0 1 0 1 file '' media 'Long scenario name' '' 'Scenario 2' '' '' 'Scenario 1' list2 0 'été' '' 'Scenario 1 S31807 S31807' list9 0 'x S31807' list300 0 '' 'Scenario 2' 'x S31807' label4 1 label7 1 label8 1 label10 2 combo 1 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'été' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 0 1 0 1 file '' files 1 last 'Scenario 1'
 case 301 kind 5 salt 984 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 2 difficulty 1 intro 0 1 0 1 file 'Long scenario name.scn' media 'Zoë' 'Scenario 1 S31807' 'x' 'Long scenario name' '' '' c'été' list2 0 'Long scenario name S31807' list9 1 '' 'été' list300 0 '' label4 0 label7 1 label8 0 label10 1 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSEBack
@@ -3754,8 +3710,6 @@ case 351 kind 12 salt 323 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 
   result name 'x' scenario 'été' campaign 1 difficulty 2 1 options 4 1 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 0 0 0 1 file 'Scenarios\een1ve1s_.scn' files 3 last 'Scenario 1'
 case 352 kind 3 salt 985 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 4 difficulty 0 intro 1 1 1 1 file 'Scenarios\een1ve1s_.scn' media '' '' '' 'Last' 'Last' '' s'Last' s'Scenario 1 S31807' c'Scenario 1 S31807' c'' c'Last' list2 0 'x S31807' list9 1 'x' 'Scenario 1 S31807' 'Last' list300 1 label4 1 label7 1 label8 1 label10 1 combo 1 files 3 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'été' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 1 1 1 1 file 'Scenarios\een1ve1s_.scn' files 3 last 'Scenario 1'
 case 353 kind 14 salt 169 loads 0 progress 1 campaign '' desc 1 all 0 checksum 4 difficulty 0 intro 0 0 0 0 file 'Scenarios\een1ve1s_.scn' media '' '' '' 'Scenario 1 S31807' 'x' 'Scenario 1' s'Scenario 2' s'Scenario 2' c'Scenario 2' list2 0 list9 1 ' S31807' 'Scenario 1 S31807' 'Zoë S31807' list300 2 'Scenario 2' 'été' 'été S31807' label4 1 label7 1 label8 0 label10 2 combo 1 files 3 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEMap
@@ -3908,8 +3862,6 @@ case 369 kind 13 salt 210 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 ch
   result name 'AOCRoman' scenario 'été' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 0 1 1 1 file '' files 2 last 'Scenario 1'
 case 370 kind 3 salt 323 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 1 checksum 4 difficulty 0 intro 0 1 1 1 file '' media '' 'Zoë' 'Last' 'Long scenario name' '' 'Long scenario name' s'' c'' c'' list2 0 'Zoë' 'Long scenario name' 'Last' list9 0 'x' list300 1 'Last' 'x' label4 2 label7 1 label8 2 label10 0 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'été' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'Scenario 2' '' 'Long scenario name.scn' intro 0 1 1 1 file '' files 2 last 'Scenario 1'
 case 371 kind 8 salt 112 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 0 checksum 1 difficulty 2 intro 0 1 1 1 file '' media 'Last' 'Last' 'Long scenario name' 'Last' 'Last' 'Scenario 2' s'Scenario 1' s'Scenario 2' s'Scenario 1' list2 0 'Last' 'x' 'Scenario 1' list9 1 'Scenario 2' 'Scenario 1 S31807 S31807' list300 1 'Last' 'Zoë' label4 1 label7 2 label8 2 label10 1 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEOpen
@@ -4053,9 +4005,7 @@ case 379 kind 17 salt 25 loads 1 progress 1 campaign '' desc 1 all 1 checksum 1 
   mode 8 0
   opensave 'Scenario 2.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -4325,8 +4275,6 @@ case 398 kind 18 salt 808 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 ch
   result name 'AOCRoman' scenario 'x' campaign 0 difficulty 0 0 options 4 0 '' 'été' '' 'Scenario 2.scn' intro 0 0 0 0 file 'Scenario 1 S31807.scn' files 3 last 'Scenario 1'
 case 399 kind 3 salt 741 loads 1 progress 1 campaign 'été' desc 1 all 1 checksum 2 difficulty 0 intro 0 0 1 1 file 'Scenario 1 S31807.scn' media '' '' 'Zoë' 'Last' '' 'Last' c'x' c'Zoë' c'Last' list2 0 '' list9 1 'x' 'Scenario 1 S31807' list300 0 '' label4 1 label7 0 label8 0 label10 1 combo 2 files 3 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario 'x' campaign 2 difficulty 2 2 options 4 2 '' 'été' '' 'Scenario 2.scn' intro 0 0 1 1 file 'Scenario 1 S31807.scn' files 3 last 'Scenario 1'
 case 400 kind 10 salt 468 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 1 checksum 2 difficulty 0 intro 0 1 1 1 file 'Scenario 1 S31807.scn' media '' 'Scenario 1' 'été' '' 'x' 'x' c'Last' list2 0 'Scenario 2' list9 0 'Last' 'Zoë S31807' list300 1 'été S31807' 'Last S31807' 'été' label4 2 label7 1 label8 2 label10 2 combo 0 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEBack
@@ -4547,8 +4495,6 @@ case 418 kind 17 salt 37 loads 0 progress 1 campaign 'Scenario 2' desc 0 all 0 c
   result name 'Scenario 2' scenario 'x' campaign 2 difficulty 1 2 options 4 2 '' 'été' '' 'Scenario 2.scn' intro 0 0 0 1 file '' files 1 last 'Scenario 1'
 case 419 kind 3 salt 103 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 2 difficulty 0 intro 1 1 0 1 file '' media '' '' 'Long scenario name' 'été' '' 'Scenario 1' s'Scenario 1' c'Scenario 1' c'Long scenario name' c'Scenario 2' list2 0 'x' 'été' 'Scenario 1 S31807 S31807' list9 2 'Scenario 1 S31807' 'Last S31807' 'Scenario 1 S31807' list300 0 'Scenario 1' 'Long scenario name' label4 1 label7 1 label8 2 label10 1 combo 1 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'x' campaign 1 difficulty 1 1 options 4 1 '' 'été' '' 'Scenario 2.scn' intro 1 1 0 1 file '' files 1 last 'Scenario 1'
 case 420 kind 15 salt 554 loads 0 progress 0 campaign 'Last' desc 1 all 0 checksum 3 difficulty 1 intro 0 1 1 1 file '' media '' '' '' '' '' '' c'été' c'Scenario 2' list2 0 'Scenario 1 S31807' list9 1 'Zoë' 'Scenario 1 S31807' list300 1 label4 2 label7 1 label8 2 label10 1 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEMovie
@@ -4586,8 +4532,6 @@ case 423 kind 10 salt 226 loads 0 progress 1 campaign 'AOCRoman' desc 0 all 0 ch
   result name 'AOCRoman' scenario 'x' campaign 1 difficulty 1 1 options 4 1 '' 'été' '' 'Scenario 2.scn' intro 0 0 1 1 file '' files 0 last 'Scenario 1'
 case 424 kind 3 salt 279 loads 0 progress 1 campaign 'été' desc 1 all 0 checksum 3 difficulty 1 intro 0 0 1 1 file 'Scenario 2.scn' media 'Scenario 1' 'Last' 'x' 'Scenario 2' 'Long scenario name' 'Zoë' s'Long scenario name' s'Scenario 1' c'Long scenario name' c'x' list2 2 'été' 'été S31807' 'Scenario 1' list9 1 '' 'Long scenario name' list300 1 'Scenario 1' 'Last' label4 2 label7 2 label8 1 label10 1 combo 1 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario 'x' campaign 1 difficulty 1 1 options 4 1 '' 'été' '' 'Scenario 2.scn' intro 0 0 1 1 file 'Scenario 2.scn' files 1 last 'Scenario 1'
 case 425 kind 2 salt 591 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 all 1 checksum 1 difficulty 2 intro 1 0 1 0 file 'Scenario 2.scn' media 'Scenario 1' 'Scenario 1 S31807' 'Last' 'été' 'Zoë' 'été' s'été' s'x' s'x' list2 0 ' S31807' 'Scenario 2' 'Scenario 1' list9 0 'Scenario 2 S31807' list300 0 'Scenario 2' 'Scenario 1 S31807' label4 2 label7 0 label8 2 label10 2 combo 2 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectScenario
@@ -4603,9 +4547,7 @@ case 426 kind 17 salt 501 loads 1 progress 1 campaign '' desc 1 all 1 checksum 0
   opensave 'Scenario 2.scn' 'Scenarios\' -> 1
   findfile 'Scenario 2.scn' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -4793,8 +4735,6 @@ case 441 kind 14 salt 376 loads 1 progress 1 campaign 'été' desc 1 all 0 check
   result name 'été' scenario '' campaign 1 difficulty 2 1 options 1 1 '' 'été' '' 'Scenario 2.scn' intro 0 0 1 1 file 'Zoë.scn' files 2 last 'Scenario 2'
 case 442 kind 3 salt 739 loads 1 progress 1 campaign 'été' desc 1 all 1 checksum 1 difficulty 2 intro 0 1 0 1 file 'Zoë.scn' media 'x' 'Last' '' '' 'Scenario 2' '' s'Last' c'Scenario 1' c'Last' list2 1 'Scenario 1' 'été' 'Scenario 1 S31807' list9 1 'x' 'Scenario 1' list300 1 'Zoë' 'Last' 'x S31807' label4 0 label7 0 label8 0 label10 0 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario '' campaign 2 difficulty 2 2 options 1 2 '' 'été' '' 'Scenario 2.scn' intro 0 1 0 1 file 'Zoë.scn' files 2 last 'Scenario 2'
 case 443 kind 16 salt 914 loads 1 progress 0 campaign 'Zoë' desc 1 all 1 checksum 1 difficulty 2 intro 0 0 0 1 file 'Zoë.scn' media 'Scenario 1 S31807' 'Scenario 1' '' 'x' 'Zoë' 'Scenario 2' c'été' c'Zoë' c'Scenario 1 S31807' list2 0 'Long scenario name' 'Last' list9 2 'x' 'Long scenario name S31807' 'Zoë' list300 2 'Scenario 1' '' 'x' label4 1 label7 0 label8 2 label10 0 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIESoundOver
@@ -4850,8 +4790,6 @@ case 446 kind 14 salt 502 loads 1 progress 1 campaign 'Zoë' desc 1 all 0 checks
   result name 'Zoë' scenario '' campaign 2 difficulty 1 2 options 1 2 '' 'été' '' 'Scenario 2.scn' intro 0 1 1 1 file 'x.scn' files 1 last 'Scenario 2'
 case 447 kind 3 salt 488 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 1 checksum 3 difficulty 2 intro 1 0 0 1 file 'x.scn' media '' '' 'Last' 'Zoë' '' 'Zoë' s'' c'' list2 0 list9 1 'Last' 'Last' list300 1 label4 0 label7 2 label8 0 label10 0 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario '' campaign 0 difficulty 0 0 options 1 0 '' 'été' '' 'Scenario 2.scn' intro 1 0 0 1 file 'x.scn' files 1 last 'Scenario 2'
 case 448 kind 19 salt 430 loads 1 progress 1 campaign '' desc 1 all 1 checksum 4 difficulty 2 intro 0 0 0 0 file 'Scenario 1 S31807.scn' media '' '' '' '' '' '' s'Scenario 1' c'Scenario 1' c'Scenario 1' list2 0 'Zoë S31807' list9 0 'Long scenario name' list300 1 ' S31807' 'été S31807' label4 2 label7 1 label8 0 label10 0 combo 1 files 1 bg 19:73 'text' bg 19:129 'frame'
   formfactory 7 class EEUIESIEOpen
@@ -4953,8 +4891,6 @@ case 452 kind 16 salt 198 loads 1 progress 1 campaign '' desc 1 all 1 checksum 2
   result name '' scenario '' campaign 0 difficulty 1 0 options 1 0 '' 'été' '' 'Scenario 2.scn' intro 1 1 0 0 file '' files 0 last 'Scenario 2'
 case 453 kind 3 salt 464 loads 1 progress 1 campaign 'Scenario 1' desc 0 all 1 checksum 1 difficulty 1 intro 0 0 1 1 file '' media 'Scenario 1' '' 'Long scenario name' 'x' 'Scenario 1 S31807' 'Scenario 2' c'Scenario 1' list2 0 'Scenario 1 S31807' 'Scenario 2' 'x S31807' list9 0 'Zoë S31807' 'Scenario 1 S31807 S31807' list300 0 'été S31807' ' S31807' label4 1 label7 2 label8 2 label10 2 combo 2 files 0 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario '' campaign 2 difficulty 2 2 options 1 2 '' 'été' '' 'Scenario 2.scn' intro 0 0 1 1 file '' files 0 last 'Scenario 2'
 case 454 kind 17 salt 76 loads 1 progress 1 campaign '' desc 0 all 0 checksum 3 difficulty 1 intro 0 0 1 0 file '.scn' media '' 'Scenario 2' 'Scenario 1 S31807' 'été' 'été' 'Long scenario name' c'été' c'x' c'Scenario 1' list2 0 'été' list9 0 'Scenario 1 S31807' list300 0 'Scenario 1 S31807 S31807' label4 0 label7 2 label8 1 label10 0 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEStart
@@ -4962,9 +4898,7 @@ case 454 kind 17 salt 76 loads 1 progress 1 campaign '' desc 0 all 0 checksum 3 
   opensave '.scn' 'Scenarios\' -> 1
   findfile '.scn' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -4996,9 +4930,7 @@ case 457 kind 17 salt 288 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 1 ch
   opensave '.scn' 'Scenarios\' -> 1
   findfile '.scn' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -5124,8 +5056,6 @@ case 465 kind 19 salt 992 loads 0 progress 1 campaign 'AOCRoman' desc 1 all 1 ch
   result name 'AOCRoman' scenario '' campaign 2 difficulty 1 2 options 1 2 '' '' '' '.scn' intro 0 1 0 1 file 'Scenario 2.scn' files 1 last ''
 case 466 kind 3 salt 917 loads 0 progress 1 campaign 'Scenario 2' desc 1 all 1 checksum 0 difficulty 2 intro 0 1 1 1 file 'Scenario 2.scn' media '' '' 'Last' 'x' 'Scenario 2' 'Last' s'Zoë' c'Zoë' c'Zoë' list2 0 'Scenario 1 S31807' 'x' list9 1 'Scenario 1 S31807' 'x S31807' list300 0 'Long scenario name' ' S31807' 'Zoë' label4 0 label7 0 label8 1 label10 2 combo 1 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 2' scenario '' campaign 1 difficulty 1 1 options 1 1 '' '' '' '.scn' intro 0 1 1 1 file 'Scenario 2.scn' files 1 last ''
 case 467 kind 12 salt 482 loads 0 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 3 difficulty 0 intro 1 0 0 0 file 'Scenario 2.scn' media '' 'Zoë' '' '' 'été' '' s'Scenario 1 S31807' s'Long scenario name' c'Long scenario name' c'Long scenario name' list2 1 'Scenario 1' '' list9 0 'Scenario 1' list300 0 'Zoë' label4 0 label7 2 label8 1 label10 1 combo 1 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEHints
@@ -5343,9 +5273,7 @@ case 486 kind 17 salt 979 loads 1 progress 1 campaign 'x' desc 0 all 0 checksum 
   mode 8 0
   opensave 'Scenario 2.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -5517,8 +5445,6 @@ case 499 kind 14 salt 99 loads 1 progress 1 campaign '' desc 1 all 0 checksum 3 
   result name '' scenario 'été' campaign 1 difficulty 1 1 options 4 1 'x' 'x' '' 'Scenario 2.scn' intro 1 0 1 1 file '.scn' files 2 last ''
 case 500 kind 3 salt 711 loads 0 progress 1 campaign 'x' desc 0 all 0 checksum 4 difficulty 1 intro 1 1 0 1 file '.scn' media '' '' '' '' '' '' s'Zoë' s'Last' s'Scenario 1' s'Last' c'Last' c'Last' list2 1 'Scenario 1' 'Scenario 2' 'Scenario 1' list9 2 'Last' 'Scenario 1 S31807' 'x' list300 1 'été' 'Zoë' 'Scenario 1 S31807' label4 1 label7 1 label8 1 label10 2 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'été' campaign 0 difficulty 0 0 options 4 0 'x' 'x' '' 'Scenario 2.scn' intro 1 1 0 1 file '.scn' files 2 last ''
 case 501 kind 4 salt 812 loads 1 progress 1 campaign 'été' desc 1 all 0 checksum 4 difficulty 2 intro 0 0 0 1 file '.scn' media 'Last' '' '' 'Last' 'x' 'x' s'été' s'Long scenario name' s'Scenario 1 S31807' list2 1 'Zoë' 'été' list9 0 'Zoë' list300 2 'été' 'Scenario 1 S31807' 'Long scenario name S31807' label4 1 label7 1 label8 2 label10 1 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSEStartScenario
@@ -5534,8 +5460,6 @@ case 502 kind 5 salt 786 loads 0 progress 1 campaign 'Long scenario name' desc 0
   result name 'Long scenario name' scenario 'été' campaign 0 difficulty 1 0 options 4 0 'x' 'x' '' 'Scenario 2.scn' intro 0 0 0 0 file 'Scenarios\een1ve1s_été.scn' files 2 last ''
 case 503 kind 3 salt 790 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 0 checksum 2 difficulty 0 intro 1 0 1 0 file 'Long scenario name.scn' media '' 'Long scenario name' '' 'Zoë' '' 'Zoë' s'Zoë' s'' s'Zoë' s'Scenario 1 S31807' c'Scenario 2' list2 0 'Zoë' '' list9 0 'Scenario 1 S31807' list300 0 ' S31807' label4 1 label7 2 label8 0 label10 2 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 2' scenario 'été' campaign 0 difficulty 0 0 options 4 0 'x' 'x' '' 'Scenario 2.scn' intro 1 0 1 0 file 'Long scenario name.scn' files 2 last ''
 case 504 kind 13 salt 631 loads 0 progress 1 campaign 'Scenario 1' desc 1 all 0 checksum 2 difficulty 1 intro 0 0 1 1 file 'Scenario 1.scn' media '' 'x' 'Last' '' '' 'Long scenario name' c'Long scenario name' c'été' c'' list2 0 'Zoë' list9 1 'Scenario 2' 'Zoë' 'x' list300 1 label4 0 label7 2 label8 1 label10 2 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEHistory
@@ -5576,8 +5500,6 @@ case 505 kind 1 salt 380 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 che
   result name 'été' scenario 'été' campaign 0 difficulty 1 0 options 4 0 'x' 'x' '' 'Scenario 2.scn' intro 1 0 0 0 file 'Scenario 1.scn' files 2 last ''
 case 506 kind 3 salt 981 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 all 0 checksum 3 difficulty 0 intro 0 0 0 1 file 'Scenario 1.scn' media 'Scenario 1' 'Scenario 1 S31807' '' 'Last' 'Scenario 2' '' s'Scenario 2' s'' s'Last' c'Last' list2 0 'Scenario 1' list9 0 'Zoë S31807' list300 0 '' label4 1 label7 0 label8 2 label10 2 combo 1 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1 S31807' scenario 'été' campaign 1 difficulty 1 1 options 4 1 'x' 'x' '' 'Scenario 2.scn' intro 0 0 0 1 file 'Scenario 1.scn' files 2 last ''
 case 507 kind 19 salt 252 loads 1 progress 1 campaign 'Last' desc 1 all 1 checksum 2 difficulty 1 intro 0 0 1 1 file 'Scenario 1.scn' media '' 'Scenario 1' '' 'Scenario 1 S31807' 'été' 'Scenario 2' c'Scenario 1' list2 1 'Scenario 1 S31807' 'x' 'Zoë' list9 0 'Long scenario name S31807' list300 1 'Scenario 1 S31807' 'x' label4 0 label7 1 label8 0 label10 2 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   formfactory 7 class EEUIESIEOpen
@@ -5898,8 +5820,6 @@ case 526 kind 2 salt 934 loads 1 progress 1 campaign 'Last' desc 1 all 1 checksu
   result name 'Last' scenario '' campaign 1 difficulty 2 1 options 4 1 'x' 'x' '' 'Scenario 2.scn' intro 0 0 0 0 file '' files 1 last ''
 case 527 kind 3 salt 386 loads 1 progress 1 campaign 'Zoë' desc 1 all 1 checksum 2 difficulty 0 intro 0 0 1 0 file '' media '' '' '' '' '' '' s'été' s'' s'x' s'x' list2 2 '' '' 'Scenario 1' list9 0 'été S31807' 'Scenario 2' list300 0 'Scenario 2 S31807' 'Long scenario name S31807' label4 0 label7 0 label8 0 label10 0 combo 0 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Zoë' scenario '' campaign 0 difficulty 0 0 options 4 0 'x' 'x' '' 'Scenario 2.scn' intro 0 0 1 0 file '' files 1 last ''
 case 528 kind 5 salt 458 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 checksum 4 difficulty 2 intro 0 0 0 0 file '' media 'été' '' '' 'Scenario 1 S31807' 'été' '' s'' s'Scenario 1' c'Scenario 1' c'' c'Scenario 1' list2 1 'Scenario 1 S31807 S31807' 'Last' list9 0 'Long scenario name S31807' 'été' list300 1 label4 2 label7 2 label8 0 label10 1 combo 0 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEBack
@@ -6080,9 +6000,7 @@ case 542 kind 17 salt 851 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 1 ch
   mode 8 0
   opensave 'été.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -6104,17 +6022,13 @@ case 544 kind 13 salt 809 loads 0 progress 1 campaign 'AOCRoman' desc 0 all 0 ch
   result name 'AOCRoman' scenario '' campaign 0 difficulty 2 0 options 4 0 'AOCRoman' '' '' 'été.scn' intro 1 0 1 0 file 'été.scn' files 4 last ''
 case 545 kind 3 salt 228 loads 0 progress 0 campaign 'Scenario 1 S31807' desc 1 all 1 checksum 2 difficulty 0 intro 1 0 0 1 file 'été.scn' media '' 'été' 'Scenario 1 S31807' 'Scenario 1 S31807' 'Scenario 2' '' s'Zoë' list2 0 'x' list9 0 'Scenario 1 S31807' 'Last' list300 0 'Scenario 1 S31807' label4 1 label7 2 label8 2 label10 2 combo 2 files 4 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1 S31807' scenario '' campaign 2 difficulty 2 2 options 4 2 'AOCRoman' '' '' 'été.scn' intro 1 0 0 1 file 'été.scn' files 4 last ''
 case 546 kind 17 salt 822 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 0 difficulty 1 intro 0 0 0 0 file 'été.scn' media 'Zoë' 'Scenario 2' 'Zoë' 'Scenario 1 S31807' 'Scenario 2' '' s'Scenario 2' s'x' c'Scenario 1' c'Last' c'x' list2 1 'été' '' list9 0 'été' 'Long scenario name' list300 1 label4 0 label7 0 label8 0 label10 0 combo 2 files 4 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEStart
   mode 8 0
   opensave 'été.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -6288,8 +6202,6 @@ case 561 kind 13 salt 720 loads 1 progress 0 campaign 'Last' desc 1 all 1 checks
   result name 'Last' scenario '' campaign 2 difficulty 0 2 options 1 2 'AOCRoman' '' '' 'été.scn' intro 0 0 1 0 file 'x.scn' files 2 last 'été'
 case 562 kind 3 salt 258 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 checksum 4 difficulty 2 intro 0 0 1 0 file 'x.scn' media 'Scenario 1 S31807' 'x' 'été' 'Scenario 2' '' 'Scenario 1 S31807' s'Zoë' s'Long scenario name' s'' c'Scenario 2' c'Last' c'Long scenario name' list2 0 'Last S31807' list9 0 'Scenario 1 S31807' 'Scenario 1 S31807' 'Scenario 1' list300 1 'été S31807' 'Scenario 1' label4 0 label7 1 label8 2 label10 0 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario '' campaign 0 difficulty 0 0 options 1 0 'AOCRoman' '' '' 'été.scn' intro 0 0 1 0 file 'x.scn' files 2 last 'été'
 case 563 kind 11 salt 624 loads 1 progress 0 campaign 'été' desc 1 all 1 checksum 3 difficulty 2 intro 0 0 0 1 file 'x.scn' media 'été' '' '' 'Scenario 1 S31807' 'Long scenario name' 'Scenario 2' s'Scenario 1' s'Last' s'Long scenario name' c'Scenario 1' list2 2 'Scenario 2 S31807' '' 'Scenario 1' list9 0 'Long scenario name S31807' 'x' 'été' list300 0 'Long scenario name' 'Last S31807' label4 0 label7 0 label8 2 label10 2 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEBriefing
@@ -6436,9 +6348,7 @@ case 574 kind 17 salt 110 loads 0 progress 1 campaign 'été' desc 1 all 1 check
   mode 8 0
   opensave 'Scenarios\een1ve1s_été.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -6691,9 +6601,7 @@ case 598 kind 17 salt 236 loads 1 progress 1 campaign 'Last' desc 0 all 0 checks
   mode 8 0
   opensave 'Zoë.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -7098,8 +7006,6 @@ case 628 kind 0 salt 90 loads 1 progress 0 campaign 'Scenario 1' desc 1 all 0 ch
   result name 'Scenario 1' scenario 'Last' campaign 0 difficulty 0 0 options 1 0 'AOCRoman' '' '' 'Zoë.scn' intro 0 1 0 0 file 'Zoë.scn' files 4 last 'Zoë'
 case 629 kind 3 salt 545 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 all 1 checksum 0 difficulty 0 intro 0 0 0 1 file '' media 'été' '' 'Long scenario name' '' 'Long scenario name' '' s'Scenario 1' list2 0 '' 'Zoë' list9 0 'Scenario 2' list300 1 'Scenario 2' 'Scenario 1 S31807 S31807' 'Zoë S31807' label4 0 label7 0 label8 2 label10 1 combo 2 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1 S31807' scenario 'Last' campaign 2 difficulty 2 2 options 1 2 'AOCRoman' '' '' 'Zoë.scn' intro 0 0 0 1 file '' files 3 last 'Zoë'
 case 630 kind 13 salt 377 loads 1 progress 1 campaign 'x' desc 1 all 1 checksum 2 difficulty 1 intro 1 0 0 1 file '' media 'Last' 'été' '' '' 'Scenario 2' '' c'Last' c'Zoë' list2 0 'Last' list9 2 'Long scenario name' 'Scenario 1' 'été' list300 1 label4 1 label7 0 label8 0 label10 2 combo 2 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEHistory
@@ -7157,9 +7063,7 @@ case 635 kind 17 salt 622 loads 1 progress 1 campaign 'Zoë' desc 1 all 0 checks
   opensave 'Scenario 1.scn' 'Scenarios\' -> 1
   findfile 'Scenario 1.scn' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -7279,8 +7183,6 @@ case 643 kind 16 salt 166 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 1 
   result name 'Scenario 2' scenario 'x' campaign 2 difficulty 1 2 options 4 2 'Zoë' '' '' 'Scenario 1.scn' intro 0 0 0 0 file 'Scenario 2.scn' files 2 last 'Zoë'
 case 644 kind 3 salt 416 loads 1 progress 0 campaign 'AOCRoman' desc 1 all 0 checksum 2 difficulty 1 intro 1 1 0 1 file '' media 'Scenario 2' '' '' '' 'Scenario 1 S31807' 'Last' list2 0 'Scenario 1 S31807' list9 0 'été' 'été' list300 1 label4 0 label7 0 label8 1 label10 1 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'x' campaign 0 difficulty 0 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 1 1 0 1 file '' files 1 last 'Zoë'
 case 645 kind 18 salt 275 loads 1 progress 1 campaign 'Last' desc 1 all 0 checksum 3 difficulty 1 intro 0 0 1 0 file '' media 'x' 'Long scenario name' '' 'été' 'Last' '' s'Scenario 1' s'Long scenario name' s'Zoë' s'Scenario 1' c'Long scenario name' c'Long scenario name' c'x' list2 0 'Scenario 1' 'été' 'Scenario 1 S31807' list9 1 'Scenario 2' 'Scenario 1 S31807 S31807' list300 0 'Scenario 2 S31807' 'x' 'Scenario 1 S31807' label4 0 label7 0 label8 2 label10 0 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUISIEMouse
@@ -7315,8 +7217,6 @@ case 647 kind 18 salt 961 loads 1 progress 0 campaign 'Scenario 2' desc 0 all 0 
   result name 'Scenario 2' scenario 'x' campaign 0 difficulty 1 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 1 1 0 0 file '' files 1 last 'Zoë'
 case 648 kind 3 salt 298 loads 1 progress 1 campaign 'été' desc 1 all 1 checksum 1 difficulty 0 intro 0 1 1 0 file 'Zoë.scn' media '' 'Long scenario name' 'Long scenario name' 'x' 'Last' 'Long scenario name' s'' s'Zoë' s'Last' s'Long scenario name' list2 1 'Zoë' 'Scenario 1 S31807' list9 2 'Zoë S31807' 'Scenario 1' 'été S31807' list300 0 label4 1 label7 0 label8 2 label10 2 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario 'x' campaign 0 difficulty 0 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 0 1 1 0 file 'Zoë.scn' files 2 last 'Zoë'
 case 649 kind 1 salt 894 loads 0 progress 0 campaign 'x' desc 1 all 1 checksum 1 difficulty 0 intro 0 0 1 1 file 'Zoë.scn' media '' 'Scenario 1 S31807' '' 'Long scenario name' 'Scenario 1' '' s'Scenario 2' s'Scenario 1' s'été' c'été' list2 1 'Scenario 2' 'Scenario 2' list9 0 'x S31807' list300 1 label4 2 label7 1 label8 1 label10 1 combo 1 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectCampaign
@@ -7336,8 +7236,6 @@ case 649 kind 1 salt 894 loads 0 progress 0 campaign 'x' desc 1 all 1 checksum 1
   result name 'x S31807' scenario 'x' campaign 0 difficulty 0 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 0 0 1 1 file 'Zoë.scn' files 2 last 'Zoë'
 case 650 kind 3 salt 593 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 1 difficulty 1 intro 0 0 1 0 file 'Last.scn' media '' '' 'Scenario 2' 'Scenario 1 S31807' 'Long scenario name' '' s'Last' s'x' c'Last' c'Scenario 1' list2 0 'Scenario 2 S31807' list9 0 'été' list300 1 label4 1 label7 0 label8 1 label10 0 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'x' campaign 0 difficulty 0 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 0 0 1 0 file 'Last.scn' files 2 last 'Zoë'
 case 651 kind 5 salt 2 loads 1 progress 1 campaign 'Long scenario name' desc 1 all 0 checksum 0 difficulty 2 intro 0 1 1 0 file 'Last.scn' media 'Scenario 1 S31807' 'Zoë' 'Last' 'Long scenario name' 'Long scenario name' 'Last' s'été' s'x' s'' s'été' c'été' list2 0 'x S31807' list9 0 'Scenario 2' list300 0 '' 'Scenario 2' label4 1 label7 2 label8 2 label10 1 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSEBack
@@ -7510,8 +7408,6 @@ case 663 kind 8 salt 142 loads 0 progress 1 campaign 'AOCRoman' desc 1 all 1 che
   result name 'AOCRoman' scenario 'x' campaign 0 difficulty 1 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 0 0 0 0 file 'Zoë.scn' files 1 last 'Zoë'
 case 664 kind 3 salt 212 loads 1 progress 1 campaign 'été' desc 1 all 0 checksum 0 difficulty 1 intro 1 0 0 1 file 'Zoë.scn' media 'x' 'Long scenario name' 'Zoë' 'x' 'Zoë' 'Last' c'Zoë' list2 2 ' S31807' 'Last S31807' 'Scenario 1' list9 0 '' list300 0 label4 1 label7 1 label8 0 label10 0 combo 2 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario 'x' campaign 2 difficulty 2 2 options 4 2 'Zoë' '' '' 'Scenario 1.scn' intro 1 0 0 1 file 'Zoë.scn' files 1 last 'Zoë'
 case 665 kind 15 salt 9 loads 0 progress 0 campaign 'Scenario 1' desc 0 all 1 checksum 0 difficulty 0 intro 0 0 1 0 file 'Zoë.scn' media 'Last' 'x' 'été' 'Scenario 2' 'été' '' s'Zoë' s'Scenario 1 S31807' s'Last' s'Scenario 1 S31807' c'Last' c'Scenario 1 S31807' c'Scenario 1 S31807' list2 1 list9 1 'Zoë S31807' 'x' 'Long scenario name S31807' list300 0 'Scenario 1' label4 1 label7 1 label8 2 label10 1 combo 1 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEMovie
@@ -7965,8 +7861,6 @@ case 706 kind 14 salt 542 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 1 
   result name 'Scenario 2' scenario 'Scenario 1' campaign 2 difficulty 0 2 options 4 2 'Zoë' '' '' 'Scenario 1.scn' intro 0 0 0 1 file 'Scenarios\een1ve1s_x.scn' files 2 last 'Zoë'
 case 707 kind 3 salt 558 loads 1 progress 1 campaign 'Zoë' desc 1 all 0 checksum 3 difficulty 1 intro 0 0 0 0 file 'Scenarios\een1ve1s_x.scn' media '' '' 'Zoë' '' 'Scenario 2' '' s'Scenario 1 S31807' s'' s'x' c'' list2 0 list9 0 'x S31807' list300 0 'Last S31807' 'été S31807' label4 2 label7 2 label8 2 label10 1 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Zoë' scenario 'Scenario 1' campaign 0 difficulty 0 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 0 0 0 0 file 'Scenarios\een1ve1s_x.scn' files 2 last 'Zoë'
 case 708 kind 16 salt 364 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 checksum 2 difficulty 0 intro 0 0 0 0 file 'Scenarios\een1ve1s_x.scn' media '' '' '' '' '' '' s'Scenario 1' s'x' s'Scenario 1 S31807' s'été' c'Scenario 1 S31807' c'x' list2 0 'Scenario 1 S31807' list9 0 'Last' ' S31807' '' list300 0 'x S31807' 'Scenario 1 S31807' 'Long scenario name' label4 2 label7 1 label8 2 label10 2 combo 1 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIESoundOver
@@ -8028,8 +7922,6 @@ case 714 kind 2 salt 471 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 che
   result name 'AOCRoman' scenario 'Long scenario name' campaign 0 difficulty 0 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 0 0 0 0 file 'Scenario 1 S31807.scn' files 2 last 'Zoë'
 case 715 kind 3 salt 796 loads 1 progress 1 campaign 'Long scenario name' desc 0 all 1 checksum 1 difficulty 1 intro 0 0 0 1 file 'Scenario 1 S31807.scn' media '' '' 'x' 'Last' 'x' 'Scenario 2' c'été' list2 1 'Zoë' 'Last' 'Scenario 2' list9 0 'Scenario 1 S31807' 'x' '' list300 0 '' 'Scenario 2' label4 2 label7 1 label8 2 label10 0 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'Long scenario name' campaign 2 difficulty 2 2 options 4 2 'Zoë' '' '' 'Scenario 1.scn' intro 0 0 0 1 file 'Scenario 1 S31807.scn' files 2 last 'Zoë'
 case 716 kind 9 salt 592 loads 1 progress 1 campaign 'Last' desc 1 all 0 checksum 3 difficulty 0 intro 0 1 0 0 file 'Scenario 1 S31807.scn' media 'Zoë' '' 'Last' '' 'Scenario 2' '' s'Scenario 2' s'x' s'Scenario 2' c'x' c'x' c'x' list2 1 'Scenario 1 S31807' 'été' 'Scenario 2' list9 2 'Long scenario name' 'Long scenario name' 'Scenario 2' list300 0 label4 0 label7 1 label8 0 label10 2 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEClose
@@ -8196,8 +8088,6 @@ case 729 kind 10 salt 797 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 ch
   result name 'AOCRoman' scenario 'Long scenario name' campaign 2 difficulty 0 2 options 4 2 'Zoë' '' '' 'Scenario 1.scn' intro 1 0 0 1 file '' files 1 last 'Zoë'
 case 730 kind 3 salt 176 loads 1 progress 0 campaign 'Zoë' desc 0 all 0 checksum 3 difficulty 0 intro 0 0 1 1 file 'Scenario 1.scn' media '' '' 'Scenario 1' 'Scenario 1 S31807' 'été' '' c'Scenario 1 S31807' list2 1 '' 'Zoë' list9 0 '' list300 1 'Scenario 2' 'Scenario 1' 'Last' label4 0 label7 2 label8 1 label10 0 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Zoë' scenario 'Long scenario name' campaign 0 difficulty 0 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 0 0 1 1 file 'Scenario 1.scn' files 2 last 'Zoë'
 case 731 kind 11 salt 600 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 all 1 checksum 4 difficulty 0 intro 0 0 1 1 file 'Scenario 1.scn' media '' '' '' 'Scenario 1' 'Last' '' s'Zoë' s'Scenario 1' s'Scenario 1' c'Scenario 1' c'x' list2 0 'Last' list9 0 'Scenario 1' 'été S31807' list300 0 label4 0 label7 1 label8 0 label10 2 combo 1 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEBriefing
@@ -8312,8 +8202,6 @@ case 737 kind 1 salt 337 loads 1 progress 1 campaign 'Zoë' desc 0 all 1 checksu
   result name 'Scenario 1 S31807' scenario 'Zoë' campaign 0 difficulty 0 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 0 1 0 1 file 'Scenario 1.scn' files 4 last 'Zoë'
 case 738 kind 3 salt 836 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 2 difficulty 0 intro 0 0 0 1 file '' media 'Scenario 1' '' 'x' '' 'été' 'x' s'' s'Scenario 1' s'Zoë' s'Long scenario name' c'' c'Zoë' list2 0 list9 1 'Last' 'Scenario 1 S31807' 'Scenario 1 S31807 S31807' list300 0 'Scenario 2' label4 1 label7 2 label8 0 label10 2 combo 0 files 3 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'Zoë' campaign 0 difficulty 0 0 options 4 0 'Zoë' '' '' 'Scenario 1.scn' intro 0 0 0 1 file '' files 3 last 'Zoë'
 case 739 kind 8 salt 904 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 1 difficulty 1 intro 0 0 1 1 file '' media '' 'été' 'Scenario 1 S31807' 'x' '' '' c'' c'Scenario 2' c'Zoë' list2 1 'Scenario 2' 'Scenario 1' 'Zoë S31807' list9 1 'x' 'Scenario 1' list300 1 label4 2 label7 2 label8 1 label10 1 combo 1 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEOpen
@@ -8508,9 +8396,7 @@ case 756 kind 17 salt 610 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 ch
   mode 8 0
   opensave 'Scenarios\een1ve1s_Zoë.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -8705,8 +8591,6 @@ case 774 kind 11 salt 537 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 ch
   result name 'AOCRoman' scenario '' campaign 0 difficulty 1 0 options 4 0 'AOCRoman' '' '' 'Scenarios\een1ve1s_Zoë.scn' intro 1 1 0 0 file 'x.scn' files 2 last 'Zoë'
 case 775 kind 3 salt 715 loads 1 progress 0 campaign 'Scenario 1' desc 1 all 1 checksum 3 difficulty 2 intro 0 0 0 1 file 'x.scn' media '' '' 'été' 'x' 'Zoë' '' s'Last' s'Zoë' s'' s'Long scenario name' c'' c'' list2 0 'été' list9 1 'Last' 'Last' list300 0 'x' label4 0 label7 1 label8 2 label10 0 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario '' campaign 0 difficulty 0 0 options 4 0 'AOCRoman' '' '' 'Scenarios\een1ve1s_Zoë.scn' intro 0 0 0 1 file 'x.scn' files 2 last 'Zoë'
 case 776 kind 6 salt 516 loads 0 progress 1 campaign '' desc 1 all 1 checksum 0 difficulty 1 intro 0 0 1 0 file '.scn' media 'Zoë' 'Zoë' 'Scenario 1 S31807' '' 'Last' 'Scenario 1 S31807' c'Scenario 1 S31807' c'Zoë' list2 0 list9 1 'Scenario 1 S31807' 'Scenario 1 S31807 S31807' 'Last S31807' list300 2 'Scenario 1 S31807 S31807' 'Last' 'Scenario 1 S31807' label4 1 label7 2 label8 0 label10 0 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSEFormClose
@@ -8717,9 +8601,7 @@ case 777 kind 17 salt 678 loads 0 progress 1 campaign 'Scenario 1 S31807' desc 0
   opensave '.scn' 'Scenarios\' -> 1
   findfile '.scn' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -8749,8 +8631,6 @@ case 780 kind 11 salt 607 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 
   result name 'x' scenario '' campaign 0 difficulty 1 0 options 1 0 'AOCRoman' '' '' '.scn' intro 0 0 0 0 file 'été.scn' files 2 last ''
 case 781 kind 3 salt 319 loads 1 progress 1 campaign 'Last' desc 0 all 0 checksum 4 difficulty 2 intro 0 0 1 1 file '' media '' 'Scenario 1 S31807' 'Scenario 2' '' 'x' 'Scenario 1 S31807' s'' s'Scenario 2' s'Scenario 1' s'Scenario 2' c'Zoë' c'Scenario 1' list2 2 'Scenario 1 S31807' 'Zoë' 'Zoë' list9 0 'été' 'été S31807' 'Last S31807' list300 1 label4 1 label7 2 label8 1 label10 1 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Last' scenario '' campaign 0 difficulty 0 0 options 1 0 'AOCRoman' '' '' '.scn' intro 0 0 1 1 file '' files 1 last ''
 case 782 kind 8 salt 390 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 0 checksum 1 difficulty 2 intro 0 0 0 1 file '' media '' '' 'Last' 'Scenario 1' 'Scenario 1' 'Scenario 2' s'Scenario 1 S31807' c'Scenario 1 S31807' c'Scenario 1 S31807' c'Scenario 1 S31807' list2 0 'Scenario 1 S31807' 'Long scenario name S31807' list9 1 'Last S31807' 'Scenario 1 S31807 S31807' list300 1 'Scenario 1 S31807 S31807' 'Scenario 2' 'Last' label4 0 label7 1 label8 0 label10 1 combo 1 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEOpen
@@ -8844,8 +8724,6 @@ case 787 kind 15 salt 207 loads 0 progress 0 campaign 'Scenario 1' desc 1 all 0 
   result name 'Scenario 1' scenario '' campaign 0 difficulty 0 0 options 1 0 'AOCRoman' '' '' '.scn' intro 0 1 1 0 file '' files 2 last ''
 case 788 kind 3 salt 349 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 0 checksum 1 difficulty 2 intro 0 1 0 0 file '' media '' 'Scenario 1 S31807' '' '' 'Zoë' '' s'Zoë' c'Zoë' c'Zoë' c'Zoë' list2 0 'Scenario 2' 'x' list9 0 'été S31807' 'Last S31807' list300 0 'Scenario 2' 'Scenario 1 S31807' '' label4 2 label7 1 label8 1 label10 2 combo 1 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario '' campaign 1 difficulty 1 1 options 1 1 'AOCRoman' '' '' '.scn' intro 0 1 0 0 file '' files 2 last ''
 case 789 kind 10 salt 472 loads 0 progress 1 campaign 'AOCRoman' desc 0 all 1 checksum 4 difficulty 1 intro 0 1 0 1 file '' media 'Zoë' 'Last' '' '' '' '' s'Scenario 1' s'Scenario 1' s'Last' c'Last' c'été' list2 1 list9 1 'Zoë' 'Long scenario name' list300 0 label4 0 label7 0 label8 0 label10 0 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEBack
@@ -8938,8 +8816,6 @@ case 798 kind 13 salt 255 loads 0 progress 1 campaign 'AOCRoman' desc 1 all 0 ch
   result name 'AOCRoman' scenario 'été' campaign 1 difficulty 2 1 options 1 1 'AOCRoman' '' '' '.scn' intro 0 0 1 0 file '' files 2 last ''
 case 799 kind 3 salt 507 loads 0 progress 1 campaign 'AOCRoman' desc 0 all 1 checksum 2 difficulty 2 intro 0 0 1 1 file 'Scenario 1.scn' media '' '' 'été' '' 'Long scenario name' 'Zoë' list2 0 'Scenario 1 S31807 S31807' 'Long scenario name S31807' 'Scenario 1 S31807' list9 1 'Scenario 1 S31807' 'Long scenario name' 'Scenario 1 S31807' list300 0 ' S31807' label4 2 label7 0 label8 1 label10 1 combo 0 files 3 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'été' campaign 0 difficulty 0 0 options 1 0 'AOCRoman' '' '' '.scn' intro 0 0 1 1 file 'Scenario 1.scn' files 3 last ''
 case 800 kind 16 salt 671 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 checksum 0 difficulty 1 intro 1 0 1 1 file 'Scenario 1.scn' media 'x' '' 'Scenario 2' 'Long scenario name' 'Scenario 1' 'Long scenario name' s'Scenario 1' c'Scenario 1 S31807' c'Scenario 1' list2 1 list9 0 'été' list300 1 'Scenario 2 S31807' 'Last' label4 2 label7 1 label8 2 label10 0 combo 2 files 3 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIESoundOver
@@ -8962,8 +8838,6 @@ case 800 kind 16 salt 671 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 ch
   result name 'AOCRoman' scenario 'été' campaign 0 difficulty 1 0 options 1 0 'AOCRoman' '' '' '.scn' intro 1 0 1 0 file 'Scenario 1.scn' files 3 last ''
 case 801 kind 3 salt 247 loads 1 progress 1 campaign 'Zoë' desc 1 all 1 checksum 1 difficulty 2 intro 1 1 1 0 file '' media '' '' '' '' '' 'Scenario 2' s'x' s'Scenario 1' s'été' s'Scenario 2' c'Scenario 1' c'été' c'Scenario 1' list2 0 list9 0 'Scenario 2' list300 0 'x S31807' label4 2 label7 1 label8 2 label10 0 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Zoë' scenario 'été' campaign 2 difficulty 2 2 options 1 2 'AOCRoman' '' '' '.scn' intro 1 1 1 0 file '' files 2 last ''
 case 802 kind 7 salt 187 loads 0 progress 1 campaign '' desc 1 all 0 checksum 0 difficulty 0 intro 1 0 0 1 file '' media '' '' '' '' '' '' s'Scenario 2' s'' c'' list2 0 'Zoë' list9 0 'x' list300 1 'Zoë' 'Scenario 1' label4 0 label7 2 label8 0 label10 2 combo 2 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   closeform 999
@@ -9420,9 +9294,7 @@ case 843 kind 17 salt 760 loads 1 progress 0 campaign 'AOCRoman' desc 1 all 1 ch
   opensave 'Scenario 1.scn' 'Scenarios\' -> 1
   findfile 'Scenario 1.scn' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -9523,8 +9395,6 @@ case 852 kind 15 salt 559 loads 0 progress 1 campaign 'Zoë' desc 1 all 0 checks
   result name 'Zoë' scenario 'Scenario 1' campaign 2 difficulty 1 2 options 4 2 'AOCRoman' 'x' '' 'Scenario 1.scn' intro 0 0 1 0 file 'Zoë.scn' files 2 last ''
 case 853 kind 3 salt 143 loads 1 progress 1 campaign 'Last' desc 0 all 1 checksum 3 difficulty 2 intro 1 0 1 0 file '' media 'x' 'Scenario 2' 'Long scenario name' 'Scenario 1 S31807' 'été' '' s'Zoë' s'Zoë' c'Zoë' c'Zoë' list2 1 ' S31807' 'Long scenario name S31807' 'Scenario 2' list9 1 'Scenario 2 S31807' 'Scenario 1 S31807' list300 0 'Scenario 1 S31807' 'Zoë S31807' 'Scenario 1 S31807' label4 1 label7 0 label8 1 label10 0 combo 1 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Last' scenario 'Scenario 1' campaign 1 difficulty 1 1 options 4 1 'AOCRoman' 'x' '' 'Scenario 1.scn' intro 1 0 1 0 file '' files 1 last ''
 case 854 kind 14 salt 832 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 2 difficulty 1 intro 0 0 0 1 file 'x.scn' media '' 'Scenario 1' 'Last' 'Scenario 2' 'Long scenario name' 'été' s'x' s'été' c'x' c'Scenario 1' c'x' list2 1 'été' 'x' 'Last' list9 2 'Scenario 1' 'Zoë S31807' '' list300 1 label4 2 label7 1 label8 2 label10 2 combo 2 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEMap
@@ -9549,8 +9419,6 @@ case 857 kind 14 salt 418 loads 0 progress 1 campaign 'AOCRoman' desc 1 all 1 ch
   result name 'AOCRoman' scenario 'Scenario 1' campaign 1 difficulty 0 1 options 4 1 'AOCRoman' 'x' '' 'Scenario 1.scn' intro 0 0 0 1 file 'x.scn' files 2 last ''
 case 858 kind 3 salt 64 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 3 difficulty 2 intro 1 1 1 1 file 'x.scn' media '' '' '' '' '' '' s'x' s'' c'' c'' c'' list2 0 'Scenario 1' 'Zoë' 'Scenario 2' list9 1 'Last' 'Long scenario name S31807' list300 0 'Long scenario name' label4 1 label7 2 label8 1 label10 2 combo 2 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 1' campaign 2 difficulty 2 2 options 4 2 'AOCRoman' 'x' '' 'Scenario 1.scn' intro 1 1 1 1 file 'x.scn' files 2 last ''
 case 859 kind 4 salt 225 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 3 difficulty 2 intro 0 0 0 0 file 'x.scn' media 'été' 'x' 'Scenario 1 S31807' 'Scenario 1 S31807' 'Last' 'Zoë' s'été' c'été' c'Scenario 1' list2 1 'Last' 'Scenario 2 S31807' list9 1 'Scenario 1 S31807' 'Zoë' list300 0 'Zoë S31807' 'Scenario 1 S31807' label4 2 label7 2 label8 0 label10 2 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEStartScenario
@@ -9576,9 +9444,7 @@ case 861 kind 17 salt 55 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 0 c
   opensave 'Long scenario name.scn' 'Scenarios\' -> 1
   findfile 'Long scenario name.scn' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -9662,8 +9528,6 @@ case 867 kind 14 salt 432 loads 0 progress 1 campaign 'Last' desc 1 all 0 checks
   result name 'Last' scenario 'Scenario 1' campaign 2 difficulty 2 2 options 1 2 'AOCRoman' 'x' '' 'Long scenario name.scn' intro 0 1 1 0 file 'Long scenario name.scn' files 2 last 'Long scenario name'
 case 868 kind 3 salt 340 loads 1 progress 0 campaign 'Scenario 1 S31807' desc 1 all 0 checksum 3 difficulty 2 intro 0 0 0 0 file 'Long scenario name.scn' media '' 'Scenario 2' 'Scenario 2' 'Scenario 1 S31807' '' 'été' s'été' s'Long scenario name' c'été' list2 0 'Long scenario name' 'x S31807' list9 0 'Zoë S31807' 'Zoë' list300 2 ' S31807' 'x S31807' 'Long scenario name S31807' label4 1 label7 1 label8 2 label10 2 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1 S31807' scenario 'Scenario 1' campaign 1 difficulty 1 1 options 1 1 'AOCRoman' 'x' '' 'Long scenario name.scn' intro 0 0 0 0 file 'Long scenario name.scn' files 2 last 'Long scenario name'
 case 869 kind 1 salt 224 loads 0 progress 1 campaign 'Last' desc 1 all 0 checksum 2 difficulty 2 intro 0 0 0 1 file '' media '' '' '' '' '' '' s'Scenario 2' s'' s'x' list2 0 'été' 'été' '' list9 1 'été' 'Scenario 2 S31807' 'été' list300 1 'Scenario 1 S31807' 'Zoë S31807' 'Long scenario name' label4 0 label7 2 label8 0 label10 0 combo 2 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectCampaign
@@ -9803,8 +9667,6 @@ case 878 kind 4 salt 830 loads 1 progress 1 campaign '' desc 0 all 0 checksum 2 
   result name '' scenario 'Scenario 1' campaign 1 difficulty 0 1 options 1 1 'AOCRoman' 'x' '' 'Long scenario name.scn' intro 1 1 1 0 file 'Scenarios\een1ve1s_Last.scn' files 4 last 'Long scenario name'
 case 879 kind 3 salt 841 loads 1 progress 0 campaign 'Scenario 1 S31807' desc 1 all 1 checksum 2 difficulty 0 intro 1 0 0 0 file 'Scenarios\een1ve1s_Last.scn' media 'Long scenario name' '' 'Scenario 1 S31807' '' 'Long scenario name' 'été' s'Last' s'été' s'Scenario 1 S31807' c'Scenario 1 S31807' list2 0 'été' 'Scenario 1 S31807' list9 1 'Scenario 1 S31807' 'Zoë' '' list300 1 label4 1 label7 2 label8 2 label10 2 combo 2 files 4 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1 S31807' scenario 'Scenario 1' campaign 2 difficulty 2 2 options 1 2 'AOCRoman' 'x' '' 'Long scenario name.scn' intro 1 0 0 0 file 'Scenarios\een1ve1s_Last.scn' files 4 last 'Long scenario name'
 case 880 kind 1 salt 722 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 checksum 3 difficulty 0 intro 1 0 1 0 file 'Scenarios\een1ve1s_Last.scn' media 'Scenario 2' '' 'Last' 'x' 'Scenario 1 S31807' 'Long scenario name' s'Scenario 2' s'x' s'Zoë' s'Scenario 1 S31807' c'x' c'Zoë' c'x' list2 1 list9 0 'Scenario 2' list300 1 'Scenario 1 S31807' 'Scenario 2' 'Scenario 1' label4 0 label7 1 label8 0 label10 2 combo 1 files 4 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectCampaign
@@ -9839,8 +9701,6 @@ case 881 kind 6 salt 181 loads 1 progress 0 campaign 'été' desc 1 all 0 checks
   result name 'été' scenario 'Scenario 1' campaign 2 difficulty 1 2 options 1 2 'AOCRoman' 'x' '' 'Long scenario name.scn' intro 0 1 1 1 file 'Scenarios\een1ve1s_Last.scn' files 4 last 'Long scenario name'
 case 882 kind 3 salt 53 loads 1 progress 1 campaign 'Long scenario name' desc 1 all 0 checksum 1 difficulty 1 intro 1 1 0 0 file 'Scenarios\een1ve1s_Last.scn' media 'Scenario 1 S31807' 'Last' '' 'Scenario 1 S31807' 'Scenario 1' 'x' s'Long scenario name' s'Scenario 2' s'Scenario 1' s'Zoë' c'Scenario 1 S31807' list2 1 'Scenario 2' 'Scenario 1 S31807' 'Long scenario name' list9 0 'Zoë S31807' 'Scenario 1 S31807' 'Long scenario name' list300 0 'Scenario 1' label4 1 label7 1 label8 2 label10 1 combo 1 files 4 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'Scenario 1' campaign 1 difficulty 1 1 options 1 1 'AOCRoman' 'x' '' 'Long scenario name.scn' intro 1 1 0 0 file 'Scenarios\een1ve1s_Last.scn' files 4 last 'Long scenario name'
 case 883 kind 0 salt 165 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 all 1 checksum 3 difficulty 1 intro 1 0 1 1 file 'Scenarios\een1ve1s_Last.scn' media 'Zoë' 'été' '' 'Scenario 2' '' '' s'Scenario 2' c'Scenario 2' list2 1 list9 0 'x' list300 0 '' 'Zoë S31807' 'Last' label4 0 label7 2 label8 1 label10 2 combo 2 files 4 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEFormOpen
@@ -9896,8 +9756,6 @@ case 886 kind 2 salt 496 loads 0 progress 0 campaign 'AOCRoman' desc 1 all 0 che
   result name 'AOCRoman' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'AOCRoman' 'x' '' 'Long scenario name.scn' intro 1 0 0 0 file 'x.scn' files 4 last 'Long scenario name'
 case 887 kind 3 salt 910 loads 1 progress 0 campaign 'x' desc 1 all 1 checksum 1 difficulty 2 intro 0 0 1 1 file 'x.scn' media 'Zoë' 'Scenario 1 S31807' 'Long scenario name' 'été' 'Last' '' s'été' s'x' s'été' c'été' c'été' c'été' list2 1 'été' 'Scenario 2' list9 0 'Scenario 1 S31807' 'été' list300 1 label4 1 label7 0 label8 1 label10 2 combo 0 files 4 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'Scenario 2' campaign 0 difficulty 0 0 options 1 0 'AOCRoman' 'x' '' 'Long scenario name.scn' intro 0 0 1 1 file 'x.scn' files 4 last 'Long scenario name'
 case 888 kind 1 salt 510 loads 1 progress 1 campaign 'Long scenario name' desc 0 all 1 checksum 2 difficulty 2 intro 0 0 0 0 file 'x.scn' media 'x' '' '' '' '' 'Long scenario name' c'Zoë' c'Scenario 2' c'' list2 0 list9 2 '' '' 'Last' list300 0 'Scenario 1 S31807' 'Last S31807' 'Scenario 1 S31807' label4 2 label7 0 label8 2 label10 0 combo 1 files 4 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectCampaign
@@ -10336,9 +10194,7 @@ case 930 kind 17 salt 382 loads 1 progress 1 campaign 'x' desc 1 all 1 checksum 
   mode 8 0
   opensave 'Scenario 1 S31807.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -10410,9 +10266,7 @@ case 937 kind 17 salt 650 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 ch
   mode 8 0
   opensave 'Scenario 1 S31807.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -10630,8 +10484,6 @@ case 957 kind 15 salt 751 loads 1 progress 1 campaign '' desc 1 all 1 checksum 2
   result name '' scenario 'Long scenario name' campaign 0 difficulty 0 0 options 4 0 'AOCRoman' 'Scenario 2' '' 'Scenario 1 S31807.scn' intro 1 0 1 0 file '' files 1 last 'Scenario 1 S31807'
 case 958 kind 3 salt 110 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 0 checksum 1 difficulty 0 intro 1 0 0 1 file 'Scenario 2.scn' media 'Long scenario name' '' 'x' '' 'Zoë' '' s'Zoë' s'Scenario 2' c'Zoë' list2 1 'Zoë' 'Zoë' list9 0 'Last' list300 0 'x' ' S31807' 'Last' label4 1 label7 1 label8 0 label10 0 combo 1 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'Long scenario name' campaign 1 difficulty 1 1 options 4 1 'AOCRoman' 'Scenario 2' '' 'Scenario 1 S31807.scn' intro 1 0 0 1 file 'Scenario 2.scn' files 2 last 'Scenario 1 S31807'
 case 959 kind 8 salt 4 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 all 0 checksum 4 difficulty 0 intro 0 0 0 1 file 'Scenario 2.scn' media '' '' '' '' '' '' c'' list2 1 'Scenario 1' 'Scenario 2 S31807' 'Scenario 1' list9 1 'x S31807' 'x' list300 0 ' S31807' ' S31807' label4 2 label7 2 label8 2 label10 2 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEOpen
@@ -10657,8 +10509,6 @@ case 960 kind 2 salt 78 loads 1 progress 1 campaign 'Last' desc 0 all 0 checksum
   result name 'Last' scenario 'Long scenario name' campaign 1 difficulty 1 1 options 4 1 'AOCRoman' 'Scenario 2' '' 'Scenario 1 S31807.scn' intro 1 0 0 1 file 'Scenario 2.scn' files 1 last 'Scenario 1 S31807'
 case 961 kind 3 salt 761 loads 1 progress 1 campaign 'été' desc 1 all 0 checksum 4 difficulty 2 intro 1 0 0 1 file 'Scenario 1 S31807.scn' media '' '' 'Last' 'Scenario 2' '' 'x' s'Scenario 2' list2 0 'Zoë' 'Scenario 2' '' list9 0 'x' list300 1 'Scenario 1' 'x' label4 2 label7 1 label8 1 label10 2 combo 0 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario 'Long scenario name' campaign 0 difficulty 0 0 options 4 0 'AOCRoman' 'Scenario 2' '' 'Scenario 1 S31807.scn' intro 1 0 0 1 file 'Scenario 1 S31807.scn' files 1 last 'Scenario 1 S31807'
 case 962 kind 13 salt 238 loads 1 progress 0 campaign 'Scenario 1' desc 1 all 0 checksum 2 difficulty 0 intro 0 0 1 0 file 'Scenario 2.scn' media 'x' 'Last' '' 'Long scenario name' 'Scenario 1 S31807' 'Long scenario name' s'Scenario 1 S31807' s'Long scenario name' s'Scenario 1 S31807' s'Scenario 1' list2 0 list9 2 'été S31807' 'Long scenario name' 'été S31807' list300 0 'Scenario 1 S31807' 'Long scenario name' label4 2 label7 2 label8 2 label10 0 combo 0 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEHistory
@@ -10705,8 +10555,6 @@ case 966 kind 2 salt 508 loads 0 progress 1 campaign 'Scenario 1 S31807' desc 1 
   result name 'Scenario 1 S31807' scenario 'Long scenario name' campaign 0 difficulty 1 0 options 4 0 'AOCRoman' 'Scenario 2' '' 'Scenario 1 S31807.scn' intro 1 0 0 0 file 'Scenario 2.scn' files 1 last 'Scenario 1 S31807'
 case 967 kind 3 salt 808 loads 1 progress 0 campaign 'Zoë' desc 1 all 0 checksum 4 difficulty 2 intro 0 0 0 1 file 'Scenario 2.scn' media '' 'Long scenario name' '' 'Scenario 1 S31807' '' 'Last' s'Last' s'Zoë' s'Scenario 1' c'Last' list2 1 ' S31807' 'x' 'Zoë' list9 0 'Scenario 1' 'Long scenario name' list300 1 label4 2 label7 2 label8 1 label10 1 combo 2 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Zoë' scenario 'Long scenario name' campaign 2 difficulty 2 2 options 4 2 'AOCRoman' 'Scenario 2' '' 'Scenario 1 S31807.scn' intro 0 0 0 1 file 'Scenario 2.scn' files 1 last 'Scenario 1 S31807'
 case 968 kind 16 salt 98 loads 0 progress 1 campaign 'Scenario 1 S31807' desc 1 all 0 checksum 3 difficulty 1 intro 1 0 1 0 file 'Scenario 2.scn' media 'x' '' 'Zoë' 'Long scenario name' 'Scenario 2' '' s'Last' c'Scenario 1' c'Last' c'été' list2 0 list9 0 'Long scenario name' list300 2 'Scenario 1' 'Last' ' S31807' label4 1 label7 2 label8 1 label10 0 combo 2 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIESoundOver
@@ -10848,8 +10696,6 @@ case 975 kind 1 salt 277 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 0 
   result name 'Scenario 1 S31807' scenario 'Long scenario name' campaign 2 difficulty 2 2 options 4 2 'AOCRoman' 'Scenario 2' '' 'Scenario 1 S31807.scn' intro 0 1 1 0 file 'x.scn' files 3 last 'Scenario 1 S31807'
 case 976 kind 3 salt 576 loads 1 progress 1 campaign 'Long scenario name' desc 1 all 1 checksum 2 difficulty 2 intro 1 0 0 0 file 'x.scn' media 'Scenario 1 S31807' '' '' 'Scenario 1' 'Long scenario name' '' s'Scenario 1' s'Scenario 1 S31807' s'x' c'Scenario 1 S31807' c'Zoë' c'Scenario 1 S31807' list2 0 'Long scenario name' list9 0 'Scenario 1' 'Zoë S31807' list300 0 'Zoë S31807' 'Scenario 1' label4 2 label7 2 label8 0 label10 2 combo 2 files 3 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'Long scenario name' campaign 2 difficulty 2 2 options 4 2 'AOCRoman' 'Scenario 2' '' 'Scenario 1 S31807.scn' intro 1 0 0 0 file 'x.scn' files 3 last 'Scenario 1 S31807'
 case 977 kind 4 salt 704 loads 1 progress 1 campaign 'été' desc 1 all 0 checksum 2 difficulty 0 intro 0 0 0 0 file 'x.scn' media '' '' '' '' '' '' list2 0 'Scenario 1 S31807' 'Scenario 1 S31807' list9 1 'Zoë' 'Last' 'Last S31807' list300 0 label4 1 label7 1 label8 0 label10 0 combo 1 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEStartScenario
@@ -10997,9 +10843,7 @@ case 989 kind 17 salt 335 loads 1 progress 1 campaign 'Scenario 1' desc 0 all 1 
   mode 8 0
   opensave 'Scenario 2.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -11094,13 +10938,9 @@ case 998 kind 13 salt 352 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 ch
   result name 'AOCRoman' scenario 'Long scenario name' campaign 2 difficulty 0 2 options 1 2 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 1 1 0 0 file 'Scenario 2.scn' files 3 last 'Scenario 2'
 case 999 kind 3 salt 471 loads 1 progress 0 campaign 'Last' desc 1 all 0 checksum 2 difficulty 1 intro 0 0 1 1 file 'Scenario 2.scn' media 'x' 'x' 'Long scenario name' 'Long scenario name' 'Scenario 1 S31807' 'Last' s'Last' s'Scenario 1' s'Scenario 1 S31807' s'été' c'été' c'Scenario 1 S31807' c'Scenario 1' list2 2 'été' 'Zoë S31807' 'Scenario 2 S31807' list9 0 'Scenario 2' 'Last' list300 0 'été S31807' 'x' 'Zoë' label4 2 label7 1 label8 1 label10 2 combo 1 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Last' scenario 'Long scenario name' campaign 1 difficulty 1 1 options 1 1 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 0 0 1 1 file 'Scenario 2.scn' files 3 last 'Scenario 2'
 case 1000 kind 3 salt 330 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 1 checksum 2 difficulty 1 intro 1 0 0 0 file 'Zoë.scn' media 'Zoë' '' 'Scenario 1' 'Scenario 1 S31807' 'Long scenario name' 'Scenario 1 S31807' s'Long scenario name' s'Zoë' list2 1 'Long scenario name S31807' 'Scenario 1 S31807 S31807' list9 1 'Scenario 2 S31807' 'Zoë S31807' 'Last' list300 1 label4 2 label7 2 label8 1 label10 2 combo 0 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Long scenario name' campaign 0 difficulty 0 0 options 1 0 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 1 0 0 0 file 'Zoë.scn' files 3 last 'Scenario 2'
 case 1001 kind 7 salt 365 loads 1 progress 1 campaign '' desc 0 all 0 checksum 2 difficulty 0 intro 0 0 0 0 file 'x.scn' media '' '' '' '' '' '' s'Scenario 2' s'Scenario 1' s'Scenario 2' s'Last' c'Scenario 2' list2 0 'x S31807' list9 0 'été S31807' list300 0 'Last' label4 0 label7 1 label8 0 label10 2 combo 0 files 3 bg 19:73 'text' bg 19:129 'frame'
   closeform 999
@@ -11193,8 +11033,6 @@ case 1013 kind 10 salt 324 loads 1 progress 0 campaign 'été' desc 0 all 0 chec
   result name 'été' scenario 'x' campaign 0 difficulty 0 0 options 1 0 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 0 0 1 1 file 'Long scenario name.scn' files 3 last 'Scenario 2'
 case 1014 kind 3 salt 258 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 0 checksum 2 difficulty 1 intro 0 0 1 0 file 'Long scenario name.scn' media 'Long scenario name' 'Last' '' 'Scenario 2' 'Long scenario name' 'x' s'Last' c'Last' list2 2 'Zoë S31807' 'Scenario 2 S31807' 'Last' list9 0 'Scenario 2 S31807' 'Scenario 2 S31807' list300 2 'Last S31807' 'x' 'Scenario 1 S31807' label4 1 label7 0 label8 2 label10 1 combo 1 files 3 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'x' campaign 1 difficulty 1 1 options 1 1 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 0 0 1 0 file 'Long scenario name.scn' files 3 last 'Scenario 2'
 case 1015 kind 17 salt 434 loads 0 progress 1 campaign 'été' desc 0 all 1 checksum 2 difficulty 1 intro 1 1 1 0 file 'Long scenario name.scn' media 'Last' '' 'Scenario 2' '' '' 'Zoë' s'Scenario 2' c'Scenario 2' c'' list2 0 '' list9 1 'Zoë' 'Long scenario name' list300 1 '' 'x' 'x S31807' label4 2 label7 0 label8 0 label10 2 combo 1 files 3 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEStart
@@ -11844,8 +11682,6 @@ case 1074 kind 9 salt 73 loads 1 progress 0 campaign 'Scenario 1' desc 0 all 0 c
   result name 'Scenario 1' scenario 'Scenario 2' campaign 1 difficulty 0 1 options 1 1 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 0 0 0 0 file '.scn' files 2 last 'Scenario 2'
 case 1075 kind 3 salt 112 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 1 difficulty 2 intro 1 1 0 1 file '.scn' media '' 'Last' 'x' '' '' 'Scenario 1' s'Last' s'' s'Last' c'Last' list2 0 'Scenario 1 S31807 S31807' 'Scenario 1' list9 0 'Scenario 2' list300 0 'x S31807' label4 0 label7 0 label8 0 label10 0 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 1 1 0 1 file '.scn' files 2 last 'Scenario 2'
 case 1076 kind 7 salt 298 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 2 difficulty 2 intro 0 0 0 0 file 'Long scenario name.scn' media '' 'Scenario 1 S31807' 'Scenario 2' 'Zoë' 'Last' '' s'Zoë' s'Scenario 1 S31807' c'Scenario 1 S31807' c'Scenario 1 S31807' list2 0 'x' list9 0 'Scenario 1 S31807' list300 1 ' S31807' 'Zoë' label4 2 label7 1 label8 2 label10 1 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   closeform 999
@@ -11899,8 +11735,6 @@ case 1080 kind 6 salt 241 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 ch
   result name 'AOCRoman' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 1 0 1 1 file 'Last.scn' files 2 last 'Scenario 2'
 case 1081 kind 3 salt 405 loads 1 progress 1 campaign 'Long scenario name' desc 1 all 1 checksum 4 difficulty 0 intro 1 0 0 1 file 'Last.scn' media '' '' 'Zoë' 'Scenario 1 S31807' 'Zoë' '' c'Scenario 1' c'Zoë' c'Scenario 1 S31807' list2 0 'Scenario 2' list9 0 '' list300 0 'Long scenario name S31807' label4 1 label7 0 label8 0 label10 2 combo 1 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 1 0 0 1 file 'Last.scn' files 2 last 'Scenario 2'
 case 1082 kind 7 salt 855 loads 1 progress 0 campaign 'AOCRoman' desc 1 all 0 checksum 1 difficulty 0 intro 1 1 0 0 file 'Last.scn' media '' 'Last' 'Zoë' 'Zoë' 'x' '' s'Zoë' s'' s'Scenario 2' s'Zoë' c'' c'Zoë' list2 1 '' '' list9 0 'Scenario 1' 'Last' 'Scenario 1 S31807' list300 0 'Last S31807' label4 1 label7 2 label8 1 label10 0 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   closeform 999
@@ -11913,8 +11747,6 @@ case 1083 kind 14 salt 452 loads 1 progress 0 campaign 'Scenario 1 S31807' desc 
   result name 'Scenario 1 S31807' scenario 'Scenario 2' campaign 1 difficulty 0 1 options 1 1 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 0 0 1 1 file 'Last.scn' files 2 last 'Scenario 2'
 case 1084 kind 3 salt 118 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 1 checksum 0 difficulty 1 intro 0 1 0 1 file 'Last.scn' media 'Scenario 2' '' '' 'x' 'Scenario 1 S31807' 'Last' s'Scenario 1 S31807' c'Last' c'Scenario 1 S31807' list2 0 'Long scenario name' list9 0 'Last S31807' ' S31807' 'Scenario 1 S31807' list300 0 'Scenario 1' label4 2 label7 2 label8 2 label10 1 combo 2 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 1 2 'AOCRoman' 'Scenario 2' '' 'Scenario 2.scn' intro 0 1 0 1 file 'Last.scn' files 2 last 'Scenario 2'
 case 1085 kind 18 salt 181 loads 1 progress 1 campaign 'Scenario 2' desc 0 all 0 checksum 0 difficulty 2 intro 1 0 1 0 file 'Scenario 1.scn' media '' '' '' '' '' '' s'Zoë' s'Scenario 1 S31807' s'Long scenario name' s'' list2 0 'Zoë' 'Zoë' list9 0 'Zoë S31807' list300 1 label4 2 label7 2 label8 2 label10 2 combo 1 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUISIEMouse
@@ -12011,9 +11843,7 @@ case 1091 kind 17 salt 513 loads 0 progress 1 campaign 'Scenario 1 S31807' desc 
   mode 8 0
   opensave 'Scenario 1.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -12339,8 +12169,6 @@ case 1114 kind 19 salt 524 loads 1 progress 0 campaign 'Scenario 1' desc 1 all 1
   result name 'Scenario 1' scenario 'Scenario 2' campaign 2 difficulty 0 2 options 4 2 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 0 1 0 file 'Zoë.scn' files 3 last 'Scenario 2'
 case 1115 kind 3 salt 605 loads 1 progress 0 campaign 'Scenario 1' desc 1 all 1 checksum 0 difficulty 2 intro 0 0 1 1 file 'Scenario 1.scn' media '' '' '' '' '' '' s'Zoë' list2 1 list9 1 'Scenario 1 S31807 S31807' '' list300 0 ' S31807' label4 2 label7 1 label8 2 label10 2 combo 1 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 1 1 file 'Scenario 1.scn' files 3 last 'Scenario 2'
 case 1116 kind 9 salt 860 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 2 difficulty 1 intro 0 1 0 0 file 'Scenario 1.scn' media 'Scenario 2' '' '' 'Scenario 1' '' 'été' s'été' c'Scenario 1 S31807' c'été' c'Scenario 1 S31807' list2 0 'Scenario 1 S31807' list9 0 'Scenario 1 S31807' list300 1 'x' 'Scenario 1 S31807' label4 1 label7 0 label8 0 label10 0 combo 2 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEClose
@@ -12472,8 +12300,6 @@ case 1130 kind 9 salt 993 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 ch
   result name 'AOCRoman' scenario 'Scenario 2' campaign 1 difficulty 0 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 0 1 file 'Scenario 1 S31807.scn' files 2 last 'Scenario 2'
 case 1131 kind 3 salt 132 loads 1 progress 0 campaign 'Scenario 2' desc 0 all 0 checksum 3 difficulty 0 intro 1 0 0 1 file 'Scenario 1 S31807.scn' media '' '' '' 'été' '' '' s'Last' s'Scenario 1' s'x' s'x' list2 0 'Scenario 2' list9 0 'Scenario 1' 'été' list300 0 'Last' 'Scenario 2 S31807' 'Scenario 1 S31807' label4 0 label7 2 label8 1 label10 1 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 2' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 4 2 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 0 0 1 file 'Scenario 1 S31807.scn' files 2 last 'Scenario 2'
 case 1132 kind 4 salt 308 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 0 all 1 checksum 0 difficulty 0 intro 1 1 0 0 file '' media '' '' 'Long scenario name' 'été' '' 'Zoë' s'été' c'' list2 1 'Scenario 1 S31807' 'Long scenario name' list9 2 'Scenario 1' '' 'Last S31807' list300 0 'Zoë' 'Scenario 1 S31807' label4 2 label7 2 label8 2 label10 2 combo 2 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSEStartScenario
@@ -12549,8 +12375,6 @@ case 1137 kind 5 salt 413 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 0 
   result name 'Scenario 1' scenario 'Scenario 2' campaign 2 difficulty 0 2 options 4 2 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 0 0 1 file '' files 1 last 'Scenario 2'
 case 1138 kind 3 salt 943 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 3 difficulty 0 intro 0 0 1 0 file '' media 'Scenario 2' '' 'Scenario 1 S31807' '' 'Last' '' list2 0 'Long scenario name' 'Scenario 1' '' list9 0 'Scenario 1 S31807' '' 'Long scenario name' list300 0 label4 1 label7 0 label8 0 label10 2 combo 2 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 4 2 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 1 0 file '' files 1 last 'Scenario 2'
 case 1139 kind 13 salt 370 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 checksum 1 difficulty 1 intro 1 0 1 0 file '' media '' 'Zoë' 'été' 'Scenario 2' '' '' s'Long scenario name' s'' c'Zoë' c'x' c'' list2 1 'x' 'Zoë' list9 2 'x' 'Scenario 1 S31807' 'Long scenario name' list300 1 label4 0 label7 0 label8 1 label10 0 combo 1 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEHistory
@@ -12601,8 +12425,6 @@ case 1141 kind 16 salt 286 loads 1 progress 1 campaign 'Long scenario name' desc
   result name 'Long scenario name' scenario 'Scenario 2' campaign 2 difficulty 0 2 options 4 2 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 1 0 file '' files 1 last 'Scenario 2'
 case 1142 kind 3 salt 779 loads 0 progress 1 campaign 'été' desc 1 all 0 checksum 0 difficulty 2 intro 0 0 1 1 file 'Scenario 1.scn' media '' '' '' '' '' '' s'Scenario 1 S31807' c'Scenario 1 S31807' c'Scenario 1 S31807' list2 0 'Last' '' list9 0 'Last' list300 1 label4 1 label7 0 label8 0 label10 2 combo 1 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 1 1 file 'Scenario 1.scn' files 2 last 'Scenario 2'
 case 1143 kind 14 salt 423 loads 0 progress 1 campaign 'Scenario 1' desc 0 all 0 checksum 4 difficulty 1 intro 1 0 1 1 file 'Scenario 1.scn' media '' '' '' '' 'Zoë' '' s'Last' s'Scenario 2' s'Last' s'été' c'été' c'Last' c'Last' list2 0 'Last' list9 0 'été S31807' list300 1 'été' 'x' label4 1 label7 1 label8 1 label10 2 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEMap
@@ -12621,8 +12443,6 @@ case 1145 kind 17 salt 715 loads 1 progress 1 campaign 'Zoë' desc 1 all 0 check
   result name 'Zoë' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 0 1 1 file 'Scenario 1 S31807.scn' files 2 last 'Scenario 2'
 case 1146 kind 3 salt 276 loads 1 progress 1 campaign 'Last' desc 0 all 1 checksum 4 difficulty 0 intro 0 1 0 1 file '' media '' '' 'Scenario 1' 'été' 'Scenario 1' '' s'Last' s'Zoë' list2 1 'été' 'Long scenario name' list9 1 '' 'été' 'Zoë' list300 0 'x' 'Scenario 1 S31807' label4 1 label7 1 label8 2 label10 0 combo 0 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Last' scenario 'Scenario 2' campaign 0 difficulty 0 0 options 4 0 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 1 0 1 file '' files 1 last 'Scenario 2'
 case 1147 kind 2 salt 343 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 0 all 0 checksum 2 difficulty 2 intro 0 1 1 1 file '' media 'Scenario 1 S31807' 'Scenario 2' 'Last' '' 'été' '' s'Scenario 1 S31807' s'Scenario 2' s'Scenario 1 S31807' s'' c'Scenario 1 S31807' c'Scenario 1' list2 0 'Scenario 1 S31807 S31807' 'x' 'x' list9 0 'Scenario 2' 'Scenario 2 S31807' 'Scenario 1 S31807' list300 0 ' S31807' label4 0 label7 1 label8 2 label10 1 combo 0 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectScenario
@@ -12635,8 +12455,6 @@ case 1148 kind 5 salt 469 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 0 
   result name 'Scenario 1' scenario 'Scenario 2' campaign 0 difficulty 0 0 options 4 0 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 1 1 1 file '' files 1 last 'Scenario 2'
 case 1149 kind 3 salt 73 loads 1 progress 0 campaign 'été' desc 1 all 1 checksum 4 difficulty 0 intro 1 0 0 1 file 'été.scn' media '' '' 'Scenario 1 S31807' '' 'Scenario 2' '' s'Last' c'Last' c'Last' list2 1 'été S31807' 'été S31807' 'Scenario 1' list9 0 'Zoë S31807' list300 1 'été' 'Scenario 1 S31807' 'Last' label4 1 label7 2 label8 0 label10 2 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 4 2 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 0 0 1 file 'été.scn' files 2 last 'Scenario 2'
 case 1150 kind 16 salt 660 loads 0 progress 0 campaign 'Scenario 1' desc 1 all 0 checksum 4 difficulty 1 intro 0 0 0 0 file 'été.scn' media '' '' 'Scenario 1' 'Zoë' 'Scenario 2' 'Scenario 1' s'Scenario 2' c'Scenario 2' list2 0 list9 0 'x' list300 0 'Long scenario name S31807' 'Last' label4 0 label7 0 label8 1 label10 0 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIESoundOver
@@ -12756,8 +12574,6 @@ case 1163 kind 15 salt 509 loads 1 progress 1 campaign 'Long scenario name' desc
   result name 'Long scenario name' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 4 2 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 0 0 file 'Scenario 1 S31807.scn' files 1 last 'Scenario 2'
 case 1164 kind 3 salt 897 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 3 difficulty 1 intro 0 0 1 1 file 'Scenario 1 S31807.scn' media '' '' 'Scenario 2' '' 'Long scenario name' 'Zoë' c'Scenario 1 S31807' c'Zoë' list2 0 list9 1 'Last' 'Scenario 2' list300 0 'été' label4 0 label7 2 label8 1 label10 1 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 2' campaign 0 difficulty 0 0 options 4 0 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 1 1 file 'Scenario 1 S31807.scn' files 2 last 'Scenario 2'
 case 1165 kind 8 salt 806 loads 1 progress 0 campaign 'AOCRoman' desc 1 all 0 checksum 3 difficulty 1 intro 0 0 1 1 file 'Zoë.scn' media '' '' 'Long scenario name' 'Zoë' '' 'Zoë' c'Last' c'Last' list2 0 'Scenario 1 S31807 S31807' list9 0 'Scenario 2' 'x' list300 1 'Long scenario name' 'été S31807' label4 2 label7 0 label8 2 label10 2 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEOpen
@@ -12793,8 +12609,6 @@ case 1166 kind 5 salt 369 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 ch
   result name 'AOCRoman' scenario 'Scenario 2' campaign 0 difficulty 2 0 options 4 0 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 1 1 file 'Zoë.scn' files 2 last 'Scenario 2'
 case 1167 kind 3 salt 581 loads 1 progress 0 campaign 'Scenario 2' desc 1 all 1 checksum 4 difficulty 2 intro 0 1 0 0 file 'Last.scn' media '' 'Long scenario name' '' '' 'Last' 'Zoë' s'' s'Scenario 2' s'Long scenario name' c'Last' c'Long scenario name' list2 0 'Zoë S31807' 'Long scenario name' list9 1 'Scenario 1' 'Scenario 1 S31807' 'Scenario 1 S31807' list300 1 'été' '' 'été S31807' label4 1 label7 0 label8 2 label10 1 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 2' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 1 0 0 file 'Last.scn' files 2 last 'Scenario 2'
 case 1168 kind 15 salt 635 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 2 difficulty 0 intro 1 1 0 0 file 'Last.scn' media 'Scenario 2' 'Scenario 1' '' 'Scenario 2' 'été' '' s'Last' s'' s'Scenario 2' s'été' c'' c'été' c'Last' list2 0 'x S31807' 'Zoë' list9 2 ' S31807' 'Last S31807' 'été' list300 0 'été S31807' label4 0 label7 0 label8 0 label10 2 combo 1 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEMovie
@@ -12833,8 +12647,6 @@ case 1170 kind 15 salt 524 loads 0 progress 0 campaign 'Long scenario name' desc
   result name 'Long scenario name' scenario 'Scenario 2' campaign 1 difficulty 0 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 0 1 0 file '' files 3 last 'Scenario 2'
 case 1171 kind 3 salt 257 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 1 difficulty 0 intro 1 1 0 1 file '' media '' '' '' '' '' '' c'Last' list2 0 'Zoë' 'Last' list9 2 'Zoë' '' 'x S31807' list300 0 label4 0 label7 0 label8 2 label10 2 combo 1 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 1 0 1 file '' files 2 last 'Scenario 2'
 case 1172 kind 11 salt 96 loads 1 progress 1 campaign 'été' desc 1 all 1 checksum 0 difficulty 0 intro 0 1 1 1 file '' media 'x' 'Last' 'été' 'x' 'x' 'Long scenario name' s'Scenario 2' c'Scenario 2' list2 2 'x S31807' 'Zoë' 'été S31807' list9 1 'Last' 'Long scenario name' 'Scenario 1' list300 0 'Zoë' label4 2 label7 0 label8 0 label10 0 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEBriefing
@@ -12887,8 +12699,6 @@ case 1176 kind 8 salt 386 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 0 ch
   result name 'AOCRoman' scenario 'Scenario 2' campaign 1 difficulty 2 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 1 0 0 file '' files 1 last 'Scenario 2'
 case 1177 kind 3 salt 811 loads 1 progress 1 campaign '' desc 0 all 1 checksum 1 difficulty 0 intro 0 0 1 1 file '' media '' 'Zoë' '' '' 'Scenario 1 S31807' '' s'Scenario 1 S31807' s'Scenario 1' s'Scenario 1 S31807' c'' list2 1 '' 'Long scenario name' list9 0 'Scenario 1' list300 0 label4 1 label7 2 label8 2 label10 1 combo 1 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 1 1 file '' files 1 last 'Scenario 2'
 case 1178 kind 18 salt 981 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 0 checksum 3 difficulty 2 intro 1 1 0 1 file '' media '' 'Zoë' 'Scenario 1' 'Last' 'Scenario 1' '' s'Last' s'Last' s'été' list2 0 'Long scenario name' 'été S31807' 'Scenario 1 S31807' list9 1 'Long scenario name' 'Last' list300 1 label4 2 label7 2 label8 1 label10 0 combo 2 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUISIEMouse
@@ -13133,8 +12943,6 @@ case 1200 kind 15 salt 77 loads 1 progress 1 campaign 'Long scenario name' desc 
   result name 'Long scenario name' scenario 'Scenario 2' campaign 1 difficulty 2 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 0 0 0 file '' files 1 last 'Scenario 2'
 case 1201 kind 3 salt 267 loads 1 progress 1 campaign '' desc 1 all 0 checksum 0 difficulty 0 intro 1 0 1 0 file '' media 'Scenario 1' 'Last' 'Last' '' 'été' '' s'Scenario 1' c'Scenario 1 S31807' c'Scenario 2' c'Scenario 1' list2 0 'x' list9 1 'Last S31807' 'Scenario 1' list300 1 label4 0 label7 2 label8 2 label10 1 combo 1 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 0 1 0 file '' files 1 last 'Scenario 2'
 case 1202 kind 14 salt 957 loads 1 progress 1 campaign 'x' desc 0 all 0 checksum 3 difficulty 2 intro 0 0 1 1 file '' media 'x' 'Scenario 1 S31807' 'Long scenario name' 'x' 'x' '' s'Long scenario name' s'x' s'Scenario 1 S31807' c'Long scenario name' c'x' list2 0 'Scenario 1' list9 1 'Scenario 2 S31807' 'Scenario 1 S31807' 'Scenario 1' list300 0 'Scenario 1 S31807' label4 1 label7 2 label8 1 label10 1 combo 2 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEMap
@@ -13505,8 +13313,6 @@ case 1237 kind 9 salt 167 loads 0 progress 1 campaign 'AOCRoman' desc 1 all 0 ch
   result name 'AOCRoman' scenario 'Scenario 2' campaign 1 difficulty 2 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 0 1 file 'Last.scn' files 3 last 'Scenario 2'
 case 1238 kind 3 salt 523 loads 1 progress 1 campaign 'Last' desc 0 all 0 checksum 2 difficulty 2 intro 0 1 1 0 file '' media 'Scenario 2' '' 'x' 'Scenario 1 S31807' '' '' s'été' s'Zoë' s'' c'été' c'Zoë' list2 0 list9 1 'Zoë S31807' 'Scenario 1 S31807 S31807' list300 0 'été S31807' label4 1 label7 1 label8 0 label10 0 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Last' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 1 1 0 file '' files 2 last 'Scenario 2'
 case 1239 kind 14 salt 662 loads 1 progress 1 campaign 'Scenario 1' desc 0 all 0 checksum 4 difficulty 0 intro 0 1 0 1 file '' media '' '' '' '' '' '' s'Scenario 2' s'Scenario 2' s'Scenario 1 S31807' list2 0 'Zoë' 'Scenario 1 S31807' list9 0 'Scenario 1' 'Scenario 1 S31807' 'Long scenario name S31807' list300 1 label4 1 label7 0 label8 2 label10 2 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEMap
@@ -13768,8 +13574,6 @@ case 1256 kind 13 salt 725 loads 1 progress 0 campaign 'Last' desc 0 all 0 check
   result name 'Last' scenario 'été' campaign 1 difficulty 2 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 1 1 1 file '' files 3 last 'Scenario 2'
 case 1257 kind 3 salt 764 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 0 checksum 3 difficulty 0 intro 1 0 1 1 file '' media '' '' '' '' '' '' list2 0 'Scenario 1 S31807' 'Scenario 1' list9 2 'Zoë' 'x S31807' 'x' list300 0 'x' label4 0 label7 1 label8 0 label10 2 combo 1 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 2' scenario 'été' campaign 1 difficulty 1 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 0 1 1 file '' files 3 last 'Scenario 2'
 case 1258 kind 17 salt 309 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 checksum 1 difficulty 2 intro 0 0 1 1 file '' media '' 'Scenario 2' '' 'Long scenario name' '' 'été' s'Scenario 1' s'' list2 1 'Long scenario name' 'Scenario 2' list9 1 'été' 'été S31807' 'Last' list300 0 'Scenario 1 S31807 S31807' label4 0 label7 2 label8 1 label10 1 combo 1 files 3 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEStart
@@ -14104,8 +13908,6 @@ case 1285 kind 5 salt 970 loads 1 progress 1 campaign 'Last' desc 1 all 1 checks
   result name 'Last' scenario 'x' campaign 1 difficulty 0 1 options 4 1 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 1 0 1 0 file 'Scenario 1 S31807.scn' files 2 last 'Scenario 2'
 case 1286 kind 3 salt 286 loads 1 progress 1 campaign '' desc 0 all 0 checksum 2 difficulty 0 intro 0 0 0 1 file '.scn' media '' '' '' '' '' '' s'x' s'Long scenario name' s'x' c'x' list2 0 list9 1 'Scenario 1 S31807 S31807' 'Zoë' list300 1 label4 1 label7 1 label8 1 label10 2 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'x' campaign 0 difficulty 0 0 options 4 0 'Scenario 1 S31807' 'Scenario 2' '' 'Scenario 1.scn' intro 0 0 0 1 file '.scn' files 2 last 'Scenario 2'
 case 1287 kind 12 salt 646 loads 1 progress 1 campaign 'Zoë' desc 0 all 0 checksum 1 difficulty 0 intro 0 0 0 0 file '' media 'x' '' 'Long scenario name' 'Last' '' '' s'Scenario 1 S31807' s'Scenario 1' s'Zoë' s'Scenario 1 S31807' list2 0 'Last S31807' list9 0 'Zoë S31807' 'Scenario 2 S31807' list300 1 label4 0 label7 0 label8 1 label10 1 combo 2 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEHints
@@ -14229,9 +14031,7 @@ case 1297 kind 17 salt 300 loads 0 progress 0 campaign 'Zoë' desc 1 all 0 check
   mode 8 0
   opensave 'Zoë.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -14610,8 +14410,6 @@ case 1335 kind 0 salt 576 loads 0 progress 1 campaign 'Scenario 1' desc 0 all 0 
   result name 'Scenario 1' scenario 'x' campaign 0 difficulty 2 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 1 file '' files 1 last 'Scenario 2'
 case 1336 kind 3 salt 377 loads 0 progress 1 campaign '' desc 0 all 0 checksum 0 difficulty 0 intro 0 0 1 1 file '' media 'Scenario 1 S31807' 'Zoë' 'Scenario 2' 'Zoë' 'Scenario 1' '' s'' c'Scenario 1 S31807' c'' list2 0 'Long scenario name' list9 1 'x' 'Scenario 1' list300 0 'Scenario 1 S31807' label4 1 label7 1 label8 2 label10 2 combo 0 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'x' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 1 file '' files 1 last 'Scenario 2'
 case 1337 kind 17 salt 199 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 1 difficulty 2 intro 0 0 1 0 file '' media 'Scenario 1 S31807' '' '' '' 'x' 'Long scenario name' c'x' list2 0 'Last' list9 0 'Scenario 2' list300 0 'Scenario 2' 'Long scenario name' label4 1 label7 1 label8 1 label10 2 combo 1 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEStart
@@ -14684,8 +14482,6 @@ case 1342 kind 12 salt 695 loads 1 progress 1 campaign '' desc 1 all 0 checksum 
   result name '' scenario 'Scenario 2' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 0 file '' files 2 last 'Scenario 2'
 case 1343 kind 3 salt 666 loads 0 progress 1 campaign 'Scenario 1' desc 1 all 0 checksum 3 difficulty 0 intro 1 0 1 1 file '' media '' 'Scenario 2' 'x' '' '' '' s'Zoë' list2 0 'x' list9 1 'x' 'Long scenario name' 'été' list300 1 label4 0 label7 2 label8 2 label10 2 combo 2 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 1 0 1 1 file '' files 2 last 'Scenario 2'
 case 1344 kind 8 salt 240 loads 0 progress 1 campaign 'x' desc 0 all 0 checksum 4 difficulty 1 intro 0 1 1 0 file '' media 'Long scenario name' 'Long scenario name' '' 'été' 'x' 'Scenario 1' c'été' c'' c'Last' list2 1 'Zoë S31807' 'Last' 'Scenario 2 S31807' list9 0 'Long scenario name' list300 0 'Scenario 2' 'Zoë' label4 0 label7 2 label8 2 label10 2 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEOpen
@@ -15213,8 +15009,6 @@ case 1385 kind 14 salt 628 loads 1 progress 1 campaign 'Zoë' desc 1 all 0 check
   result name 'Zoë' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 1 1 file 'été.scn' files 3 last 'Scenario 2'
 case 1386 kind 3 salt 573 loads 1 progress 0 campaign 'Zoë' desc 0 all 1 checksum 0 difficulty 2 intro 0 1 0 0 file '' media 'Scenario 2' '' 'Zoë' 'été' 'Scenario 2' 'été' s'Long scenario name' s'Zoë' list2 0 'x' '' list9 0 'été S31807' list300 1 '' 'Scenario 2' label4 1 label7 1 label8 0 label10 2 combo 1 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Zoë' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 0 0 file '' files 2 last 'Scenario 2'
 case 1387 kind 10 salt 522 loads 0 progress 0 campaign 'x' desc 1 all 0 checksum 4 difficulty 1 intro 0 1 0 0 file '' media 'Zoë' 'Long scenario name' '' 'Scenario 1 S31807' '' 'Last' s'Scenario 1' s'Scenario 2' s'Long scenario name' c'Long scenario name' list2 0 list9 1 'Last' ' S31807' list300 0 'Scenario 2' 'Long scenario name' label4 2 label7 0 label8 1 label10 2 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEBack
@@ -15275,13 +15069,9 @@ case 1391 kind 0 salt 861 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1
   result name 'Scenario 1 S31807' scenario 'Scenario 2' campaign 1 difficulty 2 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 1 file '' files 2 last 'Scenario 2'
 case 1392 kind 3 salt 846 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 checksum 1 difficulty 2 intro 1 0 1 1 file '' media '' '' 'Scenario 1' 'Zoë' '' 'Scenario 2' s'x' s'Scenario 2' s'Long scenario name' list2 1 'Scenario 1' 'Scenario 1' list9 0 'Scenario 2' list300 0 'x' label4 0 label7 2 label8 1 label10 0 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 1 0 1 1 file '' files 2 last 'Scenario 2'
 case 1393 kind 3 salt 104 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 0 checksum 4 difficulty 0 intro 0 0 1 0 file '' media '' 'Scenario 2' 'x' '' 'Scenario 2' '' s'Last' c'Last' c'Last' list2 1 list9 0 'x' list300 0 'Scenario 1' 'été' label4 0 label7 1 label8 1 label10 1 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Scenario 2' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 0 file '' files 2 last 'Scenario 2'
 case 1394 kind 17 salt 642 loads 1 progress 1 campaign 'Zoë' desc 0 all 1 checksum 2 difficulty 1 intro 0 1 0 1 file '' media '' '' 'été' 'x' 'Scenario 2' '' s'Last' s'Last' s'Zoë' s'' list2 1 'Scenario 1' 'Scenario 1 S31807' list9 1 'été' 'Zoë S31807' list300 0 'Scenario 2 S31807' 'Zoë S31807' label4 2 label7 0 label8 0 label10 1 combo 2 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEStart
@@ -15382,8 +15172,6 @@ case 1399 kind 16 salt 147 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 c
   result name 'AOCRoman' scenario 'Scenario 2' campaign 0 difficulty 1 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file '' files 2 last 'Scenario 2'
 case 1400 kind 3 salt 938 loads 0 progress 1 campaign 'Scenario 1' desc 1 all 1 checksum 2 difficulty 0 intro 0 0 0 0 file '' media 'été' 'Scenario 1' 'Scenario 1 S31807' 'Last' '' 'Last' s'Zoë' s'Long scenario name' c'Long scenario name' c'été' list2 0 'été' list9 0 'Long scenario name' 'été' list300 2 'été' 'été' '' label4 2 label7 2 label8 0 label10 1 combo 2 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file '' files 2 last 'Scenario 2'
 case 1401 kind 13 salt 888 loads 1 progress 1 campaign 'Zoë' desc 1 all 1 checksum 4 difficulty 1 intro 1 1 0 0 file '' media '' 'Long scenario name' 'Zoë' 'Last' '' '' s'Scenario 1' s'Zoë' s'Scenario 1 S31807' s'Long scenario name' c'Scenario 1 S31807' c'Scenario 1' c'Scenario 1' list2 1 list9 0 'Last' 'Scenario 2' 'été' list300 0 'été' 'Scenario 1' 'Scenario 1 S31807' label4 0 label7 1 label8 1 label10 2 combo 1 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEHistory
@@ -15671,13 +15459,9 @@ case 1426 kind 10 salt 533 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 c
   result name 'AOCRoman' scenario 'Zoë' campaign 2 difficulty 1 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file 'x.scn' files 4 last 'Scenario 2'
 case 1427 kind 3 salt 889 loads 1 progress 1 campaign 'x' desc 1 all 1 checksum 4 difficulty 1 intro 0 1 1 0 file '' media 'Zoë' 'Scenario 1 S31807' 'Last' 'Long scenario name' 'Scenario 1 S31807' 'Long scenario name' c'été' c'x' c'' list2 0 '' list9 0 'Last' 'Scenario 2 S31807' 'Last S31807' list300 0 '' label4 1 label7 0 label8 1 label10 2 combo 1 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'Zoë' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 1 0 file '' files 3 last 'Scenario 2'
 case 1428 kind 3 salt 91 loads 0 progress 0 campaign 'Last' desc 1 all 1 checksum 4 difficulty 1 intro 1 1 1 0 file '' media '' '' '' '' 'Scenario 2' '' c'Last' c'Zoë' list2 0 ' S31807' list9 1 ' S31807' 'Scenario 2 S31807' list300 1 'Long scenario name S31807' 'Zoë S31807' label4 1 label7 1 label8 1 label10 0 combo 0 files 3 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Last' scenario 'Zoë' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 1 1 1 0 file '' files 3 last 'Scenario 2'
 case 1429 kind 10 salt 448 loads 1 progress 0 campaign 'Last' desc 1 all 1 checksum 2 difficulty 1 intro 1 0 1 0 file '' media '' '' 'Long scenario name' 'été' '' 'Zoë' s'Scenario 1' s'Scenario 1' s'Zoë' c'Scenario 1' c'Last' list2 1 'Scenario 2 S31807' 'x' list9 0 'Scenario 2' 'été S31807' list300 2 'Scenario 1' 'Scenario 1 S31807' 'Last' label4 0 label7 2 label8 1 label10 2 combo 2 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEBack
@@ -15828,13 +15612,9 @@ case 1444 kind 0 salt 810 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 1 
   result name 'Scenario 1' scenario 'Zoë' campaign 0 difficulty 2 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 0 0 file '' files 1 last 'Scenario 2'
 case 1445 kind 3 salt 289 loads 0 progress 1 campaign 'Scenario 1 S31807' desc 1 all 1 checksum 0 difficulty 2 intro 0 0 1 0 file '' media '' '' '' 'été' 'Long scenario name' '' s'' s'Last' list2 0 'Last' list9 1 '' 'x S31807' list300 1 'Last' 'été' 'Zoë' label4 1 label7 2 label8 1 label10 2 combo 0 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1 S31807' scenario 'Zoë' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 0 file '' files 1 last 'Scenario 2'
 case 1446 kind 3 salt 655 loads 0 progress 0 campaign 'Long scenario name' desc 0 all 1 checksum 3 difficulty 0 intro 0 1 0 1 file '' media '' '' '' 'Long scenario name' '' 'Scenario 2' c'x' c'Scenario 1' list2 0 'été' list9 2 'Zoë' '' '' list300 1 label4 2 label7 2 label8 0 label10 2 combo 1 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'Zoë' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 0 1 file '' files 1 last 'Scenario 2'
 case 1447 kind 18 salt 332 loads 1 progress 0 campaign 'Last' desc 1 all 1 checksum 2 difficulty 2 intro 0 0 1 1 file '' media '' '' '' '' '' '' s'Scenario 1' s'x' s'Scenario 1 S31807' s'Last' c'Scenario 1 S31807' c'Scenario 1 S31807' list2 1 'Scenario 1 S31807' ' S31807' list9 0 'été' list300 0 'Scenario 1 S31807' 'Last' label4 0 label7 2 label8 0 label10 0 combo 0 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUISIEMouse
@@ -15881,8 +15661,6 @@ case 1455 kind 13 salt 513 loads 1 progress 1 campaign '' desc 1 all 1 checksum 
   result name '' scenario 'Zoë' campaign 1 difficulty 0 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 1 file 'Scenario 1.scn' files 2 last 'Scenario 2'
 case 1456 kind 3 salt 552 loads 1 progress 1 campaign '' desc 1 all 0 checksum 2 difficulty 2 intro 1 1 1 1 file 'Scenario 1.scn' media 'x' 'été' 'Scenario 1 S31807' 'Scenario 1' 'Last' '' s'Last' c'Last' c'Zoë' list2 0 list9 0 'x' list300 1 'Scenario 2 S31807' 'été' label4 0 label7 0 label8 1 label10 0 combo 2 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'Zoë' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 1 1 1 1 file 'Scenario 1.scn' files 2 last 'Scenario 2'
 case 1457 kind 5 salt 313 loads 0 progress 1 campaign 'été' desc 0 all 0 checksum 2 difficulty 1 intro 0 0 1 1 file 'Scenario 1.scn' media 'été' '' '' 'Zoë' '' 'Last' s'' s'Scenario 2' s'Zoë' c'Zoë' c'' c'été' list2 0 list9 0 '' list300 0 'Long scenario name' label4 2 label7 2 label8 2 label10 1 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEBack
@@ -15966,8 +15744,6 @@ case 1464 kind 15 salt 262 loads 1 progress 1 campaign 'Long scenario name' desc
   result name 'Long scenario name' scenario 'Zoë' campaign 2 difficulty 0 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 1 0 0 0 file 'Zoë.scn' files 2 last 'Scenario 2'
 case 1465 kind 3 salt 647 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 0 difficulty 2 intro 0 1 0 1 file 'Zoë.scn' media 'Long scenario name' 'Scenario 1' 'Long scenario name' 'x' '' 'été' s'Last' s'Scenario 1' s'x' s'' c'Last' c'Scenario 1' c'Last' list2 1 'été S31807' 'Scenario 1' 'Long scenario name' list9 2 'Scenario 2' 'Scenario 1 S31807' 'Long scenario name' list300 0 'Last' 'été' label4 0 label7 1 label8 0 label10 2 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Zoë' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 0 1 file 'Zoë.scn' files 2 last 'Scenario 2'
 case 1466 kind 4 salt 502 loads 1 progress 1 campaign 'été' desc 1 all 0 checksum 0 difficulty 1 intro 0 1 1 0 file 'Zoë.scn' media 'été' '' 'Last' 'Scenario 1' 'été' 'Long scenario name' c'Last' c'été' c'Long scenario name' list2 0 'Last' list9 0 'Zoë S31807' list300 2 'Scenario 1 S31807' 'Scenario 2 S31807' 'Last' label4 0 label7 2 label8 0 label10 2 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEStartScenario
@@ -16305,8 +16081,6 @@ case 1502 kind 11 salt 903 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 c
   result name 'AOCRoman' scenario 'Zoë' campaign 0 difficulty 2 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 0 file 'Scenarios\een1ve1s_été.scn' files 1 last 'Scenario 2'
 case 1503 kind 3 salt 902 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 0 difficulty 2 intro 0 0 0 1 file 'Scenarios\een1ve1s_été.scn' media 'x' 'x' 'Long scenario name' 'été' 'Scenario 2' '' s'Scenario 1' c'Zoë' c'Scenario 1' list2 0 list9 1 'Last' 'x S31807' list300 1 label4 0 label7 2 label8 2 label10 1 combo 1 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'Zoë' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 1 file 'Scenarios\een1ve1s_été.scn' files 1 last 'Scenario 2'
 case 1504 kind 16 salt 772 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 1 difficulty 1 intro 0 0 0 0 file 'Scenarios\een1ve1s_été.scn' media '' 'x' '' '' '' '' list2 0 'x' 'x S31807' list9 1 'Last S31807' 'Scenario 1' list300 2 'Scenario 1 S31807' 'Scenario 1' 'Zoë' label4 1 label7 2 label8 0 label10 2 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIESoundOver
@@ -16436,8 +16210,6 @@ case 1512 kind 19 salt 584 loads 1 progress 0 campaign 'Zoë' desc 1 all 0 check
   result name 'Zoë' scenario 'Zoë' campaign 1 difficulty 0 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file '.scn' files 1 last 'Scenario 2'
 case 1513 kind 3 salt 375 loads 1 progress 1 campaign 'Long scenario name' desc 0 all 0 checksum 0 difficulty 0 intro 0 0 1 0 file '' media '' '' '' '' '' '' s'' s'Zoë' list2 0 'Last' list9 0 'été' list300 0 'x' 'Last' label4 2 label7 1 label8 2 label10 0 combo 0 files 0 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'Zoë' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 0 file '' files 0 last 'Scenario 2'
 case 1514 kind 1 salt 33 loads 1 progress 1 campaign 'Last' desc 1 all 0 checksum 3 difficulty 2 intro 0 1 0 1 file '' media 'x' '' 'Last' '' 'Scenario 2' 'Long scenario name' s'' c'Scenario 1 S31807' c'Zoë' list2 0 list9 1 'Long scenario name' 'été' list300 0 'x' 'Zoë' label4 2 label7 2 label8 2 label10 0 combo 2 files 0 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectCampaign
@@ -16630,8 +16402,6 @@ case 1530 kind 19 salt 108 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 0 c
   result name 'AOCRoman' scenario 'Zoë' campaign 0 difficulty 1 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 1 file 'Zoë.scn' files 3 last 'Scenario 2'
 case 1531 kind 3 salt 227 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 0 checksum 4 difficulty 2 intro 0 0 0 0 file '' media '' 'x' 'Zoë' 'x' 'Last' '' s'Scenario 2' c'Scenario 2' c'Scenario 2' c'Long scenario name' list2 0 list9 1 'x' 'Last' list300 0 label4 2 label7 0 label8 0 label10 0 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'Zoë' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file '' files 2 last 'Scenario 2'
 case 1532 kind 13 salt 792 loads 1 progress 0 campaign 'AOCRoman' desc 1 all 0 checksum 1 difficulty 0 intro 0 0 0 1 file '' media '' '' '' 'Zoë' 'été' 'Long scenario name' s'x' s'Zoë' s'Scenario 2' list2 0 'Scenario 2 S31807' list9 1 'Scenario 2' '' 'Scenario 2' list300 2 'Scenario 2 S31807' 'Zoë' 'Scenario 2' label4 0 label7 1 label8 0 label10 1 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEHistory
@@ -16827,8 +16597,6 @@ case 1546 kind 4 salt 390 loads 0 progress 1 campaign '' desc 1 all 1 checksum 3
   result name '' scenario 'Zoë' campaign 1 difficulty 2 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 0 file '' files 2 last 'Scenario 2'
 case 1547 kind 3 salt 897 loads 1 progress 1 campaign 'Last' desc 1 all 1 checksum 3 difficulty 1 intro 0 1 0 1 file '' media 'Long scenario name' 'Scenario 1' 'Scenario 1 S31807' 'Scenario 1' 'Last' '' s'été' s'Scenario 1' list2 0 '' 'Zoë' 'Last' list9 2 'Scenario 1 S31807' 'Zoë S31807' 'Scenario 2 S31807' list300 1 label4 0 label7 2 label8 0 label10 0 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Last' scenario 'Zoë' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 0 1 file '' files 2 last 'Scenario 2'
 case 1548 kind 18 salt 227 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 1 all 0 checksum 2 difficulty 0 intro 1 0 1 0 file '' media 'Scenario 2' '' '' 'Scenario 1' 'Scenario 1' 'Zoë' s'Scenario 1' s'été' s'Scenario 2' c'' c'Scenario 2' list2 0 'Last' 'Last' list9 0 'Long scenario name' ' S31807' list300 0 label4 1 label7 2 label8 1 label10 1 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUISIEMouse
@@ -16914,8 +16682,6 @@ case 1557 kind 0 salt 581 loads 1 progress 0 campaign 'Scenario 1 S31807' desc 0
   result name 'Scenario 1 S31807' scenario 'Zoë' campaign 1 difficulty 2 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 0 0 file 'Long scenario name.scn' files 3 last 'Scenario 2'
 case 1558 kind 3 salt 554 loads 0 progress 0 campaign 'x' desc 1 all 1 checksum 3 difficulty 0 intro 0 1 0 0 file 'Long scenario name.scn' media 'Long scenario name' 'été' 'x' 'Last' 'x' 'Zoë' s'Zoë' s'Long scenario name' s'' c'' c'Zoë' c'Long scenario name' list2 1 'Scenario 2' ' S31807' list9 0 'x S31807' '' 'Scenario 1' list300 1 'Last' 'x' label4 1 label7 2 label8 2 label10 1 combo 0 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'Zoë' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 0 0 file 'Long scenario name.scn' files 3 last 'Scenario 2'
 case 1559 kind 7 salt 207 loads 1 progress 1 campaign 'Zoë' desc 1 all 1 checksum 1 difficulty 1 intro 1 0 0 1 file 'Long scenario name.scn' media '' 'été' '' '' 'Scenario 1 S31807' 'x' s'Scenario 2' s'' s'Scenario 2' c'Scenario 2' c'' list2 0 '' 'Scenario 1' 'x' list9 1 'Scenario 1 S31807' 'Scenario 2' 'Scenario 2' list300 2 'Long scenario name S31807' 'Zoë' 'Scenario 1 S31807' label4 0 label7 2 label8 0 label10 0 combo 1 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   closeform 999
@@ -17067,8 +16833,6 @@ case 1571 kind 7 salt 346 loads 1 progress 1 campaign 'Long scenario name' desc 
   result name 'Long scenario name' scenario 'Zoë' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 0 file '' files 3 last 'Scenario 2'
 case 1572 kind 3 salt 608 loads 1 progress 0 campaign 'Scenario 1 S31807' desc 0 all 1 checksum 2 difficulty 0 intro 0 1 0 1 file '' media 'Scenario 2' 'Long scenario name' 'Last' 'x' 'Scenario 2' 'été' s'x' s'été' s'Scenario 2' c'été' list2 0 'été' 'x S31807' 'Scenario 1 S31807' list9 1 'Scenario 2' 'Last' 'Scenario 2' list300 0 'Scenario 1' 'Scenario 2' label4 0 label7 1 label8 0 label10 2 combo 1 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1 S31807' scenario 'Zoë' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 0 1 file '' files 3 last 'Scenario 2'
 case 1573 kind 16 salt 118 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 0 checksum 1 difficulty 2 intro 0 1 0 1 file '' media 'Scenario 1 S31807' 'Last' '' 'Scenario 1' 'Scenario 1' 'Scenario 2' s'Long scenario name' s'' s'Scenario 2' c'Scenario 2' c'Long scenario name' list2 1 list9 0 'été' list300 0 'x S31807' label4 2 label7 2 label8 2 label10 1 combo 0 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIESoundOver
@@ -17348,8 +17112,6 @@ case 1594 kind 15 salt 265 loads 0 progress 0 campaign 'AOCRoman' desc 1 all 0 c
   result name 'AOCRoman' scenario 'Zoë' campaign 1 difficulty 0 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 1 0 file 'Scenario 1 S31807.scn' files 2 last 'Scenario 2'
 case 1595 kind 3 salt 832 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 checksum 4 difficulty 1 intro 1 1 1 0 file 'Scenario 1 S31807.scn' media 'Scenario 1' 'Zoë' '' 'été' '' '' list2 1 'été S31807' 'Scenario 2' 'Last S31807' list9 0 'Last' list300 1 label4 0 label7 2 label8 2 label10 1 combo 1 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Zoë' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 1 1 1 0 file 'Scenario 1 S31807.scn' files 3 last 'Scenario 2'
 case 1596 kind 18 salt 140 loads 1 progress 1 campaign 'Zoë' desc 0 all 1 checksum 0 difficulty 0 intro 1 1 0 1 file 'Scenario 1 S31807.scn' media 'été' '' '' 'x' 'Scenario 2' 'été' s'été' s'Zoë' s'Zoë' list2 1 list9 2 'Zoë S31807' 'Long scenario name' '' list300 1 'Last' 'Scenario 2 S31807' 'Scenario 1 S31807' label4 2 label7 1 label8 0 label10 0 combo 1 files 3 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUISIEMouse
@@ -17706,8 +17468,6 @@ case 1632 kind 1 salt 699 loads 1 progress 1 campaign 'Long scenario name' desc 
   result name 'Scenario 1' scenario 'Zoë' campaign 1 difficulty 0 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 0 1 file '' files 1 last 'Scenario 2'
 case 1633 kind 3 salt 676 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 checksum 4 difficulty 1 intro 0 0 0 1 file '' media 'été' '' 'Scenario 1' '' '' '' s'' s'Zoë' s'Scenario 1' c'Scenario 1' c'été' list2 1 'Last' 'Scenario 1' 'Scenario 2' list9 0 'Scenario 2' 'Last S31807' 'Scenario 1' list300 0 '' 'Scenario 1 S31807' label4 0 label7 2 label8 0 label10 2 combo 0 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Zoë' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 1 file '' files 1 last 'Scenario 2'
 case 1634 kind 7 salt 824 loads 1 progress 0 campaign 'Zoë' desc 0 all 0 checksum 0 difficulty 2 intro 0 1 1 1 file '' media '' '' 'Last' '' '' '' s'Zoë' s'Zoë' c'Zoë' c'Zoë' list2 1 'Scenario 2 S31807' 'été' 'Last S31807' list9 1 'Scenario 2' 'Zoë S31807' list300 0 'Last S31807' label4 1 label7 0 label8 0 label10 2 combo 1 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   closeform 999
@@ -18131,16 +17891,12 @@ case 1659 kind 2 salt 618 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 1 
   result name 'Scenario 1' scenario 'Zoë' campaign 0 difficulty 2 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file 'Scenario 2.scn' files 2 last 'Scenario 2'
 case 1660 kind 3 salt 687 loads 0 progress 1 campaign '' desc 1 all 0 checksum 3 difficulty 0 intro 1 0 0 0 file 'Last.scn' media 'Scenario 1 S31807' 'Scenario 1' '' 'Scenario 1 S31807' '' 'Zoë' s'Long scenario name' s'Scenario 2' s'Scenario 1' s'Scenario 1' c'Scenario 1' c'Scenario 2' c'Long scenario name' list2 1 'Scenario 1 S31807' 'été' 'Scenario 1 S31807 S31807' list9 0 '' list300 0 'été' 'Last S31807' label4 0 label7 0 label8 0 label10 1 combo 1 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'Zoë' campaign 1 difficulty 1 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 1 0 0 0 file 'Last.scn' files 2 last 'Scenario 2'
 case 1661 kind 6 salt 266 loads 0 progress 1 campaign 'Scenario 1 S31807' desc 0 all 1 checksum 3 difficulty 2 intro 0 0 1 0 file 'Last.scn' media 'été' 'Zoë' 'été' 'Scenario 2' '' 'été' s'Last' s'Last' s'Scenario 1 S31807' s'Scenario 1 S31807' c'Scenario 1 S31807' c'Scenario 2' list2 0 'Scenario 2' list9 0 'Long scenario name S31807' list300 1 'Long scenario name' 'x' label4 0 label7 1 label8 1 label10 2 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEFormClose
   result name 'Scenario 1 S31807' scenario 'Zoë' campaign 1 difficulty 2 1 options 4 1 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 0 file 'Last.scn' files 2 last 'Scenario 2'
 case 1662 kind 3 salt 474 loads 0 progress 1 campaign 'Scenario 2' desc 0 all 0 checksum 4 difficulty 0 intro 0 0 0 0 file 'Last.scn' media 'Last' 'Long scenario name' '' 'Long scenario name' '' 'Scenario 2' s'Zoë' s'été' c'Zoë' list2 1 '' 'x' list9 0 'Scenario 2' 'x S31807' list300 1 label4 1 label7 1 label8 1 label10 2 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 2' scenario 'Zoë' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file 'Last.scn' files 2 last 'Scenario 2'
 case 1663 kind 16 salt 722 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 2 difficulty 0 intro 1 0 0 0 file 'Last.scn' media 'été' 'Scenario 2' '' 'Scenario 1 S31807' '' '' s'Scenario 2' c'Scenario 2' c'Scenario 2' list2 0 'Long scenario name' list9 0 'Last' 'été' list300 1 label4 1 label7 0 label8 1 label10 2 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIESoundOver
@@ -18246,8 +18002,6 @@ case 1672 kind 2 salt 527 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 ch
   result name 'AOCRoman' scenario 'été' campaign 2 difficulty 0 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 0 0 file 'Scenario 1 S31807.scn' files 1 last 'Scenario 2'
 case 1673 kind 3 salt 898 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 0 checksum 0 difficulty 1 intro 0 0 1 0 file '' media '' 'Long scenario name' 'Zoë' 'Last' '' 'Long scenario name' s'été' s'' list2 0 'x S31807' 'Zoë S31807' list9 1 'Last' 'Long scenario name' list300 0 'Zoë S31807' 'été S31807' 'été' label4 1 label7 0 label8 2 label10 0 combo 2 files 0 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 2' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 0 file '' files 0 last 'Scenario 2'
 case 1674 kind 2 salt 86 loads 0 progress 1 campaign 'Last' desc 1 all 1 checksum 1 difficulty 2 intro 0 0 1 1 file '' media '' 'Long scenario name' 'Scenario 1' '' '' '' s'Scenario 1 S31807' c'Scenario 1 S31807' c'Scenario 1 S31807' list2 0 list9 1 'Scenario 1 S31807 S31807' 'Scenario 1 S31807 S31807' 'Scenario 1 S31807' list300 1 label4 0 label7 0 label8 2 label10 2 combo 1 files 0 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectScenario
@@ -18322,8 +18076,6 @@ case 1676 kind 8 salt 662 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 ch
   result name 'AOCRoman' scenario 'été' campaign 2 difficulty 0 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file '' files 1 last 'Scenario 2'
 case 1677 kind 3 salt 317 loads 1 progress 1 campaign 'Long scenario name' desc 1 all 1 checksum 2 difficulty 2 intro 1 0 0 0 file '' media 'été' '' 'Zoë' 'Last' 'Zoë' '' s'été' s'x' list2 0 '' list9 0 'x' list300 0 'Scenario 2' 'Long scenario name' 'x S31807' label4 1 label7 2 label8 0 label10 1 combo 2 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 1 0 0 0 file '' files 2 last 'Scenario 2'
 case 1678 kind 19 salt 659 loads 1 progress 0 campaign 'x' desc 1 all 1 checksum 4 difficulty 1 intro 0 1 0 1 file '' media 'Scenario 1 S31807' 'x' 'été' 'Zoë' '' 'Scenario 1 S31807' s'' s'' s'Scenario 1' s'' c'Scenario 1' c'été' list2 0 'x S31807' list9 0 'x S31807' list300 1 label4 0 label7 2 label8 2 label10 1 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame'
   formfactory 7 class EEUIESIEOpen
@@ -18369,16 +18121,12 @@ case 1680 kind 2 salt 996 loads 1 progress 1 campaign 'Long scenario name' desc 
   result name 'Long scenario name' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 0 file '' files 2 last 'Scenario 2'
 case 1681 kind 3 salt 536 loads 1 progress 0 campaign 'AOCRoman' desc 1 all 1 checksum 4 difficulty 2 intro 1 0 0 0 file '' media '' 'Last' 'Long scenario name' 'Scenario 1' 'Scenario 1' '' s'x' c'x' list2 0 'Scenario 2 S31807' 'Long scenario name' list9 0 'Scenario 1 S31807 S31807' 'Last' list300 0 'Long scenario name' label4 0 label7 1 label8 1 label10 1 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 1 0 0 0 file '' files 2 last 'Scenario 2'
 case 1682 kind 18 salt 752 loads 1 progress 1 campaign 'Scenario 2' desc 0 all 1 checksum 2 difficulty 2 intro 0 0 0 1 file 'Zoë.scn' media '' 'Last' 'Long scenario name' 'x' 'été' '' s'Scenario 1 S31807' c'' c'Scenario 1 S31807' list2 0 'Last' list9 0 'été' 'Scenario 1 S31807' list300 2 'Last' 'Scenario 2' 'Last S31807' label4 0 label7 1 label8 0 label10 1 combo 1 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUISIEMouse
   result name 'Scenario 2' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 1 file 'Zoë.scn' files 3 last 'Scenario 2'
 case 1683 kind 3 salt 141 loads 0 progress 0 campaign '' desc 1 all 0 checksum 1 difficulty 2 intro 0 1 1 0 file 'Zoë.scn' media '' '' '' '' '' '' s'Zoë' s'Scenario 1' s'Scenario 1 S31807' c'Last' list2 1 list9 0 ' S31807' list300 0 'x' label4 0 label7 0 label8 0 label10 2 combo 0 files 3 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'été' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 1 0 file 'Zoë.scn' files 3 last 'Scenario 2'
 case 1684 kind 15 salt 70 loads 0 progress 1 campaign 'Long scenario name' desc 0 all 0 checksum 0 difficulty 0 intro 1 0 1 1 file 'Zoë.scn' media '' 'Scenario 1 S31807' 'Scenario 2' 'Scenario 2' '' 'Scenario 1 S31807' s'Scenario 2' list2 0 'Scenario 2' list9 1 'Long scenario name S31807' 'Last S31807' 'Zoë' list300 1 label4 2 label7 0 label8 1 label10 0 combo 0 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEMovie
@@ -18640,16 +18388,12 @@ case 1700 kind 1 salt 414 loads 1 progress 1 campaign 'x' desc 0 all 1 checksum 
   result name 'Scenario 2 S31807' scenario 'été' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 1 1 1 0 file 'Scenario 1.scn' files 2 last 'Scenario 2'
 case 1701 kind 3 salt 949 loads 0 progress 1 campaign 'Long scenario name' desc 1 all 0 checksum 3 difficulty 2 intro 0 0 1 1 file 'Scenario 1.scn' media '' 'Long scenario name' '' '' 'Long scenario name' 'Scenario 1 S31807' c'Scenario 1' c'Scenario 1 S31807' list2 1 list9 1 'x' 'x' list300 0 'Long scenario name' label4 2 label7 0 label8 0 label10 0 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 1 1 file 'Scenario 1.scn' files 2 last 'Scenario 2'
 case 1702 kind 7 salt 912 loads 1 progress 1 campaign 'Long scenario name' desc 1 all 1 checksum 2 difficulty 1 intro 0 0 0 0 file 'x.scn' media 'Scenario 2' 'Last' '' '' 'été' 'Scenario 1' s'Last' c'été' c'Scenario 2' list2 1 '' 'Last' 'Last S31807' list9 0 'Scenario 1' 'x' list300 0 'x' label4 1 label7 1 label8 1 label10 2 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   closeform 999
   result name 'Long scenario name' scenario 'été' campaign 2 difficulty 1 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file 'x.scn' files 2 last 'Scenario 2'
 case 1703 kind 3 salt 22 loads 1 progress 0 campaign 'Scenario 1' desc 1 all 1 checksum 0 difficulty 0 intro 0 1 1 0 file 'x.scn' media '' '' '' 'Long scenario name' 'Scenario 2' 'Long scenario name' c'' c'Zoë' list2 0 'Scenario 1 S31807' 'Scenario 1' 'Zoë' list9 1 'Scenario 2' 'Scenario 1' 'Scenario 1' list300 1 'Scenario 1 S31807' 'x' label4 1 label7 2 label8 2 label10 2 combo 2 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 1 1 0 file 'x.scn' files 2 last 'Scenario 2'
 case 1704 kind 19 salt 621 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 2 difficulty 1 intro 1 0 1 0 file 'x.scn' media 'x' 'Scenario 1 S31807' 'Scenario 1' '' '' 'Scenario 1 S31807' s'Long scenario name' s'Scenario 1' s'x' s'Scenario 1' c'x' c'Long scenario name' c'Scenario 1' list2 0 list9 0 '' list300 0 'Long scenario name' label4 0 label7 1 label8 2 label10 1 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   formfactory 7 class EEUIESIEOpen
@@ -18709,8 +18453,6 @@ case 1708 kind 17 salt 590 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 c
   result name 'AOCRoman' scenario 'été' campaign 2 difficulty 0 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 1 0 0 0 file 'Zoë.scn' files 2 last 'Scenario 2'
 case 1709 kind 3 salt 368 loads 0 progress 0 campaign 'Zoë' desc 0 all 1 checksum 1 difficulty 0 intro 0 0 0 0 file 'Zoë.scn' media '' 'Zoë' '' '' 'Long scenario name' '' c'Zoë' c'Zoë' list2 0 'Scenario 2 S31807' 'x' list9 2 'x S31807' 'Scenario 2 S31807' 'été' list300 0 'Scenario 1 S31807' label4 0 label7 2 label8 0 label10 1 combo 2 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Zoë' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file 'Zoë.scn' files 2 last 'Scenario 2'
 case 1710 kind 6 salt 406 loads 1 progress 1 campaign 'x' desc 0 all 1 checksum 4 difficulty 0 intro 0 0 1 1 file 'Zoë.scn' media '' '' 'Zoë' 'Last' '' '' s'Last' c'Last' c'Last' list2 0 list9 1 'Scenario 2 S31807' 'Last S31807' list300 0 'Scenario 1' label4 0 label7 0 label8 2 label10 1 combo 1 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEFormClose
@@ -18758,8 +18500,6 @@ case 1712 kind 8 salt 630 loads 0 progress 1 campaign 'Long scenario name' desc 
   result name 'Long scenario name' scenario 'été' campaign 2 difficulty 0 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 0 file '' files 3 last 'Scenario 2'
 case 1713 kind 3 salt 160 loads 1 progress 1 campaign '' desc 0 all 1 checksum 1 difficulty 1 intro 1 1 1 1 file 'Last.scn' media '' '' '' '' '' '' s'Scenario 2' s'x' s'été' s'Scenario 1' c'x' c'Scenario 1' c'Scenario 1' list2 0 list9 1 'Scenario 2' 'Scenario 1 S31807' 'été' list300 0 'x' 'été S31807' 'Scenario 1' label4 2 label7 0 label8 2 label10 1 combo 0 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'été' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 1 1 1 1 file 'Last.scn' files 3 last 'Scenario 2'
 case 1714 kind 5 salt 174 loads 1 progress 1 campaign 'Last' desc 1 all 0 checksum 3 difficulty 2 intro 0 1 1 0 file 'Last.scn' media 'x' 'Last' 'Scenario 1' 'x' '' 'x' s'Scenario 2' c'Scenario 2' list2 0 'Scenario 1 S31807 S31807' list9 2 'Zoë S31807' 'Scenario 2 S31807' 'Long scenario name' list300 1 label4 2 label7 0 label8 0 label10 0 combo 2 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSEBack
@@ -18803,8 +18543,6 @@ case 1719 kind 6 salt 236 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 0 
   result name 'Scenario 1' scenario 'été' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 1 file '.scn' files 2 last 'Scenario 2'
 case 1720 kind 3 salt 863 loads 1 progress 1 campaign 'Scenario 2' desc 0 all 0 checksum 3 difficulty 2 intro 0 0 0 1 file '.scn' media 'Scenario 1 S31807' 'x' '' 'x' 'Scenario 1 S31807' 'été' c'Scenario 1 S31807' list2 0 'Scenario 1 S31807 S31807' list9 0 'Zoë' 'Scenario 2' list300 0 'Long scenario name' label4 1 label7 2 label8 2 label10 1 combo 2 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 2' scenario 'été' campaign 2 difficulty 2 2 options 4 2 'Zoë' 'x' '' 'Zoë.scn' intro 0 0 0 1 file '.scn' files 2 last 'Scenario 2'
 case 1721 kind 10 salt 481 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 1 checksum 0 difficulty 0 intro 0 1 0 1 file '.scn' media 'Scenario 2' '' '' 'Scenario 2' 'Scenario 2' 'Scenario 1 S31807' list2 0 list9 0 'été' 'x' list300 0 'été' label4 1 label7 0 label8 1 label10 1 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEBack
@@ -18896,9 +18634,7 @@ case 1728 kind 17 salt 218 loads 0 progress 0 campaign 'Zoë' desc 0 all 1 check
   mode 8 0
   opensave 'Zoë.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -19042,8 +18778,6 @@ case 1739 kind 16 salt 731 loads 1 progress 1 campaign 'Scenario 1' desc 0 all 0
   result name 'Scenario 1' scenario 'été' campaign 2 difficulty 1 2 options 4 2 'Zoë' 'été' '' 'Zoë.scn' intro 0 0 0 0 file '' files 1 last 'Scenario 2'
 case 1740 kind 3 salt 94 loads 1 progress 1 campaign 'Long scenario name' desc 1 all 1 checksum 3 difficulty 1 intro 0 1 1 1 file 'Last.scn' media 'Scenario 1 S31807' 'Scenario 1' '' 'x' 'Scenario 2' '' s'Scenario 1' s'Zoë' s'Scenario 2' c'Scenario 1' c'Zoë' c'Long scenario name' list2 0 'Long scenario name' list9 1 'Scenario 1 S31807 S31807' 'Scenario 2' '' list300 0 ' S31807' label4 2 label7 1 label8 0 label10 1 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'été' campaign 0 difficulty 0 0 options 4 0 'Zoë' 'été' '' 'Zoë.scn' intro 0 1 1 1 file 'Last.scn' files 2 last 'Scenario 2'
 case 1741 kind 11 salt 464 loads 1 progress 1 campaign 'été' desc 1 all 1 checksum 0 difficulty 0 intro 1 0 1 0 file 'Last.scn' media 'x' 'Last' '' '' 'été' 'Scenario 1' s'' s'' list2 1 'Scenario 2' 'Zoë' list9 0 'Scenario 1' list300 1 label4 2 label7 0 label8 0 label10 1 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEBriefing
@@ -19337,9 +19071,7 @@ case 1768 kind 17 salt 613 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 c
   opensave '.scn' 'Scenarios\' -> 1
   findfile '.scn' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
@@ -19402,8 +19134,6 @@ case 1770 kind 15 salt 786 loads 1 progress 1 campaign 'x' desc 1 all 1 checksum
   result name 'x' scenario 'Scenario 2' campaign 0 difficulty 0 0 options 1 0 'Zoë' 'été' '' '.scn' intro 0 0 0 0 file '.scn' files 2 last ''
 case 1771 kind 3 salt 472 loads 1 progress 1 campaign 'été' desc 1 all 1 checksum 1 difficulty 2 intro 0 1 1 0 file '.scn' media '' '' 'Zoë' 'Long scenario name' 'été' 'été' s'Scenario 1 S31807' s'x' c'Scenario 1 S31807' c'Scenario 1' list2 1 'Scenario 1' 'Scenario 1 S31807 S31807' 'Scenario 1 S31807' list9 1 '' '' 'Scenario 1 S31807 S31807' list300 1 'Last' 'Scenario 2' label4 2 label7 1 label8 1 label10 0 combo 1 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'Zoë' 'été' '' '.scn' intro 0 1 1 0 file '.scn' files 2 last ''
 case 1772 kind 6 salt 564 loads 1 progress 1 campaign 'Last' desc 1 all 0 checksum 1 difficulty 1 intro 1 0 0 0 file '' media '' 'Scenario 1' '' '' 'Long scenario name' '' s'Long scenario name' s'x' c'Long scenario name' c'Long scenario name' list2 0 'été' 'Long scenario name S31807' list9 0 'Scenario 1 S31807' list300 0 'Last' '' 'Zoë S31807' label4 2 label7 2 label8 0 label10 2 combo 1 files 1 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSEFormClose
@@ -19432,8 +19162,6 @@ case 1774 kind 5 salt 74 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 1 c
   result name 'Scenario 1' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'Zoë' 'été' '' '.scn' intro 0 1 1 0 file '' files 0 last ''
 case 1775 kind 3 salt 682 loads 1 progress 1 campaign 'Scenario 1' desc 0 all 1 checksum 2 difficulty 0 intro 0 0 1 0 file '' media '' '' '' '' '' '' s'' s'Scenario 1' s'été' s'été' list2 1 'Zoë S31807' '' 'Scenario 1 S31807' list9 0 'Zoë' list300 1 label4 1 label7 2 label8 2 label10 1 combo 1 files 0 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'Zoë' 'été' '' '.scn' intro 0 0 1 0 file '' files 0 last ''
 case 1776 kind 10 salt 586 loads 1 progress 1 campaign 'Long scenario name' desc 0 all 1 checksum 3 difficulty 1 intro 0 1 1 1 file '' media '' 'Scenario 1' '' 'Long scenario name' 'Scenario 1' '' s'Long scenario name' s'Long scenario name' s'été' c'Long scenario name' list2 1 'Zoë' 'Zoë' list9 0 'Zoë S31807' list300 1 'Long scenario name S31807' 'Scenario 1 S31807' '' label4 0 label7 1 label8 2 label10 0 combo 2 files 0 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEBack
@@ -19489,8 +19217,6 @@ case 1779 kind 8 salt 931 loads 0 progress 1 campaign '' desc 0 all 1 checksum 2
   result name '' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'Zoë' 'été' '' '.scn' intro 1 0 0 0 file 'Long scenario name.scn' files 3 last ''
 case 1780 kind 3 salt 124 loads 0 progress 0 campaign 'Long scenario name' desc 1 all 0 checksum 3 difficulty 2 intro 0 0 0 1 file 'Long scenario name.scn' media '' 'Scenario 1' 'Long scenario name' '' 'Scenario 1 S31807' 'Scenario 1 S31807' s'Scenario 2' s'x' c'Scenario 2' list2 1 list9 0 'x S31807' '' list300 0 'été S31807' label4 0 label7 2 label8 1 label10 0 combo 1 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Long scenario name' scenario 'Scenario 2' campaign 1 difficulty 1 1 options 1 1 'Zoë' 'été' '' '.scn' intro 0 0 0 1 file 'Long scenario name.scn' files 3 last ''
 case 1781 kind 8 salt 750 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 2 difficulty 0 intro 1 0 1 0 file '.scn' media '' '' 'Scenario 2' 'Scenario 2' 'Scenario 2' 'Long scenario name' s'' s'Zoë' c'Last' c'' list2 1 list9 0 '' list300 0 'Scenario 1 S31807 S31807' 'x S31807' label4 0 label7 1 label8 1 label10 0 combo 0 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEOpen
@@ -19573,8 +19299,6 @@ case 1784 kind 9 salt 616 loads 1 progress 1 campaign 'x' desc 0 all 1 checksum 
   result name 'x' scenario 'Scenario 2' campaign 1 difficulty 2 1 options 1 1 'Zoë' 'été' '' '.scn' intro 0 0 0 0 file '.scn' files 2 last ''
 case 1785 kind 3 salt 857 loads 0 progress 1 campaign 'x' desc 0 all 1 checksum 1 difficulty 0 intro 1 1 1 1 file '.scn' media '' 'été' 'Zoë' 'Scenario 1' 'Last' 'Zoë' s'Last' s'Scenario 1' s'Scenario 1 S31807' c'Scenario 1 S31807' c'Scenario 2' c'Long scenario name' list2 1 'Last' 'été' 'Scenario 1' list9 0 'Scenario 1 S31807 S31807' list300 1 'Zoë' 'x S31807' 'Scenario 2' label4 2 label7 1 label8 2 label10 1 combo 2 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'x' scenario 'Scenario 2' campaign 2 difficulty 2 2 options 1 2 'Zoë' 'été' '' '.scn' intro 1 1 1 1 file '.scn' files 2 last ''
 case 1786 kind 9 salt 82 loads 1 progress 1 campaign 'été' desc 0 all 1 checksum 2 difficulty 2 intro 0 0 1 1 file '.scn' media 'x' 'x' '' '' '' 'Scenario 1 S31807' s'x' s'x' s'Scenario 1' list2 0 'x' list9 2 ' S31807' 'Scenario 2 S31807' 'été' list300 0 label4 1 label7 2 label8 2 label10 2 combo 1 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEClose
@@ -19879,8 +19603,6 @@ case 1815 kind 12 salt 484 loads 0 progress 1 campaign 'Zoë' desc 1 all 0 check
   result name 'Zoë' scenario 'Scenario 2' campaign 2 difficulty 1 2 options 1 2 'Zoë' 'été' '' '.scn' intro 0 1 0 1 file 'Long scenario name.scn' files 1 last ''
 case 1816 kind 3 salt 108 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 0 checksum 0 difficulty 0 intro 1 0 0 1 file 'Long scenario name.scn' media 'Scenario 2' 'Scenario 2' '' '' '' 'Scenario 2' s'Zoë' s'x' s'x' c'Long scenario name' list2 0 'Scenario 1 S31807' 'Zoë' list9 0 'Scenario 1 S31807' list300 0 'Long scenario name S31807' label4 1 label7 0 label8 0 label10 0 combo 0 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1' scenario 'Scenario 2' campaign 0 difficulty 0 0 options 1 0 'Zoë' 'été' '' '.scn' intro 1 0 0 1 file 'Long scenario name.scn' files 1 last ''
 case 1817 kind 19 salt 630 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 3 difficulty 0 intro 0 0 1 1 file 'Long scenario name.scn' media 'Scenario 1 S31807' 'Long scenario name' 'Scenario 1 S31807' '' 'Scenario 1 S31807' 'Scenario 1 S31807' s'Zoë' s'Scenario 2' c'Zoë' c'été' list2 0 '' list9 0 'Scenario 2' 'été S31807' 'Scenario 2' list300 0 'Scenario 2 S31807' 'Scenario 1 S31807' label4 2 label7 2 label8 1 label10 0 combo 2 files 1 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   formfactory 7 class EEUIESIEOpen
@@ -20220,8 +19942,6 @@ case 1839 kind 8 salt 650 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 0
   result name 'Scenario 1 S31807' scenario 'Long scenario name' campaign 0 difficulty 2 0 options 1 0 'Zoë' 'été' '' '.scn' intro 0 0 0 0 file 'Zoë.scn' files 2 last ''
 case 1840 kind 3 salt 57 loads 1 progress 1 campaign 'Scenario 2' desc 1 all 1 checksum 3 difficulty 2 intro 0 0 1 1 file 'Zoë.scn' media 'x' 'été' '' 'Last' 'x' 'Zoë' s'été' s'' s'Scenario 1 S31807' c'x' list2 1 'Scenario 1 S31807' 'Last' 'Scenario 1 S31807' list9 0 'Scenario 1' 'Last' list300 0 'Long scenario name' 'Scenario 1 S31807 S31807' label4 2 label7 2 label8 1 label10 2 combo 0 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 2' scenario 'Long scenario name' campaign 0 difficulty 0 0 options 1 0 'Zoë' 'été' '' '.scn' intro 0 0 1 1 file 'Zoë.scn' files 2 last ''
 case 1841 kind 17 salt 144 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 checksum 4 difficulty 2 intro 1 1 1 0 file 'Zoë.scn' media '' '' '' '' '' '' s'Scenario 2' s'' c'Last' list2 0 'x' 'Last' 'Scenario 2' list9 1 'Zoë S31807' 'Scenario 2' list300 0 'été S31807' label4 0 label7 0 label8 2 label10 1 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEStart
@@ -20250,8 +19970,6 @@ case 1845 kind 12 salt 78 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 ch
   result name 'AOCRoman' scenario 'Long scenario name' campaign 0 difficulty 0 0 options 1 0 'Zoë' 'été' '' '.scn' intro 0 0 1 0 file 'x.scn' files 2 last ''
 case 1846 kind 3 salt 491 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 2 difficulty 2 intro 0 1 0 1 file 'x.scn' media 'x' '' 'Scenario 1' '' 'Scenario 2' 'été' s'Long scenario name' s'Zoë' list2 0 list9 0 'Scenario 2' list300 0 'Scenario 1 S31807' 'Long scenario name' 'Scenario 1 S31807' label4 1 label7 2 label8 1 label10 2 combo 0 files 2 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Long scenario name' campaign 0 difficulty 0 0 options 1 0 'Zoë' 'été' '' '.scn' intro 0 1 0 1 file 'x.scn' files 2 last ''
 case 1847 kind 13 salt 949 loads 0 progress 0 campaign 'Scenario 1 S31807' desc 1 all 1 checksum 0 difficulty 1 intro 1 0 1 1 file 'x.scn' media 'Scenario 1 S31807' 'Last' 'Zoë' 'Last' 'Long scenario name' 'x' c'x' c'Scenario 1 S31807' c'Long scenario name' list2 0 'Long scenario name S31807' list9 1 'Last S31807' 'Zoë' 'Last' list300 1 label4 2 label7 0 label8 2 label10 1 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEHistory
@@ -20885,8 +20603,6 @@ case 1895 kind 5 salt 975 loads 1 progress 1 campaign 'AOCRoman' desc 0 all 0 ch
   result name 'AOCRoman' scenario 'Last' campaign 0 difficulty 0 0 options 1 0 'Zoë' 'été' '' '.scn' intro 0 1 0 1 file '' files 2 last ''
 case 1896 kind 3 salt 379 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 1 checksum 4 difficulty 0 intro 0 1 1 1 file '' media 'x' '' 'Scenario 2' 'été' '' 'Last' s'Scenario 1 S31807' s'Scenario 1 S31807' s'' s'Scenario 2' c'Scenario 1 S31807' c'Scenario 1' c'' list2 1 list9 1 'Scenario 1' ' S31807' list300 0 'x' 'x' label4 1 label7 0 label8 1 label10 1 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Last' campaign 2 difficulty 2 2 options 1 2 'Zoë' 'été' '' '.scn' intro 0 1 1 1 file '' files 2 last ''
 case 1897 kind 17 salt 456 loads 1 progress 1 campaign 'Scenario 1' desc 1 all 0 checksum 0 difficulty 1 intro 1 0 1 0 file '' media 'Long scenario name' 'été' '' '' 'été' 'Long scenario name' c'x' c'été' c'Scenario 1 S31807' list2 0 'Scenario 1' '' 'Long scenario name S31807' list9 0 'Last' list300 0 'Scenario 1' label4 2 label7 2 label8 1 label10 1 combo 0 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEStart
@@ -21090,17 +20806,13 @@ case 1916 kind 17 salt 516 loads 1 progress 0 campaign 'AOCRoman' desc 0 all 1 c
   mode 8 0
   opensave 'Last.scn' 'Scenarios\' -> 0
   mastervolume 0
-  writelock
   setdefaults
-  writeunlock
   server EEName 0
   startthreads
   localinput 255 startloading 1 0
   result name 'AOCRoman' scenario 'Last' campaign 2 difficulty 1 2 options 1 2 'Zoë' 'été' '' 'Last.scn' intro 0 0 0 1 file 'Last.scn' files 2 last 'Last'
 case 1917 kind 3 salt 191 loads 1 progress 1 campaign 'Scenario 1 S31807' desc 0 all 1 checksum 2 difficulty 1 intro 0 0 1 1 file 'Last.scn' media 'Scenario 1 S31807' 'Scenario 2' '' 'été' 'Last' 'Scenario 1 S31807' s'été' s'' s'Last' c'Scenario 1 S31807' list2 1 'x S31807' ' S31807' list9 0 'Last' list300 0 label4 0 label7 2 label8 1 label10 0 combo 1 files 2 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'Scenario 1 S31807' scenario 'Last' campaign 1 difficulty 1 1 options 1 1 'Zoë' 'été' '' 'Last.scn' intro 0 0 1 1 file 'Last.scn' files 2 last 'Last'
 case 1918 kind 18 salt 14 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 0 difficulty 1 intro 1 0 1 0 file 'Last.scn' media '' 'Zoë' 'Long scenario name' '' 'Scenario 1 S31807' 'Zoë' s'' s'Zoë' s'Scenario 1' s'Scenario 1 S31807' c'' list2 1 list9 0 'Scenario 1 S31807' 'Last' list300 1 '' 'été S31807' 'Long scenario name' label4 0 label7 1 label8 1 label10 1 combo 2 files 2 bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUISIEMouse
@@ -21230,8 +20942,6 @@ case 1928 kind 16 salt 777 loads 0 progress 1 campaign 'AOCRoman' desc 1 all 0 c
   result name 'AOCRoman' scenario 'Last' campaign 1 difficulty 1 1 options 1 1 'Zoë' 'été' '' 'Last.scn' intro 0 0 0 0 file '' files 2 last 'Last'
 case 1929 kind 3 salt 313 loads 1 progress 1 campaign '' desc 1 all 0 checksum 4 difficulty 1 intro 1 1 0 1 file 'x.scn' media '' '' 'Scenario 1' 'Zoë' '' 'Scenario 1' s'' s'Long scenario name' s'Scenario 2' c'Long scenario name' list2 0 'Zoë' list9 0 'Zoë S31807' 'Scenario 1 S31807 S31807' list300 0 label4 2 label7 1 label8 0 label10 2 combo 1 files 3 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name '' scenario 'Last' campaign 1 difficulty 1 1 options 1 1 'Zoë' 'été' '' 'Last.scn' intro 1 1 0 1 file 'x.scn' files 3 last 'Last'
 case 1930 kind 4 salt 775 loads 1 progress 1 campaign '' desc 0 all 0 checksum 2 difficulty 0 intro 0 1 1 0 file 'Last.scn' media '' 'Scenario 1 S31807' '' 'Scenario 1' '' '' s'' s'été' s'Scenario 1' s'x' c'' list2 1 'été' 'Zoë S31807' 'été S31807' list9 1 'Scenario 1 S31807' 'été S31807' 'Zoë S31807' list300 1 '' 'Zoë' label4 1 label7 2 label8 0 label10 2 combo 0 files 3 bg 19:-2 'other' bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSEStartScenario
@@ -21255,8 +20965,6 @@ case 1932 kind 18 salt 970 loads 1 progress 1 campaign 'été' desc 1 all 0 chec
   result name 'été' scenario 'Last' campaign 1 difficulty 0 1 options 1 1 'Zoë' 'été' '' 'Last.scn' intro 0 1 0 1 file 'Long scenario name.scn' files 3 last 'Last'
 case 1933 kind 3 salt 762 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 1 difficulty 2 intro 0 1 1 1 file 'Long scenario name.scn' media '' 'Scenario 1 S31807' '' '' 'été' '' s'Last' c'Last' c'Last' list2 1 'Scenario 1 S31807' 'Scenario 2 S31807' 'Scenario 1 S31807' list9 0 'Last' list300 0 'Scenario 1 S31807' label4 1 label7 1 label8 1 label10 1 combo 0 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'Last' campaign 0 difficulty 0 0 options 1 0 'Zoë' 'été' '' 'Last.scn' intro 0 1 1 1 file 'Long scenario name.scn' files 3 last 'Last'
 case 1934 kind 17 salt 453 loads 1 progress 0 campaign 'AOCRoman' desc 1 all 0 checksum 0 difficulty 1 intro 1 0 0 0 file 'Long scenario name.scn' media 'Last' 'Zoë' '' '' '' 'Scenario 1 S31807' list2 0 '' list9 0 'Long scenario name S31807' 'Scenario 2' list300 0 'x' 'été' label4 1 label7 2 label8 1 label10 1 combo 0 files 3 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIESIEStart
@@ -21663,8 +21371,6 @@ case 1967 kind 6 salt 995 loads 1 progress 0 campaign 'Scenario 2' desc 1 all 1 
   result name 'Scenario 2' scenario 'été' campaign 0 difficulty 2 0 options 1 0 'Zoë' 'été' '' 'Last.scn' intro 0 0 1 0 file '.scn' files 2 last 'Last'
 case 1968 kind 3 salt 866 loads 1 progress 1 campaign 'été' desc 0 all 0 checksum 0 difficulty 1 intro 0 0 1 1 file '' media '' '' 'Zoë' '' 'x' 'Scenario 1 S31807' list2 2 'Long scenario name' 'Zoë' 'Scenario 1 S31807 S31807' list9 0 'Scenario 1' 'Scenario 1 S31807 S31807' 'Scenario 1 S31807' list300 1 'x' 'Long scenario name' label4 2 label7 1 label8 0 label10 2 combo 2 files 1 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'été' scenario 'été' campaign 2 difficulty 2 2 options 1 2 'Zoë' 'été' '' 'Last.scn' intro 0 0 1 1 file '' files 1 last 'Last'
 case 1969 kind 13 salt 923 loads 0 progress 1 campaign 'AOCRoman' desc 0 all 0 checksum 2 difficulty 1 intro 0 0 1 1 file '' media 'Scenario 1' 'Scenario 1 S31807' '' 'Zoë' '' 'Long scenario name' s'Scenario 1' c'Scenario 1' c'Scenario 1' c'Scenario 1' list2 1 'Scenario 1 S31807' 'Zoë' list9 0 'Scenario 1 S31807' list300 1 'Zoë' 'Last S31807' label4 2 label7 2 label8 2 label10 2 combo 2 files 1 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEHistory
@@ -21777,8 +21483,6 @@ case 1977 kind 1 salt 633 loads 1 progress 0 campaign 'Long scenario name' desc 
   result name 'Scenario 2 S31807' scenario 'été' campaign 2 difficulty 0 2 options 1 2 'Zoë' 'été' '' 'Last.scn' intro 0 1 1 1 file '' files 0 last 'Last'
 case 1978 kind 3 salt 772 loads 1 progress 1 campaign 'AOCRoman' desc 1 all 0 checksum 1 difficulty 2 intro 0 1 1 0 file '' media 'Scenario 1 S31807' '' 'Zoë' 'Scenario 1 S31807' '' 'été' s'été' s'Long scenario name' c'Long scenario name' list2 0 list9 2 'Long scenario name' 'Scenario 1 S31807 S31807' ' S31807' list300 1 label4 2 label7 1 label8 2 label10 0 combo 2 files 0 bg 19:73 'text' bg 19:129 'frame'
   event class EEUIECSSESelectDifficultyLevel
-  writelock
-  writeunlock
   result name 'AOCRoman' scenario 'été' campaign 2 difficulty 2 2 options 1 2 'Zoë' 'été' '' 'Last.scn' intro 0 1 1 0 file '' files 0 last 'Last'
 case 1979 kind 8 salt 723 loads 1 progress 1 campaign 'x' desc 1 all 0 checksum 2 difficulty 0 intro 0 0 0 0 file '' media 'été' '' 'Scenario 1' '' 'Scenario 2' 'été' s'Scenario 1 S31807' s'Scenario 1 S31807' c'Scenario 1 S31807' list2 0 '' 'Scenario 1 S31807' list9 0 '' 'Last' list300 0 'Long scenario name' 'été' label4 1 label7 2 label8 2 label10 0 combo 1 files 0 bg 19:-2 'Scenarios\x.jpg' bg 19:73 'text' bg 19:129 'frame' bg 33:-2 'old map'
   event class EEUIESIEOpen

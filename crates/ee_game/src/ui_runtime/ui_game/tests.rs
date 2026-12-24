@@ -36,7 +36,6 @@ enum Op {
     StopSounds = 30,
     SwapSplash = 31,
     ServerLoad = 32,
-    OptionsLock = 33,
     OptionsDefaults = 34,
     FileIsScenario = 35,
     LoadOptions = 36,
@@ -99,8 +98,9 @@ enum Op {
 }
 
 /// The recorded posts to the retired pointer thread, the thread's name, which nothing set, and the lock of the queue
-/// around the messages' receipt: a signal is taken under the queue's own lock.
-const RETIRED: [i64; 4] = [44, 41, 48, 39];
+/// around the messages' receipt: a signal is taken under the queue's own lock. 33 is the lock
+/// of the lobby's options, which the World guards now.
+const RETIRED: [i64; 5] = [44, 41, 48, 39, 33];
 /// The two screens the records name by their forms' ids.
 const SPLASH: i64 = 23;
 const SUMMARY: i64 = 25;
@@ -151,12 +151,6 @@ impl<R: Record> StartHost for R {
     }
     fn graphics_paused(&mut self) -> bool {
         self.ask(Op::GraphicsPaused, &[]) != 0
-    }
-    fn lock_options(&mut self, _: &mut World) {
-        self.ask(Op::OptionsLock, &[1]);
-    }
-    fn unlock_options(&mut self, _: &mut World) {
-        self.ask(Op::OptionsLock, &[]);
     }
     fn set_screen_active(&mut self, active: bool, _: &mut World) {
         self.ask(if active { Op::ScreenActive } else { Op::ScreenInactive }, &[]);

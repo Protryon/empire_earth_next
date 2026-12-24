@@ -49,10 +49,25 @@ The reentrant mutex of `ts/sync.rs` had one user left, the section around the pl
 (`WorldCell::ghost_section`). The ghosts belong to the World, and everyone who took the section had the World borrowed for
 all of it, so it kept nobody out. Both are gone.
 
-Kept: `ts/sync.rs`'s event and read/write lock, which are the primitives themselves; `time/mod.rs` `Timer`
-and `plat_core/time.rs` `SystemTimer`, because the timer's thread and its owner share whether it still runs.
+The read/write lock of `ts/sync.rs` had one user left, the lock of the lobby's options (below). Both are gone.
+
+Kept: `ts/sync.rs`'s event, which is the primitive itself; `time/mod.rs` `Timer` and `plat_core/time.rs` `SystemTimer`, because the timer's thread and its owner share whether it still runs.
 `plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is an `Arc` of a
 path that never changes, no lock.
+
+## The lock of the lobby's options
+
+`WorldCell::lobby_lock` held a change of the options in several steps together. Everyone but two took it with the World
+held already, which does the same. Those two enter the World now:
+
+- the loader, when it names the scenario editor's default file (`state::set_default_scenario`);
+- the server's threads, when they boot a player who stopped answering in the open lobby (`GameServer::boot_player`). The
+  order of the locks there, tick lock, World, tick lock again, then the session's own, stands at `GameServer::edit`.
+
+A single read or write of the options is still one step under their record's own lock (`global_objects::OPTIONS`). The
+lines and numbers of the lock's calls were taken out of the recordings from the C++ that the screens' tests replay
+(`golden_lobby*.txt`, `golden_menus.txt`, `golden_save_load.txt`, `golden_scenario_screens.txt`, `golden_single_player.txt`,
+`golden_splash.txt`), or are passed over (`ui_game`, `ui_manager`).
 
 ## Waiting for the main thread
 

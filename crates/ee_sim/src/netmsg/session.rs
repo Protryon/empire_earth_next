@@ -14,13 +14,13 @@ use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lock {
     CommunicationsTick,
-    WriteOptions,
     WriteWorld,
     Ping,
     SlotSearch,
     Removal,
     FastSelection,
 }
+
 /// The fields and the name must travel together when copying lobby slots.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct LobbyPlayer {
@@ -410,7 +410,6 @@ const LAUNCHED_PLAYERS: i64 = 8;
 pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, checksum: i64) {
     let mut ok = true;
     let send_tick = s.h.acquire(Lock::CommunicationsTick);
-    let options_write = s.h.acquire(Lock::WriteOptions);
     let pause_ping = s.h.acquire(Lock::Ping);
     let slot_search = s.h.acquire(Lock::SlotSearch);
     if !s.h.version_match() {
@@ -637,7 +636,6 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
     }
     drop(slot_search);
     drop(pause_ping);
-    drop(options_write);
     drop(send_tick);
 }
 
@@ -670,7 +668,6 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
                 continue;
             }
             if s.game_state() == 0 {
-                let options_write = s.h.acquire(Lock::WriteOptions);
                 s.player = s.h.load_slot(i as usize);
                 s.player.fields.mIsReady = false;
                 s.player.fields.mIsLocal = false;
@@ -694,7 +691,6 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
                 let player_slot = i64::from(s.player.fields.mSlot);
                 s.h.lobby_player(player_slot);
                 s.h.store_slot(player_slot as usize, &s.player);
-                drop(options_write);
             }
             if exiting {
                 s.h.respond(ConnectionReply {
@@ -1154,7 +1150,6 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: 
             if s.server {
                 if origin != SLOT_SERVER {
                     let r = s.record(m);
-                    let options_write = s.h.acquire(Lock::WriteOptions);
                     player_from_record(s, m, &r);
                     let ping = r.f32_bits(5);
                     s.player.fields.mStartingCitizens = r.i32(8) as u32;
@@ -1172,7 +1167,6 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: 
                     let local = !(slot != 0 && s.send_to(slot) != SLOT_SERVER);
                     s.player.fields.mIsLocal = local;
                     s.h.store_slot(slot as usize, &s.player);
-                    drop(options_write);
                     s.h.lobby_player(slot);
                 }
             } else if origin != s.h.my_send_to_slot() {
@@ -1191,10 +1185,8 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: 
                 s.player.fields.mSlot = r.i32(1) as u32;
                 let ui_slot = s.h.client(|t| i32::from(t.mUISlotNumber));
                 s.player.fields.mIsLocal = r.i32(1) == ui_slot;
-                let options_write = s.h.acquire(Lock::WriteOptions);
                 let slot = i64::from(s.player.fields.mSlot);
                 s.h.store_slot(slot as usize, &s.player);
-                drop(options_write);
                 s.h.slot_update(r.i32(1) as u8, &s.player.fields, sim_world);
             }
         }
@@ -2022,12 +2014,10 @@ mod tests {
             *h.locks.borrow(),
             vec![
                 (Lock::CommunicationsTick, true),
-                (Lock::WriteOptions, true),
                 (Lock::Ping, true),
                 (Lock::SlotSearch, true),
                 (Lock::SlotSearch, false),
                 (Lock::Ping, false),
-                (Lock::WriteOptions, false),
                 (Lock::CommunicationsTick, false),
             ]
         );

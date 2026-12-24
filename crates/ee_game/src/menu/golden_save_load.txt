@@ -528,9 +528,7 @@ case 84 kind 10 scenario 0 free 0 current 11 multi 0 paused 1 cts 2 server 1 cas
   opensave 'Game 1 .ees' 'Saved Games\' -> 0
   fileopen 'Game 1 .ees' 1 -> 0
   validate 'Game 1 .ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1007
@@ -2736,9 +2734,7 @@ case 417 kind 10 scenario 0 free 0 current 3 multi 0 paused 0 cts 1 server 0 cas
   opensave 'Game 1 .ees' 'Saved Games\' -> 0
   fileopen 'Game 1 .ees' 1 -> 0
   validate 'Game 1 .ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1028
@@ -2785,9 +2781,7 @@ case 424 kind 10 scenario 0 free 0 current 28 multi 1 paused 1 cts 0 server 1 ca
   opensave '.ees' 'Saved Games\' -> 0
   fileopen '.ees' 1 -> 0
   validate '.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1035
@@ -3316,9 +3310,7 @@ case 498 kind 10 scenario 0 free 1 current 3 multi 0 paused 0 cts 1 server 1 cas
   opensave 'My Scenario.ees' 'Saved Games\' -> 0
   fileopen 'My Scenario.ees' 1 -> 0
   validate 'My Scenario.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1042
@@ -4259,9 +4251,7 @@ case 628 kind 10 scenario 0 free 1 current 28 multi 1 paused 0 cts 0 server 1 ca
   opensave '.ees' 'Saved Games\' -> 0
   fileopen '.ees' 1 -> 0
   validate '.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1056
@@ -5494,9 +5484,7 @@ case 801 kind 10 scenario 0 free 0 current 28 multi 1 paused 0 cts 1 server 1 ca
   opensave 'Game 1 .ees' 'Saved Games\' -> 0
   fileopen 'Game 1 .ees' 1 -> 0
   validate 'Game 1 .ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1091
@@ -5622,9 +5610,7 @@ case 820 kind 10 scenario 1 free 0 current 28 multi 1 paused 0 cts 0 server 1 ca
   opensave 'Zoë.ees' 'Saved Games\' -> 0
   fileopen 'Zoë.ees' 1 -> 0
   validate 'Zoë.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1098
@@ -6334,9 +6320,7 @@ case 926 kind 10 scenario 0 free 0 current 28 multi 1 paused 1 cts 2 server 1 ca
   opensave 'Zoë.ees' 'Saved Games\' -> 0
   fileopen 'Zoë.ees' 1 -> 0
   validate 'Zoë.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1119
@@ -6644,9 +6628,7 @@ case 962 kind 10 scenario 1 free 0 current 28 multi 1 paused 0 cts 1 server 1 ca
   opensave 'My Scenario.ees' 'Saved Games\' -> 0
   fileopen 'My Scenario.ees' 1 -> 0
   validate 'My Scenario.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1126
@@ -7199,9 +7181,7 @@ case 1053 kind 10 scenario 1 free 0 current 28 multi 0 paused 0 cts 1 server 1 c
   opensave 'My Scenario.ees' 'Saved Games\' -> 0
   fileopen 'My Scenario.ees' 1 -> 0
   validate 'My Scenario.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1140
@@ -8263,9 +8243,7 @@ case 1222 kind 10 scenario 0 free 0 current 11 multi 0 paused 1 cts 1 server 1 c
   opensave 'autosave.ees' 'Saved Games\' -> 0
   fileopen 'autosave.ees' 1 -> 0
   validate 'autosave.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1161
@@ -9220,9 +9198,7 @@ case 1377 kind 10 scenario 1 free 0 current 3 multi 0 paused 1 cts 1 server 0 ca
   opensave 'Save.ees' 'Saved Games\' -> 0
   fileopen 'Save.ees' 1 -> 0
   validate 'Save.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1175
@@ -9232,9 +9208,7 @@ case 1378 kind 10 scenario 0 free 0 current 28 multi 0 paused 1 cts 0 server 0 c
   opensave 'x.ees' 'Saved Games\' -> 0
   fileopen 'x.ees' 1 -> 0
   validate 'x.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1182
@@ -10224,9 +10198,7 @@ case 1512 kind 10 scenario 0 free 0 current 28 multi 1 paused 0 cts 2 server 1 c
   opensave 'Zoë.ees' 'Saved Games\' -> 0
   fileopen 'Zoë.ees' 1 -> 0
   validate 'Zoë.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1217
@@ -10310,9 +10282,7 @@ case 1525 kind 10 scenario 1 free 0 current 3 multi 0 paused 1 cts 2 server 0 ca
   opensave 'Long saved game name.ees' 'Saved Games\' -> 0
   fileopen 'Long saved game name.ees' 1 -> 0
   validate 'Long saved game name.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1224
@@ -10973,9 +10943,7 @@ case 1617 kind 10 scenario 0 free 0 current 3 multi 0 paused 1 cts 2 server 0 ca
   opensave 'Game 1.ees' 'Saved Games\' -> 0
   fileopen 'Game 1.ees' 1 -> 0
   validate 'Game 1.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1238
@@ -12374,9 +12342,7 @@ case 1825 kind 10 scenario 1 free 0 current 11 multi 0 paused 0 cts 2 server 1 c
   opensave 'Zoë.ees' 'Saved Games\' -> 0
   fileopen 'Zoë.ees' 1 -> 0
   validate 'Zoë.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1259
@@ -13448,9 +13414,7 @@ case 1984 kind 10 scenario 1 free 0 current 28 multi 0 paused 1 cts 2 server 1 c
   opensave 'Long saved game name.ees' 'Saved Games\' -> 0
   fileopen 'Long saved game name.ees' 1 -> 0
   validate 'Long saved game name.ees' -> 1
-  writelock
   setdefaults
-  writeunlock
   server EEName 0 0 0 1 1
   startthreads
   localinput 255 startloading 1 1273
