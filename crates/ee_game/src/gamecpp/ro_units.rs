@@ -26,8 +26,7 @@ impl Opacity<'_> {
     /// `unit->GetModel()`.
     fn unit_graphic(&self, unit: UnitId, sim_world: &ee_sim::World) -> Option<ee_render::gfx::effect_reads::Gobj> {
         let handle =
-            super::records::read_unit_in(super::records::UnitKey::Id(unit), |_, u| Some(u.as_handle()), sim_world)
-                .expect("a unit");
+            super::records::read_unit_in(super::records::UnitKey::Id(unit), |_, u| u.key(), sim_world).expect("a unit");
         let object = crate::gamecpp::gameops_direct::unit_model_in(handle, sim_world);
         ee_render::gfx::effect_reads::Gobj::of(self.owner.shared().graphics.active(), object)
     }

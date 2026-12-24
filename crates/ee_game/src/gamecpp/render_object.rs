@@ -597,10 +597,10 @@ impl<'a> GameFill<'a> {
         u.unit.mComplexUnit.and_then(|id| self.world.units().get(id)).unwrap_or(u)
     }
     /// The complex unit's handle, as the selected groups hold it.
-    fn complex_handle(&self, unit: UnitId) -> u64 {
+    fn complex_handle(&self, unit: UnitId) -> UnitHandle {
         let units = self.world.units();
         let complex = self.unit_rec(unit).unit.mComplexUnit.and_then(|id| units.key_of(id));
-        complex.or_else(|| units.key_of(unit)).expect("live unit").raw_u64()
+        complex.or_else(|| units.key_of(unit)).expect("live unit")
     }
     fn player_rec(&self, player: PlayerHandle) -> Option<&'a ee_sim::world::player::Player> {
         self.world.player_by_handle(player)
@@ -662,10 +662,7 @@ impl FillHost for GameFill<'_> {
         let complex = self.complex_handle(unit);
         let Some(p) = self.player_rec(player) else { return false };
         let g = p.objects.mSelectedGroup;
-        self.world
-            .groups()
-            .get(g)
-            .is_some_and(|gr| ee_sim::ids::UnitHandle::from_u64(complex).is_some_and(|unit| gr.units.contains(&unit)))
+        self.world.groups().get(g).is_some_and(|gr| gr.units.contains(&complex))
     }
     fn parts(&mut self, ru: &mut ListUnit, unit: UnitId) {
         let cx = &self.complex_rec(unit).complex;
@@ -1236,7 +1233,7 @@ impl Part {
         let id = match self {
             Self::Outer(_) => match cx {
                 Some(complex) => super::records::outer_carrier(units, complex),
-                None => units.id_of_handle(anchor.as_handle())?,
+                None => units.id_of_handle(anchor.key())?,
             },
             Self::After(_) => units.get(cx?)?.complex.mNextPart?,
         };

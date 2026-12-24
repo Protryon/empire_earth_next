@@ -75,7 +75,7 @@ fn minimap_matrix(owner: &crate::sim_world::WorldCell) -> [f32; 6] {
 }
 
 fn unit_view(unit: UnitHandle, world: &World) -> Option<UnitView<'_>> {
-    UnitView::from_world_handle(world, unit.raw_u64())
+    UnitView::from_world_handle(world, unit)
 }
 
 /// The complex unit of a unit; a complex unit's own one is itself.
@@ -325,7 +325,6 @@ impl OrderHost for CommandContext<'_> {
     }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
         use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
-        let (healer, patient) = (UnitHandle::opt_u64(healer), UnitHandle::opt_u64(patient));
         self.owner.is_some_and(|owner| ee_units_lf_can_heal(owner, healer, patient, world) != 0)
     }
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
@@ -883,11 +882,11 @@ impl EditorHost for CommandContext<'_> {
         ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
     }
     fn unit_hold_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
-        crate::rts::units::unit_handle_id(&world.units().get_by_handle(unit.raw_u64()).expect("live unit").rts)
+        crate::rts::units::unit_handle_id(&world.units().get_by_handle(unit).expect("live unit").rts)
     }
     fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32 {
         let level = || {
-            let unit = world.units().get_by_handle(unit.raw_u64())?;
+            let unit = world.units().get_by_handle(unit)?;
             let stats = unit.unit.mStats;
             world.upgrade(stats)?.levels().get(usize::try_from(improvement).ok()?).copied()
         };

@@ -11,7 +11,7 @@
 
 use ee_sim::app::capture::AreaTick;
 
-use ee_sim::ids::{AreaEffectHandle, UnitHandle};
+use ee_sim::ids::AreaEffectHandle;
 use ee_sim::tech::area_effect::{self as ae, kind_number, AreaModify};
 use ee_sim::tech_consts::EEAreaEffectKind;
 use ee_sim::world::WorldView;
@@ -48,7 +48,7 @@ fn media_index(media: usize, mut table: impl Iterator<Item = usize>) -> i64 {
 /// An effect as its owner's id and its index in the owner's own list (the last match), and its kind.
 fn reference(r: &mut Record, effect: AreaEffectHandle, world: &World) {
     let snapshot = world.area_effects.snapshot(effect);
-    let owner = snapshot.fields.mUnit.map(|owner| world.units().get_by_handle(owner.raw() as u64).expect("live unit"));
+    let owner = snapshot.fields.mUnit.map(|owner| world.units().get_by_handle(owner).expect("live unit"));
     let index = owner.and_then(|owner| owner.complex.mAreaEffects.items.iter().rposition(|&own| own == effect));
     r.u32(owner.map_or(0xffff_ffff, |owner| owner.rts.mUnitID));
     r.i32(index.map_or(-1, |i| i as i64));
@@ -60,7 +60,7 @@ fn own(r: &mut Record, effect: AreaEffectHandle, w: &World) {
     let records = &w.area_effects;
     let snapshot = records.snapshot(effect);
     let e = snapshot.fields;
-    let cover = e.mUnit.and_then(|owner| UnitHandle::from_raw(owner.raw())).map_or(2, |owner| {
+    let cover = e.mUnit.map_or(2, |owner| {
         records.coverage_in(w, effect, owner, Some((e.mPlayer, e.mLocation))).is_some_and(|check| check.covers_in(w))
             as u32
     });
@@ -71,8 +71,7 @@ fn own(r: &mut Record, effect: AreaEffectHandle, w: &World) {
     let (x, y) = (e.mLocation.x, e.mLocation.y);
     r.f32(x);
     r.f32(y);
-    let unit_id =
-        e.mUnit.and_then(|unit| w.units().get_by_handle(unit.raw() as u64)).map_or(0, |unit| unit.rts.mUnitID as i32);
+    let unit_id = e.mUnit.and_then(|unit| w.units().get_by_handle(unit)).map_or(0, |unit| unit.rts.mUnitID as i32);
     r.i32(ae::checksum(&e, e.mLocation, unit_id) as i64);
     let mut host = snapshot.modifier_owner(w);
     r.i32(ae::strength(&mut host, &e, &tf) as i64);
