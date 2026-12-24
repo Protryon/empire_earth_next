@@ -1,0 +1,32 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4252,8 +4252,27 @@
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
+     local ids = {}
+-    for k = 1, n do
+-        ids[k] = pool.units[k]
++    local guard, first, target = nil, nil, nil
++    if view.era >= ERA.copper and not memory.t.deathmatch and view.town_x >= 0 then
++        guard = {}
++        for _, id in ipairs(ai.seen{enemy=true, armed=true, category="soldier",
++                                    near={view.town_x, view.town_y, 24}}) do
++            guard[id] = true
++        end
++    end
++    for _, id in ipairs(pool.units) do
++        if #ids == n then break end
++        local u = guard and next(guard) and ai.unit(id) or nil
++        if u and u.action == "attack" and guard[u.target] then
++            if not first then first, target = id, u.target end
++        else
++            ids[#ids+1] = id
++        end
++    end
++    if first then
++        print(string.format("classic_lua raid.line defender=%d target=%d want=%d free=%d pool=%d",
++            first, target, n, #ids, #pool.units))
++        if #ids < n then return end
+     end
+     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
+                      home_y = view.town_y})

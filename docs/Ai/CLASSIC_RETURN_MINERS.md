@@ -1,5 +1,9 @@
 # Protecting a miner or woodcutter from the next reassignment
 
+The [fresh repeat](CLASSIC_MINER_REPEAT.md) found no
+consistent delivery gain. Both apparent saves ended in
+defeat after the original cutoff.
+
 **Repeat the miner test on new maps and leave the wood rule
 alone.** After a withdrawal, keeping an active miner on the
 job changed only ten of 32 pairs. The town gained metal

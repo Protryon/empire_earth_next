@@ -114,6 +114,10 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
                 ResearchCheapest (the cheapest SOL buildings with a site), the pending epoch. DEVIATIONS: the random
                 shuffle is the script's stream; with no SOL building at all the classic adds to the next epoch's SOL
                 count itself (EETechTreeEpoch::AddSOL) - a script cannot, it logs `sol none`.
+                In games using job-based hiring, Classic also checks gold and iron upgrades from Bronze.
+                Prefer the metal with more assigned miners, at least eight. Respect the epoch budget,
+                leave 150 food and 100 wood at payment and wait five minutes between requests.
+                A technology already queued cannot be requested again through this rule.
   EECPResourceManager.cpp
                 PARTLY -> econ.lua, resource.lua: the gatherer lists, the needs ledger (AddCosts / RemoveCosts / Earn,
                 Spend from the view's income_total), UpdateWantedGatherers with the stock correction and the army

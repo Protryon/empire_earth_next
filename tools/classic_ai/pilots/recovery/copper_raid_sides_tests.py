@@ -4,10 +4,20 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_raid_sides as survey
-from copper_exit_cohorts import match
+from copper_exit_cohorts import common_end, match
 
 
 class WithdrawalOrders(unittest.TestCase):
+    def test_an_early_finish_elsewhere_does_not_truncate_a_matched_follow_up(self):
+        a = dict(sample_ms="80", end_ms="180", roll_ms="3", draws="1")
+        b = dict(a, end_ms="900")
+        self.assertEqual(common_end(a, b, False), 80)
+        self.assertEqual(common_end(a, b, True), 180)
+        self.assertEqual(common_end(b, a, True), 180)
+        for bad in (dict(a, end_ms="79"), dict(a, draws="2"), dict(a, sample_ms="90")):
+            with self.assertRaises(ValueError):
+                common_end(bad, b, True)
+
     def test_only_workers_sent_back_toward_the_attack(self):
         workers = {1: (1, 1, "move"), 2: (3, 1, "idle"), 3: (2, 1, "move")}
         foes = [(2, 0, 2), (2, 2, 2)]
