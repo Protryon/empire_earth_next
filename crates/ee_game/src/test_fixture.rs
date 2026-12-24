@@ -1,12 +1,7 @@
-//! Direct Rust host implementations for the in-process UI fixture and EE-SIM drivers (TEST ONLY).
-//!
-//! Answers operations that read Rust-owned records or call Rust FFI directly.
-
-use ee_base::math::types::Ge2DPoint;
+//! What the integration tests and the live drivers do to a game without its UI (TEST ONLY).
 
 use crate::gamecpp as gc;
-use crate::sim_driver::sed_host::EeSimDriverSed;
-use ee_sim::ids::{PlayerHandle, TileHandle, UnitHandle};
+use ee_sim::ids::{PlayerHandle, UnitHandle};
 
 /// Seat a test's players, the first in slot 0, as the start of a game does.
 #[cfg(not(test))]
@@ -41,7 +36,7 @@ pub enum OrderAt {
 pub fn right_click(
     owner: &'static crate::sim_world::WorldCell,
     to: OrderAt,
-    point: Ge2DPoint,
+    point: ee_base::math::types::Ge2DPoint,
     modifiers: u32,
     sim_world: &mut ee_sim::World,
 ) -> Option<ee_sim::netmsg::bodies::Order> {
@@ -102,113 +97,8 @@ pub(super) fn class_step(
     }
 }
 
-/// Runs one of the scripted editor's calls ([`EeSimDriverSed`]); `None` for one that is not here.
-pub fn sed_direct(
-    owner: &'static crate::sim_world::WorldCell,
-    op: EeSimDriverSed,
-    p: usize,
-    a: &[i64; 6],
-    f: &[f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> Option<i64> {
-    use gc::records as rec;
-    use EeSimDriverSed as O;
-
-    let r = match op {
-        O::TriggerStoring => i64::from(!owner.ui.showing_trigger.load(std::sync::atomic::Ordering::Acquire)),
-        O::MouseSetPosition => {
-            if crate::rts::mouse::present() {
-                crate::rts::mouse::with(|m| m.restore_position(Ge2DPoint { x: f[0], y: f[1] }));
-            }
-            0
-        }
-        O::MapGetTile => TileHandle::opt_u64(gc::map::map_tile(
-            gc::map::map_in(sim_world),
-            a[0] as i32 as i64,
-            a[1] as i32 as i64,
-            sim_world,
-        )) as i64,
-        O::OptionsPlayerColor | O::OptionsPlayerB36 => {
-            let slot = usize::try_from(a[0]).ok().and_then(|slot| sim_world.game_options.players.get(slot));
-            slot.map_or(0, |slot| {
-                if op == O::OptionsPlayerColor {
-                    slot.fields.color as i64
-                } else {
-                    i64::from(slot.fields.b36)
-                }
-            })
-        }
-        O::PlayerResourceCap => {
-            if p == 0 || a[0] < 0 || (a[0] as usize) >= 7 {
-                0
-            } else {
-                rec::player_saved(PlayerHandle::from_raw(p), sim_world).resource_caps[a[0] as usize] as i64
-            }
-        }
-        O::PlayerEnemy => {
-            if p == 0 || a[0] < 0 || (a[0] as usize) >= 17 {
-                0
-            } else {
-                rec::player_saved(PlayerHandle::from_raw(p), sim_world).enemies[a[0] as usize] as i32 as i64
-            }
-        }
-        O::TerrainColorType => {
-            gc::db_media::editor_terrain(a[0] as i32).map_or(0, |terrain| i64::from(terrain.color_type))
-        }
-        _ => return None,
-    };
-    Some(r)
-}
-
-/// Runs one of the scripted editor's calls that take a text; `None` for one that is not here.
-pub fn sed_direct_text(
-    op: EeSimDriverSed,
-    p: usize,
-    a: i64,
-    s: Option<&str>,
-    sim_world: &ee_sim::World,
-) -> Option<Vec<u8>> {
-    use EeSimDriverSed as O;
-
-    Some(match op {
-        O::SaveTextName => {
-            let text = s.unwrap_or("").as_bytes();
-            let bytes = ee_base::ustring::until_nul(text);
-            gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
-        }
-        O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),
-        O::PlayerName => crate::civilization::profile::Text::Name.read(PlayerHandle::from_raw(p), sim_world),
-        O::PlayerCivilizationFile => {
-            crate::civilization::profile::Text::File.read(PlayerHandle::from_raw(p), sim_world)
-        }
-        O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
-            .and_then(|mid| {
-                sim_world.scenario().manager(mid).map(|mgr| mgr.media_strings.section_ref(a as usize).bytes_vec())
-            })
-            .unwrap_or_default(),
-        O::StartupPath => {
-            let (vol, dir) = (ee_base::ustring::startup_path(false), ee_base::ustring::startup_path(true));
-            [vol.bytes(), dir.bytes()].concat()
-        }
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn editor_save_names_keep_the_scenario_extension_and_c_string_boundary() {
-        let sim_world = &mut ee_sim::World::new();
-        use EeSimDriverSed::{EditorSaveName, SaveTextName};
-        assert_eq!(sed_direct_text(EditorSaveName, 0, 0, None, sim_world).unwrap(), b"EEQuickSave.scn");
-        let name = |keep, text| sed_direct_text(SaveTextName, 0, keep, Some(text), sim_world).unwrap();
-        assert_eq!(name(0, "a.scn"), b"a.txt");
-        assert_eq!(name(0, "ab\0long"), b"abtxt");
-        assert_eq!(name(1, "ab\0long"), b"ab");
-    }
-
     #[test]
     fn constants_match_cpp_headers() {
         assert_eq!(ee_sim::unit_ids::EEUnitActionID::kActionGetNextPatrolPoint as u32, 8020);
@@ -230,22 +120,5 @@ mod tests {
         assert_eq!(call.wall.snapshot().start.x, 17.5);
         assert!(!call.wall.is(&next.wall) && !call.gate.is(&next.gate));
         assert_eq!(next.wall.snapshot().start.x, -99.0);
-    }
-
-    #[test]
-    fn null_handles_return_defaults_without_panicking() {
-        let sim_world = &mut ee_sim::World::new();
-        let zeros = [0i64; 6];
-        let fzeros = [0.0f32; 4];
-        for op in [EeSimDriverSed::OptionsPlayerColor, EeSimDriverSed::PlayerResourceCap, EeSimDriverSed::PlayerEnemy] {
-            assert_eq!(
-                sed_direct(crate::sim_world::cell(), op, 0, &zeros, &fzeros, sim_world),
-                Some(0),
-                "sed_direct({op:?})"
-            );
-        }
-        for op in [EeSimDriverSed::PlayerName, EeSimDriverSed::PlayerCivilizationFile, EeSimDriverSed::SmMediaSection] {
-            assert_eq!(sed_direct_text(op, 0, 0, None, sim_world), Some(Vec::new()), "sed_direct_text({op:?})");
-        }
     }
 }

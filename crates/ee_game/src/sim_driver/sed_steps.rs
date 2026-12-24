@@ -27,9 +27,10 @@ use ee_sim::ids::{ClassId, PlayerId};
 use super::editor::Step;
 use super::options::c_atol;
 use super::sed_digest::{self as d, g, head_of, rect_text};
-use super::sed_host::{self as x, h, hf, ht, EeSimDriverSed as O};
+use super::sed_host as x;
 use crate::commands::game_actions::ActionKind;
 use crate::editor::editor_form::FormCommand;
+use crate::editor::editor_records::Edit;
 use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tsubs::TriggerSubScreen;
 use crate::editor::editor_whole::{SewActionRef, SewKind};
@@ -40,6 +41,7 @@ use crate::gamecpp::editor_actions_host::{post, sea_new};
 use crate::hud::hud_ctl::EeScreensPoint;
 #[cfg(not(test))]
 use crate::input::placement_ffi;
+use ee_sim::scenario::lists::ScenarioElementKind;
 
 /// The editor's long-lived actions (the tabs keep one of each and post it again).
 #[derive(Default)]
@@ -374,7 +376,7 @@ fn put_ghosts(
         let px = gx as f32 + half;
         let py = gy as f32 + half;
         let mut pz = 0.0f32;
-        if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64], sim_world) != 0 {
+        if x::has_tile(gx as i32, gy as i32, sim_world) {
             let map = crate::gamecpp::map::map_in(sim_world);
             // the tile under the point exists
             pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), sim_world);
@@ -396,7 +398,7 @@ fn put_ghosts(
         }) else {
             continue;
         };
-        if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64], sim_world) == 0 {
+        if !x::has_tile(gx as i32, gy as i32, sim_world) {
             ({
                 let world = &mut *sim_world;
                 if let Some(ghost) = world.ghost_mut(id) {
@@ -576,8 +578,8 @@ fn with_command(
             sea_new(SewKind::RandomMap { size: l(1) as u32, style: l(2) as u32 }, sim_world);
         }),
         "terrain" => Box::new(|_, sim_world| {
-            let color = h(target().0, O::TerrainColorType, 0, &[l(1) as i64], sim_world);
-            let a = SePaintKind::Terrain { terrain: l(1), texture: color as i32 };
+            let texture = gc::db_media::editor_terrain(l(1)).map_or(0, |terrain| terrain.color_type);
+            let a = SePaintKind::Terrain { terrain: l(1), texture };
             paint(a, [l(2), l(3), l(4), l(5)], sim_world);
         }),
         "bulldoze" => Box::new(|_, sim_world| {
@@ -635,7 +637,7 @@ fn with_command(
         }),
         "mouseclick" => Box::new(|_, sim_world| {
             // mouseclick X Y [ROTATING]: EESEAMouseClick::Execute with the mouse at (X, Y)
-            hf(target().0, O::MouseSetPosition, 0, &[], &[f(1), f(2)], sim_world);
+            x::set_mouse(f(1), f(2));
             #[cfg(not(test))]
             crate::commands::game_actions_ffi::click_execute(
                 target().0,
@@ -777,9 +779,9 @@ fn with_command(
         }),
         "savefile" => Box::new(|out, sim_world| {
             // savefile NAME: the body of the quick save NAME
-            let name = x::hts(target().0, O::SaveTextName, 0, 1, &format!("EEQuickSave{w1}"), sim_world);
+            let name = x::save_text_name(&format!("EEQuickSave{w1}"), true);
             out.push(format!("savefile {w1}"));
-            d::file_digest(target().0, &name, out, sim_world);
+            d::file_digest(target().0, &String::from_utf8_lossy(&name), out, sim_world);
         }),
         "elevfile" => Box::new(|out, _| {
             // elevfile NAME W H WCUT WDEPTH LHEIGHT LCUT | elevfile -
@@ -922,7 +924,7 @@ fn with_command(
         "editorsave" => Box::new(|out, sim_world| {
             // the editor's own quick save file (EEQuickSave + the scenario extension)
             out.push("editorsave".into());
-            d::file_digest(target().0, &ht(target().0, O::EditorSaveName, 0, 0, sim_world), out, sim_world);
+            d::file_digest(target().0, &String::from_utf8_lossy(&x::editor_save_name()), out, sim_world);
         }),
         "trigger" => Box::new(|_, sim_world| {
             if let Some(&page) = TriggerSubScreen::ALL.get(l(1) as usize) {
@@ -1120,12 +1122,11 @@ fn with_command(
         "areaset" | "areapoint" => Box::new(|_, sim_world| {
             // areaset AREA L T R B | areapoint AREA X Y: a scenario area's rectangle or anchor set (EESMArea::
             // SetRectangle, SetAnchor), as the area screen's Store sets them
-            let a = h(target().0, O::SmGetArea, x::sm(sim_world), &[l(1) as u32 as i64], sim_world) as usize;
-            if c == "areaset" {
-                hf(target().0, O::AreaSetRectangle, a, &[], &[f(2), f(3), f(4), f(5)], sim_world);
-            } else {
-                h(target().0, O::AreaSetAnchor, a, &[l(2) as i64, l(3) as i64], sim_world);
-            }
+            let edit =
+                if c == "areaset" { Edit::Rectangle([f(2), f(3), f(4), f(5)]) } else { Edit::Anchor([l(2), l(3)]) };
+            let areas = x::manager(sim_world).map(|manager| manager.lists.list(ScenarioElementKind::Areas));
+            let area = *areas.and_then(|areas| areas.get(l(1) as u32 as usize)).expect("a live area");
+            edit.commit(target().0, area, sim_world);
         }),
         "areastate" => Box::new(|out, sim_world| d::area_digest(target().0, out, sim_world)),
         "align" => Box::new(|out, _| {
@@ -1154,13 +1155,13 @@ fn with_command(
         }),
         "media" => Box::new(|out, sim_world| {
             // the scenario's media texts (hints, aftermath, history, instructions) and export file
-            let m = x::sm(sim_world);
             for (k, name) in ["hints", "aftermath", "history", "instructions"].into_iter().enumerate() {
-                let text = x::htb(target().0, O::SmMediaSection, m, k as i64, sim_world);
+                let text = x::media_section(k, sim_world);
                 let head: Vec<u8> = head_of(&text, 60).iter().map(|&b| if b == b'\n' { b'|' } else { b }).collect();
                 out.push(format!("  {name} {} '{}'", text.len(), String::from_utf8_lossy(&head)));
             }
-            out.push(format!("  export '{}'", ht(target().0, O::SmExportFileName, m, 0, sim_world)));
+            let export = x::manager(sim_world).map(|manager| manager.data.export_file_name.bytes_vec());
+            out.push(format!("  export '{}'", String::from_utf8_lossy(&export.unwrap_or_default())));
         }),
         "seed" => Box::new(|out, _| out.push(format!("  seed {}", gc::records::user_interface().seed() as i64 as i32))),
         "erefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(TriggerSubScreen::Effects, sim_world)),
@@ -1651,7 +1652,7 @@ fn with_command(
             // form FIRST LAST [GROUP]: the editor form's controls by index
             d::form_digest(l(1) as u32, l(2) as u32, if w.len() > 3 { l(3) } else { -1 }, out);
         }),
-        "players" => Box::new(|out, sim_world| d::players_digest(target().0, out, sim_world)),
+        "players" => Box::new(d::players_digest),
         "edit" => Box::new(|_, sim_world| {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
@@ -1966,7 +1967,7 @@ fn with_command(
                 }
             }
         }),
-        "tscreenstate" => Box::new(|out, sim_world| {
+        "tscreenstate" => Box::new(|out, _| {
             // the trigger tab's list, open sub-screen and the sub-screens' selections
             let state = x::editor_snapshot();
             let screen = state.trigger_screen.unwrap_or_default() as u32;
@@ -1974,7 +1975,7 @@ fn with_command(
             let n = entries.names.len();
             let mut line = format!(
                 "  tscreen screen={screen} storing={} list {n}:",
-                h(target().0, O::TriggerStoring, 0, &[], sim_world)
+                u8::from(!target().0.ui.showing_trigger.load(std::sync::atomic::Ordering::Acquire))
             );
             for name in entries.names.iter().take(6) {
                 line += &format!(" '{name}'");
@@ -2033,7 +2034,7 @@ fn with_command(
             // gameview L T R B HIDDEN: the form's SetGameView
             x::form_call(FormCommand::SetView { rectangle: [f(1), f(2), f(3), f(4)], hidden: l(5) != 0 }, sim_world);
         }),
-        "trigreport" => Box::new(|out, sim_world| d::trigger_report(target().0, w1 == "setup", out, sim_world)),
+        "trigreport" => Box::new(|out, sim_world| d::trigger_report(w1 == "setup", out, sim_world)),
         "terrainstate" => Box::new(|out, _| d::terrain_digest(out)),
         "terrainpick" | "terraincolor" => Box::new(|_, sim_world| {
             // Scripted list clicks clamp to the last available row.

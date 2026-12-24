@@ -1,88 +1,15 @@
 //! Scripted scenario editor operations. Read editor and tab state through the same
-//! live models as the UI. The numbered operations below access world objects.
+//! live models as the UI.
 
 use crate::commands::game_actions::ActionKind;
+use crate::editor::editor_records::RecordText;
 use crate::gamecpp as gc;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::lle::nemsg::NetMessage;
 use ee_base::fs::spec::{FileSpec, TempSpec};
-
-/// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeSimDriverSed {
-    // Preserve fixture operation numbers after retiring form, selection and load thread queries.
-    TriggerStoring = 10,
-    MouseSetPosition = 112,
-    // the world
-    /// the world's map (0 without one): its terrain for the digest and the ghosts
-    WorldMap,
-    MapGetTile = Self::WorldMap as u32 + 2,
-    TerrainColorType,
-    OptionsPlayerColor = Self::TerrainColorType as u32 + 2,
-    OptionsPlayerB36,
-    PlayerName,
-    PlayerCivilizationFile,
-    PlayerResourceCap,
-    PlayerEnemy,
-    // the scenario manager (retain trace numbers after removing placement operations)
-    SmTimedCount = Self::PlayerEnemy as u32 + 13,
-    SmTimedEffect,
-    SmTimedTime,
-    SmFindCondition = Self::SmTimedTime as u32 + 2,
-    SmFindEffect,
-    SmFindObject,
-    SmObjectIndex,
-    SmGetObject = Self::SmObjectIndex as u32 + 2,
-    SmGetArea,
-    // (the text export and import, [`transfer_text`], were the two numbers before this one)
-    SmClearImportErrors = Self::SmGetArea as u32 + 3,
-    SmImportErrorCount,
-    SmImportError,
-    SmMediaSection,
-    SmExportFileName,
-    SmAddTimedEffect,
-    SmAddPendingCopy,
-    SmNewEntry,
-    SmSortList,
-    SmMoveEntry,
-    SmDeleteEntry,
-    SmDuplicateEntry,
-    TriggerSetIsOn = Self::SmDuplicateEntry as u32 + 11,
-    TriggerSetIsLooping,
-    TriggerSetConditionDuration,
-    ConditionName = Self::TriggerSetConditionDuration as u32 + 3,
-    ConditionText,
-    ConditionChatText,
-    EffectName = Self::ConditionChatText as u32 + 2,
-    EffectText,
-    EffectMessage,
-    EffectNewName,
-    EffectFileName,
-    EffectDescription,
-    EffectObjectCount = Self::EffectDescription as u32 + 4,
-    EffectObjectAt,
-    EffectClearObjects,
-    EffectPushObject,
-    ObjectName,
-    ObjectUnitCount,
-    ObjectUnitAt,
-    AreaName,
-    AreaText,
-    AreaSelectMode,
-    AreaHasRectangle,
-    AreaHasAnchor = Self::AreaHasRectangle as u32 + 2,
-    AreaAnchorX,
-    AreaAnchorY,
-    AreaSetRectangle,
-    AreaSetAnchor,
-    // the files and the save
-    StartupPath,
-    SaveTextName,
-    EditorSaveName,
-}
-
-use EeSimDriverSed as O;
+use ee_sim::ids::ScenarioElementId;
+use ee_sim::scenario::lists::LiveLists;
+use ee_sim::scenario::store::ScenarioManager;
 
 /// The condition form reserves this index for the model-owned hour slider.
 pub(crate) const CONDITION_HOUR_INDEX: u32 = 173;
@@ -284,295 +211,29 @@ mod live {
     }
 }
 
-fn call(
-    owner: &'static crate::sim_world::WorldCell,
-    op: O,
-    p: usize,
-    a: &[i64],
-    f: &[f32],
-    sim_world: &mut ee_sim::World,
-) -> i64 {
-    let mut ai = [0i64; 6];
-    ai[..a.len()].copy_from_slice(a);
-    let mut fi = [0f32; 4];
-    fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct(owner, op, p, &ai, &fi, sim_world) {
-        return r;
-    }
-    scenario(owner, op, p, &ai, &fi, sim_world).unwrap_or(0)
+// ------------------------------------------------------------------------------------------------ the world
+
+/// The map has a tile at (x, y).
+pub fn has_tile(x: i32, y: i32, sim_world: &ee_sim::World) -> bool {
+    gc::map::map_tile(gc::map::map_in(sim_world), x.into(), y.into(), sim_world).is_some()
 }
 
-/// A single editor command can change the list, its generated entries and
-/// every trigger referring to them. Keep the store borrowed through remapping.
-#[track_caller]
-fn edit_lists<R>(
-    _owner: &'static crate::sim_world::WorldCell,
-    manager: ee_sim::ids::ScenarioManagerId,
-    edit: impl FnOnce(&mut ee_sim::scenario::lists::LiveLists<'_>) -> R,
-    sim_world: &mut ee_sim::World,
-) -> R {
-    {
-        let world = &mut *sim_world;
-        edit(&mut ee_sim::scenario::lists::LiveLists::in_world(world, manager))
+/// The window's pointer put at (x, y).
+pub fn set_mouse(x: f32, y: f32) {
+    if crate::rts::mouse::present() {
+        crate::rts::mouse::with(|m| m.restore_position(ee_base::math::types::Ge2DPoint { x, y }));
     }
 }
 
-/// The operations that are one call or the read of a member (`None`: not one of them).
-fn direct(
-    owner: &'static crate::sim_world::WorldCell,
-    op: O,
-    p: usize,
-    a: &[i64; 6],
-    f: &[f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> Option<i64> {
-    let _ = f;
-    use ee_sim::scenario::lists;
-    let manager = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
-    let r = match op {
-        // the world, the brush (the Rust bodies the C++ forwarded to)
-        O::WorldMap => ee_sim::ids::MapHandle::opt_u64(gc::map::map_in(sim_world)) as i64,
-        // the scenario manager's lists and texts (ee_sim scenario entry.rs)
-        O::SmObjectIndex => {
-            let objects = ee_sim::scenario::lists::ScenarioElementKind::Objects;
-            let object = ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64);
-            edit_lists(owner, manager(), |l| lists::index_of(l, objects, object), sim_world) as i64
-        }
-        O::SmAddPendingCopy => {
-            let effect = ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64);
-            ({
-                let world = &mut *sim_world;
-                world.scenario_mut().add_pending_copy(manager(), effect)
-            });
-            0
-        }
-        O::SmSortList => {
-            edit_lists(
-                owner,
-                manager(),
-                |l| lists::sort(l, lists::ScenarioElementKind::from_slot(a[0] as u32)),
-                sim_world,
-            );
-            0
-        }
-        O::SmMoveEntry => {
-            edit_lists(
-                owner,
-                manager(),
-                |l| lists::move_entry(l, lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32, a[2] != 0),
-                sim_world,
-            );
-            0
-        }
-        _ => return crate::test_fixture::sed_direct(owner, op, p, a, f, sim_world),
-    };
-    Some(r)
+/// The name that a scenario saved under `text` gets, or that of its trigger text file.
+pub fn save_text_name(text: &str, keep_extension: bool) -> Vec<u8> {
+    let bytes = ee_base::ustring::until_nul(text.as_bytes());
+    gc::persist_text::save_text_name(bytes, text.len() as u32, keep_extension)
 }
 
-/// The scenario manager's and its elements' members (were EETestFixture.cpp cases; the manager's lists, data and
-/// timed queue and the elements are Rust's): read and written on the records (`None`: not one of them).
-fn scenario(
-    owner: &'static crate::sim_world::WorldCell,
-    op: O,
-    p: usize,
-    a: &[i64; 6],
-    f: &[f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> Option<i64> {
-    use crate::editor::editor_records::{Edit, Fields};
-    use ee_sim::ids::ScenarioElementId;
-    use ee_sim::scenario::lists::{self, ScenarioElementKind};
-    let index = a[0] as usize;
-    let elem_id = || ScenarioElementId::from_raw(p as u64).expect("live scenario element id");
-    let commit = |edit: Edit<'_>, sim_world: &mut ee_sim::World| {
-        edit.commit(owner, elem_id(), sim_world);
-        0
-    };
-    let mgr_id = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
-    let at = |list, sim_world: &mut ee_sim::World| {
-        let world = &*sim_world;
-        world
-            .scenario()
-            .manager(mgr_id())
-            .and_then(|mgr| mgr.lists.list(list).get(a[0] as u32 as usize))
-            .map_or(0, |id| id.to_raw() as i64)
-    };
-    let find = |list, sim_world: &mut ee_sim::World| {
-        edit_lists(owner, mgr_id(), |l| lists::find(l, list, a[0] as i32), sim_world).map_or(0, |id| id.to_raw() as i64)
-    };
-    Some(match op {
-        O::SmTimedCount | O::SmTimedEffect | O::SmTimedTime | O::SmImportErrorCount => (|world: &ee_sim::World| {
-            let Some(mgr) = world.scenario().manager(mgr_id()) else { return 0 };
-            match op {
-                O::SmTimedCount => mgr.timed.entries.len() as u32 as i64,
-                O::SmTimedEffect => mgr.timed.entries[a[0] as u32 as usize].effect_index as i64,
-                O::SmTimedTime => mgr.timed.entries[a[0] as u32 as usize].time as i64,
-                _ => mgr.data.import_errors.items.len() as i64,
-            }
-        })(sim_world),
-        O::SmAddTimedEffect | O::SmClearImportErrors => {
-            (|world: &mut ee_sim::World| {
-                let Some(mgr) = world.scenario_mut().manager_mut(mgr_id()) else { return };
-                if op == O::SmAddTimedEffect {
-                    mgr.timed.add(a[0] as i32, a[1] as u32, false);
-                } else {
-                    mgr.data.import_errors.clear();
-                }
-            })(sim_world);
-            0
-        }
-        O::SmFindCondition => find(ScenarioElementKind::Conditions, sim_world),
-        O::SmFindEffect => find(ScenarioElementKind::Effects, sim_world),
-        O::SmFindObject => find(ScenarioElementKind::Objects, sim_world),
-        O::SmGetObject => at(ScenarioElementKind::Objects, sim_world),
-        O::SmGetArea => at(ScenarioElementKind::Areas, sim_world),
-        O::SmNewEntry | O::SmDeleteEntry | O::SmDuplicateEntry => edit_lists(
-            owner,
-            mgr_id(),
-            |l| {
-                let kind = ScenarioElementKind::from_slot(a[0] as u32);
-                match op {
-                    O::SmNewEntry => {
-                        lists::new(l, kind);
-                    }
-                    O::SmDeleteEntry => return lists::delete(l, kind, a[1] as u32) as i64,
-                    _ => {
-                        lists::duplicate(l, kind, a[1] as u32);
-                    }
-                }
-                0
-            },
-            sim_world,
-        ),
-        O::TriggerSetIsOn => commit(Edit::Enabled(a[0] != 0), sim_world),
-        O::TriggerSetIsLooping => commit(Edit::Looping(a[0] != 0), sim_world),
-        O::TriggerSetConditionDuration => commit(Edit::Duration(a[0] as u32), sim_world),
-        O::EffectClearObjects => commit(Edit::Objects(&[]), sim_world),
-        O::EffectPushObject => commit(Edit::AddObject(a[0] as u32), sim_world),
-        O::EffectObjectCount | O::EffectObjectAt | O::ObjectUnitCount | O::ObjectUnitAt => (|world: &ee_sim::World| {
-            let Some(row) = world.scenario().element(elem_id()) else { return 0 };
-            let ids = match op {
-                O::EffectObjectCount | O::EffectObjectAt => row.as_effect().map(|e| &e.objects.items),
-                _ => row.as_object().map(|o| &o.units.items),
-            };
-            let Some(ids) = ids else { return 0 };
-            if matches!(op, O::EffectObjectCount | O::ObjectUnitCount) {
-                ids.len() as i64
-            } else {
-                ids[index] as i64
-            }
-        })(sim_world),
-        O::AreaSelectMode | O::AreaHasRectangle | O::AreaHasAnchor | O::AreaAnchorX | O::AreaAnchorY => {
-            let Some(fields) = Fields::read(owner, elem_id(), sim_world).and_then(Fields::area) else { return Some(0) };
-            match op {
-                O::AreaSelectMode => fields.select_mode as i64,
-                O::AreaHasRectangle => fields.has_rectangle as i64,
-                O::AreaHasAnchor => fields.has_anchor as i64,
-                O::AreaAnchorX => fields.anchor.x as i64,
-                _ => fields.anchor.y as i64,
-            }
-        }
-        O::AreaSetRectangle => commit(Edit::Rectangle(*f), sim_world),
-        O::AreaSetAnchor => commit(Edit::Anchor([a[0] as i32, a[1] as i32]), sim_world),
-        _ => return None,
-    })
-}
-
-/// Finish reading text before any fallback to another fixture operation.
-fn scenario_text(
-    owner: &'static crate::sim_world::WorldCell,
-    op: O,
-    p: usize,
-    a: i64,
-    sim_world: &ee_sim::World,
-) -> Option<Vec<u8>> {
-    use crate::editor::editor_records::RecordText;
-    use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
-    let text = match op {
-        O::SmImportError | O::SmExportFileName => {
-            return (|world: &ee_sim::World| {
-                let manager = world.scenario().manager(ScenarioManagerId::from_raw(p as u64)?)?;
-                Some(if op == O::SmImportError {
-                    manager.data.import_errors.items[a as usize].bytes_vec()
-                } else {
-                    manager.data.export_file_name.bytes_vec()
-                })
-            })(sim_world)
-        }
-        O::ConditionName => RecordText::ConditionName,
-        O::ConditionText => RecordText::ConditionText,
-        O::ConditionChatText => RecordText::ConditionChat,
-        O::EffectName => RecordText::EffectName,
-        O::EffectText => RecordText::EffectText,
-        O::EffectMessage => RecordText::EffectMessage,
-        O::EffectNewName => RecordText::EffectNewName,
-        O::EffectFileName => RecordText::EffectFile,
-        O::EffectDescription => RecordText::EffectDescription,
-        O::ObjectName => RecordText::ObjectName,
-        O::AreaName => RecordText::AreaName,
-        O::AreaText => RecordText::AreaText,
-        _ => return None,
-    };
-    text.read(owner, ScenarioElementId::from_raw(p as u64)?, sim_world)
-}
-
-/// An operation with integer arguments.
-pub fn h(
-    owner: &'static crate::sim_world::WorldCell,
-    op: O,
-    p: usize,
-    a: &[i64],
-    sim_world: &mut ee_sim::World,
-) -> i64 {
-    call(owner, op, p, a, &[], sim_world)
-}
-
-/// An operation with integer and float arguments.
-pub fn hf(
-    owner: &'static crate::sim_world::WorldCell,
-    op: O,
-    p: usize,
-    a: &[i64],
-    f: &[f32],
-    sim_world: &mut ee_sim::World,
-) -> i64 {
-    call(owner, op, p, a, f, sim_world)
-}
-
-/// A text the object holds (its bytes).
-pub fn htb_s(
-    owner: &'static crate::sim_world::WorldCell,
-    op: O,
-    p: usize,
-    a: i64,
-    s: Option<&str>,
-    sim_world: &ee_sim::World,
-) -> Vec<u8> {
-    scenario_text(owner, op, p, a, sim_world)
-        .or_else(|| crate::test_fixture::sed_direct_text(op, p, a, s, sim_world))
-        .unwrap_or_default()
-}
-
-/// A text the object holds (its bytes).
-pub fn htb(owner: &'static crate::sim_world::WorldCell, op: O, p: usize, a: i64, sim_world: &ee_sim::World) -> Vec<u8> {
-    htb_s(owner, op, p, a, None, sim_world)
-}
-
-/// A text the object holds.
-pub fn ht(owner: &'static crate::sim_world::WorldCell, op: O, p: usize, a: i64, sim_world: &ee_sim::World) -> String {
-    String::from_utf8_lossy(&htb(owner, op, p, a, sim_world)).into_owned()
-}
-
-/// A text the host makes of `s`.
-pub fn hts(
-    owner: &'static crate::sim_world::WorldCell,
-    op: O,
-    p: usize,
-    a: i64,
-    s: &str,
-    sim_world: &ee_sim::World,
-) -> String {
-    String::from_utf8_lossy(&htb_s(owner, op, p, a, Some(s), sim_world)).into_owned()
+/// The file of the editor's own quick save.
+pub fn editor_save_name() -> Vec<u8> {
+    gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes())
 }
 
 /// The C++'s `Num`: an unsigned long printed as a long.
@@ -798,9 +459,32 @@ pub fn record(kind: i64, id: Option<u32>) -> NetMessage {
 
 // ------------------------------------------------------------------------------------------------ the scenario
 
-/// The scenario manager as the subject of a driver operation, 0 for none.
-pub fn sm(sim_world: &ee_sim::World) -> usize {
-    sim_world.world_record.scenario_manager.map_or(0, |id| id.to_raw() as usize)
+/// The scenario manager of the world.
+pub fn manager(sim_world: &ee_sim::World) -> Option<&ScenarioManager> {
+    sim_world.scenario().manager(sim_world.world_record.scenario_manager?)
+}
+
+/// A single editor command can change the list, its generated entries and
+/// every trigger referring to them. Keep the store borrowed through remapping.
+#[track_caller]
+pub fn edit_lists<R>(edit: impl FnOnce(&mut LiveLists<'_>) -> R, sim_world: &mut ee_sim::World) -> R {
+    let manager = sim_world.world_record.scenario_manager.expect("live manager id");
+    edit(&mut LiveLists::in_world(sim_world, manager))
+}
+
+/// A text that an element holds; empty when it has none.
+pub(crate) fn text(
+    owner: &'static crate::sim_world::WorldCell,
+    text: RecordText,
+    element: ScenarioElementId,
+    sim_world: &ee_sim::World,
+) -> String {
+    String::from_utf8_lossy(&text.read(owner, element, sim_world).unwrap_or_default()).into_owned()
+}
+
+/// One of the scenario's media texts: hints 0, aftermath 1, history 2, instructions 3.
+pub fn media_section(section: usize, sim_world: &ee_sim::World) -> Vec<u8> {
+    manager(sim_world).map(|manager| manager.media_strings.section_ref(section).bytes_vec()).unwrap_or_default()
 }
 
 /// The scenario manager's name list `which` (GetNames).
@@ -862,5 +546,21 @@ mod tests {
         let r = ee_base::math::types::GeRectangle { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
         assert_eq!(rect(r), [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(num(u32::MAX), "-1");
+    }
+
+    #[test]
+    fn editor_save_names_keep_the_scenario_extension_and_c_string_boundary() {
+        assert_eq!(editor_save_name(), b"EEQuickSave.scn");
+        assert_eq!(save_text_name("a.scn", false), b"a.txt");
+        assert_eq!(save_text_name("ab\0long", false), b"abtxt");
+        assert_eq!(save_text_name("ab\0long", true), b"ab");
+    }
+
+    #[test]
+    fn a_world_without_a_scenario_or_a_map_answers_without_a_panic() {
+        let sim_world = &ee_sim::World::new();
+        assert!(manager(sim_world).is_none());
+        assert_eq!(media_section(0, sim_world), b"");
+        assert!(!has_tile(0, 0, sim_world));
     }
 }
