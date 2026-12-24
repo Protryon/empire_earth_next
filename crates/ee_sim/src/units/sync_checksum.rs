@@ -119,7 +119,6 @@ impl ChecksumParts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
 
     #[test]
     fn replay_distinguishes_equal_sums_with_different_random_inputs() {
@@ -159,10 +158,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = 19;
         let handle = world.units_mut().insert(unit, true).1;
-        let active = world.groups_mut().alloc(crate::world::group::Group {
-            units: vec![UnitHandle::from_u64(handle).unwrap()],
-            ..Default::default()
-        });
+        let active = world.groups_mut().alloc(crate::world::group::Group { units: vec![handle], ..Default::default() });
         p.objects.mActiveGroup = Some(active);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
         world.restore_gameplay_seed(9);
@@ -203,7 +199,7 @@ mod tests {
         world.restore_gameplay_seed(7);
         assert_eq!(ChecksumParts::read(&world, 0x20, 3).finish(0, 0, 0), 10);
         world.units_mut().get_mut(id).unwrap().tile_node =
-            Some(crate::world::unit::RtsUnitLink { next: crate::ids::UnitHandle::from_u64(next), prev: None });
+            Some(crate::world::unit::RtsUnitLink { next: Some(next), prev: None });
         let parts = ChecksumParts::read(&world, 0x13c, 3);
         assert!(parts.includes_map() && parts.includes_continents() && parts.includes_calamities());
         let one = 1f32.to_bits().wrapping_add((-1f32).to_bits());

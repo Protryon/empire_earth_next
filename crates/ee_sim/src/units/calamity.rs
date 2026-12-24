@@ -680,7 +680,7 @@ mod tests {
         target.unit.mHitPoints = 0;
         let (_, target) = world.units_mut().insert(target, false);
         let goal = world.goals_mut().alloc(GOAL_CAST_CALAMITY, false, 0);
-        let cast = Cast::new(UnitHandle::from_u64(caster), UnitHandle::from_u64(target), [2, 3], 5);
+        let cast = Cast::new(Some(caster), Some(target), [2, 3], 5);
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(cast);
         world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(goal);
         let event = TRIGGER_ENEMY_UNIT_DESTROYED;
@@ -688,7 +688,7 @@ mod tests {
         let GoalTrigger::Call(call) = active.trigger else { panic!("a cast samples its target") };
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(EMPTY);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-        let targets = GoalArgs::Event(UnitHandle::from_u64(caster), event);
+        let targets = GoalArgs::Event(Some(caster), event);
         assert_eq!(
             (&owner as &dyn crate::world::game_hooks::GameWorld)
                 .update(|sim_world| call.invoke_in(&owner, targets, sim_world)),
@@ -716,22 +716,21 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let (src, caster) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (dst, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-        world.unit_ids.register(10, UnitHandle::from_u64(caster));
-        world.unit_ids.register(11, UnitHandle::from_u64(target));
-        world.unit_ids.unregister(11, UnitHandle::from_u64(target));
+        world.unit_ids.register(10, Some(caster));
+        world.unit_ids.register(11, Some(target));
+        world.unit_ids.unregister(11, Some(target));
         let saved = Cast { source: Held::Saved(10), target: Held::Saved(11), ..EMPTY };
         let goal = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, true).unwrap();
         world.goals_mut().set_kind_state(goal, GoalKind::Calamity(saved));
         assert_eq!((goal, GoalLinks::SavedCast).prepare_in(&mut world), 0);
         assert_eq!(world.units().holders(src), Some(2));
         assert_eq!(world.units().holders(dst), Some(2));
-        let fresh = GoalSeed::Cast(Cast::new(UnitHandle::from_u64(caster), UnitHandle::from_u64(target), [3, 4], 5))
-            .insert_in(&mut world, true)
-            .unwrap();
+        let fresh =
+            GoalSeed::Cast(Cast::new(Some(caster), Some(target), [3, 4], 5)).insert_in(&mut world, true).unwrap();
         assert!(
             matches!(world.goals().get(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==5)
         );
-        world.unit_ids.unregister(10, UnitHandle::from_u64(caster));
+        world.unit_ids.unregister(10, Some(caster));
         let missing = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, false).unwrap();
         world.goals_mut().set_kind_state(missing, GoalKind::Calamity(saved));
         assert_eq!((missing, GoalLinks::SavedCast).prepare_in(&mut world), 3);
@@ -750,7 +749,7 @@ mod tests {
         unit.unit.mHitPoints = 0;
         unit.rts.mTileX = 1;
         let (id, target) = world.units_mut().insert(unit, false);
-        let order = Cast::new(None, UnitHandle::from_u64(target), [1, 2], 3);
+        let order = Cast::new(None, Some(target), [1, 2], 3);
         assert!(order.enemy_gone(&world, UnitHandle::fixture(999), true));
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.unit.mHitPoints = 10;
@@ -1098,14 +1097,10 @@ mod tests {
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             (handle, key)
         });
-        let cast = Cast {
-            source: Held::Object(UnitHandle::from_u64(source).unwrap()),
-            target: Held::Object(UnitHandle::from_u64(target).unwrap()),
-            ..EMPTY
-        };
-        assert!(cast.in_range(&world, UnitHandle::from_u64(source).unwrap()));
+        let cast = Cast { source: Held::Object(source), target: Held::Object(target), ..EMPTY };
+        assert!(cast.in_range(&world, source));
         world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 1001.;
-        assert!(!cast.in_range(&world, UnitHandle::from_u64(source).unwrap()));
+        assert!(!cast.in_range(&world, source));
     }
 
     #[test]

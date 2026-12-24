@@ -109,7 +109,7 @@ fn a_checksum_difference_is_returned_after_recording() {
 fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     use crate::world::unit::Unit;
     let mut w = crate::World::new();
-    let (id, _) = w.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (id, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let linked = w.units_mut().get_mut(id).unwrap();
     linked.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     linked.complex.mTimesUpdated = u32::MAX;
@@ -117,7 +117,7 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     for i in 0..3 {
         linked.physical_model.location.m[i][3] = f32::from_bits((i + 1) as u32);
     }
-    let (parent, _) = w.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+    let (parent, _) = w.units_mut().insert(Box::new(Unit::new(false)), false);
     let u = w.units_mut().get_mut(parent).unwrap();
     u.unit.mComplexUnit = Some(id);
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

@@ -530,7 +530,7 @@ mod tests {
         building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         building.unit.mHitPoints = 2;
         building.unit.mUnitClass = Some(class);
-        units.push(w.units_mut().insert_unit(building, false).1);
+        units.push(w.units_mut().insert(building, false).1);
         assert!(open_choke_tiles_in(&w, &player, last, 4, &mut units).is_empty());
     }
     #[test]
@@ -551,7 +551,7 @@ mod tests {
         unit.rts.mTileX = 3;
         unit.rts.mTileY = 2;
         unit.unit.mHitPoints = 1;
-        let (key, handle) = w.units_mut().insert_unit(unit, false);
+        let (key, handle) = w.units_mut().insert(unit, false);
         map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
         w.install_map(map);
         let (_, choke) = w.areas_mut().alloc(EeAStarCmTable::ChokePoints);
@@ -621,7 +621,7 @@ mod tests {
             u.unit.mUnitClass = Some(class_id);
             u.unit.mHitPoints = health;
             u.complex.mIsBuilt = built;
-            let h = w.units_mut().insert_unit(u, false).1;
+            let h = w.units_mut().insert(u, false).1;
             map.unit_regions_mut().unwrap().footprint(x, 2, 2, Some(h), true);
             h
         };
@@ -660,7 +660,7 @@ mod tests {
         unit.unit.mUnitClass = Some(cid);
         unit.rts.mTileX = 9;
         unit.unit.mHitPoints = 100;
-        let (id, h) = w.units_mut().insert_unit(unit, false);
+        let (id, h) = w.units_mut().insert(unit, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let info = |handle| {
             crate::world::UnitView::from_world_handle(&w, handle).map(|u| unit_info_in(&w, u)).unwrap_or_default()
@@ -687,7 +687,7 @@ mod tests {
             u.unit.mUnitClass = Some(class_id);
             u.rts.mTileX = x;
             u.unit.mHitPoints = 40;
-            world.units_mut().insert_unit(u, false)
+            world.units_mut().insert(u, false)
         };
         let (first, handle) = insert(21);
         let (next, _) = insert(9);
@@ -697,7 +697,7 @@ mod tests {
         world.units_mut().get_mut(first).unwrap().unit.mComplexUnit = Some(first);
         world.units_mut().get_mut(next).unwrap().unit.mComplexUnit = Some(stale);
         world.units_mut().remove(stale);
-        world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let scan = owned_placements_in(&world, &owner);
         assert_eq!(scan.len(), 2);
         assert_eq!((scan[0].tile[0], scan[1].tile[0]), (21, 9));
@@ -805,7 +805,7 @@ mod tests {
         let mut complex = Box::new(Unit::new(true));
         complex.physical_model.location.m[0][3] = 4.0;
         complex.physical_model.location.m[1][3] = 6.0;
-        let (id, _) = world.units_mut().insert_unit(complex, false);
+        let (id, _) = world.units_mut().insert(complex, false);
         let mut target = Unit::new(false);
         target.rts.mTileX = 1;
         target.rts.mTileY = 3;

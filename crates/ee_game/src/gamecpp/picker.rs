@@ -405,7 +405,7 @@ mod tests {
         let mut units = Units::new();
         let (id, handle) = units.insert(Box::new(Unit::new(false)), false);
         let hit = Candidate { ally: true, id, land_building: false };
-        assert_eq!(hit.carrier(&units), UnitHandle::from_u64(handle));
+        assert_eq!(hit.carrier(&units), Some(handle));
         units.remove(id).unwrap();
         let (next, _) = units.insert(Box::new(Unit::new(false)), false);
         assert_ne!(id, next);

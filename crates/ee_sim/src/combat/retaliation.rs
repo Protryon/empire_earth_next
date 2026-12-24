@@ -285,7 +285,7 @@ mod tests {
         });
         let target = w.units().id_of_handle(handles[1]);
         w.units_mut().get_by_handle_mut(handles[0]).unwrap().complex.mLastAttacker = target;
-        (w, handles.map(UnitHandle::from_u64))
+        (w, handles.map(Some))
     }
 
     #[test]

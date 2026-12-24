@@ -50,7 +50,7 @@ mod tests {
         use crate::units::dm_dop::Links;
         use crate::units::obj_fields::ImageLink;
         let mut world = crate::World::new();
-        let (key, unit) = world.units_mut().insert_unit(Box::new(Unit::new(false)), true);
+        let (key, unit) = world.units_mut().insert(Box::new(Unit::new(false)), true);
         let target = world.register_doppelganger(Default::default());
         Links { unit: Some(ImageLink::Live(unit)), ..Default::default() }.apply(&mut world, target);
         let mut retirement = Retirement::new(None, None);

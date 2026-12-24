@@ -6,7 +6,7 @@ use crate::world::{game_hooks::WorldStore, Unit};
 fn insert(world: &mut World, id: u32) -> (UnitId, UnitHandle) {
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mUnitID = id;
-    let (key, handle) = world.units_mut().insert_unit(unit, false);
+    let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     (key, handle)
 }

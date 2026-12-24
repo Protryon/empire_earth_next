@@ -72,7 +72,7 @@ mod tests {
         let unit = owner.update(|world| {
             let mut row = Box::new(Unit::new(true));
             row.unit.mUnitClass = Some(id);
-            world.units_mut().insert_unit(row, false).1
+            world.units_mut().insert(row, false).1
         });
         let class = ClassSnapshot { placement_range: 8, ..Default::default() };
         let tile = [u32::MAX, 7];
@@ -98,7 +98,7 @@ mod tests {
         let unit = owner.update(|world| {
             let mut row = Box::new(Unit::new(true));
             row.rts.mPlayer = Some(player);
-            let unit = world.units_mut().insert_unit(row, false).1;
+            let unit = world.units_mut().insert(row, false).1;
             let mut p = Box::<Player>::default();
             p.lists.get_or_insert_with(Default::default).off_map.push(EeUnitsOffMapInfo {
                 mLocation: [7, 8],

@@ -509,7 +509,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = 17;
-        let (key, walker) = world.units_mut().insert_unit(unit, false);
+        let (key, walker) = world.units_mut().insert(unit, false);
         let previous = from_record_in(&mut world, RequestRecord::default());
         let next = from_record_in(&mut world, RequestRecord::default());
         let binding = NodeRequests { previous: Some(previous), next: Some(next) };

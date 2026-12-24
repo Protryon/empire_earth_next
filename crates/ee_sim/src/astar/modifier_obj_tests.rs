@@ -10,8 +10,8 @@ fn session() -> impl GameWorld {
 #[test]
 fn attackable_modifiers_hold_both_units_until_the_search_returns() {
     let owner: &dyn GameWorld = &session();
-    let [(a, unit), (b, target), (c, other)] = owner
-        .update(|w| std::array::from_fn(|_| w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false)));
+    let [(a, unit), (b, target), (c, other)] =
+        owner.update(|w| std::array::from_fn(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false)));
     let holders = |w: &crate::World| [a, b, c].map(|id| w.units().holders(id).unwrap());
     owner.update(|w| {
         AttackModifier::retain(w, unit, target).search(owner, w, |plan, w| {
@@ -27,7 +27,7 @@ fn attackable_modifiers_hold_both_units_until_the_search_returns() {
 #[test]
 fn attackable_search_releases_both_units_on_unwind() {
     let owner: &dyn GameWorld = &session();
-    let (id, unit) = owner.update(|w| w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false));
+    let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
     let result = owner.update(|w| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             AttackModifier::retain(w, unit, unit).search(owner, w, |_, _| panic!("interrupted search"))
@@ -258,7 +258,7 @@ fn attack_search_retains_the_initial_weapon_range_across_callbacks() {
         stats.fields.mRange = 3.;
         let mut actor = Box::new(crate::world::Unit::new(true));
         actor.unit.mStats = Some(w.register_upgrade(stats));
-        let (id, unit) = w.units_mut().insert_unit(actor, false);
+        let (id, unit) = w.units_mut().insert(actor, false);
         let modifier = AttackModifier::retain(w, unit, unit);
         assert_eq!(w.units().holders(id), Some(3));
         w.units_mut().get_mut(id).unwrap().unit.mStats = None;

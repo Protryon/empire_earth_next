@@ -88,7 +88,7 @@ mod tests {
         }
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
-        world.unit_ids.register(id, crate::ids::UnitHandle::from_u64(handle));
+        world.unit_ids.register(id, Some(handle));
         key
     }
 

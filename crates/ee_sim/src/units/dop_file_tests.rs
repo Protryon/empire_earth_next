@@ -15,7 +15,7 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
         if index != 4 {
             record.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
         }
-        let (_, handle) = world.units_mut().insert_unit(record, true);
+        let (_, handle) = world.units_mut().insert(record, true);
         let bucket = &mut player.buckets[index as usize];
         bucket.first = Some(handle);
         bucket.count = 1;
@@ -132,13 +132,13 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     linked.rts.mPlayer = Some(pid);
     linked.complex.mIsFoundation = true;
     linked.physical_model.frame = 11;
-    let (_, complex) = w.units_mut().insert_unit(linked, false);
+    let (_, complex) = w.units_mut().insert(linked, false);
     let mut source = Box::new(crate::world::Unit::new(false));
     source.unit.mUnitClass = Some(cid);
     source.unit.mHitPoints = 7;
     source.rts.mTileX = 15;
     source.rts.mTileY = 16;
-    let (_, unit) = w.units_mut().insert_unit(source, false);
+    let (_, unit) = w.units_mut().insert(source, false);
     let image = w.register_doppelganger(Default::default());
     let Some(model) = (ObserveUnit { unit: Some(unit), complex: Some(complex) }).apply(&mut w, image) else {
         panic!("missing complex image")
@@ -186,7 +186,7 @@ fn a_simple_image_retains_its_source_on_its_tile() {
     let mut allocated = NewImage::Saved(false).apply(&mut world, None);
     allocated.tile = tile;
     let target = allocated.id;
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let before = world.units().holders(id).unwrap();
     allocated.initialize(&mut world, unit, Some(PlayerHandle::fixture(0x300)));
     let image = world.image(target);
@@ -240,7 +240,7 @@ fn native_images_preserve_file_order_and_complex_footprint_without_loading_media
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(kind);
     unit.rts.mUnitID = 7;
-    let (key, source) = world.units_mut().insert_unit(unit, false);
+    let (key, source) = world.units_mut().insert(unit, false);
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
     let bytes = [saved_image(false), saved_image(true)].concat();
     let mut input = bytes.as_slice();

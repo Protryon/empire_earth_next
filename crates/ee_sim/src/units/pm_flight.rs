@@ -558,7 +558,7 @@ mod tests {
         unit.complex.mVelocity = 1.;
         let matrix = identity_at(0., 0., 10.);
         unit.physical_model.location.m = std::array::from_fn(|r| std::array::from_fn(|c| matrix[4 * r + c]));
-        let (key, handle) = world.units_mut().insert_unit(unit, true);
+        let (key, handle) = world.units_mut().insert(unit, true);
         let mut host = Unit { target: [5., 5., 0.], ..Default::default() };
         let boost = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Missile, 0);
         let StepStart::Flight(record) = boost else { panic!("boost queried a target") };
@@ -597,7 +597,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.physical_model.location.m[0][3] = 5.;
         unit.complex.mFlightTime = 350;
-        let (key, handle) = world.units_mut().insert_unit(unit, true);
+        let (key, handle) = world.units_mut().insert(unit, true);
         let start = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Projectile, 0);
         let StepStart::Query(query) = start else { panic!("arc capture skipped") };
         let mut host = Unit::default();
@@ -635,7 +635,7 @@ mod tests {
         u.complex.mFlightTime = -7;
         u.complex.mOrientation.pitch = -0.75;
         u.physical_model.location.m[2][3] = 4.;
-        let (id, handle) = world.units_mut().insert_unit(u, true);
+        let (id, handle) = world.units_mut().insert(u, true);
         let arc = UnitStep::new(&mut world, handle, false).launch_arc();
         assert_eq!(
             (arc.meteor, arc.max_velocity, arc.gravity, arc.pitch, arc.flight_time_ms),
@@ -657,7 +657,7 @@ mod tests {
         unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.complex.mVelocity = 1.;
         unit.physical_model.location.m[0][3] = 12.;
-        let (id, handle) = world.units_mut().insert_unit(unit, true);
+        let (id, handle) = world.units_mut().insert(unit, true);
         let (input, out) = UnitStep::new(&mut world, handle, false).move_missile(0.25, None);
         assert_eq!([input.speed, input.location[3], input.max_angular, out.speed], [1., 12., 0., 3.]);
         let u = world.units().get(id).unwrap();

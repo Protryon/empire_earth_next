@@ -873,7 +873,7 @@ mod tests {
             unit.unit.mHitPoints = -5;
             unit.complex.mIsBuilt = complex;
             unit.physical_model.scale = 1.25;
-            sim_world.units_mut().insert_unit(unit, false).1
+            sim_world.units_mut().insert(unit, false).1
         };
         let (tree, caster) = (dead(41, false), dead(40, true));
         let fields = ee_sim::tech::calamity_class::EeCalamityClassFields {

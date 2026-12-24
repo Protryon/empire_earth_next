@@ -27,6 +27,27 @@ def games():
 
 
 class Confirm(unittest.TestCase):
+    def test_sensitivity_pairs_the_combined_metal_and_the_extended_result(self):
+        rows = list(games())
+        for row in rows:
+            row.update({k: 0 for k in confirm.influence.METRICS})
+            row.update(order_ms="", deposited_gold=40, deposited_iron=70)
+            if row["policy"] == "call" and row["seat"] == "1" and row["seed"] == "1241":
+                row.update(order_ms="220", deposited_gold=60, deposited_iron=65)
+                if row["offset"] == "1":
+                    row.update(result="win")
+            if row["policy"] == "home" and row["seat"] == "1" and row["seed"] == "1241" and row["offset"] == "1":
+                row.update(final_result="loss", final_ms="600", verified_ticks="2", verified_events="3")
+        groups = confirm.verify(rows, [1241, 1242], "call")
+        records = {r["metric"]: r for r in confirm.sensitivity(groups, "call", ["metal"])}
+        self.assertEqual(records["metal"]["acted_pairs"], 4)
+        self.assertEqual(records["metal"]["mean"], 3.75)
+        self.assertEqual(records["metal"]["median_map"], 3.75)
+        self.assertEqual(records["metal"]["median_pair"], 0)
+        self.assertEqual(records["metal"]["median_acted"], 15)
+        self.assertEqual(records["loss"]["weakest"], -0.25)
+        self.assertEqual(records["win"]["mean"], 1/16)
+
     def test_tower_and_other_building_losses_on_both_sides(self):
         row = dict(seed=4, policy="shade", seat=2, sample_ms=100, military_cost=60, lost_army=1,
                    enemy_military_cost=90, enemy_lost_army=1)
