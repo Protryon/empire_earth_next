@@ -23,6 +23,38 @@ def read(source, measured=True, end=210):
 
 
 class RecruitTests(unittest.TestCase):
+    def test_citizen_cost_follows_actual_receipts(self):
+        def note(ms, food, order="next next.cmd move"):
+            return f"EE-AI {ms} p1 {order} | f={food} w=100 s=0 g=50 i=0"
+        buy = COMMAND.replace("3020", "1074")
+        records = [note(10, 300), note(10, 250, buy), note(30000, 210, buy), note(31000, 200),
+                   note(31000, 160, buy), note(31000, 120, buy)]
+        self.assertEqual(study.citizen_price(records, 1, 31000), 40)
+        with self.assertRaises(ValueError):
+            study.citizen_price(records, 1, 30000)
+        with self.assertRaises(ValueError):
+            study.citizen_price(records+[note(31000, 70, buy)], 1, 31000)
+        note = MESSAGE.replace("stock=800", "stock=145").replace("goal=1200", "goal=0")
+        data = lines(note=note, actual=POST.replace("740", "85"))
+        self.assertEqual(len(list(study.payments(data, 1, 210, CLASSES, True, food=40))), 1)
+        with self.assertRaises(ValueError):
+            list(study.payments(data, 1, 210, CLASSES, True, food=50))
+
+    def test_emergency_limits_apply_to_every_receipt(self):
+        def check(limit, army=7, threat=40, strength=30, guard=True):
+            extra = f" threat={threat} strength={strength}" if guard else ""
+            note = MESSAGE.replace("army=11", f"army={army}") + extra
+            row, = study.payments(lines(note=note), 1, 210, CLASSES, False, limit=limit)
+            return row
+        self.assertEqual(check("eight", threat=0)["army"], 7)
+        self.assertEqual(check("pressure", army=40)["threat"], 40)
+        with self.assertRaises(ValueError):
+            check("eight", army=8)
+        with self.assertRaises(ValueError):
+            check("pressure", threat=30)
+        with self.assertRaises(ValueError):
+            check("pressure", guard=False)
+
     def test_read(self):
         row, = read(lines())
         self.assertEqual((row["ms"], row["wait"], row["tech"]), (210, "11", 3020))

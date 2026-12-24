@@ -2,6 +2,26 @@
 
 ## Retesting close decisions
 
+The [release checks](CLASSIC_ROLL_RELEASE.md) cover guard
+destinations and blocked docks. In Stone, clear the launch
+once after three minutes of stalled production. The second
+boat appeared 25–37 minutes sooner in the eight affected
+openings. Fifteen save and load checks matched across the
+two changes.
+
+[Guard posts near the map edge](CLASSIC_GUARD_POSTS.md)
+could be missing tiles. Keep both random draws and use
+the town centre for a missing destination. In five paired
+incidents 3,410 invalid move attempts fell to zero and all
+five groups reached their new posts within 53 seconds.
+
+[Two spending limits](CLASSIC_TRAINING_LIMITS.md) each saved
+citizens just after an emergency purchase. The rule that
+required a stronger threat saved 43 in the early windows
+and lost 232 more overall. Offset zero alone would have
+suggested fewer deaths. Keep ordinary training and track
+the extra military losses separately.
+
 [The loss audit](CLASSIC_TOWER_LOSSES.md) found that six of
 eight maps lost more military resources to towers later in
 the half-income trial. Soldiers previously sent on ordinary
@@ -57,7 +77,11 @@ On [128 new openings](CLASSIC_DOCK_CLEARANCE.md) a
 three-minute wait identified three blocked docks. Every
 second boat arrived over 36 minutes earlier. One of the
 three towns still ended with a much smaller army on land.
-Check the other seats and the late training decisions.
+On the [opposite seats](CLASSIC_DOCK_OPPOSITE.md), all
+five additional blocked docks launched a second boat at
+least 25 minutes sooner. Four towns reached Copper by
+minute 75 against two originally. One still fell sooner.
+Check the late training decisions and the losses on 1459.
 
 In the [first half hour of Copper](CLASSIC_ROLL_GROWTH.md)
 the stronger rolls had more workers on 12 of 15 maps.
