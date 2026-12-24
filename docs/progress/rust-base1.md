@@ -196,6 +196,9 @@ of sockets, the message manager, the server, the client, the message codec, the 
 events, files and seats, the room rules of a LAN host's own lobby, and the LLM's answers. No index, slice, division or
 `unwrap` was found that a packet can reach with a bad value. The `unwrap`s left are on what the object itself made (its
 events, its message manager), on starting a thread or a runtime, and in the cipher on a slice whose length is constant.
+The fuzz targets `netmsg`, `packet_factory`, `commands`, the plug-in's datagrams and the discovery ([fuzzing.md](fuzzing.md))
+try the same with broken bytes. Neither covers what an order that reads well but names wild values does when the
+simulation carries it out: only the message bodies themselves were read for that, not the functions they call.
 
 The LAN host's lobby (`ee_lobby_pocket`, `ee_lobby_rooms`) takes its locks with `expect("... poisoned")`. That stays: a
 release build ends at any panic, so a poisoned lock is only ever seen by a test.
