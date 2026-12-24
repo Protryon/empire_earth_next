@@ -6,10 +6,12 @@
 
 The test-profile game (tools/build_game.py --test-profile) loads the save, the camera goes to --at, and every frame's
 times are read from the game's own timer (EE_RENDER_STATS=1, tools/render_profile.py). Each --zoom (100: the original's
-farthest) is measured twice:
+farthest) is measured three times:
 
   held     the simulation halted and the graphics clock frozen: the same frame again and again, for comparing builds
   running  the game runs at its own speed: units move, animate and fight, and the simulation competes for the world
+  moving   the same with the camera scrolling to and fro (--pan): what a player's scrolling costs. The camera moves
+           at the physics ticks, so only the first frame after each has a new view: read the mean and the p95
 
 By default wgpu's empty backend draws (EE_WGPU_BACKEND=noop): the game does all its own work for a frame, and wgpu
 checks and records it, but there is no driver and no GPU. The times say nothing about the GPU, and leave out the
@@ -90,6 +92,7 @@ def summary(text):
     for key in ("cpu", "scene", "ui", "lock"):
         values = sorted(r[key] for r in rows)
         out[key] = round(statistics.median(values))
+        out[key + "_mean"] = round(statistics.mean(values))
         out[key + "_p95"] = values[int(len(values) * .95)]
         out[key + "_max"] = values[-1]
     counts = [tuple(map(int, m)) for m in re.findall(r"(\d+) draws, (\d+) instances, (\d+) static, (\d+) dynamic", text)]
@@ -195,16 +198,20 @@ def measure(a):
             time.sleep(a.settle)
             if a.shots and a.gpu:
                 fixture_driver.capture_frame(g, f"zoom-{zoom}")
-            for state in ("held", "running"):
+            for state in ("held", "running", "moving"):
                 if state == "running":
                     command(f"freeze {form} 0 0", "frozen")
                     command(f"halt {form} 0 0", "halted")
+                    time.sleep(1)
+                if state == "moving":
+                    command(f"pan {form} {round(a.pan[0] * 100)} {round(a.pan[1])}", "panning")
                     time.sleep(1)
                 row = dict(zoom=zoom, state=state, pt=g.state()["telemetry"]["ticks"], **timed())
                 results.append(row)
                 print("  ".join(f"{k} {v}" for k, v in row.items()), flush=True)
                 if a.profile:
                     profile(g.proc, pathlib.Path(a.exe), a.seconds, out / f"stacks-{zoom}-{state}.txt")
+            command(f"pan {form} 0 0", "panning")
         ran = g.state()["telemetry"]["ticks"] - begin
     finally:
         g.stop()
@@ -220,6 +227,8 @@ def main():
     ap.add_argument("--at", type=lambda t: tuple(float(v) for v in t.split(",")), help="the camera's focus: X,Y in tiles")
     ap.add_argument("--zoom", type=lambda t: [int(v) for v in t.split(",")], default=[70, 100], help="default 70,100")
     ap.add_argument("--seconds", type=float, default=10, help="how long each view is timed (default 10)")
+    ap.add_argument("--pan", type=lambda t: tuple(float(v) for v in t.split(",")), default=(.25, 40), metavar="TILES,TICKS",
+                    help="moving: the scroll at each camera update, and the updates before it turns back (default 0.25,40)")
     ap.add_argument("--settle", type=float, default=3, help="seconds between moving the camera and timing (default 3)")
     ap.add_argument("--gpu", action="store_true", help="draw with the machine's adapter")
     ap.add_argument("--profile", action="store_true", help="after timing a view, sample the drawing thread's stacks")

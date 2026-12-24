@@ -7,6 +7,9 @@
 //!   water's, the sky's and the effects' animation phases); `on` 0 lets it run again.
 //! - `camera <form> <x> <y>`: the camera's focus moved at once to world point (x / 100, y / 100), on the terrain, and
 //!   the camera updated until it settled (the halted simulation runs no camera update).
+//! - `pan <form> <step> <turn>` (test profile): the camera scrolls as at the window's side, `step` hundredths of a tile
+//!   before each of the tick's camera updates, `turn` updates one way and as many back; `step` 0 stops it.
+//!   (tools/frame_bench.py: what a frame costs while the player scrolls.)
 //!
 //! - `loadhold <form> 0 <on>` (test profile): the game's load (preload.rs `load_game`) stops once it has loaded and
 //!   reported 100 percent, before it tells the server so (`kMessageStartLoadingResponse`): in a multiplayer game
@@ -28,9 +31,9 @@
 //!   at the simulation's next tick (1), on the thread of the next load (2), or in the UI thread's next pass over the
 //!   screens (3).
 //!
-//! The verdicts: `halted`, `frozen`, `camera-moved`, `load-held`, `comm-held`, `crashing` (poll.rs).
+//! The verdicts: `halted`, `frozen`, `camera-moved`, `panning`, `load-held`, `comm-held`, `crashing` (poll.rs).
 
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 /// The tick the simulation stops at (`u64::MAX`: none).
 static HALT_AT: AtomicU64 = AtomicU64::new(u64::MAX);
@@ -203,6 +206,31 @@ pub fn camera(x: f32, y: f32, sim_world: &mut ee_sim::World) {
     }
 }
 
+/// `pan`: the scroll's hundredths of a tile an update (0: none).
+static PAN_STEP: AtomicU32 = AtomicU32::new(0);
+/// `pan`: the updates one way.
+static PAN_TURN: AtomicU32 = AtomicU32::new(1);
+/// The updates since the `pan`.
+static PAN_AT: AtomicU32 = AtomicU32::new(0);
+
+/// `pan`: the camera scrolls by `step` before every update, `turn` updates one way, then as many back.
+pub fn pan(step: u32, turn: u32) {
+    PAN_TURN.store(turn.max(1), Ordering::SeqCst);
+    PAN_AT.store(0, Ordering::SeqCst);
+    PAN_STEP.store(step, Ordering::SeqCst);
+}
+
+/// The scroll before this camera update, in tiles to the right (`None`: no `pan`).
+pub fn pan_step() -> Option<f32> {
+    let step = PAN_STEP.load(Ordering::Relaxed);
+    if step == 0 {
+        return None;
+    }
+    let back = PAN_AT.fetch_add(1, Ordering::Relaxed) / PAN_TURN.load(Ordering::Relaxed) % 2 == 1;
+    let tiles = step as f32 / 100.0;
+    Some(if back { -tiles } else { tiles })
+}
+
 /// (tests: no camera)
 #[cfg(test)]
 pub fn camera(_x: f32, _y: f32, _sim_world: &mut ee_sim::World) {}
@@ -219,6 +247,16 @@ mod tests {
         assert!(holds(101));
         halt(0);
         assert!(!holds(u64::MAX - 1));
+    }
+
+    #[test]
+    fn a_pan_goes_one_way_then_back_until_it_is_stopped() {
+        assert_eq!(pan_step(), None);
+        pan(50, 2);
+        let steps: Vec<_> = (0..5).map(|_| pan_step()).collect();
+        assert_eq!(steps, [Some(0.5), Some(0.5), Some(-0.5), Some(-0.5), Some(0.5)]);
+        pan(0, 0);
+        assert_eq!(pan_step(), None);
     }
 
     #[test]

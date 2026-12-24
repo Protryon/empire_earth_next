@@ -1021,6 +1021,11 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
             || saved.mGameOver
             || crate::gamecpp::camera_io::unit(frame.owner, &frame.owner.camera, 0, sim_world).is_none()
         {
+            #[cfg(all(feature = "test_profile", not(test)))]
+            if let Some(tiles) = crate::fixture::scene::pan_step() {
+                crate::gamecpp::camera_io::CameraIoHost::new(sim_world, frame.owner, &frame.owner.camera)
+                    .scroll(tiles, 0.0, sim_world);
+            }
             crate::gamecpp::camera_host::update(frame.owner, &session, p.shared.clock.timer_seconds(), sim_world);
         }
         // Camera work can reenter. Check the session again before admitting a tick.
