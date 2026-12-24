@@ -60,8 +60,6 @@ impl Loader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::game_actions::ActionKind;
-    use crate::gamecpp::game_actions_cpp_host::GameAction;
 
     #[test]
     fn a_closed_queue_returns_the_message_to_its_owner() {
@@ -75,10 +73,8 @@ mod tests {
         assert_eq!(event.holders(), 1);
         let (other, next) = open();
         assert_ne!(loader, other);
-        let load = GameAction::new(ActionKind::ResetPlayers);
-        let held = load.handle();
-        let stale = loader.send(Command::Job(LoadJob::ShowLoaded(load)));
-        assert!(matches!(stale, Err(Command::Job(LoadJob::ShowLoaded(load))) if load.handle() == held));
+        let stale = loader.send(Command::Job(LoadJob::PostEvent(event.clone())));
+        assert!(matches!(stale, Err(Command::Job(LoadJob::PostEvent(e))) if e == event));
         assert!(next.receive().is_none());
         loader.drain();
     }

@@ -160,20 +160,18 @@ fn level(
 #[cfg(not(test))]
 pub(crate) mod live {
     use super::*;
+    use crate::editor::editor_actions::PaintRef;
     use crate::editor::{
         editor_actions::SePaintKind,
         editor_form_ffi as editor,
         editor_terrain::{PaintAction, TerrainTab},
     };
-    use crate::ui_host::ui14a_direct::PaintActionOwner;
-    use crate::ui_host::{game_cpp::Ffi, obj_direct, ui14a_direct::editor_paint};
+    use crate::gamecpp::game_actions_cpp_host::GameAction;
+    use crate::ui_host::{game_cpp::Ffi, obj_direct};
     use std::cell::RefCell;
 
-    fn area(action: &PaintActionOwner, [l, t, r, b]: [i32; 4], sim_world: &mut ee_sim::World) -> bool {
-        action.paint.queue_area([l, t, r, b], sim_world)
-    }
-    fn post(action: &PaintActionOwner, _sim_world: &mut ee_sim::World) {
-        crate::commands::runtime::post(action.owner.handle())
+    fn post(paint: &PaintRef) {
+        crate::commands::runtime::post(GameAction::paint(paint));
     }
     fn bound(active: bool) {
         let (l, t, r, b) = if active {
@@ -182,13 +180,13 @@ pub(crate) mod live {
             (0., 0., obj_direct::gb_window_width(), obj_direct::gb_window_height())
         };
         Ffi.mouse_set_bounds(l, t, r, b);
-        if let Some(scroll) = editor::shown_edge_scroll() {
-            crate::ui_host::ui15a_direct::ga_set_edges(&scroll, l, t, r - 1., b - 1.);
-        }
+        editor::with_shown_edge_scroll(|scroll| {
+            crate::ui_host::ui15a_direct::ga_set_edges(scroll, l, t, r - 1., b - 1.);
+        });
     }
 
     enum Drag {
-        Left(Stroke, PaintActionOwner),
+        Left(Stroke, PaintRef),
         Right(Grab),
     }
     #[derive(Default)]
@@ -241,11 +239,11 @@ pub(crate) mod live {
                 let (last, found, _) = pick(&mut Ffi, at, centered, sim_world);
                 let stroke = Stroke { last, centered, radius: state.brush.size as i32 };
                 bound(true);
-                let action = editor_paint(kind);
-                if found && area(&action, square(last, stroke.radius), sim_world) {
-                    post(&action, sim_world);
+                let paint = PaintRef::new(kind);
+                if found && paint.queue_area(square(last, stroke.radius), sim_world) {
+                    post(&paint);
                 }
-                self.0.replace(Some(Drag::Left(stroke, action)));
+                self.0.replace(Some(Drag::Left(stroke, paint)));
             } else if terrain.is_none() && Ffi.mouse_right_just_pressed() && !Ffi.mouse_left_down() {
                 self.grab(at, sim_world);
             }
@@ -267,7 +265,7 @@ pub(crate) mod live {
                 return;
             }
             match &mut drag {
-                Drag::Left(stroke, action) => {
+                Drag::Left(stroke, paint) => {
                     if !Ffi.mouse_left_down() || Ffi.mouse_left_just_unpressed() {
                         bound(false);
                         if state.current_tab == EditorPage::Elevation && Ffi.mouse_right_down() {
@@ -276,8 +274,8 @@ pub(crate) mod live {
                         return;
                     }
                     let (tile, found, p) = pick(&mut Ffi, at, stroke.centered, sim_world);
-                    if stroke.extend(tile, found, |rect| area(action, rect, sim_world)) {
-                        post(action, sim_world);
+                    if stroke.extend(tile, found, |rect| paint.queue_area(rect, sim_world)) {
+                        post(paint);
                     }
                     editor::update_brush(|brush| brush.highlight(p[0], p[1], stroke.centered));
                 }
@@ -287,9 +285,9 @@ pub(crate) mod live {
                         return;
                     }
                     if let Some((level, rect)) = grab.drag(&mut Ffi, at, state.elevation.tool, sim_world) {
-                        let action = editor_paint(SePaintKind::Elevation { level });
-                        if area(&action, rect, sim_world) {
-                            post(&action, sim_world);
+                        let paint = PaintRef::new(SePaintKind::Elevation { level });
+                        if paint.queue_area(rect, sim_world) {
+                            post(&paint);
                         }
                     }
                 }

@@ -7,7 +7,6 @@ use crate::preload_queue::{
 };
 use crate::sim_world::ReleasedWorld;
 use ee_sim::units::graphics_needed::GraphicsNeeded;
-use std::sync::Mutex;
 
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
 use ee_base::util::fp;
@@ -37,32 +36,12 @@ fn load_game_error_done(_: &[u8]) {
     crate::ui_runtime::ui_objects::UiSignal::LoadErrorDismissed.post();
 }
 
-/// `kThreadMessageQuit` and the pre-loader's messages.
-const MESSAGE_START_QUEUEING: u32 = 0x407;
-const MESSAGE_FLUSH_QUEUE: u32 = 0x408;
 /// `kSlotNone`
 const SLOT_NONE: u8 = 0xff;
 
-/// The pre-loader's state that was its `mQuit`, `mQueueing` and `mQueue`.
-struct State {
-    quit: bool,
-    queueing: bool,
-    queue: Vec<(u32, usize, usize)>,
-}
-
-static STATE: Mutex<State> = Mutex::new(State { quit: false, queueing: false, queue: Vec::new() });
-
-fn state() -> std::sync::MutexGuard<'static, State> {
-    STATE.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// `HandleMessage`: quit, queueing on and the flush, a technology's graphics loaded, the game loaded, the queue's end
-/// reported.
+/// `HandleMessage`: a technology's graphics loaded, the game loaded, the queue's end reported.
 fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parameter2: usize) {
     match message {
-        MESSAGE_QUIT => state().quit = true,
-        MESSAGE_START_QUEUEING => state().queueing = true,
-        MESSAGE_FLUSH_QUEUE => flush_queue(dispatch),
         MESSAGE_LOAD_TECHNOLOGY => load_technology(dispatch.owner, parameter1, parameter2 as isize as i32),
         MESSAGE_LOAD_GAME => {
             if let Some(loader) = dispatch.queue.current() {
@@ -225,27 +204,6 @@ fn needed(
     })
 }
 
-/// `FlushQueue`: queueing off, every queued message handled in order, the queue emptied.
-fn flush_queue(dispatch: Dispatch<'_>) {
-    let queue = {
-        let mut s = state();
-        s.queueing = false;
-        std::mem::take(&mut s.queue)
-    };
-    for (message, parameter1, parameter2) in queue {
-        handle_message(dispatch, message, parameter1, parameter2);
-    }
-}
-
-/// `QueueMessage`: a message held for later; the flush message handles the queue now.
-fn queue_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parameter2: usize) {
-    if message == MESSAGE_FLUSH_QUEUE {
-        flush_queue(dispatch);
-    } else {
-        state().queue.push((message, parameter1, parameter2));
-    }
-}
-
 /// One `Receive` of the thread: its result, the message and the two parameters.
 fn receive(thread: &MessageThread) -> (i64, u32, usize, usize) {
     match thread.receive(&SCHEDULER) {
@@ -254,30 +212,25 @@ fn receive(thread: &MessageThread) -> (i64, u32, usize, usize) {
     }
 }
 
-/// `Main`: the thread handles its messages as they come (queueing or handling each, 1 ms apart) until told to quit.
+/// `Main`: the thread handles its messages as they come (1 ms apart) until told to quit.
 fn ee_preload_main(dispatch: Dispatch<'_>) {
     let Some(loader) = dispatch.queue.current() else { return };
     receive(&loader.thread);
     loader.created.set();
-    while !state().quit {
+    loop {
         loader.thread.wait_posted(std::time::Duration::MAX);
         let (result, message, parameter1, parameter2) = receive(&loader.thread);
         if result != 0 {
             continue;
         }
         fp::round_to_nearest();
-        if state().queueing {
-            queue_message(dispatch, message, parameter1, parameter2);
-        } else {
-            handle_message(dispatch, message, parameter1, parameter2);
+        if message == MESSAGE_QUIT {
+            break;
         }
+        handle_message(dispatch, message, parameter1, parameter2);
         ee_base::plat_core::time::sleep(1); // others take the World between two messages
     }
     loader.done.set();
-}
-
-pub fn ee_preload_start_queueing() {
-    state().queueing = true;
 }
 
 /// Publish the worker before its first receive. The worker takes the same
@@ -289,7 +242,6 @@ pub fn ee_preload_construct(
 ) {
     use crate::gamecpp::gameops_direct::verify;
     let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));
-    ee_preload_reset();
     let loader = owner.preload.start(|| {
         let queue = owner.preload.clone();
         let thread = SCHEDULER
@@ -314,16 +266,8 @@ pub fn ee_preload_construct(
 pub fn ee_preload_destruct(preload: &PreloadQueue) {
     let old = preload.current().and_then(|worker| preload.remove(&worker));
     if let Some(loader) = old {
-        ee_preload_reset();
         let _ = SCHEDULER.unregister(&loader.thread);
     }
-}
-
-pub fn ee_preload_reset() {
-    let mut s = state();
-    s.quit = false;
-    s.queueing = false;
-    s.queue.clear();
 }
 
 /// `WaitForMessageQueue`: waits until the session's thread has handled every message posted so far -> the post's
@@ -393,20 +337,32 @@ mod tests {
         assert!(text(i32::from(IDS_NO_NETWORK_PORT)).starts_with("The game could not open its network port"));
     }
 
-    /// One test: the state is the process's (tests run in parallel).
+    /// The worker of each session ends by its own quit, after what was posted before it.
     #[test]
-    fn queueing_holds_messages_and_quit_touches_no_cpp() {
-        ee_preload_reset();
-        ee_preload_start_queueing();
-        assert!(state().queueing);
-        let dispatch = Dispatch { owner: crate::sim_world::cell(), queue: &PreloadQueue::default() };
-        queue_message(dispatch, 0x500, 1, 2);
-        assert_eq!(state().queue, vec![(0x500, 1, 2)]);
-        ee_preload_reset();
-        assert!(state().queue.is_empty() && !state().queueing && !state().quit);
-        handle_message(dispatch, 0x555, 0, 0);
-        handle_message(dispatch, MESSAGE_QUIT, 0, 0);
-        assert!(state().quit);
-        ee_preload_reset();
+    fn a_worker_handles_what_came_before_its_quit() {
+        const LIMIT: u32 = 20_000;
+        for _session in 0..2 {
+            let queue = std::sync::Arc::new(PreloadQueue::default());
+            let own = queue.clone();
+            let worker = queue
+                .start(|| {
+                    let run = move || ee_preload_main(Dispatch { owner: crate::sim_world::cell(), queue: &own });
+                    let thread = SCHEDULER.spawn("loader", 0, run).map_err(|_| ())?;
+                    let [created, done, queue_done] = std::array::from_fn(|_| Event::new(true));
+                    Ok::<_, ()>(Worker { thread, created, done, queue_done })
+                })
+                .unwrap();
+            assert!(worker.created.wait_timeout(LIMIT));
+            assert_eq!(queue.barrier(&worker), crate::preload_queue::POST_OK);
+            assert!(worker.queue_done.wait_timeout(LIMIT));
+            assert!(!worker.done.wait_timeout(0));
+            worker.queue_done.reset();
+            assert_eq!(queue.barrier(&worker), crate::preload_queue::POST_OK);
+            queue.shutdown().unwrap();
+            assert!(worker.done.wait_timeout(LIMIT));
+            assert!(worker.queue_done.wait_timeout(LIMIT));
+            assert_eq!(queue.barrier(&worker), crate::preload_queue::POST_NOT_FOUND);
+            ee_preload_destruct(&queue);
+        }
     }
 }

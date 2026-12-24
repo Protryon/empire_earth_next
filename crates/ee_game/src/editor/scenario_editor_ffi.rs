@@ -16,7 +16,7 @@ use crate::editor::editor_tscreen_ffi::TriggerPages;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
 use crate::editor::scenario_editor::{EditorAction, ScenarioEvent, SeHost};
-use crate::gamecpp::game_actions_cpp_host::GameAction;
+use crate::gamecpp::{editor_actions_host, game_actions_cpp_host::GameAction};
 use crate::menu::save_load::SaveLoadEvent;
 
 /// The editor form, or the current one without a form.
@@ -31,14 +31,12 @@ impl Editor {
     }
 }
 
-/// An action that centres the camera on what `target` sets, made and released.
+/// Centre the camera on what `target` sets and posts.
 fn center_camera(
     target: impl FnOnce(&mut crate::commands::game_actions::EeScreensGaFields, &mut ee_sim::World),
     sim_world: &mut ee_sim::World,
 ) {
-    let action = GameAction::new(ActionKind::CenterCamera);
-    target(&mut action.fields(), sim_world);
-    action.release(sim_world);
+    target(&mut GameAction::new(ActionKind::CenterCamera), sim_world);
 }
 
 impl SeHost for Editor {
@@ -127,8 +125,7 @@ impl SeHost for Editor {
             EditorAction::Test => SewKind::Test,
             EditorAction::Exit => SewKind::Exit,
         };
-        let action = crate::gamecpp::editor_actions_host::sea_new(kind, sim_world);
-        crate::commands::runtime::post_owned(action);
+        editor_actions_host::post(&editor_actions_host::sea_new(kind, sim_world));
     }
     fn ask_exit(&mut self) {
         use crate::menu::dialog::request::{Answer, Request};

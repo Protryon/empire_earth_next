@@ -164,8 +164,10 @@ impl Network<'_> {
     /// notifications, releasing the simulation before resolving chat recipients.
     fn apply(&mut self, frame: Frame<'_>, sim_world: &mut ee_sim::World) {
         let Frame { message, kind, slot, fields, list, .. } = frame;
-        if !ee_sim::netmsg::bodies::is_for_its_sender(sim_world, slot, &Record::new(kind, fields)) {
-            return;
+        match ee_sim::netmsg::bodies::claim(sim_world, slot, &Record::new(kind, fields)) {
+            Claim::Holds => {}
+            Claim::Late => return,
+            Claim::Fails => return self.shared.log.refused(slot, kind),
         }
         let owner = self.owner;
         match execute(owner, self, message, kind, slot, fields, list, sim_world) {
@@ -226,6 +228,41 @@ impl Network<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An order for another player's unit leaves a line. One for a unit that is gone came too late, and leaves none.
+    #[test]
+    fn an_order_for_anothers_unit_is_in_the_game_log() {
+        use ee_sim::world::game_log::LogRecord;
+        let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let shared = owner.shared();
+        let records = shared.log.connect().unwrap();
+        shared.log.open(std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap());
+        let mut world = ee_sim::World::new();
+        const THEIRS: u32 = 0x0400_0001;
+        for (index, slot) in [(2, 3), (4, 5)] {
+            let mut player = Box::new(ee_sim::world::Player::new());
+            (player.rts.mPlayerID, player.rts.mSlot) = (index.into(), slot);
+            if index == 4 {
+                let mut unit = Box::new(ee_sim::world::Unit::new(false));
+                (unit.rts.mUnitID, unit.rts.mPlayer) = (THEIRS, ee_sim::ids::PlayerId::new(index));
+                let (_, handle) = world.units_mut().insert(unit, false);
+                (player.buckets[1].first, player.buckets[1].count) = (ee_sim::ids::UnitHandle::from_u64(handle), 1);
+            }
+            world.set_player(ee_sim::ids::PlayerId::new(index).unwrap(), player);
+        }
+        let mut host = Network { owner, shared: &shared };
+        let kind = ee_sim::message_ids::EEMessageID::kMessageImproveUnit as u8;
+        for unit in [THEIRS + 1, THEIRS, THEIRS] {
+            let mut fields = [0; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES];
+            Record::new(kind, &mut fields).set_u32(1, unit);
+            host.apply(Frame { message: 0, kind, slot: 3, fast: 0, fields: &mut fields, list: &[] }, &mut world);
+        }
+        let lines: Vec<_> = records
+            .try_iter()
+            .filter_map(|record| if let LogRecord::Line(line) = record { Some(line) } else { None })
+            .collect();
+        assert_eq!(lines, [format!("EE-GAME 0 p0 refused type={kind:#04x} slot=3\n")]);
+    }
 
     /// The number comes from another machine.
     #[test]

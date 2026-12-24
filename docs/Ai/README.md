@@ -25,6 +25,7 @@ to its own [result tables](results/).
 * [Choose enemy mining crews and follow the raiders into their next group](CLASSIC_RAID_CONTACT.md).
 * [Check whether killing more miners actually cuts enemy metal deliveries](CLASSIC_MINER_RAIDS.md).
 * [Trace the next ten minutes of deliveries from a raided mine](CLASSIC_MINE_RECOVERY.md).
+* [Send a land raid toward a visible or recently seen mining crew](CLASSIC_RAID_MINES.md).
 * [Keep returning raiders available through one more launch decision](CLASSIC_RAID_RETURN.md).
 
 ## Fishing, farms and docks
@@ -46,14 +47,17 @@ to its own [result tables](results/).
 * [Pay for guards while saving for Bronze](CLASSIC_COPPER_GUARDS.md).
 * [Wait until the last soldier falls or cap the queue](CLASSIC_LAST_GUARD.md).
 * [Check Temple spending after losing a metal crew](CLASSIC_TEMPLE_ROLLS.md).
+* [Retest early guards and Temple spending on 16 new maps](CLASSIC_NEW_GUARDS.md).
 * [Train replacements without spending the slowest resource for the next age](CLASSIC_REPLACEMENT_TRAINING.md).
 * [Compare the first ten minutes of protection with the later cost of training](CLASSIC_EMERGENCY_TRAINING.md).
 * [Check the towns that bought substitute defenders and the farms they lost](CLASSIC_SUBSTITUTES.md).
+* [Compare a second producer with spending the advance reserve](CLASSIC_EMERGENCY_PRICES.md).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
 
 ## Defense and withdrawals
 
 * [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
+* [Stop pursuing civilian targets under tower cover](CLASSIC_TOWER_COVER.md).
 * [Prevent guard assignments outside the map](CLASSIC_GUARD_POSTS.md).
 * [Test four ways to reduce repeated orders on the way back from combat](CLASSIC_GUARD_RETURNS.md).
 * [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).

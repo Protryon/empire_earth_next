@@ -1,9 +1,11 @@
 //! The music worker owns its playback state. Other threads only signal its
-//! events, enqueue changes in intensity and read the last applied level.
+//! events, send it changes in intensity and read the last applied level
+//! ([`MusicRequests`], a part of the `WorldCell`).
 
 use crate::preload_media::{EeGameMusicObject, Playlist};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, OnceLock};
 
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId, Embellishment, ScoreId};
 use ee_audio::sound::mixerobj::active_conductor;
@@ -28,23 +30,15 @@ struct Signals {
     start: Event,
     stop: Event,
     current: AtomicU32,
-    requests: Mutex<Vec<u32>>,
+    requests: Sender<u32>,
 }
 
 impl Signals {
-    fn new() -> Self {
+    fn new() -> (Arc<Self>, Receiver<u32>) {
+        let (requests, received) = channel();
         let [created, done, exit, pause, intensity, start, stop] = std::array::from_fn(|_| Event::new(false));
-        Self {
-            created,
-            done,
-            exit,
-            pause,
-            intensity,
-            start,
-            stop,
-            current: AtomicU32::new(0),
-            requests: Mutex::new(Vec::new()),
-        }
+        let signals = Self { created, done, exit, pause, intensity, start, stop, current: AtomicU32::new(0), requests };
+        (Arc::new(signals), received)
     }
 
     /// Waits up to `ms` for one of the wake-ups; None when it timed out.
@@ -60,7 +54,7 @@ impl Signals {
     }
 
     fn request_intensity(&self, level: u32) {
-        self.requests.lock().unwrap().push(level);
+        let _ = self.requests.send(level); // after the worker's end nobody asks
         self.intensity.set();
     }
 }
@@ -68,6 +62,7 @@ impl Signals {
 struct MusicHost {
     owner: &'static crate::sim_world::WorldCell,
     signals: Arc<Signals>,
+    requests: Receiver<u32>,
     conductor: Option<ConductorId>,
     random: LcgRandom,
     songs: Playlist,
@@ -85,13 +80,14 @@ struct MusicHost {
 impl MusicHost {
     fn new(
         owner: &'static crate::sim_world::WorldCell,
-        signals: Arc<Signals>,
+        (signals, requests): (Arc<Signals>, Receiver<u32>),
         conductor: Option<ConductorId>,
         seed: u32,
     ) -> Self {
         Self {
             owner,
             signals,
+            requests,
             conductor,
             random: LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
             songs: Playlist::default(),
@@ -112,8 +108,7 @@ impl MusicHost {
     fn step(&mut self, wake: Option<Wake>, elapsed: u32) -> bool {
         // Auto-reset events can coalesce. Apply every pending change in order
         // before the wake-up decrements the intensity delay.
-        let requests = std::mem::take(&mut *self.signals.requests.lock().unwrap());
-        for level in requests {
+        while let Ok(level) = self.requests.try_recv() {
             music::request_intensity(self, level);
         }
         let done = music::step(self, wake, elapsed);
@@ -268,7 +263,8 @@ impl MusicHost {
     }
 }
 
-struct Manager {
+/// The music's thread, ended and waited for when this goes.
+pub(crate) struct Manager {
     signals: Arc<Signals>,
     thread: Option<Arc<MessageThread>>,
 }
@@ -279,8 +275,9 @@ impl Manager {
         conductor: Option<ConductorId>,
         priority: ee_base::ts::ThreadPriority,
     ) -> Self {
-        let signals = Arc::new(Signals::new());
-        let host = MusicHost::new(owner, Arc::clone(&signals), conductor, ee_base::time::current_time());
+        let (signals, requests) = Signals::new();
+        let seed = ee_base::time::current_time();
+        let host = MusicHost::new(owner, (Arc::clone(&signals), requests), conductor, seed);
         let thread = SCHEDULER.spawn("music", 0, move || run(host)).ok();
         verify(
             thread.is_some(),
@@ -326,51 +323,47 @@ fn run(mut host: MusicHost) {
     signals.done.set();
 }
 
-static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
-
-pub(crate) fn create(owner: &'static crate::sim_world::WorldCell) {
+/// Starts the music's thread. `owner.music` reaches it from now on, also after its end, when a request is harmless.
+pub(crate) fn create(owner: &'static crate::sim_world::WorldCell) -> Manager {
     let manager = Manager::spawn(owner, active_conductor(), ee_base::ts::ThreadPriority::Normal);
-    let previous = MANAGER.lock().unwrap().replace(manager);
-    drop(previous);
+    let first = owner.music.0.set(Arc::clone(&manager.signals)).is_ok();
+    debug_assert!(first, "one music thread a program");
+    manager
 }
 
-pub(crate) fn shutdown() {
-    // Remove the sender before waiting. Late UI or render calls are harmless.
-    let manager = MANAGER.lock().unwrap().take();
-    drop(manager);
-}
+/// What the other threads can ask of the music's thread. Before that thread starts, nothing.
+#[derive(Default)]
+pub(crate) struct MusicRequests(OnceLock<Arc<Signals>>);
 
-fn signals() -> Option<Arc<Signals>> {
-    MANAGER.lock().unwrap().as_ref().map(|manager| Arc::clone(&manager.signals))
-}
-
-pub(crate) fn current_intensity() -> u32 {
-    signals().map_or(0, |s| s.current.load(Ordering::Acquire))
-}
-
-pub(crate) fn request_intensity(level: u32) {
-    if let Some(s) = signals() {
-        s.request_intensity(level);
+impl MusicRequests {
+    pub(crate) fn current_intensity(&self) -> u32 {
+        self.0.get().map_or(0, |s| s.current.load(Ordering::Acquire))
     }
-}
 
-#[cfg(not(test))]
-pub(crate) fn request_pause() {
-    if let Some(s) = signals() {
-        s.pause.set();
+    pub(crate) fn intensity(&self, level: u32) {
+        if let Some(s) = self.0.get() {
+            s.request_intensity(level);
+        }
     }
-}
 
-#[cfg(not(test))]
-pub(crate) fn request_start() {
-    if let Some(s) = signals() {
-        s.start.set();
+    #[cfg(not(test))]
+    pub(crate) fn pause(&self) {
+        if let Some(s) = self.0.get() {
+            s.pause.set();
+        }
     }
-}
 
-pub(crate) fn request_stop() {
-    if let Some(s) = signals() {
-        s.stop.set();
+    #[cfg(not(test))]
+    pub(crate) fn start(&self) {
+        if let Some(s) = self.0.get() {
+            s.start.set();
+        }
+    }
+
+    pub(crate) fn stop(&self) {
+        if let Some(s) = self.0.get() {
+            s.stop.set();
+        }
     }
 }
 
@@ -380,7 +373,7 @@ mod tests {
 
     #[test]
     fn worker_preserves_the_generator_and_initial_delay() {
-        let mut host = MusicHost::new(crate::sim_world::cell(), Arc::new(Signals::new()), None, 1);
+        let mut host = MusicHost::new(crate::sim_world::cell(), Signals::new(), None, 1);
         assert_eq!(host.music(), None);
         assert_eq!(host.time_to_next_song(), 600_000);
         assert_eq!(host.random(), ee_base::random::URandom::new(1).generate());
@@ -388,8 +381,8 @@ mod tests {
 
     #[test]
     fn coalesced_intensity_changes_apply_in_order_before_elapsed_time() {
-        let signals = Arc::new(Signals::new());
-        let mut host = MusicHost::new(crate::sim_world::cell(), Arc::clone(&signals), None, 1);
+        let (signals, requests) = Signals::new();
+        let mut host = MusicHost::new(crate::sim_world::cell(), (Arc::clone(&signals), requests), None, 1);
         host.set_intensity(3);
         host.set_intensity_delay(1000);
         signals.request_intensity(4);
@@ -409,7 +402,17 @@ mod tests {
         let thread = Arc::clone(worker.thread.as_ref().unwrap());
         drop(worker);
         assert!(!SCHEDULER.is_registered(&thread));
+        sender.request_intensity(2);
         sender.stop.set();
+        assert_eq!(sender.wait(1000), Some(Wake::Intensity));
         assert_eq!(sender.wait(1000), Some(Wake::Stop));
+    }
+
+    #[test]
+    fn a_request_without_a_music_thread_is_harmless() {
+        let music = MusicRequests::default();
+        music.intensity(3);
+        music.stop();
+        assert_eq!(music.current_intensity(), 0);
     }
 }

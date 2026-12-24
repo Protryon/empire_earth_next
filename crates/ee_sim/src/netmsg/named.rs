@@ -1,9 +1,9 @@
 //! A few orders carry the number of a player or of a unit they are for. The interface only fills in its own player
 //! and that player's units, and the order runs only when both still belong to the sender.
 //!
-//! One is not only the interface's: a finished granary asks for its fields itself, and every machine sends that for
-//! every player's granary. The host's message counts for all of them, the computer players' too, which have no
-//! machine of their own. Another machine's counts for its player's granaries.
+//! One is not only the interface's: a finished granary asks for its fields itself. The host's machine sends that for
+//! every granary, the computer players' too, which have no machine of their own. Another machine sends it for its
+//! player's granaries.
 use super::accepted::{linked_unit, seat, sender};
 use super::{t, Record};
 use crate::ids::PlayerHandle;
@@ -11,15 +11,35 @@ use crate::netmsg::session::SLOT_SERVER;
 use crate::world::Player;
 use crate::World;
 
+/// What the check of the sender says to an order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Claim {
+    Holds,
+    /// The sender has left, or the unit is gone: an order can come too late. It does not run.
+    Late,
+    /// The order is for another player or for another player's unit. It does not run.
+    Fails,
+}
+
+impl Claim {
+    fn of(holds: bool) -> Self {
+        if holds {
+            Self::Holds
+        } else {
+            Self::Fails
+        }
+    }
+}
+
 /// Whether the sender in `slot` may give this order. The world alone decides, so every machine answers alike.
-pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
+pub fn claim(world: &World, slot: u8, record: &Record<'_>) -> Claim {
     let own_seat = |index: i32| {
-        let named = usize::try_from(index).ok().and_then(|index| seat(world, index));
-        named.is_some() && named == sender(world, slot).map(Player::handle)
+        let Some(sender) = sender(world, slot) else { return Claim::Late };
+        Claim::of(usize::try_from(index).ok().and_then(|index| seat(world, index)) == Some(sender.handle()))
     };
-    let own_unit = |id: u32| {
-        let owner = owner(world, id);
-        owner.is_some() && owner == sender(world, slot).map(Player::handle)
+    let own_unit = |id: u32| match (sender(world, slot), owner(world, id)) {
+        (Some(sender), Some(owner)) => Claim::of(sender.handle() == owner),
+        _ => Claim::Late,
     };
     match record.message_type {
         t::BUILD_WALL => own_seat(record.i32(4)),
@@ -29,17 +49,32 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
         t::SET_RALLY_GOAL => own_unit(record.u32(3)),
         t::SCRAMBLE_AIRCRAFT => own_unit(record.u32(3)),
         // (all ones: the sender's selection)
-        t::REPLANT_FARMS => {
-            let granary = record.u32(1);
-            granary == u32::MAX || slot == SLOT_SERVER || own_unit(granary)
-        }
+        t::REPLANT_FARMS => match record.u32(1) {
+            u32::MAX => Claim::Holds,
+            granary if asks_for_fields(world, slot, granary) => Claim::Holds,
+            granary => own_unit(granary),
+        },
         t::CAST_CALAMITY => own_unit(record.u32(1)),
         // A friend's transport shows its passengers too.
-        t::IMMEDIATE_CARGO_UNLOAD => own_unit(record.u32(1)) || own_unit(record.u32(2)),
+        t::IMMEDIATE_CARGO_UNLOAD => match (own_unit(record.u32(1)), own_unit(record.u32(2))) {
+            (Claim::Holds, _) | (_, Claim::Holds) => Claim::Holds,
+            (Claim::Fails, Claim::Fails) => Claim::Fails,
+            _ => Claim::Late,
+        },
         // A click on a friend's unit takes it aboard (-1: the sender's selection).
-        t::LOAD_TRANSPORT => record.i32(2) == -1 || is_friends_unit(world, slot, record.u32(2)),
-        _ => true,
+        t::LOAD_TRANSPORT if record.i32(2) != -1 => is_friends_unit(world, slot, record.u32(2)),
+        _ => Claim::Holds,
     }
+}
+
+/// Whether the machine in `slot` asks for this finished granary's fields.
+pub fn asks_for_fields(world: &World, slot: u8, granary: u32) -> bool {
+    slot == SLOT_SERVER || is_own_unit(world, slot, granary)
+}
+
+fn is_own_unit(world: &World, slot: u8, id: u32) -> bool {
+    let owner = owner(world, id);
+    owner.is_some() && owner == sender(world, slot).map(Player::handle)
 }
 
 /// The player that has the unit now. Its number still names the first one.
@@ -48,10 +83,10 @@ fn owner(world: &World, id: u32) -> Option<PlayerHandle> {
 }
 
 /// Whether the player that has the unit counts the sender a friend. A player is its own friend.
-fn is_friends_unit(world: &World, slot: u8, id: u32) -> bool {
-    let (Some(owner), Some(sender)) = (owner(world, id), sender(world, slot)) else { return false };
+fn is_friends_unit(world: &World, slot: u8, id: u32) -> Claim {
+    let (Some(owner), Some(sender)) = (owner(world, id), sender(world, slot)) else { return Claim::Late };
     let index = sender.rts.mPlayerID as usize;
-    world.player_by_handle(owner).is_some_and(|owner| owner.saved.mEnemies.get(index) == Some(&0))
+    Claim::of(world.player_by_handle(owner).is_some_and(|owner| owner.saved.mEnemies.get(index) == Some(&0)))
 }
 
 #[cfg(test)]
@@ -93,6 +128,10 @@ mod tests {
         world
     }
 
+    fn holds(world: &World, slot: u8, record: &Record<'_>) -> bool {
+        claim(world, slot, record) == Claim::Holds
+    }
+
     /// Whether the message runs with `value` in its member `index`, from the sender and from a slot without a player.
     #[track_caller]
     fn check(kind: u8, index: u32, value: u32, runs: bool) {
@@ -100,8 +139,8 @@ mod tests {
         let mut fields = [0; EE_NETMSG_RECORD_BYTES];
         let mut record = Record::new(kind, &mut fields);
         record.set_u32(index, value);
-        assert_eq!(is_for_its_sender(&world, SLOT, &record), runs, "message {kind:#x}, {value:#x}");
-        assert!(!is_for_its_sender(&world, 9, &record), "message {kind:#x}, {value:#x} without a player");
+        assert_eq!(holds(&world, SLOT, &record), runs, "message {kind:#x}, {value:#x}");
+        assert!(!holds(&world, 9, &record), "message {kind:#x}, {value:#x} without a player");
     }
 
     const SEATS: [(i32, bool); 7] =
@@ -112,7 +151,7 @@ mod tests {
     #[test]
     fn other_messages_run() {
         let mut fields = [0; EE_NETMSG_RECORD_BYTES];
-        assert!(is_for_its_sender(&table(), SLOT, &Record::new(t::HALT_SELECTED_GROUP, &mut fields)));
+        assert!(holds(&table(), SLOT, &Record::new(t::HALT_SELECTED_GROUP, &mut fields)));
     }
 
     #[test]
@@ -128,7 +167,7 @@ mod tests {
             let mut fields = [0; EE_NETMSG_RECORD_BYTES];
             fields[crate::netmsg::records::record_member(t::CIV_UPGRADES_REQUESTED, 1).offset as usize] = *index as u8;
             let record = Record::new(t::CIV_UPGRADES_REQUESTED, &mut fields);
-            assert_eq!(is_for_its_sender(&table(), SLOT, &record), *runs, "player {index}");
+            assert_eq!(holds(&table(), SLOT, &record), *runs, "player {index}");
         }
     }
 
@@ -168,7 +207,7 @@ mod tests {
         let mut fields = [0; EE_NETMSG_RECORD_BYTES];
         let mut record = Record::new(t::REPLANT_FARMS, &mut fields);
         record.set_u32(1, u32::MAX);
-        assert!(is_for_its_sender(&table(), SLOT, &record));
+        assert!(holds(&table(), SLOT, &record));
     }
 
     /// Whether the message that a finished granary makes on the machine in `slot` counts.
@@ -176,7 +215,7 @@ mod tests {
         let mut fields = [0; EE_NETMSG_RECORD_BYTES];
         let mut record = Record::new(t::REPLANT_FARMS, &mut fields);
         record.set_u32(1, granary);
-        is_for_its_sender(world, slot, &record)
+        holds(world, slot, &record)
     }
 
     /// Player 4 without a machine: it has a computer player, and no message carries its slot.
@@ -224,6 +263,43 @@ mod tests {
         assert!(!plants(&world, 5, OWN));
     }
 
+    /// Only an order for what another player has is a sign of something wrong.
+    #[test]
+    fn an_order_that_comes_too_late_makes_no_claim() {
+        let world = table();
+        let of = |kind, slot, members: &[(u32, u32)]| {
+            let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+            let mut record = Record::new(kind, &mut fields);
+            for &(index, value) in members {
+                record.set_u32(index, value);
+            }
+            claim(&world, slot, &record)
+        };
+        const GONE: u32 = 0x0200_0009;
+        const LEFT: u8 = 9;
+        for (kind, index) in [
+            (t::IMPROVE_UNIT, 1),
+            (t::SET_RALLY_GOAL, 3),
+            (t::SCRAMBLE_AIRCRAFT, 3),
+            (t::REPLANT_FARMS, 1),
+            (t::CAST_CALAMITY, 1),
+            (t::LOAD_TRANSPORT, 2),
+        ] {
+            assert_eq!(of(kind, SLOT, &[(index, GONE)]), Claim::Late, "message {kind:#x}, the unit is gone");
+            assert_eq!(of(kind, LEFT, &[(index, OWN)]), Claim::Late, "message {kind:#x}, the sender has left");
+            assert_eq!(of(kind, SLOT, &[(index, ENEMYS)]), Claim::Fails, "message {kind:#x}");
+        }
+        for (kind, index) in [(t::BUILD_WALL, 4), (t::BUILD_GATE, 4)] {
+            assert_eq!(of(kind, LEFT, &[(index, 2)]), Claim::Late, "message {kind:#x}, the sender has left");
+            assert_eq!(of(kind, SLOT, &[(index, 1)]), Claim::Fails, "message {kind:#x}");
+        }
+        let unload = |transport, passenger| of(t::IMMEDIATE_CARGO_UNLOAD, SLOT, &[(1, transport), (2, passenger)]);
+        assert_eq!(unload(ENEMYS, FRIENDS), Claim::Fails);
+        assert_eq!(unload(GONE, FRIENDS), Claim::Late);
+        assert_eq!(unload(FRIENDS, GONE), Claim::Late);
+        assert_eq!(unload(FRIENDS, OWN), Claim::Holds);
+    }
+
     #[test]
     fn the_sender_casts_only_with_own_units() {
         for (unit, runs) in UNITS {
@@ -249,6 +325,6 @@ mod tests {
         let mut fields = [0; EE_NETMSG_RECORD_BYTES];
         let mut record = Record::new(t::LOAD_TRANSPORT, &mut fields);
         record.set_i32(2, -1);
-        assert!(is_for_its_sender(&table(), SLOT, &record));
+        assert!(holds(&table(), SLOT, &record));
     }
 }
