@@ -5,6 +5,8 @@ use super::{
     super::{NativeComplex, NativeRoster, NativeUnitBase},
     NativeSetup, Phase,
 };
+use crate::game_ids::ResourceType;
+use crate::unit_ids::EEUnitActionID;
 use crate::{
     ids::{PlayerId, SavedUnitId},
     save_versions::LoadSource,
@@ -25,7 +27,7 @@ impl NativeSetup {
         self.world.units().get_by_saved(id)
     }
 
-    pub fn action(&self, id: SavedUnitId) -> Option<u32> {
+    pub fn action(&self, id: SavedUnitId) -> Option<EEUnitActionID> {
         script::registered_command(&self.world, self.unit(id)?.complex.command)
     }
 
@@ -258,10 +260,10 @@ fn allocate(
     // repeating that transition against the already restored fields.
     let mut command = None;
     if let Some(cx) = complex {
-        let find = |id: u32| script::class_action(world, class, id as i32);
+        let find = |action| script::class_action(world, class, action);
         match unit_load::saved_action(cx.action, |id| find(id).is_some()) {
             Some(action) => {
-                command = find(action as u32);
+                command = find(action);
                 if command.is_none() {
                     return Err("missing native idle action");
                 }
@@ -294,7 +296,7 @@ fn allocate(
     unit.rts.is_queued_for_delete = base.queued_for_delete;
     unit.rts.is_valid = base.valid;
     unit.unit.resource_amount = base.resource_amount;
-    unit.unit.resource_type = base.resource_type;
+    unit.unit.resource_type = ResourceType::from_saved(base.resource_type);
     unit.unit.hit_points = base.hit_fraction.to_bits() as i32;
     if let Some(cx) = complex {
         unit.complex.clone_from(&cx.fields);

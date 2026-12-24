@@ -3,12 +3,13 @@
 //! each armor kind's base from the unit's class, its bonus from the unit's stats over their own class, nudged away
 //! from a rounding tie by 0.0001).
 //!
-//! The C++ keeps the unit, its class and stats (read under the world's read lock, as the UI thread updates the
-//! forms), the icons and the labels; it hands the numbers over and formats and shows the result.
+//! The caller reads the unit, its class and stats under the world's read lock, as the UI thread updates the forms,
+//! hands the numbers over, and formats and shows the result.
 
 use crate::hud::status_box::BoxBar;
 use crate::menu::settings::float_to_long;
 use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// `GetAttributeText`: the base and the bonus shown as "base+bonus", each rounded half up (`(long)(x + 0.5f)`, the
@@ -33,8 +34,8 @@ pub fn armor_attribute(stat: f32, class_base: i32, stats_class_base: i32) -> (f3
 }
 
 /// What the status box's `Fill` and `Refresh` read of the selected unit: its class (`theClass`), its stats
-/// (`theStats`), the stats' own class (`theStats->mUnitClass`: an upgraded unit's stats keep their class), the unit
-/// and its complex unit. The C++ reads them under the world's read lock and hands them over.
+/// (`theStats`), the stats' own class (`theStats->mUnitClass`: an upgraded unit's stats keep their class), the unit and
+/// its complex unit. The caller reads them under the world's read lock and hands them over.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensHudUnit {
@@ -86,7 +87,7 @@ pub struct EeScreensHudUnit {
     pub garrison_count: i32,
     /// The box has its third and fourth bars (controls 0x33 and 0x32).
     pub two_bars: bool,
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     pub resource_amount: i32,
     pub carry_amount: i32,
     /// `gUsingCarbon`: the wood icon's variant.
@@ -96,21 +97,20 @@ pub struct EeScreensHudUnit {
 /// One attribute icon `Fill` shows: `attributes[slot] = icon` (-1: not shown, nothing else done), the icon's
 /// bitmaps `bitmap` and `bitmap + 1` (`sIconBitmaps`) stretched over the icon rectangle of `rect_icon` (the armor
 /// icons all take the first armor icon's, as the original), and its improvement.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeScreensHudIcon {
     pub slot: u32,
     pub icon: i32,
     pub rect_icon: i32,
     pub bitmap: u32,
-    pub improvement: i32,
+    pub improvement: EEImprovementKind,
 }
 
 /// A group of attribute icons in the order the C++ shows them; `next` the next free icon after them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EeScreensHudIcons {
-    pub count: u32,
     pub next: i32,
-    pub icons: [EeScreensHudIcon; 6],
+    pub icons: Vec<EeScreensHudIcon>,
 }
 
 // The unit categories and types the box tests (`ee/EEUnitClassIDs.h`).
@@ -122,20 +122,18 @@ const FLAMING_TYPES: [u32; 4] = [
     ee_data::known::unit::CAV07_ROYAL_CUIRASSIER_SWORD as u32,
 ];
 
-fn group(start: i32, entries: &[(u32, bool, u32, i32)], armor: bool) -> EeScreensHudIcons {
-    let mut out = EeScreensHudIcons::default();
+fn group(start: i32, entries: &[(u32, bool, u32, EEImprovementKind)], armor: bool) -> EeScreensHudIcons {
+    let mut icons = Vec::with_capacity(entries.len());
     let mut next = start;
-    for (k, &(slot, shown, bitmap, improvement)) in entries.iter().enumerate() {
+    for &(slot, shown, bitmap, improvement) in entries {
         let icon = if shown { next } else { -1 };
         let rect_icon = if armor { start } else { icon };
-        out.icons[k] = EeScreensHudIcon { slot, icon, rect_icon, bitmap, improvement };
+        icons.push(EeScreensHudIcon { slot, icon, rect_icon, bitmap, improvement });
         if shown {
             next += 1;
         }
     }
-    out.count = entries.len() as u32;
-    out.next = next;
-    out
+    EeScreensHudIcons { next, icons }
 }
 
 /// `Fill`'s first attribute icons, from icon 0: attack (a class attack, not a naval citizen), range, speed (a
@@ -148,12 +146,12 @@ pub fn fill_icons(unit: &EeScreensHudUnit) -> EeScreensHudIcons {
                 0,
                 unit.class_attack > 0 && unit.category != EEUnitCategory::kUnitCategoryNavalCitizen,
                 0,
-                EEImprovementKind::kImprovementAttack as i32,
+                EEImprovementKind::kImprovementAttack,
             ),
-            (1, unit.upgrades_range, 2, EEImprovementKind::kImprovementRange as i32),
-            (2, unit.class_speed > 0.0, 4, EEImprovementKind::kImprovementSpeed as i32),
-            (3, unit.upgrades_area_effect, 6, EEImprovementKind::kImprovementAreaEffect as i32),
-            (10, unit.upgrades_repair, 20, EEImprovementKind::kImprovementRepair as i32),
+            (1, unit.upgrades_range, 2, EEImprovementKind::kImprovementRange),
+            (2, unit.class_speed > 0.0, 4, EEImprovementKind::kImprovementSpeed),
+            (3, unit.upgrades_area_effect, 6, EEImprovementKind::kImprovementAreaEffect),
+            (10, unit.upgrades_repair, 20, EEImprovementKind::kImprovementRepair),
         ],
         false,
     )
@@ -162,17 +160,14 @@ pub fn fill_icons(unit: &EeScreensHudUnit) -> EeScreensHudIcons {
 /// `FillArmorAttributes`' icons from icon `start`: the armor kinds the class upgrades.
 pub fn armor_icons(start: i32, upgrades: [bool; 6]) -> EeScreensHudIcons {
     let kinds = [
-        (8, EEImprovementKind::kImprovementShockArmor as i32),
-        (10, EEImprovementKind::kImprovementPierceArmor as i32),
-        (12, EEImprovementKind::kImprovementArrowArmor as i32),
-        (14, EEImprovementKind::kImprovementGunArmor as i32),
-        (16, EEImprovementKind::kImprovementMissileArmor as i32),
-        (18, EEImprovementKind::kImprovementLaserArmor as i32),
+        (8, EEImprovementKind::kImprovementShockArmor),
+        (10, EEImprovementKind::kImprovementPierceArmor),
+        (12, EEImprovementKind::kImprovementArrowArmor),
+        (14, EEImprovementKind::kImprovementGunArmor),
+        (16, EEImprovementKind::kImprovementMissileArmor),
+        (18, EEImprovementKind::kImprovementLaserArmor),
     ];
-    let mut entries = [(0u32, false, 0u32, 0_i32); 6];
-    for (k, &(bitmap, improvement)) in kinds.iter().enumerate() {
-        entries[k] = (4 + k as u32, upgrades[k], bitmap, improvement);
-    }
+    let entries = std::array::from_fn::<_, 6, _>(|k| (4 + k as u32, upgrades[k], kinds[k].0, kinds[k].1));
     group(start, &entries, true)
 }
 
@@ -180,7 +175,7 @@ pub fn armor_icons(start: i32, upgrades: [bool; 6]) -> EeScreensHudIcons {
 pub fn transport_icon(start: i32, unit: &EeScreensHudUnit) -> EeScreensHudIcons {
     group(
         start,
-        &[(12, unit.class_transport > 0 && unit.friendly, 46, EEImprovementKind::kImprovementTransport as i32)],
+        &[(12, unit.class_transport > 0 && unit.friendly, 46, EEImprovementKind::kImprovementTransport)],
         false,
     )
 }
@@ -344,16 +339,15 @@ pub fn refresh(unit: &EeScreensHudUnit) -> EeScreensHudRefresh {
             out.garrison_max = u.complex_class_garrison;
         }
     }
-    // the resource types: none 0, any 1, food 2 .. iron 6 (`ee/EEResourceType.h`)
-    if u.resource_type != 0 && u.resource_type != 1 && u.resource_amount > 0 {
+    if u.resource_type != ResourceType::NONE && u.resource_type != ResourceType::ANY && u.resource_amount > 0 {
         out.resource = true;
         out.resource_bitmap = match u.resource_type {
-            2 => 34,
-            3 if u.using_carbon => 48,
-            3 => 32,
-            4 => 28,
-            5 => 30,
-            6 => 36,
+            ResourceType::FOOD => 34,
+            ResourceType::WOOD if u.using_carbon => 48,
+            ResourceType::WOOD => 32,
+            ResourceType::STONE => 28,
+            ResourceType::GOLD => 30,
+            ResourceType::IRON => 36,
             _ => -1,
         };
         if u.category == EEUnitCategory::kUnitCategoryLandCitizen
@@ -455,7 +449,7 @@ mod tests {
             complex: true,
             complex_class_transport: 5,
             cargo_room: 7,
-            resource_type: 3,
+            resource_type: ResourceType::WOOD,
             resource_amount: 9,
             carry_amount: 10,
             category: EEUnitCategory::kUnitCategoryLandCitizen,
@@ -467,7 +461,7 @@ mod tests {
         // the cargo is an unsigned long: a negative amount wraps
         assert_eq!(plan.cargo[0], float_to_long((-2i64 as u32) as f32 + 0.5));
         assert_eq!((plan.resource_bitmap, plan.resource_pair, plan.resource_text), (48, true, [9, 10]));
-        let none = refresh(&EeScreensHudUnit { resource_type: 1, resource_amount: 9, ..unit });
+        let none = refresh(&EeScreensHudUnit { resource_type: ResourceType::ANY, resource_amount: 9, ..unit });
         assert!(!none.resource);
     }
 }

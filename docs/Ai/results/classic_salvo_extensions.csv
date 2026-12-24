@@ -1,0 +1,4 @@
+experiment,front,seed,seat,offset,policy,end_ms,result,sample_ms,deposit_net_advantage,land_combat_deaths,workers,army,enemy_workers,enemy_army,final_result,final_ms,verified_ticks,verified_events,final_sample_ms,final_workers,final_working,final_army,final_strength,final_buildings,final_epoch,final_enemy_workers,final_enemy_working,final_enemy_army,final_enemy_strength,final_enemy_buildings,final_enemy_epoch
+cap,0,1780,1,0,batterycap,9000131,cap,8400035,94482,8,135,204,31,0,win,9333581,10544,81137,9330047,164,183,238,1297412,143,6,1,0,0,0,3,3
+lead,0,1780,1,0,towerlead,9000131,cap,8400035,89568,9,141,172,38,1,win,9855131,10544,90643,9840026,147,161,202,1944755,119,6,1,0,0,0,31,3
+allWatch,0,1780,1,0,home,9000131,cap,8010041,73298,8,135,111,86,13,win,9720041,10544,78303,9690002,180,190,116,1487974,121,6,0,0,2,6274,0,4

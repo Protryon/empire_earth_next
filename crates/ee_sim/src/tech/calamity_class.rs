@@ -1,11 +1,11 @@
 //! Calamity class data, simulation snapshots and resource lifetimes.
 //!
 //! Every class's numbers are one record, [`EeCalamityClassFields`], that `EECalamityClass` derives from: the base
-//! members with their C++ names and types, then the union of the subclasses' numbers (each name is one class's
-//! member, or the same member of several classes; the area effects' and the leprosy's radius in tiles is
-//! `radius_tiles`, the teleport's float damage share `damage_share`, the functors' constructor arguments the classes
-//! kept in locals `spread_time` and `functor_flag`). The class's effect, sound and functor pointers stay C++ members
-//! of the base (`graphic_effect1..4`, `sound`, `secondary_sound`, `functor`).
+//! members with their C++ names and types, then the union of the subclasses' numbers (each name is one class's member,
+//! or the same member of several classes; the area effects' and the leprosy's radius in tiles is `radius_tiles`, the
+//! teleport's float damage share `damage_share`, the functors' constructor arguments the classes kept in locals
+//! `spread_time` and `functor_flag`). The class's effects, sounds and functor are members of the base
+//! (`graphic_effect1..4`, `sound`, `secondary_sound`, `functor`).
 //!
 //! What each class did in its own overrides is a table by its enum (`class_enum`, the `EECalamityEnum`):
 //! - [`get_mode`]: how `Initialize` fetched each effect and sound (unconditionally, when the id is not 0, when it is
@@ -23,6 +23,7 @@
 
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::game_ids::TerrainType;
 use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -310,7 +311,7 @@ impl ClassSnapshot {
             blocked_by_immunity: fields.is_blocked_by_immunity,
             ..Default::default()
         };
-        cast_fields(fields, &mut cast, 0xc); // kTerrainSpace
+        cast_fields(fields, &mut cast, TerrainType::SPACE);
         let functor = fields
             .class_enum
             .and_then(functor_kind)
@@ -1016,11 +1017,11 @@ pub fn targets_by_functor(class_enum: Calamity) -> bool {
 
 /// The location class's own fields of its `IsValidLocation` question (`EeCalamityCast`): the radius in tiles, the
 /// hurricane's water flag and map area, the meteor storm's space terrain (`space_terrain`, the C++'s
-/// `kTerrainSpace`); and the unit class it places (the hurricane's and the volcano's, else 0).
+/// `TerrainType::SPACE`); and the unit class it places (the hurricane's and the volcano's, else 0).
 pub fn cast_fields(
     fields: &EeCalamityClassFields,
     cast: &mut crate::tech::calamity_cast::EeCalamityCast,
-    space_terrain: i32,
+    space_terrain: TerrainType,
 ) -> i32 {
     match fields.class_enum {
         Some(

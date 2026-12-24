@@ -1,6 +1,6 @@
 //! TEST ONLY: the legacy debugger harness's communications mirror (was EETestFixture.cpp's `gEETestComms` and
 //! `EETestCommsRefresh`). tools/harness/game_state_probe.py reads the numbers from the mirror by its map name: their
-//! state is Rust's (ee_net comms.rs), at no offset of the C++ object. The presentation bridge
+//! state is Rust's (ee_net comms.rs), at no offset of an object. The presentation bridge
 //! (tools/harness/presentation_bridge.c) refreshes it before each present through [`EETestCommsRefresh`].
 #![allow(non_snake_case, non_upper_case_globals)]
 
@@ -84,14 +84,13 @@ pub fn fill(m: &mut EETestComms, fields: Option<[u32; 4]>) {
 pub extern "C" fn EETestCommsRefresh() {
     #[cfg(not(test))]
     {
-        use ee_net::net::ffi_comms::EeNetCommsField as F;
         if crate::ui_runtime::ui_objects::manager().is_none() {
             return;
         }
         let net = crate::gamecpp::net::global();
-        let fields = net.comms.is_some().then(|| {
-            let get = |f| net.get(f);
-            [get(F::LastTickReceived), get(F::CtsProcessed), get(F::IsGamePaused), get(F::IsMultiplayerSession)]
+        let fields = net.comms.as_ref().map(|c| {
+            let last_tick = c.next_tick().map_or(-2i32 as u32, |next| next.wrapping_sub(1));
+            [last_tick, c.cts_processed(), c.is_paused().into(), c.is_multiplayer().into()]
         });
         gEETestComms.store(fields);
     }

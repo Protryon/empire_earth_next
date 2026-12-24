@@ -22,6 +22,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64 (the casts are needed there)
 #![allow(clippy::float_cmp, clippy::unnecessary_cast)]
 
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::cls_air::Landing;
@@ -234,7 +235,7 @@ pub struct TriggerState {
     pub map_match: bool,
     pub build_queued: bool,
     pub distance_squared: f32,
-    pub tile: (i32, f32),
+    pub tile: (TerrainType, f32),
     pub crusader: bool,
     pub attack: Option<AttackGoal>,
     pub mine_depleted: bool,
@@ -728,7 +729,6 @@ const GOAL_PATROL: u32 = 9;
 const GOAL_EXPLORE: u32 = 10;
 const GOAL_CAST_CALAMITY: u32 = 11;
 const FAMILY_BUILDING: u32 = 3;
-const TERRAIN_SPACE: i32 = 12;
 const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
 #[cfg(test)]
 const UNIT_TYPE_SPACE_DOCK: u32 = ee_data::known::unit::B_SPACE_DOCK as u32;
@@ -1408,7 +1408,7 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
         EEUnitTriggerID::kTriggerCargoIsEmpty => r.state(u, Focus::Unit).cargo == 0,
         EEUnitTriggerID::kTriggerUnitHitSpace => {
             let state = r.state(u, Focus::Terrain);
-            state.tile.0 == TERRAIN_SPACE && state.position[2] <= 0.0
+            state.tile.0 == TerrainType::SPACE && state.position[2] <= 0.0
         }
         EEUnitTriggerID::kTriggerReachedBottomOfSpace => {
             let point = r.state(u, Focus::Terrain).position;

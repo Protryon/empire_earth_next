@@ -109,13 +109,13 @@ fn occupied_match_rebinds_two_seats_and_land_routes_before_resuming() {
         assert_eq!(unit.unit.hit_points, 12 + i32::from(n));
         assert_eq!(world.units().holders(key), Some(2));
         assert_eq!(unit.rts.tile, Some(TilePos::new(2, 1)));
-        unit.as_handle()
+        unit.key().unwrap()
     });
-    assert_eq!(world.units().first_placed().unwrap().as_handle(), two);
+    assert_eq!(world.units().first_placed().unwrap().key().unwrap(), two);
     let map = world.map().unwrap();
     let tile = map.tile(2, 1).unwrap();
     assert_eq!(tile.height(), 6.);
-    assert_eq!(tile.units(), ee_sim::ids::UnitHandle::list(vec![one, two]));
+    assert_eq!(tile.units(), vec![one, two]);
     assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[None, None]);
     let target = WorldStore::new(world);
     let resumed = archive.restore_turn(&target, None).unwrap();

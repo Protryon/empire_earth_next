@@ -1,6 +1,6 @@
-//! The continent manager's tile classification (`EEAIGetTileKind`, 0x41ed2c) and a tile's wall id
-//! (`EEAIGetTileWallID`, 0x41eea9), line by line, over what the C++ reads of the tile: its continent's category,
-//! its terrain, its AI value (`GetTileFlag`) and its units in the tile's list order.
+//! The continent manager's tile classification (`EEAIGetTileKind`, 0x41ed2c) and a tile's wall id (`EEAIGetTileWallID`,
+//! 0x41eea9), line by line, over what the caller reads of the tile: its continent's category, its terrain, its AI value
+//! (`GetTileFlag`) and its units in the tile's list order.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): no arithmetic, the C++'s tests in order; the unit records are
 //! pure member reads, so reading every unit up front (the C++ stops at the first hit) answers the same.
@@ -9,10 +9,8 @@ use crate::astar::area_goals::{
     KIND_CLIFF, KIND_FOREST, KIND_GATE, KIND_LAND, KIND_MAP_EDGE, KIND_NEAR_SHORE, KIND_SHALLOWS,
     KIND_SHALLOWS_NEAR_SHORE, KIND_SHALLOWS_SHORE, KIND_SHORE, KIND_SPACE, KIND_UNIT_OBSTACLE, KIND_WALL, KIND_WATER,
 };
-use crate::astar::goals::{
-    CATEGORY_CLIFF, CATEGORY_LAND, CATEGORY_MAP_EDGE, CATEGORY_SPACE, CATEGORY_WATER, TERRAIN_DEEP_WATER,
-};
-use crate::astar::modifiers::TERRAIN_SHALLOW_WATER;
+use crate::astar::goals::{CATEGORY_CLIFF, CATEGORY_LAND, CATEGORY_MAP_EDGE, CATEGORY_SPACE, CATEGORY_WATER};
+use crate::game_ids::TerrainType;
 
 /// One unit of a tile's list as the classification reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,13 +38,13 @@ pub struct EeTileUnit {
 }
 
 /// 0x29ced `EEAIHasResourceUnit`, as a test: a wood unit on a tile not of deep water.
-pub fn has_resource_unit(terrain: i32, units: &[EeTileUnit]) -> bool {
-    terrain != TERRAIN_DEEP_WATER && units.iter().any(|u| u.wood)
+pub fn has_resource_unit(terrain: TerrainType, units: &[EeTileUnit]) -> bool {
+    terrain != TerrainType::DEEP_WATER && units.iter().any(|u| u.wood)
 }
 
 /// 0x41ed2c `EEAIGetTileKind` of a map tile: `category` its continent's, `terrain` its type, `flag` its AI value,
-/// `units` its unit list. (Off the map, kind 0, stays the C++'s test.)
-pub fn tile_kind(category: u8, terrain: i32, flag: i32, units: &[EeTileUnit]) -> i32 {
+/// `units` its unit list. (Off the map, kind 0, is the caller's test.)
+pub fn tile_kind(category: u8, terrain: TerrainType, flag: i32, units: &[EeTileUnit]) -> i32 {
     let by_flag = |shore: i32, near: i32, flat: i32| {
         if flag < 0 {
             shore
@@ -58,7 +56,7 @@ pub fn tile_kind(category: u8, terrain: i32, flag: i32, units: &[EeTileUnit]) ->
     };
     match category {
         CATEGORY_LAND => {
-            let mut result = if terrain == TERRAIN_SHALLOW_WATER {
+            let mut result = if terrain == TerrainType::SHALLOW_WATER {
                 by_flag(KIND_SHALLOWS_SHORE, KIND_SHALLOWS_NEAR_SHORE, KIND_SHALLOWS)
             } else {
                 KIND_LAND
@@ -108,18 +106,18 @@ mod tests {
 
     #[test]
     fn categories_and_flags() {
-        assert_eq!(tile_kind(CATEGORY_WATER, 1, -3, &[]), KIND_SHORE);
-        assert_eq!(tile_kind(CATEGORY_WATER, 1, 5, &[]), KIND_NEAR_SHORE);
-        assert_eq!(tile_kind(CATEGORY_WATER, 1, 0, &[]), KIND_WATER);
-        assert_eq!(tile_kind(CATEGORY_SPACE, 12, 0, &[]), KIND_SPACE);
-        assert_eq!(tile_kind(CATEGORY_SPACE, 12, -1, &[]), KIND_SHORE);
-        assert_eq!(tile_kind(CATEGORY_MAP_EDGE, 0, 0, &[unit()]), KIND_MAP_EDGE);
-        assert_eq!(tile_kind(CATEGORY_CLIFF, 9, 0, &[]), KIND_CLIFF);
-        assert_eq!(tile_kind(0, 0, 0, &[]), 0);
-        assert_eq!(tile_kind(CATEGORY_LAND, 0, 9, &[]), KIND_LAND);
-        assert_eq!(tile_kind(CATEGORY_LAND, 10, -1, &[]), KIND_SHALLOWS_SHORE);
-        assert_eq!(tile_kind(CATEGORY_LAND, 10, 1, &[]), KIND_SHALLOWS_NEAR_SHORE);
-        assert_eq!(tile_kind(CATEGORY_LAND, 10, 0, &[]), KIND_SHALLOWS);
+        assert_eq!(tile_kind(CATEGORY_WATER, TerrainType::DEEP_WATER, -3, &[]), KIND_SHORE);
+        assert_eq!(tile_kind(CATEGORY_WATER, TerrainType::DEEP_WATER, 5, &[]), KIND_NEAR_SHORE);
+        assert_eq!(tile_kind(CATEGORY_WATER, TerrainType::DEEP_WATER, 0, &[]), KIND_WATER);
+        assert_eq!(tile_kind(CATEGORY_SPACE, TerrainType::SPACE, 0, &[]), KIND_SPACE);
+        assert_eq!(tile_kind(CATEGORY_SPACE, TerrainType::SPACE, -1, &[]), KIND_SHORE);
+        assert_eq!(tile_kind(CATEGORY_MAP_EDGE, TerrainType::LAND, 0, &[unit()]), KIND_MAP_EDGE);
+        assert_eq!(tile_kind(CATEGORY_CLIFF, TerrainType::CLIFF, 0, &[]), KIND_CLIFF);
+        assert_eq!(tile_kind(0, TerrainType::LAND, 0, &[]), 0);
+        assert_eq!(tile_kind(CATEGORY_LAND, TerrainType::LAND, 9, &[]), KIND_LAND);
+        assert_eq!(tile_kind(CATEGORY_LAND, TerrainType::SHALLOW_WATER, -1, &[]), KIND_SHALLOWS_SHORE);
+        assert_eq!(tile_kind(CATEGORY_LAND, TerrainType::SHALLOW_WATER, 1, &[]), KIND_SHALLOWS_NEAR_SHORE);
+        assert_eq!(tile_kind(CATEGORY_LAND, TerrainType::SHALLOW_WATER, 0, &[]), KIND_SHALLOWS);
     }
 
     #[test]
@@ -129,21 +127,24 @@ mod tests {
         let wall = EeTileUnit { blocks: true, wall: true, id: 9, ..unit() };
         let gate = EeTileUnit { gate: true, id: 11, ..unit() };
         // a live tree makes forest; a used-up one leaves the terrain's kind and hides the walls behind it
-        assert_eq!(tile_kind(CATEGORY_LAND, 0, 0, &[stump, tree]), KIND_FOREST);
-        assert_eq!(tile_kind(CATEGORY_LAND, 0, 0, &[stump, wall]), KIND_LAND);
+        assert_eq!(tile_kind(CATEGORY_LAND, TerrainType::LAND, 0, &[stump, tree]), KIND_FOREST);
+        assert_eq!(tile_kind(CATEGORY_LAND, TerrainType::LAND, 0, &[stump, wall]), KIND_LAND);
         // on deep water a wood unit is no resource: the blocker test runs and skips the stump
-        assert_eq!(tile_kind(CATEGORY_LAND, 1, 0, &[stump, wall]), KIND_WALL);
-        assert_eq!(tile_kind(CATEGORY_LAND, 0, 0, &[gate, wall]), KIND_GATE);
+        assert_eq!(tile_kind(CATEGORY_LAND, TerrainType::DEEP_WATER, 0, &[stump, wall]), KIND_WALL);
+        assert_eq!(tile_kind(CATEGORY_LAND, TerrainType::LAND, 0, &[gate, wall]), KIND_GATE);
         let block = EeTileUnit { blocks: true, ..unit() };
-        assert_eq!(tile_kind(CATEGORY_LAND, 10, 1, &[block]), KIND_UNIT_OBSTACLE);
+        assert_eq!(tile_kind(CATEGORY_LAND, TerrainType::SHALLOW_WATER, 1, &[block]), KIND_UNIT_OBSTACLE);
         // foundations, dead units and non-blockers are skipped
         let skipped = [
             EeTileUnit { foundation: true, ..wall },
             EeTileUnit { alive: false, ..wall },
             EeTileUnit { blocks: false, ..wall },
         ];
-        assert_eq!(tile_kind(CATEGORY_LAND, 0, 0, &skipped), KIND_LAND);
-        assert_eq!(tile_kind(CATEGORY_LAND, 0, 0, &[skipped[0], skipped[1], skipped[2], gate]), KIND_GATE);
+        assert_eq!(tile_kind(CATEGORY_LAND, TerrainType::LAND, 0, &skipped), KIND_LAND);
+        assert_eq!(
+            tile_kind(CATEGORY_LAND, TerrainType::LAND, 0, &[skipped[0], skipped[1], skipped[2], gate]),
+            KIND_GATE
+        );
     }
 
     #[test]

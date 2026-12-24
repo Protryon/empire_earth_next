@@ -4,12 +4,14 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
+use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::graphic_effects::GraphicEffectId;
 
-use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
 use crate::scenario::effect::*;
 
 use crate::scenario::unit_change::*;
@@ -569,8 +571,8 @@ pub(super) fn graphic_kind(
     GraphicKind::from_id(kind)
 }
 
-pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: i32) -> ee_base::math::types::Ge3DPoint {
-    let water = terrain == kTerrainDeepWater as i32 || terrain == kTerrainShallowWater as i32;
+pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: TerrainType) -> ee_base::math::types::Ge3DPoint {
+    let water = terrain.is_water();
     ee_base::math::types::Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: if water { 0.0 } else { height } }
 }
 
@@ -674,7 +676,7 @@ pub(super) fn effect_unit_in(
         },
         unit_type: class.map_or(0, |k| k.unit_type() as i32),
         category: class.map(|k| k.category()),
-        command: complex.map_or(0, |c| c.command_type()),
+        command: complex.map_or(EEUnitActionID::kActionInvalid, |c| c.command_type()),
         disabled: complex.is_some_and(|c| c.complex_fields().is_disabled),
         commandable: complex.is_some_and(|c| c.complex_fields().is_commandable),
         deletable: class.is_some_and(|k| k.unit_class().fields.is_deletable),
@@ -716,8 +718,8 @@ pub(super) fn change_state(world: &crate::World, handle: impl UnitHandleKey) -> 
         resource: u.class_in(world).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryResource),
         carry: s.map_or(0, |v| v.carry_amount as i32),
         amount: u.resource_amount() as i32,
-        gathering: c.is_some_and(|u| u.command_type() == kActionGatherResource as u32),
-        resource_type: c.map_or(0, |u| u.resource_type() as u32),
+        gathering: c.is_some_and(|u| u.command_type() == kActionGatherResource),
+        resource_type: c.map_or(ResourceType::NONE, |u| u.resource_type()),
         max_flight: s.map_or(0, |v| v.flight_time as i32),
         flight: c.map_or(0, |u| u.complex_fields().flight_time as i32),
         capacity: k.map_or(0, |k| k.garrison_capacity as i32),
@@ -741,7 +743,7 @@ pub(super) fn change_state(world: &crate::World, handle: impl UnitHandleKey) -> 
 pub(super) enum UnitEdit {
     Scale(f32),
     ResourceAmount(i32),
-    ResourceType(u32),
+    ResourceType(ResourceType),
     FlightTime(i32),
     Variable(usize, i32),
     Ammunition(u32),
@@ -1044,9 +1046,9 @@ impl<'a> ScenarioRecords<'a> {
                 self.view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(self.world, v, id));
             UnitView::from_world_handle(self.world, handle)
                 .and_then(|u| u.complex_unit_in(self.world))
-                .map_or(0, |c| c.command_type() as u32)
+                .map_or(EEUnitActionID::kActionInvalid, |c| c.command_type())
         } else {
-            0
+            EEUnitActionID::kActionInvalid
         };
         let passed = state_matches(fields, unit, command)
             && (fields.has_attribute_check == 0
@@ -1204,7 +1206,7 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn wall_owner(&self, slot: i32, class: Option<UnitClassHandle>) -> Option<PlayerHandle> {
+    pub(super) fn wall_owner(&self, slot: i32, class: Option<crate::ids::UnitClassHandle>) -> Option<PlayerHandle> {
         if self.offline.is_none() && self.view.is_none() {
             return None;
         }
@@ -1680,7 +1682,7 @@ fn player_field<'a>(op: ScenarioRead, slot: impl Fn(i32) -> Option<PlayerView<'a
     match op {
         ScenarioRead::PlayerExists(a) => fl(slot(a).is_some()),
         ScenarioRead::Enemy(a, b) => Some(slot(a)?.enemy(at(b, 17)?) as i64),
-        ScenarioRead::Resource(a, b) => Some(slot(a)?.player().saved.resource_caps[at(b, 7)?] as i64),
+        ScenarioRead::Resource(a, b) => Some(slot(a)?.player().saved.resource_caps[at(b.raw(), 7)?] as i64),
         ScenarioRead::Statistic(a, b) => {
             Some(slot(a).map_or(0, |p| p.player().stats_store.last(b as u32 as usize) as i64))
         }
@@ -2135,7 +2137,7 @@ pub(super) fn capture_placed_after(
 
 pub(super) struct CaptureComplex {
     pub location: [[f32; 4]; 4],
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub goal_kind: i32,
     pub queues: Vec<Vec<i32>>,
     pub flags: u32,
@@ -2183,7 +2185,7 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
             .fold(0, |bits, (i, value)| bits | ((value as u32) << i));
         Some(CaptureComplex {
             location: data.physical_model.location.m,
-            command: c.command_type() as u32,
+            command: c.command_type(),
             goal_kind: capture_goal_kind(w, c.goal_id()),
             queues: (0..data.goal_queue_count())
                 .map(|index| {
@@ -2220,7 +2222,7 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
         x: x as i32,
         y: y as i32,
         amount: u.resource_amount() as i32,
-        resource: u.resource_type() as i32,
+        resource: u.resource_type().raw(),
         tile: u.has_tile_node(),
         complex,
     }

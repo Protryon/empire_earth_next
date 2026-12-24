@@ -1,15 +1,14 @@
 //! The Graphics Thread's other render objects' bodies (were EEROUserInterface.cpp, EEUnitPicker.cpp's EEROWater,
-//! EEROGroundShadows.cpp, EEROTerrain.cpp, EERenderSnapshot.cpp, EEMouse.cpp): the UI's frame,
-//! z-buffer clears and polygons, the water's pass, the ground shadows' lists, the terrain's frame, sky media and
-//! scene, the render snapshot and the mouse's extra pointers. Each C++ call or member is a case of
-//! EERenderSnapshot.cpp's `EERoViewsOp` or EEMouse.cpp's `EEMouseOp`; the draws themselves are ee_gfx's.
+//! EEROGroundShadows.cpp, EEROTerrain.cpp, EERenderSnapshot.cpp, EEMouse.cpp): the UI's frame, z-buffer clears and
+//! polygons, the water's pass, the ground shadows' lists, the terrain's frame, sky media and scene, the render snapshot
+//! and the mouse's extra pointers. The draws themselves are ee_gfx's.
 //!
 //! Only a game with a window runs the draws (the tour, gates.sh).
 
 use ee_sim::unit_ids::EEUnitCategory;
 
 use ee_base::math::types::GeRectangle;
-use ee_render::gfx::render_lists::RenderLists;
+use ee_render::frame::render_lists::{FrameLists, Layer};
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia};
 use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowGround, EeGfxUnitShadow};
 use ee_render::renderer::scene_pass::ScenePass;
@@ -20,7 +19,6 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
 use super::rast::frame_viewport;
-use super::ro_lists::Layer;
 use ee_render::renderer::system::System;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
@@ -136,35 +134,30 @@ fn gs_tile_water(s: &Snapshot, x: u32, y: u32) -> Option<u8> {
 /// shadow scale), in their order.
 // `!(x > 0.0)`: a NaN shadow scale casts no shadow, as the C++'s test
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut Vec<EeGfxUnitShadow>) {
-    for pair in frame.object_maps[Layer::Shadow as usize].iter() {
-        let Some(s) = frame.object(pair.slot) else { continue };
+fn gs_lists(lists: &FrameLists, shadows: &mut Vec<EeGfxShadow>, units: &mut Vec<EeGfxUnitShadow>) {
+    for o in lists.objects_in(Layer::Shadow) {
+        let Some(graphic) = &o.graphic else { continue };
         shadows.push(EeGfxShadow {
-            // the shadow's graphic object's texture (the map's key)
-            texture: ee_render::gfx::raster::EeGfxTexture::loaded(pair.texture),
-            location: ee_base::math::types::Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
-            scale: s.scale,
-            opacity: s.opacity,
+            texture: ee_render::gfx::raster::EeGfxTexture::loaded(graphic.shadow_texture()),
+            location: o.place(),
+            scale: o.shadow_scale,
+            opacity: o.opacity,
         });
     }
-    for pair in frame.unit_maps[Layer::Shadow as usize].iter() {
-        let Some(list_u) = frame.unit(pair.slot) else { continue };
-        let u = &list_u.head;
+    for u in lists.units_in(Layer::Shadow) {
         if u.category == EEUnitCategory::kUnitCategorySubmergedNaval || !(u.shadow_scale > 0.0) {
             continue;
         }
-        let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source)) else {
-            continue;
-        };
+        let Some(graphic) = &u.graphic else { continue };
         units.push(EeGfxUnitShadow {
             transformation: u.transformation,
-            model: object.shadow_model(),
-            texture: ee_render::gfx::raster::EeGfxTexture::loaded(object.shadow_texture()),
+            model: graphic.shadow_model(),
+            texture: ee_render::gfx::raster::EeGfxTexture::loaded(graphic.shadow_texture()),
             category: u.category,
             shadow_scale: u.shadow_scale,
             ground_z: u.ground_z,
             scale: u.scale,
-            class_scale: list_u.class_scale,
+            class_scale: u.class_scale,
             opacity: u.opacity,
         });
     }
@@ -172,16 +165,11 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
 
 /// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on), then the
 /// effects' ground pass, by ee_gfx shadows.rs over the frame's lists.
-pub fn ground_shadows_render_scene(
-    g: &mut System,
-    lists: &mut super::ro_lists::FrameLists,
-    s: &Snapshot,
-    graphics: &ee_sim::geom::graphic_store::GraphicTable,
-) {
+pub fn ground_shadows_render_scene(g: &mut System, lists: &FrameLists, s: &Snapshot) {
     g.begin_block(ee_render::renderer::RecordTarget::Shadows);
     if super::global_objects::with_settings(|p| p.display_shadows) {
         let (mut shadows, mut units) = (Vec::new(), Vec::new());
-        gs_lists(&lists.view(Some(graphics)), &mut shadows, &mut units);
+        gs_lists(lists, &mut shadows, &mut units);
         let ground = EeGfxShadowGround { space_map: s.space_map, tile_water: &|x, y| gs_tile_water(s, x, y) };
         let scene = g.renderer().pass_state(ScenePass::Ground);
         g.drawn_in(scene, |l| ee_render::gfx::shadows::draw(l, &shadows, &units, &ground));
@@ -499,7 +487,7 @@ pub(crate) fn te_terrain_ripple(g: &mut System, ripple: (ee_render::renderer::te
 
 /// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.
 #[cfg(not(test))]
-pub fn te_place_terrain(g: &mut System, lists: &super::ro_lists::FrameLists) {
+pub fn te_place_terrain(g: &mut System, lists: &FrameLists) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = super::rast::frame_viewport(g);
     let orthographic = g.renderer().media().camera.orthographic();
@@ -654,17 +642,5 @@ mod tests {
     fn the_panel_corners() {
         assert_eq!(GU_PANEL_TOP, 0.716_666_64_f32);
         assert_eq!((1024.0f32 * GU_RIGHT_PANEL_LEFT), 847.36);
-    }
-
-    #[test]
-    fn a_frame_retains_its_ordered_pairs_after_the_next_fill() {
-        use ee_render::gfx::render_lists::{ListEntries, ListEntry, UnitSlot};
-        let mut pairs = ListEntries::default();
-        assert!(pairs.is_empty());
-        std::sync::Arc::make_mut(&mut pairs).push(ListEntry { texture: None, slot: UnitSlot(3) });
-        let reader = pairs.clone();
-        std::sync::Arc::make_mut(&mut pairs).clear();
-        assert_eq!(reader[0].slot, UnitSlot(3));
-        assert!(pairs.is_empty());
     }
 }

@@ -4,17 +4,14 @@
 
 use super::host::OrderMember;
 use crate::game_ids::EECalamityEnum;
-use crate::ids::PlayerHandle;
-use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
+use crate::ids::{PlayerHandle, SavedUnitId};
+use crate::unit_ids::EEUnitActionID;
+use crate::units::group::{unit_type, world_complex_unit, world_unit};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 use ee_data::known;
 
 /// `kGoalBuildRepair` (`EEUnitGoal::mKind`)
 pub const EE_GOAL_KIND_VALUE_BUILD_REPAIR: i32 = 4;
-/// `kActionIdle`, `kActionMoveToStorage`, `kActionCalamityPreCast` (ee/EEUnitAction.h)
-pub const EE_ACTION_IDLE: i32 = 5000;
-pub const EE_ACTION_MOVE_TO_STORAGE: i32 = 8009;
-pub const EE_ACTION_CALAMITY_PRE_CAST: i32 = 2030;
 
 fn is_granary(unit_type: i32) -> bool {
     unit_type == known::unit::B_GRANARY || unit_type == known::unit::B_GRANARY_IMPROVED
@@ -245,7 +242,7 @@ impl BuildJob<'_> {
             host.unit_add_build_target(worker, building, sim_world);
             let kind = host.unit(worker, sim_world).map_or(-1, |u| u.goal_kind);
             if kind != -1 && kind != EE_GOAL_KIND_VALUE_BUILD_REPAIR {
-                host.unit_start_action(worker, EE_ACTION_IDLE, sim_world);
+                host.unit_start_action(worker, EEUnitActionID::kActionIdle, sim_world);
             }
         } else {
             host.unit_order_build(worker, building, sim_world);
@@ -338,13 +335,13 @@ pub fn smart_farmers(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    target_id: u32,
+    target: SavedUnitId,
     sim_world: &mut crate::World,
 ) {
     let mut ids = Vec::new();
     host.group_ids(selection, &mut ids, sim_world);
     let first = ids.first().copied();
-    let target = world_complex_unit(host, target_id, sim_world);
+    let target = world_complex_unit(host, target, sim_world);
     let (Some(_), Some(target)) = (first, target) else { return };
     let group =
         host.form_group(player, selection, Formation::Whole, sim_world).expect("whole selection keeps empty groups");
@@ -364,7 +361,7 @@ pub fn smart_farmers(
                 if !sites.is_empty() {
                     if sites.contains(&target) && host.can_take(target, unit, sim_world) {
                         host.unit_drop_gathered(unit, sim_world);
-                        host.unit_start_action(unit, EE_ACTION_MOVE_TO_STORAGE, sim_world);
+                        host.unit_start_action(unit, EEUnitActionID::kActionMoveToStorage, sim_world);
                         continue;
                     }
                 } else {
@@ -381,11 +378,11 @@ pub fn smart_farmers(
             }
             let (goal, action) = if host.can_drop_carried(target, unit, sim_world) {
                 let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: target, b1c: true };
-                (host.goal_new(&spec, sim_world), EE_ACTION_MOVE_TO_STORAGE)
+                (host.goal_new(&spec, sim_world), EEUnitActionID::kActionMoveToStorage)
             } else {
                 let (tx, ty) = tile(host, target, sim_world);
                 let spec = EeGoalSpec::Move { point: [tx as f32, ty as f32], b1c: true };
-                (host.goal_new(&spec, sim_world), EE_ACTION_PREPARE_TO_MOVE)
+                (host.goal_new(&spec, sim_world), EEUnitActionID::kActionPrepareToMove)
             };
             if let Some(goal) = goal {
                 host.unit_set_goal(unit, goal, sim_world);
@@ -428,24 +425,22 @@ pub fn cast_calamity(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    caster_id: u32,
-    target_id: i32,
+    caster: SavedUnitId,
+    target: Option<SavedUnitId>,
     x: i32,
     y: i32,
     technology: i32,
     sim_world: &mut crate::World,
 ) {
-    let Some(caster) = world_complex_unit(host, caster_id, sim_world) else { return };
+    let Some(caster) = world_complex_unit(host, caster, sim_world) else { return };
     if host.unit(caster, sim_world).map_or(0, |u| u.hit_points) <= 0 {
         return;
     }
     // Behaviour change: a node without a calamity class is refused (the original read through NULL)
     let Some((class, kind, cast_by_all)) = host.calamity_of(player, technology, sim_world) else { return };
-    let target = if target_id != -1 {
-        world_unit(host, target_id as u32, sim_world).map_or(EE_UNIT_ID_NONE, |_| target_id as u32)
-    } else {
-        EE_UNIT_ID_NONE
-    };
+    let target = target
+        .filter(|&target| world_unit(host, target, sim_world).is_some())
+        .map_or(EE_UNIT_ID_NONE, SavedUnitId::raw);
     let mut ids = Vec::new();
     let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class, technology, scope };
     // every selected caster takes a copy of this cast
@@ -470,7 +465,7 @@ pub fn cast_calamity(
                 if let Some(copy) = goal.as_ref().and_then(|g| host.goal_clone(g, sim_world)) {
                     host.unit_set_goal(unit, copy, sim_world);
                 }
-                host.unit_start_action(unit, EE_ACTION_PREPARE_TO_MOVE, sim_world);
+                host.unit_start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
             }
             if let Some(goal) = goal {
                 host.goal_release(goal, sim_world);
@@ -498,9 +493,9 @@ pub fn cast_calamity(
                 let action = if unit_type(host, unit, sim_world) == i64::from(known::unit::B_CAPITOL)
                     || technology == known::tech::CONQUISTADORS_SPELL
                 {
-                    EE_ACTION_CALAMITY_PRE_CAST
+                    EEUnitActionID::kActionCalamityPreCast
                 } else {
-                    EE_ACTION_PREPARE_TO_MOVE
+                    EEUnitActionID::kActionPrepareToMove
                 };
                 host.unit_start_action(unit, action, sim_world);
                 host.group_add_member(group, unit, sim_world);
@@ -517,7 +512,7 @@ pub fn cast_calamity(
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology, sim_world) {
                     host.unit_set_goal(unit, goal, sim_world);
                 }
-                host.unit_start_action(unit, EE_ACTION_PREPARE_TO_MOVE, sim_world);
+                host.unit_start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
                 host.group_add_member(group, unit, sim_world);
             }
             i += 1;
@@ -709,7 +704,7 @@ mod tests {
             &[
                 Call::MakeBuilding(0x25, 1, 2),
                 Call::AddBuildTarget(a, 0x0100_0050),
-                Call::StartAction(a, EE_ACTION_IDLE),
+                Call::StartAction(a, EEUnitActionID::kActionIdle),
                 Call::AddBuildTarget(b, 0x0100_0050),
                 Call::Random(0, 1),
                 Call::Acknowledge(r(P), r(G), 0),
@@ -766,7 +761,7 @@ mod tests {
         host.drop_sites.insert(0x0100_0071, vec![0x0100_0090]);
         host.takes = vec![a, d];
         host.specs = true;
-        smart_farmers(&mut host, r(P), r(S), target, sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), sim_world);
         assert_eq!(
             host.calls,
             vec![
@@ -778,7 +773,7 @@ mod tests {
                 Call::DropSites(0x0100_0070),
                 Call::CanTake(target, a),
                 Call::DropGathered(a),
-                Call::StartAction(a, EE_ACTION_MOVE_TO_STORAGE),
+                Call::StartAction(a, EEUnitActionID::kActionMoveToStorage),
                 Call::LoadFarm(b),
                 Call::DropSites(0x0100_0071),
                 Call::WorkFarm(0x0100_0071, b),
@@ -809,7 +804,7 @@ mod tests {
         host.load_farms.insert(b, abandoned);
         host.drop_sites.insert(farm, vec![target]);
         host.takes = vec![a, b];
-        smart_farmers(&mut host, r(P), r(S), target, sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), sim_world);
         assert!(host.calls.contains(&Call::DropGathered(a)));
         assert!(!host.calls.contains(&Call::DropGathered(b)));
         assert!(host.calls.contains(&Call::WorkFarm(farm, b)));
@@ -828,7 +823,7 @@ mod tests {
         host.citizens = vec![a, b];
         host.takes = vec![a];
         host.specs = true;
-        smart_farmers(&mut host, r(P), r(S), target, sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), sim_world);
         let none = EE_UNIT_ID_NONE;
         assert_eq!(
             &host.calls[4..],
@@ -838,13 +833,13 @@ mod tests {
                 Call::GoalNew(4, 1),
                 Call::Spec(4, none, target, [0; 3], 1, 0),
                 Call::UnitSetGoal(a, 6),
-                Call::StartAction(a, EE_ACTION_MOVE_TO_STORAGE),
+                Call::StartAction(a, EEUnitActionID::kActionMoveToStorage),
                 Call::LoadFarm(b),
                 Call::CanTake(target, b),
                 Call::GoalNew(11, 0),
                 Call::Spec(11, none, none, [12f32.to_bits(), 34f32.to_bits(), 0], 0, 0),
                 Call::UnitSetGoal(b, 1),
-                Call::StartAction(b, EE_ACTION_PREPARE_TO_MOVE),
+                Call::StartAction(b, EEUnitActionID::kActionPrepareToMove),
                 Call::Random(0, 1),
                 Call::Acknowledge(r(P), r(G), 0),
                 Call::Pending(r(P), r(G)),
@@ -858,12 +853,12 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let a = 0x0100_0001;
         let mut host = host_with(&[a]);
-        smart_farmers(&mut host, r(P), r(S), 0x0100_0040, sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(0x0100_0040), sim_world);
         assert!(host.calls.is_empty());
         // no citizen: the group still goes to the pending groups and finishes
         let mut host = host_with(&[a]);
         host.units.insert(0x0100_0040, complex(0x0100_0040));
-        smart_farmers(&mut host, r(P), r(S), 0x0100_0040, sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(0x0100_0040), sim_world);
         assert_eq!(&host.calls[2..], &[Call::KeepCitizens(r(G)), Call::Pending(r(P), r(G)), Call::Finish(r(G))]);
     }
 
@@ -875,7 +870,7 @@ mod tests {
             unit: OrderMember::Unit(1),
             target: EE_UNIT_ID_NONE,
             tile: [-1, 2],
-            class: crate::ids::CalamityClassHandle::from_u64(51),
+            class: Some(crate::ids::CalamityClassHandle::fixture(51)),
             technology: 900,
             scope: CastScope::Group,
         };
@@ -897,7 +892,7 @@ mod tests {
         host.power.insert(b, 50);
         host.cost = 40;
         host.specs = true;
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, 900, sim_world);
         let none = EE_UNIT_ID_NONE;
         assert_eq!(
             host.calls,
@@ -914,7 +909,7 @@ mod tests {
                 Call::Spec(12, b, none, [0; 3], 1, 0),
                 Call::Ints([5, 6, 900]),
                 Call::UnitSetGoal(b, 11),
-                Call::StartAction(b, EE_ACTION_CALAMITY_PRE_CAST),
+                Call::StartAction(b, EEUnitActionID::kActionCalamityPreCast),
                 Call::AddMember(r(G), b),
                 Call::Pending(r(P), r(G)),
             ]
@@ -931,7 +926,17 @@ mod tests {
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), true));
         host.cast_at.insert(b, 0);
         host.contains = vec![3];
-        cast_calamity(&mut host, r(P), r(S), caster, 0x0100_0001, 5, 6, 900, sim_world);
+        cast_calamity(
+            &mut host,
+            r(P),
+            r(S),
+            SavedUnitId::new(caster),
+            Some(SavedUnitId::new(0x0100_0001)),
+            5,
+            6,
+            900,
+            sim_world,
+        );
         assert_eq!(
             &host.calls[3..],
             &[
@@ -939,7 +944,7 @@ mod tests {
                 Call::CanCast(b, 5, 6, a),
                 Call::GoalNew(12, 1),
                 Call::UnitSetGoal(b, 11),
-                Call::StartAction(b, EE_ACTION_PREPARE_TO_MOVE),
+                Call::StartAction(b, EEUnitActionID::kActionPrepareToMove),
                 Call::AddMember(r(G), b),
                 Call::Pending(r(P), r(G)),
             ]
@@ -956,7 +961,7 @@ mod tests {
         host.cast_at.insert(caster, 0);
         host.fills.insert(0, vec![a, b]);
         host.mobile = vec![b];
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, 900, sim_world);
         assert_eq!(
             host.calls,
             vec![
@@ -970,7 +975,7 @@ mod tests {
                 Call::ClearGoals(b),
                 Call::Clone(11),
                 Call::UnitSetGoal(b, 11),
-                Call::StartAction(b, EE_ACTION_PREPARE_TO_MOVE),
+                Call::StartAction(b, EEUnitActionID::kActionPrepareToMove),
                 Call::Release(r(G)),
             ]
         );
@@ -979,7 +984,7 @@ mod tests {
         let mut host = host_with(&[a]);
         host.units.insert(caster, complex(caster));
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamitySpecialAttack), false));
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, 900, sim_world);
         assert_eq!(host.calls.len(), 2);
     }
 
@@ -989,13 +994,13 @@ mod tests {
         let caster = 0x0100_0009;
         // no caster, a dead caster, no class
         let mut host = host_with(&[]);
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, 900, sim_world);
         assert!(host.calls.is_empty());
         host.units.insert(caster, EeUnitRecord { hit_points: 0, ..complex(caster) });
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, 900, sim_world);
         assert!(host.calls.is_empty());
         host.units.insert(caster, complex(caster));
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, 900, sim_world);
         assert_eq!(host.calls, vec![Call::CalamityOf(900)]);
         // a selected unit out of its list: its hit points read on the object
         let a = 0x0100_0001;
@@ -1003,7 +1008,7 @@ mod tests {
         host.groups.insert(0x10, vec![a]);
         host.units.insert(caster, complex(caster));
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), true));
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, 900, sim_world);
         assert_eq!(host.calls[3], Call::ObjectHitPoints(a));
         assert_eq!(host.calls.len(), 5);
     }

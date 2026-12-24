@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitHandle};
 
 use crate::units::unit_save::*;
@@ -219,7 +220,12 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
         is_valid: true,
         ..Default::default()
     };
-    let unit = EeUnitsUnitFields { resource_type: 2, hit_points: 50, resource_amount: 300, ..Default::default() };
+    let unit = EeUnitsUnitFields {
+        resource_type: ResourceType::FOOD,
+        hit_points: 50,
+        resource_amount: 300,
+        ..Default::default()
+    };
     let cx = EeUnitsComplexUnitFields {
         conversion_effect: EeUnitsEffectHandle { value: 9 },
         heal_effect: EeUnitsEffectHandle { value: 10 },
@@ -353,7 +359,7 @@ fn a_load_reads_back_what_the_save_wrote() {
     assert_eq!(base, 0);
     assert_eq!(complex_load_rest(&mut f, &mut c2, &NOW, base, None, sim_world), 0);
     assert_eq!(r2, EeUnitsRtsUnitFields { is_editor_selected: false, ..rts });
-    assert_eq!((u2.resource_type, u2.resource_amount), (2, 300));
+    assert_eq!((u2.resource_type, u2.resource_amount), (ResourceType::FOOD, 300));
     // the fractions' bits wait in the longs for FinishLoad: 50 / 100, 25 / 100, 50 / 100; a zero flight time 0
     assert_eq!(u2.hit_points as u32, 0.5f32.to_bits());
     assert_eq!(c2.last_hit_points as u32, 0.25f32.to_bits());
@@ -560,9 +566,10 @@ fn scenario_scale_and_action_resolution() {
     assert_eq!(saved_scale(2.0, true, || Some(1.25)), 1.25);
     assert_eq!(saved_scale(2.0, false, || panic!("no class needed")), 2.0);
     assert_eq!(saved_scale(0.0, false, || None), 1.0);
-    assert_eq!(saved_action(0, |id| id == 0), Some(5000));
-    assert_eq!(saved_action(3, |_| false), None);
-    assert_eq!(saved_action(7, |_| true), Some(7));
+    assert_eq!(saved_action(0, |id| id == EEUnitActionID::kActionInvalid), Some(EEUnitActionID::kActionIdle));
+    assert_eq!(saved_action(5000, |_| false), None);
+    assert_eq!(saved_action(1006, |_| true), Some(EEUnitActionID::kActionFly));
+    assert_eq!(saved_action(7, |_| true), None, "no action has this number");
 }
 fn unit_at_depth(depth: u8) -> Box<Unit> {
     let mut unit = Box::new(Unit::new(depth >= 2));

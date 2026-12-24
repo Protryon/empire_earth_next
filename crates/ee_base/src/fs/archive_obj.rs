@@ -4,7 +4,6 @@
 
 use crate::ustring::ByteText;
 use std::ffi::CStr;
-use std::io::Write as _;
 
 use crate::ustring::find;
 
@@ -122,30 +121,6 @@ fn fat_name(root: &FileSpec, file: &FileSpec) -> ByteText {
     let offset = found.unwrap_or(name.len()) + root_path.len();
     verify(offset < name.len(), 298, c"theOffset < theFilename.GetLength()");
     ByteText::from_bytes(&name[offset.min(name.len())..])
-}
-
-/// The C runtime's text-mode stdout the original printed to: on Windows a line ends in CR LF.
-struct TextMode<W: std::io::Write>(W);
-
-impl<W: std::io::Write> std::io::Write for TextMode<W> {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        if cfg!(windows) {
-            for part in data.split_inclusive(|&b| b == b'\n') {
-                if let Some(text) = part.strip_suffix(b"\n") {
-                    self.0.write_all(text)?;
-                    self.0.write_all(b"\r\n")?;
-                } else {
-                    self.0.write_all(part)?;
-                }
-            }
-        } else {
-            self.0.write_all(data)?;
-        }
-        Ok(data.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.0.flush()
-    }
 }
 
 impl Drop for ArchiveFile {
@@ -431,17 +406,8 @@ impl ArchiveFile {
         self.finish_create(root, level)
     }
 
-    /// `ExtractAll`: every member written below the destination (its directory made first), with progress lines on
-    /// stdout; stops at the first failure.
-    pub fn extract_all(&self, destination: &FileSpec, startup_volume: &[u8], startup_directory: &[u8]) -> Result<()> {
-        let _ = std::io::stdout().flush();
-        let mut out = TextMode(std::io::stdout().lock());
-        let result = self.extract_all_to(destination, startup_volume, startup_directory, &mut out);
-        let _ = out.flush();
-        result
-    }
-
-    /// [`Self::extract_all`] with its progress lines to `out`.
+    /// `ExtractAll`: every member written below the destination (its directory made first), with progress lines to
+    /// `out`; stops at the first failure.
     pub fn extract_all_to(
         &self,
         destination: &FileSpec,
@@ -553,7 +519,7 @@ mod tests {
         let mut sub_out = startup.spec();
         sub_out.0.init(&v, &text(&format!("{}out\\sub\\", &game[2..])));
         let _ = sub_out.0.create_directory();
-        assert_eq!(a.extract_all(&out.0, &v, &d), Ok(()));
+        assert_eq!(a.extract_all_to(&out.0, &v, &d, &mut std::io::sink()), Ok(()));
         assert_eq!(std::fs::read(dir.join("out").join("sub").join("b.dat")).unwrap(), vec![7u8; 5000]);
         // A path copies the file name, not the open file's bytes or in-memory tags.
         a.close();

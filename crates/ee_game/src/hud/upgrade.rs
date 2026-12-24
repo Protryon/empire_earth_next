@@ -7,7 +7,6 @@ pub(crate) use crate::hud::upgrade_ffi::{dispatch_hud, hud_available, hud_help};
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::UnitHandle;
 
-const HELP_ONLY: i32 = 0x10;
 pub(super) const NO_TECHNOLOGY_NODE: &str = "No Technology Node Associated With This Object";
 
 #[derive(Clone, Copy)]
@@ -20,7 +19,8 @@ pub(super) enum Change {
 }
 
 pub(super) trait UpgradeHost {
-    fn attribute(&mut self) -> i32;
+    /// None: the control only shows its help.
+    fn attribute(&mut self) -> Option<EEImprovementKind>;
     fn selection(&mut self) -> Option<Unit>;
     fn has_selection(&mut self) -> bool;
     fn help_unit(&mut self) -> Option<Unit>;
@@ -75,7 +75,7 @@ pub(super) fn disabled(h: &mut impl UpgradeHost) -> bool {
     };
     !(h.allowed()
         && !h.maxed(unit)
-        && h.attribute() != EEImprovementKind::kImprovementRepair as i32
+        && h.attribute() != Some(EEImprovementKind::kImprovementRepair)
         && h.step(unit) > 0.0)
 }
 
@@ -97,12 +97,12 @@ pub(super) fn help(h: &mut impl UpgradeHost) -> bool {
     }
     if !h.allowed() {
         h.disallowed();
-    } else if attribute == HELP_ONLY {
+    } else if attribute.is_none() {
         h.base_help();
     } else {
         let Some(unit) = h.help_unit() else { return false };
         h.name(unit);
-        if attribute != EEImprovementKind::kImprovementRepair as i32 && h.step(unit) > 0.0 && !h.maxed(unit) {
+        if attribute != Some(EEImprovementKind::kImprovementRepair) && h.step(unit) > 0.0 && !h.maxed(unit) {
             let level = h.level(unit);
             h.gain(unit, level);
             h.cost(unit, level);

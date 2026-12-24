@@ -6,6 +6,7 @@
 //! Searches with tied keys use [`PlaceHost::sort_order`] to reproduce the original unstable MSVC
 //! sort permutation, since it determines which equally scored candidate is chosen.
 
+use crate::game_ids::ResourceType;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
@@ -37,7 +38,6 @@ pub(super) fn effect_in_square([x, y]: Tile, size: i32, mut covered: impl FnMut(
 }
 
 /// "No tile" (`mTownCenterTile`'s none, a unit off the map).
-/// cbindgen:ignore
 pub(crate) const CP_NO_TILE: i32 = -10000;
 
 /// Unit and class data needed by pure placement scans.
@@ -68,7 +68,7 @@ pub struct EeCpUnitInfo {
     /// `hit_points`, `resource_amount`, `resource_type`
     pub hit_points: i32,
     pub resource_amount: i32,
-    pub resource_type: i32,
+    pub resource_type: ResourceType,
     /// `complex_unit` and, when there is one, its `tile_x`, `tile_y`, `hit_points`, `is_built`, `facing`,
     /// `previous_part`, `next_part`
     pub complex: Option<UnitHandle>,

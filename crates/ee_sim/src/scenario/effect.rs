@@ -4,6 +4,7 @@
 
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
+use crate::game_ids::TerrainType;
 use crate::ids::UnitHandle;
 use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
@@ -68,7 +69,7 @@ pub struct EffectUnit {
     pub unit_type: i32,
     /// `None`: no class
     pub category: Option<EEUnitCategory>,
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub disabled: bool,
     pub commandable: bool,
     pub deletable: bool,
@@ -103,7 +104,7 @@ impl EffectUnit {
         self.complex() && self.turns
     }
     pub fn doing(&self, action: EEUnitActionID) -> bool {
-        self.command == action as u32
+        self.command == action
     }
     pub fn idle(&self) -> bool {
         self.doing(EEUnitActionID::kActionIdle)
@@ -146,7 +147,7 @@ impl GraphicPlacement {
         match self {
             Self::Tile(x, y) => {
                 let point = records.geography().tile(x, y).map_or_else(
-                    || placement_point(x, y, 0., 0),
+                    || placement_point(x, y, 0., TerrainType::LAND),
                     |tile| placement_point(x, y, tile.height(), tile.terrain_type()),
                 );
                 Some(GraphicTarget::Point(point))
@@ -649,7 +650,7 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
                 h.clear_queue(id as u32, 0, sim_world);
                 let flying = unit(h, id, sim_world).flies();
                 let action = if flying { EEUnitActionID::kActionCircle } else { EEUnitActionID::kActionIdle };
-                h.unit_action(id as u32, action as i32, sim_world);
+                h.unit_action(id as u32, action, sim_world);
             }
             Some(Stance::TownPatrol) => {
                 h.patrol_town(id as u32, sim_world);

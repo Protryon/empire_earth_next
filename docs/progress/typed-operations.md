@@ -599,8 +599,8 @@ December 24, on `rust-hud-consts`. `hud/` and `input/` are in the seventeenth an
 | The 7 edits of the terrain in the map's capture | `MapEdit` |
 | The tags of a saved game's chunks, 1 to 12 | `EEPersistentTag` |
 | Copies of terrain, category, family, goal, resource, effect and sound numbers | the enums of `unit_ids` and `game_ids`; a goal's kind and a unit's category are compared as `Option` of the enum |
-| Copies of string numbers | `ee_base::string_ids`, which `wstr::resource` takes as it is |
-| Copies of the slots 0xfe and 0xff, of the engine's kinds, of a server's states and of "no error" | `msgmgr::{SLOT_SERVER, SLOT_NONE}`, `EECPEngineKind`, `ee_net::net::server::STATE_*`, `ee_base::fs::Result` |
+| Copies of string numbers | `ee_base::string_ids`, which `wstr::text` takes as it is |
+| Copies of the slots 0xfe and 0xff, of the engine's kinds, of a server's states and of "no error" | `ee_base::net_slot::NetSlot`, `EECPEngineKind`, `ee_net::net::server::GameState`, `ee_base::fs::Result` |
 
 - Tests pin what a capture or a save holds: `the_edits_keep_the_numbers_of_the_capture`, `the_events_keep_the_numbers_of_the_capture`, and the tables in `gamecpp/cpp_consts_tests.rs`.
 - The recorded actions (`golden_game_actions.txt`) lost the 24 cases of the three ways to join that are gone.
@@ -651,7 +651,9 @@ from another tab it logged out without the question. It does the original's now,
 the LAN page has no login screen, so its Logout goes to the main menu.
 
 - Cancel changes nothing. The question goes away when its game ends.
-- In the original, Leave Game and Dissolve Game ask the same question. The port's do not.
+- Leave Game and Dissolve Game ask the same question, as in the original (WON 0x007f0c60). A game that is being launched
+  is left at once, and a question still open when the launch begins goes away. `lan_game.py --leave-room` plays it.
+- Escape answers a question of the lobby's with no.
 
 ## The players and the gate of the main form
 

@@ -1,5 +1,5 @@
 //! Paid research survives rebuilding both the seat and the producing unit.
-use ee_sim::ids::PlayerHandle;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -161,7 +161,7 @@ fn training_ground(world: &mut World) {
         for x in 0..16 {
             let (tile, _) = map.take_next_tile(2.).unwrap();
             map.set_grid_slot(x, y, Some(tile));
-            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
         }
     }
     world.install_map(map);
@@ -246,7 +246,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     let id = SavedUnitId::from_parts(slot, 7);
     let (mut source, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
     training_ground(&mut source);
-    let player = source.player_handle(slot);
+    let player = source.player_key(slot);
     let owner = source.player_mut(slot).unwrap();
     owner.saved.resource_caps[3] = 20;
     owner.rts.next_unique_id = 8;
@@ -267,7 +267,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     source.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     source.set_standalone_rate(10, 1.);
     let store = Rc::new(WorldStore::new(source));
-    with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(player)).unwrap(), |p| {
+    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), handle, true, sim_world))
     });
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));
@@ -438,7 +438,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
         let map = world.map_mut().unwrap();
         for y in 5..=8 {
             for x in 6..=9 {
-                map.tile_mut(x, y).unwrap().set_terrain_type(1);
+                map.tile_mut(x, y).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
             }
         }
     };
@@ -457,7 +457,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     store.update(|world| {
         archive.restore(world).unwrap();
         // Opening a tile must not bypass the five-second production retry.
-        world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(0);
+        world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(TerrainType::LAND);
     });
     let producer = SavedUnitId::from_parts(slot, 7);
     let waiting = |world: &World, remaining| {
@@ -483,7 +483,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     let (mut world, _) = definitions(&stock);
     training_ground(&mut world);
     block_exits(&mut world);
-    world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(0);
+    world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(TerrainType::LAND);
     UnitArchive::decode(&units).unwrap().install(&mut world).unwrap();
     world.restore_clock(&clock).unwrap();
     waiting(&world, 3000);
@@ -547,10 +547,7 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
             assert_eq!(child.unit.unit_class, Some(ClassId::new(31)));
             assert_eq!(child.unit.hit_points, 70);
             let tile = world.map().unwrap().tile_at_pos(child.rts.tile.unwrap()).unwrap();
-            assert_eq!(
-                tile.unit_snapshot().iter().filter(|&&h| h == UnitHandle::from_u64(child.as_handle()).unwrap()).count(),
-                1
-            );
+            assert_eq!(tile.unit_snapshot().iter().filter(|&&h| h == child.key().unwrap()).count(), 1);
         }
     };
     live.inspect(|w| check(w, 200, 9));

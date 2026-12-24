@@ -1,11 +1,10 @@
-//! `EEUnitClass`'s plain members as a Rust record the C++ class derives from (R5b.4, the twenty-seventh round):
-//! `class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields` (ee/EEUnit.h), as the units'
-//! records of unit_fields.rs. The fields keep their C++ names and types (`c_long`/`c_ulong` are the C++ `long`/
-//! `unsigned long` on every data model) and their order; `air_traffic_type` and `commands` (+0x28, +0x3c in the
-//! original, between the names and the research list) come first, then the block from `cruise_altitude` (+0x11c)
-//! to `is_paratrooper_bomber` (+0x326). The unused members `mIsMediaLoaded`, `mB329` and
-//! `mS32A` are gone. The constructor's copies from the database row are ee_sim::units::unit_class_fields' `fill`.
+//! `EEUnitClass`'s plain members as a record, as the units' records of unit_fields.rs, in the original's order;
+//! `air_traffic_type` and `commands` (+0x28, +0x3c in the original, between the names and the research list) come
+//! first, then the block from `cruise_altitude` (+0x11c) to `is_paratrooper_bomber` (+0x326). The unused members
+//! `mIsMediaLoaded`, `mB329` and `mS32A` are gone. The constructor's copies from the database row are
+//! ee_sim::units::unit_class_fields' `fill`.
 
+use crate::game_ids::ResourceType;
 use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds};
 use ee_data::unit_roles::{Role, Roles};
 
@@ -93,7 +92,7 @@ pub struct EeUnitsUnitClassFields {
     pub hit_points: i32,
     pub name_string_id: i32,
     pub target_search_interval: i32,
-    pub resource_type: i32,
+    pub resource_type: ResourceType,
     pub resource_amount: i32,
     pub carry_amount: i32,
     pub healing_points: i32,
@@ -213,11 +212,9 @@ impl EeUnitsUnitClassFields {
     }
 }
 
-/// `EEUnitClass`'s handle and ID members (units round 11; were C++ members of ee/EEUnit.h), the third base of
-/// `class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields, public EeUnitsUnitClassLinks`, in
-/// the original's member order (+0x060 `ai_script` .. +0x118 `behavior`). A record of its own: `fill` writes the
-/// plain record whole after the constructor has set these. The 29 effects are contiguous from `attached_effect`
-/// (`GetEffects`' array).
+/// `EEUnitClass`'s handle and ID members, in the original's member order (+0x060 `ai_script` .. +0x118 `behavior`). A
+/// record of its own: `fill` writes the plain record whole after the constructor has set these. The 29 effects are
+/// contiguous from `attached_effect` (`GetEffects`' array).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsUnitClassLinks {

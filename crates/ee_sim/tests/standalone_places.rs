@@ -1,5 +1,6 @@
 //! Orders with a place outside the map. The map is a diamond in a square grid, so much of the grid is outside too.
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId};
+use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
@@ -80,7 +81,7 @@ fn world() -> Rc<WorldStore> {
             if map.terrain.is_valid_tile(x as u32, y as u32) {
                 let (index, _) = map.take_next_tile(0.0).unwrap();
                 map.set_grid_slot(x as _, y as _, Some(index));
-                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
             }
         }
     }
@@ -107,9 +108,9 @@ fn world() -> Rc<WorldStore> {
                 unit.physical_model.location.m[1][3] = y as f32 + 0.5;
                 let (key, handle) = world.units_mut().insert(unit, false);
                 world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
-                (world.player(id).unwrap().as_handle(), handle)
+                (world.player(id).unwrap().key(), handle)
             });
-            with_ref(&refs_of(&*store, PlayerHandle::from_u64(player)).unwrap(), |p| {
+            with_ref(&refs_of(&*store, player).unwrap(), |p| {
                 store.update(|world| p.add_unit(&*store, unit, true, world))
             });
         }

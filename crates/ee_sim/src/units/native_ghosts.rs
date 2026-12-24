@@ -73,6 +73,7 @@ fn restore(world: &mut World, id: SavedUnitId, complex: bool) -> Result<GhostHan
 mod tests {
     use super::*;
     use crate::{
+        game_ids::ResourceType,
         ids::{ClassId, TilePos},
         units::{
             ffi::UnitLookup,
@@ -163,7 +164,7 @@ mod tests {
         let handle = native_target(&mut world, resource, false).unwrap();
         let tree = world.units().get_by_handle(handle).unwrap();
         assert_eq!(tree.rts.tile, Some(TilePos::new(2, 1)));
-        assert_eq!((tree.unit.resource_type, tree.unit.resource_amount), (7, 12));
+        assert_eq!((tree.unit.resource_type, tree.unit.resource_amount), (ResourceType::new(7), 12));
         assert!(world.map().unwrap().tile(2, 1).unwrap().is_units_empty());
         assert!(native_target(&mut world, resource, true).is_err());
         assert_eq!(take_ghost_references(&mut world), [handle]);

@@ -9,7 +9,8 @@
 //! goal takes its units sorted by id with no id twice, and the boarding units take their clones in that order
 //! (`EEUGRust::NewLoad` sorted the caller's vector in place).
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, SavedUnitId};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::group::{in_formation_slot, world_unit};
 use crate::units::host::{
     EeGoalSpec, GroupGoal, GroupRef, GroupStart, Host, LoadCarrier, LoadGoalRef, EE_UNIT_ID_NONE,
@@ -19,9 +20,6 @@ use crate::units::rally::selected;
 /// `kGoalLoadTransport`, `kGoalLoadGarrison` (ee/EEUnitGoal.h)
 pub const GOAL_LOAD_TRANSPORT: u8 = 7;
 pub const GOAL_LOAD_GARRISON: u8 = 12;
-/// `kActionPrepareToMove`, `kActionPickedUpLoadableUnits` (ee/EEUnitAction.h)
-const ACTION_PREPARE_TO_MOVE: i32 = 8000;
-const ACTION_PICKED_UP_LOADABLE_UNITS: i32 = 12003;
 
 /// The sender's selection as ids; None when there is none or its first unit is none (`GetFirstUnit() == NULL`).
 fn selection_ids(host: &mut impl Host, selection: GroupRef, sim_world: &mut crate::World) -> Option<Vec<u32>> {
@@ -53,7 +51,7 @@ fn board(host: &mut impl Host, goal: LoadGoalRef, units: &[u32], sim_world: &mut
         if let Some(clone) = host.load_goal_clone(goal, sim_world) {
             host.unit_set_goal(unit, clone, sim_world);
         }
-        host.unit_start_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
+        host.unit_start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
     }
 }
 
@@ -90,7 +88,7 @@ fn send_rejected(
             group,
             GroupGoal::Create(spec),
             false,
-            ACTION_PREPARE_TO_MOVE,
+            EEUnitActionID::kActionPrepareToMove,
             GroupStart::Publish(player),
             sim_world,
         );
@@ -106,10 +104,10 @@ pub fn load_garrison(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    garrison_id: u32,
+    garrison: SavedUnitId,
     sim_world: &mut crate::World,
 ) {
-    let Some(target) = world_unit(host, garrison_id, sim_world) else { return };
+    let Some(target) = world_unit(host, garrison, sim_world) else { return };
     if !host.unit_has_tile_node(target.id, sim_world) || target.hit_points <= 0 {
         return;
     }
@@ -144,7 +142,11 @@ pub fn load_garrison(
                 let moves = host.unit_load_traits(garrison, sim_world).moves;
                 host.unit_start_action(
                     garrison,
-                    if moves { ACTION_PREPARE_TO_MOVE } else { ACTION_PICKED_UP_LOADABLE_UNITS },
+                    if moves {
+                        EEUnitActionID::kActionPrepareToMove
+                    } else {
+                        EEUnitActionID::kActionPickedUpLoadableUnits
+                    },
                     sim_world,
                 );
             }
@@ -168,7 +170,7 @@ pub fn load_garrison(
 }
 
 /// `EEMLoadTransport::Execute`: the transport (a unit on the map with hit points whose complex unit is a transport)
-/// takes the sender's living selected units other than itself (or, with a passenger id other than -1, that living
+/// takes the sender's living selected units other than itself (or, with a passenger named, that living
 /// unit's complex unit) that it can carry (`FilterLoadable`): they join its load goal when it has one, else it starts
 /// one, takes it and prepares to move (or picks up its units when it cannot move); each takes the goal's clone and
 /// prepares to move. The others move to the goal's pickup tile (none boarding: the transport's tile); the sender
@@ -177,11 +179,11 @@ pub fn load_transport(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    transport_id: u32,
-    passenger_id: i32,
+    transport: SavedUnitId,
+    passenger: Option<SavedUnitId>,
     sim_world: &mut crate::World,
 ) {
-    let Some(target) = world_unit(host, transport_id, sim_world) else { return };
+    let Some(target) = world_unit(host, transport, sim_world) else { return };
     if !host.unit_has_tile_node(target.id, sim_world) || target.hit_points <= 0 {
         return;
     }
@@ -195,17 +197,19 @@ pub fn load_transport(
         return;
     }
     let mut units = Vec::new();
-    if passenger_id == -1 {
+    if let Some(passenger) = passenger {
+        // the passenger may be gone by the time the order runs
+        if let Some(passenger) = world_unit(host, passenger, sim_world) {
+            let unit = host.unit_complex_id(passenger.id, sim_world);
+            if unit != EE_UNIT_ID_NONE && alive(host, unit, sim_world) {
+                units.push(unit);
+            }
+        }
+    } else {
         for &unit in &ids {
             if unit != transport && unit != EE_UNIT_ID_NONE && alive(host, unit, sim_world) {
                 units.push(unit);
             }
-        }
-    } else if let Some(passenger) = world_unit(host, passenger_id as u32, sim_world) {
-        // the passenger may be gone by the time the order runs
-        let unit = host.unit_complex_id(passenger.id, sim_world);
-        if unit != EE_UNIT_ID_NONE && alive(host, unit, sim_world) {
-            units.push(unit);
         }
     }
     let mut rejected = Vec::new();
@@ -221,7 +225,7 @@ pub fn load_transport(
             let moves = host.unit_load_traits(transport, sim_world).moves;
             host.unit_start_action(
                 transport,
-                if moves { ACTION_PREPARE_TO_MOVE } else { ACTION_PICKED_UP_LOADABLE_UNITS },
+                if moves { EEUnitActionID::kActionPrepareToMove } else { EEUnitActionID::kActionPickedUpLoadableUnits },
                 sim_world,
             );
             goal
@@ -260,7 +264,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            player: PlayerHandle::from_u64(P as u64),
+            player: Some(PlayerHandle::fixture(P)),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             hit_points: 100,
             tile_x: 10,
@@ -285,7 +289,7 @@ mod tests {
         h
     }
 
-    fn started(h: &MockHost) -> Vec<(u32, i32)> {
+    fn started(h: &MockHost) -> Vec<(u32, EEUnitActionID)> {
         h.calls
             .iter()
             .filter_map(|c| match c {
@@ -302,12 +306,16 @@ mod tests {
         h.load_traits.insert(A, LoadTraits { can_garrison: true, ..Default::default() });
         h.load_traits.insert(B, LoadTraits { can_garrison: true, ..Default::default() });
         h.mobile = vec![C];
-        load_garrison(&mut h, r(P), r(S), CARRIER, sim_world);
+        load_garrison(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), sim_world);
         assert!(h.calls.contains(&Call::NewLoad(GOAL_LOAD_GARRISON, CARRIER, vec![B, A], false)));
         assert!(h.calls.contains(&Call::TakeLoadGoal(CARRIER, 0x9001)));
         assert_eq!(
             started(&h),
-            vec![(CARRIER, ACTION_PREPARE_TO_MOVE), (B, ACTION_PREPARE_TO_MOVE), (A, ACTION_PREPARE_TO_MOVE)]
+            vec![
+                (CARRIER, EEUnitActionID::kActionPrepareToMove),
+                (B, EEUnitActionID::kActionPrepareToMove),
+                (A, EEUnitActionID::kActionPrepareToMove)
+            ]
         );
         // C (air) goes in slot 1's group, which moves; slots 2-5 have none and are released
         assert!(h.calls.contains(&Call::AddUnit(r(0x1001), C)));
@@ -324,22 +332,25 @@ mod tests {
         h.load_traits.insert(C, LoadTraits { can_garrison: true, ..Default::default() });
         h.load_goals.insert(CARRIER, 0x7000);
         h.load_fields.insert(0x7000, (true, 0, 0));
-        load_garrison(&mut h, r(P), r(S), CARRIER, sim_world);
+        load_garrison(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), sim_world);
         assert!(h.calls.contains(&Call::AddLoadUnits(0x7000, vec![A, C])));
-        assert_eq!(started(&h), vec![(A, ACTION_PREPARE_TO_MOVE), (C, ACTION_PREPARE_TO_MOVE)]);
+        assert_eq!(
+            started(&h),
+            vec![(A, EEUnitActionID::kActionPrepareToMove), (C, EEUnitActionID::kActionPrepareToMove)]
+        );
         // a new invalid goal: not taken, the event at the garrison unit's tile, the units do not board
         let mut h = host(LoadTraits::default());
         h.load_traits.insert(A, LoadTraits { can_garrison: true, ..Default::default() });
         h.new_load = (false, 0, 0);
-        load_garrison(&mut h, r(P), r(S), CARRIER, sim_world);
+        load_garrison(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), sim_world);
         assert!(!h.calls.iter().any(|c| matches!(c, Call::TakeLoadGoal(..))));
         assert!(h.calls.contains(&Call::Event(r(P), 10, 20, 0x7c3a)));
         assert!(started(&h).is_empty());
         // a stationary garrison has picked up its units
         let mut h = host(LoadTraits::default());
         h.load_traits.insert(A, LoadTraits { can_garrison: true, ..Default::default() });
-        load_garrison(&mut h, r(P), r(S), CARRIER, sim_world);
-        assert_eq!(started(&h)[0], (CARRIER, ACTION_PICKED_UP_LOADABLE_UNITS));
+        load_garrison(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), sim_world);
+        assert_eq!(started(&h)[0], (CARRIER, EEUnitActionID::kActionPickedUpLoadableUnits));
     }
 
     #[test]
@@ -347,7 +358,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut h = host(LoadTraits::default());
         h.garrison_capacity.insert(CARRIER, 0);
-        load_garrison(&mut h, r(P), r(S), CARRIER, sim_world);
+        load_garrison(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), sim_world);
         assert_eq!(
             h.calls,
             vec![
@@ -359,11 +370,11 @@ mod tests {
         );
         let mut h = host(LoadTraits::default());
         h.off_tiles.push(CARRIER);
-        load_garrison(&mut h, r(P), r(S), CARRIER, sim_world);
+        load_garrison(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), sim_world);
         assert_eq!(h.calls, vec![Call::TileNode(CARRIER)]);
         let mut h = host(LoadTraits::default());
-        load_garrison(&mut h, r(P), r(0), CARRIER, sim_world);
-        load_garrison(&mut h, r(P), r(S), 0x0300_0001, sim_world);
+        load_garrison(&mut h, r(P), r(0), SavedUnitId::new(CARRIER), sim_world);
+        load_garrison(&mut h, r(P), r(S), SavedUnitId::new(0x0300_0001), sim_world);
         assert!(!h.calls.iter().any(|c| matches!(c, Call::GarrisonCapacity(_))));
     }
 
@@ -373,17 +384,21 @@ mod tests {
         let mut h = host(LoadTraits { transport: true, moves: true, ..Default::default() });
         h.unloadable = vec![C];
         h.mobile = vec![C];
-        load_transport(&mut h, r(P), r(S), CARRIER, -1, sim_world);
+        load_transport(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), None, sim_world);
         assert!(h.calls.contains(&Call::Filter(CARRIER, vec![A, B, C])));
         assert!(h.calls.contains(&Call::NewLoad(GOAL_LOAD_TRANSPORT, CARRIER, vec![B, A], true)));
         assert_eq!(
             started(&h),
-            vec![(CARRIER, ACTION_PREPARE_TO_MOVE), (B, ACTION_PREPARE_TO_MOVE), (A, ACTION_PREPARE_TO_MOVE)]
+            vec![
+                (CARRIER, EEUnitActionID::kActionPrepareToMove),
+                (B, EEUnitActionID::kActionPrepareToMove),
+                (A, EEUnitActionID::kActionPrepareToMove)
+            ]
         );
         // the move goes to the pickup tile (3, 4)
         h.specs = true;
         h.calls.clear();
-        load_transport(&mut h, r(P), r(S), CARRIER, -1, sim_world);
+        load_transport(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), None, sim_world);
         let bits = [3.0f32.to_bits(), 4.0f32.to_bits(), 0];
         assert!(h.calls.contains(&Call::Spec(11, EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, bits, 0, 0)));
         assert_eq!(h.calls.last(), Some(&Call::AcknowledgeUnit(r(P), CARRIER)));
@@ -396,19 +411,19 @@ mod tests {
         let mut h = host(LoadTraits { transport: true, ..Default::default() });
         h.load_goals.insert(CARRIER, 0x7000);
         h.load_fields.insert(0x7000, (false, 5, 6));
-        load_transport(&mut h, r(P), r(S), CARRIER, B as i32, sim_world);
+        load_transport(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), Some(SavedUnitId::new(B)), sim_world);
         assert!(h.calls.contains(&Call::Filter(CARRIER, vec![B])));
         assert!(h.calls.contains(&Call::AddLoadUnits(0x7000, vec![B])));
-        assert_eq!(started(&h), vec![(B, ACTION_PREPARE_TO_MOVE)]);
+        assert_eq!(started(&h), vec![(B, EEUnitActionID::kActionPrepareToMove)]);
         // a passenger no unit is: nothing boards, the acknowledgement still comes
         h.calls.clear();
-        load_transport(&mut h, r(P), r(S), CARRIER, 0x0100_0077, sim_world);
+        load_transport(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), Some(SavedUnitId::new(0x0100_0077)), sim_world);
         assert!(h.calls.contains(&Call::Filter(CARRIER, vec![])));
         assert!(started(&h).is_empty());
         assert_eq!(h.calls.last(), Some(&Call::AcknowledgeUnit(r(P), CARRIER)));
         // not a transport
         let mut h = host(LoadTraits::default());
-        load_transport(&mut h, r(P), r(S), CARRIER, -1, sim_world);
+        load_transport(&mut h, r(P), r(S), SavedUnitId::new(CARRIER), None, sim_world);
         assert!(!h.calls.iter().any(|c| matches!(c, Call::Filter(..) | Call::AcknowledgeUnit(..))));
     }
 }

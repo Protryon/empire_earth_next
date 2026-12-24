@@ -19,6 +19,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::app::{active::StepList, active_ffi};
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{MapHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
@@ -1150,7 +1152,7 @@ pub fn terrain_runs(world: &crate::World, map: Option<MapHandle>) -> (i32, Vec<(
     let size = map.size() as i32;
     let mut runs = Vec::new();
     for i in 0..size * size {
-        let kind = map.tile_by_grid_index(i as usize).map_or(-1, |tile| tile.terrain_type());
+        let kind = map.tile_by_grid_index(i as usize).map_or(-1, |tile| tile.terrain_type().raw());
         match runs.last_mut() {
             Some((count, prev)) if *prev == kind => *count += 1,
             _ => runs.push((1, kind)),
@@ -1168,7 +1170,7 @@ pub fn restore_terrain(world: &mut crate::World, map: Option<MapHandle>, types: 
     for (i, &kind) in types.iter().enumerate() {
         if kind >= 0 {
             if let Some(tile) = map.tile_by_grid_index_mut(i) {
-                tile.set_terrain_type(kind);
+                tile.set_terrain_type(TerrainType::new(kind));
             }
         }
     }
@@ -1673,7 +1675,7 @@ impl RecordUpdate for EeUnitsWorldGhost {
         u.rts.tile_x = g.tile_x;
         u.rts.tile_y = g.tile_y;
         if g.resource_type != u32::MAX {
-            u.unit.resource_type = g.resource_type;
+            u.unit.resource_type = ResourceType::from_saved(g.resource_type);
             u.unit.resource_amount = g.resource_amount;
         }
         u.rts.is_valid = false;

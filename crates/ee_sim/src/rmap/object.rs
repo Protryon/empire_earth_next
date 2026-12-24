@@ -14,13 +14,13 @@
 
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
+use crate::game_ids::ResourceType;
 use ee_base::plat_core::utf8;
 
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
 
-use crate::game_ids::EEResourceType::{kResourceFood, kResourceIron};
-use crate::game_ids::EETerrainType::{kTerrainCliff, kTerrainDeepWater, kTerrainShallowWater};
+use crate::game_ids::TerrainType;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::rmap::game::{
     grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
@@ -471,11 +471,11 @@ impl GameHost for PassHost<'_> {
     fn unit_class(&mut self, class: u32) -> Option<EeRmapGameClass> {
         self.classes.get(class as usize)?.as_ref().map(|c| c.placement)
     }
-    fn class_allows_terrain(&mut self, class: u32, terrain_type: i32) -> bool {
+    fn class_allows_terrain(&mut self, class: u32, terrain_type: TerrainType) -> bool {
         self.classes
             .get(class as usize)
             .and_then(Option::as_ref)
-            .and_then(|c| c.terrain_types.get(terrain_type as usize).copied())
+            .and_then(|c| c.terrain_types.get(terrain_type.index()).copied())
             .unwrap_or(false)
     }
     fn max_starting_citizens(&mut self, player: u32, sim_world: &crate::World) -> i32 {
@@ -489,7 +489,7 @@ impl GameHost for PassHost<'_> {
         y: f32,
         heading: f32,
         sim_world: &mut crate::World,
-    ) -> i32 {
+    ) -> Option<ResourceType> {
         let u = create_unit(
             self.world,
             PlacementClass::Slot(class),
@@ -503,13 +503,10 @@ impl GameHost for PassHost<'_> {
             self.world.complete_building(complex, sim_world);
             // SetBuilt marks every part paid after completion callbacks,
             // including units already built when they were placed.
-            return -1;
+            return None;
         }
         let resource = u.resource_type;
-        if (kResourceFood as i32..=kResourceIron as i32).contains(&resource) && u.resource_amount > 0 {
-            return resource;
-        }
-        -1
+        (ResourceType::STOCKED.contains(&resource) && u.resource_amount > 0).then_some(resource)
     }
     fn create_unit_at_tile(
         &mut self,
@@ -660,7 +657,7 @@ impl WallLine {
     ) -> Option<(Tile, i32, ClassProfile)> {
         if self.next == 0 {
             self.tiles.retain(|&[x, y]| {
-                installed.tile(x.into(), y.into()).is_some_and(|tile| tile.terrain_type() != kTerrainCliff as i32)
+                installed.tile(x.into(), y.into()).is_some_and(|tile| tile.terrain_type() != TerrainType::CLIFF)
                     && !crate::terrain::ground::is_edge_tile(&installed.rts, x, y)
             });
             self.corners = crate::units::uu::pick_wall_pieces_in(world, installed.key(), &self.tiles);
@@ -676,7 +673,7 @@ impl WallLine {
                 {
                     self.existing.extend(u.complex);
                 }
-            } else if terrain != kTerrainDeepWater as i32 && terrain != kTerrainShallowWater as i32 {
+            } else if !terrain.is_water() {
                 let profile = crate::units::rec::ClassRef::at(class as usize)
                     .and_then(|key| ClassProfile::in_world(world, key))
                     .unwrap_or_default();
@@ -1203,7 +1200,7 @@ impl RandomMap {
     }
 }
 
-/// One random map generator (the C++'s `EERMGenerator`, 0x38 bytes): each text NUL-terminated for the C++.
+/// One random map generator (the original's `EERMGenerator`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Generator {
     /// The script's name (the game options' map type).
@@ -1457,7 +1454,7 @@ mod tests {
             let (i, _) = map.take_next_tile(0.0).unwrap();
             map.set_grid_slot(x, 1, Some(i));
         }
-        map.tile_mut(3, 1).unwrap().set_terrain_type(kTerrainCliff as i32);
+        map.tile_mut(3, 1).unwrap().set_terrain_type(TerrainType::CLIFF);
         let handle = world.install_map(map);
         let mut line = WallLine { tiles: vec![[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]], ..Default::default() };
         let class = crate::ids::ClassId::new(1);
@@ -1473,7 +1470,6 @@ mod tests {
     /// `EERandomMap::PlaceWall` skips deep and shallow water, whatever their numbers, and builds on every dry terrain.
     #[test]
     fn walls_stand_on_dry_land_only() {
-        use crate::game_ids::EETerrainType::{kTerrainSnow, kTerrainSpace};
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.terrain.create_flat_mesh(4, 4);
@@ -1484,8 +1480,14 @@ mod tests {
         map.reserve_tiles(6);
         map.reset_grid(64);
         // the types 2 and 3 are plain land types of the terrain table
-        let row =
-            [kTerrainShallowWater as i32, 2, kTerrainDeepWater as i32, 3, kTerrainSnow as i32, kTerrainSpace as i32];
+        let row = [
+            TerrainType::SHALLOW_WATER,
+            TerrainType::ROCK,
+            TerrainType::DEEP_WATER,
+            TerrainType::new(3),
+            TerrainType::SNOW,
+            TerrainType::SPACE,
+        ];
         for (x, terrain) in (1..).zip(row) {
             let (i, _) = map.take_next_tile(0.0).unwrap();
             map.set_grid_slot(x, 3, Some(i));

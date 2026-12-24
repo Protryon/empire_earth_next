@@ -14,9 +14,9 @@ use std::sync::Arc;
 
 use parking_lot::{Condvar, Mutex};
 
-use crate::mixer::{ChannelState, MixerCode, MixerPlugin, Sample, SampleState};
+use crate::mixer::{ChannelState, MixerPlugin, MixerRefusal, Sample, SampleState};
 use crate::sound::engine::engine;
-pub use crate::sound::manager::{result_code, CategoryId, InstanceId, Node, PlayTime, SampleId, SoundError};
+pub use crate::sound::manager::{CategoryId, InstanceId, Node, PlayTime, SampleId, SoundError};
 use crate::sound::manager::{FileSpec, Host, NodeFields, PlayCounts, SoundManager};
 use crate::sound::mixerobj::{self, MixerId};
 use crate::sound::objects;
@@ -48,7 +48,7 @@ impl SoundManagerId {
 pub(crate) struct Manager {
     state: sys::Lock<SoundManager>,
     menu_music: Mutex<super::menu_music::State>,
-    /// A track is wanted, or the manager goes ([`Manager::serve_music`]).
+    /// A track is wanted, or the manager goes ([`SoundManagerId::serve_music`]).
     music_wanted: Condvar,
     path: Mutex<SoundPath>,
     mixer: Arc<dyn MixerPlugin>,
@@ -194,13 +194,13 @@ impl Host for Objects<'_> {
     fn sample_pitch(&self, s: Sample) -> f32 {
         self.sample(s, 0.0, |s| s.pitch)
     }
-    fn sample_set_volume(&mut self, s: Sample, v: f32) -> Result<(), MixerCode> {
+    fn sample_set_volume(&mut self, s: Sample, v: f32) -> Result<(), MixerRefusal> {
         self.mixer.set_sample_volume(s, v)
     }
-    fn sample_set_pan(&mut self, s: Sample, v: f32) -> Result<(), MixerCode> {
+    fn sample_set_pan(&mut self, s: Sample, v: f32) -> Result<(), MixerRefusal> {
         self.mixer.set_sample_pan(s, v)
     }
-    fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerCode> {
+    fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerRefusal> {
         self.mixer.set_sample_pitch(s, v)
     }
     fn sample_channel(&self, s: Sample) -> Option<u32> {
@@ -246,7 +246,7 @@ impl Host for Objects<'_> {
     fn playback_time(&mut self, s: Sample) -> (i32, i32) {
         self.mixer.sample_play_time(s)
     }
-    fn set_channel_sample(&mut self, channel: u32, s: Sample) -> Result<(), MixerCode> {
+    fn set_channel_sample(&mut self, channel: u32, s: Sample) -> Result<(), MixerRefusal> {
         self.mixer.set_channel_sample(channel, s)
     }
     fn play_channel(&mut self, channel: u32) {
@@ -259,7 +259,7 @@ impl Host for Objects<'_> {
     fn destroy_channels(&mut self) {
         self.mixer.destroy_channels()
     }
-    fn create_channels(&mut self, count: u32) -> Result<(), MixerCode> {
+    fn create_channels(&mut self, count: u32) -> Result<(), MixerRefusal> {
         self.mixer.create_channels(count)
     }
 }

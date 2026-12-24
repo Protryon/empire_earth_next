@@ -6,10 +6,12 @@
 //! player's granaries.
 use super::accepted::{linked_unit, seat, sender};
 use super::{t, Record};
-use crate::ids::PlayerHandle;
-use crate::netmsg::session::SLOT_SERVER;
+use crate::ids::{NetSlot, PlayerHandle, PlayerId};
 use crate::world::Player;
 use crate::World;
+
+/// The host's machine, as the messages and the players' records write it.
+const SLOT_SERVER: u8 = NetSlot::Host.raw();
 
 /// What the check of the sender says to an order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,18 +36,18 @@ impl Claim {
 /// Whether the sender in `slot` may give this order, and a new unit has its place on the map and its player. The world
 /// alone decides, so every machine answers alike.
 pub fn claim(world: &World, slot: u8, record: &Record<'_>) -> Claim {
-    let own_seat = |index: i32| {
+    let own_seat = |player: Option<PlayerId>| {
         let Some(sender) = sender(world, slot) else { return Claim::Late };
-        Claim::of(usize::try_from(index).ok().and_then(|index| seat(world, index)) == Some(sender.handle()))
+        Claim::of(player.and_then(|player| seat(world, player.index())) == Some(sender.handle()))
     };
     let own_unit = |id: u32| match (sender(world, slot), owner(world, id)) {
         (Some(sender), Some(owner)) => Claim::of(sender.handle() == owner),
         _ => Claim::Late,
     };
     match record.message_type {
-        t::BUILD_WALL => own_seat(record.i32(4)),
+        t::BUILD_WALL => own_seat(record.player(4)),
         t::BUILD_GATE => own_seat(record.gate_order().player),
-        t::CIV_UPGRADES_REQUESTED => own_seat(record.u8(1).into()),
+        t::CIV_UPGRADES_REQUESTED => own_seat(PlayerId::new(record.u8(1))),
         t::IMPROVE_UNIT => own_unit(record.u32(1)),
         t::SET_RALLY_GOAL => own_unit(record.u32(3)),
         t::SCRAMBLE_AIRCRAFT => own_unit(record.u32(3)),

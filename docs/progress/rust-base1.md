@@ -29,8 +29,10 @@ What changed beside the statics:
   conductor up by a number, and wrote the statistics to the terminal from the audio callback. It now takes the mixer's
   channels, then its music source and the performance; the scavenger's pass writes the statistics.
 - **The plug-in's function table** (32 `Option<fn>`s, their names, integer codes, out parameters) is the trait
-  `MixerPlugin`: `Result<(), MixerCode>`, `ChannelState`, returned values. The entries nobody used (the processor's load,
+  `MixerPlugin`: `Result<(), MixerRefusal>`, `ChannelState`, returned values. The entries nobody used (the processor's load,
   the DirectSound interface, the timer delay, mixing ahead, the window's messages) are gone.
+- **Errors are types.** The mixer answers `MixerRefusal`, not a number of the original's. The numbers are made in the tests
+  only (`sound/codes.rs`), where the recordings have them. The settings' volume calls answer nothing: nobody read it.
 - **No poisoning.** `parking_lot` locks: a panic on one thread no longer stops the next one that plays a sound.
 - **The lock order** is a manager's menu music, its state, then leaves (the sound path, a node, the mixer's channels). No
   lock of the engine is held across a call into a mixer, a conductor or a manager.
@@ -101,7 +103,7 @@ change.
 | `ffi_protocol.rs` `PROTOCOL_TABLE`, `PROTOCOLS`; `tokio_host.rs` `TCP`, `NEXT_HOST`, `REGISTERED_HANDLE`, `CHOSEN_HOST_ACTIVE`, `FALLBACK_RUNTIME` | the engine's start, the lobby's launch, a session's start and end | UI, launch, the engine's threads | one `Protocol` with its plug-in, the host chosen for the next session and its runtime; `begin_session` answers the plug-in the session keeps |
 | `tokio_host.rs` `CONNS`, `SERVERS` | connect, publish, accept, close | UI, the engine's threads | gone: a `Connection` and a published server are owned by the session's client or server |
 | `ffi_comms.rs` `COMMS` | a session's start and end | UI, physics, the engine's threads | gone: `Arc<Comms>`, shared by the session and its server or client |
-| `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
+| `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` (`server_handle.rs` and `client_handle.rs` now) | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
 | `protocol.rs` `PROTOCOL` (new) | the engine's start and shutdown | UI, launch, LLM calls | stays: the shutdown list, the lobby's launch and the LLM calls reach it without a session |
 | `relay_host.rs` `INSTALLED` | the lobby's launch, the session's start | launch, UI | gone: the launch gets the held clients (`HeldPeers`) from `install` and hands them to the session it makes |
 | `relay_host.rs` and `tokio_host.rs` `LAST_ERROR` | a failed socket call | its own | gone: a `Host`'s calls answer their error |
@@ -187,10 +189,10 @@ Counted outside the tests, 2026-12-24 (two files' test modules are in the first 
 | Indexing | 103 | `plugin.rs` 30, `msgmgr.rs` 17, `server.rs` 16 |
 | Process globals | 4 | `PROTOCOL`, and three `OnceLock`s |
 | Locks | 29 | the table above |
-| Atomics (fields) | 12, before 56 | below |
+| Atomics (fields) | 17, before 56 | below; seven of them were one array until `Comms` got names |
 | `as` between integers | 134 | `server.rs` 51, `tune.rs` 19, `client.rs` 15 |
 | Numbered constants | 154 | `server.rs` 55, `client.rs` 48 |
-| 0, -1 or 0xff for "none" | `SLOT_NONE` where the game gives or gets a slot, `NO_TICKS` for the send interval, the last tick's -1 and -2, `u32::MAX` in the stored number of the last tick's message | `server.rs`, `client.rs`, `comms.rs` |
+| 0, -1 or 0xff for "none" | `NO_TICKS` for the send interval, `u32::MAX` in the stored number of the last tick's message | `server.rs`, `client.rs` |
 | `unsafe` | 0 | |
 
 The atomics that are left. Each is one number or flag that is read alone, so none needs a lock:
@@ -206,13 +208,30 @@ The atomics that are left. Each is one number or flag that is read alone, so non
 | Server `ping` | two: the game stops the pings while it loads, a tick reads it |
 | Client `current_communications_tick` | two: the main thread counts, the receive thread and the game read it |
 | Client `my_send_to_slot` | two: the main thread sets it, every thread that sends reads it |
-| Client `current_physics_tick` | one, the game's: `ee_net` never reads it, so it belongs into `ee_game`; later |
-| `Comms.fields` (an array of 7) | four: the clock of the game, the physics, the server and the client |
+| `Comms`: seven fields with a name and a type each (they were an array behind seven field numbers) | four: the clock of the game, the physics, the server and the client |
 | Plug-in `adapter_index` | two: a connect sets it, the statistics after a game read it |
 
 (`takes_from_all` in the server exists in tests only.) Gone since the count of 34: eight with the lag simulator, seven of
 the server that a lock already covered or that only one thread used, the number of players that nothing set, the client's
-two counts of tries and its last awaited tick, and three of the sockets. `published` is a plain flag now.
+two counts of tries and its last awaited tick, and three of the sockets. `published` is a plain flag now. The client's
+physics tick, which `ee_net` never read, is a field of the game's session (`EeClientFields`).
+
+A machine is a `NetSlot` (`ee_base::net_slot`), the host or a client by its number, and an `Option<NetSlot>` where there
+may be none. It was a byte with 0xfe and 0xff, and stays one in the messages and in a player's saved record (`rts.slot`);
+`NetSlot::from_wire` and `to_wire` stand at these edges.
+
+The last tick received was a number with -2 before the connection and -1 for none yet. `Comms::next_tick` is the tick
+that comes next, an `Option<u32>`; a save and the fixture's telemetry write the old number.
+
+The server's and the tuning's fields were read and written by number, each as a `u32`. They are methods with their own
+types, and how far the server's game is is a `GameState` (`Open`, `Closed`, `Loading`, `Running`, `Paused`; the numbers
+stay in the fixture's telemetry and in `ee_sim`'s host trait).
+
+The recorded sessions lost what is asked less often now: the sender of a player's input is asked once
+(`golden_server.txt`, 255 repeated questions), the seat in a connection's answer is read once (`golden_client.txt`, 83, and the
+physics tick's 54 calls and column), and the tuning asks no more for two numbers it never used (`golden_tune.txt`, 1,664).
+In 17 of the server's calls the original's driver removed the player of "no machine" (255). The game never asks that,
+and the call takes a machine now: the record has the unused number 199 there.
 
 **Can a broken packet end the game?** Read for it, from the socket to the message: the cipher and the plug-in, both hosts
 of sockets, the message manager, the server, the client, the message codec, the discovery's datagrams, the lobby's
@@ -258,8 +277,8 @@ Proposed order:
 2. Done: in `ee_net_tcp` a datagram's key byte, kind and requests to join have names. No lock is held while a name is
    resolved (the search held one).
 3. Done inside `ee_net`: `Option` for the slot the message manager and the tuning answer, and for a message's number,
-   `Option<Duration>` for every wait. Left until `ee_game` is renamed: the slots in the calls between the two, the last tick
-   (`Comms`). The events are fields with names in place of numbers.
+   `Option<Duration>` for every wait. The seats in the calls between the two crates have a type, and `Comms` has the next
+   tick (above). The events are fields with names in place of numbers.
 4. Done: `pause_lock`, the client's `outgoing_lock` and `Tune.slots`. The step that only checked a thread's name is gone: a
    thread gets its name where it starts, so a wrong one cannot arise.
 5. Done: the atomics that only one thread uses. The tuning's are one value, the next checksum's tick is the send
@@ -378,13 +397,18 @@ Beside the statics:
 - **The floating-point precision switch is gone.** Only the x87 has one. `fp::round_to_nearest` stays. The goldens lost
   those calls: 497 in `ee_net`, 259 in `ee_audio`, 48 in the UI thread's loop.
 - The encryptions of the CD key's codes went; only their own tests used them.
+- **More that nothing called** (`rust-base1-unused`): matrix and rectangle functions of `math`, a second keyboard host for
+  the hot keys, a file spec's memory form, the archive's extraction to the terminal with its text mode, and the window's
+  size on its display. `golden_math.txt` and `golden_hotkey.txt` lost what recorded them. Their tests wrote the new
+  records, and a script checked that each line holds nothing the old line did not.
 
 Left:
 
-- `fs::effect_file::EffectFile` has integer statuses and out parameters, with its users in about 50 files of
-  `ee_render::gfx`.
-- `ArchiveFile::create_walk` and `extract_all`, `FileSpec::set_length` and `delete_directory` are used only by the
-  goldens `golden_archive.rs` and `golden_spec.rs`, which compile only on Windows.
+- A few short functions that only the recorded sessions call, because a recording needs them to get to its next step:
+  `MsgMgr::set_current_number`, `Tune::boot_the_slowest_client_cpu`, `SoundManagerId::get_and_reference`, and
+  `GraphSeries::remove_point` and `Graph::remove_series`. The file system's (`ArchiveFile::create_walk` and
+  `extract_all_to`, `FileSpec::set_length` and `delete_directory`) are used by the goldens `golden_archive.rs` and
+  `golden_spec.rs`, which compile only on Windows.
 
 ## The UI thread's signals
 

@@ -4,6 +4,7 @@
 //! `unsigned long`), `%ld` and `%08lx` are written as the C++ wrote them ([`hexf`], [`lu`], [`ld`], [`x8`]).
 
 use crate::gamecpp as gc;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::{GoalId, PlayerHandle, UnitHandle};
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
@@ -147,7 +148,7 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
     );
     let unit = &u.unit;
     put!(
-        unit.resource_type,
+        unit.resource_type.saved(),
         unit.hit_points,
         unit.resource_amount,
         unit.unit_class.map_or(0, |id| u32::from(id.raw()) + 1),
@@ -414,7 +415,7 @@ fn player_dump(world: &ee_sim::World, slots: &[Option<PlayerHandle>]) -> String 
             .map_or(-1, |tree| world.tech().tree_fields(tree).current_epoch);
         let saved = &p.saved;
         s.push_str(&format!("P {i} pop={} eog={} epoch={epoch} res=", saved.population_count, saved.end_of_game_count));
-        for (index, &amount) in saved.resource_caps[RESOURCE_FOOD..RESOURCE_FOOD + 5].iter().enumerate() {
+        for (index, &amount) in ResourceType::STOCKED.map(|r| saved.resource_caps[r.index()]).iter().enumerate() {
             if index != 0 {
                 s.push(',');
             }
@@ -455,9 +456,6 @@ fn player_dump(world: &ee_sim::World, slots: &[Option<PlayerHandle>]) -> String 
     s.push_str(&chains);
     s
 }
-
-/// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `resource_caps`.
-const RESOURCE_FOOD: usize = 2;
 
 /// `(long)unit->mUnitClass->mUnitType`
 pub(super) fn unit_type_raw(u: UnitHandle, sim_world: &ee_sim::World) -> i64 {

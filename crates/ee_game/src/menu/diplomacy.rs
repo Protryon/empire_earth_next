@@ -32,7 +32,7 @@ screen_events! {
 
 // The numbers of the shared view's reads (`ui_host::game_view`).
 
-/// A player as the diplomacy form reads it (`ee_screenscpp_diplomacy_player`).
+/// A player as the diplomacy form reads it (`hud_views::diplomacy_player`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensDiplomacyPlayer {
     pub player_id: PlayerId,
@@ -41,7 +41,7 @@ pub struct EeScreensDiplomacyPlayer {
     pub human: bool,
     /// It has a lobby slot: a human whose slot is gone has left the game.
     pub has_slot: bool,
-    /// `GetResource(kResourceFood..kResourceIron)`.
+    /// `GetResource` of the five in [`ee_sim::game_ids::ResourceType::STOCKED`].
     pub resources: [i32; 5],
     pub enemies: [u32; 17],
     pub send_chat: [bool; 17],
@@ -194,8 +194,8 @@ pub trait DiplomacyHost {
     fn label_number(&mut self, control: Control) -> i32;
     fn tribute(&mut self, control: Control) -> i32;
     fn set_tribute(&mut self, control: Control, amount: i32);
-    // The original draw calls remain observable for the C++ replay. The iced view derives
-    // these decorations from the player records each time it draws the dialog.
+    // The original draw calls remain observable for the replay. The iced view derives these decorations from the player
+    // records each time it draws the dialog.
     fn status_icon(&mut self, _control: Control, _icon: (f32, f32)) {}
     fn background(&mut self, _control: Control, _colour: [f32; 3]) {}
     fn foreground(&mut self, _control: Control, _player: PlayerId, _button: bool) {}

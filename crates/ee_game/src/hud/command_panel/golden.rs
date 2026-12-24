@@ -97,7 +97,7 @@ fn replays_the_cpp_golden() {
                     if count != 0 {
                         out.push(format!("  queuetext {count}"));
                     }
-                    let is_calamity = tech_is_calamity(kind, calamity);
+                    let is_calamity = kind == KIND_CALAMITY && calamity != 0;
                     if is_calamity {
                         out.push(format!("  calamity {calamity}"));
                         facts.calamity_cost = cost;

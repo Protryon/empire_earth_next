@@ -10,6 +10,7 @@ use crate::civilization::CivSource;
 use crate::lle::nemsg::NetMessage;
 use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimOut, EeScreensShimText, Ffi};
 use ee_sim::ids::PlayerId;
+use ee_sim::world::WorldView;
 
 /// A shim's text as a C string, stopping at the first NUL.
 fn c_text(t: EeScreensShimText) -> CString {
@@ -102,20 +103,26 @@ pub(crate) fn civl_directory(user: bool, o: EeScreensShimOut) {
     o.0.extend_from_slice(b"Civilizations\\");
 }
 
-/// CVLD (TEST ONLY: the capture's record of one load; `out_name` the `UWideString*` as a C string).
+/// CVLD (TEST ONLY: the capture's record of one load; `civ_name` is the name read).
 pub(crate) fn civl_capture(
     name: EeScreensShimText,
     user: bool,
     result: i32,
-    out_name: usize,
+    civ_name: EeScreensShimText,
     upgrades: &[u32],
     owner: &ee_sim::app::capture::Recording,
 ) {
     if !owner.active() {
         return;
     }
-    let civ_name = if out_name == 0 { Vec::new() } else { crate::gamecpp::wstr::bytes(out_name) };
-    let payload = crate::civilization::civ_capture::load(&mut Ffi, raw_bytes(&name), user, result, &civ_name, upgrades);
+    let payload = crate::civilization::civ_capture::load(
+        &mut Ffi,
+        raw_bytes(&name),
+        user,
+        result,
+        raw_bytes(&civ_name),
+        upgrades,
+    );
     owner.commit(u32::from_le_bytes(*b"CVLD"), &payload);
 }
 
@@ -157,10 +164,11 @@ pub(crate) fn civ_request_run(
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's
 // map name (player/tech round 13: were EECivilizationBuilder.cpp's one-statement shims)
 
-/// `campaign_map_name(&gWorld.game_options, &EEScratch<UWideString>(kScratchCBString))`.
-pub(crate) fn cbh_campaign_name(sim_world: &ee_sim::World) -> bool {
-    let name = crate::ui_host::str_direct::cbh_string_at();
-    crate::gamecpp::options::campaign_map_name(crate::civilization::civ_direct::game_options(sim_world), name)
+/// The campaign's map name; false for any other game.
+pub(crate) fn cbh_campaign_name(out: EeScreensShimOut, sim_world: &ee_sim::World) -> bool {
+    let map = WorldView::header_of(sim_world).and_then(|_| sim_world.game_options.campaign_map());
+    out.0.extend_from_slice(map.map_or(b"", |map| map.bytes()));
+    map.is_some()
 }
 
 // ---- the remaining shims of EECivilizationBuilder.cpp (deleted in sim round 2)
@@ -168,22 +176,6 @@ pub(crate) fn cbh_campaign_name(sim_world: &ee_sim::World) -> bool {
 pub(crate) fn cbh_close_form() -> i32 {
     crate::gamecpp::msg_direct::ui_close_form();
     0
-}
-
-fn print_builder_label(value: crate::civilization::civ_whole::LabelValue<'_>) {
-    use crate::gamecpp::wstr;
-    use crate::ui_host::scratch::WideSlot as S;
-    let format = wstr::bytes(crate::ui_host::str_direct::scratch(S::kScratchCBFormat));
-    let bytes = crate::civilization::civ_whole::format_label(&format, value);
-    wstr::assign(crate::ui_host::str_direct::scratch(S::kScratchCBString), &bytes);
-}
-
-pub(crate) fn cbh_print_float(value: f32) {
-    print_builder_label(crate::civilization::civ_whole::LabelValue::Percent(value));
-}
-
-pub(crate) fn cbh_print_text(text: EeScreensShimText) {
-    print_builder_label(crate::civilization::civ_whole::LabelValue::FileName(text.bytes()));
 }
 
 pub(crate) fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) {

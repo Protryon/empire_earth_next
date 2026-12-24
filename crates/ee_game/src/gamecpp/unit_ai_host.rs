@@ -37,13 +37,10 @@ impl ScriptSource for UnitScript {
 
 /// `WonderStartedChat`: notice of another player's wonder in the chat log.
 pub(crate) fn wonder_started_chat(player: &[u8], name_id: i32) {
-    use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
-    let fmt = wstr::WStr::new();
-    let name = wstr::WStr::new();
-    wstr::resource(fmt.0, ee_base::string_ids::IDS_HAS_STARTED_CONSTRUCTING_WONDER);
-    wstr::resource(name.0, i64::from(name_id));
-    let out = c_format(&wstr::bytes(fmt.0), &[Arg::Text(player), Arg::Text(&wstr::bytes(name.0))]);
-    wstr::add_chat_text(&out);
+    use crate::editor::editor_selt::EeScreensSeltArg as Arg;
+    let format = wstr::text(ee_base::string_ids::IDS_HAS_STARTED_CONSTRUCTING_WONDER);
+    let name = wstr::text(name_id);
+    wstr::add_chat_text(&wstr::formatted(&format, &[Arg::Text(player), Arg::Text(&name)]));
 }
 
 pub(crate) fn goal_dump(

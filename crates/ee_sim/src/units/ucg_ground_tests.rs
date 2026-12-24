@@ -1,5 +1,7 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -125,7 +127,7 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
     assert!(h.edited(Some(UnitHandle::fixture(40)), UnitEdit::FlightTime(1_000_000)));
     assert_eq!(h.goals_queued, [(40, GoalId::tagged(41))]);
     assert_eq!(h.ground.path, Some((40, true)));
-    assert_eq!(h.start_actions, [(40, ACTION_FLY)]);
+    assert_eq!(h.start_actions, [(40, EEUnitActionID::kActionFly)]);
 }
 
 #[test]
@@ -161,7 +163,7 @@ fn a_ship_arrives_slow_or_at_its_last_tile() {
 #[test]
 fn a_fish_rots_by_its_command() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_command(ACTION_RESOURCES_ROTTING);
+    let mut h = Mock::default().with_command(EEUnitActionID::kActionResourcesRotting);
     update_resource_unit(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(
         h.ticks,
@@ -176,7 +178,7 @@ fn land_creation_takes_resources_and_current_radio_power_from_distinct_classes()
     use crate::world::{Unit, UnitClass};
     let mut world = crate::World::new();
     let mut resource = UnitClass::new();
-    resource.fields.resource_type = 2;
+    resource.fields.resource_type = ResourceType::FOOD;
     resource.fields.resource_amount = 7;
     let creator = world.unit_classes_mut().insert(ClassId::new(1), resource);
     let id = ClassId::new(2);
@@ -189,5 +191,5 @@ fn land_creation_takes_resources_and_current_radio_power_from_distinct_classes()
     let (key, unit) = world.units_mut().insert(row, false);
     UnitEdit::LandResources(Some(creator)).apply_in(&mut world, unit).unwrap();
     let row = world.units().get(key).unwrap();
-    assert_eq!((row.unit.resource_type, row.unit.resource_amount, row.complex.power), (2, 7, 31));
+    assert_eq!((row.unit.resource_type, row.unit.resource_amount, row.complex.power), (ResourceType::FOOD, 7, 31));
 }

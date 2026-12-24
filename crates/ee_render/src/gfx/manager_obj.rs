@@ -1,8 +1,7 @@
-//! The effect manager as a Rust object (`EEEffectManager`, ee/EEEffectManager.h: the C++ class is its shell, an
-//! `FSRestorable` for the saves): its containers (`effect_store.rs`), the goal markers (`goal_markers.rs`), the
-//! creation entry points (`effect_manager.rs`' plan, the constructor, the registration), the destruction queue,
-//! `ClearEffects`, `RepairPointers`, `Load`, `Save`, `Update`, the unit swaps and the terrain changes over the
-//! effects as Rust objects (`effect_obj.rs`), and the TEST ONLY captures of every update (EFMU, EFST).
+//! The effect manager as a Rust object (`EEEffectManager`): its containers (`effect_store.rs`), the goal markers
+//! (`goal_markers.rs`), the creation entry points (`effect_manager.rs`' plan, the constructor, the registration), the
+//! destruction queue, `ClearEffects`, `RepairPointers`, `Load`, `Save`, `Update`, the unit swaps and the terrain
+//! changes over the effects as Rust objects (`effect_obj.rs`), and the TEST ONLY captures of every update (EFMU, EFST).
 //!
 //! The constructors are `effect_ctor.rs`'. No store borrow is held across an effect's call: a
 //! step, a set-up or a load creates and destroys effects in between.
@@ -15,7 +14,7 @@ use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectState};
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, FsWrite, MemoryBuffer, Result};
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{PlayerId, UnitHandle};
 use ee_sim::world::{game_hooks::EffectResources, WorldRead};
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -308,7 +307,7 @@ const GOAL_EFFECTS: [u32; 7] = [0x60, 0x62, 0xd2, 0xd4, 0xd5, 0xd6, 0xf5];
 pub(super) fn goal_create(
     token: EffectScope<'_>,
     marker: MarkerType,
-    player: u32,
+    player: PlayerId,
     sim_world: &mut ee_sim::World,
 ) -> u32 {
     let Some(m) = current(token, sim_world) else { return 0 };
@@ -322,7 +321,7 @@ pub(super) fn goal_create(
         }
     }
     if let Some(e) = m.find(handle) {
-        m.effect(e).set_local_to(player as i32);
+        m.effect(e).set_local_to(player);
     }
     handle
 }
@@ -435,7 +434,7 @@ impl EeGfxEffectManager {
     }
 
     /// The effect under `handle` shown only to `player` and left out of the saves (none there: nothing).
-    pub fn set_local(&self, handle: u32, player: i32) {
+    pub fn set_local(&self, handle: u32, player: PlayerId) {
         if let Some(id) = self.find(handle) {
             self.effect(id).set_local_to(player);
         }
@@ -727,13 +726,12 @@ impl EeGfxEffectManager {
         loop {
             let Some((handle, e)) = self.containers.lock().store.at_or_after(cursor) else { break };
             cursor = u64::from(handle) + 1;
-            let (kind, player, local_only, saved) =
-                self.record(e, |r| (r.base.kind, r.base.player, r.base.local_only, r.base.saved));
+            let (kind, local_to, saved) = self.record(e, |r| (r.base.kind, r.base.local_to, r.base.saved));
             // a memory file takes every write
             let _ = file.write_u32(handle);
             let _ = file.write_i32(kind.0);
-            let _ = file.write_i32(player);
-            let _ = file.write_bool(local_only);
+            let _ = file.write_i32(local_to.map_or(0, |player| player.raw().into()));
+            let _ = file.write_bool(local_to.is_some());
             let _ = file.write_bool(saved);
             if saved {
                 let _ = self.effect(e).save(token, &mut file, SAVED_NOW, sim_world);
@@ -750,11 +748,10 @@ impl EeGfxEffectManager {
 
 impl EffectRef<'_> {
     /// `EEEffect::SetLocalTo(player)`: the effect shown only to `player` and left out of the saves (gone: nothing).
-    fn set_local_to(self, player: i32) {
+    fn set_local_to(self, player: PlayerId) {
         obj::with_record(self, |EeGfxEffectRecord { base: state, .. }| {
             state.saved = false;
-            state.local_only = true;
-            state.player = player;
+            state.local_to = Some(player);
         });
     }
 }

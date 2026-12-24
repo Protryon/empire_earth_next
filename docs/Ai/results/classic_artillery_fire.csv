@@ -1,0 +1,4 @@
+seed,seat,policy,offset,ms,label,gun,at,range,escorts,target,type,site,group,task,goal,through,hits,damage,nearby_hits,nearby_damage,destroyed,destroyed_by_gun
+1713,1,shell,0,7113716,fort.fire,16780307,"70,53",800,6,33556302,b_guard_tower_bronze,"75,59",40,attack,"75,53",7117820,2,562,0,0,,
+1713,1,shell,0,8180756,fort.fire,16781699,"44,59",800,7,33557470,b_guard_tower_bronze,"41,65",49,raid,"59,67",8212562,3,748,0,0,8213303,1
+1724,1,shell,0,7911944,fort.fire,16788433,"54,56",800,16,33559290,b_gate_middle,"49,62",69,raid,"53,79",8248472,0,0,28,14700,,

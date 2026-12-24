@@ -3,7 +3,10 @@
 //! original sort order. A callback can change the next member or its goals.
 
 use super::goals::QueueEntry;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, EEUnitCategory};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
@@ -16,25 +19,6 @@ pub(super) use marker::MarkerOrder;
 pub use marker::{CommandMarker, GroupMarker, MarkerPlacement};
 
 // ---- the original's constants (checked against the headers by header_consts.rs)
-const ACTION_IDLE: i32 = 5000;
-const ACTION_DISBAND: i32 = 7001;
-const ACTION_DROPOFF_RESOURCE: i32 = 4011;
-const ACTION_GATHER_RESOURCE: i32 = 4004;
-const ACTION_ATTACK_LOCATION: i32 = 2002;
-const ACTION_ATTACK_ENEMY_UNIT: i32 = 2001;
-const ACTION_HEAL_UNIT: i32 = 16001;
-const ACTION_UNLOAD_TRANSPORT: i32 = 12001;
-const ACTION_PREPARE_TO_MOVE: i32 = 8000;
-const ACTION_FIND_UNEXPLORED_AREA: i32 = 11002;
-const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
-const ACTION_MOVE_TO_STORAGE: i32 = 8009;
-const ACTION_MOVE_TO_WAITING_AREA: i32 = 4023;
-const ACTION_TAKEOFF: i32 = 1000;
-const ACTION_AIRPORT_OPEN: i32 = 13000;
-const ACTION_INITIAL_ATTACK_STATE: i32 = 2016;
-const ACTION_CONVERT_ENEMY_UNIT: i32 = 2004;
-const ACTION_TURN_TO_FACE_HEALEE: i32 = 16002;
-const ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
 const GOAL_LOCATION: i32 = 1;
 const GOAL_UNLOAD_TRANSPORT: i32 = 8;
 pub(super) const GOAL_GATHER: i32 = 6;
@@ -44,8 +28,6 @@ const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const UNIT_TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
 #[cfg(test)]
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const TERRAIN_SPACE: i32 = 12;
-const RESOURCE_WOOD: u32 = 3;
 const FAMILY_ANIMAL: u32 = 0x11;
 
 /// LayOutFormation's constants (0x446ce8, 0x446cec, 0x446cf0)
@@ -67,7 +49,7 @@ pub struct EeUnitsAgUnit {
     pub tile_y: i32,
     pub hit_points: i32,
     pub resource_amount: i32,
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     pub power: i32,
     pub formation_slot: u32,
     /// `velocity`; `mPhysicalModel.GetLocation()`; `mTile->GetHeight()` (0 without a tile)
@@ -132,7 +114,7 @@ pub struct EeUnitsAgGroup {
     pub goal: Option<GoalId>,
     /// the goal's `kind` (-1: no goal)
     pub goal_kind: i32,
-    pub action: i32,
+    pub action: EEUnitActionID,
     pub count: u32,
     pub speed: f32,
     pub queued: u8,
@@ -181,7 +163,7 @@ pub enum FormationStep {
 /// formation heading are refreshed after removing a held aircraft.
 #[derive(Default)]
 pub struct FormationScan {
-    tile: Option<(f32, i32)>,
+    tile: Option<(f32, TerrainType)>,
     held: Option<NewLocation>,
     start: u32,
 }
@@ -266,13 +248,13 @@ pub trait AgRecords {
     fn unit(&self, u: impl UnitHandleKey) -> EeUnitsAgUnit;
     fn queued_goal(&self, u: UnitHandle, q: u32) -> Option<GoalId>;
     /// `storage accepts this resource type`
-    fn can_take(&self, storage: UnitHandle, resource_type: u32) -> bool;
+    fn can_take(&self, storage: UnitHandle, resource_type: ResourceType) -> bool;
     /// `u->GetNearestFootprintTile(target, &x, &y)`
     fn nearest_footprint(&self, u: UnitHandle, target: UnitHandle) -> (i32, i32);
     /// `gWorld.mMap->GetTile(x, y) != NULL`
     fn has_tile(&self, x: i32, y: i32) -> bool;
     /// the tile at the point (`UMFloorUnsigned` of x and y): its height and terrain, None for none
-    fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)>;
+    fn tile_at(&self, p: [f32; 3]) -> Option<(f32, TerrainType)>;
     fn can_attack_class(&self, u: UnitHandle, class: Option<UnitClassHandle>) -> bool;
     /// `GetComplexUnit()->GetNumCargoUnits()`
     fn num_cargo(&self, u: UnitHandle) -> u32;
@@ -295,7 +277,7 @@ pub trait AgRecords {
     fn gather_targets(&self, goal: Option<GoalId>) -> Option<(Option<UnitHandle>, Option<UnitHandle>)>;
     /// `GetPatrolTarget()`, else `GetPatrolGroup()->GetLast()`
     fn patrol_point(&self, goal: Option<GoalId>) -> Option<UnitHandle>;
-    fn has_action(&self, class: Option<UnitClassHandle>, action: i32) -> bool;
+    fn has_action(&self, class: Option<UnitClassHandle>, action: EEUnitActionID) -> bool;
 }
 
 /// A failed heal still marks the patient as the move target. A split
@@ -322,7 +304,7 @@ impl PlannerMarker {
 pub struct SplitOrder {
     pub group: crate::ids::GroupId,
     pub goal: SplitGoal,
-    pub action: i32,
+    pub action: EEUnitActionID,
     pub marker: PlannerMarker,
 }
 
@@ -421,13 +403,13 @@ pub trait AgHost {
     /// `SetGoal(goal, 0, q)`
     fn set_goal(&mut self, u: UnitHandle, entry: QueueEntry, sim_world: &mut crate::World);
     /// Replace the flight order and sample its command after ownership callbacks.
-    fn set_flight_goal(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> i32;
+    fn set_flight_goal(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> EEUnitActionID;
     /// `mGoalQueues[q].Add(goal)`, `RefreshGoals()`, `RefreshActiveGoal()`
     fn queue_add(&mut self, u: UnitHandle, entry: QueueEntry, sim_world: &mut crate::World);
     /// `mGoalQueues[1].AddTime(1)`
     fn add_time(&mut self, u: UnitHandle, sim_world: &mut crate::World);
     /// `StartAction(action)`, then the class's `ActionChanged(u)`
-    fn act(&mut self, u: UnitHandle, action: i32, sim_world: &mut crate::World);
+    fn act(&mut self, u: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World);
     /// `QueueSquadronGoals(goal, flag)` when `queued`, else `SetSquadronGoals(goal, flag)`
     fn squadron(&mut self, u: UnitHandle, goal: Option<GoalId>, flag: bool, queued: bool, sim_world: &mut crate::World);
     /// `SetGatheredResource(NULL)`
@@ -793,7 +775,7 @@ fn launch_move<H: AgHost + ?Sized>(
     let goal = SplitGoal::Move { point, aim };
     h.launch(
         g,
-        SplitOrder { group: ng, goal, action: ACTION_PREPARE_TO_MOVE, marker: PlannerMarker::Move(None) },
+        SplitOrder { group: ng, goal, action: EEUnitActionID::kActionPrepareToMove, marker: PlannerMarker::Move(None) },
         sim_world,
     );
 }
@@ -876,7 +858,12 @@ pub fn spread_around_resource<H: AgHost + ?Sized>(
     let goal = SplitGoal::Attack { target, inherit: false };
     h.launch(
         g,
-        SplitOrder { group: attackers, goal, action: ACTION_ATTACK_ENEMY_UNIT, marker: PlannerMarker::Attack(target) },
+        SplitOrder {
+            group: attackers,
+            goal,
+            action: EEUnitActionID::kActionAttackEnemyUnit,
+            marker: PlannerMarker::Attack(target),
+        },
         sim_world,
     );
 }
@@ -931,7 +918,12 @@ pub fn split_calamity_casters<H: AgHost + ?Sized>(
     let goal = SplitGoal::Attack { target, inherit: true };
     h.launch(
         g,
-        SplitOrder { group: ng, goal, action: ACTION_ATTACK_ENEMY_UNIT, marker: PlannerMarker::Move(None) },
+        SplitOrder {
+            group: ng,
+            goal,
+            action: EEUnitActionID::kActionAttackEnemyUnit,
+            marker: PlannerMarker::Move(None),
+        },
         sim_world,
     );
 }
@@ -1098,7 +1090,7 @@ impl AfterCheck {
                 let clear = !behind
                     && current.flatten().is_some_and(|id| {
                         let old = r.unit(id);
-                        old.resource_type != RESOURCE_WOOD && old.family != FAMILY_ANIMAL
+                        old.resource_type != ResourceType::WOOD && old.family != FAMILY_ANIMAL
                     });
                 Some((unit, MemberOrder::GatherOrder { clear, behind }))
             }
@@ -1132,20 +1124,24 @@ impl Orders {
             GroupTask::None
         } else {
             match state.action {
-                ACTION_DISBAND => GroupTask::Disband,
-                ACTION_UNLOAD_TRANSPORT | ACTION_PREPARE_TO_MOVE => {
-                    GroupTask::Formation { unload: state.action == ACTION_UNLOAD_TRANSPORT }
+                EEUnitActionID::kActionDisband => GroupTask::Disband,
+                EEUnitActionID::kActionUnloadTransport | EEUnitActionID::kActionPrepareToMove => {
+                    GroupTask::Formation { unload: state.action == EEUnitActionID::kActionUnloadTransport }
                 }
-                ACTION_DROPOFF_RESOURCE => GroupTask::DropOff(r.gather_targets(goal).unwrap_or_default().1),
-                ACTION_GATHER_RESOURCE => GroupTask::Gather(r.gather_targets(goal).unwrap_or_default().0),
-                ACTION_ATTACK_LOCATION => GroupTask::AttackLocation,
-                ACTION_ATTACK_ENEMY_UNIT => GroupTask::AttackUnit(r.attack_target(goal)),
-                ACTION_HEAL_UNIT => {
+                EEUnitActionID::kActionDropoffResource => {
+                    GroupTask::DropOff(r.gather_targets(goal).unwrap_or_default().1)
+                }
+                EEUnitActionID::kActionGatherResource => {
+                    GroupTask::Gather(r.gather_targets(goal).unwrap_or_default().0)
+                }
+                EEUnitActionID::kActionAttackLocation => GroupTask::AttackLocation,
+                EEUnitActionID::kActionAttackEnemyUnit => GroupTask::AttackUnit(r.attack_target(goal)),
+                EEUnitActionID::kActionHealUnit => {
                     let patient = r.heal_target(goal);
                     GroupTask::Heal { patient, location: r.unit(patient).location }
                 }
-                ACTION_FIND_UNEXPLORED_AREA => GroupTask::Explore,
-                ACTION_MOVE_TO_NEXT_PATROL_POINT => GroupTask::Patrol,
+                EEUnitActionID::kActionFindUnexploredArea => GroupTask::Explore,
+                EEUnitActionID::kActionMoveToNextPatrolPoint => GroupTask::Patrol,
                 _ => GroupTask::None,
             }
         };
@@ -1202,7 +1198,7 @@ impl Orders {
                     if held {
                         MemberOrder::HeldLocation(NewLocation::plain(location(), true))
                     } else if s.can_patrol == 0
-                        && (s.detached == 0 || !r.has_action(s.class_obj, ACTION_GET_NEXT_PATROL_POINT))
+                        && (s.detached == 0 || !r.has_action(s.class_obj, EEUnitActionID::kActionGetNextPatrolPoint))
                     {
                         MemberOrder::Move(location())
                     } else {
@@ -1313,13 +1309,13 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                         let c = h.clone_goal(goal, sim_world);
                         replace_work(h, u, c, sim_world);
                     }
-                    h.act(u, ACTION_MOVE_TO_STORAGE, sim_world);
+                    h.act(u, EEUnitActionID::kActionMoveToStorage, sim_world);
                 }
                 DropOff::Keep => {}
                 DropOff::Move(point) => {
                     let l = h.new_location(NewLocation::plain(point, true), sim_world);
                     replace_work(h, u, Some(l), sim_world);
-                    h.act(u, ACTION_PREPARE_TO_MOVE, sim_world);
+                    h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
                 }
             },
             MemberOrder::Gather { resource, tile: (x, y), current_goal, reachable } => {
@@ -1337,7 +1333,7 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                         h.queue_goal(u, QueueEntry { goal: Some(l), index: 0 }, sim_world);
                     } else {
                         replace_work(h, u, Some(l), sim_world);
-                        h.act(u, ACTION_PREPARE_TO_MOVE, sim_world);
+                        h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
                     }
                 }
             }
@@ -1350,7 +1346,7 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                     h.queue_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
                 } else {
                     replace_work(h, u, c, sim_world);
-                    h.act(u, ACTION_MOVE_TO_WAITING_AREA, sim_world);
+                    h.act(u, EEUnitActionID::kActionMoveToWaitingArea, sim_world);
                 }
             }
             MemberOrder::Ground { behind } => {
@@ -1362,7 +1358,7 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                     h.clear_goal_queue(u, 0, sim_world);
                     let c = h.clone_goal(goal, sim_world);
                     h.set_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
-                    h.act(u, ACTION_PREPARE_TO_MOVE, sim_world);
+                    h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
                 }
             }
             MemberOrder::Attack { behind, plan } => cursor.resume = issue_attack(h, &gs, (u, behind, plan), sim_world),
@@ -1370,12 +1366,12 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                 if commandable && h.suits(goal, u, sim_world) {
                     let c = h.clone_goal(goal, sim_world);
                     h.set_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
-                    h.act(u, ACTION_TURN_TO_FACE_HEALEE, sim_world);
+                    h.act(u, EEUnitActionID::kActionTurnToFaceHealee, sim_world);
                     healing = true;
                 } else if mobile {
                     let l = h.new_location(NewLocation::plain(location, false), sim_world);
                     h.set_goal(u, QueueEntry { goal: Some(l), index: 0 }, sim_world);
-                    h.act(u, ACTION_PREPARE_TO_MOVE, sim_world);
+                    h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
                 }
             }
             MemberOrder::HeldGoal { behind } => {
@@ -1391,11 +1387,11 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                     let c = h.clone_goal(goal, sim_world);
                     h.set_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
                 }
-                h.act(u, ACTION_FIND_UNEXPLORED_AREA, sim_world);
+                h.act(u, EEUnitActionID::kActionFindUnexploredArea, sim_world);
                 if airport.is_some() {
-                    h.act(u, ACTION_AIRPORT_OPEN, sim_world);
+                    h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
                 } else if takeoff {
-                    h.act(u, ACTION_TAKEOFF, sim_world);
+                    h.act(u, EEUnitActionID::kActionTakeoff, sim_world);
                 }
             }
             MemberOrder::HeldLocation(location) => {
@@ -1404,12 +1400,12 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
             MemberOrder::Move(location) => {
                 let next = h.new_location(NewLocation::plain(location, true), sim_world);
                 h.set_goal(u, QueueEntry { goal: Some(next), index: 0 }, sim_world);
-                h.act(u, ACTION_PREPARE_TO_MOVE, sim_world);
+                h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
             }
             MemberOrder::Follow => {
                 let next = h.clone_goal(goal, sim_world);
                 h.set_goal(u, QueueEntry { goal: next, index: 0 }, sim_world);
-                h.act(u, ACTION_GET_NEXT_PATROL_POINT, sim_world);
+                h.act(u, EEUnitActionID::kActionGetNextPatrolPoint, sim_world);
             }
         }
         if cursor.resume.is_none() && cursor.orders.as_ref().expect("started plan").remaining.is_empty() {
@@ -1478,7 +1474,7 @@ fn issue_attack<H: AgHost + ?Sized>(
     let goal = gs.goal;
     let queued = gs.queued != 0;
     // the plain attack: queued behind the current goal, or the goal now with `action`
-    let attack = |sim_world: &mut crate::World, h: &mut H, action: i32| {
+    let attack = |sim_world: &mut crate::World, h: &mut H, action: EEUnitActionID| {
         if behind {
             let c = h.clone_goal(goal, sim_world);
             h.queue_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
@@ -1495,12 +1491,12 @@ fn issue_attack<H: AgHost + ?Sized>(
         AttackPlan::Airport => {
             h.squadron(u, goal, true, queued, sim_world);
             if !queued {
-                h.act(u, ACTION_AIRPORT_OPEN, sim_world);
+                h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
             }
         }
         AttackPlan::Held => queue_held(h, u, behind, |h, sim_world| h.clone_goal(goal, sim_world), sim_world),
         AttackPlan::Takeoff => {
-            attack(sim_world, h, ACTION_TAKEOFF);
+            attack(sim_world, h, EEUnitActionID::kActionTakeoff);
         }
         AttackPlan::Carrier { append: true } => {
             let c = h.clone_goal(goal, sim_world);
@@ -1510,26 +1506,26 @@ fn issue_attack<H: AgHost + ?Sized>(
             h.clear_goal_queue(u, 1, sim_world);
             let c = h.clone_goal(goal, sim_world);
             h.set_goal(u, QueueEntry { goal: c, index: 1 }, sim_world);
-            h.act(u, ACTION_AIRPORT_OPEN, sim_world);
+            h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
         }
         AttackPlan::Ordinary => {
-            if attack(sim_world, h, ACTION_INITIAL_ATTACK_STATE) {
+            if attack(sim_world, h, EEUnitActionID::kActionInitialAttackState) {
                 h.set_special_attack(u, gs.special_attack != 0, sim_world);
             }
         }
         AttackPlan::Priest { complex, class, crusader } => {
             let converts = complex.is_some_and(|complex| h.can_convert(u, complex, sim_world));
             if converts && !crusader {
-                attack(sim_world, h, ACTION_CONVERT_ENEMY_UNIT);
+                attack(sim_world, h, EEUnitActionID::kActionConvertEnemyUnit);
             } else {
                 return Some(AfterCheck::Conversion { unit: u, class, behind, converts });
             }
         }
         AttackPlan::Convert => {
-            attack(sim_world, h, ACTION_CONVERT_ENEMY_UNIT);
+            attack(sim_world, h, EEUnitActionID::kActionConvertEnemyUnit);
         }
         AttackPlan::PriestAttack => {
-            attack(sim_world, h, ACTION_INITIAL_ATTACK_STATE);
+            attack(sim_world, h, EEUnitActionID::kActionInitialAttackState);
         }
     }
     None
@@ -1722,7 +1718,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
     g: crate::ids::GroupId,
     gs: &EeUnitsAgGroup,
     slots: &[Slot],
-    tile: Option<(f32, i32)>,
+    tile: Option<(f32, TerrainType)>,
     sim_world: &mut crate::World,
 ) {
     let queued = gs.queued != 0;
@@ -1730,7 +1726,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
     let slot_count = slots.len() as f32;
     let on_water = match tile {
         None => true,
-        Some((height, terrain)) => height < 0.0 || terrain == TERRAIN_SPACE,
+        Some((height, terrain)) => height < 0.0 || terrain == TerrainType::SPACE,
     };
     let mut queued_units = Vec::new();
     let mut replaced = Vec::new();
@@ -1775,22 +1771,30 @@ fn give_slot_goals<H: AgHost + ?Sized>(
             if queued {
                 h.queue_goal(u, QueueEntry { goal: Some(goal), index: carrier_queue as usize }, sim_world);
                 if start_carrier {
-                    h.act(u, if on_water { ACTION_PREPARE_TO_MOVE } else { ACTION_AIRPORT_OPEN }, sim_world);
+                    h.act(
+                        u,
+                        if on_water {
+                            EEUnitActionID::kActionPrepareToMove
+                        } else {
+                            EEUnitActionID::kActionAirportOpen
+                        },
+                        sim_world,
+                    );
                 }
             } else if on_water {
                 h.clear_goals(u, 0, sim_world);
                 h.clear_goal_queue(u, 0, sim_world);
                 h.set_goal(u, QueueEntry { goal: Some(goal), index: 0 }, sim_world);
-                h.act(u, ACTION_PREPARE_TO_MOVE, sim_world);
+                h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
             } else {
                 h.clear_goal_queue(u, 1, sim_world);
                 h.set_goal(u, QueueEntry { goal: Some(goal), index: 1 }, sim_world);
-                h.act(u, ACTION_AIRPORT_OPEN, sim_world);
+                h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
             }
         } else if s.unit_type == UNIT_TYPE_AIRPORT {
             h.squadron(u, Some(goal), false, queued, sim_world);
             if !queued {
-                h.act(u, ACTION_AIRPORT_OPEN, sim_world);
+                h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
             }
             replaced.push(u);
         } else if s.unit_type == UNIT_TYPE_NAVY_YARD {
@@ -1816,7 +1820,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
                 h.clear_goal_queue(u, 2, sim_world);
                 let c = h.clone_goal(Some(goal), sim_world);
                 h.set_goal(u, QueueEntry { goal: c, index: 2 }, sim_world);
-                h.act(u, ACTION_AIRPORT_OPEN, sim_world);
+                h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
             }
             replaced.push(u);
         } else if behind {
@@ -1825,12 +1829,16 @@ fn give_slot_goals<H: AgHost + ?Sized>(
             h.clear_goals(u, 0, sim_world);
             h.clear_goal_queue(u, 0, sim_world);
             let takeoff = if s.flies() {
-                h.set_flight_goal(u, goal, sim_world) == ACTION_IDLE
+                h.set_flight_goal(u, goal, sim_world) == EEUnitActionID::kActionIdle
             } else {
                 h.set_goal(u, QueueEntry { goal: Some(goal), index: 0 }, sim_world);
                 false
             };
-            h.act(u, if takeoff { ACTION_TAKEOFF } else { ACTION_PREPARE_TO_MOVE }, sim_world);
+            h.act(
+                u,
+                if takeoff { EEUnitActionID::kActionTakeoff } else { EEUnitActionID::kActionPrepareToMove },
+                sim_world,
+            );
         }
     }
     for u in replaced {

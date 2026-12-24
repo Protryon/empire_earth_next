@@ -613,13 +613,7 @@ fn plan(
     answers: &[(Step, i32)],
     sim_world: &mut crate::World,
 ) -> (Vec<(Step, i32)>, EeCombatStepIn) {
-    let mut r = EeCombatStepIn {
-        kind: kind as i32,
-        command: command as u32,
-        reload_time: 1500,
-        fire_over_walls,
-        ..Default::default()
-    };
+    let mut r = EeCombatStepIn { kind: kind as i32, command, reload_time: 1500, fire_over_walls, ..Default::default() };
     let mut world = World { answers: answers.to_vec(), issued: Vec::new() };
     step(StepAction::select(kind, &r), &mut r, &mut world, sim_world);
     let logged: Vec<_> = r.log[..r.count as usize].iter().map(|o| (o.op, o.arg)).collect();
@@ -780,7 +774,7 @@ fn goal_command_stops_only_the_turn_or_shot_before_animation_delivery() {
         let row = world.units_mut().get_mut(key).unwrap();
         row.complex.animation = 6;
         row.complex.current_physics_action = 3;
-        let action = StepAction::select(kind, &EeCombatStepIn { command: command as u32, ..Default::default() });
+        let action = StepAction::select(kind, &EeCombatStepIn { command, ..Default::default() });
         let anim = action.stop(&mut crate::units::step::UnitStep::retained(&mut world, key));
         assert_eq!(anim, if stops { 6 } else { 0 });
         assert_eq!(world.units().get(key).unwrap().complex.current_physics_action, if stops { 1 } else { 3 });

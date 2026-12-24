@@ -1,6 +1,7 @@
 //! What a mod's handler does to a player (docs/MODS.md "Players"). Each change goes the way the game's own scenario
 //! effects and orders go, so that whatever follows from it follows here as well.
 
+use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, TechNodeId, TechTreeId};
 use crate::tech::nodes::{active_tree, BoundTree};
 use crate::tech::traits::ReplacedUnit;
@@ -131,14 +132,17 @@ impl PlayerChange<'_> {
 
     /// Takes all the amounts (food, wood, stone, gold, iron) or, when the player has too little of one, none.
     pub fn spend(self, amounts: [i32; 5], world: &mut World) -> bool {
-        const FOOD: usize = 2;
         let Some(player) = world.player_by_handle(self.player) else { return false };
         let stock = &player.saved.resource_caps;
-        if amounts.iter().enumerate().any(|(i, &amount)| stock.get(FOOD + i).is_none_or(|&has| has < amount)) {
+        if ResourceType::STOCKED
+            .into_iter()
+            .zip(amounts)
+            .any(|(resource, amount)| stock.get(resource.index()).is_none_or(|&has| has < amount))
+        {
             return false;
         }
-        for (resource, amount) in amounts.into_iter().enumerate().filter(|(_, amount)| *amount > 0) {
-            crate::units::player_kind::add_resource_in(world, self.player, (FOOD + resource) as i32, -amount);
+        for (resource, amount) in ResourceType::STOCKED.into_iter().zip(amounts).filter(|(_, amount)| *amount > 0) {
+            crate::units::player_kind::add_resource_in(world, self.player, resource, -amount);
         }
         true
     }

@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ai::switches::AiCheats;
+use crate::game_ids::ResourceType;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
@@ -22,12 +23,10 @@ use ee_data::era::Era;
 
 use super::fields::EeCpFields;
 use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
-use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON};
+use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS};
 use super::player_ops::Domain;
 
-/// cbindgen:ignore
 pub(crate) mod names {
-    pub(crate) const CP_RESOURCE_STONE: i32 = 4;
     pub(crate) const CP_TECH_NONE: i32 = 100000;
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
     #[cfg(not(test))]
@@ -91,7 +90,7 @@ pub trait PlayerHost: PlaceHost {
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
     fn center_create(&mut self, unit: Option<UnitHandle>) -> CenterHandle;
     fn center_list(&mut self, center: CenterHandle, front: bool);
-    /// the C++ forwarders of a centre (their PLCE scopes)
+    /// a centre's captured calls (their PLCE scopes)
     fn center_is_within(&mut self, center: CenterHandle, unit: UnitHandle) -> bool;
     fn center_add(&mut self, center: CenterHandle, unit: UnitHandle);
     fn center_contains(&mut self, center: CenterHandle, unit: UnitHandle) -> bool;
@@ -178,7 +177,7 @@ pub(super) fn resources_near_town(
         if i.resource_amount <= 0 {
             continue;
         }
-        if matches!(i.resource_type, CP_RESOURCE_STONE | CP_RESOURCE_GOLD | CP_RESOURCE_IRON)
+        if matches!(i.resource_type, ResourceType::STONE | ResourceType::GOLD | ResourceType::IRON)
             || i.unit_type == known::unit::RES_FORAGE_BUSH
         {
             if any || reachable(town, u, i.tile) {
@@ -366,7 +365,7 @@ impl crate::units::player::PlayerMutation for FavoriteChoice {
     }
 }
 
-/// The premade civilizations `ChooseCivilization` picks from (NUL-terminated for the C++).
+/// The premade civilizations `ChooseCivilization` picks from.
 pub(crate) const CP_CIVILIZATIONS: [&str; 23] = [
     "Babylon\0",
     "Classical Greece\0",

@@ -1,22 +1,17 @@
-//! The unit classes' plain members as Rust records the C++ classes derive from (R5b.4, the twenty-sixth round):
-//! `class RTSUnit : public UReferenceCounter, public EeUnitsRtsUnitFields` (ee/RTSUnit.h), `class EEUnit : public
-//! RTSUnit, public EeUnitsUnitFields` and `class EEComplexUnit : public EEUnit, public EeUnitsComplexUnitFields`
-//! (ee/EEUnit.h), as `EEPlayer` derives from [`crate::world::player_fields::EeUnitsPlayerSaved`]. The fields keep their C++
-//! names, types (`c_long`/`c_ulong` are the C++ `long`/`unsigned long` on every data model) and order, so no reader
-//! changed; `RTSUnit` stays the first base at offset 0 of every unit object.
+//! The unit classes' plain members as records, in the original's order.
 //!
 //! These records are the only copy of a unit's state. Every reader, the views (view.rs) and the unit store
 //! (ee_sim::units::store) included, goes to them.
 
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
+use crate::game_ids::ResourceType;
 use crate::ids::{
     ActionHandle, BehaviorId, ClassId, GoalId, GroupId, HerdHandle, PatrolGroupId, PlayerId, SoundInstanceHandle,
     StatsHandle, TilePos, UnitId,
 };
 
-/// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
-/// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
+/// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsRtsUnitFields {
     /// +0x08 the unit whose link in the world's tile chain this is, its own (`None`: not a valid target; the unit
@@ -58,7 +53,7 @@ pub struct EeUnitsObjectKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitFields {
     /// saved
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     /// > 0: alive (a load holds the saved fraction's float bits here until `FinishLoad`)
     pub hit_points: i32,
     /// what a resource has left (saved)
@@ -241,7 +236,7 @@ pub struct EeUnitsComplexUnitFields {
     pub heal_effect: EeUnitsEffectHandle,
     /// the fire functor's effect on the unit (saved; 0: none)
     pub fire_effect: EeUnitsEffectHandle,
-    // ---- units round 17: the math members, declared in the records header with their C++ classes
+    // ---- units round 17: the math members
     /// +0x0dc (Set2DPosition; the teleport floors it; saved; -10000: none)
     pub u0dc: U2DPointFloat,
     /// +0x10c provisional name (SetPosition; saved)
@@ -334,25 +329,23 @@ pub struct EeUnitsTilePoint {
     pub y: i32,
 }
 
-/// An effect's handle (units round 12: the C++ `EEEffectHandle`, rust/cbindgen.toml's rename; ee/EEEffect.h has its
-/// comparisons and the "no effect" constant). A struct, not an integer: the original compares and copies it through
-/// memory.
+/// An effect's handle (`EEEffectHandle`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsEffectHandle {
     pub value: u32,
 }
 
-/// `EEComplexUnit::mBuildQueue`'s element (units round 11: the C++ `EEProductionEntry`, rust/cbindgen.toml's rename): a
-/// queued research or production order, its technology and its player flag (0x1f5f97 pushes the pair). The layout's
-/// build entry stride and offsets are derived from it (layout.rs).
+/// `EEComplexUnit::mBuildQueue`'s element (`EEProductionEntry`): a queued research or production order, its technology
+/// and its player flag (0x1f5f97 pushes the pair). The layout's build entry stride and offsets are derived from it
+/// (layout.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsProductionEntry {
     pub technology: i32,
     pub flag: i32,
 }
 
-/// `EEComplexUnit::mIgnoredTargets`' element (units round 11: the C++ `EEComplexUnitAttacker`, rust/cbindgen.toml's
-/// rename): an attacker the unit ignores until a game time. All zero when made (`push_front(EEComplexUnitAttacker())`).
+/// `EEComplexUnit::mIgnoredTargets`' element (`EEComplexUnitAttacker`): an attacker the unit ignores until a game time.
+/// All zero when made (`push_front(EEComplexUnitAttacker())`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsIgnoredTarget {
     /// the attacked unit's tile

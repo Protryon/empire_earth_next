@@ -23,7 +23,7 @@ pub enum ScrollPart {
     Slider = 2,
 }
 
-/// The bar's way back into its C++ object.
+/// The bar's way back into its owner.
 pub trait ScrollBarHost {
     /// Reads the record.
     fn load(&self) -> ScrollBarFields;

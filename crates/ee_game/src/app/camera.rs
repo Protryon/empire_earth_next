@@ -1,21 +1,19 @@
-//! The game camera (`EECameraControl`, ee/EECameraControl.h; `src/Empire Earth/Empire Earth/EECameraControl.cpp`)
-//! whole in Rust: its plain members are [`EeAppCameraFields`], the base of the C++ class, and every body is here: the
-//! moves (`MoveTo`, `Follow`, `Scroll`, `GoTo`, the setters, the turns), the path (`StartPath`, `NextKey`,
-//! `ResetPath`), the per-tick `Update` and the clipping distances. The math is ee_gfx camera.rs's and ee_ge's (the
-//! same functions the C++ called).
+//! The game camera (`EECameraControl`) whole in Rust: its plain members are [`EeAppCameraFields`], and every body is
+//! here: the moves (`MoveTo`, `Follow`, `Scroll`, `GoTo`, the setters, the turns), the path (`StartPath`, `NextKey`,
+//! `ResetPath`), the per-tick `Update` and the clipping distances. The math is ee_gfx camera.rs's and ee_ge's (the same
+//! functions the C++ called).
 //!
-//! The C++ class keeps the key list (`std::vector<EECameraKey>`; a key is [`EeAppCameraKey`]'s layout), the two
-//! followed units (`EEUnitHandle`s, by id here: [`EE_APP_CAMERA_NO_UNIT`] for none or a unit that no longer resolves) and the world:
-//! the units, the terrain mesh, the viewport and the switches, reached through [`CameraHost`]. `Update` returns what
-//! the C++ applies after it (the view to the world and the viewport, the mini map's refresh), so no host call here
-//! reaches back into the camera.
+//! The key list (of [`EeAppCameraKey`]), the two followed units (by id: [`EE_APP_CAMERA_NO_UNIT`] for none or a unit
+//! that no longer resolves) and the world (the units, the terrain mesh, the viewport and the switches) are reached
+//! through [`CameraHost`]. `Update` returns what the caller applies after it (the view to the world and the viewport,
+//! the mini map's refresh), so no host call here reaches back into the camera.
 //!
 //! `Update` runs in the simulation tick (`EEPhysics`): RUST_PLAN 2.1 applies (the C++'s `f32` operations in its order).
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeQuaternion, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
-use ee_render::gfx::camera::{
+use ee_render::view::camera_math::{
     self as math, EeGfxCameraPose, EeGfxCameraRays, EeGfxCameraStep, EeGfxEdgePlanes, Ground,
 };
 
@@ -59,8 +57,8 @@ pub const EE_APP_CAMERA_UPDATE_ORTHO: i32 = 2;
 
 pub use ee_render::camera::{EeAppCameraFields, EeAppCameraKey};
 
-/// The camera's C++ side: the followed units' handles, the key list and the world. Every call is a read or a write of
-/// something that is not the camera's record.
+/// The game's side of the camera: the followed units' handles, the key list and the world. Every call is a read or a
+/// write of something that is not the camera's record.
 pub trait CameraHost {
     /// the unit of a slot (`mUnitA`/`mUnitB`) when it resolves, else [`EE_APP_CAMERA_NO_UNIT`]
     fn unit(&mut self, slot: u32, sim_world: &ee_sim::World) -> u32;
@@ -845,7 +843,7 @@ fn lost<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, id: u32, sim_w
 }
 
 /// `Update(elapsed)`: drops followed units that died or went out of sight, refollows, steps the move or the path and
-/// builds the view. Returns what the C++ applies: nothing, the view, or the view with the orthographic rectangle's
+/// builds the view. Returns what the caller applies: nothing, the view, or the view with the orthographic rectangle's
 /// half size (`ortho_size`).
 pub fn update<H: CameraHost + ?Sized>(
     c: &mut EeAppCameraFields,

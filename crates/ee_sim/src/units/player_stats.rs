@@ -1,9 +1,9 @@
-//! A player's statistics (`EEPlayerStatistics`, EEPlayerStatistics.cpp 0x56d346..0x56dadc): the 31 series of
-//! (value, time) points, each with its largest value and whether it keeps its history, as one Rust object the C++
-//! class holds (`stats`; its name and end time stay C++ members). Every body is here: the point pushed by `Set`
-//! (the C++ passes its gate and the game time), `Reset`/`Lower` (raise or lower the last value), the readers
-//! (`GetValue`, `GetLastValue`, `CountIncreases`, a series' points for `GetSeries`), `Clear`, the copy, the epoch
-//! series' compaction and the saved game's Load and Save over the player save's primitives.
+//! A player's statistics (`EEPlayerStatistics`, EEPlayerStatistics.cpp 0x56d346..0x56dadc): the 31 series of (value,
+//! time) points, each with its largest value and whether it keeps its history, as one object (without the name and the
+//! end time). Every body is here: the point pushed by `Set` (the caller passes its gate and the game time),
+//! `Reset`/`Lower` (raise or lower the last value), the readers (`GetValue`, `GetLastValue`, `CountIncreases`, a
+//! series' points for `GetSeries`), `Clear`, the copy, the epoch series' compaction and the saved game's Load and Save
+//! over the player save's primitives.
 //!
 //! Kept: `Set` replaces the last point unless the series keeps its history (12..16 after a clear), the maximum
 //! compared unsigned, a value pushed as the C++ `long`'s bits; `Lower` only when the last value is at least the
@@ -16,6 +16,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
 use crate::ids::PlayerHandle;
 use crate::units::save_prim::SaveIo;
 
@@ -290,14 +291,14 @@ pub fn save(stats: &EeUnitsPlayerStats, end_time: u32, prim: &mut impl SaveIo) -
 /// One resource transfer, recorded separately for the sender and recipient.
 #[derive(Clone, Copy, Debug)]
 pub struct Tribute {
-    pub resource: i32,
+    pub resource: ResourceType,
     pub amount: i32,
 }
 
 impl Tribute {
     /// The five resources start at food (id 2), followed by the same five received.
     fn credit(self, tributes: &mut [u32; 10], received: bool) {
-        let at = (i32::from(received) * 5 + self.resource - 2) as usize;
+        let at = (i32::from(received) * 5 + self.resource.stock_index()) as usize;
         tributes[at] = tributes[at].wrapping_add(self.amount as u32);
     }
 
@@ -412,7 +413,7 @@ impl super::player::PlayerMutation for Record {
 
 // ---- the end-of-game record's and the history's plain members (ee/EEStatisticsRecord.h, ee/EEStatisticsHistory.h)
 
-/// `EEStatisticsRecord`'s members from `color` (+0x318) to `is_human` (+0x362): the C++ static_asserts the offsets.
+/// `EEStatisticsRecord`'s members from `color` (+0x318) to `is_human` (+0x362).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsStatsRecordTail {
     pub color: [f32; 3],

@@ -5,6 +5,7 @@
 use crate::lobby::strings;
 
 use super::super::lobby_staging as ws;
+use super::protocol::Leaving;
 
 /// The number of player colours the staging room offers.
 const PLAYER_COLORS: usize = 16;
@@ -44,10 +45,10 @@ pub(in super::super) fn read_lobby_staging_snapshot() -> ws::Snapshot {
 
 pub(in super::super) fn dispatch_lobby_staging_action(action: ws::Action) {
     if matches!(action, ws::Action::LeaveGame) {
-        super::lobby_launch::give_up();
+        return super::live::request_leave(Leaving::Game);
     }
     if matches!(action, ws::Action::Logout) {
-        return super::live::request_log_out();
+        return super::live::request_leave(Leaving::Lobby);
     }
     if let ws::Action::Browse(page) = action {
         return crate::lobby::shell::browse(page);

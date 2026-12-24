@@ -46,7 +46,7 @@ fn world_with_technologies() -> WorldStore {
 
 /// Loads the record into a new player of the world. An error is an answer.
 fn load(store: &WorldStore, world: &mut World, computer: bool, minor: u32, data: &[u8]) -> i32 {
-    let player = player_alloc::new(store, kind(computer), 0, 0, world);
+    let player = player_alloc::new(store, kind(computer), None, world);
     let mut file = MemoryFile::new(MemoryBuffer::over(data.into(), 1024, true));
     file.state_mut().rewind();
     // as a saved game is once it is decompressed
@@ -110,7 +110,7 @@ pub fn saved_calamities() -> Vec<u8> {
 pub fn saved(computer: bool) -> Vec<u8> {
     let store = world_with_technologies();
     store.update(|world| {
-        let player = player_alloc::new(&store, kind(computer), 0, 0, world);
+        let player = player_alloc::new(&store, kind(computer), None, world);
         let tree = world.player_by_handle(player).and_then(|p| p.objects.technologies);
         tree_objects::copy_database(world, tree.expect("a new player's technologies"));
         let mut out = MemoryFile::new(MemoryBuffer::new(1024, true, 1));

@@ -99,7 +99,6 @@ pub mod msg_capture;
 pub mod camera_host;
 pub mod cheats;
 pub(crate) mod rmap_host;
-/// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod scenario_host;
 pub(crate) mod scenario_text;
@@ -111,12 +110,9 @@ pub mod weather;
 //
 
 // ---- round 10, lane E: the entry, the start screen, the test drivers
-/// cbindgen:ignore
 pub mod saved_games;
-/// cbindgen:ignore
 pub mod start_screen;
 pub(crate) mod status;
-/// cbindgen:ignore
 pub mod world_stats;
 //
 //
@@ -125,7 +121,6 @@ pub mod world_stats;
 pub mod fx_world;
 pub mod map_more;
 pub(crate) mod pictures;
-pub mod ro_lists;
 pub mod ro_misc;
 pub(crate) mod texture_layers;
 //
@@ -179,10 +174,8 @@ mod texture_pack_scan_tests;
 
 // ---- round 12, fork D: the Empire Earth directory (EECore11OpB)
 //
-/// cbindgen:ignore
 pub mod posix_main;
 pub mod teams;
-/// cbindgen:ignore
 pub mod window_pump;
 //
 
@@ -244,13 +237,10 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(test)]
     let _ = resume;
 }
-/// Whether the campaign file loads (its error text in `err`).
-pub(crate) fn campaign_loads(file_str: P, err: P, sim_world: &mut ee_sim::World) -> bool {
-    let file = wstr::bytes(file_str);
+/// Whether the campaign file loads.
+pub(crate) fn campaign_loads(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
     let mut campaign = crate::campaign::Campaign::new();
-    crate::campaign::with_error(err, |error| {
-        crate::campaign::campaign_load(&mut campaign, &file, error, false, sim_world)
-    })
+    crate::campaign::campaign_load(&mut campaign, file, &mut None, false, sim_world)
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
@@ -298,31 +288,6 @@ pub fn player_name(pl: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl, sim_world)
 }
 
-/// A record its owner names by key and frees when it goes.
-pub(crate) struct OwnedPtr<K: Copy = P>(pub K, fn(K));
-
-impl<K: Copy> OwnedPtr<K> {
-    pub(crate) fn new(p: K, free_fn: fn(K)) -> Self {
-        Self(p, free_fn)
-    }
-}
-
-impl<K: Copy> Drop for OwnedPtr<K> {
-    fn drop(&mut self) {
-        (self.1)(self.0);
-    }
-}
-
-/// Registers a new empty text.
-pub(crate) fn str_new() -> P {
-    global_objects::new_wide(ee_sim::wide_text::WideText::new())
-}
-
-/// Frees a text registered by `str_new`.
-pub(crate) fn str_free(p: P) {
-    global_objects::delete_wide(p);
-}
-
 /// Sets `gMouse`'s position and clamps to its bounds.
 pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
     crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
@@ -331,15 +296,6 @@ pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
 /// Quits the data preloading thread.
 pub(crate) fn preload_shutdown(preload: &crate::preload_queue::PreloadQueue) {
     crate::preload::shutdown(preload);
-}
-
-pub(crate) fn options_player_new() -> P {
-    global_objects::opt_slot(global_objects::new_options(), 0)
-}
-pub(crate) fn options_player_delete(p: P) {
-    if p != 0 {
-        global_objects::delete_game_options(p - global_objects::opt_slot(0, 0));
-    }
 }
 
 /// Starts the network client threads.
@@ -352,11 +308,9 @@ pub(crate) fn entry_client_start_threads() {
 /// Replaces `world.map`, deleting any previous map.
 pub(crate) fn world_set_map(
     owner: &crate::sim_world::WorldCell,
-    w: P,
     map: Option<ee_sim::ids::MapHandle>,
     sim_world: &mut ee_sim::World,
 ) {
-    let _ = w;
     if let Some(old) = sim_world.rts_record.map {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
@@ -612,15 +566,6 @@ pub(crate) fn mem_file_rewind(file: &mut GameFile) {
     let _ = file.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0);
 }
 
-/// Copies an `EEGameOptionsPlayer` slot (`fields` + `name`).
-pub(crate) fn opt_player_assign(dst: P, src: P) {
-    {
-        let value = crate::gamecpp::records::options_player(src);
-        crate::gamecpp::records::edit_options_player(dst, |r| *r = value);
-    }
-    wstr::assign_from(global_objects::opt_player_name(dst), global_objects::opt_player_name(src));
-}
-
 /// Put an action in the UI thread's queue (the tests have none).
 pub(crate) fn post_action(action: game_actions_cpp_host::GameAction) {
     #[cfg(not(test))]
@@ -684,9 +629,8 @@ pub(crate) fn ui_editor_clear_selection(owner: &crate::sim_world::WorldCell, sim
 }
 
 /// Sets a player's civilization name from the text at `name` and marks it modified.
-pub(crate) fn pl_civ_set_name(pl: Option<PlayerHandle>, name: P, sim_world: &mut ee_sim::World) {
-    let name = wstr::bytes(name);
-    crate::civilization::profile::Change::Civilization(&name).apply(pl, sim_world);
+pub(crate) fn pl_civ_set_name(pl: Option<PlayerHandle>, name: &[u8], sim_world: &mut ee_sim::World) {
+    crate::civilization::profile::Change::Civilization(name).apply(pl, sim_world);
 }
 
 /// A transformation's position.

@@ -1,10 +1,8 @@
-//! The player's saved state (`EEPlayer::Load` 0x565cfa, `EEPlayer::Save` 0x569c46): the plain numbers as a record the
-//! C++ class derives from (`class EEPlayer : public RTSPlayer, public EeUnitsPlayerSaved`, ee/EEPlayer.h; the fields
-//! keep their C++ names and types). The game drives the active file and lifecycle operations. The simulation
-//! owns the borrowed units, player queues and member records. File primitives still use the
-//! original FSFile overloads and read into the previous value for each
-//! operation. The original's four load bodies (one per save era: minor < 0xd7, < 0xe1, < 0xe8, later) were the
-//! same reads, each later era appending its own; [`load`] is that one sequence with the era's returns.
+//! The player's saved state (`EEPlayer::Load` 0x565cfa, `EEPlayer::Save` 0x569c46): the plain numbers as a record. The
+//! game drives the active file and lifecycle operations. The simulation owns the borrowed units, player queues and
+//! member records. File primitives still use the original FSFile overloads and read into the previous value for each
+//! operation. The original's four load bodies (one per save era: minor < 0xd7, < 0xe1, < 0xe8, later) were the same
+//! reads, each later era appending its own; [`load`] is that one sequence with the era's returns.
 //!
 //! Each contiguous run of file primitives and player-owned records shares a
 //! World borrow. Re-read the saved fields after each reentrant member transfer.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GoalId, UnitClassHandle, UnitHandle};
 use crate::units::uc_mock::Mock;
 
@@ -21,7 +22,7 @@ pub struct RestFixture {
     flight: Vec<FlightRead>,
     height_at: Option<usize>,
 
-    pub terrain: i32,
+    pub terrain: TerrainType,
     pub edges: Vec<[i32; 2]>,
     sight: f32,
     reachable: u64,
@@ -65,8 +66,8 @@ impl ContainerHost for Mock {
                 self.rest.continents.push(xy);
                 let tile = self.tile_at(xy);
                 (
-                    AreaHandle::from_raw(7),
-                    tile != 0 && self.rest.land.pop_front().unwrap() && self.rest.terrain != TERRAIN_CLIFF,
+                    Some(AreaHandle::fixture(7)),
+                    tile != 0 && self.rest.land.pop_front().unwrap() && self.rest.terrain != TerrainType::CLIFF,
                 )
             }),
         )
@@ -502,7 +503,7 @@ fn the_container_continent_scans_the_tiles_from_the_end() {
     let mut h = Mock::default().with_tile(8);
     h.rest.land.extend([false, true]);
     let continent = container_continent(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), None);
-    assert_eq!(continent, AreaHandle::from_raw(7));
+    assert_eq!(continent, Some(AreaHandle::fixture(7)));
     assert_eq!(h.rest.continents, [[8, 9], [6, 7]]);
     assert_eq!(h.ops()[0], -6);
 }
@@ -511,10 +512,10 @@ fn the_container_continent_scans_the_tiles_from_the_end() {
 fn a_free_tile_is_no_cliff_water_space_or_edge() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_tile(4);
-    h.rest.terrain = 3;
+    h.rest.terrain = TerrainType::new(3);
     assert!(tile_free(&mut h, 1, 2, sim_world));
     let mut h = Mock::default().with_tile(4);
-    h.rest.terrain = TERRAIN_SPACE;
+    h.rest.terrain = TerrainType::SPACE;
     assert!(!tile_free(&mut h, 1, 2, sim_world));
     assert!(h.rest.edges.is_empty());
 }
@@ -568,7 +569,7 @@ fn upgrade_cursor_keeps_the_initial_bound_but_rechecks_reloaded_slots() {
     let mut cursor = UpgradeCursor::default();
     assert_eq!(
         cursor.advance(4, &[0, 0x100, 0, 0x200].map(crate::ids::StatsHandle::from_raw)),
-        crate::ids::StatsHandle::from_raw(0x100)
+        Some(crate::ids::StatsHandle::fixture(0x100))
     );
     let reloaded = [0, 0, 0x300, 0, 0x400].map(crate::ids::StatsHandle::from_raw);
     assert_eq!(cursor.advance(5, &reloaded).unwrap().raw_u64(), 0x300);
@@ -587,12 +588,12 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     let mut base = crate::world::UnitClass::new();
     base.fields.range = 11.0;
     base.fields.scale = 1.5;
-    base.links.model = GraphicObjectHandle::from_raw(20);
+    base.links.model = Some(GraphicObjectHandle::fixture(20));
     base.links.acknowledge_sounds = [21, 22].map(SoundObjectHandle::from_raw);
-    base.links.creation_sound = SoundObjectHandle::from_raw(23);
-    base.links.death_sound = SoundObjectHandle::from_raw(24);
+    base.links.creation_sound = Some(SoundObjectHandle::fixture(23));
+    base.links.death_sound = Some(SoundObjectHandle::fixture(24));
     base.links.selection_sounds = [25, 26].map(SoundObjectHandle::from_raw);
-    base.links.button = ButtonHandle::from_raw(19);
+    base.links.button = Some(ButtonHandle::fixture(19));
     let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let owner: &dyn crate::world::game_hooks::GameWorld = &session;
     let (player, upgrade, initial) = owner.update(|w| {
@@ -601,11 +602,11 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         let handle = create_upgrade(w, ClassId::new(1));
         let u = w.upgrade(handle).unwrap();
         assert_eq!(u.class_id(), Some(ClassId::new(1)));
-        assert_eq!(u.links.button, ButtonHandle::from_raw(19));
-        assert_eq!(u.links.model, GraphicObjectHandle::from_raw(20));
+        assert_eq!(u.links.button, Some(ButtonHandle::fixture(19)));
+        assert_eq!(u.links.model, Some(GraphicObjectHandle::fixture(20)));
         assert_eq!(u.links.acknowledge_sounds, [21, 22].map(SoundObjectHandle::from_raw));
-        assert_eq!(u.links.creation_sound, SoundObjectHandle::from_raw(23));
-        assert_eq!(u.links.death_sound, SoundObjectHandle::from_raw(24));
+        assert_eq!(u.links.creation_sound, Some(SoundObjectHandle::fixture(23)));
+        assert_eq!(u.links.death_sound, Some(SoundObjectHandle::fixture(24)));
         assert_eq!(u.links.selection_sounds, [25, 26].map(SoundObjectHandle::from_raw));
         let fields = u.fields;
         let mut p = Box::new(crate::world::Player::new());
@@ -627,7 +628,10 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     assert!(owner.update(|world| refresh.advance(world, player)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player)));
     let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
-    assert_eq!((u.links.button, u.links.model), (ButtonHandle::from_raw(19), GraphicObjectHandle::from_raw(20)));
+    assert_eq!(
+        (u.links.button, u.links.model),
+        (Some(ButtonHandle::fixture(19)), Some(GraphicObjectHandle::fixture(20)))
+    );
     assert_eq!(SOUND_SLOTS.map(|slot| u.links.sound(slot)), [23, 24, 21, 22, 25, 26].map(SoundObjectHandle::from_raw));
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);

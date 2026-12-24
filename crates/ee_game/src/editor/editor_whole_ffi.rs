@@ -119,8 +119,7 @@ impl ActionHost for Host<'_> {
     fn new_map(&mut self, grid: GridHeader, terrain: i32, world: &mut World) {
         let owner = self.live_world();
         let (map, _session) = crate::gamecpp::map_more::map_new(owner, grid, terrain, world);
-        let session = crate::gamecpp::records::world_handle(&world.shared);
-        crate::gamecpp::world_set_map(owner, session, Some(map), world);
+        crate::gamecpp::world_set_map(owner, Some(map), world);
     }
     fn elevation(&mut self) -> Option<SewElevation> {
         crate::editor::editor_elevation_file::read(crate::editor::editor_map_ffi::elevation_input()?)
@@ -272,7 +271,7 @@ impl ActionHost for Host<'_> {
         use ee_sim::units::uu_world::WallPlacement;
         let owner = self.live_world();
         let player = player_in(world, wall.player.index());
-        let node = get(player_tree(player, world), wall.technology, world).expect("the tree's tech node");
+        let node = get(player_tree(player, world), wall.technology.raw(), world).expect("the tree's tech node");
         let class = with_class_at_in(world, nd(node, world).unit_class as usize, |class| class.handle());
         ee_sim::units::uu_ffi::plan_wall_in(
             owner,
@@ -288,7 +287,8 @@ impl ActionHost for Host<'_> {
     }
     fn build_gate(&mut self, gate: SewGate, world: &mut World) {
         let SewGate { x, y, player, technology, direction } = gate;
-        ee_sim::units::ucb_gate::GateOrder { tile: [x, y], player: player.index() as i32, technology, direction }
+        let technology = technology.raw();
+        ee_sim::units::ucb_gate::GateOrder { tile: [x, y], player: Some(player), technology, direction }
             .apply(self.live_world(), world);
     }
     fn select_unit_type(&mut self, world: &mut World) {

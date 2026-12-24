@@ -3,7 +3,6 @@ use crate::ids::{PlayerHandle, UnitHandle};
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rec;
-pub(crate) const CU_VIEW_RESOURCE_NONE: u32 = 0;
 // Only arena operations run under the exclusive borrow. Combat, capture and AI
 // callbacks may re-enter the world and must run after releasing it.
 #[derive(Clone, Copy)]
@@ -117,7 +116,7 @@ mod eu_world_tests {
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.player, None);
         Player(Some(handle)).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.player, Some(slot));
-        Player(PlayerHandle::from_u64(u64::MAX)).apply_in(&mut w, unit);
+        Player(Some(PlayerHandle::fixture(usize::MAX))).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.player, None);
     }
 

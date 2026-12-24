@@ -2,7 +2,6 @@
 //! handing the player to the simulation. Recover the allocation on deletion
 //! before shutting down the alerts and freeing the civilization.
 
-use super::P;
 use ee_sim::ids::{PlayerHandle, PlayerKey};
 
 pub use ee_sim::units::player_body::NewKind;
@@ -39,11 +38,16 @@ pub(crate) fn reset_scripts(owner: &dyn GameWorld, player: ee_sim::ai::CpHandle,
 
 #[cfg(not(test))]
 mod game {
-    use super::{GameWorld, NewKind, PlayerHandle, PlayerKey, P};
+    use super::{GameWorld, NewKind, PlayerHandle, PlayerKey};
     use ee_sim::world::player::Player;
 
-    /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
-    pub fn new(owner: &dyn GameWorld, kind: NewKind, name: P, id: u32, sim_world: &mut ee_sim::World) -> PlayerHandle {
+    /// A new player, with a name and an id or without either.
+    pub fn new(
+        owner: &dyn GameWorld,
+        kind: NewKind,
+        named: Option<(&[u8], u32)>,
+        sim_world: &mut ee_sim::World,
+    ) -> PlayerHandle {
         let mut player = Box::new(Player::new());
         // RTSPlayer::Reset starts with empty lists, zero counters and no lobby slot.
         player.rts.slot = 0xff;
@@ -54,12 +58,12 @@ mod game {
         player.names.human_name = WideText::new();
         crate::civilization::civ_init(&mut player.civilization);
         player.statistics.name = WideText::new();
-        if name != 0 {
-            player.names.name.assign_bytes(&crate::gamecpp::wstr::bytes(name));
+        if let Some((name, id)) = named {
+            player.names.name.assign_bytes(name);
             player.rts.player_id = id;
             player.rts.save_vis_map = id != 0;
         }
-        super::construct(owner, super::Construction::new(player, kind, name != 0), sim_world)
+        super::construct(owner, super::Construction::new(player, kind, named.is_some()), sim_world)
     }
 
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, detaches from
@@ -78,7 +82,7 @@ pub use game::{delete, new};
 
 /// The tests run no C++: a call is a bug of the test.
 #[cfg(test)]
-pub fn new(_: &dyn GameWorld, kind: NewKind, _: P, _: u32, _sim_world: &mut ee_sim::World) -> PlayerHandle {
+pub fn new(_: &dyn GameWorld, kind: NewKind, _: Option<(&[u8], u32)>, _sim_world: &mut ee_sim::World) -> PlayerHandle {
     panic!("no players in the tests ({kind:?})")
 }
 #[cfg(test)]

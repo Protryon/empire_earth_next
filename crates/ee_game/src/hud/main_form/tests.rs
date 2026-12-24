@@ -253,6 +253,7 @@ fn golden_main_form_modes() {
     let world = &mut World::new();
     let mut kinds = std::collections::BTreeMap::new();
     let (mut dropped, mut unknown_groups, mut renamed) = (0, 0, 0);
+    let technology = |number: i64| ee_sim::ids::TechnologyId::new(number as i32);
     for (k, line) in GOLDEN_MODES.lines().enumerate() {
         let mut fields = line.split('|');
         let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
@@ -280,10 +281,10 @@ fn golden_main_form_modes() {
                 };
                 set_hot_key_mode(&mut h, mode);
             }
-            "B" => build_unit(&mut h, a, b, world),
-            "G" => start_gate(&mut h, a, world),
-            "W" => start_wall(&mut h, a, world),
-            "A" => start_calamity(&mut h, a, world),
+            "B" => build_unit(&mut h, a, technology(b), world),
+            "G" => start_gate(&mut h, technology(a), world),
+            "W" => start_wall(&mut h, technology(a), world),
+            "A" => start_calamity(&mut h, technology(a), world),
             "F" => start_targeting(&mut h, MouseMode::Convert, world),
             _ => start_targeting(&mut h, MouseMode::Heal, world),
         }

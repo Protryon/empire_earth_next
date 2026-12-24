@@ -1,5 +1,5 @@
-//! What the server's and client's handles ([`ServerHandle`](crate::net::ffi_server::ServerHandle),
-//! [`ClientHandle`](crate::net::ffi_client::ClientHandle)) share: the slot the object lives in until it is freed, and
+//! What the server's and client's handles ([`ServerHandle`](crate::net::server_handle::ServerHandle),
+//! [`ClientHandle`](crate::net::client_handle::ClientHandle)) share: the slot the object lives in until it is freed, and
 //! why a call failed. Value reads on a freed object answer `None`, operations [`NetError::Gone`].
 
 use ee_base::lle_enums::ErrorCode;

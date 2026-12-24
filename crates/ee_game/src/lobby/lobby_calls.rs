@@ -1,12 +1,11 @@
 //! Lobby requests, option records, player slots and saved-game checks.
 
-use crate::lobby::lobby_form::{
-    EeScreensLobbyOptionsRecord, LoadOutcome, LobbyCall, LobbyLoad, LobbyPlayer, LobbySource,
-};
+use crate::lobby::lobby_form::{LoadOutcome, LobbyCall, LobbyLoad, LobbySource};
 use crate::menu::single_player::StartSlot;
 use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText as Text};
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind};
+use ee_sim::ids::LobbySeat;
 
 pub(crate) fn post_open<C: Cpp + ?Sized>(c: &mut C) {
     crate::ui_host::game_calls::post_event(c, super::lobby_form::LobbyEvent::OpenForm);
@@ -26,7 +25,11 @@ pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &
         FindGenerator(source) => return Some(game::le_find_generator(c, source, world)),
         SetOption { option, value } => game::le_set_option(c, option, value as i32, world),
         ApplySaved => game::le_apply_saved(c, world),
-        FullPlayer(slot) => game::le_full_player(c, slot, world),
+        FullPlayer(slot) => {
+            if let Some(seat) = LobbySeat::from_index(slot as usize) {
+                c.send_full_player(seat, world);
+            }
+        }
         DifficultyLevels(level) => game::le_difficulty_levels(c, level as i32),
         SendOption { option, value } => game::le_send_option(c, option, value as i32),
         StartServer => game::le_start_server(c),
@@ -44,74 +47,13 @@ pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &
     Some(0)
 }
 
-/// The options of a source: the loaded header's, the game type's copy (when there is
-/// one), else the lobby options (`gGameOptions`); an `EEGameOptions*`.
-pub(crate) fn options_of<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &ee_sim::World) -> usize {
-    if source == LobbySource::Header {
-        if let Some(options) = c.lobby_header_options() {
-            return options;
-        }
-    }
-    if source == LobbySource::Copy {
-        if let Some(copy) = c.lobby_copy() {
-            return copy;
-        }
-    }
-    c.game_options_ptr(sim_world)
-}
-
-/// The slot `index` of a source; an
-/// `EEGameOptionsPlayer*`, 0 for none.
-pub(crate) fn slot_of<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, index: u32, sim_world: &ee_sim::World) -> usize {
-    if index >= 16 {
-        return 0;
-    }
-    let options = options_of(c, source, sim_world);
-    c.options_player(options, index)
-}
-
-/// A slot of `source` and its name (a zero record and no name for none).
-pub(crate) fn player<C: Cpp + ?Sized>(
-    c: &mut C,
-    source: LobbySource,
-    index: u32,
-    sim_world: &ee_sim::World,
-) -> LobbyPlayer {
-    match slot_of(c, source, index, sim_world) {
-        0 => LobbyPlayer::default(),
-        slot => c.read_player(slot),
-    }
-}
-
-/// A slot of `source` from a record and a name.
-pub(crate) fn put_player<C: Cpp + ?Sized>(
-    c: &mut C,
-    source: LobbySource,
-    index: u32,
-    player: &LobbyPlayer,
-    sim_world: &ee_sim::World,
-) {
-    match slot_of(c, source, index, sim_world) {
-        0 => {}
-        slot => c.write_player(slot, player),
-    }
-}
-
-/// The options of `source`.
-pub(crate) fn options<C: Cpp + ?Sized>(
-    c: &mut C,
-    source: LobbySource,
-    sim_world: &ee_sim::World,
-) -> EeScreensLobbyOptionsRecord {
-    let o = options_of(c, source, sim_world);
-    c.read_options(o)
-}
-
 /// `EE_SCREENS_GAME_LE_APPLY_SAVED` (`LobbyApplySavedGameOptions`): the loaded header's options into the lobby
 /// options (all but the load type, the map type and the multiplayer flag), sent whole; nothing without a header.
-pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C, sim_world: &ee_sim::World) {
-    let Some(o) = c.lobby_header_options() else { return };
-    let o = c.read_options(o);
+pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
+    if !c.lobby_has_save() {
+        return;
+    }
+    let o = c.read_options(LobbySource::Header, sim_world);
     let values: [(LobbyOption, i64); 16] = [
         (LobbyOption::MapSize, o.map_size.into()),
         (LobbyOption::Resources, o.resources.into()),
@@ -137,29 +79,30 @@ pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C, sim_world: &ee_sim::World)
 }
 
 /// The random map's and the single player's slots into the world's lobby options (a single player game; a closed
-/// slot a new slot with its number) (`ee_screenscpp_lobby_fill`).
+/// slot a new slot with its number).
 pub(crate) fn fill<C: Cpp + ?Sized>(
     c: &mut C,
     slots: &[StartSlot; 16],
     human: &[u8],
     computer: &[u8],
-    sim_world: &ee_sim::World,
+    sim_world: &mut ee_sim::World,
 ) {
     c.world_lobby_single(sim_world);
-    for (i, &slot) in (0..).zip(slots) {
-        c.lobby_player_reset(i, sim_world);
+    for (seat, &slot) in LobbySeat::all().zip(slots) {
+        let number = u32::from(seat.raw());
+        c.lobby_player_reset(seat, sim_world);
         // (a closed slot has place 4, as in the original)
-        let place = if slot == StartSlot::Closed { 4 } else { i };
+        let place = if slot == StartSlot::Closed { 4 } else { number };
         if slot != StartSlot::Closed {
             let local = slot == StartSlot::Human;
             let kind = if local { PlayerKind::Human } else { PlayerKind::Computer };
-            c.lobby_player_set_type(i, kind, sim_world);
-            c.lobby_player_set_color(i, i, sim_world);
-            c.lobby_player_set_local(i, local, sim_world);
-            c.lobby_player_set_ready(i, true, sim_world);
-            c.lobby_player_set_name(i, Text::of(if local { human } else { computer }), sim_world);
+            c.lobby_player_set_type(seat, kind, sim_world);
+            c.lobby_player_set_color(seat, number, sim_world);
+            c.lobby_player_set_local(seat, local, sim_world);
+            c.lobby_player_set_ready(seat, true, sim_world);
+            c.lobby_player_set_name(seat, Text::of(if local { human } else { computer }), sim_world);
         }
-        c.lobby_player_set_slot(i, place, sim_world);
+        c.lobby_player_set_slot(seat, place, sim_world);
     }
 }
 
@@ -176,9 +119,9 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(
         LobbyLoad::Lobby(load_type) => Some(load_type),
         LobbyLoad::Start => None,
     };
-    let header = c.header_new(sim_world);
+    let mut header = c.header_new(sim_world);
     let result = match c.open_save_game_file(Text::of(file), Text::of(directory)) {
-        Ok(mut file) => ll_check(c, &header, &mut file, load_type, sim_world),
+        Ok(mut file) => ll_check(c, &mut header, &mut file, load_type, sim_world),
         Err(_) => LoadOutcome::NotFound,
     };
     // the lobby keeps the header whatever came of the load
@@ -191,7 +134,7 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(
 /// The check after the file opened: the header's versions and load, then its options against the lobby's.
 fn ll_check<C: Cpp + ?Sized>(
     c: &mut C,
-    header: &crate::gamecpp::persist_parts::Header,
+    header: &mut crate::gamecpp::persist_parts::Header,
     file: &mut DataFile,
     load_type: Option<u32>,
     sim_world: &ee_sim::World,
@@ -212,7 +155,6 @@ fn ll_check<C: Cpp + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lobby::lobby_form::EeScreensLobbyPlayerRecord;
     use crate::ui_host::game_cpp::Fake;
     use ee_sim::app::options_fields::SlotField;
 
@@ -223,7 +165,7 @@ mod tests {
 
         fn recording() -> Fake {
             let mut f = Fake::default();
-            f.answer("lobby_header_options", &[24])
+            f.answer("lobby_has_save", &[1])
                 .answer("find_generator", &[1])
                 .out("find_generator", 6)
                 .answer("rc_rand", &[123])
@@ -301,57 +243,13 @@ mod tests {
     }
 
     #[test]
-    fn a_source_falls_back_to_the_lobby_options() {
-        let sim_world = &ee_sim::World::new();
-        let mut f = Fake::default();
-        f.answer("game_options_ptr", &[0x10, 0x10]).answer("lobby_copy", &[0x30]);
-        assert_eq!(options_of(&mut f, LobbySource::Header, sim_world), 0x10);
-        assert_eq!(options_of(&mut f, LobbySource::Copy, sim_world), 0x30);
-        assert_eq!(options_of(&mut f, LobbySource::Lobby, sim_world), 0x10);
-        assert_eq!(f.calls(), "lobby_header_options()\ngame_options_ptr()\nlobby_copy()\ngame_options_ptr()");
-    }
-
-    #[test]
-    fn a_slot_past_sixteen_is_none_and_a_slot_is_written_whole() {
-        let sim_world = &ee_sim::World::new();
-        let mut f = Fake::default();
-        assert_eq!(player(&mut f, LobbySource::Lobby, 16, sim_world), LobbyPlayer::default());
-        let p = LobbyPlayer {
-            r: EeScreensLobbyPlayerRecord { kind: PlayerKind::Observer, ..Default::default() },
-            name: b"Bob".to_vec(),
-        };
-        f.answer("game_options_ptr", &[11]).answer("options_player", &[80]);
-        put_player(&mut f, LobbySource::Lobby, 3, &p, sim_world);
-        assert_eq!(f.log.last(), Some(&format!("write_player(80, {p:?})")));
-    }
-
-    #[test]
-    fn a_slot_reads_every_field_and_its_name() {
-        let sim_world = &ee_sim::World::new();
-        let mut f = Fake::default();
-        f.answer("game_options_ptr", &[0x10]).answer("options_player", &[0x60]);
-        let ann = LobbyPlayer {
-            r: EeScreensLobbyPlayerRecord { kind: PlayerKind::Open, is_ready: true, ..Default::default() },
-            name: b"Ann".to_vec(),
-        };
-        f.players.push_back(ann.clone());
-        assert_eq!(player(&mut f, LobbySource::Lobby, 2, sim_world), ann);
-        assert!(f.calls().contains("options_player(16, 2)"));
-        let mut f = Fake::default();
-        f.answer("game_options_ptr", &[0x10]);
-        f.options = EeScreensLobbyOptionsRecord { unit_limit: 200, victory: true, ..Default::default() };
-        let o = options(&mut f, LobbySource::Lobby, sim_world);
-        assert_eq!((o.unit_limit, o.victory, o.reveal_map), (200, true, false));
-    }
-
-    #[test]
     fn the_saved_options_apply_only_with_a_header() {
-        let sim_world = &ee_sim::World::new();
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         apply_saved(&mut f, sim_world);
-        assert_eq!(f.calls(), "lobby_header_options()");
+        assert_eq!(f.calls(), "lobby_has_save()");
         let mut f = Fake::default();
-        f.answer("lobby_header_options", &[0x71]);
+        f.answer("lobby_has_save", &[1]);
         f.options.map_size = 4;
         apply_saved(&mut f, sim_world);
         let calls = f.calls();
@@ -362,15 +260,18 @@ mod tests {
 
     #[test]
     fn a_fill_resets_every_slot_and_names_the_open_ones() {
-        let sim_world = &ee_sim::World::new();
+        let sim_world = &mut ee_sim::World::new();
         let mut slots = [StartSlot::Closed; 16];
         slots[0] = StartSlot::Human;
         let mut f = Fake::default();
         fill(&mut f, &slots, b"Me", b"CPU", sim_world);
         let calls = f.calls();
-        assert!(calls.starts_with("world_lobby_single()\nlobby_player_reset(0)\nlobby_player_set_type(0, Human)"));
-        assert!(calls.contains("lobby_player_set_name(0, \"Me\")\nlobby_player_set_slot(0, 0)\nlobby_player_reset(1)"));
-        assert!(calls.contains("lobby_player_reset(15)\nlobby_player_set_slot(15, 4)"));
+        assert!(calls.starts_with(
+            "world_lobby_single()\nlobby_player_reset(LobbySeat(0))\nlobby_player_set_type(LobbySeat(0), Human)"
+        ));
+        let next = "lobby_player_set_name(LobbySeat(0), \"Me\")\nlobby_player_set_slot(LobbySeat(0), 0)\nlobby_player_reset(LobbySeat(1))";
+        assert!(calls.contains(next));
+        assert!(calls.contains("lobby_player_reset(LobbySeat(15))\nlobby_player_set_slot(LobbySeat(15), 4)"));
     }
 
     #[test]

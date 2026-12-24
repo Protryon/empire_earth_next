@@ -1,6 +1,6 @@
 //! The unit utilities over the world (the unit utilities lane, round 1): the tile and unit searches, the placement
 //! tests and the wall lines of `src/Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp` (the
-//! original's "EEUnitUtilities.cpp"), whole. Their pure geometry is [`crate::uu_tiles`].
+//! original's "EEUnitUtilities.cpp"), whole. Their pure geometry is [`super::uu_tiles`].
 //!
 //! The world is the [`UuHost`]: the map's tiles and their unit lists (walked in node order, as the C++ did), the
 //! virtuals a body called (`IsPassableBy`, `CanMoveOnTerrain`, `GetPosition`, `GetSurroundingTiles`), the continent
@@ -18,7 +18,10 @@
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -32,7 +35,6 @@ use ee_base::math::um::{floor, um_arctan2};
 use ee_data::unit_roles::Role;
 
 /// The unit types, categories, families, movement bits and terrains the bodies test (the C++ enums' values).
-/// cbindgen:ignore
 pub mod k {
     pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
     pub const UU_TYPE_GRANARY: u32 = ee_data::known::unit::B_GRANARY as u32;
@@ -43,7 +45,6 @@ pub mod k {
     pub const UU_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
     pub const UU_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
-    pub const UU_TERRAIN_SPACE: i32 = 12;
 }
 use k::*;
 
@@ -109,7 +110,7 @@ pub struct EeUnitsUuUnit {
     pub stats_attack: f32,
     /// the complex unit's `stats != NULL`; its current command's `kind` (0: none)
     pub has_stats: u8,
-    pub command: i32,
+    pub command: EEUnitActionID,
 }
 
 impl Default for EeUnitsUuUnit {
@@ -135,7 +136,7 @@ impl Default for EeUnitsUuUnit {
             stats_max_velocity: 0.0,
             stats_attack: 0.0,
             has_stats: 0,
-            command: 0,
+            command: EEUnitActionID::kActionInvalid,
         }
     }
 }
@@ -183,7 +184,7 @@ pub(crate) fn unit_record(world: &crate::World, obj: Option<UnitHandle>) -> EeUn
         out.stats_attack = sf.attack;
         out.has_stats = 1;
     }
-    out.command = c.command_type() as i32;
+    out.command = c.command_type();
     out
 }
 
@@ -227,7 +228,6 @@ pub struct EeUnitsUuClass {
 }
 
 /// A unit class record's members.
-/// cbindgen:ignore
 #[derive(Clone, Copy, Debug)]
 pub struct UuClassView(pub EeUnitsUnitClassFields, pub Option<UnitClassHandle>);
 
@@ -277,16 +277,12 @@ impl UuClassView {
     class_flag!(pitches_with_terrain, pitches_with_terrain);
     class_flag!(rolls_with_terrain, rolls_with_terrain);
     /// `terrain_types[terrain]` (the C++ indexes its 17 bools unchecked; another index is false here)
-    pub fn terrain(&self, terrain: i32) -> bool {
-        if !(0..17).contains(&terrain) {
-            return false;
-        }
-        self.fields().terrain_types[terrain as usize]
+    pub fn terrain(&self, terrain: TerrainType) -> bool {
+        self.fields().terrain_types.get(terrain.index()).copied().unwrap_or(false)
     }
 }
 
 /// A unit's plain members, read in place.
-/// cbindgen:ignore
 #[derive(Clone, Copy, Debug)]
 pub struct UuView(pub EeUnitsUuUnit);
 
@@ -318,8 +314,8 @@ impl UuView {
     pub fn hit_points(&self) -> i32 {
         self.unit_fields().hit_points as i32
     }
-    pub fn resource_type(&self) -> u32 {
-        self.unit_fields().resource_type as u32
+    pub fn resource_type(&self) -> ResourceType {
+        self.unit_fields().resource_type
     }
     pub fn resource_amount(&self) -> i32 {
         self.unit_fields().resource_amount as i32
@@ -386,7 +382,7 @@ pub trait PlacementReader {
             .map(|(x, y)| [x, y])
             .collect()
     }
-    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: i32) -> bool;
+    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: TerrainType) -> bool;
     fn terrain_allows(&mut self, at: Tile, tile: TileHandle, actor: super::unit_queries::UnitQueries) -> bool;
     fn water_flag(&mut self, at: Tile) -> i32;
     fn naval_obstacle(&mut self, at: Tile) -> bool;
@@ -432,12 +428,11 @@ impl PlacementReader for super::uu_cases::View<'_> {
         if self.0.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y)) {
             return false;
         }
-        let terrain = super::rec::TileSource::Handle(Some(tile))
-            .in_world(self.0)
-            .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32);
+        let terrain =
+            super::rec::TileSource::Handle(Some(tile)).in_world(self.0).map_or(TerrainType::LAND, |t| t.terrain_type());
         self.moves_on(actor, terrain)
     }
-    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: i32) -> bool {
+    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: TerrainType) -> bool {
         let target = actor.resolve(self.0);
         target
             .dispatch()
@@ -585,7 +580,7 @@ impl<H: UuHost> PlacementReader for H {
         let terrain = self.tile_terrain(tile);
         self.moves_on(actor, terrain)
     }
-    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: i32) -> bool {
+    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: TerrainType) -> bool {
         self.can_move_on_terrain(actor.class, actor.unit, terrain)
     }
     fn water_flag(&mut self, [x, y]: Tile) -> i32 {
@@ -713,7 +708,7 @@ pub trait SearchTerrain: PlacementReader {
     fn build_region(&mut self, id: u16) -> Option<AreaHandle>;
     fn selected_region(&mut self, player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)>;
     fn citizen_flags(&mut self, player: Option<PlayerHandle>) -> i32;
-    fn surface(&mut self, tile: TileHandle) -> i32;
+    fn surface(&mut self, tile: TileHandle) -> TerrainType;
     fn flat_site(&mut self, at: Tile) -> bool;
     fn surrounding_tiles(&mut self, target: Option<UnitHandle>, virtual_call: bool) -> Vec<Tile>;
     fn container_continent(&mut self, container: Option<UnitHandle>, unit: Option<UnitHandle>) -> Option<AreaHandle>;
@@ -769,7 +764,7 @@ pub trait UuHost {
     fn map_tile(&mut self, map: Option<MapHandle>, x: i32, y: i32, sim_world: &crate::World) -> Option<TileHandle>;
     /// the tile's `terrain_type`, `GetHeight()`
     #[cfg(test)]
-    fn tile_terrain(&mut self, tile: TileHandle) -> i32;
+    fn tile_terrain(&mut self, tile: TileHandle) -> TerrainType;
     #[cfg(test)]
     fn tile_height(&mut self, tile: TileHandle) -> f32;
     /// the tile's unit list in node order (`units`, `next`): each node's unit
@@ -808,7 +803,12 @@ pub trait UuHost {
     fn passable_by(&mut self, obj: Option<UnitHandle>, by: Option<UnitHandle>) -> bool;
     /// `class->CanMoveOnTerrain(unit, terrain)`
     #[cfg(test)]
-    fn can_move_on_terrain(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>, terrain: i32) -> bool;
+    fn can_move_on_terrain(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        terrain: TerrainType,
+    ) -> bool;
     #[cfg(test)]
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, ends, thin)` (the C++ leaf with its CBTL record)
@@ -1950,7 +1950,7 @@ pub(super) fn collect_standing(
 /// Terrain and ordered occupants from the same tile, `None` for a unit that is gone.
 #[derive(Default)]
 pub(super) struct TileOccupancy {
-    pub terrain: i32,
+    pub terrain: TerrainType,
     pub units: Vec<Option<UnitHandle>>,
 }
 
@@ -1961,7 +1961,7 @@ pub(super) fn is_tile_unblocked(
     unit_class: i32,
     tile: TileOccupancy,
 ) -> bool {
-    if tile.terrain == UU_TERRAIN_SPACE {
+    if tile.terrain == TerrainType::SPACE {
         return false;
     }
     let check = StandingCheck { player, unit_type: unit_class, ignore_owner: true };
@@ -2130,7 +2130,7 @@ pub(super) fn place_on_tile(
                             class: me.and_then(|m| m.0.class_obj),
                             unit: obj,
                         }))
-                        || (class_obj.is_some() && cls.terrain(0xe));
+                        || (class_obj.is_some() && cls.terrain(TerrainType::FOREST));
                     other_size = if moves { 0.0 } else { 1.0 };
                 }
                 let distance = Ge2DPoint { x: out[0], y: out[1] }.distance_to_squared(Ge2DPoint { x: p[0], y: p[1] });

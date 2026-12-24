@@ -11,6 +11,7 @@
 // the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::TerrainType;
 use crate::ids::{PlayerHandle, SoundObjectHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use std::os::raw::c_uchar;
 use std::sync::{
@@ -1618,15 +1619,16 @@ fn apply_class(
             }
         }
         Terrain => {
-            if effects::terrain_type_valid(e.terrain_type) {
+            let terrain = TerrainType::new(e.terrain_type);
+            if effects::terrain_type_valid(terrain) {
                 if let Some(u) = records.fields(upgrade) {
-                    u.terrain_mask = effects::terrain_mask(u.terrain_mask, e.terrain_type, e.value != 0.);
+                    u.terrain_mask = effects::terrain_mask(u.terrain_mask, terrain, e.value != 0.);
                 }
                 // The set may alias the direct target. Its stricter comparison runs last.
                 for unit_type in records.unit_types_in_set(e.unit_set as u32) {
                     let slot = records.class_upgrade(ClassTarget { player, unit_type });
                     if let Some(u) = records.fields(slot) {
-                        u.terrain_mask = effects::terrain_mask(u.terrain_mask, e.terrain_type, e.value == 1.);
+                        u.terrain_mask = effects::terrain_mask(u.terrain_mask, terrain, e.value == 1.);
                     }
                 }
             }
@@ -1688,8 +1690,8 @@ fn apply_class(
 /// `EETechCaptureUpgrade`'s block: its size, then the record's bytes before `is_initialized`, with zeroes for the
 /// two media counts it had.
 pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
-    // Serialize EeUnitsUnitClassUpgradeFields up to is_initialized in the exact C ABI
-    // (32-bit long, little-endian, 0xE4 = 228 bytes) layout expected by golden_cpp.txt.
+    // Serialize EeUnitsUnitClassUpgradeFields up to is_initialized in the original's layout (32-bit long,
+    // little-endian, 0xE4 = 228 bytes) layout expected by golden_cpp.txt.
     let mut out = Vec::with_capacity(4 + 228);
     out.extend_from_slice(&228u32.to_le_bytes());
     for v in [

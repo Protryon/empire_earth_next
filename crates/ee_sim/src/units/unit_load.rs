@@ -11,8 +11,10 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::save_versions::LoadSource;
+use crate::unit_ids::EEUnitActionID;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::goals::EeUnitsGoalQueue;
@@ -347,7 +349,9 @@ pub fn unit_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields, unit: &
 }
 
 fn unit_load_rest(host: &mut impl SaveIo, unit: &mut EeUnitsUnitFields) -> i32 {
-    let status = host.read_ulong(&mut unit.resource_type);
+    let mut kind = unit.resource_type.saved();
+    let status = host.read_ulong(&mut kind);
+    unit.resource_type = ResourceType::from_saved(kind);
     if status != 0 {
         return status;
     }
@@ -767,7 +771,7 @@ impl SavedPose {
 }
 
 impl RecordUpdate<(UnitHandle, LoadSource)> for SavedPose {
-    type Output = Option<i64>;
+    type Output = Option<EEUnitActionID>;
     fn apply(self, world: &mut crate::World, (unit, source): (UnitHandle, LoadSource)) -> Self::Output {
         RecordEdit::Scale { saved: self.scale, source }.apply(world, unit);
         if let Some(index) = self.launcher {
@@ -777,7 +781,7 @@ impl RecordUpdate<(UnitHandle, LoadSource)> for SavedPose {
         let action = self.action?;
         let view = crate::world::view::UnitView::from_world_handle(world, unit)?;
         let class = view.class_in(world)?;
-        saved_action(action, |id| crate::units::script::class_action(world, class.unit_class(), id as i32).is_some())
+        saved_action(action, |action| crate::units::script::class_action(world, class.unit_class(), action).is_some())
     }
 }
 
@@ -1054,8 +1058,12 @@ pub(super) fn saved_scale(saved: f32, scenario: bool, class: impl FnOnce() -> Op
         saved
     }
 }
-pub(super) fn saved_action(action: u32, find: impl FnOnce(u32) -> bool) -> Option<i64> {
-    find(action).then_some(if action == 0 { 5000 } else { i64::from(action as i32) })
+/// The action a saved unit starts again, if its class still has it. A unit saved without one idles.
+pub(super) fn saved_action(saved: u32, find: impl FnOnce(EEUnitActionID) -> bool) -> Option<EEUnitActionID> {
+    match EEUnitActionID::from_id(saved).filter(|&action| find(action))? {
+        EEUnitActionID::kActionInvalid => Some(EEUnitActionID::kActionIdle),
+        action => Some(action),
+    }
 }
 
 /// A closed path flag means the tile belongs to the pending list. The original

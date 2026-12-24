@@ -1,12 +1,11 @@
 //! The unit picker's bodies (was EEUnitPicker.cpp; game core lane round 9): its walks' host (ee_gfx pick_walk.rs's
-//! questions of the units, the classes and the picker), Contains, the pick's reference, AddUnit's entry,
-//! Clear, Reset and the fog factor. Each C++ call or member is a case of EEUnitPicker.cpp's `EEPickerOp` (chained
-//! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
+//! questions of the units, the classes and the picker), Contains, the pick's reference, AddUnit's entry, Clear, Reset
+//! and the fog factor. Only a game with a window runs these.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 use ee_data::unit_roles::Role;
-use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
-use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
+use ee_render::view::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
+use ee_render::view::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::{ClassId, UnitHandle, UnitHandleKey};

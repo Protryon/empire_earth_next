@@ -2,7 +2,7 @@
 //! uses typed reads and orders and has no numeric operation dispatcher.
 use super::*;
 
-// ---- the host's ops (ee_screenscpp_icon_bar(bar, op, a, b, f)): units are handles (0: none), f the op's floats.
+// ---- the trace's calls (op, a, b, f): units are handles (0: none), f the op's floats.
 /// -> the local player's selected group's unit count (-1: no group).
 pub const EE_SCREENS_IB_OP_GROUP_COUNT: u32 = 0;
 /// (i) -> the group's unit i.
@@ -306,7 +306,7 @@ impl IconBar {
     }
 }
 
-/// The op as the shared control host's (`EEUIRustControl`, `ee_screenscpp_hud_ctl`): the toolkit's calls it answers
+/// The op as the shared control host's (hud_ctl.rs): the toolkit's calls it answers
 /// itself (dirty, the rectangles, the base's draws, the mouse's release) as its ops, the others as the class's own
 /// (`EE_SCREENS_HC_CLASS + op`, `RustOp`); with its a.
 pub fn hud_op(op: u32, a: i64) -> (u32, i64) {

@@ -10,6 +10,7 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::tech_consts::EEAreaEffectKind;
@@ -227,7 +228,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
         id: u.id(),
         hit_points: u.hit_points() as i32,
         resource_amount: u.resource_amount() as i32,
-        resource_type: u.resource_type() as i32,
+        resource_type: u.resource_type(),
         valid: u8::from(u.valid()),
         has_tile: u8::from(u.tile_in(w).is_some()),
         has_tile_node: u8::from(u.has_tile_node()),
@@ -332,9 +333,8 @@ impl<'w> Terrain<'w> {
         Self { world, classes: world.unit_classes(), map: world.map() }
     }
 
-    pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
-        let terrain = tile_in(self.map?, tile)?.terrain_type();
-        (terrain >= 0).then_some(terrain)
+    pub fn terrain(&self, tile: [i32; 2]) -> Option<TerrainType> {
+        Some(tile_in(self.map?, tile)?.terrain_type()).filter(|t| t.raw() >= 0)
     }
 
     pub(super) fn shore_tiles(self, continent: Option<AreaHandle>) -> Vec<Tile> {
@@ -407,7 +407,7 @@ mod game {
     impl<'w> Terrain<'w> {
         pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
             let class = super::SiteClass(index).select_in(self.world);
-            move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.terrain_types[t as usize])
+            move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.terrain_types[t.index()])
         }
     }
 
@@ -448,7 +448,7 @@ mod tests {
         cm.width = 1;
         cm.height = 1;
         cm.continent_ids = Some(Box::new([1]));
-        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, AreaHandle::from_raw(11)];
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(AreaHandle::fixture(11))];
         let tile = [0, 0];
         let missing = [-1, 0];
         assert!(citizen_connected(
@@ -477,7 +477,7 @@ mod tests {
         cm.height = 2;
         cm.continent_ids = Some(Box::new([1, 1, 2, 2]));
         cm.tables_mut().tables[EeAStarCmTable::Continents as usize] =
-            vec![None, AreaHandle::from_raw(11), AreaHandle::from_raw(22)];
+            vec![None, Some(AreaHandle::fixture(11)), Some(AreaHandle::fixture(22))];
         let mut land = Box::<objects::EeAStarContinentObj>::default();
         land.rec.id = 1;
         land.rec.category = 1;
@@ -757,11 +757,11 @@ mod tests {
         map.reserve_tiles(1);
         map.reset_grid(1);
         map.set_grid_slot(0, 0, Some(0));
-        map.tile_mut(0, 0).unwrap().set_terrain_type(7);
+        map.tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::new(7));
         w.install_map(map);
         let map = w.map().unwrap();
         let tile = tile_in(map, [0, 0]).unwrap();
-        assert_eq!(tile.terrain_type(), 7);
+        assert_eq!(tile.terrain_type(), TerrainType::new(7));
         assert!(tile.units().is_empty());
         assert!(tile_in(map, [-1, 0]).is_none());
     }

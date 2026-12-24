@@ -3,6 +3,7 @@
 
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+use ee_sim::ids::PlayerId;
 
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
@@ -78,8 +79,8 @@ impl Effect2DHost for Host {
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.unit
     }
-    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: u32) -> bool {
-        self.calls.push(format!("area {area_type} {} {} {player}", at.x, at.y));
+    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool {
+        self.calls.push(format!("area {area_type} {} {} {}", at.x, at.y, player.raw()));
         self.covered.iter().any(|&(a, b)| (a - at.x).abs() < 1e-4 && (b - at.y).abs() < 1e-4)
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {

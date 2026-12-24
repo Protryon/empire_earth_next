@@ -3,6 +3,7 @@
 //! can run without retaining an arena borrow.
 
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::graphic_effects::GraphicEffectId;
@@ -45,11 +46,6 @@ const CIV_POWER_FLAMING_ARROWS: i64 = 0x26;
 const CIV_POWER_CRUSADERS: i64 = 0x29;
 const CIV_POWER_EMISSARIES: i64 = 0x2b;
 const CIV_POWER_ADAPTATION: i64 = 0x39;
-const ACTION_IDLE: i64 = 5000;
-const ACTION_CIRCLE: i64 = 1008;
-const ACTION_CHECK_RANGE: i64 = 2013;
-const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
-const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 
 const TECH_WALL_SPACE: i64 = ee_data::known::tech::B_WALL_SPACE as i64;
 const TECH_GATE_SPACE: i64 = ee_data::known::tech::B_GATE_SPACE as i64;
@@ -79,7 +75,7 @@ fn split_upgrade(upgrade: u32) -> (u32, u32) {
 
 #[derive(Debug, PartialEq)]
 pub(super) enum WallState {
-    GateCommand(i32),
+    GateCommand(EEUnitActionID),
     Animation(i32),
 }
 
@@ -93,7 +89,7 @@ pub(super) fn wall_state(
     if class.fields.category == EEUnitCategory::kUnitCategoryGate {
         let command = old.and_then(|u| u.complex.command);
         let action = crate::units::script::action_kind_in(&w.scripts, command);
-        Some(WallState::GateCommand(action.unwrap_or(0) as i32))
+        Some(WallState::GateCommand(action.unwrap_or_default()))
     } else if class.fields.is_wall {
         Some(WallState::Animation(old.map_or(0, |u| u.complex.animation as i32)))
     } else {
@@ -775,14 +771,14 @@ pub trait UbHost {
     fn energy_wall(&mut self, unit: Option<UnitHandle>, gate: bool, sim_world: &mut crate::World);
     fn add_unseen(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
 
-    fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World);
+    fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World);
     fn action_changed(
         &mut self,
         class: Option<UnitClassHandle>,
         unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     );
-    fn restart_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World);
+    fn restart_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World);
     fn assign_farm(
         &mut self,
         worker: Option<UnitHandle>,
@@ -935,11 +931,15 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
     if new.is_some() {
         let converted_building = if let Some(new_class) = building {
             if !new_class.wall || new_class.tower {
-                h.start_action(new, ACTION_IDLE, sim_world);
+                h.start_action(new, EEUnitActionID::kActionIdle, sim_world);
             }
             Some(class.handle)
         } else {
-            let action = if class.has_role(Role::Airplane) { ACTION_CIRCLE } else { ACTION_IDLE };
+            let action = if class.has_role(Role::Airplane) {
+                EEUnitActionID::kActionCircle
+            } else {
+                EEUnitActionID::kActionIdle
+            };
             h.start_action(new, action, sim_world);
             None
         };
@@ -1424,7 +1424,11 @@ pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, farm: u32, worker: u32, sim_worl
     h.assign_farm(unit, target, repair_owner, sim_world);
     h.restart_action(
         unit,
-        if repair_owner.is_none() { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE },
+        if repair_owner.is_none() {
+            EEUnitActionID::kActionMoveToResource
+        } else {
+            EEUnitActionID::kActionMoveToRepairSite
+        },
         sim_world,
     );
 }
@@ -1452,7 +1456,7 @@ fn restart_attack<H: UbHost + ?Sized>(
         h.replace_goal_target(goal, [old, target], sim_world);
     }
     h.reset_path(unit, sim_world);
-    h.restart_action(unit, ACTION_CHECK_RANGE, sim_world);
+    h.restart_action(unit, EEUnitActionID::kActionCheckRange, sim_world);
 }
 
 /// `EEFindNewTargetNearOld(unit, target)`: another piece of a linked target (wall, gate), else the nearest living
@@ -1605,8 +1609,7 @@ impl WaitingWorkers for super::uu_cases::View<'_> {
         let w = self.0;
         let u = w.units().get_by_handle(unit)?;
         let complex = w.units().get(u.unit.complex_unit?)?;
-        const WAIT_FOR_OPEN_POSITION: u32 = 4026;
-        if script::command_kind(w, complex.complex.command) != WAIT_FOR_OPEN_POSITION {
+        if script::command_kind(w, complex.complex.command) != EEUnitActionID::kActionWaitForOpenPosition {
             return None;
         }
         let goal = complex.complex.goal_state?;
@@ -1895,7 +1898,7 @@ pub fn unit_graphic(world: &crate::World, unit: Option<UnitHandle>) -> Option<Gr
     if kinds & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 && unit.complex.is_foundation {
         return foundation_graphic(world, unit.rts.player, unit.unit.unit_class.and_then(|id| world.class(id)));
     }
-    world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.stats)).expect("live class upgrade").links.model
+    world.upgrade(unit.unit.stats).expect("live class upgrade").links.model
 }
 
 /// Model attachment and sound follow the complex link, but use the source
@@ -2241,9 +2244,7 @@ pub mod game {
                     WallState::Animation(index) => {
                         cu_body::set_animation(&mut host, new, i64::from(index), -1, false, sim_world)
                     }
-                    WallState::GateCommand(action) => {
-                        cu_body::start_action(&mut host, new, i64::from(action), sim_world)
-                    }
+                    WallState::GateCommand(action) => cu_body::start_action(&mut host, new, action, sim_world),
                 }
             }
         }
@@ -2286,7 +2287,7 @@ pub mod game {
             }
         }
 
-        fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
+        fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
             crate::units::uai_fwd_view::start_action(self.owner, unit, action, sim_world);
         }
         fn action_changed(
@@ -2297,7 +2298,7 @@ pub mod game {
         ) {
             crate::units::uck_kinds::game::action_for_owner(self.owner, class, unit, sim_world)
         }
-        fn restart_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
+        fn restart_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
             self.start_action(unit, action, sim_world);
             // Starting the action may change the unit's class. Resolve the
             // class and its notification dispatch from one fresh snapshot.

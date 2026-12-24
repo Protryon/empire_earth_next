@@ -9,10 +9,13 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
@@ -638,8 +641,8 @@ impl<'t> UnitView<'t> {
     pub fn resource_amount(&self) -> i64 {
         self.unit_fields().resource_amount as i64
     }
-    pub fn resource_type(&self) -> u64 {
-        self.unit_fields().resource_type as u64
+    pub fn resource_type(&self) -> ResourceType {
+        self.unit_fields().resource_type
     }
     pub fn hidden_flags(&self) -> HiddenFlags {
         self.need_unit();
@@ -750,7 +753,7 @@ impl<'t> UnitView<'t> {
         self.complex_fields().command
     }
     /// `mCommand ? mCommand->mType : 0`
-    pub fn command_type(&self) -> u32 {
+    pub fn command_type(&self) -> EEUnitActionID {
         crate::units::script::command_kind(self.world, self.complex_fields().command)
     }
     /// Number of queued waypoints in the unit's movement path.
@@ -1197,7 +1200,7 @@ impl<'t> PlayerView<'t> {
     }
     /// [`Self::key`] as an integer, for the callers that still pass one.
     pub fn handle(&self) -> u64 {
-        self.player.as_handle() as u64
+        self.player.handle().raw_u64()
     }
     pub fn key(&self) -> PlayerHandle {
         self.player.handle()
@@ -1225,6 +1228,10 @@ impl<'t> PlayerView<'t> {
     /// `player_id` (the index into another player's `enemies`)
     pub fn id(&self) -> u32 {
         self.player().rts.player_id as u32
+    }
+    /// [`PlayerView::id`] by type.
+    pub fn player_id(&self) -> Option<crate::ids::PlayerId> {
+        crate::ids::PlayerId::from_index(self.id() as usize)
     }
     /// `slot` (the lobby slot, 0xff none)
     pub fn slot(&self) -> u8 {
@@ -1334,7 +1341,7 @@ impl<'t> PlayerView<'t> {
 mod header;
 use header::HeaderRef;
 pub(crate) use header::Publication;
-pub use header::{Header, HeaderReaders, HeaderValue, PublishedWorld};
+pub use header::{Header, HeaderValue, PublishedWorld};
 
 /// Published fields and numeric identities. To follow live links, bind the
 /// header to the borrowed world with [WorldView::in_arena].
@@ -1382,6 +1389,10 @@ impl<'t> WorldView<'t> {
     /// `current_player` (the local player's index)
     pub fn current_player_index(&self) -> i64 {
         self.records.fields().current_player as i64
+    }
+    /// [`WorldView::current_player_index`] by type; none before a game has its local player.
+    pub fn current_player_id(&self) -> Option<crate::ids::PlayerId> {
+        crate::ids::PlayerId::from_index(usize::try_from(self.current_player_index()).ok()?)
     }
     /// Read an installed slot by index, even when a different player is published there.
     pub fn player_in(&self, world: &'t crate::World, index: usize) -> Option<PlayerView<'t>> {
@@ -1683,8 +1694,8 @@ impl<'t> TileView<'t> {
         self.tile.key()
     }
     /// `terrain_type`
-    pub fn terrain_type(&self) -> i64 {
-        i64::from(self.tile.terrain_type())
+    pub fn terrain_type(&self) -> TerrainType {
+        self.tile.terrain_type()
     }
     /// `height`
     pub fn height(&self) -> f32 {

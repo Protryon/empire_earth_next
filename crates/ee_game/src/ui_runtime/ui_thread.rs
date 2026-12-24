@@ -4,6 +4,7 @@
 //! It is decisions over host calls ([`MessageHost`]): the forms, the graphics thread, the locks and the thread object
 //! are asked in the original's order, as often as the original asked them. The live host is in `ui_message_calls.rs`.
 
+use crate::gamecpp::session_objs::{ClientNotice, SessionId};
 use crate::iced_ui::ScreenId;
 use crate::input::mouse_modes::MouseMode;
 use crate::menu::chat_log::ChatLogEntry;
@@ -13,6 +14,7 @@ use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::{QueuedDialog, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::app::options_fields::SlotField;
+use ee_sim::ids::LobbySeat;
 use ee_sim::World;
 
 /// The locks a message is handled under.
@@ -25,13 +27,15 @@ pub(crate) enum UiLock {
 /// What changed in the lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LobbyUpdate {
-    /// A slot's one value, or (`None`) its whole row.
+    /// A seat's one value, or (`None`) its whole row.
     Player {
-        slot: i32,
+        seat: LobbySeat,
         field: Option<SlotField>,
     },
     Options,
     Form,
+    /// What a network client learned of its connection.
+    Client(SessionId, ClientNotice),
 }
 
 /// What the message switch asks of the UI thread's object, its forms and the game.

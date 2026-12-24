@@ -67,8 +67,6 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32, sim_world: &mut ee_sim:
     ctx.target = sim_world.units().id_of_handle(u);
 }
 
-// ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
-
 /// The picture's file: on the data path, else below the startup folder.
 fn map_file(name: &[u8]) -> Option<ee_base::fs::spec::TempSpec> {
     use ee_base::fs::path_obj::FsPath;

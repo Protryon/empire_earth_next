@@ -1,4 +1,6 @@
 use super::*;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use crate::units::hidden::HiddenFlags;
@@ -341,7 +343,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     assert!(matches!(start, Some(DepartureStart::OffMap { tile: None, player: None })));
     assert_eq!(world.units().get(id).unwrap().unit.hit_points, 5);
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.links.death_sound = crate::ids::SoundObjectHandle::from_raw(55);
+    stats.links.death_sound = Some(crate::ids::SoundObjectHandle::fixture(55));
     let stats = world.register_upgrade(stats);
     world.units_mut().get_mut(id).unwrap().unit.stats = Some(stats);
     assert!(matches!(
@@ -417,7 +419,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     let mut resource = Unit::new(true);
     resource.unit.stats = stats;
     resource.unit.resource_amount = 10;
-    resource.unit.resource_type = 2;
+    resource.unit.resource_type = ResourceType::FOOD;
     resource.unit.unit_class = Some(class);
     resource.rts.player = Some(mine);
     let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
@@ -454,7 +456,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     let (idx, _) = map.take_next_tile(0.0).unwrap();
     map.set_grid_slot(0, 0, Some(idx));
     let tile = map.tile_mut(0, 0).unwrap();
-    tile.set_terrain_type(0);
+    tile.set_terrain_type(TerrainType::LAND);
     tile.resize_visibility(1);
     tile.set_visibility_word(0, 1 << 16);
     world.install_map(map);
@@ -469,7 +471,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     assert!(!visible_tree(&world), "hidden resource");
     world.player_mut(mine).unwrap().rts.sees_all = true;
     assert!(visible_tree(&world));
-    world.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TERRAIN_DEEP_WATER as i32);
+    world.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
     assert!(!land(&world, &resource));
 
     let ship = ClassId::new(3);

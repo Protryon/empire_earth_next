@@ -9,6 +9,8 @@
 //! Simulation input: every float operation is the C++'s, in its order (RUST_PLAN 2.1); unsigned arithmetic wraps as
 //! the C++'s `unsigned long` did.
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::rmap::generator::aoi_noise;
 use crate::rmap::map::{Feature, Object, Rect};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, um_cos, um_sin, Point};
@@ -23,15 +25,6 @@ const RING_SCALE: f32 = 0.35355338;
 const ELEVATION_OFFSET: f32 = -10.0;
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): a terrain's ambient unit chance is a percentage.
 const HEIGHT_EPSILON: f32 = 0.01;
-
-const TERRAIN_CLIFF: i32 = 9;
-const TERRAIN_SPACE: i32 = 12;
-
-const RESOURCE_FOOD: i32 = 2;
-const RESOURCE_WOOD: i32 = 3;
-const RESOURCE_STONE: i32 = 4;
-const RESOURCE_GOLD: i32 = 5;
-const RESOURCE_IRON: i32 = 6;
 
 const MAP_PLANETS: u32 = 4;
 const MAP_EARTH_OR_MARS: u32 = 8 | 0x10;
@@ -181,7 +174,7 @@ pub struct EeRmapGameLists<'a> {
 /// A map tile as the passes read it (`EETile`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeRmapGameTile {
-    pub terrain_type: i32,
+    pub terrain_type: TerrainType,
     pub height: f32,
 }
 
@@ -350,7 +343,7 @@ impl PaintScan<'_> {
                 let highest = highest_corner(x, y, &mut z);
                 (terrain, if highest >= 0.0 { -unit } else { highest })
             } else {
-                if tile.height < 0.0 || tile.terrain_type == TERRAIN_SPACE {
+                if tile.height < 0.0 || tile.terrain_type == TerrainType::SPACE {
                     continue;
                 }
                 let mut value = value_at();
@@ -384,11 +377,11 @@ pub trait GameHost: Tiles {
     /// `gUnitClassTable[class]`: `None` when NULL (or past the table).
     fn unit_class(&mut self, class: u32) -> Option<EeRmapGameClass>;
     /// `terrain_types[terrain_type]` of the class.
-    fn class_allows_terrain(&mut self, class: u32, terrain_type: i32) -> bool;
+    fn class_allows_terrain(&mut self, class: u32, terrain_type: TerrainType) -> bool;
     /// `(*mGamePlayers)[player]->mMaxStartingCitizens`.
     fn max_starting_citizens(&mut self, player: u32, sim_world: &crate::World) -> i32;
     /// `CreateUnitAtPoint` for `(*mGamePlayers)[owner]`; a complex unit is built and paid for. Returns the resource
-    /// type (food 2 .. iron 6) of a new resource unit with an amount, else -1.
+    /// type (one of the five of a stock) of a new resource unit with an amount.
     fn create_unit_at_point(
         &mut self,
         owner: u32,
@@ -397,7 +390,7 @@ pub trait GameHost: Tiles {
         y: f32,
         heading: f32,
         sim_world: &mut crate::World,
-    ) -> i32;
+    ) -> Option<ResourceType>;
     /// `CreateUnitAtTile` for `(*mGamePlayers)[owner]`.
     fn create_unit_at_tile(
         &mut self,
@@ -559,14 +552,14 @@ impl<'a> Game<'a> {
     }
 
     /// The resource terrain under a new resource unit (`PlaceFeatures`' switch): -1 for none.
-    fn resource_texture(&self, resource_type: i32) -> Option<i32> {
+    fn resource_texture(&self, resource_type: ResourceType) -> Option<i32> {
         let t = &self.s.resource_terrain_texture;
         match resource_type {
-            RESOURCE_FOOD => Some(t[3]),
-            RESOURCE_WOOD => Some(t[2]),
-            RESOURCE_STONE => Some(t[0]),
-            RESOURCE_GOLD => Some(t[1]),
-            RESOURCE_IRON => Some(t[6]),
+            ResourceType::FOOD => Some(t[3]),
+            ResourceType::WOOD => Some(t[2]),
+            ResourceType::STONE => Some(t[0]),
+            ResourceType::GOLD => Some(t[1]),
+            ResourceType::IRON => Some(t[6]),
             _ => None,
         }
     }
@@ -741,7 +734,7 @@ impl<'a> Game<'a> {
                 let mut y = bottom;
                 while y < top && result {
                     result = match host.tile(x, y, sim_world) {
-                        Some(t) => t.height >= 0.0 && t.terrain_type != TERRAIN_SPACE,
+                        Some(t) => t.height >= 0.0 && t.terrain_type != TerrainType::SPACE,
                         None => false,
                     };
                     y = y.wrapping_add(1);
@@ -812,7 +805,7 @@ impl<'a> Game<'a> {
             let mut y = 0.0f32;
             while y < self.s.grid_size as f32 {
                 let (tx, ty) = (floor(x) as u32, floor(y) as u32);
-                if host.tile(tx, ty, sim_world).is_some_and(|t| t.terrain_type == TERRAIN_CLIFF) {
+                if host.tile(tx, ty, sim_world).is_some_and(|t| t.terrain_type == TerrainType::CLIFF) {
                     self.claimed_tiles.set(tx, ty, 1);
                 }
                 y += 1.0;
@@ -955,7 +948,7 @@ impl<'a> Game<'a> {
         for x in 0..=extent {
             for y in 0..=extent {
                 let Some(tile) = host.tile(x, y, sim_world) else { continue };
-                if tile.height < 0.0 || tile.terrain_type == TERRAIN_SPACE {
+                if tile.height < 0.0 || tile.terrain_type == TerrainType::SPACE {
                     continue;
                 }
                 let t = (1.0 - y as f32 / e
@@ -1022,7 +1015,7 @@ impl<'a> Game<'a> {
         sim_world: &mut crate::World,
     ) {
         let resource = host.create_unit_at_point(owner, class, x, y, angle, sim_world);
-        if let Some(texture) = self.resource_texture(resource) {
+        if let Some(texture) = resource.and_then(|resource| self.resource_texture(resource)) {
             if texture != -1 {
                 host.paint_terrain(floor(x), floor(y), texture, sim_world);
             }
@@ -1197,14 +1190,14 @@ impl<'a> Game<'a> {
                 continue;
             }
             match host.tile(x, y, sim_world) {
-                Some(t) if t.terrain_type != TERRAIN_CLIFF => {}
+                Some(t) if t.terrain_type != TerrainType::CLIFF => {}
                 _ => continue,
             }
             let heading = if random_heading { self.random.generate() * 6.2831855 - 3.1415927 } else { 3.1415927 };
             host.create_unit_at_tile(0, class, x as i32, y as i32, heading, sim_world);
             // the tile as it is after the unit went on it
-            let terrain_type = host.tile(x, y, sim_world).map_or(TERRAIN_SPACE, |t| t.terrain_type);
-            if texture != -1 && terrain_type != TERRAIN_SPACE && self.tile_value(x, y) < TILE_CLIFF {
+            let terrain_type = host.tile(x, y, sim_world).map_or(TerrainType::SPACE, |t| t.terrain_type);
+            if texture != -1 && terrain_type != TerrainType::SPACE && self.tile_value(x, y) < TILE_CLIFF {
                 host.paint_terrain(x as i32, y as i32, texture, sim_world);
             }
         }

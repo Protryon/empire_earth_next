@@ -12,7 +12,10 @@ use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, UnitHandle, UnitId};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::{Map, TileView, UnitView, WorldView};
 
@@ -187,10 +190,6 @@ const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
 const TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
 const TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
-pub(crate) const RESOURCE_WOOD: i64 = 3;
-const TERRAIN_DEEP_WATER: i64 = 1;
-const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
-const ACTION_IDLE: u32 = 5000;
 /// the path goals' full hit point fraction (.rdata 0x439ff4)
 const FULL: f32 = 1.0;
 
@@ -250,7 +249,7 @@ pub(crate) struct Mover {
     pub foundation: bool,
     pub active_group: Option<GroupId>,
     pub collision_radius: f32,
-    pub command_type: u32,
+    pub command_type: EEUnitActionID,
     pub velocity: f32,
     pub domains: Domains,
     /// `None`: no class
@@ -271,7 +270,7 @@ pub(crate) fn crowd_step(
     if u.active_group.is_some() && u.active_group == walker_group && u.collision_radius < FULL {
         return 0;
     }
-    if u.command_type != ACTION_IDLE && u.command_type != ACTION_ATTACK_ENEMY_UNIT {
+    if u.command_type != EEUnitActionID::kActionIdle && u.command_type != EEUnitActionID::kActionAttackEnemyUnit {
         return 0;
     }
     if u.collision_radius >= FULL && walker_small {
@@ -341,7 +340,7 @@ pub(crate) fn storm_map(world: &crate::World) -> Option<&Map> {
 }
 
 struct TileFacts {
-    terrain: i32,
+    terrain: TerrainType,
     ai: i32,
     height: f32,
     step: f32,
@@ -529,7 +528,7 @@ fn walker_sphere(world: &crate::World, w: &UnitView<'_>) -> f32 {
     w.class_in(world).map_or(0.0, |c| c.unit_class().fields.inner_collision_sphere)
 }
 
-fn can_move_on_terrain(world: &crate::World, w: &UnitView<'_>, terrain: i32) -> bool {
+fn can_move_on_terrain(world: &crate::World, w: &UnitView<'_>, terrain: TerrainType) -> bool {
     let Some(c) = w.class_in(world) else { return false };
     let stats = w.stats();
     crate::units::cls_answers::can_move_on_terrain(
@@ -542,13 +541,12 @@ fn can_move_on_terrain(world: &crate::World, w: &UnitView<'_>, terrain: i32) -> 
 /// `EEAIHasResourceUnit`: the wood kind of the first wood unit on a tile not in deep water, 0 if none.
 pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_>>) -> i32 {
     let Some(tl) = tl else { return 0 };
-    if tl.terrain_type() == TERRAIN_DEEP_WATER {
+    if tl.terrain_type() == TerrainType::DEEP_WATER {
         return 0;
     }
     for u in tl.units_in(world).flatten() {
         let Some(c) = u.class_in(world) else { continue };
-        let r: i32 = c.unit_class().fields.resource_type;
-        if r as i64 == RESOURCE_WOOD {
+        if c.unit_class().fields.resource_type == ResourceType::WOOD {
             return resource_kind(c.unit_type());
         }
     }
@@ -591,13 +589,13 @@ impl View for SearchView<'_> {
         note_bool(self, Q_HAS_TILE, x, y, answer, 0, 0)
     }
 
-    fn terrain(&mut self, x: i32, y: i32) -> i32 {
+    fn terrain(&mut self, x: i32, y: i32) -> TerrainType {
         #[cfg(test)]
         if !self.terrain_rows.is_empty() {
-            return i32::from(self.terrain_rows[y as usize][x as usize]);
+            return TerrainType::new(i32::from(self.terrain_rows[y as usize][x as usize]));
         }
-        let a = self.tile_facts(x, y).map_or(0, |tile| tile.terrain);
-        note(self, Q_TERRAIN, x, y, a, 0, 0)
+        let a = self.tile_facts(x, y).map_or_else(TerrainType::default, |tile| tile.terrain);
+        TerrainType::new(note(self, Q_TERRAIN, x, y, a.raw(), 0, 0))
     }
 
     fn is_edge(&mut self, x: i32, y: i32) -> bool {
@@ -646,15 +644,15 @@ impl ModView for SearchView<'_> {
         note(self, Q_TILE_FLAG, x, y, answer, 0, 0)
     }
 
-    fn can_move_on(&mut self, walker: Option<UnitId>, terrain: i32) -> bool {
+    fn can_move_on(&mut self, walker: Option<UnitId>, terrain: TerrainType) -> bool {
         #[cfg(test)]
         if !self.terrain_rows.is_empty() {
-            return terrain == 0;
+            return terrain == TerrainType::LAND;
         }
         let world = self.world;
         let (a, id) =
             self.walker(walker).map_or((false, 0), |w| (can_move_on_terrain(world, &w, terrain), w.id() as i32));
-        note_bool(self, Q_CAN_MOVE_ON, terrain, 0, a, id, 0)
+        note_bool(self, Q_CAN_MOVE_ON, terrain.raw(), 0, a, id, 0)
     }
 
     fn are_passable(&mut self, walker: Option<UnitId>, x: i32, y: i32, skip: Skip) -> bool {

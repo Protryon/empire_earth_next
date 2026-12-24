@@ -318,7 +318,7 @@ mod tests {
         let mut bytes = cmd.fields();
         assert!(matches!(
             decode_order(&Record::new(kind, &mut bytes), kind),
-            Some(Order::AttackUnit { target: u32::MAX, queued: true, convert: false })
+            Some(Order::AttackUnit { target, queued: true, convert: false }) if target.raw() == u32::MAX
         ));
     }
 

@@ -25,7 +25,7 @@ crate::menu::menu_event::screen_events! {
     }
 }
 
-/// The traces' host calls (`ee_screenscpp_se` on the event's form, the editor's, and entity).
+/// The traces' host calls, by number (on the event's form, the editor's, and entity).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Op {
     /// -> the entity's control id.

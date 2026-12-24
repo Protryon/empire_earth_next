@@ -247,12 +247,11 @@ pub(super) fn save(
 /// has installed the players and cleared the previous world.
 pub(super) fn restore_world(saved: SavedWorld, sim_world: &mut ee_sim::World) -> ee_sim::app::teams::Teams {
     let f = saved.fields;
-    crate::gamecpp::records::edit_state_options(|o| {
-        o.wonders_for_victory = f.number_of_wonders_to_win;
-        o.unit_limit = f.population_limit;
-        o.victory = f.victory_enabled;
-        o.cheat_codes = f.cheats_enabled;
-    });
+    let options = &mut sim_world.staged_game.options.fields;
+    options.wonders_for_victory = f.number_of_wonders_to_win;
+    options.unit_limit = f.population_limit;
+    options.victory = f.victory_enabled;
+    options.cheat_codes = f.cheats_enabled;
     let staged = &mut sim_world.staged_game.fields;
     staged.time_of_day = f.time_of_day;
     staged.c4fa = f.c36;
@@ -546,7 +545,7 @@ impl WorldHost for PwCtx<'_> {
             hit_points: f.hit_points as i32,
             tile_x: r.tile_x as i32,
             tile_y: r.tile_y as i32,
-            resource_type: f.resource_type as u32,
+            resource_type: f.resource_type.saved(),
             resource_amount: f.resource_amount as i32,
             is_complex: complex,
             ..Default::default()
@@ -759,6 +758,7 @@ pub(super) fn install_tile_types(world: &mut ee_sim::World, map: Option<MapHandl
 mod tests {
     use super::*;
     use ee_sim::game_ids::EECalamityEnum as Calamity;
+    use ee_sim::game_ids::TerrainType;
 
     #[test]
     fn saved_tile_types_reach_the_staged_map_before_stranded_unit_checks() {
@@ -770,7 +770,7 @@ mod tests {
             m.reset_grid(1);
             let (i, _) = m.take_next_tile(0.0).unwrap();
             m.set_grid_slot(0, 0, Some(i));
-            m.tile_by_grid_index_mut(0).unwrap().set_terrain_type(9);
+            m.tile_by_grid_index_mut(0).unwrap().set_terrain_type(TerrainType::CLIFF);
             Some(world.install_map(m))
         };
         let staged = map();

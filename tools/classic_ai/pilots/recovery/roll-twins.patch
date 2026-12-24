@@ -1,0 +1,50 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -749,10 +749,10 @@
+ end
+
+ -- With a wall on the approach and an escort available, an idle
+--- siege factory can supply one ranged weapon. Keep normal hiring,
+--- ordinary requests and the current advance ahead of this purchase.
++-- siege factory can supply a pair. Wait for the first to finish
++-- and count any other guns already trained before buying a second.
+ local function wall_gun(view, memory, um, room)
+-    if view.era < ERA.bronze or view.time % 15000 >= 1050 or view.time < (um.gun_next or 0)
++    if view.era < ERA.bronze or view.time % 15000 >= 1050 or view.time < (um.piece_next or 0)
+         or room < 3 or not M.hire_for_jobs(memory) or view.army_count < 32
+         or view.army_strength <= view.threat_strength*2
+         or M.workers(view, memory) < RECOVERY then return end
+@@ -763,13 +763,15 @@
+     end
+     if not wall then return end
+     local guns = require("lib.tactics").SIEGE
+-    local best
++    local best, have = nil, 0
+     for _, class in ipairs(ai.keys(guns)) do
+-        if #ai.units{type = class, limit = 1} > 0 or M.in_production(view, class) then return end
++        have = have + #ai.units{type = class, limit = 2}
++        if have >= 2 or M.in_production(view, class) then return end
+         local t = M.class_tech(view, class)
+         if t and t.producible and not t.obsolete and (not best or t.epoch > best.epoch) then best = t end
+     end
+-    if not best then return end
++    if not best or view.time < (um.gun_next or 0) and
++        (have ~= 1 or not um.pair_due) then return end
+     local class = best.makes
+     local cost = M.cost(class)
+     local stock = ai.stock()
+@@ -816,10 +818,12 @@
+         if q.n == 0 then table.remove(queue, index) end
+     end
+     if delayed then um.gun_age = memory.rs.pending end
++    um.piece_next = view.time + 45000
++    um.pair_due = have == 0
+     um.gun_next = view.time + 300000
+     print(string.format("classic_lua fort.battery class=%s tech=%d army=%d wall=%d at=%d,%d"
+-        .. " spare=1 stock=%d/%d/%d/%d/%d share=%d pending=%d req=%d rates=%d/%d/%d/%d/%d cost=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d",
+-        class, live.id, view.army_count, wall.id, wall.x, wall.y, stock.food, stock.wood, stock.stone, stock.gold, stock.iron,
++        .. " spare=1 standing=%d stock=%d/%d/%d/%d/%d share=%d pending=%d req=%d rates=%d/%d/%d/%d/%d cost=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d",
++        class, live.id, view.army_count, wall.id, wall.x, wall.y, have, stock.food, stock.wood, stock.stone, stock.gold, stock.iron,
+         share, delayed and um.gun_age or 0, queue and 1 or 0,
+         view.income.food, view.income.wood, view.income.stone, view.income.gold, view.income.iron,
+         cost.food or 0, cost.wood or 0, cost.stone or 0, cost.gold or 0, cost.iron or 0,

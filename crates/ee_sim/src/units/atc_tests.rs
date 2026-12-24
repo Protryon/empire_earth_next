@@ -1,7 +1,7 @@
 //! atc.rs's tests: the bodies over a mock world of units (each a small number as its arena slot).
 
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
@@ -15,7 +15,7 @@ struct U {
     cargo_room: i64,
     cargo: Vec<UnitId>,
     family: i64,
-    command: i64,
+    command: EEUnitActionID,
     exiting: Option<UnitId>,
     tile: (i64, i64),
     loc: [f32; 3],
@@ -83,7 +83,7 @@ impl PlaneRecords for World {
     fn hit_points(&self, _: &crate::World, unit: UnitId) -> i32 {
         self.units[&unit.slot_index()].hp as i32
     }
-    fn command_type(&self, _: &crate::World, unit: UnitId) -> i64 {
+    fn command_type(&self, _: &crate::World, unit: UnitId) -> EEUnitActionID {
         self.units[&unit.slot_index()].command
     }
     fn family(&self, _: &crate::World, unit: UnitId) -> i64 {
@@ -147,7 +147,7 @@ impl World {
         self.clearance_at_release.push(self.units[&unit.slot_index()].clearance);
         self.unit(unit).refs -= 1;
         if let Some(plane) = self.idle_on_release.take() {
-            self.unit(plane).command = ACTION_IDLE;
+            self.unit(plane).command = EEUnitActionID::kActionIdle;
         }
         if let Some((control, airport)) = self.append_on_release.take() {
             add_airport(control, self, airport);
@@ -299,7 +299,7 @@ fn clearing_departures_observes_command_changes_made_by_release() {
         assert_eq!(queue_request(p, &mut w, u(1), u(n), 0), 0);
         w.unit(u(n)).clearance = true;
     }
-    w.unit(u(11)).command = ACTION_IDLE;
+    w.unit(u(11)).command = EEUnitActionID::kActionIdle;
     w.idle_on_release = Some(u(12));
     assert!(!clear_airport_queue(p, &mut w, u(1), -1));
     assert!(clear_airport_queue(p, &mut w, u(1), 0));
@@ -313,11 +313,11 @@ fn clearing_departures_observes_command_changes_made_by_release() {
 fn clear_airport_queue_drops_idle_planes_of_the_kind() {
     let (mut w, p) = world();
     w.unit(u(10)).family = FAMILY_BOMBER;
-    w.unit(u(10)).command = ACTION_IDLE;
+    w.unit(u(10)).command = EEUnitActionID::kActionIdle;
     w.unit(u(11)).family = FAMILY_BOMBER;
-    w.unit(u(11)).command = 5001;
+    w.unit(u(11)).command = EEUnitActionID::kActionReacquireGoal;
     w.unit(u(12)).family = FAMILY_AIRCRAFT;
-    w.unit(u(12)).command = ACTION_IDLE;
+    w.unit(u(12)).command = EEUnitActionID::kActionIdle;
     w.unit(u(1)).exiting = Some(u(10));
     for n in 10..13 {
         queue_request(p, &mut w, u(1), u(n), 0);
@@ -817,8 +817,8 @@ fn a_lost_plane_credits_only_its_live_controller_and_resets_collisions() {
     let mut world = crate::World::new();
     let id = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(id, Box::new(crate::world::Player::new()));
-    let player = world.player_handle(id);
-    initialize_player(&mut world, PlayerHandle::from_u64(player).unwrap());
+    let player = world.player_key(id).unwrap();
+    initialize_player(&mut world, player);
     let controls = world.player(id).unwrap().objects.air_traffic;
     let first = AtcRef(controls[0].unwrap());
     let second = AtcRef(controls[1].unwrap());
@@ -853,8 +853,8 @@ fn native_air_traffic_binds_saved_ids_once_and_rejects_partial_queues() {
     let mut world = crate::World::new();
     let owner = PlayerId::new(2).unwrap();
     world.set_player(owner, Box::new(crate::world::Player::new()));
-    let player = world.player_handle(owner);
-    initialize_player(&mut world, PlayerHandle::from_u64(player).unwrap());
+    let player = world.player_key(owner).unwrap();
+    initialize_player(&mut world, player);
     let control = world.player(owner).unwrap().objects.air_traffic[3].unwrap();
     let mut insert = |id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -871,24 +871,18 @@ fn native_air_traffic_binds_saved_ids_once_and_rejects_partial_queues() {
     let mut saved = std::array::from_fn(|_| EeUnitsAtc::default());
     saved[3] = EeUnitsAtc { slots: vec![slot], max_cargo: 10, used_cargo: 4 };
 
-    assert_eq!(
-        restore_native(&mut world, PlayerHandle::from_u64(player).unwrap(), &saved),
-        Err("unresolved native air traffic unit")
-    );
+    assert_eq!(restore_native(&mut world, player, &saved), Err("unresolved native air traffic unit"));
     assert_eq!(world.units().holders(base), Some(1));
     assert!(world.atcs().get(control).unwrap().slots.is_empty());
     saved[3].slots[0].takeoff[0] = Item::new(SavedUnitId::new(0x0200_0003), 3);
-    restore_native(&mut world, PlayerHandle::from_u64(player).unwrap(), &saved).unwrap();
+    restore_native(&mut world, player, &saved).unwrap();
     let current = world.atcs().get(control).unwrap();
     let bound = &current.slots[0];
     assert_eq!(bound.airport, Listed::Live(base));
     assert_eq!(bound.landing[0].unit, Listed::Live(incoming));
     assert_eq!(bound.takeoff[0].unit, Listed::Live(outgoing));
     assert_eq!(current.checksum(&world), 0x0600_0006 + 1 + 3 + 10 + 4);
-    assert_eq!(
-        restore_native(&mut world, PlayerHandle::from_u64(player).unwrap(), &saved),
-        Err("native air traffic already installed")
-    );
+    assert_eq!(restore_native(&mut world, player, &saved), Err("native air traffic already installed"));
     for key in [base, incoming, outgoing] {
         assert_eq!(world.units().holders(key), Some(2));
     }

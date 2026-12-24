@@ -1,9 +1,9 @@
 //! The sub sector links of the continent manager (`EEAIContinentManager::LinkSubSectorGrid`, 0x420ee1, and the
 //! re-linking walk of `RelinkSubSectors`, 0x4215dc), line by line: over a rectangle of tiles, every pair of
-//! neighbouring sub sectors is linked (`LinkSubSectors`: both become neighbours; a diagonal pair, when the two
-//! corner sub sectors beside it exist and differ from both, gets a link through those corners). The walk's decisions
-//! come out as the list of `LinkSubSectors` calls, in order, which the C++ applies to its objects: the objects' state
-//! (the neighbour lists, the links) never feeds the walk, only which sub sectors exist.
+//! neighbouring sub sectors is linked (`LinkSubSectors`: both become neighbours; a diagonal pair, when the two corner
+//! sub sectors beside it exist and differ from both, gets a link through those corners). The walk's decisions come out
+//! as the list of `LinkSubSectors` calls, in order, which the caller applies to its objects: the objects' state (the
+//! neighbour lists, the links) never feeds the walk, only which sub sectors exist.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): the C++'s loop order and tests.
 

@@ -16,7 +16,7 @@ use ee_sim::world::{Map, MapView};
 use ee_sim::app::capture_record::FNV_BASIS;
 pub use ee_sim::app::capture_record::{tag, Fnv, Payload};
 
-/// The mesh's cell (the C++ passes a `long` where the mesh takes an `unsigned long`).
+/// The mesh's cell (the original passed a `long` where the mesh takes an `unsigned long`).
 fn cell(v: i64) -> u32 {
     v as i32 as u32
 }
@@ -35,7 +35,7 @@ fn map_rect_hash(map: Option<MapView>, terrain: Option<&TerrainField>, rect: [i6
     }
     for y in bottom - 1..=top + 1 {
         for x in left - 1..=right + 1 {
-            h.i32(map.tile(x, y).map(|t| t.terrain_type() as i32).unwrap_or(-12345));
+            h.i32(map.tile(x, y).map(|t| t.terrain_type().raw()).unwrap_or(-12345));
             if terrain.is_valid_tile(cell(x), cell(y)) {
                 let t = terrain.tile(cell(x), cell(y));
                 h.u8(t.texture_set_id);

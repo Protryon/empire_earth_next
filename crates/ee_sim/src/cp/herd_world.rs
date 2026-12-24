@@ -4,16 +4,15 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-/// cbindgen:ignore
 #[cfg_attr(test, allow(dead_code))]
 mod k {
     pub(super) const TYPE_FISHING_BOAT_STONE: u32 = ee_data::known::unit::S02_FISHING_BOAT_STONE as u32;
     pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE as u32;
     pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN as u32;
-    pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
-    pub(super) const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 }
 use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use k::*;
 
@@ -368,7 +367,7 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
     r.growth = c.growth;
     r.graze_time = c.graze_time;
     r.grow_time = c.grow_time;
-    r.command = u.command_type() as i32;
+    r.command = u.command_type();
     r.waypoints = u.waypoint_count() as i64;
     r.held = c.held_units.len() as i64;
     r.holder = c.holder.and_then(|id| w.units().key_of(id));
@@ -1175,7 +1174,7 @@ pub mod game {
             handle: Option<UnitHandle>,
             goal: Option<crate::ids::GoalId>,
             keep: bool,
-            action: i64,
+            action: EEUnitActionID,
             sim_world: &mut crate::World,
         ) -> bool {
             let ok = self
@@ -1359,7 +1358,7 @@ pub mod game {
             sim_world: &mut crate::World,
         ) -> bool {
             let goal = crate::units::goal_calls::attack_in(self.owner, true, u, target, false, sim_world);
-            self.give_goal(u, Some(goal), false, ACTION_INITIAL_ATTACK_STATE, sim_world)
+            self.give_goal(u, Some(goal), false, EEUnitActionID::kActionInitialAttackState, sim_world)
         }
         fn goal_move(
             &mut self,
@@ -1380,7 +1379,7 @@ pub mod game {
                 },
                 sim_world,
             );
-            self.give_goal(u, Some(goal), move_goal.keep, ACTION_PREPARE_TO_MOVE, sim_world)
+            self.give_goal(u, Some(goal), move_goal.keep, EEUnitActionID::kActionPrepareToMove, sim_world)
         }
     }
 
@@ -1513,6 +1512,7 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::TerrainType;
 
     #[test]
     fn herd_draws_observe_reseeds_and_never_charge_a_replacement_session() {
@@ -2151,7 +2151,7 @@ mod tests {
         map.reset_grid(1);
         map.set_grid_slot(0, 0, Some(0));
         let tile = map.tile_mut(0, 0).unwrap();
-        tile.set_terrain_type(3);
+        tile.set_terrain_type(TerrainType::new(3));
         tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
         tile.add_unit_raw(member);
         w.install_map(map);
@@ -2166,7 +2166,7 @@ mod tests {
             stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
             Some(vec![(Some(member), false), (None, false)])
         );
-        w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(2);
+        w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::ROCK);
         assert_eq!(
             stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
             None

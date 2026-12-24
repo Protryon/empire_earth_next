@@ -104,10 +104,10 @@ impl Trace {
                         let terrain = world
                             .map()
                             .and_then(|m| m.tile(tx.floor() as i64, ty.floor() as i64))
-                            .map_or(-1, |tile| tile.terrain_type());
+                            .map(|tile| tile.terrain_type());
                         let stats = u.stats();
                         let fields = &class.unit_class().fields;
-                        let passable = if (0..32).contains(&terrain) && (terrain as usize) < fields.terrain_types.len()
+                        let passable = if let Some(terrain) = terrain.filter(|t| t.index() < fields.terrain_types.len())
                         {
                             i32::from(ee_sim::units::cls_answers::can_move_on_terrain(
                                 fields,
@@ -117,6 +117,7 @@ impl Trace {
                         } else {
                             -1
                         };
+                        let terrain = terrain.map_or(-1, |t| t.raw());
                         let path = world.units().get_by_handle(u.key()).and_then(|v| v.waypoints.as_deref());
                         let [wx, wy, _] = path.and_then(|p| p.path_start()).map_or([0.; 3], |p| p.0);
                         writeln!(
@@ -146,7 +147,7 @@ impl Trace {
                         if alive { "ended" } else { "removed" },
                         u.goal_in(world).map_or(0, |g| g.0),
                         u.active_goal_in(world).map_or(0, |g| g.0),
-                        u.command_type(),
+                        u.command_type() as u32,
                         u.complex_fields().current_physics_action,
                         u.active_group_id().map_or(0, |id| id.to_raw())
                     )?;
@@ -198,7 +199,7 @@ impl Fixture {
                 for y in 0..map.size() {
                     for x in 0..map.size() {
                         if let Some(tile) = map.tile(x, y) {
-                            writeln!(self.positions, "{x},{y},{},{}", tile.terrain_type(), tile.units().len())?;
+                            writeln!(self.positions, "{x},{y},{},{}", tile.terrain_type().raw(), tile.units().len())?;
                         }
                     }
                 }
@@ -221,13 +222,13 @@ impl Fixture {
                 }
                 ids.push(u.id());
                 let [x, y, _] = u.location_in(world);
-                writeln!(self.positions, "{ms},{},{x},{y},{}", u.id(), u.command_type())?;
+                writeln!(self.positions, "{ms},{},{x},{y},{}", u.id(), u.command_type() as u32)?;
             }
         }
         if !self.sent && ms >= 15000 && ids.len() == self.count {
             let send = |msg| {
                 crate::gamecpp::net::global()
-                    .local_input(msg, 255)
+                    .local_input(msg, None)
                     .map_err(|_| io::Error::other("local input rejected"))
             };
             ids.sort_unstable();

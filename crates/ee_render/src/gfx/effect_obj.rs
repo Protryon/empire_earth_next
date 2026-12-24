@@ -1,16 +1,15 @@
-//! The effects as Rust objects (`EEEffect`, ee/EEEffect.h; the graphics + LLE cluster's second round). An effect is
-//! an [`EeGfxEffectHead`] (what the C++ answers of `EEEffectHost.cpp` read in place: its record and the C++ objects it
-//! holds) followed by its 2D parts and its map regions. This module owns its reference count and lifetime (the
+//! The effects as Rust objects (`EEEffect`). An effect is an [`EeGfxEffectHead`] (its record and the objects it holds)
+//! followed by its 2D parts and its map regions. This module owns its reference count and lifetime (the
 //! original base constructor's part, the destructor, `ReleaseResources`), its `Load`, `Save` and `RepairPointers`, its
 //! region on the map, its unit swaps, the base queues, the parts and one operation by its kind's class
 //! (`effect_rising.rs` for the 3D kinds, `effect_2d.rs` for the 2D ones). The map's effect regions and the render queues
 //! (the original's `RTSRegionTable<EEEffect*>` and `gEffectQueues`) are here too.
 //!
-//! Every C++ object an effect holds (its unit, graphic effect, models, graphic objects, sounds) is an opaque handle;
-//! its references, loads and releases are the world's calls, in the original's order. The effects live in the
-//! arena (`effect_arena.rs`) under their [`EffectId`]s, borrowed one call at a time; during one of its operations an
-//! effect lends its head, parts and farm to the answers through the call's [`EeGfxEffectAsk`] and its record to the
-//! kind's class (an effect's step creates other effects and queues destructions, never touches itself by its id).
+//! Every object an effect holds (its unit, graphic effect, models, graphic objects, sounds) is an opaque handle; its
+//! references, loads and releases are the world's calls, in the original's order. The effects live in the arena
+//! (`effect_arena.rs`) under their [`EffectId`]s, borrowed one call at a time; during one of its operations an effect
+//! lends its head, parts and farm to the answers through the call's [`EeGfxEffectAsk`] and its record to the kind's
+//! class (an effect's step creates other effects and queues destructions, never touches itself by its id).
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
@@ -214,8 +213,8 @@ pub use crate::gfx::effect_arena::{EffectId, EffectLink, EffectRef};
 
 pub use ee_sim::world::effect_store::EffectTick as EeGfxEffectTick;
 
-/// One operation's context for the C++ answers (`EEEffectHost.cpp`'s `Ask`: the effect, the operation),
-/// lending them the effect's head, 2D parts and farm while its record is the operation's.
+/// One operation's context for the hosts' answers (the effect, the operation), lending them the effect's head, 2D
+/// parts and farm while its record is the operation's.
 pub struct EeGfxEffectAsk<'e> {
     pub owner: &'static dyn ee_sim::world::game_hooks::GameWorld,
     pub effect: EffectRef<'e>,
@@ -612,7 +611,8 @@ impl EffectBase {
         in_view: bool,
         sim_world: &ee_sim::World,
     ) -> OpResult {
-        if self.local_only && self.player != ask.tick.unwrap_or_else(|| effect_world::tick(token, sim_world)).viewer {
+        let viewer = || ask.tick.unwrap_or_else(|| effect_world::tick(token, sim_world)).viewer;
+        if self.local_to.is_some_and(|player| Some(player) != viewer()) {
             return Err(Stop::Unseen);
         }
         if !in_view {
@@ -635,7 +635,7 @@ impl EffectBase {
         }
         let radius = self.bounding_radius;
         let (viewport, orthographic) = token.graphics.media().camera.projection();
-        if !crate::gfx::view::effect_in_view(&viewport, orthographic, at, radius) {
+        if !crate::view::visible::effect_in_view(&viewport, orthographic, at, radius) {
             return Err(Stop::Unseen);
         }
         Ok(())
@@ -2105,7 +2105,9 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
             };
             for id in effects {
                 let e = live.at(id);
-                if e.try_with(|fx| fx.record.base.local_only && fx.record.base.player != frame.viewer).unwrap_or(true) {
+                if e.try_with(|fx| fx.record.base.local_to.is_some() && fx.record.base.local_to != frame.viewer)
+                    .unwrap_or(true)
+                {
                     continue;
                 }
                 let _ = call_at(token, e, EeGfxEffect3DOp::Queue, frame, Some(&mut *system), sim_world);

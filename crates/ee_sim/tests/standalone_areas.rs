@@ -2,7 +2,7 @@
 //! receiving world regenerates templates and owners before its first tick.
 use ee_base::fs::{field_io::FileFieldIo, spec::MemoryFile, GameFile, MemoryBuffer};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
-use ee_sim::ids::{CalamityClassHandle, UnitHandle};
+use ee_sim::ids::CalamityClassHandle;
 use ee_sim::tech_consts::EEAreaEffectKind;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
@@ -62,7 +62,7 @@ fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
     let center = [3., 3., 10.];
     assert!(units_near_in(&w, center, 2.5).is_empty());
     w.set_standalone_rate(2, 1.);
-    assert_eq!(units_near_in(&w, center, 2.5), [inside, boundary].map(|unit| unit));
+    assert_eq!(units_near_in(&w, center, 2.5), [inside, boundary]);
 }
 
 fn load_areas(file: &mut impl ee_sim::tech::calamity_record::CalamityIo, target: &WorldStore) -> i32 {
@@ -440,15 +440,10 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
 
     // Graphics are requested per generated link before strongest-effect selection.
     // The renderer can remain disconnected through both intervals and retirement.
-    let target = queued.store.inspect(|w| w.units().get(queued.target).unwrap().as_handle());
+    let target = queued.store.inspect(|w| w.units().get(queued.target).unwrap().key().unwrap());
     let request = EffectRequest {
         graphic_effect: queued.store.shared().graphic_effects.id(1),
-        place: EffectPlace::Unit {
-            unit: ee_sim::ids::UnitHandle::from_u64(target),
-            keeps_unit: false,
-            tag_point: 0,
-            goal_index: 0,
-        },
+        place: EffectPlace::Unit { unit: Some(target), keeps_unit: false, tag_point: 0, goal_index: 0 },
     };
     assert!(request.graphic_effect.is_some());
     let effects = |game: &Match| {
@@ -630,7 +625,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
                 assert_eq!(fields.location.x, if n < 8 { 0.5 } else { 0.75 });
                 assert_eq!(fields.unit.unwrap().raw(), w.units().key_of(game.generator).unwrap().raw());
             }
-            target.as_handle()
+            target.key().unwrap()
         });
         // Both generated aliases request a graphic, even though only one
         // healing link wins. Placements must use the receiving session's IDs.
@@ -638,12 +633,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
         if media && matches!(n, 4 | 8) {
             let request = EffectRequest {
                 graphic_effect: game.store.shared().graphic_effects.id(1),
-                place: EffectPlace::Unit {
-                    unit: ee_sim::ids::UnitHandle::from_u64(target),
-                    keeps_unit: false,
-                    tag_point: 0,
-                    goal_index: 0,
-                },
+                place: EffectPlace::Unit { unit: Some(target), keeps_unit: false, tag_point: 0, goal_index: 0 },
             };
             assert_eq!(
                 placements,
@@ -874,7 +864,7 @@ mod match_effects {
             game.store.inspect(|world| {
                 let target = world.units().get(game.target).unwrap();
                 let helper = world.contagions.helper(1).unwrap();
-                assert_eq!(helper.units, UnitHandle::list(vec![target.as_handle()]));
+                assert_eq!(helper.units, vec![target.key().unwrap()]);
                 assert_eq!(target.complex.calamity_flags, 0x81);
                 assert!(!target.complex.is_deletable);
                 assert_eq!(world.units().holders(game.generator), Some(2));

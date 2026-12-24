@@ -6,6 +6,7 @@
 
 use ee_base::string_ids;
 use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::ClassId;
 use ee_sim::World;
 
 use crate::hud::attributes::{self as hud, ComplexBar, EeScreensHudIcon, EeScreensHudUnit};
@@ -109,9 +110,9 @@ pub trait StatusBoxHost {
     fn civilization_name(&mut self, world: &World) -> String;
     fn armor(&mut self, kind: u32, world: &World) -> ArmorValues;
     /// The complex unit's type.
-    fn unit_type(&mut self, world: &World) -> i64;
+    fn unit_type(&mut self, world: &World) -> Option<ClassId>;
     /// How often the unit's player has queued the improvement for units of the type.
-    fn count_queued(&mut self, unit_type: i64, improvement: i64, world: &World) -> i64;
+    fn count_queued(&mut self, unit_type: ClassId, improvement: EEImprovementKind, world: &World) -> i64;
     fn in_cinematic(&mut self, world: &World) -> bool;
 
     // the fields kept between `fill` and `refresh`
@@ -129,8 +130,8 @@ pub trait StatusBoxHost {
     fn show(&mut self, control: BoxControl, shown: bool);
     fn text_differs(&mut self, control: BoxControl, text: &str) -> bool;
     fn set_text(&mut self, control: BoxControl, text: &str);
-    fn improvement(&mut self, control: BoxControl) -> i64;
-    fn set_improvement(&mut self, control: BoxControl, improvement: i32);
+    fn improvement(&mut self, control: BoxControl) -> Option<EEImprovementKind>;
+    fn set_improvement(&mut self, control: BoxControl, improvement: EEImprovementKind);
     fn set_queued(&mut self, control: BoxControl, count: i64);
     /// The label that shows the icon's cost.
     fn set_cost_label(&mut self, icon: u32, label: Option<u32>);
@@ -227,7 +228,7 @@ pub fn fill_armor_attributes<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World
     h.set_count(IconCount::Armor, count);
     let view = h.view(false, world);
     let icons = hud::armor_icons(count as i32, view.upgrades_armor);
-    for icon in &icons.icons[..icons.count as usize] {
+    for icon in &icons.icons {
         show_icon(h, icon);
     }
     h.set_count(IconCount::Armor, icons.next as u32);
@@ -286,11 +287,11 @@ fn fill_unit<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
     if bars.hit_points {
         let bar = BoxBar::HitPoints;
         h.set_bar_face(bar, BarFace { cell: 24, color: None, max: view.max_hit_points, current: view.hit_points });
-        h.set_improvement(BoxControl::Bar(bar), EEImprovementKind::kImprovementHitPoints as i32);
+        h.set_improvement(BoxControl::Bar(bar), EEImprovementKind::kImprovementHitPoints);
         h.show(BoxControl::Bar(bar), true);
     }
     let icons = hud::fill_icons(&view);
-    for icon in &icons.icons[..icons.count as usize] {
+    for icon in &icons.icons {
         show_icon(h, icon);
     }
     h.set_count(IconCount::All, icons.next as u32);
@@ -305,16 +306,16 @@ fn fill_unit<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
     if bars.complex == Some(ComplexBar::FlightTime) {
         let bar = BoxBar::Middle;
         let face = BarFace { cell: 26, color: Some(BarColor::Green), max: bars.max, current: bars.current };
-        fill_bar(h, bar, face, EEImprovementKind::kImprovementFlightTimeOrPower as i32, true);
+        fill_bar(h, bar, face, EEImprovementKind::kImprovementFlightTimeOrPower, true);
     } else if let Some(ComplexBar::Power(bar)) = bars.complex {
         let face = BarFace { cell: 42, color: Some(BarColor::Blue), max: bars.max, current: bars.current };
-        fill_bar(h, bar, face, EEImprovementKind::kImprovementFlightTimeOrPower as i32, true);
+        fill_bar(h, bar, face, EEImprovementKind::kImprovementFlightTimeOrPower, true);
         h.set_help(bar, string_ids::IDS_IMPROVEMENT_GARRISON);
     }
     if bars.garrison {
         let color = Some(BarColor::Yellow);
         let face = BarFace { cell: 44, color, max: bars.garrison_max, current: bars.garrison_current };
-        fill_bar(h, BoxBar::Middle, face, EEImprovementKind::kImprovementTransport as i32, false);
+        fill_bar(h, BoxBar::Middle, face, EEImprovementKind::kImprovementTransport, false);
         h.set_help(BoxBar::Middle, string_ids::IDS_IMPROVEMENT_GARRISON);
     }
     let count = h.count(IconCount::All);
@@ -329,7 +330,13 @@ fn fill_unit<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
     refresh(h, world);
 }
 
-fn fill_bar<H: StatusBoxHost + ?Sized>(h: &mut H, bar: BoxBar, face: BarFace, improvement: i32, enabled: bool) {
+fn fill_bar<H: StatusBoxHost + ?Sized>(
+    h: &mut H,
+    bar: BoxBar,
+    face: BarFace,
+    improvement: EEImprovementKind,
+    enabled: bool,
+) {
     h.set_bar_face(bar, face);
     h.set_improvement(BoxControl::Bar(bar), improvement);
     h.show(BoxControl::Bar(bar), true);
@@ -391,7 +398,7 @@ pub fn refresh<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
         let icon = h.count(IconCount::All);
         let control = BoxControl::Icon(icon);
         if !h.resource_shown() {
-            h.set_improvement(control, EEImprovementKind::kImprovementTransport as i32);
+            h.set_improvement(control, EEImprovementKind::kImprovementTransport);
             h.set_cost_label(icon, Some(icon));
             h.show(control, true);
             h.show(BoxControl::Label(icon), true);
@@ -416,8 +423,8 @@ pub fn update_queued_counts<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World)
     let kind = h.unit_type(world);
     let recount = |h: &mut H, control: BoxControl| {
         if h.shown(control) {
-            let improvement = h.improvement(control);
-            let count = h.count_queued(kind, improvement, world);
+            let improvement = kind.zip(h.improvement(control));
+            let count = improvement.map_or(0, |(kind, improvement)| h.count_queued(kind, improvement, world));
             h.set_queued(control, count);
         }
     };

@@ -1,14 +1,14 @@
-//! `EEComplexUnit`'s life-cycle bodies over its C++ members (the units' lane, round 7; were EEComplexUnit.cpp):
-//! `CopyFrom`, `ResetEEComplexUnit`, `Init`, `FreeNode`, `SwapGraphic`, `ClearGoals`, `StepAside`, `IsNextToTile`,
-//! `UpdateFanaticismColor`, `GetChecksum`. The host operations keep the original callback order.
-//! Consecutive record writes share a borrow between callbacks. The choices, loops and arithmetic
-//! are here.
+//! `EEComplexUnit`'s life-cycle bodies over its members (the units' lane, round 7; were EEComplexUnit.cpp): `CopyFrom`,
+//! `ResetEEComplexUnit`, `Init`, `FreeNode`, `SwapGraphic`, `ClearGoals`, `StepAside`, `IsNextToTile`,
+//! `UpdateFanaticismColor`, `GetChecksum`. The host operations keep the original callback order. Consecutive record
+//! writes share a borrow between callbacks. The choices, loops and arithmetic are here.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::GraphicObjectHandle;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 #[cfg(test)]
@@ -214,14 +214,6 @@ const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 const BEHAVIOR_HARASS: BehaviorId = BehaviorId::new(3);
 const BEHAVIOR_CAUTIOUS: BehaviorId = BehaviorId::new(4);
 const BEHAVIOR_DEFAULT: BehaviorId = BehaviorId::new(5);
-/// `kActionIdle`, `kActionWaitForOpenPosition`, `kActionGatherResource`, `kActionMoveToWaitingArea`,
-/// `kActionPrepareToMove`
-const ACTION_IDLE: i64 = 5000;
-const ACTION_WAIT_FOR_OPEN_POSITION: i64 = 4026;
-const ACTION_GATHER_RESOURCE: i64 = 4004;
-const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
-#[cfg(test)]
-const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 /// `kUnitFamilyAnimal`
 const FAMILY_ANIMAL: i64 = 0x11;
 /// a full turn (the reset's heading)
@@ -1464,22 +1456,26 @@ trait AsideRecords {
         force: bool,
         sim_world: &crate::World,
     ) -> Option<Aside<Self::Gather>> {
-        let command = i64::from(self.query(CurrentCommand::ForMovement, sim_world));
+        let command = self.query(CurrentCommand::ForMovement, sim_world);
         let unarmed = self.query(Query::Class(ClassField::Family), sim_world) == FAMILY_ANIMAL
             && self.query(FloatField::Attack, sim_world) == 0.0;
-        if !(matches!(command, ACTION_IDLE | ACTION_WAIT_FOR_OPEN_POSITION | ACTION_GATHER_RESOURCE)
-            && self.query(FloatField::MaxVelocity, sim_world) > 0.0
+        if !(matches!(
+            command,
+            EEUnitActionID::kActionIdle
+                | EEUnitActionID::kActionWaitForOpenPosition
+                | EEUnitActionID::kActionGatherResource
+        ) && self.query(FloatField::MaxVelocity, sim_world) > 0.0
             && player.is_some()
             && (self.query(Query::Friend(player), sim_world) != 0 || unarmed || force))
         {
             return None;
         }
-        if command == ACTION_WAIT_FOR_OPEN_POSITION {
+        if command == EEUnitActionID::kActionWaitForOpenPosition {
             return self.gather(sim_world).map(Aside::Gather);
         }
         Some(Aside::Move {
             size: self.query(Query::SelectedClass(class, ClassField::TileSize), sim_world),
-            gathering: command == ACTION_GATHER_RESOURCE,
+            gathering: command == EEUnitActionID::kActionGatherResource,
         })
     }
 }
@@ -1569,7 +1565,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
             #[cfg(test)]
             let found = h.find_gather_spot(unit, Some(goal), sim_world);
             if found {
-                h.start_action(unit, ACTION_MOVE_TO_WAITING_AREA, sim_world);
+                h.start_action(unit, EEUnitActionID::kActionMoveToWaitingArea, sim_world);
                 h.action_changed(unit, sim_world);
             }
             return false;
@@ -1616,7 +1612,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
     super::cu_body::prepare_to_move_in(h.world_owner(), unit, sim_world);
     #[cfg(test)]
     {
-        h.start_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
+        h.start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
         h.action_changed(unit, sim_world);
     }
     true

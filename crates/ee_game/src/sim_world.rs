@@ -337,23 +337,11 @@ impl WorldCell {
         self.dialog.lock().unwrap().filter(|(current, _)| key == *current).map(|(_, id)| id)
     }
 
-    /// The World has the game's records itself. Only the options stay here.
-    #[cfg(not(test))]
-    pub(super) fn publication(&self) -> ee_sim::world::view::PublishedWorld {
-        use crate::gamecpp::records;
-        use ee_sim::world::view::{HeaderReaders, PublishedWorld};
-        static READERS: HeaderReaders = HeaderReaders {
-            game_options: |owner| records::world_options(records::world_handle(owner)),
-            lobby_options: records::lobby_options,
-        };
-        PublishedWorld::host(&READERS)
-    }
-
     #[cfg(not(test))]
     pub(super) fn publish(&self) -> ee_sim::world::game_hooks::GameSession {
         self.session
             .get_or_init(|| {
-                let records = self.publication();
+                let records = ee_sim::world::view::PublishedWorld::as_it_is();
                 self.update(Location::caller(), |world| ee_sim::world::game_hooks::GameSession::publish(world, records))
             })
             .clone()
@@ -528,8 +516,8 @@ pub fn is_lock_ready() -> bool {
     LOCK_READY.load(Ordering::Acquire)
 }
 
-/// Enables or disables debug-build enforcement that every [`with_world`] / [`with_world_mut`] hook
-/// runs on a thread already holding a [`WorldCell`] read or write guard.
+/// Enables or disables debug-build enforcement that every read or write of the world runs on a thread already holding
+/// a [`WorldCell`] read or write guard.
 pub fn set_enforce_guard(owner: &WorldCell, enforce: bool) {
     owner.enforce_guard.store(enforce, Ordering::Release);
 }
@@ -1198,7 +1186,7 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::ScenarioFade { visible, duration_ms } => {
                     use crate::rts::graphics::{post, Request};
-                    use ee_render::gfx::game_scene::SceneChange;
+                    use ee_render::frame::game_scene::SceneChange;
                     post(Request::Scene(SceneChange::LightFade { down: !visible, frames: duration_ms }));
                 }
                 Output::ScenarioDisplay(text) => crate::gamecpp::server_direct::display_message(&text, false, true),

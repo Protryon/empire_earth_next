@@ -3,7 +3,10 @@
 #![cfg(not(test))]
 
 use super::goals::QueueEntry;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{CalamityClassHandle, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
@@ -44,7 +47,7 @@ impl ag::AgRecords for crate::World {
         EeUnitsAgGroup {
             goal,
             goal_kind: if goal.is_none() { -1 } else { i32::from(crate::units::goal_obj::goal_kind_at_in(self, goal)) },
-            action: f.action as i32,
+            action: f.action,
             count,
             speed: f.speed,
             queued: f.is_queued as u8,
@@ -61,11 +64,10 @@ impl ag::AgRecords for crate::World {
     fn queued_goal(&self, u: UnitHandle, q: u32) -> Option<GoalId> {
         super::goals::with_queue_in(self, u, q as usize, |q| q.goals.first().copied().flatten()).flatten()
     }
-    fn can_take(&self, storage: UnitHandle, resource_type: u32) -> bool {
-        const RESOURCE_ANY: u64 = 1;
+    fn can_take(&self, storage: UnitHandle, resource_type: ResourceType) -> bool {
         super::rec::unit_in(self, storage).is_some_and(|unit| {
-            let accepted = unit.unit.resource_type as u64;
-            accepted == RESOURCE_ANY || accepted == u64::from(resource_type)
+            let accepted = unit.unit.resource_type;
+            accepted == ResourceType::ANY || accepted == resource_type
         })
     }
     fn nearest_footprint(&self, u: UnitHandle, target: UnitHandle) -> (i32, i32) {
@@ -75,7 +77,7 @@ impl ag::AgRecords for crate::World {
     fn has_tile(&self, x: i32, y: i32) -> bool {
         super::rec::MapSource::Active(None).select(self).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
     }
-    fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)> {
+    fn tile_at(&self, p: [f32; 3]) -> Option<(f32, TerrainType)> {
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
         let map = super::rec::MapSource::Active(None).select(self)?;
         let tile = map.tile(i64::from(x), i64::from(y))?;
@@ -139,7 +141,7 @@ impl ag::AgRecords for crate::World {
             _ => (None, None),
         })
     }
-    fn has_action(&self, class: Option<UnitClassHandle>, action: i32) -> bool {
+    fn has_action(&self, class: Option<UnitClassHandle>, action: EEUnitActionID) -> bool {
         self.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(self, c, action).is_some())
     }
     fn patrol_point(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
@@ -184,7 +186,7 @@ pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Op
 
 struct Assignment {
     goal: GroupGoal,
-    action: i32,
+    action: EEUnitActionID,
     queued: bool,
     pending: Option<PlayerHandle>,
     phase: AssignmentPhase,
@@ -269,7 +271,7 @@ impl AgGame<'_> {
         group: crate::ids::GroupId,
         goal: GroupGoal,
         queued: bool,
-        action: i32,
+        action: EEUnitActionID,
         start: GroupStart,
         sim_world: &mut crate::World,
     ) {
@@ -418,8 +420,8 @@ impl AgHost for AgGame<'_> {
             sim_world,
         );
     }
-    fn set_flight_goal(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> i32 {
-        goals::QueuePass::flight(goal).run(self.owner, unit, sim_world).command() as i32
+    fn set_flight_goal(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> EEUnitActionID {
+        goals::QueuePass::flight(goal).run(self.owner, unit, sim_world).command()
     }
     fn set_goal(&mut self, u: UnitHandle, entry: QueueEntry, sim_world: &mut crate::World) {
         goals::unit_set_goal_in(self.owner, u, entry, false, sim_world);
@@ -431,13 +433,8 @@ impl AgHost for AgGame<'_> {
     fn add_time(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
         goals::change_timer_in(self.owner, u, 1, goals::TimerUpdate::Extend { delay: 1 }, sim_world);
     }
-    fn act(&mut self, u: UnitHandle, action: i32, sim_world: &mut crate::World) {
-        super::cu_body::start_action(
-            &mut ComplexUnitGame::for_owner(self.owner),
-            Some(u),
-            i64::from(action),
-            sim_world,
-        );
+    fn act(&mut self, u: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World) {
+        super::cu_body::start_action(&mut ComplexUnitGame::for_owner(self.owner), Some(u), action, sim_world);
         super::uck_kinds::game::current_action(self.owner, Some(u), true, sim_world);
     }
     fn squadron(
@@ -640,7 +637,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
         tile_y: y as i32,
         hit_points: u.hit_points() as i32,
         resource_amount: u.resource_amount() as i32,
-        resource_type: u.resource_type() as u32,
+        resource_type: u.resource_type(),
         is_valid: u8::from(u.valid()),
         tile_height: u.tile_in(world).map_or(0.0, |t| t.height()),
         ..EeUnitsAgUnit::default()

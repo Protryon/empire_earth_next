@@ -1,6 +1,6 @@
-//! The combat manager's military class tests (EECPCombatManager.cpp before; lane A, round 2): what the engine and
-//! the next engine's view ask of a unit class. Pure over the class's category, type and speed; the C ABI reads the
-//! class through `ee_sim::world`'s view.
+//! The combat manager's military class tests (EECPCombatManager.cpp before; lane A, round 2): what the engine and the
+//! next engine's view ask of a unit class. Pure over the class's category, type and speed, read through
+//! `ee_sim::world`'s view.
 
 use crate::unit_ids::EEUnitCategory;
 

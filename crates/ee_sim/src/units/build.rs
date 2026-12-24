@@ -5,7 +5,9 @@
 //! Determinism (RUST_PLAN 2.1): the amounts are the original's `f32` expressions, `UMCeil` and `UMFloatToLong` over
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
@@ -24,17 +26,6 @@ use crate::world::ui_posts::IconRefresh;
 pub const GOAL_BUILD_REPAIR: u8 = 4;
 /// `kTechNone`
 const TECH_NONE: i32 = 100_000;
-
-const ACTION_REPAIR_BUILDING: i64 = 4002;
-const ACTION_GATHER_RESOURCE: i64 = 4004;
-const ACTION_WAIT_FOR_BUILD_SITE_TO_CLEAR: i64 = 4012;
-const ACTION_CONVERT_TO_LOCATION_GOAL: i64 = 4019;
-const ACTION_TASK_SMART_CITIZEN: i64 = 4028;
-const ACTION_INSUFFICIENT_RESOURCES: i64 = 4030;
-const ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR: i64 = 4031;
-const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
-const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
-const ACTION_CLOSED: i32 = 15001;
 
 /// the save version from which the goal keeps its own site (`EESaveHasLiveState`: 0.254)
 const VERSION_LIVE_STATE: u32 = 254;
@@ -590,7 +581,7 @@ impl BuildingCheck {
         while let Some(next) = (&mut parts).commit_for(host.world_owner(), sim_world) {
             match next {
                 PartCallback::Selected(ui) => ui.deliver(sim_world),
-                PartCallback::Gather => host.start_action(outer, ACTION_GATHER_RESOURCE, sim_world),
+                PartCallback::Gather => host.start_action(outer, EEUnitActionID::kActionGatherResource, sim_world),
             }
         }
         true
@@ -682,7 +673,7 @@ fn finish_building(goal: GoalId, unit: UnitHandle, host: &mut dyn BuildHost, sim
     }
     host.fill_parts(outer);
     if host.build_unit(Some(outer), sim_world).category == EEUnitCategory::kUnitCategoryMiningBuilding {
-        host.start_action(outer, ACTION_GATHER_RESOURCE, sim_world);
+        host.start_action(outer, EEUnitActionID::kActionGatherResource, sim_world);
     }
     b = state(host, goal, sim_world);
     if b.worker_counted {
@@ -731,7 +722,7 @@ trait Construction {
     fn gate_side_part(&self, target: UnitHandle) -> bool;
     fn footprint_clear(&self, site: &Build) -> bool;
     fn site_free(&self, site: &Build) -> bool;
-    fn command(&mut self, worker: UnitHandle) -> i64;
+    fn command(&mut self, worker: UnitHandle) -> EEUnitActionID;
     fn reset_physics(&mut self, worker: UnitHandle);
     fn build(&self, goal: GoalId) -> Build;
     fn other_goal_queued(&self, worker: UnitHandle, goal: GoalId) -> bool;
@@ -760,10 +751,12 @@ impl Construction for crate::World {
         if let Some((player, (resource, amount))) = player.zip(refund.credit) {
             super::player_kind::add_resource_in(self, player, resource, amount);
         }
-        let resource = refund.credit.map_or(2, |(index, _)| index + 1);
-        if resource == 7 {
+        // One resource after the other, the first without a credit yet.
+        let paid = refund.credit.map(|(paid, _)| paid);
+        let next = ResourceType::STOCKED.iter().position(|&r| Some(r) == paid).map_or(0, |i| i + 1);
+        let Some(&resource) = ResourceType::STOCKED.get(next) else {
             return refund.destination(self);
-        }
+        };
         let pricing =
             crate::tech::pricing::PreparedCost::in_world(self, refund.node, ee_data::known::unit::CITIZEN as _);
         let computer =
@@ -811,8 +804,8 @@ impl Construction for crate::World {
             self,
         )
     }
-    fn command(&mut self, worker: UnitHandle) -> i64 {
-        i64::from(crate::world::UnitView::from_world_handle(self, worker).expect("a unit handle").command_type())
+    fn command(&mut self, worker: UnitHandle) -> EEUnitActionID {
+        crate::world::UnitView::from_world_handle(self, worker).expect("a unit handle").command_type()
     }
     fn reset_physics(&mut self, worker: UnitHandle) {
         if let Some(u) = self.units_mut().get_by_handle_mut(worker) {
@@ -1046,7 +1039,7 @@ pub struct FoundationRefund {
     worker: UnitHandle,
     node: TechNodeId,
     point: [f32; 3],
-    credit: Option<(i32, i32)>,
+    credit: Option<(ResourceType, i32)>,
 }
 
 impl FoundationRefund {
@@ -1058,7 +1051,7 @@ impl FoundationRefund {
 
 pub struct RefundPrice {
     refund: FoundationRefund,
-    resource: i32,
+    resource: ResourceType,
     pricing: crate::tech::pricing::PreparedCost,
     computer: Option<crate::cp::player::CostScale>,
 }
@@ -1152,19 +1145,19 @@ impl BuildStep {
             }
         };
         match records.command(tick.worker) {
-            ACTION_MOVE_TO_REPAIR_SITE => {
+            EEUnitActionID::kActionMoveToRepairSite => {
                 records.reset_physics(tick.worker);
                 None
             }
-            ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR => {
+            EEUnitActionID::kActionChangeTargetForSpecialRepair => {
                 let target = records.build(tick.goal).target.object();
                 let u = records.fields(target);
                 let complex = u.complex.filter(|_| u.category == EEUnitCategory::kUnitCategoryGate)?;
                 Some(BuildAction::Gate { complex, part: records.attack_part(tick.worker, complex) })
             }
-            ACTION_INSUFFICIENT_RESOURCES => Some(BuildAction::Resources),
-            ACTION_TASK_SMART_CITIZEN => Self::next_work(records, tick),
-            ACTION_CONVERT_TO_LOCATION_GOAL => {
+            EEUnitActionID::kActionInsufficientResources => Some(BuildAction::Resources),
+            EEUnitActionID::kActionTaskSmartCitizen => Self::next_work(records, tick),
+            EEUnitActionID::kActionConvertToLocationGoal => {
                 let b = records.build(tick.goal);
                 let complex = records.fields(b.target.object()).complex;
                 let c = records.fields(complex);
@@ -1174,11 +1167,11 @@ impl BuildStep {
                 let point = if cancel.is_none() && b.location[0] <= 0.0 { site.location } else { b.location };
                 Some(BuildAction::Location { outer, cancel, point })
             }
-            ACTION_WAIT_FOR_BUILD_SITE_TO_CLEAR => {
+            EEUnitActionID::kActionWaitForBuildSiteToClear => {
                 BuildSchedule::WaitForSite.apply(tick.worker, records);
                 Some(BuildAction::Wait)
             }
-            ACTION_REPAIR_BUILDING => {
+            EEUnitActionID::kActionRepairBuilding => {
                 let b = records.build(tick.goal);
                 let target = b.target.object();
                 let complex = records.fields(target).complex;
@@ -1231,7 +1224,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn BuildHost, sim_world:
             }
             BuildAction::Gather(resource) => {
                 host.assign_gather(unit, Some(resource), None, sim_world);
-                host.start_action(unit, ACTION_MOVE_TO_RESOURCE, sim_world);
+                host.start_action(unit, EEUnitActionID::kActionMoveToResource, sim_world);
             }
             BuildAction::Tend { target, deposit } => {
                 if deposit {
@@ -1246,7 +1239,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn BuildHost, sim_world:
                     let copy = host.new_goal(GOAL_BUILD_REPAIR, false, sim_world);
                     create(copy, player, site, host, sim_world);
                     host.set_goal(unit, copy, 0, 0, sim_world);
-                    host.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE, sim_world);
+                    host.start_action(unit, EEUnitActionID::kActionMoveToRepairSite, sim_world);
                 }
             }
             BuildAction::Drop(target) => {
@@ -1335,7 +1328,7 @@ impl SiteCheck {
                 let u = records.fields(t);
                 u.category == EEUnitCategory::kUnitCategoryGate
                     && !u.complex.is_some_and(|gate| records.gate_side_part(gate))
-                    && records.fields(u.complex).command != ACTION_CLOSED
+                    && records.fields(u.complex).command != EEUnitActionID::kActionClosed
             }
             SiteCondition::Clear => {
                 let clear = records.footprint_clear(b);
@@ -1573,9 +1566,9 @@ fn abandon(goal: GoalId, unit: UnitHandle, host: &mut dyn BuildHost, sim_world: 
 /// `Start`: to the site, or to the next job without a building.
 fn start(goal: GoalId, unit: UnitHandle, host: &mut dyn BuildHost, sim_world: &mut crate::World) {
     let action = if state(host, goal, sim_world).target == Held::None {
-        ACTION_TASK_SMART_CITIZEN
+        EEUnitActionID::kActionTaskSmartCitizen
     } else {
-        ACTION_MOVE_TO_REPAIR_SITE
+        EEUnitActionID::kActionMoveToRepairSite
     };
     host.start_action(unit, action, sim_world);
 }
@@ -1840,7 +1833,7 @@ pub fn body(
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::StartAction, _) => return ACTION_MOVE_TO_REPAIR_SITE,
+        (GoalAction::StartAction, _) => return EEUnitActionID::kActionMoveToRepairSite as i64,
         (GoalAction::MaxPathAttempts, _) => return 3,
         (GoalAction::Suits, Some(unit)) => return i64::from(suits(unit, host, sim_world)),
         (GoalAction::Step, Some(unit)) => step(goal, unit, host, sim_world),
@@ -1878,7 +1871,7 @@ pub(crate) mod tests {
         pub(crate) reads: Vec<i64>,
         pub(crate) units: Map<u64, EeUnitsBuildUnit>,
         pub(crate) refs: Map<UnitHandle, i64>,
-        pub(crate) commands: Map<UnitHandle, i64>,
+        pub(crate) commands: Map<UnitHandle, EEUnitActionID>,
         pub(crate) positions: Map<UnitHandle, [f32; 3]>,
         pub(crate) free_tile: Option<[f32; 3]>,
         pub(crate) surrounding: Vec<(i32, i32)>,
@@ -1959,12 +1952,12 @@ pub(crate) mod tests {
         fn unit_valid(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> bool {
             true
         }
-        fn unit_command(&mut self, u: UnitHandle, _sim_world: &crate::World) -> i64 {
-            self.commands.get(&u).copied().unwrap_or(0)
+        fn unit_command(&mut self, u: UnitHandle, _sim_world: &crate::World) -> EEUnitActionID {
+            self.commands.get(&u).copied().unwrap_or_default()
         }
         fn reset_path_attempts(&mut self, _g: GoalId, _sim_world: &mut crate::World) {}
-        fn start_action(&mut self, u: UnitHandle, a: i64, _sim_world: &mut crate::World) {
-            self.log.push(format!("start {u:x} {a}"));
+        fn start_action(&mut self, u: UnitHandle, a: EEUnitActionID, _sim_world: &mut crate::World) {
+            self.log.push(format!("start {u:x} {a:?}"));
         }
 
         fn unit_position(&mut self, u: UnitHandle, _sim_world: &crate::World) -> [f32; 3] {
@@ -2062,7 +2055,7 @@ pub(crate) mod tests {
         fn site_free(&self, _site: &Build) -> bool {
             self.host.clear
         }
-        fn command(&mut self, worker: UnitHandle) -> i64 {
+        fn command(&mut self, worker: UnitHandle) -> EEUnitActionID {
             self.host.unit_command(worker, self.arena)
         }
         fn reset_physics(&mut self, worker: UnitHandle) {
@@ -2516,11 +2509,11 @@ pub(crate) mod tests {
         tech.fields_mut(node).data = Some(data);
         tech.data_mut(data).unwrap().fields.costs = [0, 0, 10, 20, 30, 40, 50];
         let mut next = BuildStep::Refund(FoundationRefund { outer, worker, node, credit: None, point: [0.; 3] });
-        for resource in 2..7 {
+        for resource in ResourceType::STOCKED {
             let Some(BuildAction::Price(quote)) = next.prepare_in(&mut world) else { panic!("expected price") };
             assert_eq!(quote.resource, resource);
             next = quote.finish(&world);
-            if resource == 2 {
+            if resource == ResourceType::FOOD {
                 world.units_mut().get_mut(key).unwrap().rts.player = Some(second);
                 world.tech_mut().data_mut(data).unwrap().fields.costs[3] = 25;
             }
@@ -2860,7 +2853,7 @@ pub(crate) mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         let g = goal(&mut w, sim_world);
-        w.commands.insert(W, ACTION_REPAIR_BUILDING);
+        w.commands.insert(W, EEUnitActionID::kActionRepairBuilding);
         let command = BuildStep::Command(WorkTick { goal: g, worker: W });
         let Some(BuildAction::Begin { target, complex, node, .. }) = w.prepare_step(command, sim_world) else {
             panic!("expected building animation");
@@ -2884,7 +2877,7 @@ pub(crate) mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         let g = goal(&mut w, sim_world);
-        w.commands.insert(W, ACTION_REPAIR_BUILDING);
+        w.commands.insert(W, EEUnitActionID::kActionRepairBuilding);
         step(g, W, &mut w, sim_world);
         assert_eq!(
             w.log,
@@ -2900,18 +2893,18 @@ pub(crate) mod tests {
             ]
         );
         w.log.clear();
-        w.commands.insert(W, ACTION_WAIT_FOR_BUILD_SITE_TO_CLEAR);
+        w.commands.insert(W, EEUnitActionID::kActionWaitForBuildSiteToClear);
         step(g, W, &mut w, sim_world);
         assert_eq!(w.log, ["halt 200 3", "animation 200 7", "clear site 100"]);
         w.log.clear();
-        w.commands.insert(W, ACTION_TASK_SMART_CITIZEN);
+        w.commands.insert(W, EEUnitActionID::kActionTaskSmartCitizen);
         step(g, W, &mut w, sim_world);
         assert_eq!(w.log, ["help 200 100"]);
         w.log.clear();
         w.queued = true;
         step(g, W, &mut w, sim_world);
         assert!(w.log.is_empty());
-        w.commands.insert(W, ACTION_CONVERT_TO_LOCATION_GOAL);
+        w.commands.insert(W, EEUnitActionID::kActionConvertToLocationGoal);
         step(g, W, &mut w, sim_world);
         assert_eq!(w.log, ["location goal 200 [10.5, 20.5, 0.0]"]);
         w.log.clear();
@@ -2964,9 +2957,9 @@ pub(crate) mod tests {
         let gate = UnitHandle::fixture(0x300);
         w.unit(B).category = EEUnitCategory::kUnitCategoryGate;
         w.unit(B).complex = Some(gate);
-        w.unit(gate).command = ACTION_CLOSED;
+        w.unit(gate).command = EEUnitActionID::kActionClosed;
         assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairIsSpecialUnit, &mut w, sim_world));
-        w.unit(gate).command = 0;
+        w.unit(gate).command = EEUnitActionID::kActionInvalid;
         assert!(evaluate(g, W, EEUnitTriggerID::kTriggerRepairIsSpecialUnit, &mut w, sim_world));
         w.log.clear();
         for kind in [known::unit::B_FARM, known::unit::B_ROBOTIC_FARM] {
@@ -2999,14 +2992,14 @@ pub(crate) mod tests {
         let mut w = world();
         w.unit(B).unit_type = known::unit::B_FARM;
         let g = goal(&mut w, sim_world);
-        w.commands.insert(W, ACTION_TASK_SMART_CITIZEN);
+        w.commands.insert(W, EEUnitActionID::kActionTaskSmartCitizen);
         w.unit(W).shift_queued_build = true;
         w.queued = true;
         step(g, W, &mut w, sim_world);
         assert!(w.log.is_empty());
         w.queued = false;
         step(g, W, &mut w, sim_world);
-        assert_eq!(w.log, ["new gather 100 0 false", "set goal 200 7777 0 0", "start 200 8008"]);
+        assert_eq!(w.log, ["new gather 100 0 false", "set goal 200 7777 0 0", "start 200 kActionMoveToResource"]);
         destroy(g, &mut w, sim_world);
     }
 

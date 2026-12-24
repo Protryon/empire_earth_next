@@ -2,6 +2,7 @@
 //! world before each goal callback. Callbacks can change the live queue.
 
 use crate::ids::{AreaEffectHandle, GoalId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use crate::units::goals;
 use crate::units::{goal_obj, rust_goal::GoalAction, script, unit_queries::UnitQueries};
@@ -32,13 +33,13 @@ pub struct UnitDump {
     unit: Option<UnitHandle>,
     parts: [String; 2],
     goal: Option<GoalId>,
-    action: u32,
-    group_action: Option<i32>,
+    action: EEUnitActionID,
+    group_action: Option<EEUnitActionID>,
     affecting: Vec<AreaEffectHandle>,
     generated: Vec<AreaEffectHandle>,
 }
 
-fn action_name(action: u32) -> String {
+fn action_name(action: EEUnitActionID) -> String {
     let name = script::action_name(action);
     String::from_utf8_lossy(name.strip_suffix(b"\0").unwrap_or(name)).into_owned()
 }
@@ -218,8 +219,12 @@ impl UnitDump {
             unit,
             parts,
             goal: record.complex.goal_state,
-            action: crate::world::UnitView::from_world_id(w, id).map_or(0, |u| u.command_type()),
-            group_action: record.complex.active_group.map(|group| w.groups().get(group).map_or(0, |g| g.fields.action)),
+            action: crate::world::UnitView::from_world_id(w, id)
+                .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type()),
+            group_action: record
+                .complex
+                .active_group
+                .map(|group| w.groups().get(group).map(|g| g.fields.action).unwrap_or_default()),
             affecting: record.complex.affecting_area_effects.items().to_vec(),
             generated: record.complex.area_effects.items().to_vec(),
         })
@@ -236,7 +241,10 @@ impl UnitDump {
         let action = self.action;
         text.push_str(&format!("OUT OF SYNCH DUMP:  Action:             {}({})\n", action_name(action), action as i32));
         if let Some(action) = self.group_action {
-            text.push_str(&format!("OUT OF SYNCH DUMP:  This unit has an active group with an action of {action}\n"));
+            text.push_str(&format!(
+                "OUT OF SYNCH DUMP:  This unit has an active group with an action of {}\n",
+                action as i32
+            ));
         } else {
             text.push_str("OUT OF SYNCH DUMP:  This unit has no active group\n");
         }
@@ -292,7 +300,7 @@ pub fn describe_text(action: Option<&str>, collision: u16, tile: (i32, i32), vel
 /// caller's unit diagnostics, then release the world before formatting the goal.
 pub struct Description {
     base: crate::units::eu_describe::DescribeFields,
-    action: Option<u32>,
+    action: Option<EEUnitActionID>,
     tile: (i32, i32),
     collision_state: u16,
     velocity: f32,
@@ -305,9 +313,10 @@ impl Description {
         let cx = &record.complex;
         Some(Self {
             base: crate::units::eu_describe::DescribeFields::read(world, record, false),
-            action: cx
-                .command
-                .map(|_| crate::world::UnitView::from_world_id(world, unit).map_or(0, |u| u.command_type())),
+            action: cx.command.map(|_| {
+                crate::world::UnitView::from_world_id(world, unit)
+                    .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type())
+            }),
             tile: (cx.collision_tile.x, cx.collision_tile.y),
             collision_state: cx.collision_state,
             velocity: cx.velocity,
@@ -342,6 +351,7 @@ impl Description {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::ResourceType;
 
     #[test]
     fn diagnostic_queue_length_survives_an_entry_removed_by_a_formatter() {
@@ -398,8 +408,8 @@ mod tests {
             id,
             unit: Some(unit),
             parts: ["first section\n".into(), "second section\n".into()],
-            action: 0,
-            group_action: Some(77),
+            action: EEUnitActionID::kActionInvalid,
+            group_action: Some(EEUnitActionID::kActionIdle),
             goal: None,
             affecting: vec![effect],
             generated: Vec::new(),
@@ -446,7 +456,7 @@ mod tests {
         assert_eq!(text.matches("Goal Location (z)").count(), 2);
         assert_eq!(text.matches("Location Goal Is An AutoWaypoint").count(), 1);
         assert_eq!(text.matches("Location Goal Is Not An AutoWaypoint").count(), 1);
-        assert_eq!(text.matches("This unit has an active group with an action of 77").count(), 1);
+        assert_eq!(text.matches("This unit has an active group with an action of 5000").count(), 1);
         assert!(text.contains("Area Effect Owning Unit ID #00001234"));
         assert!(!text.contains("Unit Area Effects Generated"));
     }
@@ -455,7 +465,7 @@ mod tests {
     fn snapshot_reads_action_and_class_data_from_the_same_world() {
         let mut w = crate::World::new();
         let group = w.groups_mut().alloc(Default::default());
-        w.groups_mut().get_mut(group).unwrap().fields.action = -7;
+        w.groups_mut().get_mut(group).unwrap().fields.action = EEUnitActionID::kActionCircle;
         let class = crate::ids::ClassId::new(2);
         let mut item = crate::world::UnitClass::new();
         item.fields.unit_type = 42;
@@ -481,8 +491,8 @@ mod tests {
         w.units_mut().get_mut(first).unwrap().tile_node = None;
         assert!(UnitDump::following(&w, w.units().get(first).unwrap()).is_none());
         w.groups_mut().remove(group);
-        assert_eq!(report.group_action, Some(-7));
-        assert_eq!(report.action, 0);
+        assert_eq!(report.group_action, Some(EEUnitActionID::kActionCircle));
+        assert_eq!(report.action, EEUnitActionID::kActionInvalid);
     }
 
     #[test]
@@ -494,7 +504,7 @@ mod tests {
         record.rts.unit_id = 0x0200_000b;
         record.rts.tile_x = 3;
         record.rts.tile_y = -1;
-        record.unit.resource_type = 1;
+        record.unit.resource_type = ResourceType::ANY;
         record.unit.resource_amount = 4;
         record.unit.hit_points = 12;
         record.complex.goal_state = Some(goal);

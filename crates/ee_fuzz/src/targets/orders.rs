@@ -1,15 +1,17 @@
 //! A received message after its decoding: run in a World, where its unit, class, group, player and technology numbers
 //! are another machine's word.
 
+use ee_base::net_slot::NetSlot;
 use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
 use ee_sim::astar::continent_grid::TilePoint;
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId};
+use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::ffi::{self, Incoming};
 use ee_sim::netmsg::records::{self, EE_NETMSG_RECORD_BYTES};
-use ee_sim::netmsg::session::{players_send, SLOT_SERVER};
+use ee_sim::netmsg::session::players_send;
 use ee_sim::unit_ids::{Domains, EEUnitCategory as Category};
 use ee_sim::units::cls_answers::num_goal_queues;
 use ee_sim::units::goals::grow_unit_goal_queues;
@@ -94,7 +96,7 @@ fn land(world: &mut World) {
         for x in 0..SIDE {
             let (index, _) = map.take_next_tile(0.0).expect("a reserved tile");
             map.set_grid_slot(x as _, y as _, Some(index));
-            map.tile_mut(x as i64, y as i64).expect("a new tile").set_terrain_type(0);
+            map.tile_mut(x as i64, y as i64).expect("a new tile").set_terrain_type(TerrainType::LAND);
         }
     }
     world.install_map(map);
@@ -131,9 +133,9 @@ fn add_unit(store: &WorldStore, owner: PlayerId, number: u16, class: ClassId) {
         unit.physical_model.location.m[1][3] = y as f32 + 0.5;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).expect("the new unit").unit.complex_unit = Some(key);
-        (world.player(owner).expect("the owner").as_handle(), handle)
+        (world.player(owner).expect("the owner").handle(), handle)
     });
-    with_ref(&refs_of(store, PlayerHandle::from_u64(player)).expect("the owner"), |p| {
+    with_ref(&refs_of(store, Some(player)).expect("the owner"), |p| {
         store.update(|world| p.add_unit(store, unit, true, world))
     });
 }
@@ -188,7 +190,7 @@ pub fn run_messages(data: &[u8]) {
 /// The messages that only the host sends, for a player or in its own name, and the selections they may need.
 pub fn run_host_messages(data: &[u8]) {
     let sent = |kind| !players_send(kind) || kind == EEMessageID::kMessageSelectTheseUnits as u8;
-    drop(run(data, sent, |slot| if slot % 4 == 3 { SLOT_SERVER } else { slot % 4 }));
+    drop(run(data, sent, |slot| if slot % 4 == 3 { NetSlot::Host.raw() } else { slot % 4 }));
 }
 
 /// The messages that `pass`, one after the other, in the small world. A second goes by after each.

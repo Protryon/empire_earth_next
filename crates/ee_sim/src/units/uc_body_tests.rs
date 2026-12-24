@@ -1,6 +1,8 @@
 use super::*;
 use crate::combat::captured::FormulaTrace;
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::world::graphic_effects::GraphicEffectId;
 use std::collections::BTreeMap;
 
@@ -21,7 +23,7 @@ struct Mock {
     audible: bool,
     queries: Vec<(u64, u64, u64)>,
     adjusted: Vec<(u64, [f32; 3])>,
-    command_after_audio: Option<u32>,
+    command_after_audio: Option<EEUnitActionID>,
 
     disabled: bool,
     makes: Option<Option<UnitClassHandle>>,
@@ -50,10 +52,10 @@ struct Mock {
     pub number: u32,
     pub animations: Vec<(u64, u32)>,
 
-    command: u32,
+    command: EEUnitActionID,
     stopped_effects: Vec<u64>,
     clock: crate::units::rec::Tick,
-    started: Vec<(u64, u32)>,
+    started: Vec<(u64, EEUnitActionID)>,
     changed: Vec<u64>,
     coords: [i32; 2],
     physics: bool,
@@ -78,7 +80,7 @@ impl Mock {
         self
     }
 
-    fn with_command(mut self, command: u32) -> Self {
+    fn with_command(mut self, command: EEUnitActionID) -> Self {
         self.command = command;
         self
     }
@@ -355,7 +357,7 @@ impl UcHost for Mock {
         self.animations.push((UnitHandle::opt_u64(unit), animation));
     }
 
-    fn unit_command(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
+    fn unit_command(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> EEUnitActionID {
         self.command
     }
     fn stop_unit_effect(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
@@ -364,7 +366,7 @@ impl UcHost for Mock {
     fn tick_ms(&mut self) -> i32 {
         self.clock.ms
     }
-    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: u32, _sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: EEUnitActionID, _sim_world: &mut crate::World) {
         self.started.push((UnitHandle::opt_u64(u), a))
     }
     fn unit_action_changed(&mut self, u: Option<UnitHandle>, _sim_world: &mut crate::World) {
@@ -507,7 +509,7 @@ fn building_production_counts_down_and_produces() {
 #[test]
 fn a_rotting_building_rots_its_parts() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_command(6002);
+    let mut h = Mock::default().with_command(EEUnitActionID::kActionUnitRotting);
     h.rot_time = 900;
     h.next_parts.extend([(1, 2), (2, 3)]);
     update_building(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
@@ -517,7 +519,7 @@ fn a_rotting_building_rots_its_parts() {
 #[test]
 fn an_animal_fires_on_its_attack_frames() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_command(2021).with_coords(-10000, 0);
+    let mut h = Mock::default().with_command(EEUnitActionID::kActionWaitForReload).with_coords(-10000, 0);
     h.frame = 12;
     h.physics = true;
     update_animal(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
@@ -527,7 +529,7 @@ fn an_animal_fires_on_its_attack_frames() {
     assert_eq!(
         h.ticks,
         [
-            TickCall::Effects(UnitClassHandle::from_raw(100), Some(UnitHandle::fixture(1))),
+            TickCall::Effects(Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1))),
             TickCall::CombatTimers(Some(UnitHandle::fixture(1)))
         ],
         "off-map animal skips physics"
@@ -552,9 +554,10 @@ fn sound_visibility_keeps_the_scheduled_frame_without_a_live_unit() {
 #[test]
 fn voice_adjustment_precedes_the_command_and_decay_read() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock { playing: Some(9), command_after_audio: Some(ACTION_UNIT_ROTTING), ..Default::default() }
-        .with_count(21)
-        .with_number(42);
+    let mut h =
+        Mock { playing: Some(9), command_after_audio: Some(EEUnitActionID::kActionUnitRotting), ..Default::default() }
+            .with_count(21)
+            .with_number(42);
     assert_eq!(
         h.finish_tick(
             UnitHandle::fixture(1).into(),
@@ -562,7 +565,7 @@ fn voice_adjustment_precedes_the_command_and_decay_read() {
             Some(CommandTick::Body),
             sim_world
         ),
-        ACTION_UNIT_ROTTING
+        EEUnitActionID::kActionUnitRotting
     );
     assert_eq!(h.adjusted.len(), 1);
     assert_eq!(h.ticks, [TickCall::Rot(Some(UnitHandle::fixture(1)))]);
@@ -615,7 +618,7 @@ fn the_death_unit_is_launched_from_the_ground() {
     assert_eq!(h.spawned, [(40, 0, [5, 6], 3)]);
     assert_eq!(h.assigned, [(9, GoalId::fixture(77))]);
     assert_eq!(h.owners, [(9, 1)]);
-    assert_eq!(h.started, [(9, 10003)]);
+    assert_eq!(h.started, [(9, EEUnitActionID::kActionAdvance)]);
     assert_eq!(h.changed, [9]);
     assert_eq!(h.attacks, [[1., 2., 0.3]], "a point under the ground is raised");
     assert!(h.requests.is_empty(), "muzzle flashes do not require an effect handle");
@@ -698,14 +701,14 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::ResourceFrom(Some(source)).apply_in(&mut world, handle).unwrap();
     assert_eq!(world.units().get(id).unwrap().unit.resource_amount, 18);
-    world.unit_classes_mut().get_mut(class).unwrap().fields.resource_type = 2;
+    world.unit_classes_mut().get_mut(class).unwrap().fields.resource_type = ResourceType::FOOD;
     for edit in [UnitEdit::ResourceFrom(Some(source)), UnitEdit::RaiseToCruise(Some(source)), UnitEdit::LaunchTimers] {
         edit.apply_in(&mut world, handle).unwrap();
     }
     EditTarget::Direct(Some(handle)).edit(&mut world, UnitEdit::LaunchYaw(-0.0), sim_world).unwrap();
     let u = world.units().get(id).unwrap();
     assert_eq!(u.complex.launch_yaw.to_bits(), (-0.0_f32).to_bits());
-    assert_eq!((u.unit.resource_type, u.unit.resource_amount), (2, 47));
+    assert_eq!((u.unit.resource_type, u.unit.resource_amount), (ResourceType::FOOD, 47));
     assert_eq!((u.complex.height, u.complex.flight_time, u.complex.cloaked), (4.0, 123, 300_000));
     world.units_mut().get_mut(id).unwrap().complex.height = 7.0;
     UnitEdit::RaiseToCruise(Some(source)).apply_in(&mut world, handle).unwrap();
@@ -871,14 +874,14 @@ fn goal_edits_keep_optional_slots_and_replace_the_load() {
     for edit in [
         UnitEdit::Formation { slot: Some(12), rank: 3 },
         UnitEdit::Formation { slot: None, rank: -1 },
-        UnitEdit::EmptyLoad(91),
+        UnitEdit::EmptyLoad(ResourceType::new(91)),
         UnitEdit::SpecialAttack(true),
     ] {
         EditTarget::Direct(Some(unit)).edit(&mut world, edit, sim_world).unwrap();
     }
     let record = world.units().get(id).unwrap();
     assert_eq!((record.complex.formation_slot, record.complex.formation_rank), (12, -1));
-    assert_eq!((record.unit.resource_type, record.unit.resource_amount), (91, 0));
+    assert_eq!((record.unit.resource_type, record.unit.resource_amount), (ResourceType::new(91), 0));
     assert!(record.complex.is_special_attack);
 }
 

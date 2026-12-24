@@ -1,6 +1,12 @@
 use super::*;
 use crate::game_ids::EECalamityEnum as Calamity;
-use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::game_ids::ResourceType;
+use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
+
+fn player(number: u8) -> PlayerId {
+    PlayerId::new(number).unwrap()
+}
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -282,10 +288,10 @@ fn the_garrison_rally_load() {
         .answer(Trace::LoadValid, 0, 60, 0, 1)
         .answer(Trace::GoalClone, 0, 60, 0, 61);
     assert_eq!(garrison_rally_load(&mut h, 6, sim_world), Some(GoalId::fixture(61)));
-    assert_eq!(h.asked(Trace::CStartAction)[0].3, ACTION_PICKED_UP_LOADABLE_UNITS);
+    assert_eq!(h.asked(Trace::CStartAction)[0].3, EEUnitActionID::kActionPickedUpLoadableUnits as i64);
     let mut h = h.float(Trace::MaxVelocity, 1.);
     assert_eq!(garrison_rally_load(&mut h, 6, sim_world), Some(GoalId::fixture(61)));
-    assert_eq!(h.asked(Trace::CStartAction)[1].3, ACTION_PREPARE_TO_MOVE);
+    assert_eq!(h.asked(Trace::CStartAction)[1].3, EEUnitActionID::kActionPrepareToMove as i64);
 }
 
 #[test]
@@ -296,7 +302,7 @@ fn the_cheats_units() {
         .answer(Trace::HasTileNode, 0, 40, 0, 1)
         .answer(Trace::UpgradeCreationSound, 0, 0, 7, 41)
         .answer(Trace::CurrentPlayerId, 0, 0, 0, 2);
-    hack_create_unit(&mut h, 7, 1.0, 2.0, 2, sim_world);
+    hack_create_unit(&mut h, 7, 1.0, 2.0, player(2), sim_world);
     let mut expected = ee_base::math::types::GeTransformation::default();
     expected.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0., 0.);
     expected.m[0][3] = 2.;
@@ -317,7 +323,7 @@ fn the_cheats_units() {
         ]
     );
     let mut h = Mock::default().answer(Trace::CurrentPlayerId, 0, 0, 0, 1);
-    hack_create_building(&mut h, 7, 3, 4, 2, |_, _sim_world| panic!("unplaced building completed"), sim_world);
+    hack_create_building(&mut h, 7, 3, 4, player(2), |_, _sim_world| panic!("unplaced building completed"), sim_world);
     assert_eq!(h.asked(Trace::CreateBuilding), vec![(Trace::CreateBuilding, 7, 2, 3, 4)]);
     assert!(h.asked(Trace::StatsCreationSound).is_empty());
 }
@@ -327,7 +333,7 @@ fn cheat_completes_the_placed_building() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::CreateBuilding, 7, 2, 3, 42).answer(Trace::HasTileNode, 0, 42, 0, 1);
     let mut completed = None;
-    hack_create_building(&mut h, 7, 3, 4, 2, |unit, _sim_world| completed = Some(unit), sim_world);
+    hack_create_building(&mut h, 7, 3, 4, player(2), |unit, _sim_world| completed = Some(unit), sim_world);
     assert_eq!(completed, Some(UnitHandle::fixture(42)));
 }
 
@@ -375,7 +381,7 @@ fn ghost_requires_a_live_image_of_this_unit_on_its_current_tile() {
 impl UnitOrders for Mock {
     fn start_unit_action(&mut self, id: u32, action: OrderAction, _sim_world: &mut crate::World) {
         if let OrderAction::Linked(value) = action {
-            self.record(Trace::StartAction, id as u64, 0, value, 0);
+            self.record(Trace::StartAction, id as u64, 0, value as i64, 0);
             self.record(Trace::ActionChanged, id as u64, 0, 0, 0);
             return;
         }
@@ -383,7 +389,7 @@ impl UnitOrders for Mock {
             self.record(Trace::MaxVelocity, id as u64, 0, 0, 0);
             self.floats.get(&Trace::MaxVelocity).copied().unwrap_or_default()
         });
-        self.record(Trace::CStartAction, id as u64, 0, action, 0);
+        self.record(Trace::CStartAction, id as u64, 0, action as i64, 0);
         self.record(Trace::CActionChanged, id as u64, 0, 0, 0);
     }
     fn create_building(
@@ -436,7 +442,7 @@ impl UnitOrders for Mock {
 }
 
 impl PlacementServices for Mock {
-    fn finish_placement(&mut self, source: Creation, player: i64, _sim_world: &mut crate::World) {
+    fn finish_placement(&mut self, source: Creation, player: PlayerId, _sim_world: &mut crate::World) {
         let upgrade = match source {
             Creation::Unit { kind, unit } => {
                 let handle = UnitHandle::opt_u64(unit);
@@ -444,11 +450,11 @@ impl PlacementServices for Mock {
                     self.record(Trace::ClearReload, 0, handle, 0, 0);
                     self.record(Trace::FullPower, 0, handle, 0, 0);
                 }
-                self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player) as u64
+                self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player.raw().into()) as u64
             }
             Creation::Building(_) => 0,
         };
-        if player != i64::from(self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32) {
+        if i64::from(player.raw()) != i64::from(self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32) {
             return;
         }
         let sound = match source {
@@ -517,8 +523,8 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     let mut w = crate::World::new();
     let (carrier_id, carrier) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (site_id, site) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    w.units_mut().get_mut(carrier_id).unwrap().unit.resource_type = 7;
-    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = 7;
+    w.units_mut().get_mut(carrier_id).unwrap().unit.resource_type = ResourceType::new(7);
+    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = ResourceType::new(7);
     assert!(accepts_delivery(&w, Some(carrier), Some(site), None));
     assert!(!accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
     let load = |w: &mut crate::World, amount| {
@@ -532,9 +538,9 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     assert!(!accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
     load(&mut w, 1);
     assert!(accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
-    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = 6;
+    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = ResourceType::IRON;
     assert!(!accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
-    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = 1;
+    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = ResourceType::ANY;
     assert!(accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
     assert!(!accepts_delivery(&w, None, Some(site), None));
     assert!(!accepts_delivery(&w, Some(carrier), None, None));
@@ -708,6 +714,6 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     let (_, replacement) = world.units_mut().insert(second, true);
     world.unit_ids.register(23, Some(replacement));
     assert_eq!(order.resolve(&world).unit().unwrap().key(), Some(replacement));
-    assert_eq!(direct.resolve(&world).unit().unwrap().as_handle(), original.raw_u64());
+    assert_eq!(direct.resolve(&world).unit().unwrap().key(), Some(original));
     assert_eq!(ids_of(&world, &[Some(original), Some(replacement), Some(original)]), [23, 23, 23]);
 }

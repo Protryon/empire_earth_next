@@ -1,9 +1,9 @@
 //! The effects' quads (`src/Empire Earth/Graphics Thread/EEEffect.cpp`): the four vertices `AddGlowSprite`,
 //! `AddGroundSprite`, `AddGroundQuad`, `AddBlendedSprite` and `AddGroundStrip` add to the two quad batches (their
-//! colour, points, normal, texture coordinates and opacities), and `GetEffectFogFactor`'s fade. The C++ keeps the
-//! batches: their counts, the flush when full, the alpha reference and every `SetVertex`, in the original's order.
-//! And the two shared plane models (`CreateHorizontalPlaneModel`, `CreateStandingPlaneModel`): a unit square on the
-//! ground facing up and one standing facing -y, white, opaque, two triangles; the C++ creates and stores them.
+//! colour, points, normal, texture coordinates and opacities), and `GetEffectFogFactor`'s fade. The caller keeps the
+//! batches: their counts, the flush when full, the alpha reference and every `SetVertex`, in the original's order. And
+//! the two shared plane models (`CreateHorizontalPlaneModel`, `CreateStandingPlaneModel`): a unit square on the ground
+//! facing up and one standing facing -y, white, opaque, two triangles; the caller creates and stores them.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
 

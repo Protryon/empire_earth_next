@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use std::collections::{BTreeMap, VecDeque};
@@ -1101,8 +1102,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         tf.player_index = 1;
         tf.player = Some(staged_handle);
 
-        let key = |handle| crate::ids::PlayerHandle::from_u64(handle).unwrap();
-        (key(live_handle.raw_u64()), live_tree, key(staged_handle.raw_u64()), staged_tree)
+        (live_handle, live_tree, staged_handle, staged_tree)
     }
 
     let first = TestOwner::new();
@@ -1137,10 +1137,10 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert!(!w.tech().fields(staged_node).is_researched);
         assert_eq!(w.tech().epoch_title_id(0), 42000);
         // Live player scales reloaded food cost 100 by 1.5 (= 150) for class 1, and class-2 table 50 by 1.5 (= 75).
-        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, 2, 1.0), 150);
-        assert_eq!(PreparedCost::in_world(w, live_node, 2).resource(w, 2, 1.0), 75);
+        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, ResourceType::FOOD, 1.0), 150);
+        assert_eq!(PreparedCost::in_world(w, live_node, 2).resource(w, ResourceType::FOOD, 1.0), 75);
         // Staged player in the same slot index uses its own upgrade scale (2.0 -> 200), not the live player's.
-        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(w, 2, 1.0), 200);
+        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(w, ResourceType::FOOD, 1.0), 200);
         assert_eq!(UpgradeBudget::snapshot_in(w, first_live).unwrap().quote(1, true), (true, 35));
         assert_eq!(UpgradeBudget::snapshot_in(w, first_staged).unwrap().quote(1, true), (true, 35));
         assert!(UpgradePlan::in_world(w, 1).targets.is_some());
@@ -1154,8 +1154,8 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert!(!w.tech().fields(staged_node).is_researched);
         assert_eq!(w.tech().epoch_title_id(0), 43000);
         // `second` uses its own catalog (240) and its own live (0.5 -> 120) vs staged (3.0 -> 720) scales.
-        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, 2, 1.0), 120);
-        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(w, 2, 1.0), 720);
+        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, ResourceType::FOOD, 1.0), 120);
+        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(w, ResourceType::FOOD, 1.0), 720);
         assert_eq!(UpgradeBudget::snapshot_in(w, second_live).unwrap().quote(1, true), (true, 25));
         assert_eq!(UpgradeBudget::snapshot_in(w, second_staged).unwrap().quote(1, true), (true, 25));
     });
@@ -1219,7 +1219,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         title_base: i32,
         civ_cost: i32,
         civ_value: f32,
-    ) -> (u64, UnitHandle, TechTreeId, TechNodeId, TechNodeId) {
+    ) -> (PlayerHandle, UnitHandle, TechTreeId, TechNodeId, TechNodeId) {
         let epoch_slots = 4usize;
         let store = world.tech_mut();
         let global = store.global_tree();
@@ -1320,7 +1320,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
 
         let n1074 = world.tech().tree_get(tree, 1074).unwrap();
         let n2080 = world.tech().tree_get(tree, 2080).unwrap();
-        (player_handle.raw_u64(), unit_handle, tree, n1074, n2080)
+        (player_handle, unit_handle, tree, n1074, n2080)
     }
 
     let first = TestOwner::new();
@@ -1393,9 +1393,9 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
 
     // Satisfy scenario prerequisite 9999 for 2080 in `first` only; `second` keeps 2080 unavailable.
     first_owner.update(|sim_world| bound_first.walk_in(first_owner).require(2080, 9999, sim_world));
-    assert!(first_owner.inspect(|w| technology_available(w, PlayerHandle::from_u64(p1), 2080)));
-    assert!(!second_owner.inspect(|w| technology_available(w, PlayerHandle::from_u64(p2), 2080)));
-    assert!(second_owner.inspect(|w| technology_available(w, PlayerHandle::from_u64(p2), 1074)));
+    assert!(first_owner.inspect(|w| technology_available(w, Some(p1), 2080)));
+    assert!(!second_owner.inspect(|w| technology_available(w, Some(p2), 2080)));
+    assert!(second_owner.inspect(|w| technology_available(w, Some(p2), 1074)));
 
     // The selected upgrade belongs to this world's event table. Class 1
     // requires 2080, which only the first world has unlocked.
@@ -1434,7 +1434,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                 Completion::Building(u1).plan(w, u1).unwrap().finish(first_owner, sim_world)
             })
             .player,
-        PlayerHandle::from_u64(p1)
+        Some(p1)
     );
 
     first_owner.inspect(|w| {

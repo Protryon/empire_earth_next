@@ -6,6 +6,7 @@
 
 use std::fmt::Write;
 
+use crate::sound::codes::{result_code, BEYOND_END, OK};
 use crate::sound::mixers::{self, EngineHost, Host, MixerId, ModuleStep};
 
 #[derive(Default)]
@@ -38,17 +39,17 @@ impl Host for Fake {
     fn stop_music(&mut self, m: MixerId) -> bool {
         let k = label(m);
         writeln!(self.out, "conductor_state {k} 0 -> {}", self.cs[k]).unwrap();
-        self.cs[k] == mixers::OK
+        self.cs[k] == OK
     }
     fn activate(&mut self, m: MixerId) -> bool {
         let k = label(m);
         writeln!(self.out, "activate {k} -> {}", self.act[k]).unwrap();
-        self.act[k] == mixers::OK
+        self.act[k] == OK
     }
     fn deactivate(&mut self, m: MixerId) -> bool {
         let k = label(m);
         writeln!(self.out, "deactivate {k} -> {}", self.deact[k]).unwrap();
-        self.deact[k] == mixers::OK
+        self.deact[k] == OK
     }
 }
 
@@ -139,7 +140,7 @@ fn mixers_equal_the_cpp() {
                     f.valid[k] = t[5 + k] == "1";
                 }
                 let r = mixers::initialize_mixers(&mut f);
-                writeln!(f.out, "< init {}", mixers::result_code(r)).unwrap();
+                writeln!(f.out, "< init {}", result_code(r)).unwrap();
                 dump(&mut f);
             }
             "results" => {
@@ -154,14 +155,14 @@ fn mixers_equal_the_cpp() {
             "use" => {
                 let m = if t[1] == "-" || t[1] == "-1" { None } else { f.mixer(t[1].parse().unwrap()) };
                 let r = mixers::use_mixer(&mut f, m);
-                writeln!(f.out, "< {}", mixers::result_code(r)).unwrap();
+                writeln!(f.out, "< {}", result_code(r)).unwrap();
                 dump(&mut f);
             }
             "get" => {
                 let r = f.mixer(t[1].parse().unwrap());
                 match r {
-                    Some(m) => writeln!(f.out, "< {} {}", mixers::OK, label(m)).unwrap(),
-                    None => writeln!(f.out, "< {} -1", mixers::BEYOND_END).unwrap(),
+                    Some(m) => writeln!(f.out, "< {} {}", OK, label(m)).unwrap(),
+                    None => writeln!(f.out, "< {} -1", BEYOND_END).unwrap(),
                 }
                 dump(&mut f);
             }

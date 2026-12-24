@@ -1,0 +1,56 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -969,6 +969,7 @@
+         local tile = ai.tile(line.x, line.y)
+         if tile and tile.visible then
+             print(string.format("classic_lua fort.passage group=%d task=%s target=%d at=%d,%d", g.id, g.task, line.id, line.x, line.y))
++            g.opening = {x=line.x, y=line.y, at=now}
+             g.through_t, g.line, line = now + 180000, nil, nil
+             g.way_t = 0
+         end
+@@ -1028,11 +1029,35 @@
+ -- A second assault on the same tower can race ahead of the guns.
+ -- Use the battery's last confirmed firing position for one brief wait.
+ local function same_tower(g, recs, mem, candidates, now)
+-    if g.sea or (g.task ~= "attack" and g.task ~= "push") or #candidates == 0 then return end
++    if g.sea or (g.task ~= "attack" and g.task ~= "push") then return end
+     local towers, any = {}, false
+     for _, c in ipairs(candidates) do
+         if c.kind == "soldier" or c.kind == "ship" then return end
+         if c.kind == "tower" then towers[c.u.id], any = c.u, true end
++    end
++    -- The party that stood aside for this battery can follow it
++    -- through the same opening if its objective lies beyond it.
++    if g.wait_gun and now - g.pause_time <= 300000 then
++        local other = mem.groups[g.wait_gun]
++        local hole = other and other.opening
++        if hole and hole.at >= g.pause_time and now-hole.at < 5000 then
++            local dx, dy = g.x - g.cx, g.y - g.cy
++            local ax, ay = hole.x - g.cx, hole.y - g.cy
++            local along, cross = ax*dx + ay*dy, ax*dy - ay*dx
++            local len = dx*dx + dy*dy
++            if g.x >= 0 and near(g.cx, g.cy, hole.x, hole.y, 15) and along >= 0 and along < len
++                    and cross*cross <= 36*len and not any then
++                g.through_t, g.way_t, g.aims = now + 180000, 0, {}
++                print(string.format("classic_lua fort.follow group=%d battery=%d at=%d,%d",
++                    g.id, other.id, hole.x, hole.y))
++                g.wait_gun = nil
++            end
++        end
++    end
++    if not any and now + 148000 < (g.through_t or 0) and not near(g.cx, g.cy, g.x, g.y, M.ARRIVE) then
++        set_state(g, "moving")
++        move(g, g.cx, g.cy, g.x, g.y, true)
++        return true
+     end
+     if not any then return end
+     for _, other in ipairs(M.all(mem)) do
+@@ -1060,7 +1085,7 @@
+                     print(string.format("classic_lua fort.wait group=%d task=%s battery=%d gun=%d target=%d at=%d,%d n=%d",
+                         g.id, g.task, other.id, gun.id, t.id, line.hx, line.hy, #ids))
+                 end
+-                g.pause_at, g.pause_time = t.id, now
++                g.pause_at, g.pause_time, g.wait_gun = t.id, now, other.id
+                 g.aims = {}
+                 set_state(g, "fighting")
+                 return true

@@ -1,6 +1,5 @@
-//! The game messages' `Execute` decisions (RUST_PLAN R5b.4 leaf 4): the tests and the arithmetic of
-//! `EEMessage.cpp`'s bodies over plain values. The C++ keeps the objects, the locks and the world calls; it reads the
-//! values, asks here, and applies the answer (ee/EEMessageExecute.h).
+//! The game messages' `Execute` decisions (RUST_PLAN R5b.4 leaf 4): the tests and the arithmetic of `EEMessage.cpp`'s
+//! bodies over plain values. The caller reads the values, asks here, and applies the answer.
 //!
 //! - the selection id check (`EEMessage::ExecuteSelectionMessage`, `ExecuteMessage`) and the selection toggles'
 //!   passes;
@@ -10,16 +9,12 @@
 //! Simulation arithmetic (RUST_PLAN 2.1): the f32 operations in the original's order, `lrintf` never `as`. The C++
 //! `long`s travel as i64 (Windows' are 32 bits, LP64's 64: the values here stay far inside both).
 
+use crate::game_ids::ResourceType;
+
 /// `EEMGameRestarting`: always runs.
 pub const TYPE_GAME_RESTARTING: u8 = 0x91;
 /// `EEMMigrationSlotInfo`: runs on a client whatever its selection id.
 pub const TYPE_MIGRATION_SLOT_INFO: u8 = 0x7c;
-
-const RESOURCE_FOOD: u8 = 2;
-const RESOURCE_WOOD: u8 = 3;
-const RESOURCE_STONE: u8 = 4;
-const RESOURCE_GOLD: u8 = 5;
-const RESOURCE_IRON: u8 = 6;
 
 /// `EEGetTradePrice`'s low limit (the `kHeightEpsilon` word, 0.01) and the curve's two words (0x449af8, 0x449afc).
 const TRADE_LIMIT_LOW: f32 = 0.01;
@@ -147,14 +142,14 @@ pub fn exchange_step(is_sell: bool, price: i64, have: i64) -> EeNetMsgExchangeSt
 
 /// `EEMPayTribute`'s orders: the tributes go food, gold, iron, stone, wood; the chat line lists food, wood, stone,
 /// gold, iron.
-const TRIBUTE_ORDER: [u8; 5] = [RESOURCE_FOOD, RESOURCE_GOLD, RESOURCE_IRON, RESOURCE_STONE, RESOURCE_WOOD];
-const TEXT_ORDER: [u8; 5] = [RESOURCE_FOOD, RESOURCE_WOOD, RESOURCE_STONE, RESOURCE_GOLD, RESOURCE_IRON];
+const TRIBUTE_ORDER: [ResourceType; 5] =
+    [ResourceType::FOOD, ResourceType::GOLD, ResourceType::IRON, ResourceType::STONE, ResourceType::WOOD];
 
 /// The resources with an amount (`amounts` by resource index, 7 of them), in the tribute's order or the chat
 /// line's.
-pub fn tribute_order(amounts: &[u32; 7], text: bool) -> Vec<u8> {
-    let order = if text { &TEXT_ORDER } else { &TRIBUTE_ORDER };
-    order.iter().copied().filter(|&r| amounts[r as usize] > 0).collect()
+pub fn tribute_order(amounts: &[u32; 7], text: bool) -> Vec<ResourceType> {
+    let order = if text { &ResourceType::STOCKED } else { &TRIBUTE_ORDER };
+    order.iter().copied().filter(|&r| amounts[r.index()] > 0).collect()
 }
 
 /// `EEMPayTribute`'s chat line: the giver's (1) when the local player gave, else the receiver's (2), else none.
@@ -179,7 +174,7 @@ pub fn disband_refund(hit_points: i64, max_hit_points: i64, can_disband: bool) -
 }
 
 pub mod ffi {
-    //! The C ABI (ee/EEMessageExecute.h's declarations; `ee_rust.h`).
+    //! The entry points.
     use super::*;
 
     pub fn netmsg_selection_marks_local(is_server: u8, is_local: u8) -> u8 {
@@ -207,21 +202,20 @@ pub mod ffi {
     pub fn player_trade_price_in(
         w: &crate::World,
         player: Option<crate::ids::PlayerHandle>,
-        resource: i32,
+        resource: ResourceType,
         buy: bool,
     ) -> i32 {
         use ee_data::world_constants::EEWorldConstant as W;
         let entry = |row: W| w.data.entry(row as u32);
         let rate = match resource {
-            2 => entry(W::kWorldTradeRateFoodWood).float_value,
-            3 => entry(W::kWorldTradeRateFoodWood).float_value2,
-            4 => entry(W::kWorldTradeRateStoneIron).float_value,
-            6 => entry(W::kWorldTradeRateStoneIron).float_value2,
+            ResourceType::FOOD => entry(W::kWorldTradeRateFoodWood).float_value,
+            ResourceType::WOOD => entry(W::kWorldTradeRateFoodWood).float_value2,
+            ResourceType::STONE => entry(W::kWorldTradeRateStoneIron).float_value,
+            ResourceType::IRON => entry(W::kWorldTradeRateStoneIron).float_value2,
             _ => 1.0,
         };
-        let trade = resource
-            .checked_sub(2)
-            .and_then(|index| usize::try_from(index).ok())
+        let trade = usize::try_from(resource.stock_index())
+            .ok()
             .and_then(|idx| {
                 w.player_id_of_addr(player)
                     .and_then(|id| w.player(id))
@@ -318,9 +312,9 @@ mod tests {
     #[test]
     fn tribute_orders() {
         let amounts = [0, 0, 1, 2, 3, 4, 5];
-        assert_eq!(tribute_order(&amounts, false), vec![2, 5, 6, 4, 3]);
-        assert_eq!(tribute_order(&amounts, true), vec![2, 3, 4, 5, 6]);
-        assert_eq!(tribute_order(&[0, 0, 0, 7, 0, 0, 1], false), vec![6, 3]);
+        assert_eq!(tribute_order(&amounts, false), [2, 5, 6, 4, 3].map(ResourceType::new));
+        assert_eq!(tribute_order(&amounts, true), [2, 3, 4, 5, 6].map(ResourceType::new));
+        assert_eq!(tribute_order(&[0, 0, 0, 7, 0, 0, 1], false), [6, 3].map(ResourceType::new));
         assert!(tribute_order(&[9, 9, 0, 0, 0, 0, 0], true).is_empty());
         assert_eq!(tribute_viewer(true, true), 1);
         assert_eq!(tribute_viewer(false, true), 2);
@@ -347,7 +341,7 @@ mod tests {
     #[test]
     fn the_tribute_and_refund() {
         let amounts = [0u32, 0, 1, 0, 3, 0, 5];
-        assert_eq!(tribute_order(&amounts, false), vec![2u8, 6, 4]);
+        assert_eq!(tribute_order(&amounts, false), [2, 6, 4].map(ResourceType::new));
         assert_eq!(disband_refund(0, 10, true), None);
         assert_eq!(disband_refund(10, 10, true), Some(0.75));
     }

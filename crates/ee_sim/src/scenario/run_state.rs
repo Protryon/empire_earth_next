@@ -59,7 +59,7 @@ impl EeScenarioRunState {
 }
 
 impl Default for EeScenarioRunState {
-    /// The C++ members' defaults: the points 0, the transformations the identity.
+    /// The original members' defaults: the points 0, the transformations the identity.
     fn default() -> Self {
         let i = GeTransformation::IDENTITY;
         let p = Ge3DPoint::default();

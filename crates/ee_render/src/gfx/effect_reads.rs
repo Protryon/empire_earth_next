@@ -10,6 +10,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_kinds::EffectKind;
+use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::sync::Arc;
 
@@ -830,7 +831,7 @@ impl Ask<'_> {
                 return None;
             };
             facts.complex = true;
-            facts.dead = c.command_type() == EE_GFX_ACTION_DEAD;
+            facts.dead = c.command_type() == EEUnitActionID::kActionDead;
             facts.hit_points = c.hit_points() as i32;
             Some((self.unit.linked(&c), physical(&c), animation(&c)))
         }) else {
@@ -935,8 +936,7 @@ impl Ask<'_> {
                 ..Default::default()
             };
             if let Some(owner) = u.player_in(w) {
-                facts.has_player = true;
-                facts.player = owner.id();
+                facts.player = owner.player_id();
                 let c = u.complex_unit_in(w).expect("the unit's complex unit");
                 let m = c.transform();
                 facts.x = m[0][3];
@@ -994,7 +994,7 @@ impl Ask<'_> {
                 place.show = self.unit.with_views(sim_world, |v| {
                     let c = v.unit(c);
                     let cloaked = c.cloakable() && c.cloaked();
-                    let hidden = cloaked && c.player_in(v.world).map(|o| o.handle()) != v.player().map(|p| p.handle());
+                    let hidden = cloaked && c.player_in(v.world).map(|o| o.key()) != v.player().map(|p| p.key());
                     let land = c.class_in(v.world).expect("the unit's class").land_building();
                     !hidden && (!land || c.is_built())
                 });
@@ -1031,9 +1031,6 @@ impl GlowPlace {
         self.list.as_ref().expect("the light tags").at(i as usize, self.frame, &self.location, None)
     }
 }
-
-/// `kActionDead`
-const EE_GFX_ACTION_DEAD: u32 = 6003;
 
 #[cfg(test)]
 #[path = "effect_reads_tests.rs"]

@@ -1,8 +1,8 @@
 //! The marching icons (kinds 0x10 circle and 0xf square, `EEE2DMarchingIcons`) whole in Rust on `EEE2DRust` (R4.4,
-//! twenty-first round), the class deleted: icons circling a unit while an area effect of a kind is on it, shown to
-//! the unit's owner while its type is selected or ghost units are placed, each drawn on the ground where the
-//! owner's area effect of that kind does not already cover the spot. The offsets are `effect_state.rs`'s layouts;
-//! the C++ host answers the unit, its area effects, the selection and the ground.
+//! twenty-first round), the class deleted: icons circling a unit while an area effect of a kind is on it, shown to the
+//! unit's owner while its type is selected or ghost units are placed, each drawn on the ground where the owner's area
+//! effect of that kind does not already cover the spot. The offsets are `effect_state.rs`'s layouts; the host answers
+//! the unit, its area effects, the selection and the ground.
 //!
 //! The original's `mAreaEffectIconCount` (the matching area effect template's id, taken by the constructor and
 //! `RepairPointers`) was never read: it is gone with the walk that set it. `mL98` was always 0 (its `PrepareQueue`
@@ -12,6 +12,7 @@ use crate::gestate::{BlendFactor, ZBufferMode};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+use ee_sim::ids::PlayerId;
 use ee_sim::world::effect_store::IconFrame;
 
 use crate::gfx::draw_list::DrawList;
@@ -80,9 +81,7 @@ pub struct EeGfxIconUnit {
     /// its class is a land building, and its tile size
     pub land_building: bool,
     pub tile_size: i32,
-    /// it has a player, and the player's id
-    pub has_player: bool,
-    pub player: u32,
+    pub player: Option<PlayerId>,
     /// its complex unit's location's x and y
     pub x: f32,
     pub y: f32,
@@ -107,12 +106,10 @@ fn translation(t: &GeTransformation) -> Ge3DPoint {
 /// icons' type (always, with no type).
 fn icon_shown<H: Effect2DHost>(area_type: i32, offset: Ge3DPoint, h: &mut H) -> bool {
     let u = h.icon_unit();
-    if !u.has_unit || !u.has_player {
-        return false;
-    }
+    let Some(player) = u.player.filter(|_| u.has_unit) else { return false };
     let radius = if u.land_building { u.tile_size as f32 * 0.5 } else { 0.0 };
     let at = Ge2DPoint { x: offset.x + (radius + u.x), y: offset.y + (radius + u.y) };
-    area_type == 0 || !h.area_effect(area_type, at, u.player)
+    area_type == 0 || !h.area_effect(area_type, at, player)
 }
 
 /// `LayOutIcons` (0xe42db): the shown offsets at the current angle, the angle advanced by the tick (kept within a
@@ -256,7 +253,7 @@ fn draw<H: Effect2DHost>(
     Ok(())
 }
 
-/// `Load` (`load`) or `Save` of the icons after `EEEffect2D`'s (the C++ returns a failed base save itself; a load
+/// `Load` (`load`) or `Save` of the icons after `EEEffect2D`'s (the caller returns a failed base save itself; a load
 /// ignores the base's): the media (a load), the angle, speed, icon count and area effect type.
 pub fn marching_file<H: Effect2DHost, F: FileIo>(
     load: bool,

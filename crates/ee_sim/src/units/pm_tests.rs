@@ -4,6 +4,8 @@
 // the units are boxed for stable record addresses; `c_long` casts; the C++'s constants and `* -1` as written
 #![allow(clippy::vec_box, clippy::unnecessary_cast, clippy::neg_multiply, clippy::approx_constant)]
 
+use crate::game_ids::TerrainType;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
@@ -27,7 +29,7 @@ struct MockUnit {
     air_traffic_type: i32,
     stats: EeUnitsPmStats,
     waypoints: Vec<Ge3DPoint>,
-    command: u32,
+    command: EEUnitActionID,
     goal_kind: u8,
     goal_location: Ge3DPoint,
     attack: Option<UnitHandle>,
@@ -44,7 +46,7 @@ struct MockUnit {
 struct World {
     units: Vec<Box<MockUnit>>,
     /// tiles that exist (x, y) -> (terrain, units on it)
-    tiles: BTreeMap<(i32, i32), (i32, Vec<UnitHandle>)>,
+    tiles: BTreeMap<(i32, i32), (TerrainType, Vec<UnitHandle>)>,
     blocked: Vec<UnitHandle>,
     notes: Vec<(u32, u32, usize)>,
     trampled: Vec<(UnitHandle, UnitHandle)>,
@@ -117,7 +119,7 @@ impl World {
     }
     fn tile_info(&mut self, tile: TileHandle) -> EeUnitsPmTile {
         let (x, y) = key_tile(tile);
-        EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
+        EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map_or(TerrainType::LAND, |t| t.0), height: 0.0 }
     }
     fn u(&mut self, obj: UnitHandle) -> &mut MockUnit {
         &mut self.units[obj.raw() - 1]
@@ -132,7 +134,7 @@ impl World {
     fn floor_tiles(&mut self, x0: i32, x1: i32, y0: i32, y1: i32) {
         for x in x0..=x1 {
             for y in y0..=y1 {
-                self.tiles.insert((x, y), (0, Vec::new()));
+                self.tiles.insert((x, y), (TerrainType::LAND, Vec::new()));
             }
         }
     }
@@ -264,7 +266,7 @@ impl PmHost for World {
         let u = self.u(obj);
         u.location.m[0][3] = push.xy[0];
         u.location.m[1][3] = push.xy[1];
-        let action = push.apply(&mut u.cx, u.command == ACTION_IDLE, u.class.inner_collision_sphere);
+        let action = push.apply(&mut u.cx, u.command == EEUnitActionID::kActionIdle, u.class.inner_collision_sphere);
         let point = match push.kind {
             PushKind::Base { on_ground, .. } => {
                 let frame = if action == PushAnimation::StartShuffle {
@@ -325,7 +327,7 @@ impl PmHost for World {
             remaining: l.distance_to(*u.waypoints.last()?),
         })
     }
-    fn command_type(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> u32 {
+    fn command_type(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> EEUnitActionID {
         self.u(obj).command
     }
     fn sample_goal(&mut self, obj: UnitHandle, aim: MotionAim, _sim_world: &mut crate::World) -> MotionGoal {
@@ -378,7 +380,7 @@ impl PmHost for World {
         if matches!(reason, Blocked::GiveUp) {
             row.goal_kind = 0;
             row.cx.collision_state = 0;
-            row.command = ACTION_IDLE;
+            row.command = EEUnitActionID::kActionIdle;
         }
     }
     fn can_stand_on(&mut self, _obj: UnitHandle, x: i32, y: i32, _sim_world: &crate::World) -> bool {
@@ -401,7 +403,7 @@ impl PmHost for World {
         let Some(tile) = self.tile(x, y) else { return StepTile::Missing };
         if tile == self.tile_of(obj) {
             StepTile::Current
-        } else if self.tile_info(tile).terrain_type == 0 {
+        } else if self.tile_info(tile).terrain_type == TerrainType::LAND {
             StepTile::Open(0)
         } else {
             StepTile::Blocked
@@ -831,7 +833,7 @@ fn retry_charges_the_models_fraction_once_after_sliding_along_a_blocked_tile() {
         w.floor_tiles(0, 5, 0, 5);
         let actor = w.add(at(1.5, 1.5, 0., 0.), 0.5);
         w.u(actor).cx.collision_resolution_count = 1.;
-        w.tiles.get_mut(&(2, 1)).unwrap().0 = 1;
+        w.tiles.get_mut(&(2, 1)).unwrap().0 = TerrainType::DEEP_WATER;
         let mut io = Ge3DPoint::new(2.5, 1.5, 0.);
         let view = w.view_of(actor);
         assert!(clip_step(&mut w.ctx(), kind, view, GeVector { x: 1., y: 0., z: 0. }, &mut io, sim_world));
@@ -1129,7 +1131,7 @@ fn a_stuck_unit_gives_up_to_idle() {
     assert_eq!(w.u(a).cx.velocity, 0.0);
     assert_eq!(w.u(a).cx.current_physics_action, 6);
     assert_eq!(w.u(a).cx.collision_state, 0);
-    assert_eq!(w.u(a).command, 5000);
+    assert_eq!(w.u(a).command, EEUnitActionID::kActionIdle);
     assert_eq!(w.u(a).goal_kind, 0);
 }
 
@@ -1149,7 +1151,7 @@ fn deck_world() -> (World, UnitHandle, UnitHandle) {
     let p = w.u(plane);
     p.home = Some(carrier);
     p.air_traffic_type = 2;
-    p.command = ACTION_TAXI;
+    p.command = EEUnitActionID::kActionTaxi;
     p.cx.is_clearance_granted = true;
     p.waypoints = vec![Ge3DPoint { x: 10.2, y: 10.7, z: 0.4 }];
     (w, carrier, plane)
@@ -1172,9 +1174,11 @@ fn docked_needs_a_carrier_plane_taxiing_with_clearance_short_of_the_deck() {
     assert!(!docked(&mut w));
     w.u(plane).waypoints.clear();
     assert!(docked(&mut w));
-    for (att, command, clearance) in
-        [(1, ACTION_TAXI, true), (2, ACTION_CONTINUE_TO_BRAKE, true), (4, ACTION_BRAKE, false)]
-    {
+    for (att, command, clearance) in [
+        (1, EEUnitActionID::kActionTaxi, true),
+        (2, EEUnitActionID::kActionContinueToBrake, true),
+        (4, EEUnitActionID::kActionBrake, false),
+    ] {
         let p = w.u(plane);
         p.air_traffic_type = att;
         p.command = command;
@@ -1194,7 +1198,7 @@ fn aircraft_motion_uses_the_post_docking_pose_once() {
     let (mut host, _, plane) = deck_world();
     host.u(plane).cx.angular_velocity.yaw = 0.75;
     let start = host.aircraft_start(plane, true, sim_world);
-    assert_eq!(start.command, ACTION_TAXI);
+    assert_eq!(start.command, EEUnitActionID::kActionTaxi);
     assert_eq!(start.yaw_rate, 0.75);
     assert_eq!(start.pose.m, host.u(plane).location.m);
     assert_ne!(start.pose.z(), 0.2);
@@ -1553,7 +1557,7 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Blocked);
     let terrain = map.tile(1, 0).unwrap().terrain_type();
     let mut class = crate::world::UnitClass::new();
-    class.fields.terrain_types[terrain as usize] = true;
+    class.fields.terrain_types[terrain.index()] = true;
     let cid = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(cid, class);
     world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(cid);
@@ -1619,14 +1623,14 @@ fn aircraft_checks_the_live_surface_after_a_splash_and_planes_ignore_space() {
         decal: true,
         tile: Some(TileHandle::fixture(7)),
     };
-    let water = EeUnitsPmTile { height: -2., terrain_type: 0 };
+    let water = EeUnitsPmTile { height: -2., terrain_type: TerrainType::LAND };
     assert_eq!(contact.resolve(water), SurfaceHit::Splash);
     contact.splash = false;
     assert_eq!(contact.resolve(water), SurfaceHit::Stop { death: false, decal: false });
     assert_eq!(contact.resolve(EeUnitsPmTile::default()), SurfaceHit::Stop { death: true, decal: true });
     let decal_only = AircraftContact { death: false, ..contact };
     assert_eq!(decal_only.resolve(EeUnitsPmTile::default()), SurfaceHit::Stop { death: false, decal: true });
-    let space = EeUnitsPmTile { height: 0., terrain_type: TERRAIN_SPACE };
+    let space = EeUnitsPmTile { height: 0., terrain_type: TerrainType::SPACE };
     assert_eq!(contact.resolve(space), SurfaceHit::Clear);
     contact.plane = false;
     contact.decal = false;
@@ -1767,7 +1771,7 @@ fn giving_up_stops_after_blocker_release_and_resets_collision_after_goal_clear()
         (row.collision_resolution_count, row.velocity, row.collision_state, row.current_physics_action),
         (0., 0., 2, 6)
     );
-    assert!(matches!(blocked.advance(&mut world), Break(Some(action)) if action == ACTION_IDLE as i32));
+    assert!(matches!(blocked.advance(&mut world), Break(Some(action)) if action == EEUnitActionID::kActionIdle));
     assert_eq!(world.units().get(key).unwrap().complex.collision_state, 0);
 }
 
@@ -1863,7 +1867,7 @@ fn routing_land_slide_does_not_blame_a_blocker_from_the_diagonal() {
     let b = w.add(at(3.5, 3.5, 0., 0.), 0.5);
     w.tiles.get_mut(&(3, 3)).unwrap().1.push(b);
     w.blocked.push(b);
-    w.tiles.get_mut(&(2, 3)).unwrap().0 = 1;
+    w.tiles.get_mut(&(2, 3)).unwrap().0 = TerrainType::DEEP_WATER;
     w.u(a).waypoints.push(Ge3DPoint::new(2.5, 3.5, 0.));
     let actor = w.view_of(a);
     let mut io = Ge3DPoint::new(3.02, 3.02, 0.);
@@ -2141,7 +2145,7 @@ fn routing_prolonged_naval_clipping_counts_full_ticks_after_the_initial_slide() 
         let mut w = World::new();
         w.floor_tiles(0, 5, 0, 5);
         let actor = w.add(at(1.5, 1.5, 0., 0.), 0.5);
-        w.tiles.get_mut(&(2, 1)).unwrap().0 = 1;
+        w.tiles.get_mut(&(2, 1)).unwrap().0 = TerrainType::DEEP_WATER;
         let view = w.view_of(actor);
         w.u(actor).cx.collision_resolution_count = 500.;
         for _ in 0..40 {

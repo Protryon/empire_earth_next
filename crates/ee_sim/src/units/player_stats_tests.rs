@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 
 fn p(value: u32, time: u32) -> EeUnitsStatPoint {
     EeUnitsStatPoint { value, time }
@@ -165,7 +166,7 @@ fn a_cleared_record_is_white_slotless_and_zero() {
 fn tribute_separates_sent_and_received_resources_and_wraps() {
     let mut totals = [0; 10];
     for (received, resource, amount) in [(false, 2, 11), (true, 2, 12), (false, 6, 13), (true, 6, -1), (true, 6, 3)] {
-        Tribute { resource, amount }.credit(&mut totals, received);
+        Tribute { resource: ResourceType::new(resource), amount }.credit(&mut totals, received);
     }
     assert_eq!(totals, [11, 0, 0, 0, 13, 12, 0, 0, 0, 2]);
 }
@@ -173,7 +174,7 @@ fn tribute_separates_sent_and_received_resources_and_wraps() {
 #[test]
 fn recording_tribute_keeps_resource_totals_even_when_series_updates_are_suppressed() {
     let mut player = crate::world::Player::new();
-    let transfer = Tribute { resource: 3, amount: 30 };
+    let transfer = Tribute { resource: ResourceType::WOOD, amount: 30 };
     SeriesChange::Tribute(transfer, true).record(&mut player, 0x12, 111, Recording::Loading);
     assert_eq!(player.saved.tributes[6], 30);
     assert_eq!(player.stats_store.last(0x12), 0);
