@@ -175,7 +175,7 @@ fn the_vent_adds_a_jet_every_two_seconds_up_to_the_damage() {
     assert_eq!(first[0].speed, 1.0);
     assert_eq!(
         h.calls[..6],
-        ["position", "move", "count", format!("offsets {tag}").as_str(), "frames 0"].map(String::from)
+        ["position", "move", "count", format!("offsets {tag}").as_str(), "frames 0", "location"].map(String::from)
     );
     // grew by param 5 x 50 ms / 1000 towards (0.5 - 0.25) / 0.5 x (2 - 1) + 1 = 1.5
     assert_eq!(first[0].length, 0.5);
