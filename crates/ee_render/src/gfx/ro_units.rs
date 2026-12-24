@@ -577,8 +577,6 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
     if !g.land_building {
         return;
     }
-    x.lighting(EeGfxLighting::White);
-    x.lighting(EeGfxLighting::FogOff);
     x.set_shading_source(ShadingSource::Vertex);
     x.depth_range(0.0, 0.0);
     x.set_zbuffer(ZBufferMode::TestOnly);

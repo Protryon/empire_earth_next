@@ -365,6 +365,9 @@ fn a_placement_outlines_land_buildings_in_batches() {
     });
     assert!(x.calls.iter().any(|c| c.starts_with("lines ") && c.ends_with(" 0.5 3.5")));
     assert_eq!(x.calls.last().unwrap(), "zcompare 2");
+    let mut list = LogRaster { fog: true, ..LogRaster::default() }.list(true);
+    draw_placement(&mut list, &s, &g);
+    assert!(list.scene().fog_on, "what is drawn after it stays in the fog");
     g.land_building = false;
     g.unit.scale = 0.0;
     let mut x = LogRaster::default();
