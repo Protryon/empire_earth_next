@@ -28,6 +28,12 @@ gains with averages for 25 policies. It identifies five
 where one game or one map can change the sign of a result
 or leave only a small gain.
 
+On [eight more maps](CLASSIC_WALL_AND_SURVEY.md) the wall
+delay cut early deaths linked to repair trips from 15 to
+five. Other early citizen deaths rose from 17 to 36. Extra
+scouting changed two games on one map. The number of new
+iron sites fully staffed stayed at six.
+
 The [two training rules](CLASSIC_TOWN_RETESTS.md) saved 72
 and 90 citizens in 64 comparisons each. Both had worse
 military trades. Training at a second building changed

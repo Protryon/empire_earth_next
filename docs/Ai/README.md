@@ -15,6 +15,7 @@ to its own [result tables](results/).
 * [Check those rules on fresh maps and try targeted scouting](CLASSIC_ROLL_SCREEN.md).
 * [Find a third mine and audit the cost of delaying wall repairs](CLASSIC_ROLL_REFINEMENTS.md).
 * [Compare all three rules across 16 maps and four rolls](CLASSIC_ROLL_PANEL.md).
+* [Check wall repair and metal scouting on eight more maps](CLASSIC_WALL_AND_SURVEY.md).
 * [Compare stronger and weaker Copper openings and test scouting by sea](CLASSIC_ROLL_GROWTH.md).
 
 ## Scouting, mines and raids
