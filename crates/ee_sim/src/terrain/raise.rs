@@ -5,9 +5,9 @@
 //! (`GetNumRaisedCorners`, `IsTileFlat`), and the selected group's continent outlines (`BuildAreaOutlines`,
 //! `AddOutlineEdge`: the tile runs the terrain draws).
 //!
-//! The terrain is the map's field (`field.rs`); what stays the game's is the map's tiles (their height member, their units put back on the ground: `PlaceUnitOnGround`) and its
-//! water upkeep (`UpdateWater`), both virtuals of `EEMap`, asked through [`EeGeMapHost`]. The arithmetic is the
-//! original's in its order (RUST_PLAN 2.1): the editor's actions run in the simulation.
+//! The terrain is the map's field (`field.rs`). The edits ask for it, the map's tiles (their height, their units put
+//! back on the ground: `PlaceUnitOnGround`) and the water's upkeep (`UpdateWater`) through [`Terrain`]. The arithmetic
+//! is the original's in its order (RUST_PLAN 2.1): the editor's actions run in the simulation.
 
 use crate::ids::TileHandle;
 use crate::terrain::field::TerrainField;

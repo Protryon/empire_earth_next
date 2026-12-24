@@ -9,7 +9,6 @@
 use ee_base::math::um::{floor, lrintf, um_arctan2};
 use std::f32::consts::{PI, TAU};
 
-/// cbindgen:ignore
 pub type Tile = [i32; 2];
 
 /// `UMCeil`: rounds to nearest, then steps up when that went down.
@@ -383,9 +382,7 @@ pub fn wall_piece(corner: i32) -> EeUnitsUuWallPiece {
 
 /// `EEGetRingTiles`' order of a ring around a one- or two-tile square (0x24bb36): of the ring's sides and corners,
 /// twelve tiles (a square of two) come in this order, eight (a square of one) after the centre in that one.
-/// cbindgen:ignore
 pub const RING_ORDER_12: [usize; 12] = [4, 6, 10, 1, 3, 11, 7, 5, 9, 2, 0, 8];
-/// cbindgen:ignore
 pub const RING_ORDER_9: [usize; 9] = [8, 2, 6, 1, 7, 3, 5, 0, 4];
 
 /// `EEJitterHeading` (0x24db3f) after its draw: `angle` turned by `turn` percent of a full turn, kept in (-pi, pi].

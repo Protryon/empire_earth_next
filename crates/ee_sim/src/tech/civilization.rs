@@ -60,13 +60,12 @@ impl UpgradeBudget {
     }
 
     pub fn affords_all(&self, upgrades: &[EeTechCivUpgrade], allow_custom: bool) -> bool {
-        ee_tech_civ_can_afford_all(&self.tables, &self.purchased, upgrades, self.available, allow_custom)
+        civ_can_afford_all(&self.tables, &self.purchased, upgrades, self.available, allow_custom)
     }
 
     pub fn quote(&self, upgrade: u32, allow: bool) -> (bool, u32) {
         let mut cost = 0;
-        let affordable =
-            ee_tech_civ_can_afford(&self.tables, upgrade, &self.purchased, self.available, allow, Some(&mut cost));
+        let affordable = civ_can_afford(&self.tables, upgrade, &self.purchased, self.available, allow, Some(&mut cost));
         (affordable, cost)
     }
 
@@ -82,7 +81,7 @@ impl UpgradeBudget {
 
 /// `CanAfford`: `upgrade`'s cost against `list` into `out_cost` (when `Some`); whether it is affordable (always with
 /// custom civilizations off).
-pub(super) fn ee_tech_civ_can_afford(
+pub(super) fn civ_can_afford(
     tables: &CivTables,
     upgrade: EeTechCivUpgrade,
     list: &[EeTechCivUpgrade],
@@ -98,12 +97,12 @@ pub(super) fn ee_tech_civ_can_afford(
 }
 
 /// `GetBaseCost`.
-pub fn ee_tech_civ_base_cost(tables: &CivTables, upgrade: EeTechCivUpgrade) -> i32 {
+pub fn civ_base_cost(tables: &CivTables, upgrade: EeTechCivUpgrade) -> i32 {
     base_cost(tables.upgrade_info(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK).map(|u| u.level))
 }
 
 /// [`can_afford_all`] with the loaded tables.
-pub(super) fn ee_tech_civ_can_afford_all(
+pub(super) fn civ_can_afford_all(
     tables: &CivTables,
     purchased: &[EeTechCivUpgrade],
     upgrades: &[EeTechCivUpgrade],

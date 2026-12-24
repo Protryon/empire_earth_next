@@ -19,7 +19,7 @@ pub const EE_NETMSG_NE_PAUSED: u8 = 2;
 /// No response rule, no send-to-all-and-wait member.
 pub const EE_NETMSG_NE_NONE: u8 = 0xff;
 
-/// One engine type: everything the C++ class answered beyond its members.
+/// One engine type: everything the original's class answered beyond its members.
 #[derive(Clone, Copy, Debug)]
 pub struct EeNetMsgNeType {
     /// the codec class (`EE_NETMSG_NE_*`), `u32::MAX` for a type the engine does not build
@@ -188,12 +188,12 @@ pub fn field(message_type: u8, index: u32) -> EeNetMsgNeField {
 
 /// What an engine message type is: its codec class, member counts, record size, flags, send-to-all-and-wait member,
 /// response rule, label (`class_id` = `u32::MAX` for a type the engine does not build).
-pub fn ee_netmsg_ne_type(message_type: u8) -> EeNetMsgNeType {
+pub fn ne_type(message_type: u8) -> EeNetMsgNeType {
     type_info(message_type)
 }
 
 /// Member `index` (0 = the first after the header) of an engine type's record; NONE past the last.
-pub fn ee_netmsg_ne_field(message_type: u8, index: u32) -> EeNetMsgNeField {
+pub fn ne_field(message_type: u8, index: u32) -> EeNetMsgNeField {
     field(message_type, index)
 }
 

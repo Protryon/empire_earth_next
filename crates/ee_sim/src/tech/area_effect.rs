@@ -153,8 +153,8 @@ impl Default for EeAreaEffectData {
     }
 }
 
-/// A template's numbers (`EEAreaEffectTemplate`'s members under their C++ names; its graphic effects and media are
-/// C++ members). The color (the original's `GEColor color`) is `color_red`, `color_green`, `color_blue`.
+/// A template's numbers (`EEAreaEffectTemplate`'s members; its graphic effects and media are not among them). The color
+/// (the original's `GEColor color`) is `color_red`, `color_green`, `color_blue`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAreaEffectTemplateFields {
     /// Which effect `CreateAreaEffect` makes (none for a number of the table that names no kind).
@@ -191,7 +191,7 @@ pub struct EeAreaEffectTemplateFields {
     pub color_blue: f32,
 }
 
-/// An area effect's members (`EEAreaEffect` and its kinds' members, by their C++ names).
+/// An area effect's members (`EEAreaEffect` and its kinds' members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAreaEffectFields {
     /// The template's kind when the effect was made: the original's class.
@@ -337,7 +337,7 @@ pub struct EeAreaEffectReply {
     pub y: f32,
 }
 
-/// The world, as the C++ answers an area effect's calls (a test host in the tests).
+/// The world, as it answers an area effect's calls (a test host in the tests).
 pub trait AreaEffectHost {
     fn call(&mut self, call: &EeAreaEffectCall) -> EeAreaEffectReply;
 }

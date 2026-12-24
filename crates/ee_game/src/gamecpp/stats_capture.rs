@@ -1,12 +1,10 @@
 //! WSTA, the statistics sweep (game core lane, round 11, lane B; was EEAppCaptureWorld.cpp's
 //! `EEAppCaptureStatisticsSweepImpl`), TEST ONLY (tools/sim_capture.py's app profile, after EEMap's sight sweep):
 //! EEWorld::RecordStatistics, the end-of-game scores (EEWorld::Clear runs it when a game is left: no capture game
-//! reaches it), then one record: the history's fields (but the start time, a wall clock), every record (scores,
-//! colour, name and suffix, slot, result, end time, team, resources, flags, statistics), every player's resources
-//! and statistics after it (the top-ups of the computers' gathered totals) and the physics random seed. The
-//! history belongs to the simulation world; the players' C++ members are one-statement cases of
-//! EEGameLog.cpp's `EECore11OpB`; the statistics' series are ee_sim units
-//! player_stats.rs's.
+//! reaches it), then one record: the history's fields (but the start time, a wall clock), every record (scores, colour,
+//! name and suffix, slot, result, end time, team, resources, flags, statistics), every player's resources and
+//! statistics after it (the top-ups of the computers' gathered totals) and the physics random seed. The history belongs
+//! to the simulation world; the statistics' series are ee_sim units player_stats.rs's.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::app::capture_record::Record;

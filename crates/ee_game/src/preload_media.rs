@@ -21,6 +21,7 @@ use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 
 use ee_data::tables::EeDataSoundFields;
 use ee_render::gfx::gobj_media::{self, GraphicMedia, GraphicMediaLoader, LoadedGraphic};
+use ee_render::renderer::textures::TextureLibrary;
 
 use ee_base::fs::ResultCode as _;
 #[cfg(test)]
@@ -242,8 +243,8 @@ impl Loader {
     fn host(&self) -> gobj_media::EeGfxGobjHost<'_> {
         gobj_media::EeGfxGobjHost {
             textures: &self.media.textures,
-            load_texture: crate::gamecpp::ro_models::load_animated,
-            release_texture: crate::gamecpp::ro_models::release_loaded,
+            load_texture: TextureLibrary::load,
+            release_texture: TextureLibrary::release,
         }
     }
 }

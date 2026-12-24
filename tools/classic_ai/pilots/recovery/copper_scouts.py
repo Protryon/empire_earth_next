@@ -23,6 +23,8 @@ def commands(lines, seat, end):
                   died_ms=None, last_goal=None, killer=None, first_attack_ms=None, before_attack=0, unclaimed=0,
                   attacks=0, solo_attacks=0, hits=0, moves=0, solo_moves=0, explores=0, stops=0)
     orders, deaths, hits, roster = [], {}, {}, None
+    last_move = None
+    result.update(survey_moves=0, first_survey_ms=None, last_survey_ms=None)
     who = f"p{seat}"
     for line in lines:
         if not line.startswith("EE-AI "):
@@ -44,8 +46,22 @@ def commands(lines, seat, end):
             result.update(dog_id=int(m[1]), claim_ms=ms)
         elif m := DEATH.match(body):
             deaths[int(m[3])] = ms, m[1], m[2]
+        elif body.startswith("next next.print classic_lua scout.survey "):
+            data = audit.LOG.kv(body.partition(" | ")[0])
+            worker = int(data["id"])
+            if (worker != result["dog_id"] or data["class"] != "domestic_wolf"
+                    or last_move != (ms, worker, data["to"]) or ms < result["claim_ms"]):
+                raise ValueError("unmatched survey move")
+            last_move = None
+            result["survey_moves"] += 1
+            if result["first_survey_ms"] is None:
+                result["first_survey_ms"] = ms
+            result["last_survey_ms"] = ms
         elif m := ORDER.match(body):
             orders.append((int(m[3]), ms, m[1], int(m[2])))
+            if m[1] == "move" and m[2] == "1":
+                data = audit.LOG.kv(body)
+                last_move = (ms, int(m[3]), data.get("a", "")+","+data.get("b", ""))
         elif body.startswith("combat hit source="):
             unit = int(body.split("=", 1)[1].split()[0])
             hits[unit] = hits.get(unit, 0) + 1
@@ -153,7 +169,7 @@ def survey(lines, seat, dog, tx, ty):
 def survey_arm(arm):
     try:
         return {"roster": "sight", "home": "sight", "draft": "trail", "ring": "track",
-                "homescan": "homemap"}[arm]
+                "homescan": "homemap", "surveytime": "timemap"}[arm]
     except KeyError:
         raise ValueError(f"no paired survey overlay for {arm}") from None
 
@@ -175,6 +191,10 @@ def comparison(root, seed, reference, choices, offsets, controls=(), eyes=None):
                 raise ValueError("unequal scout clocks")
             log = game.path/"game.log"
             handoff = commands(audit.LOG.path_lines(log), game.seat, row["end_ms"])
+            if arm in ("surveytime", "homescan") and handoff["survey_moves"]:
+                if (handoff["survey_moves"] > 4 or
+                        handoff["last_survey_ms"] - handoff["first_survey_ms"] > 300000):
+                    raise ValueError("scout stayed on the scripted search too long")
             if arm == reference:
                 observed[i] = handoff
                 if arm == "roster" and handoff["claim_ms"] is not None and not handoff["role"]:

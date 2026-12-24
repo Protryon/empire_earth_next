@@ -1561,7 +1561,7 @@ impl PlayerNotice {
             Self::Tribute { from, to, amounts } => (from, to, amounts),
         };
         let local = h.current(sim_world);
-        let viewer = decide::ee_netmsg_tribute_viewer((local == from) as u8, (local == to) as u8);
+        let viewer = decide::netmsg_tribute_viewer((local == from) as u8, (local == to) as u8);
         h.decision(DecisionKind::TributeViewer, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
         if viewer == 1 || viewer == 2 {
             let order = tribute_order(h, &amounts, true);
@@ -1746,7 +1746,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::LAG_STATUS => {
             b.h.world_command(WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 }, sim_world)
         }
-        // the bodies the C++ keeps
+        // the bodies that need the game's host
         t::CIV_UPGRADES_PURCHASED => b.body(GameMessage::CivUpgradesPurchased, sim_world),
         t::CIV_UPGRADES_REQUESTED => b.body(GameMessage::CivUpgradesRequested, sim_world),
         t::LOAD_MAIN_SCREEN => b.body(GameMessage::LoadMainScreen, sim_world),
@@ -2448,7 +2448,7 @@ mod tests {
     fn every_record_type_runs_on_an_empty_world() {
         let sim_world = &mut crate::World::new();
         for t in 0x41..=0xfdu8 {
-            if crate::netmsg::records::ee_netmsg_record_class(t) == u32::MAX {
+            if crate::netmsg::records::netmsg_record_class(t) == u32::MAX {
                 continue;
             }
             let mut h = Script::default();

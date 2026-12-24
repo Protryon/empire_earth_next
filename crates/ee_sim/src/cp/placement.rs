@@ -28,7 +28,6 @@ use super::resource_center as rc;
 
 // the unit types, categories and constants the searches name (ee/EEUnitTypes.h and friends; kept out of the C
 // header: their bare names would clash)
-/// cbindgen:ignore
 pub(crate) mod names {
 
     pub(crate) const CP_FAMILY_FISH: i32 = 0x12;

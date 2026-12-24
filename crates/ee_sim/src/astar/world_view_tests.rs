@@ -271,7 +271,7 @@ fn standalone_search_reads_session_continents_and_signed_tile_flags() {
     map.set_grid_slot(1, 0, Some(index));
     map.tile_mut(1, 0).unwrap().set_ai_value(-17);
     let handle = world.install_map(map);
-    assert_eq!(ee_astar_tile_flag(&world, 1, 0), 0);
+    assert_eq!(astar_tile_flag(&world, 1, 0), 0);
     world.set_standalone_rate(2, 1.);
     let mut terrain = EeAStarCmRecord::new();
     terrain.width = 2;

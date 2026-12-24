@@ -125,8 +125,7 @@ impl SightHost for OwnedGame<'_> {
         NextSharer { building, current }.read(sim_world, Some(player))
     }
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: PlayerHandle, sim_world: &mut crate::World) {
-        // `EEAddSightCircle` / `EERemoveSightCircle` (kSightCircleAdd, kSightCircleRemove; units round 14: Rust's
-        // entry, was the C++ forwarder)
+        // `EEAddSightCircle` / `EERemoveSightCircle` (kSightCircleAdd, kSightCircleRemove)
         let scope = if on { Sight::CircleAdd } else { Sight::CircleRemove };
         ts::circle(self, scope, Some(player), [x, y, 0., 0., radius], sim_world);
     }

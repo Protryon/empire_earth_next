@@ -961,7 +961,7 @@ mod live {
                     Spawn::Ground(object, unit)
                 }
                 SpawnAction::Change(unit, pending) => {
-                    entry::ee_scenario_en_change_unit(
+                    entry::change_unit(
                         scene,
                         pending.target,
                         pending.change,

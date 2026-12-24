@@ -1,7 +1,5 @@
-//! The screens' calls answered in Rust that were one-statement `ee_screenscpp_*` shims of EEUserInterface.cpp and
-//! EEScreens.cpp (LLE/UI round 8), each a Rust export called on a game global: the physics' posts,
-//! the scenario editor's creation, the mini map's texture, the data paths, the exit, the preferences, the
-//! WON object's release and the camera's grab.
+//! The screens' short calls on the game's objects: the physics' posts, the scenario editor's creation, the mini map's
+//! texture, the data paths, the exit, the preferences and the camera's grab.
 
 pub fn physics_init(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     owner.physics().init(sim_world);

@@ -1,10 +1,7 @@
-//! `EEUnitClass`'s plain members as a Rust record the C++ class derives from (R5b.4, the twenty-seventh round):
-//! `class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields` (ee/EEUnit.h), as the units'
-//! records of unit_fields.rs. The fields keep their C++ names and types (`c_long`/`c_ulong` are the C++ `long`/
-//! `unsigned long` on every data model) and their order; `air_traffic_type` and `commands` (+0x28, +0x3c in the
-//! original, between the names and the research list) come first, then the block from `cruise_altitude` (+0x11c)
-//! to `is_paratrooper_bomber` (+0x326). The unused members `mIsMediaLoaded`, `mB329` and
-//! `mS32A` are gone.
+//! `EEUnitClass`'s plain members as a record, as the units' records of unit_fields.rs, in the original's order;
+//! `air_traffic_type` and `commands` (+0x28, +0x3c in the original, between the names and the research list) come
+//! first, then the block from `cruise_altitude` (+0x11c) to `is_paratrooper_bomber` (+0x326). The unused members
+//! `mIsMediaLoaded`, `mB329` and `mS32A` are gone.
 //!
 //! The constructor's copies from the database row (`EEUnitClassRecord`, ee_data's generated record) are [`fill`]:
 //! the original's statements in order, with what the C++ looks up elsewhere (the tech tree's epoch, the calamity

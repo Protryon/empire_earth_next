@@ -288,7 +288,6 @@ pub enum MouseMode {
 /// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
 /// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
 /// placement (the original's `EESEUIBuildWall`, whose Cancel and Build were its own).
-/// cbindgen:field-names=[state, start, end, technology, player, editor]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensBuildWallFields {
     pub state: u32,
@@ -303,7 +302,6 @@ pub struct EeScreensBuildWallFields {
 /// `EEUIBuildGate` (a typedef of this record, as the wall's): the gate's class, the tile of the last build, the
 /// technology, the highlighted walls' type, the gate's direction, the player; `editor` the scenario editor's
 /// (`EESEUIBuildGate`).
-/// cbindgen:field-names=[unit_class, tile_x, tile_y, technology, mWallType, mDirection, player, editor]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensBuildGateFields {
     /// None until the gate to build is chosen.

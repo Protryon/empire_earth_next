@@ -163,7 +163,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_flee_attacker(self.owner, class, unit, sim_world);
+            crate::units::cls_move_host::class_flee_attacker(self.owner, class, unit, sim_world);
         }
     }
     pub(super) fn path_to_goal(&mut self, sim_world: &mut crate::World) {
@@ -172,7 +172,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_path_to_goal(self.owner, class, unit, sim_world);
+            crate::units::cls_move_host::class_path_to_goal(self.owner, class, unit, sim_world);
         }
     }
     pub(super) fn call_paratroop_plane(&mut self, sim_world: &mut crate::World) {
@@ -222,7 +222,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::cls_carrier_host::ee_units_cr_circle_side(self.owner, unit, sim_world);
+            crate::units::cls_carrier_host::airplane_circle_side(self.owner, unit, sim_world);
         }
     }
     pub(super) fn finish_idle(&mut self, hold: Option<u32>, sim_world: &mut crate::World) {
@@ -362,7 +362,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, unit, sim_world);
+            crate::units::cls_move_host::class_flee(self.owner, class, unit, sim_world);
         }
     }
     pub(super) fn find_path(&mut self, sim_world: &mut crate::World) {
@@ -371,7 +371,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_find_path(self.owner, class, unit, sim_world);
+            crate::units::cls_move_host::class_find_path(self.owner, class, unit, sim_world);
         }
     }
     pub(super) fn next_waypoint(&mut self, sim_world: &mut crate::World) {
@@ -380,7 +380,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_next_waypoint(self.owner, class, unit, sim_world);
+            crate::units::cls_move_host::class_next_waypoint(self.owner, class, unit, sim_world);
         }
     }
     pub(super) fn heal(&mut self, sim_world: &mut crate::World) {

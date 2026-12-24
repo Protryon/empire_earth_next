@@ -82,15 +82,17 @@ impl AreaHost for Host {
         Ffi.view_contains(x, y)
     }
     fn pick(&self, [x, y]: [f32; 2], sim_world: &ee_sim::World) -> Option<[i32; 2]> {
-        let (tile, at) = map_more::pick_tile(map::map_in(sim_world), Ge2DPoint { x, y }, true, sim_world);
+        let (tile, at) =
+            map_more::pick_tile(&self.0.camera, map::map_in(sim_world), Ge2DPoint { x, y }, true, sim_world);
         let (x, y) = at.unwrap_or_default();
         tile.map(|_| [x, y])
     }
     fn ground(&self, [x, y]: [f32; 2], sim_world: &ee_sim::World) -> [i32; 2] {
         let point = Ge2DPoint { x, y };
-        let (tile, _, _) = map::closest_tile(map::map_in(sim_world), point, sim_world);
+        let (tile, _, _) = map::closest_tile(&self.0.camera, map::map_in(sim_world), point, sim_world);
         let height = map::tile_height(tile, sim_world);
-        let at = map::screen_line(point).solve_for_z_point(height).map(|(_, at)| at).unwrap_or_default();
+        let at =
+            map::screen_line(&self.0.camera, point).solve_for_z_point(height).map(|(_, at)| at).unwrap_or_default();
         [at.x as i32, at.y as i32]
     }
     fn begin_paint(&mut self) {

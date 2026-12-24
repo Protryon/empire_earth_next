@@ -138,7 +138,7 @@ fn indexed(name: &str, index: u32) -> Vec<u8> {
     format!("{}{:03}", name, index as i32).into_bytes()
 }
 
-/// `EECampaignProgress`' lists (the C++ class's handle).
+/// `EECampaignProgress`' lists.
 #[derive(Debug, Default)]
 pub struct EeCampaignProgress {
     pub completed: Vec<Vec<u8>>,

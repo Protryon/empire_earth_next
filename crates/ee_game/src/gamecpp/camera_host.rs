@@ -1,8 +1,7 @@
 //! The camera's C++ remainder (game core lane, round 10, lane D; was EECameraControl.cpp's `GetUnitPoint` and
-//! `Update`'s tail, and EEAppCapture.cpp's CAMU record): the point a camera focuses on for a unit, the frame's
-//! update (ee_game app camera.rs's over the camera's host) and its view, orthographic size, field of view, clipping
-//! distances and mini map applied, and the TEST ONLY record of the camera's whole state at the update's start and
-//! end. Each C++ call or member is a one-statement case of EECameraControl.cpp's `EECore10OpD7`.
+//! `Update`'s tail, and EEAppCapture.cpp's CAMU record): the point a camera focuses on for a unit, the frame's update
+//! (ee_game app camera.rs's over the camera's host) and its view, orthographic size, field of view, clipping distances
+//! and mini map applied, and the TEST ONLY record of the camera's whole state at the update's start and end.
 //!
 //! The camera runs on the UI thread (the tour exercises it; the app capture profile compares CAMU).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
@@ -124,7 +123,7 @@ pub(crate) fn update(
     });
     if action != EE_APP_CAMERA_UPDATE_DONE {
         let camera_set = set_world_camera(owner, &view, sim_world);
-        let vp = super::rast::update_game_viewport(|vp| {
+        targets.edit_viewport(|vp| {
             if action == EE_APP_CAMERA_UPDATE_ORTHO {
                 // GERectangle(-size, -size, size, size): left, top, right, bottom
                 let r = ee_base::math::types::GeRectangle { bottom: size, left: -size, right: size, top: -size };
@@ -136,9 +135,7 @@ pub(crate) fn update(
             vp.set_field_of_view(
                 crate::mods::active().camera.field_of_view.map_or(CAMERA_FIELD_OF_VIEW, f32::to_radians),
             );
-            *vp
         });
-        targets.set_projection(vp, super::orthographic());
         host.apply(|f, h| camera::set_clipping_distances(f, h, sim_world));
         targets.set_scene_current(false);
         targets.set_following(false);
@@ -222,7 +219,7 @@ fn capture(
         r.f32(k.rate);
         r.u32(k.changed as u32);
     }
-    let vp = super::rast::game_viewport();
+    let vp = camera.viewport();
     r.f32(vp.front_clipping_distance);
     r.f32(vp.rear_clipping_distance);
     r.commit();

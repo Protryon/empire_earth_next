@@ -1,8 +1,8 @@
-//! The smallest leaves of a unit's per-tick step (RUST_PLAN R5b.4 leaf 6, "the next three rounds" 1): the
-//! countdowns a class's `Update` runs every tick (`EEComplexUnit::UpdateReloadTimer`, `UpdateTargetSearchTimer`,
+//! The smallest leaves of a unit's per-tick step (RUST_PLAN R5b.4 leaf 6, "the next three rounds" 1): the countdowns a
+//! class's `Update` runs every tick (`EEComplexUnit::UpdateReloadTimer`, `UpdateTargetSearchTimer`,
 //! `UpdateHealSearchTimer`, the rotting countdowns `UpdateRottingAwayTime` and `UpdateResourcesRotting`),
 //! `EEUnitClass::RegeneratePower` and `UpdateCamouflageTimer`'s arithmetic (the timers as a decision whose events the
-//! C++ applies: the mini map moves, the cloak chain's setters, the writes; the cloak fade).
+//! caller applies: the mini map moves, the cloak chain's setters, the writes; the cloak fade).
 //!
 //! Each leaf takes the unit's members and returns what its caller writes back.
 //!

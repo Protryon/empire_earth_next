@@ -4,7 +4,6 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-/// cbindgen:ignore
 #[cfg_attr(test, allow(dead_code))]
 mod k {
     pub(super) const TYPE_FISHING_BOAT_STONE: u32 = ee_data::known::unit::S02_FISHING_BOAT_STONE as u32;
@@ -1282,7 +1281,7 @@ pub mod game {
         fn flee(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
             let class =
                 self.with_unit(Some(u), |w, _| crate::units::rec::unit_class_handle_in(w, u), sim_world).flatten();
-            crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, Some(u), sim_world);
+            crate::units::cls_move_host::class_flee(self.owner, class, Some(u), sim_world);
         }
         fn can_damage(&mut self, unit: UnitHandle, ammo: i32, sim_world: &crate::World) -> bool {
             self.read_unit(unit, |w, u| vulnerable(w, u, ammo), sim_world).unwrap_or(false)

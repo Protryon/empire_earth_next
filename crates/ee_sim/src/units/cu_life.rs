@@ -1,8 +1,7 @@
-//! `EEComplexUnit`'s life-cycle bodies over its C++ members (the units' lane, round 7; were EEComplexUnit.cpp):
-//! `CopyFrom`, `ResetEEComplexUnit`, `Init`, `FreeNode`, `SwapGraphic`, `ClearGoals`, `StepAside`, `IsNextToTile`,
-//! `UpdateFanaticismColor`, `GetChecksum`. The host operations keep the original callback order.
-//! Consecutive record writes share a borrow between callbacks. The choices, loops and arithmetic
-//! are here.
+//! `EEComplexUnit`'s life-cycle bodies over its members (the units' lane, round 7; were EEComplexUnit.cpp): `CopyFrom`,
+//! `ResetEEComplexUnit`, `Init`, `FreeNode`, `SwapGraphic`, `ClearGoals`, `StepAside`, `IsNextToTile`,
+//! `UpdateFanaticismColor`, `GetChecksum`. The host operations keep the original callback order. Consecutive record
+//! writes share a borrow between callbacks. The choices, loops and arithmetic are here.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -1990,7 +1989,7 @@ impl LifeUpdate {
         match self {
             Self::ResetCollections => reset_collections(cx),
             Self::ResetMapState => reset_map_state(cx),
-            Self::ResetRecord(input) => crate::units::unit_bulk::ee_units_complex_reset(cx, &input),
+            Self::ResetRecord(input) => crate::units::unit_bulk::complex_reset(cx, &input),
             Self::ResetAppearance { .. } => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
             Self::LoadParts(mut parts) => {
@@ -2053,7 +2052,7 @@ pub(crate) mod game {
     use crate::units::cu_body::game::Game;
 
     /// `EEComplexUnit::StepAside(player, class, x, y, force)` on `unit`.
-    pub fn ee_units_cu_step_aside(
+    pub fn complex_step_aside(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
         actors: (Option<PlayerHandle>, Option<UnitClassHandle>),

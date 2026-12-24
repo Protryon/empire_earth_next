@@ -2,9 +2,9 @@
 //! tick. With an attack, heal or calamity goal each part turns toward the goal's point by at most its turn rate for
 //! the tick; with any other goal (or none) each part turns back toward straight ahead, a dead unit's not at all.
 //!
-//! The C++ gathers the unit's location matrix, its stats' scale and turret turn rate, the tick's seconds, the goal's
-//! point and each part's position, transformation and current angle ([`EeUnitsTurretPart`]); this turns the angles
-//! in place and the C++ stores each back where it differs (the original's `if (theAngle != old) set`).
+//! The caller gathers the unit's location matrix, its stats' scale and turret turn rate, the tick's seconds, the goal's
+//! point and each part's position, transformation and current angle ([`EeUnitsTurretPart`]); this turns the angles in
+//! place and the caller stores each back where it differs (the original's `if (theAngle != old) set`).
 //!
 //! Determinism: the original's `float` operations in order, the transformations' products in the header inlines'
 //! summation order (ee_ge `apply_point`, `apply_vector`), `SetOrientationYPR` and `UMArcTan2` as ee_ge's (the C++

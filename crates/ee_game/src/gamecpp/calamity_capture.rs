@@ -601,12 +601,7 @@ fn unit_state(r: &mut Record, unit: Option<UnitHandle>, sim_world: &ee_sim::Worl
     r.u32(f.num_area_effects as u32);
 }
 
-fn start_state(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    r: &mut Record,
-    k: CastHandle,
-    sim_world: &ee_sim::World,
-) {
+fn start_state(owner: &crate::sim_world::WorldCell, r: &mut Record, k: CastHandle, sim_world: &ee_sim::World) {
     calamity_state(r, k, sim_world);
     let links = super::records::calamity(k, sim_world).links;
     let rect = links.rectangle;
@@ -619,7 +614,7 @@ fn start_state(
     let (count, next_id) = (sim_world.contagions.helpers().len(), sim_world.contagions.next_id);
     r.u32(count as u32);
     r.i32(next_id);
-    let effects = super::fx_world::current(sim_world);
+    let effects = super::fx_world::current(owner, sim_world);
     r.u32(effects.as_ref().map_or(0, |m| m.count(false)));
     r.u32(effects.map_or(0, |m| m.count(true)));
 }

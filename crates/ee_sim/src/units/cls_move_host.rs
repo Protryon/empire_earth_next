@@ -647,7 +647,7 @@ impl MoveHost for ClsGame<'_> {
 }
 
 /// `EEUnitClass::FindPath(unit)`.
-pub fn ee_units_mv_find_path(
+pub fn class_find_path(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
@@ -657,7 +657,7 @@ pub fn ee_units_mv_find_path(
 }
 
 /// `EEUnitClass::NextWaypoint(unit)`.
-pub fn ee_units_mv_next_waypoint(
+pub fn class_next_waypoint(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
@@ -667,7 +667,7 @@ pub fn ee_units_mv_next_waypoint(
 }
 
 /// `EEUnitClass::AddWaypointAt(unit, x, y, z, snap)`.
-pub fn ee_units_mv_add_waypoint_at_in(
+pub fn class_add_waypoint_at(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     x: f32,
@@ -681,7 +681,7 @@ pub fn ee_units_mv_add_waypoint_at_in(
 
 /// `EEUnitClass::PathToward(unit, from, to, snap)` (the points' x, y, z).
 #[allow(clippy::too_many_arguments)] // the two points' coordinates
-pub fn ee_units_mv_path_toward_in(
+pub fn class_path_toward(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     fx: f32,
@@ -698,7 +698,7 @@ pub fn ee_units_mv_path_toward_in(
 }
 
 /// `EEUnitClass::PathToGoal(unit)`.
-pub fn ee_units_mv_path_to_goal(
+pub fn class_path_to_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
@@ -708,7 +708,7 @@ pub fn ee_units_mv_path_to_goal(
 }
 
 /// `EEUnitClass::Flee(unit)`.
-pub fn ee_units_mv_flee(
+pub fn class_flee(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
@@ -718,7 +718,7 @@ pub fn ee_units_mv_flee(
 }
 
 /// `EEUnitClass::FleeAttacker(unit)`.
-pub fn ee_units_mv_flee_attacker(
+pub fn class_flee_attacker(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,

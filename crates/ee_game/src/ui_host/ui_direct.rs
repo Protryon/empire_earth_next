@@ -1,6 +1,6 @@
 //! The UI cluster's host cases answered on Rust objects directly (round 2): the UI thread's messages and the screens'
-//! calls on the main form's record and the toolkit's objects. Each answer is its C++ case's statement; an op that is
-//! not here goes on to the C++ host (`None`). Only the hosts' adapters call this module.
+//! calls on the main form's record and the toolkit's objects. An op that is not here is answered elsewhere (`None`).
+//! Only the hosts' adapters call this module.
 
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]

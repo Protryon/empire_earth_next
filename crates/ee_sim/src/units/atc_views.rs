@@ -243,7 +243,7 @@ mod tests {
         assert_eq!(with_atc(p, |a| a.slots[0].airport), Some(Listed::Live(airport)));
         assert_eq!(with_atc(p, |a| a.queue_length(airport)), Some(0));
         assert_eq!(with_atc(p, |a| a.used_cargo), Some(0));
-        (&Fixture as &dyn GameWorld).update(|sim_world| ee_units_atc_remove_airport(&Fixture, p, airport, sim_world));
+        (&Fixture as &dyn GameWorld).update(|sim_world| airport_removed(&Fixture, p, airport, sim_world));
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(0));
         let player = crate::world::game_hooks::with_world_mut(|world| {
             let mut owner = Box::new(crate::world::Player::new());

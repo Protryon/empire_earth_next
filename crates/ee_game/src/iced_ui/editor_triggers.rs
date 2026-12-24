@@ -8,7 +8,7 @@
 //!   leaving the upper 3D viewport (`y = 4.4%..44%`) completely transparent in [`EditorTriggersScreen::hit_rects`] so
 //!   map unit selection (`EESETSObject`) and area rectangle dragging (`EESETSArea`) pass straight through to the 3D
 //!   canvas.
-//! - Reuses `ee_iced` editor widgets ([`TreeView`], [`PropertyGrid`], [`PaletteList`]) and chrome ([`SkinnedPanel`],
+//! - Reuses `ee_iced` editor widgets (`TreeView`, [`PropertyGrid`], [`PaletteList`]) and chrome (`SkinnedPanel`,
 //!   [`FlatButton`], [`ProbeWrap`]).
 //! - Pure safe Rust: reads through [`EditorTriggersHost`] and dispatches through
 //!   `editor::scenario_editor_ffi` / safe toolkit control ops (never `with_world_mut`).

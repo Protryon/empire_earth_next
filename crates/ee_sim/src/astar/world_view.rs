@@ -561,7 +561,7 @@ fn continent_id(v: &SearchView<'_>, x: i32, y: i32) -> u16 {
 }
 
 /// The continent manager's tile flag is independent of the search's map flag.
-pub fn ee_astar_tile_flag(world: &crate::World, x: i32, y: i32) -> i32 {
+pub fn astar_tile_flag(world: &crate::World, x: i32, y: i32) -> i32 {
     crate::units::rec::MapSource::Order.select(world).and_then(|map| TileFacts::at(map, x, y)).map_or(0, |tile| tile.ai)
 }
 
@@ -641,7 +641,7 @@ impl ModView for SearchView<'_> {
     }
 
     fn tile_flag(&mut self, x: i32, y: i32) -> i32 {
-        let answer = ee_astar_tile_flag(self.world, x, y);
+        let answer = astar_tile_flag(self.world, x, y);
         note(self, Q_TILE_FLAG, x, y, answer, 0, 0)
     }
 
@@ -848,7 +848,7 @@ impl AreaView for SearchView<'_> {
                 // the manager's value grid, as the C++ indexed it
                 r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&value| value as i32)
             }
-            _ => ee_astar_tile_flag(w, x, y),
+            _ => astar_tile_flag(w, x, y),
         };
         note(self, Q_TILE_VALUE, x, y, a, 0, 0)
     }

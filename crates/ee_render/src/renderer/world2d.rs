@@ -109,22 +109,6 @@ impl World2dLine {
     }
 }
 
-/// Which of the two bar rhombus slots (`0` fill, `1` background) is being updated or drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BarSlot {
-    Fill,
-    Back,
-}
-
-impl BarSlot {
-    pub fn index(self) -> usize {
-        match self {
-            Self::Fill => 0,
-            Self::Back => 1,
-        }
-    }
-}
-
 /// Horizontal text alignment for [`World2dLabel`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum World2dAlign {

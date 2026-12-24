@@ -1,7 +1,7 @@
-//! `EEPlayer`'s bodies over its C++ members (the groups lane, round 2; were EEPlayer.cpp): the destructor, `Reset`,
-//! `Clear`, `RepairPointers`, `ExecuteSelectionMessage`, `SetSelectedViewedUnit`, `UnitsSwapped`,
-//! `UnselectAllUnits`, `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original sequencing with
-//! the other player actions exposed by [`PlayerBodyHost`].
+//! `EEPlayer`'s bodies over its members (the groups lane, round 2; were EEPlayer.cpp): the destructor, `Reset`,
+//! `Clear`, `RepairPointers`, `ExecuteSelectionMessage`, `SetSelectedViewedUnit`, `UnitsSwapped`, `UnselectAllUnits`,
+//! `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original
+//! sequencing with the other player actions exposed by [`PlayerBodyHost`].
 
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -2166,7 +2166,7 @@ pub mod game {
     impl_player_body_host!(OwnedGroups<'_>);
 
     /// `UnitsSwapped(swaps)`.
-    pub(crate) fn ee_units_player_units_swapped(
+    pub(crate) fn player_units_swapped(
         owner: &dyn crate::world::game_hooks::GameWorld,
         player: PlayerHandle,
         swaps: &[(UnitHandle, UnitHandle)],

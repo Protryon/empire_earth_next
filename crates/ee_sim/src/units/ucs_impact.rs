@@ -107,7 +107,7 @@ impl ImpactHost for Terrain<'_> {
         let Some(me) = crate::world::UnitView::from_world_handle(self.world, self.unit) else { return false };
         let Some(tile) = me.tile() else { return false };
         let Some(class) = crate::world::ClassView::from_world_handle(self.world, self.class) else { return false };
-        crate::units::cls_answers::ee_units_cls_can_move_on_terrain(
+        crate::units::cls_answers::class_can_move_on_terrain(
             class.fields().get(),
             me.stats().map(|s| s.fields().get()),
             tile.terrain_type(),

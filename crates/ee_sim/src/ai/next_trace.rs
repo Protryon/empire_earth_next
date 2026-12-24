@@ -723,7 +723,7 @@ impl Activity {
 }
 
 /// `EECPTraceProfile`: the AI's real time per player: every 60 game s the sum and the largest single update.
-pub(crate) fn ee_ai_trace_profile(world: &crate::World, player: u32, time: u32, microseconds: i64) {
+pub(crate) fn trace_profile(world: &crate::World, player: u32, time: u32, microseconds: i64) {
     if !trace_on(&world.ai_session) || player as usize >= MAX_TRACED {
         return;
     }

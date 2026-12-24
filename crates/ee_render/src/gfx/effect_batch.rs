@@ -9,16 +9,16 @@
 
 use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
 
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, GroundQuad, GroundStrip, Sprite, SpriteKind};
 use crate::gfx::effects::{self, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
-use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::System;
-use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture};
+use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::renderer::built_models::{BuiltCounts, EffectPlane, ModelCounts};
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
 use crate::renderer::scene_state::{SceneState, ShadingSource};
+use crate::renderer::system::System;
 use crate::renderer::vertex_color::{pack_argb, unit_to_byte};
 
 /// A batch's vertices (0x200 quads: its polygon array holds two triangles a quad).
@@ -35,22 +35,24 @@ struct Batch {
 
 const EMPTY: Batch = Batch { texture: EeGfxTexture::NONE, alpha_ref: 0.0, count: 0 };
 
-/// Both batches: their state and their vertices.
+/// Both batches: the states of the pass they are drawn in, what each holds and their vertices.
 pub struct Batches {
+    scene: SceneState,
     state: [Batch; 2],
     vertices: [Vec<EffectVertex>; 2],
 }
 
 impl Default for Batches {
     fn default() -> Self {
-        Self { state: [EMPTY; 2], vertices: Default::default() }
+        Self { scene: SceneState::default(), state: [EMPTY; 2], vertices: Default::default() }
     }
 }
 
 impl Batches {
-    /// `BeginEffectBatches` (0x102724): both batches empty with `texture`. (The original referenced the GE texture for
+    /// `BeginEffectBatches` (0x102724): both batches empty with `texture`, in a pass of `scene`'s states. (The original referenced the GE texture for
     /// each batch and `EndEffectBatches` dropped both: the renderer's texture needs neither.)
-    pub fn begin(&mut self, texture: EeGfxTexture) {
+    pub fn begin(&mut self, texture: EeGfxTexture, scene: SceneState) {
+        self.scene = scene;
         self.state = [Batch { texture, alpha_ref: 1.0, count: 0 }; 2];
     }
 
@@ -95,167 +97,54 @@ fn slot(kind: EffectBatchKind) -> usize {
     }
 }
 
-/// Where the batch recorder's quads, draws and lighting set-ups go, and whose camera it reads.
-enum Target<'a> {
-    /// The renderer's: a quad stored in its batch's vertices, a flushed batch handed to the raster
-    /// table's `batch_draw`, the lighting set-ups and the camera the table's.
-    Live { table: &'a EeGfxRaster, system: &'a mut System },
-    /// The tests' log: a line for each state change, lighting set-up, quad and draw; the log's camera (yaw 0.25,
-    /// pitch 0, the identity inverse), its own scene state and the test's batches.
-    #[cfg(test)]
-    Log(&'a mut Vec<String>, Box<SceneState>, &'a mut Batches),
-}
-
-/// The effect batches' recorder: a draw list's sprites, ground quads and strips turned into batch quads, a full or
-/// ended batch drawn with its states, over the 3D scene's draw state (the renderer's, in the system the replay holds)
-/// as replay left it.
+/// The effect batches' recorder, in the graphics system the caller holds: a draw list's sprites, ground quads and strips
+/// turned into batch quads, a full or ended batch drawn in its own states over its pass's.
 pub struct BatchRecorder<'a> {
-    target: Target<'a>,
+    system: &'a mut System,
 }
 
 impl<'a> BatchRecorder<'a> {
-    /// The renderer's recorder over the raster table, in the graphics system the caller holds.
-    pub fn new(table: &'a EeGfxRaster, system: &'a mut System) -> BatchRecorder<'a> {
-        BatchRecorder { target: Target::Live { table, system } }
-    }
-
-    /// The tests' recorder: its lines into `lines`, over the scene state `scene` and `batches`.
-    #[cfg(test)]
-    pub(crate) fn log(lines: &'a mut Vec<String>, scene: SceneState, batches: &'a mut Batches) -> BatchRecorder<'a> {
-        BatchRecorder { target: Target::Log(lines, Box::new(scene), batches) }
-    }
-
-    fn batches(&mut self) -> &mut Batches {
-        match &mut self.target {
-            Target::Live { system, .. } => system.renderer().effect_batches_mut(),
-            #[cfg(test)]
-            Target::Log(_, _, batches) => batches,
-        }
+    pub fn new(system: &'a mut System) -> BatchRecorder<'a> {
+        BatchRecorder { system }
     }
 
     fn state(&mut self, kind: EffectBatchKind) -> &mut Batch {
-        self.batches().state(kind)
+        self.system.renderer().effect_batches_mut().state(kind)
     }
 
-    /// `f` on the 3D scene's draw state: the renderer's, or the test log's own.
-    fn scene<R>(&mut self, f: impl FnOnce(&mut SceneState) -> R) -> R {
-        match &mut self.target {
-            Target::Live { system, .. } => f(system.renderer().scene_state_mut()),
-            #[cfg(test)]
-            Target::Log(_, state, _) => f(state),
-        }
-    }
-
-    /// A state change's log line (the tests'; nothing in the game).
-    fn line(&mut self, line: impl FnOnce() -> String) {
-        #[cfg(test)]
-        if let Target::Log(lines, ..) = &mut self.target {
-            lines.push(line());
-        }
-        #[cfg(not(test))]
-        let _ = line;
-    }
-
-    fn set_culling(&mut self, mode: CullMode) {
-        self.scene(|s| s.culling = mode);
-        self.line(|| format!("culling {}", mode as u32));
-    }
-    fn set_fog(&mut self, on: bool) {
-        self.scene(|s| s.fog_on = on);
-        self.line(|| format!("fog {}", on as u32));
-    }
-    fn set_alpha_ref(&mut self, value: f32) {
-        self.scene(|s| s.alpha_ref = value);
-        self.line(|| format!("alpharef {value}"));
-    }
-    fn set_zbuffer(&mut self, mode: ZBufferMode) {
-        self.scene(|s| s.z_buffer = mode);
-        self.line(|| format!("zbuffer {}", mode as u32));
-    }
-    fn set_shading_source(&mut self, source: ShadingSource) {
-        self.scene(|s| s.shading = source);
-        self.line(|| format!("shading {}", source as u32));
-    }
-    fn set_blending(&mut self, source: BlendFactor, destination: BlendFactor) {
-        self.scene(|s| s.blending = (source, destination));
-        self.line(|| format!("blend {} {}", source as u32, destination as u32));
-    }
-    fn lighting(&mut self, kind: EeGfxLighting) {
-        match &mut self.target {
-            Target::Live { table, system } => (table.lighting)(system, kind),
-            #[cfg(test)]
-            Target::Log(lines, ..) => lines.push(format!("lighting {kind:?}")),
-        }
-    }
     /// The camera's yaw and pitch (the camera-facing sprites').
     fn yaw_pitch(&mut self) -> (f32, f32) {
-        match &mut self.target {
-            Target::Live { system, .. } => {
-                let camera = system.renderer().scene_state().camera;
-                (camera.yaw, camera.pitch)
-            }
-            #[cfg(test)]
-            Target::Log(..) => (0.25, 0.0),
-        }
-    }
-    fn camera_inverse(&mut self) -> GeTransformation {
-        match &mut self.target {
-            Target::Live { table, system } => (table.camera_inverse)(system.renderer().media()),
-            #[cfg(test)]
-            Target::Log(..) => GeTransformation::IDENTITY,
-        }
-    }
-    /// `quad`'s four vertices into batch `kind` from `index` on.
-    fn batch_quad(&mut self, kind: EffectBatchKind, quad: &EeGfxEffectQuad, index: u32) {
-        match &mut self.target {
-            Target::Live { system, .. } => system.renderer().effect_batches_mut().store_quad(kind, quad, index),
-            #[cfg(test)]
-            Target::Log(lines, ..) => lines.push(format!("batch quad {} {index}", slot(kind))),
-        }
-    }
-    /// Batch `kind`'s first `count` vertices drawn in `texture`.
-    fn batch_draw(&mut self, kind: EffectBatchKind, count: u32, texture: EeGfxTexture) {
-        match &mut self.target {
-            Target::Live { table, system } => {
-                // the draw needs the renderer too: it borrows the vertices out of it
-                let vertices = std::mem::take(&mut system.renderer().effect_batches_mut().vertices[slot(kind)]);
-                (table.batch_draw)(system, kind, &vertices[..(count as usize).min(vertices.len())], texture);
-                system.renderer().effect_batches_mut().vertices[slot(kind)] = vertices;
-            }
-            #[cfg(test)]
-            Target::Log(lines, ..) => lines.push(format!("batch draw {} {count} {}", slot(kind), texture.log_value())),
-        }
+        let camera = self.system.renderer().scene_view().camera;
+        (camera.yaw, camera.pitch)
     }
 
     /// `FlushEffectBatch` (0x103db7, the camera batch: additive, no fog, no culling, z test only, white light) and
     /// `FlushEffectGroundBatch` (0x103ea6: alpha-blended, prelit), each then empty.
     pub fn flush(&mut self, kind: EffectBatchKind) {
-        let b = *self.state(kind);
-        let culling = self.scene(|s| s.culling);
-        self.set_culling(CullMode::None);
-        let camera = kind == EffectBatchKind::CameraAdditive;
-        let fog = camera && self.scene(|s| s.fog_on);
-        if camera {
-            self.set_fog(false);
+        let r = self.system.renderer();
+        let batch = r.effect_batches_mut().state(kind);
+        let b = *batch;
+        (batch.count, batch.alpha_ref) = (0, 1.0);
+        let inputs = EeGfxLightingInputs::of(r);
+        let mut scene = r.effect_batches_mut().scene.clone();
+        (scene.culling, scene.shading) = (CullMode::None, ShadingSource::Vertex);
+        (scene.alpha_ref, scene.z_buffer) = (b.alpha_ref, ZBufferMode::TestOnly);
+        match kind {
+            EffectBatchKind::CameraAdditive => {
+                scene.fog_on = false;
+                scene.blending = (BlendFactor::One, BlendFactor::One);
+                scene.set_lighting(EeGfxLighting::White, &inputs);
+            }
+            EffectBatchKind::GroundBlended => {
+                scene.blending = (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+                scene.set_lighting(EeGfxLighting::Prelit, &inputs);
+            }
         }
-        self.set_alpha_ref(b.alpha_ref);
-        self.set_zbuffer(ZBufferMode::TestOnly);
-        self.set_shading_source(ShadingSource::Vertex);
-        if camera {
-            self.set_blending(BlendFactor::One, BlendFactor::One);
-            self.lighting(EeGfxLighting::White);
-        } else {
-            self.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            self.lighting(EeGfxLighting::Prelit);
-        }
-        self.batch_draw(kind, b.count, b.texture);
-        if camera {
-            self.set_fog(fog);
-        }
-        self.set_culling(culling);
-        let b = self.state(kind);
-        b.count = 0;
-        b.alpha_ref = 1.0;
+        // the draw needs the renderer too: it borrows the vertices out of it
+        let vertices = std::mem::take(&mut r.effect_batches_mut().vertices[slot(kind)]);
+        let drawn = &vertices[..(b.count as usize).min(vertices.len())];
+        self.system.record_batch(kind, drawn, b.texture, scene.model_state());
+        self.system.renderer().effect_batches_mut().vertices[slot(kind)] = vertices;
     }
 
     /// `FlushEffectBatches` (0x103f64): what the ground batch and then the camera batch still hold.
@@ -279,15 +168,16 @@ impl<'a> BatchRecorder<'a> {
             b.alpha_ref = alpha_ref;
         }
         let quad = quad(self);
-        self.batch_quad(kind, &quad, index);
+        self.system.renderer().effect_batches_mut().store_quad(kind, &quad, index);
         self.state(kind).count += 4;
     }
 
-    /// `GetEffectFogFactor` (0x1030c8) with the scene's fog on (`fog`) or off.
+    /// `GetEffectFogFactor` (0x1030c8) with the pass's fog on (`fog`) or off.
     fn fog_factor(&mut self, point: &Ge3DPoint, fog: bool) -> f32 {
-        let fog = fog.then(|| self.scene(|s| s.fog));
-        let fog = fog.map(|a| EeGfxEffectFog { start: a.start, end: a.end, scale: a.scale });
-        let inverse: GeTransformation = self.camera_inverse();
+        let r = self.system.renderer();
+        let a = r.effect_batches_mut().scene.fog;
+        let fog = fog.then_some(EeGfxEffectFog { start: a.start, end: a.end, scale: a.scale });
+        let inverse = r.media().camera.frame.snapshot().camera_inverse;
         effects::fog_factor(*point, fog.as_ref(), &inverse)
     }
 
@@ -298,8 +188,8 @@ impl<'a> BatchRecorder<'a> {
         let Sprite { color, rotation, size, alpha, brightness, alpha_ref, .. } = *s;
         match s.kind {
             SpriteKind::Glow => {
-                let state = self.scene(|s| s.fog_on);
-                let fog = self.fog_factor(&p, state);
+                let fog_on = self.system.renderer().effect_batches_mut().scene.fog_on;
+                let fog = self.fog_factor(&p, fog_on);
                 self.add(EffectBatchKind::CameraAdditive, alpha_ref, |x| {
                     let (yaw, pitch) = x.yaw_pitch();
                     effects::glow_sprite(p, color, rotation, size, alpha, brightness, fog, yaw, pitch)
@@ -367,12 +257,30 @@ mod tests {
     use super::*;
     use crate::gfx::effects::EeGfxColor;
     use crate::gfx::raster::{log_id, LogRaster};
+    use crate::media::GameMedia;
+    use crate::renderer::effects::EffectQuadBatch;
+    use crate::renderer::models::{Blend, ModelState};
+    use crate::renderer::system::Graphics;
+    use crate::renderer::RecordTarget;
 
     const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 
-    /// The scene state as the log's answers (`x`'s fog, culling and fog attributes).
-    fn scene_of(x: &LogRaster) -> SceneState {
-        x.scene_reads().state
+    /// `f` on the recorder of a system with a frame begun, in the effects' block, with an empty batch in `texture`.
+    fn recording(texture: EeGfxTexture, scene: SceneState, f: impl FnOnce(&mut BatchRecorder)) {
+        Graphics::new(GameMedia::default()).access(|system| {
+            let r = system.renderer();
+            r.begin_frame((64, 64));
+            r.effect_batches_mut().begin(texture, scene);
+            system.begin_block(RecordTarget::Effects);
+            f(&mut BatchRecorder::new(system));
+        });
+    }
+
+    /// The batches drawn so far: each one's kind and quads, and what it was drawn in.
+    fn drawn(x: &mut BatchRecorder) -> Vec<(EffectBatchKind, u32, ModelState)> {
+        let effects = &x.system.renderer().frame_mut().expect("a frame").effects;
+        let state = |b: &EffectQuadBatch| effects.models.states[b.state as usize].clone();
+        effects.batches.iter().map(|b| (b.kind, b.quad_count, state(b))).collect()
     }
 
     fn sprite(kind: SpriteKind, position: Ge3DPoint, alpha_ref: f32) -> Sprite {
@@ -381,70 +289,61 @@ mod tests {
 
     #[test]
     fn a_full_batch_is_drawn_before_its_next_quad() {
-        let mut calls = Vec::new();
-        let mut batches = Batches::default();
-        let mut x = BatchRecorder::log(&mut calls, scene_of(&LogRaster::default()), &mut batches);
-        x.batches().begin(EeGfxTexture::for_test(7));
-        let p = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-        for i in 0..0x200 {
-            x.sprite(&sprite(SpriteKind::Ground, p, if i == 5 { 0.25 } else { 0.5 }));
-        }
-        assert_eq!(x.state(EffectBatchKind::GroundBlended).count, 0x800);
-        x.sprite(&sprite(SpriteKind::Blended, p, 0.75));
-        assert_eq!(
-            *x.state(EffectBatchKind::GroundBlended),
-            Batch { texture: EeGfxTexture::for_test(7), alpha_ref: 0.75, count: 4 }
-        );
-        x.flush_all();
-        let draw = calls.iter().position(|c| c.starts_with("batch draw")).unwrap();
-        assert_eq!(draw, 0x200 + 6, "drawn only when full: after its 0x200 quads and the flush's states");
-        assert_eq!(calls[draw], "batch draw 1 2048 7");
-        assert_eq!(calls[draw - 5], "alpharef 0.25");
-        assert_eq!(calls[draw + 1..draw + 3], ["culling 0", "batch quad 1 0"]);
-        assert!(calls.iter().any(|c| c == "batch draw 1 4 7"), "the batch drawn in its texture");
+        let scene = SceneState { alpha_testing: true, ..SceneState::default() };
+        recording(EeGfxTexture::for_test(7), scene, |x| {
+            let p = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
+            for i in 0..0x200 {
+                x.sprite(&sprite(SpriteKind::Ground, p, if i == 5 { 0.25 } else { 0.5 }));
+            }
+            let ground = EffectBatchKind::GroundBlended;
+            assert_eq!((x.state(ground).count, drawn(x).len()), (0x800, 0), "full, not drawn yet");
+            x.sprite(&sprite(SpriteKind::Blended, p, 0.75));
+            let left = Batch { texture: EeGfxTexture::for_test(7), alpha_ref: 0.75, count: 4 };
+            assert_eq!(*x.state(ground), left);
+            x.flush_all();
+            let empty = Batch { texture: EeGfxTexture::for_test(7), alpha_ref: 1.0, count: 0 };
+            assert_eq!(*x.state(ground), empty);
+            let drawn: Vec<_> =
+                drawn(x).into_iter().map(|(kind, quads, s)| (kind, quads, s.alpha_test.map(|t| t.1))).collect();
+            assert_eq!(drawn, [(ground, 0x200, Some(63.0)), (ground, 1, Some(191.0))], "at its smallest reference");
+        });
     }
 
     #[test]
-    fn the_camera_batch_draws_additive_without_fog() {
-        let mut log = LogRaster { fog: true, culling: CullMode::Ccw, ..LogRaster::default() };
-        log.fog_attributes.start = 100.0;
-        let mut calls = Vec::new();
-        let mut batches = Batches::default();
-        let mut x = BatchRecorder::log(&mut calls, scene_of(&log), &mut batches);
-        x.batches().begin(EeGfxTexture::NONE);
-        x.sprite(&sprite(SpriteKind::Glow, Ge3DPoint::default(), 0.5));
-        let mut calls = Vec::new();
-        BatchRecorder::log(&mut calls, scene_of(&log), &mut batches).flush_all();
-        assert_eq!(
-            calls,
-            [
-                "culling 0",
-                "fog 0",
-                "alpharef 0.5",
-                "zbuffer 2",
-                "shading 1",
-                "blend 1 1",
-                "lighting White",
-                "batch draw 0 4 0",
-                "fog 1",
-                "culling 2"
-            ]
-        );
-        assert_eq!(batches.state(EffectBatchKind::CameraAdditive).count, 0);
+    fn a_batch_is_drawn_in_its_own_states_over_the_pass_s() {
+        let mut scene = SceneState::default();
+        (scene.fog_on, scene.culling, scene.z_buffer) = (true, CullMode::Ccw, ZBufferMode::TestAndWrite);
+        scene.light.on = true;
+        recording(EeGfxTexture::NONE, scene, |x| {
+            let mut p = Ge3DPoint::default();
+            x.sprite(&sprite(SpriteKind::Glow, p, 0.5));
+            p.x = 1.0;
+            x.sprite(&sprite(SpriteKind::Ground, p, 0.5));
+            x.flush_all();
+            let [(ground, 1, blended), (camera, 1, glow)] = &drawn(x)[..] else { panic!("{:?}", drawn(x)) };
+            assert_eq!((*ground, *camera), (EffectBatchKind::GroundBlended, EffectBatchKind::CameraAdditive));
+            assert_eq!((&blended.blend, &glow.blend), (&Blend::Alpha, &Blend::Add));
+            assert!(blended.fog.is_some() && glow.fog.is_none());
+            for state in [blended, glow] {
+                assert!(state.vertex_color && !state.depth.write && state.culling == CullMode::None);
+                assert_eq!(state.lighting.as_ref().map(|l| l.lights.len()), Some(0), "lit without the sun");
+            }
+        });
     }
 
     #[test]
     fn the_glow_fades_in_linear_fog() {
-        let mut log = LogRaster::default();
-        log.fog_attributes.start = 10.0;
-        log.fog_attributes.end = 20.0;
-        log.fog_attributes.scale = 0.1;
-        let mut calls = Vec::new();
-        let mut batches = Batches::default();
-        let mut x = BatchRecorder::log(&mut calls, scene_of(&log), &mut batches);
-        let at = Ge3DPoint { x: 0.0, y: 15.0, z: 0.0 };
-        assert_eq!(x.fog_factor(&at, true), 0.5);
-        assert_eq!(x.fog_factor(&at, false), 1.0);
+        let mut scene = SceneState::default();
+        scene.set_fog_range(10.0, 20.0);
+        recording(EeGfxTexture::NONE, scene, |x| {
+            let r = x.system.renderer();
+            let mut viewport = r.media().camera.frame.snapshot();
+            viewport.camera_inverse = ee_base::math::types::GeTransformation::IDENTITY;
+            r.media().camera.frame.publish(viewport);
+            let at = Ge3DPoint { x: 0.0, y: 15.0, z: 0.0 };
+            assert_eq!(x.fog_factor(&at, true), 0.5);
+            assert_eq!(x.fog_factor(&at, false), 1.0);
+        });
     }
 
     #[test]
@@ -466,37 +365,33 @@ mod tests {
 
     #[test]
     fn a_strip_and_a_quad_go_to_the_ground_batch() {
-        let mut calls = Vec::new();
-        let mut batches = Batches::default();
-        let mut x = BatchRecorder::log(&mut calls, scene_of(&LogRaster::default()), &mut batches);
-        x.batches().begin(EeGfxTexture::NONE);
-        let p = Ge3DPoint::default();
-        x.ground_quad(&GroundQuad {
-            center: p,
-            color: WHITE,
-            yaw: 0.0,
-            size: 1.0,
-            heights: [1.0; 4],
-            brightness: 1.0,
-            alpha_ref: 0.5,
+        recording(EeGfxTexture::NONE, SceneState::default(), |x| {
+            let p = Ge3DPoint::default();
+            x.ground_quad(&GroundQuad {
+                center: p,
+                color: WHITE,
+                yaw: 0.0,
+                size: 1.0,
+                heights: [1.0; 4],
+                brightness: 1.0,
+                alpha_ref: 0.5,
+            });
+            x.ground_strip(&GroundStrip {
+                from: p,
+                to: p,
+                width: 1.0,
+                color: WHITE,
+                offset: (0.0, 0.0),
+                size: (1.0, 1.0),
+                alpha: 1.0,
+                brightness: 1.0,
+                alpha_ref: 0.25,
+            });
+            let ground = EffectBatchKind::GroundBlended;
+            assert_eq!(*x.state(ground), Batch { texture: EeGfxTexture::NONE, alpha_ref: 0.25, count: 8 });
+            x.flush_all();
+            assert_eq!(drawn(x).iter().map(|d| (d.0, d.1)).collect::<Vec<_>>(), [(ground, 2)]);
         });
-        x.ground_strip(&GroundStrip {
-            from: p,
-            to: p,
-            width: 1.0,
-            color: WHITE,
-            offset: (0.0, 0.0),
-            size: (1.0, 1.0),
-            alpha: 1.0,
-            brightness: 1.0,
-            alpha_ref: 0.25,
-        });
-        assert_eq!(
-            *x.state(EffectBatchKind::GroundBlended),
-            Batch { texture: EeGfxTexture::NONE, alpha_ref: 0.25, count: 8 }
-        );
-        x.flush_all();
-        assert_eq!(calls[..2], ["batch quad 1 0", "batch quad 1 4"]);
     }
 
     /// The game's batches keep their quads' vertices as the GE coloured vertex array packed them, and hand a flush
