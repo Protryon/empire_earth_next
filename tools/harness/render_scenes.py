@@ -254,12 +254,12 @@ SETS = {
     'placing': [
         dict(name='placing', lobby={}, lobby_check={215: 1}, ai_players=1, steps=[
             dict(halt=60),
-            dict(box_select=(0.15, 0.15, 0.85, 0.85), halt=100),
+            dict(box_select=(0.15, 0.15, 0.85, 0.85), halt=1000),
             dict(lclick=(0.32, 0.878), what='build house', sleep=0.8),
             dict(effects=[(13, PLACED, 0, dy) for dy in (-6, -3, 3, 6, 9, 12, 16, 20)]
                  + [(13, PLACED, 4, dy) for dy in (-6, -3, 3, 6, 9, 12, 16, 20)]
-                 + [(62, TO_POINT, 0, 12), (200, TO_POINT, 4, 12)]),
-            dict(halt=104),
+                 + [(62, BETWEEN_UNITS, 0, 12), (200, BETWEEN_UNITS, 4, 12)]),
+            dict(halt=1004),
             dict(shot='placing-nearest', at=(0, 0), zoom=5, pointer=(0.55, 0.45)),
             dict(shot='placing-near', at=(0, 0), zoom=NEAR, pointer=(0.55, 0.45)),
             dict(shot='placing-far', at=(0, 0), zoom=FAR, pointer=(0.55, 0.45)),

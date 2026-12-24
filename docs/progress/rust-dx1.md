@@ -452,3 +452,17 @@ effects made by the fixture's commands `effect` and `unit` (`crates/ee_game/src/
 - `paced=True` (the halt command's second number): on the way to a halt every tick is drawn exactly once. Particles, the
   nuclear cloud's texture and what is carried by a unit move on in each drawn frame, so without it a run's pictures
   depend on how many frames the machine drew.
+
+### Steps 5 to 9 against the old way
+
+Paced, the same scripts and data, both programs on the same base (753d0f9e15), compared byte for byte:
+
+- `effects`: 38 of 42 pictures are the same. The other four:
+  - `fx-shots-2`, `-10`, `-30`: the ring under a unit hit by the pulse cannon calamity. The command confirmation draws the
+    same plane model and left its colour and its fading opacity there, so the ring turned pink and then vanished. It now
+    keeps its own look. The old program without a confirmation in the script gives the new pictures, byte for byte.
+  - `fx-nuclear-30`: 5 pixels by 1 level. The cloud's texture has moved by a sum that the effect keeps; before, each draw
+    moved the model's vertices a little further. It is taken for rounding.
+- `placing` (a building being placed, 3 pictures) and `remembered` (what is only remembered, 3 pictures): the same. Both
+  scenes miss what they were made for: no water or effect stands behind the outline, and trees hide the buildings. So the
+  repairs of the fog and of the turret's turn rest on their unit tests, not on a picture.
