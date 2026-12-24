@@ -1,10 +1,9 @@
 //! The HUD hosts' plain world reads answered from `ee_sim::world`'s views (the UI thread lane, round 1) instead of
-//! their C++ cases: the main panel group's (`EEUIFMGMainGroup.cpp`, `ee_screenscpp_main_group`), the icon bar's and
-//! the portrait's (`EEUICUnitIconBar.cpp`, `EEUICPortrait.cpp`: their `RustOp`s), the improvement button's
+//! their C++ cases: the main panel group's (`EEUIFMGMainGroup.cpp`, `ee_screenscpp_main_group`), the icon bar's and the
+//! portrait's (`EEUICUnitIconBar.cpp`, `EEUICPortrait.cpp`: their `RustOp`s), the improvement button's
 //! (`EEUIBUpgrade.cpp`), the command buttons' (`EEUIFMGStatusButton.cpp`'s `EEStatusButtonOp`), the main game form's
-//! (`EEUIFMainGame.cpp`) and the status box's view of the selected unit (`EEUIFMGStatusBox.cpp`'s
-//! `EEStatusBoxView`). Each answer is its C++ case's statement over the views; an op that is not here goes on to the
-//! C++ host (`None`).
+//! (`EEUIFMainGame.cpp`) and the status box's view of the selected unit (`EEUIFMGStatusBox.cpp`'s `EEStatusBoxView`).
+//! An op that is not here is answered elsewhere (`None`).
 //!
 //! Units come as handles (`EEUnit*` or `EEComplexUnit*`: the same address, the views' unit handle). The C++ ran on a
 //! NULL pointer where a view finds none; the views answer 0 there.
@@ -580,7 +579,7 @@ pub(crate) fn hot_key_units(
 }
 
 /// `ee_screenscpp_diplomacy_player`'s fill: player `index` of the world as the diplomacy form reads it (`human`:
-/// `IsHuman()`, a virtual the C++ answers); None for an empty entry.
+/// `IsHuman()`); None for an empty entry.
 pub(crate) fn diplomacy_player(
     player: PlayerId,
     human: impl FnOnce() -> bool,

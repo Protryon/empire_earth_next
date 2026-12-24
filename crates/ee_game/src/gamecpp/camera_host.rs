@@ -1,8 +1,7 @@
 //! The camera's C++ remainder (game core lane, round 10, lane D; was EECameraControl.cpp's `GetUnitPoint` and
-//! `Update`'s tail, and EEAppCapture.cpp's CAMU record): the point a camera focuses on for a unit, the frame's
-//! update (ee_game app camera.rs's over the camera's host) and its view, orthographic size, field of view, clipping
-//! distances and mini map applied, and the TEST ONLY record of the camera's whole state at the update's start and
-//! end. Each C++ call or member is a one-statement case of EECameraControl.cpp's `EECore10OpD7`.
+//! `Update`'s tail, and EEAppCapture.cpp's CAMU record): the point a camera focuses on for a unit, the frame's update
+//! (ee_game app camera.rs's over the camera's host) and its view, orthographic size, field of view, clipping distances
+//! and mini map applied, and the TEST ONLY record of the camera's whole state at the update's start and end.
 //!
 //! The camera runs on the UI thread (the tour exercises it; the app capture profile compares CAMU).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]

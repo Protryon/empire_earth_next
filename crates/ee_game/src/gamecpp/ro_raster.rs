@@ -73,7 +73,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     lighting_inputs: super::render_object::lighting_inputs,
 };
 
-/// The raster table (the C++ hands it to ee_gfx's plane models and ground shadows).
+/// The raster table, for ee_gfx's plane models and ground shadows.
 pub fn raster_table() -> &'static EeGfxRaster {
     &RASTER
 }

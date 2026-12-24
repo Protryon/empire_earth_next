@@ -1,8 +1,6 @@
 //! Direct Rust host implementations for the in-process UI fixture and EE-SIM drivers (TEST ONLY).
 //!
-//! Answers operations that read Rust-owned records or call Rust FFI directly, reducing the C++ host
-//! switches in `src/Empire Earth/Empire Earth/EETestFixture.cpp` to only the minimal C++ glue that
-//! still touches C++-only objects or layouts.
+//! Answers operations that read Rust-owned records or call Rust FFI directly.
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
@@ -86,8 +84,8 @@ pub fn right_click(
     Some(order.expect("a right click gives an order to units"))
 }
 
-/// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
-/// `EEFixtureHost`. Returns `None` for operations still handled by C++.
+/// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s `EEFixtureHost`.
+/// Returns `None` for operations answered elsewhere.
 pub fn fixture_direct(
     owner: &crate::sim_world::WorldCell,
     c: &mut EeFixtureCall,

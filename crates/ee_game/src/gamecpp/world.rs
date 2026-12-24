@@ -1,8 +1,7 @@
-//! The game world's own bodies (was EEWorld.cpp, 0x137ba3..0x13e967): the game's setup from a game state
-//! (`StartGame`, `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the
-//! replacement of a player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the
-//! active lists' queues, the diplomacy and slot moves, the shared media, the time of day. Each
-//! C++ call or member is a case of EEGameOps.cpp; EEWorld's methods forward here.
+//! The game world's own bodies (was EEWorld.cpp, 0x137ba3..0x13e967): the game's setup from a game state (`StartGame`,
+//! `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the replacement of a
+//! player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the active lists'
+//! queues, the diplomacy and slot moves, the shared media, the time of day.
 //!
 //! The order of every call is the C++'s: the sight scope of the revealed map (TSGT), the load progress, the locks.
 

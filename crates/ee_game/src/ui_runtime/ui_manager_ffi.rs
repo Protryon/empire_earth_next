@@ -21,8 +21,7 @@ pub(crate) fn start_editor(manager: ui_objects::ManagerKey, sim_world: &mut ee_s
     }
 }
 
-// ---- the UI thread's calls of other units' functions whose bodies are Rust (UI round 16: the shim list names these
-// instead of a C++ shim calling the C++ forwarder)
+// ---- the UI thread's calls of other modules' functions
 
 /// `EEResetGraphicsValues()` (EERenderObject.cpp): the game's render objects posted, not all.
 pub fn ee_screens_reset_graphics_values() {

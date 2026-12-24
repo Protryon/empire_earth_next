@@ -85,7 +85,7 @@ pub(crate) trait HudOps: HudHost {
 
 impl<H: HudHost + ?Sized> HudOps for H {}
 
-/// `GERectangle` in its member order (the records' rectangles are read as `GERectangle`s by the C++).
+/// `GERectangle` in its member order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensRect {
     pub bottom: f32,

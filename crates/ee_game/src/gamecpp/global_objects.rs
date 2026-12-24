@@ -16,7 +16,7 @@ use crate::app::settings::EeAppSettingsFields;
 
 use super::record::Record;
 
-/// A storage holds this many times its `EE_GAME_SIZE_*` bytes (ee/EEGlobalStorage.h's static_assert reads it).
+/// A storage holds this many times its `EE_GAME_SIZE_*` bytes.
 pub const EE_GAME_STORAGE_FACTOR: usize = 2;
 
 // The objects' sizes on Windows (`sizeof`: build/clang/layout.json; UString 8, UWideString 8, std::vector 24);

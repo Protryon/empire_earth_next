@@ -285,7 +285,7 @@ pub(super) fn run(
 }
 
 /// The goal kinds the fixture classes (`kGoalGather`, `kGoalLocation`, `kGoalAttackUnit`, `kGoalAttackGround`,
-/// `kGoalPatrol`, `kGoalBuildRepair`, `kGoalExplore`; EETestFixture.cpp static_asserts them), in class order 0..6.
+/// `kGoalPatrol`, `kGoalBuildRepair`, `kGoalExplore`), in class order 0..6.
 pub const FIXTURE_GOAL_KINDS: [i64; 7] = [6, 1, 2, 3, 9, 4, 10];
 
 /// [`Op::Goal`]: goal h's kind; i0 its class, i1 its target's id, h2 its target or patrol group, (f0, f1) its point.

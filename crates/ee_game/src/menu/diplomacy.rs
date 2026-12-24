@@ -194,8 +194,8 @@ pub trait DiplomacyHost {
     fn label_number(&mut self, control: Control) -> i32;
     fn tribute(&mut self, control: Control) -> i32;
     fn set_tribute(&mut self, control: Control, amount: i32);
-    // The original draw calls remain observable for the C++ replay. The iced view derives
-    // these decorations from the player records each time it draws the dialog.
+    // The original draw calls remain observable for the replay. The iced view derives these decorations from the player
+    // records each time it draws the dialog.
     fn status_icon(&mut self, _control: Control, _icon: (f32, f32)) {}
     fn background(&mut self, _control: Control, _colour: [f32; 3]) {}
     fn foreground(&mut self, _control: Control, _player: PlayerId, _button: bool) {}

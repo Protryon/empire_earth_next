@@ -1,8 +1,8 @@
 //! The scenario editor tab hosts' plain world reads (object storage lane S), answered over the world's views
 //! (`ee_sim::world`) instead of their C++ cases in `Scenario Editor/EESERBUnitTypes.cpp` (`ee_screenscpp_sepl`) and
-//! `EESEUnit.cpp` (`ee_screenscpp_seun`): the player count, a player's presence, computer player, enemy table and
-//! id, and the unit class table's count and placement flags. The other ops (writes, the toolkit, the tech tree, the
-//! computer player's flags, the editor's selection) stay the C++ host's.
+//! `EESEUnit.cpp` (`ee_screenscpp_seun`): the player count, a player's presence, computer player, enemy table and id,
+//! and the unit class table's count and placement flags. The other ops (writes, the toolkit, the tech tree, the
+//! computer player's flags, the editor's selection) are elsewhere.
 //!
 //! Threads (docs/progress/obj-lane-s.md "Threads"): these reads run on the UI thread under the world's write lock
 //! (an action, the tab switch), under its read lock (`UpdateUI`), or on the editor's construction thread with none;

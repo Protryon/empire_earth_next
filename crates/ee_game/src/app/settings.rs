@@ -1,17 +1,16 @@
 //! The game settings (`EEGameSettings`, `EEGamePreferences`; ee/EEGamePreferences.h, EEPreferences.cpp): the plain
-//! members as [`EeAppSettingsFields`], the base of the C++ class, their defaults (the constructor), and config.yaml's
-//! rows: each setting's block, key, kind and member, read with its default written back for a missing or out-of-range
-//! value, written in the rows' order (the file's order: docs/DATA_FORMATS.md "config.yaml"). The last game's options
-//! are rows over the options' record (game_options.rs). `Load`'s settings that are not stored and its port switches
-//! are [`after_load`].
+//! members as [`EeAppSettingsFields`], their defaults (the constructor), and config.yaml's rows: each setting's block,
+//! key, kind and member, read with its default written back for a missing or out-of-range value, written in the rows'
+//! order (the file's order: docs/DATA_FORMATS.md "config.yaml"). The last game's options are rows over the options'
+//! record (game_options.rs). `Load`'s settings that are not stored and its port switches are [`after_load`].
 //!
-//! The file is ee_plat_core's (`PlatConfig*`, through [`Config`]); the string members stay C++ (`UWideString`,
-//! `UString`) and are read and written through [`Strings`].
+//! The file is ee_plat_core's (`PlatConfig*`, through [`Config`]); the string members are read and written through
+//! [`Strings`].
 
 use crate::app::game_options::EeAppOptionsFields;
 use std::os::raw::c_char;
 
-/// `EEGameSettings`' plain members (the game options and the strings stay C++), in the class's order.
+/// `EEGameSettings`' plain members (without the game options and the strings), in the class's order.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeAppSettingsFields {
@@ -218,7 +217,7 @@ impl Default for EeAppSettingsFields {
     }
 }
 
-/// The C++ string members by id ([`Strings`]): the settings' `UWideString`s, then their `UString`s.
+/// The string members by id ([`Strings`]): the settings' wide strings, then their narrow ones.
 pub const EE_APP_SETTINGS_PLAYER_NAME: u32 = 0;
 pub const EE_APP_SETTINGS_HOST_GAME_NAME: u32 = 1;
 pub const EE_APP_SETTINGS_LAST_QUICK_SAVE: u32 = 2;
@@ -241,7 +240,7 @@ pub trait Config {
     fn set_string(&mut self, block: &str, key: &str, value: &[u8]) -> bool;
 }
 
-/// The C++ string members of the settings and of their defaults (`defaults` true).
+/// The string members of the settings and of their defaults (`defaults` true).
 pub trait Strings {
     fn get(&mut self, id: u32) -> Vec<u8>;
     fn set(&mut self, id: u32, value: &[u8]);
@@ -260,7 +259,7 @@ enum Kind {
     Bool,
     /// a `long` 0 or 1, stored true/false
     LongFlag,
-    /// a C++ string member (wide or narrow: the same UTF-8 bytes)
+    /// a string member (wide or narrow: the same UTF-8 bytes)
     Str(u32),
     /// `audio_device`
     Chars,

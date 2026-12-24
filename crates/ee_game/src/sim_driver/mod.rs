@@ -10,11 +10,10 @@
 //! - [`digest`]: the editor gate's world digest (the map, the mesh, the units) over the world views.
 //! - [`driver`]: the driver: its state, the after-tick, the menus, a game, the batch.
 //! - [`editor`]: the scenario editor script's runner and language (--editor-script).
-//! - [`sed_steps`], [`sed_digest`], [`sed_host`]: the editor script's steps and digests over the editor's C++ objects
-//!   (EETestFixture.cpp the C++ host).
+//! - [`sed_steps`], [`sed_digest`], [`sed_host`]: the editor script's steps and digests over the editor's objects.
 //! - [`combat_sweep`]: the combat formulas' capture sweep over the world views (TEST ONLY).
 //! - [`sim_host`]: the host's reads and drives and the capture's sweeps.
-//! - [`ffi`]: EE-SIM's entry and C ABI.
+//! - [`ffi`]: EE-SIM's entry.
 
 pub mod combat_sweep;
 pub mod digest;

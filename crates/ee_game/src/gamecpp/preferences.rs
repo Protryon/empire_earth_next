@@ -1,13 +1,10 @@
-//! The game preferences' bodies (game core lane, round 11, lane B; were EEPreferences.cpp's `Load`, `Save`, the
-//! game options' load and save, `SetLastGameOptions`, `IsNotKorean`, `EEApplyPortSettings`,
-//! `EESetTextureResolution`, `EEInitializeDefaultSettings` and the settings' string callback): config.yaml's rows
-//! (ee_game app settings.rs) over the C++ string members, each a one-statement case of EEGameLog.cpp's
-//! `EECore11OpB`.
+//! The game preferences' bodies (game core lane, round 11, lane B; were EEPreferences.cpp's `Load`, `Save`, the game
+//! options' load and save, `SetLastGameOptions`, `IsNotKorean`, `EEApplyPortSettings`, `EESetTextureResolution`,
+//! `EEInitializeDefaultSettings` and the settings' string callback): config.yaml's rows (ee_game app settings.rs) and
+//! the string members.
 //!
 //! `EEGamePreferences` and `EEGameSettings` keep their members in place (the UI, the lobby and EEGlobals.cpp's
-//! references read them): the plain ones are ee_game app settings.rs's `EeAppSettingsFields`, the base of
-//! `EEGameSettings`; the strings are reached by address. The full-screen line of `Load`
-//! stays in C++ (the test profile's windowed overlay patches it: tools/build.py).
+//! references read them): the plain ones are ee_game app settings.rs's `EeAppSettingsFields`.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::ffi::CStr;
@@ -113,7 +110,7 @@ pub(crate) fn default_settings_object() -> P {
     super::global_objects::default_settings()
 }
 
-/// The tests have no C++ objects: a call is a bug of the test.
+/// The tests have no game objects: a call is a bug of the test.
 #[cfg(test)]
 pub(crate) fn default_settings_object() -> P {
     panic!("no C++ settings in the tests")
@@ -134,7 +131,7 @@ struct Defaults {
 }
 
 impl Defaults {
-    /// The string row `id`'s default (a C++ string's address; the rows [`member`] names).
+    /// The string row `id`'s default (for the rows [`member`] names).
     fn string(&self, id: u32) -> P {
         match id {
             EE_APP_SETTINGS_PLAYER_NAME => self.player_name.0,

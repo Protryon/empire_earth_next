@@ -7,10 +7,10 @@
 //! ([`CivCatalog`]), the game, its sounds and the saved file ([`CivGame`]), and the screen stack ([`CbHost`]).
 //!
 //! The forms: 7 the builder (203 the available upgrades, 204 the bought ones, 196 the name, 206 the points spent,
-//! 209/210 the points left, 448 accept), 15 the name dialog (410 the name), 16 save (420 the files, 562 the name),
-//! 17 load (425 the files), 35 the predefined civilizations' choice. A civilization file is the keyed text when
-//! every upgrade has a key, else the legacy binary form ([`legacy_file`]); `EELoadCivilization`, the AI's and the
-//! campaign's `EEApplyCivilizationFile` stays C++ (the simulation's; the server's upgrade request is gamecpp message.rs').
+//! 209/210 the points left, 448 accept), 15 the name dialog (410 the name), 16 save (420 the files, 562 the name), 17
+//! load (425 the files), 35 the predefined civilizations' choice. A civilization file is the keyed text when every
+//! upgrade has a key, else the legacy binary form ([`legacy_file`]); `EELoadCivilization`, the AI's and the campaign's
+//! `EEApplyCivilizationFile` is the simulation's (the server's upgrade request is gamecpp message.rs').
 
 use std::num::NonZeroU32;
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-//! The fixture's C ABI (TEST ONLY): EETestFixture.cpp's calls in.
+//! The fixture's entry points (TEST ONLY).
 
 use super::host;
 

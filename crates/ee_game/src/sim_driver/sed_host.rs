@@ -317,8 +317,7 @@ fn edit_lists<R>(
     }
 }
 
-/// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
-/// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp).
+/// The operations that are one call or the read of a member (`None`: not one of them).
 fn direct(
     owner: &'static crate::sim_world::WorldCell,
     op: O,

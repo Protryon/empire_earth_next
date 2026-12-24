@@ -1,6 +1,5 @@
 #![recursion_limit = "256"]
-//! The game's Rust static library. `include/rust/ee_rust.h` is generated from the `extern "C"` items here
-//! (`cargo run -p xtask -- cbindgen`).
+//! The game: it joins the other crates into the programs `ee-aoc` and `ee-sim`.
 
 // `c_long`/`c_ulong` are `i32`/`u32` on Windows and `i64`/`u64` on Linux and macOS: a cast or `from` that one data
 // model needs is to the same type on the other. The Windows gate keeps both lints; off Windows they would flag
@@ -11,12 +10,11 @@
 // keeps both lints.
 #![cfg_attr(test, allow(unused_variables, dead_code))]
 
-// the RTS Engine's bodies over one-statement C++ shims (LLE round 8: src/RTS Engine)
 mod graphics_owner;
-/// The records C++ classes derive from or embed (include/rust/game/records.h, declaring no function).
+/// The records that several modules share.
 pub mod records;
 pub mod rts;
-// the Low-Level Engine's bodies over one-statement C++ shims (LLE round 8)
+// the Low-Level Engine's network messages
 pub mod lle;
 
 use ee_base as _;
@@ -183,10 +181,9 @@ pub mod restart;
 pub mod cp_engine;
 // port: the computer player menu (the LAN lobby's and Diplomacy's)
 pub mod computer_menu;
-// the game's own bodies over one-statement C++ cases (EEGameOps.cpp): the calamity classes' world steps, ...
+// startup, saves, sessions and the adapters to the simulation (was the game's own C++ files)...
 pub mod gamecpp;
-// the tech tree classes' bodies (EEPlayer.h's EETechTree, EETechTreeEpoch and EETechTreeNode call them inline:
-// rust/game/tech_tree.h; were gamecpp tech.rs and tech_load.rs)
+// the tech tree classes' bodies (EETechTree, EETechTreeEpoch and EETechTreeNode)
 pub mod tech_tree;
 
 // a player's civilization (EECivilization's bodies) and the wonder victory's countdown (game core round 10, lane D;

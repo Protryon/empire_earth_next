@@ -1,8 +1,7 @@
 //! The Graphics Thread's other render objects' bodies (were EEROUserInterface.cpp, EEUnitPicker.cpp's EEROWater,
-//! EEROGroundShadows.cpp, EEROTerrain.cpp, EERenderSnapshot.cpp, EEMouse.cpp): the UI's frame,
-//! z-buffer clears and polygons, the water's pass, the ground shadows' lists, the terrain's frame, sky media and
-//! scene, the render snapshot and the mouse's extra pointers. Each C++ call or member is a case of
-//! EERenderSnapshot.cpp's `EERoViewsOp` or EEMouse.cpp's `EEMouseOp`; the draws themselves are ee_gfx's.
+//! EEROGroundShadows.cpp, EEROTerrain.cpp, EERenderSnapshot.cpp, EEMouse.cpp): the UI's frame, z-buffer clears and
+//! polygons, the water's pass, the ground shadows' lists, the terrain's frame, sky media and scene, the render snapshot
+//! and the mouse's extra pointers. The draws themselves are ee_gfx's.
 //!
 //! Only a game with a window runs the draws (the tour, gates.sh).
 
