@@ -194,7 +194,7 @@ fn the_attack_goal_through_the_dispatch() {
     h.session().update(|sim_world| crate::combat::goal_attack::create_empty(h.session.as_ref(), goal, sim_world));
     let mut x = (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world));
-    x.target = UnitHandle::from_raw(0x77);
+    x.target = Some(UnitHandle::fixture(0x77));
     (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| crate::combat::goal_attack::put(h.session.as_ref(), goal, x, sim_world));
     // the path attempts plus one
@@ -229,7 +229,7 @@ fn the_attack_goal_through_the_dispatch() {
         (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world))
             .attacker,
-        UnitHandle::from_raw(0x66)
+        Some(UnitHandle::fixture(0x66))
     );
     // the step and the trigger test preserve the kind, the target and the goal
     (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
@@ -243,7 +243,10 @@ fn the_attack_goal_through_the_dispatch() {
             sim_world,
         )
     });
-    assert_eq!(h.step, Some((CombatGoal::AttackUnit, UnitHandle::from_raw(0x66), goal, UnitHandle::from_raw(0x77))));
+    assert_eq!(
+        h.step,
+        Some((CombatGoal::AttackUnit, Some(UnitHandle::fixture(0x66)), goal, Some(UnitHandle::fixture(0x77))))
+    );
     assert_eq!(
         (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| run(
@@ -262,9 +265,9 @@ fn the_attack_goal_through_the_dispatch() {
         h.condition,
         Some((
             CombatGoal::AttackUnit,
-            UnitHandle::from_raw(0x66),
+            Some(UnitHandle::fixture(0x66)),
             EEUnitTriggerID::kTriggerUnitInWeaponRange,
-            UnitHandle::from_raw(0x77),
+            Some(UnitHandle::fixture(0x77)),
             goal
         ))
     );
@@ -294,8 +297,8 @@ fn live_goal_diagnostics_preserve_unanswered_read_defaults() {
     let table = crate::units::rust_goal::EeUnitsGoalHost::default();
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut host = TableHost(&table, &owner);
-    assert_eq!(host.text_id(UnitHandle::from_raw(0x100), &crate::World::new()), 0);
-    assert_eq!(host.text_health(UnitHandle::from_raw(0x100)), 0);
+    assert_eq!(host.text_id(Some(UnitHandle::fixture(0x100)), &crate::World::new()), 0);
+    assert_eq!(host.text_health(Some(UnitHandle::fixture(0x100))), 0);
 }
 
 #[test]

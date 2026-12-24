@@ -76,8 +76,8 @@ impl SearchData for Mock {
     }
     fn neighbors(&mut self, unit: Option<UnitHandle>) -> RtsUnitLink {
         self.log.push(Event::Neighbors(UnitHandle::opt_u64(unit)));
-        if unit == UnitHandle::from_u64(UNIT) || unit == UnitHandle::from_raw(5) {
-            RtsUnitLink { prev: Some(Before::Unit(UnitHandle::fixture(7))), next: UnitHandle::from_raw(8) }
+        if unit == Some(UNIT) || unit == Some(UnitHandle::fixture(5)) {
+            RtsUnitLink { prev: Some(Before::Unit(UnitHandle::fixture(7))), next: Some(UnitHandle::fixture(8)) }
         } else {
             RtsUnitLink::default()
         }
@@ -168,7 +168,7 @@ impl SrHost for Mock {
         y: f32,
         _sim_world: &mut crate::World,
     ) -> f32 {
-        assert_eq!((unit, t, x, y), (UnitHandle::from_u64(UNIT), UnitHandle::from_raw(5), 1., 2.));
+        assert_eq!((unit, t, x, y), (Some(UNIT), Some(UnitHandle::fixture(5)), 1., 2.));
         2.5
     }
     fn attack_factor(&mut self, _uni_t: Option<UnitHandle>, _t: Option<UnitHandle>, _sim_world: &crate::World) -> f32 {
@@ -204,7 +204,7 @@ impl SrHost for Mock {
     ) -> Option<RegionCandidate> {
         assert_eq!((area.left, area.top, area.right, area.bottom), (7, 17, 13, 23));
         self.log.push(Event::Screen(UnitHandle::opt_u64(candidate)));
-        (candidate != UnitHandle::from_raw(5))
+        (candidate != Some(UnitHandle::fixture(5)))
             .then_some(RegionCandidate { id: UnitHandle::opt_u64(candidate) as u32, multiple: false })
     }
     fn begin_record(&self, tag: u32) -> Option<Record> {
@@ -215,9 +215,9 @@ impl SrHost for Mock {
     }
 }
 
-const UNIT: u64 = 100;
-const MELEE: TargetScreen = TargetScreen::Melee { unit: UnitHandle::from_u64(UNIT), range: 2.0 };
-const NEAR_OLD: TargetScreen = TargetScreen::NearOld { target: UnitHandle::from_raw(90), range: 4.0 };
+const UNIT: UnitHandle = UnitHandle::fixture(100);
+const MELEE: TargetScreen = TargetScreen::Melee { unit: Some(UNIT), range: 2.0 };
+const NEAR_OLD: TargetScreen = TargetScreen::NearOld { target: Some(UnitHandle::fixture(90)), range: 4.0 };
 
 fn words(r: &Record) -> Vec<i32> {
     r.data.chunks(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
@@ -239,8 +239,8 @@ fn region_candidates_require_a_live_enemy_that_is_not_disabled() {
     {
         let mut m = Mock { candidate: Candidate { enemy, hp, disabled, ..Default::default() }, ..Default::default() };
         assert_eq!(
-            search(&mut m, Kind::Regions, UnitHandle::from_u64(UNIT))
-                .region_target(UnitHandle::from_raw(5), None, sim_world)
+            search(&mut m, Kind::Regions, Some(UNIT))
+                .region_target(Some(UnitHandle::fixture(5)), None, sim_world)
                 .is_some(),
             expected
         );
@@ -280,27 +280,27 @@ fn protected_disabled_units_and_sight_without_stats() {
 fn region_and_list_priests_read_different_classes() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
-    let mut s = search(&mut m, Kind::Regions, UnitHandle::from_u64(UNIT));
-    s.priest(UnitHandle::from_raw(5), sim_world);
+    let mut s = search(&mut m, Kind::Regions, Some(UNIT));
+    s.priest(Some(UnitHandle::fixture(5)), sim_world);
     assert_eq!(m.log[0], Event::Class(5));
     let mut m = Mock::default();
-    let mut s = search(&mut m, Kind::AlongList, UnitHandle::from_u64(UNIT));
-    s.priest(UnitHandle::from_raw(5), sim_world);
-    assert_eq!(m.log[0], Event::Class(UNIT));
+    let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
+    s.priest(Some(UnitHandle::fixture(5)), sim_world);
+    assert_eq!(m.log[0], Event::Class(UNIT.raw_u64()));
 }
 
 #[test]
 fn list_tests_guard_a_missing_complex_unit() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
-    let mut s = search(&mut m, Kind::AlongList, UnitHandle::from_u64(UNIT));
-    assert!(!s.visible_target(UnitHandle::from_raw(5), true, sim_world));
-    assert!(!s.attacks_unit(UnitHandle::from_raw(5), sim_world));
+    let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
+    assert!(!s.visible_target(Some(UnitHandle::fixture(5)), true, sim_world));
+    assert!(!s.attacks_unit(Some(UnitHandle::fixture(5)), sim_world));
     assert!(m.log.iter().all(|c| *c == Event::Complex(5)));
     // the ignored list's size first
     let mut m = Mock::default();
-    let mut s = search(&mut m, Kind::AlongList, UnitHandle::from_u64(UNIT));
-    assert!(!s.ignored(UnitHandle::from_raw(5), sim_world));
+    let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
+    assert!(!s.ignored(Some(UnitHandle::fixture(5)), sim_world));
     assert_eq!(m.log, [Event::CheckIgnored]);
 }
 
@@ -309,9 +309,9 @@ fn list_class_resolution_and_attack_share_the_same_read_even_for_missing_links()
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     m.complex.insert(5, 55);
-    let mut s = search(&mut m, Kind::AlongList, UnitHandle::from_u64(UNIT));
-    assert!(!s.can_attack_class(UnitHandle::from_raw(5), sim_world));
-    assert!(!s.can_attack_class(UnitHandle::from_raw(6), sim_world));
+    let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
+    assert!(!s.can_attack_class(Some(UnitHandle::fixture(5)), sim_world));
+    assert!(!s.can_attack_class(Some(UnitHandle::fixture(6)), sim_world));
     assert_eq!(m.reads, 2);
     assert_eq!(m.log, [Event::Complex(5), Event::Class(55), Event::Complex(6), Event::Class(0)]);
 }
@@ -319,24 +319,24 @@ fn list_class_resolution_and_attack_share_the_same_read_even_for_missing_links()
 #[test]
 fn list_tech_kind_and_pursues() {
     let sim_world = &mut crate::World::new();
-    let mut m = Mock { kind_six: Some((5, 5)), gather: Some((55, UNIT)), ..Default::default() };
+    let mut m = Mock { kind_six: Some((5, 5)), gather: Some((55, UNIT.raw_u64())), ..Default::default() };
     m.complex.insert(5, 55);
-    let mut s = search(&mut m, Kind::AlongList, UnitHandle::from_u64(UNIT));
+    let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
     s.h.candidate.enemy = true;
     s.h.complex.insert(6, 66);
-    assert!(!s.visible_target(UnitHandle::from_raw(5), true, sim_world));
-    assert!(s.visible_target(UnitHandle::from_raw(6), true, sim_world));
+    assert!(!s.visible_target(Some(UnitHandle::fixture(5)), true, sim_world));
+    assert!(s.visible_target(Some(UnitHandle::fixture(6)), true, sim_world));
     assert_eq!(s.h.reads, 2);
-    assert!(!s.attacks_unit(UnitHandle::from_raw(5), sim_world));
+    assert!(!s.attacks_unit(Some(UnitHandle::fixture(5)), sim_world));
     m.complex.insert(7, 55);
-    assert_eq!(pursuer_of(&mut m, UnitHandle::from_u64(UNIT), sim_world), UnitHandle::from_raw(55));
-    let mut t = NewTarget { h: &mut m, screen: NEAR_OLD, unit: UnitHandle::from_u64(UNIT) };
+    assert_eq!(pursuer_of(&mut m, Some(UNIT), sim_world), Some(UnitHandle::fixture(55)));
+    let mut t = NewTarget { h: &mut m, screen: NEAR_OLD, unit: Some(UNIT) };
     t.h.candidate.enemy = true;
     t.h.attackable = true;
-    assert!(t.eligible(UnitHandle::from_raw(5), false, sim_world));
-    t.h.kind_six = Some((UNIT, 5));
-    assert!(!t.eligible(UnitHandle::from_raw(5), false, sim_world));
-    assert!(t.eligible(UnitHandle::from_raw(5), true, sim_world));
+    assert!(t.eligible(Some(UnitHandle::fixture(5)), false, sim_world));
+    t.h.kind_six = Some((UNIT.raw_u64(), 5));
+    assert!(!t.eligible(Some(UnitHandle::fixture(5)), false, sim_world));
+    assert!(t.eligible(Some(UnitHandle::fixture(5)), true, sim_world));
 }
 
 #[test]
@@ -344,22 +344,22 @@ fn callbacks_marshal_their_outputs() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     m.complex.insert(5, 55);
-    let mut s = search(&mut m, Kind::AlongList, UnitHandle::from_u64(UNIT));
-    assert_eq!(s.hit_distance_squared(UnitHandle::from_raw(5), 1.0, 2.0, sim_world), 2.5);
-    s.reachable(UnitHandle::from_raw(5), sim_world);
-    s.reachable(UnitHandle::from_raw(5), sim_world);
-    s.ignore(UnitHandle::from_raw(5), sim_world);
+    let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
+    assert_eq!(s.hit_distance_squared(Some(UnitHandle::fixture(5)), 1.0, 2.0, sim_world), 2.5);
+    s.reachable(Some(UnitHandle::fixture(5)), sim_world);
+    s.reachable(Some(UnitHandle::fixture(5)), sim_world);
+    s.ignore(Some(UnitHandle::fixture(5)), sim_world);
     // the list search's reach tile is one, kept across calls; the ignore takes the complex unit
     assert_eq!(m.reach, [(55, [0, 0]), (55, [10, 21])]);
-    assert_eq!(*m.log.last().unwrap(), Event::Ignore(UNIT, 55));
+    assert_eq!(*m.log.last().unwrap(), Event::Ignore(UNIT.raw_u64(), 55));
     let mut m = Mock::default();
-    let mut s = search(&mut m, Kind::Regions, UnitHandle::from_u64(UNIT));
-    s.ignore(UnitHandle::from_raw(5), sim_world);
+    let mut s = search(&mut m, Kind::Regions, Some(UNIT));
+    s.ignore(Some(UnitHandle::fixture(5)), sim_world);
     assert_eq!(
-        s.list_links(UnitHandle::from_raw(5), sim_world),
-        RtsUnitLink { prev: Some(Before::Unit(UnitHandle::fixture(7))), next: UnitHandle::from_raw(8) }
+        s.list_links(Some(UnitHandle::fixture(5)), sim_world),
+        RtsUnitLink { prev: Some(Before::Unit(UnitHandle::fixture(7))), next: Some(UnitHandle::fixture(8)) }
     );
-    assert_eq!(m.log, [Event::Ignore(UNIT, 5), Event::Neighbors(5)]);
+    assert_eq!(m.log, [Event::Ignore(UNIT.raw_u64(), 5), Event::Neighbors(5)]);
 }
 
 #[test]
@@ -370,12 +370,12 @@ fn installed_target_search_snapshots_only_its_regions_and_the_tick_permutation()
     map.rts.size = 16;
     map.init_unit_regions(4, 4);
     let regions = map.unit_regions_mut().unwrap();
-    regions.add(1, 0, UnitHandle::from_raw(42));
-    regions.add(2, 1, UnitHandle::from_raw(13));
-    regions.add(2, 1, UnitHandle::from_raw(14));
-    regions.add(2, 1, UnitHandle::from_raw(13));
-    regions.add(2, 2, UnitHandle::from_raw(20));
-    regions.add(3, 1, UnitHandle::from_raw(33));
+    regions.add(1, 0, Some(UnitHandle::fixture(42)));
+    regions.add(2, 1, Some(UnitHandle::fixture(13)));
+    regions.add(2, 1, Some(UnitHandle::fixture(14)));
+    regions.add(2, 1, Some(UnitHandle::fixture(13)));
+    regions.add(2, 2, Some(UnitHandle::fixture(20)));
+    regions.add(3, 1, Some(UnitHandle::fixture(33)));
     world.install_map(map);
 
     let area = target_bounds((8, 6), 2);
@@ -386,7 +386,7 @@ fn installed_target_search_snapshots_only_its_regions_and_the_tick_permutation()
         ..world.saved_physics()
     });
     let source = SearchGrid::read(&world, area);
-    world.map_mut().unwrap().unit_regions_mut().unwrap().add(2, 1, UnitHandle::from_raw(15));
+    world.map_mut().unwrap().unit_regions_mut().unwrap().add(2, 1, Some(UnitHandle::fixture(15)));
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         tick_random: 2,
         ..world.saved_physics()
@@ -437,7 +437,7 @@ fn search_target_records_cbst() {
     let regions = crate::combat::regions::EeCombatUnitRegions::new(1, 16);
     let best = search_target(
         &mut m,
-        UnitHandle::from_u64(UNIT),
+        Some(UNIT),
         [1, 2, 3, 4],
         [5, 6],
         Some(&regions),
@@ -446,12 +446,12 @@ fn search_target_records_cbst() {
         &mut |i, r, calls, sim_world| {
             assert!(std::ptr::eq(r.unwrap(), &regions));
             assert_eq!((i.left, i.bottom, i.region_size, i.range, i.table[0]), (1, 4, 16, 4.0, 7));
-            calls.trace(UnitHandle::from_raw(7), CandidateOutcome::Best, 33, sim_world);
-            EeCombatSearchOut { best: UnitHandle::from_raw(7), score: 33, done: 1 }
+            calls.trace(Some(UnitHandle::fixture(7)), CandidateOutcome::Best, 33, sim_world);
+            EeCombatSearchOut { best: Some(UnitHandle::fixture(7)), score: 33, done: 1 }
         },
         sim_world,
     );
-    assert_eq!(best, UnitHandle::from_raw(7));
+    assert_eq!(best, Some(UnitHandle::fixture(7)));
     let r = &m.records[0];
     assert_eq!(r.tag, TAG_CBST);
     let w = words(r);
@@ -469,12 +469,12 @@ fn no_record_and_no_trace_without_the_capture() {
     let mut m = Mock::default();
     search_along_list(
         &mut m,
-        UnitHandle::from_u64(UNIT),
+        Some(UNIT),
         1,
         2,
         1.0,
         &mut |_i, _r, calls, sim_world| {
-            calls.trace(UnitHandle::from_raw(7), CandidateOutcome::Rejected, 0, sim_world);
+            calls.trace(Some(UnitHandle::fixture(7)), CandidateOutcome::Rejected, 0, sim_world);
             EeCombatSearchOut::default()
         },
         sim_world,
@@ -490,7 +490,7 @@ fn along_list_records_the_scaled_range() {
     m.stats.range = 4.0;
     search_along_list(
         &mut m,
-        UnitHandle::from_u64(UNIT),
+        Some(UNIT),
         1,
         2,
         0.5,
@@ -509,8 +509,8 @@ fn pursuer_returns_its_complex_unit() {
     m.stats.unit_x = 3;
     m.complex.insert(8, 88);
     m.stats.unit_y = 2;
-    m.gather = Some((88, UNIT));
-    assert_eq!(pursuer_of(&mut m, UnitHandle::from_u64(UNIT), sim_world), UnitHandle::from_raw(88));
+    m.gather = Some((88, UNIT.raw_u64()));
+    assert_eq!(pursuer_of(&mut m, Some(UNIT), sim_world), Some(UnitHandle::fixture(88)));
     assert_eq!(m.reads, 1); // both directions, complex links and capture IDs
     let w = words(&m.records[0]);
     assert_eq!(w, vec![1000, 3, 2, 1, 880, 4, 880]);
@@ -532,7 +532,7 @@ fn screening_skips_distance_outside_the_area_and_defers_melee_queries() {
     let (entry, check) = MELEE.prepare(&world, Some(handle), &area).unwrap();
     assert_eq!(entry.id, 91);
     let ScreenCheck::Melee { unit, hp, range } = check else { panic!("expected melee") };
-    assert_eq!((unit, hp, range), (UnitHandle::from_u64(UNIT), 14, 2.0));
+    assert_eq!((unit, hp, range), (Some(UNIT), 14, 2.0));
     world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
     let (_, ScreenCheck::NearOld(check)) = NEAR_OLD.prepare(&world, Some(handle), &area).unwrap() else {
         panic!("expected near-old measurement")
@@ -546,7 +546,7 @@ fn find_new_target_retargets_the_choice() {
     let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.candidate.enemy = true;
     m.attackable = true;
-    m.kind_six = Some((UNIT, 1));
+    m.kind_six = Some((UNIT.raw_u64(), 1));
     let mut grid = crate::combat::regions::EeCombatUnitRegions::new(3, 10);
     for candidate in [2, 1, 5] {
         grid.add(1, 2, UnitHandle::from_u64(candidate));
@@ -554,7 +554,7 @@ fn find_new_target_retargets_the_choice() {
     assert!(find_new_target(
         &mut m,
         MELEE,
-        (Some(GoalId::fixture(41)), UnitHandle::from_u64(UNIT)),
+        (Some(GoalId::fixture(41)), Some(UNIT)),
         (10, 20),
         3,
         false,
@@ -563,14 +563,14 @@ fn find_new_target_retargets_the_choice() {
     ));
     assert_eq!(m.reads, 3); // two eligibility checks, then all CBFT IDs
     assert_eq!(m.log[..3], [Event::Screen(5), Event::Screen(1), Event::Screen(2)]);
-    assert!(m.log.contains(&Event::Retarget(UNIT, GoalId::tagged(41), 2)));
+    assert!(m.log.contains(&Event::Retarget(UNIT.raw_u64(), GoalId::tagged(41), 2)));
     let w = words(&m.records[0]);
     assert_eq!(w, vec![1000, 10, 20, 3, 0, 1, 2, 10, 20, 1, 20]);
     let mut m = Mock::default();
     assert!(!find_new_target(
         &mut m,
         NEAR_OLD,
-        (Some(GoalId::fixture(41)), UnitHandle::from_u64(UNIT)),
+        (Some(GoalId::fixture(41)), Some(UNIT)),
         (0, 0),
         1,
         true,
@@ -586,10 +586,10 @@ fn new_target_checks_the_ignored_list_in_the_eligibility_read() {
     for (screen, check_location) in [(MELEE, true), (NEAR_OLD, false)] {
         let mut m = Mock { has_ignored: true, attackable: true, ..Default::default() };
         m.candidate.enemy = true;
-        let mut t = NewTarget { h: &mut m, screen, unit: UnitHandle::from_u64(UNIT) };
-        assert!(t.eligible(UnitHandle::from_raw(9), false, sim_world));
+        let mut t = NewTarget { h: &mut m, screen, unit: Some(UNIT) };
+        assert!(t.eligible(Some(UnitHandle::fixture(9)), false, sim_world));
         assert_eq!(m.reads, 1);
-        assert_eq!(m.log, [Event::Class(9), Event::CheckIgnored, Event::Ignored(UNIT, 9, check_location)]);
+        assert_eq!(m.log, [Event::Class(9), Event::CheckIgnored, Event::Ignored(UNIT.raw_u64(), 9, check_location)]);
     }
 }
 
@@ -598,9 +598,9 @@ fn new_target_reads_enemy_and_disabled_together_without_filtering_hp() {
     let sim_world = &mut crate::World::new();
     for (enemy, disabled, expected) in [(false, false, false), (true, true, false), (true, false, true)] {
         let mut m = Mock { candidate: Candidate { enemy, disabled, ..Default::default() }, ..Default::default() };
-        let mut t = NewTarget { h: &mut m, screen: NEAR_OLD, unit: UnitHandle::from_u64(UNIT) };
+        let mut t = NewTarget { h: &mut m, screen: NEAR_OLD, unit: Some(UNIT) };
         t.h.attackable = true;
-        assert_eq!(t.eligible(UnitHandle::from_raw(5), false, sim_world), expected);
+        assert_eq!(t.eligible(Some(UnitHandle::fixture(5)), false, sim_world), expected);
         assert_eq!(m.reads, 1);
         assert_eq!(m.candidate_reads, 1);
     }
@@ -615,15 +615,15 @@ fn nested_search_keeps_each_trace_with_its_source() {
         let mut outer = Mock { capture: Some(owner.clone()), ..Default::default() };
         search_along_list(
             &mut outer,
-            UnitHandle::from_u64(UNIT),
+            Some(UNIT),
             1,
             2,
             1.,
             &mut |_, _, calls, sim_world| {
-                calls.trace(UnitHandle::from_raw(7), CandidateOutcome::AlreadyScored, 2, sim_world);
+                calls.trace(Some(UnitHandle::fixture(7)), CandidateOutcome::AlreadyScored, 2, sim_world);
                 let nested = recorded_as("search-pursuer", |other| {
                     let mut inner = Mock { capture: Some(other.clone()), ..Default::default() };
-                    pursuer_of(&mut inner, UnitHandle::from_u64(UNIT), sim_world);
+                    pursuer_of(&mut inner, Some(UNIT), sim_world);
                     inner.records[0].commit();
                 });
                 let rows = records(&nested).unwrap();
@@ -645,18 +645,18 @@ fn nested_search_keeps_each_trace_with_its_source() {
 fn region_checks_share_one_borrow_and_revalidate_after_sorting() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock { candidate: Candidate { enemy: true, hp: 10, ..Default::default() }, ..Default::default() };
-    let mut s = search(&mut m, Kind::Regions, UnitHandle::from_u64(UNIT));
+    let mut s = search(&mut m, Kind::Regions, Some(UNIT));
     let mut area = EeCombatSearchIn { left: 2, right: 2, top: 3, bottom: 3, ..Default::default() };
-    assert_eq!(s.region_position(UnitHandle::from_raw(5), &area, sim_world), Some((2.25, 3.5)));
+    assert_eq!(s.region_position(Some(UnitHandle::fixture(5)), &area, sim_world), Some((2.25, 3.5)));
     assert_eq!(s.h.reads, 1);
     area.left = 3;
-    assert!(s.region_target(UnitHandle::from_raw(5), Some(&area), sim_world).is_none());
+    assert!(s.region_target(Some(UnitHandle::fixture(5)), Some(&area), sim_world).is_none());
     assert_eq!(s.h.candidate_reads, 1);
-    assert_eq!(s.region_target(UnitHandle::from_raw(5), None, sim_world).unwrap().unit_type, 5);
+    assert_eq!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).unwrap().unit_type, 5);
     s.h.candidate.hp = 0;
-    assert!(s.region_target(UnitHandle::from_raw(5), None, sim_world).is_none());
+    assert!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).is_none());
     assert_eq!((s.h.reads, s.h.candidate_reads), (4, 3));
     s.h.candidate.nature = true;
-    assert!(!s.visible_target(UnitHandle::from_raw(5), false, sim_world));
+    assert!(!s.visible_target(Some(UnitHandle::fixture(5)), false, sim_world));
     assert_eq!(s.h.reads, 5);
 }

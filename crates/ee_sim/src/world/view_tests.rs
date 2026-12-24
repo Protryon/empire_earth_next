@@ -147,8 +147,8 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     sim_player.saved.resource_caps[3] = 500;
     sim_player.fields.tribute_fee = 0.4;
     sim_player.objects.selected_group = Some(crate::ids::GroupId::from_parts(0x77, 1));
-    sim_player.objects.viewed_unit = crate::ids::UnitHandle::from_raw(0x55);
-    sim_player.objects.selected_viewed_unit = crate::ids::UnitHandle::from_raw(0x66);
+    sim_player.objects.viewed_unit = Some(crate::ids::UnitHandle::fixture(0x55));
+    sim_player.objects.selected_viewed_unit = Some(crate::ids::UnitHandle::fixture(0x66));
     sim_player.objects.first_unit = Some(tree_h);
     let player_addr = crate::world::game_hooks::with_world_mut(|w| w.name_player(&mut sim_player)).raw();
 
@@ -247,8 +247,8 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     f.player.head.saved.resource_caps[3] = 500;
     f.player.head.fields.tribute_fee = 0.4;
     f.player.head.objects.selected_group = Some(crate::ids::GroupId::from_parts(0x77, 1));
-    f.player.head.objects.viewed_unit = crate::ids::UnitHandle::from_raw(0x55);
-    f.player.head.objects.selected_viewed_unit = crate::ids::UnitHandle::from_raw(0x66);
+    f.player.head.objects.viewed_unit = Some(crate::ids::UnitHandle::fixture(0x55));
+    f.player.head.objects.selected_viewed_unit = Some(crate::ids::UnitHandle::fixture(0x66));
     f.player.head.objects.first_unit = Some(tree_addr);
     // the world: slot 1 and the map
     f.world.rts.players[1] = crate::ids::PlayerHandle::from_raw(f.player_addr);
@@ -481,7 +481,7 @@ fn players_world_map_and_tiles() {
         );
         assert_eq!(
             (p.viewed_unit_key(), p.selected_viewed_unit_key()),
-            (UnitHandle::from_u64(0x55), UnitHandle::from_u64(0x66))
+            (Some(UnitHandle::fixture(0x55)), Some(UnitHandle::fixture(0x66)))
         );
         let ids: Vec<u32> = {
             let world = arena;
@@ -689,8 +689,8 @@ fn group_and_stats_links() {
     assert_eq!(group.id(), g);
     assert_eq!(group.len(), 2);
     assert!(!group.is_empty());
-    assert_eq!(group.first_unit_key(), UnitHandle::from_u64(0x1000));
-    assert_eq!(group.unit_key(1), UnitHandle::from_u64(0x2000));
+    assert_eq!(group.first_unit_key(), Some(UnitHandle::fixture(0x1000)));
+    assert_eq!(group.unit_key(1), Some(UnitHandle::fixture(0x2000)));
     assert_eq!(group.unit_key(2), None);
     assert!(group.contains(UnitHandle::fixture(0x2000)) && !group.contains(UnitHandle::fixture(0x3000)));
     let group = GroupView::of(&t, empty).unwrap();

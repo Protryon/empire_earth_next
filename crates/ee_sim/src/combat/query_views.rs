@@ -302,7 +302,7 @@ mod tests {
         let w = crate::World::new();
         assert_eq!(super::game_time(&w), None);
         assert_eq!(
-            super::class_value(&w, UnitHandle::from_raw(0x1000), true, |u, _| u.complex_fields().is_firing_high),
+            super::class_value(&w, Some(UnitHandle::fixture(0x1000)), true, |u, _| u.complex_fields().is_firing_high),
             None
         );
     }

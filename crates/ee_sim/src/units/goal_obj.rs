@@ -1761,7 +1761,7 @@ mod tests {
             goal,
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
                 sidestep: 5,
-                target: UnitHandle::from_raw(44),
+                target: Some(UnitHandle::fixture(44)),
                 ..Default::default()
             }),
         );
@@ -1771,7 +1771,7 @@ mod tests {
             let GoalKind::AttackUnit(a) = &g.state else { panic!() };
             assert_eq!(
                 (g.action, g.path_attempts, a.sidestep, a.target),
-                (8, attempts, expected, UnitHandle::from_raw(44))
+                (8, attempts, expected, Some(UnitHandle::fixture(44)))
             );
         }
     }

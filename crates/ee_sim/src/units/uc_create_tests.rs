@@ -6,7 +6,7 @@ use crate::world::graphic_effects::GraphicEffectId;
 #[test]
 fn a_simple_unit_is_created_on_its_tile_and_queued() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().allocating(UnitHandle::from_raw(70));
+    let mut h = Mock::default().allocating(Some(UnitHandle::fixture(70)));
     let made = create_at_point(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
@@ -18,7 +18,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
         0.0,
         sim_world,
     );
-    assert_eq!(made, UnitHandle::from_raw(70));
+    assert_eq!(made, Some(UnitHandle::fixture(70)));
     assert_eq!(h.creation_reads, [(0, 1)]);
     assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [3, 4], initialize: true })]);
     assert_eq!(
@@ -26,9 +26,9 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
         [
             CreationEvent::Publish(Publication::Pending {
                 player: PlayerHandle::from_raw(50),
-                unit: UnitHandle::from_raw(70)
+                unit: Some(UnitHandle::fixture(70))
             }),
-            CreationEvent::Release(UnitHandle::from_raw(70))
+            CreationEvent::Release(Some(UnitHandle::fixture(70)))
         ]
     );
 }
@@ -36,7 +36,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
 #[test]
 fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().allocating(UnitHandle::from_raw(70));
+    let mut h = Mock::default().allocating(Some(UnitHandle::fixture(70)));
     create_at_point(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
@@ -54,9 +54,9 @@ fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive(
         [
             CreationEvent::Publish(Publication::Pending {
                 player: PlayerHandle::from_raw(50),
-                unit: UnitHandle::from_raw(70)
+                unit: Some(UnitHandle::fixture(70))
             }),
-            CreationEvent::Release(UnitHandle::from_raw(70)),
+            CreationEvent::Release(Some(UnitHandle::fixture(70))),
         ]
     );
 }
@@ -64,7 +64,7 @@ fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive(
 #[test]
 fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().complex(1).pitch().allocating(UnitHandle::from_raw(80));
+    let mut h = Mock::default().complex(1).pitch().allocating(Some(UnitHandle::fixture(80)));
     h.grounded = Some([3.5, 4.5, 2.25]);
     h.projected = Some([3.5, 4.5, 2.]);
     h.leveled = Some(2.5);
@@ -79,14 +79,14 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
         1.0,
         sim_world,
     );
-    assert_eq!(made, UnitHandle::from_raw(80));
+    assert_eq!(made, Some(UnitHandle::fixture(80)));
     assert_eq!(h.ground_calls, [(1, [3.5, 4.5, 2.])]);
     assert_eq!(h.pitch_maps, [crate::ids::MapHandle::from_raw(9)]);
     assert!(h.roll_maps.is_empty());
     assert_eq!(h.levels, [2.25]);
     let Placement::Complex { matrix, .. } = h.allocations[0].2 else { panic!() };
     assert_eq!(matrix[2][3], 2.5);
-    assert_eq!(h.notices[0], CreationEvent::ComplexCreated(UnitHandle::from_raw(80)));
+    assert_eq!(h.notices[0], CreationEvent::ComplexCreated(Some(UnitHandle::fixture(80))));
 }
 
 #[test]
@@ -110,32 +110,32 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .complex(1)
-        .allocating(UnitHandle::from_raw(80))
+        .allocating(Some(UnitHandle::fixture(80)))
         .unit_type(UNIT_TYPE_AIRPORT)
         .domains(crate::unit_ids::Domains::AIR);
     let player = PlayerHandle::fixture(50);
     h.placed_for = Some(player);
     let made = base_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), 3, 4, 2, false, None, sim_world);
-    assert_eq!(made, UnitHandle::from_raw(80));
+    assert_eq!(made, Some(UnitHandle::fixture(80)));
     assert_eq!(h.projections[0][..2], [3.5, 4.5]);
-    assert_eq!(h.orientation(UnitHandle::from_raw(80)).yaw, YAW_PI);
+    assert_eq!(h.orientation(Some(UnitHandle::fixture(80))).yaw, YAW_PI);
     assert_eq!(h.planet_units, [80]);
     assert!(h.notices.windows(2).any(|events| events
         == [
-            CreationEvent::ComplexCreated(UnitHandle::from_raw(80)),
-            CreationEvent::UnitMedia { unit: UnitHandle::from_raw(80), foundation: false },
+            CreationEvent::ComplexCreated(Some(UnitHandle::fixture(80))),
+            CreationEvent::UnitMedia { unit: Some(UnitHandle::fixture(80)), foundation: false },
         ]));
     assert!(h.notices.contains(&CreationEvent::Publish(Publication::Place {
-        unit: UnitHandle::from_raw(80),
-        complex: UnitHandle::from_raw(80),
+        unit: Some(UnitHandle::fixture(80)),
+        complex: Some(UnitHandle::fixture(80)),
         creator: None,
         player: Some(player),
         foundation: false,
         keep: false
     })));
     assert!(h.notices.ends_with(&[
-        CreationEvent::Publish(Publication::Count { unlisted: Some(UnitHandle::from_raw(80)) }),
-        CreationEvent::Release(UnitHandle::from_raw(80))
+        CreationEvent::Publish(Publication::Count { unlisted: Some(Some(UnitHandle::fixture(80))) }),
+        CreationEvent::Release(Some(UnitHandle::fixture(80)))
     ]));
 }
 
@@ -145,11 +145,11 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
     let mut m = GeTransformation::IDENTITY.m;
     m[0][3] = -0.5;
     m[1][3] = 7.25;
-    let mut h = Mock::default().complex(0).allocating(UnitHandle::from_raw(70));
+    let mut h = Mock::default().complex(0).allocating(Some(UnitHandle::fixture(70)));
     base_create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), m, 2, true, None, sim_world);
     assert_eq!(h.allocations[0].2, Placement::Tile { tile: [-1, 7], initialize: true });
     assert!(!h.notices.iter().any(|e| matches!(e, CreationEvent::Publish(Publication::Count { unlisted: Some(_) }))));
-    assert!(h.notices.contains(&CreationEvent::UnitMedia { unit: UnitHandle::from_raw(70), foundation: true }));
+    assert!(h.notices.contains(&CreationEvent::UnitMedia { unit: Some(UnitHandle::fixture(70)), foundation: true }));
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
     let mut h = Mock::default().tile_size(2).with_coords(10, 20);
     h.farm = Some(0x2a);
     h.takes = true;
-    replant_farm(&mut h, UnitHandle::from_raw(2), PlayerHandle::from_raw(3), sim_world);
+    replant_farm(&mut h, Some(UnitHandle::fixture(2)), PlayerHandle::from_raw(3), sim_world);
     // the 3x3 grid from (8, 22) by steps of 2; the centre plot (10, 20) is skipped
     assert_eq!(h.spawn_tiles.len(), 8);
     assert_eq!(h.spawn_tiles[0].2, [8, 22]);
@@ -182,7 +182,7 @@ fn preview_counts_the_plots_the_granary_can_plant() {
     let mut host = Mock::default().tile_size(2).with_coords(10, 20);
     host.farm = Some(42);
     host.takes = true;
-    replant_farm(&mut host, UnitHandle::from_raw(2), PlayerHandle::from_raw(3), &mut crate::World::new());
+    replant_farm(&mut host, Some(UnitHandle::fixture(2)), PlayerHandle::from_raw(3), &mut crate::World::new());
     assert_eq!(tested, host.spawn_tiles.iter().map(|s| s.2).collect::<Vec<_>>());
     assert_eq!(plot.count_available(all, |[x, _]| x < 10), 3);
     assert_eq!(plot.count_available(all, |[x, y]| x < 10 && y < 22), 2);
@@ -228,7 +228,7 @@ fn replant_farm_stops_when_the_player_cannot_produce() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(1);
     h.takes = true;
-    replant_farm(&mut h, UnitHandle::from_raw(2), PlayerHandle::from_raw(3), sim_world);
+    replant_farm(&mut h, Some(UnitHandle::fixture(2)), PlayerHandle::from_raw(3), sim_world);
     assert!(h.spawn_tiles.is_empty());
 }
 
@@ -238,7 +238,7 @@ fn a_wall_farm_turns_its_pieces() {
     let mut h = Mock::default().tile_size(1);
     h.farm = Some(UNIT_TYPE_ROBOTIC_FARM);
     h.takes = true;
-    replant_farm(&mut h, UnitHandle::from_raw(2), PlayerHandle::from_raw(3), sim_world);
+    replant_farm(&mut h, Some(UnitHandle::fixture(2)), PlayerHandle::from_raw(3), sim_world);
     // the corner pieces (0, 2, 6, 8) are animated; the centre (4) is the unit's own tile
     assert_eq!(h.animations.iter().map(|a| a.1).collect::<Vec<_>>(), [0xb; 4]);
     assert_eq!(h.edits.iter().filter(|(_, _, e)| matches!(e, UnitEdit::Transform(_))).count(), 8);
@@ -255,11 +255,11 @@ fn remains_rise_to_a_minimum_height() {
         size: 1,
         human: true,
     };
-    let (request, mut transform) = site.placement(UnitHandle::from_raw(2));
+    let (request, mut transform) = site.placement(Some(UnitHandle::fixture(2)));
     assert!(h.find_placement(&request, &mut transform.m, sim_world));
     spawn_placed_remains(&mut h, request, transform, sim_world);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
-    assert_eq!(h.placements[0].target, UnitHandle::from_raw(2));
+    assert_eq!(h.placements[0].target, Some(UnitHandle::fixture(2)));
     assert_eq!(h.spawn_points.len(), 1);
     let (class, creator, m, _) = h.spawn_points[0];
     assert_eq!((class, creator, m[2][3]), (40, 0, 0.3));
@@ -268,8 +268,10 @@ fn remains_rise_to_a_minimum_height() {
 #[test]
 fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
     let sim_world = &mut crate::World::new();
-    let mut h =
-        Mock::default().with_tile(1).allocating(UnitHandle::from_raw(90)).with_complex(UnitHandle::from_raw(91));
+    let mut h = Mock::default()
+        .with_tile(1)
+        .allocating(Some(UnitHandle::fixture(90)))
+        .with_complex(Some(UnitHandle::fixture(91)));
     h.projectile = Some(UnitClassHandle::fixture(30));
     h.attack_goal = Some(GoalId::fixture(92));
     h.creation.creation_effect = GraphicEffectId::from_handle(1);
@@ -277,15 +279,15 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
     launch_shot(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        UnitHandle::from_raw(2),
-        UnitHandle::from_raw(60),
+        Some(UnitHandle::fixture(2)),
+        Some(UnitHandle::fixture(60)),
         [5.0, 6.0, 0.0],
         None,
         sim_world,
     );
     assert_eq!(h.launch_tags, [TAG_CBLS]);
     assert!(h.notices.contains(&CreationEvent::Attach {
-        unit: UnitHandle::from_raw(90),
+        unit: Some(UnitHandle::fixture(90)),
         effect: GraphicEffectId::from_handle(1).unwrap(),
         keep: false
     }));
@@ -301,16 +303,16 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
 #[test]
 fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_complex(UnitHandle::from_raw(77));
+    let mut h = Mock::default().with_complex(Some(UnitHandle::fixture(77)));
     h.class_by_unit.insert(77, 33);
     h.velocity = 2.5;
     launch_shot(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        UnitHandle::from_raw(2),
+        Some(UnitHandle::fixture(2)),
         None,
         [5.0, 6.0, 0.0],
-        UnitHandle::from_raw(77),
+        Some(UnitHandle::fixture(77)),
         sim_world,
     );
     assert!(!h.projections_to_tile.is_empty());
@@ -329,7 +331,7 @@ fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
     launch_from_turret(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        UnitHandle::from_raw(2),
+        Some(UnitHandle::fixture(2)),
         None,
         [1.0, 2.0, 0.0],
         sim_world,
@@ -341,13 +343,13 @@ fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
 #[test]
 fn the_turret_launch_fires_from_the_part() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().allocating(UnitHandle::from_raw(90));
+    let mut h = Mock::default().allocating(Some(UnitHandle::fixture(90)));
     h.turret = Some(2);
     h.velocity = 2.5;
     launch_from_turret(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        UnitHandle::from_raw(2),
+        Some(UnitHandle::fixture(2)),
         None,
         [1.0, 2.0, 0.0],
         sim_world,
@@ -365,10 +367,10 @@ fn a_dying_unit_spawns_plays_and_stops() {
     let mut h = Mock { sound_params: [0.5, 0.25, 1.], ..Default::default() };
     h.death_audio = 7;
     h.creation.death_effect = GraphicEffectId::from_handle(8);
-    unit_died(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
+    unit_died(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.death_calls, [(1, 2)]);
     assert!(h.notices.contains(&CreationEvent::Attach {
-        unit: UnitHandle::from_raw(2),
+        unit: Some(UnitHandle::fixture(2)),
         effect: GraphicEffectId::from_handle(8).unwrap(),
         keep: false
     }));
@@ -384,7 +386,7 @@ fn an_icbm_dies_silently() {
     h.wall = true;
     h.death_audio = 7;
     h.creation.death_effect = GraphicEffectId::from_handle(8);
-    unit_died(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
+    unit_died(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert!(h.sounds_played.is_empty() && h.notices.is_empty());
     assert!(h.animations.is_empty());
 }
@@ -393,12 +395,12 @@ fn an_icbm_dies_silently() {
 fn a_safe_location_is_sought_by_computer_players_only() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { escape: Some([1.0, 2.0]), ..Default::default() };
-    find_safe_location(&mut h, UnitHandle::from_raw(2), sim_world);
+    find_safe_location(&mut h, Some(UnitHandle::fixture(2)), sim_world);
     assert!(h.start_actions.is_empty() && h.path_drops.is_empty());
     let mut h = Mock { computer: true, ..Default::default() };
     h.new_goal_2d = Some(GoalId::fixture(44));
     h.escape = Some([1.0, 2.0]);
-    find_safe_location(&mut h, UnitHandle::from_raw(2), sim_world);
+    find_safe_location(&mut h, Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.start_actions[0].1, ACTION_PREPARE_TO_MOVE);
     assert_eq!(h.assigned, [(2, GoalId::fixture(44))]);
 }
@@ -408,10 +410,10 @@ fn a_goalless_unit_walks_to_its_tile_centre() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_coords(4, 5).at_height(1.5);
     h.forced_move = Some(GoalId::fixture(5));
-    move_to_tile_centre(&mut h, UnitHandle::from_raw(2), sim_world);
+    move_to_tile_centre(&mut h, Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.locations_3d[0], [4.5, 5.5, 1.5]);
     h.flying = Some(10.0);
-    move_to_tile_centre(&mut h, UnitHandle::from_raw(2), sim_world);
+    move_to_tile_centre(&mut h, Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.locations_3d[1], [4.5, 5.5, 10.0]);
 }
 
@@ -419,8 +421,8 @@ fn a_goalless_unit_walks_to_its_tile_centre() {
 fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_goal(Some(GoalId::fixture(3))).with_coords(4, 5).with_physical([4.5, 4.0, 0.0]);
-    move_to_tile_centre(&mut h, UnitHandle::from_raw(2), sim_world);
-    assert_eq!(h.orientation(UnitHandle::from_raw(2)).yaw, 0.0);
+    move_to_tile_centre(&mut h, Some(UnitHandle::fixture(2)), sim_world);
+    assert_eq!(h.orientation(Some(UnitHandle::fixture(2))).yaw, 0.0);
     assert_eq!(h.tile_updates, [(2, 1, [4.5, 6.25, 0.0])]);
 }
 
@@ -428,7 +430,7 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
 fn a_created_unit_is_set_up_in_order() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    base_unit_created(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
+    base_unit_created(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.restored, [2]);
     assert_eq!(h.class_actions, [(1, 2, 0, 4)]);
     assert_eq!(h.start_actions[0].1, ACTION_IDLE);
@@ -449,7 +451,7 @@ fn a_farm_placement_preserves_signed_tile_coordinates() {
     let mut h = Mock::default().tile_size(2).with_coords(-9998, 5);
     h.farm = Some(0x2a);
     h.takes = true;
-    replant_farm(&mut h, UnitHandle::from_raw(2), PlayerHandle::from_raw(3), sim_world);
+    replant_farm(&mut h, Some(UnitHandle::fixture(2)), PlayerHandle::from_raw(3), sim_world);
     assert_eq!(h.spawn_tiles[0].2, [-10000, 7]);
 }
 
@@ -834,10 +836,10 @@ fn farm_plan_reads_the_requested_slot_and_signed_plot_position() {
 #[test]
 fn tile_creation_projects_only_units_that_need_a_transform() {
     let sim_world = &mut crate::World::new();
-    let mut simple = Mock::default().allocating(UnitHandle::from_raw(79));
+    let mut simple = Mock::default().allocating(Some(UnitHandle::fixture(79)));
     base_create_unit(&mut simple, Some(UnitClassHandle::fixture(1)), 2, 3, 2, false, None, sim_world);
     assert!(simple.projections.is_empty());
-    let mut path = Mock::default().allocating(UnitHandle::from_raw(80)).unit_type(UNIT_TYPE_PATH_POINT);
+    let mut path = Mock::default().allocating(Some(UnitHandle::fixture(80))).unit_type(UNIT_TYPE_PATH_POINT);
     path.projected = Some([2.5, 3.5, 6.25]);
     base_create_unit(&mut path, Some(UnitClassHandle::fixture(1)), 2, 3, 2, false, None, sim_world);
     assert_eq!(path.projections, [[2.5, 3.5, 0.]]);
