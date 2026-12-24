@@ -260,8 +260,6 @@ pub struct WorldCell {
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     pub(crate) cheats: crate::gamecpp::cheats::CheatCodes,
-    /// Made and stopped with the game objects; the physics worker holds a reference while it runs.
-    pub(crate) game_timer: Mutex<Option<std::sync::Arc<ee_base::time::Timer>>>,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
     /// For a change of the lobby's options in several steps. The network's session and the loader take it without the
     /// World, the others with it: never ask for the World while holding it.
@@ -394,7 +392,6 @@ impl WorldCell {
             tick_hook: OnceLock::new(),
             build: OnceLock::new(),
             cheats: Default::default(),
-            game_timer: Default::default(),
             order_capture: Default::default(),
             lobby_lock: ee_base::ts::ReadWriteLock::new(),
             #[cfg(not(test))]
@@ -437,7 +434,6 @@ impl WorldCell {
             tick_hook: OnceLock::new(),
             build: OnceLock::new(),
             cheats: Default::default(),
-            game_timer: Default::default(),
             order_capture: Default::default(),
             lobby_lock: ee_base::ts::ReadWriteLock::new(),
             terrain_views: Default::default(),

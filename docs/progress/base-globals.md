@@ -49,8 +49,14 @@ The reentrant mutex of `ts/sync.rs` had one user left, the section around the pl
 (`WorldCell::ghost_section`). The ghosts belong to the World, and everyone who took the section had the World borrowed for
 all of it, so it kept nobody out. Both are gone.
 
-Kept: `ts/sync.rs`'s event and read/write lock, which are the primitives themselves; `time/mod.rs` `Timer`
-and `plat_core/time.rs` `SystemTimer`, because the timer's thread and its owner share whether it still runs.
+The game's timer was behind three locks: `WorldCell::game_timer`, the slot in the physics object, and the mutex inside
+`time/mod.rs` `Timer`. The first two only held the same object, which nothing but the physics used. `Timer` is gone:
+the physics object holds the running `SystemTimer` under one lock, and starts it with the interval and the event that
+it has anyway. One lock stays, since the physics thread is not the only one that starts and stops the timer: a load and
+a change of speed do too, from the thread that holds the World.
+
+Kept: `ts/sync.rs`'s event and read/write lock, which are the primitives themselves; `plat_core/time.rs` `SystemTimer`,
+because the timer's thread and its owner share whether it still runs.
 `plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is an `Arc` of a
 path that never changes, no lock.
 

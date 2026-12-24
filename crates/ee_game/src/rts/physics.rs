@@ -13,13 +13,13 @@ use crate::physics::{EePhysicsObject, Physics};
 use crate::rts::minimap::WorkingMap;
 use crate::sim_world::WorldScope;
 use ee_base::fs::{FsFile as _, FsWrite, GameFile, ResultCode as _};
-use ee_base::time::Timer;
+use ee_base::plat_core::time::SystemTimer;
 use ee_base::ts::{Event, MessageThread};
 use std::sync::Arc;
 
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class. The UI and the
 /// simulation thread share the record, so every member changes in place through a shared reference: the plain
-/// values are atomics ([`Plain`]), the thread, events, timer and lock are [`Slot`]s.
+/// values are atomics ([`Plain`]), the thread and the events are [`Slot`]s.
 #[derive(Default)]
 pub struct EeRtsPhysicsFields {
     /// saved, otherwise unused (= 0)
@@ -50,8 +50,9 @@ pub struct EeRtsPhysicsFields {
     pub timer_tick: Slot<Event>,
     /// The headless simulation: set while the loop leaves the game alone, between a stop and the next run.
     pub parked: Event,
-    /// the ctor's timer (the game's, shared with the startup that made it)
-    pub timer: Slot<Timer>,
+    /// The running timer, which sets `timer_tick` every `timer_interval`. The physics thread starts and stops it, and so
+    /// does whoever changes the speed or loads a game.
+    timer: std::sync::Mutex<Option<SystemTimer>>,
 }
 
 /// A plain value of 32 bits or fewer shared by the UI and the simulation thread: read and written whole, as the
@@ -118,7 +119,7 @@ impl<T: PlainBits + Default> Default for Plain<T> {
     }
 }
 
-/// A shared object's slot (the thread, an event, the timer, a lock): set by the constructor, cleared by the
+/// A shared object's slot (the thread, an event): set by the constructor, cleared by the
 /// destructor, read as a clone of its `Arc` so that no borrow of the slot outlives the call.
 pub struct Slot<T>(std::sync::Mutex<Option<Arc<T>>>);
 
@@ -166,6 +167,25 @@ impl EeRtsPhysicsFields {
 
     fn set_timer_running(&self, running: bool) {
         self.timer_running.store(running, Ordering::Release);
+    }
+
+    fn lock_timer(&self) -> std::sync::MutexGuard<'_, Option<SystemTimer>> {
+        self.timer.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Stops the timer, if it runs. The tick may still be set once, by a period that ended before.
+    fn stop_timer(&self, p: &mut impl PhysicsPlat) {
+        let timer = self.lock_timer().take();
+        p.timer_stop(timer);
+    }
+
+    /// Starts the timer at the current interval. A running one keeps its phase and its interval.
+    fn start_timer(&self, p: &mut impl PhysicsPlat) -> i32 {
+        let mut timer = self.lock_timer();
+        if timer.is_some() {
+            return TIMER_BUSY;
+        }
+        p.timer_start(&mut timer, self.timer_interval.get(), self.timer_tick.get())
     }
 }
 
@@ -220,12 +240,9 @@ pub trait PhysicsPlat {
         first: &mut usize,
         second: &mut usize,
     ) -> i32;
-    fn timer_stop(&mut self, timer: Option<&Timer>);
-    /// 0 when it started, otherwise `TMTimer::Start`'s error code.
-    fn timer_start(&mut self, timer: Option<&Timer>) -> i32;
-    /// Milliseconds.
-    fn timer_set_interval(&mut self, timer: Option<&Timer>, interval: u32);
-    fn timer_set_event(&mut self, timer: Option<&Timer>, event: Option<&Arc<Event>>);
+    fn timer_stop(&mut self, timer: Option<SystemTimer>);
+    /// Puts a timer in `slot` that sets `event` every `interval` milliseconds -> 0, otherwise the error code.
+    fn timer_start(&mut self, slot: &mut Option<SystemTimer>, interval: u32, event: Option<Arc<Event>>) -> i32;
     fn round_to_nearest(&mut self);
     fn time(&mut self) -> u32;
     fn sleep(&mut self, milliseconds: u32);
@@ -241,6 +258,10 @@ pub trait PhysicsPlat {
 const OK: i32 = 0;
 /// `TSEvent::Wait`'s timeout.
 const WAIT_TIMEOUT: i32 = 0x11;
+/// The timer runs already.
+const TIMER_BUSY: i32 = 5;
+/// A timer without an event, or that the system refused.
+const TIMER_NOT_STARTED: i32 = 3;
 /// A thread that could not be started.
 #[cfg(not(test))]
 const THREAD_NOT_CREATED: i32 = 1;
@@ -310,11 +331,10 @@ pub(crate) fn server_queue_clear(worker: &EePhysicsObject) {
     drop(waiting);
 }
 
-/// `RTSPhysics::RTSPhysics`: the events, a stopped timer, the thread (waited for until it starts).
+/// `RTSPhysics::RTSPhysics`: the events, the thread (waited for until it starts).
 pub fn construct<P: PhysicsPlat>(
     p: &mut P,
     worker: &Arc<EePhysicsObject>,
-    timer: Option<Arc<Timer>>,
     default_ticks_per_second: i32,
     priority: ee_base::ts::ThreadPriority,
     sim_world: &mut ee_sim::World,
@@ -344,12 +364,6 @@ pub fn construct<P: PhysicsPlat>(
     f.set_timer_running(false);
     f.stop_thread.store(false, Ordering::Release);
     install_gameplay_seed(worker.owner, &worker.shared, 1, sim_world);
-    f.timer.set(timer);
-    let t = f.timer.get();
-    let t = t.as_deref();
-    p.timer_stop(t);
-    p.timer_set_event(t, f.timer_tick.get().as_ref());
-    p.timer_set_interval(t, f.timer_interval.get());
     f.slow_playback.set(true);
     // The thread waits for start_thread_main_loop before it reads thread.
     let mut thread = None;
@@ -365,7 +379,7 @@ pub fn construct<P: PhysicsPlat>(
 /// dropped.
 pub fn destruct<P: PhysicsPlat>(p: &mut P, worker: &EePhysicsObject) {
     let f = &worker.rts;
-    p.timer_stop(f.timer.get().as_deref());
+    f.stop_timer(p);
     p.event_free(f.thread_created.take());
     p.event_free(f.thread_done.take());
     p.event_free(f.start_thread_main_loop.take());
@@ -385,12 +399,9 @@ pub fn load<P: PhysicsPlat>(
     let f = &physics.rts;
     let mut r = read_record(physics, file, sim_world).code();
     f.clear_ticks_owed();
-    let t = f.timer.get();
-    let t = t.as_deref();
-    p.timer_stop(t);
-    p.timer_set_interval(t, f.timer_interval.get());
+    f.stop_timer(p);
     if f.timer_running() {
-        r = p.timer_start(t);
+        r = f.start_timer(p);
     }
     r
 }
@@ -445,12 +456,9 @@ pub fn set_speed<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, speed: f3
         f.timer_interval.set(interval);
         f.ticks_per_second.set(ee_base::math::um::floor_unsigned(1.0 / speed));
         let restart = f.timer_running();
-        let t = f.timer.get();
-        let t = t.as_deref();
-        p.timer_stop(t);
-        p.timer_set_interval(t, interval);
+        f.stop_timer(p);
         if restart {
-            p.timer_start(t);
+            f.start_timer(p);
         }
     }
     // Timer callbacks have completed. Deliver even an unchanged interval
@@ -464,7 +472,7 @@ pub fn handle_message<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, mess
     match message {
         MESSAGE_QUIT => f.stop_thread.store(true, Ordering::Release),
         0x402 => {
-            p.timer_stop(f.timer.get().as_deref());
+            f.stop_timer(p);
             p.event_clear(f.timer_tick.get().as_deref());
             f.ticks_run.set(0);
             f.clear_ticks_owed();
@@ -476,7 +484,7 @@ pub fn handle_message<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, mess
             f.ticks_run.set(0);
             f.clear_ticks_owed();
             p.event_clear(f.timer_tick.get().as_deref());
-            p.timer_start(f.timer.get().as_deref());
+            f.start_timer(p);
             f.set_timer_running(true);
         }
         _ => {}
@@ -600,11 +608,8 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
                 let r = p.event_wait(f.timer_tick.get().as_deref(), 3000);
                 last_time = p.time();
                 if r == WAIT_TIMEOUT {
-                    let t = f.timer.get();
-                    let t = t.as_deref();
-                    p.timer_stop(t);
-                    p.timer_set_interval(t, f.timer_interval.get());
-                    p.timer_start(t);
+                    f.stop_timer(p);
+                    f.start_timer(p);
                     ee_base::error::debug_out(
                         b"!RTSPhysics::Main: the timer wasn't ticking. Performed a hard reset on the timer.\n",
                     );
@@ -663,6 +668,16 @@ fn test_halted(physics: &EePhysicsObject) -> bool {
 #[cfg(test)]
 fn test_halted(_: &EePhysicsObject) -> bool {
     false
+}
+
+fn run_timer(slot: &mut Option<SystemTimer>, interval: u32, event: Option<Arc<Event>>) -> i32 {
+    let Some(event) = event else { return TIMER_NOT_STARTED };
+    *slot = SystemTimer::start(std::time::Duration::from_millis(interval.into()), move || event.set()).ok();
+    if slot.is_some() {
+        OK
+    } else {
+        TIMER_NOT_STARTED
+    }
 }
 
 /// The platform calls on the Rust objects themselves.
@@ -733,27 +748,11 @@ impl PhysicsPlat for Plat {
             Err(_) => RECEIVE_NOTHING,
         }
     }
-    fn timer_stop(&mut self, timer: Option<&Timer>) {
-        if let Some(timer) = timer {
-            let _ = timer.stop(); // stopped already is as good
-        }
+    fn timer_stop(&mut self, timer: Option<SystemTimer>) {
+        drop(timer); // that stops it
     }
-    fn timer_start(&mut self, timer: Option<&Timer>) -> i32 {
-        match timer.map_or(Err(ee_base::time::TimerError::NotRunning), Timer::start) {
-            Ok(()) => OK,
-            Err(ee_base::time::TimerError::Busy) => 5,
-            Err(_) => 3,
-        }
-    }
-    fn timer_set_interval(&mut self, timer: Option<&Timer>, interval: u32) {
-        if let Some(timer) = timer {
-            let _ = timer.set_interval(std::time::Duration::from_millis(interval.into()));
-        }
-    }
-    fn timer_set_event(&mut self, timer: Option<&Timer>, event: Option<&Arc<Event>>) {
-        if let Some(timer) = timer {
-            let _ = timer.set_event(event.cloned());
-        }
+    fn timer_start(&mut self, slot: &mut Option<SystemTimer>, interval: u32, event: Option<Arc<Event>>) -> i32 {
+        run_timer(slot, interval, event)
     }
     fn round_to_nearest(&mut self) {
         ee_base::util::fp::round_to_nearest();
@@ -796,7 +795,6 @@ use ee_base::seam::Live as Ffi;
 /// `RTSPhysics::RTSPhysics` configuration.
 #[cfg(not(test))]
 pub struct PhysicsConfig {
-    pub timer: Option<Arc<Timer>>,
     pub default_ticks_per_second: i32,
     pub priority: ee_base::ts::ThreadPriority,
 }
@@ -804,7 +802,7 @@ pub struct PhysicsConfig {
 /// `RTSPhysics::RTSPhysics`.
 #[cfg(not(test))]
 pub fn physics_construct(physics: &Arc<EePhysicsObject>, cfg: PhysicsConfig, sim_world: &mut ee_sim::World) {
-    construct(&mut Plat, physics, cfg.timer, cfg.default_ticks_per_second, cfg.priority, sim_world)
+    construct(&mut Plat, physics, cfg.default_ticks_per_second, cfg.priority, sim_world)
 }
 
 /// `RTSPhysics::~RTSPhysics`.
@@ -899,18 +897,13 @@ mod tests {
             *m = msg;
             r
         }
-        fn timer_stop(&mut self, _t: Option<&Timer>) {
+        fn timer_stop(&mut self, _t: Option<SystemTimer>) {
             self.note("timer_stop".into());
         }
-        fn timer_start(&mut self, _t: Option<&Timer>) -> i32 {
-            self.note("timer_start".into());
-            0
-        }
-        fn timer_set_interval(&mut self, _t: Option<&Timer>, i: u32) {
-            self.note(format!("timer_interval({i})"));
-        }
-        fn timer_set_event(&mut self, _t: Option<&Timer>, _e: Option<&Arc<Event>>) {
-            self.note("timer_event".into());
+        /// The timer is real when the test made its event.
+        fn timer_start(&mut self, slot: &mut Option<SystemTimer>, interval: u32, event: Option<Arc<Event>>) -> i32 {
+            self.note(format!("timer_start({interval})"));
+            run_timer(slot, interval, event)
         }
         fn round_to_nearest(&mut self) {}
         fn time(&mut self) -> u32 {
@@ -970,32 +963,24 @@ mod tests {
     }
 
     #[test]
-    fn construction_makes_the_events_timer_and_thread_in_order() {
+    fn construction_makes_the_events_and_the_thread_in_order() {
         let object = record();
         let f = &object.rts;
         let c = Fake::default();
         let log = std::cell::RefCell::new(Vec::new());
         let mut p =
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
-        let timer = Arc::new(Timer::new());
-        construct(
-            &mut p,
-            &object,
-            Some(Arc::clone(&timer)),
-            15,
-            ee_base::ts::ThreadPriority::Highest,
-            &mut ee_sim::World::new(),
-        );
+        construct(&mut p, &object, 15, ee_base::ts::ThreadPriority::Highest, &mut ee_sim::World::new());
         assert_eq!(f.default_ticks_per_second.get(), 15);
         assert!(f.slow_playback.get());
         assert_eq!(f.timer_interval.get(), 1000);
         assert_eq!(
             log.borrow().join(" "),
-            "plat:event_new(true) plat:event_new(true) plat:event_new(true) plat:event_new(false) plat:timer_stop \
-             plat:timer_event plat:timer_interval(1000) plat:thread_new plat:priority(Highest) \
+            "plat:event_new(true) plat:event_new(true) plat:event_new(true) plat:event_new(false) \
+             plat:thread_new plat:priority(Highest) \
              plat:event_wait(4294967295)"
         );
-        assert!(f.timer.get().is_some_and(|t| Arc::ptr_eq(&t, &timer)));
+        assert!(f.lock_timer().is_none(), "the timer starts with the game");
         let queued = save_request();
         let held = queued.watch();
         server_queue_push(&object, TickBatch { tick: queued, inputs: Vec::new() });
@@ -1029,7 +1014,7 @@ mod tests {
         assert_eq!(f.l28.get(), 5);
         assert_eq!(f.ticks_owed.load(Ordering::Relaxed), 0);
         assert_eq!((f.ticks_per_second.get(), f.ticks_run.get(), f.default_ticks_per_second.get()), (2, 3, 4));
-        assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_interval(0)");
+        assert_eq!(log.borrow().join(" "), "plat:timer_stop");
         // an error stops the reads
         let other = record();
         let before = other.rts.l28.get();
@@ -1083,9 +1068,57 @@ mod tests {
         assert!(f.timer_running());
         log.borrow_mut().clear();
         assert_eq!(set_speed(&mut p, &object, 0.25), 4);
-        assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_interval(250) plat:timer_start");
+        assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_start(250)");
         handle_message(&mut p, &object, 0x401);
         assert!(f.stop_thread.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn a_running_timer_is_busy_until_stopped() {
+        let object = record();
+        let f = &object.rts;
+        let log = std::cell::RefCell::new(Vec::new());
+        let mut p =
+            FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
+        assert_eq!(f.start_timer(&mut p), TIMER_NOT_STARTED, "without an event");
+        assert!(f.lock_timer().is_none());
+        let tick = Arc::new(Event::new(false));
+        f.timer_tick.set(Some(Arc::clone(&tick)));
+        f.timer_interval.set(3_600_000);
+        assert_eq!(f.start_timer(&mut p), OK);
+        f.timer_interval.set(1);
+        assert_eq!(f.start_timer(&mut p), TIMER_BUSY);
+        assert!(!tick.wait_timeout(30), "the running timer kept its hour");
+        f.stop_timer(&mut p);
+        assert!(f.lock_timer().is_none());
+        f.stop_timer(&mut p); // stopped already is as good
+        assert_eq!(f.start_timer(&mut p), OK);
+        assert!(tick.wait_timeout(20_000), "the new interval");
+    }
+
+    #[test]
+    fn the_timer_sets_its_tick_until_the_game_stops_or_the_object_goes() {
+        let object = record();
+        let f = &object.rts;
+        let log = std::cell::RefCell::new(Vec::new());
+        let mut p =
+            FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
+        let tick = Arc::new(Event::new(false));
+        f.timer_tick.set(Some(Arc::clone(&tick)));
+        f.timer_interval.set(2);
+        handle_message(&mut p, &object, 0x404);
+        for _ in 0..3 {
+            assert!(tick.wait_timeout(20_000));
+        }
+        handle_message(&mut p, &object, 0x402);
+        tick.wait_timeout(30); // one may have been in flight
+        assert!(!tick.wait_timeout(30), "stopped");
+        handle_message(&mut p, &object, 0x404);
+        assert_eq!(set_speed(&mut p, &object, 0.004), 250);
+        assert!(tick.wait_timeout(20_000), "restarted at the new speed");
+        destruct(&mut p, &object);
+        tick.wait_timeout(30);
+        assert!(!tick.wait_timeout(30), "gone");
     }
 
     #[test]
@@ -1115,7 +1148,7 @@ mod tests {
                 log.borrow_mut().clear();
                 handle_message(&mut p, &object, 0x404);
                 assert!(f.timer_running());
-                assert_eq!(log.borrow().join(" "), "plat:event_clear plat:timer_start");
+                assert_eq!(log.borrow().join(" "), "plat:event_clear plat:timer_start(1000)");
             }
             tx.send(()).unwrap();
         });
