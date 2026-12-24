@@ -1799,7 +1799,7 @@ pub struct DeleteRefund {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DisbandSource {
     technology: Option<crate::ids::TechNodeId>,
-    kind: i32,
+    class: Option<ClassId>,
 }
 
 /// A message may inspect several facts under one world borrow. Mutation and
@@ -1921,7 +1921,7 @@ impl Simulation for View<'_> {
         }
         let technology =
             class.fields.technology.and_then(|id| crate::tech::nodes::PlayerTechnology(id).read(self.0, player));
-        Some(DisbandSource { technology, kind: i32::from(class.fields.unit_type.raw()) })
+        Some(DisbandSource { technology, class: Some(class.fields.unit_type) })
     }
     fn packed(&mut self, unit: Option<UnitHandle>) -> bool {
         self.0.units().get_by_handle(unit).is_some_and(|u| u.complex.is_packed)
@@ -2126,7 +2126,7 @@ mod tests {
             _unit: Option<UnitHandle>,
         ) -> Option<DisbandSource> {
             (self.answer(Question::Unit(UnitField::CanDisband)) != 0)
-                .then_some(DisbandSource { technology: None, kind: 0 })
+                .then_some(DisbandSource { technology: None, class: None })
         }
         fn packed(&mut self, _unit: Option<UnitHandle>) -> bool {
             self.answer(Question::Unit(UnitField::IsPacked)) != 0

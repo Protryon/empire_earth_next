@@ -989,9 +989,9 @@ impl CastAim {
 pub(super) fn replacement_for(
     world: &crate::World,
     unit: UnitHandle,
-    index: i32,
+    class: ClassId,
 ) -> Option<super::uu_body::Replacement> {
-    let class = world.unit_classes().handle_at(index as usize)?;
+    let class = world.class(class)?.as_handle();
     let player = world
         .units()
         .get_by_handle(unit)
@@ -1071,7 +1071,7 @@ impl CastClass {
             target: class.kind.map(crate::tech::calamity_class::target_kind),
             cost: class.cost,
             range: class.range,
-            volcano_unit: (class.kind == Some(Calamity::kCalamityVolcano)).then_some(class.unit_class),
+            volcano_unit: class.unit_class.filter(|_| class.kind == Some(Calamity::kCalamityVolcano)),
         })
     }
 }
@@ -1139,10 +1139,10 @@ impl CalamityHost for OpHost<'_> {
         use goal_obj::GoalMutation;
         BeginCastStep { unit, goal }.commit_for(self.owner, sim_world)
     }
-    fn place_volcano(&mut self, unit_class: i32, unit: UnitHandle, x: i32, y: i32, sim_world: &mut crate::World) {
+    fn place_volcano(&mut self, unit_class: ClassId, unit: UnitHandle, x: i32, y: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
-            let site = super::uu_world::ClearanceSite::Volcano { caster: Some(unit), kind: unit_class, at: [x, y] };
+            let site = super::uu_world::ClearanceSite::Volcano { caster: Some(unit), class: unit_class, at: [x, y] };
             super::uu_ffi::step_aside_in(self.owner, site, sim_world);
         }
         #[cfg(test)]
@@ -1868,7 +1868,7 @@ impl LoadHost for OpHost<'_> {
         &mut self,
         container: Option<UnitHandle>,
         sim_world: &crate::World,
-    ) -> (LoadClass, Option<(i32, bool)>) {
+    ) -> (LoadClass, Option<(Option<ClassId>, bool)>) {
         let Some(container) = container else { return Default::default() };
         read_unit_for(
             self.owner,
@@ -3247,8 +3247,8 @@ mod work_site_tests {
         assert_eq!(cast(TargetKind::Location, None), CastOrder { target: CastTarget::Location(30, -31), ..expected });
         assert_eq!(cast(TargetKind::Global, None), CastOrder { target: CastTarget::Global, ..expected });
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), crate::world::UnitClass::new());
-        assert!(replacement_for(&world, unit, -1).is_none());
-        let request = replacement_for(&world, unit, 5).unwrap();
+        assert!(replacement_for(&world, unit, ClassId::new(77)).is_none());
+        let request = replacement_for(&world, unit, ClassId::new(5)).unwrap();
         assert_eq!((request.unit, request.class, request.player), (Some(unit), Some(class), 3));
     }
 

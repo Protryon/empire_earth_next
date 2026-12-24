@@ -734,10 +734,11 @@ fn traits_name_units_and_epochs_as_the_game_numbers_them() {
         let found = objects.lines().find(|l| l.split(',').nth(1) == Some(id)).map(|l| l.split(',').next().unwrap());
         found.unwrap_or_else(|| panic!("{id}")).parse::<i32>().unwrap()
     };
+    let class = |id: &str| ee_data::ids::ClassId::from_record(place(id)).unwrap();
     // (the epoch's change writes dbobjects too: its numbers are the places)
-    let new = place("x04_royal_guard");
+    let new = class("x04_royal_guard");
     let first = guard.replacements[0];
-    assert_eq!((first.old, first.new), (place("inf04_short_sword"), new));
+    assert_eq!((first.old, first.new), (class("inf04_short_sword"), new));
     // the new unit's picture at the old one's place, and the name of an upgrade into it
     let buttons = text(&loaded, "dbbuttons");
     assert!(buttons.lines().any(|l| l.starts_with(&format!("{},", first.button.unwrap()))));
@@ -746,7 +747,7 @@ fn traits_name_units_and_epochs_as_the_game_numbers_them() {
     assert!(guard.looks[0].button.is_some() && guard.looks[1].button.is_none());
     assert_eq!(
         (guard.looks[0].model, &guard.looks[0].epochs[..]),
-        (LookModel::Unit(place("x_house_asian")), &[15][..])
+        (LookModel::Unit(class("x_house_asian")), &[15][..])
     );
     assert_eq!((guard.looks[1].model, &guard.looks[1].epochs[..]), (LookModel::Graphic(5), &[1, 2][..]));
     let asian = &mods.traits[1];
@@ -816,7 +817,7 @@ fn a_trait_s_units_have_another_texture_with_layers_on_it() {
     let loaded = run_one("both", lua);
     let [red] = &loaded.civilizations.traits[..] else { panic!("{:?}", loaded.log) };
     let ([painted], [skin]) = (&red.retextures[..], &red.layers[..]) else { panic!("{red:?}") };
-    assert!(skin.units.contains(&painted.unit) && skin.epochs.len() > painted.epochs.len(), "{red:?}");
+    assert!(skin.units.contains(&painted.unit.raw().into()) && skin.epochs.len() > painted.epochs.len(), "{red:?}");
 }
 
 #[test]

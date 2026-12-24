@@ -707,7 +707,7 @@ impl BuildingClearance {
 pub(crate) enum ClearanceSite {
     Current { unit: Option<UnitHandle> },
     Unpack { source: Option<UnitHandle>, replacement: Option<UnitHandle>, player: Option<PlayerHandle> },
-    Volcano { caster: Option<UnitHandle>, kind: i32, at: Tile },
+    Volcano { caster: Option<UnitHandle>, class: ClassId, at: Tile },
 }
 
 #[derive(Debug, PartialEq)]
@@ -743,11 +743,11 @@ impl ClearanceSite {
                     force: true,
                 }
             }
-            Self::Volcano { caster, kind, at } => {
+            Self::Volcano { caster, class, at } => {
                 let caster = super::unit_queries::UnitQueries { unit: caster, class: None }.resolve(world);
                 SiteInputs {
                     unit: None,
-                    class: usize::try_from(kind).ok().and_then(|index| world.unit_classes().handle_at(index)),
+                    class: world.class(class).map(|class| class.as_handle()),
                     player: super::rec::player_key_in(world, caster.unit().and_then(|u| u.rts.player)),
                     at,
                     force: true,

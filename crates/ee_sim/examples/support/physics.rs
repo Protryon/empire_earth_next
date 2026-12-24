@@ -537,17 +537,18 @@ impl Driver {
             let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
             let refs = player::refs_of(owner, Some(self.player)).unwrap();
             let node = Some(self.technology);
+            let producer = Some(ee_sim::ids::ClassId::new(3));
             let mut pending = self.reservations;
             let result = player::with_ref(&refs, |account| {
                 if n.is_multiple_of(2) {
-                    let accepted = self.store.update(|sim_world| account.try_pay(node, 3, sim_world));
+                    let accepted = self.store.update(|sim_world| account.try_pay(node, producer, sim_world));
                     if accepted {
                         pending += 1;
                     }
                     Some(accepted)
                 } else {
                     for _ in 0..pending {
-                        self.store.update(|sim_world| account.refund_technology(owner, node, 3, 1., sim_world));
+                        self.store.update(|sim_world| account.refund_technology(owner, node, producer, 1., sim_world));
                     }
                     pending = 0;
                     None

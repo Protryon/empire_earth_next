@@ -25,7 +25,7 @@ impl<'a> HudPortrait<'a> {
     fn research_name(&self, node: TechNodeId) -> Option<&'static [u8]> {
         let data = &self.world.tech().node_data(node)?.fields;
         let name = if data.makes_unit {
-            crate::gamecpp::records::with_class_at_in(self.world, data.unit_class as usize, |class| {
+            crate::gamecpp::records::with_class_at_in(self.world, data.unit_class?, |class| {
                 class.fields().get().name_string_id as i64
             })?
         } else {

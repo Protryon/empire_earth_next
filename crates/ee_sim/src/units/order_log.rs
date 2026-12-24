@@ -5,6 +5,7 @@
 //! record (its members by wire index, ee_netmsg records.rs) and the units through the world views; it changes
 //! nothing. Names come from the player's own database. Only the completed line goes to the game.
 
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use std::collections::BTreeMap;
 
@@ -371,7 +372,7 @@ impl OrderWorld for Game<'_> {
     }
     fn makes_unit(&mut self, tech: TechnologyId) -> Option<i64> {
         let data = self.player.tech_tree_in(self.world)?.node(tech)?.data()?;
-        data.makes_unit.then_some(i64::from(data.unit_class))
+        data.makes_unit.then_some(ClassId::to_record(data.unit_class).into())
     }
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {
         let Some(g) = self.player.active_group_id().and_then(|id| self.world.groups().get(id)) else {
