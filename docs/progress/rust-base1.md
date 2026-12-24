@@ -87,6 +87,11 @@ the loader; "device thread" is the audio callback's.
 | `Segment.messages` | a score's events; the first play fills in some times | the conductor's callers and the device thread, both under `Performance` | gone: the times are filled in when the file is read, so the device thread writes nothing |
 | the loader's `resolvers`, `styles`, `collections` (3) | its caches | only under `playback` | gone: `&mut self` |
 
+The device callback is not held up by the game's locks. In a four minute game (periods of 10 ms, a machine with 12
+processors and a load of about 17), 4 of some 25,000 callbacks took longer than half a period. The longest took 17.6 ms, of
+which it ran 0.1 ms and waited 17.4 ms for a processor; no callback ran for more than 0.4 ms. Nothing in the program to
+change.
+
 ## ee_net and ee_net_tcp
 
 14 mutable statics before (outside tests), 1 after. `ee_net_tcp` has none.
@@ -192,8 +197,8 @@ events, files and seats, the room rules of a LAN host's own lobby, and the LLM's
 `unwrap` was found that a packet can reach with a bad value. The `unwrap`s left are on what the object itself made (its
 events, its message manager), on starting a thread or a runtime, and in the cipher on a slice whose length is constant.
 
-The LAN host's lobby (`ee_lobby_pocket`, `ee_lobby_rooms`) takes its locks with `expect("... poisoned")`: after one panic
-there, every later request would fail too. No panic was found that starts it.
+The LAN host's lobby (`ee_lobby_pocket`, `ee_lobby_rooms`) takes its locks with `expect("... poisoned")`. That stays: a
+release build ends at any panic, so a poisoned lock is only ever seen by a test.
 
 Found on the way: an order too large for a tick stopped every order after it, and a click on a unit card with more than
 about 130 units selected, or a long text pasted into the chat, made one. All three are fixed.
