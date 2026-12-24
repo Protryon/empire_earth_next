@@ -2,8 +2,9 @@
 
 The game's 3D models (`.cem`, tag "SSMF") and textures (`.sst`, `.tga`): what the files hold, what the game reads
 of them (with the reading code), and the open formats that replace them: glTF 2.0 for models, PNG for textures.
-`tools/eemodel` converts in both directions; the game reads the open forms only (`ee_openformats` `find.rs`; RUST_PLAN.md
-D9): sections 2 and 3 describe the retail files the importers read, and the loaders that read them before D9. Sources: this repository's engine (`src/Low-Level Engine/Graphics Engine/`), the AoC
+`tools/eemodel` converts in both directions; the game reads the open forms only (`crates/ee_render/src/openformats/find.rs`;
+RUST_PLAN.md D9). Sections 2 and 3 describe the retail files, which the importers read. Sources: the C++ engine
+(`src/Low-Level Engine/Graphics Engine/`, gone since the port; the function names in those sections are its own), the AoC
 install's `Data\data.ssa` and the original game's `Data\data.ssa` (the AoC exe searches both, section 1), parsed end to
 end by `eemodel.py check`.
 
@@ -18,13 +19,14 @@ used), **derived** (read, but always equal to a value computed from other fields
 
 ## 1. Where the files are and how the game finds them
 
-`EEShowSinglePlayerScreen` (Empire Earth.cpp) builds `gDataPath`: the AoC `Data\data.ssa`, the original game's
-`Data\data.ssa` (the install path from the preferences), then the two `Data\` folders. `FSPath::FindFile` searches the
-**folders first**, then the archives, each in that order. Models and textures are both found through it
-(`gModelManager`, `gTextureManager` share `gDataPath`). That was the original; this port (branch nossa) searches
-only its own `Data\` folder (and a `Data\data.ssa` when one is present), which `tools/open_data.py build` fills from
-both installs in the order above, with every model as glTF and every texture as PNG. The table describes the retail
-sources.
+The original built one search path (`gDataPath`): the AoC `Data\data.ssa`, the original game's `Data\data.ssa` (the
+install path from the preferences), then the two `Data\` folders. It searched the **folders first**, then the archives,
+each in that order, for models and textures alike.
+
+This game searches its own `Data\` folder, with the running mods' media in front of it (`update_data_paths` in
+`crates/ee_game/src/gamecpp/startup.rs`), and a `Data\data.ssa` when one is present. `tools/open_data.py build` fills the
+folder from both installs in the order above, with every model as glTF and every texture as PNG. The table describes the
+retail sources and the original's loaders.
 
 | Kind | Name the game asks for | Loader | AoC data.ssa | Original data.ssa | Loose |
 |---|---|---|---|---|---|
@@ -35,13 +37,12 @@ Which texture a unit's model is drawn with comes from **dbgraphics** (`mTextureN
 model: `EEROUnits` sets the dbgraphics texture on every material (`GEModel::SetTexture`), and a material's
 `texture index` picks a frame of it. The texture names stored in a `.cem` are never read (2.2).
 
-Other readers of `.tga` files go around the texture manager: `textures\ColorPalette.tga` (EETerrainColorTable),
-`textures\Volcano.tga` (EEE3DVolcano), the mouse pointers (RTSMouse), scenario pictures (EEUIEScenarioIntroEvents),
-campaign map backgrounds (EEUIBMapBackground). The original read the `.tga` through `GESurface`; since D9 they are
-PNG files read by `GESurface::LoadPNG` (section 6).
+Other pictures went around the original's texture manager as `.tga` files: `textures\ColorPalette.tga` (the terrain's
+colours), `textures\Volcano.tga`, the mouse pointers, scenario pictures and campaign map backgrounds. They are PNG files
+now (section 6).
 
-The multiplayer checksum (`EEInitializeNetwork`) sums the loose `Data\Models\*.glb`, `*.gltf` and `*.bin` (the original
-summed `*.cem`): models carry tag points and bounds the simulation uses.
+The multiplayer checksum (`data_checksum` in `crates/ee_game/src/gamecpp/entry.rs`) sums the loose `Data\Models\*.glb`,
+`*.gltf` and `*.bin` (the original summed `*.cem`): models carry tag points and bounds the simulation uses.
 
 ---
 
@@ -194,7 +195,7 @@ Everything the game reads that glTF's core cannot hold exactly, per model node:
 JSON numbers are the exact decimal value of the float32 (`repr` of the widened double), so a float32 or float64
 reader gets the same bits back.
 
-### 4.3 Import rules (gltf.py `import_`; GEOpenFormats.cpp implements the same)
+### 4.3 Import rules (gltf.py `import_`; `crates/ee_models/src/import.rs` implements the same)
 
 The root model is the first node with a mesh, depth first from the scene's roots (no scene: the parentless nodes).
 The transform above it must be the Z-up wrapper; any other signed axis permutation (e.g. no wrapper: a Y-up file from
@@ -223,29 +224,23 @@ levels, Targa footers, IDs, colour map and origin fields, the compressed flag.
 
 ---
 
-## 6. The game reading the open forms (`ee_openformats` `find.rs`)
+## 6. The game reading the open forms (`crates/ee_render/src/openformats/find.rs`)
 
-Since D9 (RUST_PLAN.md) the game reads glTF models and PNG textures only; no `.cem`, `.sst` or `.tga` is looked up
-through the model and texture managers, and their readers and writers are gone (`GEModel::Load`/`Save`, the
-version-1 conversion, `GETexture`'s `.sst`/`.tga` reading and `Save`).
+Since D9 (RUST_PLAN.md) the game reads glTF models and PNG textures only; no `.cem`, `.sst` or `.tga` is looked up. (A
+mod's are converted once, before the game starts: above.)
 
-* `GEModelManager::LoadModel("models\x", frames)` asks `ee_of_find_model` for `models\x.glb`, else `models\x.gltf`
-  (external buffers next to the `.gltf`, on the path; the path and its files through `GEOpenFormatsHost`) and decodes it
-  straight into the model the `.cem` reader produced (counts, names, polygon lists, material ranges, frames with their
-  vertices, tag points, transforms and boxes, sub-models; the frames the caller shares go into the last frame's arrays
-  as `LoadFrameChunk` put them), and `GEModel::StoreLoaded` stores it as before. A model the reader refused (no
-  polygons, vertices, materials or frames) still fails, and a refused sub-model makes every later one in file order
-  fail as the `.cem` reader's rewind did. The cache key is the name as given (`models\x`; it was `models\x.cem`).
-* `GETextureManager::LoadTexture`, `ReloadTexture` and `RefreshAllTextures` ask `ee_of_find_texture` for `<stem>.png`
-  and its frames `<stem>@1.png`, ..., and decode them into the surface size and each frame's
-  RGB or RGBA pixels, and `GETexture::Load` stores them where the Targa reader stored a `.sst` frame (same surfaces,
-  MIP levels, dropped levels, frame formats and pixel packing). The stem and cache key is the name as given, or
-  without its last extension when it contains `.sst` (`textures\x` and `textures\x.sst` are one texture, as they
-  were one cached `textures\x.sst` before); the texture pack maps the stem (`textures-4x\x`).
-* The two pictures read as data (`ColorPalette.png`, `Volcano.png`) are decoded into pixels by `find_data_picture`
-  (`find.rs`), by the same decoder as the textures'; `GESurface::LoadTGA`, `LoadPNG` and `GEFindTargaFile` are gone.
-* A file that does not convert stops the game with its message (`ESVerify`). Nothing in a saved game names a model or
-  texture file: the keys changed without a save format change.
+* **Models.** `find_model` looks for `models\x.glb`, else `models\x.gltf` with its external buffers beside it, and
+  `ee_models::gltf_to_model` decodes it into a `CemModel`: the counts, names, polygon lists, material ranges, frames with
+  their vertices, tag points, transforms, boxes and sub-models of 2.2. The frames that the graphic shares (2.3) are given
+  with the name. `ModelCache` (`crates/ee_render/src/model_cache.rs`) keeps each model by its name and shared frames. A
+  model without polygons, vertices, materials or frames is refused.
+* **Textures.** `find_texture` reads `<stem>.png` and its frames `<stem>@1.png`, ..., up to the first that is missing or
+  empty. With the texture pack on, `textures-4x\<stem>` is asked for first (`crates/ee_game/src/gamecpp/preferences.rs`).
+* **Pictures read as data** (`ColorPalette.png`, `Volcano.png`): `find_data_picture` gives their pixels; the pack never
+  replaces them.
+* The simulation takes a model's size and tag points from the same decoder, without the renderer (`GraphicDefinitions`).
+* A file that does not decode stops the game with its name and the problem. Nothing in a saved game names a model or
+  texture file.
 
 ---
 
@@ -266,26 +261,20 @@ version-1 conversion, `GETexture`'s `.sst`/`.tga` reading and `Save`).
   the .gltf): identical pictures for static frames, the same picture up to sub-pixel differences for animated frames
   (TRS animation instead of the exact matrices).
 
-`cppgate` (about 10 minutes; `tools/eemodel/cppgate.py`): what the game stores from the open tree (default the main
-checkout's `build/open_data/tree`, read only) equals what it stored before D9 (section 6):
+`cppgate` (`tools/eemodel/cppgate.py`): the game's decoder over the open tree (default the main checkout's
+`build/open_data/tree`, read only; `--tree` names another) gives what it gave before D9 (section 6).
 
-* the store gate (`storegate.py`, about 1 minute after its build): a console driver linked from a game build's own
-  objects (`python -I build.py` first; the renderer is memory objects, `storegate/fakes.h`) loads every model through
-  `GEModelManager::LoadModel` with three shared-frame maps (861 x 3) and every texture through
-  `GETextureManager::LoadTexture` with seven descriptions (2,505 x 7: frame formats 0 and 1, 16 and 32 bits, alpha or
-  not, MIP maps, dropped levels, the texture pack's path), then reloads and refreshes them, and digests the stored
-  `GEModel` (every array, material and sub-model) and `GETexture` (every frame's surfaces and pixels): 25,140 lines
-  equal to `storegate/digests.json`, recorded from the loaders before D9 (glTF -> `.cem` bytes -> `GEModel::Load`,
-  PNG -> `.sst` bytes -> `GETexture::Load`), which the native loaders matched line for line;
-* the decoder gate: the game's decoder (`ee_openformats`, its `eemodel_gate` program) over the tree's 861 models,
-  the same without EE_model, 34 as `.glb` and 2,568 edited models (TRS instead of matrices, `.NNN` names, no wrapper,
-  a rotated wrapper, broken EE_model data, animation-sampled transforms with STEP and LINEAR keys between frames: 1929
-  load, 639 refused), its 2,505 textures and 275 PNG variants (225 load, 50 refused: bad `ee:surface`, truncated
-  files); 7,104 cases, each loaded or refused as the Python converter (`gltf.import_`, `sst.from_png`) decides, and
-  its digest (the stored model with three shared-frame maps, the texture's frames, or the refusal message) equal to
-  `cppgate/golden_store.json`, recorded by a run that also decoded every case the old way (7,104 of 7,104 equal).
+The gate builds and runs the `eemodel_gate` program of `ee_render` over the tree's 861 models, the same without
+EE_model, 34 as `.glb` and 2,568 edited models (TRS instead of matrices, `.NNN` names, no wrapper, a rotated wrapper,
+broken EE_model data, animation-sampled transforms with STEP and LINEAR keys between frames: 1929 load, 639 refused), its
+2,505 textures and 275 PNG variants (225 load, 50 refused: bad `ee:surface`, truncated files). That makes 7,104 cases,
+each loaded or refused as the Python converter (`gltf.import_`, `sst.from_png`) decides, and its digest (the stored model
+with three shared-frame maps, the texture's frames, or the refusal message) equal to `cppgate/golden_store.json`,
+recorded by a run that also decoded every case the old way (7,104 of 7,104 equal).
 
-`--subset N` runs every Nth model and texture (both parts), `--no-store` skips the store gate, `--build` names the
-game build. The recorded digests apply to that tree (its `open_data.json` hash) and the current case generator: a
-new tree or a deliberate change of what is stored needs `storegate.py --record` and `cppgate --record-golden FILE`,
-checked by hand against what changed.
+A second part, the store gate, linked the C++ game's own model and texture managers. It went with the C++ build on
+2026-12-07; its sources and digests are still in `tools/eemodel/storegate/`, and `--build` and `--no-store` do nothing.
+
+`--subset N` runs every Nth model and texture. The recorded digests apply to that tree (its `open_data.json` hash) and the
+current case generator: a new tree or a deliberate change of what is stored needs `cppgate --record-golden FILE`, checked
+by hand against what changed.
