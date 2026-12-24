@@ -564,7 +564,7 @@ pub(crate) fn comms_delete(id: SessionId) {
 }
 
 /// EEClient::ResetFastSelection.
-pub fn ee_gamecpp_client_reset_fast() {
+pub fn reset_client_fast_selection() {
     with_current_client(client_reset_fast);
 }
 

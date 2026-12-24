@@ -124,7 +124,7 @@ impl SeaHost for Host<'_> {
         crate::gamecpp::map_more::remove_flat_cliffs(self.owner(), map(world), area, world);
     }
     fn redraw(&mut self, r: SeaRect, world: &mut World) {
-        crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
+        crate::gamecpp::minimap::minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
     }
     fn store_tile(&mut self, world: &mut World) {
         crate::editor::editor_groups_ffi::store_mouse_tile(world);

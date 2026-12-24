@@ -97,7 +97,7 @@ use ee_sim as _;
 pub const EE_RUST_ABI_VERSION: u32 = 1;
 
 /// Returns `EE_RUST_ABI_VERSION`.
-pub fn ee_rust_abi_version() -> u32 {
+pub fn rust_abi_version() -> u32 {
     EE_RUST_ABI_VERSION
 }
 
@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn abi_version_is_exported_unchanged() {
-        assert_eq!(ee_rust_abi_version(), EE_RUST_ABI_VERSION);
+        assert_eq!(rust_abi_version(), EE_RUST_ABI_VERSION);
     }
 }
 

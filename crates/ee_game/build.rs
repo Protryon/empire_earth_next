@@ -214,7 +214,7 @@ fn push_res_entry(out: &mut Vec<u8>, res_type: u16, res_id: u16, memory_flags: u
 }
 
 /// `EE_GIT_COMMIT`, the checkout's `HEAD` commit, which starts the LAN lobby checksum
-/// (gamecpp/entry.rs `ee_gamecpp_entry_initialize_network`): builds of one commit join each other on every
+/// (gamecpp/entry.rs `entry_initialize_network`): builds of one commit join each other on every
 /// platform, builds of different commits refuse each other. Uncommitted changes do not change it.
 ///
 /// Without git, or outside a checkout (a source zip, a copy of the tree), it is `unknown`, the same for every such

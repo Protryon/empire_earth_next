@@ -193,8 +193,8 @@ pub fn uh_current_form_is(screen: ScreenId) -> bool {
 /// `gUserInterface->ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false)`.
 pub fn rc_resize_menu(sim_world: &mut ee_sim::World) {
     let s = records::settings_snapshot();
-    let width = crate::gamecpp::posix_main::ee_gamecpp_menu_width(s.game_window_width, s.game_window_height);
-    crate::ui_host::ui_calls_ffi::ee_screens_ui_resize_game_screen(
+    let width = crate::gamecpp::posix_main::menu_width_for(s.game_window_width, s.game_window_height);
+    crate::ui_host::ui_calls_ffi::ui_resize_game_screen(
         width as u32,
         crate::gamecpp::posix_main::menu_height() as u32,
         true,

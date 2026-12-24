@@ -779,7 +779,7 @@ impl PhysicsPlat for Plat {
             let owner = physics.owner;
             let shared = &physics.shared;
             owner.update(std::panic::Location::caller(), |sim_world| {
-                crate::sim_driver::ffi::ee_sim_driver_after_tick(driver, owner, shared, map, sim_world)
+                crate::sim_driver::ffi::sim_driver_after_tick(driver, owner, shared, map, sim_world)
             });
         }
     }
