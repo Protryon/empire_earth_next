@@ -1121,7 +1121,7 @@ pub(crate) fn start_calamity(h: &mut impl FormHost, tech: TechnologyId, world: &
     set_ui_state(h, MouseMode::Calamity, world);
     h.set_shown(HudControl::CancelMode, true);
     // the volcano stays where it is cast: its ghost is shown
-    if tech.raw() == ee_data::known::tech::ZZZVOLCANO {
+    if tech == known::tech::ZZZVOLCANO {
         h.ghost_of_calamity(world);
     }
     h.refresh_main_form();

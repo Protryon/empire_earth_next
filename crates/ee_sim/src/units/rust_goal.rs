@@ -6,6 +6,7 @@
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
@@ -593,7 +594,7 @@ pub struct EeUnitsBuildUnit {
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub tile_size: i32,
     pub category: EEUnitCategory,
-    pub table_technology: i32,
+    pub table_technology: Option<TechnologyId>,
     /// `hit_points`, `mStats->mMaxHitPoints`, `num_builders`, the tile, the command's type (0: none)
     pub hit_points: i32,
     pub max_hit_points: i32,
@@ -684,8 +685,6 @@ fn inner_sphere(world: &crate::World, u: &crate::world::UnitView) -> f32 {
     u.class_in(world).map_or(0.0, |c| c.unit_class().fields.inner_collision_sphere)
 }
 
-/// `kTechNone`; `kUnitTypeMechZeusPrototype`, `kUnitTypeFarm`, `kUnitTypeDock`, `kUnitTypeNavyYard`
-const TECH_NONE: i32 = 100_000;
 const UNIT_TYPE_MECH_ZEUS_PROTOTYPE: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
 const UNIT_TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
 const UNIT_TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
@@ -732,14 +731,14 @@ pub(super) fn building_technology_in(
     world: &crate::World,
     player: Option<PlayerHandle>,
     class: &crate::world::UnitClass,
-) -> i32 {
+) -> Option<TechnologyId> {
     let player = world.player_by_handle(player);
-    world.unit_classes().at(class.fields.unit_type as usize).map_or(TECH_NONE, |t| world.technology_of(player, t))
+    world.unit_classes().at(class.fields.unit_type as usize).and_then(|t| world.technology_of(player, t))
 }
 pub(super) fn building_node_in(
     world: &crate::World,
     player: Option<PlayerHandle>,
-    technology: i32,
+    technology: TechnologyId,
 ) -> Option<crate::ids::TechNodeId> {
     world
         .player_by_handle(player)
@@ -1075,7 +1074,7 @@ impl StorageAction {
 }
 
 impl CastClass {
-    pub(super) fn read_in(world: &crate::World, unit: UnitHandle, technology: i32) -> Option<Self> {
+    pub(super) fn read_in(world: &crate::World, unit: UnitHandle, technology: TechnologyId) -> Option<Self> {
         let caster = super::tech_cases::Caster::read_in(world, unit, technology)?;
         let class = caster.class?;
         class.handle.is_some().then_some(Self {
@@ -1745,7 +1744,7 @@ pub(super) fn load_class_in(world: &crate::World, u: &crate::world::UnitView) ->
         garrison_capacity: f.garrison_capacity as i32,
         transport_capacity: f.transport_capacity as i32,
         weight: f.weight as i32,
-        garrison_technology: f.garrison_technology as i32,
+        garrison_technology: f.garrison_technology,
         unit_type: c.unit_type() as i64,
         can_garrison: f.can_garrison,
         tile_size: c.tile_size() as i32,
@@ -2069,13 +2068,13 @@ impl BuildHost for OpHost<'_> {
     }
     #[cfg(test)]
     fn complete_building(&mut self, _worker: UnitHandle, _outer: UnitHandle, _target_type: i32) {}
-    fn play_effect(&mut self, unit: UnitHandle, effect: i32, sim_world: &mut crate::World) {
+    fn play_effect(&mut self, unit: UnitHandle, effect: Option<TechnologyId>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
             super::cu_misc::play_effect(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
                 unit.into(),
-                i64::from(effect),
+                effect,
                 sim_world,
             );
         }

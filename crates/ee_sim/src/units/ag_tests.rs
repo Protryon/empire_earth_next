@@ -120,7 +120,7 @@ impl AgRecords for Mock {
         self.replacement.or(UnitHandle::from_u64(id.into()))
     }
     fn cast_target(&self, order: CastOrder) -> (Option<crate::ids::TechNodeId>, Option<UnitHandle>) {
-        (crate::ids::TechNodeId::tagged(order.technology as u64), self.live_handle(order.target))
+        (crate::ids::TechNodeId::tagged(order.technology.raw() as u64), self.live_handle(order.target))
     }
 
     fn group(&self, g: crate::ids::GroupId) -> EeUnitsAgGroup {
@@ -947,7 +947,12 @@ fn calamity_split_rechecks_health_before_creating_the_attack_group() {
     split_calamity_casters(
         &mut m,
         group,
-        CastOrder { class: Some(crate::ids::CalamityClassHandle::fixture(1)), technology: 2, target: 0, player: None },
+        CastOrder {
+            class: Some(crate::ids::CalamityClassHandle::fixture(1)),
+            technology: TechnologyId::new(2),
+            target: 0,
+            player: None,
+        },
         sim_world,
     );
     assert_eq!(
@@ -974,7 +979,7 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
         g,
         CastOrder {
             class: Some(crate::ids::CalamityClassHandle::fixture(1)),
-            technology: 2,
+            technology: TechnologyId::new(2),
             target: target.raw() as u32,
             player: None,
         },

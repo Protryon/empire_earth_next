@@ -476,11 +476,12 @@ fn production_notifications_precede_refunds_and_final_queue_removal() {
     };
     assert_eq!(host.count(Trace::SetRemoveProduction), 1);
     assert_eq!(host.count(Trace::RefundTechnology), 0);
-    let Some(ProductionPause::Play { technology: 301, time, .. }) =
+    let Some(ProductionPause::Play { technology: ordered, time, .. }) =
         refund.advance(&mut (&mut host, Some(UnitHandle::fixture(1)), &mut *sim_world))
     else {
         panic!("missing next order")
     };
+    assert_eq!(ordered, TechnologyId::new(301));
     assert_eq!(host.count(Trace::RefundTechnology), 1);
     assert_eq!(host.count(Trace::Read(Query::Built)), 2);
     assert_eq!(host.count(Trace::SetProductionTime), 0);

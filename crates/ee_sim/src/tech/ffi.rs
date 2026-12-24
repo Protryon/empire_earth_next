@@ -1,5 +1,6 @@
 //! Safe Rust entry points for the tech tree and `EEEvent`.
 
+use crate::ids::TechnologyId;
 use crate::tech::tree::{self, SumCostsView};
 
 /// `EETechTreeEpoch::GetCost`'s scale.
@@ -21,7 +22,7 @@ pub fn class_costs(costs: &[i32; 7], k: u32, factors: &[f32; 4]) -> [i32; 7] {
 }
 
 /// `EETechTree::SumCosts`: adds to the seven `costs`.
-pub fn sum_costs(view: &mut impl SumCostsView, id: i32, unit_class: i32, costs: &mut [i32; 7]) {
+pub fn sum_costs(view: &mut impl SumCostsView, id: Option<TechnologyId>, unit_class: i32, costs: &mut [i32; 7]) {
     tree::sum_costs(view, id, unit_class, costs);
 }
 
@@ -36,21 +37,21 @@ mod tests {
     }
 
     impl SumCostsView for TestView {
-        fn node(&mut self, id: i32) -> Option<SumCostsNode> {
-            (id == 1000).then_some(SumCostsNode {
+        fn node(&mut self, id: TechnologyId) -> Option<SumCostsNode> {
+            (id == TechnologyId::new(1000)).then_some(SumCostsNode {
                 id,
                 available: true,
                 researched: false,
                 unit_class: 0,
-                prerequisites: [0; 4],
+                prerequisites: [Some(TechnologyId::new(0)); 4],
             })
         }
-        fn cost(&mut self, _id: i32, resource: ResourceType, _unit_class: i32) -> i32 {
+        fn cost(&mut self, _id: TechnologyId, resource: ResourceType, _unit_class: i32) -> i32 {
             self.calls += 1;
             resource.raw() * 10
         }
-        fn class_technology(&mut self, _unit_class: i32) -> i32 {
-            tree::TECH_NONE
+        fn class_technology(&mut self, _unit_class: i32) -> Option<TechnologyId> {
+            None
         }
     }
 
@@ -58,7 +59,7 @@ mod tests {
     fn sum_and_class_costs_through_the_abi() {
         let mut view = TestView { calls: 0 };
         let mut costs = [1i32; 7];
-        sum_costs(&mut view, 1000, 5, &mut costs);
+        sum_costs(&mut view, Some(TechnologyId::new(1000)), 5, &mut costs);
         let out = class_costs(&[10, 20, 30, 40, 50, 60, 70], 2, &[2.0, 0.5, 3.0, 4.0]);
         assert_eq!(costs, [1, 1, 21, 31, 41, 51, 61]);
         assert_eq!(view.calls, 5);

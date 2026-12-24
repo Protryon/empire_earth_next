@@ -216,6 +216,7 @@ impl crate::tech::calamity_record::CalamityIo for NativeFields<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
 
     fn words(bytes: &mut Vec<u8>, values: &[u32]) {
         bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
@@ -323,7 +324,7 @@ mod tests {
                 },
                 technologies: if instant_build {
                     vec![super::super::TechnologyState {
-                        id: 101,
+                        id: TechnologyId::new(101),
                         allowed: false,
                         available: true,
                         prerequisites: 0x1e,

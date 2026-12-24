@@ -229,7 +229,7 @@ impl Pending {
         let part = crate::units::rec::unit_in(world, target)?;
         let class = world.class(part.unit.unit_class?)?;
         let tree = world.player(part.rts.player?)?.objects.technologies?;
-        let node = world.tech().tree_get(tree, class.fields.technology)?;
+        let node = world.tech().tree_get(tree, class.fields.technology?)?;
         if world.tech().node_data(node)?.fields.kind() != Some(EETechKind::kTechKindWonder) {
             return None;
         }

@@ -5,6 +5,7 @@
 //! ee_sim::units::unit_class_fields' `fill`.
 
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds};
 use ee_data::unit_roles::{Role, Roles};
 
@@ -69,8 +70,8 @@ pub struct EeUnitsUnitClassFields {
     pub counter_kind2: AiKind,
     pub counter_kind3: AiKind,
     pub kind_flags: UnitKinds,
-    pub technology: i32,
-    pub garrison_technology: i32,
+    pub technology: Option<TechnologyId>,
+    pub garrison_technology: TechnologyId,
     pub water_kind: i32,
     /// the base armour per weapon kind
     pub armor: [i32; 6],

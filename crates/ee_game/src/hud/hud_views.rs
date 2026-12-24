@@ -319,8 +319,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn production_technology(self, index: usize, world: &ee_sim::World) -> Option<TechnologyId> {
-        let technology = self.complex_view(world)?.build_queue_technology(index)?;
-        TechnologyId::from_record(technology as i32)
+        self.complex_view(world)?.build_queue_technology(index)
     }
 }
 
@@ -382,7 +381,7 @@ pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> 
 
 /// The technology the unit researches.
 pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> Option<TechnologyId> {
-    TechnologyId::from_record(UnitView::from_world_handle(world, handle)?.current_research() as i32)
+    UnitView::from_world_handle(world, handle)?.current_research()
 }
 
 /// The selected group's size; `None` without a group.

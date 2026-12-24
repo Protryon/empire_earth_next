@@ -7,6 +7,7 @@
 #![allow(clippy::too_many_lines)]
 
 use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
@@ -461,7 +462,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.open_fraction = c.open;
             u.complex.animation_fraction = c.fraction;
             u.complex.power = c.power;
-            u.complex.current_research = c.research;
+            u.complex.current_research = TechnologyId::from_record(c.research);
             u.complex.production_time = c.production;
             u.complex.next_frame = c.next_frame;
             u.complex.animation = c.animation;
@@ -671,7 +672,7 @@ fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
     h.unit_class_index = n[1] as u32;
     h.l118 = n[2] as i32;
     h.command_type = known_action(n[3]) as i32;
-    h.current_research = n[4] as i32;
+    h.current_research = TechnologyId::from_record(n[4] as i32);
     h.animation = n[5] as i32;
     h.grid_size = n[6] as i32;
     h.current_frame = n[7] as u32;
@@ -718,7 +719,7 @@ fn head_words(h: &EeGfxFillUnit) -> Vec<String> {
         h.unit_class_index as i64,
         h.l118 as i64,
         h.command_type as i64,
-        h.current_research as i64,
+        i64::from(TechnologyId::to_record(h.current_research)),
         h.animation as i64,
         h.grid_size as i64,
         h.current_frame as i64,

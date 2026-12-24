@@ -4,6 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
@@ -17,7 +18,7 @@ use super::unit_queries::UnitQueries;
 pub struct GateOrder {
     pub tile: [i32; 2],
     pub player: i32,
-    pub technology: i32,
+    pub technology: TechnologyId,
     pub direction: i32,
 }
 

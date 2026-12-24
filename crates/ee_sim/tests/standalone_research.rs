@@ -1,4 +1,5 @@
 //! A portable save restores live research decisions without replaying effects.
+use ee_sim::ids::TechnologyId;
 use ee_sim::{
     ids::{PlayerId, TechNodeId, TechTreeId},
     units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
@@ -37,11 +38,11 @@ fn player(world: &mut World, slot: u8) -> (TechTreeId, TechNodeId, TechNodeId) {
     let tree = store.new_tree();
     let first = store.prepare_epoch(tree, 0);
     let second = store.prepare_epoch(tree, 1);
-    store.node_data_mut(second).unwrap().fields.id = 1;
+    store.node_data_mut(second).unwrap().fields.id = TechnologyId::new(1);
     store.fields_mut(second).epoch = 1;
     store.fields_mut(second).required_sol = 5;
     let node = store.prepare_node(first);
-    store.node_data_mut(node).unwrap().fields.id = 1130;
+    store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(1130);
     store.index_database_node(first, 0, node);
     store.finish_database(tree, 2);
     store.tree_fields_mut(tree).player_index = slot.into();
@@ -58,7 +59,7 @@ fn research_binds_new_handles_without_replaying_research_or_reseeding() {
     t.current_epoch = 1;
     t.epochs_before_wonders = 2;
     t.is_loaded = true;
-    t.saved.get_or_insert_with(Box::default).obsolete.push(1130);
+    t.saved.get_or_insert_with(Box::default).obsolete.push(TechnologyId::new(1130));
     let f = source.tech_mut().fields_mut(age);
     f.is_counting_sol = true;
     f.current_sol = 8;
@@ -120,7 +121,7 @@ fn research_refuses_late_mismatches_before_installing_any_seat() {
     assert!(archive.install_progress(&mut dest).is_err());
     assert_eq!(dest.tech().fields(early).current_sol, 0);
     dest.tech_mut().fields_mut(late).required_sol -= 1;
-    dest.tech_mut().node_data_mut(tech).unwrap().fields.id = 1131;
+    dest.tech_mut().node_data_mut(tech).unwrap().fields.id = TechnologyId::new(1131);
     assert!(archive.install_progress(&mut dest).is_err());
     assert_eq!(dest.tech().fields(early).current_sol, 0);
 }

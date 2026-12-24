@@ -786,8 +786,7 @@ mod reading_tests {
                     let tree = tech.new_tree();
                     let epoch = tech.prepare_epoch(tree, 0);
                     let citizen = tech.prepare_node(epoch);
-                    tech.node_data_mut(citizen).unwrap().fields.id =
-                        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+                    tech.node_data_mut(citizen).unwrap().fields.id = ee_data::known::tech::CITIZEN;
                     tech.index_database_node(epoch, 0, citizen);
                     tree
                 };

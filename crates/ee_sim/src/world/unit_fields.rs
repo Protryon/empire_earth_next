@@ -3,6 +3,7 @@
 //! These records are the only copy of a unit's state. Every reader, the views (view.rs) and the unit store
 //! (ee_sim::units::store) included, goes to them.
 
+use crate::ids::TechnologyId;
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 use crate::game_ids::ResourceType;
@@ -90,7 +91,7 @@ pub struct EeUnitsComplexUnitFields {
     pub calamity_flags: u32,
     /// unsigned: AIStep compares it with the game time unsigned
     pub next_trigger_time: u32,
-    pub current_research: i32,
+    pub current_research: Option<TechnologyId>,
     pub animation: u32,
     pub current_physics_action: u32,
     pub current_physics_order: u32,
@@ -340,7 +341,7 @@ pub struct EeUnitsEffectHandle {
 /// (layout.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsProductionEntry {
-    pub technology: i32,
+    pub technology: TechnologyId,
     pub flag: i32,
 }
 

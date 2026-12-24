@@ -3,6 +3,7 @@
 //! `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original
 //! sequencing with the other player actions exposed by [`PlayerBodyHost`].
 
+use crate::ids::TechnologyId;
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
@@ -14,10 +15,6 @@ use ee_data::known;
 /// `kWorldStartingCitizensDefault`, `kWorldGatherersPerResourceMax` (the world table's rows)
 pub(super) const WORLD_STARTING_CITIZENS: u32 = 48;
 pub(super) const WORLD_GATHERERS_MAX: u32 = 22;
-/// `kTechTownCenter`, `kTechSettlement`, `kTechCapitol`
-const TECH_TOWN_CENTER: i64 = ee_data::known::tech::B_TOWN_CENTER as i64;
-const TECH_SETTLEMENT: i64 = ee_data::known::tech::B_SETTLEMENT as i64;
-const TECH_CAPITOL: i64 = ee_data::known::tech::B_CAPITOL as i64;
 /// `kUnitTypeFarm`
 const TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 const OK: i32 = 0;
@@ -981,18 +978,14 @@ impl PlayerRepair {
 // the patrol search, the damage, the tech tree's reset, the complex-unit walk and the constructors
 
 /// `kTechDock`, `kTechNavyYard`, `kTechLighthouseOfAlexandria`, `kTechHurricane` (off on a waterless map)
-const WATER_TECHS: [i64; 4] = [
-    ee_data::known::tech::B_DOCK as i64,
-    ee_data::known::tech::B_NAVY_YARD as i64,
-    ee_data::known::tech::W_LIGHTHOUSE_OF_ALEXANDRIA as i64,
-    ee_data::known::tech::ZZZHURRICANE as i64,
-];
+const WATER_TECHS: [TechnologyId; 4] =
+    [known::tech::B_DOCK, known::tech::B_NAVY_YARD, known::tech::W_LIGHTHOUSE_OF_ALEXANDRIA, known::tech::ZZZHURRICANE];
 /// `kTechSpaceDock`, `kTechSpaceTurret`, `kTechMeteorStorm`, `kTechOrbitalSpaceStation` (off off a space map)
-const SPACE_TECHS: [i64; 4] = [
-    ee_data::known::tech::B_SPACE_DOCK as i64,
-    ee_data::known::tech::B_SPACE_TURRET as i64,
-    ee_data::known::tech::METEOR_STORM as i64,
-    ee_data::known::tech::W_ORBITAL_SPACE_STATION as i64,
+const SPACE_TECHS: [TechnologyId; 4] = [
+    known::tech::B_SPACE_DOCK,
+    known::tech::B_SPACE_TURRET,
+    known::tech::METEOR_STORM,
+    known::tech::W_ORBITAL_SPACE_STATION,
 ];
 /// `kUnitTypeCitizen`
 pub(super) const TYPE_CITIZEN: usize = ee_data::known::unit::CITIZEN as usize;
@@ -1173,7 +1166,7 @@ impl MapRules for crate::World {
             if let Some(tree) = self.player_by_handle(player).and_then(|p| p.objects.technologies) {
                 for tech in dock.technologies() {
                     // A scenario may supply a partial tree, and a mod may leave the space docks out.
-                    if let Some(node) = self.tech().tree_get(tree, tech as i32) {
+                    if let Some(node) = self.tech().tree_get(tree, tech) {
                         self.tech_mut().fields_mut(node).is_allowed = false;
                     }
                 }
@@ -1229,7 +1222,7 @@ pub(super) enum Dock {
 }
 
 impl Dock {
-    pub(super) fn technologies(self) -> [i64; 4] {
+    pub(super) fn technologies(self) -> [TechnologyId; 4] {
         match self {
             Self::Water => WATER_TECHS,
             Self::Space => SPACE_TECHS,
@@ -1251,9 +1244,9 @@ pub(super) fn repair_town_techs(world: &mut crate::World, player: PlayerHandle) 
     let tree = pl.objects.technologies?;
     let capitols = pl.saved.num_capitols;
     let tech = world.tech_mut();
-    let capitol = tech.tree_get(tree, TECH_CAPITOL as i32)?;
-    let settlement = tech.tree_get(tree, TECH_SETTLEMENT as i32)?;
-    let town = tech.tree_get(tree, TECH_TOWN_CENTER as i32)?;
+    let capitol = tech.tree_get(tree, known::tech::B_CAPITOL)?;
+    let settlement = tech.tree_get(tree, known::tech::B_SETTLEMENT)?;
+    let town = tech.tree_get(tree, known::tech::B_TOWN_CENTER)?;
     tech.fields_mut(capitol).is_allowed = capitols == 0;
     let obsolete = tech.is_obsolete(settlement);
     if !obsolete {
@@ -2455,7 +2448,7 @@ mod selection_transaction_tests {
                 let epoch = w.tech().tree_fields(tree).epochs()[0];
                 let node = w.tech_mut().new_node(false);
                 let data = w.tech_mut().new_data();
-                w.tech_mut().data_mut(data).unwrap().fields.id = 77;
+                w.tech_mut().data_mut(data).unwrap().fields.id = TechnologyId::new(77);
                 w.tech_mut().fields_mut(node).data = Some(data);
                 w.tech_mut().fields_mut(node).is_allowed = allowed;
                 w.tech_mut().index_database_node(epoch, 0, node);
@@ -2502,7 +2495,7 @@ mod selection_transaction_tests {
                     );
                     {
                         let w = sim_world;
-                        let resolved = w.tech().tree_get(tree1, 77).unwrap();
+                        let resolved = w.tech().tree_get(tree1, TechnologyId::new(77)).unwrap();
                         assert!(!w.tech().is_obsolete(resolved));
                         w.tech_mut().fields_mut(resolved).is_allowed = true;
                     }
@@ -2643,10 +2636,10 @@ fn installed_map_restricts_dock_production_without_a_local_hud_or_full_tree() {
         let tree = store.create_player_tree();
         store.grow_epochs(tree, 1);
         let epoch = store.tree_fields(tree).epochs()[0];
-        let nodes = [WATER_TECHS[3], SPACE_TECHS[2], TECH_CAPITOL].map(|id| {
+        let nodes = [WATER_TECHS[3], SPACE_TECHS[2], known::tech::B_CAPITOL].map(|id| {
             let node = store.new_node(false);
             let data = store.new_data();
-            store.data_mut(data).unwrap().fields.id = id as i32;
+            store.data_mut(data).unwrap().fields.id = id;
             let fields = store.fields_mut(node);
             fields.data = Some(data);
             fields.is_allowed = true;
@@ -2677,7 +2670,7 @@ fn partial_town_catalog_is_rejected_before_changing_permission() {
     let epoch = store.tree_fields(tree).epochs()[0];
     let capitol = store.new_node(false);
     let data = store.new_data();
-    store.data_mut(data).unwrap().fields.id = TECH_CAPITOL as i32;
+    store.data_mut(data).unwrap().fields.id = known::tech::B_CAPITOL;
     store.fields_mut(capitol).data = Some(data);
     store.fields_mut(capitol).is_allowed = false;
     store.index_database_node(epoch, 0, capitol);
@@ -2698,14 +2691,15 @@ fn town_tech_repair_restores_both_settlement_branches_from_the_capitol_count() {
     let tree = store.create_player_tree();
     store.grow_epochs(tree, 1);
     let epoch = store.tree_fields(tree).epochs()[0];
-    let [capitol, settlement, town_center] = [TECH_CAPITOL, TECH_SETTLEMENT, TECH_TOWN_CENTER].map(|id| {
-        let node = store.new_node(id == TECH_SETTLEMENT);
-        let data = store.new_data();
-        store.data_mut(data).unwrap().fields.id = id as i32;
-        store.fields_mut(node).data = Some(data);
-        store.index_database_node(epoch, 0, node);
-        node
-    });
+    let [capitol, settlement, town_center] =
+        [known::tech::B_CAPITOL, known::tech::B_SETTLEMENT, known::tech::B_TOWN_CENTER].map(|id| {
+            let node = store.new_node(id == known::tech::B_SETTLEMENT);
+            let data = store.new_data();
+            store.data_mut(data).unwrap().fields.id = id;
+            store.fields_mut(node).data = Some(data);
+            store.index_database_node(epoch, 0, node);
+            node
+        });
     let mut player = Box::new(crate::world::Player::new());
     player.objects.technologies = Some(tree);
     let player = world.register_unplaced_player(player);

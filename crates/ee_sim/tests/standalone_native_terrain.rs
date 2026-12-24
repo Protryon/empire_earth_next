@@ -6,6 +6,7 @@
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
 //! and stage all players and computer controller records from the oracle saves.
 //! EE_SIM_NATIVE_REQUIRE_TAPE=1 requires a matching EEIT save marker and recorded continuation.
+use ee_sim::ids::TechnologyId;
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
@@ -113,7 +114,7 @@ fn check_power_research(linked: &world_save::NativeSetup, source: &World) {
     for (state, _) in &linked.pending().players {
         let player = state.staged.player.player;
         let purchased = state.civilization.purchased_upgrades.as_slice();
-        let researched = |id| linked.technology(player, id).unwrap().is_researched;
+        let researched = |id| linked.technology(player, TechnologyId::new(id)).unwrap().is_researched;
         for power in [kCivPowerCrusaders, kCivPowerBundeswehr, kCivPowerConquistadors] {
             let id = power as i32;
             if !civ::has_power(rules, purchased, id) {
@@ -401,7 +402,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let research = state.research.as_ref().unwrap();
             assert_eq!(linked.research(id).unwrap().current_epoch, research.current);
             for &(index, saved_sol) in &research.saved.sols {
-                let epoch = linked.epoch(id, index).unwrap();
+                let epoch = linked.epoch(id, index.raw()).unwrap();
                 assert!(epoch.is_counting_sol);
                 assert_eq!(epoch.current_sol, saved_sol);
             }

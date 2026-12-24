@@ -9,6 +9,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::host::LoadTraits;
@@ -33,7 +34,7 @@ pub struct ResearchProperties {
 }
 
 /// Read the technology and its production flags against the same player and class table.
-pub(super) struct ResearchOptions(pub i32);
+pub(super) struct ResearchOptions(pub TechnologyId);
 
 impl super::player::PlayerQuery for ResearchOptions {
     type Output = Option<ResearchProperties>;
@@ -57,7 +58,8 @@ impl ResearchProperties {
                 .at(class as usize)
                 .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO);
         let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-        let bundeswehr = world.tech().civ.power(power).is_some_and(|p| data.fields.prerequisite1 == p.technology);
+        let bundeswehr =
+            world.tech().civ.power(power).is_some_and(|p| data.fields.prerequisites[0].raw() == p.technology);
         Self { kind: data.fields.kind, hero, bundeswehr, makes_unit: data.fields.makes_unit, epoch: false }
     }
 }
@@ -110,7 +112,7 @@ pub trait UhHost: PlacementServices + UnitOrders {
     fn technology_calamity(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         sim_world: &crate::World,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
     fn create_on_ground(
@@ -400,7 +402,7 @@ pub(super) fn farm_id(world: &crate::World, resource: Option<UnitHandle>) -> u32
 pub fn calamity_of<H: UhHost + ?Sized>(
     h: &mut H,
     player: Option<PlayerHandle>,
-    technology: i32,
+    technology: TechnologyId,
     sim_world: &crate::World,
 ) -> (Option<crate::ids::CalamityClassHandle>, Option<crate::game_ids::EECalamityEnum>, bool) {
     h.technology_calamity(player, technology, sim_world)
@@ -567,7 +569,7 @@ pub(crate) mod game {
         fn technology_calamity(
             &mut self,
             player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             sim_world: &crate::World,
         ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
             use crate::units::player::PlayerQuery;

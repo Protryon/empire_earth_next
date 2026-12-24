@@ -4,6 +4,7 @@
 //! point, and scroll edges. Only the plain state is cloned across host
 //! operations, so the next operation sees changes to the original record.
 
+use ee_data::known;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use ee_base::math::hull::trunc_long;
@@ -16,7 +17,6 @@ use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitTypeID, UnitKinds};
 use ee_sim::World;
 
@@ -1064,7 +1064,7 @@ impl<H: CalamityHost> Ga<'_, H> {
     /// shown, the action posted.
     pub fn cast(&mut self, at: [f32; 2], world: &mut World) {
         let Some(tech) = self.r.technology else { return };
-        let at_caster = tech.raw() == EETechTreeTechID::kTechConquistadorsSpell as i32;
+        let at_caster = tech == known::tech::CONQUISTADORS_SPELL;
         let id = if at_caster {
             self.r.caster_id
         } else {

@@ -2,6 +2,7 @@
 //! also walks orders and linked objects and defers repairs to FinishLoad.
 //! Keep only independent idle state here, in the simulation's native units.
 use super::{ambient::Ambient, flight::Flight, orders::Orders, worker::Worker};
+use crate::ids::TechnologyId;
 use crate::ids::{ActionHandle, BehaviorId, SavedUnitId};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
@@ -18,7 +19,6 @@ fn growth_base(initial_angle: Option<f32>, flight: Option<&Flight>) -> Option<u3
 
 // Both a zero-initialized record and the explicitly cleared research slot
 // occur in running sessions. Preserve the distinction without admitting a job.
-pub(super) const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
 
 /// The spell deadline, the two camouflage timers and the visual flags
 /// advance independently. Restoring a generated aura must not restart them.
@@ -319,7 +319,7 @@ impl Idle {
             detached: cx.is_detached_from_ai,
             deletable: cx.is_deletable,
             paid: cx.is_paid_for,
-            research_cleared: cx.current_research == TECH_NONE,
+            research_cleared: cx.current_research.is_none(),
             roll_bits: cx.roll.to_bits(),
             pending_icons: cx.num_area_effects,
             jobs: super::production::Production::capture(world, unit)?,
@@ -425,7 +425,7 @@ impl Idle {
             is_detached_from_ai: self.detached,
             is_deletable: self.deletable,
             is_paid_for: self.paid,
-            current_research: if self.research_cleared { TECH_NONE } else { 0 },
+            current_research: if self.research_cleared { None } else { Some(TechnologyId::new(0)) },
             ..Default::default()
         };
         if let Some(angle) = self.initial_angle {

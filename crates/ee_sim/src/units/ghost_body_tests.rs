@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitClassHandle, UnitHandle};
 use std::collections::BTreeMap;
 
@@ -58,7 +59,7 @@ impl GhostHost for Mock {
                     inner,
                     &[[77, 88]],
                     &[5],
-                    12,
+                    TechnologyId::new(12),
                     Some(PlayerHandle::fixture(9)),
                     0.,
                     sim_world,
@@ -134,8 +135,8 @@ impl GhostRecords for Mock {
     fn gate_class(&self, handle: Option<UnitClassHandle>) -> Class {
         self.class(UnitClassHandle::opt_u64(handle) as i64)
     }
-    fn wall_class(&self, _: Option<PlayerHandle>, tech: i64) -> Class {
-        self.class(tech)
+    fn wall_class(&self, _: Option<PlayerHandle>, tech: TechnologyId) -> Class {
+        self.class(tech.raw().into())
     }
     fn farm_type(&self, _: Option<PlayerHandle>) -> i64 {
         UNIT_TYPE_ROBOTIC_FARM

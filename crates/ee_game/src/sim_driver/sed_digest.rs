@@ -1729,7 +1729,7 @@ pub fn tech_digest(out: &mut Vec<String>, sim_world: &ee_sim::World) {
         }
         s += " ids";
         for t in list.ids.iter() {
-            s += &format!(" {t}");
+            s += &format!(" {}", t.raw());
         }
         out.push(s);
         let mut s = "  lines".to_string();

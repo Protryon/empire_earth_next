@@ -5,6 +5,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::dop_records::RecordUpdate;
@@ -877,7 +878,7 @@ impl QueuePass {
 /// An impact replaces the projectile's order. A defender keeps its
 /// previous order behind the response, including a pursuit to a location.
 pub(crate) enum CombatOrder {
-    Cast { target: Option<UnitHandle>, tile: [i32; 2], technology: i32 },
+    Cast { target: Option<UnitHandle>, tile: [i32; 2], technology: TechnologyId },
     Launch { target: Option<UnitHandle>, point: [f32; 3] },
     Ground { point: [f32; 3], flag: bool },
     SwitchToGround { point: [f32; 3], previous: Option<GoalId> },

@@ -7,6 +7,7 @@ use super::civ_apply::{self, EeTechCivStats, LevelValue, PlayerChange, StatStep,
 use super::civ_file::Civilization;
 use super::civilization::cost_now;
 use super::nodes::{active_tree, BoundTree};
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, PlayerId, TechNodeId, UnitHandle};
 use crate::units::player_units::Roster;
 use crate::units::uu_body::HealthUpgrade;
@@ -340,8 +341,8 @@ struct Session<'a> {
 fn research_target(
     world: &crate::World,
     player: Option<PlayerHandle>,
-    prerequisite: i32,
-    tech: i32,
+    prerequisite: TechnologyId,
+    tech: TechnologyId,
 ) -> Option<(BoundTree, TechNodeId)> {
     let tree = active_tree(world, player)?;
     let required = world.tech().tree_get(tree, prerequisite)?;
@@ -606,13 +607,19 @@ impl CivHost for Session<'_> {
             tree.walk_in(self.owner).set_obsolete(node, true, sim_world);
         }
     }
-    fn research(&mut self, player: i32, tech: i64, sim_world: &mut crate::World) {
+    fn research(&mut self, player: i32, tech: TechnologyId, sim_world: &mut crate::World) {
         let tree = self.read(player, |w, p| BoundTree::resolve(w, active_tree(w, p)?), sim_world);
         if let Some(tree) = tree {
-            tree.walk_in(self.owner).research(tech as i32, None, sim_world);
+            tree.walk_in(self.owner).research(tech, None, sim_world);
         }
     }
-    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32, sim_world: &mut crate::World) {
+    fn research_if(
+        &mut self,
+        player: i32,
+        prerequisite: TechnologyId,
+        tech: TechnologyId,
+        sim_world: &mut crate::World,
+    ) {
         if let Some((tree, node)) = self.read(player, |w, p| research_target(w, p, prerequisite, tech), sim_world) {
             tree.walk_in(self.owner).research_node_now(node, sim_world);
         }
@@ -922,30 +929,54 @@ mod tests {
         install(&cell, &mut header);
         install(&other, &mut other_header);
         let host = Session { owner: &cell };
-        assert!(host.owner.update(|sim_world| host.read(2, |w, p| research_target(w, p, 7, 7), sim_world)).is_none());
+        assert!(host
+            .owner
+            .update(|sim_world| host.read(
+                2,
+                |w, p| research_target(w, p, TechnologyId::new(7), TechnologyId::new(7)),
+                sim_world
+            ))
+            .is_none());
         let node = host.owner.update(|w| {
             let tech = w.tech_mut();
             tech.begin_database();
             let tree = tech.new_tree();
             let epoch = tech.prepare_epoch(tree, 0);
             let node = tech.prepare_node(epoch);
-            tech.node_data_mut(node).unwrap().fields.id = 7;
+            tech.node_data_mut(node).unwrap().fields.id = TechnologyId::new(7);
             tech.index_database_node(epoch, 0, node);
             tech.finish_database(tree, 1);
             w.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.technologies = Some(tree);
             node
         });
-        assert!(host.owner.update(|sim_world| host.read(2, |w, p| research_target(w, p, 7, 7), sim_world)).is_none());
+        assert!(host
+            .owner
+            .update(|sim_world| host.read(
+                2,
+                |w, p| research_target(w, p, TechnologyId::new(7), TechnologyId::new(7)),
+                sim_world
+            ))
+            .is_none());
         host.owner.update(|w| w.tech_mut().fields_mut(node).is_researched = true);
         assert_eq!(
-            host.owner.update(|sim_world| host.read(2, |w, p| research_target(w, p, 7, 7), sim_world)).map(|(_, n)| n),
+            host.owner
+                .update(|sim_world| host.read(
+                    2,
+                    |w, p| research_target(w, p, TechnologyId::new(7), TechnologyId::new(7)),
+                    sim_world
+                ))
+                .map(|(_, n)| n),
             Some(node)
         );
         assert!(Session { owner: &other }
             .owner
-            .update(|sim_world| Session { owner: &other }.read(2, |w, p| research_target(w, p, 7, 7), sim_world))
+            .update(|sim_world| Session { owner: &other }.read(
+                2,
+                |w, p| research_target(w, p, TechnologyId::new(7), TechnologyId::new(7)),
+                sim_world
+            ))
             .is_none());
-        let allow = |allow| PlayerChange::Technology { technology: 7, allow };
+        let allow = |allow| PlayerChange::Technology { technology: TechnologyId::new(7), allow };
         assert!(host.owner.update(|sim_world| host.edit(2, allow(true), sim_world)).is_none());
         assert!(host.owner.inspect(|w| w.tech().fields(node).is_allowed));
         assert_eq!(host.owner.update(|sim_world| host.edit(2, allow(false), sim_world)).map(|(_, id)| id), Some(node));

@@ -179,6 +179,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
 mod tests {
     use super::super::NativeQueue;
     use super::*;
+    use crate::ids::TechnologyId;
     use crate::ids::UnitHandle;
     use crate::unit_ids::EEUnitActionID;
     use crate::{
@@ -363,7 +364,7 @@ mod tests {
         let epoch = tech.prepare_epoch(tree, 0);
         let node = tech.prepare_node(epoch);
         let data = &mut tech.node_data_mut(node).unwrap().fields;
-        data.id = 18;
+        data.id = TechnologyId::new(18);
         data.unit_class = 77;
         tech.fields_mut(node).is_allowed = true;
         tech.index_database_node(epoch, 0, node);
@@ -376,26 +377,31 @@ mod tests {
         let producer = world.units_mut().get_mut(key).unwrap();
         producer.rts.player = Some(seat);
         producer.unit.unit_class = Some(class);
-        producer.complex.current_research = 18;
+        producer.complex.current_research = Some(TechnologyId::new(18));
         producer.complex.production_time = 61;
-        let first = production_entry(18, 1);
-        let second = production_entry(18, 0);
-        producer.complex.build_queue = vec![production_entry(19, 0), first, production_entry(200000, 1), second];
+        let first = production_entry(TechnologyId::new(18), 1);
+        let second = production_entry(TechnologyId::new(18), 0);
+        producer.complex.build_queue = vec![
+            production_entry(TechnologyId::new(19), 0),
+            first,
+            production_entry(TechnologyId::new(200000), 1),
+            second,
+        ];
         repair_research(&mut world, key).unwrap();
         let repaired = &world.units().get(key).unwrap().complex;
-        assert_eq!((repaired.current_research, repaired.production_time), (18, 61));
+        assert_eq!((repaired.current_research, repaired.production_time), (Some(TechnologyId::new(18)), 61));
         assert_eq!(repaired.build_queue, [first, second]);
         assert!(!world.tech().fields(node).is_allowed);
 
-        world.units_mut().get_mut(key).unwrap().complex.current_research = 200000;
+        world.units_mut().get_mut(key).unwrap().complex.current_research = Some(TechnologyId::new(200000));
         repair_research(&mut world, key).unwrap();
         let repaired = &world.units().get(key).unwrap().complex;
-        assert_eq!((repaired.current_research, repaired.production_time), (200000, 61));
+        assert_eq!((repaired.current_research, repaired.production_time), (Some(TechnologyId::new(200000)), 61));
 
-        world.units_mut().get_mut(key).unwrap().complex.current_research = 19;
+        world.units_mut().get_mut(key).unwrap().complex.current_research = Some(TechnologyId::new(19));
         repair_research(&mut world, key).unwrap();
         let repaired = &world.units().get(key).unwrap().complex;
-        assert_eq!((repaired.current_research, repaired.production_time), (100000, 0));
+        assert_eq!((repaired.current_research, repaired.production_time), (None, 0));
         assert_eq!(repaired.build_queue, [first, second]);
     }
 
@@ -403,7 +409,7 @@ mod tests {
     fn unbound_native_producer_rejects_before_discarding_its_orders() {
         let mut world = World::new();
         let (key, _) = complex(&mut world, 7);
-        let order = crate::units::cu_records::production_entry(42, 1);
+        let order = crate::units::cu_records::production_entry(TechnologyId::new(42), 1);
         world.units_mut().get_mut(key).unwrap().complex.build_queue.push(order);
         assert_eq!(repair_research(&mut world, key), Err("unbound native producer"));
         assert_eq!(world.units().get(key).unwrap().complex.build_queue, [order]);
