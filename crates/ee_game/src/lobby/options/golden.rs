@@ -164,8 +164,8 @@ fn limits((minimum, step): (u64, i64)) -> Vec<u32> {
 fn show(f: &mut Form, o: &Options, lobby: &Options, server: bool, ready: bool, rules: (u64, i64), selectable: &[bool]) {
     let checks = [214u32, 216, 215, 217, 218, 219];
     let view = EeScreensLobbyOptionsView {
-        load_type: o.load as i32,
-        lobby_load_type: lobby.load as i32,
+        load_type: o.load as u32,
+        lobby_load_type: lobby.load as u32,
         server,
         host_ready: ready,
         lobby_multiplayer: lobby.mp,
@@ -184,21 +184,25 @@ fn show(f: &mut Form, o: &Options, lobby: &Options, server: bool, ready: bool, r
     if p.set_type_line {
         f.select(175, p.type_line as i64);
     }
-    let strings = ["S31258", "S31260", "S31259"];
-    let t = if p.type_string == EE_SCREENS_LOBBY_NO_STRING { "" } else { strings[p.type_string as usize] };
+    let t = match p.type_label {
+        Some(GameSource::RandomMap) => "S31258",
+        Some(GameSource::SavedGame) => "S31260",
+        Some(GameSource::Scenario) => "S31259",
+        None => "",
+    };
     f.text(194, t);
     f.modes2(p.type_editable, 175, 194);
     f.select(177, o.size as i64);
     f.text(195, &format!("S{}", 700 + if o.size < 5 { o.size } else { 0 }));
     let rows = |f: &mut Form, label0: u32, boxed: u32, label2: u32| match p.map_rows {
-        EE_SCREENS_LOBBY_ROW_HIDDEN => {
+        OptionRow::Hidden => {
             f.mode(label0, 0);
             f.mode(boxed, 0);
             f.mode(label2, 0);
         }
         r => {
             f.mode(label0, 1);
-            f.modes2(r == EE_SCREENS_LOBBY_ROW_EDIT, boxed, label2);
+            f.modes2(r == OptionRow::Edit, boxed, label2);
         }
     };
     rows(f, 176, 177, 195);
@@ -256,8 +260,8 @@ fn show(f: &mut Form, o: &Options, lobby: &Options, server: bool, ready: bool, r
             f.mode(boxed, 0);
             f.mode(bitmap, 0);
             f.mode(label, 0);
-        } else if !(k == 5 && p.cheats_row == EE_SCREENS_LOBBY_ROW_KEEP) {
-            let edit = if k == 5 { p.cheats_row == EE_SCREENS_LOBBY_ROW_EDIT } else { e };
+        } else if !(k == 5 && p.cheats_row == OptionRow::Keep) {
+            let edit = if k == 5 { p.cheats_row == OptionRow::Edit } else { e };
             f.mode(boxed, edit as u64);
             f.mode(bitmap, !edit as u64);
             f.mode(label, !edit as u64);
@@ -274,7 +278,16 @@ fn display(f: &mut Form, id: u32) {
     f.out.push(format!("  display S{id} 1 1"));
 }
 
-const START_IDS: [u32; 6] = [10058, 10009, 10063, 10016, 30411, 10041];
+fn start_id(problem: StartProblem) -> u32 {
+    match problem {
+        StartProblem::NeedHuman => 10058,
+        StartProblem::OnePlayerMultiplayer => 10009,
+        StartProblem::OnePlayer => 10063,
+        StartProblem::SameColour => 10016,
+        StartProblem::SameTeam => 30411,
+        StartProblem::NotReady => 10041,
+    }
+}
 
 fn run_case(lines: &[&str]) -> Option<Vec<String>> {
     let wide = core::mem::size_of::<i32>() == 8;
@@ -320,8 +333,12 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
         let mut slots = [EeScreensLobbyStartSlot::default(); 16];
         for (s, v) in t[9..25].iter().enumerate() {
             let n: Vec<u64> = v.split('.').map(|x| x.parse().unwrap()).collect();
-            slots[s] =
-                EeScreensLobbyStartSlot { kind: n[0] as u32, color: n[1] as u32, team: n[2] as u32, ready: n[3] == 1 };
+            slots[s] = EeScreensLobbyStartSlot {
+                kind: PlayerKind::from_number(n[0] as u32),
+                color: n[1] as u32,
+                team: n[2] as u32,
+                ready: n[3] == 1,
+            };
         }
         let mut load_ok = true;
         if o.load != 0 {
@@ -348,8 +365,8 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
             }
         }
         let r = start_check(o.load as u32, load_ok, o.mp, &slots);
-        for k in 0..r.count as usize {
-            display(&mut f, START_IDS[r.messages[k] as usize]);
+        for problem in r.problems {
+            display(&mut f, start_id(problem));
         }
         f.out.push(format!("  result {}", r.result as u8));
     } else {
@@ -363,33 +380,49 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
         if k == 13 {
             f.out.push(lines[4].to_string());
         }
-        // the options by number (EeScreensLobbyOptionState::current)
-        let mut state = EeScreensLobbyOptionState {
+        let state = EeScreensLobbyOptionState {
             epoch_count: epochs as i32,
             unit_limits: limits((minimum, step)),
-            ..Default::default()
+            current: EeScreensLobbyOptionsRecord {
+                map_size: o.size as u32,
+                resources: o.res as u32,
+                epoch_start: o.start as i32,
+                epoch_end: o.end as i32,
+                unit_limit: o.limit as u32,
+                wonders: o.wonders as u32,
+                variant: o.variant as u32,
+                difficulty: o.difficulty as u32,
+                speed: o.speed as u32,
+                record_games: o.flags[0],
+                custom_civs: o.flags[1],
+                reveal_map: o.flags[2],
+                lock_teams: o.flags[3],
+                lock_speed: o.flags[4],
+                cheat_codes: o.flags[5],
+                ..Default::default()
+            },
         };
-        {
-            let mut c = [0_i32; EE_SCREENS_OPTION_COUNT];
-            c[1] = o.size as i32;
-            c[3] = o.res as i32;
-            c[4] = o.start as i32;
-            c[5] = o.end as i32;
-            c[6] = o.limit as i32;
-            c[7] = o.wonders as i32;
-            c[8] = o.variant as i32;
-            c[9] = o.difficulty as i32;
-            c[10] = o.speed as i32;
-            c[11] = o.flags[0] as i32;
-            c[12] = o.flags[1] as i32;
-            c[13] = o.flags[2] as i32;
-            c[14] = o.flags[3] as i32;
-            c[15] = o.flags[4] as i32;
-            c[16] = o.flags[5] as i32;
-            state.current = c;
-        }
         // the event's option by the driver's event number
-        const OPTIONS: [i32; 15] = [13, 12, 11, 14, 16, 15, 1, 10, 9, 8, 7, 6, 5, 4, 3];
+        const OPTIONS: [LobbyOption; 15] = {
+            use LobbyOption::*;
+            [
+                RevealMap,
+                CustomCivs,
+                RecordGames,
+                LockTeams,
+                CheatCodes,
+                LockSpeed,
+                MapSize,
+                Speed,
+                Difficulty,
+                Variant,
+                Wonders,
+                UnitLimit,
+                EpochEnd,
+                EpochStart,
+                Resources,
+            ]
+        };
         let checkbox = k < 6;
         let selection: i64 = if checkbox { f.on[&control] as i64 } else { f.sel[&control] };
         if !checkbox && selection == -1 {
@@ -408,29 +441,33 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
             f.out.push("  writelock".to_string());
             let option = OPTIONS[k as usize];
             let c = option_change(option, selection as u32, &state, &selectable);
-            for m in 0..c.count as usize {
-                let msg = c.messages[m];
+            for (m, msg) in c.messages.iter().enumerate() {
                 if m == 0 && c.update_epoch_end {
                     f.out.push("@epochend".to_string());
                 }
                 if c.set_difficulty {
                     f.levels = (msg.value as i64, msg.value as i64);
                 }
-                f.out.push(format!("  message {} {} ", msg.option, msg.value as i64));
+                f.out.push(format!("  message {} {} ", msg.option as u32, msg.value));
                 f.out.push("  send 255".to_string());
                 let v = msg.value as i64;
                 match msg.option {
-                    1 => o.size = v as u32 as u64,
-                    3 => o.res = v as u32 as u64,
-                    4 => o.start = v,
-                    5 => o.end = v,
-                    6 => o.limit = v as u32 as u64,
-                    7 => o.wonders = v as u32 as u64,
-                    8 => o.variant = v as u32 as u64,
-                    9 => o.difficulty = v as u32 as u64,
-                    10 => o.speed = v as u32 as u64,
-                    11..=16 => o.flags[[0, 1, 2, 3, 4, 5][(msg.option - 11) as usize]] = v != 0,
-                    _ => unreachable!(),
+                    LobbyOption::MapSize => o.size = v as u32 as u64,
+                    LobbyOption::Resources => o.res = v as u32 as u64,
+                    LobbyOption::EpochStart => o.start = v,
+                    LobbyOption::EpochEnd => o.end = v,
+                    LobbyOption::UnitLimit => o.limit = v as u32 as u64,
+                    LobbyOption::Wonders => o.wonders = v as u32 as u64,
+                    LobbyOption::Variant => o.variant = v as u32 as u64,
+                    LobbyOption::Difficulty => o.difficulty = v as u32 as u64,
+                    LobbyOption::Speed => o.speed = v as u32 as u64,
+                    LobbyOption::RecordGames => o.flags[0] = v != 0,
+                    LobbyOption::CustomCivs => o.flags[1] = v != 0,
+                    LobbyOption::RevealMap => o.flags[2] = v != 0,
+                    LobbyOption::LockTeams => o.flags[3] = v != 0,
+                    LobbyOption::LockSpeed => o.flags[4] = v != 0,
+                    LobbyOption::CheatCodes => o.flags[5] = v != 0,
+                    other => unreachable!("{other:?}"),
                 }
             }
             f.out.push("  writeunlock".to_string());

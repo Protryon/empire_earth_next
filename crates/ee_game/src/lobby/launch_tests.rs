@@ -140,18 +140,23 @@ fn players_host_first_by_name() {
     assert_eq!(plan.players.len(), GAME_PLAYERS);
     assert_eq!(plan.name, "Joiner");
     assert_eq!(plan.humans, 3, "the two humans and the observer connect");
+    use PlayerKind::{Closed, Computer, Human, Observer};
     let kinds: Vec<_> = plan.players.iter().map(|p| p.kind).take(5).collect();
-    assert_eq!(kinds, [1, 0, 1, 4, 4], "the host swapped to player 0, the observer not among the seats");
+    assert_eq!(
+        kinds,
+        [Human, Computer, Human, Closed, Closed],
+        "the host swapped to player 0, the observer not among the seats"
+    );
     assert_eq!((plan.players[0].name.as_str(), plan.players[0].is_local), ("Host", false));
     assert_eq!(plan.players[0].color, Some(2), "a slot without a colour has its index's");
     let joiner = &plan.players[2];
     assert_eq!((joiner.name.as_str(), joiner.is_local, joiner.color, joiner.team), ("Joiner", true, Some(4), Some(2)));
     assert_eq!(plan.players[1].team, Some(1));
-    assert!(plan.players[3..ROOM_PLAYERS].iter().all(|p| p.kind == 4));
+    assert!(plan.players[3..ROOM_PLAYERS].iter().all(|p| p.kind == Closed));
     let looker = &plan.players[ROOM_PLAYERS];
-    assert_eq!((looker.kind, looker.name.as_str(), looker.is_local), (2, "Looker", false), "the observer at 8");
+    assert_eq!((looker.kind, looker.name.as_str(), looker.is_local), (Observer, "Looker", false), "the observer at 8");
     assert_eq!((looker.color, looker.team), (None, None), "an observer has no colour or team of the room's");
-    assert!(plan.players[ROOM_PLAYERS + 1..].iter().all(|p| p.kind == 4));
+    assert!(plan.players[ROOM_PLAYERS + 1..].iter().all(|p| p.kind == Closed));
 
     assert!(super::plan(&s, &id("user_none")).is_none(), "not seated: no session");
 }
@@ -175,7 +180,11 @@ fn observers_follow_the_seats_and_connect() {
     assert_eq!(plan.name, "Second", "an observer is seated by name too");
     assert_eq!(plan.humans, 3);
     let observers: Vec<_> = plan.players[ROOM_PLAYERS..ROOM_PLAYERS + 3].iter().map(|p| (p.kind, &*p.name)).collect();
-    assert_eq!(observers, [(2, "First"), (2, "Second"), (4, "")], "slot order; an open observer slot is none");
+    assert_eq!(
+        observers,
+        [(PlayerKind::Observer, "First"), (PlayerKind::Observer, "Second"), (PlayerKind::Closed, "")],
+        "slot order; an open observer slot is none"
+    );
     assert!(plan.players[ROOM_PLAYERS + 1].is_local);
     assert_eq!(plan.players[ROOM_PLAYERS].team, None, "an observer slot's team is not carried");
 }
@@ -196,7 +205,7 @@ fn a_computer_s_ai_and_own_difficulty_and_the_lock_are_carried_a_civilization_is
     assert_eq!(plan.options.difficulty, 1, "the game's difficulty is the room's");
     assert!(plan.options.lock_difficulty);
     let computer = &plan.players[1];
-    assert_eq!((computer.kind, computer.team, computer.color), (0, Some(2), None));
+    assert_eq!((computer.kind, computer.team, computer.color), (PlayerKind::Computer, Some(2), None));
     assert_eq!((computer.engine, computer.computer_difficulty), (2, Some(3)));
     let plain = &plan.players[2];
     assert_eq!((plain.engine, plain.computer_difficulty), (0, None), "the classic at the game's difficulty");

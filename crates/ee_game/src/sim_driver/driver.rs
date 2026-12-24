@@ -655,7 +655,7 @@ impl Driver {
                 run.next_save += 1;
                 run.next_save - 1
             };
-            self.game.request_save(&format!("{}{}", Self::save_name(k), self.game.extension(0)), sim_world);
+            self.game.request_save(&format!("{}{}", Self::save_name(k), self.game.extension(0)));
             self.note(&format!("SAVE {k} requested at game ms {time} PT {}", physics.pt));
         }
 

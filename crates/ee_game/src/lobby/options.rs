@@ -6,28 +6,55 @@
 //! The lobby controller owns the order of host calls under the options lock.
 //! These rules operate on values and return plans for the controller to apply.
 
-/// A row of the game options with an editable box (the map size, the map type): hidden on a loaded game.
-pub const EE_SCREENS_LOBBY_ROW_HIDDEN: u32 = 0;
-/// The box shown, its label hidden (the host before ready, a random map).
-pub const EE_SCREENS_LOBBY_ROW_EDIT: u32 = 1;
-/// The label shown, the box hidden.
-pub const EE_SCREENS_LOBBY_ROW_LABEL: u32 = 2;
-/// The cheat codes row of a multiplayer game: left as it is.
-pub const EE_SCREENS_LOBBY_ROW_KEEP: u32 = 3;
+use ee_sim::app::options_fields::{LobbyOption, PlayerKind};
 
-/// The game type box's string index (`sGameTypeStrings`: 0 random map, 1 saved game, 2 scenario); none past them.
-pub const EE_SCREENS_LOBBY_NO_STRING: i32 = -1;
+use crate::lobby::lobby_form::EeScreensLobbyOptionsRecord;
+
+/// How a row of the game options shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OptionRow {
+    /// Not at all (the map size and type of a loaded game).
+    #[default]
+    Hidden,
+    /// The box (the host before ready, a random map).
+    Edit,
+    /// The label.
+    Label,
+    /// As it is (the cheat codes of a multiplayer game).
+    Keep,
+}
+
+/// What a game is made from: the game type box's lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GameSource {
+    #[default]
+    RandomMap = 0,
+    SavedGame = 1,
+    Scenario = 2,
+}
+
+impl GameSource {
+    /// The options' load type (0 a random map, 1 a scenario, 2 a saved game); none past them.
+    pub fn of_load_type(load_type: u32) -> Option<Self> {
+        Some(match load_type {
+            0 => Self::RandomMap,
+            1 => Self::Scenario,
+            2 => Self::SavedGame,
+            _ => return None,
+        })
+    }
+}
 
 /// The option check boxes in `LobbyShowGameOptions`' order: record games (214), custom civilizations (216), reveal
 /// map (215), lock teams (217), lock speed (218), cheat codes (219).
-pub const EE_SCREENS_LOBBY_FLAGS: usize = 6;
+pub const OPTION_FLAGS: usize = 6;
 
 /// What `LobbyShowGameOptions` reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensLobbyOptionsView {
     /// The shown options' load type, and the lobby's own (`gGameOptions`: the map type box follows it).
-    pub load_type: i32,
-    pub lobby_load_type: i32,
+    pub load_type: u32,
+    pub lobby_load_type: u32,
     pub server: bool,
     pub host_ready: bool,
     /// The lobby's multiplayer flag (the game type box) and the shown options' (the cheat codes row).
@@ -44,23 +71,23 @@ pub struct EeScreensLobbyOptionsView {
     /// The unit limit box's line ([`unit_limit_line`]).
     pub unit_line: u32,
     pub wonders: u32,
-    /// The option flags and their check boxes' states, in [`EE_SCREENS_LOBBY_FLAGS`]' order.
-    pub flags: [bool; EE_SCREENS_LOBBY_FLAGS],
-    pub checked: [bool; EE_SCREENS_LOBBY_FLAGS],
+    /// The option flags and their check boxes' states, in [`OPTION_FLAGS`]' order.
+    pub flags: [bool; OPTION_FLAGS],
+    pub checked: [bool; OPTION_FLAGS],
 }
 
 /// `LobbyShowGameOptions`' plan.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensLobbyOptionsPlan {
-    /// Whether the server sets the game type box, and to which line (0 random map, 1 saved game, 2 scenario).
+    /// Whether the server sets the game type box, and to which line.
     pub set_type_line: bool,
-    pub type_line: u32,
-    /// The game type label's string ([`EE_SCREENS_LOBBY_NO_STRING`]: the label shows nothing).
-    pub type_string: i32,
+    pub type_line: GameSource,
+    /// What the game type label names (`None`: nothing).
+    pub type_label: Option<GameSource>,
     /// The game type box shown (else its label).
     pub type_editable: bool,
-    /// The map size's and the map type's rows (`EE_SCREENS_LOBBY_ROW_*`).
-    pub map_rows: u32,
+    /// The map size's and the map type's rows.
+    pub map_rows: OptionRow,
     /// Whether the map type box is set, and to which line.
     pub set_map_line: bool,
     pub map_line: u32,
@@ -74,29 +101,10 @@ pub struct EeScreensLobbyOptionsPlan {
     pub unit_line: u32,
     /// The wonders label shows the number (else "Off").
     pub wonders_number: bool,
-    /// The check boxes to set to their flag (they differ), in [`EE_SCREENS_LOBBY_FLAGS`]' order.
-    pub set_checked: [bool; EE_SCREENS_LOBBY_FLAGS],
-    /// The cheat codes row (`EE_SCREENS_LOBBY_ROW_EDIT`, `_LABEL` or `_KEEP`).
-    pub cheats_row: u32,
-}
-
-/// The game type box's line for a load type: a scenario (1) the third, a saved game (2) the second, else the first.
-pub fn game_type_line(load_type: i32) -> u32 {
-    match load_type {
-        1 => 2,
-        2 => 1,
-        _ => 0,
-    }
-}
-
-/// The game type label's string index: a saved game (2) 1, a scenario (1) 2, a random map (0) 0; none past them.
-pub fn game_type_string(load_type: i32) -> i32 {
-    match load_type {
-        0 => 0,
-        1 => 2,
-        2 => 1,
-        _ => EE_SCREENS_LOBBY_NO_STRING,
-    }
+    /// The check boxes to set to their flag (they differ), in [`OPTION_FLAGS`]' order.
+    pub set_checked: [bool; OPTION_FLAGS],
+    /// The cheat codes row (never hidden).
+    pub cheats_row: OptionRow,
 }
 
 /// The unit limit box's line of a limit: the last that is not above it. A limit below the least, or a whole step or
@@ -112,21 +120,22 @@ pub fn unit_limit_line(limit: u32, limits: &[u32]) -> u32 {
 }
 
 pub fn show_options(v: &EeScreensLobbyOptionsView) -> EeScreensLobbyOptionsPlan {
-    let line = game_type_line(v.load_type);
+    let source = GameSource::of_load_type(v.load_type);
+    let line = source.unwrap_or_default();
     let random = v.load_type == 0;
     let editable = random && v.server && !v.host_ready;
-    let set_checked: [bool; EE_SCREENS_LOBBY_FLAGS] = core::array::from_fn(|k| v.flags[k] != v.checked[k]);
+    let set_checked: [bool; OPTION_FLAGS] = core::array::from_fn(|k| v.flags[k] != v.checked[k]);
     EeScreensLobbyOptionsPlan {
-        set_type_line: v.server && (!v.type_selected || v.type_selection != line),
+        set_type_line: v.server && (!v.type_selected || v.type_selection != line as u32),
         type_line: line,
-        type_string: game_type_string(v.load_type),
+        type_label: source,
         type_editable: v.server && !v.host_ready && v.lobby_multiplayer,
         map_rows: if !random {
-            EE_SCREENS_LOBBY_ROW_HIDDEN
+            OptionRow::Hidden
         } else if v.server && !v.host_ready {
-            EE_SCREENS_LOBBY_ROW_EDIT
+            OptionRow::Edit
         } else {
-            EE_SCREENS_LOBBY_ROW_LABEL
+            OptionRow::Label
         },
         set_map_line: v.lobby_load_type == 0,
         map_line: if v.map_found { v.map_line } else { 0 },
@@ -137,11 +146,11 @@ pub fn show_options(v: &EeScreensLobbyOptionsView) -> EeScreensLobbyOptionsPlan 
         wonders_number: v.wonders > 0,
         set_checked,
         cheats_row: if v.options_multiplayer {
-            EE_SCREENS_LOBBY_ROW_KEEP
+            OptionRow::Keep
         } else if editable {
-            EE_SCREENS_LOBBY_ROW_EDIT
+            OptionRow::Edit
         } else {
-            EE_SCREENS_LOBBY_ROW_LABEL
+            OptionRow::Label
         },
     }
 }
@@ -171,174 +180,122 @@ pub fn variant_of_line(selectable: &[bool], line: u32) -> Option<u32> {
     None
 }
 
-/// The `EEMGameOptions` options (the message's first argument; the option events by it).
-pub const EE_SCREENS_OPTION_MAP_SIZE: i32 = 1;
-pub const EE_SCREENS_OPTION_RESOURCES: i32 = 3;
-pub const EE_SCREENS_OPTION_EPOCH_START: i32 = 4;
-pub const EE_SCREENS_OPTION_EPOCH_END: i32 = 5;
-pub const EE_SCREENS_OPTION_UNIT_LIMIT: i32 = 6;
-pub const EE_SCREENS_OPTION_WONDERS: i32 = 7;
-pub const EE_SCREENS_OPTION_VARIANT: i32 = 8;
-pub const EE_SCREENS_OPTION_DIFFICULTY: i32 = 9;
-pub const EE_SCREENS_OPTION_SPEED: i32 = 10;
-pub const EE_SCREENS_OPTION_RECORD_GAMES: i32 = 11;
-pub const EE_SCREENS_OPTION_CUSTOM_CIVS: i32 = 12;
-pub const EE_SCREENS_OPTION_REVEAL_MAP: i32 = 13;
-pub const EE_SCREENS_OPTION_LOCK_TEAMS: i32 = 14;
-pub const EE_SCREENS_OPTION_LOCK_SPEED: i32 = 15;
-pub const EE_SCREENS_OPTION_CHEAT_CODES: i32 = 16;
-/// One past the options the table holds.
-pub const EE_SCREENS_OPTION_COUNT: usize = 17;
-
-/// The lobby's options as the option events compare them: each option's current value by its number (a flag 0 or
-/// 1, an `unsigned long` option its bits), and what the unit limit and epoch events need.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// The lobby's options as the option events compare them, and what the unit limit and epoch events need.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeScreensLobbyOptionState {
-    pub current: [i32; EE_SCREENS_OPTION_COUNT],
+    pub current: EeScreensLobbyOptionsRecord,
     pub epoch_count: i32,
     /// The unit limit box's.
     pub unit_limits: Vec<u32>,
 }
 
 /// A game options message: the option and its value (the value the lobby then stores).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeScreensLobbyMessage {
-    pub option: i32,
+    pub option: LobbyOption,
     pub value: i32,
 }
 
 /// What an option event does: the messages to send in order (each one then stored), whether the end epoch box is
 /// trimmed first (`LobbyUpdateEpochEnd`: the start epoch's) and whether the global difficulty levels take the
 /// first message's value before it is sent (the difficulty's).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensLobbyOptionChange {
-    pub count: u32,
-    pub messages: [EeScreensLobbyMessage; 2],
+    pub messages: Vec<EeScreensLobbyMessage>,
     pub update_epoch_end: bool,
     pub set_difficulty: bool,
 }
 
 impl EeScreensLobbyOptionChange {
-    fn send(&mut self, option: i32, value: i32) {
-        self.messages[self.count as usize] = EeScreensLobbyMessage { option, value };
-        self.count += 1;
+    fn send(&mut self, option: LobbyOption, value: i32) {
+        self.messages.push(EeScreensLobbyMessage { option, value });
     }
 }
 
 /// An option event's change for the box's selection (a check box: 0 or 1). `selectable` is the variants' flags
-/// (the variant event's).
+/// (the variant event's). The load type, the map type and the victory flag have events of their own.
 pub fn option_change(
-    option: i32,
+    option: LobbyOption,
     selection: u32,
     s: &EeScreensLobbyOptionState,
     selectable: &[bool],
 ) -> EeScreensLobbyOptionChange {
+    use LobbyOption as O;
     let mut c = EeScreensLobbyOptionChange::default();
-    let Some(current) = usize::try_from(option).ok().and_then(|o| s.current.get(o)).copied() else {
-        return c;
+    let o = &s.current;
+    // the option's value when the selection differs from the one it has
+    let chosen = |current: u32| (selection != current).then_some(selection);
+    let checked = |current: bool| (current != (selection != 0)).then_some(u32::from(!current));
+    let value = match option {
+        O::MapSize => chosen(o.map_size),
+        O::Resources => chosen(o.resources),
+        O::Wonders => chosen(o.wonders),
+        O::Difficulty => chosen(o.difficulty),
+        O::Speed => chosen(o.speed),
+        O::UnitLimit if selection == unit_limit_line(o.unit_limit, &s.unit_limits) => None,
+        O::UnitLimit => s.unit_limits.get(selection as usize).copied(),
+        O::EpochStart => chosen(o.epoch_start as u32),
+        O::EpochEnd => {
+            let first = if o.epoch_start != s.epoch_count { o.epoch_start as u32 } else { 0 };
+            Some(selection.wrapping_add(first)).filter(|&epoch| epoch != o.epoch_end as u32)
+        }
+        O::Variant => variant_of_line(selectable, selection).filter(|&variant| variant != o.variant),
+        O::RecordGames => checked(o.record_games),
+        O::CustomCivs => checked(o.custom_civs),
+        O::RevealMap => checked(o.reveal_map),
+        O::LockTeams => checked(o.lock_teams),
+        O::LockSpeed => checked(o.lock_speed),
+        O::CheatCodes => checked(o.cheat_codes),
+        O::LoadType | O::MapType | O::Victory | O::LockDifficulty => None,
     };
-    match option {
-        EE_SCREENS_OPTION_MAP_SIZE
-        | EE_SCREENS_OPTION_RESOURCES
-        | EE_SCREENS_OPTION_WONDERS
-        | EE_SCREENS_OPTION_DIFFICULTY
-        | EE_SCREENS_OPTION_SPEED => {
-            if selection != current as u32 {
-                c.set_difficulty = option == EE_SCREENS_OPTION_DIFFICULTY;
-                c.send(option, selection as i32);
-            }
+    let Some(value) = value else { return c };
+    c.send(option, value as i32);
+    c.set_difficulty = option == O::Difficulty;
+    if option == O::EpochStart {
+        c.update_epoch_end = true;
+        // a random start (the epoch count) counts from the first epoch
+        let first = if selection >= s.epoch_count as u32 { 0 } else { selection };
+        if (o.epoch_end as u32) < first {
+            c.send(O::EpochEnd, first as i32);
         }
-        EE_SCREENS_OPTION_UNIT_LIMIT => {
-            let chosen = s.unit_limits.get(selection as usize);
-            if let Some(limit) = chosen.filter(|_| selection != unit_limit_line(current as u32, &s.unit_limits)) {
-                c.send(option, *limit as i32);
-            }
-        }
-        EE_SCREENS_OPTION_EPOCH_END => {
-            let start = s.current[EE_SCREENS_OPTION_EPOCH_START as usize];
-            let mut epoch = selection;
-            if start != s.epoch_count {
-                epoch = epoch.wrapping_add(start as u32);
-            }
-            if epoch != current as u32 {
-                c.send(option, epoch as i32);
-            }
-        }
-        EE_SCREENS_OPTION_EPOCH_START => {
-            if selection != current as u32 {
-                c.update_epoch_end = true;
-                c.send(option, selection as i32);
-                // a random start (the epoch count) counts from the first epoch
-                let first = if selection >= s.epoch_count as u32 { 0 } else { selection };
-                if (s.current[EE_SCREENS_OPTION_EPOCH_END as usize] as u32) < first {
-                    c.send(EE_SCREENS_OPTION_EPOCH_END, first as i32);
-                }
-            }
-        }
-        EE_SCREENS_OPTION_VARIANT => {
-            if let Some(v) = variant_of_line(selectable, selection) {
-                if v != current as u32 {
-                    c.send(option, v as i32);
-                }
-            }
-        }
-        EE_SCREENS_OPTION_RECORD_GAMES..=EE_SCREENS_OPTION_CHEAT_CODES => {
-            let checked = selection != 0;
-            if checked != (current != 0) {
-                c.send(option, checked as i32);
-            }
-        }
-        _ => {}
     }
     c
 }
 
-/// The start check's messages (the C++ shows each one's string: IDS_YOU_NEED_AT_LEAST_1_HUMAN ...).
-pub const EE_SCREENS_START_NEED_HUMAN: u32 = 0;
-pub const EE_SCREENS_START_ONE_PLAYER_MULTIPLAYER: u32 = 1;
-pub const EE_SCREENS_START_ONE_PLAYER: u32 = 2;
-pub const EE_SCREENS_START_SAME_COLOUR: u32 = 3;
-pub const EE_SCREENS_START_SAME_TEAM: u32 = 4;
-pub const EE_SCREENS_START_NOT_READY: u32 = 5;
-/// The most messages one check shows (one per player count, colour clash, team and ready).
-pub const EE_SCREENS_START_MESSAGES: usize = 24;
+/// Why a game may not start: the start check's messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartProblem {
+    NeedHuman,
+    OnePlayerMultiplayer,
+    OnePlayer,
+    SameColour,
+    SameTeam,
+    NotReady,
+}
 
 /// A slot as the start check reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensLobbyStartSlot {
-    pub kind: u32,
+    pub kind: PlayerKind,
     pub color: u32,
     pub team: u32,
     pub ready: bool,
 }
 
-/// The start check's outcome: whether the game may start, and its messages in order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The start check's outcome: whether the game may start, and its messages in order (none for a loaded game that
+/// does not match: its own were shown).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EeScreensLobbyStart {
     pub result: bool,
-    pub count: u32,
-    pub messages: [u32; EE_SCREENS_START_MESSAGES],
-}
-
-impl Default for EeScreensLobbyStart {
-    fn default() -> Self {
-        EeScreensLobbyStart { result: true, count: 0, messages: [0; EE_SCREENS_START_MESSAGES] }
-    }
+    pub problems: Vec<StartProblem>,
 }
 
 impl EeScreensLobbyStart {
-    fn fail(&mut self, message: u32) {
+    fn fail(&mut self, problem: StartProblem) {
         self.result = false;
-        if (self.count as usize) < EE_SCREENS_START_MESSAGES {
-            self.messages[self.count as usize] = message;
-            self.count += 1;
-        }
+        self.problems.push(problem);
     }
 }
-
-const COMPUTER: u32 = 0;
-const HUMAN: u32 = 1;
-const OBSERVER: u32 = 2;
 
 /// `LobbyCheckStart` after the load: a loaded game (`load_type` not 0) passes when its file loaded and matched
 /// (`load_ok`, the C++'s, with its own messages); a random map needs two players, one of them human, no two humans
@@ -349,71 +306,59 @@ pub fn start_check(
     multiplayer: bool,
     slots: &[EeScreensLobbyStartSlot; 16],
 ) -> EeScreensLobbyStart {
-    let mut out = EeScreensLobbyStart::default();
+    let mut out = EeScreensLobbyStart { result: true, problems: Vec::new() };
+    let plays = |p: &EeScreensLobbyStartSlot| matches!(p.kind, PlayerKind::Computer | PlayerKind::Human);
     if load_type != 0 {
         out.result = load_ok;
     } else {
         let (mut count, mut humans) = (0u32, 0u32);
-        for p in slots.iter().filter(|p| p.kind == COMPUTER || p.kind == HUMAN) {
+        for p in slots.iter().filter(|p| plays(p)) {
             count += 1;
             if count > 1 && humans > 0 {
                 break;
             }
-            if p.kind == HUMAN {
+            if p.kind == PlayerKind::Human {
                 humans += 1;
             }
         }
         if count > 1 {
             if humans < 1 {
-                out.fail(EE_SCREENS_START_NEED_HUMAN);
+                out.fail(StartProblem::NeedHuman);
             }
         } else {
-            out.fail(if multiplayer { EE_SCREENS_START_ONE_PLAYER_MULTIPLAYER } else { EE_SCREENS_START_ONE_PLAYER });
+            out.fail(if multiplayer { StartProblem::OnePlayerMultiplayer } else { StartProblem::OnePlayer });
         }
         // a colour past the 16 (the original indexed past its table) clashes with nothing
         let mut used = [false; 16];
-        for p in slots.iter().filter(|p| p.kind == HUMAN) {
+        for p in slots.iter().filter(|p| p.kind == PlayerKind::Human) {
             match used.get_mut(p.color as usize) {
-                Some(true) => out.fail(EE_SCREENS_START_SAME_COLOUR),
+                Some(true) => out.fail(StartProblem::SameColour),
                 Some(u) => *u = true,
                 None => {}
             }
         }
         if out.result {
             let team = slots[0].team;
-            if team != 0
-                && !slots[1..]
-                    .iter()
-                    .any(|p| (p.kind == COMPUTER || p.kind == HUMAN) && (p.team == 0 || p.team != team))
-            {
-                out.fail(EE_SCREENS_START_SAME_TEAM);
+            if team != 0 && !slots[1..].iter().any(|p| plays(p) && (p.team == 0 || p.team != team)) {
+                out.fail(StartProblem::SameTeam);
             }
         }
     }
-    let plays = |p: &EeScreensLobbyStartSlot| p.kind == HUMAN || p.kind == OBSERVER;
-    if out.result && multiplayer && slots.iter().any(|p| plays(p) && !p.ready) {
-        out.fail(EE_SCREENS_START_NOT_READY);
+    if out.result && multiplayer && slots.iter().any(|p| p.kind.is_person() && !p.ready) {
+        out.fail(StartProblem::NotReady);
     }
     out
 }
 
-/// [`game_type_action`]: nothing to do.
-pub const EE_SCREENS_GAME_TYPE_NONE: u32 = 0;
-/// [`game_type_action`]: push the load screen for a saved game.
-pub const EE_SCREENS_GAME_TYPE_SAVED_GAME: u32 = 1;
-/// [`game_type_action`]: push the load screen for a scenario.
-pub const EE_SCREENS_GAME_TYPE_SCENARIO: u32 = 2;
-/// [`game_type_action`]: back to a random map: the loaded game's options cleared, sent and shown again.
-pub const EE_SCREENS_GAME_TYPE_RANDOM_MAP: u32 = 3;
-
-/// The game type box's event (`EEUIELEGameType`): its line (random map, saved game, scenario) and the options'
-/// load type. A random map does something only when a game or scenario was loaded.
-pub fn game_type_action(selection: u32, load_type: u32) -> u32 {
+/// The game type box's event (`EEUIELEGameType`): what its line loads (the load screen for a saved game or a
+/// scenario), or the way back to a random map (the loaded game's options cleared, sent and shown again); `None`:
+/// nothing to do. A random map does something only when a game or scenario was loaded.
+pub fn game_type_action(selection: u32, load_type: u32) -> Option<GameSource> {
     match selection {
-        2 => EE_SCREENS_GAME_TYPE_SCENARIO,
-        1 => EE_SCREENS_GAME_TYPE_SAVED_GAME,
-        0 if load_type != 0 => EE_SCREENS_GAME_TYPE_RANDOM_MAP,
-        _ => EE_SCREENS_GAME_TYPE_NONE,
+        2 => Some(GameSource::Scenario),
+        1 => Some(GameSource::SavedGame),
+        0 if load_type != 0 => Some(GameSource::RandomMap),
+        _ => None,
     }
 }
 

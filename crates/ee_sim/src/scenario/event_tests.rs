@@ -84,8 +84,8 @@ impl EventEffects for Fake {
     fn current_player(&mut self, _: &crate::World) -> Option<PlayerHandle> {
         Some(PLAYER)
     }
-    fn research(&mut self, _target: TreeTarget<TechNodeId>, _sim_world: &mut crate::World) -> i32 {
-        0
+    fn research(&mut self, _target: TreeTarget<TechNodeId>, _sim_world: &mut crate::World) -> ResearchResult {
+        ResearchResult::Researched
     }
     fn make_area_effects(&mut self, _unit: UnitHandle, _sim_world: &mut crate::World) {}
     fn sight(&mut self, unit: UnitHandle, on: bool, _sim_world: &mut crate::World) {
@@ -232,9 +232,10 @@ impl EventRoster for Fake {
             view: EeTechUnitView {
                 unit_type: 7,
                 hit_points: hp as i32,
-                flags: EE_TECH_UNIT_ON_TILE
-                    | if Some(unit) == self.carried { EE_TECH_UNIT_CARRIED } else { 0 }
-                    | if complex { EE_TECH_UNIT_BUILT | EE_TECH_UNIT_COMPLEX } else { 0 },
+                on_tile: true,
+                carried: Some(unit) == self.carried,
+                complex,
+                built: complex,
                 flight_time: 0,
             },
         }

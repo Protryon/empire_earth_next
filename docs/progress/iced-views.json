@@ -165,6 +165,22 @@
       ]
     },
     {
+      "id": "mod_form",
+      "screen": "mod_form",
+      "form_id": null,
+      "view": "A mod's own screen (ee.ui)",
+      "fixture_reach": "lan_game.py --mod-screen: each player opens the screen of a mod in the game and presses its button; the picture is mod-screen",
+      "milestone": null,
+      "exercise": null,
+      "golden": null,
+      "simulator_test": "mod_form_tests::a_click_tells_the_control_what_happened",
+      "exclusion_reason": "The original has no such screen, and it exists only while a mod that makes one is on: the runs that capture the views have no mod.",
+      "code": [
+        "screen:ModForm"
+      ],
+      "golden_exclusion_reason": "What it shows is the mod's: there is no picture of the game's own to freeze."
+    },
+    {
       "id": "settings_in_game",
       "screen": "settings",
       "form_id": 5,

@@ -6,12 +6,16 @@
 
 use crate::combat::{damage_row, EeCombatDamageRowIn, DAMAGE_COLUMNS};
 
-/// The base table (`gDamageTable`).
-pub const EE_COMBAT_DAMAGE_BASE: u32 = 0;
-/// The first difficulty twin (`gDamageTableScaled1`).
-pub const EE_COMBAT_DAMAGE_SCALED1: u32 = 1;
-/// The second difficulty twin (`gDamageTableScaled2`).
-pub const EE_COMBAT_DAMAGE_SCALED2: u32 = 2;
+/// One of the three damage tables.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DamageTable {
+    /// `gDamageTable`
+    Base,
+    /// The first difficulty twin (`gDamageTableScaled1`).
+    Scaled1,
+    /// The second difficulty twin (`gDamageTableScaled2`).
+    Scaled2,
+}
 
 type Row = [f32; DAMAGE_COLUMNS];
 
@@ -39,8 +43,8 @@ impl DamageTables {
     }
 
     /// The row of a table, `None` out of range.
-    pub fn row(&self, table: u32, row: usize) -> Option<&[f32; DAMAGE_COLUMNS]> {
-        self.tables.get(table as usize)?.get(row)
+    pub fn row(&self, table: DamageTable, row: usize) -> Option<&[f32; DAMAGE_COLUMNS]> {
+        self.tables[table as usize].get(row)
     }
 
     /// `gDamageTable[row][column]`; 0 for an index out of the table (where the C++ read past its arrays).
@@ -48,7 +52,7 @@ impl DamageTables {
         if row < 0 || column < 0 || column as usize >= DAMAGE_COLUMNS {
             return 0.0;
         }
-        self.row(EE_COMBAT_DAMAGE_BASE, row as usize).map_or(0.0, |r| r[column as usize])
+        self.row(DamageTable::Base, row as usize).map_or(0.0, |r| r[column as usize])
     }
 }
 
@@ -73,7 +77,7 @@ fn capture(
         for v in [scale, twin1, twin2] {
             rec.f32(v);
         }
-        for table in [EE_COMBAT_DAMAGE_BASE, EE_COMBAT_DAMAGE_SCALED1, EE_COMBAT_DAMAGE_SCALED2] {
+        for table in [DamageTable::Base, DamageTable::Scaled1, DamageTable::Scaled2] {
             for v in t.row(table, r).into_iter().flatten() {
                 rec.f32(*v);
             }
@@ -127,9 +131,9 @@ mod tests {
         assert_eq!(t.rows(), 3);
         for (r, percent) in rows().iter().enumerate() {
             let want = damage_row(&EeCombatDamageRowIn { percent: *percent, scale: 0.01, twin1: 0.75, twin2: 1.25 });
-            assert_eq!(t.row(EE_COMBAT_DAMAGE_BASE, r).unwrap(), &want.base);
-            assert_eq!(t.row(EE_COMBAT_DAMAGE_SCALED1, r).unwrap(), &want.scaled1);
-            assert_eq!(t.row(EE_COMBAT_DAMAGE_SCALED2, r).unwrap(), &want.scaled2);
+            assert_eq!(t.row(DamageTable::Base, r).unwrap(), &want.base);
+            assert_eq!(t.row(DamageTable::Scaled1, r).unwrap(), &want.scaled1);
+            assert_eq!(t.row(DamageTable::Scaled2, r).unwrap(), &want.scaled2);
             for c in 0..DAMAGE_COLUMNS {
                 assert_eq!(t.factor(r as i32, c as i32).to_bits(), want.base[c].to_bits());
             }
@@ -143,7 +147,7 @@ mod tests {
         assert_eq!(t.factor(0, -1), 0.0);
         assert_eq!(t.factor(3, 0), 0.0);
         assert_eq!(t.factor(0, DAMAGE_COLUMNS as i32), 0.0);
-        assert!(t.row(3, 0).is_none());
+        assert!(t.row(DamageTable::Base, 3).is_none());
     }
 
     #[test]
@@ -155,14 +159,14 @@ mod tests {
         let mut world = crate::World::new();
         tables.apply_in(&mut world);
         assert_eq!(world.unit_classes().damage.rows(), 3);
-        let row = world.unit_classes().damage.row(EE_COMBAT_DAMAGE_SCALED2, 1).copied().expect("row in range");
+        let row = world.unit_classes().damage.row(DamageTable::Scaled2, 1).copied().expect("row in range");
         assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
         assert_eq!(world.unit_classes().damage_factor(2, 7), rows[2][7] as f32 * 0.01);
-        assert!(world.unit_classes().damage.row(0, 3).is_none());
+        assert!(world.unit_classes().damage.row(DamageTable::Base, 3).is_none());
         prepare_damage_tables(&owner, &rows[..1], 0.01, 0.5, 2.0).apply_in(&mut world);
         assert_eq!(world.unit_classes().damage.rows(), 1);
         assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
-        assert!(world.unit_classes().damage.row(EE_COMBAT_DAMAGE_SCALED2, 1).is_none());
+        assert!(world.unit_classes().damage.row(DamageTable::Scaled2, 1).is_none());
         DamageTables::default().apply_in(&mut world);
         assert_eq!(world.unit_classes().damage.rows(), 0);
         assert_eq!(world.unit_classes().damage_factor(2, 7), 0.0);

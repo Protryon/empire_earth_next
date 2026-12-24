@@ -6,6 +6,7 @@
 //! made, 1-25 random calls and the destructor, comparing every effect and the members after each call.
 //! `golden_hud_ctl.txt` is the new side's log: per case its kind and arguments, per call its outermost host ops
 //! (`op a b answer|floats in|floats out`, pointers as `#k`), its result and the record after it.
+//! The cases of the first two went with those controls: the game has neither.
 
 use super::HudHost;
 

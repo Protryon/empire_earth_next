@@ -51,13 +51,17 @@ pub fn game_state_clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
 #[test]
 fn game_clear_keeps_the_catalog_until_database_teardown() {
     let sim_world = &mut ee_sim::World::new();
-    use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields, EE_AREA_EFFECT_HEALING};
+    use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields};
+    use ee_sim::tech_consts::EEAreaEffectKind;
     use ee_sim::world::heads::AreaEffectHead;
 
     let owner = crate::sim_world::WorldCell::isolated();
     let areas = &owner.shared().areas;
     let template = areas
-        .make_template(&EeAreaEffectData { mID: 1, mKind: EE_AREA_EFFECT_HEALING, ..Default::default() }, None)
+        .make_template(
+            &EeAreaEffectData { mID: 1, mKind: EEAreaEffectKind::kAreaEffectHealing as i32, ..Default::default() },
+            None,
+        )
         .unwrap();
     ({
         let w = &mut *sim_world;

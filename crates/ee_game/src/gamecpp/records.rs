@@ -533,11 +533,6 @@ pub fn player_in(world: &ee_sim::World, i: usize) -> Option<PlayerHandle> {
     *world.rts_record.mPlayers.get(i)?
 }
 
-/// [`player_in`] as a number, for the callers that other lanes are changing.
-pub fn player_at(world: &ee_sim::World, i: usize) -> P {
-    PlayerHandle::opt_raw(player_in(world, i))
-}
-
 pub fn current_player_in(world: &ee_sim::World) -> Option<PlayerHandle> {
     player_in(world, world.world_record.mCurrentPlayer as usize)
 }
@@ -574,7 +569,7 @@ mod tests {
         let removed = world.units_mut().remove(id).unwrap();
         let (next, next_handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         assert_ne!(next, id);
-        assert!(try_with_unit_in(handle as P, |_| (), &world).is_none());
+        assert!(try_with_unit_in(UnitHandle::from_u64(handle), |_| (), &world).is_none());
         assert!(read_unit_in(UnitKey::Id(id), |_, _| Some(()), &world).is_none());
         assert_eq!(arena_unit_id(next_handle, &world), Some(next));
         drop(removed);
@@ -637,21 +632,22 @@ mod tests {
         fn populate(
             cell: &crate::sim_world::WorldCell,
             (rts_id, hp, power): (u32, i32, i32),
-        ) -> (ee_sim::ids::UnitId, P, ee_sim::ids::UnitId, P) {
+        ) -> (ee_sim::ids::UnitId, UnitHandle, ee_sim::ids::UnitId, UnitHandle) {
             cell.update(std::panic::Location::caller(), |world| {
                 let mut source = Box::new(Unit::new(false));
                 source.rts.mUnitID = rts_id;
                 source.unit.mHitPoints = hp;
-                let (source_id, source_handle) = world.units_mut().insert(source, false);
+                let (source_id, _) = world.units_mut().insert(source, false);
 
                 let mut complex = Box::new(Unit::new(true));
                 complex.rts.mUnitID = rts_id + 1;
                 complex.complex.mPower = power;
-                let (complex_id, complex_handle) = world.units_mut().insert(complex, false);
+                let (complex_id, _) = world.units_mut().insert(complex, false);
 
                 world.units_mut().get_mut(source_id).unwrap().unit.mComplexUnit = Some(complex_id);
                 world.units_mut().get_mut(complex_id).unwrap().unit.mComplexUnit = Some(complex_id);
-                (source_id, source_handle as P, complex_id, complex_handle as P)
+                let [source, complex] = [source_id, complex_id].map(|id| world.units().key_of(id).unwrap());
+                (source_id, source, complex_id, complex)
             })
         }
 
@@ -724,7 +720,7 @@ mod tests {
             None
         );
         assert_eq!(
-            first.inspect(std::panic::Location::caller(), |world| try_with_unit_in(0u64, |u| u.unit.mHitPoints, world)),
+            first.inspect(std::panic::Location::caller(), |world| try_with_unit_in(None, |u| u.unit.mHitPoints, world)),
             None
         );
 
@@ -755,20 +751,20 @@ mod tests {
         );
         assert_eq!(
             first.inspect(std::panic::Location::caller(), |world| complex_unit(first_src, world)),
-            UnitHandle::from_raw(first_cx)
+            Some(first_cx)
         );
         assert_eq!(
             second.inspect(std::panic::Location::caller(), |world| complex_unit(second_src, world)),
-            UnitHandle::from_raw(second_cx)
+            Some(second_cx)
         );
         assert_eq!(second.inspect(std::panic::Location::caller(), |world| complex_unit(first_src, world)), None);
         assert_eq!(
             first.inspect(std::panic::Location::caller(), |world| world.units().key_of(first_src_id)),
-            UnitHandle::from_raw(first_src)
+            Some(first_src)
         );
         assert_eq!(
             second.inspect(std::panic::Location::caller(), |world| world.units().key_of(second_src_id)),
-            UnitHandle::from_raw(second_src)
+            Some(second_src)
         );
 
         first.update(std::panic::Location::caller(), |world| {
@@ -814,7 +810,7 @@ mod tests {
                 |target, power| {
                     target.complex.mPower = power;
                     target.complex.mCloaked = 3;
-                    target.as_handle() as P
+                    target.key().unwrap()
                 },
                 world,
             )

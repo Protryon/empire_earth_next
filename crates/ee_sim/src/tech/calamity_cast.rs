@@ -1,7 +1,7 @@
 //! Admission checks for calamity casts. Tests, including map and proximity
 //! queries, short-circuit in the order used by the simulation.
 
-use super::calamity_update::kind;
+use crate::game_ids::EECalamityEnum as Calamity;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EeCalamityOp {
@@ -27,7 +27,7 @@ pub(super) enum EeCalamityOp {
     ValidLocation,
     /// The class's `IsValidTarget(caster, the looked-up unit)`: ok.
     ValidTarget,
-    /// The target's flags (`EE_CALAMITY_TARGET_*`).
+    /// What the target is: target.
     TargetView,
     /// `EEMap::IsAreaOnMap(tile, value)`: ok.
     AreaOnMap,
@@ -82,7 +82,7 @@ impl EeCalamityCall {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct EeCalamityReply {
     pub ok: bool,
-    pub flags: u32,
+    pub target: TargetFacts,
     pub value: i32,
     pub id: u32,
     pub x: f32,
@@ -113,7 +113,7 @@ pub enum EeCalamityCastMode {
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct EeCalamityCast {
     pub mode: EeCalamityCastMode,
-    pub class_enum: i32,
+    pub class_enum: Option<Calamity>,
     pub x: u32,
     pub y: u32,
     /// `GetCost()`.
@@ -217,52 +217,44 @@ fn target<H: CastQueries>(h: &mut H) -> i32 {
     }
 }
 
-/// Target properties used for class-specific checks.
-pub const EE_CALAMITY_TARGET_ON_MAP: u32 = 1;
-pub const EE_CALAMITY_TARGET_IS_CASTER: u32 = 2;
-pub const EE_CALAMITY_TARGET_SAME_PLAYER: u32 = 4;
-pub const EE_CALAMITY_TARGET_ENEMY: u32 = 8;
-pub const EE_CALAMITY_TARGET_IN_SET: u32 = 16;
-pub const EE_CALAMITY_TARGET_FOUNDATION: u32 = 32;
-pub const EE_CALAMITY_TARGET_BUILT: u32 = 64;
-pub const EE_CALAMITY_TARGET_DISABLED: u32 = 128;
-pub const EE_CALAMITY_TARGET_VOLCANO: u32 = 256;
+/// What the class-specific checks ask of a target.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct TargetFacts {
+    pub on_map: bool,
+    pub is_caster: bool,
+    pub same_player: bool,
+    /// Its player is an enemy of the caster's.
+    pub enemy: bool,
+    /// Its type is in the class's unit set.
+    pub in_set: bool,
+    pub foundation: bool,
+    pub built: bool,
+    pub disabled: bool,
+    pub volcano: bool,
+}
 
 /// The class's `IsValidTarget(caster, target)` (the fire's and the plague's stay their functor's `CanInfect`, C++).
 pub(super) fn valid_target<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> bool {
-    let f = ask(h, EeCalamityOp::TargetView, 0, 0, 0.0, 0.0, 0.0, 0.0).flags;
-    let has = |b: u32| f & b != 0;
+    let target = ask(h, EeCalamityOp::TargetView, 0, 0, 0.0, 0.0, 0.0, 0.0).target;
     match c.class_enum {
-        kind::MORALE => has(EE_CALAMITY_TARGET_ON_MAP) && has(EE_CALAMITY_TARGET_IN_SET),
-        kind::TIME_WARP => {
-            has(EE_CALAMITY_TARGET_ON_MAP) && !has(EE_CALAMITY_TARGET_IS_CASTER) && has(EE_CALAMITY_TARGET_IN_SET)
+        Some(Calamity::kCalamityMorale) => target.on_map && target.in_set,
+        Some(Calamity::kCalamityTimeWarp) => target.on_map && !target.is_caster && target.in_set,
+        Some(Calamity::kCalamitySpecialAttack) => target.in_set && !target.same_player && target.enemy,
+        Some(Calamity::kCalamityConscription) => {
+            target.on_map && !target.is_caster && target.same_player && target.in_set
         }
-        kind::SPECIAL_ATTACK => {
-            has(EE_CALAMITY_TARGET_IN_SET) && !has(EE_CALAMITY_TARGET_SAME_PLAYER) && has(EE_CALAMITY_TARGET_ENEMY)
+        Some(Calamity::kCalamityLogicBomb) => {
+            target.on_map
+                && !target.same_player
+                && target.enemy
+                && !target.foundation
+                && target.built
+                && !target.disabled
+                && !target.volcano
+                && target.in_set
         }
-        kind::CONSCRIPTION => {
-            has(EE_CALAMITY_TARGET_ON_MAP)
-                && !has(EE_CALAMITY_TARGET_IS_CASTER)
-                && has(EE_CALAMITY_TARGET_SAME_PLAYER)
-                && has(EE_CALAMITY_TARGET_IN_SET)
-        }
-        kind::LOGIC_BOMB => {
-            has(EE_CALAMITY_TARGET_ON_MAP)
-                && !has(EE_CALAMITY_TARGET_SAME_PLAYER)
-                && has(EE_CALAMITY_TARGET_ENEMY)
-                && !has(EE_CALAMITY_TARGET_FOUNDATION)
-                && has(EE_CALAMITY_TARGET_BUILT)
-                && !has(EE_CALAMITY_TARGET_DISABLED)
-                && !has(EE_CALAMITY_TARGET_VOLCANO)
-                && has(EE_CALAMITY_TARGET_IN_SET)
-        }
-        kind::DROP_OBJECT => {
-            has(EE_CALAMITY_TARGET_ON_MAP)
-                && !has(EE_CALAMITY_TARGET_SAME_PLAYER)
-                && has(EE_CALAMITY_TARGET_ENEMY)
-                && !has(EE_CALAMITY_TARGET_FOUNDATION)
-                && has(EE_CALAMITY_TARGET_BUILT)
-                && has(EE_CALAMITY_TARGET_IN_SET)
+        Some(Calamity::kCalamityDropObject) => {
+            target.on_map && !target.same_player && target.enemy && !target.foundation && target.built && target.in_set
         }
         _ => false,
     }
@@ -272,10 +264,13 @@ pub(super) fn valid_target<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> boo
 pub(super) fn valid_location<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> bool {
     let (x, y) = (c.x as i32, c.y as i32);
     match c.class_enum {
-        kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL | kind::LEPROSY => {
-            ask_tile(h, EeCalamityOp::AreaOnMap, x, y, (c.radius.wrapping_add(1) / 2) as i32).ok
-        }
-        kind::EARTHQUAKE => {
+        Some(
+            Calamity::kCalamityAreaEffect
+            | Calamity::kCalamityAEExtraDamage
+            | Calamity::kCalamityAEMindControl
+            | Calamity::kCalamityLeprosy,
+        ) => ask_tile(h, EeCalamityOp::AreaOnMap, x, y, (c.radius.wrapping_add(1) / 2) as i32).ok,
+        Some(Calamity::kCalamityEarthquake) => {
             if !ask_tile(h, EeCalamityOp::ValidTile, x, y, 0).ok {
                 return false;
             }
@@ -285,7 +280,7 @@ pub(super) fn valid_location<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> b
             }
             true
         }
-        kind::HURRICANE => {
+        Some(Calamity::kCalamityHurricane) => {
             if c.over_water && !ask_tile(h, EeCalamityOp::TileBlocked, x, y, 0).ok {
                 return false;
             }
@@ -308,11 +303,11 @@ pub(super) fn valid_location<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> b
             }
             true
         }
-        kind::METEOR_STORM => {
+        Some(Calamity::kCalamityMeteorStorm) => {
             let tile = ask_tile(h, EeCalamityOp::TerrainType, x, y, 0);
             tile.ok && tile.value == c.space_terrain
         }
-        kind::VOLCANO => {
+        Some(Calamity::kCalamityVolcano) => {
             let size = ask(h, EeCalamityOp::TileSize, 0, 0, 0.0, 0.0, 0.0, 0.0).value;
             // `inX - theSize / 2`: unsigned, then a long
             let start_x = (c.x.wrapping_sub((size / 2) as u32)) as i32;
@@ -335,10 +330,10 @@ pub(super) fn valid_location<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> b
             }
             result
         }
-        kind::TELEPORT => {
+        Some(Calamity::kCalamityTeleport) => {
             !ask_tile(h, EeCalamityOp::TileBlocked, x, y, 0).ok && ask_tile(h, EeCalamityOp::AreaOnMap, x, y, 2).ok
         }
-        kind::SPECIAL_LOCATION => {
+        Some(Calamity::kCalamitySpecialLocation) => {
             if ask(h, EeCalamityOp::CasterIsRadioMan, 0, 0, 0.0, 0.0, 0.0, 0.0).ok {
                 ask_tile(h, EeCalamityOp::TileFree, x, y, 0).ok
             } else {
@@ -393,10 +388,10 @@ mod tests {
         EeCalamityReply { value: v, ..Default::default() }
     }
 
-    fn cast(mode: EeCalamityCastMode, class_enum: i32) -> EeCalamityCast {
+    fn cast(mode: EeCalamityCastMode, class_enum: Calamity) -> EeCalamityCast {
         EeCalamityCast {
             mode,
-            class_enum,
+            class_enum: Some(class_enum),
             x: 4,
             y: 5,
             cost: 10,
@@ -412,7 +407,7 @@ mod tests {
 
     #[test]
     fn the_base_needs_a_living_caster_with_power_and_sight() {
-        let c = cast(EeCalamityCastMode::Base, kind::EARTHQUAKE);
+        let c = cast(EeCalamityCastMode::Base, Calamity::kCalamityEarthquake);
         let mut h = Host::default();
         h.set(EeCalamityOp::CasterPlayerIndex, value(2));
         h.set(EeCalamityOp::CasterHitPoints, value(5));
@@ -433,7 +428,10 @@ mod tests {
         h.set(EeCalamityOp::TileExists, yes());
         assert_eq!(can_cast_at(&mut h, &EeCalamityCast { has_caster: false, ..c }), 0);
         assert_eq!(h.log, vec![EeCalamityOp::TileExists, EeCalamityOp::AreaEffect]);
-        assert_eq!(can_cast_at(&mut Host::default(), &cast(EeCalamityCastMode::Global, kind::CLOAKING)), 0);
+        assert_eq!(
+            can_cast_at(&mut Host::default(), &cast(EeCalamityCastMode::Global, Calamity::kCalamityCloaking)),
+            0
+        );
     }
 
     fn allowed() -> Host {
@@ -450,14 +448,14 @@ mod tests {
             ..cast(mode, class_enum)
         };
         let mut h = allowed();
-        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Location, kind::TELEPORT)), 1);
+        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Location, Calamity::kCalamityTeleport)), 1);
         h.set(EeCalamityOp::ValidLocation, yes());
-        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Location, kind::TELEPORT)), 0);
+        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Location, Calamity::kCalamityTeleport)), 0);
         let mut h = allowed();
         h.set(EeCalamityOp::TargetLookup, yes());
-        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Unit, kind::MORALE)), 1);
+        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Unit, Calamity::kCalamityMorale)), 1);
         h.set(EeCalamityOp::ValidTarget, yes());
-        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Unit, kind::MORALE)), 0);
+        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Unit, Calamity::kCalamityMorale)), 0);
         // the special attack ignores the area effects
         let mut h = allowed();
         h.set(EeCalamityOp::AreaEffect, yes());
@@ -465,7 +463,7 @@ mod tests {
         h.set(EeCalamityOp::ValidTarget, yes());
         let c = EeCalamityCast {
             blocked_by_immunity: true,
-            ..nature(EeCalamityCastMode::SpecialAttack, kind::SPECIAL_ATTACK)
+            ..nature(EeCalamityCastMode::SpecialAttack, Calamity::kCalamitySpecialAttack)
         };
         assert_eq!(can_cast_at(&mut h, &c), 0);
         assert_eq!(can_cast_at(&mut h, &EeCalamityCast { mode: EeCalamityCastMode::Unit, ..c }), 2);
@@ -473,36 +471,33 @@ mod tests {
 
     #[test]
     fn targets_by_class() {
-        let flags = |f| EeCalamityReply { flags: f, ..Default::default() };
-        let enemy =
-            EE_CALAMITY_TARGET_ON_MAP | EE_CALAMITY_TARGET_ENEMY | EE_CALAMITY_TARGET_IN_SET | EE_CALAMITY_TARGET_BUILT;
-        let check = |class_enum, f| {
+        let enemy = TargetFacts { on_map: true, enemy: true, in_set: true, built: true, ..Default::default() };
+        let check = |class_enum, target| {
             let mut h = Host::default();
-            h.set(EeCalamityOp::TargetView, flags(f));
+            h.set(EeCalamityOp::TargetView, EeCalamityReply { target, ..Default::default() });
             valid_target(&mut h, &cast(EeCalamityCastMode::Unit, class_enum))
         };
-        assert!(check(kind::LOGIC_BOMB, enemy));
-        assert!(!check(kind::LOGIC_BOMB, enemy | EE_CALAMITY_TARGET_DISABLED));
-        assert!(!check(kind::LOGIC_BOMB, enemy | EE_CALAMITY_TARGET_VOLCANO));
-        assert!(check(kind::DROP_OBJECT, enemy | EE_CALAMITY_TARGET_DISABLED));
-        assert!(!check(kind::DROP_OBJECT, enemy | EE_CALAMITY_TARGET_FOUNDATION));
-        assert!(check(kind::SPECIAL_ATTACK, EE_CALAMITY_TARGET_ENEMY | EE_CALAMITY_TARGET_IN_SET));
-        assert!(!check(
-            kind::SPECIAL_ATTACK,
-            EE_CALAMITY_TARGET_ENEMY | EE_CALAMITY_TARGET_IN_SET | EE_CALAMITY_TARGET_SAME_PLAYER
-        ));
-        let own = EE_CALAMITY_TARGET_ON_MAP | EE_CALAMITY_TARGET_SAME_PLAYER | EE_CALAMITY_TARGET_IN_SET;
-        assert!(check(kind::CONSCRIPTION, own));
-        assert!(!check(kind::CONSCRIPTION, own | EE_CALAMITY_TARGET_IS_CASTER));
-        assert!(check(kind::TIME_WARP, own));
-        assert!(!check(kind::TIME_WARP, own | EE_CALAMITY_TARGET_IS_CASTER));
-        assert!(check(kind::MORALE, EE_CALAMITY_TARGET_ON_MAP | EE_CALAMITY_TARGET_IN_SET));
-        assert!(!check(kind::MORALE, EE_CALAMITY_TARGET_IN_SET));
+        assert!(check(Calamity::kCalamityLogicBomb, enemy));
+        assert!(!check(Calamity::kCalamityLogicBomb, TargetFacts { disabled: true, ..enemy }));
+        assert!(!check(Calamity::kCalamityLogicBomb, TargetFacts { volcano: true, ..enemy }));
+        assert!(check(Calamity::kCalamityDropObject, TargetFacts { disabled: true, ..enemy }));
+        assert!(!check(Calamity::kCalamityDropObject, TargetFacts { foundation: true, ..enemy }));
+        let struck = TargetFacts { enemy: true, in_set: true, ..Default::default() };
+        assert!(check(Calamity::kCalamitySpecialAttack, struck));
+        assert!(!check(Calamity::kCalamitySpecialAttack, TargetFacts { same_player: true, ..struck }));
+        let own = TargetFacts { on_map: true, same_player: true, in_set: true, ..Default::default() };
+        assert!(check(Calamity::kCalamityConscription, own));
+        assert!(!check(Calamity::kCalamityConscription, TargetFacts { is_caster: true, ..own }));
+        assert!(check(Calamity::kCalamityTimeWarp, own));
+        assert!(!check(Calamity::kCalamityTimeWarp, TargetFacts { is_caster: true, ..own }));
+        let listed = TargetFacts { in_set: true, ..Default::default() };
+        assert!(check(Calamity::kCalamityMorale, TargetFacts { on_map: true, ..listed }));
+        assert!(!check(Calamity::kCalamityMorale, listed));
     }
 
     #[test]
     fn locations_by_class() {
-        let base = cast(EeCalamityCastMode::Location, kind::AREA_EFFECT);
+        let base = cast(EeCalamityCastMode::Location, Calamity::kCalamityAreaEffect);
         // the area effects: the area of half the radius, rounded up, on the map
         let mut h = Host::default();
         h.set_tile(EeCalamityOp::AreaOnMap, 4, 5, yes());
@@ -513,12 +508,12 @@ mod tests {
         h.set(EeCalamityOp::SpaceMap, yes());
         h.set(EeCalamityOp::CasterContinent, value(3));
         h.set(EeCalamityOp::TileContinent, value(4));
-        let quake = EeCalamityCast { class_enum: kind::EARTHQUAKE, ..base };
+        let quake = EeCalamityCast { class_enum: Some(Calamity::kCalamityEarthquake), ..base };
         assert!(!valid_location(&mut h, &quake));
         h.set(EeCalamityOp::TileContinent, value(3));
         assert!(valid_location(&mut h, &quake));
         // the hurricane: no other storm near
-        let storm = EeCalamityCast { class_enum: kind::HURRICANE, area: 3, ..base };
+        let storm = EeCalamityCast { class_enum: Some(Calamity::kCalamityHurricane), area: 3, ..base };
         let mut h = Host::default();
         h.set(EeCalamityOp::AreaOnMap, yes());
         h.set(EeCalamityOp::UnitsNear, EeCalamityReply { value: 2, id: 2, ..Default::default() });
@@ -529,7 +524,7 @@ mod tests {
         assert!(!valid_location(&mut h, &storm));
         assert!(!valid_location(&mut Host::default(), &EeCalamityCast { over_water: true, ..storm }));
         // the volcano: its whole footprint (size 3 at (4, 5): tiles 3..5 x 4..6), the edge refused
-        let volcano = EeCalamityCast { class_enum: kind::VOLCANO, ..base };
+        let volcano = EeCalamityCast { class_enum: Some(Calamity::kCalamityVolcano), ..base };
         let mut h = Host::default();
         h.set(EeCalamityOp::TileSize, value(3));
         h.set(EeCalamityOp::TileExists, yes());
@@ -539,15 +534,15 @@ mod tests {
         h.set_tile(EeCalamityOp::EdgeTile, 5, 6, yes());
         assert!(!valid_location(&mut h, &volcano));
         // the meteor storm: space tiles only
-        let meteor = EeCalamityCast { class_enum: kind::METEOR_STORM, space_terrain: 9, ..base };
+        let meteor = EeCalamityCast { class_enum: Some(Calamity::kCalamityMeteorStorm), space_terrain: 9, ..base };
         let mut h = Host::default();
         h.set(EeCalamityOp::TerrainType, EeCalamityReply { ok: true, value: 9, ..Default::default() });
         assert!(valid_location(&mut h, &meteor));
         // the teleport: free and with room; the special location: a radio man needs a free tile
         let mut h = Host::default();
         h.set(EeCalamityOp::AreaOnMap, yes());
-        assert!(valid_location(&mut h, &EeCalamityCast { class_enum: kind::TELEPORT, ..base }));
-        let special = EeCalamityCast { class_enum: kind::SPECIAL_LOCATION, ..base };
+        assert!(valid_location(&mut h, &EeCalamityCast { class_enum: Some(Calamity::kCalamityTeleport), ..base }));
+        let special = EeCalamityCast { class_enum: Some(Calamity::kCalamitySpecialLocation), ..base };
         assert!(valid_location(&mut Host::default(), &special));
         let mut h = Host::default();
         h.set(EeCalamityOp::CasterIsRadioMan, yes());

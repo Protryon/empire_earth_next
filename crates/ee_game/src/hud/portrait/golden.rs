@@ -10,6 +10,7 @@
 //! `op a b answer|floats in|floats out|text` (units and nodes as stable handles).
 
 use super::{replay::*, *};
+use ee_sim::tech_tree_ids::EETechTreeTechID;
 
 const NO_TECHNOLOGY: i64 = EETechTreeTechID::kTechNone as i64;
 

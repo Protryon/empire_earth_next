@@ -49,6 +49,8 @@ impl Command {
         }
     }
 
+    /// Its number, for the recorded cases.
+    #[cfg(test)]
     pub(crate) fn number(self) -> u32 {
         match self {
             Self::Adjust { slider, .. } => 0x1601 + slider as u32,

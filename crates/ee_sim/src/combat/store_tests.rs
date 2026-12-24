@@ -36,8 +36,8 @@ fn complex(object: Option<UnitHandle>, id: u32, player: Option<PlayerHandle>) ->
         object,
         player,
         id,
-        object_kind: EE_COMBAT_STORED_COMPLEX_UNIT,
-        complex: EE_COMBAT_STORED_COMPLEX_SELF,
+        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        complex: StoredComplex::Itself,
         goal_kind: -1,
         unit_type: Some(0x10),
         category: 3,
@@ -306,7 +306,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let mut unit1 = Box::new(Unit::new(true));
     unit1.rts.mUnitID = 101;
     unit1.rts.mPlayer = Some(p1);
-    unit1.rts.mObjectKind.mValue = EE_COMBAT_STORED_COMPLEX_UNIT;
+    unit1.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit1.rts.mTileX = 15;
     unit1.rts.mTileY = 25;
     unit1.unit.mHitPoints = 180;
@@ -326,7 +326,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let mut unit2 = Box::new(Unit::new(true));
     unit2.rts.mUnitID = 202;
     unit2.rts.mPlayer = Some(p2);
-    unit2.rts.mObjectKind.mValue = EE_COMBAT_STORED_COMPLEX_UNIT;
+    unit2.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit2.rts.mTileX = 16;
     unit2.rts.mTileY = 26;
     unit2.unit.mHitPoints = 90;

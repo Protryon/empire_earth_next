@@ -436,7 +436,59 @@ Eleven number forms had no caller left and are gone: `records::unit_handle_opt`,
 
 Still numbers: `records::player_at`, `map::local_player` and `map::world_unit` (the frame setup and the live tests' driver call them), the players of `mf_label_player_color` and `mf_wonder_print`, the gate placement's class, the tech tree and the media handles.
 
-## Fifteenth round: names for the numbers of the forms and the HUD
+## Fifteenth round: the numbered constants of combat and tech
+
+December 23, on `rust-paths1-consts`.
+
+| Was | Now |
+| --- | --- |
+| The outcomes, sources and kinds in combat's recorded cases, as `EE_COMBAT_*` and `HR`/`SO`/`XR`/`XA` numbers | an enum for each. `plain_case!` (`combat/capture.rs`) turns a recorded number into its case |
+| The triggers, actions and categories that combat compares, as copies of their numbers | `EEUnitTriggerID`, `EEUnitActionID`, `EEUnitCategory`, `EEUnitGoalKind` |
+| A contagion's kind, targets and flags; a cast's targets | `FunctorKind`, `TargetKind` and `bool` |
+| An area effect's kind, what it changes and whom it reaches | `EEAreaEffectKind`, `AreaModify`, `PlayerRelation` |
+| A calamity's kind, in three lists of numbers | `EECalamityEnum` |
+| Why a unit is disabled (0x0f, 0x10, 0x1a, 0x1c) and the area effect of a cloaked capitol (0x2e) | the rows of `dbcalamity` and `dbareaeffect` in `ee_data::known`, which `check` compares with the data |
+| A technology's kind (3 repeatable, 4 a wonder, 5 a calamity, ...) and its effects' kinds | `EETechKind` and `EETechEffectKind`, asked with `kind()` |
+| What a research answers: 0, 2 or 9 | `ResearchResult` |
+| How the civilization files read: 0, 9 or 0x12 | `ee_base::fs::Result` |
+| Copies of string numbers | `ee_base::string_ids` |
+
+- `with_from_id!` (`ee_sim/src/numbered.rs`) writes an enum together with its `from_id`. A record of the data keeps its number, and a number that names no case is `None`: the code then does what it did for an unknown number. "No calamity" and "no area effect" are `None` too.
+- Tests pin the numbers that a save, a message, a mod, a table or a capture holds: `the_recorded_cases_keep_their_numbers`, `the_area_effect_kinds_keep_their_numbers`, `the_calamities_keep_their_numbers`, `the_kinds_keep_their_numbers`, `the_results_keep_their_numbers` and `a_number_finds_its_case_or_none`.
+- One old test case is gone: the parameters of a contagion of no kind, which cannot be written any more.
+- Numbers that stay: single values with a name of their own (limits, times, bit masks, the coordinate off the map, "no technology"), the two animations and the unit set that the shots name, and the codes of the save files in `tech/nodes.rs`, which go with the save path's lane.
+- The same numbers stand in `units/`, `cp/`, `ee_render` and `ee_game`: the categories in about 25 files, 0x1a and 0x1c for a unit in a spell in 9 places (`is_in_a_spell` answers it now), the kinds of technologies in 6.
+
+```
+git grep -hP '^\s*(pub(\([a-z: ]+\))? )?const \w+: *[ui](8|16|32|64|size) = ' <commit> -- \
+    crates/ee_sim/src/combat crates/ee_sim/src/tech | grep -vc 'known::\|from_le_bytes'
+```
+
+It counts 300 before (`6fde770b08`) and 47 after.
+
+## Sixteenth round: the lobby's options and slots
+
+December 23, on `rust-lobby-consts`.
+
+| Was | Now |
+| --- | --- |
+| An option of the lobby as a number from 0 to 18, in three tables (the messages, the form, the saved game) | `ee_sim::app::options_fields::LobbyOption`, whose `set` is the one place that writes an option |
+| The value of a slot that a message or a redraw names, 0 to 6, and 8 for the whole row | `SlotField`, and `Option<SlotField>` for a redraw |
+| What a slot holds, 0 to 4 | `PlayerKind`. The options keep the saved number: `EeAppOptionsPlayerFields::kind` reads it, and `Unknown` stands for the ones past the list |
+| The rows of the setup: their type menus, the lines of a menu, the label's text, and pairs of 0 and 1 for a control and its label | `TypeMenu`, whose lines each name their kind, `SlotText`, `RowControl`, `Shown` |
+| How an option shows, what the game is made from, the messages of the start check | `OptionRow`, `GameSource`, `StartProblem` |
+| The loading screen's own copy of the kinds | `PlayerKind` |
+| A rule by a table's number and an index | `LobbyRule` |
+| Where a slot or the options are read, 0 to 3; the lock on the options, 0 to 3 | `LobbySource`; `OptionsLock` with a call to take it and one to let it go |
+| A file to check as a text of its name and folder, and the answer 0 to 3 | `LobbyHost::check_file` and `LoadOutcome` |
+| The lobby's 36 events, and the event on a control or on the load screen, 0 for none | `LobbyEvent` in `MenuEvent::Lobby`, and an `Option` of it. The boot question's two answers are a call |
+
+- The numbers of `LobbyOption`, `SlotField` and `PlayerKind` are sent or saved. Tests pin them.
+- `mLoadType` is still a number in the options and in `gamecpp`.
+- The menus' events are given to the game by number (the live tests, the simulation driver), but only tests ask an event for its number now.
+- Numbers that stay: the setup's control ids, which are keys of `dbuicontrols`, of the recording and of the live tests' commands; the string ids; and the recorded calls' numbers, which only tests have.
+
+## Seventeenth round: names for the numbers of the forms and the HUD
 
 December 23, on `rust-ops2-next4`. Numbered constants in `hud`, `menu`, `ui_runtime` and `input` that are not numbers of recorded cases: 375 before, 86 after.
 
@@ -452,7 +504,7 @@ December 23, on `rust-ops2-next4`. Numbered constants in `hud`, `menu`, `ui_runt
 - Three tests that compared the HUD's copies with the headers went with the copies. The check of the control types stays.
 - The 86 that are left are listed under "The constants that are left".
 
-## Sixteenth round: ui_host's thread locals
+## Eighteenth round: ui_host's thread locals
 
 `tools/port/game_statics.py` counted eight `thread_local!` blocks in `ui_host` with fifteen statics; one is left, the
 recorder's thread number in `sgvw.rs`. `input` lost one block with two statics.
@@ -472,7 +524,7 @@ recorder's thread number in `sgvw.rs`. `input` lost one block with two statics.
 What is left in `menu`, `lobby`, `editor`, `iced_ui` and `input/camera_ffi.rs` is state of the UI thread kept by the
 module that uses it, as the forms and the hot keys are since the interface step.
 
-## Seventeenth round: what outlives a game
+## Nineteenth round: what outlives a game
 
 December 23, on `rust-ops2-next6`. All 31 `thread_local!` blocks that `game_statics.py` counts, read for one question:
 does a value survive the end of a game, a load or the lobby, and is that meant? From reading the code; the three fixes
@@ -480,7 +532,7 @@ have tests.
 
 | State | Lives | Meant |
 | --- | --- | --- |
-| The orders given with Shift (`input`, now in the main form) | outlived the game | No. Fixed in the sixteenth round, tested in this one |
+| The orders given with Shift (`input`, now in the main form) | outlived the game | No. Fixed in the eighteenth round, tested in this one |
 | The settings' music (`menu/settings_form_ffi.rs` and its model) | silent in a game; the end of a game closed the form without the Cancel or OK that undoes it | No. Each opening starts with the form's music |
 | The launch of a lobby game (`lobby_launch.rs`) | went on after the player left the lobby or its game room | No. Leaving gives it up, with its session and its relay |
 | The settings' "opened in a game" | until the next opening is done | Yes. Nothing reads it while the form is closed or opening |
@@ -517,7 +569,7 @@ when the launch goes on. `lan_game.py --leave-launch back|dissolve|close` plays 
 | Cells of a frame and colours of the mini map | 8 | Indexes into a picture and a palette |
 | The settings' "Custom", any checksum, a line for help only, the first event of the main game | 4 | One value with a meaning of its own |
 
-### Eighteenth round: the last 42 that could go
+## Twentieth round: the last 42 that could go
 
 - The settings' controls that the port adds stand in one table (`ADDED_CONTROLS`) with what the game reads of them. The
   toolkit's places and the lobby form's engine column are in the replay of the C++ manager.

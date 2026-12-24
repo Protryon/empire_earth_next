@@ -855,11 +855,12 @@ pub(crate) fn sbt_calamity_cost(calamity: u32, sim_world: &ee_sim::World) -> i64
     let class = class.and_then(|class| sim_world.calamity_class_records.get(class));
     class.map_or(0, |class| class.fields.mCost as i64)
 }
-pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    let Some(calamity) = rec.o.mCalamity else { return 0 };
-    let class =
-        CalamityClassHandle::from_raw(calamity.get()).and_then(|class| sim_world.calamity_class_records.get(class));
-    class.map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.fields.mClassEnum) as i32 as i64)
+pub(crate) fn mf_calamity_target_kind(
+    rec: &FormCallHead,
+    sim_world: &ee_sim::World,
+) -> Option<ee_sim::tech::calamity_class::TargetKind> {
+    let class = CalamityClassHandle::from_raw(rec.o.mCalamity?.get())?;
+    sim_world.calamity_class_records.get(class)?.fields.mClassEnum.map(ee_sim::tech::calamity_class::target_kind)
 }
 pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: bool, sim_world: &ee_sim::World) -> i64 {
     let player = r::current_player_in(sim_world);

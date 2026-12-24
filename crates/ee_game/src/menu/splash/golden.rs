@@ -39,7 +39,7 @@ impl SplashHost for World {
     }
     fn slot(&mut self, index: u32, _: &mut ee_sim::World) -> SplashSlot {
         let (kind, _, local, _) = &self.slots[index as usize];
-        SplashSlot { kind: (*kind as u8).into(), local: *local }
+        SplashSlot { kind: PlayerKind::from_number(*kind as u32), local: *local }
     }
     fn set_local_row(&mut self, row: u32, _: &mut ee_sim::World) {
         self.local = row as i64;

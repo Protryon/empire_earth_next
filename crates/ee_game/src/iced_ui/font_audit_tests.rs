@@ -16,6 +16,7 @@ use super::super::{
 };
 use crate::editor::editor_groups::EditorPage;
 use crate::menu::settings_ids::{SettingsId, SettingsTab};
+use ee_sim::app::options_fields::PlayerKind;
 
 type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
 
@@ -131,30 +132,18 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
         request: crate::lobby::lobby_form::LobbyCall,
         _sim_world: &mut ee_sim::World,
     ) -> u32 {
-        let (op, [a, ..]) = request.host_fields();
-
-        use crate::lobby::lobby_form::*;
-        if op == EE_SCREENS_GAME_LE_RULE {
-            match a {
-                EE_SCREENS_LE_RULE_MAP_SIZES => 2,
-                EE_SCREENS_LE_RULE_MAP_SIZE_NAME => 20501,
-                EE_SCREENS_LE_RULE_GENERATORS => 2,
-                EE_SCREENS_LE_RULE_RESOURCE_LEVELS => 2,
-                EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME => 30116,
-                EE_SCREENS_LE_RULE_UNIT_LIMITS => 4,
-                EE_SCREENS_LE_RULE_UNIT_LIMIT => 400,
-                EE_SCREENS_LE_RULE_WONDERS_MAXIMUM => 3,
-                EE_SCREENS_LE_RULE_VARIANTS => 1,
-                EE_SCREENS_LE_RULE_VARIANT_SELECTABLE => 1,
-                EE_SCREENS_LE_RULE_VARIANT_NAME => 30248,
-                EE_SCREENS_LE_RULE_DIFFICULTIES => 2,
-                EE_SCREENS_LE_RULE_DIFFICULTY_NAME => 30248,
-                EE_SCREENS_LE_RULE_SPEEDS => 2,
-                EE_SCREENS_LE_RULE_SPEED_NAME => 30248,
-                _ => 0,
-            }
-        } else {
-            0
+        use crate::lobby::lobby_form::{LobbyCall, LobbyRule::*};
+        let LobbyCall::Rule(rule) = request else { return 0 };
+        match rule {
+            MapSizes | Generators | ResourceLevels | Difficulties | Speeds => 2,
+            MapSizeName(_) => 20501,
+            ResourceLevelName(_) => 30116,
+            UnitLimits => 4,
+            UnitLimit(_) => 400,
+            WondersMaximum => 3,
+            Variants | VariantSelectable(_) => 1,
+            VariantName(_) | DifficultyName(_) | SpeedName(_) => 30248,
+            DefaultColour(_) | StartingCitizens => 0,
         }
     }
     fn close_form(&mut self) {
@@ -182,8 +171,16 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
         _target: crate::lobby::lobby_form::TextTarget,
         _text: &[u8],
         _sim_world: &mut ee_sim::World,
-    ) -> u32 {
-        0
+    ) {
+    }
+    fn check_file(
+        &mut self,
+        _load: crate::lobby::lobby_form::LobbyLoad,
+        _file: &[u8],
+        _directory: &[u8],
+        _sim_world: &mut ee_sim::World,
+    ) -> crate::lobby::lobby_form::LoadOutcome {
+        panic!("unexpected file check while reading snapshot")
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
         self.real_str(id).into_bytes()
@@ -193,12 +190,12 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
     }
     fn player(
         &mut self,
-        _source: u32,
+        _source: crate::lobby::lobby_form::LobbySource,
         index: u32,
         _sim_world: &ee_sim::World,
     ) -> crate::lobby::lobby_form::LobbyPlayer {
         let mut p = crate::lobby::lobby_form::LobbyPlayer::default();
-        p.r.kind = if index == 0 { 1 } else { 0 };
+        p.r.kind = if index == 0 { PlayerKind::Human } else { PlayerKind::Computer };
         p.r.is_local = index == 0;
         p.r.citizens = 5;
         p.name = if index == 0 { b"Augustus".to_vec() } else { format!("CPU {}", index + 1).into_bytes() };
@@ -206,7 +203,7 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
     }
     fn put_player(
         &mut self,
-        _source: u32,
+        _source: crate::lobby::lobby_form::LobbySource,
         _index: u32,
         _player: &crate::lobby::lobby_form::LobbyPlayer,
         _sim_world: &ee_sim::World,
@@ -214,7 +211,7 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
     }
     fn options(
         &mut self,
-        _source: u32,
+        _source: crate::lobby::lobby_form::LobbySource,
         _sim_world: &ee_sim::World,
     ) -> crate::lobby::lobby_form::EeScreensLobbyOptionsRecord {
         crate::lobby::lobby_form::EeScreensLobbyOptionsRecord::default()

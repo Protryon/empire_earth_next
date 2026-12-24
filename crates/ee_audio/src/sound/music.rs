@@ -11,7 +11,7 @@
 
 use ee_base::random::float_to_long;
 
-use crate::sound::conductor::{ConductorError, Embellishment};
+use crate::sound::conductor::{ConductorError, Embellishment, ScoreId};
 
 /// An `EEMusicObject` handle (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,8 +58,8 @@ pub trait Host {
     // the manager's members
     fn music(&self) -> Option<Song>;
     fn set_music(&mut self, s: Option<Song>);
-    fn score_id(&self) -> i32;
-    fn set_score_id(&mut self, id: i32);
+    fn score_id(&self) -> Option<ScoreId>;
+    fn set_score_id(&mut self, id: Option<ScoreId>);
     fn state(&self) -> State;
     fn set_state(&mut self, s: State);
     fn intensity_delay(&self) -> u32;
@@ -85,8 +85,8 @@ pub trait Host {
     fn random_song(&mut self, epoch: i32) -> Option<Song>;
     /// `song->LoadScore()` (its result is not looked at).
     fn song_load(&mut self, s: Song);
-    /// `song->mScoreID`.
-    fn song_score_id(&self, s: Song) -> i32;
+    /// `song->mScoreID` (None: its score did not load).
+    fn song_score_id(&self, s: Song) -> Option<ScoreId>;
     /// `song->UnloadScore()`: [`ConductorError::Busy`] while its score plays (try again).
     fn song_unload(&mut self, s: Song) -> Result<(), ConductorError>;
     /// The song's reverb: gain, high-frequency RT ratio, mix, time.
@@ -96,12 +96,12 @@ pub trait Host {
     fn volume(&self) -> f32;
     fn set_volume(&mut self, v: f32);
     fn stop(&mut self);
-    fn score(&mut self, id: i32) -> Option<Self::Score>;
+    fn score(&mut self, id: Option<ScoreId>) -> Option<Self::Score>;
     fn set_repeat_count(&mut self, s: Self::Score, count: u32);
     fn conductor_set_intensity(&mut self, intensity: u32, immediate: bool);
     fn set_reverb_style(&mut self, reverb: [f32; 4]);
-    fn play(&mut self, id: i32);
-    fn transition_to(&mut self, id: i32, pattern: Embellishment);
+    fn play(&mut self, id: Option<ScoreId>);
+    fn transition_to(&mut self, id: Option<ScoreId>, pattern: Embellishment);
     /// `gConductor->GetConductor().SetIntensity` (the intensity step goes through the global mixer's conductor,
     /// the same object in the game).
     fn global_set_intensity(&mut self, intensity: u32, immediate: bool);
