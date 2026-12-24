@@ -49139,3 +49139,29 @@ first, its stack walk can fault again before ASan can resolve the original acces
   old numbers (constants looked up in the old tree), in the same order. It cleared 761 hunks and left 13 to read.
 - **A test that passes does not show that its numbers were converted rightly.** Run such a comparison after every
   change of numbers to names.
+
+## Powers aimed at a unit were never cast (2026-12-24)
+
+- **Seen:** a game that lets every caster use its power (EE-SIM, `sim_oracle.py crossings`). The order was accepted, the
+  caster walked into range and turned to its target, and then went idle with all its power.
+- **Which:** fire, plague, nano virus, shield battery, time warp, logic bomb, SAS bomb, conscription, and the special
+  attacks (the capital ship's weapon, flaming arrows, the pilum). For people and computer players alike.
+- **Why:** the caster's script asks `CalamityTargetStillValid` right before `CastCalamity`. The original called the base
+  class there by name (`theClass->EECalamityClass::CanCastAt(..., NULL)`): the caster lives and has the power, the
+  order's tile is in sight and not protected. d617a079e6 (18 November) folded the three base classes into
+  `EECalamityClass`, whose `CanCastAt` then ran the rule of the class's kind. The call by name still compiled, but it
+  meant something else: "is NULL a good target?", and the answer was always no.
+- **Fix:** `Cast::of_any_class` asks the common part only. The order is still checked with its target.
+- **What the original does not ask at that moment:** the target. One that died, left the map or cloaked is caught just
+  before (`EnemyUnitDestroyed`); one that is gone from the world by the cast itself. One that changed its owner or walked
+  off the order's tile is hit. The port does the same.
+- **When classes are folded, look for calls that name a base** (`object->Base::Method()`). They asked for the base on
+  purpose, and no compiler reports them.
+- **No comparison game showed it,** because the same mistake was in both programs and no computer player used such a power.
+  The usual games (seeds 2-4, late 3 and 5) are the same to the end with the fix. "Accepted" is not "done": check that
+  the power fell and the target felt it.
+- **Checked in EE-SIM:** both players cast each of them on a unit but two, flaming arrows (it needs a civilization's
+  power) and the pilum (gone from the Dark Age on). Neither was reached.
+- **A volcano with soldiers on its site is cast before and after the fix:** units that can move do not block the site. The
+  original's last question does not ask for a free site at all, and now neither does ours. That matters only when a
+  building was put there after the order; no game has shown that case.
