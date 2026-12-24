@@ -117,7 +117,7 @@ impl SavedWorld {
 }
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running
-/// state (from 0.254: world_save.rs), then the chat log and the main game form; only the form's error.
+/// state (from 0.254: world_save.rs), then the chat log and the main game form; the running state's error or the form's.
 pub(super) fn load(
     saved: &mut SavedWorld,
     major: u32,
@@ -135,7 +135,7 @@ pub(super) fn load(
             Ok(ids) => ids,
             Err(status) => return Error::check(status),
         };
-        load_live(&mut ctx, sim_world);
+        load_live(&mut ctx, sim_world).or_else(Error::check)?;
         saved.tile_types = ctx.tile_types;
     }
     chat_log_io(destination.owner, file, false);
