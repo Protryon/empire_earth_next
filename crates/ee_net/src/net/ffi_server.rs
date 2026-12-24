@@ -1058,9 +1058,9 @@ mod tests {
     #[test]
     fn restored_orders_carry_the_servers_slot() {
         let received = Arc::new(Received::default());
-        let messages = MessageIo { make_fixed: |kind, _| Msg::from(kind), ..io() };
+        let messages = MessageIo { make_fixed: |kind, _| usize::from(kind), ..io() };
         let server = server_with(&unused_plugin(), None, Box::new(received.clone()), messages);
-        let saved_by = |slot: Msg| super::super::server::OwnedMessage::new(slot << 8 | Msg::from(ORDER), |_| {});
+        let saved_by = |slot: usize| slot << 8 | usize::from(ORDER);
         server.live().unwrap().restore_local_inputs(vec![saved_by(3), saved_by(0xff)]);
         assert_eq!(server.start_threads(), Ok(()));
         assert_eq!(server.set_event(EeNetSvEvent::StartGame), Ok(()));
