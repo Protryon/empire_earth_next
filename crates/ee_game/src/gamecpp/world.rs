@@ -177,7 +177,7 @@ fn install_unit_models(owner: &crate::sim_world::WorldCell, player: PlayerHandle
 /// The ctor's members (the ghost lock made; the statistics reset).
 pub fn init(sim_world: &mut ee_sim::World) {
     sim_world.world_record.wind_yaw = 0.0;
-    sim_world.world_record.effect_manager = 0;
+    sim_world.world_record.effect_manager = None;
     sim_world.world_record.ub80 = 0;
     sim_world.world_record.environment_manager = None;
     sim_world.world_record.calamity_helper = None;
@@ -266,10 +266,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Worl
         delete_environment(owner, sim_world);
     }
     super::app_direct::path_manager_call(4, sim_world, owner);
-    let effects = sim_world.world_record.effect_manager as P;
-    if effects != 0 {
-        super::app_direct::clear_effects(effects, sim_world);
-    }
+    super::app_direct::clear_effects(owner, sim_world);
     world_remove_all_units(owner, sim_world);
     crate::gamecpp::sim_calls::ae_clear(owner, true, sim_world);
     super::drop_world_scenario(sim_world);
@@ -639,7 +636,7 @@ pub(crate) fn start_game(
     set_ui_seed(map_seed);
     super::world_set_map(owner, sim_world.staged_game.fields.map, sim_world);
     super::render_object::release_scene(owner, sim_world);
-    super::app_direct_ops::w_set_effect_manager(sim_world.staged_game.fields.effect_manager as P, sim_world);
+    super::fx_world::install_manager(owner, sim_world.staged_game.fields.effect_manager, sim_world);
     install_roster_size(owner, sim_world);
     progress(16);
     sim_world.world_record.in_cinematic = false;
@@ -1077,7 +1074,7 @@ pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell, sim_world: &mu
 /// EEWorld::Reset: effects and calamities cleared, a fresh calamity helper, every unit removed, the scenario and
 /// environment managers dropped.
 pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    super::app_direct::clear_effects(sim_world.world_record.effect_manager as P, sim_world);
+    super::app_direct::clear_effects(world, sim_world);
     let owner = super::persist_parts::calamity_owner(sim_world);
     if let Some(env) = &owner {
         if sim_world.calamity_classes.loaded() {

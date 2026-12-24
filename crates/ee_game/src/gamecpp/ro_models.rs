@@ -266,7 +266,7 @@ mod live {
     use ee_render::renderer::textures::{AnimatedTextureId, TextureStage};
     use ee_render::renderer::{Pass, RecordTarget};
 
-    use crate::gamecpp::{global_objects, rast, render_object, ro_views};
+    use crate::gamecpp::{global_objects, rast, ro_views};
 
     fn current_sampler() -> TerrainSampler {
         TerrainSampler {
@@ -282,7 +282,7 @@ mod live {
     /// view.
     fn begin_block(g: &mut System, target: RecordTarget) {
         let viewport = rast::frame_viewport(g);
-        let orthographic = render_object::orthographic();
+        let orthographic = g.renderer().media().camera.orthographic();
         let sampler = current_sampler();
         let r = g.renderer();
         r.set_recording(target);
@@ -482,7 +482,8 @@ mod live {
         if model.is_null() || target == RecordTarget::None {
             return false;
         }
-        record_for(g, model, detail, render_object::orthographic(), target)
+        let orthographic = g.renderer().media().camera.orthographic();
+        record_for(g, model, detail, orthographic, target)
     }
 
     pub(super) fn draw_model(g: &mut System, model: EeGfxModel, detail: f32, orthographic: bool) {

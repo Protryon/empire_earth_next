@@ -38,6 +38,7 @@ pub enum KeyKind {
     CalamityClass,
     CalamityHelper,
     Environment,
+    EffectManager,
 }
 
 /// A key type whose values come from a [`KeyIssuer`].

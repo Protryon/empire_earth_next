@@ -809,15 +809,21 @@ pub(crate) fn group_marker(
     let queue = marker.queue;
     let made = if let Some([x, y, z]) = point {
         fx_world::create(
+            owner,
             Some(effect),
             EffectSite::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: queue },
             sim_world,
         )
     } else {
-        fx_world::create(Some(effect), EffectSite::Unit { unit, keeps_unit: false, goal_index: queue }, sim_world)
+        fx_world::create(
+            owner,
+            Some(effect),
+            EffectSite::Unit { unit, keeps_unit: false, goal_index: queue },
+            sim_world,
+        )
     };
     if let Some(handle) = made {
-        fx_world::set_local(handle, marker.player_id as i32, sim_world);
+        fx_world::set_local(owner, handle, marker.player_id as i32, sim_world);
     }
 }
 

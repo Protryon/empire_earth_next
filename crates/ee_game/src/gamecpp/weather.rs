@@ -15,7 +15,6 @@ use ee_sim::world::environment::{Environment, StormRect};
 use ee_sim::world::game_hooks::GameWorld;
 use ee_sim::world::game_hooks::SharedWorld;
 
-use super::P;
 use ee_base::fs::{self, GameFile};
 use ee_render::gfx::effect_obj::{self, EffectLink, EffectRef};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
@@ -75,12 +74,12 @@ fn with_visual(e: EffectRef<'_>, edit: impl FnOnce(&mut EeGfxEffectRecord)) {
 /// from the last loaded pair before detail filtering can retire the visual.
 /// A dangling archive link is still invalid, as in older saves.
 pub(super) fn restore_geometry(
-    _world: &dyn GameWorld,
+    owner: &crate::sim_world::WorldCell,
     manager: EnvironmentHandle,
-    effects: P,
+    effects: Option<ee_sim::ids::EffectManagerHandle>,
     sim_world: &mut ee_sim::World,
 ) {
-    let source = super::fx_world::manager_in(effects);
+    let source = effects.and_then(|effects| super::fx_world::manager(owner, effects));
     for storm in sim_world.storms.storms_mut(manager) {
         let archived = source.as_ref().and_then(|m| m.visual(storm.handle as u32));
         let footprint = archived.and_then(|archived| {
@@ -152,8 +151,8 @@ fn publish_move(sim_world: &ee_sim::World, e: EffectRef<'_>, state: &StormState)
 }
 
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
-pub fn capture_storm_sweep(
-    world: &dyn ee_sim::world::game_hooks::GameWorld,
+pub(crate) fn capture_storm_sweep(
+    world: &crate::sim_world::WorldCell,
     shared: &SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
@@ -167,7 +166,7 @@ pub fn capture_storm_sweep(
         let handle = visited.handle as usize;
         let graphic = env.graphic_effects().id(storm_effect(st::is_rain(kind as i32)) as u32);
         // Preserve the original effect creation point before requesting the path.
-        let effect = visual(super::fx_world::create_storm(visited, graphic, sim_world), Some(true));
+        let effect = visual(super::fx_world::create_storm(world, visited, graphic, sim_world), Some(true));
         let state = StormState { visual: effect, ..pending.begin(sim_world) };
         state.capture(recording, None);
         sim_world.storms.add_state(m, handle, state);
@@ -264,8 +263,8 @@ pub(super) fn load(
 
 /// Reconnect visuals when available. Only a broken link in the original
 /// archive invalidates the storm, never the local graphics setting.
-pub fn env_repair(
-    world: &dyn ee_sim::world::game_hooks::GameWorld,
+pub(crate) fn env_repair(
+    world: &crate::sim_world::WorldCell,
     m: EnvironmentHandle,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
@@ -276,7 +275,7 @@ pub fn env_repair(
             removed.cancel(world, sim_world);
             release(removed, sim_world);
         } else if state.visual.is_none() {
-            let effect = super::fx_world::current(sim_world).and_then(|m| m.visual(handle as u32));
+            let effect = super::fx_world::current(world, sim_world).and_then(|m| m.visual(handle as u32));
             let effect = visual(effect, state.path.is_empty().then_some(false));
             sim_world.storms.storms_mut(m)[i].state.visual = effect;
         }
@@ -389,8 +388,8 @@ mod tests {
         let key = world.inspect(|w| w.storms.storm_handles(staged))[0];
         assert_eq!(world.inspect(|w| w.storms.storm_state(staged, key)).unwrap().route.goal, [2, 1]);
         assert_eq!(key, 17);
-        world.update(|sim_world| restore_geometry(world, staged, 0, sim_world));
-        assert_eq!(world.update(|sim_world| env_repair(world, staged, sim_world)), 0);
+        world.update(|sim_world| restore_geometry(&cell, staged, None, sim_world));
+        assert_eq!(world.update(|sim_world| env_repair(&cell, staged, sim_world)), 0);
         assert!(world.inspect(|w| w.storms.storm_handles(staged)).is_empty());
         assert!(world.inspect(|w| w.storms.in_snow([6, 9])));
         world.update(|sim_world| delete_manager(world, staged, sim_world));
