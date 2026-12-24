@@ -47,9 +47,14 @@ mod tests {
         map.reset_grid(32 * 32);
         for y in 0..32 {
             for x in 0..32 {
-                map.terrain.set_z(x, y, 1.);
                 let tile = map.take_next_tile(1.).map(|(index, _)| index);
                 map.set_grid_slot(x as usize, y as usize, tile);
+            }
+        }
+        // the mesh is a diamond: each row has points for a part of the map's width only
+        for y in 4..=13 {
+            for x in 11..=20 {
+                map.terrain.set_z(x, y, 1.);
             }
         }
         let map = world.install_map(map);
