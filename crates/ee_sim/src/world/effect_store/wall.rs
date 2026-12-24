@@ -18,11 +18,11 @@ pub struct EnergyWall {
     pub points: [Ge3DPoint; 10],
     /// `mSegments`: bit i, segment i is drawn (saved)
     pub segments: u32,
-    /// `mTimer`: ms to the next search (saved)
+    /// `timer`: ms to the next search (saved)
     pub timer: i32,
     /// `mPlaced` (saved)
     pub placed: bool,
-    /// `mGate`: two posts (saved)
+    /// `gate`: two posts (saved)
     pub gate: bool,
 }
 

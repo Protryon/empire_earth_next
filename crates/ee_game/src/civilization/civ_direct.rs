@@ -89,18 +89,18 @@ pub(crate) fn cbh_set_civ_locked(value: bool, sim_world: &mut ee_sim::World) {
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
 
-/// `&gWorld.mGameOptions` for a callee that takes the options record's address (0 without a world).
+/// `&gWorld.game_options` for a callee that takes the options record's address (0 without a world).
 pub(crate) fn game_options(sim_world: &ee_sim::World) -> usize {
     WorldView::header_of(sim_world).map_or(0, |view| crate::gamecpp::records::world_options_ptr(view.handle() as usize))
 }
 
-/// `gWorld.mGameOptions.CanBuyCivilization()`.
+/// `gWorld.game_options.CanBuyCivilization()`.
 pub(crate) fn cbh_can_buy(sim_world: &ee_sim::World) -> bool {
     let o = game_options(sim_world);
     o != 0 && crate::gamecpp::options::can_buy_civilization(o)
 }
 
-/// `gAllowCustomCivs` (`gWorld.mGameOptions.mAllowCustomCivs`).
+/// `gAllowCustomCivs` (`gWorld.game_options.mAllowCustomCivs`).
 pub(crate) fn cbh_custom_civs(sim_world: &ee_sim::World) -> bool {
     WorldView::header_of(sim_world).is_some_and(|view| view.game_options().get().mAllowCustomCivs)
 }

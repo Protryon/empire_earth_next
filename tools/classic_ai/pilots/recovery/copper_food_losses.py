@@ -193,13 +193,10 @@ def staffing(lines, seat, end, episodes, price):
             ep[k+"_delta"] = delta
 
 
-def analyze(root, r, original=None):
-    n, s, i, end = (int(r[k]) for k in ("seed", "seat", "offset", "sample_ms"))
-    if original:
-        tag = original if r["policy"] == "control" else r["policy"]
-    else:
-        tag = f"rng{r['policy']}{i:02d}"
-    path = root/tag/str(n)/"game.log"
+def analyze(root, r, original=None, *, second=None):
+    s, end = int(r["seat"]), int(r["sample_ms"])
+    tag = (original if r["policy"] == "control" else r["policy"]) if original else None
+    path = victims.panel.folder_for(root, r, second, tag=tag)/"game.log"
     lines = list(LOG.path_lines(path))
     try:
         price = purchases.citizen_price(lines, s, end)
@@ -265,7 +262,7 @@ def review(rows, comparisons, base):
                            outside=change["deaths"]-change["rich"], **change))
     return result
 
-def compare(root, scores, base, original=None):
+def compare(root, scores, base, original=None, *, second=None):
     result, episodes, pairs = [], [], []
     groups = {}
     with scores.open() as f:
@@ -278,7 +275,7 @@ def compare(root, scores, base, original=None):
             games = groups.setdefault(key, {})
             if r["policy"] in games:
                 raise ValueError(f"duplicate game {key}")
-            games[r["policy"]] = entry = analyze(root, r, original)
+            games[r["policy"]] = entry = analyze(root, r, original, second=second)
             result.append(entry[0] | {k: int(r[k]) for k in SCORE})
             episodes.extend(entry[1])
     if not result:
@@ -296,6 +293,7 @@ def compare(root, scores, base, original=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--second", type=Path, help="separate game directory for seat two in a mirrored study")
     parser.add_argument("--study", action="append", nargs=5, required=True,
                         metavar=("NAME", "ROOT", "GAMES", "BASE", "ORIGINAL"),
                         help="Full games by policy name. Set ORIGINAL to the old control folder or '-' for Copper offsets.")
@@ -305,7 +303,8 @@ def main():
         if label in seen:
             raise ValueError(f"duplicate study {label}")
         seen.add(label)
-        for name, rows in compare(Path(root), Path(path), base, None if original == "-" else original).items():
+        source = None if original == "-" else original
+        for name, rows in compare(Path(root), Path(path), base, source, second=args.second).items():
             tables.setdefault(name, []).extend(dict(study=label, **r) for r in rows)
     args.out.mkdir(parents=True, exist_ok=True)
     for name, rows in tables.items():

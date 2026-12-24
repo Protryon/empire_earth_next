@@ -254,7 +254,7 @@ pub(crate) trait MouseHost: FormHost {
     fn take_screenshot(&mut self);
 }
 
-/// What the main game form is waiting for (`mUIState`): it decides what the mouse does on the map and whose keys
+/// What the main game form is waiting for (`ui_state`): it decides what the mouse does on the map and whose keys
 /// count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MouseMode {
@@ -288,7 +288,7 @@ pub enum MouseMode {
 /// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
 /// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
 /// placement (the original's `EESEUIBuildWall`, whose Cancel and Build were its own).
-/// cbindgen:field-names=[mState, mStart, mEnd, mTechnology, mPlayer, mEditor]
+/// cbindgen:field-names=[mState, mStart, mEnd, mTechnology, mPlayer, editor]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensBuildWallFields {
     pub state: u32,
@@ -303,7 +303,7 @@ pub struct EeScreensBuildWallFields {
 /// `EEUIBuildGate` (a typedef of this record, as the wall's): the gate's class, the tile of the last build, the
 /// technology, the highlighted walls' type, the gate's direction, the player; `editor` the scenario editor's
 /// (`EESEUIBuildGate`).
-/// cbindgen:field-names=[mUnitClass, mTileX, mTileY, mTechnology, mWallType, mDirection, mPlayer, mEditor]
+/// cbindgen:field-names=[mUnitClass, mTileX, mTileY, mTechnology, mWallType, mDirection, mPlayer, editor]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensBuildGateFields {
     /// None until the gate to build is chosen.

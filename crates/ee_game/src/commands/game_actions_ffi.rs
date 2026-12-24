@@ -78,7 +78,7 @@ fn minimap_matrix(owner: &crate::sim_world::WorldCell) -> [f32; 6] {
 }
 
 fn unit_view(unit: UnitHandle, world: &World) -> Option<UnitView<'_>> {
-    UnitView::from_world_handle(world, unit.raw_u64())
+    UnitView::from_world_handle(world, unit)
 }
 
 /// The complex unit of a unit; a complex unit's own one is itself.
@@ -324,7 +324,6 @@ impl OrderHost for CommandContext<'_> {
     }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
         use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
-        let (healer, patient) = (UnitHandle::opt_u64(healer), UnitHandle::opt_u64(patient));
         self.owner.is_some_and(|owner| ee_units_lf_can_heal(owner, healer, patient, world) != 0)
     }
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
@@ -540,7 +539,7 @@ impl ViewHost for CommandContext<'_> {
             || ee_base::input::system::mouse().is_some_and(|mouse| mouse.is_suspended())
     }
     fn scroll_speed(&mut self) -> f32 {
-        global_objects::with_settings(|settings| settings.mSideScrollSpeed)
+        global_objects::with_settings(|settings| settings.side_scroll_speed)
     }
     fn scroll_edges(&mut self, action: &EeScreensGaFields) -> GeRectangle {
         action.data.edges
@@ -565,17 +564,10 @@ fn chat_line(string: u32, name: &[u8]) {
     add_chat_text(&game_actions_host::format_name(format, name));
 }
 
-/// The search for games stopped, then the client connected to `address`. (No live client: not connected.)
+/// The client connected to `address`. (No live client: not connected.)
 fn connect_to(address: &[u8]) -> bool {
-    let session = net::global();
-    // (the search's status is not reported)
-    if let Some(server) = session.server {
-        server.search_for_game(false).ok();
-    } else if let Some(client) = &session.client {
-        client.search_for_game(false).ok();
-    }
     let address = address.split(|&b| b == 0).next().unwrap_or_default();
-    session.client.is_some_and(|client| client.connect_text(address, b"EEService", b"").is_ok())
+    net::global().client.is_some_and(|client| client.connect(address).is_ok())
 }
 
 fn delete_session() {
@@ -618,9 +610,9 @@ impl game_actions_host::Promotion for Promoted<'_> {
         delete_session();
     }
     fn start_migrated_server(&mut self, state: ClientState) {
-        let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: false, adapter });
-        session_objs::server_new(b"Migrated Server", network, state.turns, state.tick, self.owner);
+        let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
+        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
         net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
@@ -683,10 +675,10 @@ impl SessionHost for CommandContext<'_> {
             client.start_threads().ok();
         }
     }
-    fn start_server(&mut self, name: &[u8]) {
-        let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: true, adapter });
-        session_objs::server_new(name, network, 0, 0, self.action_owner());
+    fn start_server(&mut self) {
+        let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
+        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        session_objs::server_new(network, 0, 0, self.action_owner());
         start_server_threads();
     }
     fn is_published(&mut self) -> bool {
@@ -864,11 +856,11 @@ impl EditorHost for CommandContext<'_> {
         ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
     }
     fn unit_hold_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
-        crate::rts::units::unit_handle_id(&world.units().get_by_handle(unit.raw_u64()).expect("live unit").rts)
+        crate::rts::units::unit_handle_id(&world.units().get_by_handle(unit).expect("live unit").rts)
     }
     fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32 {
         let level = || {
-            let unit = world.units().get_by_handle(unit.raw_u64())?;
+            let unit = world.units().get_by_handle(unit)?;
             let stats = unit.unit.mStats;
             world.upgrade(stats)?.levels().get(usize::try_from(improvement).ok()?).copied()
         };
@@ -985,8 +977,8 @@ pub(crate) enum Preparation {
 
 impl Preparation {
     pub(crate) fn of(r: &EeScreensGaFields) -> Option<Self> {
-        let new_map = || r.mAction.as_ref().is_some_and(SewActionRef::makes_a_map);
-        match r.mKind {
+        let new_map = || r.action.as_ref().is_some_and(SewActionRef::makes_a_map);
+        match r.kind {
             ActionKind::Migration => Some(Self::OwedTicks),
             ActionKind::EditorWhole if new_map() => Some(Self::PauseGraphics),
             _ => QuickLoad::of(r).map(Self::QuickLoad),
@@ -1120,9 +1112,9 @@ pub(crate) fn post_upgrade(
 ) {
     let mut upgrade = GameAction::new_with(ActionKind::Upgrade, |r| {
         r.data.upgrade_owner = Some(crate::gamecpp::game_actions_cpp_host::UpgradeOwner(owner));
-        r.mImprovement = improvement;
-        r.mRaise = raise;
-        r.mIsInGame = in_game;
+        r.improvement = improvement;
+        r.raise = raise;
+        r.is_in_game = in_game;
     });
     dispatch(Some(owner), crate::sim_world::WorldScope::outputs(sim_world), |h| {
         Ga::new(&mut upgrade, h).upgrade_begin(unit, sim_world)

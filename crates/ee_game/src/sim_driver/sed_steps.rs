@@ -277,6 +277,12 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
     t
 }
 
+/// Whether the map has a tile at the point. The map is a diamond in its square grid.
+fn is_on_map(at: [f32; 2], sim_world: &ee_sim::World) -> bool {
+    let [x, y] = at.map(|v| v.floor() as i64);
+    sim_world.map().is_some_and(|map| map.tile(x, y).is_some())
+}
+
 /// A tile's height, 0 off the map.
 fn tile_height(tx: i32, ty: i32, sim_world: &ee_sim::World) -> f32 {
     crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world)
@@ -593,8 +599,12 @@ fn with_command(
             #[cfg(test)]
             let _ = a;
         }),
-        "place" => Box::new(|_, sim_world| {
+        "place" => Box::new(|out, sim_world| {
             // place PLAYER TYPE X Y YAW [ANIMATION]
+            if !is_on_map([f(3), f(4)], sim_world) {
+                out.push(format!("  refused: the map has no tile at {} {}", f(3), f(4)));
+                return;
+            }
             let a = sea_new(SewKind::PlaceUnit(Default::default()), sim_world);
             let t = placed(f(5), f(3), f(4), tile_height(f(3) as i32, f(4) as i32, sim_world));
             let animation = if w.len() > 6 { l(6) } else { 7 };
@@ -649,7 +659,7 @@ fn with_command(
             let mut lasso = GameAction::new(ActionKind::EditorLasso);
             let message =
                 gc::msg_objs::ee_gamecpp_msg_select_units(&mut lasso, target().0, rect, class, kind as u8, sim_world);
-            lasso.mMessage = Some(message);
+            lasso.message = Some(message);
             gc::post_action(lasso);
         }),
         "lassorect" => Box::new(|_, sim_world| {

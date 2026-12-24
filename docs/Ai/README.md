@@ -7,6 +7,7 @@ to its own [result tables](results/).
 ## Run and interpret experiments
 
 * [Run a local duel](CLASSIC_LOCAL_DUEL.md) from Prehistoric or replay a verified position.
+* [Verify profile-guided builds on matched games](CLASSIC_GUIDED_BUILDS.md).
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
 * [See which conclusions depend on one match](CLASSIC_ROLL_INFLUENCE.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
@@ -15,6 +16,7 @@ to its own [result tables](results/).
 * [Check those rules on fresh maps and try targeted scouting](CLASSIC_ROLL_SCREEN.md).
 * [Find a third mine and audit the cost of delaying wall repairs](CLASSIC_ROLL_REFINEMENTS.md).
 * [Compare all three rules across 16 maps and four rolls](CLASSIC_ROLL_PANEL.md).
+* [Check wall repair and metal scouting on eight more maps](CLASSIC_WALL_AND_SURVEY.md).
 * [Compare stronger and weaker Copper openings and test scouting by sea](CLASSIC_ROLL_GROWTH.md).
 
 ## Scouting, mines and raids
@@ -43,12 +45,18 @@ to its own [result tables](results/).
 ## Training and age upgrades
 
 * [Pay for Hand Axe during a Copper wood shortage](CLASSIC_HAND_AXE.md).
+* [Follow the wood gain through to raids, metal income and citizen losses](CLASSIC_HAND_AXE_FULL.md).
 * [Pay for a mining upgrade when gold is scarce](CLASSIC_MINING_BUDGET.md).
 * [Replay the mining changes across technology names and save files](CLASSIC_MINING_REPLAY.md).
 * [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).
+* [Check earlier mining from both seats on fresh maps](CLASSIC_MINING_BOTH_SEATS.md).
+* [Combine Hand Axe and mining and trace the extra citizen deaths](CLASSIC_JOINT_RESEARCH.md).
+* [Check the added value of Hand Axe on eight fresh maps](CLASSIC_JOINT_REPEAT.md).
 * [Check Rome on the third playtest map](CLASSIC_MINING_HIGH.md).
 * [Trace repeat farm orders through the worker's last job](CLASSIC_FIELD_DISPATCH.md).
 * [Measure what happens if new builders pause after a death](CLASSIC_FARM_PAUSE.md).
+* [Compare a first warning, two deaths and a failed replacement](CLASSIC_FARM_RETURNS.md).
+* [Follow the first farm warning to five hours and check 16 fresh maps](CLASSIC_FARM_FINISHES.md).
 * [Locate farm dispatches that followed earlier deaths](CLASSIC_PLOT_RISK.md).
 * [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).
 * [Trace the cost of emergency guards and gold spending in Stone](CLASSIC_STONE_BUDGETS.md).
@@ -64,11 +72,25 @@ to its own [result tables](results/).
 * [See what happened when a second building could train defenders](CLASSIC_TOWN_RETESTS.md).
 * [Recheck half-income training and attacks on workers near towers](CLASSIC_DEFENSE_RETESTS.md).
 * [Compare citizen losses with food production, jobs and actual recovery](CLASSIC_FOOD_LOSSES.md).
+* [Reprice citizen losses on both sides of 400 matched comparisons](CLASSIC_CITIZEN_VALUES.md).
+* [Test cheaper surplus food on deliveries and all unit losses across 528 pairs](CLASSIC_FOOD_SURPLUS.md).
+* [Check whether food income alone identifies the same promising rules](CLASSIC_FOOD_INCOME.md).
+* [Test the same exposed repair with and without an established food supply](CLASSIC_FOOD_REPAIRS.md).
+* [Compare those repairs with skipping the job in every food state](CLASSIC_REPAIR_TIMING.md).
 * [Revisit earlier trials where one match could change the conclusion](CLASSIC_HISTORICAL_REVIEW.md).
 * [Compare a second producer with spending the advance reserve](CLASSIC_EMERGENCY_PRICES.md).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
 
 ## Defense and withdrawals
+
+* [Check pursuit limits and measure actual returns from raids](CLASSIC_GUARD_AND_RETREAT.md).
+* [Keep enemies threatening nearby workers in the guard's target list](CLASSIC_GUARD_WORKERS.md).
+* [Retest the guard, repair and retreat rules on eight fresh maps](CLASSIC_FRESH_DEFENSE.md).
+* [Follow withdrawing citizens back to work and test repairs and guards together](CLASSIC_RETURN_TO_WORK.md).
+* [Check the first job a returning gatherer keeps after a raid](CLASSIC_RETURN_JOB.md).
+* [Test protection for a returning miner or a woodcutter sent back to the same tree](CLASSIC_RETURN_MINERS.md).
+* [Check live resources when paying for a mining upgrade or Hand Axe](CLASSIC_RESEARCH_PAYMENT.md).
+* [Keep a pending mining upgrade from changing the next shuffle](CLASSIC_MINING_QUEUE.md).
 
 * [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
 * [Stop pursuing civilian targets under tower cover](CLASSIC_TOWER_COVER.md).
@@ -77,6 +99,7 @@ to its own [result tables](results/).
 * [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).
 * [Recheck retreats and changes of direction on 16 new maps](CLASSIC_RETREAT_FRESH.md).
 * [Trace the workers spared a second turn under fire](CLASSIC_RETREAT_TURNS.md).
+* [Compare split retreats with keeping the crew together](CLASSIC_WITHDRAWAL_SIDES.md).
 
 ## Playtests and release checks
 

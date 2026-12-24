@@ -55,21 +55,21 @@ use crate::hud::hud_direct::FormCallHead;
 
 /// `R(rec)->mForm`.
 pub(crate) fn call_form(rec: &FormCallHead) -> Option<FormKey> {
-    rec.o.mForm
+    rec.o.form
 }
 
 pub(crate) fn mf_current_group(rec: &FormCallHead) -> crate::hud::main_form::MainPanel {
-    with_fields(call_form(rec), |r| r.mCurrentGroup).unwrap_or_default()
+    with_fields(call_form(rec), |r| r.current_group).unwrap_or_default()
 }
 pub(crate) fn mf_picked_clear(rec: &mut FormCallHead) {
-    rec.o.mPicked = None
+    rec.o.picked = None
 }
 pub(crate) fn mf_caster_clear(rec: &mut FormCallHead) {
-    rec.o.mCaster = None
+    rec.o.caster = None
 }
 /// The status box call's unit (`(int64_t)mUnit`).
 pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> Option<UnitHandle> {
-    sim_world.units().key_of(call.o.mUnit?)
+    sim_world.units().key_of(call.o.unit?)
 }
 // ---- the engine's subsystems' records (graphics, mouse and simulation: each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are their owners')
@@ -99,7 +99,7 @@ fn node_data(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ee_sim::tech
 
 /// Resolve the class in the same session and generation as the form's node.
 fn form_node_class(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
-    let index = sim_world.tech().node_data(rec.o.mNode?)?.fields.mUnitClass;
+    let index = sim_world.tech().node_data(rec.o.node?)?.fields.mUnitClass;
     let id = ClassId::new(u16::try_from(index).ok()?);
     Some(sim_world.class(id)?.as_handle())
 }
@@ -130,17 +130,17 @@ pub(crate) fn sh_unit_name_id(unit: impl UnitHandleKey, sim_world: &ee_sim::Worl
 }
 pub(crate) fn mf_picked_is_wall(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     rec.o
-        .mPicked
+        .picked
         .and_then(|id| {
             read_unit_in(UnitKey::Id(id), |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mIsWall), sim_world)
         })
         .unwrap_or(false)
 }
 pub(crate) fn mf_picked_tile_x(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o.mPicked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.mTileX as i64), sim_world)).unwrap_or(0)
+    rec.o.picked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.mTileX as i64), sim_world)).unwrap_or(0)
 }
 pub(crate) fn mf_picked_tile_y(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o.mPicked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.mTileY as i64), sim_world)).unwrap_or(0)
+    rec.o.picked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.mTileY as i64), sim_world)).unwrap_or(0)
 }
 pub(crate) fn mg_complex_built(complex: UnitHandle, sim_world: &ee_sim::World) -> bool {
     records::try_with_unit_in(complex, |u| u.complex.mIsBuilt, sim_world).unwrap_or(false)
@@ -154,7 +154,7 @@ pub(crate) fn sbt_unit_power(unit: UnitHandle, sim_world: &ee_sim::World) -> i64
 }
 pub(crate) fn sb_gate_locked(call: &BoxCallHead, sim_world: &ee_sim::World) -> bool {
     call.o
-        .mUnit
+        .unit
         .and_then(|id| {
             read_unit_in(
                 UnitKey::Id(id),
@@ -166,7 +166,7 @@ pub(crate) fn sb_gate_locked(call: &BoxCallHead, sim_world: &ee_sim::World) -> b
 }
 /// `mStats->mUnitClass->mArmor[index]` of the status box call's unit (0 past the six).
 pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim::World) -> i64 {
-    let Some(id) = call.o.mUnit else { return 0 };
+    let Some(id) = call.o.unit else { return 0 };
     read_unit_in(
         UnitKey::Id(id),
         |world, unit| {
@@ -180,7 +180,7 @@ pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64, sim_world: &e
 }
 /// The upgrade's own armor, independent of the base class.
 pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim::World) -> f32 {
-    let Some(id) = call.o.mUnit else { return 0.0 };
+    let Some(id) = call.o.unit else { return 0.0 };
     read_unit_in(
         UnitKey::Id(id),
         |world, unit| {
@@ -220,7 +220,7 @@ pub(crate) fn unit_stats_icon(unit: UnitHandle, sim_world: &ee_sim::World) -> Op
 
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
 pub(crate) fn mf_node_calamity(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o.mNode.map_or(0, |node| sbt_node_calamity(node, sim_world))
+    rec.o.node.map_or(0, |node| sbt_node_calamity(node, sim_world))
 }
 pub(crate) fn sbt_node_kind(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
     node_data(node, sim_world).map_or(0, |d| d.mKind) as i64
@@ -262,7 +262,7 @@ fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
     use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase;
     let Some(class) = world
         .units()
-        .get_by_handle(unit.raw_u64())
+        .get_by_handle(unit)
         .and_then(|part| world.units().get(part.unit.mComplexUnit?))
         .and_then(|unit| world.class(unit.unit.mUnitClass?))
     else {
@@ -326,7 +326,7 @@ pub(crate) fn mg_object_id(object: usize) -> i64 {
 
 /// `(int64_t)mDuration` (an `unsigned long`).
 pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
-    rec.o.mMessage.as_ref().map_or(0, |m| i64::from(m.mFields.mDuration))
+    rec.o.message.as_ref().map_or(0, |m| i64::from(m.mFields.mDuration))
 }
 
 use crate::hud::hud_direct::EeScreensCursorRead as CursorRead;
@@ -443,28 +443,28 @@ pub(crate) fn cur_t_on_tile(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool
 // improvement button's, the status button's and the mini map's records, the camera's zoom (LLE/UI round 4, fork D)
 
 pub(crate) fn mf_has_wall(rec: &FormCallHead) -> bool {
-    rec.o.mWall.is_some()
+    rec.o.wall.is_some()
 }
 pub(crate) fn mf_first_clear(rec: &mut FormCallHead) {
-    rec.o.mFirst = None
+    rec.o.first = None
 }
 pub(crate) fn mf_has_first(rec: &FormCallHead) -> bool {
-    rec.o.mFirst.is_some()
+    rec.o.first.is_some()
 }
 pub(crate) fn mf_unit_load(call: &mut FormCallHead, unit: u32, sim_world: &ee_sim::World) {
-    call.o.mUnit = crate::hud::hud_views::local_unit(unit, sim_world).map(|(_, generation)| generation);
+    call.o.unit = crate::hud::hud_views::local_unit(unit, sim_world).map(|(_, generation)| generation);
 }
 pub(crate) fn mf_unit(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<UnitHandle> {
-    sim_world.units().key_of(rec.o.mUnit?)
+    sim_world.units().key_of(rec.o.unit?)
 }
 pub(crate) fn mf_has_caster(rec: &FormCallHead) -> bool {
-    rec.o.mCaster.is_some()
+    rec.o.caster.is_some()
 }
 pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
-    rec.o.mNode.is_some()
+    rec.o.node.is_some()
 }
 pub(crate) fn mf_has_calamity(rec: &FormCallHead) -> bool {
-    rec.o.mCalamity.is_some()
+    rec.o.calamity.is_some()
 }
 /// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
 pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64, sim_world: &ee_sim::World) -> f32 {
@@ -474,7 +474,7 @@ pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64, sim_world: &ee_sim::
     })
 }
 pub(crate) fn md_has_picked(rec: &FormCallHead) -> bool {
-    rec.o.mPicked.is_some()
+    rec.o.picked.is_some()
 }
 /// `CR(ctx)->mTarget != NULL`.
 pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
@@ -482,12 +482,12 @@ pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
 }
 /// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
-    edit_action(call_form(rec), |o| &mut o.mBuild, |build| build.mIsQueued = queued as u8);
+    edit_action(call_form(rec), |o| &mut o.build, |build| build.is_queued = queued as u8);
 }
 /// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
 pub(crate) fn md_is_caster(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
-    let Some(first) = rec.o.mFirst else { return false };
-    let caster = edit_action(call_form(rec), |o| &mut o.mCalamity, |calamity| calamity.mCasterID);
+    let Some(first) = rec.o.first else { return false };
+    let caster = edit_action(call_form(rec), |o| &mut o.calamity, |calamity| calamity.caster_id);
     let Some(caster) = caster else { return false };
     read_unit_in(UnitKey::Id(first), |_, u| Some(u.rts.mUnitID == caster as u32), sim_world).unwrap_or(false)
 }
@@ -509,7 +509,7 @@ pub(crate) fn mg_complex_airport(complex: UnitHandle, sim_world: &ee_sim::World)
 /// The status box call's unit is a gate.
 pub(crate) fn sb_is_gate_fill(call: &BoxCallHead, sim_world: &ee_sim::World) -> bool {
     call.o
-        .mUnit
+        .unit
         .and_then(|id| {
             read_unit_in(
                 UnitKey::Id(id),
@@ -560,12 +560,12 @@ use crate::input::placement_ffi as placement;
 
 #[cfg(not(test))]
 fn call_wall(rec: &FormCallHead) -> Placement<WallF> {
-    rec.o.mWall.clone().expect("active wall placement")
+    rec.o.wall.clone().expect("active wall placement")
 }
 
 #[cfg(not(test))]
 fn call_gate(rec: &FormCallHead) -> Placement<GateF> {
-    rec.o.mGate.clone().expect("active gate placement")
+    rec.o.gate.clone().expect("active gate placement")
 }
 
 #[cfg(not(test))]
@@ -721,8 +721,8 @@ mod record_tests {
             Default::default(),
         );
         let key = Some(form);
-        call.o.mForm = key;
-        let build = || with_objects(key, |r| r.mBuild.is_some()).unwrap_or_default();
+        call.o.form = key;
+        let build = || with_objects(key, |r| r.build.is_some()).unwrap_or_default();
         assert!(!build());
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, true);

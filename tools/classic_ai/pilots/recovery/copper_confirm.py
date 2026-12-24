@@ -15,7 +15,10 @@ import copper_structures as structures
 import response_orders as response
 
 OFFSETS = (0, 1, 5, 10)
-PATCHES = {"call": "militia.lua", "shade": "lib/groups.lua", "mining": "research.lua"}
+PATCHES = {"call": "militia.lua", "shade": "lib/groups.lua", "mining": "research.lua", "paymine": "research.lua",
+           "fed": "civ.lua", "nearhand": "lib/groups.lua"}
+OBSERVATIONS = {"mining": "mining.request", "paymine": "mining.request", "fed": "repair.supply"}
+LATE_AGES = {"mining", "paymine", "fed", "nearhand"}
 KILLERS = ("tower", "building", "naval", "troop", "civilian", "other")
 
 
@@ -72,16 +75,16 @@ def compare(root, seed, seat, trial="call"):
             for arm, modules in [("home", ()), (trial, (PATCHES[trial],))] for i in OFFSETS]
     if any(g.seat != seat or g.seconds != 9000 for g in runs):
         raise ValueError("wrong player or time limit")
-    rows, extra = panel.score(runs, "home", observation="mining.request" if trial == "mining" else None)
+    rows, extra = panel.score(runs, "home", observation=OBSERVATIONS.get(trial))
     if extra:
         raise ValueError("unexpected clock difference")
-    if trial in ("shade", "mining"):
+    if trial != "call":
         prices = battles.exchange.prices()
         ships = battles.classes(battles.exchange.TREE.with_name("dbobjects.csv"))
     for g, row in zip(runs, rows, strict=True):
         epochs = g.game[3][g.seat]
         lines = list(panel.audit.LOG.path_lines(g.path/"game.log"))
-        if trial in ("shade", "mining"):
+        if trial != "call":
             events = military(lines, row, prices, ships)
         else:
             events = calls(lines, seat, row["sample_ms"])
@@ -89,7 +92,7 @@ def compare(root, seed, seat, trial="call"):
                 raise ValueError("incorrect count on common clock")
         losses = structures.breakdown(lines, row, completed=trial != "call", both=trial != "call")
         arrived = dict(got_copper_ms=epochs.get(2), got_bronze_ms=epochs.get(3))
-        if trial == "mining":
+        if trial in LATE_AGES:
             arrived.update(got_dark_ms=epochs.get(4), got_middle_ms=epochs.get(5), got_renaissance_ms=epochs.get(6))
         yield row | events | losses | arrived
 
@@ -157,13 +160,13 @@ def join(parts, out, expected, change, roots):
     if change in PATCHES:
         fields.extend(["attributed", "non_barriers", "completed_non_barriers", "hit_field", "hit_town",
                        "hit_barrier", "hit_production", "hit_tower", "hit_support", "unfinished"])
-        if change in ("shade", "mining"):
+        if change != "call":
             fields.extend(["completed_farm", "completed_granary", "completed_tower", "completed_town",
                            "military_cost", "enemy_military_cost", "enemy_lost_buildings",
                            "enemy_completed_non_barriers", "enemy_completed_farm", "enemy_completed_granary",
                            "enemy_completed_town", "enemy_completed_production", "enemy_completed_tower"])
             fields.extend(prefix+"military_to_"+k for prefix in ("", "enemy_") for k in KILLERS)
-        if change == "mining":
+        if change in LATE_AGES:
             fields.extend(["metal", "enemy_metal", "dark", "middle", "renaissance"])
     else:
         fields.extend(["attacks", "solo_attacks", "explores", "dog_lost_45"])

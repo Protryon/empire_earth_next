@@ -1,0 +1,46 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -201,4 +201,29 @@
+     end
+     return hx, hy
++end
++
++-- Once a raid has reached town, going home can mean walking back into
++-- the attack. Keep the withdrawal together and prefer a clear drop on
++-- the workers' side within 24 tiles of the hit.
++local function second_exit(memory, citizens, raiders, x, y, hx, hy)
++    local rx, ry, n = 0, 0, #raiders
++    for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
++    local sx, sy, count = 0, 0, #citizens
++    for _, c in ipairs(citizens) do sx, sy = sx + c.x, sy + c.y end
++    local dx, dy = sx * n - rx * count, sy * n - ry * count
++    if (hx * count - sx) * dx + (hy * count - sy) * dy >= 0 then return end
++    local best, alt
++    for _, d in ipairs(R.drops(false)) do
++        local dist = R.d2(x, y, d.x, d.y)
++        if d.built and (d.x ~= hx or d.y ~= hy)
++            and dist > MILITIA_RANGE * MILITIA_RANGE and dist <= 4 * HOME_RANGE * HOME_RANGE
++            and (not best or dist < best)
++            and (d.x * count - sx) * dx + (d.y * count - sy) * dy > 0
++            and not R.danger_at(memory, d.x, d.y) and ai.reach(x, y, d.x, d.y)
++            and #ai.seen{enemy=true, armed=true, near={d.x, d.y, 8}, limit=1} == 0 then
++            best, alt = dist, d
++        end
++    end
++    return alt
+ end
+
+@@ -434,4 +459,13 @@
+             citizens = exposed_workers(citizens, victim, raiders)
+             if fallback and #citizens >= LARGE_GROUP then hx, hy = away(citizens, raiders, x, y, hx, hy, memory) end
++            if not remote and #citizens >= LARGE_GROUP and #raiders > DEFENDERS
++                and (fallback or hx == tx and hy == ty and (not tower or tower.x ~= hx or tower.y ~= hy)) then
++                local exit = second_exit(memory, citizens, raiders, x, y, hx, hy)
++                if exit then
++                    print(string.format("classic_lua militia.exits at=%d,%d from=%d,%d to=%d,%d sent=%d total=%d",
++                        x, y, hx, hy, exit.x, exit.y, #citizens, #citizens))
++                    hx, hy = exit.x, exit.y
++                end
++            end
+             print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #citizens))
+         end

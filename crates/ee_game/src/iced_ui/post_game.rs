@@ -4,7 +4,7 @@
 //! and the Exit button (`PostGameEvent::Exit`).
 //!
 //! All tab switches, checkbox toggles, Next Graph presses, and Exit dispatch through `menu::post_game::dispatch`
-//! over `PostGameHost`, keeping preferences (`mLastOpenPostGameStatsPage`), campaign progression, and stats reports
+//! over `PostGameHost`, keeping preferences (`last_open_post_game_stats_page`), campaign progression, and stats reports
 //! identical to the toolkit form.
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, UiRenderer};

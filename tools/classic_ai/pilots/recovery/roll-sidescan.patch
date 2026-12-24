@@ -1,0 +1,39 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -444,4 +444,36 @@
+             end
+             retreat(memory, ids, hx, hy, time, "militia")
++            -- Observe only the units already selected by the militia.
++            -- Keep each fragment within the game's print limit.
++            for i = 1, #citizens, 8 do
++                local part = {}
++                for j = i, math.min(i + 7, #citizens) do
++                    local c = citizens[j]
++                    part[#part + 1] = string.format("%d:%d:%d:%s", c.id, c.x, c.y, c.action)
++                end
++                print(string.format("classic_lua militia.path victim=%d vx=%d vy=%d x=%d y=%d count=%d start=%d units=%s",
++                    victim.id, x, y, hx, hy, #citizens, i, table.concat(part, ",")))
++            end
++            for i = 1, #raiders, 8 do
++                local part = {}
++                for j = i, math.min(i + 7, #raiders) do
++                    local r = raiders[j]
++                    part[#part + 1] = string.format("%d:%d:%d:%d", r.id, r.x, r.y, r.range or 0)
++                end
++                print(string.format("classic_lua militia.foes count=%d start=%d units=%s",
++                    #raiders, i, table.concat(part, ",")))
++            end
++            if targeted and not remote and #citizens >= LARGE_GROUP and #raiders > DEFENDERS then
++                local which = fallback and "drop" or tower and tower.x == hx and tower.y == hy and "tower" or "town"
++                print(string.format("classic_lua militia.sites from=%d,%d home=%d,%d kind=%s",
++                    x, y, tx or -1, ty or -1, which))
++                for _, d in ipairs(R.drops(false)) do
++                    if d.built and not remote_raid(memory, d) and R.d2(d.x, d.y, x, y) > MILITIA_RANGE * MILITIA_RANGE
++                        and not R.danger_at(memory, d.x, d.y) and ai.reach(x, y, d.x, d.y)
++                        and #ai.seen{enemy=true, armed=true, near={d.x, d.y, 8}, limit=1} == 0 then
++                        print(string.format("classic_lua militia.option pos=%d,%d", d.x, d.y))
++                    end
++                end
++            end
+         end
+         if hx ~= nil and nearby > 0 then

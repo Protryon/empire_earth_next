@@ -1,0 +1,46 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -405,7 +405,23 @@
+ end
+
++-- Split otherwise identical repair decisions by the food available
++-- now, without tracking the future recovery in the AI itself.
++local BLOCK_ESTABLISHED = true
++local function repair_supply(view, memory)
++    local assigned, count = ai.gatherers(), 0
++    for _, id in ipairs(R.of_type(memory.civ and memory.civ.farm_type or C.farm)) do
++        local plot = R.unit(id)
++        if plot and plot.built and (assigned[id] or 0) > 0 then count = count + 1 end
++    end
++    local price = U.cost(C.citizen).food or 0
++    local flow = view.income.food or 0
++    return {staffed = count, price = price, flow = flow,
++        established = count >= 8 and price > 0 and flow >= 3 * price and view.stock.food >= 5 * price}
++end
++
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
+ local function repair_buildings(view, memory)
++    local supply
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+@@ -439,9 +455,14 @@
+         if best ~= nil then
+             local a = firing(view, memory, b)
+-            if a and not (b.type == C.dock or a.category == "ship") then
+-                print(string.format("classic_lua repair.fire worker=%d id=%d class=%s pos=%d,%d built=%d hp=%d"
+-                    .. " attacker=%d enemy=%s from=%d,%d", best.id, b.id, b.type, b.x, b.y, b.built and 1 or 0,
+-                    b.hp, a.id, a.type, best.x, best.y))
+-            else
++            local skip = false
++            if a and not (memory.t.deathmatch or b.type == C.dock or a.category == "ship") then
++                supply = supply or repair_supply(view, memory)
++                skip = supply.established == BLOCK_ESTABLISHED
++                print(string.format("classic_lua repair.supply worker=%d id=%d class=%s pos=%d,%d built=%d hp=%d"
++                    .. " attacker=%d enemy=%s from=%d,%d staffed=%d price=%d flow=%d stock=%d skip=%d",
++                    best.id, b.id, b.type, b.x, b.y, b.built and 1 or 0, b.hp, a.id, a.type, best.x, best.y,
++                    supply.staffed, supply.price, supply.flow, view.stock.food, skip and 1 or 0))
++            end
++            if not skip then
+                 table.remove(workers, bk)
+                 ai.repair({best.id}, b.id)

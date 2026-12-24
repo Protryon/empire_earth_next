@@ -1,0 +1,7 @@
+panel,trial,seed,seat,offset,policy,end_ms,result,sample_ms,deposit_net_advantage,land_combat_deaths,workers,army,enemy_workers,enemy_army,final_result,final_ms,verified_ticks,verified_events,final_sample_ms,final_workers,final_working,final_army,final_strength,final_buildings,final_epoch,final_enemy_workers,final_enemy_working,final_enemy_army,final_enemy_strength,final_enemy_buildings,final_enemy_epoch
+play_low,twice,1323416794,2,1,home,9000131,cap,8100044,-65189,163,49,6,154,60,loss,10864031,10544,75372,10860041,1,1,0,0,19,2,165,164,63,1088131,167,7
+play_low,twice,1323416794,2,10,home,9000131,cap,8100044,-72063,165,50,7,209,76,loss,9181391,10544,59094,9180023,0,0,1,0,8,2,209,219,160,960773,175,6
+selected,fallow,1566,2,5,home,9000131,cap,8130026,-77489,80,62,11,151,140,loss,11517251,10544,70273,11490005,1,0,0,0,14,3,154,162,149,2322306,181,8
+play_low,retry,1323416794,2,0,home,9000131,cap,8130026,-73997,194,31,2,210,84,loss,9600341,10544,62421,9600056,1,11,0,0,12,2,210,215,93,596548,174,6
+play_low,retry,1323416794,2,1,home,9000131,cap,8130026,-65639,163,51,6,154,60,loss,10864031,10544,75372,10860041,1,1,0,0,19,2,165,164,63,1088131,167,7
+play_low,retry,1323416794,2,10,home,9000131,cap,8130026,-72700,166,49,7,209,78,loss,9181391,10544,59094,9180023,0,0,1,0,8,2,209,219,160,960773,175,6

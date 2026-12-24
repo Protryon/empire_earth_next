@@ -86,12 +86,6 @@ ret 0
 call run
 ret 0
 state 0 0 237 0 c0
-call detected 0
-op c11
-= 0
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 0 0 237 0 c0
@@ -151,12 +145,6 @@ ret 0
 call run
 ret 0
 state 0 150 237 0 c1
-call detected 0
-op c11
-= 2
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 0 150 237 0 c1
@@ -760,12 +748,6 @@ op c0 e7,e10 10000
 sw 0
 ret 0
 state 123 92 55 0 c1
-call detected 1
-op c11
-= 2
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 123 92 55 0 c1
@@ -896,8 +878,6 @@ sw 0
 ret 0
 call free
 op 13 m11
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -1483,12 +1463,6 @@ ret 0
 call run
 ret 0
 state 1 0 4 0 c1
-call detected 2
-op c11
-= 0
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 1 0 4 0 c1
@@ -1695,10 +1669,6 @@ op c0 e7,e10 10000
 sw 0
 ret 0
 state 2 0 4 0 c1
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 2 0 4 0 c1
@@ -2156,10 +2126,6 @@ ret 0
 call run
 ret 0
 state 2 0 159 0 c3
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 2 0 159 0 c3
@@ -2666,8 +2632,6 @@ ret 0
 call free
 op 13 m44
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -2891,12 +2855,6 @@ ret 0
 call run
 ret 0
 state 0 0 255 0 c0
-call detected 0
-op c11
-= 1
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 0 0 255 0 c0
@@ -3317,12 +3275,6 @@ ret 0
 call run
 ret 0
 state 0 0 255 0 c0
-call detected 2
-op c11
-= 2
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 0 0 255 0 c0
@@ -3433,8 +3385,6 @@ sw 0
 = 0
 ret 0
 call free
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -4382,8 +4332,6 @@ ret 0
 call free
 op 13 m24
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -4877,12 +4825,6 @@ op c0 e1,e2,e5,e6 4294967295
 sw 0
 ret 0
 state 224 0 4 0 c2
-call detected 0
-op c11
-= 1
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 224 0 4 0 c2
@@ -4905,12 +4847,6 @@ op c0 e1,e2,e5,e6 10000
 sw 0
 ret 0
 state 224 0 4 0 c2
-call detected 1
-op c11
-= 2
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 224 0 4 0 c2
@@ -5024,12 +4960,6 @@ ret 7
 call run
 ret 0
 state 224 0 4 0 c2
-call detected 0
-op c11
-= 1
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 224 0 4 0 c2
@@ -6387,8 +6317,6 @@ sw 0
 ret 0
 call free
 op 13 m55
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -7900,8 +7828,6 @@ ret 0
 call free
 op 13 m43
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -8003,12 +7929,6 @@ state 0 0 255 0 c0
 call run
 ret 0
 state 0 0 255 0 c0
-call detected 2
-op c11
-= 0
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 0 0 255 0 c0
@@ -8855,12 +8775,6 @@ op c0 e1,e2,e5,e6 4294967295
 sw 0
 ret 0
 state 276 0 5 0 c3
-call detected 0
-op c11
-= 1
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 276 0 5 0 c3
@@ -9822,8 +9736,6 @@ sw 0
 ret 0
 call free
 op 13 m69
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -10928,10 +10840,6 @@ ret 7
 call run
 ret 0
 state 233 161 4 0 c1
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 233 161 4 0 c1
@@ -11171,8 +11079,6 @@ sw 0
 ret 0
 call free
 op 13 m24
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -12897,10 +12803,6 @@ op c0 e1,e2,e5,e6 4294967295
 sw 0
 ret 0
 state 97 0 1 0 c3
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 97 0 1 0 c3
@@ -12948,12 +12850,6 @@ ret 0
 call run
 ret 0
 state 97 0 1 0 c5
-call detected 2
-op c11
-= 1
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 97 0 1 0 c5
@@ -13079,8 +12975,6 @@ sw 0
 ret 0
 call free
 op 13 m56
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -14448,8 +14342,6 @@ ret 0
 call free
 op 13 m29
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -15335,12 +15227,6 @@ ret 0
 call run
 ret 0
 state 1 0 7 0 c0
-call detected 1
-op c11
-= 0
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 1 0 7 0 c0
@@ -15389,10 +15275,6 @@ ret 0
 call run
 ret 0
 state 1 0 65 0 c0
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 1 0 65 0 c0
@@ -16458,8 +16340,6 @@ sw 0
 ret 0
 call free
 op 13 m68
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -17865,10 +17745,6 @@ ret 0
 call run
 ret 0
 state 203 109 63 0 c0
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 203 109 63 0 c0
@@ -17981,8 +17857,6 @@ sw 0
 ret 0
 call free
 op 13 m20
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -18509,10 +18383,6 @@ ret 0
 call run
 ret 0
 state 107 208 51 0 c0
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 107 208 51 0 c0
@@ -19598,8 +19468,6 @@ ret 0
 call free
 op 13 m45
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -19854,10 +19722,6 @@ ret 0
 call run
 ret 0
 state 0 0 255 1 c0
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 0 0 255 1 c0
@@ -20349,8 +20213,6 @@ sw 0
 = 0
 ret 0
 call free
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -20724,21 +20586,9 @@ ret 7
 call run
 ret 0
 state 58 237 255 0 c0
-call detected 2
-op c11
-= 2
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 58 237 255 0 c0
-call detected 2
-op c11
-= 1
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 58 237 255 0 c0
@@ -20939,10 +20789,6 @@ ret 0
 call run
 ret 0
 state 58 237 6 0 c0
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 58 237 6 0 c0
@@ -20991,12 +20837,6 @@ ret 0
 call run
 ret 0
 state 58 237 6 0 c0
-call detected 2
-op c11
-= 1
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 58 237 6 0 c0
@@ -21017,12 +20857,6 @@ state 58 237 6 0 c3
 call run
 ret 0
 state 58 237 6 0 c3
-call detected 0
-op c11
-= 1
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 58 237 6 0 c3
@@ -21215,12 +21049,6 @@ ret 0
 call run
 ret 0
 state 58 237 6 0 c3
-call detected 1
-op c11
-= 2
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 58 237 6 0 c3
@@ -21394,8 +21222,6 @@ sw 0
 = 0
 ret 0
 call free
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -21518,21 +21344,9 @@ state 0 0 255 0 c0
 call run
 ret 0
 state 0 0 255 0 c0
-call detected 0
-op c11
-= 2
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 0 0 255 0 c0
-call detected 2
-op c11
-= 2
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 0 0 255 0 c0
@@ -21858,10 +21672,6 @@ ret 0
 call run
 ret 0
 state 35 179 1 0 c0
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 35 179 1 0 c0
@@ -22244,8 +22054,6 @@ sw 0
 = 0
 ret 0
 call free
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -22346,12 +22154,6 @@ ret 0
 call run
 ret 0
 state 0 0 255 0 c0
-call detected 2
-op c11
-= 1
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 0 0 255 0 c0
@@ -22719,12 +22521,6 @@ ret 0
 call run
 ret 0
 state 265 0 255 0 c0
-call detected 1
-op c11
-= 1
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 265 0 255 0 c0
@@ -23465,10 +23261,6 @@ state 267 200 255 0 c0
 call run
 ret 0
 state 267 200 255 0 c0
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 267 200 255 0 c0
@@ -23505,8 +23297,6 @@ sw 0
 ret 0
 call free
 op 13 m35
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -23603,12 +23393,6 @@ op 10 t2 CommRecv
 = 0
 ret 0
 state 0 0 255 0 c0
-call detected 1
-op c11
-= 1
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 0 0 255 0 c0
@@ -24215,8 +23999,6 @@ sw 0
 = 0
 ret 0
 call free
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -24312,10 +24094,6 @@ op 10 t2 CommRecv
 = 0
 ret 0
 state 0 0 255 0 c0
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 0 0 255 0 c0
@@ -24329,12 +24107,6 @@ ret 0
 call run
 ret 0
 state 0 0 255 0 c0
-call detected 2
-op c11
-= 1
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 0 0 255 0 c0
@@ -24583,12 +24355,6 @@ state 0 0 1 0 c2
 call run
 ret 0
 state 0 0 1 0 c2
-call detected 2
-op c11
-= 2
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 0 0 1 0 c2
@@ -25504,8 +25270,6 @@ sw 0
 ret 0
 call free
 op 13 m13
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -26895,8 +26659,6 @@ ret 0
 call free
 op 13 m18
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -27830,12 +27592,6 @@ ret 0
 call run
 ret 0
 state 1 0 2 0 c0
-call detected 2
-op c11
-= 2
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 1 0 2 0 c0
@@ -27864,12 +27620,6 @@ state 78 0 2 0 c0
 call run
 ret 0
 state 78 0 2 0 c0
-call detected 2
-op c11
-= 1
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 78 0 2 0 c0
@@ -27878,10 +27628,6 @@ ret 0
 call run
 ret 0
 state 162 0 2 0 c0
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 162 0 2 0 c0
@@ -27954,8 +27700,6 @@ sw 0
 ret 0
 call free
 op 13 m9
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -29572,8 +29316,6 @@ ret 0
 call free
 op 13 m48
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -30258,12 +30000,6 @@ ret 0
 call run
 ret 0
 state 0 274 4 0 c1
-call detected 0
-op c11
-= 2
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 0 274 4 0 c1
@@ -30299,10 +30035,6 @@ ret 0
 call run
 ret 0
 state 0 210 4 0 c1
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 0 210 4 0 c1
@@ -30449,10 +30181,6 @@ ret 0
 call run
 ret 0
 state 0 210 4 0 c3
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 0 210 4 0 c3
@@ -30529,12 +30257,6 @@ op c0 e7,e10 10000
 sw 0
 ret 0
 state 0 210 3 0 c3
-call detected 0
-op c11
-= 0
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 0 210 3 0 c3
@@ -30765,12 +30487,6 @@ ret 0
 call run
 ret 0
 state 163 210 3 0 c5
-call detected 0
-op c11
-= 1
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 163 210 3 0 c5
@@ -30915,8 +30631,6 @@ sw 0
 ret 0
 call free
 op 13 m32
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -32154,8 +31868,6 @@ ret 0
 call free
 op 13 m19
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -32430,12 +32142,6 @@ ret 0
 call run
 ret 0
 state 109 0 140 0 c0
-call detected 1
-op c11
-= 1
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 109 0 140 0 c0
@@ -33320,8 +33026,6 @@ sw 0
 ret 0
 call free
 op 13 m27
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -34870,12 +34574,6 @@ ret 0
 call run
 ret 0
 state 2 0 1 0 c5
-call detected 1
-op c11
-= 2
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 2 0 1 0 c5
@@ -35064,8 +34762,6 @@ ret 0
 call free
 op 13 m51
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -35228,10 +34924,6 @@ ret 0
 call run
 ret 0
 state 183 0 255 0 c0
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 183 0 255 0 c0
@@ -35368,12 +35060,6 @@ ret 0
 call run
 ret 0
 state 183 0 2 0 c1
-call detected 2
-op c11
-= 1
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 183 0 2 0 c1
@@ -35865,10 +35551,6 @@ ret 0
 call run
 ret 0
 state 185 0 2 0 c1
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 185 0 2 0 c1
@@ -36761,12 +36443,6 @@ ret 7
 call run
 ret 0
 state 187 0 2 0 c1
-call detected 2
-op c11
-= 0
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 187 0 2 0 c1
@@ -36853,12 +36529,6 @@ ret 0
 call run
 ret 0
 state 187 0 2 0 c0
-call detected 0
-op c11
-= 1
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 187 0 2 0 c0
@@ -36867,12 +36537,6 @@ ret 0
 call run
 ret 0
 state 187 0 2 0 c0
-call detected 1
-op c11
-= 0
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 187 0 2 0 c0
@@ -36904,8 +36568,6 @@ sw 0
 ret 0
 call free
 op 13 m52
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -37083,12 +36745,6 @@ op c0 e1,e2,e5,e6 4294967295
 sw 0
 ret 0
 state 0 0 5 0 c1
-call detected 0
-op c11
-= 0
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 0 0 5 0 c1
@@ -37747,10 +37403,6 @@ ret 0
 call run
 ret 0
 state 0 0 5 0 c0
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 0 0 5 0 c0
@@ -37839,12 +37491,6 @@ ret 0
 call run
 ret 0
 state 0 0 5 0 c0
-call detected 1
-op c11
-= 1
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 0 0 5 0 c0
@@ -37891,12 +37537,6 @@ ret 0
 call run
 ret 0
 state 0 0 5 0 c0
-call detected 1
-op c11
-= 2
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 0 0 5 0 c0
@@ -38152,8 +37792,6 @@ sw 0
 = 0
 ret 0
 call free
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -38425,21 +38063,9 @@ op c0 e1,e2,e5,e6 10000
 sw 0
 ret 0
 state 0 0 255 0 c0
-call detected 2
-op c11
-= 1
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 0 0 255 0 c0
-call detected 1
-op c11
-= 0
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 0 0 255 0 c0
@@ -38862,10 +38488,6 @@ ret 7
 call run
 ret 0
 state 160 82 6 1 c1
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 160 82 6 1 c1
@@ -39145,8 +38767,6 @@ sw 0
 ret 0
 call free
 op 13 m20
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -39774,12 +39394,6 @@ ret 0
 call run
 ret 0
 state 297 0 3 0 c1
-call detected 2
-op c11
-= 2
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 297 0 3 0 c1
@@ -40508,8 +40122,6 @@ sw 0
 ret 0
 call free
 op 13 m13
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -41310,12 +40922,6 @@ ret 0
 call run
 ret 0
 state 246 0 0 0 c5
-call detected 0
-op c11
-= 0
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 246 0 0 0 c5
@@ -42349,8 +41955,6 @@ ret 0
 call free
 op 13 m56
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -42489,12 +42093,6 @@ ret 0
 call run
 ret 0
 state 49 0 255 0 c0
-call detected 2
-op c11
-= 1
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 49 0 255 0 c0
@@ -42942,12 +42540,6 @@ ret 0
 call run
 ret 0
 state 234 0 0 0 c0
-call detected 0
-op c11
-= 0
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 234 0 0 0 c0
@@ -43921,8 +43513,6 @@ sw 0
 = 0
 ret 0
 call free
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -44042,12 +43632,6 @@ ret 0
 call run
 ret 0
 state 0 120 255 0 c1
-call detected 1
-op c11
-= 1
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 0 120 255 0 c1
@@ -45039,12 +44623,6 @@ ret 0
 call run
 ret 0
 state 164 120 90 0 c0
-call detected 1
-op c11
-= 0
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 164 120 90 0 c0
@@ -45140,10 +44718,6 @@ ret 0
 call run
 ret 0
 state 164 120 90 0 c0
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 164 120 90 0 c0
@@ -45434,8 +45008,6 @@ sw 0
 = 0
 ret 0
 call free
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -45983,12 +45555,6 @@ ret 0
 call run
 ret 0
 state 189 130 255 0 c0
-call detected 1
-op c11
-= 1
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 189 130 255 0 c0
@@ -46974,10 +46540,6 @@ op c0 e7,e10 10000
 sw 0
 ret 0
 state 192 130 3 0 c1
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 192 130 3 0 c1
@@ -47009,8 +46571,6 @@ sw 0
 ret 0
 call free
 op 13 m56
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -47409,12 +46969,6 @@ ret 0
 call run
 ret 0
 state 0 172 7 0 c1
-call detected 0
-op c11
-= 0
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 0 172 7 0 c1
@@ -48799,8 +48353,6 @@ ret 0
 call free
 op 13 m46
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -48996,12 +48548,6 @@ ret 0
 call run
 ret 0
 state 0 0 255 0 c1
-call detected 1
-op c11
-= 0
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 0 0 255 0 c1
@@ -50218,8 +49764,6 @@ ret 0
 call free
 op 13 m18
 = 0
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -50315,10 +49859,6 @@ op 10 t2 CommRecv
 = 0
 ret 0
 state 0 0 255 0 c0
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 0 0 255 0 c0
@@ -50975,8 +50515,6 @@ sw 0
 = 0
 ret 0
 call free
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -51107,12 +50645,6 @@ ret 0
 call run
 ret 0
 state 0 40 255 0 c0
-call detected 1
-op c11
-= 0
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 0 40 255 0 c0
@@ -51228,12 +50760,6 @@ ret 0
 call run
 ret 0
 state 0 13 179 0 c0
-call detected 1
-op c11
-= 1
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 0 13 179 0 c0
@@ -51272,10 +50798,6 @@ ret 2
 call run
 ret 0
 state 154 103 179 0 c0
-call search 0
-op c13 0
-= 0
-ret 0
 call run
 ret 0
 state 154 103 179 0 c0
@@ -51573,10 +51095,6 @@ ret 0
 call run
 ret 0
 state 154 103 179 0 c0
-call search 1
-op c13 1
-= 0
-ret 0
 call run
 ret 0
 state 154 103 179 0 c0
@@ -51802,8 +51320,6 @@ sw 0
 = 0
 ret 0
 call free
-op c13 0
-= 0
 op 11 t2
 = 0
 op 11 t1
@@ -52867,12 +52383,6 @@ op c0 e7,e10 10000
 sw 0
 ret 0
 state 2 0 7 0 c2
-call detected 1
-op c11
-= 2
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 2 0 7 0 c2
@@ -53296,12 +52806,6 @@ ret 0
 call run
 ret 0
 state 92 0 7 0 c5
-call detected 1
-op c11
-= 1
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 92 0 7 0 c5
@@ -53333,8 +52837,6 @@ sw 0
 ret 0
 call free
 op 13 m36
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0
@@ -54010,12 +53512,6 @@ ret 0
 call run
 ret 0
 state 0 187 255 0 c1
-call detected 0
-op c11
-= 2
-op c12 0
-= 0
-ret 0
 call run
 ret 0
 state 0 187 255 0 c1
@@ -54081,12 +53577,6 @@ op c0 e1,e2,e5,e6 4294967295
 sw 0
 ret 0
 state 0 187 5 0 c1
-call detected 2
-op c11
-= 0
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 0 187 5 0 c1
@@ -54652,12 +54142,6 @@ ret 7
 call run
 ret 0
 state 1 81 5 0 c0
-call detected 1
-op c11
-= 2
-op c12 1
-= 0
-ret 0
 call run
 ret 0
 state 1 81 5 0 c0
@@ -54696,12 +54180,6 @@ ret 0
 call run
 ret 0
 state 1 81 164 0 c0
-call detected 2
-op c11
-= 2
-op c12 2
-= 9
-ret 9
 call run
 ret 0
 state 1 81 164 0 c0
@@ -55006,8 +54484,6 @@ sw 0
 ret 0
 call free
 op 13 m44
-= 0
-op c13 0
 = 0
 op 11 t2
 = 0

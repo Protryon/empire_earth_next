@@ -2,10 +2,136 @@
 
 ## Retesting close decisions
 
+[Rebuilding the technology list](CLASSIC_MINING_QUEUE.md)
+can queue a pending mining upgrade twice. Removing it
+before shuffling changed a later choice and brought one
+win forward 26.6 minutes. Checking requests instead
+kept all eight games identical. Verify the wider panel.
+
+[A second withdrawal destination](CLASSIC_WITHDRAWAL_SIDES.md)
+hurt workers left in the original group. Moving the
+whole crew away from the attackers instead saved nine
+of 87 workers within two minutes. Only three selected
+games changed. Verify the single destination on fresh
+maps.
+
+[Keeping a returning miner on the job](CLASSIC_RETURN_MINERS.md)
+gained 4,647 on average but changed only ten of 32
+games. The protected miners delivered less in five
+minutes even as the whole crew delivered more metal.
+Repeat on new maps. A different rule cut repeated
+wood orders 63% but lost 5,266 on average.
+
+[Earlier mining from both seats](CLASSIC_MINING_BOTH_SEATS.md)
+increased metal receipts by 14.2% across 16 fresh maps.
+The delivery lead after losses rose 3,886 per game and
+3,341 on the median map. Renaissance arrivals rose from
+44 to 58. After extending the six disputed results the
+win counts tied. Check the live wood balance on fresh
+maps and investigate the cost of attacks on towers.
+
+[Giving returning workers two minutes](CLASSIC_RETURN_JOB.md)
+raised immediate deposits but cost 116 resources from the
+first affected workers by minute five. The median map
+gained 3,743 in economic lead while the average lost 218.
+Lowering the value of surplus food reverses the average,
+though a single map can reverse it again. Most first
+changes involved woodcutters.
+
+[After a withdrawal](CLASSIC_RETURN_TO_WORK.md) only
+6% of workers made a deposit within two minutes in two
+separate sets of ordinary games. By five minutes the
+shares rose to 58% and 62%. The guard and repair rules
+together gained only 54 on average over repairs alone,
+with 317 additional deaths and 72 fewer workers.
+
+[The Hand Axe repeat](CLASSIC_JOINT_REPEAT.md) gained
+9,109 over earlier mining alone on the ordinary draw.
+Across four draws it lost 1,642 on average and 1,750
+on the median map. Mining alone gained 9,195 in mean
+lead over ordinary play and 10,626 on the median map.
+It reached Bronze at much the same time and improved
+both gold and iron delivery. Check it from both seats.
+
+[The research budget check](CLASSIC_RESEARCH_PAYMENT.md)
+found three turns where an earlier order spent the wood
+margin. Reading current balances delayed Metal Working by
+31–52 seconds and Hardened Chisel by nearly eight minutes.
+All 25 special requests in the six selected comparisons
+still got paid, each leaving at least 100 wood.
+
+[On eight fresh maps](CLASSIC_FRESH_DEFENSE.md) skipping
+exposed repairs with ample food saved 218 citizens over 32
+draws and gained 4,546 on average. Guarding nearby workers
+while limiting pursuit gained 4,425 but had a negative
+ordinary-draw mean. The first direct move home brought
+307 of 343 soldiers back versus 309 with ordinary routing.
+Keep the ordinary retreat and verify the other two rules
+from both seats.
+
+[Counting food income without a farm minimum](CLASSIC_FOOD_INCOME.md)
+gives the same signs across 20 comparisons at half and zero
+surplus value. With an additional reserve requirement the
+guard pursuit limit moves from +8 to −17 at half value.
+Skipping exposed repairs with ample food still leads the
+shortlist at +1,915 on average and +1,756.5 on the median map
+when surplus food counts for nothing.
+
+[Hand Axe alongside earlier mining](CLASSIC_JOINT_RESEARCH.md)
+gained 6,954 in average lead and 7,820 on the median
+map over mining alone. The median draw tied. One map
+accounts for the whole increase in deaths outside the
+food surplus window against ordinary play. On that map
+119 of the 126 extra deaths while moving followed a
+withdrawal order.
+
+[Letting guards cross the boundary to protect a worker](CLASSIC_GUARD_WORKERS.md)
+saved 358 citizens compared with the strict limit.
+Against ordinary play the exception cost 36 citizens,
+gained 5,671 in average lead and left 101 more workers
+and 214 more soldiers across 32 pairs. These are the
+maps that motivated the change.
+
+[Comparing all exposed repair rules](CLASSIC_REPAIR_TIMING.md)
+at the same cutoff shows the well-fed check ahead of
+skipping every uncovered job by 2,297 on average but
+zero on the median map. At zero surplus food value
+the average difference falls to 404.
+
+[Reducing the value of surplus food](CLASSIC_FOOD_SURPLUS.md)
+for both deliveries and lost units flips four of 20 averages.
+Only the guard pursuit limit goes from negative to positive.
+Its gain depends on one map. Skipping an exposed repair
+while well fed still gains 1,748 on average and 1,537 on
+the median map at zero value. The median pair gains two.
+
+The [three ways to pause farm work](CLASSIC_FARM_RETURNS.md)
+all reduced repeat losses on the third playtest map.
+Waiting for a replacement builder to die saved 147 citizens
+across four High starts but cost 76 on Low. On eight
+other maps the same policy changed just three games.
+Keep the ordinary assignment rule.
+
+[Following the first warning to five hours](CLASSIC_FARM_FINISHES.md)
+found a town with 96 workers and 80 troops where the
+control lost. No game turned into a win. Only two
+repeat deaths met the strict test on 16 fresh High maps.
+
+[Profile-guided builds](CLASSIC_GUIDED_BUILDS.md) reproduced
+16 games on two simulator revisions. They ran 24% and 27%
+more simulated time per hour on this host.
+
 The [historical review](CLASSIC_HISTORICAL_REVIEW.md)
 identified three trials with a negative average lead
-and a positive median map. Retest the limit on pursuits
-with the improved guard post.
+and a positive median map. We retested the limit on
+pursuits with the improved guard post.
+
+The [pursuit and retreat retest](CLASSIC_GUARD_AND_RETREAT.md)
+found that the pursuit limit cost 394 extra citizen deaths.
+Free replacement food can lift its average lead from −320
+to +127, with fewer workers and soldiers left. Keep the
+ordinary pursuit. A direct first retreat move got 214 of
+254 soldiers home within five minutes, up from 208.
 
 The [food and casualty comparison](CLASSIC_FOOD_LOSSES.md)
 found 70 episodes where the workforce shrank over ten
@@ -15,6 +141,21 @@ target at the last report. Keep these checks alongside
 worker deaths, metal income, military trade and army left.
 The repeat of the Horseman preference was worse on all
 but one of the 14 draws replacing a Simple Bowman.
+
+[Discounting food on both sides](CLASSIC_CITIZEN_VALUES.md)
+changed the sign of one mean in 16 tests. Even free
+replacements for well-fed citizens left every negative
+average negative. The reinforcement trial went from +171
+to −248 because the enemy also had enough food to replace
+many workers.
+
+In the [live repair comparison](CLASSIC_FOOD_REPAIRS.md),
+skipping exposed repairs only with strong food production
+reduced early deaths from 122 to 82. There were 62 more
+citizen deaths by the common cutoff. The average resource
+lead still rose by 2,740, the median map by 3,531. Check
+the loss of completed farms and the smaller workforce on
+fresh maps. Skipping only with weak food supply lost ground.
 
 On [other maps](CLASSIC_DEFENSE_RETESTS.md) the half-income
 rule left 6.6 more troops on average, four on the median
@@ -27,6 +168,12 @@ gains with averages for 25 policies. It identifies five
 [retests](CLASSIC_ROLL_DEVELOPMENT.md#reopen-decisions-sensitive-to-a-single-match)
 where one game or one map can change the sign of a result
 or leave only a small gain.
+
+On [eight more maps](CLASSIC_WALL_AND_SURVEY.md) the wall
+delay cut early deaths linked to repair trips from 15 to
+five. Other early citizen deaths rose from 17 to 36. Extra
+scouting changed two games on one map. The number of new
+iron sites fully staffed stayed at six.
 
 The [two training rules](CLASSIC_TOWN_RETESTS.md) saved 72
 and 90 citizens in 64 comparisons each. Both had worse
@@ -50,10 +197,12 @@ four games in 128 independent-screen pairs. It saved
 2,150 gold over the first ten minutes in those cases.
 The first two Bronze gains did not repeat consistently.
 
-On the [Hand Axe pilot](CLASSIC_HAND_AXE.md), full wood
-trips on 1559 fell from 121 to 106 seconds. The six games
-on the other three maps matched their controls. Expand
-to 64 pairs to find out when the budget permits a purchase.
+An [early Hand Axe](CLASSIC_HAND_AXE_FULL.md) raised
+wood per assigned minute by 20% across 38 affected pairs.
+The army traded better on 11 maps and worse on one. Gold
+and iron deliveries fell by 25,019. Two maps accounted
+for the drop in enemy citizens killed by raids. Test the
+purchase alongside earlier mining.
 
 [Four exact replays](CLASSIC_FIELD_DISPATCH.md) linked
 151 citizen deaths to jobs building farms. In 120 cases

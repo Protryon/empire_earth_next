@@ -1,0 +1,15 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -407,5 +407,4 @@
+ -- Split otherwise identical repair decisions by the food available
+ -- now, without tracking the future recovery in the AI itself.
+-local BLOCK_ESTABLISHED = true
+ local function repair_supply(view, memory)
+     local assigned, count = ai.gatherers(), 0
+@@ -458,5 +457,5 @@
+             if a and not (memory.t.deathmatch or b.type == C.dock or a.category == "ship") then
+                 supply = supply or repair_supply(view, memory)
+-                skip = supply.established == BLOCK_ESTABLISHED
++                skip = true
+                 print(string.format("classic_lua repair.supply worker=%d id=%d class=%s pos=%d,%d built=%d hp=%d"
+                     .. " attacker=%d enemy=%s from=%d,%d staffed=%d price=%d flow=%d stock=%d skip=%d",
