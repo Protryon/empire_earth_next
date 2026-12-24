@@ -28,9 +28,10 @@ and planets.
   these tests fail.
 
 The independent `screenwall` overlay keeps the placement decision
-and logs `fort.face` without the minute surveys. The experiment
-remains separate from the live policy pending the paired comparison on
-1793–1808. See the [trial recipes](CLASSIC_ROLL_DEVELOPMENT.md#gate-and-factory-observations).
+and logs `fort.face` without the minute surveys. The
+[comparison on 1793–1808](CLASSIC_GATE_RELEASE.md) led to the
+default placement change. See the
+[trial recipes](CLASSIC_ROLL_DEVELOPMENT.md#gate-and-factory-observations).
 
 ## What changed at the wall
 

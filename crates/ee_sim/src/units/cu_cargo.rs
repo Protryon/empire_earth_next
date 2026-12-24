@@ -561,8 +561,8 @@ impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, Option<UnitHandle>) {
         let sim_world = &mut crate::World::new();
         let (h, unit) = self;
         while h.read_record(*unit, Query::QueueSize, sim_world) != 0 {
-            let technology = TechnologyId::new(long(h.read_record(*unit, Query::Technology(0), sim_world)));
-            let entry = production_entry(technology, h.read_record(*unit, Query::FrontFlag, sim_world));
+            let front = TechnologyId::new(long(h.read_record(*unit, Query::Technology(0), sim_world)));
+            let entry = production_entry(front, h.read_record(*unit, Query::FrontFlag, sim_world));
             h.write_record(*unit, Change::Field(Field::RemoveProduction(0)), sim_world);
             if search && super::uu_reads::is_same_research(entry.technology, technology) {
                 let node = h.research_node(*unit, entry.technology, sim_world);

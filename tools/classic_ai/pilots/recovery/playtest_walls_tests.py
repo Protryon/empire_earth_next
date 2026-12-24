@@ -80,6 +80,17 @@ class Orders(unittest.TestCase):
         with self.assertRaises(ValueError):
             walls.orders(lines[1:], 1)
 
+    def test_worker_death_needs_same_victim_and_tick_for_tower_id(self):
+        worker = "EE-AI {} p3 next next.death unit=citizen x=4 y=3 killer=1:b_guard_tower_a:t id={}"
+        lines = ["EE-GAME 1 p1 order verb=train target=2:b_capitol:p1@0,2",
+                 "EE-GAME 2 p1 order verb=wall at=2,1 at=2,7",
+                 "EE-AI 6 p1 combat hit source=8 owner=3 victim=23 x=4 y=3 hp=4",
+                 "EE-AI 6 p1 combat hit source=9 owner=3 victim=24 x=4 y=3 hp=4",
+                 worker.format(6, 23), worker.format(6, 25), worker.format(7, 24),
+                 worker.format(8, 26).replace("4 y=3", "-10000 y=-10000")]
+        self.assertEqual([d["tower"] for kind, d in walls.fortifications(lines, 1) if kind == "deaths"],
+                         ["8", None, None])
+
     def test_known_tower_and_active_party_only(self):
         death = "EE-AI {} p3 cp unit.death unit=archer x=4 y=3 killer={}:b_guard_tower_a:s id={} last={}"
         lines = ["EE-GAME 1 p1 order verb=train target=2:b_capitol:p1@0,2",
