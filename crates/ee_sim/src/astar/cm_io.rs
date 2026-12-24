@@ -796,6 +796,17 @@ pub fn capture_digest_in(world: &crate::World, r: &EeAStarCmRecord) -> u64 {
 struct In<'a> {
     bytes: &'a [u8],
     at: usize,
+    /// The tiles an area can have: the map's.
+    most_tiles: i32,
+}
+
+impl<'a> In<'a> {
+    /// The tiles of `world`'s map are the most that an area has.
+    fn new(bytes: &'a [u8], world: &crate::World) -> Self {
+        let most_tiles = crate::world::MapView::from_world(world)
+            .map_or(i32::MAX, |map| i32::try_from(i64::from(map.size()).pow(2)).unwrap_or(i32::MAX));
+        Self { bytes, at: 0, most_tiles }
+    }
 }
 
 impl In<'_> {
@@ -871,7 +882,7 @@ fn read_sparse(i: &mut In, s: &mut SparsePoints) -> Option<()> {
             raw.push(i.i32()?);
         }
     }
-    s.set.set_raw(&raw).then_some(())
+    (s.set.set_raw(&raw) && s.set.size() <= i.most_tiles).then_some(())
 }
 
 /// A kind's number as the saves and captures hold it, 0 for none.
@@ -1017,7 +1028,7 @@ pub struct Loaded {
 /// made, as the C++'s), or for another map's.
 #[allow(clippy::needless_range_loop, clippy::type_complexity)] // the C++'s index loops over parallel lists
 pub(super) fn read_regions(world: &mut crate::World, r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Loaded> {
-    let mut i = In { bytes, at: 0 };
+    let mut i = In::new(bytes, world);
     if i.u32()? != REGIONS_MAGIC || i.u32()? != REGIONS_FORMAT {
         return None;
     }
@@ -1356,7 +1367,7 @@ pub fn area_bytes(world: &crate::World, h: impl AreaKey) -> Vec<u8> {
 
 /// Validate a portable herd's territory before allocating any player areas.
 pub(crate) fn herd_serial(block: &[u8]) -> Option<u32> {
-    let mut input = In { bytes: block, at: 0 };
+    let mut input = In { bytes: block, at: 0, most_tiles: i32::MAX };
     let mut base = crate::astar::objects::EeAStarAreaObj::default();
     read_area(&mut input, &mut base.area, &mut base.tiles)?;
     if input.at != block.len() || base.area.area_type != Some(AreaType::Herd) || !base.area.hull_area.is_finite() {
@@ -1369,7 +1380,7 @@ pub(crate) fn herd_serial(block: &[u8]) -> Option<u32> {
 
 /// `EEReadAreaBytes` in `world`: an area from those bytes; false unless they were exactly one area.
 pub fn read_area_bytes_in(world: &mut crate::World, h: impl AreaKey, block: &[u8]) -> bool {
-    let mut i = In { bytes: block, at: 0 };
+    let mut i = In::new(block, world);
     crate::astar::objects::with_area_in(world, h, |a, tiles| read_area(&mut i, a, tiles)).flatten().is_some()
         && i.at == block.len()
 }
@@ -1491,7 +1502,7 @@ mod tests {
             let mut bytes = o.bytes.clone();
             bytes[4..8].copy_from_slice(&number.to_ne_bytes());
             let mut loaded = crate::astar::area::EeAStarAreaRecord::default();
-            read_area(&mut In { bytes: &bytes, at: 0 }, &mut loaded, &mut SparsePoints::default())
+            read_area(&mut In::new(&bytes, &crate::World::new()), &mut loaded, &mut SparsePoints::default())
                 .map(|()| loaded.area_type)
         };
         assert_eq!(load(AreaType::Hill as i32), Some(Some(AreaType::Hill)));
@@ -1508,13 +1519,18 @@ mod tests {
         let mut o = Out { bytes: Vec::new(), capture: false };
         write_sparse(&mut o, &s);
         let mut t = set();
-        let mut i = In { bytes: &o.bytes, at: 0 };
+        let mut i = In::new(&o.bytes, &crate::World::new());
         assert!(read_sparse(&mut i, &mut t).is_some());
         assert_eq!(i.at, o.bytes.len());
         let (mut a, mut b) = (Vec::new(), Vec::new());
         s.set.raw(&mut a);
         t.set.raw(&mut b);
         assert_eq!(a, b);
+        // On a map of fewer tiles than the area has.
+        for (most_tiles, read) in [(3, true), (2, false)] {
+            let mut i = In { bytes: &o.bytes, at: 0, most_tiles };
+            assert_eq!(read_sparse(&mut i, &mut t).is_some(), read);
+        }
     }
 
     #[test]
@@ -1527,14 +1543,14 @@ mod tests {
         let mut c = Out { bytes: Vec::new(), capture: true };
         c.flag(true);
         assert_eq!(c.bytes, vec![1, 0, 0, 0]);
-        let mut i = In { bytes: &o.bytes, at: 0 };
+        let mut i = In::new(&o.bytes, &crate::World::new());
         assert_eq!(i.u16(), Some(7));
         assert_eq!(i.flag(), Some(true));
         assert_eq!(i.shorts(), Some(vec![1, 2]));
         assert_eq!(i.u32(), None);
         // a count past the bytes left is refused
         let big = 100u32.to_le_bytes();
-        assert_eq!(In { bytes: &big, at: 0 }.count(), None);
+        assert_eq!(In::new(&big, &crate::World::new()).count(), None);
     }
 
     #[test]
