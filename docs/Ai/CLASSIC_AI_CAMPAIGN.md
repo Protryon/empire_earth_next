@@ -2,6 +2,21 @@
 
 ## Retesting close decisions
 
+The [Temple limit](CLASSIC_GOLD_FREQUENCY.md) changed
+four games in 128 independent-screen pairs. It saved
+2,150 gold over the first ten minutes in those cases.
+The first two Bronze gains did not repeat consistently.
+
+On the [Hand Axe pilot](CLASSIC_HAND_AXE.md), full wood
+trips on 1559 fell from 121 to 106 seconds. The six games
+on the other three maps matched their controls. Expand
+to 64 pairs to find out when the budget permits a purchase.
+
+[Four exact replays](CLASSIC_FIELD_DISPATCH.md) linked
+151 citizen deaths to jobs building farms. In 120 cases
+someone had already died after an earlier order to that
+plot. Test a local pause while leaving healthy farms open.
+
 On the [third playtest map](CLASSIC_MINING_HIGH.md),
 faster mining coincided with 77 more citizen deaths.
 Most of that difference came later, among workers who
