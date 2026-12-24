@@ -435,8 +435,7 @@ impl ArchivedStorm {
         let mut base = EffectBase::new(kind);
         base.handle = self.handle;
         let [x, y] = self.center;
-        base.tile_x = x;
-        base.tile_y = y;
+        base.region = Some((x, y));
         base.transformation.m[0][3] = x as f32;
         base.transformation.m[1][3] = y as f32;
         base.bounding_radius = self.radius;

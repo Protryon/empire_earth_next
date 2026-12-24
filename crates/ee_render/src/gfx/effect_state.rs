@@ -1,7 +1,7 @@
 //! What every effect saves and how its operations end. A family's own state, steps and save are in its own file; the
 //! transitions that the simulation needs too are in `ee_sim::world::effect_store`.
 
-pub use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState};
+pub use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState, Region};
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub use ee_sim::world::effects::EffectRandom;
@@ -113,6 +113,9 @@ pub struct EeGfxEffectLoaded {
     pub unit: Option<u32>,
 }
 
+/// The region that a save gives an effect in none.
+const NO_REGION: Region = (-1, -1);
+
 /// The unit's id that a save gives an effect without a unit.
 const NO_UNIT: u32 = u32::MAX;
 
@@ -131,8 +134,8 @@ pub(crate) fn unit_to_save(unit: Option<u32>) -> u32 {
 pub fn load_base<F: FileIo>(r: &mut EffectBase, f: &mut F, out: &mut EeGfxEffectLoaded) -> Result<()> {
     let graphic_effect = f.read_u32()?;
     out.graphic_effect = Some(graphic_effect);
-    r.tile_x = f.read_i32()?;
-    r.tile_y = f.read_i32()?;
+    let region = (f.read_i32()?, f.read_i32()?);
+    r.region = (region != NO_REGION).then_some(region);
     let unit = f.read_u32();
     // the original read both ids into one variable: after a failed read it still holds the first
     out.unit = Some(unit.unwrap_or(graphic_effect));
@@ -146,8 +149,9 @@ pub fn load_base<F: FileIo>(r: &mut EffectBase, f: &mut F, out: &mut EeGfxEffect
 /// handle, the keeps-unit flag; the first error.
 pub fn save_base<F: FileIo>(r: &EffectBase, f: &mut F, graphic_effect_id: i32, unit: Option<u32>) -> Result<()> {
     f.write_i32(graphic_effect_id)?;
-    f.write_i32(r.tile_x)?;
-    f.write_i32(r.tile_y)?;
+    let (x, y) = r.region.unwrap_or(NO_REGION);
+    f.write_i32(x)?;
+    f.write_i32(y)?;
     f.write_u32(unit_to_save(unit))?;
     f.write_u32(r.handle)?;
     f.write_bool(r.keeps_unit)

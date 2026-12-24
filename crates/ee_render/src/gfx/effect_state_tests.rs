@@ -49,8 +49,7 @@ impl EffectParts for Parts {
 fn sample() -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
     r.base.handle = 77;
-    r.base.tile_x = 3;
-    r.base.tile_y = -1;
+    r.base.region = Some((3, -1));
     r.base.keeps_unit = true;
     r.base.transformation.m[0][3] = 12.5;
     r.base.transformation.m[2][1] = -0.25;
@@ -64,8 +63,8 @@ fn sample() -> EeGfxEffectRecord {
 fn new_records_hold_init_s_values() {
     let r = EeGfxEffectRecord::new(GraphicKind::MUZZLE_FLASH);
     assert_eq!(
-        (r.base.kind, r.base.handle, r.base.local_to, r.base.tile_x, r.base.tile_y),
-        (GraphicKind::MUZZLE_FLASH, 0, None, -1, -1)
+        (r.base.kind, r.base.handle, r.base.local_to, r.base.region),
+        (GraphicKind::MUZZLE_FLASH, 0, None, None)
     );
     assert!(!r.base.keeps_unit && r.base.saved);
     assert_eq!(r.base.transformation, identity());
@@ -74,8 +73,8 @@ fn new_records_hold_init_s_values() {
     s.base.saved = false;
     s.base.init();
     assert_eq!(
-        (s.base.handle, s.base.local_to, s.base.tile_x, s.base.keeps_unit, s.base.saved),
-        (0, None, -1, false, true)
+        (s.base.handle, s.base.local_to, s.base.region, s.base.keeps_unit, s.base.saved),
+        (0, None, None, false, true)
     );
     assert_eq!(s.base.kind, GraphicKind::SMOKE_GENERATOR);
 }
@@ -106,7 +105,7 @@ fn the_base_and_3d_save_in_the_original_s_order_and_types() {
     assert_eq!(load_3d(&mut back.base, &mut g), Ok(()));
     assert_eq!(load_smoke(of!(back, Smoke), &mut g), Ok(()));
     assert_eq!(out, EeGfxEffectLoaded { graphic_effect: Some(41), unit: Some(u32::MAX) });
-    assert_eq!((back.base.tile_x, back.base.tile_y, back.base.handle, back.base.keeps_unit), (3, -1, 77, true));
+    assert_eq!((back.base.region, back.base.handle, back.base.keeps_unit), (Some((3, -1)), 77, true));
     assert_eq!(
         (back.base.transformation, back.base.bounding_radius, own!(back, Smoke).time),
         (r.base.transformation, 1.75, 10.0)
@@ -126,7 +125,7 @@ fn a_failed_read_stops_where_the_original_does() {
     let mut out = EeGfxEffectLoaded::default();
     assert_eq!(load_base(&mut back.base, &mut g, &mut out), Err(Error::EndOfFile));
     assert_eq!(out, EeGfxEffectLoaded { graphic_effect: Some(5), unit: Some(5) });
-    assert_eq!((back.base.tile_x, back.base.handle), (3, 0));
+    assert_eq!((back.base.region, back.base.handle), (Some((3, -1)), 0));
     let mut g = TypedFile { items: f.items.clone(), fail_at: Some(0), ..Default::default() };
     let mut out = EeGfxEffectLoaded::default();
     assert_eq!(load_base(&mut EffectBase::new(GraphicKind(1)), &mut g, &mut out), Err(Error::EndOfFile));
@@ -866,7 +865,7 @@ fn a_failed_read_keeps_the_old_value() {
     // wave 7 (877a8bae1) read into a zeroed local and always stored it: a failed read wrote 0 over the value
     let mut f = ee_base::fs::MemoryBuffer::new(1000, true, 1);
     let (mut r, mut out) = (sample(), EeGfxEffectLoaded::default());
-    (r.base.tile_x, r.base.bounding_radius) = (-7, 2.5);
+    (r.base.region, r.base.bounding_radius) = (Some((-7, -1)), 2.5);
     let kept = r.clone();
     assert!(load_base(&mut r.base, &mut f, &mut out).is_err());
     assert_eq!(out, EeGfxEffectLoaded::default());
@@ -876,21 +875,21 @@ fn a_failed_read_keeps_the_old_value() {
     assert_eq!((f.write_u32(5), f.write_i32(3)), (Ok(()), Ok(())));
     f.set_position(0, 0).unwrap();
     assert!(load_base(&mut r.base, &mut f, &mut out).is_err());
-    assert_eq!((out, r.base.tile_x), (EeGfxEffectLoaded { graphic_effect: Some(5), unit: None }, 3));
+    assert_eq!(out, EeGfxEffectLoaded { graphic_effect: Some(5), unit: None });
     assert_eq!(
-        (r.base.tile_y, r.base.handle, r.base.keeps_unit),
-        (kept.base.tile_y, kept.base.handle, kept.base.keeps_unit)
+        (r.base.region, r.base.handle, r.base.keeps_unit),
+        (kept.base.region, kept.base.handle, kept.base.keeps_unit)
     );
 }
 
 #[test]
 fn records_are_made_changed_and_reset() {
     let mut r = EffectBase::new(GraphicKind::SMOKE_GENERATOR);
-    r.tile_x = 4;
+    r.region = Some((4, 0));
     r.handle = 9;
     assert_eq!(EffectBase::region_of(40.5, 3.0, 8), (5, 0));
     assert_eq!(EffectBase::region_of(47.9, 7.9, 8), (5, 0));
     r.transformation.m[0][0] = 3.0;
     r.init();
-    assert_eq!((r.handle, r.tile_x, r.transformation.m[0][0]), (0, -1, 3.0));
+    assert_eq!((r.handle, r.region, r.transformation.m[0][0]), (0, None, 3.0));
 }

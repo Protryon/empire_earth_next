@@ -392,8 +392,7 @@ impl EffectRef<'_> {
                 remove_regions(self, fx);
             }
             leave_region(self, fx);
-            fx.record.base.tile_x = -1;
-            fx.record.base.tile_y = -1;
+            fx.record.base.region = None;
             let h = &mut fx.head;
             let links = EeGfxEffectHead {
                 unit: std::mem::take(&mut h.unit),
@@ -483,15 +482,15 @@ fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead, sim_world: &mut 
 }
 
 fn leave_region(e: EffectRef<'_>, fx: &mut Effect) {
-    let (x, y) = fx.record.base.display_region();
+    let region = fx.record.base.display_region();
     fx.record.base.shown = None;
     match &mut fx.record.own {
         EffectState::Particle2d(particle) | EffectState::Particle3d(particle) => particle.view = None,
         EffectState::Marching(marching) => marching.lists = None,
         _ => {}
     }
-    if x != -1 && y != -1 {
-        e.leave_list(fx.record.base.region_table, x as i64, y as i64);
+    if let Some((x, y)) = region {
+        e.leave_list(fx.record.base.region_table, i64::from(x), i64::from(y));
     }
 }
 
@@ -524,8 +523,7 @@ impl EffectRef<'_> {
                 release_model(&fx.graphics, std::mem::take(&mut fx.head.model), None);
             }
             release_base(self, fx, sim_world);
-            fx.record.base.tile_x = -1;
-            fx.record.base.tile_y = -1;
+            fx.record.base.region = None;
         });
     }
 }
@@ -707,14 +705,16 @@ impl EffectRef<'_> {
 /// `MoveToRegion`: to the region under (x, y) when it changed (the old region's list left, the new one's joined).
 pub(crate) fn move_to_region(e: EffectRef<'_>, r: &mut EffectBase, x: f32, y: f32) {
     let Some(size) = e.effects.with_regions(r.region_table, |t| t.size) else { return };
-    let (rx, ry) = EffectBase::region_of(x, y, size);
-    let (old_x, old_y) = r.display_region();
-    if (rx, ry) == (old_x, old_y) {
+    let region = EffectBase::region_of(x, y, size);
+    let old = r.display_region();
+    if old == Some(region) {
         return;
     }
-    e.leave_list(r.region_table, old_x as i64, old_y as i64);
-    r.set_display_region((rx, ry));
-    e.join_list(r.region_table, rx as i64, ry as i64);
+    if let Some((x, y)) = old {
+        e.leave_list(r.region_table, i64::from(x), i64::from(y));
+    }
+    r.set_display_region(region);
+    e.join_list(r.region_table, i64::from(region.0), i64::from(region.1));
 }
 
 /// `U2DPoint::GetLineTiles(to, step)`: the tiles a line from `from` to `to` crosses, `to` last.
@@ -748,10 +748,10 @@ fn add_regions(e: EffectRef<'_>, fx: &mut Effect, from: Ge3DPoint, to: Ge3DPoint
     let Some(size) = e.effects.with_regions(fx.record.base.region_table, |t| t.size as i64) else { return };
     let start = (um::floor(from.x) as i64 / size, um::floor(from.y) as i64 / size);
     let end = (um::floor(to.x) as i64 / size, um::floor(to.y) as i64 / size);
-    let own = (fx.record.base.tile_x as i64, fx.record.base.tile_y as i64);
+    let own = fx.record.base.region.map(|(x, y)| (i64::from(x), i64::from(y)));
     let tiles = line_tiles(start, end, 1.0);
     for &tile in tiles.iter().rev() {
-        if tile == start || tile == end || tile == own || fx.regions.contains(&tile) {
+        if tile == start || tile == end || own == Some(tile) || fx.regions.contains(&tile) {
             continue;
         }
         fx.regions.push(tile);
@@ -1072,18 +1072,14 @@ impl EffectRef<'_> {
         let id = self.with(|fx| fx.head.unit.saved_id());
         let (unit, unit_id) = id.map_or((None, None), |id| units.restore_effect_unit(id, sim_world));
         let mut lost = id.is_some() && unit.is_none();
-        let (regions, tile, is_2d, target, ends) = self.with(|fx| {
+        let (regions, region, is_2d, target, ends) = self.with(|fx| {
             fx.head.unit = EffectUnitSlot::held(unit, unit_id);
             let h = &fx.head;
-            (
-                fx.record.base.region_table,
-                (fx.record.base.tile_x, fx.record.base.tile_y),
-                h.is_2d,
-                h.target,
-                [h.from_unit, h.to_unit],
-            )
+            (fx.record.base.region_table, fx.record.base.region, h.is_2d, h.target, [h.from_unit, h.to_unit])
         });
-        self.join_list(regions, tile.0 as i64, tile.1 as i64);
+        if let Some((x, y)) = region {
+            self.join_list(regions, i64::from(x), i64::from(y));
+        }
         if is_2d {
             return if lost {
                 Err(Stop::Ended)
