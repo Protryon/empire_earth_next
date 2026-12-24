@@ -14,7 +14,8 @@
 -- made for it, "building" the enemy's nearest, "ground" the nearest tile where the class can stand (a volcano: with
 -- nobody about), "wet" the water or space at the shore. `crowd`: soldiers stand on the place once the order is given.
 -- `price`: it costs this much gold and no power. `after`: not before this time (the hurricane would sink the
--- transports, and the fleets its caster: it comes between them). A caster that dies before it has cast is replaced,
+-- transports, and the fleets its caster: it comes between them). `home`: at the own shore. `guard`: eight of these
+-- come with it (the other side's stragglers killed the caster). A caster that dies before it has cast is replaced,
 -- three times.
 --
 -- Two powers are in no plan: the flaming arrows and the pilum, both of early epochs.
@@ -47,7 +48,7 @@ local PLANS = {
             {"inf10_sas_explosive_expert", "sas_explosive_bomb", "building"},
             {"inf10_radio_man", "call_for_paratroopers", "ground", "inf10_doughboy"},
             {"prophet", "zzzfamine_leprosy", "building"}, {"prophet", "zzzearthquake", "building"},
-            {"prophet", "zzzhurricane", "wet", after = 242000},
+            {"prophet", "zzzhurricane", "wet", after = 242000, home = true, guard = "inf10_doughboy"},
         },
     },
 }
@@ -261,11 +262,11 @@ end
 
 local function cast_step(view, mem, foe, plan)
     local c = mem.cast
-    local there = mem.shores[2]
     local entry = plan.casts[c.at]
     if entry == nil then
         return
     end
+    local there = mem.shores[entry.home and 1 or 2]
     local caster, power, on, class = entry[1], entry[2], entry[3], entry[4]
     if c.since == nil and view.time < (entry.after or 0) then
         return
@@ -278,6 +279,9 @@ local function cast_step(view, mem, foe, plan)
             x, y = there.land_x, there.land_y
         end
         ai.test_spawn(caster, x, y)
+        for k = 1, entry.guard ~= nil and c.deaths == 0 and 8 or 0 do
+            ai.test_spawn(entry.guard, x + k % 3 - 1, y + k // 3 - 1)
+        end
         if on == "foe" or on == "own" then
             ai.test_spawn(class, x + 2, y + 1, on == "foe" and foe or ai.me())
         end
