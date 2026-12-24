@@ -19,7 +19,6 @@ use super::wstr::{self, WStr};
 use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
 use ee_net::msgid::NEMessageID;
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{self as sv, EeNetSvGet, EeNetSvSet};
 use ee_net::net::Seat;
 
@@ -135,16 +134,16 @@ impl SessHost for session_objs::Frame {
         n(self).current_ct()
     }
     fn cts_in_physics(&self) -> u32 {
-        net::global().get(EeNetCommsField::CtsProcessed)
+        net::global().cts_processed()
     }
     fn humans(&self) -> u8 {
-        net::global().get(EeNetCommsField::NumHumanPlayers) as u8
+        net::global().human_players()
     }
     fn mp_session(&self) -> bool {
-        n(self).get(EeNetCommsField::IsMultiplayerSession) != 0
+        n(self).is_multiplayer()
     }
     fn player_number(&self) -> u32 {
-        n(self).get(EeNetCommsField::PlayerNumber)
+        n(self).player_number()
     }
     fn my_send_to_slot(&self) -> u8 {
         // (without a live client nothing reaches a slot)
@@ -398,16 +397,16 @@ impl SessHost for session_objs::Frame {
         net::global().set_current_ct(tick);
     }
     fn set_cts_in_physics(&mut self, tick: u32) {
-        net::global().set(EeNetCommsField::CtsProcessed, tick);
+        net::global().set_cts_processed(tick);
     }
     fn increment_cts(&mut self) {
         net::global().increment_cts();
     }
     fn set_mp_session(&mut self, active: bool) {
-        net::global().set(EeNetCommsField::IsMultiplayerSession, active as u32);
+        net::global().set_multiplayer(active);
     }
     fn set_humans(&mut self, count: u8) {
-        n(self).set(EeNetCommsField::NumHumanPlayers, u32::from(count));
+        n(self).set_human_players(count);
     }
     fn register(&mut self, slot: u8) {
         if let (Some(s), Some(client)) = (n(self).server, Seat::from_byte(slot)) {

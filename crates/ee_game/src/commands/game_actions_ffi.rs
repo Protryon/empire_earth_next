@@ -9,7 +9,6 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::Seat;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
@@ -631,7 +630,7 @@ impl game_actions_host::Promotion for Promoted<'_> {
     fn client_state(&mut self) -> ClientState {
         let physics = WorldView::from_world(self.world).and_then(|world| world.physics());
         ClientState {
-            turns: net::global().get(EeNetCommsField::CtsProcessed),
+            turns: net::global().cts_processed(),
             tick: physics.map_or(0, |physics| physics.current_tick),
             selection: session_objs::with_current_client(|client| client.fast_selection_id),
         }
@@ -645,7 +644,7 @@ impl game_actions_host::Promotion for Promoted<'_> {
         session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
-        net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
+        net::global().set_multiplayer(true);
         if let Some(server) = net::global().server {
             let player = self.world.world_record.current_player as u8;
             server.set_send_to_slot_for_player(player, Seat::Host).ok();
@@ -680,7 +679,7 @@ impl SessionHost for CommandContext<'_> {
         session_objs::boot(session_objs::current().expect("a current session"), slot.into(), booted, exiting);
     }
     fn turns_processed(&mut self) -> bool {
-        net::global().get(EeNetCommsField::CtsProcessed) > 0
+        net::global().cts_processed() > 0
     }
     fn user_paused(&mut self, world: &World) -> bool {
         WorldView::from_world(world).is_some_and(|world| world.user_paused())
@@ -807,11 +806,11 @@ impl SessionHost for CommandContext<'_> {
     }
     fn request_reconnection(&mut self, world: &World) {
         let session = net::global();
-        session.set(EeNetCommsField::LastTickReceived, -2i32 as u32);
+        session.set_next_tick(None);
         if let Some(client) = &session.client {
             client.set_my_send_to_slot(None).ok();
         }
-        let turns = i64::from(session.get(EeNetCommsField::CtsProcessed));
+        let turns = i64::from(session.cts_processed());
         let player = i64::from(world.world_record.current_player);
         let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
@@ -829,7 +828,7 @@ fn scenario_file(file: &[u8]) -> TempSpec {
 
 impl EditorHost for CommandContext<'_> {
     fn game_paused(&mut self) -> bool {
-        net::global().get(EeNetCommsField::IsGamePaused) != 0
+        net::global().is_paused()
     }
     fn pause_server(&mut self, paused: bool) {
         pause_server_game(paused);

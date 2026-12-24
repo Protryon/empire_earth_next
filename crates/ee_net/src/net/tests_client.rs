@@ -421,14 +421,14 @@ fn replay(lines: Vec<String>) {
             "run" | "pass" | "packets" => {}
             "base" => {
                 // the driver's fields: the last tick received, paused, multiplayer, the average, the CTs processed
-                let f = [
-                    BaseField::LastTickReceived,
-                    BaseField::IsGamePaused,
-                    BaseField::IsMultiplayerSession,
-                    BaseField::AveragePhysicsUpdateTime,
-                    BaseField::CtsProcessed,
-                ][w[1].parse::<usize>().unwrap()];
-                comms.set(f, w[2].parse::<i64>().unwrap() as u32);
+                let value = w[2].parse::<i64>().unwrap() as u32;
+                match w[1] {
+                    "0" => comms.set_next_tick((value as i32 != -2).then_some(value.wrapping_add(1))),
+                    "1" => comms.set_paused(value != 0),
+                    "2" => comms.set_multiplayer(value != 0),
+                    "3" => comms.set_average_physics_update(value),
+                    _ => comms.set_cts_processed(value),
+                }
             }
             "input" => {
                 let c = client.as_ref().unwrap();

@@ -8,7 +8,6 @@ use super::session_objs;
 use crate::lle::nemsg::{self, NetMessage};
 use ee_net::msgid::NEMessageID;
 use ee_net::net::comms::Comms;
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvEvent, EeNetSvGet, EeNetSvSet};
 use ee_net::net::server::STATE_CLOSED;
 use ee_net::net::{NetError, Seat};
@@ -151,21 +150,70 @@ impl Net {
     pub fn is_server(&self) -> bool {
         self.server.is_some()
     }
-    /// `NESynchronousCommunications`'s field getters (GetPlayerNumber, GetNumHumanPlayers, ...).
-    pub fn get(&self, f: EeNetCommsField) -> u32 {
-        // No session: every field reads 0.
-        self.comms.as_ref().map_or(0, |c| c.get(f))
+    // What the session's threads tell each other ([`Comms`]). Without a session everything reads as 0 or no, and nothing
+    // is set.
+    /// The number of the communications tick that comes next: none before the host has let this machine in.
+    pub fn next_tick(&self) -> Option<u32> {
+        self.comms.as_ref().and_then(|c| c.next_tick())
     }
-    /// The field setters (SetNumHumanPlayers, SetIsMultiplayerSession, ...); nothing without communications.
-    pub fn set(&self, f: EeNetCommsField, value: u32) {
+    pub fn set_next_tick(&self, tick: Option<u32>) {
         if let Some(c) = &self.comms {
-            c.set(f, value);
+            c.set_next_tick(tick);
         }
     }
-    /// `IncrementNumberOfCTsProcessedInPhysics`; nothing without communications.
+    pub fn player_number(&self) -> u32 {
+        self.comms.as_ref().map_or(0, |c| c.player_number())
+    }
+    pub fn set_player_number(&self, player: u32) {
+        if let Some(c) = &self.comms {
+            c.set_player_number(player);
+        }
+    }
+    /// The communications ticks the physics has worked off.
+    pub fn cts_processed(&self) -> u32 {
+        self.comms.as_ref().map_or(0, |c| c.cts_processed())
+    }
+    pub fn set_cts_processed(&self, ticks: u32) {
+        if let Some(c) = &self.comms {
+            c.set_cts_processed(ticks);
+        }
+    }
     pub fn increment_cts(&self) {
         if let Some(c) = &self.comms {
             c.increment_cts_processed();
+        }
+    }
+    /// The average time of a physics tick, in milliseconds.
+    pub fn average_physics_update(&self) -> u32 {
+        self.comms.as_ref().map_or(0, |c| c.average_physics_update())
+    }
+    pub fn set_average_physics_update(&self, ms: u32) {
+        if let Some(c) = &self.comms {
+            c.set_average_physics_update(ms);
+        }
+    }
+    pub fn human_players(&self) -> u8 {
+        self.comms.as_ref().map_or(0, |c| c.human_players())
+    }
+    pub fn set_human_players(&self, players: u8) {
+        if let Some(c) = &self.comms {
+            c.set_human_players(players);
+        }
+    }
+    pub fn is_paused(&self) -> bool {
+        self.comms.as_ref().is_some_and(|c| c.is_paused())
+    }
+    pub fn set_paused(&self, paused: bool) {
+        if let Some(c) = &self.comms {
+            c.set_paused(paused);
+        }
+    }
+    pub fn is_multiplayer(&self) -> bool {
+        self.comms.as_ref().is_some_and(|c| c.is_multiplayer())
+    }
+    pub fn set_multiplayer(&self, multiplayer: bool) {
+        if let Some(c) = &self.comms {
+            c.set_multiplayer(multiplayer);
         }
     }
     /// `NESynchronousServer`'s field getters (GetGameState, GetCurrentPhysicsTick, ...).

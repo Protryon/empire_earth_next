@@ -466,7 +466,7 @@ fn replay(lines: Vec<String>) {
                 host.0.allow_duplicates.store(w[11] == "1", Ordering::SeqCst);
                 // the C++ base class's fields: the driver's (one human; the base takes the first tick)
                 let c = Arc::new(Comms::new(n(10)));
-                c.set(BaseField::NumHumanPlayers, 1);
+                c.set_human_players(1);
                 comms = Some(c.clone());
                 let s = Server::new(host.clone(), c, a);
                 s.takes_from_all.store(true, Ordering::SeqCst);
@@ -480,14 +480,15 @@ fn replay(lines: Vec<String>) {
             "run" | "pass" | "packets" => {}
             "base" => {
                 // the driver's fields: the humans, multiplayer, paused, the average, the CTs processed
-                let f = [
-                    BaseField::NumHumanPlayers,
-                    BaseField::IsMultiplayerSession,
-                    BaseField::IsGamePaused,
-                    BaseField::AveragePhysicsUpdateTime,
-                    BaseField::CtsProcessed,
-                ][n(1) as usize];
-                comms.as_ref().unwrap().set(f, w[2].parse::<i64>().unwrap() as u32);
+                let c = comms.as_ref().unwrap();
+                let value = w[2].parse::<i64>().unwrap() as u32;
+                match n(1) {
+                    0 => c.set_human_players(value as u8),
+                    1 => c.set_multiplayer(value != 0),
+                    2 => c.set_paused(value != 0),
+                    3 => c.set_average_physics_update(value),
+                    _ => c.set_cts_processed(value),
+                }
             }
             _ => {
                 let s = server.as_ref().unwrap();

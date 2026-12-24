@@ -70,11 +70,12 @@ impl Host for Replay {
     fn new_response(&self, kind: u8, m: &Held) -> Held {
         self.record.message(&self.op(7, kind.to_string(), m.to_string(), "0".into(), "0".into()))
     }
-    fn last_tick(&self) -> i32 {
-        self.num(8, 0, 0, 0, 0) as i32
+    fn next_tick(&self) -> Option<u32> {
+        // the record has the last tick: -2 before the first
+        Some(self.num(8, 0, 0, 0, 0) as i32).filter(|&last| last != -2).map(|last| last.wrapping_add(1) as u32)
     }
-    fn set_last_tick(&self, tick: u32) {
-        self.num(9, tick as usize, 0, 0, 0);
+    fn set_next_tick(&self, tick: u32) {
+        self.num(9, tick.wrapping_sub(1) as usize, 0, 0, 0);
     }
     fn cts_processed(&self) -> u32 {
         self.num(10, 0, 0, 0, 0) as u32
@@ -251,10 +252,10 @@ impl Host for Log {
     fn new_response(&self, _: u8, _: &Arc<usize>) -> Arc<usize> {
         Arc::new(99)
     }
-    fn last_tick(&self) -> i32 {
-        -2
+    fn next_tick(&self) -> Option<u32> {
+        None
     }
-    fn set_last_tick(&self, _: u32) {}
+    fn set_next_tick(&self, _: u32) {}
     fn cts_processed(&self) -> u32 {
         0
     }

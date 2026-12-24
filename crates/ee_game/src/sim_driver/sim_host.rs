@@ -311,7 +311,7 @@ pub fn prepare_human(
 /// Tick: DrainInput executes it, ServeLoadSaveRequests saves), between two communications ticks.
 pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
+    let tick = i64::from(crate::gamecpp::net::global().cts_processed());
     let time = i64::from(ee_base::time::current_time());
     // load, quiet, tick, time, auto-save, the wait id, the name
     let values = [

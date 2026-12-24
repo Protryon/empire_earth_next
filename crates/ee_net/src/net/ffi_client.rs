@@ -303,7 +303,6 @@ impl<M: Message> ClientHandle<M> {
 mod tests {
     use super::*;
     use crate::net::ffi::tests::io;
-    use crate::net::ffi_comms::EeNetCommsField;
     use crate::net::ffi_server::tests::sockets;
     use crate::net::protocol::tests::unused_plugin;
     use std::sync::Mutex;
@@ -587,7 +586,7 @@ mod tests {
         let (request, number) = receive();
         assert_eq!(request[1], MSG_CLIENT_CONNECTION_REQUEST);
         // the server took the player in: the next tick is the first
-        comms.set(EeNetCommsField::LastTickReceived, u32::MAX);
+        comms.set_next_tick(Some(0));
         for number in 1..=8 {
             let tens = if number == TOO_LONG { 60 } else { 12 };
             let mut input = vec![0; usize::from(tens) * 10];

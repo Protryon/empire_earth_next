@@ -684,7 +684,7 @@ pub(crate) fn start_game(
     let environment = &session.environment;
     sim_world.create_influence_table();
     progress(17);
-    if crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) > 1 {
+    if crate::gamecpp::net::global().human_players() > 1 {
         let mut i: u32 = 0;
         while (i as usize) < sim_world.staged_game.players.len() {
             if !super::app_direct_ops::st_player_is_local_name(super::state::player(i as usize, sim_world), sim_world) {
@@ -701,7 +701,7 @@ pub(crate) fn start_game(
         local = sim_world.staged_game.fields.local_player as u32;
     }
     sim_world.world_record.current_player = local as i32;
-    crate::gamecpp::net::global().set(ee_net::net::ffi_comms::EeNetCommsField::PlayerNumber, local as u32);
+    crate::gamecpp::net::global().set_player_number(local as u32);
     set_population_limit(owner, crate::gamecpp::records::state_options().unit_limit as u32, sim_world);
     progress(18);
     super::app_direct::continents_clear(owner, map(sim_world), sim_world);
@@ -1059,7 +1059,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
 /// when it is already paused.
 pub fn pause(pause: bool) -> i32 {
     let running = crate::gamecpp::net::global().is_server()
-        && i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed)) > 0
+        && crate::gamecpp::net::global().cts_processed() > 0
         && !super::cheats::multiplayer_session();
     if !running {
         return 0;
@@ -1072,7 +1072,7 @@ pub fn pause(pause: bool) -> i32 {
         ui_post_pause_information(false);
         return 0;
     }
-    if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) == 0 {
+    if !net.is_paused() {
         if let Some(s) = net.server {
             crate::gamecpp::net::pause_game(s, true);
         }

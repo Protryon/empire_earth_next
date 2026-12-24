@@ -44,8 +44,9 @@ pub trait Host {
     fn msg_tick(&self, m: &Self::Msg) -> u32;
     /// The server's answer to its own message `m` of `kind` (tick, pause, unpause), from the server's slot
     fn new_response(&self, kind: u8, m: &Self::Msg) -> Self::Msg;
-    fn last_tick(&self) -> i32;
-    fn set_last_tick(&self, tick: u32);
+    /// The number of the tick that comes next, none before the first
+    fn next_tick(&self) -> Option<u32>;
+    fn set_next_tick(&self, tick: u32);
     fn cts_processed(&self) -> u32;
     fn avg_physics(&self) -> u32;
     fn process_system_message(&self, m: &Self::Msg);
@@ -182,13 +183,12 @@ impl<H: Host> MsgMgr<H> {
         match kind {
             MSG_COMMUNICATIONS_TICK => {
                 let tick = self.host.msg_tick(m);
-                let last = self.host.last_tick();
-                if last == -2 || tick > last as u32 {
+                if self.host.next_tick().is_none_or(|next| tick >= next) {
                     let ct = self.host.cts_processed().wrapping_add(1);
                     let cpu = self.host.avg_physics() as u16;
                     self.log_response_time(Seat::Host, ct, cpu);
                     self.host.process_system_message(m);
-                    self.host.set_last_tick(tick);
+                    self.host.set_next_tick(tick.wrapping_add(1));
                 }
                 self.respond(kind, m);
             }

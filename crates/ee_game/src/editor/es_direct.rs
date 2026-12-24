@@ -212,7 +212,6 @@ pub(crate) fn physics_timer(timer: crate::physics::PhysicsTimer, owner: &crate::
 // ---- the communications (`gCommunications`: its members are ee_net's, NESynchronousCommunications.h)
 
 use crate::gamecpp::net;
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::Seat;
 
 /// `gCommunications->IsServer()`.
@@ -227,7 +226,7 @@ pub fn gv_is_client() -> bool {
 
 /// `gCommunications->GetIsMultiplayerSession()`.
 pub fn gv_multiplayer_session() -> bool {
-    net::global().get(EeNetCommsField::IsMultiplayerSession) != 0
+    net::global().is_multiplayer()
 }
 
 pub fn comms_multiplayer() -> bool {
@@ -240,7 +239,7 @@ pub fn uh_comms_multiplayer() -> bool {
 
 /// `gCommunications->GetNumberOfCTsProcessedInPhysics()`.
 pub fn gv_cts_processed() -> u32 {
-    net::global().get(EeNetCommsField::CtsProcessed)
+    net::global().cts_processed()
 }
 
 /// `gCommunications->GetNumberOfCTsProcessedInPhysics() > 0`.
@@ -250,7 +249,7 @@ pub fn uh_comms_started() -> bool {
 
 /// `gCommunications->GetNumHumanPlayers()`.
 pub fn gv_humans() -> u32 {
-    net::global().get(EeNetCommsField::NumHumanPlayers) as u8 as u32
+    net::global().human_players().into()
 }
 
 /// `gCommunications->ProcessLocalUserInput(message)`, for the host alone.
@@ -285,7 +284,7 @@ fn server() -> Option<net::ServerHandle> {
 
 /// Whether the server holds the game.
 pub fn server_paused() -> bool {
-    net::global().get(EeNetCommsField::IsGamePaused) != 0
+    net::global().is_paused()
 }
 
 /// Pauses the game this machine is the server of.
@@ -860,7 +859,7 @@ pub fn send_change_formation(formation: &ee_sim::formations::units::Formation) {
 
 /// The save message `{0, post, cts processed, TMGetTime(), 0, 0, name}`.
 fn save_record(post: i64, name: EeScreensShimText) -> NetMessage {
-    let cts = net::global().get(EeNetCommsField::CtsProcessed) as i64;
+    let cts = net::global().cts_processed() as i64;
     let values = [
         V::integer(0),
         V::integer(post),

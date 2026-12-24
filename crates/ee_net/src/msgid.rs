@@ -9,7 +9,7 @@
 pub enum NEConnectionResult {
     /// EEServer::ProcessConnectionRequest posts it locally after registering the new player's slot; EEClient::FnB80EF case 0x23 then PostLobbyUpdateForm + PlayerJoined (provisional name)
     kConnectionPlayerJoined = 0,
-    /// sent when the join succeeds; EEClient opens the lobby form (0x1a), NESynchronousClient takes last_tick_received from its CT (provisional name)
+    /// sent when the join succeeds; EEClient opens the lobby form (0x1a), NESynchronousClient takes its next tick from its CT (provisional name)
     kConnectionAccepted = 1,
     /// sent when a player of the same name exists (_mbsicmp); client shows string 10001 'Player name already exist in game.' (provisional name)
     kConnectionNameInUse = 2,

@@ -59,7 +59,7 @@ impl MsgHost for Network<'_> {
         super::session_objs::with_current_server(|t| t.num_load_responses)
     }
     fn humans(&mut self) -> u8 {
-        super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
+        super::net::global().human_players()
     }
     fn sender(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
         player_by_slot(i64::from(crate::lle::nemsg::originating_slot(self.message)), sim_world)

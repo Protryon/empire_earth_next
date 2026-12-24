@@ -203,8 +203,7 @@ pub(crate) fn show_dialog(
 }
 
 fn dialog_paused() -> bool {
-    !crate::gamecpp::net::present()
-        || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
+    !crate::gamecpp::net::present() || crate::gamecpp::net::global().is_paused()
 }
 
 fn present_dialog(

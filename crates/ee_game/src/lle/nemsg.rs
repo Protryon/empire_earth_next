@@ -11,7 +11,6 @@ use super::netrecord::EngineMessage;
 use crate::gamecpp::mrecord::GameMessage;
 use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi::MessageIo;
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::Seat;
 use ee_sim::netmsg::ffi::{ee_netmsg_message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
 use ee_sim::netmsg::ne_records::{ee_netmsg_ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
@@ -343,11 +342,7 @@ pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind
     let sent = value(sent, 0) as u32;
     let mut response = if kind == NEMessageID::kNetMessageCommunicationsTick as u8 {
         let comms = crate::gamecpp::session_objs::handles(server);
-        let values = [
-            comms.get(EeNetCommsField::CtsProcessed),
-            sent,
-            comms.get(EeNetCommsField::AveragePhysicsUpdateTime) as u16 as u32,
-        ];
+        let values = [comms.cts_processed(), sent, comms.average_physics_update() as u16 as u32];
         make_fixed(NEMessageID::kNetMessageCommunicationsTickResponse as u8, &values)
     } else {
         let t = if kind == NEMessageID::kNetMessageUnPauseGame as u8 {

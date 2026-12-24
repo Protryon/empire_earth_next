@@ -126,7 +126,7 @@ fn load_game(
     drop(scope);
     if launched {
         let net = crate::gamecpp::net::global();
-        if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) == 0 {
+        if !net.is_multiplayer() {
             crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_COMPLETE);
         } else {
             crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_WAITING_FOR_PLAYERS);

@@ -34,7 +34,6 @@ use parking_lot::ReentrantMutex;
 pub type TickGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, Ticking>;
 
 pub use crate::net::comms::Comms;
-pub use crate::net::ffi_comms::EeNetCommsField as BaseField;
 pub use crate::net::ffi_server::{
     EeNetSvEvent as SvEvent, EeNetSvGet as SvGet, EeNetSvMsgFlag as MsgFlag, EeNetSvSet as SvSet,
 };
@@ -234,17 +233,17 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
         self.s().host.manager().new_response(kind, m)
     }
     // the base class's fields
-    fn last_tick(&self) -> i32 {
-        self.s().comms.last_tick_received()
+    fn next_tick(&self) -> Option<u32> {
+        self.s().comms.next_tick()
     }
-    fn set_last_tick(&self, tick: u32) {
-        self.s().comms.set(BaseField::LastTickReceived, tick);
+    fn set_next_tick(&self, tick: u32) {
+        self.s().comms.set_next_tick(Some(tick));
     }
     fn cts_processed(&self) -> u32 {
-        self.s().comms.get(BaseField::CtsProcessed)
+        self.s().comms.cts_processed()
     }
     fn avg_physics(&self) -> u32 {
-        self.s().comms.get(BaseField::AveragePhysicsUpdateTime)
+        self.s().comms.average_physics_update()
     }
     fn process_system_message(&self, m: &H::Msg) {
         self.s().host.manager().process_system_message(m)
@@ -283,7 +282,7 @@ impl<H: ServerHost> TuneHost for Back<H> {
             TuField::CostFactor => s.cost_factor.to_bits(),
             TuField::DefaultSendInterval => s.default_send_interval,
             TuField::GameState => s.game_state.load(SeqCst) as u32,
-            TuField::IsMultiplayerSession => s.comms.get(BaseField::IsMultiplayerSession),
+            TuField::IsMultiplayerSession => s.comms.is_multiplayer().into(),
             TuField::CurrentCommunicationsTick => s.current_ct.load(SeqCst),
             TuField::PTsPerCt => s.pts_per_ct.load(SeqCst) as u32,
         }
@@ -622,7 +621,7 @@ impl<H: ServerHost> Server<H> {
         }
     }
     fn multiplayer(&self) -> bool {
-        self.comms.get(BaseField::IsMultiplayerSession) != 0
+        self.comms.is_multiplayer()
     }
     /// A message taken in: the server's own to ProcessLocalUserInput2, the clients' to ProcessPendingPlayerInputs2. A
     /// server whose Publish failed takes none.
@@ -779,7 +778,7 @@ impl<H: ServerHost> Server<H> {
     /// checksum, the server's winning a tie, the server's slot first) and the server is out of sync. The ticks before
     /// it are forgotten (the tick itself is kept, as the original's erase left it).
     pub fn log_checksum_response(&self, tick: u32, checksum: u32, slot: Seat) {
-        let num_players = self.comms.get(BaseField::NumHumanPlayers) as u8;
+        let num_players = self.comms.human_players();
         let mut c = self.checks();
         if tick == 0 || num_players <= 1 {
             return;
@@ -799,7 +798,7 @@ impl<H: ServerHost> Server<H> {
         }
         if counts.len() != 1 {
             // (the field read again under the lock, as the original did; a getter, no call back)
-            if self.comms.get(BaseField::NumHumanPlayers) as u8 == 2 {
+            if self.comms.human_players() == 2 {
                 for e in &list {
                     if e.1 != Seat::Host {
                         c.oos_slots.push(e.1);
@@ -861,10 +860,9 @@ impl<H: ServerHost> Server<H> {
     /// ProcessLocalUserInput: the server's player's input, unless paused in a multiplayer game (or not to be sent),
     /// taken in
     pub fn process_local_user_input(&self, mut m: H::Msg, receiver: Option<Seat>) {
-        let send = (!self.multiplayer()
-            || self.comms.get(BaseField::IsGamePaused) == 0
-            || self.host.msg_flag(&m, MsgFlag::CanSendWhilePaused))
-            && self.host.msg_flag(&m, MsgFlag::IsAvailableToSend);
+        let send =
+            (!self.multiplayer() || !self.comms.is_paused() || self.host.msg_flag(&m, MsgFlag::CanSendWhilePaused))
+                && self.host.msg_flag(&m, MsgFlag::IsAvailableToSend);
         if send {
             self.host.msg_set_sender(&mut m, Some(Seat::Host));
             self.host.msg_set_receiver(&mut m, receiver);
@@ -990,7 +988,7 @@ impl<H: ServerHost> Server<H> {
                         *reconnects
                     };
                     if came == expected {
-                        self.comms.set(BaseField::NumHumanPlayers, (came as u8).wrapping_add(1) as u32);
+                        self.comms.set_human_players((came as u8).wrapping_add(1));
                         self.host.event_set(&self.events.resume_migrated);
                     }
                 }
@@ -1029,8 +1027,8 @@ impl<H: ServerHost> Server<H> {
                 }
                 if was_booted {
                     self.unregister_slot(slot);
-                    let n = self.comms.get(BaseField::NumHumanPlayers) as u8;
-                    self.comms.set(BaseField::NumHumanPlayers, n.wrapping_sub(1) as u32);
+                    let n = self.comms.human_players();
+                    self.comms.set_human_players(n.wrapping_sub(1));
                 }
                 found = true;
                 break;
@@ -1271,7 +1269,7 @@ impl<H: ServerHost> Server<H> {
                     self.host.event_clear(&self.events.pause_game);
                     if wait_state != 2 && self.game_state.load(SeqCst) == STATE_RUNNING {
                         self.game_state.store(STATE_PAUSED, SeqCst);
-                        self.comms.set(BaseField::IsGamePaused, 1);
+                        self.comms.set_paused(true);
                     }
                 }
                 WaitAny::TimedOut => timed_out = true,
@@ -1330,7 +1328,7 @@ impl<H: ServerHost> Server<H> {
                 WaitAny::Set(8) => {
                     self.host.event_clear(&self.events.unpause_game);
                     if wait_state != 2 && self.game_state.load(SeqCst) == STATE_PAUSED {
-                        self.comms.set(BaseField::IsGamePaused, 0);
+                        self.comms.set_paused(false);
                         self.game_state.store(STATE_RUNNING, SeqCst);
                     }
                 }

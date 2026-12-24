@@ -187,10 +187,10 @@ Counted outside the tests, 2026-12-24 (two files' test modules are in the first 
 | Indexing | 103 | `plugin.rs` 30, `msgmgr.rs` 17, `server.rs` 16 |
 | Process globals | 4 | `PROTOCOL`, and three `OnceLock`s |
 | Locks | 29 | the table above |
-| Atomics (fields) | 11, before 56 | below |
+| Atomics (fields) | 17, before 56 | below; seven of them were one array until `Comms` got names |
 | `as` between integers | 134 | `server.rs` 51, `tune.rs` 19, `client.rs` 15 |
 | Numbered constants | 154 | `server.rs` 55, `client.rs` 48 |
-| 0, -1 or 0xff for "none" | `NO_TICKS` for the send interval, the last tick's -1 and -2, `u32::MAX` in the stored number of the last tick's message | `server.rs`, `client.rs`, `comms.rs` |
+| 0, -1 or 0xff for "none" | `NO_TICKS` for the send interval, `u32::MAX` in the stored number of the last tick's message | `server.rs`, `client.rs` |
 | `unsafe` | 0 | |
 
 The atomics that are left. Each is one number or flag that is read alone, so none needs a lock:
@@ -206,7 +206,7 @@ The atomics that are left. Each is one number or flag that is read alone, so non
 | Server `ping` | two: the game stops the pings while it loads, a tick reads it |
 | Client `current_communications_tick` | two: the main thread counts, the receive thread and the game read it |
 | Client `my_send_to_slot` | two: the main thread sets it, every thread that sends reads it |
-| `Comms.fields` (an array of 7) | four: the clock of the game, the physics, the server and the client |
+| `Comms`: seven fields with a name and a type each (they were an array behind seven field numbers) | four: the clock of the game, the physics, the server and the client |
 | Plug-in `adapter_index` | two: a connect sets it, the statistics after a game read it |
 
 (`takes_from_all` in the server exists in tests only.) Gone since the count of 34: eight with the lag simulator, seven of
@@ -217,6 +217,9 @@ physics tick, which `ee_net` never read, is a field of the game's session (`EeCl
 A seat is `Seat`, the host or a client by its number, and `Option<Seat>` where there may be none (it was a byte with 0xfe
 and 0xff). It stays a byte in the messages, in a player's saved record (`rts.slot`) and in `ee_sim`, which does not know
 `ee_net`; `Seat::from_byte` and `Seat::byte` stand at these edges.
+
+The last tick received was a number with -2 before the connection and -1 for none yet. `Comms::next_tick` is the tick
+that comes next, an `Option<u32>`; a save and the fixture's telemetry write the old number.
 
 **Can a broken packet end the game?** Read for it, from the socket to the message: the cipher and the plug-in, both hosts
 of sockets, the message manager, the server, the client, the message codec, the discovery's datagrams, the lobby's

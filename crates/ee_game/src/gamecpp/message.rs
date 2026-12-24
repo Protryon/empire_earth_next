@@ -30,7 +30,6 @@ use ee_base::string_ids::{
     IDS_NEW_HOST_ESTABLISHED, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, IDS_PLAYER_HAS_RESIGNED_FROM_GAME,
     IDS_SAVING_GAME_AS, IDS_TRIBUTES_YOU, IDS_YOU_TRIBUTE,
 };
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_net::net::Seat;
 use ee_sim::app::options_fields::SlotField;
@@ -502,8 +501,8 @@ pub fn msg_start_loading(
         return;
     }
     let comms = super::net::global();
-    comms.set(EeNetCommsField::NumHumanPlayers, get_byte(m, 1) as u32);
-    comms.set(EeNetCommsField::IsMultiplayerSession, (get_byte(m, 1) > 1) as u32);
+    comms.set_human_players(get_byte(m, 1));
+    comms.set_multiplayer(get_byte(m, 1) > 1);
     crate::ui_runtime::ui_objects::ui_post_start_loading();
 }
 
@@ -794,7 +793,7 @@ pub(crate) fn group_marker(
 ) {
     use crate::gamecpp::fx_world::{self, EffectSite};
     use ee_sim::units::ag::MarkerPlacement;
-    if super::net::global().get(EeNetCommsField::IsGamePaused) != 0 {
+    if super::net::global().is_paused() {
         return;
     }
     let resolve = |id, sim_world: &mut ee_sim::World| {

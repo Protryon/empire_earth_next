@@ -21,7 +21,6 @@ use ee_sim::wide_text::WideText;
 
 use super::P;
 use crate::physics;
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
 
 /// Local seat and load progress for a player roster.
@@ -599,9 +598,9 @@ pub(super) fn pmh_save(
     }
     let mut v: [u32; 8] = [0; 8];
     let comms = super::net::global();
-    v[3] = comms.get(EeNetCommsField::CtsProcessed) as u32;
-    // GetLastTickReceived: the field's `long` (-2 before the connection, -1 none) as an unsigned long
-    v[4] = comms.get(EeNetCommsField::LastTickReceived) as i32 as i32 as u32;
+    v[3] = comms.cts_processed();
+    // the last tick received: -2 before the connection
+    v[4] = comms.next_tick().map_or(-2i32 as u32, |next| next.wrapping_sub(1));
     if let Some(server) = &comms.server {
         v[5] = comms.sv_get(EeNetSvGet::LastCtMessageId) as u32;
         v[6] = comms.current_ct() as u32;

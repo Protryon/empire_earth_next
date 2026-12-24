@@ -34,7 +34,6 @@ use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use crate::gamecpp as gc;
 use crate::lle::nemsg::{self, NetMessage};
 use crate::sim_world::WorldScope;
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::Seat;
 use ee_sim::world::view::{Header, WorldView};
 
@@ -365,7 +364,7 @@ fn client_has_left() -> bool {
 fn send_auto_save(name: &[u8]) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let net = gc::net::global();
-    let cts = net.get(EeNetCommsField::CtsProcessed) as i64;
+    let cts = net.cts_processed() as i64;
     let values = [
         V::integer(0),
         V::integer(1),
@@ -1016,7 +1015,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
             saved = p.saved(sim_world);
         }
         if saved.ticks_to_process != 0
-            || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
+            || gc::net::global().is_paused()
             || saved.game_over
             || crate::gamecpp::camera_io::unit(frame.owner, &frame.owner.camera, 0, sim_world).is_none()
         {
@@ -1270,8 +1269,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             let dump = ne_get(&message, 3, 1) != 0;
             let checksum = out_of_synch_checksum(p, dump, 1, frame, sim_world);
             if !dump {
-                let tick =
-                    i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
+                let tick = i64::from(crate::gamecpp::net::global().cts_processed());
                 let slot = frame.current_slot(sim_world);
                 if gc::net::global().is_client() {
                     // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
@@ -1294,7 +1292,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             world.admit_live_batch(ticks)
         };
         let net = gc::net::global();
-        net.set(EeNetCommsField::AveragePhysicsUpdateTime, advance.average_update_ms);
+        net.set_average_physics_update(advance.average_update_ms);
         let divisor = ne_get(&message, 4, 1) as u8;
         set_frame_rate(p, frame.owner, &shared, TickAdvance::speed(divisor), sim_world);
         let inputs = ne_get(&message, 0, 4) as u32;

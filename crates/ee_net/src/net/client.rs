@@ -70,7 +70,6 @@ const PAUSE_UNIQUE_ID: u32 = 0;
 
 pub use crate::net::comms::Comms;
 pub use crate::net::ffi_client::EeNetClMsgFlag as MsgFlag;
-pub use crate::net::ffi_comms::EeNetCommsField as BaseField;
 
 /// How far a client's connect to its server is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -595,8 +594,8 @@ impl<H: ClientHost> Client<H> {
             self.host.msg_set_receiver(&mut m, receiver);
             let send = (!self.host.is_playback_recording_session()
                 || self.host.msg_type(&m) == MSG_CLIENT_RECONNECTION_REQUEST)
-                && (self.comms.get(BaseField::IsGamePaused) == 0
-                    || self.comms.get(BaseField::IsMultiplayerSession) == 0
+                && (!self.comms.is_paused()
+                    || !self.comms.is_multiplayer()
                     || self.host.msg_flag(&m, MsgFlag::CanSendWhilePaused)
                     || self.host.msg_type(&m) == MSG_CLIENT_REQUEST_PAUSE
                     || self.host.msg_type(&m) == MSG_CLIENT_RECONNECTION_REQUEST
@@ -622,8 +621,8 @@ impl<H: ClientHost> Client<H> {
     }
 
     fn new_tick_response(&self, tick: u32) -> H::Msg {
-        let average = self.comms.get(BaseField::AveragePhysicsUpdateTime);
-        let processed = self.comms.get(BaseField::CtsProcessed);
+        let average = self.comms.average_physics_update();
+        let processed = self.comms.cts_processed();
         // the last tick processed, the servers' tick, the average physics tick time
         self.host.msg_new(MSG_COMMUNICATIONS_TICK_RESPONSE, &[processed, tick, average])
     }
@@ -651,10 +650,9 @@ impl<H: ClientHost> Client<H> {
     /// an old tick answered again (the kept answer when it was that tick's); nothing before the connection's reply.
     fn process_communications_tick_message(&self, m: &H::Msg) {
         let tick = self.host.msg_get(m, TICK_CT) as u32;
-        let last = self.comms.get(BaseField::LastTickReceived);
-        if last as i32 != -2 {
+        if let Some(next) = self.comms.next_tick() {
             let mut response;
-            if tick <= last && last as i32 != -1 {
+            if tick < next {
                 let kept = lock(&self.last_tick_response).clone();
                 response = kept
                     .filter(|kept| tick == self.host.msg_get(kept, TICK_RESPONSE_SERVERS_TICK) as u32)
@@ -662,7 +660,7 @@ impl<H: ClientHost> Client<H> {
                 self.host.msg_set_sender(&mut response, self.my_send_to_slot());
             } else {
                 self.current_communications_tick.fetch_add(1, SeqCst);
-                self.comms.set(BaseField::LastTickReceived, tick);
+                self.comms.set_next_tick(Some(tick.wrapping_add(1)));
                 self.host.handle_message(m);
                 response = self.new_tick_response(tick);
                 if !self.host.is_playback_recording_session() {
@@ -697,12 +695,12 @@ impl<H: ClientHost> Client<H> {
                 if seat.is_some() {
                     self.set_my_send_to_slot(seat);
                 }
-                self.comms.set(BaseField::LastTickReceived, -2i32 as u32);
+                self.comms.set_next_tick(None);
                 self.host.event_set(&self.events.main_end_connect);
                 self.host.handle_message(&m);
                 if self.host.msg_get(&m, CONNECTION_ERROR) as i32 == CONNECTION_ACCEPTED {
                     let ct = self.host.msg_get(&m, CONNECTION_CT) as u32;
-                    self.comms.set(BaseField::LastTickReceived, ct.wrapping_sub(1));
+                    self.comms.set_next_tick(Some(ct));
                 }
             }
             MSG_WORLD_DATABASE_CHECKSUM => self.host.handle_message(&m),
@@ -714,21 +712,21 @@ impl<H: ClientHost> Client<H> {
                 }
                 self.host.handle_message(&m);
                 let ct = self.host.msg_get(&m, RECONNECTION_CT) as u32;
-                self.comms.set(BaseField::LastTickReceived, ct.wrapping_sub(1));
+                self.comms.set_next_tick(Some(ct));
             }
             MSG_UNPAUSE_GAME => {
                 let id = self.host.msg_get(&m, PAUSE_UNIQUE_ID) as u32;
                 let mut r = self.host.msg_new(MSG_UNPAUSE_GAME_RESPONSE, &[id]);
                 self.host.msg_set_sender(&mut r, self.my_send_to_slot());
                 self.answer(r);
-                self.comms.set(BaseField::IsGamePaused, 0);
+                self.comms.set_paused(false);
             }
             MSG_PAUSE_GAME => {
                 let id = self.host.msg_get(&m, PAUSE_UNIQUE_ID) as u32;
                 let mut r = self.host.msg_new(MSG_PAUSE_GAME_RESPONSE, &[id]);
                 self.host.msg_set_sender(&mut r, self.my_send_to_slot());
                 self.answer(r);
-                self.comms.set(BaseField::IsGamePaused, 1);
+                self.comms.set_paused(true);
             }
             _ => self.host.handle_message(&m),
         }

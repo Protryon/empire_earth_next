@@ -264,14 +264,13 @@ pub(super) fn run(
             .and_then(|obj| obj.town.patrol_group)
             .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
         Op::FxCommsValue => {
-            use ee_net::net::ffi_comms::EeNetCommsField as N;
             use ee_net::net::ffi_server::EeNetSvGet as S;
             let net = gc::net::global();
             match i[0] {
-                0 => i64::from(net.get(N::CtsProcessed)),
-                1 => i64::from(net.get(N::LastTickReceived) as i32),
-                2 => i64::from(net.get(N::IsGamePaused) != 0),
-                3 => i64::from(net.get(N::IsMultiplayerSession) != 0),
+                0 => i64::from(net.cts_processed()),
+                1 => net.next_tick().map_or(-2, |next| i64::from(next.wrapping_sub(1) as i32)),
+                2 => i64::from(net.is_paused()),
+                3 => i64::from(net.is_multiplayer()),
                 // the local server's physics tick (the PT its latest communications tick lets the physics run
                 // to) and its PTs a communications tick; -1 without a local server (a client)
                 4 if net.is_server() => i64::from(net.sv_get(S::CurrentPhysicsTick)),
