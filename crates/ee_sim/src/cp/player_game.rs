@@ -1107,12 +1107,12 @@ impl IdleTransport {
     fn read(world: &crate::World, owner: &crate::world::Player, unit: &UnitView<'_>) -> Option<Self> {
         let goal = unit.active_goal_id()?;
         match unit.active_goal_in(world)?.0 {
-            EEUnitGoalKind::kGoalLoadTransport if !crate::units::load::passengers_in(world, goal).is_empty() => {
+            Some(EEUnitGoalKind::kGoalLoadTransport) if !crate::units::load::passengers_in(world, goal).is_empty() => {
                 let roster: Vec<_> =
                     PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
                 Some(Self::Load { goal, roster: roster.into_iter(), changed: false })
             }
-            EEUnitGoalKind::kGoalUnloadTransport
+            Some(EEUnitGoalKind::kGoalUnloadTransport)
                 if unit.complex_fields().is_detached_from_ai && unit.cargo_len() > 0 =>
             {
                 Some(Self::RetryUnload(goal))

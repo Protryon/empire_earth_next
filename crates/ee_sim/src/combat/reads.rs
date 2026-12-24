@@ -309,8 +309,8 @@ impl Projectile {
         let position = Ge3DPoint { x, y, z };
         let [x, y, z] = u.contact_location();
         let goal = Ge3DPoint { x, y, z };
-        let attack =
-            u.class_in(world).is_some() && u.goal_in(world).is_some_and(|g| g.0 == EEUnitGoalKind::kGoalAttackUnit);
+        let attack = u.class_in(world).is_some()
+            && u.goal_in(world).is_some_and(|g| g.0 == Some(EEUnitGoalKind::kGoalAttackUnit));
         Self {
             position,
             goal,

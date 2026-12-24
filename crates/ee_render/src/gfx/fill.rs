@@ -342,9 +342,9 @@ pub fn fill_unit_fields<H: FillHost>(
         if frame.music_follows_battle
             && c.hit_points() != 0
             && c.active_goal_in(world).is_some_and(|(kind, _)| {
-                kind == EEUnitGoalKind::kGoalAttackUnit
-                    || kind == EEUnitGoalKind::kGoalAttackGround
-                    || kind == EEUnitGoalKind::kGoalCastCalamity
+                kind == Some(EEUnitGoalKind::kGoalAttackUnit)
+                    || kind == Some(EEUnitGoalKind::kGoalAttackGround)
+                    || kind == Some(EEUnitGoalKind::kGoalCastCalamity)
             })
         {
             result.fighting += 1.0;

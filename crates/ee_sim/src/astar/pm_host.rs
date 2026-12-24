@@ -422,7 +422,7 @@ pub(super) fn path_budget(w: &crate::World, unit: Option<UnitHandle>, [from, to]
     if (2..=3).contains(&distance)
         && u.complex_fields().active_group.is_some()
         && u.class_in(w).is_some_and(|c| matches!(c.domains(), Domains::SEA | Domains::SPACE))
-        && u.goal_in(w).is_some_and(|g| g.0 == EEUnitGoalKind::kGoalLocation)
+        && u.goal_in(w).is_some_and(|g| g.0 == Some(EEUnitGoalKind::kGoalLocation))
     {
         let order = crate::units::location::get_in(w, u.goal_id());
         if !order.auto_waypoint && (order.location[0].floor() as i64, order.location[1].floor() as i64) == to {
@@ -648,7 +648,7 @@ impl PathRoute {
 }
 /// Resolve the goal header and location from the same borrowed simulation.
 fn auto_waypoint(world: &crate::World, u: &UnitView<'_>) -> Option<[f32; 3]> {
-    if u.goal_in(world)?.0 != EEUnitGoalKind::kGoalLocation {
+    if u.goal_in(world)?.0 != Some(EEUnitGoalKind::kGoalLocation) {
         return None;
     }
     let crate::world::goal::GoalKind::Location(g) = world.goals().kind_state(u.goal_id())? else {

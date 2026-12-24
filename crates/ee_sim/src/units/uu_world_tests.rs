@@ -373,8 +373,8 @@ impl UuHost for World {
         &mut self,
         unit: Option<UnitHandle>,
         _sim_world: &crate::World,
-    ) -> Option<crate::unit_ids::EEUnitGoalKind> {
-        self.u(unit.unwrap()).goal
+    ) -> Option<Option<crate::unit_ids::EEUnitGoalKind>> {
+        self.u(unit.unwrap()).goal.map(Some)
     }
     fn stats_range(&mut self, _unit: Option<UnitHandle>) -> f32 {
         0.0

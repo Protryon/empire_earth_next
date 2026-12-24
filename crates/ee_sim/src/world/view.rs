@@ -764,11 +764,11 @@ impl<'t> UnitView<'t> {
         self.complex_fields().goal_state
     }
     /// `goal_state`'s `kind` and `id` (None: no goal)
-    pub fn goal(&self) -> Option<(EEUnitGoalKind, u32)> {
+    pub fn goal(&self) -> Option<(Option<EEUnitGoalKind>, u32)> {
         self.goal_in(self.world)
     }
     /// `goal_state`'s `kind` and `id` resolved against `world` (no re-entrant lock).
-    pub fn goal_in(&self, world: &crate::World) -> Option<(EEUnitGoalKind, u32)> {
+    pub fn goal_in(&self, world: &crate::World) -> Option<(Option<EEUnitGoalKind>, u32)> {
         goal_kind_id_in(world, self.goal_id())
     }
     /// The number of goal queues, resolved against `world`; 0 for a unit that is not complex.
@@ -783,11 +783,11 @@ impl<'t> UnitView<'t> {
         self.complex_fields().active_goal
     }
     /// `active_goal`'s `kind` and `id` (None: none)
-    pub fn active_goal(&self) -> Option<(EEUnitGoalKind, u32)> {
+    pub fn active_goal(&self) -> Option<(Option<EEUnitGoalKind>, u32)> {
         self.active_goal_in(self.world)
     }
     /// `active_goal`'s `kind` and `id` resolved against `world` (no re-entrant lock).
-    pub fn active_goal_in(&self, world: &crate::World) -> Option<(EEUnitGoalKind, u32)> {
+    pub fn active_goal_in(&self, world: &crate::World) -> Option<(Option<EEUnitGoalKind>, u32)> {
         goal_kind_id_in(world, self.active_goal_id())
     }
     /// `active_group`'s [`crate::ids::GroupId`]
@@ -987,9 +987,9 @@ impl<'t> UnitView<'t> {
     }
 }
 
-/// A goal's `kind` and `id` resolved against `world` (`None` without a live goal).
-fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(EEUnitGoalKind, u32)> {
-    world.goals().get(goal).map(|g| (g.kind, g.id))
+/// A goal's `kind` and `id` resolved against `world`: `None` without a goal, no kind and 0 for one that is gone.
+fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(Option<EEUnitGoalKind>, u32)> {
+    goal.map(|goal| world.goals().get(goal).map_or((None, 0), |g| (Some(g.kind), g.id)))
 }
 
 // ============================================================================

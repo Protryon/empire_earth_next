@@ -127,7 +127,7 @@ fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCz
         complex: x.as_ref().map(|x| x.key()),
         player: u.player_in(world).map(|p| p.key()),
         goal_state: x.and_then(|x| x.goal_id()),
-        goal_kind: x.and_then(|x| x.goal_in(world)).map(|g| g.0),
+        goal_kind: x.and_then(|x| x.goal_in(world)).and_then(|g| g.0),
         tile_x: tx as i32,
         tile_y: ty as i32,
         hit_points: u.hit_points() as i32,

@@ -92,7 +92,7 @@ pub(super) fn near_fleet_waypoint(
     let Some(next) = path.get(1) else { return false };
     let Some(view) = crate::world::UnitView::from_world_handle(world, handle) else { return false };
     if view.active_group_id().is_none()
-        || view.goal_in(world).is_none_or(|g| g.0 != EEUnitGoalKind::kGoalLocation)
+        || view.goal_in(world).is_none_or(|g| g.0 != Some(EEUnitGoalKind::kGoalLocation))
         || super::location::get_in(world, view.goal_id()).auto_waypoint
     {
         return false;
@@ -519,7 +519,7 @@ impl UnitStep<'_> {
         }
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
         if !matches!(view.class_in(self.world)?.domains(), Domains::SEA | Domains::SPACE)
-            || view.goal_in(self.world)?.0 != EEUnitGoalKind::kGoalLocation
+            || view.goal_in(self.world)?.0 != Some(EEUnitGoalKind::kGoalLocation)
         {
             return None;
         }
@@ -611,7 +611,7 @@ impl UnitStep<'_> {
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
         let domain = view.class_in(self.world)?.domains();
         if !matches!(domain, Domains::SEA | Domains::SPACE)
-            || view.goal_in(self.world)?.0 != EEUnitGoalKind::kGoalLocation
+            || view.goal_in(self.world)?.0 != Some(EEUnitGoalKind::kGoalLocation)
         {
             return None;
         }
@@ -696,7 +696,7 @@ impl UnitStep<'_> {
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
         if view.active_group_id().is_none()
             || !matches!(view.class_in(self.world)?.domains(), Domains::SEA | Domains::SPACE)
-            || view.goal_in(self.world)?.0 != EEUnitGoalKind::kGoalLocation
+            || view.goal_in(self.world)?.0 != Some(EEUnitGoalKind::kGoalLocation)
             || super::location::get_in(self.world, view.goal_id()).auto_waypoint
         {
             return None;

@@ -494,7 +494,7 @@ fn hud_reads_over_the_views() {
         (u.max_velocity, u.c_goal_kind, u.c_max_hit_points, u.command),
         (
             2.5,
-            Some(ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadTransport),
+            Some(Some(ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadTransport)),
             40,
             ee_sim::unit_ids::EEUnitActionID::kActionFly
         )

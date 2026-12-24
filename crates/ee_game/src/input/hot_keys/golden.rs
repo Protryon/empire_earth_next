@@ -137,7 +137,7 @@ impl HotKeyHost for World {
                 r.c_contained = c.container >= 0;
                 r.c_disabled = c.disabled;
                 r.c_has_previous_part = c.previous >= 0;
-                r.c_goal_kind = c.goal;
+                r.c_goal_kind = c.goal.map(Some);
                 r.c_family = c.family;
                 r.c_ammo = c.ammo;
                 r.c_type = c.unit_type;

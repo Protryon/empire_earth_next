@@ -107,13 +107,13 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     let g = u.goal_in(world);
     match g {
         Some((kind, id)) => {
-            f.word(kind as u32);
+            f.word(kind.map_or(0, |kind| kind as u32));
             f.word(id);
         }
         None => f.word(NONE),
     }
     let ag = u.active_goal_in(world);
-    f.word(ag.map_or(NONE, |(kind, _)| kind as u32));
+    f.word(ag.map_or(NONE, |(kind, _)| kind.map_or(0, |kind| kind as u32)));
     let cargo = u.cargo_len();
     f.word(cargo as u32);
     for i in 0..cargo {

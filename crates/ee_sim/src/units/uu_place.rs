@@ -204,7 +204,7 @@ pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: Option<UnitHandle>, 
             if i <= 4 || skipped > 3 || !super::waypoints::straight_through(path, i as usize) {
                 break 'test true;
             }
-            if h.goal(unit) == Some(EEUnitGoalKind::kGoalAttackUnit) && count as f32 - h.range(unit) > i as f32 {
+            if h.goal(unit) == Some(Some(EEUnitGoalKind::kGoalAttackUnit)) && count as f32 - h.range(unit) > i as f32 {
                 break 'test true;
             }
             let y = floor(path[i as usize][1]);

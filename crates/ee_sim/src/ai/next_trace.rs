@@ -29,13 +29,13 @@ fn unit_goal_name(world: &crate::World, c: &UnitView<'_>) -> &'static str {
     match c.active_goal_in(world) {
         None => "none",
         Some((k, _)) => match k {
-            EEUnitGoalKind::kGoalLocation => "move",
-            EEUnitGoalKind::kGoalAttackUnit => "attack",
-            EEUnitGoalKind::kGoalAttackGround => "attack_ground",
-            EEUnitGoalKind::kGoalPatrol => "patrol",
-            EEUnitGoalKind::kGoalExplore => "explore",
-            EEUnitGoalKind::kGoalGather => "gather",
-            EEUnitGoalKind::kGoalLoadGarrison => "garrison",
+            Some(EEUnitGoalKind::kGoalLocation) => "move",
+            Some(EEUnitGoalKind::kGoalAttackUnit) => "attack",
+            Some(EEUnitGoalKind::kGoalAttackGround) => "attack_ground",
+            Some(EEUnitGoalKind::kGoalPatrol) => "patrol",
+            Some(EEUnitGoalKind::kGoalExplore) => "explore",
+            Some(EEUnitGoalKind::kGoalGather) => "gather",
+            Some(EEUnitGoalKind::kGoalLoadGarrison) => "garrison",
             _ => "other",
         },
     }
@@ -114,11 +114,11 @@ fn soldier_lost(
     }
     if let Some((k, (gk, _))) = killer.as_ref().and_then(|k| Some((k, k.active_goal_in(world)?))) {
         kgoal = match gk {
-            EEUnitGoalKind::kGoalAttackUnit => "attack",
-            EEUnitGoalKind::kGoalLocation => "move",
+            Some(EEUnitGoalKind::kGoalAttackUnit) => "attack",
+            Some(EEUnitGoalKind::kGoalLocation) => "move",
             _ => "other",
         };
-        if gk == EEUnitGoalKind::kGoalAttackUnit {
+        if gk == Some(EEUnitGoalKind::kGoalAttackUnit) {
             if let Some(tc) = crate::ai::next_scan::citizen_target(world, k).and_then(|t| t.class_in(world)) {
                 ktarget = if is_building(&tc) {
                     'b'
@@ -332,16 +332,15 @@ impl Activity {
                 let goal = c.active_goal_in(world);
                 if category == EEUnitCategory::kUnitCategoryLandCitizen
                     && xy(&c).0 != NO_TILE
-                    && goal.is_none_or(|(gk, _)| gk == EEUnitGoalKind::kGoalGather)
+                    && goal.is_none_or(|(gk, _)| gk == Some(EEUnitGoalKind::kGoalGather))
                 {
                     free += 1;
                 }
                 goals[match goal {
                     None => 0,
-                    Some((gk, _)) if (gk as usize) < 16 => gk as usize,
-                    Some(_) => 15,
+                    Some((gk, _)) => gk.map_or(0, |gk| gk as usize),
                 }] += 1;
-                if goal.is_some_and(|(gk, _)| gk == EEUnitGoalKind::kGoalBuildRepair) {
+                if goal.is_some_and(|(gk, _)| gk == Some(EEUnitGoalKind::kGoalBuildRepair)) {
                     let target = crate::units::build::active_target_in(world, &c);
                     let built = target.as_ref().and_then(|t| t.complex_unit_in(world)).is_some_and(|tc| tc.is_built());
                     builders[built as usize] += 1;
@@ -372,7 +371,7 @@ impl Activity {
                 }
                 match goal {
                     None => idle += 1,
-                    Some((EEUnitGoalKind::kGoalGather, _)) => {
+                    Some((Some(EEUnitGoalKind::kGoalGather), _)) => {
                         let resource = crate::ai::next_scan::citizen_target(world, &c);
                         let rtype = resource.as_ref().map_or(0, |r| r.resource_type() as usize);
                         let in_range = (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&rtype);
@@ -391,7 +390,7 @@ impl Activity {
                             }
                         }
                     }
-                    Some((EEUnitGoalKind::kGoalAttackUnit, _)) => food[1] += 1, // a citizen attacking: hunting
+                    Some((Some(EEUnitGoalKind::kGoalAttackUnit), _)) => food[1] += 1, // a citizen attacking: hunting
                     Some(_) => {}
                 }
             } else if building_category(category) {

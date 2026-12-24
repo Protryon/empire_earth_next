@@ -221,7 +221,7 @@ impl<'w> ActionInput<'w> {
         (self.command() == EEUnitActionID::kActionGatherResource).then(|| self.stats().map_or(0, |s| s.gather_times[2]))
     }
     fn read_goal(&self) -> Option<EEUnitGoalKind> {
-        self.live()?.0.goal_in(self.host.world).map(|(kind, _)| kind)
+        self.live()?.0.goal_in(self.host.world)?.0
     }
     /// Only a unit that is still there can lack a goal: one that is gone counts as one that has some goal.
     fn read_without_goal(&self) -> bool {

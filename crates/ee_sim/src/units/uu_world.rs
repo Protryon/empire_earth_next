@@ -867,7 +867,7 @@ impl WallCrew {
         _sim_world: &crate::World,
     ) -> Option<UnitHandle> {
         let unit = reader.group_unit(self.group, index);
-        if reader.goal(unit).is_some_and(|kind| kind != EEUnitGoalKind::kGoalBuildRepair) {
+        if reader.goal(unit).is_some_and(|kind| kind != Some(EEUnitGoalKind::kGoalBuildRepair)) {
             restart.insert(reader.id(unit), unit);
         }
         reader.record_assignment(unit, piece);

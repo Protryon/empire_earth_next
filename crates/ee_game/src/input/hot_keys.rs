@@ -127,7 +127,8 @@ pub struct EeScreensHotKeyUnit {
     /// The complex unit's class has the role `airplane`.
     pub c_airplane: bool,
     pub c_hit_points: i32,
-    pub c_goal_kind: Option<EEUnitGoalKind>,
+    /// `None` without a goal, `Some(None)` for one that is gone
+    pub c_goal_kind: Option<Option<EEUnitGoalKind>>,
     pub c_family: u32,
     pub c_ammo: u32,
     pub c_type: i32,
@@ -275,7 +276,7 @@ fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: Aircraft) -> bool {
         && (u.c_on_tile || u.c_contained)
         && !u.c_disabled
         && !u.c_has_previous_part
-        && u.c_goal_kind.is_none_or(|goal| goal == EEUnitGoalKind::kGoalLocation);
+        && u.c_goal_kind.is_none_or(|goal| goal == Some(EEUnitGoalKind::kGoalLocation));
     if !free {
         return false;
     }

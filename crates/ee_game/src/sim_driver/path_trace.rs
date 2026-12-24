@@ -85,10 +85,12 @@ impl Trace {
                 // Active goal skips temporary formation waypoints.
                 let goal = u
                     .active_goal_in(world)
-                    .filter(|g| g.0 == EEUnitGoalKind::kGoalLocation)
+                    .filter(|g| g.0 == Some(EEUnitGoalKind::kGoalLocation))
                     .and_then(|_| u.active_goal_id())
                     .or_else(|| {
-                        u.goal_in(world).filter(|g| g.0 == EEUnitGoalKind::kGoalLocation).and_then(|_| u.goal_id())
+                        u.goal_in(world)
+                            .filter(|g| g.0 == Some(EEUnitGoalKind::kGoalLocation))
+                            .and_then(|_| u.goal_id())
                     });
                 let [x, y, _] = u.location_in(world);
                 if let Some(handle) = goal.filter(|_| alive) {
@@ -147,8 +149,8 @@ impl Trace {
                         self.file,
                         "{id},{x},{y},{},{},{},{},{},{}",
                         if alive { "ended" } else { "removed" },
-                        u.goal_in(world).map_or(0, |g| g.0 as u8),
-                        u.active_goal_in(world).map_or(0, |g| g.0 as u8),
+                        u.goal_in(world).and_then(|g| g.0).map_or(0, |kind| kind as u8),
+                        u.active_goal_in(world).and_then(|g| g.0).map_or(0, |kind| kind as u8),
                         u.command_type() as u32,
                         u.complex_fields().current_physics_action,
                         u.active_group_id().map_or(0, |id| id.to_raw())

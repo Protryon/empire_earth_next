@@ -1051,7 +1051,7 @@ fn retry_final_leg(world: &crate::World, handle: Option<UnitHandle>, path: &mut 
     if !matches!(unit.complex.collision_state, 1 | 2)
         || from != [unit.rts.tile_x, unit.rts.tile_y]
         || view.class_in(world).is_none_or(|c| c.domains() != Domains::LAND)
-        || view.goal_in(world).is_none_or(|g| g.0 != EEUnitGoalKind::kGoalLocation)
+        || view.goal_in(world).is_none_or(|g| g.0 != Some(EEUnitGoalKind::kGoalLocation))
         || super::location::get_in(world, view.goal_id()).auto_waypoint
     {
         return true;

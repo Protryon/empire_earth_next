@@ -56,7 +56,7 @@ impl NoteWorld for crate::World {
     fn goal(&self, unit: Option<UnitHandle>) -> Option<(Option<EEUnitGoalKind>, Option<[f32; 3]>)> {
         let view = crate::world::UnitView::from_world_handle(self, unit)?;
         let goal = view.goal_id()?;
-        let kind = view.goal_in(self).map(|g| g.0);
+        let kind = view.goal_in(self).and_then(|g| g.0);
         let point = matches!(kind, Some(EEUnitGoalKind::kGoalLocation | EEUnitGoalKind::kGoalHealUnit))
             .then(|| crate::units::location::movement_in(self, goal).location);
         Some((kind, point))

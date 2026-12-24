@@ -119,10 +119,13 @@ pub(super) fn keep_berths(world: &crate::World, slots: &mut [Slot]) {
         // a repeated fleet command from a move to a new destination.
         let goal = other
             .active_goal_in(world)
-            .filter(|g| g.0 == EEUnitGoalKind::kGoalLocation)
+            .filter(|g| g.0 == Some(EEUnitGoalKind::kGoalLocation))
             .and_then(|_| other.active_goal_id())
             .or_else(|| {
-                other.goal_in(world).filter(|g| g.0 == EEUnitGoalKind::kGoalLocation).and_then(|_| other.goal_id())
+                other
+                    .goal_in(world)
+                    .filter(|g| g.0 == Some(EEUnitGoalKind::kGoalLocation))
+                    .and_then(|_| other.goal_id())
             });
         let Some(goal) = goal else { continue };
         let order = super::location::get_in(world, goal);

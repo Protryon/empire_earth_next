@@ -253,7 +253,7 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn goal_kind(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         use super::uu::PlacementReader;
-        super::uu_cases::View(self.world).goal(unit)
+        super::uu_cases::View(self.world).goal(unit).flatten()
     }
 }
 

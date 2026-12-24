@@ -133,7 +133,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         let complex = unit.complex_unit_in(world).unwrap();
         assert!(complex.container_id().is_some());
         assert_eq!(unit.class_in(world).unwrap().category(), EEUnitCategory::kUnitCategoryLandCitizen);
-        assert_eq!(complex.goal_in(world).unwrap().0, EEUnitGoalKind::kGoalCastCalamity);
+        assert_eq!(complex.goal_in(world).unwrap().0, Some(EEUnitGoalKind::kGoalCastCalamity));
     });
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(None).records(

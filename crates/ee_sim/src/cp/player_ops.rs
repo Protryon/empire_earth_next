@@ -503,7 +503,7 @@ pub(super) fn next_idle_passenger(
 /// generation. A callback may have replaced the unit at this handle.
 pub(super) fn empty_load_goal(world: &crate::World, unit: UnitHandle, original: Option<crate::ids::UnitId>) -> bool {
     crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| {
-        u.goal_in(world).is_some_and(|g| g.0 == EEUnitGoalKind::kGoalLoadTransport)
+        u.goal_in(world).is_some_and(|g| g.0 == Some(EEUnitGoalKind::kGoalLoadTransport))
             && (u.unit_id() != original || u.cargo_len() == 0)
     })
 }

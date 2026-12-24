@@ -522,7 +522,7 @@ impl UuHost for Mock {
         &mut self,
         _unit: Option<UnitHandle>,
         _sim_world: &crate::World,
-    ) -> Option<crate::unit_ids::EEUnitGoalKind> {
+    ) -> Option<Option<crate::unit_ids::EEUnitGoalKind>> {
         None
     }
     fn stats_range(&mut self, _unit: Option<UnitHandle>) -> f32 {
