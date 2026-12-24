@@ -107,7 +107,7 @@ pub(super) fn load_players(
         }
     };
     for index in 0..count {
-        let loaded = load_player(destination, file, major, minor, sim_world);
+        let loaded = load_player(destination, index, file, major, minor, sim_world);
         chunk.publish(Some(loaded), index + 1 == count, sim_world)?;
     }
     Ok(())
@@ -177,9 +177,11 @@ impl PlayerChunk {
 }
 
 /// One player of Load: its type, the player made and loaded, a computer player's engine and AI (0.251, 0.253), the
-/// next engine's state (0.252) and the per-unit Lua state (0.280).
+/// next engine's state (0.252) and the per-unit Lua state (0.280). A player whose number is not its place in the file is
+/// an error.
 fn load_player(
     destination: super::persistent::LoadDestination<'_>,
+    place: u32,
     file: &mut GameFile,
     major: u32,
     minor: u32,
@@ -195,6 +197,9 @@ fn load_player(
     };
     let archive = ee_sim::units::player_save::SaveFile { file, major, minor, source: destination.source };
     Error::check(super::player_archive::load_player(owner, player, archive, sim_world))?;
+    if super::records::player_rts(player, sim_world).player_id != place {
+        return Err(Error::Failed);
+    }
     if kind != 1 {
         return Ok(StagedPlayer { player, script: None });
     }
@@ -892,7 +897,7 @@ mod tests {
             crate::gamecpp::mem_file_rewind(file);
             let source = ee_sim::save_versions::LoadSource::SavedGame;
             let destination = crate::gamecpp::persistent::LoadDestination { owner, session, source };
-            assert!(load_player(destination, file, 0, 302, sim_world).is_err(), "{kind}");
+            assert!(load_player(destination, 0, file, 0, 302, sim_world).is_err(), "{kind}");
         }
     }
 
