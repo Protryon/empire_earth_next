@@ -303,8 +303,8 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   instead of checking `!= 0`; its getters state the 0 they answer without a session, and
   operations whose object is gone are discarded with `.ok()` where nothing is left to act
   on. A connect through a missing client fails instead of answering OK. The engine statuses the
-  handles returned are `Result`s too: connect, broadcast and input calls fail with `NetError::Engine(code)` (the engine's or
-  plug-in's own code), `disconnect` with `NotConnected`, `xfer_file_to_client` answers the
+  handles returned are `Result`s too: connect, broadcast and input calls fail with
+  `NetError::Engine(code)` (the engine's or plug-in's own code), `disconnect` with `NotConnected`, `xfer_file_to_client` answers the
   transfer's id or `XferRefused`.
   `status_code` gives the code back to the op dispatch that passes it on, and the game's
   `input_status` keeps the OK an input without a session has always answered there. Tests
