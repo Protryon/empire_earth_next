@@ -15,6 +15,7 @@ to its own [result tables](results/).
 * [Compare three ways to pay for troops while saving for an age](CLASSIC_REARM.md).
 * [Reconstruct the wall, its tower coverage and the missing siege weapons](CLASSIC_GAME_4_WALLS.md).
 * [Place and repair towers on the enemy side of a gate](CLASSIC_FORWARD_TOWERS.md).
+* [Check how often the new default towers fire and what they cost](CLASSIC_GATE_RELEASE.md).
 * [Track siege from an idle factory to a shot at a wall](CLASSIC_SIEGE_PRODUCTION.md).
 * [Pull infantry back and keep them safe until siege makes a passage](CLASSIC_ESCORT.md).
 * [Follow the same attack from its orders to its last surviving gun](CLASSIC_SIEGE_ORDERS.md).

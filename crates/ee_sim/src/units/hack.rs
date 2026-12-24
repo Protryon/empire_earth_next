@@ -56,10 +56,15 @@ impl super::player::PlayerQuery for Request {
         let Some((id, class)) = unit_type.and_then(|id| Some((id, world.unit_classes().at(id.index())?))) else {
             return (unit_type, None);
         };
-        let placement = self.placement(class.fields.category, class.fields.is_land_building_class, |player| {
-            super::host_fwd::placement_upgrade(world, player, super::host_fwd::Placement::Origin(id, self.center))
-                .origin
-        });
+        let player = self.player.filter(|&player| world.player(player).is_some());
+        let placement = Request { player, ..self }.placement(
+            class.fields.category,
+            class.fields.is_land_building_class,
+            |player| {
+                super::host_fwd::placement_upgrade(world, player, super::host_fwd::Placement::Origin(id, self.center))
+                    .origin
+            },
+        );
         (unit_type, placement)
     }
 }

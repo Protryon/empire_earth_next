@@ -210,7 +210,8 @@ fn an_order_with_a_place_outside_the_map_stops_no_game() {
     assert!(stopped.is_empty(), "{}:\n{}", stopped.len(), stopped.join("\n"));
 }
 
-/// Players 0 to 2 are there. A new unit for one of them comes into the game, and one for another player does not.
+/// Players 0 to 2 are there. A new unit for one of them comes into the game, and one for another player does not. A
+/// unit of the world's own classes is Gaia's, whoever the order names.
 #[test]
 fn a_new_unit_for_a_player_who_is_not_there_stops_no_game() {
     let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
@@ -226,7 +227,8 @@ fn a_new_unit_for_a_player_who_is_not_there_stops_no_game() {
                 Cursor::default().play(&world, rules, header, &mut [select, unit.byte(3, player).0]).unwrap();
                 world.inspect(|world| world.units().len()) - units
             });
-            if made.as_ref().ok() != Some(&usize::from(there)) {
+            let comes = there || category == Category::kUnitCategoryAmbient;
+            if made.as_ref().ok() != Some(&usize::from(comes)) {
                 wrong.push(format!("{category:?} for player {player}: {made:?}"));
             }
         }

@@ -133,6 +133,18 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
     /// The fake's part of the call (an out text gets the fake's next text for the shim).
     #[cfg(test)]
     fn fake(self, _name: &'static str, _fake: &mut Fake) {}
+    /// The argument as the fake's record shows it.
+    #[cfg(test)]
+    fn shown(&self) -> String {
+        format!("{self:?}")
+    }
+}
+
+impl ShimArg for FamilyId {
+    #[cfg(test)]
+    fn shown(&self) -> String {
+        self.raw().to_string()
+    }
 }
 
 impl ShimArg for ee_sim::formations::units::Formation {}
@@ -375,7 +387,6 @@ plain_args!(
     TechNodeId,
     TechnologyId,
     CalamityId,
-    FamilyId,
     EEImprovementKind,
     CivSource,
     &[u8],
@@ -964,7 +975,7 @@ macro_rules! shims {
         impl $api for Fake {
             $( fn $name(&mut self $(, $arg: $ty)* $(, $world: $borrow)*) $(-> $ret)? {
                 $(let _=&$world;)*
-                let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];
+                let args: Vec<String> = vec![$(ShimArg::shown(&$arg)),*];
                 $( ShimArg::fake($arg, stringify!($name), self); )*
                 self.log.push(format!("{}({})", stringify!($name), args.join(", ")));
                 ShimRet::take(self, stringify!($name))
