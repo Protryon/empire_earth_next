@@ -186,6 +186,16 @@ impl SavedUnitId {
         Self(((player.raw() as u32) << 24) | (sequence & 0x00FF_FFFF))
     }
 
+    /// Reads a record's number, where all ones (-1) names no unit. A unit with any other number need not exist: it may
+    /// have died before the record is read.
+    pub const fn from_record(number: i32) -> Option<Self> {
+        if number == -1 {
+            None
+        } else {
+            Some(Self(number as u32))
+        }
+    }
+
     /// Returns the raw `u32` value.
     pub const fn raw(self) -> u32 {
         self.0
