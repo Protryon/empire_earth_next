@@ -148,7 +148,7 @@ points (1382x892 in a 2764x1786 window) and is enlarged. `render_scale` only app
 So in a window the render-resolution setting reduces a frame that already has a quarter of the pixels. Full screen at
 the default mode is drawn at the display's pixels.
 
-**The picture is not exactly the same on Metal; the owner has not decided on it yet.** `battle.ees` at tick 11700, the 735,000
+**The picture is not exactly the same on Metal; the owner accepted these differences on 2026-12-24.** `battle.ees` at tick 11700, the 735,000
 pixels below the shore (the water moves by the real clock and was not compared). Two runs of the base are identical.
 
 | Cause | Pixels changed | By more than 8 levels | Shown by |
@@ -166,15 +166,43 @@ drawing code. The window's mean brightness is the same with and without v-sync; 
 `4b25da4f48` it was half as bright again without. The 31 device tests of `ee_render` ran on Metal for the first time (they were
 skipped on macOS, and counted as passed) and pass. The 22 pipelines take 0.37 to 0.46 s while a match loads.
 
-**Not checked:** full screen, a minimized, resized or moved window, pacing and latency with v-sync, load time before and
-after, a battle of several hundred units, the menus' and a restarted match's pictures, texture memory, anything that
-needs Xcode's tools (load and store actions, overdraw, bandwidth).
+**A crowd of up to 200 units** (`crowd.ees` at 55,55: 200 units and 96 buildings within 16 tiles; 1382x892, one run each,
+simulation held): processor 3.2 to 1.6 ms a frame, GPU 2.6 to 0.9 ms. My saves hold no larger battle.
+
+**V-sync and pacing** (`battle`, 1382x892, one run each, Metal's HUD): 8.33 ms between frames before and now, 120 Hz. The six
+gaps over 12 ms are the same number in both runs, menus and loading included. The wait for the drawable grows by what the
+frame got shorter (3.0 to 5.0 ms). The delay from input to picture was not measured.
+
+**Load time** (`battle.ees`, from the click on Load to the running game, two runs each): 2.5 s before, 2.5 to 2.6 s now.
+
+**Render resolution, the picture** (`battle`, 3456x2234, 75% and 50%): no dark edge, the panels and the minimap in front and
+sharp, everything at the same place as at 100%; the world is softer. Bars, picking and the selection box were not checked.
+An explosion on the ground is cut along a straight line, in the base build too.
+
+**Texture memory** (`battle`, 3456x2234, one run each; wgpu's own counter reads 0 on Metal, so Metal's HUD):
+
+| `graphics.texture_resolution` | GPU memory | the whole process |
+|---|---|---|
+| 0, the original textures | 314 MB | 0.9 GB |
+| 2 | 386 MB | 1.2 GB |
+| 4 | 735 MB | 2.1 GB |
+
+So the 4x pack costs about 420 MB on the GPU and about 700 MB more outside it. The second part is probably textures no frame
+has drawn yet: `textures.rs` decodes a texture when it loads, frees the pixels when it uploads them, and uploads at the first draw
+(read in the code, not measured). BC7 files would shrink both parts to about a quarter.
+
+**AddressSanitizer** (the pinned toolchain with `RUSTC_BOOTSTRAP=1`, no nightly): no error in a computer players' game (3 minutes of
+game time), nor in `crowd.ees` loaded and drawn for some seconds with the simulation held.
+At `e0bf564d55` the 701 tests of `ee_render` and 2,477 of `ee_game`, clippy and formatting pass.
+
+**Not checked:** full screen, a minimized, resized or moved window, the menus' and a restarted match's pictures, anything
+that needs Xcode's tools (load and store actions, overdraw, bandwidth).
 
 ## Not done; in the order I would try them
 
 - **Texture compression.** All textures are raw RGBA8; the 4x pack's memory and bandwidth would fall to a quarter with
   BC7 (Apple Silicon Macs support BC on macOS; ASTC as well). It needs an offline converter and a new media release, so
-  measure the texture memory with the 4x pack first, and propose it before building.
+  measure the texture memory with the 4x pack first (done, above), and propose it before building.
 - **Pipelines and textures at first use.** Textures, meshes and iced's own pipelines are still made when first drawn.
 - **Memoryless depth.** The depth is never loaded or stored now, so on Metal it could live in tile memory alone. We
   found no usage flag for it in wgpu 27.
