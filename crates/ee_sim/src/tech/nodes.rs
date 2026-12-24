@@ -1343,6 +1343,9 @@ impl store::TechStore {
     }
 }
 
+/// `kTechFirstNodeID`: the first id of a technology.
+const FIRST_TECHNOLOGY: i32 = 1000;
+
 /// `EETechTree::Load` from a saved game: the research lists for `ApplySavedState`, the epochs, each epoch's counter
 /// (14 epochs before 0.0xea); every epoch up to the current one researched. The read status.
 pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
@@ -1439,8 +1442,8 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
             h.update_tree(|f| f.end_epoch = end, sim_world);
         }
     }
-    // Every epoch up to the current one is listed below.
-    if result == OK && current >= slots {
+    // Every epoch up to the current one is listed below. It is an epoch's id, and those lie before the technologies'.
+    if result == OK && current >= FIRST_TECHNOLOGY {
         return ee_base::fs::Error::Failed.code();
     }
 
