@@ -775,7 +775,7 @@ Its first runs failed on what the test expected, not on the game:
 
 ## What remains
 
-- No lookup and no view takes or gives a handle as a number any more. `python -I tools/port/handle_numbers.py -v` lists where the game still makes one from a number, and counts the tests apart. On 2026-12-24 it finds 17 places in the game: tables, sound code and textures that number their own rows (11), the fuzz targets (3), the Lua interpreter's seat, a herd in a save, and an animal's model, which `ee_data` holds as a `usize`. The tests have 603.
+- No lookup and no view takes or gives a handle as a number any more. `python -I tools/port/handle_numbers.py -v` lists where the game still makes one from a number, and counts the tests apart. On 2026-12-24 it finds 17 places in the game: tables, sound code and textures that number their own rows (11), the fuzz targets (3), the Lua interpreter's seat, a herd in a save, and an animal's model, which `ee_data` holds as a `usize`. The tests have 595, many of them in recorded traces.
 - In the tests, `UnitHandle::from_u64` of a variable or of a mock's constant.
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.
