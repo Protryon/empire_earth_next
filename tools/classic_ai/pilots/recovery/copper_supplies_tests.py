@@ -41,7 +41,7 @@ class Supplies(unittest.TestCase):
             supplies.measure([sample(3)], 1, 5)
 
     def test_an_expired_warning_cannot_protect_another_plot(self):
-        start = "EE-AI 1000 p1 next next.print classic_lua field.loss site=14 sent=3"
+        start = "EE-AI 1000 p1 - next.print classic_lua field.loss site=14 sent=3"
         rest = "EE-AI 2000 p1 next next.print classic_lua field.pause site=16 source=14 until_ms=121000"
         stats, _ = supplies.measure([start, rest, sample(3000)], 1, 3000)
         self.assertEqual((stats["alerts"], stats["pauses"], stats["neighboring"]), (1, 1, 1))

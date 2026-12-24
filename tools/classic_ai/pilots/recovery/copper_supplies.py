@@ -84,7 +84,7 @@ def measure(lines, seat, end):
                 if paid is not None:
                     raise ValueError("duplicate axe payment")
                 paid = ms
-            elif body.startswith("next next.print classic_lua field.loss "):
+            elif body.startswith(("- next.print classic_lua field.loss ", "next next.print classic_lua field.loss ")):
                 if not 0 <= ms-int(data["sent"]) <= 120_000:
                     raise ValueError("warning outside the builder window")
                 losses.append((ms, int(data["site"])))
