@@ -120,7 +120,7 @@ pub fn pack_file_on_disk(packed: &[u8]) -> bool {
     let file = file.strip_suffix(".png").unwrap_or(&file);
     ["Data/Textures-4x", "Data/textures-4x"]
         .iter()
-        .any(|dir| std::path::Path::new(&format!("{dir}/{file}.png")).is_file())
+        .any(|dir| ["png", "dds"].iter().any(|kind| std::path::Path::new(&format!("{dir}/{file}.{kind}")).is_file()))
 }
 
 #[cfg(test)]

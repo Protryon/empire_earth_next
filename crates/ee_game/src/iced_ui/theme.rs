@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_iced::{ButtonSkin, ComboSkin, Element, FlatButtonSkin, PanelSkin, Rgba, SliderSkin, ToggleSkin, UiRenderer};
+use ee_render::renderer::texture_blocks::{BlockTexture, TextureFile};
 use iced_core::{Color, Font, Length, Point, Rectangle, Size};
 use iced_widget::{column, container, row, text, Space};
 use serde::Deserialize;
@@ -508,11 +509,12 @@ pub fn serif(weight: iced_core::font::Weight) -> Font {
 pub fn resolve_texture_path(root: &Path, name: &str, texture_resolution: i32) -> (PathBuf, bool) {
     let pack = crate::gamecpp::preferences::resolution_texture_pack(texture_resolution);
     let game_name = format!("textures\\{name}");
-    let pack_file = |dir: &str| root.join(format!("{dir}/{name}.png"));
+    let pack_file = |dir: &str| {
+        ["png", "dds"].iter().map(|kind| root.join(format!("{dir}/{name}.{kind}"))).find(|file| file.is_file())
+    };
     if pack.enabled_pack_name(game_name.as_bytes()).is_some() {
         for dir in ["Data/Textures-4x", "Data/textures-4x"] {
-            let candidate = pack_file(dir);
-            if candidate.is_file() {
+            if let Some(candidate) = pack_file(dir) {
                 ee_render::renderer::texture_pack_log::packed(
                     "the iced screens",
                     format!("textures-4x\\{name}").as_bytes(),
@@ -522,7 +524,7 @@ pub fn resolve_texture_path(root: &Path, name: &str, texture_resolution: i32) ->
         }
     }
     ee_render::renderer::texture_pack_log::original("the iced screens", game_name.as_bytes(), |_| {
-        ["Data/Textures-4x", "Data/textures-4x"].iter().any(|dir| pack_file(dir).is_file())
+        ["Data/Textures-4x", "Data/textures-4x"].iter().any(|dir| pack_file(dir).is_some())
     });
     (root.join(format!("Data/Textures/{name}.png")), false)
 }
@@ -552,8 +554,13 @@ pub fn texture_from_root(root: &Path, name: &str, texture_resolution: i32) -> Re
 /// A picture file at its own size.
 fn texture_from_file(path: &Path) -> Result<Rgba, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let png = ee_base::png::png_to_texture(&[&bytes])
-        .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?;
+    let png = if path.extension().is_some_and(|kind| kind == "dds") {
+        let blocks = BlockTexture::from_dds(&bytes).map_err(|problem| format!("{}: {problem}", path.display()))?;
+        TextureFile::Blocks(vec![blocks]).into_png()
+    } else {
+        ee_base::png::png_to_texture(&[&bytes])
+            .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?
+    };
     let frame = png.frames.first().ok_or_else(|| format!("{}: no frame", path.display()))?;
     Ok(match frame.channels {
         4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), scale: 1 },

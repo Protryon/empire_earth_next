@@ -12,6 +12,15 @@ crate-type = ["rlib"]
 name = "eemodel_gate"
 path = "src/bin/eemodel_gate.rs"
 
+# makes the texture pack's compressed files (tools/upscale/bc7.py); never in the game
+[[bin]]
+name = "texture_blocks"
+path = "src/bin/texture_blocks.rs"
+required-features = ["encoder"]
+
+[features]
+encoder = ["dep:intel_tex_2"]
+
 [dependencies]
 slab = "0.4.11"
 glam = "0.25"
@@ -21,6 +30,9 @@ ee_sim = { path = "../ee_sim" }
 ee_models = { path = "../ee_models", features = ["gltf"] }
 # the Graphics Engine's JPG and JPG2 surface files are written with it (libjpeg left the tree, 2026-11-17)
 jpeg-encoder = "0.7.1"
+# BC7 textures' pixels, for whoever cannot use the blocks (renderer/texture_blocks.rs)
+bcdec_rs = "0.2.1"
+intel_tex_2 = { version = "0.5.0", optional = true }
 log = "0.4"
 rustc-hash = "2"
 parking_lot = { version = "0.12", features = ["arc_lock"] }

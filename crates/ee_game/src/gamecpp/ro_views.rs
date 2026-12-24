@@ -281,13 +281,13 @@ pub(crate) fn decoded_as(
     texture.and_then(|t| animated.packed_as(t)).map(|(file, load)| (file.to_owned(), load))
 }
 
-/// A texture file's PNG as a pass decodes it: a pack file (`packed`) on the data path, else [`sky_texture_png`].
+/// A texture's file as a pass loads it: a pack file (`packed`) on the data path, else [`sky_texture_png`].
 #[cfg(not(test))]
-pub(crate) fn pass_texture_png(name: &str, packed: bool) -> Option<ee_base::png::PngTexture> {
+pub(crate) fn pass_texture_file(name: &str, packed: bool) -> Option<ee_render::renderer::texture_blocks::TextureFile> {
     if packed {
-        super::ro_models::texture_png(name)
+        super::ro_models::texture_file(name)
     } else {
-        sky_texture_png(name)
+        sky_texture_png(name).map(Into::into)
     }
 }
 
@@ -327,7 +327,7 @@ fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
             r,
             texture.material().map(|m| m.texture),
         ) {
-            Some((file, packed)) => r.texture_library().named(&file, packed, || pass_texture_png(&file, true)),
+            Some((file, packed)) => r.texture_library().named(&file, packed, || pass_texture_file(&file, true)),
             None => r.texture_library().named(name, load, || sky_texture_png(name)),
         };
         if frame.space_map {
@@ -435,7 +435,7 @@ fn te_terrain_frame(
                     let area_tex =
                         match decoded_as(r, r.game_scene().area_effect_texture().material().map(|m| m.texture)) {
                             Some((file, packed)) => {
-                                r.texture_library().named(&file, packed, || pass_texture_png(&file, true))
+                                r.texture_library().named(&file, packed, || pass_texture_file(&file, true))
                             }
                             None => r
                                 .texture_library()
@@ -492,7 +492,7 @@ fn te_ground_texture(
 ) -> Option<ee_render::renderer::textures::TextureId> {
     r.ground_texture(texture, cliff, |r| {
         let (name, load, packed) = te_texture_named(r, texture)?;
-        let read = || pass_texture_png(&name, packed);
+        let read = || pass_texture_file(&name, packed);
         let library = r.texture_library();
         if cliff {
             library.named_a4r4g4b4(&name, load, read)
