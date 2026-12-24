@@ -12,6 +12,17 @@ MOVE = "EE-AI 90 p1 next next.cmd move n=5 a=39 result=ok | f=300 w=115 s=3 g=2 
 
 
 class ReserveTests(unittest.TestCase):
+    def test_omitting_the_last_purchase_in_a_turn(self):
+        buy = BUY.replace("4091", "4092")
+        later = "EE-AI 147 p1 combat hit source=3 victim=4 | f=300 w=115 s=3 g=2 i=1"
+        self.assertEqual(first_difference([BUILD, buy], [BUILD, later], 1, "build", 4092), (90, 115))
+        for bad in (later.replace("p1", "p2"), later.replace("115", "15"), later.replace("147", "89"),
+                    later.replace("combat hit", "next next.cmd gather")):
+            with self.assertRaises(ValueError):
+                first_difference([BUILD, buy], [BUILD, bad], 1, "build", 4092)
+        with self.assertRaises(ValueError):
+            first_difference([BUILD, BUY], [BUILD, later], 1, "build", 4092)
+
     def test_payment_after_spending(self):
         self.assertEqual(first_difference([BUILD, OBSERVE, BUY], [BUILD, OBSERVE, MOVE], 1, "build"),
                          (90, 115))

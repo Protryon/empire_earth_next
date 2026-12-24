@@ -1,0 +1,2 @@
+seed,seat,offset,base,policy,ticks,events,action,wood_before,first_ms,paid_ms,delay_ms,old_wood,new_wood,saved_ms,resumed_ticks
+1663,2,10,mining,paymine,10544,90960,build,117,4701077,5169959,468882,17,100,4702046,5027

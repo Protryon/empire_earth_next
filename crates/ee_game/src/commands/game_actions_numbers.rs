@@ -585,8 +585,8 @@ impl<T: Numbered> SessionHost for T {
     fn start_client(&mut self) {
         self.net(&[N_NEW_CLIENT]);
     }
-    fn start_server(&mut self, _: &[u8]) {
-        self.net(&[17, 1]);
+    fn start_server(&mut self) {
+        self.net(&[17]);
     }
     fn is_published(&mut self) -> bool {
         self.net(&[18]) != 0

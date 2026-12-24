@@ -49071,6 +49071,17 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **When a script deletes or inserts an item,** treat the attributes and the doc comment above it as part of it, and
   compare the number of tests before and after.
 
+## A building check that failed only on a release image: the driver never knew the window's size (2026-12-24)
+
+- **Seen:** `fixture_game.py --build` placed the house by its hot key, but "no barracks placed by its click". The same
+  check had passed on other commits, so the newest change was the suspect.
+- **Cause:** the driver scales its clicks by `g.state().get('window') or (1024, 768)`, and `state()` had no `window`.
+  A test-profile build is always windowed, 1024x768 on a 1280x960 screen, so the fallback fitted. A plain release build
+  runs full screen: the click at (493, 673) hit open ground, and the button was at (616, 842).
+- **Fix:** `state()` reads the fixture's `window` line; the self test's fixture case checks it.
+- **How it was told apart from the change:** the same image, run with the old driver and then with the fixed one.
+  Before comparing two live runs, compare their `GX: presenting ... frames into a ... window` lines as well.
+
 ## Rewriting 700 calls by the compiler's messages: what looked done and was not (2026-12-24)
 
 - **Seen:** `Units::insert` gave a number, and `insert_unit` beside it the handle. One function was left, and a script
@@ -49118,3 +49129,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **What the middle did besides:** it stopped the scrolling at the window's edge. A suspended mouse does that now, and
   it also holds no button any more, so a drag ends when the focus goes.
 - `tools/harness/focus_click.py` checks it with real X11 events. Not tried: Windows and macOS.
+
+## A number written as the wrong name in a test (2026-12-24)
+
+- **Seen:** the units' category became an enum in 774 hunks. Two tests that said `(7, 6.)` then said "airplane", and 7
+  is the helicopter: they failed. A third had a 5 (land) written as the airplane and still passed, because it only
+  compares a record with itself.
+- **Fix:** the right names. A script then read the whole diff: in each hunk, the numbers of the new names must be the
+  old numbers (constants looked up in the old tree), in the same order. It cleared 761 hunks and left 13 to read.
+- **A test that passes does not show that its numbers were converted rightly.** Run such a comparison after every
+  change of numbers to names.

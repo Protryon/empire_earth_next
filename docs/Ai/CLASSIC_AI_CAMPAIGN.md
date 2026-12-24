@@ -2,11 +2,35 @@
 
 ## Retesting close decisions
 
+[Giving returning workers two minutes](CLASSIC_RETURN_JOB.md)
+raised immediate deposits but cost 116 resources from the
+first affected workers by minute five. The median map
+gained 3,743 in economic lead while the average lost 218.
+Lowering the value of surplus food reverses the average,
+though a single map can reverse it again. Most first
+changes involved woodcutters.
+
+[After a withdrawal](CLASSIC_RETURN_TO_WORK.md) only
+6% of workers made a deposit within two minutes in two
+separate sets of ordinary games. By five minutes the
+shares rose to 58% and 62%. The guard and repair rules
+together gained only 54 on average over repairs alone,
+with 317 additional deaths and 72 fewer workers.
+
+[The Hand Axe repeat](CLASSIC_JOINT_REPEAT.md) gained
+9,109 over earlier mining alone on the ordinary draw.
+Across four draws it lost 1,642 on average and 1,750
+on the median map. Mining alone gained 9,195 in mean
+lead over ordinary play and 10,626 on the median map.
+It reached Bronze at much the same time and improved
+both gold and iron delivery. Check it from both seats.
+
 [The research budget check](CLASSIC_RESEARCH_PAYMENT.md)
-found two turns where an earlier order spent the wood
-margin. Reading current balances delayed research by
-31–52 seconds and left 101 and 112 wood. All 21 special
-requests in the five selected comparisons still got paid.
+found three turns where an earlier order spent the wood
+margin. Reading current balances delayed Metal Working by
+31–52 seconds and Hardened Chisel by nearly eight minutes.
+All 25 special requests in the six selected comparisons
+still got paid, each leaving at least 100 wood.
 
 [On eight fresh maps](CLASSIC_FRESH_DEFENSE.md) skipping
 exposed repairs with ample food saved 218 citizens over 32

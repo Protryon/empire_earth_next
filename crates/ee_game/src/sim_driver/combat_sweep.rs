@@ -12,6 +12,7 @@
 use ee_sim::app::capture;
 use ee_sim::combat::captured::CaptureBytes;
 use ee_sim::combat::*;
+use ee_sim::ids::UnitHandle;
 use ee_sim::world::{UnitView, WorldView};
 
 use crate::gamecpp::records::{read_unit_in, UnitKey};
@@ -62,7 +63,7 @@ fn pair(
     i: &EeSimDriverCombatSweep<'_>,
     a: UnitView,
     b: UnitView,
-    other: Option<u64>,
+    other: Option<UnitHandle>,
     sim_world: &ee_sim::World,
 ) {
     use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
@@ -71,11 +72,11 @@ fn pair(
     let (Some(ac), Some(bc)) = (a.class_in(sim_world), b.class_in(sim_world)) else {
         return;
     };
-    ee_units_lf_can_heal(owner, a.handle(), b.handle(), sim_world);
-    ee_units_lf_can_heal(owner, b.handle(), a.handle(), sim_world);
-    ee_units_lf_can_heal(owner, a.handle(), a.handle(), sim_world);
+    ee_units_lf_can_heal(owner, a.key(), b.key(), sim_world);
+    ee_units_lf_can_heal(owner, b.key(), a.key(), sim_world);
+    ee_units_lf_can_heal(owner, a.key(), a.key(), sim_world);
     if let Some(o) = other {
-        ee_units_lf_can_heal(owner, a.handle(), o, sim_world);
+        ee_units_lf_can_heal(owner, a.key(), o, sim_world);
     }
     let sf = &s.upgrade().fields;
     let tf = &t.upgrade().fields;
@@ -219,7 +220,7 @@ pub fn ee_sim_driver_combat_sweep(
     if !input.recording.active() {
         return;
     }
-    let mut other: Option<u64> = None;
+    let mut other = None;
     for p in 1..world.num_players() as usize {
         let Some(player) = world.in_arena(sim_world).player(p) else { continue };
         // Preserve list order and release the arena before invoking combat callbacks.
@@ -239,7 +240,7 @@ pub fn ee_sim_driver_combat_sweep(
             pair(owner, input, adjacent[0], adjacent[1], other, sim_world);
         }
         if let Some(last) = all.last() {
-            other = Some(last.handle());
+            other = Some(last.key());
         }
     }
 }

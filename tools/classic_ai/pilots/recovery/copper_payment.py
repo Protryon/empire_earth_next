@@ -1,4 +1,4 @@
-"""Replay five research budget cases, including a save during each delayed purchase."""
+"""Replay research budget cases, including a save during each delayed purchase."""
 import argparse
 from hashlib import sha256
 from itertools import zip_longest
@@ -18,9 +18,10 @@ CASES = (
     (1641, 1, 0, "mining", "paymine", None),
     (1641, 1, 0, "dual", "payboth", None),
 )
+CHISEL = (1663, 2, 10, "mining", "paymine", "build")
 
 
-def first_difference(left, right, seat, action):
+def first_difference(left, right, seat, action, tech=4091):
     """Compare the whole prefix. The skipped payment must follow another purchase in that same turn."""
     previous = None
     for i, (a, b) in enumerate(zip_longest(left, right), 1):
@@ -30,9 +31,16 @@ def first_difference(left, right, seat, action):
             ms = int(a.split()[1])
             prefix = f"EE-AI {ms} p{seat} next next.cmd "
             balance = mining.funds(previous)
+            # Omitting research can end this seat's turn. On the Chisel replay
+            # a combat hit on the next tick carries the unchanged balance.
+            if tech == 4092:
+                later = int(b.split()[1])
+                retained = later > ms and b.startswith(f"EE-AI {later} p{seat} combat hit ")
+            else:
+                retained = b.startswith(prefix+"move ")
             if (not previous.startswith(prefix+action+" ") or " result=ok " not in previous
-                    or not a.startswith(prefix+"research ") or " a=4091 " not in a or " result=ok " not in a
-                    or not b.startswith(prefix+"move ") or balance != mining.funds(b)):
+                    or not a.startswith(prefix+"research ") or f" a={tech} " not in a or " result=ok " not in a
+                    or not retained or balance != mining.funds(b)):
                 raise ValueError(f"unexpected first change in gameplay at event {i}")
             food, wood, *other = balance
             if mining.funds(a) != (food-150, wood-100, *other) or wood >= 200:
@@ -57,7 +65,7 @@ def audit(folder, seat, seed, offset, build):
     return info, events, saves, config["candidate"]["research.lua"], report, purchases
 
 
-def check(original, trial, reloads, builds, case):
+def check(original, trial, reloads, builds, case, tech=4091):
     seed, seat, offset, base, target, action = case
     before, after = (Path(f"rng{arm}{offset:02d}")/str(seed) for arm in (base, target))
     exes, result = guided.comparison(original/before, trial/before)
@@ -67,7 +75,7 @@ def check(original, trial, reloads, builds, case):
     b, script_b, saves_b, new_hash, new_report, new = audit(trial/after, seat, seed, offset, builds[1])
     if a != b or saves_a or saves_b or old_hash == new_hash:
         raise ValueError("expected only the tested seat's research module to change")
-    start, wood = first_difference(script_a, script_b, seat, action)
+    start, wood = first_difference(script_a, script_b, seat, action, tech)
     identity = dict(seed=seed, seat=seat, offset=offset, base=base, policy=target)
     details = [dict(identity, script=arm, **item) for arm, purchases in ((base, old), (target, new))
                for item in purchases]
@@ -78,8 +86,8 @@ def check(original, trial, reloads, builds, case):
                 or (trial/before/"ticks").read_bytes() != (trial/after/"ticks").read_bytes()):
             raise ValueError("changed a negative control")
         return row, details
-    old_buy, = [p for p in old if p["paid_ms"] == start and p["tech"] == 4091]
-    new_buy, = [p for p in new if p["tech"] == 4091]
+    old_buy, = [p for p in old if p["paid_ms"] == start and p["tech"] == tech]
+    new_buy, = [p for p in new if p["tech"] == tech]
     if (not old_buy["below_margin"] or old_buy["request_ms"] is None
             or any(old_buy[k] != new_buy[k] for k in ("request_ms", "request_stock", "workers"))
             or not new_buy["paid_ms"] or new_buy["paid_ms"] <= start
@@ -102,13 +110,14 @@ def check(original, trial, reloads, builds, case):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chisel", action="store_true", help="check the independent Hardened Chisel replay")
     for arg in ("original", "trial", "reloads", "old_exe", "new_exe", "out"):
         parser.add_argument(arg, type=Path)
     args = parser.parse_args()
     builds = tuple(sha256(p.read_bytes()).hexdigest() for p in (args.old_exe, args.new_exe))
     rows, ledger = [], []
-    for case in CASES:
-        row, records = check(args.original, args.trial, args.reloads, builds, case)
+    for case in ((CHISEL,) if args.chisel else CASES):
+        row, records = check(args.original, args.trial, args.reloads, builds, case, 4092 if args.chisel else 4091)
         rows.append(row)
         ledger.extend(records)
     args.out.mkdir(exist_ok=True, parents=True)

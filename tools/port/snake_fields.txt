@@ -1,0 +1,1 @@
+# The commits that gave a crate's fields Rust's names, in the trunk's order (snake_fields.py verify prints a line).

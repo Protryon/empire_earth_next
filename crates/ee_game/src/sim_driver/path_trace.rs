@@ -117,7 +117,7 @@ impl Trace {
                         } else {
                             -1
                         };
-                        let path = world.units().get_by_handle(u.handle()).and_then(|v| v.waypoints.as_deref());
+                        let path = world.units().get_by_handle(u.key()).and_then(|v| v.waypoints.as_deref());
                         let [wx, wy, _] = path.and_then(|p| p.path_start()).map_or([0.; 3], |p| p.0);
                         writeln!(
                             self.file,
