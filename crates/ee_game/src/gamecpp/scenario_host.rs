@@ -28,7 +28,7 @@ pub(crate) fn camera_move_to(
     {
         let id = |unit: Option<ee_sim::ids::UnitHandle>| -> u32 {
             unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| {
-                crate::rts::units::unit_handle_id(&sim_world.units().get_by_handle(unit).expect("live unit").rts)
+                sim_world.units().get_by_handle(unit).expect("live unit").rts.unit_id
             })
         };
         let m = EeAppCameraMove {

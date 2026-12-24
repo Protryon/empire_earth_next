@@ -877,7 +877,7 @@ impl EditorHost for CommandContext<'_> {
         ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
     }
     fn unit_hold_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
-        crate::rts::units::unit_handle_id(&world.units().get_by_handle(unit).expect("live unit").rts)
+        world.units().get_by_handle(unit).expect("live unit").rts.unit_id
     }
     fn improvement_level(&mut self, unit: UnitHandle, improvement: EEImprovementKind, world: &World) -> i32 {
         let level = || {
