@@ -2,6 +2,7 @@
 //! tools/rmap_gate/rmap_dump.cpp), compared by digest. The full matrix over the real scripts is `tools/rmap_gate`.
 
 use crate::rmap::generator::{run_step, Step};
+use crate::rmap::kinds::{LandTeam, MapObject};
 use crate::rmap::map::{Grid, Map, ResourceKind, ResourceSlot, SpacingRule, Team, URandomState};
 use crate::rmap::math::Point;
 use ee_base::random::URandom;
@@ -61,7 +62,12 @@ fn digest(map: &Map) -> u64 {
         h.point(p.position);
         h.f32(p.radius);
         h.u32(p.index);
-        h.u32(p.team as u32);
+        h.u32(match p.team {
+            LandTeam::Of(index) => index,
+            LandTeam::InnerNeutral => -16i32 as u32,
+            LandTeam::OuterNeutral => -15i32 as u32,
+            LandTeam::Moon => -14i32 as u32,
+        });
         h.u32(p.tile_count as u32);
         h.u32(
             u32::from(p.is_neutral)
@@ -82,7 +88,7 @@ fn digest(map: &Map) -> u64 {
     for o in &map.objects {
         h.point(o.location);
         h.u32(o.kind as u32);
-        if o.kind == crate::rmap::map::OBJECT_TREE {
+        if o.kind == MapObject::Tree {
             h.u32(o.object_type as u32);
         }
     }
@@ -191,7 +197,7 @@ fn setup(case: u32, seed: u32) -> Map {
         ResourceSlot { id: 42, per_player: 1, random_kind: 0 },
         ResourceSlot { id: 42, per_player: 0, random_kind: 1 },
     ];
-    m.spacing_rules = vec![SpacingRule { kind: 0, minimum: 8, maximum: 16 }];
+    m.spacing_rules = vec![SpacingRule { kind: MapObject::Stone, minimum: 8, maximum: 16 }];
     let mut players = 2;
     let mut paired = false;
     match case {

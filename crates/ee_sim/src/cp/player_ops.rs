@@ -16,6 +16,7 @@ use crate::game_ids::TerrainType;
 use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use ee_data::known;
@@ -335,8 +336,8 @@ impl CivilizationMap {
         let (waterless, space) = map
             .map(|view| {
                 let map = view.as_map();
-                let flags = i64::from(map.fields.map_characteristics);
-                (flags & MAP_WATERLESS == MAP_WATERLESS, map.terrain.is_space_map())
+                let flags = map.fields.map_characteristics;
+                (flags.has_any(MapCharacteristics::WATERLESS), map.terrain.is_space_map())
             })
             .unwrap_or_default();
         Some(Self { epoch, waterless, space })
@@ -565,7 +566,6 @@ pub(crate) mod plce {
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
-pub(crate) const MAP_WATERLESS: i64 = 2;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.
 pub(crate) const SET_AIR: i64 = 0x75;
 pub(crate) const SET_SEA: i64 = 0x74;

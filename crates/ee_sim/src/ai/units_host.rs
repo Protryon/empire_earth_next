@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::GoalAction;
@@ -137,13 +138,13 @@ pub(super) fn facts(
     )
 }
 
-/// ai.tuning's values beyond the computer player's record.
+/// ai.tuning's values beyond the computer player's record, and what the map is like.
 pub(super) fn tuning(
     w: &crate::World,
     view: Option<WorldView<'_>>,
     me: PlayerView<'_>,
     t: &mut EeAiUnitsTuning,
-) -> Option<u32> {
+) -> Option<MapCharacteristics> {
     // Never fill missing published fields from a staged match. In replay
     // both the match options and the per-seat lobby settings are required.
     let (options, difficulty, map) = if let Some(view) = view {
@@ -159,7 +160,7 @@ pub(super) fn tuning(
     t.era_end = w.tech().era_number(options.epoch_end);
     t.epoch_count = w.tech().epoch_count();
     t.space = map.is_some_and(|m| m.terrain.is_space_map());
-    let kind = map.map_or(0, |m| m.fields.map_characteristics);
+    let characteristics = map.map_or(MapCharacteristics::NONE, |m| m.fields.map_characteristics);
 
     if let Some(r) = crate::astar::world_view::search_terrain(w) {
         t.water_tiles = r.num_water_tiles;
@@ -214,7 +215,7 @@ pub(super) fn tuning(
     t.prehistoric_peace = settings.prehistoric_peace_on(id);
     t.stone_peace = settings.stone_peace_on(id);
     t.naval_flee = settings.naval_flee_on(id);
-    Some(kind)
+    Some(characteristics)
 }
 
 /// IsPathBlocked (EECPWallManager::PlanWall): a land building on the line or within 2 tiles of it, the player's own

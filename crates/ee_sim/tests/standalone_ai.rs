@@ -8,6 +8,7 @@ use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::ids::{CalamityId, ClassId};
+use ee_sim::rmap::kinds::MapCharacteristics;
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
@@ -891,7 +892,7 @@ fn unstarted_seat(scenario: bool) -> (Rc<WorldStore>, PlayerHandle) {
         world.install_data(data.into());
         let mut map = Box::new(Map::new(1.));
         map.rts.size = 2;
-        map.fields.map_characteristics = 2; // waterless
+        map.fields.map_characteristics = MapCharacteristics::WATERLESS;
         map.set_player_count(2);
         map.reserve_tiles(4);
         map.reset_grid(4);

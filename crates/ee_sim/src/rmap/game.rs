@@ -12,10 +12,12 @@
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::rmap::generator::aoi_noise;
+use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use crate::rmap::map::{Feature, Object, Rect};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, um_cos, um_sin, Point};
 use ee_base::random::URandom;
 use ee_base::util::Fractal;
+use ee_data::known;
 
 /// `kRMMinimumPlayerDistance`: the least distance between two players' starts.
 const MINIMUM_PLAYER_DISTANCE: f32 = 6.0;
@@ -25,10 +27,6 @@ const RING_SCALE: f32 = 0.35355338;
 const ELEVATION_OFFSET: f32 = -10.0;
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): a terrain's ambient unit chance is a percentage.
 const HEIGHT_EPSILON: f32 = 0.01;
-
-const MAP_PLANETS: u32 = 4;
-const MAP_EARTH_OR_MARS: u32 = 8 | 0x10;
-const MAP_MARS: u32 = 0x10;
 
 /// A tile cell with land on it: its low 15 bits.
 const TILE_LAND_MASK: u32 = 0x7fff;
@@ -132,7 +130,7 @@ pub struct EeRmapGameState {
     /// `mGridSize` (the grids hold one more row and column).
     pub grid_size: u32,
     pub maximum_y: u32,
-    pub map_characteristics: u32,
+    pub map_characteristics: MapCharacteristics,
     pub is_space_map: u8,
     pub half_map_size: f32,
     pub water_border: i32,
@@ -350,9 +348,9 @@ impl PaintScan<'_> {
                 let cell = game.tile_value(x, y);
                 if cell >= TILE_CLIFF {
                     value = value.wrapping_add(((cell.wrapping_add(1) & 3) + 10).wrapping_mul(100));
-                } else if game.s.map_characteristics & MAP_MARS == MAP_MARS {
+                } else if game.s.map_characteristics.has_any(MapCharacteristics::MARS) {
                     value = value.wrapping_add(100);
-                } else if game.s.map_characteristics & MAP_PLANETS == MAP_PLANETS {
+                } else if game.s.map_characteristics.has_any(MapCharacteristics::PLANETS) {
                     let band = game.s.terrain_band_offset.wrapping_add(cell) % game.s.num_terrain_bands;
                     value = value.wrapping_add(band.wrapping_mul(100));
                 }
@@ -569,7 +567,7 @@ impl<'a> Game<'a> {
     pub fn water_points(&mut self, host: &mut impl TileGrid, sim_world: &crate::World) {
         let size = self.s.grid_size;
         if self.is_space_map() {
-            if self.s.map_characteristics & MAP_EARTH_OR_MARS != 0 {
+            if self.s.map_characteristics.has_any(MapCharacteristics::EARTH_OR_MARS) {
                 let radius = (self.s.half_map_size - self.s.water_border as f32) * 0.75;
                 for x in 0..size {
                     for y in 0..size {
@@ -1140,15 +1138,15 @@ impl<'a> Game<'a> {
             let class: u32;
             let kind_texture = || self.s.resource_terrain_texture[o.kind as usize];
             let texture = match o.kind {
-                0 => {
-                    class = 0x26;
+                MapObject::Stone => {
+                    class = known::unit::RES_STONE_MINE.raw().into();
                     kind_texture()
                 }
-                1 => {
-                    class = 0x32;
+                MapObject::Gold => {
+                    class = known::unit::RES_GOLD_MINE.raw().into();
                     kind_texture()
                 }
-                2 => {
+                MapObject::Tree => {
                     let forest = self.forests[o.object_type as usize];
                     let types =
                         &self.forest_tree_types[forest.tree_types_start as usize..][..forest.tree_types_len as usize];
@@ -1156,11 +1154,11 @@ impl<'a> Game<'a> {
                     class = self.unit_names[types[index as usize] as usize].unit_class as u32;
                     forest.terrain_texture
                 }
-                3 => {
-                    class = 0x37;
+                MapObject::Berry => {
+                    class = known::unit::RES_FORAGE_BUSH.raw().into();
                     kind_texture()
                 }
-                4 => {
+                MapObject::Animal => {
                     if !self.available_animals.is_empty() {
                         let last = (self.available_animals.len() as u32).wrapping_sub(1) as i32;
                         let index = self.random_integers.generate_int(0, last);
@@ -1171,15 +1169,14 @@ impl<'a> Game<'a> {
                     }
                     -1
                 }
-                5 => {
-                    class = 0x13b;
+                MapObject::Fish => {
+                    class = known::unit::RES_FISH.raw().into();
                     -1
                 }
-                6 => {
-                    class = 0xe0;
+                MapObject::Iron => {
+                    class = known::unit::RES_IRON.raw().into();
                     kind_texture()
                 }
-                _ => continue,
             };
             if class == 0 || class >= class_count {
                 continue;
