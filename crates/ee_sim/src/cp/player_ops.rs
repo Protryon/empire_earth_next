@@ -13,7 +13,6 @@ use super::place_capture;
 use crate::app::capture::Recording;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
-use ee_data::known;
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -775,6 +774,7 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_data::known;
 
     #[test]
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {
