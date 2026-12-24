@@ -76,10 +76,6 @@ pub fn wall_initialize(wall: &Placement<EeScreensBuildWallFields>, player: Optio
     });
 }
 
-pub fn wall_terminate() {
-    crate::ui_host::ui14a_direct::pl_unlock_cursor();
-}
-
 pub fn gate_clear_ghosts(
     gate: &Placement<EeScreensBuildGateFields>,
     owner: &crate::sim_world::WorldCell,

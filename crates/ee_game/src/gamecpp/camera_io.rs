@@ -294,11 +294,6 @@ pub(crate) fn swap_unit(
 
 // ---- the screens' camera calls (were EEScreens.cpp's, EEUIFMainGame.cpp's and EEUserInterface.cpp's shims)
 
-/// `SetChanged`.
-pub fn camera_set_changed(owner: &crate::sim_world::WorldCell) {
-    set_changed(owner);
-}
-
 /// `SetLocation((x, y, z), flag1, flag2)`.
 pub fn camera_set_location(
     x: f32,
