@@ -142,8 +142,11 @@ impl SessHost for session_objs::Frame {
     fn engine_choices(&self) -> u32 {
         crate::cp_engine::engine_choice_count() as u32
     }
-    fn form_is_current(&self, form: i64) -> bool {
-        sd::form_is_current(form)
+    fn shows_game(&self) -> bool {
+        crate::iced_ui::world_form_is_current(crate::iced_ui::FORM_MAIN_GAME)
+    }
+    fn shows_setup(&self) -> bool {
+        crate::iced_ui::nav_top() == Some(crate::iced_ui::ScreenId::RandomMap)
     }
     fn send_to_slot(&self, seat: LobbySeat) -> Option<NetSlot> {
         session_objs::send_to_slot(self.comms, seat)
@@ -505,11 +508,13 @@ impl SessHost for session_objs::Frame {
     fn close_form(&mut self) {
         super::msg_direct::ui_close_form();
     }
-    fn open_form(&mut self, id: i64, sim_world: &mut ee_sim::World) {
-        sd::ui_open_form(id, sim_world);
+    fn open_setup(&mut self) {
+        #[cfg(not(test))]
+        crate::lobby::lobby_form_ffi::post_open();
     }
-    fn push_form(&mut self, id: i64, sim_world: &mut ee_sim::World) {
-        sd::push_form(id, sim_world);
+    fn push_setup(&mut self, _sim_world: &mut ee_sim::World) {
+        #[cfg(not(test))]
+        crate::lobby::lobby_form_ffi::push(_sim_world);
     }
     fn cancel_game(&mut self) {
         sd::ui_cancel_game();

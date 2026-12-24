@@ -91,9 +91,6 @@ const CONNECTION_BAD_CHECKSUM: i64 = 8;
 const CONNECTION_GAME_IN_PROGRESS: i64 = 9;
 const CONNECTION_GAME_IN_PROGRESS_AS_SENT: i64 = 0x2751;
 
-const FORM_MAIN_GAME: i64 = 11;
-const FORM_LOBBY: i64 = 26;
-
 // the message types read here
 const NE_CONNECTION_REQUEST: u8 = 0x22;
 const NE_CONNECTION_RESPONSE: u8 = 0x23;
@@ -188,7 +185,10 @@ pub trait SessHost {
     fn time(&self) -> u32;
     fn screen_active(&self, sim_world: &crate::World) -> bool;
     fn engine_choices(&self) -> u32;
-    fn form_is_current(&self, form: i64) -> bool;
+    /// Whether the game itself is the screen on top.
+    fn shows_game(&self) -> bool;
+    /// Whether the setup of the random map is.
+    fn shows_setup(&self) -> bool;
     /// The connection of a seat's player.
     fn send_to_slot(&self, seat: LobbySeat) -> Option<NetSlot>;
     /// Whether two clients' connections come from one machine.
@@ -293,8 +293,10 @@ pub trait SessHost {
     /// The silent host's countdown in the chat, `remaining` milliseconds before the connection counts as lost.
     fn timeout_warning(&mut self, remaining: u32);
     fn close_form(&mut self);
-    fn open_form(&mut self, id: i64, sim_world: &mut crate::World);
-    fn push_form(&mut self, id: i64, sim_world: &mut crate::World);
+    /// The setup of the random map opened by the interface thread.
+    fn open_setup(&mut self);
+    /// The setup shown at once, on the interface thread itself.
+    fn push_setup(&mut self, sim_world: &mut crate::World);
     fn cancel_game(&mut self);
     fn lobby_form(&mut self);
     fn host_migrated(&mut self);
@@ -958,7 +960,7 @@ pub fn filter_input<H: SessHost + ?Sized>(
             } else if error == CONNECTION_PLAYER_JOINED {
                 run_edit(&mut |sim_world| {
                     if !s.multiplayer(sim_world) {
-                        s.h.push_form(FORM_LOBBY, sim_world);
+                        s.h.push_setup(sim_world);
                     }
                     true
                 })
@@ -1187,7 +1189,7 @@ pub fn report_laggers<H: SessHost + ?Sized>(h: &mut H, slots: &[NetSlot], flag: 
     let mut s = Session::new(h, true);
     let mut mask: u16 = 0;
     if s.h.mp_session() {
-        if s.h.form_is_current(FORM_MAIN_GAME) {
+        if s.h.shows_game() {
             for &slot in slots {
                 if let Some(p) = s.h.player_by_slot(slot, sim_world) {
                     let id = s.h.player_id(p, sim_world);
@@ -1364,7 +1366,7 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 if s.multiplayer(sim_world) {
                     s.h.client(|t| t.accepted = Some(true));
                 } else {
-                    s.h.open_form(FORM_LOBBY, sim_world);
+                    s.h.open_setup();
                 }
                 let tick = s.h.value(m, 3);
                 s.h.set_cts_in_physics(tick as u32);
@@ -1414,7 +1416,7 @@ pub fn connection_lost<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &mut
             s.h.client(|t| t.server_lost_after_loading = true);
             s.h.client(|t| t.has_left_game = true);
             s.h.cancel_game();
-        } else if s.h.form_is_current(FORM_LOBBY) {
+        } else if s.h.shows_setup() {
             s.h.post_boot(IDS_HOST_OF_THIS_GAME_HAS_GONE as i32, sim_world);
             s.h.disconnect();
         }
@@ -1561,7 +1563,10 @@ mod tests {
         fn engine_choices(&self) -> u32 {
             0
         }
-        fn form_is_current(&self, _: i64) -> bool {
+        fn shows_game(&self) -> bool {
+            self.playing
+        }
+        fn shows_setup(&self) -> bool {
             self.playing
         }
         fn send_to_slot(&self, seat: LobbySeat) -> Option<NetSlot> {
@@ -1754,8 +1759,8 @@ mod tests {
             self.warnings.push(remaining);
         }
         fn close_form(&mut self) {}
-        fn open_form(&mut self, _: i64, _sim_world: &mut crate::World) {}
-        fn push_form(&mut self, _: i64, _sim_world: &mut crate::World) {}
+        fn open_setup(&mut self) {}
+        fn push_setup(&mut self, _sim_world: &mut crate::World) {}
         fn cancel_game(&mut self) {}
         fn lobby_form(&mut self) {}
         fn host_migrated(&mut self) {}
