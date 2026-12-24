@@ -189,7 +189,7 @@ impl EditorFormHost for Host {
     fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> i32 {
         let file = triggers_file();
         let _ = file.create();
-        let opened = file.open(ee_base::lle_enums::FileAccess::Write as u32);
+        let opened = file.open(ee_base::lle_enums::FileAccess::Write);
         if opened.is_ok() {
             let version = crate::tech_tree::objects::save_version();
             let manager = current_manager(sim_world).expect("live scenario manager");
@@ -373,7 +373,7 @@ fn finish(file: FileHandle) {
 /// `EESMLoadTriggers`: the trigger-only save loaded back into the scenario manager.
 pub(super) fn load_triggers(sim_world: &mut ee_sim::World) {
     let file = triggers_file();
-    if file.open(ee_base::lle_enums::FileAccess::Read as u32).is_ok() {
+    if file.open(ee_base::lle_enums::FileAccess::Read).is_ok() {
         let version = crate::tech_tree::objects::save_version();
         let manager = current_manager(sim_world).expect("live scenario manager");
         crate::gamecpp::persistent::load_scenario_manager(

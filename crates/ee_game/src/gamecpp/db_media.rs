@@ -37,11 +37,9 @@ use ee_render::renderer::textures::TextureStage;
 use ee_sim::ids::ClassId;
 
 use super::db_text::{file_close, file_open_read, file_read};
-use super::persistent::Pf;
+use super::persistent::{Pf, PF_OK};
 use super::P;
 
-/// `kErrorOK`.
-const DB_OK: i64 = 0;
 /// The colour palette (the original's .tga as PNG: RUST_PLAN D9).
 const DB_PALETTE: &str = "textures\\ColorPalette.png";
 const DB_PALETTE_SIDE: usize = 16;
@@ -132,13 +130,13 @@ pub(super) fn read_records(
     let mut count: u32 = 0;
     let _ = file_open_read(file);
     let mut result = Pf(file).read_ulong(&mut count);
-    if result == DB_OK && begin(count) {
+    if result == PF_OK && begin(count) {
         for i in 0..count {
             lead(i);
             let mut read: u32 = 0;
             result = file_read(file, &mut record, &mut read);
             each(i, &record);
-            if stop_on_error && result != DB_OK {
+            if stop_on_error && result != PF_OK {
                 break;
             }
         }

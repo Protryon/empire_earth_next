@@ -3222,8 +3222,7 @@ fn installed_land_class(world: &crate::World, owner: &crate::world::Player, clas
             Category::kUnitCategoryLandMilitaryHero,
             Category::kUnitCategoryLandPriest,
         ]
-        .iter()
-        .any(|category| *category == c.mCategory)
+        .contains(&c.mCategory)
         && crate::scenario::create::installed_class(world, owner, class)
 }
 

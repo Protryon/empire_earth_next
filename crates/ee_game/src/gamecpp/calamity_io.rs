@@ -16,9 +16,6 @@ use ee_data::value_codecs::{point_3d_load, point_3d_save, rect_load, rect_save};
 
 use ee_base::fs::ResultCode as _;
 
-/// `kErrorOK` (lle_enums.h).
-const ERROR_OK: i32 = 0;
-
 /// The I/O context of one calamity's Load or Save.
 struct CalamityIoCtx<'a> {
     sim_world: &'a ee_sim::World,
@@ -138,7 +135,7 @@ fn effect_generations(c: &mut CalamityHead, f: Pf, loading: bool) -> i32 {
     let values = &c.tail.mEffectGeneration;
     let mut result = f.write_ulong(values.len() as u32) as i32;
     for &v in values {
-        if result != ERROR_OK {
+        if i64::from(result) != super::persistent::PF_OK {
             break;
         }
         result = f.write_long(v) as i32;

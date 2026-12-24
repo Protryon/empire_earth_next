@@ -11,6 +11,9 @@
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
+use ee_base::string_ids;
+use ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints;
+use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::{CalamityHelperHandle, EnvironmentHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
@@ -34,18 +37,6 @@ pub fn player_set(i: usize, handle: PlayerHandle, initial: Option<StartingResour
     ee_sim::units::player_body::StagePlayer { index: i, handle, initial }.stage(sim_world);
 }
 
-/// `kSlotNone`, `kSlotServer`.
-const ST_SLOT_NONE: u8 = 0xff;
-const ST_SLOT_SERVER: u8 = 0xfe;
-/// `IDS_LOADING_GAME`, `IDS_CREATING_WORLD`, `IDS_COMPUTER`, `keeCouldntOpenFile`, `keeslSaveGameInvalid`.
-const IDS_LOADING_GAME: i64 = 30292;
-const IDS_CREATING_WORLD: i64 = 30293;
-const IDS_COMPUTER: i64 = 30241;
-const KEE_COULDNT_OPEN_FILE: i64 = 0x1bf0;
-const KEESL_SAVE_GAME_INVALID: i64 = 0x1bf1;
-/// `kWorldCivilizationBuilderPoints`.
-const WORLD_CIVILIZATION_BUILDER_POINTS: i64 = 76;
-
 /// The options' slot `i` (an `EEGameOptionsPlayer*`).
 fn opt_slot(opt: P, i: u32) -> P {
     super::global_objects::opt_slot(opt, i as u32)
@@ -58,7 +49,7 @@ fn copy_slot(dst: P, src: P) {
 
 /// `gResource->GetString(keeCouldntOpenFile, outError)` then `"%s\n\"%s\""` of it and the file.
 fn couldnt_open(err: P, file: P) {
-    wstr::resource(err, KEE_COULDNT_OPEN_FILE);
+    wstr::resource(err, string_ids::IDS_FILE_COULDNT_BE_OPENED);
     let mut out = wstr::bytes(err);
     out.extend_from_slice(b"\n\"");
     out.extend_from_slice(&wstr::bytes(file));
@@ -66,7 +57,7 @@ fn couldnt_open(err: P, file: P) {
     wstr::assign(err, &out);
 }
 
-fn res_string_verify(dst: P, id_line: (i64, u32)) {
+fn res_string_verify(dst: P, id_line: (u32, u32)) {
     if wstr::resource(dst, id_line.0) != 0 {
         ee_base::error::verify("Empire Earth.cpp", id_line.1, "GetString == keseOK");
     }
@@ -251,7 +242,7 @@ fn create_loaded(
     sim_world: &mut ee_sim::World,
 ) -> Option<Launch> {
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.1);
-    crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_GAME as i32);
+    crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_LOADING_GAME as i32);
     super::set_volume_startup(*file);
     let map_type = opt + gobj::OPT_MAP_TYPE;
     let mut named = true;
@@ -292,11 +283,11 @@ fn create_loaded(
         if super::persist_save::validate(*file, err, sim_world) {
             launch = super::persist_save::load_state(*file, sim_world, owner);
             if launch.is_none() && !super::persist_save::tell_missing_mods(*file, err, sim_world) {
-                res_string_verify(err, (KEESL_SAVE_GAME_INVALID, 759));
+                res_string_verify(err, (string_ids::IDS_SAVE_GAME_ISNT_VALID, 759));
             }
         }
     } else {
-        res_string_verify(err, (KEE_COULDNT_OPEN_FILE, 765));
+        res_string_verify(err, (string_ids::IDS_FILE_COULDNT_BE_OPENED, 765));
     }
     let launch = launch?;
     let mine = crate::gamecpp::records::state_options_ptr();
@@ -403,7 +394,7 @@ fn scenario_seats(people: usize, kept: impl Fn(u32) -> bool, present: impl Fn(u3
 /// A new game's players, teams, managers and (for a random map) map made from the options (`mLoadType` 0, 3).
 fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, sim_world: &mut ee_sim::World) {
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.1);
-    crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_CREATING_WORLD as i32);
+    crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_CREATING_WORLD as i32);
     let mut used = [false; 16];
     for i in 0..16 as u32 {
         copy_slot(l.slot.0, opt_slot(opt, i));
@@ -454,7 +445,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
                 }
                 super::records::edit_options_player(l.slot.0, |r| r.mColor = color);
                 color += 1;
-                super::wstr::resource(l.computer_name.0, IDS_COMPUTER as i32 as i64);
+                super::wstr::resource(l.computer_name.0, string_ids::IDS_COMPUTER);
                 l.computer_name.0
             };
             let computer =
@@ -505,9 +496,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         super::set_player_color(pl, crate::gamecpp::records::options_player(l.slot.0).mColor as usize, sim_world);
         let civ_points = (crate::gamecpp::records::options(opt).mLoadType == 0
             && !super::records::player_rts(pl, sim_world).mObserverMode)
-            .then(|| {
-                crate::gamecpp::database::data().entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32
-            });
+            .then(|| crate::gamecpp::database::data().entry(kWorldCivilizationBuilderPoints as u32).mLongValue as u32);
         let level = crate::gamecpp::records::options(opt).mResources as i64 as i32 as usize;
         let initial = StartingResources {
             citizens: crate::gamecpp::records::options_player(l.slot.0).mStartingCitizens as i32,
@@ -605,10 +594,10 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
     while (i as usize) < sim_world.staged_game.players.len() {
         let pl = player(i as usize, sim_world);
         if i == 0 {
-            super::records::with_player_mut(pl, |p| p.rts.mSlot = ST_SLOT_NONE, sim_world);
+            super::records::with_player_mut(pl, |p| p.rts.mSlot = SLOT_NONE, sim_world);
         }
         if i == 1 {
-            super::records::with_player_mut(pl, |p| p.rts.mSlot = ST_SLOT_SERVER, sim_world);
+            super::records::with_player_mut(pl, |p| p.rts.mSlot = SLOT_SERVER, sim_world);
         }
         i += 1;
     }

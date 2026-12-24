@@ -20,9 +20,7 @@ use ee_data::text::Failure;
 use ee_base::fs::path_obj::new_memory_file;
 use ee_base::fs::FileHandle;
 
-/// `kErrorOK`, `kErrorFailed`.
-const DX_OK: i64 = 0;
-const DX_FAILED: i32 = 9;
+use super::persistent::{PF_FAILED, PF_OK};
 
 thread_local! {
     /// Only the folder belongs to the compiler. Resolve the current game
@@ -37,12 +35,9 @@ fn c_text(bytes: &[u8]) -> CString {
     CString::new(ee_base::ustring::until_nul(bytes)).unwrap_or_default()
 }
 
-/// `kFileAccessRead`.
-const DX_READ: u32 = 1;
-
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn file_open_read(file: FileHandle) -> ee_base::fs::Result<()> {
-    file.open(DX_READ)
+    file.open(ee_base::lle_enums::FileAccess::Read)
 }
 
 /// `file->Close()`.
@@ -87,7 +82,7 @@ fn read_whole_file(spec: FileHandle) -> Option<Vec<u8>> {
     if ok {
         data.resize(length as usize, 0u8);
         let mut read: u32 = 0;
-        ok = length == 0 || (file_read(spec, &mut data, &mut read) == DX_OK && read == length);
+        ok = length == 0 || (file_read(spec, &mut data, &mut read) == PF_OK && read == length);
     }
     let _ = file_close(spec);
     ok.then_some(data)
@@ -177,7 +172,7 @@ fn dump_content(table: &[u8], data: &[u8]) {
 /// A db table that cannot be served: the message box and the verification failure; NULL and kErrorFailed.
 fn failed(message: &[u8], sim_world: &mut ee_sim::World) -> Result<Vec<u8>, i32> {
     stop(c"Empire Earth: db text table", &c_text(message), DX_LINE, sim_world);
-    Err(DX_FAILED)
+    Err(PF_FAILED as i32)
 }
 
 /// The folder and the lowercase stem of a db file name ("db\dbWorld.dat" -> "db\", "dbworld").
@@ -239,7 +234,7 @@ pub(crate) fn find_in_data_path(name: &CStr, file: &mut FileHandle, sim_world: &
     };
     let mem = ee_base::fs::MemoryBuffer::over(data.into_boxed_slice(), 1000, true);
     *file = new_memory_file(mem);
-    DX_OK
+    PF_OK
 }
 
 /// The eras of the epochs, by their ids: the tech tree has been compiled on this thread.

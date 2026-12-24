@@ -18,7 +18,7 @@ const CHUNK: usize = 0x1000;
 
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn civm_file_open(file: FileHandle) -> fs::Result<()> {
-    file.open(1)
+    file.open(ee_base::lle_enums::FileAccess::Read)
 }
 
 /// `file->Read(chunk, 0x1000, read)`: a read that succeeds adds the chunk's 0x1000 bytes to `out` (the count is not
@@ -64,7 +64,7 @@ pub(crate) fn civl_spec_of(directory: EeScreensShimText, file: EeScreensShimText
 }
 
 pub(crate) fn civl_open(s: FileHandle) -> i32 {
-    s.open(1).code()
+    s.open(ee_base::lle_enums::FileAccess::Read).code()
 }
 
 /// `spec->GetLength(*out)`.

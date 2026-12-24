@@ -16,7 +16,6 @@ const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 /// `kUnitTypeFarm`; `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
 pub(super) const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
 /// the animal id of a class that is no animal (a mine's)
-const NO_ANIMAL: i32 = 1000;
 /// the squared distance within which a gatherer checks the resource's spots (0x44759c)
 const GATHER_RANGE_SQUARED: f32 = 16.0;
 /// `FindResourceOfKind`'s rings and kind for the search near a drop site (a mine: kind 1)
@@ -256,7 +255,7 @@ impl super::step::UnitStep<'_> {
         else {
             return false;
         };
-        if class.fields.mIsTree || class.fields.mAnimalID != NO_ANIMAL {
+        if class.fields.mIsTree || class.fields.is_animal() {
             return false;
         }
         let users = self.world.units_mut().resource_users(self.handle);
@@ -661,7 +660,7 @@ mod tests {
         let id = crate::ids::ClassId::new(3);
         let mut class = crate::world::UnitClass::new();
         class.fields.mUnitType = 17;
-        class.fields.mAnimalID = NO_ANIMAL;
+        class.fields.mAnimalID = crate::world::unit_class_fields::NO_ANIMAL;
         world.unit_classes_mut().insert(id, class);
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());

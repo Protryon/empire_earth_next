@@ -19,10 +19,8 @@ use crate::app::camera::{
 };
 
 use super::records::UnitKey;
+use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::ids::{HandleKey, MapHandle, UnitHandle};
-
-/// The tile coordinate of a unit off the map.
-const OFF_MAP: i32 = -10000;
 
 fn publish(fields: &EeAppCameraFields, targets: &GameCamera) {
     targets.publish(ee_render::camera::CameraSnapshot {

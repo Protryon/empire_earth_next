@@ -271,7 +271,7 @@ fn the_elevation_factor_reads_the_launcher_and_heights() {
     let site = ElevationSite {
         category: Some(EEUnitCategory::kUnitCategoryHelicopterTransport),
         target_category: Some(EEUnitCategory::kUnitCategoryBomb),
-        launcher: (Some(EEUnitCategory::kUnitCategoryAirplane), 6.),
+        launcher: (Some(EEUnitCategory::kUnitCategoryHelicopter), 6.),
         high_bonus: 1.5,
         ..Default::default()
     };
@@ -759,7 +759,7 @@ fn elevation_uses_launcher_height_and_target_class_from_the_supplied_world() {
         ElevationSite {
             category: Some(EEUnitCategory::kUnitCategoryHelicopterTransport),
             target_category: Some(EEUnitCategory::kUnitCategoryBomb),
-            launcher: (Some(EEUnitCategory::kUnitCategoryAirplane), 6.),
+            launcher: (Some(EEUnitCategory::kUnitCategoryHelicopter), 6.),
             own_z: 18.,
             target_z: -2.,
             high_bonus: 0.25

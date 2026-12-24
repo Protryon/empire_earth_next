@@ -21,6 +21,7 @@ use crate::fs::error::Result;
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::game_file::GameFile;
 use crate::fs::spec::{FileSpec, MemoryFile, TempSpec};
+use crate::lle_enums::FileAccess;
 
 /// A file's number (0: no file). `Copy`: passing it on never moves the file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -258,7 +259,7 @@ impl FileHandle {
     }
 
     /// `Open(access)`.
-    pub fn open(self, access: u32) -> Result<()> {
+    pub fn open(self, access: FileAccess) -> Result<()> {
         self.with(|f| f.as_file_mut().open(access))
     }
 
