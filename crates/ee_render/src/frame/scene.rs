@@ -41,12 +41,12 @@ const FILL_SHARE: f32 = 0.333333;
 pub struct EeGfxSceneFade {
     pub light_fade: f32,
     pub light_fade_start: f32,
-    /// 1: fading down to black, 0: up to full
-    pub fade_down: i32,
+    /// fading down to black, not up to full
+    pub fade_down: bool,
     pub fade_rate: f32,
     pub fade_time: f32,
-    /// 1: the bars opening towards the full view (zoom to 1), 0: closing (zoom to 0)
-    pub letterbox_direction: i32,
+    /// the bars open towards the full view (zoom to 1), or close (zoom to 0)
+    pub letterbox_opens: bool,
     pub letterbox_start: f32,
     pub letterbox_rate: f32,
     pub letterbox_time: f32,
@@ -60,10 +60,10 @@ impl Default for EeGfxSceneFade {
         EeGfxSceneFade {
             light_fade: 1.0,
             light_fade_start: 1.0,
-            fade_down: 0,
+            fade_down: false,
             fade_rate: 0.0,
             fade_time: 0.0,
-            letterbox_direction: 1,
+            letterbox_opens: true,
             letterbox_start: 1.0,
             letterbox_rate: 0.0,
             letterbox_time: 0.0,
@@ -88,17 +88,17 @@ pub fn reset(s: &mut EeGfxSceneFade) {
 
 /// `EEStartLightFadeIn` / `EEStartLightFadeOut`: from the current fade over `frames` (0: at once).
 pub fn start_fade(s: &mut EeGfxSceneFade, down: bool, frames: u32) {
-    s.fade_down = down as i32;
+    s.fade_down = down;
     s.fade_time = 0.0;
     s.light_fade_start = s.light_fade;
     s.fade_rate = rate(frames);
 }
 
-/// `EEStartLetterboxOut` (direction 1) / `EEStartLetterboxIn` (0): from the current zoom over `frames`.
+/// `EEStartLetterboxOut` / `EEStartLetterboxIn`: from the current zoom over `frames`.
 pub fn start_letterbox(s: &mut EeGfxSceneFade, out: bool, frames: u32, zoom: f32) {
     s.letterbox_start = zoom;
     s.letterbox_time = 0.0;
-    s.letterbox_direction = out as i32;
+    s.letterbox_opens = out;
     s.letterbox_rate = rate(frames);
 }
 
@@ -185,19 +185,15 @@ pub fn step(s: &mut EeGfxSceneFade, elapsed: f32, zoom: f32) -> EeGfxSceneStep {
     s.fade_time += elapsed;
     let progress = s.fade_rate as f64 * s.fade_time as f64;
     let start = s.light_fade_start as f64;
-    let fade =
-        if s.fade_down == 0 { (start + (1.0 - start) * progress) as f32 } else { ((1.0 - progress) * start) as f32 };
+    let fade = if s.fade_down { ((1.0 - progress) * start) as f32 } else { (start + (1.0 - start) * progress) as f32 };
     let fade = clamp_unit(fade);
     r.fade_changed = fade != s.light_fade;
     s.light_fade = fade;
     s.letterbox_time += elapsed;
     let progress = s.letterbox_rate as f64 * s.letterbox_time as f64;
     let start = s.letterbox_start as f64;
-    let next = if s.letterbox_direction == 1 {
-        (start + (1.0 - start) * progress) as f32
-    } else {
-        ((1.0 - progress) * start) as f32
-    };
+    let next =
+        if s.letterbox_opens { (start + (1.0 - start) * progress) as f32 } else { ((1.0 - progress) * start) as f32 };
     let next = clamp_unit(next);
     if s.bars_cleared || next == 0.0 {
         r.clear_bars = true;
@@ -356,7 +352,7 @@ mod tests {
     fn fades_start_from_the_current_value() {
         let mut s = EeGfxSceneFade::default();
         start_fade(&mut s, true, 4);
-        assert_eq!((s.fade_down, s.fade_rate, s.light_fade_start), (1, 0.25, 1.0));
+        assert_eq!((s.fade_down, s.fade_rate, s.light_fade_start), (true, 0.25, 1.0));
         let r = step(&mut s, 2.0, 1.0);
         assert!(r.fade_changed);
         assert_eq!(s.light_fade, 0.5);
