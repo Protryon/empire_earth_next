@@ -1,0 +1,27 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3270,6 +3270,24 @@
+     if best == nil then
+         return false
+     end
++    -- Observe both ends before an existing guard is redirected.
++    if view.era >= ERA.copper and not memory.t.deathmatch and not tw.ally then
++        local function front(x, y, radius)
++            local staff = #ai.units{category = "citizen", near = {x, y, radius}}
++            local risk = #ai.seen{enemy = true, category = "soldier", armed = true, near = {x, y, radius}}
++            return staff, risk
++        end
++        local ox, oy = best.cx or best.x, best.cy or best.y
++        local staff, risk = front(ox, oy, GUARD_RADIUS)
++        local to, contact = front(tw.cx, tw.cy, GUARD_RADIUS)
++        local home, threat = front(view.town_x, view.town_y, math.max(view.claim_range or 0, GUARD_RADIUS))
++        local troops = town_threat(memory, tw, false)
++        print(string.format("classic_lua aid.route id=%d town=%d n=%d from=%d,%d to=%d,%d post=%d,%d"
++            .. " home=%d,%d cap=%d task=%s state=%s sites=%d crew=%d foes=%d workers=%d enemies=%d"
++            .. " here=%d risks=%d level=%d cached=%d", best.id, pk.town, #best.units, ox, oy,
++            tw.cx, tw.cy, best.x, best.y, view.town_x, view.town_y, view.claim_range or 0,
++            best.task, best.state, tw.value, staff, risk, to, contact, home, threat, troops, pk.threat))
++    end
+     best.mission = 3
+     best.pkg = pk.town
+     pk.groups[#pk.groups + 1] = best.id

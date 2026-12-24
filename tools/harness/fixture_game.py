@@ -1567,8 +1567,14 @@ def settled_widget(g, form, key, what, timeout=10):
 
 
 def click_widget(g, coverage, form, key, what, timeout=60):
-    i, listing = settled_widget(g, form, key, what)
-    seq = fixture_driver._command(g, f'iclick {form} {i}', ('iced-clicked',), what, timeout)
+    for tries_left in (2, 1, 0):
+        i, listing = settled_widget(g, form, key, what)
+        verdicts = ('iced-clicked', 'rejected') if tries_left else ('iced-clicked',)
+        seq = fixture_driver._command(g, f'iclick {form} {i}', verdicts, what, timeout)
+        if g.verdict(seq) == 'iced-clicked':
+            break
+        # Rejected: nothing was clicked. The game had laid out another panel, so the index is looked up again.
+        g.note(f'UI {what}: iclick {i} was rejected, reading the widgets again')
     if coverage is not None:
         screen = 'editor' if form in EDITOR_FORMS else str(form)
         seen = coverage.setdefault(screen, dict(iced=True, keys=[], clicked=[]))

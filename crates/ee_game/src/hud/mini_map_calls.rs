@@ -71,7 +71,7 @@ fn update_bounds(mut map: EeScreensMiniMapUpdate, matrix: &ee_base::math::types:
 
 #[cfg(not(test))]
 pub(crate) mod ffi {
-    pub fn ee_screens_mm_update(minimap: &crate::rts::minimap::Published, sim_world: &ee_sim::World) {
+    pub fn minimap_update(minimap: &crate::rts::minimap::Published, sim_world: &ee_sim::World) {
         if !sim_world.minimap.installed() {
             return;
         }

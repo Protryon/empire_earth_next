@@ -88,7 +88,7 @@ fn limits(epochs: i32, load: bool) -> EeAppOptionsLimits {
         unit_limit_minimum: rule_long(&r.unit_limit_minimum),
         unit_limit_maximum: rule_long(&r.unit_limit_maximum),
         unit_limit_default: rule_long(&r.unit_limit_default),
-        engine_choices: if load { crate::cp_engine::ee_cp_engine_choice_count() as u32 } else { 0 },
+        engine_choices: if load { crate::cp_engine::engine_choice_count() as u32 } else { 0 },
     }
 }
 

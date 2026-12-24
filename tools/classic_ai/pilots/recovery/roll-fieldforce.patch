@@ -1,0 +1,10 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3306,6 +3306,7 @@
+                         end
+                         local ds = d2(g.cx or g.x, g.cy or g.y, u.x, u.y)
+                         if not busy[g.id] and g.state == "arrived" and ds <= (3 * GUARD_RADIUS)^2
++                            and #g.units >= 3 and #g.units * 2 >= n
+                             and (not d or ds < d) then
+                             choice, d = g, ds
+                         end

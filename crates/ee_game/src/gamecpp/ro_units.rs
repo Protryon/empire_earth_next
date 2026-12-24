@@ -85,7 +85,7 @@ fn ru_units_effects(g: &mut System) {
 
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings, in the
 /// graphics system the caller holds (`g`).
-pub fn ee_gamecpp_ru_draw(
+pub fn render_units_draw(
     g: &mut System,
     lists: &mut super::ro_lists::FrameLists,
     frame: &Snapshot,
@@ -131,14 +131,14 @@ pub fn ee_gamecpp_ru_draw(
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3, in the graphics system the
 /// caller holds (`g`).
-pub fn ee_gamecpp_ru_frame_done(
+pub fn render_units_frame_done(
     g: &mut System,
     lists: &mut super::ro_lists::FrameLists,
     frame: &Snapshot,
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {
     if !frame.in_cinematic {
-        ee_gamecpp_ru_draw(g, lists, frame, session, true);
+        render_units_draw(g, lists, frame, session, true);
     }
     super::effect_queues_draw_in(g, super::EffectQueue::Labels);
     // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
@@ -147,7 +147,7 @@ pub fn ee_gamecpp_ru_frame_done(
 }
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
-pub fn ee_gamecpp_ru_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
+pub fn render_units_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
     let detail = super::global_objects::with_settings(|p| p.model_detail);
     ro_units::load_media(l, detail);
 }

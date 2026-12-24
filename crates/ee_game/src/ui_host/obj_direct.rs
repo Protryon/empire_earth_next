@@ -211,9 +211,9 @@ mod round13 {
     pub(crate) fn sleep(milliseconds: u32) {
         ee_base::plat_core::time::sleep(milliseconds)
     }
-    /// `ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight)`.
+    /// `menu_width_for(gGameWindowWidth, gGameWindowHeight)`.
     pub(crate) fn menu_width() -> u32 {
-        crate::gamecpp::posix_main::ee_gamecpp_menu_width(game_size_width() as u32, game_size_height() as u32) as u32
+        crate::gamecpp::posix_main::menu_width_for(game_size_width() as u32, game_size_height() as u32) as u32
     }
     /// `gGamePreferences.settings.GetFullScreen()`.
     pub(crate) fn ui_full_screen() -> bool {
