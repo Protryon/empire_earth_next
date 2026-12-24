@@ -492,8 +492,8 @@ fn load_body(header: &mut Header, file: &mut GameFile, sim_world: &ee_sim::World
         f.l4e4 = file.read_u32()?;
         Ok::<(), Error>(())
     })?;
-    let (major, minor) = header.read(|f| (f.major_version, f.minor_version));
-    Error::check(super::options::load(&mut header.options, major, minor, file, sim_world.tech().epoch_count()))?;
+    let version = header.read(|f| (f.major_version, f.minor_version));
+    Error::check(super::options::load(&mut header.options, version, file, sim_world.tech().epoch_count()))?;
     header.edit(|f| {
         f.num_players = file.read_u32()?;
         f.chunk_types.clear();

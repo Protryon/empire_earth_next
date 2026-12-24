@@ -199,11 +199,10 @@ fn slots(options: &GameOptions) -> [EeAppOptionsPlayerFields; SLOTS] {
     options.players.each_ref().map(|player| player.fields)
 }
 
-/// `Load`: the options and the sixteen slots from a saved game (game_options.rs load) -> the first read error.
+/// `Load`: the options and the sixteen slots from a game saved by version (major, minor) (game_options.rs load) -> the first read error.
 pub(crate) fn load(
     options: &mut GameOptions,
-    major: u32,
-    minor: u32,
+    (major, minor): (u32, u32),
     file: &mut ee_base::fs::GameFile,
     epochs: i32,
 ) -> i32 {
