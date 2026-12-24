@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# The game gates (Windows, x86_64): a tour (main menu, settings tabs, a random map, 120 s of play, input check) and a
-# seeded 2-AI Hard game to the time cap (the lobby's Classic for both computers: classic_lua, the Lua AI the manifest
-# marks "classic"; the C++ classic is gone since the merge of main's stages 5 and 6), on the open data tree (text db, glTF, PNG: the only forms the game reads,
-# RUST_PLAN D9). Build the test profile first: python -I tools/build_game.py --test-profile
+# The game gates: live runs of the test-profile game (Windows, and Linux under Xvfb), one after the other:
+#   tour       main menu, settings tabs, a random map, 120 s of play, the rendering checks, F3 (pause and resume)
+#   controls   a random map with the mouse and the keys: units selected by a box, orders to units, a house built by
+#              its hot key and a barracks by its button, the camera scrolled and zoomed
+#   screens    the way through a single player game's screens, in three parts: menus (pause menu, settings, chat log),
+#              save (saved, overwritten, loaded, listed), second (exit, summary, a second game, resign)
+#   editor     the scenario editor and the campaign editor
+#   ai game    a seeded 2-AI Hard game to the time cap; both computers play the lobby's Classic (classic_lua, the AI
+#              that the manifest marks "classic")
+#   lan game   two instances through the LAN page (tools/harness/lan_game.py)
+# Each prints "RESULT PASS ..."; the AI game must also reach "outcome time-cap" with both computer players alive
+# (alive_computers [2, 3]). The script ends "GATES PASS" when all of them pass; a failed run does not stop the next.
 #
-# Default: the fixture driver (tools/harness/fixture_game.py): the game's own UI fixture and telemetry, its game log,
-# the harness clock through PlatSim. It reads no memory by offset and hooks no symbol or import.
-# Pass: the tour prints "RESULT PASS tour"; the AI game "RESULT PASS ai-game outcome time-cap" with both computer
-# players alive (alive_computers [2, 3]) and both running classic_lua (engines in the game log); a LAN game between two instances through the LAN page
-# (tools/harness/lan_game.py) "RESULT PASS lan-game"; the script ends "GATES PASS".
+# Build the test profile first: python -I tools/build_game.py --test-profile. EE_GATES_EXE names another program.
+# The driver is tools/harness/fixture_game.py: the game's own UI fixture and telemetry, its game log, the harness clock
+# through PlatSim. It reads no memory by offset and hooks no symbol or import.
 #
 # --iced: the iced UI visual parity gate after the toolkit (docs/progress/iced-phase3-plan.md, "The parity gate after
 # the toolkit"): tools/iced_compare.py --reference runs iced live (and with blank glyphs) for --exercise tour, iced and
@@ -24,12 +30,14 @@
 # imports), retired from the gates on 2026-12-03 (not required; kept until its guards move to the fixture driver), on the same open tree. Pass: "STOP <windowed session complete> reached",
 # outcome time-cap.
 #
-# Tree: EE_GATES_TREE names it (no spaces in the path; EE_GATES_TREE_OPEN, its old name, too); else
-# build/open_data/tree, built when missing. Logs: build/gates/.
+# Data: build/data-root, which `tools/fetch_data.py` makes from the media releases (`--without textures-4x` will do);
+# else a tree built from the two installs (build/open_data/tree); else, in a worktree, the main checkout's
+# build/data-root. The game gets this checkout's data/db, data/lang and data/ai in every case. EE_GATES_TREE names
+# another tree (no spaces in the path; EE_GATES_TREE_OPEN, its old name, too). Logs: build/gates/ (EE_GATES_LOG_DIR).
 #
 # Slot: the gates run in one harness slot (tools/harness/slot.py: the stage, mutex and ports of slot K, beside other
 # slots' sessions). Without EE_HARNESS_SLOT the script takes the first free slot itself (waiting for one) and holds it
-# for all three sessions; EE_HARNESS_SLOT=K runs in slot K (taken by the caller).
+# for all its sessions; EE_HARNESS_SLOT=K runs in slot K (taken by the caller).
 cd "$(dirname "$0")/.." || exit 1
 if [ -n "${PYTHON:-}" ]; then
   P="$PYTHON"
@@ -59,16 +67,21 @@ if [ -n "${EE_GATES_EXE:-}" ]; then
   echo "== executable $EE_GATES_EXE"
 fi
 TREE="${EE_GATES_TREE:-$EE_GATES_TREE_OPEN}"
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) ;;
-  *)
-    if [ -z "$TREE" ] && [ ! -d build/open_data/tree ] && [ -d build/data-root/Data ]; then
-      TREE="build/data-root"
-    fi
-    ;;
-esac
-DATA=""
-if [ -n "$TREE" ]; then DATA="--data $TREE"; fi
+if [ -z "$TREE" ]; then
+  MAIN="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
+  for t in build/data-root build/open_data/tree "$MAIN/build/data-root"; do
+    if [ -d "$t/Data/Models" ]; then TREE="$t"; break; fi
+  done
+fi
+if [ ! -d "$TREE/Data" ]; then
+  echo "no game data${TREE:+ in $TREE}: python -I tools/fetch_data.py --without textures-4x"
+  echo "GATES FAIL"; exit 1
+fi
+echo "== data $TREE"
+DATA="--data $TREE"
+# Linux without a graphics card: the software renderer (lavapipe) can draw one frame with anisotropic filtering for ever.
+CONFIG=()
+if [ "$(uname -s)" = "Linux" ]; then CONFIG=(--config graphics.texture_filtering=1); fi
 
 if [ "$1" = "--iced" ]; then
   FAILED=0
@@ -98,7 +111,7 @@ if [ "$1" = "--iced" ]; then
   else
     echo "   RESULT FAIL region limits ($LOG_DIR/iced_regions.log)"; FAILED=1
   fi
-  echo "== iced parity gate: won"; iced_gate won "${DATA:---data build/open_data/tree}"
+  echo "== iced parity gate: won"; iced_gate won "$DATA"
   if [ "$FAILED" = 0 ]; then echo "ICED GATES PASS"; else echo "ICED GATES FAIL"; exit 1; fi
   exit 0
 fi
@@ -116,32 +129,34 @@ if [ "$1" = "--legacy" ]; then
     "$P" -I tools/harness/game_session.py --exercise tour --input-check --play-seconds 120 --timeout 900000 > "$1" 2>&1
     grep -E "^data:|STOP|FAILED|Error" "$1"
   }
-  if [ -n "$TREE" ]; then export EE_HARNESS_OPEN_DATA="$TREE"; fi
+  export EE_HARNESS_OPEN_DATA="$TREE"
   echo "== tour, open tree (legacy)"; tour "$LOG_DIR/tour_open.log"
   echo "== ai game, open tree (legacy)"; ai "$LOG_DIR/ai_open.log" "ai open"
   exit 0
 fi
 
 FAILED=0
-tour() {   # log, data option
-  "$P" -I tools/harness/fixture_game.py "${EXE[@]}" --exercise tour --input-check --play-seconds 120 $2 --timeout 900 \
-      > "$1" 2>&1
-  grep -E "^data:|INPUT CHECK|RENDER CHECK|^RESULT" "$1"
-  grep -q "^RESULT PASS tour" "$1" || FAILED=1
+play() {   # name, the result line it must print, the driver and its options
+  local log="$LOG_DIR/$1.log" want="$2" start=$SECONDS; shift 2
+  echo "== $(basename "$log" .log)"
+  "$P" -I "$@" "${EXE[@]}" $DATA "${CONFIG[@]}" > "$log" 2>&1
+  grep -E "^data:|(INPUT|RENDER) CHECK|[A-Z]+ PASS|FAIL|^RESULT" "$log"
+  if grep -qE "^RESULT PASS $want" "$log"; then
+    echo "   $((SECONDS - start)) s"
+  else
+    echo "   FAILED after $((SECONDS - start)) s: $log"; FAILED=1
+  fi
 }
-ai() {   # log, data option
-  "$P" -I tools/harness/fixture_game.py "${EXE[@]}" --exercise ai-game --ai-players 2 --map-size Small --difficulty Hard \
-      --max-game-seconds 600 --time-factor 32 --no-render --seed 2 --pt-rate 40 --engine-check classic_lua $2 \
-      --timeout 2400 > "$1" 2>&1
-  grep -E "^data:|^RESULT" "$1"
-  grep -qE "^RESULT PASS ai-game outcome time-cap .*alive_computers \[2, 3\]" "$1" || FAILED=1
-}
-lan() {   # log, data option: two instances, a LAN game on the lobby protocol (tools/harness/lan_game.py)
-  "$P" -I tools/harness/lan_game.py "${EXE[@]}" $2 > "$1" 2>&1
-  grep -E "^RESULT" "$1"
-  grep -q "^RESULT PASS lan-game" "$1" || FAILED=1
-}
-echo "== tour, open tree"; tour "$LOG_DIR/tour_open.log" "$DATA"
-echo "== ai game, open tree"; ai "$LOG_DIR/ai_open.log" "$DATA"
-echo "== lan game through the lobby, open tree"; lan "$LOG_DIR/lan_open.log" "${DATA:---data build/open_data/tree}"
+DRIVER=tools/harness/fixture_game.py
+play tour "tour" $DRIVER --exercise tour --input-check --play-seconds 120 --timeout 900
+play controls "random-game" $DRIVER --exercise random-game --seed 5 --ai-players 1 --lobby-check 215=1 \
+    --game-speed Standard --box-select --orders --build --scroll-check --play-seconds 30 --timeout 900
+for part in menus save second; do
+  play "screens_$part" "screens $part" $DRIVER --exercise screens --part $part --timeout 600
+done
+play editor "editor" $DRIVER --exercise editor --timeout 900
+play ai_game "ai-game outcome time-cap .*alive_computers \[2, 3\]" $DRIVER --exercise ai-game --ai-players 2 \
+    --map-size Small --difficulty Hard --max-game-seconds 600 --time-factor 32 --no-render --seed 2 --pt-rate 40 \
+    --engine-check classic_lua --timeout 2400
+play lan_game "lan-game" tools/harness/lan_game.py
 if [ "$FAILED" = 0 ]; then echo "GATES PASS"; else echo "GATES FAIL"; exit 1; fi
