@@ -177,9 +177,10 @@ impl Editable {
         }
     }
 
-    /// `AddUpgrade`: picked and paid when affordable (the unlimited creator: always, its cost counted as spent).
+    /// `AddUpgrade`: picked and paid when affordable (the unlimited creator: always, its cost counted as spent). There
+    /// is no level 0.
     pub fn add_upgrade<H: CivGame>(&self, h: &mut H, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> bool {
-        if upgrade == CivUpgrade::from_record(0) {
+        if upgrade.level() == 0 {
             return false;
         }
         // an unsigned long cost against the unsigned points left

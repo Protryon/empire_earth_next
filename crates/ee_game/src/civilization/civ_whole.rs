@@ -604,7 +604,7 @@ fn load_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &ee_sim::Worl
     with_state(h, |s| s.premade_loaded = true);
     return_all_upgrades(h, sim_world);
     for u in civilization.upgrades {
-        buy_upgrade(h, Some(u).filter(|&u| u != CivUpgrade::from_record(0)), sim_world);
+        buy_upgrade(h, Some(u), sim_world);
     }
     0
 }

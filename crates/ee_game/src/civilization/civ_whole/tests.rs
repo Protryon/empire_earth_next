@@ -424,6 +424,19 @@ fn builder_flow() {
     assert_eq!(h.stack, vec![ScreenId::CivChoice]);
 }
 
+/// A file can hold any number. One that is no upgrade is refused, and the player's selected line stays unbought.
+#[test]
+fn a_file_s_level_0_buys_nothing() {
+    let sim_world = &mut ee_sim::World::new();
+    let mut h = Fake::new();
+    assert_eq!(create_civilization(&mut h, &ee_render::camera::GameCamera::default(), CIV, sim_world), 0);
+    h.model.available.select(3, false);
+    let upgrades = [CivUpgrade::new(0, 0), CivUpgrade::new(1, 0), CivUpgrade::new(1, 2)];
+    h.files.insert(b"leg.civ".to_vec(), legacy_file(b"Leg", &upgrades));
+    assert_eq!(load_civilization(&mut h, b"leg", sim_world), 0);
+    assert_eq!(h.edited().expect("an edit").choices().upgrades, upgrades[2..]);
+}
+
 #[test]
 fn the_builder_opens_without_its_sounds() {
     let sim_world = &mut ee_sim::World::new();
