@@ -108,7 +108,7 @@ impl Records for crate::World {
         let Some(class) = u.class_in(self) else { return false };
         u.player_in(self)
             .and_then(|p| p.tech_tree_in(self))
-            .and_then(|t| t.node(class.technology()))
+            .and_then(|t| t.node(class.technology()?))
             .and_then(|n| n.data())
             .is_some_and(|d| d.kind() == Some(EETechKind::kTechKindWonder))
     }

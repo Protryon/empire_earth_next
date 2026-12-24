@@ -2,14 +2,15 @@
 //! simulation owns the TSWP node walk and recursive technology pricing.
 
 use ee_base::error::checksum::ErrorChecksum;
+use ee_sim::ids::TechnologyId;
 use ee_sim::tech::sweep::Sweep;
 
 // Preserve holes in the class table. Only the prerequisite codes need to
 // survive across the sweep's tech callbacks.
-fn class_technologies(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<Option<i32>> {
+fn class_technologies(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<Option<TechnologyId>> {
     let mut classes = vec![None; table.len()];
     for (id, class) in table.iter() {
-        classes[id.index()] = Some(class.fields.technology as i32);
+        classes[id.index()] = class.fields.technology;
     }
     classes
 }
@@ -52,11 +53,11 @@ mod tests {
         let mut world = ee_sim::World::new();
         let id = ee_sim::ids::ClassId::new(2);
         let mut class = ee_sim::world::UnitClass::new();
-        class.fields.technology = 42;
+        class.fields.technology = Some(TechnologyId::new(42));
         world.unit_classes_mut().insert(id, class);
         let codes = class_technologies(world.unit_classes());
         drop(world);
-        assert_eq!(codes, [None, None, Some(42)]);
+        assert_eq!(codes, [None, None, Some(TechnologyId::new(42))]);
     }
 
     #[test]

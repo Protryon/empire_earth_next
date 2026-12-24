@@ -4,6 +4,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the 32-bit records are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::TechnologyId;
 use crate::scenario::condition::EeScenarioCondition;
 use crate::scenario::kinds::{Comparison, ConditionKind, EffectKind, Join};
 use crate::scenario::lists::ScenarioElementKind;
@@ -19,7 +20,7 @@ impl From<&EeScenarioConditionFields> for EeScenarioCondition {
             diplomacy: c.diplomacy as u32,
             attribute: c.attribute as u32,
             other_attribute: c.other_attribute as u32,
-            technology: c.technology as i32,
+            technology: TechnologyId::new(c.technology as i32),
             amount: c.amount as u32,
             object_index: c.object_index as u32,
             player: c.player as u32,

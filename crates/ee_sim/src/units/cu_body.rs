@@ -7,6 +7,7 @@
 #[cfg(not(test))]
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitSetHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
@@ -33,8 +34,6 @@ const BUILDING_CATEGORIES: [EEUnitCategory; 5] = [
     EEUnitCategory::kUnitCategoryMiningBuilding,
     EEUnitCategory::kUnitCategoryFortress,
 ];
-/// `kTechNone`
-const TECH_NONE: i64 = 100000;
 /// `kResourceRefundThresholds` (PayInsurance's notices)
 const REFUND_THRESHOLDS: [i32; 11] = [100, 200, 300, 400, 500, 1000, 2000, 3000, 4000, 5000, 10000];
 /// `kMinimumFootprint` (FindContacts)
@@ -99,7 +98,7 @@ pub trait UnitProperties {
     fn research_node(
         &mut self,
         unit: Option<UnitHandle>,
-        technology: i64,
+        technology: TechnologyId,
         sim_world: &mut crate::World,
     ) -> Option<TechNodeId>;
     #[cfg(test)]
@@ -261,7 +260,7 @@ pub trait UnitProperties {
     fn hold_peer(&mut self, unit: Option<UnitHandle>, other: Option<UnitHandle>, sim_world: &mut crate::World);
     fn try_spawn_on_death(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World);
-    fn play_effect(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World);
+    fn play_effect(&mut self, unit: Option<UnitHandle>, technology: Option<TechnologyId>, sim_world: &mut crate::World);
     fn clear_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn update_jit(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -547,7 +546,8 @@ pub trait UnitServices {
         sim_world: &mut crate::World,
     );
     #[cfg(test)]
-    fn can_produce(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) -> bool;
+    fn can_produce(&mut self, unit: Option<UnitHandle>, technology: TechnologyId, sim_world: &mut crate::World)
+        -> bool;
     #[cfg(test)]
     fn pay(&mut self, unit: Option<UnitHandle>, node: Option<TechNodeId>, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -710,7 +710,12 @@ pub trait UnitActions {
     #[cfg(test)]
     fn post_unload_technology(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn post_load_technology(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World);
+    fn post_load_technology(
+        &mut self,
+        unit: Option<UnitHandle>,
+        technology: TechnologyId,
+        sim_world: &mut crate::World,
+    );
     #[cfg(test)]
     fn continent_category(&mut self, unit: Option<UnitHandle>, continent: u64, sim_world: &mut crate::World) -> u8;
     #[cfg(test)]
@@ -1761,8 +1766,8 @@ pub(super) fn release_links<H: CuHost + ?Sized>(
 /// `Invalidate()`: the unit removed from play (its path, goals, queues, sound and every unit reference it holds),
 /// then `EEUnit::Remove` and the class's buttons.
 pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-    if h.read_record(unit, Query::Research, sim_world) != TECH_NONE {
-        h.play_effect(unit, 100000, sim_world);
+    if TechnologyId::from_record(h.read_record(unit, Query::Research, sim_world) as i32).is_some() {
+        h.play_effect(unit, None, sim_world);
     }
     #[cfg(not(test))]
     super::audio::VoiceChange::Invalidate.apply(h.world_owner(), unit, sim_world);
@@ -1918,14 +1923,14 @@ impl Product {
 struct FemaleCitizen;
 
 impl RecordQuery for FemaleCitizen {
-    type Value = Option<i64>;
+    type Value = Option<TechnologyId>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         use super::player::PlayerQuery;
         let class = world.class(crate::ids::ClassId::new(UNIT_TYPE_FEMALE_CITIZEN as u16))?;
-        let technology = class.fields.technology;
-        let node = crate::tech::nodes::PlayerTechnology(technology as i32)
+        let technology = class.fields.technology?;
+        let node = crate::tech::nodes::PlayerTechnology(technology)
             .query_in(world, super::player_units::Roster::OwnerOf(unit))?;
-        world.tech_available(node).then_some(i64::from(technology))
+        world.tech_available(node).then_some(technology)
     }
     #[cfg(test)]
     fn recorded(
@@ -1943,7 +1948,10 @@ impl RecordQuery for FemaleCitizen {
         }
         let technology = field.recorded(peer, &mut read);
         let available = read(Trace::ResearchNode, 0, technology) as u64;
-        (read(Trace::NodeAvailable, available, 0) != 0).then(|| field.recorded(peer, read))
+        if read(Trace::NodeAvailable, available, 0) == 0 {
+            return None;
+        }
+        TechnologyId::from_record(field.recorded(peer, read) as i32)
     }
 }
 
@@ -1979,7 +1987,7 @@ impl ProductionRecords for super::step::UnitStep<'_> {
     }
     fn admit(&mut self, front: &Front) -> Option<Product> {
         let (player, kind) = producer(self.world, self.handle);
-        let order = (front.tech as i32, kind, 1);
+        let order = (Some(front.tech), kind, 1);
         if !player.is_some_and(|player| super::player_kind::can_produce_in(self.world, player, order, false, 2, None)) {
             return None;
         }
@@ -2030,7 +2038,7 @@ enum ProductionPhase {
 
 enum ProductionPause {
     Notice(ProductionNotice, ProductionPhase),
-    Play { technology: i64, time: ProductionTime, citizen: bool },
+    Play { technology: TechnologyId, time: ProductionTime, citizen: bool },
 }
 
 impl ProductionPhase {
@@ -2091,7 +2099,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>,
             use crate::world::game_hooks::DrawStep;
             let mut phase = Some(phase);
             h.world_owner().draw_phase(
-                |world, resumed: Option<((i64, ProductionTime), f32)>| {
+                |world, resumed: Option<((TechnologyId, ProductionTime), f32)>| {
                     let choose = |world: &crate::World, technology, time, draw| {
                         let technology = if draw >= 0.5 {
                             FemaleCitizen.resolve(world, unit).unwrap_or(technology)
@@ -2147,7 +2155,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>,
                 } else {
                     technology
                 };
-                h.play_effect(unit, technology, sim_world);
+                h.play_effect(unit, Some(technology), sim_world);
                 ProductionPhase::SetTime(time)
             }
         };
@@ -3134,7 +3142,7 @@ impl RecordQuery for InsuranceQuote {
         use super::player::PlayerQuery;
         let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
         let player = super::rec::player_key_in(world, unit.rts.player);
-        let node = crate::tech::nodes::PlayerTechnology(class?.fields.technology as i32).read(world, player)?;
+        let node = crate::tech::nodes::PlayerTechnology(class?.fields.technology?).read(world, player)?;
         Some((player, node, RefundBalances(player).resolve(world, handle)))
     }
     #[cfg(test)]

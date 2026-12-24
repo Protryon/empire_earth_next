@@ -321,7 +321,7 @@ fn play_effect_switches_the_research_media() {
     let sim_world = &mut crate::World::new();
     let mut h =
         Mock::default().answer(Trace::Read(Query::Research), 0, 300).answer(Trace::Read(Query::WorldClearing), 0, 1);
-    play_effect(&mut h, Some(UnitHandle::fixture(1)), 100000, sim_world);
+    play_effect(&mut h, Some(UnitHandle::fixture(1)), None, sim_world);
     assert_eq!(h.count(Trace::UnloadResearchMedia), 1);
     assert_eq!(h.count(Trace::PostLoadTechnology), 0);
     assert!(h.log.contains(&(Trace::SetResearch, 0, 100000)));

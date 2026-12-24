@@ -8,6 +8,7 @@ use crate::ids::PlayerHandle;
 use crate::ids::{PlayerId, ScenarioManagerId};
 use crate::world::{PlayerView, WorldView};
 use crate::World;
+use ee_data::known;
 
 /// Match settings and clock at the result phase of one tick.
 #[derive(Clone, Copy)]
@@ -234,11 +235,7 @@ fn player(world: &World, slot: u32) -> Option<PlayerView<'_>> {
 }
 
 fn can_train(world: &World, p: PlayerView<'_>) -> bool {
-    let Some(node) = p
-        .player()
-        .objects
-        .technologies
-        .and_then(|tree| world.tech().tree_get(tree, crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32))
+    let Some(node) = p.player().objects.technologies.and_then(|tree| world.tech().tree_get(tree, known::tech::CITIZEN))
     else {
         return true;
     };

@@ -5,6 +5,7 @@
 use super::goals::QueueEntry;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -558,7 +559,7 @@ pub enum SpreadTarget {
 pub struct CastOrder {
     pub player: Option<PlayerHandle>,
     pub class: Option<crate::ids::CalamityClassHandle>,
-    pub technology: i32,
+    pub technology: TechnologyId,
     pub target: u32,
 }
 

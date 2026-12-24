@@ -78,7 +78,7 @@ impl PreloadQueue {
                 (MESSAGE_LOAD_GAME, usize::from(skip_media), usize::from(clear_world))
             }
             Post::Media(PreloadPost { player, technology }) => {
-                (MESSAGE_LOAD_TECHNOLOGY, player as isize as usize, technology as isize as usize)
+                (MESSAGE_LOAD_TECHNOLOGY, player as isize as usize, technology.raw() as isize as usize)
             }
             Post::Barrier => (MESSAGE_QUEUE_DONE, 0, 0),
         };
@@ -108,7 +108,7 @@ mod tests {
             })
         };
         let first = queue.start(start).unwrap();
-        queue.post_media(PreloadPost { player: -1, technology: -2 });
+        queue.post_media(PreloadPost { player: -1, technology: ee_sim::ids::TechnologyId::new(-2) });
         assert_eq!(queue.load_game(true, false), POST_OK);
         assert_eq!(queue.barrier(&first), POST_OK);
         queue.shutdown().unwrap();

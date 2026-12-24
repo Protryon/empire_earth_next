@@ -209,12 +209,12 @@ fn reads_go_to_the_game_and_are_logged() {
 fn the_dry_answers_never_ask_the_game() {
     let sim_world = &mut crate::World::new();
     let mut h = dry(&[]);
-    assert!(h.can_produce(player(), 12));
+    assert!(h.can_produce(player(), TechnologyId::new(12)));
     assert_eq!(h.make_building(player(), 3, [4, 5], sim_world), DRY_BUILDING);
     let mut farms = Vec::new();
     h.free_farms(EE_UNIT_ID_NONE, &mut farms, sim_world);
     assert_eq!(farms, DRY_FARMS.to_vec());
-    assert_eq!(h.wall_plan(player(), 1, (0.0, 0.0), (1.0, 1.0), sim_world).len(), 2);
+    assert_eq!(h.wall_plan(player(), TechnologyId::new(1), (0.0, 0.0), (1.0, 1.0), sim_world).len(), 2);
     assert!(h.game.calls.is_empty());
     let (log, _) = h.finish();
     assert_eq!(&log[..5], &[CAN_PRODUCE, 7, 12, MAKE_BUILDING, 7]);
@@ -273,11 +273,14 @@ fn preview_skips_live_production_and_stops_after_a_duplicate_capitol() {
     h.game.capitols = 1;
     h.game.tech_classes.insert(8, known::unit::B_CAPITOL);
     let order = BuildingRequest::Group(h.selection());
-    assert!(h.building_technology(player(), 8, order, sim_world).is_none());
+    assert!(h.building_technology(player(), TechnologyId::new(8), order, sim_world).is_none());
     assert_eq!(h.game.calls, vec![Call::TechClass(8), Call::Capitols]);
     h.game.capitols = 0;
     h.game.produce = false;
-    assert_eq!(h.building_technology(player(), 8, order, sim_world), Some((42, known::unit::B_CAPITOL, 0)));
+    assert_eq!(
+        h.building_technology(player(), TechnologyId::new(8), order, sim_world),
+        Some((42, known::unit::B_CAPITOL, 0))
+    );
     assert_eq!(h.game.calls, vec![Call::TechClass(8), Call::Capitols, Call::TechClass(8), Call::Capitols]);
 }
 
@@ -288,21 +291,32 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
     h.game.capitols = 2;
     h.game.tech_classes.insert(8, known::unit::B_CAPITOL);
     assert_eq!(
-        h.building_technology(player(), 8, crate::units::host::BuildingRequest::Preview(42), sim_world),
+        h.building_technology(
+            player(),
+            TechnologyId::new(8),
+            crate::units::host::BuildingRequest::Preview(42),
+            sim_world
+        ),
         Some((42, known::unit::B_CAPITOL, 2))
     );
     h.game.object_hp.insert(42, 1);
     h.game.object_types.insert(42, 3);
     h.game.power.insert(42, 7);
     h.game.cost = 9;
-    assert!(h.caster(player(), 8, 42, CastCheck::RejectedTarget, sim_world).is_none());
-    assert!(!h.caster(player(), 8, 42, CastCheck::All, sim_world).unwrap().allowed());
+    assert!(h.caster(player(), TechnologyId::new(8), 42, CastCheck::RejectedTarget, sim_world).is_none());
+    assert!(!h.caster(player(), TechnologyId::new(8), 42, CastCheck::All, sim_world).unwrap().allowed());
     h.game.contains.push(3);
     assert!(!h
-        .caster(player(), 8, 42, CastCheck::Single(Some(crate::ids::CalamityClassHandle::fixture(1))), sim_world)
+        .caster(
+            player(),
+            TechnologyId::new(8),
+            42,
+            CastCheck::Single(Some(crate::ids::CalamityClassHandle::fixture(1))),
+            sim_world
+        )
         .unwrap()
         .allowed());
-    assert!(h.caster(player(), 8, 42, CastCheck::All, sim_world).unwrap().allowed());
+    assert!(h.caster(player(), TechnologyId::new(8), 42, CastCheck::All, sim_world).unwrap().allowed());
     let (log, _) = h.finish();
     assert_eq!(
         log,

@@ -13,6 +13,7 @@
 //! the transport's loading distance is `UMCeil(UMSquare((float)((double)range + (double)half_sphere)))`, `UMCeil` and
 //! `UMFloor` over `lrintf`; the waiting animation's draw is the physics generator's, made where the original made it.
 
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -217,7 +218,7 @@ pub struct LoadClass {
     pub garrison_capacity: i32,
     pub transport_capacity: i32,
     pub weight: i32,
-    pub garrison_technology: i32,
+    pub garrison_technology: TechnologyId,
     pub unit_type: i64,
     pub can_garrison: bool,
     pub tile_size: i32,
@@ -1732,7 +1733,7 @@ mod tests {
             sim_world: &crate::World,
         ) -> (LoadClass, Option<(i32, bool)>) {
             let class = self.load_class(container, sim_world);
-            self.log.push(format!("upgrade of {}", class.garrison_technology));
+            self.log.push(format!("upgrade of {}", class.garrison_technology.raw()));
             let (node, upgrade, available) = self.upgrade;
             (class, node.then_some((upgrade, available)))
         }
@@ -1850,7 +1851,7 @@ mod tests {
             LoadClass {
                 garrison_capacity: 5,
                 transport_capacity: 10,
-                garrison_technology: 77,
+                garrison_technology: TechnologyId::new(77),
                 unit_type: 0x29,
                 tile_size: 3,
                 load_range: 2.5,
