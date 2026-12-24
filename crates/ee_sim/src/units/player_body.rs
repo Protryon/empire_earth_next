@@ -4,14 +4,13 @@
 //! the other player actions exposed by [`PlayerBodyHost`].
 
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 use crate::units::player_areas::{AreaKind, OwnedArea};
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, PlayerListSwap};
 use crate::units::selection::{self as sel, SelectionHost};
 use ee_data::known;
 
-/// `kActionMoveToNextPatrolPoint`
-const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
 /// `kWorldStartingCitizensDefault`, `kWorldGatherersPerResourceMax` (the world table's rows)
 pub(super) const WORLD_STARTING_CITIZENS: u32 = 48;
 pub(super) const WORLD_GATHERERS_MAX: u32 = 22;
@@ -454,7 +453,13 @@ impl PatrolRestore {
                     }
                 }
                 PatrolPhase::Install { group, goal } => {
-                    go::install_goal::<H>(world, group, goal, false, Some(ACTION_MOVE_TO_NEXT_PATROL_POINT));
+                    go::install_goal::<H>(
+                        world,
+                        group,
+                        goal,
+                        false,
+                        Some(EEUnitActionID::kActionMoveToNextPatrolPoint),
+                    );
                     return Some(PatrolAction::Plan(group));
                 }
             }
@@ -991,9 +996,6 @@ const SPACE_TECHS: [i64; 4] = [
 ];
 /// `kUnitTypeCitizen`
 pub(super) const TYPE_CITIZEN: usize = ee_data::known::unit::CITIZEN as usize;
-/// `kActionIdle`
-#[cfg(not(test))]
-const ACTION_IDLE: i64 = 5000;
 /// `kWorldCamouflageTiming`
 pub(super) const WORLD_CAMOUFLAGE_TIMING: u32 = 85;
 
@@ -2024,7 +2026,9 @@ pub mod game {
             if !crate::app::unit_sets::contains_handle_in(w, self.set, kind) {
                 return None;
             }
-            if self.on && crate::world::UnitView::from_world_handle(w, complex)?.command_type() as i64 != ACTION_IDLE {
+            if self.on
+                && crate::world::UnitView::from_world_handle(w, complex)?.command_type() != EEUnitActionID::kActionIdle
+            {
                 return None;
             }
             Some(complex)
@@ -2583,7 +2587,7 @@ fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filter
     assert_ne!(goal, Some(old));
     assert_eq!(super::patrol::group_in(&world, goal), Some(route));
     let fields = go::active_group_fields(&world, group);
-    assert_eq!(fields.action, ACTION_MOVE_TO_NEXT_PATROL_POINT);
+    assert_eq!(fields.action, EEUnitActionID::kActionMoveToNextPatrolPoint);
     assert!(!fields.is_queued);
     assert!(restore.advance::<GameGroups>(&mut world, player).is_none());
 }

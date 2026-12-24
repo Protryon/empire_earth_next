@@ -19,6 +19,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -109,7 +110,7 @@ pub struct EeUnitsUuUnit {
     pub stats_attack: f32,
     /// the complex unit's `stats != NULL`; its current command's `kind` (0: none)
     pub has_stats: u8,
-    pub command: i32,
+    pub command: EEUnitActionID,
 }
 
 impl Default for EeUnitsUuUnit {
@@ -135,7 +136,7 @@ impl Default for EeUnitsUuUnit {
             stats_max_velocity: 0.0,
             stats_attack: 0.0,
             has_stats: 0,
-            command: 0,
+            command: EEUnitActionID::kActionInvalid,
         }
     }
 }
@@ -183,7 +184,7 @@ pub(crate) fn unit_record(world: &crate::World, obj: Option<UnitHandle>) -> EeUn
         out.stats_attack = sf.attack;
         out.has_stats = 1;
     }
-    out.command = c.command_type() as i32;
+    out.command = c.command_type();
     out
 }
 

@@ -594,7 +594,7 @@ fn effect_unit(r: &mut Record, world: &crate::World, id: u32) {
     r.u64(fnv(FNV_BASIS, &state.name));
     r.u32(b(state.complex.is_some()));
     let Some(c) = state.complex else { return };
-    r.u32(c.command);
+    r.u32(c.command as u32);
     r.i32(c.goal_kind);
     r.u32(c.queues.len() as u32);
     for q in c.queues {
@@ -1033,7 +1033,7 @@ fn change_fields(r: &mut Record, world: &crate::World, identity: UnitIdentity) {
         for v in c.variables {
             r.i32(v as i32);
         }
-        r.u32(c.command);
+        r.u32(c.command as u32);
         r.u32(c.queues.len() as u32);
         for queue in c.queues {
             r.u32(queue.len() as u32);

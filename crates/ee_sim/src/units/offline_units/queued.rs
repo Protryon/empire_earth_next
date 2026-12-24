@@ -9,6 +9,7 @@ use crate::combat::{
     goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT},
     goal_objects::GroundGoal,
 };
+use crate::unit_ids::EEUnitActionID;
 use crate::{
     ids::SavedUnitId,
     units::{
@@ -501,7 +502,7 @@ impl QueuedGoals {
                     f.write_u8(entry.wire_kind())?;
                 }
                 f.write_u32(b.id)?;
-                f.write_u32(b.action)?;
+                f.write_u32(b.action as u32)?;
                 f.write_u32(b.start_time)?;
                 f.write_u32(b.creation_time)?;
                 f.write_i32(b.path_attempts)?;
@@ -582,7 +583,7 @@ impl QueuedGoals {
                     kind => kind,
                 };
                 let id = f.read_u32()?;
-                let action = f.read_u32()?;
+                let action = EEUnitActionID::from_id(f.read_u32()?).ok_or(Error::Failed)?;
                 let start_time = f.read_u32()?;
                 let creation_time = f.read_u32()?;
                 let path_attempts = f.read_i32()?;

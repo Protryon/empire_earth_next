@@ -10,10 +10,10 @@ mod k {
     pub(super) const TYPE_FISHING_BOAT_STONE: u32 = ee_data::known::unit::S02_FISHING_BOAT_STONE as u32;
     pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE as u32;
     pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN as u32;
-    pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
-    pub(super) const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 }
 use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use k::*;
 
@@ -368,7 +368,7 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
     r.growth = c.growth;
     r.graze_time = c.graze_time;
     r.grow_time = c.grow_time;
-    r.command = u.command_type() as i32;
+    r.command = u.command_type();
     r.waypoints = u.waypoint_count() as i64;
     r.held = c.held_units.len() as i64;
     r.holder = c.holder.and_then(|id| w.units().key_of(id));
@@ -1175,7 +1175,7 @@ pub mod game {
             handle: Option<UnitHandle>,
             goal: Option<crate::ids::GoalId>,
             keep: bool,
-            action: i64,
+            action: EEUnitActionID,
             sim_world: &mut crate::World,
         ) -> bool {
             let ok = self
@@ -1359,7 +1359,7 @@ pub mod game {
             sim_world: &mut crate::World,
         ) -> bool {
             let goal = crate::units::goal_calls::attack_in(self.owner, true, u, target, false, sim_world);
-            self.give_goal(u, Some(goal), false, ACTION_INITIAL_ATTACK_STATE, sim_world)
+            self.give_goal(u, Some(goal), false, EEUnitActionID::kActionInitialAttackState, sim_world)
         }
         fn goal_move(
             &mut self,
@@ -1380,7 +1380,7 @@ pub mod game {
                 },
                 sim_world,
             );
-            self.give_goal(u, Some(goal), move_goal.keep, ACTION_PREPARE_TO_MOVE, sim_world)
+            self.give_goal(u, Some(goal), move_goal.keep, EEUnitActionID::kActionPrepareToMove, sim_world)
         }
     }
 

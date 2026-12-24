@@ -17,6 +17,7 @@ use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
@@ -1145,7 +1146,7 @@ impl GoalCallback {
             ),
             Self::Passenger(complex) => {
                 pw::clear_goals(owner, complex, sim_world);
-                pw::start_action(owner, complex, ops::ACTION_IDLE, sim_world);
+                pw::start_action(owner, complex, EEUnitActionID::kActionIdle, sim_world);
             }
             Self::Return { goal } => {
                 let queued = crate::units::goals::append_and_set_owner_in(

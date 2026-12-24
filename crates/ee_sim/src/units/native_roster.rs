@@ -258,7 +258,7 @@ mod tests {
         // No tile searches, one running group on seat 1 with a pending request.
         words(&mut data, &[0, 2, 0, 0, 1, 1, 0x1000004]);
         data.push(1);
-        words(&mut data, &[8, 0, 0, 77, 0, 0, 0]);
+        words(&mut data, &[8, 0, 0, 5000, 0, 0, 0]);
         words(&mut data, &[0; 17]);
         data.extend([0; 4]);
         words(&mut data, &[1, 11, 1, 0x1000004, 1]);
@@ -338,7 +338,7 @@ mod tests {
             let lists = &roster.tail.groups;
             assert_eq!(lists.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 0]);
             assert_eq!(lists[2][0].units, [(0x1000004, true)]);
-            assert_eq!(lists[2][0].action, 77);
+            assert_eq!(lists[2][0].action, crate::unit_ids::EEUnitActionID::kActionIdle);
             let path = &lists[2][0].requests[0];
             assert_eq!((path.key, path.request.r.id), (11, 91));
             assert_eq!(path.request.path, [[2, 3], [4, 5]]);

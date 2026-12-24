@@ -17,6 +17,7 @@
 
 use super::player::PlayerMutation;
 use crate::ids::{AtcId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};
+use crate::unit_ids::EEUnitActionID;
 use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::GeTransformation;
 use std::collections::VecDeque;
@@ -162,7 +163,6 @@ const FAMILY_AIRCRAFT: i64 = 5;
 const FAMILY_SPACE_FIGHTER: i64 = 0x39;
 const FAMILY_BOMBER: i64 = 0x14;
 const FAMILY_ATOMIC_BOMBER: i64 = 0x2a;
-const ACTION_IDLE: i64 = 5000;
 
 /// Queue decisions access only the supplied simulation records. The live
 /// implementation must not reenter the controller or invoke a unit action.
@@ -183,7 +183,7 @@ pub trait PlaneRecords {
     fn traffic_type(&self, world: &crate::World, unit: UnitId) -> i64;
     fn cruise_altitude(&self, world: &crate::World, unit: UnitId) -> f32;
     fn hit_points(&self, world: &crate::World, unit: UnitId) -> i32;
-    fn command_type(&self, world: &crate::World, unit: UnitId) -> i64;
+    fn command_type(&self, world: &crate::World, unit: UnitId) -> EEUnitActionID;
     fn family(&self, world: &crate::World, unit: UnitId) -> i64;
     fn is_aircraft(&self, world: &crate::World, unit: UnitId) -> bool;
     fn unit_id(&self, world: &crate::World, unit: UnitId) -> u32;
@@ -691,7 +691,7 @@ impl Phase for Departures {
                     DepartureFilter::AtomicBombers => t.planes.family(t.world, unit) == FAMILY_ATOMIC_BOMBER,
                     DepartureFilter::None => false,
                 };
-                if !matched || t.planes.command_type(t.world, unit) != ACTION_IDLE {
+                if !matched || t.planes.command_type(t.world, unit) != EEUnitActionID::kActionIdle {
                     i += 1;
                     continue;
                 }

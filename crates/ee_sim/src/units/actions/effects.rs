@@ -3,6 +3,7 @@
 use super::{ActionNote, ActionReads};
 use crate::ids::UnitClassHandle;
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitActionID;
 use crate::units::step::UnitStep;
 #[cfg(not(test))]
 use crate::units::{uca_air, ucb_release};
@@ -493,15 +494,15 @@ impl ActionReads<'_> {
             );
         }
     }
-    pub(super) fn start_action(&mut self, command: u32, sim_world: &mut crate::World) {
-        self.note(ActionNote::StartAction, i64::from(command), 0, sim_world);
+    pub(super) fn start_action(&mut self, command: EEUnitActionID, sim_world: &mut crate::World) {
+        self.note(ActionNote::StartAction, command as i64, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 unit,
-                i64::from(command as i32),
+                command,
                 sim_world,
             );
         }
