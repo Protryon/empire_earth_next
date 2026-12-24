@@ -81,7 +81,7 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
     k.models = Weak::new();
     k.viewport = owner.camera.frame.snapshot();
     k.orthographic = super::orthographic();
-    k.show_hidden = super::global_objects::with_settings(|p| p.mL5BC);
+    k.show_hidden = super::global_objects::with_settings(|p| p.l5bc);
 }
 
 /// EEUnitPicker::AddUnit: a unit at a transformation when there is room and it is big enough on screen (ee_gfx
@@ -330,7 +330,7 @@ fn find_unit(
         orthographic: k.orthographic,
         show_hidden: k.show_hidden != 0,
         free_camera: owner.camera.free(),
-        window_width: super::global_objects::with_settings(|p| p.mGameWindowWidth),
+        window_width: super::global_objects::with_settings(|p| p.game_window_width),
     };
     let (mut host, entries) = k.walk(models.clone());
     pick_walk::find_unit(&mut host, &*models, entries, &view, point, prefer_resources != 0, sim_world)

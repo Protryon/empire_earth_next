@@ -338,7 +338,7 @@ impl EditorStage for Stage {
         }
     }
     fn restore_camera(&mut self, sim_world: &mut ee_sim::World) {
-        let mode = crate::gamecpp::records::with_settings(|s| s.mZoomStyle);
+        let mode = crate::gamecpp::records::with_settings(|s| s.zoom_style);
         if let Some(owner) = editor_owner(None) {
             crate::gamecpp::camera_io::set_mode(mode, sim_world, owner);
             crate::gamecpp::camera_io::set_changed(owner);

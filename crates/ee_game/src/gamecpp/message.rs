@@ -7,7 +7,6 @@
 //! Single-player games execute these too (the local server hands the records straight to the physics); the network
 //! halves (the lobby's, the loading's, the migration's) only a LAN game runs.
 
-#![allow(non_snake_case)]
 // the C++'s own casts, kept as written
 #![allow(
     clippy::unnecessary_cast,

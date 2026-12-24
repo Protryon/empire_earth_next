@@ -5,7 +5,6 @@
 //!
 //! The state is the World's [`StagedGame`](ee_sim::world::state::StagedGame).
 
-#![allow(non_snake_case)]
 // the C++'s own casts and loops, kept as written
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::bool_comparison)]
 
@@ -177,7 +176,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
     } {
         match r {
             Restorable::Effects(m) => {
-                // a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
+                // a loaded EEEffectManager: its one member, rust, at offset 0 (no vtable)
                 if let Some(rust) = super::fx_world::manager_in(m as usize) {
                     let _ = rust.repair(&ee_sim::world::WorldRead::for_outputs(sim_world), sim_world);
                 }

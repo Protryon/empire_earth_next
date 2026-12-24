@@ -333,7 +333,7 @@ fn host_or_join(
         )
     });
     super::post_action(super::game_actions_cpp_host::GameAction::new_with(ActionKind::Join, |action| {
-        action.mJoin = join;
+        action.join = join;
         action.data.player_name = player_c.to_bytes().to_vec();
         action.data.game_name = other_c.to_bytes().to_vec();
     }));
@@ -352,7 +352,7 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = 2);
         let map_type = super::records::world_handle(&sim_world.shared)
-            + core::mem::offset_of!(gobj::WorldM, mLobbyOptions)
+            + core::mem::offset_of!(gobj::WorldM, lobby_options)
             + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
         crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = false);
@@ -765,15 +765,15 @@ mod tests {
 fn sim_preferences() {
     let (pt_rate, autosave) = crate::sim_driver::driver::driver().map_or((40, 0), |d| d.preferences());
     gobj::with_settings_mut(|s| {
-        s.mFullScreen = false;
-        s.mGameBitDepth = 32;
-        s.mTextureBitDepth = 32;
-        s.mGameWindowWidth = 800;
-        s.mGameWindowHeight = 600;
-        s.mMinPTsPerSecond = pt_rate;
-        s.mMaxPTsPerSecond = pt_rate;
-        s.mAutoSaveInMilliseconds = autosave as u32;
-        s.mMusicEnabled = false;
-        s.mWaitForVSync = false;
+        s.full_screen = false;
+        s.game_bit_depth = 32;
+        s.texture_bit_depth = 32;
+        s.game_window_width = 800;
+        s.game_window_height = 600;
+        s.min_pts_per_second = pt_rate;
+        s.max_pts_per_second = pt_rate;
+        s.auto_save_in_milliseconds = autosave as u32;
+        s.music_enabled = false;
+        s.wait_for_vsync = false;
     });
 }

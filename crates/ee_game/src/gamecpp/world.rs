@@ -258,7 +258,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         super::ui_editor_clear_selection(owner, sim_world);
     }
     if super::wstr::len(
-        w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
+        w + core::mem::offset_of!(super::global_objects::WorldM, game_options)
             + super::global_objects::OPT_CAMPAIGN_NAME,
     ) > 0
         && crate::gamecpp::records::world_options(w).mCampaignChecksum > 0
@@ -826,7 +826,7 @@ pub(crate) fn start_game(
     progress(25);
     if let Some(manager) = sim_world.world_record.mEnvironmentManager {
         let enabled =
-            super::records::with_settings(|s| s.mDisplayWeatherEffects) && !super::cheats::multiplayer_session();
+            super::records::with_settings(|s| s.display_weather_effects) && !super::cheats::multiplayer_session();
         super::weather::set_weather(owner, manager, enabled, sim_world);
     }
     set_calamity_helper(sim_world.staged_game.fields.mCalamityHelper, sim_world);
@@ -874,7 +874,7 @@ pub(crate) fn start_game(
     }
     if super::wstr::len(
         super::records::world_handle(&sim_world.shared)
-            + core::mem::offset_of!(super::global_objects::WorldM, mLobbyOptions)
+            + core::mem::offset_of!(super::global_objects::WorldM, lobby_options)
             + super::global_objects::OPT_CAMPAIGN_NAME,
     ) > 0
         && crate::gamecpp::records::lobby_options(&sim_world.shared).mCampaignChecksum > 0

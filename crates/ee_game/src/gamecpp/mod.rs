@@ -571,7 +571,7 @@ pub(crate) fn with_world_read_lock<R>(f: impl FnOnce() -> R) -> R {
 
 /// `gOrthographicView`.
 pub(crate) fn orthographic() -> bool {
-    global_objects::with_settings(|p| p.mB5D6)
+    global_objects::with_settings(|p| p.b5d6)
 }
 
 /// `unit->GetUnitID()` (0 for no unit).

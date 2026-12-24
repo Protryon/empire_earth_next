@@ -58,7 +58,7 @@ pub(super) fn unit_opacity(
 ) -> ee_render::gfx::fill::UnitOpacity {
     let viewport = super::rast::game_viewport();
     let cinematic = sim_world.world_record.mInCinematic;
-    let orthographic = super::global_objects::with_settings(|p| p.mB5D6);
+    let orthographic = super::global_objects::with_settings(|p| p.b5d6);
     let facts = super::records::read_unit_in(
         super::records::UnitKey::Id(unit),
         |world, unit| Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale)),
@@ -103,8 +103,8 @@ pub fn ee_gamecpp_ru_draw(
         orthographic: super::orthographic(),
         cinematic: frame.in_cinematic,
         collision_spheres: frame.collision_spheres,
-        interpolate_frames: super::global_objects::with_settings(|p| p.mAnimationSmoothing),
-        model_detail: super::global_objects::with_settings(|p| p.mModelDetail),
+        interpolate_frames: super::global_objects::with_settings(|p| p.animation_smoothing),
+        model_detail: super::global_objects::with_settings(|p| p.model_detail),
         free_camera: camera.free(),
         panel_active: frame.unit_panel,
         grid_phase,
@@ -149,7 +149,7 @@ pub fn ee_gamecpp_ru_frame_done(
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
 pub fn ee_gamecpp_ru_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
-    let detail = super::global_objects::with_settings(|p| p.mModelDetail);
+    let detail = super::global_objects::with_settings(|p| p.model_detail);
     ro_units::load_media(l, detail);
 }
 

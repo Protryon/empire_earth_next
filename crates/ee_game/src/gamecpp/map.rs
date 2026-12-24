@@ -305,7 +305,7 @@ pub(crate) fn screen_line(at: Ge2DPoint) -> Ge3DLine {
     let yc = super::rast::game_viewport().y_center;
     let point = Ge3DPoint::new((at.x - xc) * scale, -((at.y - yc) * scale), 0.0);
     let far_point = Ge3DPoint::new(point.x, point.y, 1.0);
-    let ortho = super::global_objects::with_settings(|p| p.mB5D6);
+    let ortho = super::global_objects::with_settings(|p| p.b5d6);
     // SAFETY: live game viewport
     let vp = super::rast::game_viewport();
     let (near, far) = if !ortho {
@@ -326,7 +326,7 @@ pub(crate) fn closest_tile(
 ) -> (Option<TileHandle>, i32, i32) {
     let m = m.key();
     let line = screen_line(at);
-    let (tx, ty) = if super::global_objects::with_settings(|p| p.mB5D6) {
+    let (tx, ty) = if super::global_objects::with_settings(|p| p.b5d6) {
         let point = line.solve_for_z_point(0.0).map_or(line.start, |(_, pt)| pt);
         with_map(m, |map| map.terrain.closest_tile_to_point(point), sim_world)
     } else {

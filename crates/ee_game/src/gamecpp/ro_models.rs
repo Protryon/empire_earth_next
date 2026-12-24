@@ -272,8 +272,8 @@ mod live {
         TerrainSampler {
             lod_bias: 0.0,
             ..TerrainSampler::for_settings(
-                global_objects::with_settings(|p| p.mTrilinearFilter),
-                global_objects::with_settings(|p| p.mTextureFiltering) as u32,
+                global_objects::with_settings(|p| p.trilinear_filter),
+                global_objects::with_settings(|p| p.texture_filtering) as u32,
             )
         }
     }

@@ -255,7 +255,7 @@ fn move_camera_to_start(
 ) {
     let start = sim_world.rts_record.mLine.start;
     let zoom = camera_io::scenario_controls(owner).map_or(0., |camera| camera.zoom());
-    let speed = gobj::with_settings(|p| p.mSideScrollSpeed);
+    let speed = gobj::with_settings(|p| p.side_scroll_speed);
     let moved = {
         let world = &mut *sim_world;
         let m = world.scenario_mut().manager_mut(manager).expect("live manager");
@@ -308,8 +308,8 @@ fn scenario_physics(owner: &crate::sim_world::WorldCell) -> ee_sim::scenario::en
     };
     let worker = physics.worker();
     ee_sim::scenario::entry::ScenarioPhysics {
-        ticks_per_second: worker.rts.mTicksPerSecond.get(),
-        processed: worker.members.mInputMessagesProcessed.get() as u32,
+        ticks_per_second: worker.rts.ticks_per_second.get(),
+        processed: worker.members.input_messages_processed.get() as u32,
     }
 }
 

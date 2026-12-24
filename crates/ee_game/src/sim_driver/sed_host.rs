@@ -784,7 +784,7 @@ pub(crate) fn brush_row(word: &str) -> Option<crate::editor::editor_brush::Brush
 
 /// Post a click of the editor or its trigger tab that has selected what `message` says.
 pub(crate) fn post_click(kind: ActionKind, message: NetMessage) {
-    gc::post_action(GameAction::new_with(kind, |click| click.mMessage = Some(message)));
+    gc::post_action(GameAction::new_with(kind, |click| click.message = Some(message)));
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).

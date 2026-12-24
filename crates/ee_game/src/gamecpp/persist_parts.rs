@@ -5,7 +5,6 @@
 //! (EEPCalamityHelper.cpp: the active calamities and the contagions) and the checksum's (EEPChecksum.cpp). Each C++
 //! call or member is a case of EEPPlayerHelper.cpp's `EEPHelpersOp` or EESaveLoad.cpp's `EECore9OpC`; the methods forward here.
 
-#![allow(non_snake_case)]
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
 
@@ -28,10 +27,10 @@ use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
 /// Local seat and load progress for a player roster.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePPlayerHelperFields {
-    pub mLocalPlayerIndex: u32,
-    pub mMaxPlayers: u32,
-    pub mIsForLoading: bool,
-    pub mLoaded: bool,
+    pub local_player_index: u32,
+    pub max_players: u32,
+    pub is_for_loading: bool,
+    pub loaded: bool,
 }
 
 /// The bytes a saved script state may hold (64 MB).
@@ -57,7 +56,7 @@ impl PlayerChunk {
     /// No player yet: three slots, local player 0.
     pub(super) fn for_loading() -> Self {
         let fields =
-            EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false };
+            EePPlayerHelperFields { local_player_index: 0, max_players: 3, is_for_loading: true, loaded: false };
         Self { players: Vec::new(), fields, source: None }
     }
 
@@ -65,17 +64,17 @@ impl PlayerChunk {
     pub(super) fn of_world(owner: &'static crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Self {
         let players = (0..17).filter_map(|i| crate::gamecpp::records::player_in(sim_world, i)).collect();
         let fields = EePPlayerHelperFields {
-            mLocalPlayerIndex: sim_world.world_record.mCurrentPlayer as u32,
-            mMaxPlayers: sim_world.world_record.mMaxPlayers as u32,
-            mIsForLoading: false,
-            mLoaded: false,
+            local_player_index: sim_world.world_record.mCurrentPlayer as u32,
+            max_players: sim_world.world_record.mMaxPlayers as u32,
+            is_for_loading: false,
+            loaded: false,
         };
         Self { players, fields, source: Some(owner) }
     }
 
     /// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; none unless the chunk was loaded.
     pub(super) fn local_index(&self) -> Option<i32> {
-        (self.fields.mIsForLoading && self.fields.mLoaded).then_some(self.fields.mLocalPlayerIndex as i32)
+        (self.fields.is_for_loading && self.fields.loaded).then_some(self.fields.local_player_index as i32)
     }
 }
 
@@ -125,12 +124,12 @@ struct StagedPlayer {
 impl PlayerChunk {
     /// The number of players in the file, the slot count and the local player's index; 0 players for a save's chunk.
     fn load_counts(&mut self, file: &mut GameFile) -> fs::Result<u32> {
-        if !self.fields.mIsForLoading {
+        if !self.fields.is_for_loading {
             return Ok(0);
         }
         let count = file.read_u32()?;
-        self.fields.mMaxPlayers = file.read_u32()?;
-        self.fields.mLocalPlayerIndex = file.read_u32()?;
+        self.fields.max_players = file.read_u32()?;
+        self.fields.local_player_index = file.read_u32()?;
         Ok(count)
     }
 
@@ -152,7 +151,7 @@ impl PlayerChunk {
                 Err(error) => status = Err(error),
             }
             if script.is_none() {
-                self.fields.mLoaded = true;
+                self.fields.loaded = true;
             }
         }
         if script.is_some() || ((last || status.is_err()) && self.players.len() > 1) {
@@ -164,7 +163,7 @@ impl PlayerChunk {
                     } else {
                         status = Err(Error::Failed);
                     }
-                    self.fields.mLoaded = true;
+                    self.fields.loaded = true;
                 }
                 if last || status.is_err() {
                     ee_sim::units::player_diplomacy::restore_shared_sight(world, &self.players);
@@ -272,13 +271,13 @@ pub(super) fn save_players(
 ) -> fs::Result<()> {
     let count = chunk.players.len() as u32;
     let f = &chunk.fields;
-    if f.mIsForLoading || count == 0 {
+    if f.is_for_loading || count == 0 {
         return Err(Error::Failed);
     }
     let owner = chunk.source.expect("player save owner");
     file.write_u32(count)?;
-    file.write_u32(f.mMaxPlayers)?;
-    file.write_u32(f.mLocalPlayerIndex)?;
+    file.write_u32(f.max_players)?;
+    file.write_u32(f.local_player_index)?;
     for &pl in &chunk.players {
         let kind = player_type(pl, sim_world);
         file.write_i32(kind)?;
@@ -345,22 +344,22 @@ fn player_type(pl: PlayerHandle, sim_world: &ee_sim::World) -> i32 {
 #[derive(Default)]
 pub struct EeGameSaveHeaderFields {
     /// "Load game name"
-    pub mName: ByteText,
+    pub name: ByteText,
     /// "Load game description"
-    pub mDescription: ByteText,
-    pub mMajorVersion: u32,
+    pub description: ByteText,
+    pub major_version: u32,
     /// (LoadHeader: major 0 with minor < 0xc5 is too old)
-    pub mMinorVersion: u32,
-    pub mPlayerNames: ByteText,
-    pub mDate: ByteText,
-    pub mL4E4: u32,
+    pub minor_version: u32,
+    pub player_names: ByteText,
+    pub date: ByteText,
+    pub l4e4: u32,
     /// (3)
-    pub mNumPlayers: u32,
-    pub mChecksum: u32,
+    pub num_players: u32,
+    pub checksum: u32,
     /// The ids of the units, technologies and epochs (empty before version 294).
-    pub mRows: std::sync::Arc<ee_data::saved_rows::Rows>,
+    pub rows: std::sync::Arc<ee_data::saved_rows::Rows>,
     /// the chunks' tags in save order (was a C++ `std::vector<long>`)
-    pub mChunkTypes: Vec<i32>,
+    pub chunk_types: Vec<i32>,
 }
 
 /// Header fields and media share a lock.
@@ -389,10 +388,10 @@ impl Header {
             super::OwnedPtr::new(super::global_objects::new_options(), super::global_objects::delete_game_options);
         super::options::init(sim_world.tech().epoch_count(), options.0);
         let mut part = HeaderPart::default();
-        part.fields.mName.assign_bytes(b"Load game name");
-        part.fields.mDescription.assign_bytes(b"Load game description");
-        part.fields.mMinorVersion = 1;
-        part.fields.mNumPlayers = 3;
+        part.fields.name.assign_bytes(b"Load game name");
+        part.fields.description.assign_bytes(b"Load game description");
+        part.fields.minor_version = 1;
+        part.fields.num_players = 3;
         Self { part: std::sync::Mutex::new(part), options }
     }
 
@@ -409,7 +408,7 @@ impl Header {
     }
 
     pub(crate) fn tags(&self) -> Vec<i32> {
-        self.read(|f| f.mChunkTypes.clone())
+        self.read(|f| f.chunk_types.clone())
     }
 
     pub(crate) fn options(&self) -> P {
@@ -432,7 +431,7 @@ pub(crate) fn load_save_header(
     // The name and description precede the version and have always been auto-detected.
     memory.with_state(|s| s.set_text_decoding(TextDecoding::Auto));
     header.edit(|f| load_header_fields(f, memory.file()))?;
-    if !header.read(|f| ee_sim::save_versions::EESaveTextIsUtf8(f.mMajorVersion, f.mMinorVersion)) {
+    if !header.read(|f| ee_sim::save_versions::EESaveTextIsUtf8(f.major_version, f.minor_version)) {
         memory.with_state(|s| s.set_text_decoding(TextDecoding::Windows1252));
     }
     // The save version governs all chunks, including preview scans. Their
@@ -446,11 +445,11 @@ pub(crate) fn load_save_header(
 
 /// LoadHeader: the name, description and version; fails for saves older than 0.197.
 fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: &mut GameFile) -> fs::Result<()> {
-    f.mName.load(file)?;
-    f.mDescription.load(file)?;
-    f.mMajorVersion = file.read_u32()?;
-    f.mMinorVersion = file.read_u32()?;
-    if f.mMajorVersion <= 0 && f.mMinorVersion < 0xc5 {
+    f.name.load(file)?;
+    f.description.load(file)?;
+    f.major_version = file.read_u32()?;
+    f.minor_version = file.read_u32()?;
+    if f.major_version <= 0 && f.minor_version < 0xc5 {
         return Err(Error::Failed);
     }
     Ok(())
@@ -487,37 +486,37 @@ fn media_io(header: &Header, file: &mut GameFile, save: bool) -> fs::Result<()> 
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
 fn load_body(header: &Header, file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Result<()> {
     header.edit(|f| {
-        f.mPlayerNames.load(file)?;
-        f.mDate.load(file)?;
-        f.mL4E4 = file.read_u32()?;
+        f.player_names.load(file)?;
+        f.date.load(file)?;
+        f.l4e4 = file.read_u32()?;
         Ok::<(), Error>(())
     })?;
-    let (major, minor) = header.read(|f| (f.mMajorVersion, f.mMinorVersion));
+    let (major, minor) = header.read(|f| (f.major_version, f.minor_version));
     Error::check(super::options::load(header.options(), major, minor, file, sim_world))?;
     header.edit(|f| {
-        f.mNumPlayers = file.read_u32()?;
-        f.mChunkTypes.clear();
+        f.num_players = file.read_u32()?;
+        f.chunk_types.clear();
         for _ in 0..file.read_i32()? {
-            f.mChunkTypes.push(file.read_i32()?);
+            f.chunk_types.push(file.read_i32()?);
         }
         Ok::<(), Error>(())
     })?;
     media_io(header, file, false)?;
     header.edit(|f| {
-        f.mChecksum = file.read_u32()?;
+        f.checksum = file.read_u32()?;
         load_rows(f, file)
     })
 }
 
 fn load_rows(f: &mut EeGameSaveHeaderFields, file: &mut GameFile) -> fs::Result<()> {
-    f.mRows = Default::default();
-    if !ee_sim::save_versions::EESaveHasRows(f.mMajorVersion, f.mMinorVersion) {
+    f.rows = Default::default();
+    if !ee_sim::save_versions::EESaveHasRows(f.major_version, f.minor_version) {
         return Ok(());
     }
     let mut text = Vec::new();
     load_wide_text(file, &mut text)?;
     let rows = std::str::from_utf8(&text).ok().and_then(ee_data::saved_rows::Rows::from_text);
-    f.mRows = std::sync::Arc::new(rows.ok_or(Error::Failed)?);
+    f.rows = std::sync::Arc::new(rows.ok_or(Error::Failed)?);
     Ok(())
 }
 
@@ -536,17 +535,17 @@ pub(crate) fn load_header_file(header: &Header, file: &mut GameFile, sim_world: 
 pub(super) fn save_header(header: &Header, file: &mut GameFile) -> fs::Result<()> {
     header.read(|f| {
         // the header part
-        save_wide_text(file, &f.mName)?;
-        save_wide_text(file, &f.mDescription)?;
-        file.write_u32(f.mMajorVersion)?;
-        file.write_u32(f.mMinorVersion)?;
+        save_wide_text(file, &f.name)?;
+        save_wide_text(file, &f.description)?;
+        file.write_u32(f.major_version)?;
+        file.write_u32(f.minor_version)?;
         // the body
-        save_wide_text(file, &f.mPlayerNames)?;
-        save_wide_text(file, &f.mDate)?;
-        file.write_u32(f.mL4E4)
+        save_wide_text(file, &f.player_names)?;
+        save_wide_text(file, &f.date)?;
+        file.write_u32(f.l4e4)
     })?;
     Error::check(super::options::save(header.options(), file))?;
-    header.read(|f| file.write_u32(f.mNumPlayers))?;
+    header.read(|f| file.write_u32(f.num_players))?;
     let tags = header.tags();
     file.write_i32(tags.len() as i32)?;
     for tag in tags {
@@ -554,8 +553,8 @@ pub(super) fn save_header(header: &Header, file: &mut GameFile) -> fs::Result<()
     }
     media_io(header, file, true)?;
     header.read(|f| {
-        file.write_u32(f.mChecksum)?;
-        save_wide_text(file, f.mRows.to_text().as_bytes())
+        file.write_u32(f.checksum)?;
+        save_wide_text(file, f.rows.to_text().as_bytes())
     })
 }
 
@@ -818,9 +817,9 @@ mod tests {
             // Stop before the date to exercise the failed header cleanup.
             assert_eq!(load_save_header(&header, &mut memory, sim_world), Err(Error::EndOfFile));
             header.read(|f| {
-                assert_eq!(f.mName.bytes(), "é".as_bytes());
-                assert_eq!(f.mDescription.bytes(), "é".as_bytes());
-                assert_eq!(f.mPlayerNames.bytes(), player.as_bytes());
+                assert_eq!(f.name.bytes(), "é".as_bytes());
+                assert_eq!(f.description.bytes(), "é".as_bytes());
+                assert_eq!(f.player_names.bytes(), player.as_bytes());
             });
             assert_eq!(memory.with_state(|s| s.text_decoding()), TextDecoding::Auto);
         }
@@ -832,16 +831,16 @@ mod tests {
         let a = Header::new(sim_world);
         let b = Header::new(sim_world);
         a.read(|f| {
-            assert_eq!(f.mName.bytes(), b"Load game name");
-            assert_eq!(f.mNumPlayers, 3);
-            assert_eq!(f.mMinorVersion, 1);
+            assert_eq!(f.name.bytes(), b"Load game name");
+            assert_eq!(f.num_players, 3);
+            assert_eq!(f.minor_version, 1);
         });
-        a.edit(|f| f.mName.assign_bytes(b"First"));
+        a.edit(|f| f.name.assign_bytes(b"First"));
         a.media(|media| media[6].assign_str("intro"));
-        a.edit(|f| f.mChunkTypes.push(77));
+        a.edit(|f| f.chunk_types.push(77));
         assert_eq!(a.tags(), [77]);
         drop(a);
-        assert_eq!(b.read(|f| f.mName.bytes().to_vec()), b"Load game name");
+        assert_eq!(b.read(|f| f.name.bytes().to_vec()), b"Load game name");
         assert_eq!(b.media(|media| media[6].length()), 0);
         assert!(b.tags().is_empty());
     }
@@ -851,11 +850,11 @@ mod tests {
     fn the_header_starts_with_its_texts_and_version() {
         let header = Header::new(&ee_sim::World::new());
         header.edit(|f| {
-            f.mName.assign_bytes(b"Ch\xe9teau\0rest");
-            f.mDescription.assign_bytes(b"");
-            (f.mMajorVersion, f.mMinorVersion, f.mL4E4) = (0, 293, 9);
-            f.mPlayerNames.assign_bytes("Zo\u{eb} Al".as_bytes());
-            f.mDate.assign_bytes(b"Sun\n");
+            f.name.assign_bytes(b"Ch\xe9teau\0rest");
+            f.description.assign_bytes(b"");
+            (f.major_version, f.minor_version, f.l4e4) = (0, 293, 9);
+            f.player_names.assign_bytes("Zo\u{eb} Al".as_bytes());
+            f.date.assign_bytes(b"Sun\n");
         });
         let mut memory = super::super::persistent::MemFile::new(64, 1);
         assert_eq!(save_header(&header, memory.file()), Ok(()));
@@ -892,18 +891,18 @@ mod tests {
                 scope.spawn(move || {
                     for i in 0..200 {
                         h.edit(|f| {
-                            let before = f.mChunkTypes.len();
-                            f.mChunkTypes.push(t * 1000 + i);
-                            f.mChecksum = f.mChecksum.wrapping_add(1);
-                            assert_eq!(f.mChunkTypes.len(), before + 1);
+                            let before = f.chunk_types.len();
+                            f.chunk_types.push(t * 1000 + i);
+                            f.checksum = f.checksum.wrapping_add(1);
+                            assert_eq!(f.chunk_types.len(), before + 1);
                         });
                     }
                 });
             }
         });
         h.read(|f| {
-            assert_eq!(f.mChunkTypes.len(), 400);
-            assert_eq!(f.mChecksum, 400);
+            assert_eq!(f.chunk_types.len(), 400);
+            assert_eq!(f.checksum, 400);
         });
         // The options are outside the part's lock: reachable while it is held, and not inside it.
         let options = h.options();
@@ -911,7 +910,7 @@ mod tests {
         assert!(!h.part.is_poisoned());
         // A copy outlives the borrow; nothing hands out a reference past the closure.
         let tags = h.tags();
-        h.edit(|f| f.mChunkTypes.clear());
+        h.edit(|f| f.chunk_types.clear());
         assert_eq!(tags.len(), 400);
     }
 
@@ -1031,7 +1030,7 @@ mod tests {
                 .update(|sim_world| chunk.publish(None, true, sim_world)),
             Ok(())
         );
-        assert!(!chunk.fields.mLoaded);
+        assert!(!chunk.fields.loaded);
         for player in [first, second] {
             let read = Ok(StagedPlayer { player, script: None });
             assert_eq!(
@@ -1043,7 +1042,7 @@ mod tests {
                 Ok(())
             );
         }
-        assert!(chunk.fields.mLoaded);
+        assert!(chunk.fields.loaded);
         assert_eq!(
             (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| chunk.publish(
                 Some(Err(Error::Failed)),
@@ -1066,11 +1065,11 @@ mod tests {
         let mut chunk = PlayerChunk::for_loading();
         assert_eq!(
             chunk.fields,
-            EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false }
+            EePPlayerHelperFields { local_player_index: 0, max_players: 3, is_for_loading: true, loaded: false }
         );
         assert!(chunk.players.is_empty());
         assert_eq!(chunk.local_index(), None);
-        (chunk.fields.mLoaded, chunk.fields.mLocalPlayerIndex) = (true, 2);
+        (chunk.fields.loaded, chunk.fields.local_player_index) = (true, 2);
         assert_eq!(chunk.local_index(), Some(2));
     }
 

@@ -129,7 +129,7 @@ pub use recorded_calls::*;
 
 /// Texts (ee_screenscpp_text / _put_text).
 #[cfg(test)]
-pub const EE_SCREENS_TEXT_LE_MAP_TYPE: u32 = 0x60; // (source) the options' mMapType; put: the lobby's
+pub const EE_SCREENS_TEXT_LE_MAP_TYPE: u32 = 0x60; // (source) the options' map_type; put: the lobby's
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_SEND_MAP_TYPE: u32 = 0x61; // put (line): EEMGameOptions(2, line, name) sent
 #[cfg(test)]
@@ -452,7 +452,7 @@ impl LobbyForm {
 
     /// The number of players in the chosen save; 0 without one.
     pub(crate) fn saved_players(&self) -> u32 {
-        self.save.as_ref().map_or(0, |header| header.read(|f| f.mNumPlayers))
+        self.save.as_ref().map_or(0, |header| header.read(|f| f.num_players))
     }
 }
 
@@ -2202,7 +2202,7 @@ mod tests {
         for (kept, players) in [(false, 5), (true, 3)] {
             let header = Header::new(world);
             let options = header.options();
-            header.edit(|f| f.mNumPlayers = players);
+            header.edit(|f| f.num_players = players);
             assert_eq!(lobby.keep_save(header).is_some(), kept);
             assert_eq!((lobby.saved_options(), lobby.saved_players()), (Some(options), players));
         }

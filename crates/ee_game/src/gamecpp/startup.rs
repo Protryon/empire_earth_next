@@ -6,7 +6,6 @@
 //!
 //! Only the game's start (the tour, gates.sh) runs most of this; EE-SIM runs the same start-up without a window.
 
-#![allow(non_snake_case)]
 // the C++'s own casts and tests, kept as written
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
@@ -195,7 +194,7 @@ use super::gameops_direct::verify;
 /// less-equal z, alpha testing above 0, the water ripple; and the preferences' vertical sync.
 fn render_states(graphics: &ee_render::renderer::system::Graphics) {
     use ee_render::gestate::{CompareFunction, CullMode, ZBufferMode};
-    graphics.settings().set_wait_for_vsync(super::records::with_settings(|s| s.mWaitForVSync));
+    graphics.settings().set_wait_for_vsync(super::records::with_settings(|s| s.wait_for_vsync));
     super::rast::scene(graphics, |s| {
         s.fog_on = false;
         s.set_fog_color([0.0; 3]);
@@ -288,7 +287,7 @@ fn initialize_graphics(
     sim_world: &mut ee_sim::World,
 ) {
     let graphics = world_cell.graphics();
-    super::preferences::log_texture_resolution(super::records::with_settings(|s| s.mTextureResolution));
+    super::preferences::log_texture_resolution(super::records::with_settings(|s| s.texture_resolution));
     set_video_mode(&graphics, [640, 480], sim_world);
     super::app_direct_ops::window_resize(640, 480, sim_world);
     verify(make_frame(&graphics, false), 1346);
@@ -438,8 +437,8 @@ pub(crate) fn set_game_view(camera: &ee_render::camera::GameCamera, input: GeRec
         let settings = super::records::settings_snapshot();
         scaled_game_view(
             input,
-            settings.mGameWindowWidth as i64 as u32 as f32,
-            settings.mGameWindowHeight as i64 as u32 as f32,
+            settings.game_window_width as i64 as u32 as f32,
+            settings.game_window_height as i64 as u32 as f32,
         )
     };
     super::viewport_set_view_rect(camera, &r);
@@ -464,7 +463,7 @@ pub fn start_workers(
     let physics = crate::physics::new_physics(owner, timer, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
-    physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
+    physics.rts.start_thread_main_loop.get().expect("physics start event").set();
     let preload = owner.preload.clone();
     shutdown.register(move || shut_down_workers(owner, &preload, physics, music));
     crate::sim_world::set_enforce_guard(owner, true);
@@ -482,7 +481,7 @@ fn set_video_mode(
     [width, height]: [u32; 2],
     sim_world: &mut ee_sim::World,
 ) {
-    let bits = super::records::with_settings(|s| s.mGameBitDepth as u32);
+    let bits = super::records::with_settings(|s| s.game_bit_depth as u32);
     let mode = VideoMode::new((width, height), bits);
     let display = graphics.settings();
     if display.with_screen(|screen| screen.mode) == Some(mode) {
@@ -597,8 +596,8 @@ pub(crate) fn shut_down_workers(
     stop_physics_timer(owner);
     super::comm_delete(false);
     pause_graphics();
-    let thread = physics.rts.mThread.get().expect("live physics thread");
-    let done = physics.rts.mThreadDone.get().expect("physics completion event");
+    let thread = physics.rts.thread.get().expect("live physics thread");
+    let done = physics.rts.thread_done.get().expect("physics completion event");
     let retiring = physics.clone();
     shut_down_physics(
         move || {
@@ -664,7 +663,7 @@ fn open_display(graphics: &ee_render::renderer::system::Graphics) {
 /// The frames go to the game window.
 fn attach_window(graphics: &ee_render::renderer::system::Graphics) {
     let Some(window) = super::game_window().map(|window| window.get().os_window()) else { return };
-    let full_screen = super::records::with_settings(|s| s.mFullScreen);
+    let full_screen = super::records::with_settings(|s| s.full_screen);
     graphics.access(|g| g.attach_window(window, full_screen));
 }
 
@@ -678,17 +677,17 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     }
     open_display(&graphics);
     super::global_objects::set_rasterizer_name(super::utilities::RENDERER_NAME.as_bytes());
-    super::records::with_settings_mut(|s| s.mScreenID = 0); // the only display
+    super::records::with_settings_mut(|s| s.screen_id = 0); // the only display
                                                             // a depth is 32 or 16 (TEST ONLY: the test profile's build, the `test_profile` feature, accepts and stores 32
                                                             // where 16 is)
     const OTHER_DEPTH: i32 = if cfg!(feature = "test_profile") { 32 } else { 16 };
     let valid = |bits: i32| bits == 32 || bits == OTHER_DEPTH;
     let s = crate::gamecpp::records::settings_snapshot();
-    if !valid(s.mGameBitDepth) {
-        crate::gamecpp::records::with_settings_mut(|s| s.mGameBitDepth = OTHER_DEPTH);
+    if !valid(s.game_bit_depth) {
+        crate::gamecpp::records::with_settings_mut(|s| s.game_bit_depth = OTHER_DEPTH);
     }
-    if !valid(s.mTextureBitDepth) {
-        crate::gamecpp::records::with_settings_mut(|s| s.mTextureBitDepth = OTHER_DEPTH);
+    if !valid(s.texture_bit_depth) {
+        crate::gamecpp::records::with_settings_mut(|s| s.texture_bit_depth = OTHER_DEPTH);
     }
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
     // 80% of the display): the render scale fills the display's pixels. An explicit windowed size override
@@ -696,11 +695,12 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     // it.
     let display = ee_render::renderer::modes::display_info();
     super::records::with_settings_mut(|s| {
-        let windowed = !s.mFullScreen;
-        (s.mGameWindowWidth, s.mGameWindowHeight) = crate::app::settings::game_size(s, s.mUIScale, windowed, &display);
+        let windowed = !s.full_screen;
+        (s.game_window_width, s.game_window_height) =
+            crate::app::settings::game_size(s, s.ui_scale, windowed, &display);
     });
     super::preferences::save_g_prefs();
-    let opened = if !super::global_objects::with_settings(|p| p.mFullScreen) {
+    let opened = if !super::global_objects::with_settings(|p| p.full_screen) {
         let size =
             super::global_objects::with_settings(|s| crate::app::settings::window_client_size(s, display.logical));
         let (ww, wh) = size.unwrap_or((800, 600));
@@ -740,11 +740,11 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell, shutdown: &
     verify(conductor(&|c| c.set_channel_group_count(8)).is_ok(), 0x775);
     // The C++ also accepted code 2 from starting the music; the conductor never answers it (its start fails only
     // with `ConductorError::Music`), so success is the whole test.
-    let music = crate::gamecpp::records::with_settings(|s| s.mMusicEnabled) as i64 != 0;
+    let music = crate::gamecpp::records::with_settings(|s| s.music_enabled) as i64 != 0;
     verify(conductor(&|c| c.set_running(music)).is_ok(), if music { 0x77a } else { 0x77f });
-    let reverb = crate::gamecpp::records::with_settings(|s| s.mReverbEnabled) as i64 != 0;
+    let reverb = crate::gamecpp::records::with_settings(|s| s.reverb_enabled) as i64 != 0;
     let _ = conductor(&|c| c.set_reverb(reverb));
-    let volume = super::global_objects::with_settings(|p| p.mMusicVolume);
+    let volume = super::global_objects::with_settings(|p| p.music_volume);
     let _ = conductor(&|c| c.set_volume(volume));
     let _ = conductor(&|c| c.set_intensity(0, false));
     // the music is the game's own Data\Music (the original read the original Empire Earth's)
@@ -760,11 +760,11 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell, shutdown: &
     };
     // the mixer's channels (`GetMaxChannels`, 32) times the voices setting, as the settings screen computes them
     let channels =
-        sm.max_channels().unwrap_or(0) as f32 * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
+        sm.max_channels().unwrap_or(0) as f32 * crate::gamecpp::records::with_settings(|s| s.max_number_of_sounds);
     let maximum = ee_base::math::um::lrintf(channels) as u32;
     // (the C++ ignored these results)
     let _ = sm.set_max_channels(maximum.max(8));
-    let _ = sm.set_master_volume(super::global_objects::with_settings(|p| p.mSoundVolume));
+    let _ = sm.set_master_volume(super::global_objects::with_settings(|p| p.sound_volume));
     // the original ranked 0x31 alone; the unit voices now come before the work sounds, which keep to a share
     for p in ee_audio::sound::categories::GAME_CATEGORIES {
         let _ = sm.set_category_priority(p.category, p.priority);
@@ -1193,7 +1193,7 @@ pub fn create_game_objects(
     verify(crate::rts::mouse::present(), 0x4ee);
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
     super::mouse_set_position_xy(512.0, 384.0);
-    crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mMouseSensitivity)));
+    crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mouse_sensitivity)));
     crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
     crate::gamecpp::sim_calls::create_unit_classes(cell, sim_world);
     // dbtechtree was compiled in startup_database and dbobjects in
@@ -1202,7 +1202,7 @@ pub fn create_game_objects(
     super::new_ui_manager(cell, session.shared.clone(), sim_world);
     verify(crate::ui_runtime::ui_objects::ready_manager().is_some(), 0x50a);
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_settings(|p| {
-        p.mRightHandMouseOrientation
+        p.right_hand_mouse_orientation
     }));
     cell.cheats.initialize();
     *cell.game_timer.lock().unwrap() = Some(std::sync::Arc::new(ee_base::time::Timer::new()));

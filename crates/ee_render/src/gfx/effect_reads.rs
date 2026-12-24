@@ -126,7 +126,7 @@ impl Gobj {
     pub fn model(&self, i: usize) -> Option<ModelHandle> {
         self.read(|r| r.models.get(i).copied().flatten())
     }
-    /// `mTextures[i]`: the renderer's texture (none while unloaded or not found)
+    /// `textures[i]`: the renderer's texture (none while unloaded or not found)
     pub fn texture(&self, i: usize) -> Option<AnimatedTextureId> {
         self.read(|r| r.textures.get(i).copied().flatten())
     }

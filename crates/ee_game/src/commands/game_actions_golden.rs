@@ -236,43 +236,43 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
         other => panic!("unknown reference action {other}"),
     };
     let mut r = EeScreensGaFields::zeroed(kind);
-    r.mMessage = numbered(h.value(t[1]) as usize);
-    r.mCalamityClass = core::num::NonZeroUsize::new(h.value(t[2]) as usize);
+    r.message = numbered(h.value(t[1]) as usize);
+    r.calamity_class = core::num::NonZeroUsize::new(h.value(t[2]) as usize);
     r.saved = (h.value(t[3]) != 0).then(|| numbered_file(h.value(t[3])));
-    r.mTechnology = n(4) as i32;
-    r.mTargetID = n(5) as i32;
-    r.mCasterID = n(6) as i32;
-    r.mX = n(7) as i32;
-    r.mY = n(8) as i32;
-    r.mValid = n(9) as i32;
-    r.mLocation = [hex(t[10]), hex(t[11]), hex(t[12])];
-    r.mUnitID = n(13) as i32;
-    r.mMode = n(14) as i32;
-    r.mModifiers = n(15) as u32;
-    r.mElapsed = n(16) as u32;
-    r.mStringID = n(17) as i32;
-    r.mImprovement = n(18) as i32;
-    r.mUnit = n(19) as u32;
-    r.mJoin = match n(20) {
+    r.technology = n(4) as i32;
+    r.target_id = n(5) as i32;
+    r.caster_id = n(6) as i32;
+    r.x = n(7) as i32;
+    r.y = n(8) as i32;
+    r.valid = n(9) as i32;
+    r.location = [hex(t[10]), hex(t[11]), hex(t[12])];
+    r.unit_id = n(13) as i32;
+    r.mode = n(14) as i32;
+    r.modifiers = n(15) as u32;
+    r.elapsed = n(16) as u32;
+    r.string_id = n(17) as i32;
+    r.improvement = n(18) as i32;
+    r.unit = n(19) as u32;
+    r.join = match n(20) {
         0 => Join::Host,
         2 => Join::Address,
         other => panic!("unknown join {other}"),
     };
-    r.mIsQueued = n(21) as u8;
-    r.mScrollLeft = b(22);
-    r.mScrollRight = b(23);
-    r.mScrollUp = b(24);
-    r.mScrollDown = b(25);
-    r.mAccelerate = b(26);
-    r.mPlayer = n(27) as u8;
-    r.mB0D = b(28);
-    r.mIsExiting = b(29);
-    r.mNoPop = b(30);
-    r.mRaise = b(31);
-    r.mIsInGame = b(32);
-    r.mFlag = b(33);
-    r.mIsLoad = b(34);
-    r.mWriteToFile = b(35);
+    r.is_queued = n(21) as u8;
+    r.scroll_left = b(22);
+    r.scroll_right = b(23);
+    r.scroll_up = b(24);
+    r.scroll_down = b(25);
+    r.accelerate = b(26);
+    r.player = n(27) as u8;
+    r.b0d = b(28);
+    r.is_exiting = b(29);
+    r.no_pop = b(30);
+    r.raise = b(31);
+    r.is_in_game = b(32);
+    r.flag = b(33);
+    r.is_load = b(34);
+    r.write_to_file = b(35);
     r
 }
 
@@ -281,42 +281,42 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
     let f = |v: f32| format!("{:08x}", v.to_bits());
     format!(
         "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
-        r.mKind as u32,
-        h.name(r.mMessage.as_ref().map_or(0, number_of) as i64),
-        p(r.mCalamityClass),
+        r.kind as u32,
+        h.name(r.message.as_ref().map_or(0, number_of) as i64),
+        p(r.calamity_class),
         if r.saved.is_none() { "0".to_string() } else { "file".to_string() },
-        r.mTechnology,
-        r.mTargetID,
-        r.mCasterID,
-        r.mX,
-        r.mY,
-        r.mValid,
-        f(r.mLocation[0]),
-        f(r.mLocation[1]),
-        f(r.mLocation[2]),
-        r.mUnitID,
-        r.mMode,
-        r.mModifiers,
-        r.mElapsed,
-        r.mStringID,
-        r.mImprovement,
-        r.mUnit,
-        if r.mJoin == Join::Host { 0 } else { 2 },
-        r.mIsQueued,
-        r.mScrollLeft as u8,
-        r.mScrollRight as u8,
-        r.mScrollUp as u8,
-        r.mScrollDown as u8,
-        r.mAccelerate as u8,
-        r.mPlayer,
-        r.mB0D as u8,
-        r.mIsExiting as u8,
-        r.mNoPop as u8,
-        r.mRaise as u8,
-        r.mIsInGame as u8,
-        r.mFlag as u8,
-        r.mIsLoad as u8,
-        r.mWriteToFile as u8
+        r.technology,
+        r.target_id,
+        r.caster_id,
+        r.x,
+        r.y,
+        r.valid,
+        f(r.location[0]),
+        f(r.location[1]),
+        f(r.location[2]),
+        r.unit_id,
+        r.mode,
+        r.modifiers,
+        r.elapsed,
+        r.string_id,
+        r.improvement,
+        r.unit,
+        if r.join == Join::Host { 0 } else { 2 },
+        r.is_queued,
+        r.scroll_left as u8,
+        r.scroll_right as u8,
+        r.scroll_up as u8,
+        r.scroll_down as u8,
+        r.accelerate as u8,
+        r.player,
+        r.b0d as u8,
+        r.is_exiting as u8,
+        r.no_pop as u8,
+        r.raise as u8,
+        r.is_in_game as u8,
+        r.flag as u8,
+        r.is_load as u8,
+        r.write_to_file as u8
     )
 }
 
@@ -331,29 +331,29 @@ fn call(
     let a: Vec<&str> = line.split_whitespace().skip(1).collect();
     let n = |k: usize| a[k].parse::<i64>().unwrap();
     let x = |k: usize| hex(a[k]);
-    let kind = rec.mKind;
+    let kind = rec.kind;
     match (kind, a[0]) {
         (ActionKind::MiniMap, "V") => {
-            rec.mMode = n(1) as i32;
-            rec.mModifiers = n(4) as u32;
+            rec.mode = n(1) as i32;
+            rec.modifiers = n(4) as u32;
         }
         (ActionKind::Build, "S") => {
-            rec.mTechnology = n(1) as i32;
-            rec.mIsQueued = n(2) as u8;
+            rec.technology = n(1) as i32;
+            rec.is_queued = n(2) as u8;
             return;
         }
         (ActionKind::Calamity, "S") => {
-            rec.mTechnology = n(1) as i32;
-            rec.mCalamityClass = core::num::NonZeroUsize::new(lookup("cal"));
+            rec.technology = n(1) as i32;
+            rec.calamity_class = core::num::NonZeroUsize::new(lookup("cal"));
             return;
         }
         (ActionKind::Calamity, "I") => {
-            rec.mCasterID = n(1) as i32;
+            rec.caster_id = n(1) as i32;
             return;
         }
         (ActionKind::Quick | ActionKind::EditorQuick, "S") => {
-            rec.mIsLoad = n(1) != 0;
-            rec.mWriteToFile = n(2) != 0;
+            rec.is_load = n(1) != 0;
+            rec.write_to_file = n(2) != 0;
             return;
         }
         _ => {}
@@ -395,7 +395,7 @@ fn call(
         (ActionKind::Build, "W") => g.build_wall(x(1), x(2), x(3), x(4), sim_world),
         (ActionKind::Calamity, "C") => g.cast([x(1), x(2)], sim_world),
         (ActionKind::Calamity, "K") => {
-            // (the answer is mValid, compared with the record)
+            // (the answer is valid, compared with the record)
             g.check([x(1), x(2)], sim_world);
         }
         (ActionKind::CenterCamera, "L") => g.set_location(n(1) as i32, n(2) as i32, sim_world),
@@ -465,8 +465,8 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
             // a posted action has it all, the slot keeps all but the message
             let shown = host.posted.take();
             if let Some(posted) = &shown {
-                assert!(r.mMessage.is_none(), "{case}: the message left behind");
-                r.mMessage.clone_from(&posted.mMessage);
+                assert!(r.message.is_none(), "{case}: the message left behind");
+                r.message.clone_from(&posted.message);
                 assert_eq!(show(&handles, &r), after[2..], "{case}: the slot after");
             }
             assert_eq!(show(&handles, shown.as_deref().unwrap_or(&r)), after[2..], "{case}: the record after");
@@ -481,7 +481,7 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
         if let Some(after) = last {
             let mut r = load(&mut handles, &after);
             let released: Vec<_> = lines[start..k].iter().filter_map(|line| line.strip_prefix("o 3 ")).collect();
-            let held = r.mMessage.as_ref().map(|message| format!("{} ||0||", handles.name(number_of(message) as i64)));
+            let held = r.message.as_ref().map(|message| format!("{} ||0||", handles.name(number_of(message) as i64)));
             assert_eq!(released, held.iter().map(String::as_str).collect::<Vec<_>>(), "{head}: the message given back");
             let mut host = Replay::new(&lines[start..k], &mut handles, head.to_string());
             Ga::new(&mut r, &mut host).free(sim_world);

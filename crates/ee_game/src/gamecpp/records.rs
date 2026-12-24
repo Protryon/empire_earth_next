@@ -134,7 +134,7 @@ pub(crate) fn calamity(c: ee_sim::ids::CastHandle, world: &ee_sim::World) -> &ee
 
 /// The world's game options (`&w->mGameOptions`, an `EEGameOptions*`).
 pub fn world_options_ptr(w: P) -> P {
-    w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
+    w + core::mem::offset_of!(super::global_objects::WorldM, game_options)
 }
 
 /// The staged game's options.
@@ -487,12 +487,12 @@ impl PhysicsStatus {
     }
 }
 
-/// A copy of `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).
+/// A copy of `gWorld.lobby_options`' record (`gGameOptions`: the world's cast, one case).
 pub fn lobby_options(shared: &ee_sim::world::game_hooks::SharedWorld) -> crate::app::game_options::EeAppOptionsFields {
     options(lobby_options_ptr(shared))
 }
 
-/// Change `gWorld.mLobbyOptions`' record.
+/// Change `gWorld.lobby_options`' record.
 pub fn edit_lobby_options<R>(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R,
@@ -500,9 +500,9 @@ pub fn edit_lobby_options<R>(
     edit_options(lobby_options_ptr(shared), f)
 }
 
-/// `&gWorld.mLobbyOptions` (the `EEGameOptions` whose record [`lobby_options`] is).
+/// `&gWorld.lobby_options` (the `EEGameOptions` whose record [`lobby_options`] is).
 pub fn lobby_options_ptr(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
-    world_handle(shared) + core::mem::offset_of!(super::global_objects::WorldM, mLobbyOptions)
+    world_handle(shared) + core::mem::offset_of!(super::global_objects::WorldM, lobby_options)
 }
 
 /// Snapshot the live map dimensions without lending a mutable record across callbacks.

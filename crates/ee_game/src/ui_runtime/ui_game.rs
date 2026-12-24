@@ -296,7 +296,7 @@ pub(crate) trait LoopHost: StartHost {
     /// Milliseconds.
     fn time(&mut self) -> u32;
     fn quitting(&mut self) -> bool;
-    /// `mIsUpdating`.
+    /// `is_updating`.
     fn updating(&mut self) -> bool;
     /// The pause after a signal is taken: 1 ms, none in the headless simulation.
     fn pause_after_signal(&mut self);

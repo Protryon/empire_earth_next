@@ -483,12 +483,12 @@ pub fn server_new(network: Option<NetworkGame>, ct: u32, pt: u32, world_cell: &'
     );
     let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_settings(|p| {
         (
-            p.mMaxPTsPerSecond as u32,
-            p.mMinPTsPerSecond as u32,
-            100.0f32 / p.mPTRateTuningThreshold as f32,
-            p.mMaxCTSendInterval as u32,
-            p.mCTSendIntervalStepUp as u32,
-            p.mCTSendIntervalStepDown as u32,
+            p.max_pts_per_second as u32,
+            p.min_pts_per_second as u32,
+            100.0f32 / p.pt_rate_tuning_threshold as f32,
+            p.max_ct_send_interval as u32,
+            p.ct_send_interval_step_up as u32,
+            p.ct_send_interval_step_down as u32,
         )
     });
     let server = ServerHandle::new_game(
@@ -915,7 +915,7 @@ impl ee_net::net::ffi_client::ClientServices<NetMessage> for GameClient {
     }
     /// the network adapter preference (gNetworkAdapter)
     fn connect_timeout(&self) -> u32 {
-        super::global_objects::with_settings(|p| p.mNetworkAdapter as u32)
+        super::global_objects::with_settings(|p| p.network_adapter as u32)
     }
     fn ignore_connection_timeout(&self) -> bool {
         with_client_tail(self.0, |t| t.mIgnoreConnectionTimeout)

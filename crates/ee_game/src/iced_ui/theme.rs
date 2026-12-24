@@ -562,10 +562,10 @@ fn texture_from_file(path: &Path) -> Result<Rgba, String> {
 }
 
 /// Loads `Data/Textures/<name>.png` (or `Data/Textures-4x/<name>.png` when the game's
-/// `mTextureResolution` setting is 2 or 4 and the 4x file exists, falling back cleanly).
+/// `texture_resolution` setting is 2 or 4 and the 4x file exists, falling back cleanly).
 pub fn texture(name: &str) -> Result<Rgba, String> {
     #[cfg(not(test))]
-    let resolution = crate::gamecpp::records::with_settings(|s| s.mTextureResolution);
+    let resolution = crate::gamecpp::records::with_settings(|s| s.texture_resolution);
     #[cfg(test)]
     let resolution = 0;
     if let Some(file) = crate::mods::active().picture_file(name) {

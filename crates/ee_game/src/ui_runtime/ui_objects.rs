@@ -2,8 +2,6 @@
 //! producer is posting, even if the game unregisters it at the same time.
 //! Hosts name the manager by its key.
 
-#![allow(non_snake_case)]
-
 use super::game_event::UiEvent;
 use super::ui_posts::UiPosts;
 use super::world_form::FormKey;
@@ -22,12 +20,12 @@ ee_data::issued_keys! {
 /// `EEUIManager`'s own members.
 pub struct EeScreensUiManagerFields {
     /// Main game form key initialized from database ID 11.
-    mMainGameForm: AtomicUsize,
+    main_game_form: AtomicUsize,
     /// Editor key, cleared when the editor is destroyed.
-    mScenarioEditorForm: AtomicUsize,
-    mB13D: AtomicBool,
+    scenario_editor_form: AtomicUsize,
+    b13d: AtomicBool,
     /// Set by StartScenarioEditor, cleared by the main menu. The World has a copy (`World::editor`).
-    mInScenarioEditor: AtomicBool,
+    in_scenario_editor: AtomicBool,
     pub(crate) owner: &'static crate::sim_world::WorldCell,
     /// Session that owns this manager's editor flag and the HUD opened during construction.
     pub(crate) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -46,20 +44,20 @@ impl EeScreensUiManagerFields {
     }
 
     pub(crate) fn set_in_editor(&self, active: bool, sim_world: &mut ee_sim::World) {
-        self.mInScenarioEditor.store(active, Ordering::Release);
+        self.in_scenario_editor.store(active, Ordering::Release);
         sim_world.editor.active = active;
     }
 
     pub(crate) fn editor_form(&self) -> Option<FormKey> {
-        FormKey::from_word(self.mScenarioEditorForm.load(Ordering::Acquire))
+        FormKey::from_word(self.scenario_editor_form.load(Ordering::Acquire))
     }
 
     pub(crate) fn set_editor_form(&self, form: Option<FormKey>) {
-        self.mScenarioEditorForm.store(FormKey::word(form), Ordering::Release);
+        self.scenario_editor_form.store(FormKey::word(form), Ordering::Release);
     }
 
     pub(crate) fn reset_b13d(&self) {
-        self.mB13D.store(false, Ordering::Release);
+        self.b13d.store(false, Ordering::Release);
     }
 }
 
@@ -68,11 +66,11 @@ pub struct EeScreensUserInterfaceFields {
     /// The thread that runs it: the one that made it.
     thread: ThreadId,
     /// Set when the thread has handled every signal posted before a `UiSignal::QueueDone`.
-    pub(crate) mMessageQueueDone: Event,
-    mRandomSeed: AtomicU32,
-    pub(crate) mLocalPlayer: AtomicI32,
-    mIsUpdating: bool,
-    pub(crate) mIsQuitting: AtomicBool,
+    pub(crate) message_queue_done: Event,
+    random_seed: AtomicU32,
+    pub(crate) local_player: AtomicI32,
+    is_updating: bool,
+    pub(crate) is_quitting: AtomicBool,
     pub(crate) posts: Arc<UiPosts>,
     /// Script names are immutable for the lifetime of this UI and shared
     /// by its game setup, editor, and multiplayer screens.
@@ -87,7 +85,7 @@ pub struct EeScreensUserInterfaceFields {
 impl Default for EeScreensUserInterfaceFields {
     fn default() -> Self {
         let mut ui = construct(crate::sim_world::cell(), 0, Default::default(), Default::default());
-        ui.mIsUpdating = false;
+        ui.is_updating = false;
         ui
     }
 }
@@ -102,15 +100,15 @@ pub(crate) struct QueuedDialog {
 impl EeScreensUserInterfaceFields {
     /// Whether the thread draws its interface between the signals.
     pub(crate) fn is_updating(&self) -> bool {
-        self.mIsUpdating
+        self.is_updating
     }
 
     pub fn seed(&self) -> u32 {
-        self.mRandomSeed.load(Ordering::Relaxed)
+        self.random_seed.load(Ordering::Relaxed)
     }
 
     pub fn set_seed(&self, seed: u32) {
-        self.mRandomSeed.store(seed, Ordering::Relaxed);
+        self.random_seed.store(seed, Ordering::Relaxed);
     }
 }
 
@@ -225,9 +223,9 @@ pub(crate) fn ui_set_load_progress(fraction: f32) {
 /// Wait until the interface has handled every signal posted so far, up to `timeout_ms` -> whether it has.
 pub(crate) fn wait_for_queue(timeout_ms: u32) -> bool {
     let Some(rec) = ui() else { return false };
-    rec.mMessageQueueDone.reset();
+    rec.message_queue_done.reset();
     UiSignal::QueueDone.post_to(&rec);
-    rec.mMessageQueueDone.wait_timeout(timeout_ms)
+    rec.message_queue_done.wait_timeout(timeout_ms)
 }
 
 pub(crate) fn ui_set_loading_text(id: i32) {
@@ -270,7 +268,7 @@ pub(crate) fn ui_resume_graphics() {
 
 /// The world form registry owns the forms referenced by these keys.
 pub(crate) fn main_game_form() -> Option<FormKey> {
-    FormKey::from_word(manager()?.mMainGameForm.load(Ordering::Acquire))
+    FormKey::from_word(manager()?.main_game_form.load(Ordering::Acquire))
 }
 
 pub(crate) fn editor_form() -> Option<FormKey> {
@@ -286,13 +284,13 @@ pub(crate) fn request_input_update() {
 
 /// Change what blinks on the HUD, while there is one.
 pub(crate) fn set_blinking(change: impl FnOnce(&super::ui_posts::Blinking)) {
-    if let Some(manager) = manager().filter(|m| m.mMainGameForm.load(Ordering::Acquire) != 0) {
+    if let Some(manager) = manager().filter(|m| m.main_game_form.load(Ordering::Acquire) != 0) {
         change(&manager.owner.ui.blinking);
     }
 }
 
 pub(crate) fn in_scenario_editor() -> bool {
-    manager().is_some_and(|m| m.mInScenarioEditor.load(Ordering::Acquire))
+    manager().is_some_and(|m| m.in_scenario_editor.load(Ordering::Acquire))
 }
 
 impl EeScreensUiManagerFields {
@@ -303,10 +301,10 @@ impl EeScreensUiManagerFields {
     ) -> Self {
         Self {
             key,
-            mMainGameForm: Default::default(),
-            mScenarioEditorForm: Default::default(),
-            mB13D: Default::default(),
-            mInScenarioEditor: Default::default(),
+            main_game_form: Default::default(),
+            scenario_editor_form: Default::default(),
+            b13d: Default::default(),
+            in_scenario_editor: Default::default(),
             owner,
             session,
             ready: Default::default(),
@@ -356,13 +354,13 @@ pub(super) fn new_manager(
 /// callbacks must not unregister a manager installed in the meantime.
 #[cfg(not(test))]
 pub(super) fn forget_manager(rec: &EeScreensUiManagerFields, sim_world: &mut ee_sim::World) {
-    rec.mMainGameForm.store(0, Ordering::Release);
+    rec.main_game_form.store(0, Ordering::Release);
     crate::iced_ui::drop_form_managers();
     MANAGER.detach(rec, sim_world);
 }
 
 pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: Option<FormKey>, sim_world: &mut ee_sim::World) {
-    rec.mMainGameForm.store(FormKey::word(main_game), Ordering::Release);
+    rec.main_game_form.store(FormKey::word(main_game), Ordering::Release);
     rec.set_in_editor(false, sim_world);
     rec.set_editor_form(None);
     rec.reset_b13d();
@@ -379,11 +377,11 @@ pub(crate) fn construct(
         owner,
         thread: std::thread::current().id(),
         posts: Default::default(),
-        mIsUpdating: true,
-        mRandomSeed: time.into(),
-        mMessageQueueDone: Event::new(true),
-        mLocalPlayer: 0.into(),
-        mIsQuitting: false.into(),
+        is_updating: true,
+        random_seed: time.into(),
+        message_queue_done: Event::new(true),
+        local_player: 0.into(),
+        is_quitting: false.into(),
         generators,
         session,
     }
@@ -408,8 +406,8 @@ mod tests {
         let r = construct(crate::sim_world::cell(), 1234, Default::default(), Default::default());
         assert_eq!(r.thread, std::thread::current().id());
         assert_eq!(r.seed(), 1234);
-        assert!(r.is_updating() && !r.mIsQuitting.load(Ordering::Relaxed) && r.posts.icon_bar_once());
-        assert_eq!(r.mLocalPlayer.load(Ordering::Relaxed), 0);
+        assert!(r.is_updating() && !r.is_quitting.load(Ordering::Relaxed) && r.posts.icon_bar_once());
+        assert_eq!(r.local_player.load(Ordering::Relaxed), 0);
     }
 
     #[test]
@@ -459,7 +457,7 @@ mod tests {
         assert!(registry.matching(&sender).is_none());
         assert_eq!(registry.matching(&next).unwrap().seed(), 43);
         std::thread::spawn(move || {
-            let event = &sender.mMessageQueueDone;
+            let event = &sender.message_queue_done;
             event.set();
             assert!(event.wait_timeout(10));
         })
@@ -478,11 +476,11 @@ mod tests {
         assert!(std::ptr::eq(m.owner, crate::sim_world::cell()));
         m.set_in_editor(true, world);
         m.set_editor_form(FormKey::from_word(0x30));
-        m.mB13D.store(true, Ordering::Release);
+        m.b13d.store(true, Ordering::Release);
         set_forms(&m, FormKey::from_word(0x20), world);
-        assert_eq!(m.mMainGameForm.load(Ordering::Acquire), 0x20);
-        assert!(!m.mInScenarioEditor.load(Ordering::Acquire));
-        assert!(!m.mB13D.load(Ordering::Acquire));
+        assert_eq!(m.main_game_form.load(Ordering::Acquire), 0x20);
+        assert!(!m.in_scenario_editor.load(Ordering::Acquire));
+        assert!(!m.b13d.load(Ordering::Acquire));
         assert!(m.editor_form().is_none());
         m.set_in_editor(true, world);
         assert!(world.editor.active);

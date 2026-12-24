@@ -62,8 +62,8 @@ pub fn ui_scene_starting(g: &mut System, s: &Snapshot, camera: &ee_render::camer
     if camera.free() || s.cinematic {
         return;
     }
-    let width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as u32 as f32;
-    let height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as u32 as f32;
+    let width = (super::records::with_settings(|s| s.game_window_width) as i64) as u32 as f32;
+    let height = (super::records::with_settings(|s| s.game_window_height) as i64) as u32 as f32;
     let mut rectangle = GeRectangle {
         left: width * GU_RIGHT_PANEL_LEFT,
         top: height * GU_PANEL_TOP,
@@ -207,7 +207,7 @@ pub fn ground_shadows_render_scene(
 ) {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
-    let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
+    let draw = super::global_objects::with_settings(|p| p.display_shadows);
     if draw {
         gs_lists(&lists.view(Some(graphics)), &mut shadows, &mut units);
     }
@@ -230,9 +230,9 @@ pub fn ground_shadows_render_scene(
 
 fn te_media() -> EeGfxTerrainMedia {
     EeGfxTerrainMedia {
-        mip_levels_to_drop: super::global_objects::with_settings(|p| p.mMIPLevelsToDrop as u32),
-        trilinear: super::global_objects::with_settings(|p| p.mTrilinearFilter),
-        draw_clouds: super::global_objects::with_settings(|p| p.mDisplayClouds),
+        mip_levels_to_drop: super::global_objects::with_settings(|p| p.mip_levels_to_drop as u32),
+        trilinear: super::global_objects::with_settings(|p| p.trilinear_filter),
+        draw_clouds: super::global_objects::with_settings(|p| p.display_clouds),
     }
 }
 
@@ -388,7 +388,7 @@ fn te_terrain_frame(
     let grid_phase = g.renderer().game_scene().clocks.grid_phase;
     let sampler = TerrainSampler::for_settings(
         frame.media.trilinear,
-        super::global_objects::with_settings(|p| p.mTextureFiltering) as u32,
+        super::global_objects::with_settings(|p| p.texture_filtering) as u32,
     );
     {
         let r = g.renderer();
