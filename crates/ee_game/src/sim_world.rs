@@ -452,6 +452,7 @@ impl WorldCell {
 
 // Process-level synchronization also covers engine startup and teardown.
 // Taking a gate must never create or select a simulation session.
+// It stays as long as other threads than the physics thread enter the World.
 static GATE: std::sync::LazyLock<RwGate> = std::sync::LazyLock::new(RwGate::new);
 static LOCK_READY: AtomicBool = AtomicBool::new(false);
 

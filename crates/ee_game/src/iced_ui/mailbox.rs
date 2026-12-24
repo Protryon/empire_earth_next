@@ -462,6 +462,8 @@ impl Mailbox {
     }
 }
 
+/// The message box between the UI thread and the graphics thread. Its lock stays: both need the box in every pass. Hold it
+/// to look or to store, never to wait or to read a file.
 static MAILBOX: Mutex<Option<Mailbox>> = Mutex::new(None);
 
 pub(super) fn mailbox<R>(f: impl FnOnce(&mut Mailbox) -> R) -> R {

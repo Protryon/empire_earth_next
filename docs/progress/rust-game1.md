@@ -130,8 +130,22 @@ deadlock, only cost time.
 | `SHARED`, `ORDER`, `HOLD_AT`, `STATE` | `fixture/` | UI and F | tests only; one mailbox between F and UI for the four |
 
 Read again on `92dde033af` for one question: can two threads each wait for a lock the other has? Found by reading, not by a
-run. I found no such pair among the statics above, the World and its gate aside. Not settled: the three sections of a
-session (`Fast`, `Search`, `Attempt`), whose callers I did not follow to the end. Two places are worth knowing:
+run. I found no such pair among the statics above. Each one that stays says so in the code, with its reason.
+
+The three locks of a session (`session_objs.rs` `SessionLock`), every caller followed:
+
+- `Search`: taken by a connection request and by a ping's answer, both inside an edit of the World. It guards nothing more.
+- `Fast`: the tick and a selection take it inside the World. Any other order takes it without the World, but only to read
+  the selection's number, one byte that is written in one step and only inside the World. Without the lock the order gets
+  the old or the new number, as now, and the UI thread no longer waits for the order that is running.
+- `Attempt`: keeps two threads from removing the same player twice. In the open lobby the server's threads boot inside the
+  World as soon as `base-globals-lobby` is in. While a game loads they still do not, so there the lock is needed until the
+  removal starts by taking the player's seat: whoever gets the seat does the rest.
+
+So all three can go, after `base-globals-lobby`. An order in the open lobby runs unframed and does not take `Fast`; if it did,
+it and a boot would take `Fast` and the lobby's lock in opposite orders today.
+
+Two places are worth knowing:
 
 - The message box is held while a UI sound loads and plays, so the graphics thread can wait for a file. The sound work
   moves outside it (branch `rust-game1-uisound`).
