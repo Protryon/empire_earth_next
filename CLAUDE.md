@@ -99,11 +99,12 @@ python -I update.py                                 # pull, refresh the fonts, r
   `RUSTC_WRAPPER=sccache` (optional) shares compiles instead.
 - Profile-guided builds (PGO, Windows; `tools/pgo.py`, docs/DEVELOPING.md "Profile-guided builds"): the simulator takes
   21-23% less processor time, and games play out the same.
-  - Release and `--test-profile` builds use the last recording by default and print which one. It lies in the main
-    checkout's `build/pgo`, shared by all worktrees; without one the build is plain and says so. Their objects are in
+  - Release and `--test-profile` builds use the last recording by default, if the simulation's code is still the one it
+    was recorded from, and print which one; otherwise the build is plain and says so. The recording lies in the main
+    checkout's `build/pgo`, shared by all worktrees. Their objects are in
     `build/pgo/use` and `build/pgo/use-test`, a plain build's in `build/rust` and `build/cargo-test`.
-  - An old recording is safe: a changed function is only built as without a profile. Record again (`--pgo`) after large
-    changes to the simulation, not for every change.
+  - Never build with an old recording (`--pgo-profile`): rustc may not finish `ee_sim`, and the gain was gone after a
+    day of large changes. Record (`--pgo`) when a fast simulator is worth half an hour, not for every change.
   - Measure a code change with `--no-pgo` on both versions; otherwise the newer one looks slower than it is.
   - `--pgo` changes the default of every worktree on the machine: don't run it during another session's measurement.
   - Only the Windows release package records and uses a profile (`release.yml`); Linux, macOS and `windows-exe` are plain.
