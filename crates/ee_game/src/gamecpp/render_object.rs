@@ -1338,6 +1338,11 @@ pub(crate) fn fill_render_lists(
                         continue;
                     }
                     if !tree {
+                        // nature's food is drawn out of sight too: its copy would stand in the same place
+                        let unit = image.object.base.mUnit.live();
+                        if super::picker::draws(owner, unit, sim_world) {
+                            continue;
+                        }
                         let layer = Layer::drawn(obstacle);
                         fill_doppelganger_unit(&mut lists, owner, &image, layer, x, y, &info, sim_world);
                     } else {
