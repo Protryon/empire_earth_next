@@ -368,75 +368,107 @@ mod tests {
     }
 
     macro_rules! named {
-        ($kind:ty: $($field:ident)*) => {
-            [$((stringify!($field), (|c| &mut c.$field) as $kind)),*]
+        ($kind:ty: $($name:literal $field:ident)*) => {
+            [$(($name, (|c| &mut c.$field) as $kind)),*]
         };
     }
 
     /// Every field the effect can set, by the name in the golden's lines; the buildings' counts are in `BUILDINGS`.
     const LONGS: [(&str, LongField); 96] = named! { LongField:
-            mInitialAttackDelayMax mInitialAttackDelayMin mAttackDelayModifierEasy
-            mAttackDelayModifierHard mAssistAlliesDelayEasy mAssistAlliesDelayMedium
-            mAssistAlliesDelayHard mAttackFrequencyMin mAttackFrequencyMax
-            mAttackFrequencyModifierEasy mAttackFrequencyModifierHard mNumLandExplorers
-            mNumSeaExplorers mNumAirExplorers mAttackGroupModifierEasy
-            mAttackGroupModifierMedium mAttackGroupModifierHard mAttackGroupSizeMin
-            mAttackGroupSizeMax mDropOffDistance mResearchFrequency mNumImprovedUnitTypes
-            mNumImprovedAttributes mLD7C mLD78 mInitialAttackDelayPerEpoch mAttackDelayFloor
-            mAttackDelayCeiling mAttackFrequencyFloor mAttackFrequencyCeiling
-            mResearchFrequencyModifierEasy mResearchFrequencyModifierHard mAttackEnemyChance
-            mAttackToClaimResourceChance mAttackForRevengeChance mEpochFrequencyMin
-            mEpochFrequencyMax mPriestMaxPerGroup mProphetMaxPerGroup mHeroMaxPerGroup
-            mCarrierMaxPerGroup mEnableStockCivilization mEnableStockResource
-            mEnableStockResearch mEnableStockProduction mEnableStockBuild mLE80
-            mEnableStockDefense mEnableStockExploration mEnableStockCombat
-            mManagerEpochAdvanceWait mManagerAttackWait mMaxEnabledManagers
-            mNumChokePointsToGuard mDefenseGroupSizeMin mDefenseGroupSizeMax
-            mDefensiveUnitUpdateEasy mDefensiveUnitUpdateMedium mDefensiveUnitUpdateHard
-            mReplenishDelayMin mReplenishDelayMax mUnitCostReductionEasy mUnitCostReductionHard
-            mEpochFrequencyModifierEasy mEpochFrequencyModifierHard mExpansionTimerEasy
-            mExpansionTimerMedium mExpansionTimerHard mPopLimitAdjustmentEasy
-            mPopLimitAdjustmentMedium mPopLimitAdjustmentHard mTownCenterUpgradeTimer
-            mCapitolUpgradeTimer mEpochCatchUpMin mEpochCatchUpMax mMinMilitaryBuildingsEasy
-            mMinMilitaryBuildingsHard mMinMilitaryBuildingsMedium mMaxFlameThrowers
-            mTownGuardUpdateEasy mTownGuardUpdateMedium mTownGuardUpdateHard
-            mDMTownGuardUpdateEasy mDMTownGuardUpdateMedium mDMTownGuardUpdateHard
-            mDMDefensiveUnitUpdateEasy mDMDefensiveUnitUpdateMedium mDMDefensiveUnitUpdateHard
-            mShipMaintenanceTimer mShipsToMaintainEasy mShipsToMaintainMedium
-            mShipsToMaintainHard mShipsToMaintainDMEasy mShipsToMaintainDMMedium
-            mShipsToMaintainDMHard mBonzaiAttackLevel
+            "mInitialAttackDelayMax" mInitialAttackDelayMax "mInitialAttackDelayMin" mInitialAttackDelayMin
+            "mAttackDelayModifierEasy" mAttackDelayModifierEasy "mAttackDelayModifierHard" mAttackDelayModifierHard
+            "mAssistAlliesDelayEasy" mAssistAlliesDelayEasy "mAssistAlliesDelayMedium" mAssistAlliesDelayMedium
+            "mAssistAlliesDelayHard" mAssistAlliesDelayHard "mAttackFrequencyMin" mAttackFrequencyMin
+            "mAttackFrequencyMax" mAttackFrequencyMax "mAttackFrequencyModifierEasy" mAttackFrequencyModifierEasy
+            "mAttackFrequencyModifierHard" mAttackFrequencyModifierHard "mNumLandExplorers" mNumLandExplorers
+            "mNumSeaExplorers" mNumSeaExplorers "mNumAirExplorers" mNumAirExplorers
+            "mAttackGroupModifierEasy" mAttackGroupModifierEasy
+            "mAttackGroupModifierMedium" mAttackGroupModifierMedium
+            "mAttackGroupModifierHard" mAttackGroupModifierHard "mAttackGroupSizeMin" mAttackGroupSizeMin
+            "mAttackGroupSizeMax" mAttackGroupSizeMax "mDropOffDistance" mDropOffDistance
+            "mResearchFrequency" mResearchFrequency "mNumImprovedUnitTypes" mNumImprovedUnitTypes
+            "mNumImprovedAttributes" mNumImprovedAttributes "mLD7C" mLD7C "mLD78" mLD78
+            "mInitialAttackDelayPerEpoch" mInitialAttackDelayPerEpoch "mAttackDelayFloor" mAttackDelayFloor
+            "mAttackDelayCeiling" mAttackDelayCeiling "mAttackFrequencyFloor" mAttackFrequencyFloor
+            "mAttackFrequencyCeiling" mAttackFrequencyCeiling
+            "mResearchFrequencyModifierEasy" mResearchFrequencyModifierEasy
+            "mResearchFrequencyModifierHard" mResearchFrequencyModifierHard "mAttackEnemyChance" mAttackEnemyChance
+            "mAttackToClaimResourceChance" mAttackToClaimResourceChance
+            "mAttackForRevengeChance" mAttackForRevengeChance "mEpochFrequencyMin" mEpochFrequencyMin
+            "mEpochFrequencyMax" mEpochFrequencyMax "mPriestMaxPerGroup" mPriestMaxPerGroup
+            "mProphetMaxPerGroup" mProphetMaxPerGroup "mHeroMaxPerGroup" mHeroMaxPerGroup
+            "mCarrierMaxPerGroup" mCarrierMaxPerGroup "mEnableStockCivilization" mEnableStockCivilization
+            "mEnableStockResource" mEnableStockResource "mEnableStockResearch" mEnableStockResearch
+            "mEnableStockProduction" mEnableStockProduction "mEnableStockBuild" mEnableStockBuild "mLE80" mLE80
+            "mEnableStockDefense" mEnableStockDefense "mEnableStockExploration" mEnableStockExploration
+            "mEnableStockCombat" mEnableStockCombat "mManagerEpochAdvanceWait" mManagerEpochAdvanceWait
+            "mManagerAttackWait" mManagerAttackWait "mMaxEnabledManagers" mMaxEnabledManagers
+            "mNumChokePointsToGuard" mNumChokePointsToGuard "mDefenseGroupSizeMin" mDefenseGroupSizeMin
+            "mDefenseGroupSizeMax" mDefenseGroupSizeMax "mDefensiveUnitUpdateEasy" mDefensiveUnitUpdateEasy
+            "mDefensiveUnitUpdateMedium" mDefensiveUnitUpdateMedium
+            "mDefensiveUnitUpdateHard" mDefensiveUnitUpdateHard "mReplenishDelayMin" mReplenishDelayMin
+            "mReplenishDelayMax" mReplenishDelayMax "mUnitCostReductionEasy" mUnitCostReductionEasy
+            "mUnitCostReductionHard" mUnitCostReductionHard "mEpochFrequencyModifierEasy" mEpochFrequencyModifierEasy
+            "mEpochFrequencyModifierHard" mEpochFrequencyModifierHard "mExpansionTimerEasy" mExpansionTimerEasy
+            "mExpansionTimerMedium" mExpansionTimerMedium "mExpansionTimerHard" mExpansionTimerHard
+            "mPopLimitAdjustmentEasy" mPopLimitAdjustmentEasy "mPopLimitAdjustmentMedium" mPopLimitAdjustmentMedium
+            "mPopLimitAdjustmentHard" mPopLimitAdjustmentHard "mTownCenterUpgradeTimer" mTownCenterUpgradeTimer
+            "mCapitolUpgradeTimer" mCapitolUpgradeTimer "mEpochCatchUpMin" mEpochCatchUpMin
+            "mEpochCatchUpMax" mEpochCatchUpMax "mMinMilitaryBuildingsEasy" mMinMilitaryBuildingsEasy
+            "mMinMilitaryBuildingsHard" mMinMilitaryBuildingsHard
+            "mMinMilitaryBuildingsMedium" mMinMilitaryBuildingsMedium "mMaxFlameThrowers" mMaxFlameThrowers
+            "mTownGuardUpdateEasy" mTownGuardUpdateEasy "mTownGuardUpdateMedium" mTownGuardUpdateMedium
+            "mTownGuardUpdateHard" mTownGuardUpdateHard "mDMTownGuardUpdateEasy" mDMTownGuardUpdateEasy
+            "mDMTownGuardUpdateMedium" mDMTownGuardUpdateMedium "mDMTownGuardUpdateHard" mDMTownGuardUpdateHard
+            "mDMDefensiveUnitUpdateEasy" mDMDefensiveUnitUpdateEasy
+            "mDMDefensiveUnitUpdateMedium" mDMDefensiveUnitUpdateMedium
+            "mDMDefensiveUnitUpdateHard" mDMDefensiveUnitUpdateHard "mShipMaintenanceTimer" mShipMaintenanceTimer
+            "mShipsToMaintainEasy" mShipsToMaintainEasy "mShipsToMaintainMedium" mShipsToMaintainMedium
+            "mShipsToMaintainHard" mShipsToMaintainHard "mShipsToMaintainDMEasy" mShipsToMaintainDMEasy
+            "mShipsToMaintainDMMedium" mShipsToMaintainDMMedium "mShipsToMaintainDMHard" mShipsToMaintainDMHard
+            "mBonzaiAttackLevel" mBonzaiAttackLevel
     };
     const FLOATS: [(&str, FloatField); 43] = named! { FloatField:
-            mDefensiveUnitCap mAttackFrequencyPerEpoch mMilitaryCountWeight mWorkerCountWeight
-            mMilitaryPopPercentage mSpecializedUnitPercentage mMaxAttackResponseRange
-            mPriestChance mPriestPopPercentage mProphetChance mProphetPopPercentage mHeroChance
-            mHeroPopPercentage mCarrierChance mCarrierPopPercentage mRPSSelectionNonIslands
-            mUnitCostMedium mEnableInterval mAidThreatThreshold mGuardChokepointPercentage
-            mGuardContinentPercentage mGuardHighGroundPercentage mGuardTownLandPercentage mFC44
-            mFC50 mFC58 mGuardChokepointAirPercentage mGuardTownPercentage mFC38 mFC40 mFC4C
-            mGuardWaterwayPercentage mFC3C mFC48 mFC54 mTownGuardPercentage mComputerAggression
-            mDMEarlyAttackScale mSpecializedUnitChance mRPSSelectionIslands mNavalUnitWeight
-            mAirUnitWeight mSiegeWeaponPercentage
+            "mDefensiveUnitCap" mDefensiveUnitCap "mAttackFrequencyPerEpoch" mAttackFrequencyPerEpoch
+            "mMilitaryCountWeight" mMilitaryCountWeight "mWorkerCountWeight" mWorkerCountWeight
+            "mMilitaryPopPercentage" mMilitaryPopPercentage "mSpecializedUnitPercentage" mSpecializedUnitPercentage
+            "mMaxAttackResponseRange" mMaxAttackResponseRange "mPriestChance" mPriestChance
+            "mPriestPopPercentage" mPriestPopPercentage "mProphetChance" mProphetChance
+            "mProphetPopPercentage" mProphetPopPercentage "mHeroChance" mHeroChance
+            "mHeroPopPercentage" mHeroPopPercentage "mCarrierChance" mCarrierChance
+            "mCarrierPopPercentage" mCarrierPopPercentage "mRPSSelectionNonIslands" mRPSSelectionNonIslands
+            "mUnitCostMedium" mUnitCostMedium "mEnableInterval" mEnableInterval
+            "mAidThreatThreshold" mAidThreatThreshold "mGuardChokepointPercentage" mGuardChokepointPercentage
+            "mGuardContinentPercentage" mGuardContinentPercentage
+            "mGuardHighGroundPercentage" mGuardHighGroundPercentage
+            "mGuardTownLandPercentage" mGuardTownLandPercentage "mFC44" mFC44 "mFC50" mFC50 "mFC58" mFC58
+            "mGuardChokepointAirPercentage" mGuardChokepointAirPercentage "mGuardTownPercentage" mGuardTownPercentage
+            "mFC38" mFC38 "mFC40" mFC40 "mFC4C" mFC4C "mGuardWaterwayPercentage" mGuardWaterwayPercentage
+            "mFC3C" mFC3C "mFC48" mFC48 "mFC54" mFC54 "mTownGuardPercentage" mTownGuardPercentage
+            "mComputerAggression" mComputerAggression "mDMEarlyAttackScale" mDMEarlyAttackScale
+            "mSpecializedUnitChance" mSpecializedUnitChance "mRPSSelectionIslands" mRPSSelectionIslands
+            "mNavalUnitWeight" mNavalUnitWeight "mAirUnitWeight" mAirUnitWeight
+            "mSiegeWeaponPercentage" mSiegeWeaponPercentage
     };
     /// The buildings' `m<Building>Max` and `mUnitsPer<Building>`, and the unit type of the golden's second copy.
     const BUILDINGS: [([(&str, LongField); 2], u32); 17] = [
-        (named! { LongField: mBarracksMax mUnitsPerBarracks }, 0x22),
-        (named! { LongField: mArcheryRangeMax mUnitsPerArcheryRange }, 0x36),
-        (named! { LongField: mStableMax mUnitsPerStable }, 0x40),
-        (named! { LongField: mDockMax mUnitsPerDock }, 0x24),
-        (named! { LongField: mSiegeFactoryMax mUnitsPerSiegeFactory }, 0x3f),
-        (named! { LongField: mNavalYardMax mUnitsPerNavalYard }, 0x41),
-        (named! { LongField: mAirportMax mUnitsPerAirport }, 0x42),
-        (named! { LongField: mCyberFactoryMax mUnitsPerCyberFactory }, 0x45),
-        (named! { LongField: mUniversityMax mUnitsPerUniversity }, 0x3c),
-        (named! { LongField: mTempleMax mUnitsPerTemple }, 0x27),
-        (named! { LongField: mHospitalMax mUnitsPerHospital }, 0x3e),
-        (named! { LongField: mGranaryMax mUnitsPerGranary }, 0x2a),
-        (named! { LongField: mCyberLabMax mUnitsPerCyberLab }, 0x24a),
-        (named! { LongField: mSpaceDockMax mUnitsPerSpaceDock }, 0x2d8),
-        (named! { LongField: mTowerMax mUnitsPerTower }, 0x2f),
-        (named! { LongField: mTankFactoryMax mUnitsPerTankFactory }, 0x44),
-        (named! { LongField: mAntiAirMax mUnitsPerAntiAirBuilding }, 0x91),
+        (named! { LongField: "mBarracksMax" mBarracksMax "mUnitsPerBarracks" mUnitsPerBarracks }, 0x22),
+        (named! { LongField: "mArcheryRangeMax" mArcheryRangeMax "mUnitsPerArcheryRange" mUnitsPerArcheryRange }, 0x36),
+        (named! { LongField: "mStableMax" mStableMax "mUnitsPerStable" mUnitsPerStable }, 0x40),
+        (named! { LongField: "mDockMax" mDockMax "mUnitsPerDock" mUnitsPerDock }, 0x24),
+        (named! { LongField: "mSiegeFactoryMax" mSiegeFactoryMax "mUnitsPerSiegeFactory" mUnitsPerSiegeFactory }, 0x3f),
+        (named! { LongField: "mNavalYardMax" mNavalYardMax "mUnitsPerNavalYard" mUnitsPerNavalYard }, 0x41),
+        (named! { LongField: "mAirportMax" mAirportMax "mUnitsPerAirport" mUnitsPerAirport }, 0x42),
+        (named! { LongField: "mCyberFactoryMax" mCyberFactoryMax "mUnitsPerCyberFactory" mUnitsPerCyberFactory }, 0x45),
+        (named! { LongField: "mUniversityMax" mUniversityMax "mUnitsPerUniversity" mUnitsPerUniversity }, 0x3c),
+        (named! { LongField: "mTempleMax" mTempleMax "mUnitsPerTemple" mUnitsPerTemple }, 0x27),
+        (named! { LongField: "mHospitalMax" mHospitalMax "mUnitsPerHospital" mUnitsPerHospital }, 0x3e),
+        (named! { LongField: "mGranaryMax" mGranaryMax "mUnitsPerGranary" mUnitsPerGranary }, 0x2a),
+        (named! { LongField: "mCyberLabMax" mCyberLabMax "mUnitsPerCyberLab" mUnitsPerCyberLab }, 0x24a),
+        (named! { LongField: "mSpaceDockMax" mSpaceDockMax "mUnitsPerSpaceDock" mUnitsPerSpaceDock }, 0x2d8),
+        (named! { LongField: "mTowerMax" mTowerMax "mUnitsPerTower" mUnitsPerTower }, 0x2f),
+        (named! { LongField: "mTankFactoryMax" mTankFactoryMax "mUnitsPerTankFactory" mUnitsPerTankFactory }, 0x44),
+        (named! { LongField: "mAntiAirMax" mAntiAirMax "mUnitsPerAntiAirBuilding" mUnitsPerAntiAirBuilding }, 0x91),
     ];
     /// A golden value: a `long` or the bits of a `float` (any NaN one value).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

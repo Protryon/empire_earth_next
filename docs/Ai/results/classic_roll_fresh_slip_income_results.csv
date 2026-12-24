@@ -1,0 +1,7 @@
+study,base,policy,method,maps,pairs,mean,median_map,median_pair,above,below,positive,negative,low,high
+slip,home,slip,normal,8,32,128.3438,-331.625,0.0,2,5,11,10,-1411.8214,1994.9286
+slip,home,slip,victims,8,32,539.2812,-242.375,0.0,2,5,11,10,-1076.1071,2396.7143
+slip,home,slip,flow_half,8,32,-816.2188,-243.125,0.0,2,5,7,14,-1599.2857,476.8929
+slip,home,slip,flow_free,8,32,-1760.7812,-406.0,0.0,2,5,8,13,-2392.5714,-1041.1429
+slip,home,slip,stock_half,8,32,-768.5156,-243.125,0.0,2,5,7,14,-1540.4821,533.2857
+slip,home,slip,stock_free,8,32,-1665.375,-406.0,0.0,2,5,8,13,-2274.9643,-928.3571
