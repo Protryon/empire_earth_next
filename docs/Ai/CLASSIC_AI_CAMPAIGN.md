@@ -16,6 +16,13 @@ worker deaths, metal income, military trade and army left.
 The repeat of the Horseman preference was worse on all
 but one of the 14 draws replacing a Simple Bowman.
 
+[Discounting food on both sides](CLASSIC_CITIZEN_VALUES.md)
+changed the sign of one mean in 16 tests. Even free
+replacements for well-fed citizens left every negative
+average negative. The reinforcement trial went from +171
+to −248 because the enemy also had enough food to replace
+many workers.
+
 On [other maps](CLASSIC_DEFENSE_RETESTS.md) the half-income
 rule left 6.6 more troops on average, four on the median
 map. The early reduction in citizen deaths did not repeat.
