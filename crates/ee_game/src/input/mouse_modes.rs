@@ -13,6 +13,7 @@
 //! host).
 
 use crate::rts::mouse::PointerShape;
+use ee_sim::ids::FamilyId;
 
 use crate::hud::hud_ctl::EeScreensPoint;
 use crate::hud::main_form::*;
@@ -132,7 +133,7 @@ pub(crate) trait MouseHost: FormHost {
     /// Another player's unit, the current player's enemy, seen (`EEIsSeenBy(unit, player, true)`).
     fn picked_hostile_seen(&mut self, world: &mut World) -> bool;
     /// Its class's `family`.
-    fn picked_family(&mut self, world: &mut World) -> i64;
+    fn picked_family(&mut self, world: &mut World) -> FamilyId;
     fn picked_can_be_attacked(&mut self, world: &mut World) -> bool;
     fn picked_is_wall(&mut self, world: &mut World) -> bool;
     fn picked_position(&mut self, world: &mut World) -> [i64; 2];
@@ -148,7 +149,7 @@ pub(crate) trait MouseHost: FormHost {
     /// The first unit's complex unit has the same player.
     fn picked_same_player(&mut self, world: &mut World) -> bool;
     /// `EEDamageFactor(family, column)`.
-    fn damage_factor(&mut self, family: i64, column: i64, world: &mut World) -> f32;
+    fn damage_factor(&mut self, family: FamilyId, column: i64, world: &mut World) -> f32;
 
     // ---- the first selected unit
 

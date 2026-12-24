@@ -10,6 +10,7 @@ use ee_sim::ids::TechnologyId;
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::PathRequestId;
@@ -1033,13 +1034,13 @@ fn a_gate_requires_a_static_pass_mask_while_the_search_is_pending() {
                 StormSector {
                     center: point,
                     location: point,
-                    kind: if i == 26 { 14 } else { 1 },
+                    kind: if i == 26 { TileKind::Gate } else { TileKind::Land },
                     neighbors: if i == 35 { &[] } else { next },
                 }
             })
             .collect();
         StormTerrain {
-            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 5, y: 5 }] }],
+            continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 5, y: 5 }] }],
             sectors: &nodes,
             grid: &(1..=36).collect::<Vec<_>>(),
         }

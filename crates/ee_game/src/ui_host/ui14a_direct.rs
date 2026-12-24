@@ -7,6 +7,7 @@
 
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     CalamityId, ClassId, PlayerHandle, PlayerId, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle, UnitHandleKey,
     UnitId,
@@ -380,8 +381,8 @@ pub(crate) fn ib_class_air_base(unit: UnitHandle, sim_world: &ee_sim::World) -> 
 pub(crate) fn ib_class_paratrooper_bomber(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
     class_read(unit, |class| class.is_paratrooper_bomber, sim_world)
 }
-pub(crate) fn ib_class_family(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
-    class_read(unit, |class| class.family, sim_world) as i64
+pub(crate) fn ib_class_family(unit: UnitHandle, sim_world: &ee_sim::World) -> FamilyId {
+    class_read(unit, |class| class.family, sim_world)
 }
 
 // ---- the mini map's and the events' sends
@@ -489,13 +490,13 @@ pub(crate) fn sb_count_queued(
 
 // ---- the button objects (`EEButtonObject`: a view of gamecpp db_media.rs `EeGameButton`)
 
-/// `EEButtonObject::Get(index)` (NULL past the table).
-fn button_at(index: u32) -> usize {
-    crate::gamecpp::database::data().button_handle(index as usize)
+/// `EEButtonObject::Get(index)`.
+fn button_at(index: u32) -> Option<ee_sim::ids::ButtonHandle> {
+    ee_sim::ids::ButtonHandle::from_index(&crate::gamecpp::database::data(), i32::try_from(index).ok()?)
 }
 use crate::ui_runtime::uit_direct::button_fields;
 pub(crate) fn mg_button_exists(index: u32) -> bool {
-    button_at(index) != 0
+    button_at(index).is_some()
 }
 /// The button's place on the panel (0 without the button).
 pub(crate) fn mg_button_position(index: u32) -> i64 {
@@ -513,7 +514,7 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
         CommandTarget::Command(command) => button_at(command.button()),
         CommandTarget::Research(research) => {
             let node = tt::get(current_tree(sim_world), research.technology, sim_world)?;
-            tt::button(node, sim_world) as usize
+            tt::button(node, sim_world)
         }
     };
     button_fields(object).map(|button| button.id)
@@ -881,7 +882,7 @@ pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: boo
 use crate::tech_tree::objects as tt;
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()`.
-fn current_tree(sim_world: &ee_sim::World) -> usize {
+fn current_tree(sim_world: &ee_sim::World) -> Option<ee_sim::ids::TechTreeId> {
     tt::player_tree(r::current_player_in(sim_world), sim_world)
 }
 pub(crate) fn mg_node_available(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
@@ -905,7 +906,11 @@ pub(crate) fn sbt_node_contains(node: TechNodeId, unit: ClassId, sim_world: &ee_
     sim_world.tech().node_data(node).expect("a loaded tech node's data").contains_class(unit.raw().into())
 }
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
-fn tree_node(tree: usize, technology: TechnologyId, sim_world: &ee_sim::World) -> ee_sim::ids::TechNodeId {
+fn tree_node(
+    tree: ee_sim::ids::TechTreeId,
+    technology: TechnologyId,
+    sim_world: &ee_sim::World,
+) -> ee_sim::ids::TechNodeId {
     tt::get(tree, technology, sim_world).expect("the tree's tech node")
 }
 /// `mBuildGate.mWallType = the node's first unit class`.
@@ -917,17 +922,16 @@ pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead, sim_world: &ee_sim
     }
 }
 pub(crate) fn sh_tree_depends(
-    tree: usize,
+    tree: ee_sim::ids::TechTreeId,
     technology: TechnologyId,
     on: TechnologyId,
     sim_world: &ee_sim::World,
 ) -> bool {
-    let tree = tt::live_tree(tree);
     tt::tree_depends(tree, (technology, on), sim_world)
 }
 pub(crate) fn sh_tree_set_obsoleted(
     owner: &crate::sim_world::WorldCell,
-    tree: usize,
+    tree: ee_sim::ids::TechTreeId,
     technology: TechnologyId,
     obsoleted: bool,
     sim_world: &mut ee_sim::World,
@@ -940,10 +944,18 @@ pub(crate) fn sh_tree_set_obsoleted(
     );
 }
 /// `tree->Get(technology)->mEpoch <= tree->mCurrentEpoch`.
-pub(crate) fn sh_tree_epoch_reached(tree: usize, technology: TechnologyId, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn sh_tree_epoch_reached(
+    tree: ee_sim::ids::TechTreeId,
+    technology: TechnologyId,
+    sim_world: &ee_sim::World,
+) -> bool {
     tt::nf(tree_node(tree, technology, sim_world), sim_world).epoch as i64 <= tt::current_epoch(tree, sim_world)
 }
-pub(crate) fn sh_tree_obsoleted(tree: usize, technology: TechnologyId, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn sh_tree_obsoleted(
+    tree: ee_sim::ids::TechTreeId,
+    technology: TechnologyId,
+    sim_world: &ee_sim::World,
+) -> bool {
     tt::nf(tree_node(tree, technology, sim_world), sim_world).scen_editor_obsoleted
 }
 pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead, sim_world: &ee_sim::World) {

@@ -210,7 +210,7 @@ pub struct UnitSetTable {
 /// The family of unit type `t`'s class (`gUnitClassTable[t]->mFamily`).
 #[cfg(not(test))]
 fn family_of_in(classes: &UnitClassTable, t: ClassId) -> Option<u32> {
-    classes.get(t).map(|c| c.fields.family)
+    classes.get(t).map(|c| c.fields.family.raw().cast_unsigned())
 }
 
 #[cfg(test)]
@@ -523,7 +523,7 @@ mod tests {
         let records = [record(1, &[], &[], 1, 0), record(2, &[], &[12], 0, 0)];
         ReplaceSets(&records).apply_in(&mut world);
         assert!(contains_in(&world, 0, ClassId::new(12)));
-        assert_eq!(world.unit_classes().damage_factor(1, 0), 1.0);
+        assert_eq!(world.unit_classes().damage_factor(crate::ids::FamilyId::new(1), 0), 1.0);
         assert!(!contains_in(&world, 0, ClassId::new(14)));
         DamageTables::default().apply_in(&mut world);
         assert!(contains_in(&world, 0, ClassId::new(12)));

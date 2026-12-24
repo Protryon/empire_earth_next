@@ -5,6 +5,7 @@ use crate::database::UNITS;
 use crate::table::Serial;
 use crate::things::{whole_list, Arg, Done, RowRef, Things};
 use ee_data::ids::ClassId;
+use ee_data::unit_category::EEUnitCategory;
 use ee_data::unit_roles::{Role, Roles, SetRoles};
 use std::collections::BTreeMap;
 
@@ -21,7 +22,7 @@ pub struct DeclaredRoles {
 impl DeclaredRoles {
     /// The roles of a unit type of a category: the mods', or those the rules give it.
     /// A row without a unit type is no class, and has none.
-    fn of(&self, unit_type: Option<ClassId>, category: u32) -> Roles {
+    fn of(&self, unit_type: Option<ClassId>, category: Option<EEUnitCategory>) -> Roles {
         let of = |t| self.by_type.get(&t).copied().unwrap_or_else(|| Roles::given(t, category));
         unit_type.map(of).unwrap_or_default()
     }
@@ -29,9 +30,12 @@ impl DeclaredRoles {
 
 impl Things {
     /// The unit type of a unit's row and its category.
-    fn unit_kind(&mut self, row: RowRef) -> Done<(Option<ClassId>, u32)> {
+    fn unit_kind(&mut self, row: RowRef) -> Done<(Option<ClassId>, Option<EEUnitCategory>)> {
         let (t, place) = self.at(row)?;
-        Ok((ClassId::from_record(t.number(place, "mUnitType") as i32), t.number(place, "mCategory") as u32))
+        Ok((
+            ClassId::from_record(t.number(place, "mUnitType") as i32),
+            EEUnitCategory::from_id(t.number(place, "mCategory") as u32),
+        ))
     }
 
     /// `unit "Farm".roles`, in the roles' order.
@@ -58,7 +62,8 @@ impl Things {
                 && units.rows[i].serial != row.serial
                 && ClassId::from_record(units.number(i, "mUnitType") as i32) == Some(unit_type)
         });
-        let others: Vec<_> = others.map(|i| (units.row_name(i), units.number(i, "mCategory") as u32)).collect();
+        let category = |i| EEUnitCategory::from_id(units.number(i, "mCategory") as u32);
+        let others: Vec<_> = others.map(|i| (units.row_name(i), category(i))).collect();
         let differs = |category| self.declared.roles.of(Some(unit_type), category) != roles;
         if let Some((name, _)) = others.iter().find(|(_, category)| differs(*category)) {
             return Err(format!(

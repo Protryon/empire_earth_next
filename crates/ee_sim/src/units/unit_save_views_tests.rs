@@ -32,7 +32,7 @@ fn ids_from_pointer_members() {
     let tclass_id = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(tclass_id, tclass);
     world.units_mut().get_mut(transport_id).unwrap().unit.unit_class = Some(tclass_id);
-    let (_, herd) = world.areas_mut().alloc_herd(0);
+    let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
     world.areas_mut().herd_fields_mut(herd).unwrap().id = 321;
     {
         let u = world.units_mut().get_mut(u_id).unwrap();

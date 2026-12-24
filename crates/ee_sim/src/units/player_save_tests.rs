@@ -661,6 +661,18 @@ fn counts_past_the_arrays_read_into_a_scratch_word() {
     assert_eq!(h.input.len(), 13);
 }
 
+#[test]
+fn more_air_traffic_than_a_player_has_is_an_error() {
+    let sim_world = &mut crate::World::new();
+    let (mut file, _) = saved(0, 280, &sample(), sim_world);
+    let count = file.iter().position(|x| *x == Tok::Obj("air", 0)).unwrap() - 1;
+    assert_eq!(file[count], Tok::U(4));
+    file[count] = Tok::U(5);
+    let (r, _, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
+    assert_ne!(r, 0);
+    assert_eq!(h.input.front(), Some(&Tok::Obj("air", 0)));
+}
+
 /// File words and calls made during a unit transfer.
 #[derive(Default)]
 struct UnitIo {

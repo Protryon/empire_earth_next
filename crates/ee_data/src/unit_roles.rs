@@ -9,36 +9,7 @@ use std::ffi::CStr;
 
 use crate::ids::ClassId;
 use crate::known::unit as known;
-
-/// The numbers of dbobjects' categories (`EEUnitCategory`).
-mod category {
-    pub const AMBIENT: u32 = 0;
-    pub const RESOURCE: u32 = 1;
-    pub const BUILDING: u32 = 2;
-    pub const AIRPLANE: u32 = 3;
-    pub const NAVAL: u32 = 4;
-    pub const PROJECTILE: u32 = 9;
-    pub const SUBMERGED_NAVAL: u32 = 0xa;
-    pub const BOMB: u32 = 0xb;
-    pub const MISSILE: u32 = 0xc;
-    pub const LAND_PRIEST: u32 = 0xd;
-    pub const NAVAL_PRIEST: u32 = 0xe;
-    pub const HELICOPTER_TRANSPORT: u32 = 0x11;
-    pub const NAVAL_TRANSPORT: u32 = 0x12;
-    pub const BUILDING19: u32 = 0x13;
-    pub const TORPEDO: u32 = 0x14;
-    pub const NAVAL_BUILDING: u32 = 0x15;
-    pub const NAVAL_CITIZEN: u32 = 0x16;
-    pub const MINING_BUILDING: u32 = 0x18;
-    pub const GATE: u32 = 0x19;
-    pub const HELICOPTER_PRIEST: u32 = 0x1a;
-    pub const FORTRESS: u32 = 0x1d;
-    pub const BUILDING_PRIEST: u32 = 0x1e;
-    pub const SPACESHIP: u32 = 0x1f;
-    pub const SPACE_BUILDING: u32 = 0x20;
-    pub const SPACE_TRANSPORT: u32 = 0x21;
-    pub const PLANET_SPACESHIP: u32 = 0x22;
-}
+use crate::unit_category::EEUnitCategory;
 
 macro_rules! roles {
     ($($(#[$doc:meta])* $role:ident = $name:literal;)*) => {
@@ -132,73 +103,85 @@ impl Role {
     }
 
     /// Whether a unit type has the role: by the list a mod gave it, else as the game gives it.
-    pub fn is_of(self, set: Option<Roles>, unit_type: ClassId, category: u32) -> bool {
+    pub fn is_of(self, set: Option<Roles>, unit_type: ClassId, category: Option<EEUnitCategory>) -> bool {
         set.map_or_else(|| self.is_given(unit_type, category), |roles| roles.has(self))
     }
 
-    /// Whether the game gives units of the type and category the role.
-    pub fn is_given(self, unit_type: ClassId, category: u32) -> bool {
-        use self::category as c;
+    /// Whether the game gives units of the type and category the role. Without a category, only the type counts.
+    pub fn is_given(self, unit_type: ClassId, category: Option<EEUnitCategory>) -> bool {
+        use EEUnitCategory::*;
         match self {
             Role::Farm => matches!(unit_type, known::B_FARM | known::B_ROBOTIC_FARM),
-            Role::Airplane => matches!(category, c::AIRPLANE | c::PLANET_SPACESHIP),
+            Role::Airplane => matches!(category, Some(kUnitCategoryAirplane | kUnitCategoryPlanetSpaceship)),
             Role::Priest => {
-                matches!(category, c::LAND_PRIEST | c::NAVAL_PRIEST | c::HELICOPTER_PRIEST | c::BUILDING_PRIEST)
+                matches!(
+                    category,
+                    Some(
+                        kUnitCategoryLandPriest
+                            | kUnitCategoryNavalPriest
+                            | kUnitCategoryHelicopterPriest
+                            | kUnitCategoryBuildingPriest
+                    )
+                )
             }
             Role::PlayerMissile | Role::DiesWithoutEffects => unit_type == known::CP_ICBM,
             Role::StoresMissiles => unit_type == known::CP_MISSILE_BASE,
             Role::UnloadsAnywhere => unit_type == known::B_TELEPORTER,
             Role::ActsAtHealRange => unit_type == known::X04_ROMAN_LEGIONNAIRE,
             Role::ShoreSite => {
-                matches!(unit_type, known::B_DOCK | known::B_NAVY_YARD) || Role::OrbitsPlanet.is_given(unit_type, 0)
+                matches!(unit_type, known::B_DOCK | known::B_NAVY_YARD) || Role::OrbitsPlanet.is_given(unit_type, None)
             }
             Role::FoodDropSite => {
                 matches!(unit_type, known::B_GRANARY_IMPROVED | known::B_GRANARY | known::B_ROBOTIC_FARM)
             }
             Role::NotLandFavorite => matches!(
                 category,
-                c::AMBIENT
-                    | c::RESOURCE
-                    | c::BUILDING
-                    | c::AIRPLANE
-                    | c::NAVAL
-                    | c::PROJECTILE
-                    | c::SUBMERGED_NAVAL
-                    | c::BOMB
-                    | c::MISSILE
-                    | c::NAVAL_PRIEST
-                    | c::HELICOPTER_TRANSPORT
-                    | c::NAVAL_TRANSPORT
-                    | c::BUILDING19
-                    | c::TORPEDO
-                    | c::NAVAL_BUILDING
-                    | c::NAVAL_CITIZEN
-                    | c::MINING_BUILDING
-                    | c::GATE
-                    | c::SPACESHIP
-                    | c::SPACE_BUILDING
-                    | c::SPACE_TRANSPORT
-                    | c::PLANET_SPACESHIP
+                Some(
+                    kUnitCategoryAmbient
+                        | kUnitCategoryResource
+                        | kUnitCategoryBuilding
+                        | kUnitCategoryAirplane
+                        | kUnitCategoryNaval
+                        | kUnitCategoryProjectile
+                        | kUnitCategorySubmergedNaval
+                        | kUnitCategoryBomb
+                        | kUnitCategoryMissile
+                        | kUnitCategoryNavalPriest
+                        | kUnitCategoryHelicopterTransport
+                        | kUnitCategoryNavalTransport
+                        | kUnitCategoryBuilding19
+                        | kUnitCategoryTorpedo
+                        | kUnitCategoryNavalBuilding
+                        | kUnitCategoryNavalCitizen
+                        | kUnitCategoryMiningBuilding
+                        | kUnitCategoryGate
+                        | kUnitCategorySpaceship
+                        | kUnitCategorySpaceBuilding
+                        | kUnitCategorySpaceTransport
+                        | kUnitCategoryPlanetSpaceship
+                )
             ),
             Role::FliesStraight => unit_type == known::METEOR,
             Role::NotPushedAside => matches!(
                 category,
-                c::AMBIENT
-                    | c::BUILDING
-                    | c::AIRPLANE
-                    | c::PROJECTILE
-                    | c::SUBMERGED_NAVAL
-                    | c::BOMB
-                    | c::MISSILE
-                    | c::BUILDING19
-                    | c::TORPEDO
-                    | c::MINING_BUILDING
-                    | c::GATE
-                    | c::FORTRESS
-                    | c::BUILDING_PRIEST
-                    | c::PLANET_SPACESHIP
+                Some(
+                    kUnitCategoryAmbient
+                        | kUnitCategoryBuilding
+                        | kUnitCategoryAirplane
+                        | kUnitCategoryProjectile
+                        | kUnitCategorySubmergedNaval
+                        | kUnitCategoryBomb
+                        | kUnitCategoryMissile
+                        | kUnitCategoryBuilding19
+                        | kUnitCategoryTorpedo
+                        | kUnitCategoryMiningBuilding
+                        | kUnitCategoryGate
+                        | kUnitCategoryFortress
+                        | kUnitCategoryBuildingPriest
+                        | kUnitCategoryPlanetSpaceship
+                )
             ),
-            Role::TravelsBetweenPlanets => category == c::PLANET_SPACESHIP,
+            Role::TravelsBetweenPlanets => category == Some(kUnitCategoryPlanetSpaceship),
             Role::SpacedFromOwnKind | Role::ShowsRangeCircle => unit_type == known::B_PRIEST_TOWER,
             Role::EntersNavyYards => unit_type == known::A_CATALINA,
             Role::StartsFullPower => unit_type == known::INF10_RADIO_MAN,
@@ -241,7 +224,7 @@ pub struct Roles(u32);
 
 impl Roles {
     /// The game's for a unit type.
-    pub fn given(unit_type: ClassId, category: u32) -> Self {
+    pub fn given(unit_type: ClassId, category: Option<EEUnitCategory>) -> Self {
         Role::ALL.iter().copied().filter(|role| role.is_given(unit_type, category)).collect()
     }
 
@@ -280,7 +263,7 @@ mod tests {
 
     #[test]
     fn the_games_roles_go_by_type_and_category() {
-        let names = |t, c| Roles::given(t, c).iter().map(Role::name).collect::<Vec<_>>();
+        let names = |t, c| Roles::given(t, EEUnitCategory::from_id(c)).iter().map(Role::name).collect::<Vec<_>>();
         let always = ["sinks_on_death", "regrows"];
         let farm = ["farm", "food_drop_site", "leaves_units_in_footprint"];
         let robotic = names(known::B_ROBOTIC_FARM, 6);

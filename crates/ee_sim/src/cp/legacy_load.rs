@@ -188,9 +188,10 @@ fn skip_sub_group(f: &mut SaveFile) -> i32 {
     let (r, count) = f.read_ulong(0);
     if r == OK {
         for _ in 0..count {
-            if f.read_long(0).0 == OK {
-                skip_sub_group_unit(f);
+            if f.read_long(0).0 != OK {
+                break;
             }
+            skip_sub_group_unit(f);
         }
     }
     let r = skip_list(f, |f| {

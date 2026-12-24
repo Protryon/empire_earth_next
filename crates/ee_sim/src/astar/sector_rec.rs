@@ -10,6 +10,7 @@
 
 use crate::astar::area_geom::EeHullRect;
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::TileKind;
 use crate::ids::AreaHandle;
 
 /// One sub sector of a sector (`mSubSectors`' entry).
@@ -72,7 +73,7 @@ pub struct EeAStarSubSectorRecord {
     pub path_area_id: u16,
     pub id: u16,
     /// `kind`: the tile kind
-    pub kind: i32,
+    pub kind: Option<TileKind>,
     /// `player_id`
     pub player_id: i32,
     /// `mIsStale`: its path area is being repaired
@@ -212,7 +213,7 @@ impl EeAStarSubSectorRecord {
             continent_id: 0,
             path_area_id: 0,
             id: 0,
-            kind: 0,
+            kind: None,
             player_id: 0,
             is_stale: false,
         }

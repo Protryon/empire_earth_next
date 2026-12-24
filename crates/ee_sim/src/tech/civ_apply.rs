@@ -393,9 +393,8 @@ impl PopulationChange {
 
 /// Compute one change from the most recent class and player upgrade.
 pub(super) fn stat_step(apply: &CivApply, mut s: EeTechCivStats, value: f32) -> StatStep {
-    let category = s.class_category as i32;
-    if (apply.only_category >= 0 && category != apply.only_category)
-        || (apply.except_category >= 0 && category == apply.except_category)
+    if apply.only_category.is_some_and(|only| only != s.class_category)
+        || apply.except_category == Some(s.class_category)
     {
         return StatStep::Skip;
     }

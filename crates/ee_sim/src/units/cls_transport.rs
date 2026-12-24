@@ -18,6 +18,7 @@
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::astar::cm_query::PathRegion;
+use crate::astar::kinds::ContinentCategory;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, ClassId, PlayerHandle, TileHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
@@ -32,10 +33,6 @@ use ee_data::known;
 
 /// The categories, unit types, terrains, movement bits and continent categories the bodies test (the C++ enums).
 pub mod k {
-    pub const TR_CONTINENT_LAND: u8 = 1;
-    pub const TR_CONTINENT_WATER: u8 = 2;
-    pub const TR_CONTINENT_CLIFF: u8 = 3;
-    pub const TR_CONTINENT_SPACE: u8 = 4;
     /// `EEGetPathLengthTo`'s "no path"
     pub const TR_NO_PATH: f32 = 10000.0;
     /// the off-map tile
@@ -71,7 +68,7 @@ pub trait TransportMap {
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
     fn continent_at(&mut self, x: i32, y: i32) -> Option<AreaHandle>;
     fn continent_number(&mut self, continent: Option<AreaHandle>) -> u16;
-    fn continent_category(&mut self, continent: Option<AreaHandle>) -> u8;
+    fn continent_category(&mut self, continent: Option<AreaHandle>) -> Option<ContinentCategory>;
     fn continent_by_id(&mut self, id: u16) -> Option<AreaHandle>;
     fn continent_of(&mut self, tile: Tile, kind: PathRegion) -> u16;
     fn continent_link(&mut self, row: u16, column: u16) -> bool;
@@ -375,7 +372,7 @@ fn region_can_unload_at<H: TransportMap + ?Sized>(
     transport: Option<UnitHandle>,
     x: i32,
     y: i32,
-    region: u8,
+    region: ContinentCategory,
     sim_world: &crate::World,
 ) -> bool {
     let Some(tile) = h.map_tile(x, y, sim_world) else { return false };
@@ -393,11 +390,11 @@ fn region_can_unload_at<H: TransportMap + ?Sized>(
     let mut result = transport_can_unload_at(h, x, y, sim_world);
     if result {
         let category = h.continent_category(from);
-        if category == TR_CONTINENT_LAND {
+        if category == Some(ContinentCategory::Land) {
             let to_id = h.continent_number(to);
             let from_id = h.continent_number(from);
             result = continents_connect(h, from_id, to_id);
-        } else if category == region {
+        } else if category == Some(region) {
             let from_id = h.continent_number(from);
             let to_id = h.continent_number(to);
             result = h.continent_link(from_id, to_id);
@@ -439,10 +436,10 @@ pub fn can_unload_at<H: TransportMap + ?Sized>(
         return land_can_unload_at(h, transport, x, y, sim_world);
     }
     if kinds.is(ClassKinds::NAVAL_TRANSPORT) {
-        return region_can_unload_at(h, transport, x, y, TR_CONTINENT_WATER, sim_world);
+        return region_can_unload_at(h, transport, x, y, ContinentCategory::Water, sim_world);
     }
     if kinds.is(ClassKinds::SPACE_TRANSPORT) {
-        return region_can_unload_at(h, transport, x, y, TR_CONTINENT_SPACE, sim_world);
+        return region_can_unload_at(h, transport, x, y, ContinentCategory::Space, sim_world);
     }
     if kinds.is(ClassKinds::TRANSPORT) {
         return transport_can_unload_at(h, x, y, sim_world);
@@ -462,7 +459,8 @@ pub fn continents_connect<H: TransportMap + ?Sized>(h: &mut H, from: u16, to: u1
             }
             let continent = h.continent_by_id(id);
             result = continent.is_some()
-                && (id == to || (h.continent_category(continent) != TR_CONTINENT_CLIFF && h.continent_link(to, id)));
+                && (id == to
+                    || (h.continent_category(continent) != Some(ContinentCategory::Cliff) && h.continent_link(to, id)));
         }
     }
     result
@@ -807,7 +805,7 @@ pub fn best_shore_tile<H: TransportMap + ?Sized>(
     let mut tiles: Vec<Tile> = Vec::new();
     *out = [TR_NONE, TR_NONE];
     if from_c.is_some() {
-        if from_id != 0 && h.continent_category(to_c) == TR_CONTINENT_LAND {
+        if from_id != 0 && h.continent_category(to_c) == Some(ContinentCategory::Land) {
             tiles = h.shore_in_region(to_c, from_id, kind);
             id = h.continent_number(to_c);
             let from_number = h.continent_number(from_c);
@@ -818,12 +816,12 @@ pub fn best_shore_tile<H: TransportMap + ?Sized>(
                     scan_shore(h, &t, &tiles, to_area, from, target, restrict, out, sim_world);
                 }
             }
-        } else if to_id != 0 && h.continent_category(from_c) == TR_CONTINENT_LAND {
+        } else if to_id != 0 && h.continent_category(from_c) == Some(ContinentCategory::Land) {
             tiles = h.shore_in_region(to_c, to_id, kind);
             id = h.continent_number(to_c);
         } else {
             let mut source = None;
-            if to_id == 0 && h.continent_category(from_c) == TR_CONTINENT_LAND {
+            if to_id == 0 && h.continent_category(from_c) == Some(ContinentCategory::Land) {
                 source = from_c;
                 id = if to_c.is_none() { 0 } else { h.continent_number(to_c) };
             } else if to_c.is_some() {

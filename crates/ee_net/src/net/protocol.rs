@@ -1,5 +1,5 @@
 //! The game's one network protocol, TCP/IP (`NEProtocol`): the plug-in (`ee_net_tcp`) over the socket layer of the
-//! current network session. The game starts it once ([`initialize`]); a session's server or client asks for the
+//! current network session. The game starts it once ([`Protocol::start`]) and owns it; a session's server or client asks for the
 //! session's plug-in ([`Protocol::begin_session`]) and keeps it, with the connections and the server it opened, for
 //! as long as it lives.
 
@@ -62,8 +62,8 @@ fn deactivate(plugin: &Plugin) {
 }
 
 impl Protocol {
-    /// The protocol over the LAN's sockets on `runtime`.
-    fn start(runtime: NetHandle) -> Result<Self, Unusable> {
+    /// `NEInitialize`: the protocol over the LAN's sockets on `runtime`. Its owner calls [`Self::stop`] at the end.
+    pub fn start(runtime: NetHandle) -> Result<Self, Unusable> {
         let sockets = runtime.clone();
         Self::over(runtime, Box::new(move || Box::new(TokioHost::new(sockets.clone()))))
     }
@@ -132,33 +132,20 @@ impl Protocol {
         }
     }
 
-    /// Ends the protocol: its plug-in deactivated.
-    fn stop(&self) {
-        deactivate(&self.plugin());
-    }
-}
-
-/// The game's protocol, between [`initialize`] and [`shutdown`]. The one process-wide value of the network engine:
-/// the engine's shutdown list, the lobby's launch and the LLM calls reach it without a session.
-static PROTOCOL: Mutex<Option<Arc<Protocol>>> = Mutex::new(None);
-
-/// `NEInitialize`: the protocol started on `runtime`. The game's shutdown calls [`shutdown`].
-pub fn initialize(runtime: NetHandle) -> Result<(), Unusable> {
-    let protocol = Protocol::start(runtime)?;
-    *PROTOCOL.lock() = Some(Arc::new(protocol));
-    Ok(())
-}
-
-/// The game's protocol; `None` before [`initialize`] and after [`shutdown`].
-pub fn current() -> Option<Arc<Protocol>> {
-    PROTOCOL.lock().clone()
-}
-
-/// `NEShutdown`.
-pub fn shutdown() {
-    let ended = PROTOCOL.lock().take();
-    if let Some(protocol) = ended {
-        protocol.stop();
+    /// `NEShutdown`: the current plug-in deactivated. A chosen host is let go too, since its relay sends what is still
+    /// queued and closes when it is dropped, and the protocol's owner may never drop it.
+    pub fn stop(&self) {
+        let (old, unused, was_chosen) = {
+            let mut session = self.session.lock();
+            (session.plugin.clone(), session.next.take(), std::mem::take(&mut session.chosen))
+        };
+        drop(unused);
+        if was_chosen {
+            let plugin = Arc::new(Tcp::new((self.lan)()));
+            let chosen = std::mem::replace(&mut self.session.lock().plugin, plugin);
+            drop(chosen);
+        }
+        deactivate(&old);
     }
 }
 
@@ -289,6 +276,22 @@ pub(crate) mod tests {
         assert!(!protocol.plugin().is_valid());
         protocol.stop();
         assert_eq!(take(&log), ["lan1 cleanup"]);
+    }
+
+    #[test]
+    fn stopping_lets_the_chosen_hosts_go() {
+        let runtime = NetRuntime::new().unwrap();
+        let (protocol, log) = protocol(&runtime, true);
+        let protocol = protocol.unwrap();
+        protocol.select_next_host(fake("relay", true, &log));
+        drop(protocol.begin_session());
+        protocol.select_next_host(fake("next relay", true, &log));
+        take(&log);
+        protocol.stop();
+        assert_eq!(take(&log), ["next relay dropped", "relay cleanup", "relay dropped"]);
+        assert!(!protocol.plugin().is_valid());
+        protocol.stop();
+        assert_eq!(take(&log), [""; 0]);
     }
 
     #[test]

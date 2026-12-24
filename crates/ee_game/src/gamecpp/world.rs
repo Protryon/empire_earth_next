@@ -31,7 +31,7 @@ use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 use ee_sim::wide_text::WideText;
 
-use super::{state::Start, P};
+use super::state::Start;
 
 /// The load progress steps (a unit-local .rdata block of the original).
 const PROGRESS: [f32; 14] = [
@@ -207,19 +207,16 @@ pub fn init(sim_world: &mut ee_sim::World) {
 }
 
 /// `EEPlayer::SetGameResult(long)` (exported under its MSVC name on Windows x64 for `tools/harness/no_human_defeat.py`).
-///
-/// # Safety
-/// `player` must be a live `EEPlayer` pointer.
 #[cfg_attr(all(windows, target_arch = "x86_64"), expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
 pub fn set_player_game_result(
-    player: P,
+    player: Option<PlayerHandle>,
     state: i32,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    let Some(player) = PlayerHandle::from_raw(player) else { return };
+    let Some(player) = player else { return };
     finish_result(world_cell, ee_sim::units::game_over::SeatResult::set(player, state), sim_world);
 }
 
@@ -731,9 +728,9 @@ pub(crate) fn start_game(
     ee_sim::units::uu_cases::set_sight_updates_in(owner, true, sim_world);
     if loaded {
         let checksum = sim_world.staged_game.checksum.clone();
-        super::utilities::report_load_failure(c"Game loaded.", false, Some(&checksum), sim_world);
+        super::utilities::report_load_failure(c"Game loaded.", Some(&checksum), sim_world);
     } else {
-        super::utilities::report_load_failure(c"Game initialized.", false, None, sim_world);
+        super::utilities::report_load_failure(c"Game initialized.", None, sim_world);
     }
     if num_players(sim_world) as i64 != map_players(map(sim_world), sim_world) {
         super::map::map_set_player_count(

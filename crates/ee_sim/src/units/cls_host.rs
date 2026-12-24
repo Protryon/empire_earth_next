@@ -145,8 +145,8 @@ impl tr::TransportMap for TransportView<'_> {
     fn continent_number(&mut self, continent: Option<AreaHandle>) -> u16 {
         crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.id).unwrap_or(0)
     }
-    fn continent_category(&mut self, continent: Option<AreaHandle>) -> u8 {
-        crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.category).unwrap_or(0)
+    fn continent_category(&mut self, continent: Option<AreaHandle>) -> Option<crate::astar::kinds::ContinentCategory> {
+        crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.category).flatten()
     }
     fn continent_by_id(&mut self, id: u16) -> Option<AreaHandle> {
         let table = crate::astar::cm::EeAStarCmTable::Continents;

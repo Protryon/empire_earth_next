@@ -610,7 +610,7 @@ pub(crate) fn area_tile_in(
         |u: Option<&crate::world::Unit>| u.map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)));
     let size = source.and_then(|u| world.class(u.unit.unit_class?)).map_or(0, |c| i64::from(c.fields.tile_size));
     find_area_tile(coords(source), complex.then(|| coords(unit)), size, range, (cm.width, cm.height), |x, y| {
-        cm.category_at(world, x, y) == Some(u8::from(land))
+        cm.category_at(world, x, y) == Some(land.then_some(crate::astar::kinds::ContinentCategory::Land))
     })
 }
 

@@ -7,6 +7,7 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
+use crate::astar::kinds::ContinentCategory;
 use crate::ids::{ClassId, PlayerHandle, TownHandle, UnitHandle};
 use ee_data::known;
 
@@ -130,9 +131,6 @@ pub struct EeTownUnit {
     pub player: Option<PlayerHandle>,
 }
 
-const CONTINENT_WATER: i64 = 2;
-const CONTINENT_SPACE: i64 = 4;
-
 pub type Point = (i32, i32);
 
 /// The live world and the simulation fixtures share these town operations.
@@ -154,7 +152,7 @@ pub trait TownHost {
     fn closest_hull(&self, p: Point) -> Point;
     fn continent_at(&self, p: Point) -> u16;
     fn connected(&self, id: u16) -> Vec<u16>;
-    fn category(&self, id: u16) -> i64;
+    fn category(&self, id: u16) -> Option<ContinentCategory>;
     fn closest_points(&mut self, id: u16) -> Option<(Point, Point)>;
     fn find_patrol(&mut self, f: &mut EeTownFields);
     fn new_patrol(&mut self, f: &mut EeTownFields);
@@ -305,12 +303,12 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
                     break;
                 }
                 let category = self.h.category(id);
-                if category == CONTINENT_WATER || category == CONTINENT_SPACE {
+                if category == Some(ContinentCategory::Water) || category == Some(ContinentCategory::Space) {
                     if let Some(((x, y), (a, b))) = self.h.closest_points(id) {
                         let dx = x.wrapping_sub(a);
                         let dy = y.wrapping_sub(b);
                         let near = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= 100;
-                        if category == CONTINENT_WATER {
+                        if category == Some(ContinentCategory::Water) {
                             self.f().near_water = near;
                         } else {
                             self.f().near_map_edge = near;

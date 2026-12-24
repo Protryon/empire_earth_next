@@ -2,15 +2,8 @@
 //! and update their own fill state. The search ends when the open list is empty.
 //! Costs and estimates are constant, with no step limit or node reopening.
 
+use crate::astar::kinds::ContinentCategory;
 use crate::game_ids::TerrainType;
-
-/// `EEAIContinentCategory`.
-pub(crate) const CATEGORY_NONE: u8 = 0;
-pub(crate) const CATEGORY_LAND: u8 = 1;
-pub(crate) const CATEGORY_WATER: u8 = 2;
-pub(crate) const CATEGORY_CLIFF: u8 = 3;
-pub(crate) const CATEGORY_SPACE: u8 = 4;
-pub(crate) const CATEGORY_MAP_EDGE: u8 = 5;
 
 /// The view queries the flood goals make (`ee/EEAIAStarView.h`).
 pub trait View {
@@ -26,8 +19,8 @@ pub trait View {
 /// `EEAIAStarContinentGoal`'s fill state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarContinentFill {
-    /// `kind` (`EEAIContinentCategory`; 0 until the first tile picks it)
-    pub kind: u8,
+    /// `kind` (`None` until the first tile picks it)
+    pub kind: Option<ContinentCategory>,
     /// `mTileCount`
     pub tile_count: i32,
 }
@@ -40,28 +33,27 @@ pub fn continent_accept<V: View + ?Sized>(fill: &mut EeAStarContinentFill, view:
     }
     let terrain = view.terrain(x, y);
     let matched = match fill.kind {
-        CATEGORY_LAND => {
+        Some(ContinentCategory::Land) => {
             terrain != TerrainType::DEEP_WATER && terrain != TerrainType::CLIFF && terrain != TerrainType::SPACE
         }
-        CATEGORY_WATER => terrain == TerrainType::DEEP_WATER,
-        CATEGORY_SPACE => terrain == TerrainType::SPACE,
-        CATEGORY_CLIFF => terrain == TerrainType::CLIFF,
-        CATEGORY_MAP_EDGE => view.is_edge(x, y),
-        CATEGORY_NONE => {
+        Some(ContinentCategory::Water) => terrain == TerrainType::DEEP_WATER,
+        Some(ContinentCategory::Space) => terrain == TerrainType::SPACE,
+        Some(ContinentCategory::Cliff) => terrain == TerrainType::CLIFF,
+        Some(ContinentCategory::MapEdge) => view.is_edge(x, y),
+        None => {
             fill.kind = match terrain {
-                TerrainType::DEEP_WATER => CATEGORY_WATER,
-                TerrainType::CLIFF => CATEGORY_CLIFF,
-                TerrainType::SPACE => CATEGORY_SPACE,
-                _ => CATEGORY_LAND,
+                TerrainType::DEEP_WATER => Some(ContinentCategory::Water),
+                TerrainType::CLIFF => Some(ContinentCategory::Cliff),
+                TerrainType::SPACE => Some(ContinentCategory::Space),
+                _ => Some(ContinentCategory::Land),
             };
             if view.is_edge(x, y) {
-                fill.kind = CATEGORY_MAP_EDGE;
+                fill.kind = Some(ContinentCategory::MapEdge);
             }
             true
         }
-        _ => false,
     };
-    if matched && view.is_edge(x, y) == (fill.kind == CATEGORY_MAP_EDGE) {
+    if matched && view.is_edge(x, y) == (fill.kind == Some(ContinentCategory::MapEdge)) {
         fill.tile_count = fill.tile_count.wrapping_add(1);
         return true;
     }

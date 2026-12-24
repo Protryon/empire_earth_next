@@ -11,16 +11,6 @@ use crate::tech::nodes::EeTechTreeFields;
 use crate::tech::store;
 use crate::units::{player::PlayerQuery, player_units::Roster};
 
-/// The handle of a node passed through an integer host argument ([`TechNodeId::to_raw`]; 0 for none).
-pub fn handle(n: Option<TechNodeId>) -> i64 {
-    n.map_or(0, |n| n.to_raw() as i64)
-}
-
-/// The node an integer host argument names ([`handle`]; None for 0).
-pub fn from_handle(h: i64) -> Option<TechNodeId> {
-    TechNodeId::from_raw(h as u64)
-}
-
 impl store::TechStore {
     pub fn delete_data(&mut self, node: TechNodeId) {
         if let Some(data) = self.fields_mut(node).data.take() {
@@ -46,11 +36,6 @@ impl EeTechTreeFields {
     pub fn take_epochs(&mut self) -> Vec<TechNodeId> {
         self.epochs.take().map_or_else(Vec::new, |v| *v)
     }
-}
-
-/// A tree's integer handle (the tree bodies' and the walks' argument: its id's `to_raw`; 0 for none).
-pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
-    tree.map_or(0, |t| t.to_raw() as usize)
 }
 
 /// Staged live trees carry an explicit player. A standalone tree can

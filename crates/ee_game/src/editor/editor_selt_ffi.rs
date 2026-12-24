@@ -11,30 +11,6 @@ use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::spec::TempSpec;
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
 
-/// Acquires [`crate::gamecpp::world_write_lock`] when the calling thread holds no [`crate::sim_world`] guard yet.
-pub(crate) struct WorldWriteIfUnlocked {
-    acquired: bool,
-}
-
-impl WorldWriteIfUnlocked {
-    pub(crate) fn acquire() -> Self {
-        if crate::sim_world::is_locked_on_current_thread() {
-            Self { acquired: false }
-        } else {
-            crate::gamecpp::world_write_lock(true);
-            Self { acquired: true }
-        }
-    }
-}
-
-impl Drop for WorldWriteIfUnlocked {
-    fn drop(&mut self) {
-        if self.acquired {
-            crate::gamecpp::world_write_lock(false);
-        }
-    }
-}
-
 /// The text actions' files and scenario. A click on the Instructions page has no `owner`: only a queued job, which
 /// runs in a world, transfers text.
 struct TextFiles<'a> {
@@ -46,7 +22,6 @@ impl TextFiles<'_> {
     fn transfer(&mut self, file: &mut TempSpec, action: ee_sim::scenario::text_file::Action) -> bool {
         let owner = self.owner.expect("editor text session");
         let sim_world = &mut *self.world;
-        let _world = WorldWriteIfUnlocked::acquire();
         let header = sim_world.published();
         crate::gamecpp::scenario_text::transfer_text(owner, header, None, &mut file.0, action, sim_world) == 0
     }
@@ -56,7 +31,6 @@ impl TextFiles<'_> {
         &mut self,
         edit: impl FnOnce(&mut ee_sim::scenario::elements::EeScenarioManagerData) -> R,
     ) -> Option<R> {
-        let _world = WorldWriteIfUnlocked::acquire();
         let id = crate::editor::editor_world::current_manager(self.world).expect("live manager");
         self.world.scenario_mut().manager_mut(id).map(|manager| edit(&mut manager.data))
     }

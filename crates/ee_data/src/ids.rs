@@ -1,4 +1,4 @@
-//! The numbers of the rows that everything else names: a unit type, a technology and a calamity.
+//! The numbers of the rows that everything else names: a unit type, a technology, a calamity and a unit family.
 //!
 //! They are the numbers of the data, not keys that a table issues ([`crate::keys`]), so the tables, Lua, the messages
 //! and the saves write them as they are. None converts by itself from or to a plain number.
@@ -76,6 +76,23 @@ impl TechnologyId {
             Some(technology) => technology.0,
             None => Self::NONE,
         }
+    }
+}
+
+/// A family of unit types: its row in dbfamily, which says how much each kind of attack hurts it. The default, 0, is the
+/// row "No Family". A mod may add rows.
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct FamilyId(i32);
+
+impl FamilyId {
+    /// The family of this row.
+    pub const fn new(row: i32) -> Self {
+        Self(row)
+    }
+
+    /// Its row as the data writes it.
+    pub const fn raw(self) -> i32 {
+        self.0
     }
 }
 

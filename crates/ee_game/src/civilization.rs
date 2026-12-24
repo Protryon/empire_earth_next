@@ -160,7 +160,7 @@ mod tests {
             assert_eq!(civ.available_points, 50);
         });
         let budget = owner.inspect(|world| UpgradeBudget::snapshot_in(world, player)).unwrap();
-        let mut player = owner.update(|world| world.take_player_by_addr(player.raw())).unwrap();
+        let mut player = owner.update(|world| world.take_player_by_addr(player)).unwrap();
         player.civilization.available_points = 49;
         assert!(!budget.commit(&mut player.civilization, 2, 7), "stale balance");
         assert_eq!(player.civilization.purchased_upgrades.as_slice(), &[1]);

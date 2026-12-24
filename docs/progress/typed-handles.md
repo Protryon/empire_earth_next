@@ -811,7 +811,7 @@ Its first runs failed on what the test expected, not on the game:
 
 ## What remains
 
-- The integer forms that are left: `PlayerKey` for `u64` and `usize`, and with them `World::player_handle`, `PlayerView::handle` and `WorldView::player_handle`. Only `ee_game`'s HUD, commands and session files still use them. `UnitView::handle` gives a `u64` too.
+- No lookup and no view takes or gives a handle as a number any more. `python -I tools/port/handle_numbers.py -v` lists where the game still makes one from a number, and counts the tests apart. On 2026-12-24 it finds 62 places in the game: the live tests' driver (`fixture/` and `test_fixture.rs`, 35), the scripted editor's driver (9), tables, sound code and textures that number their own rows (12), the fuzz targets (3), the Lua interpreter's seat, a herd in a save, and an animal's model, which `ee_data` holds as a `usize`. The tests have 604.
 - In the tests, `UnitHandle::from_u64` of a variable or of a mock's constant.
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.

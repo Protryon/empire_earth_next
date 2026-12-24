@@ -4,6 +4,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::FamilyId;
 use crate::ids::{ClassId, GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
@@ -12,8 +13,6 @@ use ee_data::known;
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
 
-const FAMILY_ANIMAL: u32 = 0x11;
-const FAMILY_FISH: u32 = 0x12;
 /// the range from a farm to its drop site within which a citizen counts it the farm's (0x446fdc)
 const CITIZEN_FARM_RANGE: f32 = 20.0;
 
@@ -40,7 +39,7 @@ pub struct EeUnitsCzUnit {
     pub category: EEUnitCategory,
     pub unit_type: ClassId,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
-    pub family: u32,
+    pub family: FamilyId,
     pub tile_size: i32,
     /// `IsDropSite()`
     pub drop_site: u8,
@@ -113,15 +112,15 @@ pub fn is_resource_of_kind(
     kind: ResourceType,
     farms: bool,
 ) -> bool {
-    let tree = wanted.is_some_and(|r| r.family == FAMILY_ANIMAL || r.family == FAMILY_FISH);
+    let tree = wanted.is_some_and(|r| r.family == known::family::ANIMAL || r.family == known::family::FISH);
     let farm = wanted.is_some_and(|r| r.unit_type == known::unit::B_FARM);
     let bush = wanted.is_some_and(|r| r.unit_type == known::unit::RES_FORAGE_BUSH);
     (kind == ResourceType::ANY
         || kind == ResourceType::FOOD && farm && unit.unit_type == known::unit::B_FARM
-        || tree && (unit.family == FAMILY_ANIMAL || unit.family == FAMILY_FISH)
+        || tree && (unit.family == known::family::ANIMAL || unit.family == known::family::FISH)
         || bush && unit.unit_type == known::unit::RES_FORAGE_BUSH
         || kind != ResourceType::FOOD && unit.resource_type == kind)
-        && (farms || unit.family != FAMILY_ANIMAL)
+        && (farms || unit.family != known::family::ANIMAL)
 }
 
 /// The class dispatching the search can differ from the worker's class.
@@ -229,7 +228,7 @@ impl<'a> ResourceSearch<'a> {
                 } else {
                     (q.kind == ResourceType::ANY || o.resource_type == q.kind)
                         && o.category == EEUnitCategory::kUnitCategoryNaval
-                        && (q.farms || o.family != FAMILY_ANIMAL)
+                        && (q.farms || o.family != known::family::ANIMAL)
                         && r.can_gather(q.worker, other, [tx, ty])
                 };
                 if eligible {
@@ -272,7 +271,7 @@ impl<'a> ResourceSearch<'a> {
             if from != to {
                 d = d.wrapping_add(400);
             }
-            if o.family == FAMILY_ANIMAL && o.hit_points == 0 {
+            if o.family == known::family::ANIMAL && o.hit_points == 0 {
                 d = 0;
             }
             Some(d)
@@ -407,7 +406,7 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: crate::ids::TileHan
     for unit in h.tile_units(tile) {
         let x = h.unit(unit);
         let t = x.unit_type;
-        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t, x.category as u32)
+        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t, Some(x.category))
             && t != known::unit::PATHPOINT
             && x.category != EEUnitCategory::kUnitCategoryAmbient
             && x.complex.is_none_or(|complex| h.unit(complex).foundation == 0)

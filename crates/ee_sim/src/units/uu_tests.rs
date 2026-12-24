@@ -151,7 +151,7 @@ type MockTile = (TerrainType, f32, Vec<Option<UnitHandle>>);
 struct Mock {
     reads: usize,
     scans: usize,
-    selection: Option<(AreaHandle, u8)>,
+    selection: Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)>,
     block_once: Option<(i32, i32)>,
     parts: Vec<UnitHandle>,
     tiles: BTreeMap<(i32, i32), MockTile>,
@@ -292,7 +292,10 @@ impl SearchTerrain for Mock {
     fn build_region(&mut self, id: u16) -> Option<AreaHandle> {
         AreaHandle::from_u64(id.into())
     }
-    fn selected_region(&mut self, _player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)> {
+    fn selected_region(
+        &mut self,
+        _player: Option<PlayerHandle>,
+    ) -> Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)> {
         self.selection
     }
     fn citizen_flags(&mut self, _player: Option<PlayerHandle>) -> i32 {
@@ -1045,7 +1048,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
         sim_world
     )));
     assert_eq!(m.scans, before + 2);
-    m.selection = Some((AreaHandle::fixture(2), 1));
+    m.selection = Some((AreaHandle::fixture(2), Some(crate::astar::kinds::ContinentCategory::Land)));
     assert!(!can_place_unit_on_tile(
         &mut m,
         Some(PlayerHandle::fixture(1)),

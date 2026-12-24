@@ -14,6 +14,7 @@ use super::place_host::{
     SiteAccess, SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
+use crate::astar::kinds::ContinentCategory;
 
 /// The era of an epoch of the game's own.
 pub(crate) fn era(epoch: i32) -> Option<ee_data::era::Era> {
@@ -272,7 +273,7 @@ impl PlaceHost for Fake {
         }
         let area = self.tile_continent(tile);
         let site =
-            BuilderSite::new(tile, class, Role::ShoreSite.is_given(class, 0), &self.layout(), || self.class_size);
+            BuilderSite::new(tile, class, Role::ShoreSite.is_given(class, None), &self.layout(), || self.class_size);
         self.own.clone().into_iter().any(|unit| {
             let i = self.unit(unit);
             let connected = self.unit_continent(i.complex) == area;
@@ -333,7 +334,7 @@ impl PlaceHost for Fake {
             SiteSafety::Blocked
         } else if let Some(class) = strict_class {
             let safety = strict_site(self.layout().map_flags.unwrap_or_default(), |_| false);
-            farm_clearance(safety, Role::Farm.is_given(class, 0), || {
+            farm_clearance(safety, Role::Farm.is_given(class, None), || {
                 self.units.iter().any(|u| u.tile == t && u.unit_type == known::unit::RES_FORAGE_BUSH)
             })
         } else {
@@ -764,7 +765,7 @@ fn restored_sites_expand_the_original_shore_in_order_before_filtering() {
     collect_site_tiles(
         &mut sites,
         [1, 3],
-        2,
+        ContinentCategory::Water,
         SiteShore::Adjacent(shore.clone()),
         |tile| {
             rings.push(tile);
@@ -775,7 +776,14 @@ fn restored_sites_expand_the_original_shore_in_order_before_filtering() {
     assert_eq!(rings, shore);
     assert_eq!(sites.water_sites, [[2, 3], [4, 3], [5, 3]]);
     assert!(sites.site_tiles_collected);
-    collect_site_tiles(&mut sites, [1, 3], 4, SiteShore::MissingTown, |_| unreachable!(), |_| unreachable!());
+    collect_site_tiles(
+        &mut sites,
+        [1, 3],
+        ContinentCategory::Space,
+        SiteShore::MissingTown,
+        |_| unreachable!(),
+        |_| unreachable!(),
+    );
     assert!(sites.site_tiles_collected);
     assert!(sites.space_sites.is_empty());
 }

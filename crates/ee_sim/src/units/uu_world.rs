@@ -52,7 +52,6 @@ pub enum WallPlacement<'a> {
 
 /// The values the bodies test (the C++ enums').
 pub mod k2 {
-    pub const UU_FAMILY_ANIMAL: u32 = 0x11;
 }
 use k2::*;
 
@@ -813,7 +812,7 @@ impl SiteClearance {
                 continue;
             }
             let cc = UuView(c).class();
-            if (cc.family() != UU_FAMILY_ANIMAL || c.stats_attack != 0.0) && !self.force {
+            if (cc.family() != known::family::ANIMAL || c.stats_attack != 0.0) && !self.force {
                 if o.player != self.player
                     && (o.player.is_none() || self.player.is_none() || reader.hostile(self.player, o.player_id))
                 {

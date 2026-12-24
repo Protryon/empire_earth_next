@@ -1510,6 +1510,7 @@ pub(super) fn goal_counter() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::FamilyId;
 
     #[test]
     fn queued_heal_repair_retains_the_complex_unit_and_preserves_the_saved_timer() {
@@ -2196,7 +2197,7 @@ mod tests {
                 let goal = GoalSeed::Explore.insert_in(w, true).unwrap();
                 let mut cont = Box::<crate::astar::objects::EeAStarContinentObj>::default();
                 cont.rec.id = 1;
-                cont.rec.category = 1;
+                cont.rec.category = Some(crate::astar::kinds::ContinentCategory::Land);
                 cont.base.tiles.set.create(&[target]);
                 w.areas_mut().insert_continent_for_test(CONTINENT, cont);
                 {
@@ -2213,7 +2214,7 @@ mod tests {
                 w.set_player(pid, player);
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
-                cls.fields.family = 1;
+                cls.fields.family = FamilyId::new(1);
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
                 u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

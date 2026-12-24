@@ -20,7 +20,7 @@
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, FamilyId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -38,7 +38,6 @@ use ee_data::unit_roles::Role;
 
 /// The unit types, categories, families, movement bits and terrains the bodies test (the C++ enums' values).
 pub mod k {
-    pub const UU_FAMILY_ANIMAL: u32 = 0x11;
 }
 use k::*;
 
@@ -245,9 +244,11 @@ impl UuClassView {
     pub fn domains(&self) -> Domains {
         self.0.domains
     }
+    pub fn family(&self) -> FamilyId {
+        self.0.family
+    }
     class_field!(unit_type, unit_type, ClassId);
     class_field!(category, category, EEUnitCategory);
-    class_field!(family, family, u32);
     class_field!(tile_size, tile_size, i32);
     class_field!(inner, inner_collision_sphere, f32);
     class_field!(outer, outer_collision_sphere, f32);
@@ -699,7 +700,10 @@ pub trait SearchTerrain: PlacementReader {
     fn passable_flags(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> i32;
     fn build_continent(&mut self, at: Tile) -> u16;
     fn build_region(&mut self, id: u16) -> Option<AreaHandle>;
-    fn selected_region(&mut self, player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)>;
+    fn selected_region(
+        &mut self,
+        player: Option<PlayerHandle>,
+    ) -> Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)>;
     fn citizen_flags(&mut self, player: Option<PlayerHandle>) -> i32;
     fn surface(&mut self, tile: TileHandle) -> TerrainType;
     fn flat_site(&mut self, at: Tile) -> bool;
@@ -1894,7 +1898,7 @@ pub(super) fn standing_of(
     if (ignore_owner || owner == player || !h.hostile(player, owner_id)) && complex && unit.0.stats_max_velocity > 0.0 {
         return 1;
     }
-    if cls.family() == UU_FAMILY_ANIMAL && complex && unit.0.stats_attack == 0.0 {
+    if cls.family() == ee_data::known::family::ANIMAL && complex && unit.0.stats_attack == 0.0 {
         return 1;
     }
     2

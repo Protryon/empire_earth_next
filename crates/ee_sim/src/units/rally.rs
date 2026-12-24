@@ -19,8 +19,6 @@ use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE
 use crate::units::store::EeUnitRecord;
 use ee_data::known;
 
-/// `kUnitFamilyFish`
-const FAMILY_FISH: i64 = 0x12;
 
 /// the airport commands' and rally points' timed queues: 60 s
 const QUEUE_TIME_MS: i64 = 60000;
@@ -233,7 +231,7 @@ fn rally_goal(
             target.category,
             Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
         ) && target.hit_points > 0)
-        && (target.family == FAMILY_FISH
+        && (target.family == ee_data::known::family::FISH
             || !host.unit_has_tile_node(target.id, sim_world)
             || ({
                 let complex = host.unit_complex_id(target.id, sim_world);

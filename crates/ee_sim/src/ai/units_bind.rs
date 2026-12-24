@@ -300,8 +300,6 @@ fn set_type_str(l: LuaCtx<'_>, s: StateRef, key: &CStr, unit_type: i32) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // The game's reads (EECPNextUnits.cpp's unit helpers)
-
-const FAMILY_ANIMAL: u64 = 0x11;
 const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
 
 /// All world queries in a Lua call share the simulation thread's read token.
@@ -643,7 +641,7 @@ fn category_class(c: &ClassView<'_>, has_resource: bool) -> &'static CStr {
     if is_building(c) {
         return c"building";
     }
-    if c.family() == FAMILY_ANIMAL {
+    if c.family() == known::family::ANIMAL {
         return c"animal";
     }
     c"soldier"
@@ -682,25 +680,7 @@ fn action(
         }
         return if c.current_research().is_some() { c"produce" } else { c"idle" };
     }
-    match goal() {
-        None => c"idle",
-        Some((kind, _)) => match kind {
-            Some(EEUnitGoalKind::kGoalLocation) => c"move",
-            Some(EEUnitGoalKind::kGoalAttackUnit) => c"attack",
-            Some(EEUnitGoalKind::kGoalAttackGround) => c"attack_ground",
-            Some(EEUnitGoalKind::kGoalBuildRepair) => c"build",
-            Some(EEUnitGoalKind::kGoalGather) => c"gather",
-            Some(EEUnitGoalKind::kGoalLoadTransport) => c"load",
-            Some(EEUnitGoalKind::kGoalUnloadTransport) => c"unload",
-            Some(EEUnitGoalKind::kGoalPatrol) => c"patrol",
-            Some(EEUnitGoalKind::kGoalExplore) => c"explore",
-            Some(EEUnitGoalKind::kGoalCastCalamity) => c"cast",
-            Some(EEUnitGoalKind::kGoalLoadGarrison) => c"garrison",
-            Some(EEUnitGoalKind::kGoalHealUnit) => c"heal",
-            // a goal that is gone
-            None => c"other",
-        },
-    }
+    goal_word(goal().map(|(kind, _)| kind))
 }
 
 fn centi(v: f32) -> i32 {
@@ -2333,7 +2313,6 @@ const REASON_TEXT: [&str; 11] = [
 ];
 const COST_COMMAND: i64 = 300;
 const COST_ORDERED: i64 = 100;
-const FAMILY_ICBM: u64 = 0x37;
 
 fn result(l: LuaCtx<'_>, reason: i32, count: i32, id: i32) -> i32 {
     units_lua::push_result(l, reason, (count, id))
@@ -2369,7 +2348,7 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
                     c.cargo_id(i)
                         .and_then(|id| UnitView::from_world_id(world, id))
                         .and_then(|cargo| cargo.class_in(world))
-                        .is_some_and(|k| k.family() == FAMILY_ICBM)
+                        .is_some_and(|k| k.family() == known::family::ICBM)
                 })
         }
         Test::Citizen => class.is_some_and(|k| {
@@ -3535,7 +3514,6 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The searches over the player's units, the map and the classic's information cheat
 
-const FAMILY_BUILDING: u64 = 3;
 
 fn tile_size(c: &ClassView<'_>) -> i32 {
     c.tile_size() as i32
@@ -3666,7 +3644,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 gatherers += 1;
                 continue;
             }
-            if c.family() == FAMILY_BUILDING || c.family() == FAMILY_ANIMAL {
+            if c.family() == known::family::BUILDING || c.family() == known::family::ANIMAL {
                 continue;
             }
             *types.entry(c.unit_type().raw() as i32).or_insert(0) += 1;
@@ -4179,24 +4157,3 @@ pub mod case_ops;
 // the host's tech tree operations (player/tech lane round 3; were EECPNextUnits.cpp's)
 #[path = "units_tech.rs"]
 pub(crate) mod tech_ops;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_unit_whose_goal_is_gone_is_not_idle() {
-        let mut world = crate::World::new();
-        let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 0);
-        let doing = |world: &crate::World| {
-            let unit = UnitView::from_world_id(world, id).unwrap();
-            action(&unit, false, None, || unit.goal_in(world))
-        };
-        assert_eq!(doing(&world), c"idle");
-        world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
-        assert_eq!(doing(&world), c"patrol");
-        crate::units::goal_obj::dealloc_in(&mut world, goal);
-        assert_eq!(doing(&world), c"other");
-    }
-}

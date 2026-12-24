@@ -91,7 +91,7 @@ impl StormState {
         let fields = &self.fields;
         let mut record = Payload::default();
         record.u32(u32::from(tick.is_some())).u32(tick.unwrap_or_default());
-        record.i32(fields.kind).i32(fields.state);
+        record.i32(super::StormKind::saved(fields.kind)).i32(fields.state);
         record.f32(fields.target_intensity).f32(fields.intensity).f32(fields.step);
         record.u32(fields.next_move_time).u32(fields.end_time).u32(u32::from(fields.is_severe));
         for [x, y] in [self.route.start, self.route.goal] {
@@ -295,7 +295,7 @@ impl StormState {
         }
         let fields = &mut self.fields;
         if fields.end_time <= time {
-            output.reset_color = super::is_rain(fields.kind);
+            output.reset_color = fields.kind.is_some_and(super::StormKind::is_rain);
             fields.state = 5;
         }
         super::set_target_intensity(fields, intensity);
@@ -315,7 +315,7 @@ mod tests {
     use super::*;
     use crate::app::{
         capture::tests::recorded,
-        storm::{new_fields, STORM_BLIZZARD},
+        storm::{new_fields, StormKind},
     };
 
     #[test]
@@ -325,7 +325,7 @@ mod tests {
                 target_intensity: 0.25,
                 intensity: 0.5,
                 next_move_time: 123,
-                ..new_fields(STORM_BLIZZARD)
+                ..new_fields(StormKind::Blizzard)
             },
             path: vec![[9, -10], [11, 12]],
             route: StormRoute { start: [1, -2], goal: [3, 4] },

@@ -7,6 +7,7 @@
 //! sort permutation, since it determines which equally scored candidate is chosen.
 
 use crate::game_ids::ResourceType;
+use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
@@ -64,7 +65,7 @@ pub struct EeCpUnitInfo {
     pub unit_type: ClassId,
     pub tile_size: i32,
     pub category: EEUnitCategory,
-    pub family: i32,
+    pub family: FamilyId,
     pub technology: Option<TechnologyId>,
     /// `hit_points`, `resource_amount`, `resource_type`
     pub hit_points: i32,
@@ -390,7 +391,7 @@ pub trait PlaceHost {
     fn layout(&mut self) -> Layout;
     fn building(&mut self, class: ClassId) -> Building;
     fn has_role(&mut self, role: Role, class: ClassId) -> bool {
-        role.is_given(class, 0)
+        role.is_given(class, None)
     }
     /// Own wonders, in player-list order.
     fn wonders(&mut self) -> Vec<UnitHandle>;

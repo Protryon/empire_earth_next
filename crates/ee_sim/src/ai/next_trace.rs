@@ -259,9 +259,9 @@ fn food_slot(k: &ClassView<'_>) -> usize {
     let f = k.family();
     if t == known::unit::RES_FORAGE_BUSH {
         0
-    } else if f == FAMILY_ANIMAL {
+    } else if f == known::family::ANIMAL {
         1
-    } else if f == FAMILY_FISH || t == known::unit::RES_FISH {
+    } else if f == known::family::FISH || t == known::unit::RES_FISH {
         2
     } else if t == known::unit::B_FARM || t == known::unit::B_ROBOTIC_FARM {
         3
@@ -475,9 +475,9 @@ impl Activity {
             }
             let k = r.class_in(world);
             let t = k.as_ref().map(|k| k.unit_type());
-            let f = k.as_ref().map_or(u64::MAX, |k| k.family());
-            if f != FAMILY_ANIMAL
-                && f != FAMILY_FISH
+            let f = k.as_ref().map(|k| k.family());
+            if f != Some(known::family::ANIMAL)
+                && f != Some(known::family::FISH)
                 && !matches!(t, Some(known::unit::RES_FISH | known::unit::B_FARM | known::unit::B_ROBOTIC_FARM))
             {
                 let (x, y) = xy(r);

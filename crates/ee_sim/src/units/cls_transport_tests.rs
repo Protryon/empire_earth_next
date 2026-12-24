@@ -2,6 +2,7 @@
 //! units with their records), each checked against the C++ body's statements worked by hand.
 
 use super::*;
+use crate::astar::kinds::ContinentCategory;
 use crate::game_ids::TerrainType;
 use crate::ids::ClassId;
 use crate::units::host::Numbered;
@@ -33,7 +34,7 @@ struct Mock {
     tiles: BTreeMap<(i32, i32), (TerrainType, u16)>,
     units: Vec<MockUnit>,
     /// the continents' categories by id (a continent's handle is its id + 0x1000)
-    categories: BTreeMap<u16, u8>,
+    categories: BTreeMap<u16, ContinentCategory>,
     links: Vec<(u16, u16)>,
     adjacent: BTreeMap<u16, Vec<u16>>,
     /// tiles a blocker stands on
@@ -65,7 +66,7 @@ impl Mock {
                 m.tiles.insert((x, y), (terrain, id));
             }
         }
-        m.categories.insert(id, TR_CONTINENT_LAND);
+        m.categories.insert(id, ContinentCategory::Land);
         m
     }
     fn set(&mut self, x: i32, y: i32, terrain: TerrainType, id: u16) {
@@ -160,8 +161,8 @@ impl TransportMap for Mock {
     fn continent_number(&mut self, continent: Option<AreaHandle>) -> u16 {
         number(continent)
     }
-    fn continent_category(&mut self, continent: Option<AreaHandle>) -> u8 {
-        self.categories.get(&number(continent)).copied().unwrap_or(0)
+    fn continent_category(&mut self, continent: Option<AreaHandle>) -> Option<ContinentCategory> {
+        self.categories.get(&number(continent)).copied()
     }
     fn continent_by_id(&mut self, id: u16) -> Option<AreaHandle> {
         self.categories.contains_key(&id).then(|| AreaHandle::fixture(CONT + usize::from(id)))
@@ -377,8 +378,8 @@ fn naval_carry_needs_connected_continents() {
     let ship = m.add(3, 3, Mock::class(EEUnitCategory::kUnitCategoryNavalTransport, ClassId::new(0x60), |_| {}));
     let s = soldier(&mut m, 8, 8);
     m.set(8, 8, TerrainType::LAND, 2);
-    m.categories.insert(2, TR_CONTINENT_LAND);
-    m.categories.insert(3, TR_CONTINENT_WATER);
+    m.categories.insert(2, ContinentCategory::Land);
+    m.categories.insert(3, ContinentCategory::Water);
     let cls = m.cls(ship);
     assert!(!can_carry(&mut m, cls, Some(ship), Some(s)));
     // continent 1 borders water 3, which links to continent 2 (mTileFlags[to * w + neighbour])
@@ -386,7 +387,7 @@ fn naval_carry_needs_connected_continents() {
     m.links.push((2, 3));
     assert!(can_carry(&mut m, cls, Some(ship), Some(s)));
     // a cliff neighbour does not connect
-    m.categories.insert(3, TR_CONTINENT_CLIFF);
+    m.categories.insert(3, ContinentCategory::Cliff);
     assert!(!can_carry(&mut m, cls, Some(ship), Some(s)));
 }
 
@@ -430,8 +431,8 @@ fn a_naval_transport_unloads_where_its_water_links() {
     for y in 0..10 {
         m.set(5, y, TerrainType::DEEP_WATER, 3);
     }
-    m.categories.insert(3, TR_CONTINENT_WATER);
-    m.categories.insert(2, TR_CONTINENT_LAND);
+    m.categories.insert(3, ContinentCategory::Water);
+    m.categories.insert(2, ContinentCategory::Land);
     for x in 6..10 {
         for y in 0..10 {
             m.set(x, y, TerrainType::LAND, 2);
@@ -538,8 +539,8 @@ fn the_best_shore_tile_scans_from_the_last_tile_down() {
             m.set(x, y, TerrainType::LAND, 2);
         }
     }
-    m.categories.insert(2, TR_CONTINENT_LAND);
-    m.categories.insert(3, TR_CONTINENT_WATER);
+    m.categories.insert(2, ContinentCategory::Land);
+    m.categories.insert(3, ContinentCategory::Water);
     let ship = m.add(5, 2, Mock::class(EEUnitCategory::kUnitCategoryNavalTransport, ClassId::new(0x60), |_| {}));
     // continent 2's shore in water region 3: two tiles, equally far from the target: the earlier one wins (the scan
     // runs from the last down and keeps ties)
@@ -673,7 +674,7 @@ fn naval_rendezvous_checks_the_shore_in_one_borrow() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10, TerrainType::LAND, 1);
     m.set(4, 4, TerrainType::DEEP_WATER, 3);
-    m.categories.insert(3, TR_CONTINENT_WATER);
+    m.categories.insert(3, ContinentCategory::Water);
     m.links.push((3, 1));
     m.shores.insert((3, 3), vec![[4, 4]]);
     let ship = m.add(4, 4, Mock::class(EEUnitCategory::kUnitCategoryNavalTransport, ClassId::new(0x60), |_| {}));

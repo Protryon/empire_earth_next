@@ -2,7 +2,7 @@ use super::*;
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
 use crate::ids::{
-    CalamityClassHandle, ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle,
+    CalamityClassHandle, ClassId, FamilyId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle,
 };
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -691,7 +691,7 @@ fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
 fn attack_order_uses_the_live_targets_family_and_flare_flag() {
     let mut world = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.fields.family = 0;
+    class.fields.family = FamilyId::new(0);
     let class_id = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(class_id, class);
     let mut row = [0; crate::combat::DAMAGE_COLUMNS];

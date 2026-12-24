@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,7 +176,7 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
     let mut world = crate::World::new();
     let mut player = crate::world::Player::new();
     let [first, other, last] = [3, 4, 3].map(|animal| {
-        let (_, herd) = world.areas_mut().alloc_herd(0);
+        let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
         world.areas_mut().herd_fields_mut(herd).unwrap().animal_id = animal;
         herd
     });
@@ -366,27 +367,31 @@ fn a_game_result_is_announced_once_for_another_player() {
 
 #[test]
 fn a_dead_unit_counts_by_its_class() {
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryResource, 0, ClassId::new(5), 1.0), 0, "a resource");
     assert_eq!(
-        dead_unit_statistic(EEUnitCategory::kUnitCategoryLandCitizen, 0x11, ClassId::new(5), 1.0),
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryResource, FamilyId::new(0), ClassId::new(5), 1.0),
+        0,
+        "a resource"
+    );
+    assert_eq!(
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryLandCitizen, FamilyId::new(0x11), ClassId::new(5), 1.0),
         0,
         "an animal first"
     );
     assert_eq!(
-        dead_unit_statistic(EEUnitCategory::kUnitCategoryNavalCitizen, 8, ClassId::new(5), 0.0),
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryNavalCitizen, FamilyId::new(8), ClassId::new(5), 0.0),
         14,
         "a citizen before a hero"
     );
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 8, ClassId::new(5), 0.0), 15);
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, ClassId::new(5), 2.5), 13);
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(8), ClassId::new(5), 0.0), 15);
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(2), ClassId::new(5), 2.5), 13);
     assert_eq!(
-        dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, ClassId::new(5), 0.0),
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(2), ClassId::new(5), 0.0),
         0,
         "a building does not move"
     );
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryMissile, 2, ClassId::new(5), 9.0), 0, "a missile");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryMissile, FamilyId::new(2), ClassId::new(5), 9.0), 0, "a missile");
     assert_eq!(
-        dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, ClassId::new(0xdf), 9.0),
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(2), ClassId::new(0xdf), 9.0),
         0,
         "a path point"
     );
@@ -778,7 +783,7 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     let id = crate::ids::ClassId::new(1);
     let mut class = crate::world::unit_class::UnitClass::new();
     class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
-    class.fields.family = 0;
+    class.fields.family = FamilyId::new(0);
     class.fields.unit_type = ClassId::new(5);
     world.unit_classes_mut().insert(id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));

@@ -707,13 +707,13 @@ local function routed(g, cx, cy, x, y)
 end
 
 -- a leg of LEG tiles from the centre towards (x, y), given again when the leg moved 4 tiles or after MOVE_MS
-local function move(g, cx, cy, x, y, forced)
+local function move(g, cx, cy, x, y, forced, through)
     local now = ai.time()
     -- A stalled group can keep choosing reachable waypoints
     -- that leave it no closer to home. Give the engine the rally
     -- point once the caller's deadline has passed.
     local direct = g.task == "retreat" and g.direct_home_t and now >= g.direct_home_t
-    if g.route and not direct then
+    if g.route and not direct and not through then
         x, y = routed(g, cx, cy, x, y)
     end
     local dist = isqrt(d2(cx, cy, x, y))
@@ -897,8 +897,22 @@ function M.note_spots(mem)
     end
 end
 
+-- Optional siege orders share the group's normal targeting and movement rules.
+M.is_wall, M.defended, M.defences_near = is_wall, defended, defences_near
+
+local function follow_order(g, order, x, y)
+    if not order then return end
+    if order == "advance" then
+        set_state(g, "moving")
+        move(g, g.cx, g.cy, x, y, true, true)
+    else
+        set_state(g, "fighting")
+    end
+    return true
+end
+
 -- one group's step
-local function group_step(g, view, mem, full_post)
+local function group_step(g, view, mem, full_post, siege)
     local recs, cx, cy, str, sx, sy = members(g)
     if #g.units == 0 then
         print(string.format("group gone id=%d task=%s lost=%d", g.id, g.task, g.lost or 0))
@@ -939,6 +953,7 @@ local function group_step(g, view, mem, full_post)
         move(g, cx, cy, g.x, g.y, true)
         return
     end
+    if siege and follow_order(g, siege.battery(g, recs, view)) then return end
     -- a raid that meets more than it can fight goes home
     if g.task == "raid" and home_x >= 0 then
         local foes = ai.seen{enemy = true, armed = true, near = {cx, cy, 10}}
@@ -968,6 +983,13 @@ local function group_step(g, view, mem, full_post)
         radius = g.radius
     end
     local cands = candidates(g, cx, cy, radius)
+    if siege and g.opening then
+        for i = #cands, 1, -1 do
+            local c = cands[i]
+            if c.kind == "wall" and siege.passed(g, c.u, view.time) then table.remove(cands, i) end
+        end
+    end
+    if siege and follow_order(g, siege.escort(g, recs, mem, cands, view)) then return end
     local fighting, land = fight(g, recs, cands)
     if fighting > 0 then
         set_state(g, "fighting")
@@ -1072,7 +1094,8 @@ local function group_step(g, view, mem, full_post)
             for _, id in ipairs(ids) do
                 local u = ai.unit(id)
                 if u ~= nil and u.category ~= "boat" and u.category ~= "ship" and u.category ~= "resource"
-                        and u.category ~= "animal" and u.category ~= "ambient" then
+                        and u.category ~= "animal" and u.category ~= "ambient"
+                        and not (siege and g.opening and is_wall(u.type) and siege.passed(g, u, view.time)) then
                     nx, ny = u.x, u.y
                     break
                 end
@@ -1116,14 +1139,14 @@ M.over_share = over_share
 -- Exclude this call's one-off setup from the soft group cutoff. The Lua
 -- host still charges every instruction against the hard limit.
 -- full_post opts into the full defence radius when a group is on its post.
-function M.step(view, mem, setup, full_post)
+function M.step(view, mem, setup, full_post, siege)
     M.init(mem)
     M.note_spots(mem)
     local all = M.all(mem)
     local max = mem.step_max
     if (max == nil or #all <= max) and mem.step_used_k == nil then
         for _, g in ipairs(all) do
-            group_step(g, view, mem, full_post)
+            group_step(g, view, mem, full_post, siege)
         end
     elseif #all > 0 then
         if max == nil or max > #all then
@@ -1135,7 +1158,7 @@ function M.step(view, mem, setup, full_post)
             if k > 0 and over_share(mem.step_used_k, setup) then
                 break
             end
-            group_step(all[(first + k) % #all + 1], view, mem, full_post)
+            group_step(all[(first + k) % #all + 1], view, mem, full_post, siege)
             done = done + 1
         end
         mem.step_next = first + done

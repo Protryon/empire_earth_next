@@ -162,7 +162,10 @@ impl SearchTerrain for World {
     fn build_region(&mut self, id: u16) -> Option<AreaHandle> {
         AreaHandle::from_u64(id.into())
     }
-    fn selected_region(&mut self, _player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)> {
+    fn selected_region(
+        &mut self,
+        _player: Option<PlayerHandle>,
+    ) -> Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)> {
         None
     }
     fn citizen_flags(&mut self, _player: Option<PlayerHandle>) -> i32 {

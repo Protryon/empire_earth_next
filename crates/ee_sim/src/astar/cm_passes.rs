@@ -14,6 +14,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::astar::kinds::{AreaType, ContinentCategory, TileKind};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitCategory;
@@ -26,6 +27,7 @@ use crate::astar::area_ops;
 use crate::astar::cm::{EeAStarCmGrid, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_io;
 use crate::astar::cm_queries;
+use crate::astar::cm_query::PathRegion;
 use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::{self, TilePoint};
 use crate::astar::flood::{self, ChainGraph, EeAStarFlood, EeAStarFloodKind, EeAStarFloodState};
@@ -41,24 +43,6 @@ use crate::astar::world_view::EeAStarWorldView;
 use crate::ids::{AreaHandle, AreaRef, MapHandle, UnitHandle};
 use crate::world::{TileView, UnitView};
 
-// the kinds (ee/EEAIKindIDs.h)
-const AREA_CONTINENT: i32 = 1;
-const AREA_CHOKE_POINT: i32 = 2;
-const AREA_FOREST: i32 = 3;
-const AREA_HILL: i32 = 7;
-const AREA_RECTANGLE: i32 = 8;
-const AREA_PATH_AREA: i32 = 10;
-const CATEGORY_LAND: u8 = 1;
-const CATEGORY_WATER: u8 = 2;
-const CATEGORY_CLIFF: u8 = 3;
-const CATEGORY_SPACE: u8 = 4;
-const PATH_NONE: i32 = 0;
-const PATH_WATER_BODY: i32 = 1;
-const PATH_LAND_MASS: i32 = 2;
-const PATH_SPACE_REGION: i32 = 3;
-const PATH_NON_SPACE: i32 = 4;
-const TILE_FOREST: i32 = 4;
-const TILE_UNIT_OBSTACLE: i32 = 0xc;
 /// "CNTB", "CNTR"
 const CNTB: u32 = 0x4254_4e43;
 const CNTR: u32 = 0x5254_4e43;
@@ -283,9 +267,9 @@ impl Cm {
 }
 
 /// `Create(tiles)` of an area of the manager's kinds, then `UpdateBounds(gWorld.mInfluenceTable)`.
-fn create_area(base: &mut objects::EeAStarAreaObj, area_type: i32, tiles: &[TilePoint], p: &Pass) -> AStarRect {
+fn create_area(base: &mut objects::EeAStarAreaObj, area_type: AreaType, tiles: &[TilePoint], p: &Pass) -> AStarRect {
     let area = &mut base.area;
-    area.area_type = area_type;
+    area.area_type = Some(area_type);
     base.tiles.set.create(tiles);
     area_ops::update_hull_captured(&p.recording, area, &base.tiles, p.region);
     area.update_bounds(p.region);
@@ -369,8 +353,8 @@ enum Landform {
 struct TerrainScan {
     fill: Fill,
     rows: TerrainRows,
-    continents: BTreeMap<u16, (AreaHandle, u8, i32)>,
-    categories: Option<Vec<u8>>,
+    continents: BTreeMap<u16, (AreaHandle, Option<ContinentCategory>, i32)>,
+    categories: Option<Vec<Option<ContinentCategory>>>,
     hills: BTreeMap<u16, (AreaHandle, u16)>,
 }
 
@@ -397,13 +381,13 @@ impl TerrainScan {
             let mut obj = Box::<objects::EeAStarHillObj>::default();
             obj.rec.id = id;
             obj.rec.continent_id = fill.state().hill.continent_id;
-            let bounds = create_area(&mut obj.base, AREA_HILL, &tiles, p);
+            let bounds = create_area(&mut obj.base, AreaType::Hill, &tiles, p);
             (Landform::Hill(obj), bounds)
         } else {
             let mut obj = Box::<objects::EeAStarContinentObj>::default();
             obj.rec.id = id;
             obj.rec.category = fill.state().continent.kind;
-            let bounds = create_area(&mut obj.base, AREA_CONTINENT, &tiles, p);
+            let bounds = create_area(&mut obj.base, AreaType::Continent, &tiles, p);
             (Landform::Continent(obj), bounds)
         }
     }
@@ -432,7 +416,10 @@ impl TerrainScan {
                 if let Some(categories) = &self.categories {
                     let id = cm.rec().continent_id_at_in(world, point);
                     if cm.rec().continent_of_id(id).is_none()
-                        || matches!(categories[id as usize], CATEGORY_WATER | CATEGORY_SPACE)
+                        || matches!(
+                            categories[id as usize],
+                            Some(ContinentCategory::Water) | Some(ContinentCategory::Space)
+                        )
                         || self.fill.id(x, y) != 0
                     {
                         continue;
@@ -488,17 +475,17 @@ impl Cm {
         w: &mut crate::World,
         p: &Pass,
         fill: &Fill,
-        continents: BTreeMap<u16, (AreaHandle, u8, i32)>,
-    ) -> Vec<u8> {
-        let mut categories = vec![0; fill.state_ref().next_id as usize];
+        continents: BTreeMap<u16, (AreaHandle, Option<ContinentCategory>, i32)>,
+    ) -> Vec<Option<ContinentCategory>> {
+        let mut categories = vec![None; fill.state_ref().next_id as usize];
         self.rec_mut().delete_continents(w.areas_mut());
         self.resize(EeAStarCmTable::Continents, categories.len());
         for (id, (h, category, n)) in continents {
             categories[id as usize] = category;
             let rec = self.rec_mut();
             match category {
-                CATEGORY_WATER => rec.num_water_tiles += n,
-                CATEGORY_SPACE => rec.num_space_tiles += n,
+                Some(ContinentCategory::Water) => rec.num_water_tiles += n,
+                Some(ContinentCategory::Space) => rec.num_space_tiles += n,
                 _ => rec.num_land_tiles += n,
             }
             let serial = self.new_serial();
@@ -515,7 +502,13 @@ impl Cm {
 
 impl Cm {
     /// `CreateContinentGrid(fill, map)`.
-    fn create_continent_grid(&mut self, world: &mut crate::World, fill: &Fill, p: &Pass, categories: &[u8]) {
+    fn create_continent_grid(
+        &mut self,
+        world: &mut crate::World,
+        fill: &Fill,
+        p: &Pass,
+        categories: &[Option<ContinentCategory>],
+    ) {
         let size = p.size as usize;
         {
             let rec = self.rec_mut();
@@ -527,7 +520,7 @@ impl Cm {
             rec.set_grid(EeAStarCmGrid::TileFlags, Some(w * w));
         }
         let mut ids = vec![0u16; size * size];
-        let mut kinds = vec![0u8; size * size];
+        let mut kinds = vec![None; size * size];
         let mut terrain = vec![None; size * size];
         let mut row = Vec::new();
         for x in 0..p.size {
@@ -535,7 +528,7 @@ impl Cm {
             for y in 0..p.size {
                 let i = x as usize * size + y as usize;
                 ids[i] = fill.id(x, y) as u16;
-                kinds[i] = fill.f.extra_at(x, y) as u8;
+                kinds[i] = ContinentCategory::from_id(u32::from(fill.f.extra_at(x, y)));
                 terrain[i] = row[y as usize].map(|t| t.kind);
             }
         }
@@ -588,9 +581,9 @@ impl Cm {
         for id in ids {
             let Some(area) = store.path_area_mut(id) else { continue };
             let (field, list) = match mode {
-                PATH_WATER_BODY => (&mut area.rec.water_body, EeAStarContinentList::IdsBc),
-                PATH_SPACE_REGION => (&mut area.rec.space_region, EeAStarContinentList::IdsDc),
-                PATH_LAND_MASS => (&mut area.rec.land_mass, EeAStarContinentList::IdsCc),
+                Some(PathRegion::WaterBody) => (&mut area.rec.water_body, EeAStarContinentList::IdsBc),
+                Some(PathRegion::Space) => (&mut area.rec.space_region, EeAStarContinentList::IdsDc),
+                Some(PathRegion::LandMass) => (&mut area.rec.land_mass, EeAStarContinentList::IdsCc),
                 _ => (&mut area.rec.surface_region, EeAStarContinentList::IdsEc),
             };
             *field = kind_id;
@@ -615,16 +608,16 @@ impl PathAreaFill {
         let next_id = self.fill.state_ref().next_id as u32;
         let tiles = self.fill.collect(next_id);
         let st = self.fill.state();
-        debug_assert_eq!(st.path_area.mode, PATH_NONE);
+        debug_assert_eq!(st.path_area.mode, None);
         let id = st.next_id as u16;
         let mut obj = Box::<objects::EeAStarPathAreaObj>::default();
         let continent_id = st.path_area.continent_id;
         let kind = st.path_area.kind;
         obj.rec.id = id;
         obj.rec.continent_id = continent_id;
-        obj.rec.kind = kind as i32;
-        create_area(&mut obj.base, AREA_PATH_AREA, &tiles, p);
-        if kind == TILE_UNIT_OBSTACLE {
+        obj.rec.kind = kind;
+        create_area(&mut obj.base, AreaType::PathArea, &tiles, p);
+        if kind == Some(TileKind::UnitObstacle) {
             obj.rec.unit_id = st.path_area.owner_id as i32;
         }
         PathGeometry::Path(obj)
@@ -636,7 +629,7 @@ impl PathAreaFill {
         let resources = st.resources;
         forest.rec.id = st.next_forest_id;
         forest.rec.continent_id = st.continent_id;
-        create_area(&mut forest.base, AREA_FOREST, self.fill.f.tiles(), p);
+        create_area(&mut forest.base, AreaType::Forest, self.fill.f.tiles(), p);
         forest.rec.num_resources1 = resources[0] as i32;
         forest.rec.num_resources3 = resources[2] as i32;
         forest.rec.num_resources2 = resources[1] as i32;
@@ -654,7 +647,7 @@ impl PathAreaFill {
                 let h = objects::publish_in(world, AreaPayload::PathArea(obj));
                 self.path_areas.insert(id, (h, continent));
                 st.next_id += 1;
-                if st.path_area.kind == TILE_FOREST {
+                if st.path_area.kind == Some(TileKind::Forest) {
                     return true;
                 }
             }
@@ -678,16 +671,15 @@ enum ScanCapture {
 /// A lookup is committed before the next tile and a flood before its IDs.
 /// The row remains stable even if a capture writer changes the map.
 struct KindScan {
-    kind: i32,
+    kind: PathRegion,
     pf: PathAreaFill,
-    flag: bool,
     lookups: std::ops::Range<i64>,
     starts: TerrainRows,
     publish: bool,
 }
 
 impl KindScan {
-    fn new(p: &Pass, kind: i32) -> Self {
+    fn new(p: &Pass, kind: PathRegion) -> Self {
         let size = p.size as usize;
         let mut pf = PathAreaFill {
             fill: Fill::new(EeAStarFloodKind::PathArea, 0xe, p),
@@ -701,10 +693,10 @@ impl KindScan {
         pf.fill.corners(true);
 
         let side = i64::from(p.size.max(0));
-        Self { kind, pf, flag: false, lookups: 0..side * side, starts: TerrainRows::new(p.bounds()), publish: false }
+        Self { kind, pf, lookups: 0..side * side, starts: TerrainRows::new(p.bounds()), publish: false }
     }
     fn advance(&mut self, world: &mut crate::World, cm: &mut Cm, p: &Pass) -> Option<ScanCapture> {
-        let Self { kind, pf, flag, lookups, starts, publish } = self;
+        let Self { kind, pf, lookups, starts, publish } = self;
         let size = pf.size;
         let edges = p.edges;
         for index in lookups.by_ref().rev() {
@@ -731,7 +723,7 @@ impl KindScan {
                     let a = &area.rec;
                     EePathAreaIDs {
                         present: true,
-                        kind: a.kind as i32,
+                        kind: a.kind,
                         land_mass: a.land_mass,
                         water_body: a.water_body,
                         space_region: a.space_region,
@@ -743,10 +735,10 @@ impl KindScan {
             let units = p.tile_in(world, x, y).map_or_else(Vec::new, |tile| tile_units_in(world, &tile));
 
             let terrain = tl.kind;
-            if !crate::astar::path_area_kind::starts_fill(*kind, terrain, x, y, &edges, &ids, &units, flag) {
+            if !crate::astar::path_area_kind::starts_fill(*kind, terrain, x, y, &edges, &ids, &units) {
                 continue;
             }
-            pf.fill.state().path_area.mode = *kind;
+            pf.fill.state().path_area.mode = Some(*kind);
             pf.fill.corners(crate::astar::path_area_kind::check_corners(terrain, TerrainType::new(3), x, y, &edges));
             let run = pf.fill.run_in(world, cm, (x, y), p.size, None);
             if run.on() {
@@ -757,11 +749,10 @@ impl KindScan {
         let next = pf.fill.state().next_kind_id as i32;
         let rec = cm.rec_mut();
         match *kind {
-            PATH_LAND_MASS => rec.next_land_mass = next,
-            PATH_WATER_BODY => rec.next_water_body = next,
-            PATH_SPACE_REGION => rec.next_space_region = next,
-            PATH_NON_SPACE => rec.next_surface_region = next,
-            _ => {}
+            PathRegion::LandMass => rec.next_land_mass = next,
+            PathRegion::WaterBody => rec.next_water_body = next,
+            PathRegion::Space => rec.next_space_region = next,
+            PathRegion::Surface => rec.next_surface_region = next,
         }
         None
     }
@@ -917,7 +908,7 @@ impl Cm {
         sr.path_area_id = st.path_area_id;
         sr.num_tiles = st.tile_count as i32;
         sub_tiles.set.create(&tiles);
-        sr.kind = (if !st.classify_tiles { st.path_area_kind } else { st.kind }) as i32;
+        sr.kind = if !st.classify_tiles { st.path_area_kind } else { st.kind };
         let s = objects::publish_in(world, AreaPayload::SubSector(sub));
         out.insert(id, s);
         fill.finish(None);
@@ -1159,7 +1150,7 @@ impl Rectangles {
         // `Create`: the tiles and the hull (no bounds: the C++ did not update them here)
         let (area, tile_set) = (&mut obj.base.area, &mut obj.base.tiles);
         area.serial = serial;
-        area.area_type = AREA_RECTANGLE;
+        area.area_type = Some(AreaType::Rectangle);
         tile_set.set.create(&tiles);
         area_ops::update_hull_captured(&p.recording, area, tile_set, p.region);
 
@@ -1191,7 +1182,7 @@ struct ContinentChains {
 struct ChainVertex {
     generation: crate::ids::AreaId,
     id: i32,
-    category: u8,
+    category: Option<ContinentCategory>,
     center: TilePoint,
     neighbors: Vec<Option<AreaHandle>>,
     counts: [u16; 7],
@@ -1246,8 +1237,8 @@ impl ChainGraph for ContinentChains {
     fn continent(&self, i: i32) -> Obj {
         self.order[i as usize]
     }
-    fn category(&self, o: Obj) -> u8 {
-        self.vertex(o).map_or(0, |c| c.category)
+    fn category(&self, o: Obj) -> Option<ContinentCategory> {
+        self.vertex(o).and_then(|c| c.category)
     }
     fn id(&self, o: Obj) -> i32 {
         self.vertex(o).map_or(0, |c| c.id)
@@ -1292,7 +1283,7 @@ fn choke_tile_info(
         info.category = c.rec.category;
         info.continent_serial = c.base.area.serial;
     }
-    if matches!(info.category, CATEGORY_LAND | CATEGORY_CLIFF) {
+    if matches!(info.category, Some(ContinentCategory::Land) | Some(ContinentCategory::Cliff)) {
         info.resource = crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0;
     }
     info
@@ -1358,7 +1349,7 @@ impl ChokeGeometry {
         let tiles = fill.collect(number as u32);
         let mut object = Box::<objects::EeAStarChokeObj>::default();
         object.rec.index = number as i32;
-        let bounds = create_area(&mut object.base, AREA_CHOKE_POINT, &tiles, p);
+        let bounds = create_area(&mut object.base, AreaType::ChokePoint, &tiles, p);
         let serials: Vec<u32> = fill.f.unique_serials().iter().map(|&v| v as u32).collect();
         object.rec.add_area_serials(&serials, false);
         Self { object, first: tiles.first().copied(), bounds }
@@ -1491,12 +1482,12 @@ impl Cm {
     fn prune_choke_points(&mut self, world: &mut crate::World) -> super::area_continent::Measurements {
         let mut measurements = super::area_continent::Measurements::default();
         let cm = self.rec_mut();
-        let categories: Vec<i32> = cm
+        let categories: Vec<Option<ContinentCategory>> = cm
             .table(EeAStarCmTable::Continents)
             .iter()
             .map(|&c| match world.areas().payload(c) {
-                Some(AreaPayload::Continent(obj)) => obj.rec.category as i32,
-                _ => -1,
+                Some(AreaPayload::Continent(obj)) => obj.rec.category,
+                _ => None,
             })
             .collect();
         let chokes = cm.table(EeAStarCmTable::ChokePoints).len();
@@ -1618,7 +1609,7 @@ enum Stage {
     Finish,
 }
 
-const KINDS: [i32; 4] = [PATH_WATER_BODY, PATH_LAND_MASS, PATH_SPACE_REGION, PATH_NON_SPACE];
+const KINDS: [PathRegion; 4] = [PathRegion::WaterBody, PathRegion::LandMass, PathRegion::Space, PathRegion::Surface];
 
 enum Output {
     Terrain(CaptureRun),
@@ -2104,14 +2095,14 @@ mod tests {
         grid.height = 2;
         grid.last_serial = 17;
         let snapshot = crate::astar::pm::install_standalone(&mut world, grid);
-        let (_, herd) = world.areas_mut().alloc_herd(9);
+        let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
         register_player_area(&mut world, herd.into());
         assert_eq!(objects::restore_serial(&mut world, herd, None), Some(18));
         assert_eq!(crate::units::rec::order_terrain(&world).unwrap().tables().area(18), Some(herd.into()));
         unregister_player_area(&mut world, herd.into());
         assert_eq!(crate::units::rec::order_terrain(&world).unwrap().tables().area(18), None);
 
-        let (_, next) = world.areas_mut().alloc_herd(9);
+        let (_, next) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
         register_player_area(&mut world, next.into());
         assert_eq!(crate::units::rec::order_terrain(&world).unwrap().tables().area(19), Some(next.into()));
         assert_eq!(snapshot.last_serial, 17);
@@ -2171,7 +2162,7 @@ mod tests {
             edges: Default::default(),
             step: 1.,
         };
-        let mut scan = KindScan::new(&pass, PATH_LAND_MASS);
+        let mut scan = KindScan::new(&pass, PathRegion::LandMass);
         let mut cm = Cm(Arc::new(record));
         while let Some(capture) = RegionOwner(owner.as_ref()).0.update(|world| scan.advance(world, &mut cm, &pass)) {
             scan.commit(capture);
@@ -2202,7 +2193,7 @@ mod tests {
             edges: Default::default(),
             step: 1.,
         };
-        let scan = KindScan::new(&pass, PATH_WATER_BODY);
+        let scan = KindScan::new(&pass, PathRegion::WaterBody);
         let mut job = RegionJob { pass: Some(pass), scenario: Default::default(), stage: Stage::Kind(Box::new(scan)) };
         let mut cm = Cm(Arc::new(record));
         let event = job.advance_in(&mut world, &mut cm).unwrap();
@@ -2304,13 +2295,13 @@ mod tests {
         }
         let mut continent = Box::<objects::EeAStarContinentObj>::default();
         continent.rec.id = 1;
-        continent.rec.category = CATEGORY_LAND;
+        continent.rec.category = Some(ContinentCategory::Land);
         continent.rec.lists_mut().add_id(EeAStarContinentList::PathAreas, 1);
         let continent = objects::publish_in(&mut world, AreaPayload::Continent(continent));
         crate::astar::cm_host::area_create_in(&mut world, continent, &points);
         let mut land = Box::<objects::EeAStarPathAreaObj>::default();
         land.rec.id = 1;
-        land.rec.kind = 1;
+        land.rec.kind = Some(TileKind::Land);
         land.rec.continent_id = 1;
         land.rec.add_sector_id(1);
         land.base.area.serial = 1;
@@ -2359,9 +2350,9 @@ mod tests {
         building.unit.hit_points = 100;
         building.unit.unit_class = Some(ClassId::new(1));
         let (_, handle) = world.units_mut().insert(building, false);
-        for expected in [TILE_UNIT_OBSTACLE, 1] {
+        for expected in [TileKind::UnitObstacle, TileKind::Land].map(Some) {
             let tile = world.map_mut().unwrap().tile_mut(0, 0).unwrap();
-            if expected == TILE_UNIT_OBSTACLE {
+            if expected == Some(TileKind::UnitObstacle) {
                 tile.add_unit_raw(handle);
             } else {
                 assert!(tile.remove_unit_raw(handle));
@@ -2385,7 +2376,7 @@ mod tests {
             assert_eq!(world.areas().sub(sub).unwrap().kind, expected);
             let area = grid.area_at_in(&world, cm_queries::CmArea::PathArea, at);
             assert_eq!(world.areas().path_area(area).unwrap().rec.kind, expected);
-            if release_grids && expected == TILE_UNIT_OBSTACLE {
+            if release_grids && expected == Some(TileKind::UnitObstacle) {
                 // The native final pass releases the direct grids. Remove the
                 // building and relink its neighbors using only sector geometry.
                 Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = None).unwrap();
@@ -2455,7 +2446,7 @@ mod tests {
         record.height = 2;
         record.continent_ids = Some(vec![2, 1, 2, 1].into_boxed_slice());
         let mut continents = vec![None];
-        for (id, category) in [(1, CATEGORY_LAND), (2, CATEGORY_WATER)] {
+        for (id, category) in [(1, Some(ContinentCategory::Land)), (2, Some(ContinentCategory::Water))] {
             let mut c = Box::<objects::EeAStarContinentObj>::default();
             c.rec.id = id;
             c.rec.category = category;
@@ -2522,12 +2513,12 @@ mod tests {
         let pf = scan.paths.as_mut().unwrap();
         pf.fill.state().next_id = 3;
         pf.fill.state().path_area.next_forest_id = 7;
-        pf.fill.state().path_area.kind = TILE_FOREST;
+        pf.fill.state().path_area.kind = Some(TileKind::Forest);
         pf.fill.state().path_area.continent_id = 2;
         let mut area = Box::<objects::EeAStarPathAreaObj>::default();
         area.rec.id = 3;
         area.rec.continent_id = 2;
-        area.rec.kind = TILE_FOREST;
+        area.rec.kind = Some(TileKind::Forest);
         scan.pending = Some(PathGeometry::Path(area));
         let mut cm = Cm(Arc::new(EeAStarCmRecord::new()));
         let step = RegionOwner(&owner).0.update(|world| scan.advance(world, &mut cm, &pass));
@@ -2696,7 +2687,7 @@ mod tests {
         let areas = world.areas_mut();
         let (_, land) = areas.alloc(EeAStarCmTable::Continents);
         let Some(AreaPayload::Continent(c)) = areas.payload_mut(land) else { panic!() };
-        c.rec.category = CATEGORY_LAND;
+        c.rec.category = Some(ContinentCategory::Land);
         c.base.area.serial = 27;
         let (_, source) = areas.alloc(EeAStarCmTable::Forests);
         let Some(AreaPayload::Forest(f)) = areas.payload_mut(source) else { panic!() };
@@ -2709,7 +2700,10 @@ mod tests {
         assert!(!choke_tile_info(&world, None, Some(land)).tile);
         let tile = crate::world::map::Tile::default();
         let mut info = choke_tile_info(&world, Some(TileView::from_tile(&tile)), Some(land));
-        assert_eq!((info.tile, info.category, info.continent_serial, info.resource), (true, CATEGORY_LAND, 27, false));
+        assert_eq!(
+            (info.tile, info.category, info.continent_serial, info.resource),
+            (true, Some(ContinentCategory::Land), 27, false)
+        );
         choke_forest(world.areas(), &manager, None, &mut info);
         assert!(!info.forest);
         choke_forest(world.areas(), &manager, Some(source), &mut info);
@@ -2724,7 +2718,7 @@ mod tests {
         let (_, last) = areas.alloc(EeAStarCmTable::Continents);
         for (id, handle, links) in [(1, first, vec![Some(second)]), (2, second, vec![Some(first)]), (3, last, vec![])] {
             let Some(AreaPayload::Continent(c)) = areas.payload_mut(handle) else { panic!() };
-            c.rec.category = CATEGORY_LAND;
+            c.rec.category = Some(ContinentCategory::Land);
             c.rec.id = id;
             *c.rec.lists_mut().neighbors_mut() = links;
         }
@@ -2755,7 +2749,6 @@ mod tests {
 
     #[test]
     fn a_map_edge_test_reads_the_three_lines() {
-        assert_eq!(AREA_CONTINENT, 1);
         assert_eq!(CNTB.to_le_bytes(), *b"CNTB");
         assert_eq!(CNTR.to_le_bytes(), *b"CNTR");
     }

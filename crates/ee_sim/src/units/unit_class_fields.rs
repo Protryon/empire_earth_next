@@ -10,7 +10,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::ClassId;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::TechnologyId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
@@ -97,7 +97,7 @@ macro_rules! fill_fields_body {
                 .expect("only a row of a category becomes a class"),
             unit_type: ClassId::from_record($i32!(unit_type)).unwrap_or_default(),
             resource_type: ResourceType::new($i32!(resource_type)),
-            family: $i32!(family) as u32,
+            family: FamilyId::new($i32!(family)),
             l208: raw_i32($b4!(unused_unit_group)),
             l294: raw_i32($b4!(unused_selection_value)),
             technology: TechnologyId::from_record($i32!(technology)),

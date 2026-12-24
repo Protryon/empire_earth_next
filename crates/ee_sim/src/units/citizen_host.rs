@@ -142,7 +142,7 @@ fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCz
         o.category = c.category();
         o.unit_type = c.unit_type();
         o.set_roles = c.unit_class().fields.set_roles;
-        o.family = c.family() as u32;
+        o.family = c.family();
         o.tile_size = c.tile_size() as i32;
         o.drop_site = u8::from(crate::units::rust_goal::class_drop_site(&c));
     }

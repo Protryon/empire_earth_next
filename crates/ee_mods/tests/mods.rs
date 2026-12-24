@@ -6,6 +6,7 @@ use ee_data::generated::rules_gen::DOCUMENTS;
 use ee_data::known;
 use ee_data::rules::Rules;
 use ee_data::spec::table;
+use ee_data::unit_category::EEUnitCategory;
 use ee_data::unit_roles::Roles;
 use ee_mods::{load, strings, Loaded, Options, Source};
 use ee_sim::ids::ClassId;
@@ -657,7 +658,8 @@ fn roles_go_by_the_unit_type() {
     assert!(why("three").contains("cosmetic mod and sets a unit's roles"), "{}", why("three"));
     let names = |unit_type: ClassId| loaded.roles[&unit_type].iter().map(|r| r.name()).collect::<Vec<_>>();
     let unit = known::unit::B_FARM;
-    let farm: Vec<_> = Roles::given(unit, 2).iter().map(|r| r.name()).collect();
+    let farm: Vec<_> =
+        Roles::given(unit, Some(EEUnitCategory::kUnitCategoryBuilding)).iter().map(|r| r.name()).collect();
     assert_eq!((names(unit), names(ClassId::new(5000))), (farm, vec!["farm"]));
     assert_eq!(names(known::unit::B_GRANARY), ["shore_site", "food_drop_site"]);
     assert_eq!(loaded.roles.len(), 3);

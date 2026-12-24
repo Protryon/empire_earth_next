@@ -1,5 +1,8 @@
 # Getting siege weapons to the wall
 
+The [army-size comparison](CLASSIC_SIEGE_PURCHASE.md) follows these
+weapons into battle and measures whether the new orders get used.
+
 [Game four](CLASSIC_GAME_4_WALLS.md) had a long-lived Yellow factory
 with no training orders. Could Classic buy a ranged weapon, get it
 to the fight and actually open a passage? Those are three separate

@@ -9,6 +9,7 @@
 //! Determinism: the game only looks entries up by id. The walks (`clear_player`, the checksums, the checks) are in
 //! key order and what they return does not depend on it.
 
+use crate::ids::FamilyId;
 use crate::ids::{ClassId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -62,16 +63,15 @@ pub struct EeUnitRecord {
     /// `mCommand ? mCommand->mType : 0` (an `unsigned long`)
     pub command: EEUnitActionID,
     /// the class's `family` (an `unsigned long`; 0: no class)
-    pub family: i64,
+    pub family: FamilyId,
     /// the class's `set_roles`
     pub set_roles: Option<ee_data::unit_roles::Roles>,
 }
 
 impl EeUnitRecord {
     pub(super) fn is_airplane(&self) -> bool {
-        let category = self.category.map_or(u32::MAX, |c| c as u32);
         // without a class only the category can tell
-        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type.unwrap_or_default(), category)
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type.unwrap_or_default(), self.category)
     }
 
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {
@@ -100,7 +100,7 @@ impl EeUnitRecord {
                 r.domains = c.domains;
                 r.land_building = c.is_land_building_class;
                 r.can_attack_ground = c.can_attack_ground;
-                r.family = c.family.into();
+                r.family = c.family;
                 r.set_roles = c.set_roles;
             }
         }
@@ -364,7 +364,7 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     class.fields.domains = r.domains;
     class.fields.is_land_building_class = r.land_building;
     class.fields.can_attack_ground = r.can_attack_ground;
-    class.fields.family = r.family as _;
+    class.fields.family = r.family;
     let id = crate::ids::ClassId::new(world.unit_classes().len() as u16);
     world.unit_classes_mut().insert(id, class);
     let command =
@@ -476,7 +476,7 @@ mod tests {
             formation_slot: 8,
             resource_amount: 12,
             command: EEUnitActionID::kActionIdle,
-            family: 7,
+            family: FamilyId::new(7),
             ..complex(7)
         };
         let object = stage(&mut w, staged);

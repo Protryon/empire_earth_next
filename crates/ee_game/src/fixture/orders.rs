@@ -50,7 +50,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ee_sim::ids::{ClassId, GoalId, UnitHandle};
-use ee_sim::unit_ids::EEUnitFamily;
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
@@ -315,7 +314,7 @@ fn judge_gather(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
     let target_id = s.target;
     for row in &mut s.units {
         let Some((handle, goal_handle, worker)) = own_complex(row.id, sim_world)
-            .map(|u| (u.handle(), u.goal_id(), is_living(&u) && is_citizen(&u) && u.commandable()))
+            .map(|u| (u.key(), u.goal_id(), is_living(&u) && is_citizen(&u) && u.commandable()))
         else {
             skip(row, "gone", "-".into());
             continue;
@@ -332,13 +331,13 @@ fn judge_gather(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
         let (x, y) = target.1;
         let queued = queued_order && row.had_goal && !row.gathering_target;
         let ordered_goal = if queued {
-            GoalId::from_raw(Call::new(Op::LastQueued).h(handle).go(fixture_owner, sim_world) as u64)
+            GoalId::from_raw(Call::new(Op::LastQueued).h(handle.raw_u64()).go(fixture_owner, sim_world) as u64)
         } else {
             goal_handle
         };
         let got = goal_text(fixture_owner, ordered_goal, sim_world);
         let g = goal(fixture_owner, ordered_goal, sim_world);
-        if Call::new(Op::CanGetTo).h(handle).i(&[x, y]).go(fixture_owner, sim_world) != 0 {
+        if Call::new(Op::CanGetTo).h(handle.raw_u64()).i(&[x, y]).go(fixture_owner, sim_world) != 0 {
             let ok = g.is_some_and(|g| g.class == 0 && g.target == Some(target.0));
             judge(row, ok, format!("gather:{target_id}"), got);
         } else {
@@ -353,7 +352,7 @@ fn judge_repair(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
     let (queued, target_id) = (s.queued != 0, s.target);
     for row in &mut s.units {
         let Some((handle, goal_handle, worker)) = own_complex(row.id, sim_world)
-            .map(|u| (u.handle(), u.goal_id(), is_living(&u) && is_citizen(&u) && u.commandable()))
+            .map(|u| (u.key(), u.goal_id(), is_living(&u) && is_citizen(&u) && u.commandable()))
         else {
             skip(row, "gone", "-".into());
             continue;
@@ -362,12 +361,12 @@ fn judge_repair(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
             judge_unchanged(fixture_owner, row, goal_handle, sim_world);
             continue;
         };
-        let found = queue_text(fixture_owner, handle, sim_world);
+        let found = queue_text(fixture_owner, handle.raw_u64(), sim_world);
         if !worker {
             skip(row, "not-a-commandable-living-citizen", found);
             continue;
         }
-        let queue = build_queue(fixture_owner, handle, sim_world);
+        let queue = build_queue(fixture_owner, handle.raw_u64(), sim_world);
         if queued {
             let ok = queue.contains(&Some(target));
             judge(row, ok, format!("queue-has:{target_id}"), found);
@@ -386,7 +385,7 @@ fn judge_patrol(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
         let Some((handle, goal_handle, path_point, taken, mobile, transport, can_patrol, detached)) =
             own_complex(row.id, sim_world).map(|u| {
                 (
-                    u.handle(),
+                    u.key(),
                     u.goal_id(),
                     unit_type(&u) == Some(known::unit::PATHPOINT),
                     is_living(&u) && in_some_slot(&u),
@@ -418,7 +417,9 @@ fn judge_patrol(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
             continue;
         }
         let g = goal(fixture_owner, goal_handle, sim_world);
-        if !can_patrol && (!detached || Call::new(Op::PatrolAction).h(handle).go(fixture_owner, sim_world) == 0) {
+        if !can_patrol
+            && (!detached || Call::new(Op::PatrolAction).h(handle.raw_u64()).go(fixture_owner, sim_world) == 0)
+        {
             let [x, y, _] = p;
             let ok = g.is_some_and(|g| g.class == 1 && g.x == x && g.y == y);
             judge(row, ok, format!("location:{}", point(x, y)), found);
@@ -792,7 +793,7 @@ fn scout_target(
         if !u.valid()
             || x == EE_FIXTURE_OFF_MAP
             || u.resource_amount() <= 0
-            || u.class().map_or(0, |c| c.family()) == EEUnitFamily::kUnitFamilyAnimal as u64
+            || u.class().map(|c| c.family()).unwrap_or_default() == known::family::ANIMAL
             || !can_gather(worker.0, &u, (x, y), true, sim_world)
             || Call::new(Op::CanGetTo).h(worker.0.raw_u64()).i(&[x, y]).go(fixture_owner, sim_world) == 0
         {
@@ -877,7 +878,7 @@ fn choose(
             if owner.map(|p| p.key()) == Some(player.key())
                 || owner.map_or(0, |p| p.id()) != 0
                 || u.resource_amount() <= 0
-                || u.class().map_or(0, |c| c.family()) == EEUnitFamily::kUnitFamilyAnimal as u64
+                || u.class().map(|c| c.family()).unwrap_or_default() == known::family::ANIMAL
                 || !seen_by(scope, &u, &player, sim_world)
                 || !{
                     let (x, y) = u.tile_xy();
@@ -924,7 +925,7 @@ fn choose(
     } else {
         // attack ground, move: a point in view with no unit under it, on a tile the player sees
         let Some(first) = own_complex(plan.units[0], sim_world) else { return };
-        let first_handle = first.handle();
+        let first_handle = first.key();
         let min: f32 = first.class().map_or(0.0, |c| c.unit_class().fields.min_range);
         for i in 0..empty.len() {
             let k = i.wrapping_mul(7919) % empty.len(); // spread over the view, not its first row
@@ -935,7 +936,7 @@ fn choose(
             }
             if kind == EE_FIXTURE_ATTACK_GROUND {
                 let d = Call::new(Op::Distance)
-                    .h(first_handle)
+                    .h(first_handle.raw_u64())
                     .f(&[a.f(0), a.f(1), a.f(2)])
                     .run(fixture_owner, sim_world)
                     .f(0);

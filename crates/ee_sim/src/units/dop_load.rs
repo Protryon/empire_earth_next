@@ -5,7 +5,7 @@ use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::units::dop_records::UnitEdit;
 use crate::units::save_prim::SaveIo;
-use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsTilePoint};
+use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsTilePoint, UNIT_VARIABLES};
 pub(super) trait Restore: SaveIo {
     fn edit(&mut self, edit: UnitEdit, sim_world: &mut crate::World);
 }
@@ -63,8 +63,12 @@ pub(super) fn ids<H: SaveIo + ?Sized>(h: &mut H, value: &mut i64) -> (i32, Vec<u
 /// elements left leaves for `LoadLateVersions` (the bool). The result.
 pub(super) fn held_units<H: Restore + ?Sized>(h: &mut H, value: &mut i64, sim_world: &mut crate::World) -> (i32, bool) {
     let (mut r, count) = signed(h, 0);
+    let fits = usize::try_from(count).is_ok_and(|n| h.remaining_bytes().is_none_or(|remaining| n <= remaining / 4));
+    if !fits {
+        return (1, true);
+    }
     h.edit(UnitEdit::ResizeHeld(count as i32 as usize), sim_world);
-    for n in 0..count.max(0) {
+    for n in 0..count {
         if r != 0 {
             return (r, true);
         }
@@ -77,6 +81,9 @@ pub(super) fn held_units<H: Restore + ?Sized>(h: &mut H, value: &mut i64, sim_wo
 /// The unit variables: a `long` count, then `long`s read into the original's `theState` (`state`). The result.
 pub(super) fn unit_variables<H: Restore + ?Sized>(h: &mut H, state: &mut i64, sim_world: &mut crate::World) -> i32 {
     let (mut r, count) = signed(h, 0);
+    if count > UNIT_VARIABLES as i64 {
+        return 1;
+    }
     let mut k = 0i64;
     while k < count && r == 0 {
         (r, *state) = signed(h, *state);

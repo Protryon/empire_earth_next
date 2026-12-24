@@ -6,6 +6,7 @@
 
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle,
     UnitHandle,
@@ -372,8 +373,8 @@ impl<T: Numbered> OrderHost for T {
     fn category(&mut self, unit: UnitHandle, _: &World) -> Option<EEUnitCategory> {
         EEUnitCategory::from_id(self.of_class(unit, 1) as u32)
     }
-    fn family(&mut self, unit: UnitHandle, _: &World) -> i64 {
-        self.of_class(unit, 2)
+    fn family(&mut self, unit: UnitHandle, _: &World) -> FamilyId {
+        FamilyId::new(self.of_class(unit, 2) as i32)
     }
     fn is_animal(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_class(unit, 3) as i32 != ee_sim::world::unit_class_fields::NO_ANIMAL

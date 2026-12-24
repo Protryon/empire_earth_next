@@ -2,6 +2,7 @@
 #![cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
+use crate::ids::FamilyId;
 use crate::ids::{ClassId, UnitClassHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -186,8 +187,8 @@ impl TickData for LiveTick<'_> {
     fn hit_points(&self) -> i32 {
         self.unit().map_or(0, |u| u.unit.hit_points)
     }
-    fn family(&self) -> u32 {
-        self.unit_class().map_or(0, |c| c.fields.family)
+    fn family(&self) -> FamilyId {
+        self.unit_class().map(|c| c.fields.family).unwrap_or_default()
     }
     fn built(&self) -> bool {
         self.unit().is_some_and(|u| u.complex.is_built)

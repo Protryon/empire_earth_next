@@ -2463,7 +2463,7 @@ mod selection_transaction_tests {
                 w.towns_mut().insert_town_for_test(TOWN_B, handle);
                 w.towns_mut().get_mut(TOWN_A).unwrap().town.value = town_val;
                 w.towns_mut().get_mut(TOWN_B).unwrap().town.value = town_val + 1;
-                w.areas_mut().insert_herd_for_test(HERD, 9);
+                w.areas_mut().insert_herd_for_test(HERD, crate::astar::kinds::AreaType::Herd);
                 w.areas_mut().herd_fields_mut(HERD).unwrap().num_young = herd_young;
                 (handle, tree, node)
             });

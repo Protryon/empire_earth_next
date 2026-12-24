@@ -12,7 +12,7 @@ use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_game::{self, BuilderRequest, StartHost};
 use crate::ui_runtime::ui_game_calls::GameHost;
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, QueuedDialog, UI};
-use crate::ui_runtime::ui_thread::{LobbyUpdate, MessageHost, UiLock};
+use crate::ui_runtime::ui_thread::{LobbyUpdate, MessageHost};
 use crate::ui_runtime::world_form::{self, FormKey};
 use crate::ui_runtime::world_stack;
 use ee_sim::World;
@@ -58,18 +58,6 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     #[cfg(not(test))]
     fn defer_join_loading(&mut self) -> bool {
         crate::lobby::shell::defer_join_loading()
-    }
-    fn lock(&mut self, lock: UiLock) {
-        match lock {
-            UiLock::WorldRead => self.0.c.world_read_lock(),
-            UiLock::WorldWrite => self.0.c.world_write_lock(),
-        }
-    }
-    fn unlock(&mut self, lock: UiLock) {
-        match lock {
-            UiLock::WorldRead => self.0.c.world_read_unlock(),
-            UiLock::WorldWrite => self.0.c.world_write_unlock(),
-        }
     }
     fn pause_graphics(&mut self) {
         self.0.c.uim_pause();
@@ -323,17 +311,6 @@ mod tests {
             assert!(posts.icon_bar_once());
         });
         assert_eq!(calls, "uim_has_manager()\nuim_main_form()\nhud_update(Some(FormKey(8)), IconBar)");
-    }
-
-    #[test]
-    fn the_world_locks() {
-        let (_, calls) = asked(Fake::default(), |h, _| {
-            for lock in [UiLock::WorldRead, UiLock::WorldWrite] {
-                h.lock(lock);
-                h.unlock(lock);
-            }
-        });
-        assert_eq!(calls, "world_read_lock()\nworld_read_unlock()\nworld_write_lock()\nworld_write_unlock()");
     }
 
     #[test]

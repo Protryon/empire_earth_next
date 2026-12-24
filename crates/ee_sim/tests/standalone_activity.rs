@@ -1,6 +1,7 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
 use ee_data::known;
+use ee_sim::astar::kinds::AreaType;
 use ee_sim::ids::PathRequestId;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -523,7 +524,7 @@ mod route;
 #[test]
 fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weather() {
     use ee_sim::{
-        app::storm::{new_fields, StormRoute, StormSchedule, StormState, STORM_RAIN},
+        app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState},
         astar::request::{self, EePathAsgFlags},
         units::{
             group_host::GameGroups,
@@ -605,11 +606,12 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
             if with_weather && id == B {
                 source.update(|world| world.storms.install_manager(weather_key(7)));
                 let mut rain = StormState {
-                    fields: new_fields(STORM_RAIN),
+                    fields: new_fields(StormKind::Rain),
                     route: StormRoute { start: [0, 0], goal: [11, 11] },
                     ..Default::default()
                 };
-                let footprint = source.update(|sim_world| rain.route.footprint(&source, STORM_RAIN.into(), sim_world));
+                let footprint =
+                    source.update(|sim_world| rain.route.footprint(&source, StormKind::Rain.into(), sim_world));
                 source.update(|sim_world| rain.begin(&source, footprint.tiles, sim_world));
                 source.update(|world| world.storms.add_state(weather_key(7), footprint.handle as usize, rain));
                 server.weather =
@@ -780,8 +782,8 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     let (old, territory) = source.update(|world| {
         world.area_ids.herd = 37;
         let owner = ee_sim::units::obj_fields::ImageLink::to(world.player_key(slot()));
-        let (_, first) = world.areas_mut().alloc_herd(9);
-        let (_, other) = world.areas_mut().alloc_herd(9);
+        let (_, first) = world.areas_mut().alloc_herd(AreaType::Herd);
+        let (_, other) = world.areas_mut().alloc_herd(AreaType::Herd);
         for (h, number) in [(first, 21), (other, 13)] {
             let herd = world.areas_mut().herd_fields_mut(h).unwrap();
             herd.id = number;

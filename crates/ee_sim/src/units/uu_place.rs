@@ -5,6 +5,7 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::astar::kinds::ContinentCategory;
 use crate::game_ids::TerrainType;
 use crate::ids::{ClassId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
@@ -19,9 +20,6 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2, um_cos, um_sin};
 use ee_data::known;
 
-const CONTINENT_WATER: u8 = 2;
-const CONTINENT_SPACE: u8 = 4;
-const FAMILY_FISH: u32 = 0x12;
 const TWO_PI: f32 = 6.283_185_5;
 const HALF_PI: f32 = 1.570_796_4;
 
@@ -96,8 +94,8 @@ pub(super) fn check_site(
             }
         } else if !skip_player_checks && player.is_some() {
             if let Some((from, category)) = h.selected_region(player) {
-                if (category != CONTINENT_WATER && !cls.terrain(TerrainType::DEEP_WATER))
-                    || (category != CONTINENT_SPACE && !cls.terrain(TerrainType::SPACE))
+                if (category != Some(ContinentCategory::Water) && !cls.terrain(TerrainType::DEEP_WATER))
+                    || (category != Some(ContinentCategory::Space) && !cls.terrain(TerrainType::SPACE))
                 {
                     let flags = h.citizen_flags(player);
                     let to = h.build_region(continent);
@@ -492,7 +490,7 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
                     blocked = (other.hit_points() > 0
                         && oc.domains().has(domain)
                         && !oc.is_decoration()
-                        && oc.family() != FAMILY_FISH)
+                        && oc.family() != ee_data::known::family::FISH)
                         || (Some(u) != complex
                             && (oc.unit_type() == known::unit::B_NAVY_YARD || oc.unit_type() == known::unit::B_DOCK));
                 }

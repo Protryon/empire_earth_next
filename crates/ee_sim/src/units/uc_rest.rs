@@ -93,16 +93,13 @@ impl ElevationSite {
         mut value: impl FnMut(ee_data::world_constants::EEWorldConstant) -> f32,
     ) -> EeCombatElevationIn {
         use ee_data::world_constants::EEWorldConstant as W;
-        // A missing class was a class of category 0 in the original's rule.
-        let number = |category: Option<EEUnitCategory>| category.unwrap_or_default() as i32;
-        let (category, own_z) = if combat.elevation_launchers.contains(&number(self.category)) {
-            self.launcher
-        } else {
-            (self.category, self.own_z)
-        };
+        // A missing class was a class of the first category in the original's rule.
+        let among = |category: Option<EEUnitCategory>, listed: &[_]| listed.contains(&category.unwrap_or_default());
+        let (category, own_z) =
+            if among(self.category, &combat.elevation_launchers) { self.launcher } else { (self.category, self.own_z) };
         if !has_target
-            || !combat.elevation_attackers.contains(&number(category))
-            || !combat.elevation_targets.contains(&number(self.target_category))
+            || !among(category, &combat.elevation_attackers)
+            || !among(self.target_category, &combat.elevation_targets)
         {
             return EeCombatElevationIn::default();
         }
@@ -807,8 +804,8 @@ pub mod game {
                 let tile = map.and_then(|m| m.tile(x.into(), y.into()));
                 let usable = continent.is_some()
                     && tile.is_some_and(|tile| {
-                        crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
-                            == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
+                        crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).flatten()
+                            == Some(crate::astar::kinds::ContinentCategory::Land)
                             && tile.terrain_type() != TerrainType::CLIFF
                     });
                 (continent, usable)

@@ -13,6 +13,7 @@ use super::place_capture;
 use crate::app::capture::Recording;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
@@ -563,7 +564,6 @@ pub(crate) mod plce {
 }
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
-pub(crate) const FAMILY_MINES: u32 = 0x16;
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 pub(crate) const MAP_WATERLESS: i64 = 2;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.
@@ -587,7 +587,7 @@ pub(crate) struct FavoriteClass {
     pub ammo_type: i32,
     pub medic: bool,
     pub transport: bool,
-    pub family: u32,
+    pub family: FamilyId,
     pub flies_over: bool,
     pub unit_type: ClassId,
 }
@@ -640,7 +640,7 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
                 || c.medic
                 || k == AiKind::SPECIAL
                 || c.transport
-                || c.family == FAMILY_MINES
+                || c.family == known::family::MINES
         }
         Domain::Sea | Domain::Space => {
             k == AiKind::HERO
@@ -650,7 +650,7 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
                 || c.priest
                 || k == AiKind::SPECIAL
                 || c.transport
-                || c.family == FAMILY_MINES
+                || c.family == known::family::MINES
         }
         Domain::Land => {
             k == AiKind::HERO
@@ -663,7 +663,7 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
                 || k == AiKind::ANTI_AIR
                 || k == AiKind::ARTILLERY
                 || c.transport
-                || c.family == FAMILY_MINES
+                || c.family == known::family::MINES
         }
     };
     if excluded {
@@ -772,7 +772,6 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_data::known;
 
     #[test]
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {

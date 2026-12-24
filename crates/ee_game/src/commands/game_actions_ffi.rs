@@ -9,10 +9,10 @@ use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GON
 use ee_base::time::current_time;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
-use ee_sim::ids::ClassId;
 use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
 };
+use ee_sim::ids::{ClassId, FamilyId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::group_obj;
@@ -249,7 +249,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
         selected_group(world)
-            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::units::gather_spot::TILE_FOREST] != 0)
+            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::astar::kinds::TileKind::Forest as usize] != 0)
     }
     fn group_center(&mut self, world: &World) -> [f32; 2] {
         let mut bounds = [0.0; 4];
@@ -272,7 +272,7 @@ impl OrderHost for CommandContext<'_> {
         map::unit_by_id(id as u32, world)
     }
     fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(unit_view(unit, world)?.player()?.handle())
+        Some(unit_view(unit, world)?.player()?.key())
     }
     fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> PlayerId {
         unit_view(unit, world).and_then(|unit| unit.player()?.player_id()).unwrap_or(PlayerId::GAIA)
@@ -366,8 +366,8 @@ impl OrderHost for CommandContext<'_> {
     fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory> {
         class_view(unit, world).map(|class| class.category())
     }
-    fn family(&mut self, unit: UnitHandle, world: &World) -> i64 {
-        class_view(unit, world).map_or(0, |class| i64::from(class.family() as u32))
+    fn family(&mut self, unit: UnitHandle, world: &World) -> FamilyId {
+        class_view(unit, world).map(|class| class.family()).unwrap_or_default()
     }
     fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool {
         of_class(unit, world, |class| class.fields.is_animal())
@@ -647,8 +647,8 @@ impl game_actions_host::Promotion for Promoted<'_> {
             let player = self.world.world_record.current_player as u8;
             server.set_send_to_slot_for_player(player, NetSlot::Host).ok();
         }
-        if let Some(player) = current_player(self.world).map(|player| player.handle()) {
-            records::with_player_mut(player as usize, |p| p.rts.slot = NetSlot::Host.raw(), self.world);
+        if let Some(player) = current_player(self.world).map(|player| player.key()) {
+            records::with_player_mut(player, |p| p.rts.slot = NetSlot::Host.raw(), self.world);
         }
         session_objs::with_current_server(|server| {
             server.fast_selection_id = state.selection;
@@ -748,7 +748,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn migration_player(&mut self, index: usize, world: &World) -> MigrationPlayer {
         let player = WorldView::from_world(world).and_then(|world| world.player(index));
-        game_actions_host::migration_player(player, current_player(world).map(|player| player.handle()))
+        game_actions_host::migration_player(player, current_player(world).map(|player| player.key()))
     }
     fn loading_saved_game(&mut self, world: &World) -> bool {
         WorldView::from_world(world).is_some_and(|world| world.loading_saved_game())
@@ -770,9 +770,9 @@ impl SessionHost for CommandContext<'_> {
         session_objs::reset_client_fast_selection();
     }
     fn set_player_slot(&mut self, index: usize, slot: Option<NetSlot>, world: &mut World) {
-        let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.handle());
+        let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.key());
         if let Some(player) = player {
-            records::with_player_mut(player as usize, |player| player.rts.slot = NetSlot::to_wire(slot), world);
+            records::with_player_mut(player, |player| player.rts.slot = NetSlot::to_wire(slot), world);
         }
     }
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8> {

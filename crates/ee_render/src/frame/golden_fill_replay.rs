@@ -7,6 +7,7 @@
 #![allow(clippy::too_many_lines)]
 
 use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::FamilyId;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
@@ -54,7 +55,7 @@ pub(crate) type FStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
 struct KClass {
     category: EEUnitCategory,
     tile: i32,
-    family: u32,
+    family: FamilyId,
     kind: ClassId,
     selection: f32,
     scale: f32,
@@ -199,7 +200,7 @@ fn parse() -> Golden {
             g.classes.push(KClass {
                 category: EEUnitCategory::from_id(t[1].parse().unwrap()).unwrap(),
                 tile: t[2].parse().unwrap(),
-                family: t[3].parse().unwrap(),
+                family: FamilyId::new(t[3].parse().unwrap()),
                 kind: ClassId::new(t[4].parse().unwrap()),
                 selection: hex(t[5]),
                 scale: hex(t[6]),

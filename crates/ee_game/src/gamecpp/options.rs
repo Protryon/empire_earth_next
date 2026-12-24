@@ -176,6 +176,10 @@ struct OptionsFile<'f, O> {
 }
 
 impl<O> SaveIo for OptionsFile<'_, O> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        self.file.remaining_bytes()
+    }
+
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }

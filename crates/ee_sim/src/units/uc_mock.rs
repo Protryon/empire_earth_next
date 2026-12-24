@@ -626,7 +626,7 @@ impl UcHost for Mock {
     }
 
     fn regenerate_power(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) {
-        self.building.power = Some((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit)));
+        self.building.power = Some((class, unit));
     }
     fn advance_rot(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.ticks.push(TickCall::Rot(unit));

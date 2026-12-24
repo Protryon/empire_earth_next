@@ -204,7 +204,6 @@ fn valid_source(map: &crate::world::Map, source: super::placement::PlacementSour
 /// Trees would additionally need forest membership maintenance.
 #[cfg(not(test))]
 fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: &EeScenarioObjectFields) -> bool {
-    const RESOURCE_FAMILY: u32 = 1;
     let c = &class.fields;
     let kind = match c.unit_type {
         known::unit::RES_STONE_MINE => ResourceType::STONE,
@@ -216,7 +215,7 @@ fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: 
         || c.is_complex != 0
         || c.domains != Domains::NONE
         || c.tile_size != 1
-        || c.family != RESOURCE_FAMILY
+        || c.family != known::family::RESOURCE
         || c.is_tree
         || c.is_wall
         || !c.blocks_tile
@@ -297,7 +296,7 @@ pub(super) fn installed_creation(
     continents: Option<&crate::astar::cm::EeAStarCmRecord>,
     sim_world: &crate::World,
 ) -> bool {
-    use crate::unit_ids::{EEUnitCategory as Category, EEUnitFamily::kUnitFamilyAmbient};
+    use crate::unit_ids::EEUnitCategory as Category;
 
     let f = &object.fields;
     if f.parent != 0 || !crate::units::rec::standalone_orders(world) {
@@ -340,7 +339,7 @@ pub(super) fn installed_creation(
     // Flags and flares are stationary ambient buildings. They go through
     // the building initializer, while the land classes use base placement.
     let marker = c.category == Category::kUnitCategoryBuilding
-        && c.family == kUnitFamilyAmbient as u32
+        && c.family == known::family::AMBIENT
         && c.domains == Domains::NONE;
     let land = c.domains == Domains::LAND
         && [
@@ -406,7 +405,7 @@ pub(super) fn installed_creation(
     let owner = (f.owner as i32).into();
     let slot = match owner {
         PlayerSelector::Seat(slot) => slot,
-        PlayerSelector::Nature if land && c.family == crate::unit_ids::EEUnitFamily::kUnitFamilyAnimal as u32 => 0,
+        PlayerSelector::Nature if land && c.family == known::family::ANIMAL => 0,
         PlayerSelector::ByController { human: true, random: true } if marker && c.tile_size == 1 => {
             // A controller shuffle occurs once per spawn. Every eligible
             // player must be able to receive the entire possible count.
@@ -453,7 +452,6 @@ fn installed_building(
     class: &crate::world::UnitClass,
     area: &super::elements::EESMArea,
 ) -> bool {
-    use crate::unit_ids::EEUnitFamily::{kUnitFamilyBuilding, kUnitFamilyTowers};
     let c = &class.fields;
     if !crate::astar::cm_unit::supports_blocking_buildings(world) {
         return false;
@@ -481,9 +479,9 @@ fn installed_building(
     } else {
         return false;
     };
-    let family = if tower { kUnitFamilyTowers } else { kUnitFamilyBuilding };
+    let family = if tower { known::family::TOWERS } else { known::family::BUILDING };
     if c.tile_size != size
-        || c.family != family as u32
+        || c.family != family
         || c.is_tower != tower
         || c.domains != if tower { Domains::LAND } else { Domains::NONE }
         || !c.is_land_building_class
@@ -619,10 +617,7 @@ pub(crate) fn installed_path_points(world: &crate::World, seat: crate::ids::Play
 /// physics flush. Check every selected unit before detaching any groups.
 #[cfg(not(test))]
 pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], selector: u32) -> bool {
-    use crate::unit_ids::{
-        EEUnitCategory as Category,
-        EEUnitFamily::{kUnitFamilyAmbient, kUnitFamilyBuilding},
-    };
+    use crate::unit_ids::EEUnitCategory as Category;
     if !crate::units::rec::standalone_orders(world) {
         return false;
     }
@@ -666,7 +661,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         // Campaign flares are stationary decorations with the building
         // initializer. They can share a tile while the old ID awaits flush.
         let flare = c.category == Category::kUnitCategoryBuilding
-            && c.family == kUnitFamilyAmbient as u32
+            && c.family == known::family::AMBIENT
             && c.domains == Domains::NONE
             && c.is_decoration
             && !c.blocks_tile;
@@ -688,7 +683,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         // source is removed. Air bases and production in flight need more
         // than an empty replacement queue and a matching class.
         let building = c.category == Category::kUnitCategoryBuilding
-            && c.family == kUnitFamilyBuilding as u32
+            && c.family == known::family::BUILDING
             && c.domains == Domains::NONE
             && c.tile_size == 2
             && c.is_land_building_class

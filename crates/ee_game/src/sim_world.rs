@@ -255,6 +255,8 @@ pub struct WorldCell {
     tick_hook: OnceLock<Box<TickHook>>,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
+    // Likewise.
+    network: OnceLock<std::sync::Arc<ee_net::net::protocol::Protocol>>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     pub(crate) cheats: crate::gamecpp::cheats::CheatCodes,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
@@ -325,6 +327,15 @@ impl WorldCell {
         }
     }
 
+    /// The network protocol. None before the network's start, and when this machine has no usable sockets.
+    pub(crate) fn network(&self) -> Option<&std::sync::Arc<ee_net::net::protocol::Protocol>> {
+        self.network.get()
+    }
+
+    pub(crate) fn set_network(&self, protocol: ee_net::net::protocol::Protocol) {
+        assert!(self.network.set(std::sync::Arc::new(protocol)).is_ok(), "the network starts once a session");
+    }
+
     pub(crate) fn set_build_identity(&self, build: crate::gamecpp::entry::BuildIdentity) {
         assert!(self.build.set(build).is_ok(), "the network starts once a session");
     }
@@ -373,6 +384,7 @@ impl WorldCell {
             present: Default::default(),
             tick_hook: OnceLock::new(),
             build: OnceLock::new(),
+            network: OnceLock::new(),
             cheats: Default::default(),
             order_capture: Default::default(),
             #[cfg(not(test))]
@@ -413,6 +425,7 @@ impl WorldCell {
             present: Default::default(),
             tick_hook: OnceLock::new(),
             build: OnceLock::new(),
+            network: OnceLock::new(),
             cheats: Default::default(),
             order_capture: Default::default(),
             terrain_views: Default::default(),
@@ -780,10 +793,6 @@ impl WorldScope<'static> {
         Self::for_owner(Some(owner), guard)
     }
 
-    pub(crate) fn session(owner: &'static WorldCell) -> Self {
-        Self::for_owner(Some(owner), None)
-    }
-
     fn for_owner(owner: Option<&'static WorldCell>, guard: Option<AccessMode>) -> Self {
         use ee_sim::world::WorldRead;
         #[cfg(not(test))]
@@ -1078,7 +1087,7 @@ impl WorldCell {
         for output in batch.outputs {
             match output {
                 #[cfg(not(test))]
-                Output::Llm(request) => self.llm.dispatch(request),
+                Output::Llm(request) => self.llm.dispatch(self.network().map(|network| &**network), request),
                 #[cfg(test)]
                 Output::Llm(_) => {}
                 #[cfg(not(test))]
@@ -1644,22 +1653,17 @@ mod tests {
         let outer = WorldScope::write_if(true);
         let _enforced = ScopedEnforce::enable();
         let result = std::panic::catch_unwind(|| {
-            WorldScope::session(cell()).apply(|scope| {
-                let _ = scope.token();
-                assert_eq!(held_depths(), (0, 1));
-                panic!("abort the callback");
+            with_world(|world| {
+                WorldScope::outputs(world).apply(|scope| {
+                    let _ = scope.token();
+                    assert_eq!(held_depths(), (0, 1));
+                    panic!("abort the callback");
+                })
             })
         });
         assert_eq!(result.unwrap_err().downcast_ref::<&str>().copied(), Some("abort the callback"));
         assert_eq!(held_depths(), (0, 1));
         drop(outer);
-        assert_eq!(held_depths(), (0, 0));
-    }
-
-    #[test]
-    fn physics_timing_does_not_take_the_gate_while_processing_stop() {
-        assert_eq!(held_depths(), (0, 0));
-        WorldScope::session(cell()).apply(|_| assert_eq!(held_depths(), (0, 0)));
         assert_eq!(held_depths(), (0, 0));
     }
 

@@ -7,7 +7,7 @@ use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::ClassId;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::TechnologyId;
 use crate::ids::{MapHandle, PlayerHandle, StatsHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
@@ -109,7 +109,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     let mut class = UnitClass::new();
     class.fields.category = category;
     class.fields.unit_type = ClassId::new(0x2e7);
-    class.fields.family = 9;
+    class.fields.family = FamilyId::new(9);
     class.fields.range = 4.5;
     class.fields.unload_range = 2.0;
     class.fields.technology = Some(TechnologyId::new(12));
@@ -370,7 +370,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
                 None
             )
         );
-        assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
+        assert_eq!(s.complex_unit().map(|u| u.key()), Some(s.key()));
         assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
         assert_eq!(
             (s.cargo_len(), s.cargo(0).map(|u| u.id()), s.cargo_key(1), s.cargo_key(2)),
@@ -379,7 +379,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         let c = s.class().unwrap();
         assert_eq!(
             (c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()),
-            (EEUnitCategory::kUnitCategoryLandCitizen, ClassId::new(0x2e7), 9, 4.5, 2.0)
+            (EEUnitCategory::kUnitCategoryLandCitizen, ClassId::new(0x2e7), FamilyId::new(9), 4.5, 2.0)
         );
         assert_eq!(
             (s.build_queue_len(), s.build_queue_technology(1), s.build_queue_technology(2)),
@@ -409,7 +409,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         assert!({ UnitView::from_world_key(t.arena().unwrap(), None::<UnitHandle>) }.is_none());
         // the class and stats views of their own handles
         // SAFETY: the fixture's
-        assert_eq!({ ClassView::from_world_handle(arena, f.class_key) }.map(|c| c.family()), Some(9));
+        assert_eq!({ ClassView::from_world_handle(arena, f.class_key) }.map(|c| c.family()), Some(FamilyId::new(9)));
     });
 }
 
@@ -731,7 +731,7 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     let mut world = crate::World::new();
     let cid = crate::ids::ClassId::new(12);
     let mut cls = UnitClass::new();
-    cls.fields.family = 7;
+    cls.fields.family = FamilyId::new(7);
     let cls_handle = world.unit_classes_mut().insert(cid, cls);
 
     let pid = crate::ids::PlayerId::new(2).unwrap();
@@ -767,8 +767,8 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     // Typed &World constructors succeed without WorldRead.
     let uv = UnitView::from_world_id(&world, uid).expect("unit by id");
     assert_eq!(UnitView::from_world_handle(&world, uh).map(|v| v.key()), Some(uh));
-    assert_eq!(ClassView::from_world(&world, cid).map(|c| c.family()), Some(7));
-    assert_eq!(ClassView::from_world_handle(&world, cls_handle).map(|c| c.family()), Some(7));
+    assert_eq!(ClassView::from_world(&world, cid).map(|c| c.family()), Some(FamilyId::new(7)));
+    assert_eq!(ClassView::from_world_handle(&world, cls_handle).map(|c| c.family()), Some(FamilyId::new(7)));
     assert_eq!(PlayerView::from_world(&world, pid).map(|p| p.id()), Some(2));
     assert_eq!(PlayerView::from_world_handle(&world, pl_handle).map(|p| p.id()), Some(2));
     assert_eq!(MapView::from_world(&world).map(|m| m.size()), Some(2));
@@ -777,17 +777,17 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert_eq!(TileView::from_world_handle(&world, tile_handle).map(|t| t.terrain_type()), Some(TerrainType::SNOW));
     // Follow links across multiple hops with no global world installed.
     assert_eq!(uv.next().map(|u| u.key()), Some(next_handle));
-    assert_eq!(uv.next_in(&world).and_then(|u| u.class()).map(|c| c.family()), Some(7));
+    assert_eq!(uv.next_in(&world).and_then(|u| u.class()).map(|c| c.family()), Some(FamilyId::new(7)));
     // Generations can coincide in different worlds. The linked view belongs to the first arena.
     let mut other = crate::World::new();
     other.units_mut().insert(Box::new(Unit::new(true)), false);
     let (same_id, _) = other.units_mut().insert(Box::new(Unit::new(true)), false);
     assert_eq!(same_id, next_id);
     assert!(uv.next_in(&other).is_none());
-    assert_eq!(uv.next().and_then(|u| u.class()).map(|c| c.family()), Some(7));
+    assert_eq!(uv.next().and_then(|u| u.class()).map(|c| c.family()), Some(FamilyId::new(7)));
     assert_eq!(uv.player().map(|p| p.id()), Some(2));
     assert_eq!(uv.tile().map(|t| t.terrain_type()), Some(TerrainType::SNOW));
-    assert_eq!(uv.class_in(&world).map(|c| c.family()), Some(7));
+    assert_eq!(uv.class_in(&world).map(|c| c.family()), Some(FamilyId::new(7)));
     assert_eq!(uv.player_in(&world).map(|p| p.id()), Some(2));
     assert_eq!(uv.tile_in(&world).map(|t| t.terrain_type()), Some(TerrainType::SNOW));
 
@@ -971,11 +971,11 @@ fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     use crate::astar::cm::EeAStarCmRecord;
     let mut owner = crate::World::new();
     let mut record = FakeWorld::default();
-    let (_, h1) = owner.areas_mut().alloc_herd(1);
-    let (_, h2) = owner.areas_mut().alloc_herd(1);
+    let (_, h1) = owner.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Continent);
+    let (_, h2) = owner.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Continent);
     let (_, t1) = owner.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
     let (_, t2) = owner.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
-    let (_, h3) = owner.areas_mut().alloc_herd(1);
+    let (_, h3) = owner.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Continent);
     let mut first = Box::new(crate::world::Player::new());
     let lists = first.lists.get_or_insert_with(Default::default);
     lists.herds = vec![Some(h1), None, Some(h2)];
@@ -1168,7 +1168,9 @@ fn script_commands_reject_another_arenas_player_binding() {
 fn a_goal_that_is_gone_is_still_a_goal_without_a_kind() {
     use crate::unit_ids::EEUnitGoalKind;
     let mut world = crate::World::new();
-    let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (id, _) = world.units_mut().insert(unit, true);
     let read = |world: &crate::World| {
         let unit = UnitView::from_world_id(world, id).unwrap();
         (unit.goal_in(world), unit.active_goal_in(world))

@@ -23,7 +23,7 @@ pub struct Class {
 
 impl Class {
     pub fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
-        role.is_of(self.set_roles, self.kind, self.category as u32)
+        role.is_of(self.set_roles, self.kind, Some(self.category))
     }
 }
 

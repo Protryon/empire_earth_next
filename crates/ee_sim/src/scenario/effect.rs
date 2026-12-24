@@ -90,9 +90,8 @@ pub struct EffectUnit {
 impl EffectUnit {
     /// Whether it flies as an airplane does.
     pub(super) fn flies(&self) -> bool {
-        self.category.is_some_and(|category| {
-            ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type, category as u32)
-        })
+        self.category.is_some()
+            && ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type, self.category)
     }
     pub fn complex(&self) -> bool {
         self.complex_handle.is_some()

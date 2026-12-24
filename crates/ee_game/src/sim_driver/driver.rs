@@ -3,7 +3,7 @@
 //! process. The game is reached only through [`Game`] (host.rs); the world's reads are its views.
 
 use ee_sim::app::capture::TraceWriter;
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{FamilyId, PlayerId};
 use ee_sim::unit_ids::EEUnitCategory;
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
@@ -61,6 +61,15 @@ enum OutState {
     Preamble,
     Game,
     Between,
+}
+
+/// The Back button of a screen between a game that was left and the single player menu.
+pub(super) fn way_back(form: u32) -> Option<MenuEvent> {
+    match form {
+        FORM_CAMPAIGN_SELECT => Some(CampaignEvent::Back.into()),
+        FORM_PLAY_CAMPAIGN => Some(MenuCommand::LeaveCampaign.into()),
+        _ => None,
+    }
 }
 
 /// Preserve an existing game failure while rejecting a partial trace on success.
@@ -1608,13 +1617,14 @@ impl Driver {
     }
 
     /// --games: the game left as a player leaves it, then the post-game summary's exit, back to the single player
-    /// menu, settled.
+    /// menu, settled. A campaign's game returns to the campaign's scenario list first.
     fn leave_game(&self, session_cell: &crate::sim_world::WorldCell) {
         // The game takes its scenario's message along when it is left.
         let standing = StandingMessage::after(self.game.message());
         self.game.cancel_game();
         let mut last = 0;
         let mut exited = false; // (the summary's exit once: a second close, still queued, would close the next form)
+        let mut backed = 0;
         let summary = self.events.form_post_game_summary;
         self.wait_past(standing, "the single player menu after the game", 120.0, || {
             let top = self.game.top_form();
@@ -1628,6 +1638,15 @@ impl Driver {
                 if exit >= 0 {
                     exited = true;
                     self.click(summary, exit as u32, session_cell);
+                }
+            }
+            // (one Back for each screen: a second, still queued, would press into the next one)
+            let settled = || self.game.interface_idle() && self.game.top_form() == top;
+            if let Some(back) = way_back(top).filter(|_| exited && top != backed && settled()) {
+                let button = session_cell.command(|sim_world| self.game.control_with_event(top, back, sim_world));
+                if button >= 0 {
+                    backed = top;
+                    self.click(top, button as u32, session_cell);
                 }
             }
             (top == FORM_SINGLE || top == FORM_MAIN) && exited
@@ -1764,12 +1783,6 @@ impl Driver {
     }
 }
 
-/// The unit families a sample counts (ee/EEUnitClassIDs.h).
-mod kinds {
-    pub const FAMILY_TOWERS: u64 = 0x25;
-    pub const FAMILY_SPACE_TURRET: u64 = 0x3b;
-}
-
 /// The categories a sample counts as buildings.
 pub fn is_building_category(category: EEUnitCategory) -> bool {
     use EEUnitCategory as C;
@@ -1788,7 +1801,7 @@ pub fn is_building_category(category: EEUnitCategory) -> bool {
 /// One unit's part of a sample: its category, family, wall and tower flags, hit points and attack (None: no stats).
 pub struct SampleUnit {
     pub category: EEUnitCategory,
-    pub family: u64,
+    pub family: FamilyId,
     pub wall: bool,
     pub tower: bool,
     pub hit_points: i32,
@@ -1797,7 +1810,6 @@ pub struct SampleUnit {
 
 /// A living unit counted into a player's sample (`value` its class's cost).
 pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: i32) -> bool {
-    use kinds::*;
     use EEUnitCategory as C;
     if matches!(u.category, C::kUnitCategoryAmbient | C::kUnitCategoryResource | C::kUnitCategoryProjectile) {
         return false; // the AI's path points (ambient units), resources, shots
@@ -1806,7 +1818,7 @@ pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: i32) -> bool {
         p.citizens += 1;
     } else if is_building_category(u.category) {
         p.buildings += 1;
-        if u.family == FAMILY_TOWERS || u.family == FAMILY_SPACE_TURRET {
+        if u.family == ee_data::known::family::TOWERS || u.family == ee_data::known::family::TOWER_SPACE_TURRET {
             p.towers += 1;
         }
         if u.wall && !u.tower {

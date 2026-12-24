@@ -13,24 +13,43 @@ mod schedule;
 pub use creation::PendingStorm;
 pub use creation::{Precipitation, StormFootprint, StormRoute};
 
+use crate::astar::kinds::TileKind;
+use crate::numbered::with_from_id;
 pub use schedule::StormSchedule;
-use std::ffi::CStr;
 
-/// `EEStormType`'s kinds.
-pub const STORM_UNKNOWN: i32 = 0;
-pub const STORM_RAIN: i32 = 1;
-pub const STORM_SNOW: i32 = 2;
-pub const STORM_HURRICANE: i32 = 3;
-pub const STORM_BLIZZARD: i32 = 4;
-/// Creation accepts only actual weather. The unknown archive marker is
-/// valid while loading, but cannot seed a new route.
+with_from_id! {
+/// The kinds of storm. A saved storm whose number names none has no kind: it loads, but no route starts from it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(i32)]
 pub enum StormKind {
-    Rain = STORM_RAIN,
-    Snow = STORM_SNOW,
-    Hurricane = STORM_HURRICANE,
-    Blizzard = STORM_BLIZZARD,
+    Rain = 1,
+    Snow = 2,
+    Hurricane = 3,
+    Blizzard = 4,
+}
+}
+
+impl StormKind {
+    /// The number that a save and a capture hold, 0 for no kind.
+    pub(crate) fn saved(kind: Option<Self>) -> i32 {
+        kind.map_or(0, |kind| kind as i32)
+    }
+
+    /// The kind of a saved number; a number that names none is none.
+    pub(crate) fn from_saved(number: i32) -> Option<Self> {
+        Self::from_id(number.cast_unsigned())
+    }
+
+    pub fn is_rain(self) -> bool {
+        matches!(self, Self::Rain | Self::Hurricane)
+    }
+
+    pub fn is_snow(self) -> bool {
+        matches!(self, Self::Snow | Self::Blizzard)
+    }
+
+    fn is_severe(self) -> bool {
+        matches!(self, Self::Hurricane | Self::Blizzard)
+    }
 }
 
 /// `kStormMaximumStay`.
@@ -45,8 +64,7 @@ pub struct EeAppStormFields {
     pub intensity: f32,
     /// = 0.02: the fade's relative step
     pub step: f32,
-    /// the kind (1..4)
-    pub kind: i32,
+    pub kind: Option<StormKind>,
     /// = 1; the step's state (2 routing, 3 moving, 4 pausing, 5 dying, 6 over, 7 lingering, 8 to route again)
     pub state: i32,
     pub next_move_time: u32,
@@ -61,24 +79,9 @@ mod state;
 pub(crate) use state::{StormAction, StormInput};
 pub use state::{StormOutput, StormState, StormVisual};
 
-/// `GetTypeName`.
-pub fn type_name(kind: i32) -> &'static CStr {
-    match kind {
-        STORM_UNKNOWN => c"Unknown",
-        STORM_RAIN => c"Rain",
-        STORM_SNOW => c"Snow",
-        STORM_HURRICANE => c"Hurricane",
-        STORM_BLIZZARD => c"Blizzard",
-        5 => c"PlaceHolder1",
-        6 => c"PlaceHolder2",
-        7 => c"PlaceHolder3",
-        8 => c"PlaceHolder4",
-        _ => c"Type Not defined",
-    }
-}
-
-/// The constructor's members for a kind (a known kind then begins).
-pub fn new_fields(kind: i32) -> EeAppStormFields {
+/// A new storm's members.
+pub fn new_fields(kind: impl Into<Option<StormKind>>) -> EeAppStormFields {
+    let kind = kind.into();
     EeAppStormFields {
         target_intensity: 1.0,
         intensity: 1.0,
@@ -87,7 +90,7 @@ pub fn new_fields(kind: i32) -> EeAppStormFields {
         state: 1,
         next_move_time: 0,
         end_time: 0xffff_ffff,
-        is_severe: kind == STORM_HURRICANE || kind == STORM_BLIZZARD,
+        is_severe: kind.is_some_and(StormKind::is_severe),
     }
 }
 
@@ -127,21 +130,6 @@ pub fn shrink(s: &mut EeAppStormFields) {
     s.intensity = v;
 }
 
-/// The AI's tile kinds (ee/EEAIKindIDs.h) the planners price.
-const LAND: i32 = 1;
-const WATER: i32 = 2;
-const CLIFF: i32 = 3;
-const FOREST: i32 = 4;
-const MAP_EDGE: i32 = 6;
-const SHALLOWS: i32 = 7;
-const SHALLOWS_SHORE: i32 = 8;
-const SHALLOWS_NEAR_SHORE: i32 = 9;
-const SHORE: i32 = 10;
-const NEAR_SHORE: i32 = 11;
-const WALL: i32 = 0xd;
-const GATE: i32 = 0xe;
-const SPACE: i32 = 0xf;
-
 /// A route step's base: 1 within a sector, else 10 straight or 14 diagonal between sector centres.
 fn base_cost(other_sector: bool, straight: bool) -> i32 {
     if other_sector {
@@ -157,20 +145,20 @@ fn base_cost(other_sector: bool, straight: bool) -> i32 {
 
 /// `EEAIGPGModifierStormRoutePlannerSnow::GetCost`: cheap over cliffs and hills, dear over forest, shallows and the
 /// map edge (`hill`: the step's tile is on a hill; asked only for land, walls and gates).
-pub fn snow_cost(other_sector: bool, straight: bool, kind: i32, hill: &mut impl FnMut() -> bool) -> i32 {
+pub fn snow_cost(other_sector: bool, straight: bool, kind: Option<TileKind>, hill: &mut impl FnMut() -> bool) -> i32 {
     let cost = base_cost(other_sector, straight);
     match kind {
-        LAND => {
+        Some(TileKind::Land) => {
             if hill() {
                 1
             } else {
                 cost + 2
             }
         }
-        CLIFF => 1,
-        FOREST | SHALLOWS => cost + 20,
-        MAP_EDGE => cost + 500,
-        WALL | GATE => {
+        Some(TileKind::Cliff) => 1,
+        Some(TileKind::Forest | TileKind::Shallows) => cost + 20,
+        Some(TileKind::MapEdge) => cost + 500,
+        Some(TileKind::Wall | TileKind::Gate) => {
             if hill() {
                 1
             } else {
@@ -182,22 +170,14 @@ pub fn snow_cost(other_sector: bool, straight: bool, kind: i32, hill: &mut impl 
 }
 
 /// `EEAIGPGModifierStormRoutePlannerRain::GetCost`: cheap along shores, dear over water, cliffs and the map edge.
-pub fn rain_cost(other_sector: bool, straight: bool, kind: i32) -> i32 {
+pub fn rain_cost(other_sector: bool, straight: bool, kind: Option<TileKind>) -> i32 {
     let cost = base_cost(other_sector, straight);
     match kind {
-        WATER | SHALLOWS | CLIFF => cost + 20,
-        MAP_EDGE | SPACE => cost + 500,
-        SHALLOWS_SHORE | SHALLOWS_NEAR_SHORE | SHORE | NEAR_SHORE => 1,
+        Some(TileKind::Water | TileKind::Shallows | TileKind::Cliff) => cost + 20,
+        Some(TileKind::MapEdge | TileKind::Space) => cost + 500,
+        Some(TileKind::ShallowsShore | TileKind::ShallowsNearShore | TileKind::Shore | TileKind::NearShore) => 1,
         _ => cost + 100,
     }
-}
-
-pub fn is_rain(storm_type: i32) -> bool {
-    storm_type == STORM_RAIN || storm_type == STORM_HURRICANE
-}
-
-pub fn is_snow(storm_type: i32) -> bool {
-    storm_type == STORM_SNOW || storm_type == STORM_BLIZZARD
 }
 
 /// the wind's limits (EEEnvironmentManager.cpp's .rdata)

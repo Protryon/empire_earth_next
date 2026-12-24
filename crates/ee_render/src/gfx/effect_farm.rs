@@ -627,7 +627,7 @@ pub fn farm_file<H: Effect3DHost, F: FileIo>(
 
 /// The ground and the crops at the unit's opacity (0x4f0ce2).
 pub(crate) fn draw(r: Shown<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    let a = &*r.own;
+    let a = r.own;
     if !a.draw_shown {
         return;
     }

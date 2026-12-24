@@ -45,7 +45,7 @@ impl<'w> GraphicsNeeded<'w> {
         let world = self.world;
         SHARED_EFFECTS.into_iter().for_each(|effect| self.effect_id(effect));
         for (_, media) in &world.data().animals {
-            self.media(*media);
+            self.object(GraphicObjectHandle::from_raw(*media));
         }
         for (_, unit) in world.units().iter() {
             let Some(owner) = unit.rts.player else { continue };
@@ -191,15 +191,7 @@ impl<'w> GraphicsNeeded<'w> {
         for effect in [links.graphic_effect, links.graphic_effect18].into_iter().flatten() {
             self.effect(Some(effect));
         }
-        if let Some(media) = links.media {
-            self.media(media.raw());
-        }
-    }
-
-    /// A graphic or a graphic effect.
-    fn media(&mut self, handle: usize) {
-        self.object(GraphicObjectHandle::from_raw(handle));
-        self.effect(crate::world::graphic_effects::GraphicEffectId::from_handle(handle));
+        self.object(links.media);
     }
 
     /// A graphic effect by its number in the database, with the effects linked to it.

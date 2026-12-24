@@ -12,7 +12,7 @@
 // the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{CastHandle, ContagionFunctorHandle, PlayerHandle, UnitHandle};
+use crate::ids::{CalamityClassHandle, CastHandle, PlayerHandle, UnitHandle};
 use crate::tech::contagion::{self, EeContagionParams};
 use crate::tech::contagion_save::{
     helper_checksum, helper_load, helper_save, manager_load, manager_save, ContagionFile, ContagionNumber,
@@ -103,7 +103,7 @@ pub trait ContagionRuntime {
     fn class_flags(&mut self, calamity: Option<CastHandle>) -> u32;
     fn functor(
         &self,
-        id: Option<ContagionFunctorHandle>,
+        id: Option<CalamityClassHandle>,
         sim_world: &crate::World,
     ) -> super::contagion_functor::ContagionFunctor;
     #[cfg(not(test))]
@@ -112,7 +112,7 @@ pub trait ContagionRuntime {
     #[cfg(not(test))]
     fn update_timers(
         &mut self,
-        functor: Option<ContagionFunctorHandle>,
+        functor: Option<CalamityClassHandle>,
         calamity: Option<CastHandle>,
         elapsed: f32,
         sim_world: &mut crate::World,
@@ -148,7 +148,7 @@ pub struct ContagionSession<'a, W> {
 impl<W: ContagionRuntime> ContagionSession<'_, W> {
     pub(super) fn infect(
         &self,
-        functor: Option<ContagionFunctorHandle>,
+        functor: Option<CalamityClassHandle>,
         unit: UnitHandle,
         calamity: Option<CastHandle>,
         sim_world: &mut crate::World,
@@ -160,7 +160,7 @@ impl<W: ContagionRuntime> ContagionSession<'_, W> {
     }
     fn functor_update(
         &mut self,
-        functor: Option<ContagionFunctorHandle>,
+        functor: Option<CalamityClassHandle>,
         calamity: Option<CastHandle>,
         elapsed: f32,
         sim_world: &mut crate::World,
@@ -270,7 +270,7 @@ use crate::world::game_hooks::GameWorld;
 #[derive(Clone, Copy, Debug)]
 pub struct InfectionSource {
     pub calamity: Option<CastHandle>,
-    pub functor: Option<ContagionFunctorHandle>,
+    pub functor: Option<CalamityClassHandle>,
 }
 
 enum Origin {
@@ -366,7 +366,7 @@ pub struct EeContagionHelper {
     /// The loaded unit ids (`mUnitIDs`, until `RestorePointers`).
     pub unit_ids: Vec<u32>,
     /// `functor`.
-    pub functor: Option<ContagionFunctorHandle>,
+    pub functor: Option<CalamityClassHandle>,
     /// `calamity`. None once the helper is released, and in a loaded one until `RestorePointers`.
     pub calamity: Option<CastHandle>,
     class_flags: u32,
@@ -565,7 +565,7 @@ impl<W: ContagionRuntime> Spread<'_, '_, W> {
 
 impl EeContagionHelper {
     /// `EEContagionHelper(inFunctor, inCalamity)`: no units, no id, both timers 0.
-    pub fn new(functor: Option<ContagionFunctorHandle>, calamity: Option<CastHandle>) -> Self {
+    pub fn new(functor: Option<CalamityClassHandle>, calamity: Option<CastHandle>) -> Self {
         EeContagionHelper {
             fields: EeContagionHelperFields { helper_id: -1, time_since_last_spread: 0.0, time_since_last_update: 0.0 },
             functor,
@@ -763,7 +763,7 @@ impl EeContagionHelper {
 #[derive(Clone, Copy, Debug)]
 pub struct HelperSource {
     pub calamity: Option<CastHandle>,
-    pub functor: Option<ContagionFunctorHandle>,
+    pub functor: Option<CalamityClassHandle>,
     pub class_flags: u32,
 }
 
@@ -945,7 +945,7 @@ impl EeContagionManager {
     fn create<W: ContagionRuntime>(
         &mut self,
         w: &mut ContagionSession<'_, W>,
-        functor: Option<ContagionFunctorHandle>,
+        functor: Option<CalamityClassHandle>,
         calamity: Option<CastHandle>,
         target: Option<UnitHandle>,
         sim_world: &mut crate::World,

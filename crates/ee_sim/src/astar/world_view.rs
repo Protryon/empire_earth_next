@@ -559,13 +559,18 @@ pub fn astar_tile_flag(world: &crate::World, x: i32, y: i32) -> i32 {
     crate::units::rec::MapSource::Order.select(world).and_then(|map| TileFacts::at(map, x, y)).map_or(0, |tile| tile.ai)
 }
 
+/// A tile kind as the captures hold it.
+fn kind_number(kind: Option<crate::astar::kinds::TileKind>) -> i32 {
+    kind.map_or(0, |kind| kind as i32)
+}
+
 fn path_area_info_in(world: &crate::World, h: Option<AreaHandle>) -> EeAStarPathAreaInfo {
     world
         .areas()
         .path_area(h)
         .map(|o| {
             let p = &o.rec;
-            EeAStarPathAreaInfo { found: true, id: p.id, continent_id: p.continent_id, kind: p.kind as i32 }
+            EeAStarPathAreaInfo { found: true, id: p.id, continent_id: p.continent_id, kind: p.kind }
         })
         .unwrap_or_default()
 }
@@ -830,7 +835,7 @@ impl AreaView for SearchView<'_> {
                 world.areas().continent(c).map(|o| EeAStarContinentInfo { id: o.rec.id, category: o.rec.category })
             })
             .unwrap_or_default();
-        note(self, Q_CONTINENT_AT, x, y, i32::from(info.id), i32::from(info.category), 0);
+        note(self, Q_CONTINENT_AT, x, y, i32::from(info.id), info.category.map_or(0, |c| c as i32), 0);
         info
     }
 
@@ -852,7 +857,7 @@ impl AreaView for SearchView<'_> {
         let h = view_area_at(world, self.terrain, crate::astar::cm_queries::CmArea::PathArea, x, y);
         let info = path_area_info_in(world, h);
         note(self, Q_PATH_AREA_AT, x, y, i32::from(info.found), i32::from(info.id), i32::from(info.continent_id));
-        note(self, Q_PATH_AREA_AT, x, y, info.kind, 0, 0);
+        note(self, Q_PATH_AREA_AT, x, y, kind_number(info.kind), 0, 0);
         info
     }
 
@@ -869,7 +874,15 @@ impl AreaView for SearchView<'_> {
                 .flatten();
             path_area_info_in(world, h)
         };
-        note(self, Q_PATH_AREA, i32::from(id), 0, i32::from(info.id), i32::from(info.continent_id), info.kind);
+        note(
+            self,
+            Q_PATH_AREA,
+            i32::from(id),
+            0,
+            i32::from(info.id),
+            i32::from(info.continent_id),
+            kind_number(info.kind),
+        );
         EeAStarPathAreaInfo { found: true, ..info }
     }
 

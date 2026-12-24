@@ -90,14 +90,17 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn build_region(&mut self, id: u16) -> Option<AreaHandle> {
         continent_by_id(crate::astar::world_view::search_terrain(self.0), id)
     }
-    fn selected_region(&mut self, player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)> {
+    fn selected_region(
+        &mut self,
+        player: Option<PlayerHandle>,
+    ) -> Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)> {
         let group = self.0.player_by_handle(player)?.objects.active_group?;
         if self.0.groups().get(group)?.units.is_empty() {
             return None;
         }
         let id = super::group_obj::continent_in(self.0, self.0, group);
         let region = self.build_region(id)?;
-        Some((region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).unwrap_or(0)))
+        Some((region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).flatten()))
     }
     fn citizen_flags(&mut self, player: Option<PlayerHandle>) -> i32 {
         player.map_or(0, |player| super::player_body::citizen_passability_in(self.0, player))

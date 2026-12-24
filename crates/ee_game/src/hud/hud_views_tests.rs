@@ -280,7 +280,7 @@ fn hud_reads_over_the_views() {
         assert_eq!(citizen.unit_type(world), ClassId::new(7));
         assert_eq!(citizen.id(world).raw(), 77);
         assert_eq!(citizen.tile(world), (5, -3));
-        assert_eq!(citizen.icon(world), (0xb00, 19.0 / 40.0));
+        assert_eq!(citizen.icon(world), (ButtonHandle::from_raw(0xb00), 19.0 / 40.0));
     });
     ee_sim::world::game_hooks::with_world(|world| {
         assert!(portrait_local(citizen_unit, world));

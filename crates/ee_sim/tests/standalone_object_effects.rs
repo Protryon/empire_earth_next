@@ -5,6 +5,7 @@ use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::CalamityClassHandle;
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::TechnologyId;
 use ee_sim::unit_ids::Domains;
 use ee_sim::unit_ids::EEUnitActionID;
@@ -1102,7 +1103,7 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
     use ee_sim::{
         ids::{ClassId, TilePos},
         scenario::lists::ScenarioElementKind::Areas,
-        unit_ids::{EEUnitCategory::*, EEUnitFamily::*},
+        unit_ids::EEUnitCategory::*,
     };
     let slot = PlayerId::new(1).unwrap();
     for (id, category, owner) in
@@ -1116,7 +1117,7 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
             let upgrade = world.player(slot).unwrap().objects.upgrades[id as usize];
             world.upgrade_mut(upgrade).unwrap().fields.range = 6.;
             if owner == 0 {
-                world.class_mut(ClassId::new(id)).unwrap().fields.family = kUnitFamilyAnimal as u32;
+                world.class_mut(ClassId::new(id)).unwrap().fields.family = known::family::ANIMAL;
             } else if owner == 1 {
                 // Seat 1 is ready, but the shuffle could also choose seat 2.
                 let mut other = Box::new(Player::new());
@@ -1200,7 +1201,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             let c = &mut class.fields;
             c.unit_type = ClassId::new(id);
             c.category = kUnitCategoryResource;
-            c.family = 1;
+            c.family = FamilyId::new(1);
             c.blocks_tile = true;
             c.is_deletable = true;
             c.tile_size = 1;
@@ -1644,13 +1645,12 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         c.is_complex = 1;
         c.is_deletable = true;
         if marker {
-            c.family = ee_sim::unit_ids::EEUnitFamily::kUnitFamilyAmbient as u32;
+            c.family = known::family::AMBIENT;
             c.is_decoration = matches!(id, 476 | 477);
             c.blocks_tile = id == 237;
         } else if structure {
-            use ee_sim::unit_ids::EEUnitFamily::*;
             c.is_tower = id == 462;
-            c.family = if c.is_tower { kUnitFamilyTowers } else { kUnitFamilyBuilding } as u32;
+            c.family = if c.is_tower { known::family::TOWERS } else { known::family::BUILDING };
             c.domains = if c.is_tower { Domains::LAND } else { Domains::NONE };
             c.is_land_building_class = true;
             c.blocks_tile = true;

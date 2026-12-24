@@ -345,7 +345,7 @@ impl Cast {
         let (Some(mine), Some(theirs)) = (u.player_in(world), v.player_in(world)) else { return false };
         c.cloakable()
             && c.cloaked()
-            && theirs.handle() != mine.handle()
+            && theirs.key() != mine.key()
             && mine.enemy(theirs.id() as usize) != 0
             && v.class_in(world).is_some_and(|k| k.unit_class().fields.cloak_radius == 0)
     }

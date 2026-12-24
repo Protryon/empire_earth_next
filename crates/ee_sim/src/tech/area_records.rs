@@ -9,7 +9,7 @@ pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
 use ee_data::known;
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaEffectHandle, AreaMediaHandle, UnitHandle};
+use crate::ids::{AreaEffectHandle, GraphicObjectHandle, UnitHandle};
 use crate::tech::area_effect::{
     self as ae, AreaModify, EeAreaEffectFields, EeAreaEffectTemplateFields, PlayerRelation, UnitEffectList,
 };
@@ -461,7 +461,11 @@ impl crate::World {
 impl AreaRecords {
     /// Each database record occupies one slot, even when its ID is absent.
     /// Build the complete template before publishing the manager's reference.
-    pub fn make_template(&self, data: &ae::EeAreaEffectData, media: Option<AreaMediaHandle>) -> Option<AreaTemplate> {
+    pub fn make_template(
+        &self,
+        data: &ae::EeAreaEffectData,
+        media: Option<GraphicObjectHandle>,
+    ) -> Option<AreaTemplate> {
         (data.id > 0).then(|| {
             let mut fields = ae::template_reset();
             ae::template_init(&mut fields, data);
@@ -492,7 +496,7 @@ impl AreaRecords {
         let links = template.links;
         let indices = [links.graphic_effect, links.graphic_effect18]
             .map(|effect| effect.map_or(-1, |e| self.graphic_effects.index_of(e) as i32));
-        (template.fields, indices, crate::ids::AreaMediaHandle::opt_raw(links.media))
+        (template.fields, indices, crate::ids::GraphicObjectHandle::opt_raw(links.media))
     }
 }
 impl AreaEffects {
@@ -1102,7 +1106,7 @@ mod tests {
         let graphic = || Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] });
         records.graphic_effects.replace(vec![None, graphic(), graphic()]);
         let effects = [1, 2].map(|index| records.graphic_effects.id(index));
-        let media = Some(AreaMediaHandle::fixture(70));
+        let media = Some(GraphicObjectHandle::fixture(70));
         let mut data = ae::EeAreaEffectData {
             kind: EEAreaEffectKind::kAreaEffectHealing as i32,
             radius: 3.,
@@ -1425,7 +1429,7 @@ mod tests {
             Some(crate::world::graphic_effects::EffectRow { fields: Default::default(), object: None, linked: [0; 3] }),
         ]);
         let g = records.graphic_effects.id(1).unwrap();
-        let sound = AreaMediaHandle::fixture(8);
+        let sound = GraphicObjectHandle::fixture(8);
         let links = EeAreaEffectTemplateLinks { graphic_effect: None, graphic_effect18: Some(g), media: Some(sound) };
         world.area_templates[0] = Some(make(Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings), links));
         let template = world.area_template(0).unwrap();

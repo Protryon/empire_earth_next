@@ -191,7 +191,7 @@ impl CursorHost for Host<'_> {
         self.unit(unit).crusader
     }
     fn unit_stores_missiles(&mut self, unit: u32, world: &ee_sim::World) -> bool {
-        ee_data::unit_roles::Role::StoresMissiles.is_given(self.unit_type(unit, world), 0)
+        ee_data::unit_roles::Role::StoresMissiles.is_given(self.unit_type(unit, world), None)
     }
     fn unit_is_priest(&mut self, unit: u32, _: &ee_sim::World) -> bool {
         self.unit(unit).priest

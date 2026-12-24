@@ -260,7 +260,7 @@ impl Target<'_> {
 
     pub(super) fn attackable(&self, damage_index: i32) -> bool {
         self.unit().and_then(|u| self.world.class(u.unit.unit_class?)).is_some_and(|c| {
-            !c.fields.is_flare && self.world.unit_classes().damage_factor(c.fields.family as i32, damage_index) > 0.
+            !c.fields.is_flare && self.world.unit_classes().damage_factor(c.fields.family, damage_index) > 0.
         })
     }
 
@@ -449,7 +449,7 @@ pub(crate) fn targetable_input(
         input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category()));
         input.computer = i32::from(unit.player_in(world).is_some_and(|p| p.has_computer_player()));
         if input.ammo_type == leaves::AMMO_ANTI_AIR && input.can_be_attacked != 0 {
-            input.anti_air_damage = world.unit_classes().damage_factor(class.family() as i32, input.ammo_type);
+            input.anti_air_damage = world.unit_classes().damage_factor(class.family(), input.ammo_type);
         }
     }
     input
@@ -474,7 +474,7 @@ pub fn can_attack_class_in(
     let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
     stats.upgrade().fields.attack > 0.0
         && !target.fields.is_flare
-        && world.unit_classes().damage_factor(target.fields.family as i32, uclass.unit_class().fields.ammo_type) > 0.0
+        && world.unit_classes().damage_factor(target.fields.family, uclass.unit_class().fields.ammo_type) > 0.0
 }
 
 /// The ghost belongs to the live registry entry. The target class follows

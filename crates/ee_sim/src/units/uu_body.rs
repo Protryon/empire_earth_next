@@ -345,7 +345,7 @@ pub struct ClassSummary {
 
 impl ClassSummary {
     pub(super) fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.kind, self.category.unwrap_or_default() as u32)
+        role.is_of(self.set_roles, self.kind, Some(self.category.unwrap_or_default()))
     }
 
     pub(super) fn read(class: &crate::world::UnitClass) -> Self {

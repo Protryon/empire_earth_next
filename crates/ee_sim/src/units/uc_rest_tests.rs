@@ -279,9 +279,9 @@ fn the_elevation_factor_reads_the_launcher_and_heights() {
         ..Default::default()
     };
     let mut rules = ee_data::generated::rules_gen::CombatRules {
-        elevation_launchers: vec![17],
-        elevation_attackers: vec![7],
-        elevation_targets: vec![11],
+        elevation_launchers: vec![EEUnitCategory::kUnitCategoryHelicopterTransport],
+        elevation_attackers: vec![EEUnitCategory::kUnitCategoryHelicopter],
+        elevation_targets: vec![EEUnitCategory::kUnitCategoryBomb],
         ..Default::default()
     };
     let mut rows = Vec::new();

@@ -381,7 +381,7 @@ pub fn unit_value(
     sim_world: &ee_sim::World,
 ) -> i32 {
     let tree = crate::tech_tree::objects::player_tree(player, sim_world);
-    let node = technology.filter(|_| tree != 0).and_then(|id| crate::tech_tree::objects::get(tree, id, sim_world));
+    let node = technology.and_then(|id| crate::tech_tree::objects::get(tree, id, sim_world));
     let mut value: i32 = 0;
     if let Some(node) = node.filter(|&n| crate::tech_tree::objects::has_data(n, sim_world)) {
         for r in ResourceType::STOCKED {
@@ -455,7 +455,7 @@ fn sample(
                 }
                 let Some(kind) = Kind::of(&u) else { return };
                 if let Some(class) = u.class() {
-                    fields.observe(class.unit_type(), u.handle(), x.is_built());
+                    fields.observe(class.unit_type(), u.key().raw_u64(), x.is_built());
                 }
                 if kind.counted() {
                     if let Some(class) = u.class() {

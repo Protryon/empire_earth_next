@@ -15,6 +15,7 @@ use crate::ui_runtime::world_form::FormKey;
 use core::fmt;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_base::plat_winit::GameWindow;
+use ee_sim::ids::FamilyId;
 
 use crate::civilization::CivSource;
 use crate::input::hotkeyobj::HotKey;
@@ -275,6 +276,13 @@ impl ShimRet for Option<i32> {
     }
 }
 
+#[cfg(test)]
+impl ShimRet for FamilyId {
+    fn from_fake(v: i64) -> Self {
+        Self::new(v as i32)
+    }
+}
+
 /// The fake's answer is the number itself (0: none).
 #[cfg(test)]
 impl ShimRet for Option<TechnologyId> {
@@ -377,6 +385,7 @@ plain_args!(
     TechNodeId,
     TechnologyId,
     CalamityId,
+    FamilyId,
     EEImprovementKind,
     CivSource,
     &[u8],
@@ -1136,10 +1145,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn change_game_screen(width: u32, height: u32, flag: bool) = crate::ui_runtime::ui_manager_ffi::change_game_screen;
     fn manager_relayout_all() = input_direct::manager_relayout_all;
     @sim_world: &ee_sim::World; fn mini_map() -> bool = crate::rts::minimap::installed;
-    fn world_write_lock() = input_direct::world_write_lock;
-    fn world_write_unlock() = input_direct::world_write_unlock;
-    fn world_read_lock() = input_direct::world_read_lock;
-    fn world_read_unlock() = input_direct::world_read_unlock;
     @sim_world: &mut ee_sim::World; fn mini_map_redraw_all() = crate::gamecpp::minimap::minimap_redraw_all;
     fn menu_width() -> u32 = obj_direct::menu_width;
     fn menu_height() -> u32 = ui14a_direct::menu_height;
@@ -1715,7 +1720,7 @@ shims! {
     @sim_world: &ee_sim::World; fn md_can_be_attacked(rec: &FormCallHead) -> bool = ui14a_direct::md_can_be_attacked;
     fn md_has_picked(rec: &FormCallHead) -> bool = uit_direct::md_has_picked;
     @sim_world: &ee_sim::World; fn md_in_wonder_set(rec: &FormCallHead) -> bool = ui14a_direct::md_in_wonder_set;
-    @sim_world: &ee_sim::World; fn md_damage(rec: &FormCallHead, a: i64, b: i64) -> f32 = uit_direct::md_damage;
+    @sim_world: &ee_sim::World; fn md_damage(rec: &FormCallHead, family: FamilyId, column: i64) -> f32 = uit_direct::md_damage;
     @sim_world: &ee_sim::World; fn md_is_caster(rec: &FormCallHead) -> bool = uit_direct::md_is_caster;
     @sim_world: &mut ee_sim::World; fn md_can_convert(rec: &FormCallHead, unit: i64) -> (bool, Option<bool>) = ui15a_direct::md_can_convert;
     @sim_world: &ee_sim::World; fn md_send_load_garrison(rec: &FormCallHead) = ui14a_direct::md_send_load_garrison;
@@ -1828,7 +1833,7 @@ shims! {
     @sim_world: &ee_sim::World; fn ib_class_transport(unit: UnitHandle) -> bool = ui14a_direct::ib_class_transport;
     @sim_world: &ee_sim::World; fn ib_class_air_base(unit: UnitHandle) -> bool = ui14a_direct::ib_class_air_base;
     @sim_world: &ee_sim::World; fn ib_class_paratrooper_bomber(unit: UnitHandle) -> bool = ui14a_direct::ib_class_paratrooper_bomber;
-    @sim_world: &ee_sim::World; fn ib_class_family(unit: UnitHandle) -> i64 = ui14a_direct::ib_class_family;
+    @sim_world: &ee_sim::World; fn ib_class_family(unit: UnitHandle) -> FamilyId = ui14a_direct::ib_class_family;
     @sim_world: &ee_sim::World; fn ib_queued_goal(unit: UnitHandle, queue: u8) -> bool = ui15a_direct::ib_queued_goal;
     @sim_world: &ee_sim::World; fn ib_goals_empty(unit: UnitHandle) -> bool = ui14a_direct::ib_goals_empty;
     @sim_world: &ee_sim::World; fn ib_goal_front_none(unit: UnitHandle) -> bool = ui14a_direct::ib_goal_front_none;

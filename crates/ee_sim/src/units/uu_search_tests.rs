@@ -3,17 +3,22 @@ use crate::ids::ClassId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use std::collections::HashMap;
 
+/// A unit that no table holds.
+const fn u(number: usize) -> Option<UnitHandle> {
+    Some(UnitHandle::fixture(number))
+}
+
 #[derive(Debug, PartialEq)]
 enum Event {
-    Class(u64),
+    Class(Option<UnitHandle>),
     Id,
-    Neighbors(u64),
-    Complex(u64),
+    Neighbors(Option<UnitHandle>),
+    Complex(Option<UnitHandle>),
     CheckIgnored,
-    Ignored(u64, u64, bool),
-    Ignore(u64, u64),
-    Retarget(u64, Option<GoalId>, u64),
-    Screen(u64),
+    Ignored(Option<UnitHandle>, Option<UnitHandle>, bool),
+    Ignore(Option<UnitHandle>, Option<UnitHandle>),
+    Retarget(Option<UnitHandle>, Option<GoalId>, Option<UnitHandle>),
+    Screen(Option<UnitHandle>),
 }
 #[derive(Default)]
 struct Mock {
@@ -22,12 +27,12 @@ struct Mock {
     stats: EeCombatSearchIn,
     candidate: Candidate,
     candidate_reads: usize,
-    complex: HashMap<u64, u64>,
+    complex: HashMap<Option<UnitHandle>, Option<UnitHandle>>,
     attackable: bool,
     has_ignored: bool,
-    gather: Option<(u64, u64)>,
-    kind_six: Option<(u64, u64)>,
-    reach: Vec<(u64, [i32; 2])>,
+    gather: Option<(Option<UnitHandle>, Option<UnitHandle>)>,
+    kind_six: Option<(Option<UnitHandle>, Option<UnitHandle>)>,
+    reach: Vec<(Option<UnitHandle>, [i32; 2])>,
     capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
     records: Vec<Record>,
 }
@@ -53,8 +58,8 @@ impl SearchData for Mock {
         self.candidate_reads += 1;
         let kind_six = match technology {
             TechnologyOwner::Skip => false,
-            TechnologyOwner::Target => self.kind_six == Some((UnitHandle::opt_u64(t), UnitHandle::opt_u64(t))),
-            TechnologyOwner::Observer => self.kind_six == Some((UnitHandle::opt_u64(unit), UnitHandle::opt_u64(t))),
+            TechnologyOwner::Target => self.kind_six == Some((t, t)),
+            TechnologyOwner::Observer => self.kind_six == Some((unit, t)),
         };
         Candidate { kind_six, ..self.candidate }
     }
@@ -76,7 +81,7 @@ impl SearchData for Mock {
         self.begin_record(TAG_CBPU)
     }
     fn neighbors(&mut self, unit: Option<UnitHandle>) -> RtsUnitLink {
-        self.log.push(Event::Neighbors(UnitHandle::opt_u64(unit)));
+        self.log.push(Event::Neighbors(unit));
         if unit == Some(UNIT) || unit == Some(UnitHandle::fixture(5)) {
             RtsUnitLink { prev: Some(Before::Unit(UnitHandle::fixture(7))), next: Some(UnitHandle::fixture(8)) }
         } else {
@@ -87,19 +92,19 @@ impl SearchData for Mock {
         (3, 4)
     }
     fn pursuing(&mut self, t: Option<UnitHandle>, unit: Option<UnitHandle>, include_gather: bool) -> bool {
-        self.gather == Some((UnitHandle::opt_u64(t), UnitHandle::opt_u64(unit))) && include_gather
+        self.gather == Some((t, unit)) && include_gather
     }
     fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-        self.log.push(Event::Complex(UnitHandle::opt_u64(unit)));
-        UnitHandle::from_u64(self.complex.get(&UnitHandle::opt_u64(unit)).copied().unwrap_or_default())
+        self.log.push(Event::Complex(unit));
+        self.complex.get(&unit).copied().flatten()
     }
     fn id(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.log.push(Event::Id);
         UnitHandle::opt_u64(unit) as i32 * 10
     }
     fn class(&mut self, unit: Option<UnitHandle>) -> Option<UnitClassHandle> {
-        self.log.push(Event::Class(UnitHandle::opt_u64(unit)));
-        UnitClassHandle::from_u64(UnitHandle::opt_u64(unit))
+        self.log.push(Event::Class(unit));
+        unit.map(|unit| UnitClassHandle::fixture(unit.raw()))
     }
     fn priest(&mut self, _class: Option<UnitClassHandle>) -> bool {
         false
@@ -146,11 +151,11 @@ impl SrHost for Mock {
         check_location: bool,
         _sim_world: &mut crate::World,
     ) -> bool {
-        self.log.push(Event::Ignored(UnitHandle::opt_u64(unit), UnitHandle::opt_u64(t), check_location));
+        self.log.push(Event::Ignored(unit, t, check_location));
         false
     }
     fn ignore(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>, _sim_world: &mut crate::World) {
-        self.log.push(Event::Ignore(UnitHandle::opt_u64(unit), UnitHandle::opt_u64(t)))
+        self.log.push(Event::Ignore(unit, t))
     }
     fn retarget(
         &mut self,
@@ -159,7 +164,7 @@ impl SrHost for Mock {
         t: Option<UnitHandle>,
         _sim_world: &mut crate::World,
     ) {
-        self.log.push(Event::Retarget(UnitHandle::opt_u64(unit), goal, UnitHandle::opt_u64(t)))
+        self.log.push(Event::Retarget(unit, goal, t))
     }
     fn distance_squared(
         &mut self,
@@ -192,7 +197,7 @@ impl SrHost for Mock {
         tile: &mut [i32; 2],
         _sim_world: &mut crate::World,
     ) -> bool {
-        self.reach.push((UnitHandle::opt_u64(target), *tile));
+        self.reach.push((target, *tile));
         *tile = [10, 21];
         true
     }
@@ -204,7 +209,7 @@ impl SrHost for Mock {
         _sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
         assert_eq!((area.left, area.top, area.right, area.bottom), (7, 17, 13, 23));
-        self.log.push(Event::Screen(UnitHandle::opt_u64(candidate)));
+        self.log.push(Event::Screen(candidate));
         (candidate != Some(UnitHandle::fixture(5)))
             .then_some(RegionCandidate { id: UnitHandle::opt_u64(candidate) as u32, multiple: false })
     }
@@ -283,11 +288,11 @@ fn region_and_list_priests_read_different_classes() {
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::Regions, Some(UNIT));
     s.priest(Some(UnitHandle::fixture(5)), sim_world);
-    assert_eq!(m.log[0], Event::Class(5));
+    assert_eq!(m.log[0], Event::Class(u(5)));
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
     s.priest(Some(UnitHandle::fixture(5)), sim_world);
-    assert_eq!(m.log[0], Event::Class(UNIT.raw_u64()));
+    assert_eq!(m.log[0], Event::Class(Some(UNIT)));
 }
 
 #[test]
@@ -297,7 +302,7 @@ fn list_tests_guard_a_missing_complex_unit() {
     let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
     assert!(!s.visible_target(Some(UnitHandle::fixture(5)), true, sim_world));
     assert!(!s.attacks_unit(Some(UnitHandle::fixture(5)), sim_world));
-    assert!(m.log.iter().all(|c| *c == Event::Complex(5)));
+    assert!(m.log.iter().all(|c| *c == Event::Complex(u(5))));
     // the ignored list's size first
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
@@ -309,33 +314,33 @@ fn list_tests_guard_a_missing_complex_unit() {
 fn list_class_resolution_and_attack_share_the_same_read_even_for_missing_links() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
-    m.complex.insert(5, 55);
+    m.complex.insert(u(5), u(55));
     let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
     assert!(!s.can_attack_class(Some(UnitHandle::fixture(5)), sim_world));
     assert!(!s.can_attack_class(Some(UnitHandle::fixture(6)), sim_world));
     assert_eq!(m.reads, 2);
-    assert_eq!(m.log, [Event::Complex(5), Event::Class(55), Event::Complex(6), Event::Class(0)]);
+    assert_eq!(m.log, [Event::Complex(u(5)), Event::Class(u(55)), Event::Complex(u(6)), Event::Class(None)]);
 }
 
 #[test]
 fn list_tech_kind_and_pursues() {
     let sim_world = &mut crate::World::new();
-    let mut m = Mock { kind_six: Some((5, 5)), gather: Some((55, UNIT.raw_u64())), ..Default::default() };
-    m.complex.insert(5, 55);
+    let mut m = Mock { kind_six: Some((u(5), u(5))), gather: Some((u(55), Some(UNIT))), ..Default::default() };
+    m.complex.insert(u(5), u(55));
     let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
     s.h.candidate.enemy = true;
-    s.h.complex.insert(6, 66);
+    s.h.complex.insert(u(6), u(66));
     assert!(!s.visible_target(Some(UnitHandle::fixture(5)), true, sim_world));
     assert!(s.visible_target(Some(UnitHandle::fixture(6)), true, sim_world));
     assert_eq!(s.h.reads, 2);
     assert!(!s.attacks_unit(Some(UnitHandle::fixture(5)), sim_world));
-    m.complex.insert(7, 55);
+    m.complex.insert(u(7), u(55));
     assert_eq!(pursuer_of(&mut m, Some(UNIT), sim_world), Some(UnitHandle::fixture(55)));
     let mut t = NewTarget { h: &mut m, screen: NEAR_OLD, unit: Some(UNIT) };
     t.h.candidate.enemy = true;
     t.h.attackable = true;
     assert!(t.eligible(Some(UnitHandle::fixture(5)), false, sim_world));
-    t.h.kind_six = Some((UNIT.raw_u64(), 5));
+    t.h.kind_six = Some((Some(UNIT), u(5)));
     assert!(!t.eligible(Some(UnitHandle::fixture(5)), false, sim_world));
     assert!(t.eligible(Some(UnitHandle::fixture(5)), true, sim_world));
 }
@@ -344,15 +349,15 @@ fn list_tech_kind_and_pursues() {
 fn callbacks_marshal_their_outputs() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
-    m.complex.insert(5, 55);
+    m.complex.insert(u(5), u(55));
     let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
     assert_eq!(s.hit_distance_squared(Some(UnitHandle::fixture(5)), 1.0, 2.0, sim_world), 2.5);
     s.reachable(Some(UnitHandle::fixture(5)), sim_world);
     s.reachable(Some(UnitHandle::fixture(5)), sim_world);
     s.ignore(Some(UnitHandle::fixture(5)), sim_world);
     // the list search's reach tile is one, kept across calls; the ignore takes the complex unit
-    assert_eq!(m.reach, [(55, [0, 0]), (55, [10, 21])]);
-    assert_eq!(*m.log.last().unwrap(), Event::Ignore(UNIT.raw_u64(), 55));
+    assert_eq!(m.reach, [(u(55), [0, 0]), (u(55), [10, 21])]);
+    assert_eq!(*m.log.last().unwrap(), Event::Ignore(Some(UNIT), u(55)));
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::Regions, Some(UNIT));
     s.ignore(Some(UnitHandle::fixture(5)), sim_world);
@@ -360,7 +365,7 @@ fn callbacks_marshal_their_outputs() {
         s.list_links(Some(UnitHandle::fixture(5)), sim_world),
         RtsUnitLink { prev: Some(Before::Unit(UnitHandle::fixture(7))), next: Some(UnitHandle::fixture(8)) }
     );
-    assert_eq!(m.log, [Event::Ignore(UNIT.raw_u64(), 5), Event::Neighbors(5)]);
+    assert_eq!(m.log, [Event::Ignore(Some(UNIT), u(5)), Event::Neighbors(u(5))]);
 }
 
 #[test]
@@ -508,9 +513,9 @@ fn pursuer_returns_its_complex_unit() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.stats.unit_x = 3;
-    m.complex.insert(8, 88);
+    m.complex.insert(u(8), u(88));
     m.stats.unit_y = 2;
-    m.gather = Some((88, UNIT.raw_u64()));
+    m.gather = Some((u(88), Some(UNIT)));
     assert_eq!(pursuer_of(&mut m, Some(UNIT), sim_world), Some(UnitHandle::fixture(88)));
     assert_eq!(m.reads, 1); // both directions, complex links and capture IDs
     let w = words(&m.records[0]);
@@ -547,7 +552,7 @@ fn find_new_target_retargets_the_choice() {
     let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.candidate.enemy = true;
     m.attackable = true;
-    m.kind_six = Some((UNIT.raw_u64(), 1));
+    m.kind_six = Some((Some(UNIT), u(1)));
     let mut grid = crate::combat::regions::EeCombatUnitRegions::new(3, 10);
     for candidate in [2, 1, 5] {
         grid.add(1, 2, UnitHandle::from_u64(candidate));
@@ -563,8 +568,8 @@ fn find_new_target_retargets_the_choice() {
         sim_world
     ));
     assert_eq!(m.reads, 3); // two eligibility checks, then all CBFT IDs
-    assert_eq!(m.log[..3], [Event::Screen(5), Event::Screen(1), Event::Screen(2)]);
-    assert!(m.log.contains(&Event::Retarget(UNIT.raw_u64(), GoalId::tagged(41), 2)));
+    assert_eq!(m.log[..3], [Event::Screen(u(5)), Event::Screen(u(1)), Event::Screen(u(2))]);
+    assert!(m.log.contains(&Event::Retarget(Some(UNIT), GoalId::tagged(41), u(2))));
     let w = words(&m.records[0]);
     assert_eq!(w, vec![1000, 10, 20, 3, 0, 1, 2, 10, 20, 1, 20]);
     let mut m = Mock::default();
@@ -590,7 +595,7 @@ fn new_target_checks_the_ignored_list_in_the_eligibility_read() {
         let mut t = NewTarget { h: &mut m, screen, unit: Some(UNIT) };
         assert!(t.eligible(Some(UnitHandle::fixture(9)), false, sim_world));
         assert_eq!(m.reads, 1);
-        assert_eq!(m.log, [Event::Class(9), Event::CheckIgnored, Event::Ignored(UNIT.raw_u64(), 9, check_location)]);
+        assert_eq!(m.log, [Event::Class(u(9)), Event::CheckIgnored, Event::Ignored(Some(UNIT), u(9), check_location)]);
     }
 }
 
