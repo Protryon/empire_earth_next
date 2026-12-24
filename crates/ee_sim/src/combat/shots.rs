@@ -4,6 +4,7 @@
 use super::shot_view::Shot;
 use crate::combat::{heal, heal_step, EeCombatHealIn, EeCombatHealStepIn};
 use crate::ids::UnitHandle;
+use crate::world::graphic_effects::GraphicEffectId;
 #[cfg(test)]
 use tests::Shot;
 
@@ -79,8 +80,8 @@ impl Flight {
 #[derive(Default, Clone, Copy)]
 pub(super) struct Impact {
     pub tile_height: f32,
-    pub splash: u64,
-    pub death: u64,
+    pub splash: Option<GraphicEffectId>,
+    pub death: Option<GraphicEffectId>,
     pub position: [f32; 3],
 }
 
@@ -117,21 +118,21 @@ impl ShotAnimation {
 
 #[derive(Clone, Copy)]
 pub(super) enum ImpactEffect {
-    Splash { graphic: u64, at: [f32; 3] },
-    Death { graphic: u64, at: [f32; 3], project: bool },
+    Splash { graphic: GraphicEffectId, at: [f32; 3] },
+    Death { graphic: GraphicEffectId, at: [f32; 3], project: bool },
 }
 
 /// Read the impact position before effects or animations run. A parachute
 /// releases cargo at this original point even if it was projected onto land.
 fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact, sim_world: &mut crate::World) -> Flight {
     let z = flight.location[2];
-    let effect = if z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT && impact.splash != 0 {
+    let on_water = z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT;
+    let effect = if let Some(graphic) = impact.splash.filter(|_| on_water) {
         let [x, y, _] = impact.position;
-        Some(ImpactEffect::Splash { graphic: impact.splash, at: [x, y, 0.] })
-    } else if impact.death != 0 {
-        Some(ImpactEffect::Death { graphic: impact.death, at: impact.position, project: z < impact.tile_height })
+        Some(ImpactEffect::Splash { graphic, at: [x, y, 0.] })
     } else {
-        None
+        let project = z < impact.tile_height;
+        impact.death.map(|graphic| ImpactEffect::Death { graphic, at: impact.position, project })
     };
     shot.animate(ShotAnimation::Impact(effect), sim_world)
 }

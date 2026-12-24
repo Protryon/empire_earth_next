@@ -71,18 +71,18 @@ fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
         assert_eq!(teams_ffi::players_in(world, 0), [2]);
         assert_eq!(teams_ffi::players_in(world, 1), [1]);
         let human = world.player(id(1)).unwrap();
-        assert_eq!(human.objects.mHumanPlayer.raw() as u64, human.as_handle());
+        assert_eq!(human.objects.mHumanPlayer, human.key());
         assert_eq!(human.rts.mSlot, 7);
         assert_eq!(human.saved.mResourceCaps[3], 17);
         let ai = world.player(id(2)).unwrap();
-        assert_eq!(ai.objects.mComputerPlayer.raw() as u64, ai.as_handle());
+        assert_eq!(ai.objects.mComputerPlayer, ai.key());
         let cp = ai.computer().unwrap();
         assert_eq!(cp.objects.placement.as_ref().unwrap().player, ai.handle());
         assert!(cp.fields.mLists.is_some());
         for player in [human, ai] {
             assert!(player.lists.is_some() && player.group_lists.is_some());
-            assert_ne!(player.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw), 0);
-            assert_ne!(player.objects.mSelectedGroup.map_or(0, ee_sim::ids::GroupId::to_raw), 0);
+            assert!(player.objects.mActiveGroup.is_some());
+            assert!(player.objects.mSelectedGroup.is_some());
         }
     }
     credit(&mut restored);
@@ -101,7 +101,7 @@ fn staged_unit_loader_keeps_its_human_allocation_groups_and_tree() {
     let handle = world.name_player(&mut player);
     world.set_player(id(1), player);
     world.initialize_player_groups(id(1));
-    let group = world.player(id(1)).unwrap().objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
+    let group = world.player(id(1)).unwrap().objects.mActiveGroup;
     let roster = scenario();
     assert!(roster.install(&mut world).is_err());
     assert!(roster.install_with_human(&mut world, id(2)).is_err());
@@ -109,7 +109,7 @@ fn staged_unit_loader_keeps_its_human_allocation_groups_and_tree() {
     roster.install_with_human(&mut world, id(1)).unwrap();
     let player = world.player(id(1)).unwrap();
     assert_eq!(player.handle(), handle);
-    assert_eq!(player.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw), group);
+    assert_eq!(player.objects.mActiveGroup, group);
     assert_eq!(player.objects.mTechnologies, Some(tree));
     assert_eq!(Roster::capture(&world).unwrap(), roster);
 }

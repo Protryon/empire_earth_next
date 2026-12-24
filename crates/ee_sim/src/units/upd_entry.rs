@@ -14,7 +14,7 @@ pub struct UpdateTarget {
 
 impl UpdateTarget {
     pub(crate) fn from_unit(unit: &crate::world::Unit) -> Self {
-        Self { unit: unit.as_handle().into(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
+        Self { unit: unit.key().into(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
     }
 }
 

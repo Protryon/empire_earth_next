@@ -9,8 +9,7 @@ use ee_audio::sound::managerobj::current as manager;
 
 /// `gSoundManager->Play(EESoundObject::Get(id)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
 pub(crate) fn mf_play_sound(sound: EESoundID) {
-    let object = sound_object_get(sound as u32);
-    let sample = crate::preload_media::sound_sample_id(object);
+    let sample = sound_object_get(sound as u32).and_then(crate::preload_media::sound_sample_id);
     if let (Some(m), Some(sample)) = (manager(), sample) {
         m.play(sample, 1.0, 0.0, 1.0, false);
     }

@@ -351,12 +351,11 @@ mod tests {
 
     #[test]
     fn damage_credit_requires_a_published_player_and_live_computer_state() {
-        use crate::units::player_objects::ComputerPlayerHandle;
         let mut world = World::new();
         let slot = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new_computer());
         let cp = CpHandle(world.name_player(&mut player));
-        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0.raw());
+        player.objects.mComputerPlayer = Some(cp.0);
         world.set_player(slot, player);
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 3;
@@ -411,7 +410,6 @@ mod tests {
     }
 
     fn check_attack_orders(published: bool) {
-        use crate::units::player_objects::ComputerPlayerHandle;
         use crate::world::WorldView;
         let mut w = World::new();
         let mut header = crate::world::view_tests::FakeWorld::default();
@@ -428,7 +426,7 @@ mod tests {
             }
             let cp = CpHandle(w.name_player(&mut p));
             if published {
-                p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0.raw());
+                p.objects.mComputerPlayer = Some(cp.0);
                 header.rts.mPlayers[i] = Some(cp.0);
             }
             w.set_player(PlayerId::new(i as u8).unwrap(), p);

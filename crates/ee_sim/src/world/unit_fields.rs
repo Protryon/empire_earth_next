@@ -14,15 +14,16 @@ use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 use crate::ids::{
     ActionHandle, BehaviorId, ClassId, GoalId, GroupId, HerdHandle, PatrolGroupId, PlayerId, SoundInstanceHandle,
-    StatsHandle, TileNodeHandle, TilePos, UnitId,
+    StatsHandle, TilePos, UnitId,
 };
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
 /// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsRtsUnitFields {
-    /// +0x08 the unit's link in the world's tile chain (`None`: not a valid target; the unit calamities' Virtual4C)
-    pub mTileNode: Option<TileNodeHandle>,
+    /// +0x08 the unit whose link in the world's tile chain this is, its own (`None`: not a valid target; the unit
+    /// calamities' Virtual4C)
+    pub mTileNode: Option<UnitId>,
     /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
     pub mNext: Option<UnitId>,
     pub mPrevious: Option<UnitId>,

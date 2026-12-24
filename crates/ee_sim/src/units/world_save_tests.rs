@@ -444,7 +444,7 @@ fn native_unit_order_rejects_bad_rows_before_acquiring_holders() {
         let handle = restored_unit(&w, id);
         let key = w.unit_id_of_handle(handle).unwrap();
         crate::units::placement::Change::Unlink.apply_in(&mut w, handle);
-        w.units_mut().get_mut(key).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+        w.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(key);
         key
     });
     // A detached node can have an active entry even while off the map.
@@ -483,10 +483,7 @@ fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
     assert_eq!(chain_ids(&w), [2, 5, 9]);
     assert_eq!(StepList::SAVE_ORDER.map(|list| active_ffi::active_list_in(&w, list)), [vec![5, 9], vec![], vec![2]]);
     assert_eq!(
-        [5, 2, 9].map(|id| w
-            .units()
-            .holders(w.unit_id_of_handle(UnitHandle::opt_u64(restored_unit(&w, id))).unwrap())
-            .unwrap()),
+        [5, 2, 9].map(|id| w.units().holders(w.unit_id_of_handle(restored_unit(&w, id)).unwrap()).unwrap()),
         [3, 2, 3]
     );
     assert!(w.active_lists.active.contains(&9));
@@ -975,8 +972,8 @@ fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
         }
         let key = w.register_upgrade(upgrade);
         let mut player = Box::new(Player::new());
-        player.objects.upgrades = vec![0; id.index() + 1];
-        player.objects.upgrades[id.index()] = key.raw_u64();
+        player.objects.upgrades = vec![None; id.index() + 1];
+        player.objects.upgrades[id.index()] = Some(key);
         w.set_player(seat, player);
         (w, key)
     };

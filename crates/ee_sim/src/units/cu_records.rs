@@ -154,11 +154,9 @@ impl ClassField {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Query {
     WorldClearing,
-    UnitSet(u32),
-    SetHasType(u64),
+    SetHasType(Option<UnitSetHandle>),
     InUnitSet(u32),
     NumPlayers,
-    PlayerAt(u16),
     ComplexCommand,
     ComplexLocation(usize),
     #[cfg(test)]
@@ -198,7 +196,6 @@ pub enum Query {
     PlayerId,
     #[cfg(test)]
     WeaponTag,
-    #[cfg(test)]
     HasSound,
     #[cfg(test)]
     NoHealEffect,
@@ -209,7 +206,6 @@ pub enum Query {
     HitPoints,
     Built,
     Research,
-    Sound,
     #[cfg(test)]
     PatrolGroup,
     #[cfg(test)]
@@ -470,7 +466,7 @@ pub(super) struct AffectingGraphic(pub i64);
 
 #[cfg(not(test))]
 impl RecordQuery for AffectingGraphic {
-    type Value = Option<usize>;
+    type Value = Option<Option<crate::world::graphic_effects::GraphicEffectId>>;
     fn resolve(self, world: &World, unit: Option<UnitHandle>) -> Self::Value {
         super::cu_world::graphic_in(world, rec::unit_in(world, unit)?, self)
     }
@@ -523,7 +519,7 @@ impl RecordQuery for DeathSwap {
         if LinkedUnit::PreviousPart.get(world, self.0.unwrap_or(unit)).is_some() || world.shared.shutting_down() {
             return None;
         }
-        Some(crate::app::active::swap_kind(world, UnitHandle::opt_u64(unit)))
+        Some(crate::app::active::swap_kind(world, unit))
     }
 
     #[cfg(test)]
@@ -534,6 +530,22 @@ impl RecordQuery for DeathSwap {
             return None;
         }
         Some(read(Trace::SwapKind, 0, 0) as i32)
+    }
+}
+
+/// The placed player of a slot. A slot that is empty or past the last player names nobody.
+#[derive(Clone, Copy)]
+pub(super) struct SlotPlayer(pub u16);
+
+impl RecordQuery for SlotPlayer {
+    type Value = Option<PlayerHandle>;
+    fn resolve(self, world: &World, _: Option<UnitHandle>) -> Self::Value {
+        let slot = crate::ids::PlayerId::from_index(usize::from(self.0)).filter(|_| self.0 < 17)?;
+        world.player(slot)?.key()
+    }
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value {
+        PlayerHandle::from_u64(read(Trace::SlotPlayer, 0, i64::from(self.0)) as u64)
     }
 }
 
@@ -571,27 +583,18 @@ impl Query {
             Self::WorldClearing => {
                 return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.clearing()));
             }
-            Self::UnitSet(index) => {
-                return UnitSetHandle::opt_u64(crate::app::unit_sets::set_handle_in(world, index as usize)) as i64
-            }
             Self::InUnitSet(index) => {
                 return i64::from(crate::units::UnitMembership { unit: handle, index: index as usize }.resolve(world));
             }
-            Self::SetHasType(id) => {
+            Self::SetHasType(set) => {
                 let ty = units
                     .get_by_handle(handle)
                     .and_then(|u| world.class(u.unit.mUnitClass?))
                     .map_or(0, |c| c.fields.mUnitType);
-                return i64::from(crate::app::unit_sets::contains_handle_in(world, UnitSetHandle::from_u64(id), ty));
+                return i64::from(crate::app::unit_sets::contains_handle_in(world, set, ty));
             }
             Self::NumPlayers => {
                 return crate::world::WorldView::from_world(world).map_or(0, |v| v.num_players() as i64);
-            }
-            Self::PlayerAt(slot) => {
-                return crate::ids::PlayerId::from_index(usize::from(slot))
-                    .filter(|_| slot < 17)
-                    .and_then(|id| world.player(id))
-                    .map_or(0, |p| p.as_handle() as i64);
             }
             Self::BuildQueueIndex(other) => {
                 let target = units.id_of_handle(other);
@@ -673,11 +676,9 @@ impl Query {
                 .and_then(|class| world.class(class.links.mProjectileClass?))
                 .map_or(0, |cls| cls.as_handle().raw_u64() as i64),
             Self::WorldClearing
-            | Self::UnitSet(_)
             | Self::SetHasType(_)
             | Self::InUnitSet(_)
             | Self::NumPlayers
-            | Self::PlayerAt(_)
             | Self::BuildQueueIndex(_)
             | Self::Class(_)
             | Self::SelectedClass(..)
@@ -695,17 +696,17 @@ impl Query {
             }
             Self::Friend(handle) => {
                 let mine = owner();
-                i64::from(mine.is_some_and(|p| p.as_handle() == PlayerHandle::opt_u64(handle)) || stance(mine, explicit(handle)) == 0)
+                i64::from(mine.is_some_and(|p| p.key() == handle) || stance(mine, explicit(handle)) == 0)
             }
             Self::ComplexDisabled => i64::from(complex().is_some_and(|u| u.complex.mIsDisabled)),
             Self::ComplexProtected => i64::from(
                 complex().is_some_and(|u| u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)),
             ),
-            Self::HasComputer => i64::from(registered().is_some_and(|p| !p.objects.mComputerPlayer.is_null())),
+            Self::HasComputer => i64::from(registered().is_some_and(|p| p.objects.mComputerPlayer.is_some())),
             Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
             Self::Selected => {
                 let selected = owner().and_then(|p| {
-                    world.groups().get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
+                    world.groups().get(p.objects.mSelectedGroup)
                 });
                 let complex = x.unit.mComplexUnit.and_then(|id| units.key_of(id));
                 i64::from(selected.zip(complex).is_some_and(|(group, complex)| group.units.contains(&complex)))
@@ -738,7 +739,6 @@ impl Query {
             Self::PlayerId => owner().map_or(0, |p| i64::from(p.rts.mPlayerID)),
             #[cfg(test)]
             Self::WeaponTag => i64::from(cx.mWeaponTagPoint),
-            #[cfg(test)]
             Self::HasSound => i64::from(cx.mSound.is_some()),
             #[cfg(test)]
             Self::NoHealEffect => i64::from(cx.mHealEffect.mValue == u32::MAX),
@@ -749,7 +749,6 @@ impl Query {
             Self::HitPoints => i64::from(x.unit.mHitPoints),
             Self::Built => i64::from(cx.mIsBuilt),
             Self::Research => i64::from(cx.mCurrentResearch),
-            Self::Sound => SoundInstanceHandle::opt_raw(cx.mSound) as i64,
             #[cfg(test)]
             Self::PatrolGroup => cx.mPatrolGroup.map_or(0, PatrolGroupId::to_raw) as i64,
             #[cfg(test)]
@@ -1282,6 +1281,7 @@ mod recording {
         LandContinent,
         ApplyCommand,
         RefundTechnology,
+        SlotPlayer,
         PlayerViews,
         PlayerSelectedViews,
         PlayerUpdateSelection,
@@ -1639,21 +1639,13 @@ mod recording {
             let mut a = peer.unwrap_or(0);
             let mut b = 0;
             let key = match self {
-                Query::UnitSet(index) => {
-                    b = i64::from(index);
-                    Query::UnitSet(0)
-                }
                 Query::InUnitSet(index) => {
                     b = i64::from(index);
                     Query::InUnitSet(0)
                 }
-                Query::SetHasType(handle) => {
-                    a = handle;
-                    Query::SetHasType(0)
-                }
-                Query::PlayerAt(slot) => {
-                    b = i64::from(slot);
-                    Query::PlayerAt(0)
+                Query::SetHasType(set) => {
+                    a = UnitSetHandle::opt_u64(set);
+                    Query::SetHasType(None)
                 }
                 Query::BuildQueueIndex(target) => {
                     a = UnitHandle::opt_u64(target);
@@ -2111,7 +2103,7 @@ mod tests {
         assert_eq!(FloatField::ComplexScale.resolve(&world, UnitHandle::from_u64(unit)), 0.0);
         assert_eq!(Query::ComplexLocation(2).get(&world, unit), 0);
         assert_eq!(Query::BuildQueueIndex(UnitHandle::from_u64(unit)).get(&world, 0), -1);
-        assert_eq!(Query::PlayerAt(u16::MAX).get(&world, unit), 0);
+        assert_eq!(SlotPlayer(u16::MAX).resolve(&world, None), None);
     }
 
     #[test]

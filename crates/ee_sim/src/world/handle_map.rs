@@ -2,7 +2,7 @@
 //!
 //! Every handle lookup of a tick goes through one of these.
 
-use std::hash::Hasher;
+use std::{hash::Hasher, marker::PhantomData, num::NonZeroUsize};
 
 /// Hashes one integer key (a `u64` handle, a `u32` unit id, an effect's key) in one multiplication, not the standard library's keyed hash:
 /// they are the program's own serials, never outside input.
@@ -35,66 +35,25 @@ impl Hasher for HandleHasher {
 }
 
 /// Records by their handle. A table's serials follow one another, so they number the slots: a lookup is one bounds
-/// check and one read. A handle of another kind lies far outside the slots and finds nothing.
+/// check and one read. `K` is the kind of handle: a map takes no other.
 #[derive(Debug)]
-pub(crate) struct HandleMap<V> {
+pub(crate) struct HandleMap<K, V> {
     /// The handle of the first slot.
-    first: u64,
+    first: usize,
     /// A removed record leaves its slot empty: its serial is never issued again.
     slots: Vec<Option<V>>,
+    key: PhantomData<fn(K)>,
 }
 
-impl<V> Default for HandleMap<V> {
+impl<K, V> Default for HandleMap<K, V> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<V> HandleMap<V> {
+impl<K, V> HandleMap<K, V> {
     pub const fn new() -> Self {
-        Self { first: 0, slots: Vec::new() }
-    }
-
-    #[inline]
-    fn slot(&self, handle: u64) -> usize {
-        handle.wrapping_sub(self.first) as usize
-    }
-
-    #[inline]
-    pub fn get(&self, handle: u64) -> Option<&V> {
-        self.slots.get(self.slot(handle))?.as_ref()
-    }
-
-    #[inline]
-    pub fn get_mut(&mut self, handle: u64) -> Option<&mut V> {
-        let slot = self.slot(handle);
-        self.slots.get_mut(slot)?.as_mut()
-    }
-
-    pub fn contains(&self, handle: u64) -> bool {
-        self.get(handle).is_some()
-    }
-
-    pub fn insert(&mut self, handle: u64, value: V) -> Option<V> {
-        if self.slots.is_empty() {
-            self.first = handle;
-        } else if handle < self.first {
-            // A record that keeps the handle of an earlier stay.
-            let before = (self.first - handle) as usize;
-            self.slots.splice(0..0, std::iter::repeat_with(|| None).take(before));
-            self.first = handle;
-        }
-        let slot = self.slot(handle);
-        debug_assert!(slot < 1 << 32, "handles of two kinds in one map");
-        if slot >= self.slots.len() {
-            self.slots.resize_with(slot + 1, || None);
-        }
-        self.slots[slot].replace(value)
-    }
-
-    pub fn remove(&mut self, handle: u64) -> Option<V> {
-        let slot = self.slot(handle);
-        self.slots.get_mut(slot)?.take()
+        Self { first: 0, slots: Vec::new(), key: PhantomData }
     }
 
     pub fn clear(&mut self) {
@@ -102,41 +61,90 @@ impl<V> HandleMap<V> {
     }
 }
 
+impl<K: Into<NonZeroUsize>, V> HandleMap<K, V> {
+    #[inline]
+    fn slot(&self, handle: K) -> usize {
+        handle.into().get().wrapping_sub(self.first)
+    }
+
+    #[inline]
+    pub fn get(&self, handle: K) -> Option<&V> {
+        self.slots.get(self.slot(handle))?.as_ref()
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, handle: K) -> Option<&mut V> {
+        let slot = self.slot(handle);
+        self.slots.get_mut(slot)?.as_mut()
+    }
+
+    pub fn contains(&self, handle: K) -> bool {
+        self.get(handle).is_some()
+    }
+
+    pub fn insert(&mut self, handle: K, value: V) -> Option<V> {
+        let handle = handle.into().get();
+        if self.slots.is_empty() {
+            self.first = handle;
+        } else if handle < self.first {
+            // A record that keeps the handle of an earlier stay.
+            let before = self.first - handle;
+            self.slots.splice(0..0, std::iter::repeat_with(|| None).take(before));
+            self.first = handle;
+        }
+        let slot = handle - self.first;
+        debug_assert!(slot < 1 << 32, "handles of two kinds in one map");
+        if slot >= self.slots.len() {
+            self.slots.resize_with(slot + 1, || None);
+        }
+        self.slots[slot].replace(value)
+    }
+
+    pub fn remove(&mut self, handle: K) -> Option<V> {
+        let slot = self.slot(handle);
+        self.slots.get_mut(slot)?.take()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn key(raw: usize) -> NonZeroUsize {
+        NonZeroUsize::new(raw).unwrap()
+    }
+
     #[test]
     fn finds_each_handle_until_it_is_removed() {
         let mut map = HandleMap::default();
-        let first = 15u64 << 48 | 1;
-        for k in 0..1000u64 {
-            assert_eq!(map.insert(first + k, k), None);
+        let first = 15usize << 48 | 1;
+        for k in 0..1000usize {
+            assert_eq!(map.insert(key(first + k), k), None);
         }
-        for k in 0..1000u64 {
-            assert_eq!(map.get(first + k), Some(&k));
+        for k in 0..1000usize {
+            assert_eq!(map.get(key(first + k)), Some(&k));
         }
-        assert_eq!(map.insert(first, 7), Some(0));
-        assert_eq!(map.remove(first), Some(7));
-        assert!(!map.contains(first));
-        assert_eq!(map.remove(first), None);
-        for other in [0, 1, first - 1, first + 1000, 14u64 << 48 | 2, 16u64 << 48 | 2, u64::MAX] {
+        assert_eq!(map.insert(key(first), 7), Some(0));
+        assert_eq!(map.remove(key(first)), Some(7));
+        assert!(!map.contains(key(first)));
+        assert_eq!(map.remove(key(first)), None);
+        for other in [1, first - 1, first + 1000, 14 << 48 | 2, 16 << 48 | 2, usize::MAX].map(key) {
             assert!(map.get(other).is_none() && map.get_mut(other).is_none() && map.remove(other).is_none());
         }
         map.clear();
-        assert_eq!(map.get(first + 1), None);
-        assert_eq!(map.insert(first + 5000, 3), None);
-        assert_eq!((map.get(first + 5000), map.get(first)), (Some(&3), None));
+        assert_eq!(map.get(key(first + 1)), None);
+        assert_eq!(map.insert(key(first + 5000), 3), None);
+        assert_eq!((map.get(key(first + 5000)), map.get(key(first))), (Some(&3), None));
     }
 
     #[test]
     fn takes_a_handle_from_before_its_first() {
         let mut map = HandleMap::default();
-        let first = 15u64 << 48 | 9;
-        map.insert(first, 'a');
-        map.insert(first - 3, 'b');
-        map.insert(first + 2, 'c');
-        let found: Vec<_> = (0..12).filter_map(|k| map.get(first - 5 + k).map(|v| (k, *v))).collect();
+        let first = 15usize << 48 | 9;
+        map.insert(key(first), 'a');
+        map.insert(key(first - 3), 'b');
+        map.insert(key(first + 2), 'c');
+        let found: Vec<_> = (0..12).filter_map(|k| map.get(key(first - 5 + k)).map(|v| (k, *v))).collect();
         assert_eq!(found, [(2, 'b'), (5, 'a'), (7, 'c')]);
     }
 

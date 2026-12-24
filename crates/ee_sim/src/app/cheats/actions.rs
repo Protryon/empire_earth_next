@@ -222,14 +222,16 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: UnitHandle, local: Op
 fn research_all(world: &mut World, player: PlayerHandle, mut slot: ResearchClass, mut start: i32) -> Option<Pending> {
     loop {
         let unit_type = slot.index as u32;
-        if slot.upgrade != 0 {
+        if slot.upgrade.is_some() {
             for index in start..16 {
                 let order = ImprovementOrder { unit_type, index };
                 if !crate::units::player_econ::game::can_improve_in(world, Some(player), order) {
                     continue;
                 }
                 let Some(class) = world.unit_classes().by_handle(slot.class) else { continue };
-                let Some(table) = world.data().upgrade_by_addr(class.links.mImprovements.raw()) else { continue };
+                let Some(table) = class.links.mImprovements.and_then(|table| table.fields(world.data())) else {
+                    continue;
+                };
                 let Some(upgrade) = world.upgrade(slot.upgrade) else { continue };
                 let count = table.mMaxLevel.wrapping_sub(upgrade.levels()[index as usize]).wrapping_add(1);
                 if count != 0 {

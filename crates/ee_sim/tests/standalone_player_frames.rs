@@ -75,20 +75,17 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
             assert_eq!(world.units_mut().add_holder(id), Some(2));
             let owner = world.player(player(seat)).unwrap().as_handle();
             let mut alloc = |kind, units| {
-                world
-                    .groups_mut()
-                    .alloc(Group {
-                        player: PlayerHandle::from_u64(owner),
-                        kind,
-                        references: 1,
-                        units,
-                        ..Default::default()
-                    })
-                    .to_raw() as usize
+                world.groups_mut().alloc(Group {
+                    player: PlayerHandle::from_u64(owner),
+                    kind,
+                    references: 1,
+                    units,
+                    ..Default::default()
+                })
             };
-            let active = ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Selected, vec![handle]) as u64);
-            let selected = ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Selected, vec![]) as u64);
-            let saved = std::array::from_fn(|_| ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Saved, vec![]) as u64));
+            let active = Some(alloc(GroupKind::Selected, vec![handle]));
+            let selected = Some(alloc(GroupKind::Selected, vec![]));
+            let saved = std::array::from_fn(|_| Some(alloc(GroupKind::Saved, vec![])));
             let p = world.player_mut(player(seat)).unwrap();
             p.objects.mFirstUnit = Some(handle);
             p.objects.mActiveGroup = active;

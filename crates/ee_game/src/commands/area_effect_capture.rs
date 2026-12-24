@@ -184,7 +184,7 @@ pub(crate) fn tick(elapsed: f32, mode: AreaTick, commit: &mut impl FnMut(u32, &[
 mod tests {
     use super::*;
     use crate::commands::area_effect_store::fixture;
-    use ee_sim::ids::AreaOwnerHandle;
+    use ee_sim::ids::UnitHandle;
     use ee_sim::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
 
     type Records = Vec<(u32, Vec<u8>)>;
@@ -223,7 +223,7 @@ mod tests {
         let mut u = Box::new(ee_sim::world::Unit::new(true));
         u.rts.mUnitID = 77;
         let (key, unit) = w.units_mut().insert(u, false);
-        let fields = EeAreaEffectFields { mUnit: AreaOwnerHandle::from_u64(unit), ..Default::default() };
+        let fields = EeAreaEffectFields { mUnit: UnitHandle::from_u64(unit), ..Default::default() };
         let handle = fixture::effect(&mut w, template, fields);
         w.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.extend([handle, handle]);
         w.active_area_effects.items.extend([handle, handle]);
@@ -257,7 +257,7 @@ mod tests {
             w.units_mut().insert(unit, false)
         });
         let template = fixture::template(&w, EeAreaEffectTemplateFields { mKind: 3, ..Default::default() });
-        let owned = EeAreaEffectFields { mUnit: AreaOwnerHandle::from_u64(units[1].1), ..Default::default() };
+        let owned = EeAreaEffectFields { mUnit: UnitHandle::from_u64(units[1].1), ..Default::default() };
         let effect = fixture::effect(&mut w, template, owned);
         for (key, _) in units {
             w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);

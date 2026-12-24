@@ -84,6 +84,14 @@ fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: GoalId, sim_
     }
 }
 
+/// The group of a patrol's points and the one it goes to. Both are none for another goal.
+pub fn route_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> (Option<PatrolGroupId>, Option<UnitHandle>) {
+    match GoalOrder::read_in(world.goals(), goal).body {
+        crate::units::rust_goal::BodySnapshot::Patrol(route) => (route.group_handle(), route.target_handle()),
+        _ => (None, None),
+    }
+}
+
 fn state<H: PatrolHost + ?Sized>(host: &H, goal: GoalId, sim_world: &crate::World) -> Patrol {
     state_for(host.world_owner(), goal, sim_world)
 }
@@ -609,29 +617,12 @@ pub fn debug_line(goal: GoalId, host: &mut dyn PatrolHost, sim_world: &crate::Wo
     host.append(&format!("pat {count}:"));
 }
 
-/// `GetDebugText`: the point count, then each point's tile.
-pub fn debug_text(goal: GoalId, host: &mut dyn PatrolHost, sim_world: &crate::World) {
-    let (p, details) = host.details(goal, RouteInfo::Tiles, sim_world);
-    let count = details.count as i32;
-    host.append(&format!("Patrol\nPatrol Points: {count}"));
-    if p.group.object().is_none() {
-        return;
-    }
-    host.append("Patrol Points: ( ");
-    for (x, y) in details.tiles {
-        host.append(&format!("{{{},{}}} ", x as i32, y as i32));
-    }
-    host.append(" )\n");
-}
-
 /// These operations consume the current body immediately. None can read
 /// the goal after first invoking a callback.
 pub(super) enum PatrolRead {
     Clone,
     Location,
     Destination,
-    PatrolTarget,
-    PatrolGroup,
 }
 impl PatrolRead {
     pub(super) fn for_action(action: GoalAction) -> Option<Self> {
@@ -639,8 +630,6 @@ impl PatrolRead {
             GoalAction::Clone => Self::Clone,
             GoalAction::Location => Self::Location,
             GoalAction::Destination => Self::Destination,
-            GoalAction::PatrolTarget => Self::PatrolTarget,
-            GoalAction::PatrolGroup => Self::PatrolGroup,
             _ => return None,
         })
     }
@@ -669,8 +658,6 @@ impl PatrolRead {
                     );
                 }
             }
-            Self::PatrolTarget => return UnitHandle::opt_u64(p.target_handle()) as i64,
-            Self::PatrolGroup => return p.group_handle().map_or(0, PatrolGroupId::to_raw) as i64,
         }
         0
     }
@@ -700,7 +687,6 @@ pub fn body(
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
         (GoalAction::StartAction, _) => return ACTION_GET_NEXT_PATROL_POINT,
         (GoalAction::Step, Some(unit)) => step(goal, unit, host, sim_world),
         (GoalAction::Start, Some(unit)) => start(goal, unit, host, sim_world),
@@ -805,7 +791,6 @@ mod tests {
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
         }
-        fn append_class_name(&mut self, _u: UnitHandle, _sim_world: &crate::World) {}
     }
 
     #[test]
@@ -1325,8 +1310,7 @@ mod tests {
         );
         w.text.clear();
         body(GoalAction::DebugLine, goal, GoalArgs::None, &mut io, &mut w, sim_world);
-        body(GoalAction::DebugText, goal, GoalArgs::None, &mut io, &mut w, sim_world);
-        assert_eq!(w.text, "pat 3:Patrol\nPatrol Points: 3Patrol Points: ( {0,0} {10,0} {20,0}  )\n");
+        assert_eq!(w.text, "pat 3:");
         assert_eq!(body(GoalAction::StartAction, goal, GoalArgs::None, &mut io, &mut w, sim_world), 8020);
         assert_eq!(
             body(
@@ -1364,13 +1348,7 @@ mod tests {
         body(GoalAction::Clone, goal, GoalArgs::Copy(true), &mut io, &mut w, sim_world);
         let copy = io.goal.unwrap();
         assert_eq!((group(copy, sim_world), target(copy, sim_world)), (Some(G), Some(UnitHandle::fixture(0x101))));
-        // no group: no text past the count
-        let empty = GoalId::fixture(0x7a7e_0007);
-        create(empty, None, None, &mut w, sim_world);
-        w.text.clear();
-        debug_text(empty, &mut w, sim_world);
-        assert_eq!(w.text, "Patrol\nPatrol Points: 0");
-        for g in [goal, copy, empty] {
+        for g in [goal, copy] {
             destroy(g, &mut w, sim_world);
         }
     }

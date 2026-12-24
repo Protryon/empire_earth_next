@@ -36,14 +36,13 @@ pub(super) fn assist(
     // GetStartAction only queries the cloned goal. Resolve it outside the
     // helper's borrow, then check the script and class together.
     let action = start_action(owner, clone, sim_world);
-    if rec::with_unit_and_class_in(
+    if !rec::with_unit_and_class_in(
         owner,
         helper,
-        |world, _, class| class.map_or(0, |class| crate::units::script::class_action(world, class, action)),
+        |world, _, class| class.is_some_and(|class| crate::units::script::class_action(world, class, action).is_some()),
         sim_world,
     )
-    .unwrap_or(0)
-        == 0
+    .unwrap_or(false)
     {
         return;
     }

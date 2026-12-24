@@ -354,7 +354,7 @@ pub mod live {
         }
         if let Some(dot) = crate::units::rec::with_world_unit_in(
             owner,
-            unit.raw_u64(),
+            unit,
             |world, _, record| UnitDot::read(world, record),
             sim_world,
         )

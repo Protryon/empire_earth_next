@@ -757,15 +757,15 @@ fn upgrade_fallback_uses_the_first_live_class_and_only_its_error_propagates() {
     );
     assert_eq!(first_class(|i| [None, None].get(i).copied()), None);
     assert_eq!(
-        read_upgrade(8, 42, |id| {
-            assert_eq!(id, 8);
+        read_upgrade(Some(crate::ids::StatsHandle::fixture(8)), Some(crate::ids::StatsHandle::fixture(42)), |id| {
+            assert_eq!(id, Some(crate::ids::StatsHandle::fixture(8)));
             5
         }),
         OK
     );
     assert_eq!(
-        read_upgrade(0, 42, |id| {
-            assert_eq!(id, 42);
+        read_upgrade(None, Some(crate::ids::StatsHandle::fixture(42)), |id| {
+            assert_eq!(id, Some(crate::ids::StatsHandle::fixture(42)));
             5
         }),
         5

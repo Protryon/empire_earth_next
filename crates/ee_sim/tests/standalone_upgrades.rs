@@ -1,11 +1,11 @@
 //! Full progression keeps the destination's class and media bindings while
 //! restoring the live upgrade records before unit installation.
 use ee_sim::{
-    ids::{ClassId, PlayerId, SavedUnitId, StatsHandle},
+    ids::{ClassId, GraphicObjectHandle, PlayerId, SavedUnitId, StatsHandle},
     units::{
         kinds::EE_OBJECT_COMPLEX_UNIT,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
-        upgrade_media::MediaSlot,
+        upgrade_media::MediaLink,
     },
     wide_text::WideText,
     world::{
@@ -15,6 +15,10 @@ use ee_sim::{
     World,
 };
 
+fn model(handle: GraphicObjectHandle) -> MediaLink {
+    MediaLink::Model(handle)
+}
+
 fn player(slot: u8) -> PlayerId {
     PlayerId::new(slot).unwrap()
 }
@@ -23,34 +27,34 @@ fn sections() -> MatchSections<'static> {
     MatchSections { units: MatchUnits::All, round: None, ai: false, terrain: false }
 }
 
-fn bind(world: &mut World) -> [u64; 2] {
+fn bind(world: &mut World) -> [StatsHandle; 2] {
     let handles = [5, 9].map(|kind| {
         let id = ClassId::new(kind);
         let mut class = UnitClass::new();
         class.fields.mUnitType = u32::from(kind);
         class.fields.mIsComplex = 1;
         world.unit_classes_mut().insert(id, class);
-        world.register_upgrade(UnitClassUpgrade::new(Some(id))).raw_u64()
+        world.register_upgrade(UnitClassUpgrade::new(Some(id)))
     });
     // One shared definition, one seat-specific record and sparse holes.
     for id in [player(1), player(3)] {
         let table = &mut world.player_mut(id).unwrap().objects.upgrades;
-        table.resize(10, 0);
-        table[5] = handles[0];
+        table.resize(10, None);
+        table[5] = Some(handles[0]);
         if id == player(3) {
-            table[9] = handles[1];
+            table[9] = Some(handles[1]);
         }
     }
     handles
 }
 
-fn fixture() -> (World, [u64; 2]) {
+fn fixture() -> (World, [StatsHandle; 2]) {
     fixture_after(0)
 }
 
 /// Two worlds number their records alike, so a destination leaves out the first serials: a handle of the source is then
 /// foreign to it.
-fn fixture_after(serial: u32) -> (World, [u64; 2]) {
+fn fixture_after(serial: u32) -> (World, [StatsHandle; 2]) {
     let mut world = World::new();
     world.skip_handles(serial);
     let mut first = Seat::human(player(1));
@@ -78,7 +82,7 @@ fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
     unit.rts.mPlayer = Some(player(1));
     unit.rts.mUnitID = id.raw();
     unit.unit.mHitPoints = 75;
-    unit.unit.mStats = StatsHandle::from_u64(stats);
+    unit.unit.mStats = Some(stats);
     unit.unit.mUnitClass = Some(ClassId::new(5));
     let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
@@ -101,7 +105,7 @@ fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
     units.install(&mut world).unwrap();
     assert_eq!(world.upgrade(target).unwrap().fields.mMaxHitPoints, 150);
     let restored = world.units().get(world.units().id_by_saved(id).unwrap()).unwrap();
-    assert_eq!(restored.unit.mStats, StatsHandle::from_u64(target));
+    assert_eq!(restored.unit.mStats, Some(target));
     assert_eq!(restored.unit.mHitPoints, 75);
     let destination = WorldStore::new(world);
     let server = archive.restore_turn(&destination, None).unwrap();
@@ -135,10 +139,10 @@ fn upgrade_records_rebind_shared_slots() {
     let (mut dest, [a, b]) = fixture_after(9);
     assert_ne!(first, a);
     let upgrade = dest.upgrade_mut(a).unwrap();
-    upgrade.links.set_media_slot(MediaSlot::Model, 97);
+    upgrade.links.set_media(model(GraphicObjectHandle::from_raw(97).unwrap()));
     archive.install_progress(&mut dest).unwrap();
     let upgrade = dest.upgrade(a).unwrap();
-    assert_eq!(upgrade.model_handle(), 0);
+    assert_eq!(upgrade.links.mModel, None);
     assert_eq!(upgrade.fields.mAttack.to_bits(), 0x7fc01234);
     assert_eq!(upgrade.fields.mRange.to_bits(), (-0f32).to_bits());
     assert_eq!(upgrade.fields.mInverseMaxVelocity, f32::INFINITY);
@@ -164,7 +168,7 @@ fn a_mismatched_last_class_or_alias_rejects_all_upgrades_before_installing() {
     dest.class_mut(ClassId::new(9)).unwrap().fields.mUnitType += 1;
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade definition differs"));
     assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
-    dest.player_mut(player(3)).unwrap().objects.upgrades[5] = b;
+    dest.player_mut(player(3)).unwrap().objects.upgrades[5] = Some(b);
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade table bindings differ"));
     assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
 }
@@ -198,21 +202,20 @@ fn legacy_match_sections_leave_prepared_tables_intact() {
     assert_eq!(world.upgrade(first).unwrap().total_cost, 9);
 }
 
-fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [u64; 2] {
+fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [GraphicObjectHandle; 2] {
     use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicTable};
     let mut table = GraphicTable::default();
-    let mut data = (**world.data()).clone();
-    data.media.push(0);
     for _ in 0..spare {
         table.push(GraphicDefinition::default());
     }
-    for (id, frame_time) in media.into_iter().zip([40, 120]) {
+    let handles = [(media[0], 40), (media[1], 120)].map(|(id, frame_time)| {
         let mut row = GraphicDefinition::default();
         row.fields.mMediaIndex = id;
         row.fields.mFrameTimes[0] = frame_time;
-        data.media.push(table.push(row));
-    }
-    let handles = [data.media[1] as u64, data.media[2] as u64];
+        table.push(row).unwrap()
+    });
+    let mut data = (**world.data()).clone();
+    data.media = std::iter::once(0).chain(handles.map(GraphicObjectHandle::raw)).collect();
     world.install_graphics(table);
     world.install_data(data.into());
     handles
@@ -224,26 +227,26 @@ fn upgraded_animation_uses_the_saved_slot_even_when_media_ids_repeat() {
 
     let (mut source, [shared, private]) = fixture();
     let [original, researched] = graphics(&mut source, 0, [37, 37]);
-    source.upgrade_mut(shared).unwrap().links.set_media_slot(MediaSlot::Model, researched);
-    source.upgrade_mut(private).unwrap().links.set_media_slot(MediaSlot::Model, original);
+    source.upgrade_mut(shared).unwrap().links.set_media(model(researched));
+    source.upgrade_mut(private).unwrap().links.set_media(model(original));
     let store = WorldStore::new(source);
     let bytes = MatchArchive::save_with_progress(&store, &Server::default(), sections()).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
     let (mut dest, [shared, private]) = fixture_after(9);
     let [first, second] = graphics(&mut dest, 3, [37, 37]);
     assert_ne!(second, researched);
-    dest.upgrade_mut(shared).unwrap().links.set_media_slot(MediaSlot::Model, first);
+    dest.upgrade_mut(shared).unwrap().links.set_media(model(first));
     archive.install_progress(&mut dest).unwrap();
     for seat in [player(1), player(3)] {
         let mut unit = Unit::new(true);
         let handle = dest.player(seat).unwrap().objects.upgrades[5];
-        assert_eq!(handle, shared);
-        unit.unit.mStats = StatsHandle::from_u64(handle);
+        assert_eq!(handle, Some(shared));
+        unit.unit.mStats = handle;
         let model = UnitGraphic::read(&dest, &unit).model();
-        assert_eq!(model, second);
+        assert_eq!(model, Some(second));
         assert_eq!(dest.graphics().fields(model).unwrap().mFrameTimes[0], 120);
     }
-    assert_eq!(dest.upgrade(private).unwrap().model_handle(), first);
+    assert_eq!(dest.upgrade(private).unwrap().links.mModel, Some(first));
     assert_eq!(save(dest).unwrap(), bytes);
 }
 
@@ -252,8 +255,8 @@ fn wrong_or_aliased_last_graphic_rejects_the_entire_upgrade_section() {
     let (mut source, [a, b]) = fixture();
     let [first, second] = graphics(&mut source, 0, [37, 37]);
     source.upgrade_mut(a).unwrap().total_cost = 22;
-    source.upgrade_mut(a).unwrap().links.set_media_slot(MediaSlot::Model, first);
-    source.upgrade_mut(b).unwrap().links.set_media_slot(MediaSlot::Model, second);
+    source.upgrade_mut(a).unwrap().links.set_media(model(first));
+    source.upgrade_mut(b).unwrap().links.set_media(model(second));
     let bytes = save(source).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
     let (mut dest, [a, _]) = fixture();
@@ -264,8 +267,8 @@ fn wrong_or_aliased_last_graphic_rejects_the_entire_upgrade_section() {
     dest.install_data(data.into());
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade model mismatch"));
     assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
-    assert_eq!(dest.upgrade(a).unwrap().model_handle(), 0);
-    dest.upgrade_mut(a).unwrap().links.set_media_slot(MediaSlot::Model, 97);
+    assert_eq!(dest.upgrade(a).unwrap().links.mModel, None);
+    dest.upgrade_mut(a).unwrap().links.set_media(model(GraphicObjectHandle::from_raw(97).unwrap()));
     assert_eq!(save(dest), Err("unlisted upgrade model"));
 }
 
@@ -283,7 +286,7 @@ fn version_one_upgrade_records_keep_the_prepared_animation() {
     let archive = MatchArchive::decode(&bytes).unwrap();
     let (mut dest, [a, _]) = fixture();
     let [first, _] = graphics(&mut dest, 3, [37, 38]);
-    dest.upgrade_mut(a).unwrap().links.set_media_slot(MediaSlot::Model, first);
+    dest.upgrade_mut(a).unwrap().links.set_media(model(first));
     archive.install_progress(&mut dest).unwrap();
-    assert_eq!(dest.upgrade(a).unwrap().model_handle(), first);
+    assert_eq!(dest.upgrade(a).unwrap().links.mModel, Some(first));
 }
