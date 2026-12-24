@@ -63,7 +63,7 @@ pub struct EeTechNodeDataFields {
 
 /// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
 /// epochs are made and freed by Rust: tree_objects.rs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechNodeFields {
     pub mIsResearched: bool,
     /// the flag (`GetIsObsolete` adds the obsolete epoch for a node)
@@ -95,31 +95,6 @@ pub struct EeTechNodeFields {
     pub mButton: Option<crate::ids::ButtonHandle>,
 }
 
-impl Default for EeTechNodeFields {
-    fn default() -> Self {
-        Self {
-            mIsResearched: false,
-            mIsObsolete: false,
-            mIsAvailable: false,
-            mPrerequisiteFlags: 0,
-            mIsAllowed: false,
-            mScenEditorObsoleted: false,
-            mIsCountingSOL: false,
-            mEpoch: 0,
-            mObsoleteEpoch: 0,
-            mResearchDelay: 0,
-            mRequiredSOL: 0,
-            mFirstNodeID: 0,
-            mCurrentSOL: 0,
-            mNextEpoch: 0,
-            mTitleID: 0,
-            mData: None,
-            mTree: None,
-            mButton: None,
-        }
-    }
-}
-
 /// The saved game's lists of a tree (`EETechTree`'s `mResearchedIDs`, `mObsoleteIDs`, `mScenEditorObsoletedIDs`,
 /// `mSavedSOLs`), applied by `ApplySavedState`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -132,7 +107,7 @@ pub struct EeTechTreeSaved {
 }
 
 /// `EETechTree`'s plain members (ee/EEPlayer.h: `EETechTree` derives from it).
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct EeTechTreeFields {
     pub mCurrentEpoch: i32,
     pub mStartEpoch: i32,
@@ -151,24 +126,6 @@ pub struct EeTechTreeFields {
     /// the epochs, one per epoch of the tech tree file (ids into the world's tech store; None before the first;
     /// pointer-sized, None when zeroed: `gTechTree`'s storage)
     pub mEpochs: Option<Box<Vec<TechNodeId>>>,
-}
-
-impl Default for EeTechTreeFields {
-    fn default() -> Self {
-        EeTechTreeFields {
-            mCurrentEpoch: 0,
-            mStartEpoch: 0,
-            mEndEpoch: 0,
-            mEpochsBeforeWonders: 0,
-            mMediaID: 0,
-            mEpochNameID: 0,
-            mIsLoaded: false,
-            mSaved: None,
-            mPlayerIndex: 0,
-            mPlayer: None,
-            mEpochs: None,
-        }
-    }
 }
 
 /// The event hooks the walks fire (`kEventHookTechResearched`, `kEventHookEpochAvailable`, ee/EEEvent.h).
