@@ -1,0 +1,70 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -260,6 +260,59 @@
+     return x+round(dx*back/dist), y+round(dy*back/dist)
+ end
+
++-- Move the gun a few tiles off an attacking soldier. Only try
++-- when nearby escorts can cover the move. Only they give chase.
++local function draw_back(g, recs, view)
++    local now = view.time
++    local steps = g.steps
++    if steps and not same_goal(g, steps) then g.steps, steps = nil, nil end
++    if not view.guard_hits and not steps then return end
++    if steps then
++        for _, id in ipairs(ai.keys(steps.guns)) do
++            if now >= steps.guns[id].ready then steps.guns[id] = nil end
++        end
++        if not next(steps.guns) then g.steps, steps = nil, nil end
++    end
++    for _, u in ipairs(recs) do
++        if weapon[u.type] and not G.committed[u.id] then
++            local step = steps and steps.guns[u.id]
++            if step then
++                if now < step.until_ms and u.action == "move" and u.tx and near(u.tx, u.ty, step.x, step.y, 1) then
++                    G.committed[u.id], g.aims[u.id] = true, nil
++                end
++            elseif view.guard_hits and view.guard_hits[u.id] then
++                local t = ai.unit(view.guard_hits[u.id])
++                if t and t.category == "soldier" and t.armed and t.player == g.target
++                        and near(u.x, u.y, t.x, t.y, 6) then
++                    local dx, dy = u.x-t.x, u.y-t.y
++                    if dx == 0 and dy == 0 then dx, dy = view.town_x-u.x, view.town_y-u.y end
++                    local len = math.max(1, math.sqrt(dx*dx+dy*dy))
++                    local x, y = u.x+round(4*dx/len), u.y+round(4*dy/len)
++                    local n = 0
++                    for _, w in ipairs(recs) do
++                        if not G.committed[w.id] and not weapon[w.type] and near(w.x, w.y, u.x, u.y, 8)
++                                and ai.can_hurt(w.type, t.type) then n = n+1 end
++                    end
++                    local tile = n >= 2 and x >= 0 and y >= 0 and ai.tile(x, y)
++                    if tile and tile.explored and (x ~= u.x or y ~= u.y)
++                            and not G.defended(G.defences_near(x, y, 24, 1), x, y)
++                            and ai.reach(u.x, u.y, x, y) and ai.move({u.id}, x, y, {forced=true}) == "ok" then
++                        if not steps then
++                            steps = {gx=g.x, gy=g.y, task=g.task, guns={}}
++                            g.steps = steps
++                        end
++                        steps.guns[u.id] = {x=x, y=y, until_ms=now+8000, ready=now+20000}
++                        G.committed[u.id], g.aims[u.id] = true, nil
++                        print(string.format("classic_lua fort.draw group=%d gun=%d source=%d hp=%d at=%d,%d back=%d,%d n=%d",
++                            g.id, u.id, t.id, u.hp, u.x, u.y, x, y, n))
++                        intercept(recs, t, u.x, u.y)
++                    end
++                end
++            end
++        end
++    end
++end
++
+ -- Called before the ordinary raid strength check. Towers the
+ -- battery can shell safely need not send the whole force home.
+ function M.battery(g, recs, view)
+@@ -267,6 +320,7 @@
+     if not offensive(g) then return end
+     check_opening(g, now)
+     if #recs < 4 then return end
++    draw_back(g, recs, view)
+     local line = g.line
+     if line and (not same_goal(g, line) or now-line.last > 25000) then
+         g.line, line = nil, nil

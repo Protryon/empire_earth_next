@@ -1,0 +1,56 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -454,9 +454,20 @@
+         end
+     end
+ end
+--- A sortie under overlapping towers can break the screen before
+--- the guns finish firing. End this approach on actual tower fire.
++-- Pull the escort back just behind the gun on a sortie under two towers.
+ local function crossfire(g, recs, view)
++    local now = view.time
++    local h = g.regroup
++    if h then
++        if not same_goal(g, h) or now >= h.until_ms or not ai.unit(h.gun) then
++            g.regroup = nil
++        else
++            local by = view.guard_hits and view.guard_hits[h.gun]
++            if not by then return "hold" end
++            g.regroup = nil
++        end
++    end
++    if now < (g.regroup_at or 0) then return end
+     local hits = view.guard_hits
+     if not hits or g.task ~= "attack" then return end
+     local gun, tower
+@@ -489,15 +500,22 @@
+         end
+     end
+     if towers < 2 or foes < 2 then return end
+-    if not ai.reach(gun.x, gun.y, x, y) then return end
+-    print(string.format("classic_lua fort.reform group=%d gun=%d target=%d at=%d,%d back=%d,%d towers=%d foes=%d",
++    local dist = math.max(1, math.sqrt(dx*dx + dy*dy))
++    x, y = gun.x+round(dx*4/dist), gun.y+round(dy*4/dist)
++    local tile = ai.tile(x, y)
++    if not tile or not tile.explored or not ai.reach(gun.x, gun.y, x, y)
++            or G.defended(G.defences_near(x,y,24,1), x, y) then return end
++    local troops = {}
++    for _, u in ipairs(recs) do
++        if not G.committed[u.id] then troops[#troops+1] = u.id end
++    end
++    if #troops == 0 or ai.move(troops, x, y, {forced=true}) ~= "ok" then return end
++    print(string.format("classic_lua fort.rally group=%d gun=%d target=%d at=%d,%d back=%d,%d towers=%d foes=%d",
+         g.id, gun.id, tower.id, gun.x, gun.y, x, y, towers, foes))
+-    -- Keep update_groups from treating the retreat as an ended
+-    -- fight and assigning another attack on the next tick.
+-    g.aims, g.line, g.shelter, g.way_t = {}, nil, nil, 0
+-    g.task, g.x, g.y = "retreat", x, y
+-    g.was_fighting = false
+-    return "advance", x, y
++    g.shelter, g.aims, g.way_t = nil, {}, 0
++    g.regroup = {task=g.task, gx=g.x, gy=g.y, gun=gun.id, until_ms=now+8000}
++    g.regroup_at = now+45000
++    return "hold"
+ end
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.

@@ -126,7 +126,6 @@ impl RecordText {
 pub(crate) enum Edit<'a> {
     Text(RecordText, &'a [u8]),
     Objects(&'a [u32]),
-    AddObject(u32),
     Units(&'a [u32]),
     Enabled(bool),
     Looping(bool),
@@ -156,7 +155,6 @@ impl Edit<'_> {
         match self {
             Self::Text(text, bytes) => text.assign(store.element_mut(id)?, bytes)?,
             Self::Objects(items) => store.element_mut(id)?.as_effect_mut()?.objects.assign(items),
-            Self::AddObject(item) => store.element_mut(id)?.as_effect_mut()?.objects.push(item),
             Self::Units(items) => store.element_mut(id)?.as_object_mut()?.units.assign(items),
             Self::Enabled(value) => store.element_mut(id)?.as_trigger_mut()?.fields.is_on = value,
             Self::Looping(value) => store.element_mut(id)?.as_trigger_mut()?.fields.is_looping = value,
@@ -201,7 +199,7 @@ mod tests {
         assert_eq!(store.element(area).unwrap().as_area().unwrap().fields.select_mode, 2);
         store.remove_element(effect);
         let replacement = store.new_element(Effects);
-        assert!(Edit::AddObject(3).apply(&mut store, effect).is_none());
+        assert!(Edit::Objects(&[3]).apply(&mut store, effect).is_none());
         assert!(store.element(replacement).unwrap().as_effect().unwrap().objects.items.is_empty());
     }
 

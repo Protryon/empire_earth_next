@@ -890,16 +890,6 @@ recorded_calls! {
     fn upb_button_down(button: usize);
     fn upb_label_set_dirty(label: usize);
     fn upb_base_set_dirty(button: usize, dirty: bool);
-    fn cu_set_listener(cu: usize, listener: usize);
-    fn cu_listener_reference(cu: usize);
-    fn cu_always_dirty(cu: usize);
-    fn cu_model_new(cu: usize);
-    fn cu_model_reference(cu: usize);
-    fn cu_load_texture() -> u64;
-    fn cu_set_texture(cu: usize, texture: u64);
-    fn cu_listener_dereference(cu: usize);
-    fn cu_model_dereference(cu: usize);
-    fn cu_texture_dereference(cu: usize);
 
 }
 
@@ -1568,7 +1558,6 @@ shims! {
     @sim_world: &ee_sim::World; fn gt_player_name_of(player: PlayerHandle, out: EeScreensShimOut) = es_direct::gt_player_name_of;
     @sim_world: &ee_sim::World; fn gt_player_civilization(player: PlayerHandle, out: EeScreensShimOut) = es_direct::gt_player_civilization;
     @sim_world: &ee_sim::World; fn gt_map_type(source: LobbySource, out: EeScreensShimOut) = lobby_form_ffi::map_type;
-    // EEUICCommandUnits.cpp's (command_units_calls.rs)
     // EEScreens.cpp's lobby (lobby_calls.rs)
     fn lobby_has_save() -> bool = lobby_form_ffi::has_save;
     @sim_world: &ee_sim::World; fn read_player(source: LobbySource, index: u32) -> LobbyPlayer = lobby_form_ffi::read_player;

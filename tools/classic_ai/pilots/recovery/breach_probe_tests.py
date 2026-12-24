@@ -67,6 +67,27 @@ class Lane(unittest.TestCase):
             with self.assertRaises(ValueError):
                 probe.measure([row.replace(actual, wrong) for row in lines], "range")
 
+    def test_pursuit_starts_at_the_wound_and_retries_once_after_retreat(self):
+        lines = [row.replace("hp=1500", "hp=1500 range=600").replace("18000", "138000")
+                 .replace(",38 hp", ",40 hp").replace(",35 hp", ",37 hp").replace(",36 hp", ",38 hp")
+                 for row in lane()]
+        lines[17:17] = [message(16000, "site", f"id=17 class={probe.OBJECTIVE} at=25,15 hp=1200", 2),
+                        message(16000, "site", f"id=18 class={probe.TOWER} at=23,29 hp=1500 range=600", 2)]
+        lines.extend([message(138000, "home", "at=25,46"),
+                      "EE-AI 139000 p2 combat hit source=16 victim=23 owner=1 hp=10",
+                      message(139500, "wounded", "id=23 hp=90"),
+                      message(140000, "sortie", "n=6 target=20", 2),
+                      "EE-AI 141000 p1 next next.print classic_lua fort.reform group=1 back=25,46",
+                      message(180000, "retry", "group=1 n=13")])
+        r = probe.measure(lines, "pursuit")
+        self.assertEqual((r["home"], r["retry_ms"]), ((25, 46), 180000))
+        for a, b in (("at=25,46", "at=25,28"), ("back=25,46", "back=25,45"),
+                     ("140000", "139200"), ("180000", "141010")):
+            with self.assertRaises(ValueError):
+                probe.measure([line.replace(a, b) for line in lines], "pursuit")
+        with self.assertRaises(ValueError):
+            probe.measure(lines+[lines[-1]], "pursuit")
+
     def test_gun_damage_and_return_fire_use_owner_id_and_window(self):
         lines = [
             "EE-AI 50 p2 combat hit source=9 victim=8 owner=1 hp=100",
@@ -129,6 +150,28 @@ class Lane(unittest.TestCase):
                     patch.object(probe.duel.copper, "compare", return_value={"equal_ticks": 60}), \
                     self.assertRaises(ValueError):
                 probe.check_pair(None, None, sample, sample, case)
+
+    def test_siege_patch_preserves_shared_groups(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            scripts = root/"scripts"
+            engine = "classic_lua"
+            (scripts/engine).mkdir(parents=True)
+            f = scripts/engine/"siege.lua"
+            f.write_text("return 1\n")
+            digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+            hashes = {f"{engine}/siege.lua": digest(f)}
+            (scripts/"sources.json").write_text(json.dumps({"hashes": hashes}))
+            change = root/"change.patch"
+            change.write_text("--- a/siege.lua\n+++ b/siege.lua\n@@ -1 +1 @@\n-return 1\n+return 2\n")
+            result = resume.copy_scripts(scripts, root/"out", None, engine, digest, siege_patch=[change])
+            self.assertIsNone(result)
+            self.assertEqual((root/"out"/engine/"siege.lua").read_text(), "return 2\n")
+            with self.assertRaisesRegex(ValueError, "shared groups"):
+                resume.copy_scripts(scripts, root/"replace", f, engine, digest)
+            (scripts/engine/"trial_groups.lua").write_text("-- not in the manifest")
+            with self.assertRaisesRegex(ValueError, "missing or stale"):
+                resume.copy_scripts(scripts, root/"bad", None, engine, digest)
 
     def test_only_patch_the_candidate_army(self):
         def digest(path):

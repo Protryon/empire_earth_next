@@ -1,0 +1,22 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -461,6 +461,19 @@
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
+     shelter(g, recs, view)
++    -- Catch a soldier approaching the guns before the first hit.
++    for _, gun in ipairs(recs) do
++        if weapon[gun.type] and not G.committed[gun.id] then
++            for _, c in ipairs(cands) do
++                local t = c.u
++                if c.kind == "soldier" and t.armed and t.target == gun.id
++                        and near(gun.x, gun.y, t.x, t.y, 6) then
++                    intercept(recs, t, gun.x, gun.y)
++                    break
++                end
++            end
++        end
++    end
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end
